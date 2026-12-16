@@ -23,6 +23,7 @@ import {
 import {
   AgentSpecSchema,
   FakeClock,
+  OrreryError,
   TemplateRegistry,
   WorkflowRegistry,
   parseWorkflow,
@@ -125,7 +126,12 @@ async function setup(
   let started: () => void = () => undefined;
   let turnStarted = new Promise<void>((r) => (started = r));
   /** Called inside the stand-in route's asynchronous diagnostics read and its apply. */
-  const hooks: { onDiagnostics?: () => void; onApply?: () => void } = {};
+  const hooks: {
+    onDiagnostics?: () => void;
+    onApply?: () => void;
+    /** The step's nth prompt (from 1) fails with this, when it answers one (#1888). */
+    promptError?: (n: number) => Error | undefined;
+  } = {};
   const updates = new Set<(e: never) => void>();
   const factory = async (o: { agent: { id: string }; host: { id: string }; cwd: string }): Promise<AgentSession> => ({
     id: "sess_codex",
@@ -137,8 +143,13 @@ async function setup(
     setConfigOption: async () => [],
     closed: new Promise(() => {}),
     prompt: () =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
         prompts++;
+        const failed = hooks.promptError?.(prompts);
+        if (failed) {
+          started();
+          return reject(failed);
+        }
         endTurn = () => resolve({ stopReason: "end_turn", durationMs: 1 });
         // The turn is under way once the route reports it (#1888: the live delivery opens then).
         for (const listener of [...updates])
@@ -577,23 +588,27 @@ describe("message delivery through the shared live delivery (#1888)", () => {
 describe("the coordinator is told how a message that waited for the next prompt came out (#1888)", () => {
   /**
    * An ACP step takes a person's words only at its next prompt. The coordinator's agent was answered
-   * `next-prompt`; at the start of a later turn it is told whether that prompt took them or the step
-   * ended first, once, from the run's log (`guidance`), never by guessing.
+   * `next-prompt`; at the start of a later turn it is told what the run's log shows (`guidance`):
+   * `sent` only once the prompt that carried them was answered, `dropped` when no prompt sent them,
+   * `unconfirmed` for anything ambiguous. The outcome is journaled once; it counts as told only once
+   * the coordinator prompt carrying it was answered.
    */
-  async function messaged(workflowId: string) {
+  async function messaged(
+    workflowId: string,
+    texts: string[] = ["keep it small"],
+    later: ScriptedCoordinatorStep[][] = [[{ say: "Ok." }]],
+  ) {
     const s = await setup({ acp: true, approvals: { read: "allow", message: "ask" } });
     const { runId, stepRunId, driven } = await s.running(workflowId);
-    const args = { runId, stepRunId, text: "keep it small" };
     s.turns.splice(
       0,
       s.turns.length,
-      [{ call: "message_agent", arguments: args }, { say: "Asked." }],
-      [{ say: "Ok." }],
+      [...texts.map((text) => ({ call: "message_agent", arguments: { runId, stepRunId, text } })), { say: "Asked." }],
+      ...later,
     );
     const threadId = (ok(await s.call("coordinator.threads.open")).thread as { id: string }).id;
-    const turn = async (text: string) => {
-      ok(await s.call("coordinator.send", { threadId, text }));
-      await vi.waitFor(
+    const idle = () =>
+      vi.waitFor(
         async () =>
           expect(
             CoordinatorThreadResultSchema.parse(ok(await s.call("coordinator.threads.get", { threadId }))).thread
@@ -601,70 +616,131 @@ describe("the coordinator is told how a message that waited for the next prompt 
           ).toBeUndefined(),
         { timeout: 5000 },
       );
-      return s.records[0]!.prompts.at(-1)!;
+    const turn = async (text: string) => {
+      ok(await s.call("coordinator.send", { threadId, text }));
+      await idle();
+      return s.records.at(-1)!.prompts.at(-1)!;
     };
-    await turn("Tell the step to keep it small.");
-    const [proposed] = CoordinatorActionsListResultSchema.parse(
+    await turn("Tell the step.");
+    const proposals = CoordinatorActionsListResultSchema.parse(
       ok(await s.call("coordinator.actions.list", { threadId })),
     ).actions;
-    const approved = ok(
-      await s.call("coordinator.actions.decide", {
-        threadId,
-        actionId: proposed!.id,
-        decision: "approve",
-        argsDigest: proposed!.argsDigest,
-      }),
-    );
-    expect(approved.action).toMatchObject({ status: "executed", outcome: "ok" });
-    const action = async () => (await s.journal.state(threadId)).thread!.actions[proposed!.id]!;
-    expect(await action()).toMatchObject({ held: "next-prompt" });
-    expect((await action()).delivery).toBeUndefined();
+    expect(proposals).toHaveLength(texts.length);
+    for (const proposed of proposals) {
+      const approved = ok(
+        await s.call("coordinator.actions.decide", {
+          threadId,
+          actionId: proposed.id,
+          decision: "approve",
+          argsDigest: proposed.argsDigest,
+        }),
+      );
+      expect(approved.action).toMatchObject({ status: "executed", outcome: "ok" });
+    }
+    const ids = proposals.map((p) => p.id);
+    const action = async (id = ids[0]!) => (await s.journal.state(threadId)).thread!.actions[id]!;
+    for (const id of ids) expect(await action(id)).toMatchObject({ held: "next-prompt" });
     const guidance = async () =>
       (await s.controlled(runId)).map((e) => {
-        const p = e.payload as { guidance?: string; actor?: unknown; route?: string };
-        return { guidance: p.guidance, actor: p.actor, route: p.route };
+        const p = e.payload as { guidance?: string; actor?: { via?: { action?: string } } };
+        return [p.guidance, p.actor?.via?.action];
       });
-    const actor = { principalId: "casey", via: { coordinator: threadId, action: proposed!.id } };
-    return { s, runId, stepRunId, driven, threadId, actionId: proposed!.id, turn, action, guidance, actor };
+    const told = (id: string) => `Action ${id} (message_agent to step ${stepRunId} of run ${runId}):`;
+    return { s, runId, stepRunId, driven, threadId, ids, turn, idle, action, guidance, told };
   }
 
   it("tells the agent the words were NOT delivered when the step ended before another prompt, once", async () => {
     const m = await messaged("work");
+    const [id] = m.ids as [string];
     // Still waiting: a turn now is told nothing of how the words came out.
     expect(await m.turn("Anything new?")).not.toContain("message_agent to step");
     m.s.endTurn();
     await m.driven;
     expect(m.s.prompts()).toBe(1);
     expect(await m.guidance()).toEqual([
-      { guidance: "held", actor: m.actor, route: "coordinator" },
-      { guidance: "dropped", actor: m.actor, route: "coordinator" },
+      ["held", id],
+      ["dropped", id],
     ]);
-    const told = await m.turn("Did the step get it?");
-    expect(told).toContain(
-      `Action ${m.actionId} (message_agent to step ${m.stepRunId} of run ${m.runId}): NOT delivered`,
-    );
-    expect((await m.action()).delivery).toBe("dropped");
-    // Told once.
+    expect(await m.turn("Did the step get it?")).toContain(`${m.told(id)} NOT delivered`);
+    expect(await m.action()).toMatchObject({ delivery: "dropped", notified: true });
     expect(await m.turn("And now?")).not.toContain("message_agent to step");
-    // The words never reach the run's log.
     expect(JSON.stringify(await m.s.orchestrator.events(m.runId))).not.toContain("keep it small");
   });
 
-  it("tells the agent the words went with the step's next prompt when one took them", async () => {
-    const m = await messaged("followup");
-    // The deliverable is missing after the first turn: the step's follow-up prompt carries the words.
+  it("records sent for each message of a batch only once the prompt that carried them was answered", async () => {
+    const m = await messaged("followup", ["keep it small", "and add a test"]);
+    const [a, b] = m.ids as [string, string];
+    // The deliverable is missing after the first turn: the follow-up prompt carries both messages.
     await m.s.nextTurn();
     expect(m.s.prompts()).toBe(2);
+    // Handed over but not answered yet: nothing says sent.
     expect(await m.guidance()).toEqual([
-      { guidance: "held", actor: m.actor, route: "coordinator" },
-      { guidance: "sent", actor: m.actor, route: "coordinator" },
+      ["held", a],
+      ["held", b],
     ]);
     m.s.endTurn();
     await m.driven.catch(() => undefined);
+    expect(await m.guidance()).toEqual([
+      ["held", a],
+      ["held", b],
+      ["sent", a],
+      ["sent", b],
+    ]);
+    const told = await m.turn("Did the step get them?");
+    for (const id of [a, b]) {
+      expect(told).toContain(`${m.told(id)} the words that waited for the step's next prompt went with that prompt`);
+      expect(await m.action(id)).toMatchObject({ delivery: "sent", notified: true });
+    }
+  });
+
+  it("drops what a prompt never sent: a send Orrery refused before handing it over", async () => {
+    const m = await messaged("followup");
+    const [id] = m.ids as [string];
+    m.s.hooks.promptError = (n) =>
+      n === 2 ? new OrreryError("RUN_STATE", "the session is closed", { promptSent: false }) : undefined;
+    await m.s.nextTurn();
+    await m.driven.catch(() => undefined);
+    expect(await m.guidance()).toEqual([
+      ["held", id],
+      ["dropped", id],
+    ]);
+    expect(await m.turn("Did the step get it?")).toContain(`${m.told(id)} NOT delivered`);
+  });
+
+  it("is unconfirmed when the prompt that carried the words failed after it may have reached the agent", async () => {
+    const m = await messaged("followup");
+    const [id] = m.ids as [string];
+    m.s.hooks.promptError = (n) => (n === 2 ? new Error("the connection dropped mid-turn") : undefined);
+    await m.s.nextTurn();
+    await m.driven.catch(() => undefined);
+    expect(await m.guidance()).toEqual([
+      ["held", id],
+      ["unconfirmed", id],
+    ]);
     const told = await m.turn("Did the step get it?");
-    expect(told).toContain(`Action ${m.actionId} (message_agent to step ${m.stepRunId} of run ${m.runId}): the words`);
-    expect(told).toContain("went with that prompt");
-    expect((await m.action()).delivery).toBe("sent");
+    expect(told).toContain(`${m.told(id)} unconfirmed`);
+    expect(told).not.toContain("went with that prompt");
+    expect(await m.action()).toMatchObject({ delivery: "unconfirmed", notified: true });
+  });
+
+  it("tells the outcome again when the turn that carried it stopped before the agent answered", async () => {
+    const m = await messaged("work", ["keep it small"], [[{ hang: true }], [{ say: "Ok." }]]);
+    const [id] = m.ids as [string];
+    m.s.endTurn();
+    await m.driven;
+    // This turn's prompt carries the notice, and the turn is cancelled before the agent answers.
+    const sent = ok(await m.s.call("coordinator.send", { threadId: m.threadId, text: "Did the step get it?" }));
+    await vi.waitFor(() => expect(m.s.records.at(-1)!.prompts.at(-1)).toContain(`${m.told(id)} NOT delivered`));
+    ok(await m.s.call("coordinator.cancelTurn", { threadId: m.threadId, turnId: sent.turnId }));
+    await m.idle();
+    // The outcome is journaled; the telling is not.
+    const after = await m.action();
+    expect(after.delivery).toBe("dropped");
+    expect(after.notified).toBeUndefined();
+    // The next turn tells it again, and that one counts.
+    expect(await m.turn("And now?")).toContain(`${m.told(id)} NOT delivered`);
+    expect(await m.action()).toMatchObject({ delivery: "dropped", notified: true });
+    expect(await m.turn("Anything else?")).not.toContain("message_agent to step");
   });
 });
 

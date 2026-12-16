@@ -566,6 +566,16 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       thread.actions[actionId] = { ...current, delivery: outcome };
       break;
     }
+    case "action.notified": {
+      by("daemon");
+      const { actionId, turnId } = event.payload;
+      const current = action(actionId);
+      if (current.delivery === undefined) refuse(`action ${actionId} has no outcome to tell`, { actionId });
+      if (current.notified) refuse(`action ${actionId}'s outcome was already told`, { actionId });
+      if (!thread.turns[turnId]) refuse(`no turn ${turnId}`, { turnId });
+      thread.actions[actionId] = { ...current, notified: true };
+      break;
+    }
     case "mandate.granted": {
       by("daemon");
       const { mandateId, actionId, approver, credentialId, summary, scope, maxActions, expiresAt } = event.payload;

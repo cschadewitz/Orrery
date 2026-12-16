@@ -10,11 +10,16 @@
  * of a later turn the service reads the run's log here and tells the agent how it came out, once
  * (`action.delivery`).
  *
- * Fail closed, no guessing. A message is `sent` only on its own `sent` record. Its `dropped`
- * record, or the step or run moving on past it with neither record (a daemon that stopped while
- * it was held keeps no queue), is `dropped`. A steer whose record carries no `guidance` was held
- * by the agent's route itself, which Orrery cannot follow: `unconfirmed`, as is a run on a linked
- * daemon, or a log too long to read here. Anything else is still waiting and is told nothing yet.
+ * Fail closed, no guessing. A message is `sent` only on its own `sent` record, which the engine
+ * writes once the prompt that carried it was answered. Its `dropped` record (no prompt sent it) is
+ * `dropped`. Everything ambiguous is `unconfirmed`, never sent and never dropped: its `unconfirmed`
+ * record (the prompt was interrupted after it may have reached the agent), the step or run moving
+ * on past it with no outcome record (a record that failed, or a daemon that stopped), a steer the
+ * agent's route held itself (no `guidance` on its record), a run on a linked daemon, or a log too
+ * long to read here. Anything else is still waiting and is told nothing yet.
+ *
+ * The outcome is not the telling: the service journals it (`action.delivery`) and records it told
+ * (`action.notified`) only once the prompt that carried the notice was answered.
  */
 import { isCoordinatorVia, type OrreryEvent, type RunActor } from "@orrery/core";
 import { WATCH_REPLAY_PAGE, type CoordinatorWatchSource } from "./watches.js";
@@ -30,14 +35,17 @@ export interface HeldMessageResolution {
 /** The most pages of a run's log one read takes; a longer log is `unconfirmed`, never guessed. */
 export const HELD_MESSAGE_PAGES_MAX = 200;
 
-/** Events after which a step's held words can no longer reach a prompt of that visit. */
+/**
+ * Events after which a step's held words can no longer reach a prompt of that visit: it ended, or a
+ * new visit or attempt began. Not `step.waiting`, which a running step writes for a turn or a
+ * person's answer while it still holds its session.
+ */
 const STEP_MOVED_ON: ReadonlySet<string> = new Set([
   "step.started",
   "step.completed",
   "step.failed",
   "step.cancelled",
   "step.skipped",
-  "step.waiting",
 ]);
 const RUN_MOVED_ON: ReadonlySet<string> = new Set(["run.completed", "run.failed", "run.cancelled", "run.paused"]);
 
@@ -77,9 +85,11 @@ export function resolveHeldMessage(
     }
     if (mine?.guidance === "sent") return { outcome: "sent", eventSeq: event.seq };
     if (mine?.guidance === "dropped") return { outcome: "dropped", eventSeq: event.seq };
-    if (RUN_MOVED_ON.has(event.type)) return { outcome: "dropped", eventSeq: event.seq };
+    if (mine?.guidance === "unconfirmed") return { outcome: "unconfirmed", eventSeq: event.seq };
+    // Moved on with no outcome record: ambiguous, so unconfirmed.
+    if (RUN_MOVED_ON.has(event.type)) return { outcome: "unconfirmed", eventSeq: event.seq };
     if (STEP_MOVED_ON.has(event.type) && (event.payload as { stepRunId?: unknown }).stepRunId === stepRunId)
-      return { outcome: "dropped", eventSeq: event.seq };
+      return { outcome: "unconfirmed", eventSeq: event.seq };
   }
   return undefined;
 }

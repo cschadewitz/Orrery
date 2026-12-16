@@ -57,11 +57,12 @@ import {
   claimCheckpoint,
   inboxTurnPrompt,
   peerBlockPlaceholder,
+  promptMayHaveReached,
   sendWithCheckpoint,
   type CheckpointClaim,
 } from "../peers/checkpoint.js";
 import type { LiveAuditEntry, QueuedGuidance } from "../peers/live-delivery.js";
-import { GUIDANCE_SENT_RECORD } from "../live-sessions.js";
+import { GUIDANCE_SENT_RECORD, GUIDANCE_UNCONFIRMED_RECORD } from "../live-sessions.js";
 
 export interface AgentTurnSpec {
   agent: AgentSelector;
@@ -604,20 +605,20 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           ...(ctx.peerBridge ? { collaboration: ctx.peerBridge } : {}),
         };
         lastTurnContext = turnContext;
-        // Recorded before the prompt goes: a record that fails leaves the guidance to be logged dropped.
-        await recordGuidanceSent(ctx, session.id, queuedGuidance);
         const endLive = openLiveTurn(ctx, session);
         handedOver = true;
         const turn = await sendWithCheckpoint(
           peerClaim,
           () =>
-            session.prompt(sent, {
-              signal: ctx.signal,
-              timeoutMs,
-              turn: turnContext,
-              ...(fileCheckpoint ? { fileCheckpoint: fileCheckpoint.id } : {}),
-              ...(spec.output ? { outputSchema: spec.output.schema } : {}),
-            }),
+            sendGuided(ctx, session.id, queuedGuidance, () =>
+              session.prompt(sent, {
+                signal: ctx.signal,
+                timeoutMs,
+                turn: turnContext,
+                ...(fileCheckpoint ? { fileCheckpoint: fileCheckpoint.id } : {}),
+                ...(spec.output ? { outputSchema: spec.output.schema } : {}),
+              }),
+            ),
           (result) => result.stopReason !== "cancelled",
         )
           .catch(async (error: unknown) => {
@@ -706,7 +707,6 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
               ...(inbox.hookContext.length ? { hookContext: inbox.hookContext.map((block) => ({ ...block })) } : {}),
             },
           });
-          await recordGuidanceSent(ctx, session.id, queuedInboxGuidance);
         } catch (error) {
           await claim.release(false).catch(() => undefined);
           ctx.live?.requeue(queuedInboxGuidance);
@@ -718,11 +718,13 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         const inboxTurn = await sendWithCheckpoint(
           claim,
           () =>
-            session.prompt(inboxSent, {
-              signal: ctx.signal,
-              timeoutMs,
-              ...(lastTurnContext ? { turn: lastTurnContext } : {}),
-            }),
+            sendGuided(ctx, session.id, queuedInboxGuidance, () =>
+              session.prompt(inboxSent, {
+                signal: ctx.signal,
+                timeoutMs,
+                ...(lastTurnContext ? { turn: lastTurnContext } : {}),
+              }),
+            ),
           (result) => result.stopReason !== "cancelled",
         ).finally(async () => {
           await endInboxLive();
@@ -1285,28 +1287,59 @@ function openLiveTurn(ctx: StepContext, session: AgentSession): () => Promise<vo
 }
 
 /**
- * `agent.session.controlled` with `guidance: "sent"` (#1888): each piece of a person's guidance this
- * prompt carries, with who approved it and the route, never the words. Recorded before the prompt
- * is handed over. Each one recorded leaves `items`, so a record that fails leaves the rest for the
- * caller to put back, and the step's let-go logs those dropped: each piece is told once.
+ * Sends a prompt that carries a person's guidance (#1888) and records, for each piece, only what
+ * the send's own boundary shows (`agent.session.controlled` `guidance`, with its approver and
+ * route, never the words):
+ *
+ * - `sent` once the prompt's turn completed as its answer (any stop but `cancelled`): the session
+ *   took the prompt and answered it.
+ * - `unconfirmed` when the turn was cancelled, or the send failed after the prompt may have reached
+ *   the session (`promptMayHaveReached`): it may or may not have been read, and is never re-sent.
+ * - Put back (`requeue`) when Orrery says the prompt was never sent, so the step's let-go logs it
+ *   `dropped`.
+ *
+ * Nothing is recorded before the send. A record that fails is skipped, not retried: a piece with no
+ * outcome is read as unconfirmed by whoever follows it, never as sent.
  */
-async function recordGuidanceSent(ctx: StepContext, sessionId: string, items: QueuedGuidance[]): Promise<void> {
-  while (items.length) {
-    const item = items[0]!;
-    await ctx.emit({
-      type: "agent.session.controlled",
-      payload: {
-        stepRunId: ctx.step.id,
-        sessionId,
-        control: "steer",
-        record: GUIDANCE_SENT_RECORD,
-        guidance: "sent",
-        ...(item.actor ? { actor: item.actor } : {}),
-        ...(item.route ? { route: item.route } : {}),
-      },
-    });
-    items.shift();
+async function sendGuided<T extends { stopReason: string }>(
+  ctx: StepContext,
+  sessionId: string,
+  items: readonly QueuedGuidance[],
+  send: () => Promise<T>,
+): Promise<T> {
+  let result: T;
+  try {
+    result = await send();
+  } catch (error) {
+    if (promptMayHaveReached(error)) await recordGuidance(ctx, sessionId, items, "unconfirmed");
+    else ctx.live?.requeue(items);
+    throw error;
   }
+  await recordGuidance(ctx, sessionId, items, result.stopReason === "cancelled" ? "unconfirmed" : "sent");
+  return result;
+}
+
+async function recordGuidance(
+  ctx: StepContext,
+  sessionId: string,
+  items: readonly QueuedGuidance[],
+  guidance: "sent" | "unconfirmed",
+): Promise<void> {
+  for (const item of items)
+    await ctx
+      .emit({
+        type: "agent.session.controlled",
+        payload: {
+          stepRunId: ctx.step.id,
+          sessionId,
+          control: "steer",
+          record: guidance === "sent" ? GUIDANCE_SENT_RECORD : GUIDANCE_UNCONFIRMED_RECORD,
+          guidance,
+          ...(item.actor ? { actor: item.actor } : {}),
+          ...(item.route ? { route: item.route } : {}),
+        },
+      })
+      .catch(() => undefined);
 }
 
 /** `agent.peer.delivered` (#376): what was handed to the step's agent, by id and count only. */

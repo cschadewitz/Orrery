@@ -97,8 +97,11 @@ const DELIVERY_RECORD = {
 /** The record for guidance a step let go of with no prompt to take it (#1888). */
 export const GUIDANCE_DROPPED_RECORD =
   "guidance held for the step's next prompt was dropped unsent: the step let go of its session";
-/** The record for guidance the step's next prompt took (#1888). */
+/** The record for guidance the step's next prompt took, its turn answered (#1888). */
 export const GUIDANCE_SENT_RECORD = "guidance held for the step's next prompt went with that prompt";
+/** The record for guidance whose prompt was interrupted after it may have reached the agent (#1888). */
+export const GUIDANCE_UNCONFIRMED_RECORD =
+  "guidance held for the step's next prompt was sent, but the turn was interrupted: whether the agent read it is unknown";
 
 /** The controls a session with none of its own takes while the step has a live delivery. */
 const DELIVERY_ONLY_KINDS: readonly LiveSessionControlKind[] = ["steer"];

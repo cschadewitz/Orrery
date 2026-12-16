@@ -692,9 +692,10 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
   /**
    * How the words of a `message_agent` action that waited for the step's next prompt came out
    * (#1888), as the daemon read the run's log (`agent.session.controlled` `guidance`): `sent` (that
-   * prompt took them), `dropped` (the step ended first; nothing carries into another step), or
-   * `unconfirmed` (Orrery cannot follow them: the agent's route holds them itself, or the run is on
-   * a linked daemon). At most one per action; it is what the agent is told, once.
+   * prompt carrying them was answered), `dropped` (no prompt sent them before the step ended;
+   * nothing carries into another step), or `unconfirmed` (anything ambiguous: an interrupted prompt,
+   * no outcome record, a route that holds them itself, a linked daemon). At most one per action, and
+   * it never changes. It is the outcome, not the telling: `action.notified` records that.
    */
   base(
     "action.delivery",
@@ -705,6 +706,11 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       eventSeq: z.number().int().nonnegative().optional(),
     }),
   ),
+  /**
+   * The agent was told a held message's outcome (`action.delivery`, #1888): the prompt of `turnId`
+   * that carried the notice was answered. Until this is written, each turn's prompt tells it again.
+   */
+  base("action.notified", z.object({ actionId: RefId, turnId: RefId })),
   /**
    * A mandate granted (#1894): the daemon carrying out the owner's approval of a `request_mandate`
    * action, after its `action.started` and before its `action.executed`. The scope, count and expiry
@@ -904,6 +910,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "action.started",
           "action.executed",
           "action.delivery",
+          "action.notified",
           "mandate.granted",
           "mandate.used",
           "mandate.ended",
@@ -1027,6 +1034,8 @@ export interface CoordinatorAction {
   readonly held?: "next-prompt";
   /** How those words came out (`action.delivery`), once the daemon read it. */
   readonly delivery?: "sent" | "dropped" | "unconfirmed";
+  /** The agent was told `delivery` (`action.notified`): the prompt that carried it was answered. */
+  readonly notified?: true;
 }
 
 /** A mandate as the journal folds it (#1894). */

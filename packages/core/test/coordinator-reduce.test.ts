@@ -357,6 +357,17 @@ describe("the coordinator thread reducer", () => {
     expect(refusal(after(approved, ran({ held: "next-prompt" }, "failed")))).toMatch(/nothing of it is held/);
     // Only the daemon writes it.
     expect(refusal(after(held, { ...delivery("sent"), origin: casey }))).toBeTruthy();
+    // Told is separate from the outcome: only after it, once, in a turn the journal knows.
+    const notified = (turnId = "turn_1"): CoordinatorEventInput => ({
+      type: "action.notified",
+      origin: daemon,
+      payload: { actionId: "act_1", turnId },
+    });
+    expect(refusal(after(held, notified()))).toMatch(/no outcome to tell/);
+    const resolved = [...held, delivery("dropped")];
+    expect(after(resolved, notified())().thread?.actions.act_1).toMatchObject({ delivery: "dropped", notified: true });
+    expect(refusal(after([...resolved, notified()], notified()))).toMatch(/already told/);
+    expect(refusal(after(resolved, notified("turn_9")))).toMatch(/no turn turn_9/);
   });
 
   it("keeps the reserved action records in order: proposed, decided, executed only when approved", () => {

@@ -1,8 +1,8 @@
 /**
  * How a `message_agent` that waited for an ACP step's next prompt came out (#1888), read from the
- * run's log: `sent` only on its own `sent` record; `dropped` on its `dropped` record or when the
- * step or run moved on with neither; `unconfirmed` when the route held the words itself; nothing
- * while it still waits.
+ * run's log: `sent` only on its own `sent` record; `dropped` only on its `dropped` record;
+ * `unconfirmed` for anything ambiguous (its `unconfirmed` record, the step or run moving on with no
+ * outcome record, a route that held the words itself); nothing while it still waits.
  */
 import { describe, expect, it } from "vitest";
 import type { OrreryEvent } from "@orrery/core";
@@ -34,12 +34,33 @@ describe("resolveHeldMessage (#1888)", () => {
     expect(resolveHeldMessage(events, "step_1", "act_1")?.outcome).toBe("dropped");
   });
 
-  it("is dropped when the step moved on with no record (a daemon that stopped keeps no queue)", () => {
+  it("is unconfirmed on its unconfirmed record (a prompt interrupted after it may have reached the agent)", () => {
+    expect(resolveHeldMessage([steer("held"), steer("unconfirmed")], "step_1", "act_1")?.outcome).toBe("unconfirmed");
+  });
+
+  it("is unconfirmed, never sent or dropped, when the step or run moved on with no outcome record", () => {
+    // A step waiting on a turn or a person still holds its session: not moved on.
+    expect(
+      resolveHeldMessage([steer("held"), ev("step.waiting", { stepRunId: "step_1" })], "step_1", "act_1"),
+    ).toBeUndefined();
     for (const type of ["step.completed", "step.failed", "step.started", "step.cancelled"]) {
       const events = [steer("held"), ev(type, { stepRunId: "step_1" })];
-      expect(resolveHeldMessage(events, "step_1", "act_1")).toEqual({ outcome: "dropped", eventSeq: events[1]!.seq });
+      expect(resolveHeldMessage(events, "step_1", "act_1")).toEqual({
+        outcome: "unconfirmed",
+        eventSeq: events[1]!.seq,
+      });
     }
-    expect(resolveHeldMessage([steer("held"), ev("run.cancelled", {})], "step_1", "act_1")?.outcome).toBe("dropped");
+    expect(resolveHeldMessage([steer("held"), ev("run.cancelled", {})], "step_1", "act_1")?.outcome).toBe(
+      "unconfirmed",
+    );
+    // A record after the step moved on does not change it: the first answer stands.
+    expect(
+      resolveHeldMessage(
+        [steer("held"), ev("step.completed", { stepRunId: "step_1" }), steer("sent")],
+        "step_1",
+        "act_1",
+      )?.outcome,
+    ).toBe("unconfirmed");
   });
 
   it("still waits while another step moves or nothing is said", () => {
