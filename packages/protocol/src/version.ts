@@ -970,7 +970,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * 2.140-2.145, above, landed after), so a daemon at 2.160 does not by that alone have anything
  * numbered between. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 160 };
+/**
+ * 2.161 (#2260) adds an optional `includeModels` on `agents.ping` and an optional `models` on its
+ * result: the ids and names the agent's session offers in its `category: "model"` select, read
+ * from the same handshake before it closes. Sent only when `includeModels` is `true` and the
+ * handshake completed, and empty when the agent offers none. Optional fields on non-strict
+ * objects: a 2.160 daemon strips the param and answers without `models`, which a client reads as
+ * "this daemon cannot list models", never as none offered; a 2.160 client never asks and strips
+ * the field. No method or capability is added.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 161 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
