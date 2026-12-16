@@ -153,6 +153,7 @@ import {
   claudeSdkToolOnlyBreach,
   claudeSdkToolOnlyNames,
   claudeSdkToolOnlyOptions,
+  CLAUDE_SDK_TOOL_ONLY_SETTINGS,
   claudeSdkToolOnlyProblem,
   claudeSdkToolOnlyText,
   type ClaudeSdkToolOnly,
@@ -800,6 +801,9 @@ async function openClaudeSdkProcess(
     settings: {
       ...CLAUDE_REFUSAL_SETTINGS,
       ...(options.ownMemory ? claudeOwnMemorySettings(options.ownMemory) : {}),
+      // A tool-only session (#1904) loads none of Claude Code's built-in plugins either: those
+      // load whatever the settings sources say. Last, so nothing above turns one back on.
+      ...(toolOnly ? CLAUDE_SDK_TOOL_ONLY_SETTINGS : {}),
     },
     // Declared only with somebody to ask and the agent's setting not off: undeclared, Claude
     // Code ends the turn with the refusal.
