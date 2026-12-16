@@ -68,7 +68,9 @@ function send(
       res.on("data", (chunk: Buffer) => chunks.push(chunk));
       res.on("end", () => {
         const text = Buffer.concat(chunks).toString("utf8");
-        resolve({ status: res.statusCode ?? 0, headers: res.headers, text, body: JSON.parse(text) as unknown });
+        /* Date is the clock, not the reply: two replies compared whole can straddle a second. */
+        const { date: _date, ...headers } = res.headers;
+        resolve({ status: res.statusCode ?? 0, headers, text, body: JSON.parse(text) as unknown });
       });
     };
     const method = options.method ?? "POST";
