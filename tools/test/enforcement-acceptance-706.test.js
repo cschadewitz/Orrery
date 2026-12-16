@@ -643,10 +643,11 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
     const checkScoped = (s, r = scopedReceipt(), verify = attested) =>
       check(claude({ scoped: s }), { "s.json": r }, testPaths, inventoryFor(testPaths), verify, PROMOTABLE_TIERS);
 
-    it("enables only Claude's native hook route at A in the production checker", () => {
-      expect(SCOPED_ENABLED).toEqual(["claude-native-hook:A"]);
+    it("enables only Claude's native hook and Agent SDK routes, at A, in the production checker", () => {
+      expect(SCOPED_ENABLED).toEqual(["claude-native-hook:A", "claude-sdk-hook:A"]);
       const committed = new Map(matrix.paths.map((p) => [p.id, p]));
       expect(scopedEligibilityProblems("claude-native-hook:A", committed)).toEqual([]);
+      expect(scopedEligibilityProblems("claude-sdk-hook:A", committed)).toEqual([]);
       // B stays off while the route lists recovery checks as unverified.
       expect(scopedEligibilityProblems("claude-native-hook:B", committed)).toEqual([
         "claude-native-hook: recovery check unverified: That Claude blocks the call when the hook times out",

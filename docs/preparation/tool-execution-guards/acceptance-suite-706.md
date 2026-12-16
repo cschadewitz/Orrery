@@ -312,6 +312,14 @@ When present, `check-support-matrix.js` (`scopedProblems`) requires:
 - `receipts`: an attested installed receipt on that pin and route that passes every covered
   case and `checks.optInDefaultOff` (the opt-in is off by default and explicit).
 
+On the Claude Agent SDK route (`claude-sdk-hook`, #1128) the route itself is the opt-in.
+ORCA's hook decides every call in process whatever `nativeToolHook` says, so the ACP route's
+evidence (without the field, a denied write lands) cannot hold there. Its receipt shows instead
+that a `driver: claude-agent-sdk` session is refused while the owner's `claude-agent-sdk` flag
+is off, that `nativeToolHook: on` is refused, and that a write ORCA's rule denies has no effect
+both without the field and with `nativeToolHook: experimental`. The field adds the runtime
+attestation: with it, a Claude Code other than the pinned image is refused.
+
 B also needs `checks.cancelledNoEffect` and `checks.freshSessionFreshDecision`. These show
 that a normally pending request that is cancelled has no independently observed effect, and
 that a fresh session needs a fresh decision rather than inheriting the cancelled request's
@@ -322,9 +330,10 @@ No check is taken on its word. Each one stands on the receipt's `lifecycle` evid
 call's effect from its `effectRef`, evidence that neither ORCA nor the agent writes. A receipt
 with the labels but not the observations qualifies nothing.
 
-**Only Claude's native hook route is enabled, and only at A.** The checker refuses a populated
-`scoped` field unless its `route:level` is in `SCOPED_ENABLED`, the way `PROMOTABLE_TIERS`
-refuses a promoted tier. Today that list is `claude-native-hook:A`. Each enabled scope must
+**Only Claude's native hook and Agent SDK routes are enabled, and only at A.** The checker
+refuses a populated `scoped` field unless its `route:level` is in `SCOPED_ENABLED`, the way
+`PROMOTABLE_TIERS` refuses a promoted tier. Today that list is `claude-native-hook:A` and
+`claude-sdk-hook:A` (B on the SDK route is #1129). Each enabled scope must
 also meet its route's eligibility requirements in the committed matrix
 (`scopedEligibilityProblems`):
 
