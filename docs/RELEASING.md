@@ -49,7 +49,7 @@ the whole cost of that safety.
 
 **Theme milestones never release.** Only a release milestone proposes a release: its title is
 a version (`0.9.1`, `0.10.0`, `0.9.0-rc.1`), or its description pins one with a
-`Release: vX.Y.Z` line. Closing any other milestone (`Docker images`, `CI and tooling`) runs
+`Release: vX.Y.Z` line of its own (the same words inside a sentence are not a pin). Closing any other milestone (`Docker images`, `CI and tooling`) runs
 **Release (prepare)**, which notes in its summary that the milestone is not a release
 milestone and stops, whatever `release:*` labels its issues carry (#1818).
 

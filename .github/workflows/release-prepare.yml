@@ -10,7 +10,7 @@
 # one. Closing a theme milestone (`Docker images`) does nothing (#1818).
 #
 # The version comes from the `release:*` labels on the milestone's issues (highest wins),
-# or from a `Release: vX.Y.Z` line in the milestone description, which overrides them —
+# or from a `Release: vX.Y.Z` line of its own in the milestone description, which overrides them —
 # that is how a release candidate or a deliberate 1.0.0 is expressed. See docs/RELEASING.md.
 #
 # Where it is cut from (docs/RELEASING.md, "Release lines"): every release of `X.Y` from its
@@ -96,8 +96,11 @@ jobs:
           title=$(jq -r '.title' <<<"$milestone")
           open=$(jq -r '.open_issues' <<<"$milestone")
           description=$(jq -r '.description // ""' <<<"$milestone")
-          pin=$(grep -oiE 'release:[[:space:]]*v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' <<<"$description" \
-            | head -1 | sed -E 's/.*:[[:space:]]*v?//' || true)
+          # A pin is a line of its own, `Release: vX.Y.Z` (surrounding whitespace allowed); the same
+          # words inside prose are not a pin.
+          pin=$(tr -d '\r' <<<"$description" \
+            | grep -iE '^[[:space:]]*release:[[:space:]]*v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?[[:space:]]*$' \
+            | head -1 | sed -E 's/^[^:]*:[[:space:]]*v?//; s/[[:space:]]+$//' || true)
 
           # Only a release milestone releases: its title is a version (`0.9.1`, `0.10.0-rc.1`,
           # the same test as tools/release-plan.js) or its description pins one. A theme

@@ -63,12 +63,26 @@ describe("Release (prepare) on a closed milestone", () => {
     }
   });
 
+  it("does not take a pin mentioned inside prose", () => {
+    for (const description of [
+      "Docker work. Not a release: v0.11.0 is planned elsewhere.",
+      "Ships with Release: v0.11.0 later",
+      "See `Release: v0.11.0`",
+    ]) {
+      const run = resolveFor({ title: "Docker images", description, open_issues: 2 }, { DRY_RUN: "false" });
+      expect(run.status, description).toBe(0);
+      expect(run.output).toContain("skip=true");
+      expect(run.calls).not.toMatch(/issues\?milestone=/);
+    }
+  });
+
   it("goes on for a version title or a pinned description", () => {
     for (const milestone of [
       { title: "0.9.1" },
       { title: " 0.10.0 " },
       { title: "0.9.0-rc.3" },
       { title: "Docker images", description: "Release: v0.11.0" },
+      { title: "Docker images", description: "Intro line.\r\n  release: 0.11.0-rc.1  \r\n\r\nMore prose." },
     ]) {
       const run = resolveFor(milestone);
       expect(run.output, milestone.title).not.toContain("skip=true");
