@@ -35,7 +35,14 @@
  * - `hook.ran` for observe deliveries is not appended to the run's log (the run is usually over by
  *   then, and its log has one writer): the journal holds every delivery and `hooks.deliveries.list`
  *   reads it. The tool gates do append `hook.ran`, durably, before their answer is applied.
- * - `hooks.test` (see `hook-trust-serve.ts`).
+ *
+ * **`hooks.test`** (#1944, protocol 2.133) is offered from here (`test`), over the same runner,
+ * containment, process slots, secrets and trust store as a delivery. Its writable roots are the
+ * widest set any delivery here checks: the active generation's configuration roots, those of every
+ * generation a run this process drives (or is admitting) was admitted under, and every open
+ * session's directories. A recorded event (`--from-run`) is read back from the run's own log by the
+ * same replay the dispatcher recovers with, with the run's context and redaction as a delivery
+ * gets them.
  */
 import { randomUUID } from "node:crypto";
 import { resolve as resolvePath } from "node:path";
@@ -90,7 +97,7 @@ import {
   type HookJournal,
   type HookTrustStore,
 } from "@orrery/store";
-import { hookSecretUseAuthority, type AuditSink, type Principal } from "@orrery/daemon";
+import { hookSecretUseAuthority, type AuditSink, type HooksTestSource, type Principal } from "@orrery/daemon";
 
 interface ServedApp {
   readonly configDir: string;
@@ -124,6 +131,8 @@ export interface ServeHookDispatch {
   readonly admissionGates: LifecycleGateRunner;
   /** The route command hooks run in here, or why they are refused. */
   readonly containment: HookContainmentChoice;
+  /** What `hooks.test` runs with here (#1944): the daemon offers the method with it. */
+  readonly test: HooksTestSource;
   /** Recover the journal, then take live events. Resolves once recovery is done. */
   start(): Promise<void>;
   /** Let what runs finish (bounded), then stop: nothing more starts, pending deliveries stay journaled. */
@@ -188,6 +197,21 @@ export class SessionRoots {
   }
 }
 
+/**
+ * The writable roots of `generations` (each generation once, however often it is named) and of the
+ * open sessions' `directories`: what a launch check refuses a hook's program inside.
+ */
+export function unionWritableRoots<G>(
+  generations: Iterable<G>,
+  rootsOf: (generation: G) => HookRefusedRoot[],
+  directories: readonly string[],
+): HookRefusedRoot[] {
+  return [
+    ...[...new Set(generations)].flatMap(rootsOf),
+    ...directories.map((path, i) => ({ source: `sessions[${i}]`, path })),
+  ];
+}
+
 const platform = process.platform === "win32" ? "win32" : "posix";
 
 /** The daemon's workspace root on this host, for an envelope's relative paths. */
@@ -225,12 +249,19 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
         ? { keplerTaskDir: generation.snapshot.workspaceInputs.keplerTaskDir }
         : {}),
     });
-  /** Every directory agents can write now: both generations' roots and every open session's. */
-  const writableRoots = async (admitted?: GenerationMaterial): Promise<HookRefusedRoot[]> => [
-    ...rootsOf(current()),
-    ...(admitted && admitted !== current() ? rootsOf(admitted) : []),
-    ...sessions.directories().map((path, i) => ({ source: `sessions[${i}]`, path })),
-  ];
+  /**
+   * Every directory agents can write now: both generations' roots and every open session's. With
+   * `everyRun`, the roots of every generation a live or admitting run was admitted under as well,
+   * for a test, which is outside any run (#1944).
+   */
+  const writableRoots = async (admitted?: GenerationMaterial, everyRun = false): Promise<HookRefusedRoot[]> => {
+    const generations = [
+      current(),
+      ...(admitted ? [admitted] : []),
+      ...(everyRun ? orchestrator.hookGenerations() : []),
+    ];
+    return unionWritableRoots(generations, rootsOf, sessions.directories());
+  };
 
   // The owner's secrets only, decided and audited at each use; read on the daemon's own host.
   const localHostId = () => current().snapshot.config.hosts.find((host) => host.type === "local")?.id ?? "local";
@@ -419,6 +450,32 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
     });
   };
 
+  // ---- hooks.test (#1944) ----
+  const stopping = new AbortController();
+  const test: HooksTestSource = {
+    slots,
+    daemon,
+    secrets,
+    runner,
+    containment: () => containment,
+    workspaceRoot,
+    roots: () => writableRoots(undefined, true),
+    recorded: async (runId, seq, index) => {
+      const found = (await bus.replay({ source: "run", key: runId })).find(
+        (delivery) => delivery.cursor.seq === seq && delivery.cursor.index === index,
+      );
+      if (!found) return undefined;
+      const { stepRunId } = ids(found.event);
+      const scope = await scopes.run(runId);
+      if (!scope) return undefined;
+      // The step the event names, whichever hook is tested: a context that cannot be read is no event.
+      const step = stepRunId === undefined ? undefined : await scopes.step(runId, stepRunId);
+      if (stepRunId !== undefined && !step) return undefined;
+      return { event: found.event, run: envelopeRun({ scope, ...(step ? { step } : {}) }) };
+    },
+    signal: stopping.signal,
+  };
+
   let subscription: { close(): void } | undefined;
   let started: Promise<void> | undefined;
   logger.info("hooks: live dispatch and gates are on (incubating)", {
@@ -427,6 +484,7 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
   return {
     admissionGates: hookGates,
     containment,
+    test,
     start() {
       // Recovery first: live deliveries wait on it inside the dispatcher, so lanes keep log order.
       started ??= (() => {
@@ -449,6 +507,7 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
         }),
       ]);
       if (timer) clearTimeout(timer);
+      stopping.abort();
       subscription?.close();
       await dispatcher.close();
     },

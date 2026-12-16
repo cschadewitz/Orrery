@@ -2189,6 +2189,22 @@ export class Orchestrator {
     };
   }
 
+  /**
+   * Hooks (#1944): the generation of every run this process drives now and of every launch whose
+   * `run.admit` gate is being asked, each once. A run with no recorded generation adds none. With the
+   * active generation's, these are every generation whose configuration an agent of this process can
+   * be working under now, so their writable roots cover every run's (`hooks.test` asks them).
+   */
+  hookGenerations(): GenerationMaterial[] {
+    const out = new Set<GenerationMaterial>();
+    for (const admitting of this.admitting.values()) if (admitting.generation) out.add(admitting.generation);
+    for (const rc of this.live.values()) {
+      const generation = this.contextGenerations.get(rc);
+      if (generation) out.add(generation);
+    }
+    return [...out];
+  }
+
   async definitionFor(workflowId: string, version: string, stored = true): Promise<WorkflowDefinition> {
     const rootId = workflowId.split(INLINE_SEP)[0]!;
     const live = this.workflows.has(rootId) ? this.workflows.get(rootId) : undefined;
