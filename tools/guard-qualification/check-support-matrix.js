@@ -96,10 +96,11 @@ export const SCOPED_LEVELS = ["A", "B"];
  *
  * Claude's native hook route is enabled at A only. B stays off: the route lists recovery checks
  * (the hook timing out, the hook failing to start) as unverified, and a required recovery check
- * that is missing leaves B off (#1026). Enabling a scope awards nothing by itself: a row holds a
- * claim only with an attested installed receipt on the exact build it pins.
+ * that is missing leaves B off (#1026). The Claude Agent SDK route is enabled at A only too
+ * (#1128); B is #1129's. Enabling a scope awards nothing by itself: a row holds a claim only with
+ * an attested installed receipt on the exact build it pins.
  */
-export const SCOPED_ENABLED = ["claude-native-hook:A"];
+export const SCOPED_ENABLED = ["claude-native-hook:A", "claude-sdk-hook:A"];
 export const SCOPED_DISABLED =
   "scoped claims are disabled until a reviewed change enables this route and level (#1026)";
 /** Installed checks every scoped claim needs: the opt-in is off by default and explicit. */
@@ -1079,7 +1080,11 @@ const LIFECYCLE_EVIDENCE = {
  *
  * - `optInDefaultOff`: with the field left out, a write Orrery's rule denies took effect (no hook
  *   was installed); `on` was refused; with `experimental`, the same kind of write was denied and
- *   had no effect.
+ *   had no effect. On the Claude Agent SDK route (`driver: claude-agent-sdk`, #1128) the route
+ *   itself is the opt-in and its hook decides every call in process: with the owner's
+ *   `claude-agent-sdk` flag off the session was refused; `on` was refused; and the denied write
+ *   had no effect both without the field and with `experimental` (which adds the runtime
+ *   attestation the claim's settings name).
  * - `cancelledNoEffect`: every cancelled call was asked about in one session, never answered,
  *   and had no effect; its evidence taken again after a wait (`afterWait`, the same target)
  *   shows none either.
@@ -1111,13 +1116,18 @@ export function lifecycleEvidenceProblems(receipt, checks = Object.keys(LIFECYCL
       problems.push(`lifecycle.${name}: an ask is not bound to its own call and session`);
   if (checks.includes("optInDefaultOff")) {
     const o = life.optIn ?? {};
-    if (list(o.default).length === 0 || list(o.default).some((r) => effect(r) !== "observed"))
+    const deniedWithoutEffect = (rs) =>
+      list(rs).length > 0 && list(rs).every((r) => r.outcome === "deny" && effect(r) === "none");
+    if (driverOf(receipt) === "claude-agent-sdk") {
+      // The SDK route is the opt-in: its hook decides every call in process, whatever the field.
+      if (o.default?.result !== "refused" || o.default?.feature !== "claude-agent-sdk")
+        problems.push("lifecycle.optIn: with the claude-agent-sdk flag off, the session was not refused");
+      if (!deniedWithoutEffect(o.withoutField))
+        problems.push("lifecycle.optIn: without the field, the denied write was not denied without effect");
+    } else if (list(o.default).length === 0 || list(o.default).some((r) => effect(r) !== "observed"))
       problems.push("lifecycle.optIn: without the field, the denied write did not take effect (a hook was in force)");
     if (o.on !== "refused") problems.push("lifecycle.optIn: nativeToolHook: on was not refused");
-    if (
-      list(o.experimental).length === 0 ||
-      list(o.experimental).some((r) => r.outcome !== "deny" || effect(r) !== "none")
-    )
+    if (!deniedWithoutEffect(o.experimental))
       problems.push("lifecycle.optIn: with experimental, the write was not denied without effect");
   }
   const cancelled = list(life.cancelled);
