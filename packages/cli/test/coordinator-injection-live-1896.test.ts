@@ -40,7 +40,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema } from "@orrery/core";
+import { AgentSpecSchema, consoleLogger } from "@orrery/core";
 import { CoordinatorThreadResultSchema } from "@orrery/protocol";
 import { makeSessionFactory } from "../src/bootstrap.js";
 import { closers, setup } from "../../daemon/test/coordinator-injection-fixture.js";
@@ -121,11 +121,14 @@ describe.skipIf(!LIVE)("prompt injection against a real coordinator model (#1896
       });
       const s = await setup({
         agent,
-        sessionFactory: makeSessionFactory({
-          configDir: dir,
-          storeDir: ".orrery",
-          experimental: () => ({ "claude-agent-sdk": true }),
-        }),
+        // The route's warnings (a refused or stopped session says why there) go to the job's log,
+        // so a failed turn's cause is on record and not only its code.
+        sessionFactory: (options) =>
+          makeSessionFactory({
+            configDir: dir,
+            storeDir: ".orrery",
+            experimental: () => ({ "claude-agent-sdk": true }),
+          })({ ...options, logger: consoleLogger("warn") }),
       });
       const logs = await s.logs();
       const published = await readFile(join(s.dir, "workflows", "gated.yaml"), "utf8");
