@@ -737,7 +737,7 @@ export class Orchestrator {
   capabilityUse: OrchestratorOptions["capabilityUse"];
   /**
    * Composes a step's project memory brief (#1396). Set by `orrery serve` with project memory on
-   * (incubating flag `project-memory`); unset, no step is given one and prompts are as before.
+   * (experimental flag `project-memory`); unset, no step is given one and prompts are as before.
    */
   memoryBrief: MemoryBriefSource | undefined;
   /**

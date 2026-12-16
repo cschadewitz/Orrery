@@ -410,7 +410,7 @@ Recorded in [docs/adr/](adr/):
 | 0009 | "Allow always" writes to a workspace sidecar under the configured rules and over the defaults |
 | 0010 | Versioned tool execution guard ports |
 | 0011 | SQLite for durable metadata; graph and key-value stores deferred |
-| 0012 | Project memory: scoped entries on a journal, read through one owner and place filter (incubating, `project-memory`) |
+| 0012 | Project memory: scoped entries on a journal, read through one owner and place filter (experimental, `project-memory`) |
 | 0013 | Peer mailboxes: participants, a per-scope journal and one service (incubating, `peer-collaboration`) |
 | 0014 | Coordinator agent: a daemon service hosting a tool-only session behind an approval gate (incubating, `coordinator`) |
 | 0015 | Daemon dashboard: a read-only web page each daemon serves from its own HTTP server, never on a public address (proposed; incubating, `daemon-dashboard`) |

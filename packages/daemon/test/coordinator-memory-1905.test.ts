@@ -36,7 +36,10 @@ const SHARED_NOTE = "Run the integration suite with pnpm test:integration before
 const PRIVATE_NOTE = "Casey prefers short commit subjects.";
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator,project-memory"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_INCUBATING", "coordinator");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
+});
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -302,9 +305,10 @@ describe("coordinator project memory: the brief", () => {
   });
 
   it("with the project-memory flag off the daemon builds no coordinator memory, whatever it is given", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "coordinator,project-memory");
-    const s = await setup();
     vi.stubEnv("ORRERY_INCUBATING", "coordinator");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
+    const s = await setup();
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const threadId = await s.openThread();
     await s.turn(threadId);
     expect(s.records[0]!.prompts[0]).not.toContain(SHARED_NOTE);

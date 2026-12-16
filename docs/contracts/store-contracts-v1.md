@@ -112,7 +112,7 @@ backend makes no durability promise (`durable: false`).
 - **Retention:** snapshots are never removed; a run resumes on the definition it started with.
 - **Errors:** a missing pair is `undefined`; an unreadable snapshot is `WORKFLOW_INVALID`.
 
-### 8. Memory journal (`MemoryJournal`, incubating flag `project-memory`)
+### 8. Memory journal (`MemoryJournal`, experimental flag `project-memory`)
 
 - **Identity:** `(journalId, seq)`; `id` is a unique `mev_` id. A journal id is a workspace
   identity or another opaque id with one portable spelling: lower‑case letters, digits, `_` and

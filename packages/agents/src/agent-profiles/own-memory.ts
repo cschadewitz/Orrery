@@ -1,5 +1,5 @@
 /**
- * Each agent's own memory under project memory (#1399, incubating flag `project-memory`): which
+ * Each agent's own memory under project memory (#1399, experimental flag `project-memory`): which
  * agents have a switch for the memory they keep for themselves between sessions, how Orrery sets
  * it, and on which versions that was observed. The session factory (`packages/cli`'s
  * `makeSessionFactory`) applies it when the flag is on, and only then; the engine records

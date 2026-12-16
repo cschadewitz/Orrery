@@ -50,7 +50,7 @@ subscription or API key (one subscription per person); Orrery never signs you in
 
 ## Each agent's own memory under project memory (#1399)
 
-With project memory on (incubating flag `project-memory`, #1387), Orrery is the source of
+With project memory on (experimental flag `project-memory`, #1387), Orrery is the source of
 truth for what is remembered across requests, so it switches off the memory an agent product
 keeps for itself between sessions, wherever it knows the agent's switch. An agent's
 `ownMemory: on` switches it on instead, for running both side by side. With the flag off,

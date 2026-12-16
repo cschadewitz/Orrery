@@ -1,5 +1,5 @@
 /**
- * Project memory over the daemon (#1397, protocol 2.15; incubating flag `project-memory`, ADR 0012).
+ * Project memory over the daemon (#1397, protocol 2.15; experimental flag `project-memory`, ADR 0012).
  *
  * A person tells Orrery to remember something, sees what it holds and removes it. Every method is
  * answered by the daemon's one memory writer (the engine's `MemoryService`), which decides who

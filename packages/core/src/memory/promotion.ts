@@ -1,5 +1,5 @@
 /**
- * The promotion ladder's moves (#1404, incubating flag `project-memory`; ADR 0012): rules, not
+ * The promotion ladder's moves (#1404, experimental flag `project-memory`; ADR 0012): rules, not
  * judgment, so every move can be audited. Pure and deterministic: the service applies what
  * `planPromotion` returns after each consolidation, each move journaled with its reason and the
  * counts that triggered it.
