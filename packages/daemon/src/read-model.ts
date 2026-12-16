@@ -27,30 +27,36 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 const sha256Hex = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
-/** A verified actor as a run view shows it: the principal, and the coordinator route when there was one. */
-const actorView = (actor: {
-  principalId: string;
-  via?: { coordinator: string; action: string; mandate?: string | undefined } | undefined;
-}) => ({
+/**
+ * A verified actor as a run view shows it: the principal, and the route when there was one: the
+ * coordinator's thread and action (2.85), or the hook and delivery of an `orrery` hook's call
+ * (2.135, #1943).
+ */
+const actorView = (actor: { principalId: string; via?: ActorVia | undefined }) => ({
   principalId: actor.principalId,
-  ...(actor.via
-    ? {
-        via: {
-          coordinator: actor.via.coordinator,
-          action: actor.via.action,
-          // 2.88 (#1894): the mandate that decided the action, when one did rather than a card.
-          ...(actor.via.mandate !== undefined ? { mandate: actor.via.mandate } : {}),
-        },
-      }
-    : {}),
+  ...(isHookVia(actor.via)
+    ? { via: { hook: actor.via.hook, delivery: actor.via.delivery } }
+    : isCoordinatorVia(actor.via)
+      ? {
+          via: {
+            coordinator: actor.via.coordinator,
+            action: actor.via.action,
+            // 2.88 (#1894): the mandate that decided the action, when one did rather than a card.
+            ...(actor.via.mandate !== undefined ? { mandate: actor.via.mandate } : {}),
+          },
+        }
+      : {}),
 });
 import {
+  isCoordinatorVia,
+  isHookVia,
   OrreryError,
   RUN_SUMMARY_EVENT_TYPES,
   reduceRun,
   validateRevisionCapability,
   reduceRunSummary,
   runSummary,
+  type ActorVia,
   type Artifact,
   type Clock,
   type ErrorInfo,

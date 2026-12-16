@@ -97,7 +97,7 @@ const SYMBOLS = chars(
   0x2630, // ☰ surface runs · object kind run
   0x2b21, // ⬡ surface plan · object kind work item
   0x2442, // ⑂ surface workflows
-  0x25c9, // ◉ surface agents
+  0x25c9, // ◉ surface agents · peer presence listening
   0x274b, // ❋ surface config
   0x2750, // ❐ surface machines (#882): one screen in front of others
   0x25f0, // ◰ surface views · object kind view (#1971): a frame with one tile set in it
@@ -107,6 +107,8 @@ const SYMBOLS = chars(
   0x275d, // ❝ object kind request
   0x25eb, // ◫ object kind step — not ▭ U+25AD, which reads as a dash at mono-id size
   0x2726, // ✦ object kind event
+  0x25ce, // ◎ object kind peer participant (#377)
+  0x2709, // ✉ object kind peer message (#377)
 );
 
 /** Not in Noto Sans Symbols 2; Noto Sans Math carries them. */

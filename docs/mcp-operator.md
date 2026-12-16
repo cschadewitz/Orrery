@@ -94,7 +94,7 @@ identity. Remote HTTP errors do not include credential or backend diagnostic tex
 
 The reference client uses `StreamableHTTPClientTransport` from
 `@modelcontextprotocol/client` 2.4.0 with `requestInit.headers.Authorization`. The server SDK
-is pinned to 2.4.0; this follows the [official SDK serving API](https://ts.sdk.modelcontextprotocol.io/v2/).
+is pinned to 2.5.0; this follows the [official SDK serving API](https://ts.sdk.modelcontextprotocol.io/v2/).
 The server and HTTP handler are constructed afresh for each request, because the SDK (since
 2.3.0) refuses to reconnect an active server or reuse a stateless transport. Repeated requests
 and concurrent clients retain their own bearer-bound backend; no shared session holds authority.
@@ -115,9 +115,11 @@ name, description, operation and three more fields: `effect` (`read`, `message`,
 coordinator calls the tool: `auto` (never asked; every read), `ask` (asked unless a mandate
 covers it) or `ask-always` (asked on every call; no mandate covers it). Answering an input
 (`respond_to_approval`, and `continue_run`, which can carry an answer) and revising one
-(`revise_input`) are `ask-always`; the other writes are `ask`. Nothing enforces `approval` yet.
-`audience` is `all`, `coordinator` or `agent-peer`; the last two are reserved, and the adapter
-lists and calls only `all` tools. Dispatch, authority checks and result bounds stay in
+(`revise_input`) are `ask-always`, and so is `publish_workflow_draft`; the other writes are `ask`.
+Only the coordinator's action gate acts on `approval` ([COORDINATOR.md](COORDINATOR.md#the-action-gate));
+this adapter does not, because an outside client's writes run as its own credential.
+`audience` is `all`, `coordinator` or `agent-peer` (reserved). The adapter lists and calls only
+`all` tools; the table under [Coordinator tools](#coordinator-tools) says which tools are which. Dispatch, authority checks and result bounds stay in
 [`server.ts`](../packages/integrations/src/mcp/server.ts).
 
 MCP `tools/list` publishes those JSON schemas, descriptions and read/write annotations. The
@@ -270,7 +272,8 @@ it reads to the credential: the agents collection needs `agents.read`, the plan 
 `plan.read`, `get_workflow_draft` `config.read`. A credential whose scope names its plans (#366)
 reads the plan collections for those plans only, as the plan methods do: `plans` lists only
 them, and any other plan, by id or key, is the not-found a missing plan gets. `list_daemons`
-reports this daemon alone, id `here`, for now; linked daemons join it with #1898.
+over MCP reports this daemon alone, id `here`. The coordinator's own `list_daemons` also lists its
+linked daemons (#1898); the MCP tool is unchanged.
 
 ² Protocol 2.86 (#1887), behind the incubating `coordinator` flag and absent on `--read-only`,
 like the run methods under them. `get_agent_session` is a read (`runs.read`): a running step's live
@@ -289,14 +292,52 @@ changed before dispatch (say, during the session read) is refused with a plain a
 is sent; one that changed after dispatch withholds the result with the auth error and
 `details: { dispatched: true, outcome: "unknown" }`, since the control may have taken effect.
 `message_agent` marks `text` as `verbatim`, what an approval card shows exactly and the
-coordinator's thread journal keeps. The coordinator's gateway does not offer the two writes until
-the action gate (#1885) decides them.
+coordinator's thread journal keeps. Through the coordinator the two writes are actions a person
+approves (#1885); over MCP they run as the caller's credential.
 
 The registry's workflow draft tools (`create_workflow_draft`, `open_workflow_draft`,
 `edit_workflow_draft`, `review_workflow_draft`, `dry_run_workflow_draft`,
 `discard_workflow_draft`, #1891) and `publish_workflow_draft` (#1892, `ask-always`) have the
 `coordinator` audience: their approvals are the coordinator gateway's (docs/daemon-security.md), so
 this adapter never publishes them.
+
+### Coordinator tools
+
+The coordinator ([COORDINATOR.md](COORDINATOR.md), incubating flag `coordinator`) reads the same
+registry. Its gateway, not this adapter, decides each tool: reads run as the thread's owner, narrowed
+to runs, artifacts, workflows, plans and agents (five reads add exactly one more of the owner's
+grants, for that read alone; see [COORDINATOR.md](COORDINATOR.md#tools)); every other tool is an
+action a person approves.
+Mandates, watches and notifications stay coordinator-only. The `audience` column is the registry's;
+the last column is whether an outside MCP client gets the tool, under its own credential.
+
+| Tool | Effect | Approval (coordinator) | Audience | Over MCP |
+| --- | --- | --- | --- | --- |
+| `discover_orrery`, `list_runs`, `list_steps`, `list_children`, `get_events`, `list_approvals`, `list_artifacts`, `get_artifact`, `list_workflows`, `get_workflow_graph`, `list_requests`, `list_work_items`, `get_run_provenance`, `get_continuation` | read | auto | `all` | yes |
+| `list_daemons`, `list_agents`, `get_plan`, `get_schedule`, `get_dry_run_report`, `get_agent_session` | read | auto | `all` | yes, with the flag on in the adapter's process (`list_daemons`: this daemon only) |
+| `get_configuration_status`, `list_launch_choices` | read | auto, only while the owner holds `config.read`; run narrowed to the reads plus `config.read`, on this daemon only | `all` | yes |
+| `preflight_launch`, `get_admission` | read | auto, only while the owner holds `runs.start`; run narrowed to the reads plus `runs.start`, on this daemon only | `all` | yes |
+| `get_workflow_draft` | read | auto, only beside the draft tools and only for the draft an approval in the thread covers (`config.read`) | `all` | yes, with the flag on |
+| `get_daemon_resources` | read | never offered: host telemetry (host identity, processor, memory, storage) is outside the coordinator's reads | `all` | yes |
+| `message_agent`, `set_session_control` | message | ask | `all` | yes, with the flag on |
+| `submit_request`, `start_workflow`, `reconcile_admission`, `reconcile_continuation` | run | ask | `all` | yes |
+| `cancel_run` | mutate | ask | `all` | yes |
+| `continue_run` | run | ask-always | `all` | yes |
+| `respond_to_approval`, `revise_input` | mutate | ask-always; never a permission ask, never "always" | `all` | yes |
+| `resume_run` | run | ask | `coordinator` | no |
+| `create_workflow_draft`, `open_workflow_draft` | mutate | ask, once per draft | `coordinator` | no |
+| `edit_workflow_draft`, `review_workflow_draft`, `dry_run_workflow_draft` | mutate | covered by the draft's approval | `coordinator` | no |
+| `discard_workflow_draft` | mutate | ask | `coordinator` | no |
+| `publish_workflow_draft` | mutate | ask-always | `coordinator` | no |
+| `join_peer_collaboration`, `send_peer_message` | mutate, message | ask | `coordinator` | no |
+| `read_peer_inbox`, `ack_peer_messages` | read | auto | `coordinator` | no |
+| `request_mandate` | gateway's own | always a card | not in the registry | no |
+| `watch_run`, `notify_user` | gateway's own | runs freely, within their limits | not in the registry | no |
+| `memory_search`, `memory_propose` | gateway's own (project memory) | search runs freely; a proposal waits in the memory review | not in the registry | no |
+
+`coordinator.tools.list` and `coordinator.tools.call` are daemon methods, not MCP tools: the
+coordinator's session reaches its gateway in process, and `coordinator.tools.call` refuses every
+caller until the shared stdio tool host's session token exists (#1855).
 
 Current `orrery serve` registers the five read/preflight operations when their sources are
 available and conditionally registers all ten mutation/receipt aliases when their production

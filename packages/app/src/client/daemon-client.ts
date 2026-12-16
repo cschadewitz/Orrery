@@ -58,6 +58,32 @@ import {
   type UiViewsRenameParams,
 } from "@orrery/protocol";
 import {
+  HOOKS_DELIVERIES_RETRY_METHOD,
+  HOOKS_LIST_METHOD,
+  HOOKS_REVOKE_METHOD,
+  HOOKS_TRUST_METHOD,
+  HooksDeliveriesRetryResultSchema,
+  HooksListResultSchema,
+  HooksRevokeResultSchema,
+  HooksTrustResultSchema,
+  type HooksDeliveriesRetryParams,
+  type HooksListParams,
+  type HooksRevokeParams,
+  type HooksTrustParams,
+  PEERS_MESSAGES_CANCEL_METHOD,
+  PEERS_MESSAGES_GET_METHOD,
+  PEERS_MESSAGES_LIST_METHOD,
+  PEERS_PARTICIPANTS_LIST_METHOD,
+  PeersMessagesCancelResultSchema,
+  PeersMessagesGetResultSchema,
+  PeersMessagesListResultSchema,
+  PeersParticipantsListResultSchema,
+  type PeersMessagesCancelParams,
+  type PeersMessagesGetParams,
+  type PeersMessagesListParams,
+  type PeersParticipantsListParams,
+} from "@orrery/protocol";
+import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_DIGEST_METHOD,
   MEMORY_REJECT_METHOD,
@@ -77,9 +103,34 @@ import {
 } from "@orrery/protocol";
 import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orrery/protocol";
 import {
+  DASHBOARD_SESSIONS_LIST_METHOD,
+  DASHBOARD_SESSIONS_REVOKE_METHOD,
+  DASHBOARD_SIGNIN_APPROVE_METHOD,
+  DASHBOARD_SIGNIN_DENY_METHOD,
+  DASHBOARD_SIGNIN_PENDING_METHOD,
+  DASHBOARD_STATUS_METHOD,
+  DashboardSessionsListResultSchema,
+  DashboardSessionsRevokeResultSchema,
+  DashboardSignInApproveResultSchema,
+  DashboardSignInDenyResultSchema,
+  DashboardSignInPendingResultSchema,
+  DashboardStatusResultSchema,
+  type DashboardSessionsListResult,
+  type DashboardSessionsRevokeParams,
+  type DashboardSessionsRevokeResult,
+  type DashboardSignInApproveParams,
+  type DashboardSignInApproveResult,
+  type DashboardSignInDenyParams,
+  type DashboardSignInDenyResult,
+  type DashboardSignInPendingResult,
+  type DashboardStatusResult,
+} from "@orrery/protocol";
+import {
   COORDINATOR_ACTIONS_DECIDE_METHOD,
   COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_DAEMONS_LIST_METHOD,
   COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_WATCHES_CANCEL_METHOD,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_THREADS_CLOSE_METHOD,
   COORDINATOR_THREADS_GET_METHOD,
@@ -87,13 +138,16 @@ import {
   COORDINATOR_THREADS_OPEN_METHOD,
   CoordinatorActionsDecideResultSchema,
   CoordinatorActionsListResultSchema,
+  CoordinatorDaemonsListResultSchema,
   CoordinatorCancelTurnResultSchema,
+  CoordinatorWatchesCancelResultSchema,
   CoordinatorSendResultSchema,
   CoordinatorThreadResultSchema,
   CoordinatorThreadsListResultSchema,
   type CoordinatorActionsDecideParams,
   type CoordinatorActionsListParams,
   type CoordinatorCancelTurnParams,
+  type CoordinatorWatchesCancelParams,
   type CoordinatorSendParams,
   type CoordinatorThreadsCloseParams,
   type CoordinatorThreadsGetParams,
@@ -311,7 +365,15 @@ import {
   CredentialTransportUnavailable,
   type DaemonTokenSource,
 } from "./auth.js";
-import { DaemonSubscription, type DaemonSubscriptionOptions, type SocketFactory } from "./subscription.js";
+import {
+  DaemonSubscription,
+  socketProtocols,
+  webSocketFactory,
+  type DaemonSubscriptionOptions,
+  type SocketFactory,
+  type SocketHandle,
+  type SocketHandlers,
+} from "./subscription.js";
 import { observeOwnedDiagnostic, type OwnedDiagnosticObserver } from "../main/diagnostics/source-producers.js";
 
 /** Where `orrery serve` listens unless told otherwise; 6722 spells Orrery on a phone keypad. */
@@ -553,6 +615,13 @@ export class DaemonClient {
     return this.call(COORDINATOR_CANCEL_TURN_METHOD, params, CoordinatorCancelTurnResultSchema);
   }
   /**
+   * The owner's cancel of one of their thread's watches (#1895, protocol 2.91): only while
+   * `hello.methods` lists it. A person's call; the coordinator has no tool that makes it.
+   */
+  coordinatorWatchesCancel(params: CoordinatorWatchesCancelParams) {
+    return this.call(COORDINATOR_WATCHES_CANCEL_METHOD, params, CoordinatorWatchesCancelResultSchema);
+  }
+  /**
    * The coordinator's action gate (#1886 over protocol 2.85, #1885): the caller's actions with
    * their exact arguments, and a person's decision on one, bound to the digest they read.
    */
@@ -561,6 +630,13 @@ export class DaemonClient {
   }
   coordinatorActionsDecide(params: CoordinatorActionsDecideParams) {
     return this.call(COORDINATOR_ACTIONS_DECIDE_METHOD, params, CoordinatorActionsDecideResultSchema);
+  }
+  /**
+   * The daemons the caller's coordinator can reach (#1898, protocol 2.89; shown by #1901): only while
+   * `hello.methods` lists it. A read: each row is the daemon's own check of the link, for this caller.
+   */
+  coordinatorDaemonsList() {
+    return this.call(COORDINATOR_DAEMONS_LIST_METHOD, {}, CoordinatorDaemonsListResultSchema);
   }
   /** Project memory's digest and answers (#1403): only while `hello.methods` lists them. */
   memoryDigest(params: MemoryDigestParams = {}) {
@@ -592,6 +668,20 @@ export class DaemonClient {
     return this.call(UI_DATA_QUERY_METHOD, params, UiDataQueryResultSchema);
   }
 
+  /** Peer collaboration's reads (#377, incubating): only while `hello.methods` lists them. */
+  peersParticipants(params: PeersParticipantsListParams) {
+    return this.call(PEERS_PARTICIPANTS_LIST_METHOD, params, PeersParticipantsListResultSchema);
+  }
+  peersMessages(params: PeersMessagesListParams) {
+    return this.call(PEERS_MESSAGES_LIST_METHOD, params, PeersMessagesListResultSchema);
+  }
+  peersMessage(params: PeersMessagesGetParams) {
+    return this.call(PEERS_MESSAGES_GET_METHOD, params, PeersMessagesGetResultSchema);
+  }
+  /** `peers.messages.cancel` (2.101): an operator's cancel of the deliveries not yet received. */
+  peersCancel(params: PeersMessagesCancelParams) {
+    return this.call(PEERS_MESSAGES_CANCEL_METHOD, params, PeersMessagesCancelResultSchema);
+  }
   /** Feedback triggers (#1852): only while `hello.methods` lists them. */
   triggersList(params: TriggersListParams = {}) {
     return this.call(TRIGGERS_LIST_METHOD, params, TriggersListResultSchema);
@@ -601,6 +691,23 @@ export class DaemonClient {
   }
   triggersSetEnabled(params: TriggersSetEnabledParams) {
     return this.call(TRIGGERS_SET_ENABLED_METHOD, params, TriggersSetEnabledResultSchema);
+  }
+  /**
+   * Hooks (#1946, incubating flag `hooks`, protocol 2.130-2.134): the list, and the owner's acts.
+   * Only while `hello.methods` lists them; a view carries ids, codes and digests, never a
+   * program, its arguments, environment, an address or anything a hook wrote.
+   */
+  hooksList(params: HooksListParams = {}) {
+    return this.call(HOOKS_LIST_METHOD, params, HooksListResultSchema);
+  }
+  hooksTrust(params: HooksTrustParams) {
+    return this.call(HOOKS_TRUST_METHOD, params, HooksTrustResultSchema);
+  }
+  hooksRevoke(params: HooksRevokeParams) {
+    return this.call(HOOKS_REVOKE_METHOD, params, HooksRevokeResultSchema);
+  }
+  hooksRetryDelivery(params: HooksDeliveriesRetryParams) {
+    return this.call(HOOKS_DELIVERIES_RETRY_METHOD, params, HooksDeliveriesRetryResultSchema);
   }
 
   /**
@@ -931,6 +1038,36 @@ export class DaemonClient {
     return this.call(JUDGE_STATUS_METHOD, {}, JudgeStatusResultSchema);
   }
 
+  /**
+   * The daemon dashboard's owner reads and acts (#2017, #2018; incubating flag `daemon-dashboard`),
+   * each offered by the renderer only while `hello.methods` lists it: whether the dashboard is
+   * served and where, its open browser sessions and their revocation, and the browsers waiting for
+   * approve-in-app sign-in with approval and denial. No answer carries a token.
+   */
+  dashboardStatus(): Promise<DashboardStatusResult> {
+    return this.call(DASHBOARD_STATUS_METHOD, {}, DashboardStatusResultSchema);
+  }
+
+  dashboardSessionsList(): Promise<DashboardSessionsListResult> {
+    return this.call(DASHBOARD_SESSIONS_LIST_METHOD, {}, DashboardSessionsListResultSchema);
+  }
+
+  dashboardSessionsRevoke(params: DashboardSessionsRevokeParams): Promise<DashboardSessionsRevokeResult> {
+    return this.call(DASHBOARD_SESSIONS_REVOKE_METHOD, params, DashboardSessionsRevokeResultSchema);
+  }
+
+  dashboardSignInPending(): Promise<DashboardSignInPendingResult> {
+    return this.call(DASHBOARD_SIGNIN_PENDING_METHOD, {}, DashboardSignInPendingResultSchema);
+  }
+
+  dashboardSignInApprove(params: DashboardSignInApproveParams): Promise<DashboardSignInApproveResult> {
+    return this.call(DASHBOARD_SIGNIN_APPROVE_METHOD, params, DashboardSignInApproveResultSchema);
+  }
+
+  dashboardSignInDeny(params: DashboardSignInDenyParams): Promise<DashboardSignInDenyResult> {
+    return this.call(DASHBOARD_SIGNIN_DENY_METHOD, params, DashboardSignInDenyResultSchema);
+  }
+
   /** The workspace's delegation remotes and what each enrollment record says (protocol 2.13, #1206). */
   remotesList(): Promise<RemotesListResult> {
     return this.call(REMOTES_LIST_METHOD, {}, RemotesListResultSchema);
@@ -999,6 +1136,24 @@ export class DaemonClient {
   /** Whether presets' or configured agents' commands resolve on the daemon's machine (#1370); nothing runs. */
   agentsDetect(params: AgentsDetectParams = {}): Promise<AgentsDetectResult> {
     return this.call(AGENTS_DETECT_METHOD, params, AgentsDetectResultSchema);
+  }
+
+  /**
+   * A connection of its own to this daemon's socket (#1903, the coordinator relay), carrying this
+   * client's credential exactly as the push stream does, over the same transport. Nothing is sent on
+   * it: the caller speaks for itself and closes it. Throws, with nothing opened, when the credential
+   * may not go to this destination.
+   */
+  openSocket(handlers: SocketHandlers): SocketHandle {
+    const token = this.options.auth?.read();
+    if (this.options.requireAuthentication && !token)
+      throw new DaemonClientError({ code: "AUTH_REQUIRED", message: "Remote daemon requires an explicit credential" });
+    assertCredentialDestination(this.socketUrl, token);
+    return (this.options.socket ?? webSocketFactory)(
+      this.socketUrl,
+      handlers,
+      token ? socketProtocols(token) : undefined,
+    );
   }
 
   /**

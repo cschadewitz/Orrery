@@ -114,8 +114,8 @@ const QUOTA_NOTES: Readonly<Record<keyof typeof UI_VIEW_QUOTAS, string>> = {
 // ---------------------------------------------------------------- markdown
 
 const code = (text: string): string => `\`${text}\``;
-/** A table cell: one line, with the one character a cell cannot hold escaped. */
-const cell = (text: string): string => text.replace(/\s+/gu, " ").trim().replace(/\|/gu, "\\|");
+/** A table cell: one line, with the pipe a cell cannot hold escaped (and the backslash that escapes). */
+const cell = (text: string): string => text.replace(/\s+/gu, " ").trim().replace(/[\\|]/gu, "\\$&");
 
 function table(head: readonly string[], rows: readonly (readonly string[])[]): string {
   return [

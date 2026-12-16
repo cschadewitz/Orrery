@@ -164,6 +164,14 @@ async function setup() {
     await Promise.allSettled([...tasks]);
     await daemon.close();
   });
+  const callAs = async (token: string, method: string, params: unknown = {}): Promise<ResponseMessage> => {
+    const response = await fetch(`${daemon.url}/rpc`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ kind: "request", id: randomUUID(), method, params }),
+    });
+    return response.json() as Promise<ResponseMessage>;
+  };
   const call = async (method: string, params: unknown = {}): Promise<ResponseMessage> => {
     const response = await fetch(`${daemon.url}/rpc`, {
       method: "POST",
@@ -219,6 +227,8 @@ async function setup() {
   };
   return {
     call,
+    callAs,
+    credentials,
     value,
     target,
     command,
@@ -240,7 +250,7 @@ describe("the coordinator's run tools (#1893)", () => {
     const hello = HelloResultSchema.parse(
       s.value(await s.call("hello", { client: "test", protocol: PROTOCOL_VERSION })),
     );
-    expect(hello.protocol).toEqual({ major: 2, minor: 145 });
+    expect(hello.protocol).toEqual({ major: 2, minor: 160 });
     expect(hello.admitFields).toContain("coordinator");
     const tools = s.value(await s.call("coordinator.tools.list", { threadId: s.threadId })).tools as {
       name: string;
@@ -568,5 +578,151 @@ describe("the admit field's checks (#1893)", () => {
       code: "lapsed",
     });
     expect(made).toHaveLength(3);
+  });
+});
+
+describe("the coordinator's launch reads, as the person (#1875)", () => {
+  const SCOPED = ["preflight_launch", "get_admission", "list_launch_choices"];
+  const ALL = { workflows: "*", runs: "all" } as const;
+  const toolNames = async (s: Awaited<ReturnType<typeof setup>>, token: string) => {
+    const opened = s.value(await s.callAs(token, "coordinator.threads.open")) as { thread: { id: string } };
+    const listed = s.value(await s.callAs(token, "coordinator.tools.list", { threadId: opened.thread.id }));
+    return (listed.tools as { name: string; effect: string }[]).map((t) => t.name);
+  };
+  /** What the scripted agent was answered for its `index`th call. */
+  const answered = (s: Awaited<ReturnType<typeof setup>>, index: number) => {
+    const calls = s.records.flatMap((r) => r.calls);
+    return calls[index]!;
+  };
+
+  it("offers preflight, admission and launch choices to an owner who holds runs.start and config.read, as reads", async () => {
+    const s = await setup();
+    const tools = s.value(await s.call("coordinator.tools.list", { threadId: s.threadId })).tools as {
+      name: string;
+      effect: string;
+    }[];
+    for (const name of SCOPED)
+      expect(
+        tools.find((t) => t.name === name),
+        name,
+      ).toMatchObject({ effect: "read" });
+    // Host telemetry is never offered, whatever the person holds.
+    expect(tools.map((t) => t.name)).not.toContain("get_daemon_resources");
+  });
+
+  it("offers each only when the person's own credential holds its grant", async () => {
+    const s = await setup();
+    const base = ["runs.read", "workflows.read", "coordinator.use"] as const;
+    const viewer = await s.credentials.issue({ principal: "viewer", permissions: [...base], scope: ALL });
+    const starter = await s.credentials.issue({
+      principal: "starter",
+      permissions: [...base, "runs.start"],
+      scope: ALL,
+    });
+    const configurer = await s.credentials.issue({
+      principal: "configurer",
+      permissions: [...base, "config.read"],
+      scope: ALL,
+    });
+    const viewerTools = await toolNames(s, viewer.token);
+    expect(viewerTools).toContain("list_runs");
+    for (const name of SCOPED) expect(viewerTools).not.toContain(name);
+    const starterTools = await toolNames(s, starter.token);
+    expect(starterTools).toEqual(expect.arrayContaining(["preflight_launch", "get_admission"]));
+    expect(starterTools).not.toContain("list_launch_choices");
+    const configurerTools = await toolNames(s, configurer.token);
+    expect(configurerTools).toContain("list_launch_choices");
+    expect(configurerTools).not.toContain("preflight_launch");
+    expect(configurerTools).not.toContain("get_admission");
+  });
+
+  it("preflights without admitting anything, answering the guards start_workflow takes and no step selections", async () => {
+    const s = await setup();
+    await s.turn([{ call: "preflight_launch", arguments: { purpose: "workflow", workflowId: "program" } }]);
+    const call = answered(s, 0);
+    expect(call.tool).toBe("preflight_launch");
+    const result = JSON.parse(call.result.content[0]!.text!) as Record<string, unknown>;
+    expect(result).toMatchObject({
+      workflowId: s.command.workflowId,
+      workflowVersion: s.command.workflowVersion,
+      expectedWorkflowRevision: s.command.expectedWorkflowRevision,
+      expectedConfigGeneration: s.command.expectedConfigGeneration,
+    });
+    // Read without config.read: the resolved agents, MCP servers and skills are left out.
+    expect(result.selections).toBeUndefined();
+    // A read: no action, no run.
+    expect(await s.actions()).toEqual([]);
+    expect(await s.roots()).toEqual([]);
+  });
+
+  it("reads the person's own admission by id, and lists launch choices", async () => {
+    const s = await setup();
+    await s.turn([{ call: "start_workflow", arguments: { command: s.command } }]);
+    const [action] = await s.actions();
+    const executed = (await s.approve(action!)) as { receipt?: string };
+    const operationId = executed.receipt!;
+    expect(operationId).toEqual(expect.any(String));
+    const before = s.records.flatMap((r) => r.calls).length;
+    // The session's second prompt reads the script's second turn.
+    const reads: ScriptedCoordinatorStep[] = [
+      { call: "get_admission", arguments: { operationId } },
+      { call: "list_launch_choices" },
+    ];
+    s.turns.splice(0, s.turns.length, reads, reads, [{ say: "Noted." }]);
+    expect((await s.call("coordinator.send", { threadId: s.threadId, text: "check" })).ok).toBe(true);
+    await vi.waitFor(() => expect(s.records.flatMap((r) => r.calls).length).toBe(before + 2), { timeout: 5000 });
+    const admission = answered(s, before);
+    expect(admission.tool).toBe("get_admission");
+    expect(JSON.parse(admission.result.content[0]!.text!)).toMatchObject({
+      state: "resolved",
+      operationId,
+      result: { state: "accepted" },
+    });
+    const choices = answered(s, before + 1);
+    expect(choices.tool).toBe("list_launch_choices");
+    const page = JSON.parse(choices.result.content[0]!.text!) as { items: { kind: string }[] };
+    expect(page.items.length).toBeGreaterThan(0);
+    // Identifiers only: no command, host or environment of any agent.
+    for (const row of page.items) expect(Object.keys(row)).not.toEqual(expect.arrayContaining(["command"]));
+    // Still one action, and the reads were reads.
+    expect(await s.actions()).toHaveLength(1);
+  });
+
+  it("answers another principal's admission as missing", async () => {
+    const s = await setup();
+    // The owner admits directly; another person with runs.start cannot read that admission through their coordinator.
+    const admitted = s.value(
+      await s.call("operator.admitRun", {
+        target: s.target,
+        command: s.command,
+        retry: { idempotencyKey: "direct-1" },
+      }),
+    ) as { operationId: string };
+    const other = await s.credentials.issue({
+      principal: "other",
+      permissions: ["runs.read", "workflows.read", "runs.start", "coordinator.use"],
+      scope: ALL,
+    });
+    const opened = s.value(await s.callAs(other.token, "coordinator.threads.open")) as { thread: { id: string } };
+    s.turns.splice(0, s.turns.length, [{ call: "get_admission", arguments: { operationId: admitted.operationId } }]);
+    expect((await s.callAs(other.token, "coordinator.send", { threadId: opened.thread.id, text: "check" })).ok).toBe(
+      true,
+    );
+    await vi.waitFor(
+      async () => {
+        const thread = CoordinatorThreadResultSchema.parse(
+          s.value(await s.callAs(other.token, "coordinator.threads.get", { threadId: opened.thread.id })),
+        ).thread;
+        expect(thread.runningTurn).toBeUndefined();
+        expect(Object.keys(thread.toolCalls)).toHaveLength(1);
+      },
+      { timeout: 5000 },
+    );
+    const call = s.records.flatMap((r) => r.calls).at(-1)!;
+    expect(call.tool).toBe("get_admission");
+    // The same refusal as an id that names nothing: possession of an id grants no authority.
+    expect(call.result).toMatchObject({ isError: true });
+    expect(call.result.content[0]!.text).not.toContain(s.command.expectedConfigGeneration);
+    expect(call.result.content[0]!.text).not.toContain(admitted.operationId);
   });
 });

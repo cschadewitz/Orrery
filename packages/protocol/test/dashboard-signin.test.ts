@@ -1,6 +1,7 @@
 /**
  * #2018 (protocol 2.99): approve-in-app sign-in decodes every shared fixture as it says, its
  * codes are typed and shown one way, and its methods stay apart from a browser session's reads.
+ * 2.106 adds `dashboard.signin.changed`, a push that names no request.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -8,6 +9,10 @@ import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import {
   DASHBOARD_METHODS,
+  DASHBOARD_SIGNIN_CHANGED,
+  DashboardSignInChangedParamsSchema,
+  NOTIFICATION_METHODS,
+  parseNotification,
   DASHBOARD_OWNER_METHODS,
   DASHBOARD_SIGNIN_CODE_ALPHABET,
   DASHBOARD_SIGNIN_METHODS,
@@ -32,7 +37,7 @@ interface Case {
 
 const cases = JSON.parse(
   readFileSync(fileURLToPath(new URL("../fixtures/dashboard-signin-v1/cases.json", import.meta.url)), "utf8"),
-) as Record<"pending" | "approve" | "deny" | "start" | "wait", Case[]>;
+) as Record<"pending" | "approve" | "deny" | "start" | "wait" | "changed", Case[]>;
 
 const schemas: Record<keyof typeof cases, z.ZodType> = {
   pending: DashboardSignInPendingResultSchema,
@@ -40,6 +45,7 @@ const schemas: Record<keyof typeof cases, z.ZodType> = {
   deny: DashboardSignInDenyResultSchema,
   start: DashboardSignInStartSchema,
   wait: DashboardSignInWaitSchema,
+  changed: DashboardSignInChangedParamsSchema,
 };
 
 describe("approve-in-app sign-in (2.99)", () => {
@@ -89,5 +95,21 @@ describe("approve-in-app sign-in (2.99)", () => {
     expect(
       DashboardSignInApproveParamsSchema.safeParse({ code: "K7QM-4XRT", permissions: ["config.write"] }).success,
     ).toBe(false);
+  });
+
+  it("pushes that the waiting requests changed, and nothing about any of them (2.106)", () => {
+    expect(DASHBOARD_SIGNIN_CHANGED).toBe("dashboard.signin.changed");
+    expect(NOTIFICATION_METHODS).toContain(DASHBOARD_SIGNIN_CHANGED);
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(106);
+    const parsed = parseNotification({
+      method: DASHBOARD_SIGNIN_CHANGED,
+      params: { subscriptionId: "sub-1", at: "2026-12-11T10:00:01.000Z", code: "K7QM-4XRT", remote: "192.0.2.10" },
+    });
+    // A client never holds a code it did not read: whatever else a frame carried is dropped.
+    expect(parsed).toEqual({
+      method: DASHBOARD_SIGNIN_CHANGED,
+      params: { subscriptionId: "sub-1", at: "2026-12-11T10:00:01.000Z" },
+    });
+    expect(Object.keys(DashboardSignInChangedParamsSchema.shape).sort()).toEqual(["at", "subscriptionId"]);
   });
 });

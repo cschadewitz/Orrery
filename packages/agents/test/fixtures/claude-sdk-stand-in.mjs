@@ -50,8 +50,13 @@
  * Tool-only sessions (#1904): `STAND_IN_INIT_TOOLS`, `STAND_IN_INIT_MCP` and `STAND_IN_INIT_PLUGINS`
  * (JSON values) replace what its init message reports, and `STAND_IN_INIT_OMIT` sends none; with `STAND_IN_INIT_SDK` it reports the SDK
  * servers it was given and their tools (no tools and no servers otherwise). `mcpcall {"server":…,"name":…,"arguments":{…}}` uses one
- * of those tools as Claude Code does (`STAND_IN_SCRIPT` plays one script for every prompt): the `PreToolUse` hook, Claude's ask when the hook does not
+ * of those tools as Claude Code does (`STAND_IN_SCRIPT` plays one script for every prompt, `STAND_IN_SCRIPT_FILE`
+ * the script that file holds as each turn starts): the `PreToolUse` hook, Claude's ask when the hook does not
  * decide, then `tools/call` on the in-process server; the turn's text is what came of it.
+ * With `STAND_IN_INIT_SDK`, each SDK server's `tools/list` answer is also logged as `{ sdkTools }`.
+ * `STAND_IN_LATE_CALL={"server":…,"name":…,"arguments":{…}}` (#1904: a call after its turn) sends
+ * that `tools/call` straight to the in-process server once each turn has ended, with no hook and no
+ * ask, as a process that kept a tool call back would, and logs the answer as `{ late }`.
  * `STAND_IN_CLAIM=<path>` makes it claim to be that program: its process title (so its
  * `/proc/<pid>/cmdline`) and what it says in `initialize` and its init message name the path.
  */
@@ -204,7 +209,8 @@ async function fire(event, input, toolUseId) {
       }),
     ),
   );
-  log({ hook: event, answer: answers[0] });
+  // Every answer too when more than one hook took it (#1854: Orrery's steer hook beside the audit's).
+  log({ hook: event, answer: answers[0], ...(answers.length > 1 ? { answers } : {}) });
   return answers[0];
 }
 /** The dialog kinds the SDK declared at initialize. */
@@ -235,6 +241,25 @@ const mcpList = (server) =>
     server_name: server,
     message: { jsonrpc: "2.0", id: nextRequest++, method: "tools/list" },
   }).then((r) => log({ mcp: r }));
+
+/** `STAND_IN_LATE_CALL`: once a turn has ended, call an in-process tool with no hook and no ask, and log the answer. */
+async function lateCall() {
+  if (!process.env.STAND_IN_LATE_CALL) return;
+  const c = JSON.parse(process.env.STAND_IN_LATE_CALL);
+  // Well after the turn's result: the call comes in no turn at all.
+  await new Promise((r) => setTimeout(r, 200));
+  const r = await ask({
+    subtype: "mcp_message",
+    server_name: c.server,
+    message: {
+      jsonrpc: "2.0",
+      id: nextRequest++,
+      method: "tools/call",
+      params: { name: c.name, arguments: c.arguments ?? {} },
+    },
+  });
+  log({ late: r?.mcp_response ?? r ?? null });
+}
 
 /** Ask the SDK something (a hook callback or a permission) and wait for its answer. */
 function ask(request) {
@@ -369,8 +394,12 @@ function rewindFiles(id, dryRun) {
 }
 
 async function turn(prompt) {
-  // `STAND_IN_SCRIPT` plays that script whatever the prompt says (#1904: a caller that writes its own prompts).
-  const text = process.env.STAND_IN_SCRIPT ?? prompt;
+  // `STAND_IN_SCRIPT` plays that script whatever the prompt says (#1904: a caller that writes its own prompts);
+  // `STAND_IN_SCRIPT_FILE` plays what that file holds when the turn starts (#1902: a long-lived session
+  // whose turns a test scripts one by one, in a daemon it does not run in process).
+  const text = process.env.STAND_IN_SCRIPT_FILE
+    ? readFileSync(process.env.STAND_IN_SCRIPT_FILE, "utf8").trim()
+    : (process.env.STAND_IN_SCRIPT ?? prompt);
   const word = text.split(/\s+/)[0];
   interrupted = undefined;
   await fire("UserPromptSubmit", { prompt: text, source: "sdk" });
@@ -677,6 +706,17 @@ async function turn(prompt) {
       assistant([{ type: "text", text: answer }]);
       return result();
     }
+    case "steerable": {
+      // `steerable <path> [notool|lasttool]` (#1854): a turn that works until `<path>` exists, then
+      // runs one tool (its PostToolUse hooks are where in-turn guidance lands) unless `notool`, and ends.
+      const [, path, how] = text.split(/\s+/);
+      assistant([{ type: "text", text: "working" }]);
+      while (!existsSync(path)) await new Promise((r) => setTimeout(r, 10));
+      if (how !== "notool") await tool(`st${nextRequest++}`, "Bash", { command: "true" });
+      // `lasttool`: the turn ends right after the tool, with no answer from the model after it.
+      if (how !== "lasttool") assistant([{ type: "text", text: "done" }]);
+      return result();
+    }
     case "env":
       assistant([{ type: "text", text: JSON.stringify(process.env) }]);
       return result();
@@ -959,6 +999,7 @@ lines.on("line", (line) => {
           server_name: server.name,
           message: { jsonrpc: "2.0", id: nextRequest++, method: "tools/list" },
         }).then((r) => {
+          log({ sdkTools: { server: server.name, tools: r?.mcp_response?.result?.tools ?? null } });
           for (const t of r?.mcp_response?.result?.tools ?? []) initTools.push(`mcp__${server.name}__${t.name}`);
         });
       for (const [event, matchers] of Object.entries(req.hooks ?? {}))
@@ -1164,7 +1205,7 @@ lines.on("line", (line) => {
     queue = queue.then(() => {
       if (uuid) messages.push(uuid);
       currentMessage = uuid;
-      return turn(text);
+      return turn(text).then(lateCall);
     });
   }
 });

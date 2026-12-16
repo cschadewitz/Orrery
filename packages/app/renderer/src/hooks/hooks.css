@@ -1,0 +1,77 @@
+/* Settings › Hooks (#1946): rows grouped by event. Tokens only. */
+
+.orrery-hooks__groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* type: label-strong */
+.orrery-hooks__event {
+  margin: 0;
+}
+
+.orrery-hooks__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orrery-hooks__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+
+/* The row asking "revoke this?" carries the danger tone, as an armed claim does. */
+.orrery-hooks__row--armed {
+  border-bottom-color: var(--status-failed);
+}
+
+/* One line: the id, its reference (which gives way first), then the chips. */
+.orrery-hooks__head,
+.orrery-hooks__outcome {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.orrery-hooks__head > .orrery-chips {
+  flex: none;
+}
+
+/* type: mono-id */
+.orrery-hooks__ref,
+.orrery-hooks__machine {
+  color: var(--ink-secondary);
+  min-width: 0;
+}
+
+.orrery-hooks__outcome > :not(.orrery-truncate) {
+  flex: none;
+}
+
+.orrery-hooks__review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.orrery-hooks__review-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+/* type: mono-id. A digest is read whole, so it breaks anywhere rather than being cut. */
+.orrery-hooks__review-value {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

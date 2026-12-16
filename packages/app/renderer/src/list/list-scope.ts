@@ -16,6 +16,6 @@
  */
 import type { ShortcutScope } from "../keyboard-map.js";
 
-export type ListScope = Extract<ShortcutScope, "list" | "run-tree" | "stream" | "plan-journal">;
+export type ListScope = Extract<ShortcutScope, "list" | "run-tree" | "stream" | "plan-journal" | "peer-messages">;
 
-export const LIST_SCOPES: readonly ListScope[] = ["list", "run-tree", "stream", "plan-journal"];
+export const LIST_SCOPES: readonly ListScope[] = ["list", "run-tree", "stream", "plan-journal", "peer-messages"];
