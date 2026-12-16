@@ -34,8 +34,10 @@ ci_verdict() {
     [.workflow_runs[] | select(.path == \"$REQUIRED_WORKFLOW\" and .head_sha == \"$2\" and ([.pull_requests[]?.number] | index($1)))]
     | sort_by(.run_number) | last | if . == null then null else {status, conclusion, check_suite_id} end")
   checks=$(gh api "repos/$REPO/commits/$2/check-runs?per_page=100" --jq '[.check_runs[]]')
-  jq -n -r --argjson run "${run:-null}" --argjson checks "${checks:-[]}" --arg sha "$2" --arg name "$REQUIRED_CHECK" '
-    ($checks | map(select(.head_sha == null or .head_sha == $sha))) as $c
+  # The check runs go in on stdin: as an argument they can pass the kernel's per-argument limit
+  # (128 KiB) once check outputs are long ("Argument list too long", 2026-12-15).
+  printf '%s' "${checks:-[]}" | jq -r --argjson run "${run:-null}" --arg sha "$2" --arg name "$REQUIRED_CHECK" '
+    (map(select(.head_sha == null or .head_sha == $sha))) as $c
     | if $run == null then "pending: no CI run for this head yet"
       elif $run.status != "completed" then "pending: CI is \($run.status)"
       else
@@ -74,8 +76,8 @@ ACTIONS_APP_ID=15368
 
 # ruleset_problem BRANCH: prints why BRANCH is not protected the way unattended merging relies
 # on, and fails; succeeds silently when it is. It needs one active ruleset on BRANCH that
-# requires a pull request and `check (node 24)` from GitHub Actions under the strict (up to
-# date with the base) policy, with no bypass actors at all, so no credential, the merging one
+# requires a pull request and `check (node 24)` from GitHub Actions (strict or not; the sync
+# re-reads the feature head right before merging), with no bypass actors at all, so no credential, the merging one
 # included, can merge past it. When GitHub hides the bypass list from the token (it omits the
 # field), current_user_can_bypass must be exactly "never": then the merging credential cannot
 # bypass, though other actors are not verified. A present but malformed field never qualifies.
@@ -88,7 +90,6 @@ ruleset_problem() {
   local seen=() why
   for id in $(jq -r --arg c "$REQUIRED_CHECK" --argjson app "$ACTIONS_APP_ID" '
       .[] | select(.type == "required_status_checks"
-        and .parameters.strict_required_status_checks_policy == true
         and any(.parameters.required_status_checks[]; .context == $c and .integration_id == $app))
       | .ruleset_id // empty' <<<"$rules" | sort -u); do
     if ! ruleset=$(gh api "repos/$REPO/rulesets/$id" 2>/dev/null); then
@@ -126,7 +127,7 @@ ruleset_problem() {
   done
   local detail=""
   [ "${#seen[@]}" -eq 0 ] || detail=" ($(IFS=';'; echo "${seen[*]}" | sed 's/;/; /g'))"
-  echo "no active ruleset that the merging token cannot bypass requires a pull request and an up-to-date \`$REQUIRED_CHECK\` from GitHub Actions$detail"
+  echo "no active ruleset that the merging token cannot bypass requires a pull request and \`$REQUIRED_CHECK\` from GitHub Actions$detail"
   return 1
 }
 
@@ -146,6 +147,22 @@ for name in "${branches[@]}"; do
   if ! git merge-base "$main" "$head" >/dev/null 2>&1; then
     summary "$feature shares no history with main; skipped. Archive it, or rebuild it from main."
     echo "::warning::$feature shares no history with main; skipped"
+    continue
+  fi
+  # A branch whose head is already on main has landed: merging main into it would only open a
+  # pull request that brings the branch up to main. Close a sync pull request left from before
+  # (only the bot's own) and point at retiring the branch.
+  if git merge-base --is-ancestor "$head" "$main"; then
+    summary "$feature is fully on main; nothing to sync. Retire it (rename it to feature-old/$name, or delete it)."
+    read -r pr _ cross is_bot _ < <(gh pr list --repo "$REPO" --state open --base "$feature" --head "$sync" \
+      --json number,headRefOid,isCrossRepository,author,labels --jq "$PR_FIELDS") || true
+    if [ -n "${pr:-}" ] && [ "$cross" = "false" ] && [ "$is_bot" = "true" ]; then
+      gh pr close "$pr" --repo "$REPO" --delete-branch \
+        --comment "\`$feature\` is already fully on main, so there is nothing left to sync. Closed by Feature sync." >/dev/null
+      summary "$feature: closed sync #$pr."
+    fi
+    issue=$(conflict_issue "$name")
+    [ -z "$issue" ] || gh_issues issue close "$issue" --repo "$REPO" --comment "$feature is fully on main." >/dev/null
     continue
   fi
   if git merge-base --is-ancestor "$main" "$head"; then

@@ -71,15 +71,16 @@ even dark code, or the change breaks the store format or protocol and cannot be 
 
 - **Pull requests only.** Work reaches `feature/<name>` through reviewed pull requests, as on
   `main`. The `feature/*` ruleset requires a pull request and the `check (node 24)` check from
-  GitHub Actions with the strict policy (the head must be up to date with the feature branch),
-  and blocks force pushes and deletion.
+  GitHub Actions, and blocks force pushes and deletion.
 - **CI.** `ci.yml` runs on pushes to `feature/**` and on pull requests into it. Its runner
   choice is the same as for `main`: same-repository branches and pull requests may use the
   self-hosted runners, since only collaborators with write access can push a `feature/*` or
   `feature-sync/*` branch, and a pull request from a fork gets GitHub-hosted runners whatever
   its base (docs/ci-runners.md).
 - **Kept current, unattended.** **Feature sync** (`feature-sync.yml`, `tools/feature-sync.sh`)
-  runs nightly and after every push to `main`. For each `feature/*` branch that does not
+  runs nightly and after every push to `main`. A `feature/*` branch whose head is already on
+  `main` has landed and is skipped (the run summary says to retire it, and the bot closes its
+  own open sync pull request and conflict issue for it). For each other branch that does not
   already contain `main`, it merges `main` into `feature-sync/<name>`, keeps one pull request
   open into the feature branch, and merges it with a merge commit only when its head is exactly
   the bot's clean merge of the current feature head and `main` (same repository, opened by the
@@ -93,7 +94,7 @@ even dark code, or the change breaks the store format or protocol and cannot be 
 - **Unattended merging needs the ruleset.** The workflow merges only when the repository
   variable `FEATURE_SYNC_AUTO_MERGE` is `true` and, read before every merge, one active ruleset
   on the feature branch requires a pull request and `check (node 24)` from GitHub Actions
-  (app 15368) under the strict policy, and no credential that merges can bypass it. GitHub
+  (app 15368), and no credential that merges can bypass it. GitHub
   shows the bypass list only to a token that can administer rulesets. When the list is visible
   it must be empty. When GitHub hides it (the release App's case), GitHub's own answer for the
   merging token, `current_user_can_bypass`, must be exactly `never`; the sync then knows it
@@ -101,8 +102,10 @@ even dark code, or the change breaks the store format or protocol and cannot be 
   bypass list empty by hand. A missing or malformed answer counts as unverified and the sync
   pull request waits for a person. The run log names which of these held. Right before merging it also
   reads the feature branch again and skips the merge if it moved since the check; between that
-  read and the merge, the strict, unbypassable rule is what makes GitHub refuse a merge onto a
-  moved branch. Set the variable only after that ruleset exists.
+  read and the merge (about a second) the branch could still move; GitHub then merges the
+  checked head onto the moved branch, refusing only a conflict, and the push runs CI on the
+  result. The ruleset need not use the strict (up to date) policy; it has been off since
+  2026-12-11. Set the variable only after that ruleset exists.
 - **Landing.** One pull request from `feature/<name>` into `main` when the gate opens. Its
   changelog fragments live in `changelog.d/` on the branch and arrive with it; the landing pull
   request takes the target release's milestone.
