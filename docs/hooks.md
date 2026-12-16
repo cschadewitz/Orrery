@@ -369,7 +369,7 @@ under `config.read`.
   when it throws, the test is `HOOK_REFUSED` (`writable-roots-unavailable`) before the trust check
   and before anything starts, and a daemon without one leaves `hooks.test` out of its method table
   (`PROTOCOL_METHOD`). `orrery serve` offers `hooks.test` wherever it wires live dispatch (flag on,
-  never `--read-only`), on the widest resolver any delivery there uses (see
+  never `--read-only`), on a snapshot of the roots that daemon tracks (see
   [What `orrery serve` wires](#what-orrery-serve-wires-1950)). Untrusted
   is `HOOK_UNTRUSTED` with the trust store's reason; disabled, no command, an event the hook does
   not name, a program in a writable root, no containment, a missing run context or an envelope over
@@ -707,16 +707,17 @@ or directory (`hooks/`, `hook-journal/`, `hook-effects/`) is made under the stor
   is audited (`secret.use`, transport `engine`, the hook and delivery ids, never a value); a refusal
   is the hook's `secret` failure.
 - **`hooks.test`** (#1944). Offered over the same trust store, runner, containment, process slots
-  and secrets as a delivery (`ServeHookDispatch.test`). A test is outside any run, so its writable
-  roots are the widest set any delivery here checks: the active generation's configuration roots,
-  those of every generation a run this process drives or is admitting was admitted under
-  (`Orchestrator.hookGenerations`), and every open session's directories. Each delivery's own set
-  is a subset of it. Sessions this daemon did not open (an agent run outside Orrery, another
-  process) are outside every delivery's check alike: the resolver is authoritative for what this
-  daemon's agents can write. `--from-run <runId> --seq <n> [--index <i>]` reads the event back
-  from the run's log (`LifecycleBus.replay`, as recovery does) with the run's context and
-  redaction and, when the event names a step, that step's; a cursor with no event, or a context
-  that cannot be read, is `event-unavailable`. A test still running when the daemon stops is
+  and secrets as a delivery (`ServeHookDispatch.test`). A fixture test is outside any run, so its
+  writable roots are a snapshot of the roots this daemon tracks: the active generation's
+  configuration roots, those of every generation a run this process drives or is admitting was
+  admitted under (`Orchestrator.hookGenerations`), and every open session's directories. Sessions
+  this daemon did not open (an agent run outside Orrery, another process) are outside every
+  delivery's check alike. `--from-run <runId> --seq <n> [--index <i>]` reads the event back from
+  the run's log (`LifecycleBus.replay`, as recovery does) with the run's context and redaction
+  and, when the event names a step, that step's. Its check adds the roots of the generation that
+  run was admitted under, even for a finished run, as the run's own delivery would
+  (`hookTestSource`). A cursor with no event, or a run whose admitted generation or context cannot
+  be read, is `event-unavailable`, never checked against the daemon's roots alone. A test still running when the daemon stops is
   aborted.
 - **Shutdown.** The bus and the dispatcher drain for at most 5 seconds, then the subscription and
   the dispatcher close. A delivery still running is redelivered at the next start.

@@ -37,12 +37,13 @@
  *   reads it. The tool gates do append `hook.ran`, durably, before their answer is applied.
  *
  * **`hooks.test`** (#1944, protocol 2.133) is offered from here (`test`), over the same runner,
- * containment, process slots, secrets and trust store as a delivery. Its writable roots are the
- * widest set any delivery here checks: the active generation's configuration roots, those of every
- * generation a run this process drives (or is admitting) was admitted under, and every open
+ * containment, process slots, secrets and trust store as a delivery. Its writable roots are a
+ * snapshot of the roots this daemon tracks: the active generation's configuration roots, those of
+ * every generation a run this process drives (or is admitting) was admitted under, and every open
  * session's directories. A recorded event (`--from-run`) is read back from the run's own log by the
  * same replay the dispatcher recovers with, with the run's context and redaction as a delivery
- * gets them.
+ * gets them, and its check adds the roots of the generation that run was admitted under, finished
+ * or not, as the run's delivery would (`hookTestSource`).
  */
 import { randomUUID } from "node:crypto";
 import { resolve as resolvePath } from "node:path";
@@ -57,6 +58,7 @@ import {
   type DeclaredHook,
   type HookEventName,
   type HookRefusedRoot,
+  type LifecycleEvent,
   type Logger,
   type OrreryConfig,
 } from "@orrery/core";
@@ -210,6 +212,52 @@ export function unionWritableRoots<G>(
     ...[...new Set(generations)].flatMap(rootsOf),
     ...directories.map((path, i) => ({ source: `sessions[${i}]`, path })),
   ];
+}
+
+/** What `hookTestSource` builds a test source from: the dispatcher's own parts. */
+export interface HookTestSourceParts extends Omit<HooksTestSource, "roots" | "recorded"> {
+  /**
+   * The refusal roots this daemon tracks now (the active generation's, every live or admitting
+   * run's admitted generation's, every open session's), with `admitted`'s when given.
+   */
+  readonly roots: (admitted?: GenerationMaterial) => Promise<HookRefusedRoot[]>;
+  /** Every lifecycle delivery of a run's log, as recovery replays it. */
+  readonly replay: (runId: string) => Promise<readonly { cursor: { seq: number; index: number }; event: unknown }[]>;
+  readonly scope: (runId: string) => Promise<HookRunScope | undefined>;
+  readonly step: (runId: string, stepRunId: string) => Promise<HookEnvelopeStep | undefined>;
+}
+
+/**
+ * `hooks.test`'s source in `orrery serve` (#1944). A fixture is checked against a snapshot of the
+ * refusal roots this daemon tracks (no run's generation of its own). A recorded event is checked
+ * against those and the roots of the generation its run was admitted under, as that run's delivery
+ * would be, finished run or not: a run whose admitted generation (its scope) cannot be resolved is
+ * no event (`event-unavailable`), never the daemon's roots alone.
+ */
+export function hookTestSource(parts: HookTestSourceParts): HooksTestSource {
+  const { roots, replay, scope: scopeOf, step: stepOf, ...rest } = parts;
+  return {
+    ...rest,
+    roots: () => roots(undefined),
+    recorded: async (runId, seq, index) => {
+      const found = (await replay(runId)).find(
+        (delivery) => delivery.cursor.seq === seq && delivery.cursor.index === index,
+      );
+      if (!found) return undefined;
+      const event = found.event as LifecycleEvent & { stepRunId?: string };
+      const scope = await scopeOf(runId);
+      if (!scope) return undefined;
+      // The step the event names, whichever hook is tested: a context that cannot be read is no event.
+      const step = event.stepRunId === undefined ? undefined : await stepOf(runId, event.stepRunId);
+      if (event.stepRunId !== undefined && !step) return undefined;
+      const admitted = scope.generation;
+      return {
+        event,
+        run: { run: scope.run, ...(step ? { step } : {}), secrets: scope.redaction },
+        roots: () => roots(admitted),
+      };
+    },
+  };
 }
 
 const platform = process.platform === "win32" ? "win32" : "posix";
@@ -452,29 +500,19 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
 
   // ---- hooks.test (#1944) ----
   const stopping = new AbortController();
-  const test: HooksTestSource = {
+  const test = hookTestSource({
     slots,
     daemon,
     secrets,
     runner,
     containment: () => containment,
     workspaceRoot,
-    roots: () => writableRoots(undefined, true),
-    recorded: async (runId, seq, index) => {
-      const found = (await bus.replay({ source: "run", key: runId })).find(
-        (delivery) => delivery.cursor.seq === seq && delivery.cursor.index === index,
-      );
-      if (!found) return undefined;
-      const { stepRunId } = ids(found.event);
-      const scope = await scopes.run(runId);
-      if (!scope) return undefined;
-      // The step the event names, whichever hook is tested: a context that cannot be read is no event.
-      const step = stepRunId === undefined ? undefined : await scopes.step(runId, stepRunId);
-      if (stepRunId !== undefined && !step) return undefined;
-      return { event: found.event, run: envelopeRun({ scope, ...(step ? { step } : {}) }) };
-    },
+    roots: (admitted) => writableRoots(admitted, true),
+    replay: (runId) => bus.replay({ source: "run", key: runId }),
+    scope: (runId) => scopes.run(runId),
+    step: (runId, stepRunId) => scopes.step(runId, stepRunId),
     signal: stopping.signal,
-  };
+  });
 
   let subscription: { close(): void } | undefined;
   let started: Promise<void> | undefined;
