@@ -76,8 +76,8 @@ ACTIONS_APP_ID=15368
 
 # ruleset_problem BRANCH: prints why BRANCH is not protected the way unattended merging relies
 # on, and fails; succeeds silently when it is. It needs one active ruleset on BRANCH that
-# requires a pull request and `check (node 24)` from GitHub Actions (strict or not; the sync
-# re-reads the feature head right before merging), with no bypass actors at all, so no credential, the merging one
+# requires a pull request and `check (node 24)` from GitHub Actions under the strict (up to
+# date with the base) policy, with no bypass actors at all, so no credential, the merging one
 # included, can merge past it. When GitHub hides the bypass list from the token (it omits the
 # field), current_user_can_bypass must be exactly "never": then the merging credential cannot
 # bypass, though other actors are not verified. A present but malformed field never qualifies.
@@ -90,6 +90,7 @@ ruleset_problem() {
   local seen=() why
   for id in $(jq -r --arg c "$REQUIRED_CHECK" --argjson app "$ACTIONS_APP_ID" '
       .[] | select(.type == "required_status_checks"
+        and .parameters.strict_required_status_checks_policy == true
         and any(.parameters.required_status_checks[]; .context == $c and .integration_id == $app))
       | .ruleset_id // empty' <<<"$rules" | sort -u); do
     if ! ruleset=$(gh api "repos/$REPO/rulesets/$id" 2>/dev/null); then
@@ -127,7 +128,7 @@ ruleset_problem() {
   done
   local detail=""
   [ "${#seen[@]}" -eq 0 ] || detail=" ($(IFS=';'; echo "${seen[*]}" | sed 's/;/; /g'))"
-  echo "no active ruleset that the merging token cannot bypass requires a pull request and \`$REQUIRED_CHECK\` from GitHub Actions$detail"
+  echo "no active ruleset that the merging token cannot bypass requires a pull request and an up-to-date \`$REQUIRED_CHECK\` from GitHub Actions$detail"
   return 1
 }
 

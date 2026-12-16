@@ -228,7 +228,7 @@ describe("tools/feature-sync.sh", () => {
     );
   });
 
-  it("merges only under a ruleset that enforces the required check, and not after the feature moved", () => {
+  it("merges only under a ruleset that enforces an up-to-date required check, and not after the feature moved", () => {
     run();
     const sync = git(origin, "rev-parse", "refs/heads/feature-sync/sdk");
     const merge = `pr merge 12 --repo o/r --merge --match-head-commit ${sync}`;
@@ -238,8 +238,7 @@ describe("tools/feature-sync.sh", () => {
       return run({ ...base, ...ruled(), ...env });
     };
     expect(attempt({ RULES: "[]" })).not.toContain(merge);
-    // The strict (up to date) policy is not needed: the feature head is read again before merging.
-    expect(attempt({ RULES: rules(false) })).toContain(merge);
+    expect(attempt({ RULES: rules(false) })).not.toContain(merge);
     expect(attempt({ RULES: rules(true, ["lint"]) })).not.toContain(merge);
     // The check must be bound to GitHub Actions, and nobody may bypass the ruleset.
     expect(attempt({ RULES: rules(true, ["check (node 24)"], 999) })).not.toContain(merge);
