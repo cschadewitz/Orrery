@@ -6,6 +6,9 @@
 # reversible and easy to do by accident; a published tag and GitHub release is neither.
 # Merging the PR is the irreversible step, and release-publish.yml takes it from there.
 #
+# Only a release milestone does this: one whose title is a version, or whose description pins
+# one. Closing a theme milestone (`Docker images`) does nothing (#1818).
+#
 # The version comes from the `release:*` labels on the milestone's issues (highest wins),
 # or from a `Release: vX.Y.Z` line in the milestone description, which overrides them —
 # that is how a release candidate or a deliberate 1.0.0 is expressed. See docs/RELEASING.md.
@@ -93,6 +96,19 @@ jobs:
           title=$(jq -r '.title' <<<"$milestone")
           open=$(jq -r '.open_issues' <<<"$milestone")
           description=$(jq -r '.description // ""' <<<"$milestone")
+          pin=$(grep -oiE 'release:[[:space:]]*v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' <<<"$description" \
+            | head -1 | sed -E 's/.*:[[:space:]]*v?//' || true)
+
+          # Only a release milestone releases: its title is a version (`0.9.1`, `0.10.0-rc.1`,
+          # the same test as tools/release-plan.js) or its description pins one. A theme
+          # milestone (`Docker images`, `CI and tooling`) is closed when its work is done and
+          # never proposes a release, whatever release:* labels its issues carry (#1818).
+          if [ -z "$pin" ] && ! grep -qE '^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<<"$(sed -E 's/^[[:space:]]+|[[:space:]]+$//g' <<<"$title")"; then
+            echo "::notice::milestone #$NUMBER ($title) is not a release milestone (its title is not a version and it has no Release: pin); nothing to release"
+            echo "Milestone #$NUMBER ($title) is not a release milestone: its title is not a version and its description has no \`Release: vX.Y.Z\` pin. Nothing was released." >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           if [ "$open" != "0" ]; then
             if [ "$DRY_RUN" = true ]; then
@@ -115,8 +131,6 @@ jobs:
           case " $labels " in *" release:minor "*) bump=minor ;; esac
           case " $labels " in *" release:major "*) bump=major ;; esac
 
-          pin=$(grep -oiE 'release:[[:space:]]*v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' <<<"$description" \
-            | head -1 | sed -E 's/.*:[[:space:]]*v?//' || true)
 
           # The whole decision first, from main's tooling and the repository's refs, with nothing
           # written: the version, its line, and whether the line is cut (tools/release-plan.js).
@@ -183,14 +197,14 @@ jobs:
           echo "milestone #$NUMBER ($title) -> v$version from $base (bump=$bump${pin:+, pinned})" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Bump the version and render the changelog fragments
-        if: steps.resolve.outputs.dry_run != 'true'
+        if: steps.resolve.outputs.dry_run != 'true' && steps.resolve.outputs.skip != 'true'
         env:
           VERSION: ${{ steps.resolve.outputs.version }}
           TOOLS: ${{ steps.resolve.outputs.tools }}
         run: node "$TOOLS/release.js" prepare "$VERSION"
 
       - name: Open the release pull request
-        if: steps.resolve.outputs.dry_run != 'true'
+        if: steps.resolve.outputs.dry_run != 'true' && steps.resolve.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           BASE: ${{ steps.resolve.outputs.base }}
