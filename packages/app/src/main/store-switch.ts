@@ -124,6 +124,8 @@ export interface StoreSwitchRestartOptions {
   enabled: boolean;
   /** Tests; defaults to this process's platform. */
   platform?: NodeJS.Platform;
+  /** Where a refusal's reason is written (the app's log). */
+  log?: (message: string) => void;
 }
 
 export class StoreSwitchRestart {
@@ -152,6 +154,7 @@ export class StoreSwitchRestart {
       ...(to ? { to } : {}),
       ...(store?.lastSwitch ? { last: store.lastSwitch } : {}),
       ...(this.state.phase === "error" && offered && this.state.message ? { message: this.state.message } : {}),
+      ...(this.state.phase === "error" && offered && this.state.reason ? { reason: this.state.reason } : {}),
     };
     this.set(next);
   }
@@ -219,10 +222,14 @@ export class StoreSwitchRestart {
       } catch {
         return this.stranded("The background service could not be stopped or resumed with certainty.");
       }
+      // Keep why it was refused (#2156): which check said no, for the person and the log.
+      const reason = error instanceof Error && error.message ? error.message : String(error);
+      this.options.log?.(`the switch to ${targetName} did not start: ${reason}`);
       this.set({
         ...base,
         phase: "error",
-        message: `The switch to ${targetName} did not start. Save or discard drafts and let running work finish, then try again. Nothing was changed.`,
+        reason,
+        message: `The switch to ${targetName} did not start (${reason}). Save or discard drafts and let running work finish, then try again. Nothing was changed.`,
       });
       return this.state;
     } finally {

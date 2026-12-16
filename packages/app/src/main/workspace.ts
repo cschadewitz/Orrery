@@ -1320,17 +1320,18 @@ export class Workspace {
       throw new UpdatePreflightRefusal(token, message);
     };
     const checkPreflight = () => {
-      if (
-        this.closed ||
-        this.updating ||
-        this.pending ||
-        this.candidates.size ||
-        this.macUpdateHold ||
-        this.firstRunHold ||
-        this.deps.setupBusy?.() ||
-        this.connectionPreparations.size
-      )
-        refuseUnclaimed("Workspace is busy");
+      // Name what is busy, so a refusal can be told apart in the app and its log (#2156).
+      const busy = [
+        this.closed && "closing",
+        this.updating && "an update or restart is already in progress",
+        this.pending && "a workspace is being opened",
+        this.candidates.size && "a bundled daemon is starting",
+        this.macUpdateHold && "a macOS update holds the workspace",
+        this.firstRunHold && "first-run setup holds the workspace",
+        this.deps.setupBusy?.() && "setup is running",
+        this.connectionPreparations.size && "a connection is being prepared",
+      ].filter((reason): reason is string => typeof reason === "string");
+      if (busy.length) refuseUnclaimed(`Workspace is busy: ${busy.join("; ")}`);
       if (this.parkedDefault) refuseUnclaimed("Return to the bundled daemon before updating the app");
     };
     checkPreflight();
