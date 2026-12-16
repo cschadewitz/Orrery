@@ -94,7 +94,11 @@ reads it there and stops if there is no single one), so they always match the ba
 must add exactly the packages and source versions in `debian-packages.lock`: apt checks the
 snapshot's signatures, and the lock stops an older, validly signed index (replayed over plain
 HTTP) from installing older packages. When Dependabot moves the Debian digest, the build stops
-and prints the new lines; check them and commit them to `debian-packages.lock`. The bundle's
+and prints the new lines; check them and commit them to `debian-packages.lock`. When Debian has fixed a gating
+finding but no base digest carries the fix yet, the Dockerfile may install exactly the fixed
+versions from one pinned debian-security snapshot (a security overlay, today shadow for
+CVE-2026-150246, #2270); those versions are in the lock too, and the step stops the build once the
+base itself has them, so the overlay is removed with that digest bump. The bundle's
 files carry its commit time, and `build-image.sh` exports with `rewrite-timestamp=true` at
 `SOURCE_DATE_EPOCH`. Two builds from the same inputs give the same image id (the configuration
 digest). CI enforces this: it rebuilds with `--no-cache` and fails when the id differs. A pushed
