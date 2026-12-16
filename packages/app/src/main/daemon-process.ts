@@ -186,10 +186,11 @@ export function daemonStartReason(error: unknown): string | undefined {
     if (!problem) break;
     problems.push(clip(problem));
   }
-  if (!problems.length) return "A workflow is invalid; `orrery validate` lists the problems.";
+  if (!problems.length)
+    return "A workflow is invalid; `orrery validate`, run from the app workspace, lists the problems.";
   const shown = problems.slice(0, 5);
   const more = problems.length > shown.length ? ` (and ${problems.length - shown.length} more)` : "";
-  return `A workflow is invalid: ${shown.join("; ")}${more}. Fix or remove that workflow file in the app workspace's workflows folder; \`orrery validate\` lists every problem.`;
+  return `A workflow is invalid: ${shown.join("; ")}${more}. Fix or remove that workflow file in the app workspace's workflows folder; \`orrery validate\`, run from the app workspace, lists every problem.`;
 }
 
 /**

@@ -1,10 +1,19 @@
 /** Local credential administration: only explicit issue/rotate output contains a bearer token. */
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { resolve } from "node:path";
-import { featureEnabled, OrreryError, secretSource, type OrreryConfig } from "@orrery/core";
 import {
+  featureEnabled,
+  OrreryError,
+  PEER_COLLABORATION_FLAG,
+  secretPurpose,
+  secretSource,
+  type OrreryConfig,
+} from "@orrery/core";
+import {
+  availablePresetNames,
   DASHBOARD_FLAG,
   openAuthDirectory,
+  presetAvailable,
   PRESETS,
   PRESET_NAMES,
   type CredentialInfo,
@@ -17,6 +26,7 @@ import {
   type DisclosureGrant,
   DisclosureGrantSchema,
   ownerPresetPermissions,
+  PEER_PERMISSIONS,
   PermissionSchema,
 } from "@orrery/daemon";
 import { isAbsoluteCommand, mcpServerDefinitionDigest, secretHostBinding, secretSourceBinding } from "@orrery/agents";
@@ -60,6 +70,12 @@ function secretGrant(ctx: CommandContext, config: OrreryConfig): SecretGrant | u
     const spec = config.hosts.find((h) => h.id === host);
     if (!spec)
       throw new OrreryError("CONFIG_INVALID", `--secret '${secret}' names host '${host}', which is not configured`);
+    // A feedback trigger's token (#1852) is granted to that trigger's own principal, never here.
+    if (bound.destination !== undefined && secretPurpose(bound) !== "review-judge")
+      throw new OrreryError(
+        "CONFIG_INVALID",
+        `--secret '${secret}' is pinned for ${secretPurpose(bound)}: only a feedback trigger's own principal is granted it`,
+      );
     // A secret pinned to a destination (#701) is only ever a review judge's key: its grant is
     // for that purpose, that destination and that source, so a later re-pin or a change of
     // variable is not covered, while rotating the value at the same variable is.
@@ -226,6 +242,23 @@ function grantLabel(g: Exclude<CapabilityGrant, "*">[number]): string {
   return g.kind === "skill" ? `skill:${g.id}` : `${g.id}@${g.host}`;
 }
 
+/**
+ * The coordinator preset (#1897) is what another workspace's coordinator holds here: nothing may be
+ * added to it. Secret, capability and judge-disclosure grants and a plan scope each add a grant
+ * the preset leaves out, so each is refused with it. A workflow or run scope would leave its
+ * workspace-wide reads unusable, and is refused by the credential store.
+ */
+function coordinatorPresetOptions(ctx: CommandContext): void {
+  const added = ["secret", "mcp-server", "skill", "judge-disclosure", "judge-disclosure-kind", "plan-scope"].filter(
+    (flag) => ctx.flags[flag] !== undefined && ctx.flags[flag] !== false,
+  );
+  if (added.length)
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      `--preset coordinator holds no secret, capability, judge-disclosure or plan-write grant; drop ${added.map((f) => `--${f}`).join(", ")}`,
+    );
+}
+
 function credentialId(value: string | undefined, sub: string): string {
   if (!value || !/^[A-Za-z0-9_-]{12}$/.test(value))
     throw new OrreryError("CONFIG_INVALID", `auth ${sub} needs a credential id from auth list`);
@@ -254,14 +287,15 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
     case "issue": {
       if (!value) throw new OrreryError("CONFIG_INVALID", "auth issue needs a principal name");
       const preset = (ctx.flags.preset as PresetName | undefined) ?? "client";
-      if (!PRESET_NAMES.includes(preset))
-        throw new OrreryError("CONFIG_INVALID", `--preset must be one of ${PRESET_NAMES.join(", ")}`);
       // The dashboard preset (#2010) is for the incubating dashboard and is issued only with it on.
       if (preset === "dashboard" && !featureEnabled(DASHBOARD_FLAG))
         throw new OrreryError(
           "CONFIG_INVALID",
           `--preset dashboard needs the incubating '${DASHBOARD_FLAG}' flag: set ORRERY_INCUBATING=${DASHBOARD_FLAG}`,
         );
+      // `coordinator` (#1897) only with the incubating `coordinator` flag on.
+      if (!PRESET_NAMES.includes(preset) || !presetAvailable(preset))
+        throw new OrreryError("CONFIG_INVALID", `--preset must be one of ${availablePresetNames().join(", ")}`);
       const runs = (ctx.flags["runs-scope"] as ResourceScope["runs"] | undefined) ?? PRESETS[preset].scope.runs;
       if (runs !== "all" && runs !== "owned")
         throw new OrreryError("CONFIG_INVALID", "--runs-scope must be all or owned");
@@ -271,9 +305,18 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
       const planIds = ctx.flags["plan-scope"] as string[] | undefined;
       if (planIds?.some((id) => !id || id === "*"))
         throw new OrreryError("CONFIG_INVALID", "--plan-scope requires plan ids or keys; omit it for all plans");
+      if (preset === "coordinator") coordinatorPresetOptions(ctx);
       const secrets = secretGrant(ctx, config);
       const capabilities = capabilityGrant(ctx, config, configDir);
       const disclosures = disclosureGrant(ctx, config);
+      // `--peers` (#373): this credential's runs may collaborate as peers. Refused, never
+      // ignored, while the incubating flag is off.
+      const peers = ctx.flags.peers === true;
+      if (peers && !featureEnabled(PEER_COLLABORATION_FLAG))
+        throw new OrreryError(
+          "CONFIG_INVALID",
+          "--peers grants peers.use, which is incubating and off in this build (flag peer-collaboration)",
+        );
       // A grant is only usable with `secrets.use` or `capabilities.use`, so naming one adds
       // that permission to the preset's.
       const added = [
@@ -281,6 +324,7 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
         ...(capabilities !== undefined ? (["capabilities.use"] as const) : []),
         // Naming plans is asking to coordinate them (#366): read them and decide on them.
         ...(planIds ? (["plan.read", "plan.write"] as const) : []),
+        ...(peers ? (["peers.use"] as const) : []),
       ];
       // `--permission` (repeatable) names exactly the permissions to hold, in place of the
       // preset's; the preset still sets the scope. For a credential that may do one thing, such
@@ -289,12 +333,26 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
       const exact = only?.map((name) => {
         const parsed = PermissionSchema.safeParse(name);
         if (!parsed.success) throw new OrreryError("CONFIG_INVALID", `--permission ${name} is not a permission`);
+        // The same dark-launch rule as `--peers`, whichever spelling asks for the grant.
+        if (PEER_PERMISSIONS.includes(parsed.data) && !featureEnabled(PEER_COLLABORATION_FLAG))
+          throw new OrreryError(
+            "CONFIG_INVALID",
+            `--permission ${name} is incubating and off in this build (flag peer-collaboration)`,
+          );
         return parsed.data;
       });
       if (exact && preset === "owner")
         throw new OrreryError(
           "CONFIG_INVALID",
           "--permission narrows a bounded preset; it does not combine with owner",
+        );
+      // The coordinator preset only ever narrows: nothing it does not hold can be named into it.
+      const outside =
+        preset === "coordinator" ? exact?.filter((p) => !PRESETS.coordinator.permissions.includes(p as never)) : [];
+      if (outside?.length)
+        throw new OrreryError(
+          "CONFIG_INVALID",
+          `--permission ${outside.join(", ")} is not in the coordinator preset; it may only be narrowed`,
         );
       const issued = await auth.credentials.issue({
         principal: value,
@@ -337,7 +395,7 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
               ? "expired"
               : "active";
           ctx.out(
-            `${c.id} ${c.principal} ${state} workflows=${c.scope.workflows === "*" ? "*" : c.scope.workflows.join(",")} runs=${c.scope.runs}${c.scope.plans === undefined ? "" : ` plans=${c.scope.plans === "*" ? "*" : c.scope.plans.join(",")}`}${c.secrets === undefined ? "" : ` secrets=${c.secrets === "*" ? "*" : c.secrets.map((g) => `${g.secret}(${g.provider})@${g.host}`).join(",")}`}${c.capabilities === undefined ? "" : ` capabilities=${c.capabilities === "*" ? "mcpServer:*" : c.capabilities.map(grantLabel).join(",")}`}${c.disclosures === undefined ? "" : ` judge-disclosures=${c.disclosures.map((d) => d.destination).join(",")}`}${c.expiresAt ? ` expires=${c.expiresAt}` : ""}${c.label ? ` label=${c.label}` : ""}`,
+            `${c.id} ${c.principal} ${state} workflows=${c.scope.workflows === "*" ? "*" : c.scope.workflows.join(",")} runs=${c.scope.runs}${c.scope.plans === undefined ? "" : ` plans=${c.scope.plans === "*" ? "*" : c.scope.plans.join(",")}`}${c.secrets === undefined ? "" : ` secrets=${c.secrets === "*" ? "*" : c.secrets.map((g) => `${g.secret}(${g.provider})@${g.host}`).join(",")}`}${c.capabilities === undefined ? "" : ` capabilities=${c.capabilities === "*" ? "mcpServer:*" : c.capabilities.map(grantLabel).join(",")}`}${c.disclosures === undefined ? "" : ` judge-disclosures=${c.disclosures.map((d) => d.destination).join(",")}`}${c.peerPermissions?.length ? " peers" : ""}${c.expiresAt ? ` expires=${c.expiresAt}` : ""}${c.label ? ` label=${c.label}` : ""}`,
           );
         }
       return 0;

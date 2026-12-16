@@ -141,6 +141,19 @@ describe("ConnectionMachine", () => {
     expect(machine.managedDeployment()).toBeUndefined();
   });
 
+  it("shows a container's image and digest, and gives the updater nothing to run (#1866)", async () => {
+    const digest = `sha256:${"cd".repeat(32)}`;
+    answer = hello({ deployment: { kind: "container", image: `ghcr.io/x/orrery:0.9.0@${digest}`, digest } });
+    machine.linkChanged("live");
+    await settle();
+    expect(machine.current.containerServer).toEqual({ image: "ghcr.io/x/orrery:0.9.0", digest });
+    expect(machine.current.managedServer).toBeUndefined();
+    expect(machine.managedDeployment()).toBeUndefined();
+
+    machine.acceptHello(hello());
+    expect(machine.current.containerServer).toBeUndefined();
+  });
+
   it("says nothing for a blip shorter than the quiet window", async () => {
     machine.linkChanged("live");
     await settle();

@@ -1,5 +1,5 @@
 - **daemon, protocol:** a hub reads one member's rows and says when its fleet changed (#2012,
-  protocol 2.158), behind the `daemon-dashboard` flag. `dashboard.runs`, `dashboard.run`,
+  protocol 2.97), behind the `daemon-dashboard` flag. `dashboard.runs`, `dashboard.run`,
   `dashboard.attention` and `dashboard.agents` take an optional `daemon`: the hub makes that one
   read of that member, by its fixed name over the enrolled link, and answers it as its own packet
   with the member's freshness beside it. A caller sees only what its grants on the hub allow, and

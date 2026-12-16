@@ -4,12 +4,14 @@ export * from "./hosts/local-host.js";
 export * from "./hosts/ssh-host.js";
 export * from "./hosts/registry.js";
 export * from "./permissions.js";
+export * from "./tool-hooks.js";
 export * from "./policy-call.js";
 export * from "./strict-permission.js";
 export * from "./strict-permission-source.js";
 export * from "./session.js";
 export * from "./config-options.js";
 export * from "./acp-session.js";
+export * from "./tool-only.js";
 export {
   isOrreryMemoryTool,
   offeredOrreryMemoryTools,
@@ -17,7 +19,11 @@ export {
   ORRERY_MEMORY_SERVER,
   ORRERY_MEMORY_TOOLS,
 } from "./mcp-relay.js";
-export type { LocalMcpServer, LocalMcpTool, LocalMcpToolResult } from "./mcp-relay.js";
+export type { LocalMcpServer, LocalMcpStdioFallback, LocalMcpTool, LocalMcpToolResult } from "./mcp-relay.js";
+export * from "./peer-tools.js";
+export * from "./peer-tools-handlers.js";
+export * from "./peer-tools-mcp.js";
+export * from "./peer-tool-policy.js";
 export * from "./owned-fs-gate.js";
 export * from "./secrets.js";
 export * from "./capability-use.js";
@@ -27,6 +33,7 @@ export type * from "./scoped-permission-capture.js";
 export * from "./claude-pre-tool-hook.js";
 export * from "./claude-acp-title.js";
 export * from "./hook-telemetry.js";
+export * from "./hook-runner/index.js";
 export * from "./native-tool-hook-session.js";
 export * from "./codex-image.js";
 export * from "./claude-mode.js";
@@ -34,6 +41,7 @@ export * from "./claude-code-options.js";
 export * from "./codex-exec-gate.js";
 export * from "./codex-exec-gate-policy.js";
 export * from "./codex-exec-isolation.js";
+export * from "./agent-sandbox-probe.js";
 export * from "./codex-exec-gate-session.js";
 export * from "./codex-app-server-exec-gate.js";
 export * from "./codex-app-server.js";
@@ -81,4 +89,5 @@ export * from "./claude-sdk/attestation.js";
 export * from "./claude-sdk/prewarm.js";
 export * from "./claude-sdk/usage.js";
 export * from "./claude-sdk/live-controls.js";
+export * from "./claude-sdk/tool-only.js";
 export * from "./live-controls.js";

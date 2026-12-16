@@ -31,6 +31,7 @@ import { AnswerCard, type AnswerRequest } from "./answer-card.js";
 import { PERMISSION_DETAIL_CUT_NOTE, permissionDetail, permissionSubject } from "./card-model.js";
 import { WaitedAge } from "./waited-age.js";
 import { JudgeNote, judgeAskNote } from "./judge-note.js";
+import { HookNote, hookAskNote } from "./hook-note.js";
 import { ScopedRuleChoices } from "./scoped-rule-choices.js";
 import { scopedRulePort } from "./scoped-rule-port.js";
 import type { ScopedRuleReviewPort } from "./scoped-rule-review.js";
@@ -66,6 +67,7 @@ export function PermissionCard({ input, scopedRuleReview, ...rest }: PermissionC
   const detail = permissionDetail(input.context);
   const cut = !scopedRuleReview && detail?.cut === true;
   const judge = judgeAskNote(input.context);
+  const hooks = hookAskNote(input.context);
   const agent = input.agent;
   return (
     <AnswerCard
@@ -106,7 +108,15 @@ export function PermissionCard({ input, scopedRuleReview, ...rest }: PermissionC
       command={scopedRuleReview ? undefined : subject}
       detail={scopedRuleReview ? undefined : detail?.text}
       detailNote={!scopedRuleReview && detail?.cut ? PERMISSION_DETAIL_CUT_NOTE : undefined}
-      judgeNote={!scopedRuleReview && judge ? <JudgeNote note={judge} /> : undefined}
+      judgeNote={
+        !scopedRuleReview && (judge || hooks) ? (
+          <>
+            {judge && <JudgeNote note={judge} />}
+            {/* A permission card a hook made stricter names it (#1946). */}
+            {hooks && <HookNote note={hooks} />}
+          </>
+        ) : undefined
+      }
       // The card cannot tell which way the agent is driven, so it says when the note goes further.
       noteReach={PERMISSION_NOTE_REACH}
       // A person never allows what they could not read whole (#1135): with the text cut, only

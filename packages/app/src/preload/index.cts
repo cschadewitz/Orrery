@@ -67,6 +67,13 @@ const { contextBridge, ipcRenderer } = electron;
 let targetEpoch = (ipcRenderer.sendSync("orrery:daemon.read") as DaemonTargetSnapshot).epoch;
 /** The experimental `tailnet-hosts` flag (#1225), as main reads it: agents on a server are offered only with it on. */
 const tailnetHosts = ipcRenderer.sendSync("orrery:profiles.tailnetHosts") === true;
+/**
+ * Saved HTTPS connections (#1646): with `tailnet-hosts`, or the incubating `docker-images` flag
+ * for a containerized daemon behind a TLS sidecar (#1863).
+ */
+const httpsConnections = ipcRenderer.sendSync("orrery:https.enabled") === true;
+/** Add a machine's Docker path (#1863): the incubating `docker-images` flag alone, as main reads it. */
+const dockerMachines = httpsConnections && ipcRenderer.sendSync("orrery:docker.enabled") === true;
 
 const call = <T,>(channel: string, params?: unknown): Promise<BridgeResult<T>> =>
   ipcRenderer.invoke(channel, params, targetEpoch) as Promise<BridgeResult<T>>;
@@ -299,7 +306,7 @@ const bridge: OrreryBridge = {
         { ok: true } | { ok: false; message: string }
       >,
     cancel: () => ipcRenderer.send("orrery:daemon.cancel"),
-    ...(tailnetHosts
+    ...(httpsConnections
       ? {
           https: {
             list: () => ipcRenderer.invoke("orrery:https.list") as Promise<HttpsConnectionView[]>,
@@ -315,6 +322,7 @@ const bridge: OrreryBridge = {
           },
         }
       : {}),
+    ...(dockerMachines ? { dockerMachines: true as const } : {}),
     profiles: {
       list: () => ipcRenderer.invoke("orrery:profiles.list") as Promise<RemoteProfileView[]>,
       save: (input) => ipcRenderer.invoke("orrery:profiles.save", input) as Promise<ProfileResult<RemoteProfileView>>,
@@ -471,6 +479,54 @@ const bridge: OrreryBridge = {
     pin: (params) => call("orrery:memory.pin", params),
     declinePin: (params) => call("orrery:memory.declinePin", params),
   },
+  peers: {
+    participants: (params) => call("orrery:peers.participants", params),
+    messages: (params) => call("orrery:peers.messages", params),
+    message: (params) => call("orrery:peers.message", params),
+    cancel: (params) => call("orrery:peers.cancel", params),
+  },
+  coordinator: {
+    list: (params = {}) => call("orrery:coordinator.threads.list", params),
+    get: (params) => call("orrery:coordinator.threads.get", params),
+    open: (params = {}) => call("orrery:coordinator.threads.open", params),
+    close: (params) => call("orrery:coordinator.threads.close", params),
+    send: (params) => call("orrery:coordinator.send", params),
+    cancelTurn: (params) => call("orrery:coordinator.cancelTurn", params),
+    watchesCancel: (params) => call("orrery:coordinator.watches.cancel", params),
+    actionsList: (params = {}) => call("orrery:coordinator.actions.list", params),
+    actionsDecide: (params) => call("orrery:coordinator.actions.decide", params),
+    daemons: () => call("orrery:coordinator.daemons.list", {}),
+  },
+  triggers: {
+    list: (params = {}) => call("orrery:triggers.list", params),
+    get: (params) => call("orrery:triggers.get", params),
+    setEnabled: (params) => call("orrery:triggers.setEnabled", params),
+  },
+  ui: {
+    data: {
+      query: (params) => call("orrery:ui.data.query", params),
+    },
+    views: {
+      list: (params) => call("orrery:ui.views.list", params),
+      get: (params) => call("orrery:ui.views.get", params),
+      activate: (params) => call("orrery:ui.views.activate", params),
+      pin: (params) => call("orrery:ui.views.pin", params),
+      unpin: (params) => call("orrery:ui.views.unpin", params),
+      rename: (params) => call("orrery:ui.views.rename", params),
+      delete: (params) => call("orrery:ui.views.delete", params),
+    },
+    feedback: {
+      list: (params) => call("orrery:ui.feedback.list", params),
+      add: (params) => call("orrery:ui.feedback.add", params),
+      resolve: (params) => call("orrery:ui.feedback.resolve", params),
+    },
+  },
+  hooks: {
+    list: (params = {}) => call("orrery:hooks.list", params),
+    trust: (params) => call("orrery:hooks.trust", params),
+    revoke: (params) => call("orrery:hooks.revoke", params),
+    retryDelivery: (params) => call("orrery:hooks.deliveries.retry", params),
+  },
   claims: {
     list: (params = {}) => call("orrery:claims.list", params),
     release: (params) => call("orrery:claims.release", params),
@@ -532,6 +588,17 @@ const bridge: OrreryBridge = {
           >,
         }
       : {}),
+  },
+  // The daemon dashboard's owner methods (#2017, #2018): offered by the renderer only while
+  // `hello.methods` lists each; the daemon decides who may. Each carries `expected`, the
+  // connection its row was drawn for; the main process refuses it unless that is current.
+  dashboard: {
+    status: (params) => call("orrery:dashboard.status", params),
+    sessions: (params) => call("orrery:dashboard.sessions.list", params),
+    revokeSession: (params) => call("orrery:dashboard.sessions.revoke", params),
+    pending: (params) => call("orrery:dashboard.signin.pending", params),
+    approve: (params) => call("orrery:dashboard.signin.approve", params),
+    deny: (params) => call("orrery:dashboard.signin.deny", params),
   },
   notifications: {
     // The one channel the main process pushes on rather than answers on. Each renderer

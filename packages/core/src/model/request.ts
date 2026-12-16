@@ -6,7 +6,7 @@
  * driven through an SDLC workflow run.
  */
 import { z } from "zod";
-import { RunOverridesSchema } from "./run.js";
+import { RunCoordinatorSchema, RunOverridesSchema } from "./run.js";
 import type { MutationActor } from "../events/events.js";
 import type { OrreryErrorCode } from "../errors.js";
 import {
@@ -47,6 +47,12 @@ export const SubmissionCommandSchema = z.strictObject({
     })
     .optional(),
   overrides: RunOverridesSchema.optional(),
+  /**
+   * The coordinator thread and action the Request's run is admitted through (#1893): recorded on
+   * the run, never authority. Taken only by the operator Request command (`operator.submitRequest`),
+   * never by `requests.submit`.
+   */
+  coordinator: RunCoordinatorSchema.optional(),
 });
 export type SubmissionCommand = z.infer<typeof SubmissionCommandSchema>;
 

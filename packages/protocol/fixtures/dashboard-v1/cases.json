@@ -2509,7 +2509,7 @@
       }
     ],
     "decode": "accept",
-    "expectation": "A hub's answer for member-a (protocol 2.158): the rows are the member's, under the caller's grants on the hub; the context and revision are the hub's; asOf beside member is the member's own."
+    "expectation": "A hub's answer for member-a (protocol 2.97): the rows are the member's, under the caller's grants on the hub; the context and revision are the hub's; asOf beside member is the member's own."
   },
   {
     "id": "run-relayed-unavailable",

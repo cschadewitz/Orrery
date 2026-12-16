@@ -81,6 +81,7 @@ to reject a noncurrent `expectedConfigGeneration`, including after restart.
 | `program` | New Request captures use the workflow and item-workflow defaults; explicit vars still win. |
 | `workflows` | Reload and validate definitions, preserving existing immutable versions. |
 | `templates` | Reload templates; admitted runs retain captured bodies and partials. |
+| `hooks` (incubating, #1933) | New runs use the new hooks; admitted runs keep their generation's. Program locations are checked first. |
 | `agents`, including models, commands, environment, session options and permissions | Restart required. Per-run selection overrides remain supported. |
 | `hosts`, `workspace`, `storeDir`, `planning`, `humanInput`, `plugins`, `version` | Restart required. |
 | Unclassified settings, including new or unknown nested fields | Restart required. |

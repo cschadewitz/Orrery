@@ -19,9 +19,11 @@
  * A release from before purposes therefore reads them, and never opens another purpose's files,
  * so rolling back leaves delegation working.
  *
- * A further purpose is one more name in the protocol's `REMOTE_ENROLLMENT_PURPOSES` and one more
- * entry in `PURPOSES` here (the coordinator workstream plans `coordinator`, #1897). Nothing else
- * in enrollment names a purpose.
+ * A further purpose is one more name in `ENROLLMENT_PURPOSES` and one more entry in `PURPOSES`
+ * here. `coordinator` (#1897, incubating flag `coordinator`) is one: a linked daemon's read-only
+ * credential for this workspace's coordinator. Since #1898 (protocol 2.89) it is one of the
+ * protocol's `REMOTE_ENROLLMENT_PURPOSES` too: `remotes.enroll` takes it and `remotes.list` shows
+ * it under `purposes`, both only with the `coordinator` flag on.
  */
 import { OrreryError } from "@orrery/core";
 import {
@@ -33,11 +35,15 @@ import {
   type OperatorDiscovery,
 } from "@orrery/protocol";
 import { OPERATIONS } from "../auth/operations.js";
-import { PRESETS, type PresetName } from "../auth/principal.js";
+import { PRESETS, type Permission, type PresetName } from "../auth/principal.js";
+import { COORDINATOR_ACTION_PERMISSIONS } from "../coordinator/gateway.js";
 import { DASHBOARD_FLAG } from "../dashboard/options.js";
 import { DELEGATION_METHODS } from "./daemon-session.js";
 
-/** The purposes, as `remotes.enroll` names them on the wire (`@orrery/protocol`, remotes.ts). */
+/**
+ * The purposes: those `remotes.enroll` names on the wire (`@orrery/protocol`, remotes.ts). The
+ * coordinator's (#1897) is one of them since #1898 (protocol 2.89), enrolled from the CLI or the app.
+ */
 export const ENROLLMENT_PURPOSES = REMOTE_ENROLLMENT_PURPOSES;
 export type EnrollmentPurpose = (typeof ENROLLMENT_PURPOSES)[number];
 /** The purpose of an enrollment that names none: every record written before purposes. */
@@ -88,6 +94,18 @@ export interface PurposeSpec {
   issued?: (credential: IssuedCredential) => string | undefined;
   /** Why the proven credential does not fit the purpose, or undefined. */
   authority: (proof: PurposeProof) => string | undefined;
+  /** Arguments `auth issue` on the remote gets beyond the preset (the coordinator's `--permission`s). */
+  issueArgs?: readonly string[];
+  /**
+   * Whether a credential on file is sent again only after the remote proves, without it, that it
+   * is the enrolled workspace (`POST /link/proof`, which only a daemon with the purpose's flag on
+   * answers).
+   */
+  provesWorkspace?: boolean;
+  /** Whether the journal entry of an issue the remote refused outright is dropped. */
+  forgetsRefusedIssue?: boolean;
+  /** Whether the issuing principal names this machine (`<purpose>-<machine>-<workspace id>`). */
+  principalNamesMachine?: boolean;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -160,6 +178,58 @@ function dashboardAuthority({ hello, discovery, exact }: PurposeProof): string |
   return undefined;
 }
 
+/** The methods a credential holding exactly the `coordinator` preset may call: those whose every grant it holds. */
+function coordinatorPresetCovers(method: string): boolean {
+  const spec = OPERATIONS[method];
+  if (!spec) return false;
+  const preset: readonly Permission[] = PRESETS.coordinator.permissions;
+  return [spec.permission, ...(spec.additionalPermissions ?? [])].every((p) => p === null || preset.includes(p));
+}
+
+/**
+ * What a coordinator credential proved it may do on the remote (#1897), checked against the
+ * `coordinator` preset as this release defines it: this daemon's principal, every workflow and
+ * run, the remote's own reading of its permissions exactly the preset's, and no method it may call
+ * that the preset does not cover here. A method this release does not know is not covered: an
+ * answer this daemon cannot judge is refused, never assumed narrow. So a remote that would read
+ * the credential as broader (an older or different release, a preset that differs there) is
+ * refused before the credential is saved, and the journal revokes it. Only a credential this
+ * enrollment issued is ever one.
+ */
+function coordinatorAuthority({ hello, discovery, exact }: PurposeProof): string | undefined {
+  if (!exact) return "a coordinator credential is only ever one this enrollment issued";
+  if (!daemonRelation(hello.protocol))
+    return `it speaks protocol ${formatProtocolVersion(hello.protocol)}, which this daemon cannot reach`;
+  if (discovery.principalId !== exact.principal) return `the credential answers for ${discovery.principalId}`;
+  if (discovery.scope.workflows !== "*" || discovery.scope.runs !== "all")
+    return "the credential is not scoped to every workflow and run, as the coordinator preset is";
+  const expected = [...PRESETS.coordinator.permissions].sort();
+  const read = [...new Set(discovery.scope.permissions)].sort();
+  // Named first: a write grant is what the remote must never hand the coordinator yet.
+  const writes = read.filter((p) => (COORDINATOR_ACTION_PERMISSIONS as readonly string[]).includes(p));
+  if (writes.length)
+    return `the daemon there reads the credential as granting ${writes.join(", ")}, and a coordinator credential is read-only until the remote can check an approved action itself`;
+  if (JSON.stringify(read) !== JSON.stringify(expected))
+    return `the daemon there reads the credential as granting ${read.join(", ") || "nothing"}, not the coordinator preset (${expected.join(", ")})`;
+  const beyond = discoveredOperations(discovery).filter((m) => !coordinatorPresetCovers(m));
+  if (beyond.length)
+    return `the credential may call ${[...beyond].sort().join(", ")} there, beyond the coordinator preset`;
+  if (!discoveredOperations(discovery).includes("runs.list")) return "the credential may not read runs there";
+  return undefined;
+}
+
+/**
+ * The same check, for a credential already on file (#1898): the linked-daemon reach applies it to
+ * every remote it calls, before each authenticated call, as enrollment applied it at issue.
+ */
+export function checkCoordinatorAuthority(
+  hello: HelloResult,
+  discovery: OperatorDiscovery,
+  principal: string,
+): string | undefined {
+  return coordinatorAuthority({ hello, discovery, workflows: [], exact: { principal } });
+}
+
 export const PURPOSES: Readonly<Record<EnrollmentPurpose, PurposeSpec>> = {
   delegation: {
     noun: "delegation",
@@ -185,6 +255,29 @@ export const PURPOSES: Readonly<Record<EnrollmentPurpose, PurposeSpec>> = {
     renewWithinMs: 30 * DAY,
     issued: dashboardIssued,
     authority: dashboardAuthority,
+    provesWorkspace: true,
+    forgetsRefusedIssue: true,
+    principalNamesMachine: true,
+  },
+  /**
+   * This workspace's coordinator reaching the remote as a linked daemon (#1897, incubating flag
+   * `coordinator`): the `coordinator` preset narrowed by `--permission` to exactly its reads,
+   * issued by the remote during enrollment and never taken from a person, for the principal
+   * `coordinator-<workspace id>`. It expires (#1898): 90 days from issue unless another date is
+   * asked for, and enrolling again within a week of that, or with no recorded expiry, issues a new
+   * one and revokes the old. `unenrollRemote` takes it back before then.
+   */
+  coordinator: {
+    flag: "coordinator",
+    noun: "the coordinator",
+    preset: "coordinator",
+    takesSaved: false,
+    bindsDelegations: false,
+    scopedToWorkflows: false,
+    lifetimeMs: 90 * DAY,
+    renewWithinMs: 7 * DAY,
+    authority: coordinatorAuthority,
+    issueArgs: PRESETS.coordinator.permissions.flatMap((p) => ["--permission", p]),
   },
 };
 
@@ -218,9 +311,10 @@ export function purposeTokenFilePattern(purpose: EnrollmentPurpose): RegExp {
 
 /**
  * The principal a remote issues this daemon's credential to, per purpose. Delegation's is
- * `delegate-<workspace id>`, as ever. Any other names the purpose, this machine and the
- * workspace (`dashboard-<hub name>-<workspace id>`), so the remote's owner can tell in
- * `orrery auth list` which daemon holds it and for what. At most 64 characters, and only what
+ * `delegate-<workspace id>`, as ever, and the coordinator's `coordinator-<workspace id>` (#1897).
+ * The dashboard's names the purpose, this machine and the workspace
+ * (`dashboard-<hub name>-<workspace id>`), so the remote's owner can tell in `orrery auth list`
+ * which daemon holds it and for what. At most 64 characters, and only what
  * a principal name and a remote command word both allow.
  */
 export function issuingPrincipal(
@@ -228,14 +322,23 @@ export function issuingPrincipal(
   from: { workspaceId: string; machineName: string },
 ): string {
   if (purpose === DEFAULT_PURPOSE) return `delegate-${from.workspaceId}`;
+  if (!PURPOSES[purpose].principalNamesMachine) return `${purpose}-${from.workspaceId}`;
   const room = 64 - purpose.length - from.workspaceId.length - 2;
-  const name = from.machineName
-    .split(".")[0]!
-    .replace(/[^A-Za-z0-9-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, Math.max(room, 0))
-    .replace(/-+$/, "");
+  const label = trimDashes(from.machineName.split(".")[0]!.replace(/[^A-Za-z0-9-]+/g, "-"));
+  const name = trimDashes(label.slice(0, Math.max(room, 0)));
   return name ? `${purpose}-${name}-${from.workspaceId}` : `${purpose}-${from.workspaceId}`;
+}
+
+/**
+ * `text` without its leading and trailing dashes. By hand, not `/^-+|-+$/`: that regex backtracks
+ * polynomially on a long run of dashes, and a machine name is not ours to bound.
+ */
+function trimDashes(text: string): string {
+  let from = 0;
+  let to = text.length;
+  while (from < to && text.charCodeAt(from) === 45) from += 1;
+  while (to > from && text.charCodeAt(to - 1) === 45) to -= 1;
+  return text.slice(from, to);
 }
 
 /** Refuse a purpose whose flag is off, naming the flag. Nothing is read or sent before this. */

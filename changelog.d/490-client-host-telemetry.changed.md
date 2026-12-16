@@ -1,1 +1,0 @@
-- **auth:** credentials issued from the `client` preset now include `host.telemetry.read`, so the app shows CPU, memory and disk for a machine reached through an SSH profile once that profile's credential is next issued. A read-only profile's `viewer` credential still does not have it (#490).

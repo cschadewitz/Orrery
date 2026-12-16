@@ -97,6 +97,22 @@ describe("JsonlLogDir", () => {
     await expect(logs.read("bad", Row)).rejects.toThrow();
   });
 
+  it("never creates its directory on a read, a scan, a list or a rewrite that adds nothing", async () => {
+    const root = await tmp();
+    const log = new JsonlLogDir(join(root, "logs"));
+    expect(await log.read("k", Row)).toEqual([]);
+    expect(await log.readCommitted("k", Row)).toEqual([]);
+    expect(await log.lines("k")).toEqual([]);
+    await log.scanLines("k", () => true);
+    await log.scanLinesBackward("k", () => true);
+    expect(await log.keys()).toEqual([]);
+    expect(await log.rewrite("k", Row, () => undefined)).toBe(false);
+    expect(await log.rewrite("k", Row, (rows) => rows)).toBe(false);
+    expect(await readdir(root)).toEqual([]);
+    await log.append("k", row(1));
+    expect(await log.keys()).toEqual(["k"]);
+  });
+
   it("lists logs only, not lock or scratch files", async () => {
     const d = await tmp();
     const logs = new JsonlLogDir(d);

@@ -171,6 +171,88 @@ Enrollment pins exactly that host key and has the worker issue the parent a cred
 ssh. The credential is scoped to the workflows this config delegates and to the runs the
 parent itself starts. After that, delegation needs nobody.
 
+With the incubating `coordinator` feature, the same remote can also be enrolled for this
+workspace's coordinator ([COORDINATOR.md](COORDINATOR.md)), which reaches it as a linked daemon (#1897):
+`orrery remote enroll build-box --coordinator`. The worker issues a second, separate credential
+with the `coordinator` preset (read runs, artifacts, workflows, plans and agents; nothing else: it
+cannot start, control or answer anything there yet), kept in `auth/remotes/<id>.coordinator.json` and its own token file. Either
+credential can be rotated or revoked without touching the other: `orrery remote unenroll build-box
+--coordinator` here, or `orrery auth revoke <id>` on the worker.
+
+The coordinator reaches the remote once its configuration lists it as a linked daemon (#1898):
+
+```yaml
+coordinator:
+  linkedDaemons: [build-box]
+```
+
+`list_daemons` (and `orrery coordinator daemons`) then shows it with whether it answered just now,
+when it was last heard, its protocol, when its credential expires (90 days after issue; enroll again
+to replace it) and the read tools it offers. A linked daemon that is not enrolled, whose route or
+workspace changed, or whose credential is missing or expired is refused before any credential is
+sent. Settings > Remote daemons can enroll it for the coordinator too.
+
+The coordinator's tools then take `daemon: "build-box"` (#1899); `here`, the default, is this
+daemon, and `list_runs` and `list_approvals` also take `daemon: "all"`, which answers one group per
+daemon. The first call a thread makes on a linked daemon is a card: approving it lets that thread use
+the daemon, at the store (workspace and instance) its discovery named. Every call after that opens
+its own pinned connection, checks the link, route, enrollment, credential and workspace again
+before it sends anything, and is refused if the daemon now serves another store. A linked daemon
+that cannot be reached shows when it was last heard and no rows, never an empty list. While the
+coordinator credential is read-only, nothing that changes a linked daemon is proposed; answering
+inputs and workflow drafts stay on the daemon that owns them.
+
+A link belongs to the person who enrolled it. The enrollment record names them (`enrolledBy`: the
+principal the Settings call authenticated as, or `local-owner` for `orrery remote enroll
+--coordinator`), and only that person's coordinator threads may use the link: anyone else's thread
+gets no read, no fan-out group, no first-use card and no approval through it, and nothing is sent.
+A link enrolled before this was recorded names nobody and is refused for everyone until it is
+enrolled again; enrolling it as another person issues a new credential rather than reusing the last.
+
+A coordinator on a remote daemon cannot dial the desktop app's bundled daemon: it listens on
+loopback only and exists only while the app runs. The open app can relay for it instead (#1903,
+protocol 2.90): on its own connection to the coordinator's daemon it offers itself as a relay
+(`coordinator.relay.offer`), and that daemon then sends each call down that connection for the app to
+forward. The relay is a linked daemon with `link: "relay"` and an id like `app-0b3e4d6a6f0e`, listed
+and usable only for the person whose credential offered it, for as long as the connection lasts.
+It adds no listener and opens no port. It carries only the handshake and the coordinator's read
+methods, with a `coordinator` preset credential the bundled daemon issued for this workspace's
+coordinator; through the relay the coordinator's daemon checks, on every session, that the daemon
+behind it is the store the app offered and that the credential is exactly that preset, and before
+every call that the relay and the offering credential are still the ones in force. Quitting the app,
+or turning its relay off, makes the bundled daemon unreachable to the coordinator, never empty.
+
+In the app, the switch is **File › Relay this computer to <remote>'s coordinator**, shown while a
+remote daemon is focused and the app's own daemon runs behind it. It is off by default, kept per
+remote by that remote's verified workspace id, and asks before it turns on. While it is on the app
+issues the relay's credential from its own daemon, keeps it in its main process only, checks every
+relayed call again (the method, the store, the switch, the focused remote), and revokes the credential
+when the relay ends. A relay that drops is reported with a notification and tried again. When the
+coordinator asks to start a workflow on this computer (after you approved the action in its thread),
+the app asks you again in a review laid over its window that names the remote, the thread, the action,
+the workflow and all of its inputs. **Start workflow** is available once you have scrolled to the end of
+the request; only if you choose it does the app start exactly what it showed you, with its own
+credential, recording which coordinator asked. Deny, Escape, closing the window and letting it expire
+start nothing. With no app window open, the request is refused rather than asked.
+
+A coordinator's watch (`watch_run`) may name a linked daemon too (#1900), once the thread has
+approved that daemon: the first use is a card, as for any routed call, and a turn a watch started
+never asks for one. A linked daemon has no event stream to subscribe to, so the coordinator's
+daemon polls the run's public events on a verified connection of its own every 30 seconds; before
+each page is sent it checks again that the owner's credential and grant, the link's ownership and
+the thread's approval still hold, and sends nothing more once one does not. A poll whose pages the
+run's log keeps moving under stops after three restarts without counting as a completed read: the
+watch acts on the events it did read in order, backs off and reads on from there. When the
+daemon cannot be reached (a dropped tunnel, a sleeping laptop, a closed app relay connection), the
+watch records it once as unreachable, with when it was last heard, and polls again with backoff up to
+five minutes; it never reads that as the run finishing. When the daemon answers again, the run is
+read on from where the watch left off, so an event missed meanwhile wakes the coordinator once.
+After 6 hours unreachable the watch ends (`unreachable`). It also ends, without firing, when the link
+is unlinked, enrolled again by someone else, changes route, credential or store, or, for an app
+relay, when the relay ends. Each fire is checked against the owner's credential and the link's
+ownership when it is recorded, when the coordinator is woken and again just before its prompt is
+sent.
+
 What to expect:
 
 - **Capacity.** The parent never holds more delegated sessions open to a worker than the
@@ -188,6 +270,23 @@ What to expect:
 Limits: text artifacts only. The worker needs the repository, or an allowed `gitRef` to
 fetch. Windows parents do not issue credentials during enrollment, so save one by hand
 ([details](WORKFLOWS.md#delegating-steps-to-another-daemon)).
+
+### Hooks on other machines (incubating, #1947)
+
+Hooks ([docs/hooks.md](hooks.md#delegated-runs-and-ssh-hosts-1947)) run only on the host of the
+daemon whose run they belong to:
+
+- **SSH hosts (setup 2):** the agent runs on the SSH host, but its `tool.pre` and
+  `permission.request` hooks run on the daemon's machine, as the daemon's account. A hook is shown
+  the call's paths relative to the workspace on the SSH host; a path outside it is `<outside>`, even
+  to a `payload: full` hook. The host's address and user are never in a hook's payload.
+- **Delegation (setup 4):** the worker runs its own hooks for the delegated run, from its own
+  configuration and trust. The parent's hooks see the parent's own events for that step, and
+  `remote.changed` when a remote becomes reachable or unreachable or refuses a step.
+- **No hook definition leaves its daemon.** Nothing on the delegation link, in a workflow's view or
+  in the hub's reads carries one, and a workflow is offered and copied to a server only once
+  its exact file is shown to be a valid workflow with no hooks: one that declares hooks, or that
+  cannot be read as a workflow, is neither offered nor copied. Declare and trust hooks on each machine that should run them.
 
 ### SSH host or delegation?
 
@@ -239,9 +338,10 @@ A member that stops answering keeps its last answer, marked with when it was las
 read yet says so. Neither counts as zero work.
 
 Limits: one level only, so a hub never shows another hub's members, and a member never pushes.
-A member's change shows after the hub's next read. The page's Fleet screen (#2013) is in review;
-until it lands, the hub's members show in `orrery dashboard status` and through `dashboard.fleet`.
-Not yet run with two daemons on real hardware. The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
+A member's change shows after the hub's next read. The hub's page shows its members on the Fleet
+screen (#2013), and `orrery dashboard status` lists them too. The two-daemon acceptance matrix
+(#2014) runs a hub and two members in CI; it has not yet been run with two daemons on real
+hardware. The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
 has the full steps.
 
 ## Using your own tailnet (experimental, #1225)
@@ -879,8 +979,8 @@ If you would rather not turn on the Windows OpenSSH Server, a WSL 2 distribution
 can join your tailnet as a Linux machine of its own, with `sudo tailscale up --ssh` inside it.
 Orrery then sets it up by the Linux path above and does not know it runs under Windows. WSL runs
 the Windows host's own architecture, so on an x64 Windows host the distribution is a Linux x64
-machine; the server bundle is Linux x64 only, so a distribution on an Arm64 Windows host cannot be
-set up. The distribution is a tailnet node of its own, and your tailnet's access rules and
+machine; **Add a machine** sets up Linux x64 hosts only, so a distribution on an Arm64 Windows host
+cannot be set up this way. The distribution is a tailnet node of its own, and your tailnet's access rules and
 Tailscale SSH rules must allow your login to it: turning on Tailscale SSH there grants no access by
 itself. Orrery does not build for or test this setup, and it has costs you take on yourself:
 
@@ -894,10 +994,70 @@ itself. Orrery does not build for or test this setup, and it has costs you take 
 
 See [Install Tailscale on Windows with WSL 2](https://tailscale.com/kb/1295/install-windows-wsl2).
 
+## Peer collaboration across machines (incubating)
+
+With `ORRERY_INCUBATING=peer-collaboration` on the CLI and every daemon involved, agents in
+one request can message each other ([Peer collaboration](peer-collaboration.md)). Across
+machines:
+
+- **The mailbox is the root run's daemon's.** Whatever machine an agent runs on, its messages are
+  stored and delivered by the daemon that drives the request's root run. Inspect and cancel there.
+- **Agents on SSH hosts** (section 2) use that mailbox through the SSH connection their step
+  already has. Nothing new listens on the host, and the agent's short-lived peer credential is
+  passed to it, never written to the workspace.
+- **Agents in a delegated run** (section 4) join through the delegation bridge and show as
+  participants bridged from the other daemon's workspace. A dropped tunnel holds their
+  deliveries `pending` until it returns. A worker daemon that refuses one sends the sender a
+  `status` message saying why. The worker daemon needs peer collaboration on, the same group in
+  its configuration, and a credential for the parent issued with `--peers`; a worker that does not
+  list the `collaboration` admit field is refused before anything is admitted
+  ([Delegated and remote agents](peer-collaboration.md#delegated-and-remote-agents)).
+- **The app** shows a run's Messages tab from the daemon it is connected to. Open the root run on
+  the daemon that started it to see the whole conversation.
+
+The **Two daemons** workflow below also runs on pull requests into `feature/**` branches. It runs
+the delegation bridge between two real daemons (a cut link and a delegating session recovered from its receipt included), not
+the five-agent peer proof, which is in-process ([Evidence](peer-collaboration.md#evidence)).
+
+## Coordinator topologies (incubating)
+
+With the incubating `coordinator` feature, the coordinator a person talks to is the one on the
+daemon the app is focused on. That daemon reaches other daemons only by dialling them over a link
+enrolled for it (`orrery remote enroll <id> --coordinator`, section 4), or, for the app's bundled
+daemon that nothing can dial, through the open app's relay. Each topology is a pair: how the person
+reaches the coordinator's daemon, and how that daemon reaches the daemon that holds the runs.
+
+Remote use stays incubating until every dialled row below has a passing test or a recorded manual
+run (#1902). The automated rows run real `orrery serve` processes from the compiled CLI, each with
+its own store, port and credentials, and the Claude Agent SDK stand-in as the coordinator's agent.
+The stand-in uses no account and no model, and plays one scripted tool call per turn. Every linked
+daemon is reached through a throwaway loopback sshd over the route its `remotes[]` entry names, and
+enrolled by its own CLI over that ssh. All daemons run on one machine.
+
+| Row | How it is proven | Test or manual run | Limits |
+| --- | --- | --- | --- |
+| Local coordinator, local runs | The coordinator reads its own daemon's runs, and no link is opened. | `coordinator-topology-1902`: *local coordinator, local runs*, plus the single-daemon suites of phases 1 to 3 | The bundled daemon stops with the app, so watches and waits pause until the app is opened again. A standing `orrery serve` has no such limit. |
+| Local coordinator, remote runs, over SSH | Three daemons. The first use of a linked daemon in a thread is a card that the person approves. Reads then return that daemon's rows, labelled with it, from the store its discovery named. A cancel or an answer there is refused, nothing is proposed, and the run is unchanged. A credential revoked there is reported as refused and never as an empty daemon. `orrery coordinator daemons` prints the same list. | `coordinator-topology-1902`: *lists the linked daemons…*, *…first use is approved…*, *…a change or an answer there is refused…*, *…credential revoked…* | The coordinator credential is read-only: no start, cancel, message or answer is offered or routed on a dialled daemon, so a live ask there is answered on that daemon, not through the coordinator. Approval is per thread. The coordinator list reuses a probe for up to 10 s, and its `checkedAt` says when it was made. Watches on a linked daemon poll (#1900), since the link has no push: every 30 s, ending after 6 hours unreachable. The credential expires after 90 days; `--issue` replaces it. |
+| Local coordinator, remote runs, over a tailnet | Enrollment with the keys the tailnet advertises. The coordinator list then shows the link reachable, advertising `list_runs` and no tool outside the reviewed read-only inventory (`tools/coordinator-topology/daemon-row.mjs`; a missing or empty tool list, or any other tool, stops the run). The remote is taken off the tailnet and shows as unreachable with when it was last heard. Once back, it is reachable again without a new enrollment. Optionally, one question to a real coordinator. | Manual: `tools/coordinator-topology/tailnet-manual.sh <remote-id> [--ask]`, which prints a record for #1902. No run is recorded yet. Its read-only check runs against fixtures in `tools/test/coordinator-topology-daemon-row-1902.test.js`, which also keeps the inventory equal to what the registry lets a linked daemon offer. | Needs `experimental: { tailnet-hosts: true }` and Tailscale SSH on the remote. An unattended tailnet login under check mode can be refused, as for delegation. Orrery changes neither the tailnet nor its policy. |
+| Remote coordinator, runs beside it | The person's thread on the coordinator's daemon is reached through an ssh port forward, as an SSH profile reaches it. The coordinator reads the runs beside it. | `coordinator-topology-1902`: *remote coordinator, runs beside it and on another remote…* | The coordinator's agent needs its own login on that server, and one person's subscription must not serve other people's work there. The flag must be on in that daemon's environment. The saved-HTTPS ingress route is not exercised here. |
+| Remote coordinator, runs on another remote | The same forwarded daemon dials a second daemon over its own enrollment. The thread asks for that daemon's first use again (approvals are per thread) and then reads its rows. | `coordinator-topology-1902`: *remote coordinator, runs beside it and on another remote…* | As the SSH row. Server-to-server SSH must be allowed by the person's own network or tailnet policy. In the test, both remotes are on one machine. |
+| Remote coordinator, runs on this computer, standing daemon | The linked daemon goes off the network while it keeps running: a read and a fan-out say it is unreachable, with when it was last heard and no rows, and the other daemons are unaffected. Back on the network, it is read again with no new enrollment or approval. After a restart, the daemon is another store instance. | `coordinator-topology-1902`: *a standing daemon off the network…*, *a standing daemon that restarted…* | Nothing wakes the machine. A restarted daemon reports a new instance, so a thread that approved it before is refused (`TARGET_CHANGED`, with nothing sent) and keeps being refused: asking again in that thread does not produce a new card yet. A new thread asks the person about the store as it is now. |
+| Remote coordinator, runs on this computer, through the app relay | Two daemons, with the app's own main-process relay (`CoordinatorRelayClient`) between them. The remote lists this computer as a `relay` link. After the person approves the first use, it reads this computer's runs. A cancel is refused. A start is a card in the thread and then a prompt in the app, and the app admits the run with its own credential, recording the remote's thread and action. Quitting the app withdraws the relay. | `packages/app/test/coordinator-relay-topology-1902.test.ts` | Only while the app is open. The relay's credential is read-only. A start needs the person twice: in the thread, and again in the app. Once the app quits, the remote no longer lists this computer. A dropped connection is covered by the relay's own tests (`coordinator-relay-1903`). |
+| Several run-holding daemons at once | `list_runs` with `daemon: "all"` gives one group per daemon, each with its own `checkedAt` and store and only that daemon's rows. A change aimed at `"all"` is refused. Losing one daemon leaves the others answering. | `coordinator-topology-1902`: *several run-holding daemons…*, *a standing daemon off the network…* | Only `list_runs` and `list_approvals` fan out. A change names exactly one daemon. At most 16 linked daemons. |
+| A step delegated onward to a worker | Not a separate dial. The worker is reached as a linked daemon in its own right (the SSH row). | Covered by the SSH row; the parent's view of the step is single-daemon | Status always. The coordinator cannot message the worker's agent, because the link is read-only. |
+| A run driven by another process on the same store | Not dialled. | `coordinator-answers-1889`: *answers a live question only on the daemon that owns its turn* | Live sessions and live asks belong to the owning process. The daemon answers `owner-unavailable`, and the coordinator says so. |
+
+The automated matrix runs in the **Two daemons** workflow (below), with sshd required, in the step
+"Coordinator topology matrix". It takes about half a minute. The main check runs the same files and
+skips the SSH rows where the runner has no sshd. To run it locally: `pnpm run build`, then
+`ORRERY_REQUIRE_SSHD=1 pnpm exec vitest run packages/cli/test/coordinator-topology-1902.test.ts
+packages/app/test/coordinator-relay-topology-1902.test.ts`, with `openssh-server` installed.
+
 ## How this is tested
 
 The **Two daemons** workflow (`.github/workflows/two-daemons.yml`) runs on every pull
-request that touches the daemon, CLI, protocol, host or delegation code:
+request into `main` or a `feature/**` branch that touches the daemon, CLI, protocol, host or
+delegation code:
 
 - **Two daemons over loopback ssh:** two daemons on one runner, with one behind a throwaway
   sshd. These are the enrollment, refusal and recovery cases from
@@ -918,6 +1078,12 @@ Both jobs run on pull requests that change the paths listed in that workflow:
 the daemon, CLI, protocol, engine, core, store and agent sources, the testing fixtures, the
 bundle build, and the lockfile and package manifests. A change outside those paths does not
 start them.
+
+The **Hooks acceptance** workflow's `reach` job (`.github/workflows/hooks-acceptance.yml`, also on
+dispatch from any branch) runs a parent and a real remote `orrery serve` with hooks on each, a wire
+capture of the delegation link (`packages/cli/test/hooks-two-daemons-1947.test.ts`), and `tool.pre`
+on a Claude Agent SDK session on a loopback SSH host (`packages/cli/test/hooks-tool-pre-ssh-1947.test.ts`),
+with sshd required.
 
 This container test is not release acceptance. It installs an unsigned bundle built from the
 checkout and does not verify a signature or a native install. Signed bundles and installs on

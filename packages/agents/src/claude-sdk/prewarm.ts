@@ -172,6 +172,11 @@ export function claudeSdkSpareIneligible(s: {
   orreryTools?: boolean | undefined;
   /** Orrery roles as subagents (#1141): Claude Code takes their definitions at `initialize`. */
   subagents?: boolean | undefined;
+  /**
+   * In-turn steering (#1854): its hook answers with the guidance, where a spare's stand-in hooks
+   * only observe.
+   */
+  liveSteer?: boolean | undefined;
   mcpServers: number;
   secretValues: number;
   settingSources: readonly string[];
@@ -183,6 +188,7 @@ export function claudeSdkSpareIneligible(s: {
   if (s.caps) return "it has turn or budget caps, which Claude Code takes only at start";
   if (s.orreryTools) return "it uses Orrery's own tools, which Claude Code takes only at start";
   if (s.subagents) return "it defines roles as subagents, which Claude Code takes only at start";
+  if (s.liveSteer) return "it takes guidance into a running turn, through a hook a spare cannot answer with";
   if (s.mcpServers > 0) return "it has MCP servers, which Orrery relays per session";
   if (s.secretValues > 0) return "it was delivered secrets";
   if (s.settingSources.includes("project") || s.settingSources.includes("local"))
@@ -311,8 +317,8 @@ export class ClaudeSdkSparePool {
 
   /**
    * Close every spare and start no more. Settles once the starts still running have ended and
-   * every spare's process has exited (each is killed with its group if it has not within 5 s),
-   * or after `CLOSE_WAIT_MS` at most.
+   * every spare's process has exited (each is killed with its group if it has not within 5 s,
+   * and its group killed once it has), or after `CLOSE_WAIT_MS` at most.
    */
   async close(): Promise<void> {
     this.closed = true;
@@ -349,9 +355,11 @@ export class ClaudeSdkSparePool {
   private async start(h: ClaudeSdkHostLevel, key: string, state: KeyState, logger: Logger): Promise<void> {
     const proc = ownedClaudeProcess({ agentId: h.agentId, executable: h.executable });
     this.unclaimed.add(proc);
-    void proc.exited.then(() => this.unclaimed.delete(proc));
-    // Exited means its group goes too.
-    void proc.exited.then(() => proc.killGroup("SIGKILL"));
+    void proc.exited.then(() => {
+      // A spare no session took ran nothing anyone asked for: its group goes with it. A taken
+      // one is the session's, which decides what its stop takes (#1951).
+      if (this.unclaimed.delete(proc)) proc.killGroup("SIGKILL");
+    });
     const abort = new AbortController();
     let bound: ClaudeSdkSessionCallbacks | undefined;
     const trampolines: ClaudeSdkSessionCallbacks = {

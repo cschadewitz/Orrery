@@ -92,9 +92,11 @@ The daemon already has most of what such a page needs, and none of what a browse
   later decision with its own requirements.
 
 The work lands through pull requests into `feature/daemon-dashboard`, and everything is also
-behind the incubating flag, so the branch can land on `main` dark at any point. Protocol minors
-2.150 to 2.159 are reserved for the `dashboard.*` methods; the HTTP routes under `/dashboard/`
-are not protocol methods and take none.
+behind the incubating flag, so the branch can land on `main` dark at any point. The branch
+numbered its protocol minors from a block reserved for it (2.150 to 2.159); on landing (#2020)
+they were renumbered 2.92 to 2.99, above the coordinator's block 2.83 to 2.90 and its 2.91 on `main`
+(`version.ts` has the table). The HTTP routes under `/dashboard/` are not protocol methods
+and take none.
 
 ## Deliberately not changed
 - **`validateDeployment`.** The daemon's control API still never binds off loopback without
@@ -124,7 +126,7 @@ this is a separate surface in a browser.
 | Is approve-in-app sign-in in this milestone, or is pasting a credential enough? | In, but last. Pasting a credential comes first. |
 | Does the desktop app's bundled daemon serve the dashboard beyond loopback? | No. Loopback only; the other routes are for daemons started with `orrery serve`. |
 | How deep does a run go? | Status and structure only. No agent output and no artifact text. |
-| Is any write (answer a gate, cancel a run) wanted in this milestone? | No. Minor 2.157 is reserved for a later write mode. |
+| Is any write (answer a gate, cancel a run) wanted in this milestone? | No. A later write mode takes its own protocol minor when it comes; none is held for it. |
 | When the flag is promoted, is the loopback dashboard on by default? | Yes for loopback, which still needs a credential. The local network listener is always explicit. |
 
 An answer the owner changes is recorded here, with the issues it adds or drops.
