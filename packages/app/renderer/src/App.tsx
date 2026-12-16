@@ -16,6 +16,7 @@ import { PaneSplitter } from "./chrome/pane-splitter.js";
 import { DockedPanel } from "./chrome/docked-panel.js";
 import { useConnection } from "./chrome/use-connection.js";
 import { ConnectionBanner, MismatchDialog } from "./chrome/connection-banner.js";
+import { ReopenNotice } from "./first-run/reopen-notice.js";
 import { useSidebarCollapsed, usePanelOverlay } from "./chrome/use-breakpoints.js";
 import { useChromeShortcuts } from "./chrome/use-chrome-shortcuts.js";
 import { useEscapeClosesTopLayer, useTransientLayer } from "./layers-context.js";
@@ -350,6 +351,8 @@ export function App(): JSX.Element {
                   disconnected state with the id shown, never on a blank window or a generic
                   error". */}
               <LinkNotice problem={notice} onDismiss={() => setNotice(undefined)} />
+              {/* A save outside Settings that could not be bound for reopening (#2197). */}
+              <ReopenNotice />
             </>
           }
         >

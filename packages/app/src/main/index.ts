@@ -2108,6 +2108,7 @@ const storeSwitch = new StoreSwitchRestart({
   },
   changed: (state) => send("orrery:storeSwitch", state),
   enabled: sqliteSwitchEnabled,
+  log: (message) => console.error(message),
 });
 storeSwitchRef.current = storeSwitch;
 storeSwitch.refresh();
