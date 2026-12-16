@@ -68,6 +68,18 @@ describe("keeping a save made outside Settings reopenable (#2197)", () => {
     expect(reopenRefusal()).toBeUndefined();
   });
 
+  it("is cleared by a Settings save that binds the same revision, not by another (#2197)", async () => {
+    setReopenRefusal({ text: "refused", ...saved });
+    expect(
+      await bindSavedConfigurationForReopening(bridge(changed, "sha256:newer"), { ...saved, revision: "sha256:newer" }),
+    ).toEqual({
+      state: "bound",
+    });
+    expect(reopenRefusal()).toBe("refused");
+    expect(await bindSavedConfigurationForReopening(bridge(changed), saved)).toEqual({ state: "bound" });
+    expect(reopenRefusal()).toBeUndefined();
+  });
+
   it("says so when setup does not answer", async () => {
     const firstRun = bridge(changed, saved.revision, {
       status: vi.fn<FirstRunBridge["status"]>(async () => {

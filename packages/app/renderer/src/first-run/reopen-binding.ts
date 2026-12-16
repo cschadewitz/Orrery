@@ -60,6 +60,7 @@ export async function bindSavedConfigurationForReopening(
   }
   const bound = await bridge.bindConfiguration(review.result.review.id);
   if (!bound.ok) return { state: "refused", reason: bound.error.message };
+  noteReopenBound(status.result.changedConfiguration.workspace, saved.revision);
   return { state: "bound" };
 }
 
@@ -79,13 +80,9 @@ export async function keepReopenable(
   } catch {
     result = { state: "refused", reason: "Project setup did not answer, so it is unknown whether this was bound." };
   }
-  if (result?.state !== "refused") {
-    // Bound, or nothing left to bind: an earlier refusal no longer applies.
-    if (result?.state === "bound") setReopenRefusal(undefined);
-    return undefined;
-  }
+  if (result?.state !== "refused") return undefined;
   const line = `Saved, but not bound for reopening: ${result.reason} Before quitting, open Settings, then Dedicated project setup, and choose Review saved configuration for reopening, then bind it.`;
-  setReopenRefusal(line);
+  setReopenRefusal({ text: line, ...saved });
   return line;
 }
 
@@ -95,17 +92,35 @@ export async function keepReopenable(
  * closes, a success message replaces the sheet's text, or the person navigates away (#2197).
  * Cleared by a later bind or by the person dismissing it.
  */
-let refusal: string | undefined;
+interface Refusal {
+  text: string;
+  /** The save left unbound: which file and which revision of it. */
+  revision: string;
+  path: string;
+}
+let refusal: Refusal | undefined;
 const listeners = new Set<() => void>();
 
-export function setReopenRefusal(next: string | undefined): void {
+export function setReopenRefusal(next: Refusal | undefined): void {
   if (next === refusal) return;
   refusal = next;
   for (const listener of listeners) listener();
 }
 
+/** The notice's sentence, or undefined when there is nothing to say. */
 export function reopenRefusal(): string | undefined {
-  return refusal;
+  return refusal?.text;
+}
+
+/**
+ * A bind succeeded for `workspace` at `revision`, by any path: this save after all, Settings'
+ * own save, or the person following the notice in Dedicated project setup. Clears the notice only
+ * when it is about exactly that workspace's configuration and revision, so a newer or unrelated
+ * refusal stays.
+ */
+export function noteReopenBound(workspace: string, revision: string): void {
+  if (refusal && refusal.revision === revision && isWorkspaceConfig(refusal.path, workspace))
+    setReopenRefusal(undefined);
 }
 
 export function subscribeReopenRefusal(listener: () => void): () => void {
