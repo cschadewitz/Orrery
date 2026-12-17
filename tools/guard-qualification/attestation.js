@@ -161,7 +161,8 @@ function runGh(args, cwd) {
  *   scripts and dependencies included, must be unchanged);
  * - in the support matrix, a row's `tier`, `pin`, `receipts` and `scoped`: the promotion or the
  *   scoped claim and the pointer to its evidence, which can only be written after the build
- *   they pin. The claim itself is still checked against its receipts (`scopedProblems`). The
+ *   they pin. Likewise its `tuple`, and the build and run its `unverified` lines name, which
+ *   recording rewrites to match the pin. The claim itself is still checked against its receipts (`scopedProblems`). The
  *   routes, route paths and their eligibility (`knownFailOpen`, `recoveryUnverified`), cases,
  *   exclusions and requirements the receipts were judged against must be unchanged.
  *
@@ -204,7 +205,11 @@ export function staleProblems(repoRoot, build, run = runGit) {
 }
 
 const withoutVersion = (pkg) => (pkg && typeof pkg === "object" ? { ...pkg, version: undefined } : pkg);
-/** The matrix less what recording a certification may change: each row's tier, pin, receipts and scoped claim. */
+/**
+ * The matrix less what recording a certification may change: each row's tier, pin, receipts and
+ * scoped claim, its `tuple` (which names the pin), and in its `unverified` lines only the build
+ * and the guard-receipts.yml run they name (`record-receipts.js` rewrites both, #2281 review).
+ */
 const requirements = (m) =>
   m && Array.isArray(m.agents)
     ? {
@@ -215,9 +220,17 @@ const requirements = (m) =>
           pin: undefined,
           receipts: undefined,
           scoped: undefined,
+          tuple: undefined,
+          unverified: Array.isArray(a.unverified) ? a.unverified.map(withoutPinWords) : a.unverified,
         })),
       }
     : m;
+const withoutPinWords = (line) =>
+  typeof line === "string"
+    ? line
+        .replace(/\b[0-9a-f]{40}\b/g, "<build>")
+        .replace(/guard-receipts\.yml run \d+/g, "guard-receipts.yml run <run>")
+    : line;
 const sameJson = (a, b) => a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b);
 
 function runGit(args, cwd) {
