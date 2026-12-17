@@ -19,7 +19,8 @@
  *   environment: no system or global config, no stored credential helper, no askpass, no hooks, no
  *   fsmonitor, no prompts, no redirects. The token is read from the caller's resolver only for a
  *   network remote, only right before a push (after the authority and the lease were checked
- *   again) or the read of an open push, and only for that call's git processes. It reaches git on
+ *   again, and they are checked once more after it is read) or the read of an open push, and only
+ *   for that call's git processes. It reaches git on
  *   a pipe at descriptor 3 of each such process, read by an inline helper that answers only a
  *   `get` for exactly the remote's protocol, host and path and ignores `store` and `erase`: never
  *   in argv, a URL, the environment, git config on disk or the repository, and any copy in git's
@@ -585,8 +586,8 @@ export class GitPublisher {
   /**
    * Push `intent` with the exact lease. `fresh`: this call recorded the intent, so nothing was
    * sent under it, and a refusal at the boundary is `held`; otherwise the effect stays open. The
-   * token is read only here, after the authority and the lease were checked again: a push refused
-   * before it opens no secret.
+   * token is read only here, after the authority and the lease were checked again (a push refused
+   * there opens no secret), and both are checked a last time after it is read, before git starts.
    */
   private async push(
     repo: string,
@@ -610,6 +611,13 @@ export class GitPublisher {
     if (credential === "unavailable") {
       const reason = "publisher-secret-unavailable" as const;
       return fresh ? this.settle(intent, "held", reason) : this.open(intent, reason);
+    }
+    // The token was read while nothing held the authority still: the binding revision, the ref,
+    // the remote and the lease are checked once more before git starts, and the token dropped if
+    // any changed.
+    if (credential !== undefined) {
+      const changed = await this.mayPush(intent, target, granted);
+      if (changed) return fresh ? this.settle(intent, "held", changed) : this.open(intent, changed);
     }
     const result = await run(
       this.runner,

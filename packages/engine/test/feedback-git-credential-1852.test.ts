@@ -17,6 +17,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { OrreryError } from "@orrery/core";
 import { EffectOutbox, FeedbackEffectRecordSchema, InMemoryDurableInbox } from "@orrery/store";
 import type { BareRemote } from "@orrery/testing/bare-remote";
 import {
@@ -105,7 +106,7 @@ async function smartHttp(remote: BareRemote): Promise<{ port: number; seen: Seen
   return { port: (server.address() as AddressInfo).port, seen };
 }
 
-async function setUp() {
+async function setUp(lease: { held: boolean } = { held: true }) {
   const f = await publishFixture();
   cleanup.push(() => f.remote.close());
   const http = await smartHttp(f.remote);
@@ -125,7 +126,18 @@ async function setUp() {
     return spawnGit({ ...call, env });
   };
   const outbox = new EffectOutbox(new InMemoryDurableInbox(FeedbackEffectRecordSchema));
-  const publisher = new GitPublisher({ outbox, outboxId: "github-42", scratchRoot, git });
+  const publisher = new GitPublisher({
+    outbox,
+    outboxId: "github-42",
+    scratchRoot,
+    git,
+    // The publisher lease, as the caller's guard sees it.
+    writeOptions: () => ({
+      guard: () => {
+        if (!lease.held) throw new OrreryError("REVISION_STALE", "the lease was lost", { reason: "fenced" });
+      },
+    }),
+  });
   const asked: string[] = [];
   const target = (credential: () => Promise<string | undefined> = async () => TOKEN): GitPushTarget => ({
     ...pushTarget(https, f.objectsDir),
@@ -244,6 +256,72 @@ describe.skipIf(!posix)("the publish token reaches git only through the one-shot
     expect(await publisher.reconcile(f.intent, target())).toMatchObject({ state: "success" });
     expect(await f.remote.head("feature")).toBe(f.candidate);
     expectNoLeak(calls);
+  });
+});
+
+describe.skipIf(!posix)("the authority and lease are checked again after the token is read", () => {
+  const pushes = (calls: readonly GitInvocation[]) => calls.filter((c) => c.args[0] === "push");
+
+  it("holds a new push when the binding, its ref or its remote changed while the token was read", async () => {
+    const changes = [
+      [{ bindingRevision: 2 }, "binding-not-current"],
+      [{ ref: "refs/heads/renamed" }, "protected-ref"],
+      [{ refusal: "binding-disabled" as const }, "binding-disabled"],
+      [{ remoteUrl: "https://127.0.0.1:1/acme/widgets.git" }, "repository-mismatch"],
+    ] as const;
+    const { f, http, https, calls, publisher, target } = await setUp();
+    for (const [i, [change, reason]] of changes.entries()) {
+      let now = grantedAuthority(https);
+      const base = target(async () => {
+        // The update lands while the secret is being read.
+        now = { ...now, ...change };
+        return TOKEN;
+      });
+      const result = await publisher.publish(pushIntent(f.head, f.candidate, `push-${i}`), {
+        ...base,
+        authority: async () => now,
+      });
+      expect(result).toMatchObject({ state: "held", outcome: { reason } });
+    }
+    expect(pushes(calls)).toEqual([]);
+    expect(calls.some((c) => c.credential !== undefined)).toBe(false);
+    expect(http.seen).toEqual([]);
+    expect(await f.remote.head("feature")).toBe(f.head);
+  });
+
+  it("sends nothing when the lease is lost while the token was read", async () => {
+    const lease = { held: true };
+    const { f, http, calls, outbox, publisher, target } = await setUp(lease);
+    const lose = target(async () => {
+      lease.held = false;
+      return TOKEN;
+    });
+    await expect(publisher.publish(f.intent, lose)).rejects.toMatchObject({ code: "REVISION_STALE" });
+    expect(pushes(calls)).toEqual([]);
+    expect(http.seen).toEqual([]);
+    // Recorded before the push and never sent: open, for the next holder to read.
+    expect(await outbox.get("github-42", f.intent.effectId)).toMatchObject({ state: "pending" });
+    expect(await f.remote.head("feature")).toBe(f.head);
+  });
+
+  it("leaves an open push open, unsent, when the binding changed while the token for its resend was read", async () => {
+    const { f, http, https, calls, outbox, publisher, target } = await setUp();
+    await outbox.recordIntent("github-42", f.intent);
+    let now = grantedAuthority(https);
+    let reads = 0;
+    const base = target(async () => {
+      // The first read is for reading the remote; the second, for the resend.
+      if (++reads === 2) now = { ...now, bindingRevision: 2 };
+      return TOKEN;
+    });
+    expect(await publisher.reconcile(f.intent, { ...base, authority: async () => now })).toMatchObject({
+      state: "pending",
+      blocked: "binding-not-current",
+    });
+    expect(reads).toBe(2);
+    expect(pushes(calls)).toEqual([]);
+    expect(http.seen.some((s) => s.service === "git-receive-pack")).toBe(false);
+    expect(await f.remote.head("feature")).toBe(f.head);
   });
 });
 

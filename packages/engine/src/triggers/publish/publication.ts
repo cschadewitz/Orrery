@@ -353,10 +353,11 @@ export class FeedbackPublication {
           ...(now.refusal ? { refusal: now.refusal } : {}),
         };
       },
+      // Only for the binding at the batch's revision: the one the push was authorized under.
       credential: async (remoteUrl) => {
         const now = await this.o.source.binding(batch.bindingId);
-        if (!now)
-          throw new OrreryError("REVISION_STALE", `binding ${batch.bindingId} is gone`, {
+        if (now?.revision !== batch.bindingRevision)
+          throw new OrreryError("REVISION_STALE", `binding ${batch.bindingId} is not at the batch's revision`, {
             reason: "binding-not-current",
           });
         return this.o.source.publisherToken(now, remoteUrl);

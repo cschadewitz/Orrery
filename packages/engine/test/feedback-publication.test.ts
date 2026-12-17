@@ -79,6 +79,10 @@ async function setUp(
     git?: GitRunner;
     evidence?: (f: PublishFixture) => Promise<FeedbackRunEvidence | undefined>;
     secretValues?: () => Promise<readonly string[]>;
+    /** The push remote the binding names (the fixture's `file:` one by default). */
+    remoteUrl?: string;
+    /** The publish token for git; the stored binding (`current`) may be changed while it is read. */
+    publisherToken?: (current: { binding: FeedbackBinding | undefined }) => Promise<string | undefined>;
   } = {},
 ) {
   const f = await publishFixture();
@@ -133,9 +137,9 @@ async function setUp(
       secretReads++;
       return options.secretValues ? options.secretValues() : ["a-secret-value-nobody-wrote"];
     },
-    publisherToken: async () => undefined,
+    publisherToken: async () => (options.publisherToken ? options.publisherToken(current) : undefined),
     publisherAccountId: async () => PUBLISHER,
-    pushTarget: async () => ({ remoteUrl: f.remote.url, objectsDir: f.objectsDir }),
+    pushTarget: async () => ({ remoteUrl: options.remoteUrl ?? f.remote.url, objectsDir: f.objectsDir }),
   };
   const comments: { id: number; body: string; authorId: number }[] = [];
   let loseNextComment = false;
@@ -201,6 +205,37 @@ describe("feedback publication", () => {
       ["comment", "success"],
     ]);
     expect(await publication.openBatches()).toEqual([]);
+  });
+
+  it("holds the push when the binding changes while the publish token is read: git never pushes (#1852)", async () => {
+    // A network remote, reached as the fixture's bare one: the token is asked for only there.
+    const https = "https://github.test/acme/widgets.git";
+    let remote = "";
+    const spy = spyGit();
+    const git: GitRunner = (call) =>
+      spy.git({
+        ...call,
+        env: Object.fromEntries(Object.entries(call.env).map(([k, v]) => [k, v === https ? remote : v])),
+      });
+    let asked = 0;
+    const { f, publication, comments, end } = await setUp({
+      git,
+      remoteUrl: https,
+      publisherToken: async (current) => {
+        asked++;
+        // An update lands while the secret is read: the push was authorized under revision 1.
+        current.binding = { ...enrolled, revision: 2 };
+        return "token-read-under-revision-1";
+      },
+    });
+    remote = f.remote.url;
+    const result = await publication.publish(end);
+    expect(asked).toBe(1);
+    expect(result).toMatchObject({ push: { state: "held", outcome: { reason: "binding-not-current" } } });
+    expect(spy.count("push")).toBe(0);
+    expect(spy.calls.some((c) => c.credential !== undefined)).toBe(false);
+    expect(await f.remote.head("feature")).toBe(f.head);
+    expect(comments).toHaveLength(0);
   });
 
   it("holds a candidate a gate refuses, pushes nothing, and says why in the comment", async () => {
