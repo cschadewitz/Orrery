@@ -58,6 +58,8 @@ on:
       - packages/daemon/src/hook-*.ts
       - packages/daemon/src/hooks-model.ts
       - packages/daemon/src/methods.ts
+      - packages/daemon/src/server.ts
+      - packages/daemon/src/auth/guard.ts
       - packages/protocol/src/hooks.ts
       - packages/cli/src/hook-*.ts
       - packages/cli/src/commands/hooks*.ts

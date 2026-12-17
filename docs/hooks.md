@@ -483,9 +483,10 @@ only make the decision stricter. It refuses to be constructed with the flag off.
   A block throws `HOOK_REFUSED` with fixed text (`run.admit gate <id> refused the run`, or `... failed
   (<code>), which counts as a refusal`) and `details: { gate, failed, failure?, reason?, workflowId }`,
   the reason only for a gate that opted in, redacted by the launch's own protected values and
-  bounded. The daemon log records it with the gate's id, and so does the audit record of the method
-  that asked (`runs.start`, `runs.admit`, ...): `target.gate`, with `target.gateFailure` for a gate
-  that failed, never the message or a reason (#2251). A durable admission (`runs.admit`) records it
+  bounded. The daemon log records it with the gate's id. When the refusal is thrown to the caller
+  (`runs.start`), the method's `operation` audit record (`failed`, code `HOOK_REFUSED`) names it too:
+  `target.gate`, with `target.gateFailure` for a gate that failed, never the message or a reason
+  (#2251). A durable admission (`runs.admit`) records it
   as its final refusal, as it does a moved git ref: the admission answers `recoverable-failure` with
   `failure.code: HOOK_REFUSED`, reconciling answers the same, and the reserved run is never created.
   The payload's `origin` is `delegated` for a run another daemon delegated, else `local`.
