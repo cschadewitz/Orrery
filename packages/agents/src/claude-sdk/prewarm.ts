@@ -106,6 +106,10 @@ export function claudeSdkHostOptions(
     // The `--settings` layer outranks the user's, project and local settings files and the
     // agent's environment, so what Orrery sets there holds whatever they say.
     settings: { ...h.settings },
+    // That layer goes to Claude Code as one `--settings` flag, as the SDK has always sent it.
+    // Pinned, not left to the SDK's default: a later SDK defaults to sending it over stdin
+    // (`'initialize'`), which changes how a session starts and ends and needs its own review.
+    settingsDelivery: "argv",
     // Kept, so that a later session can continue it (#1121), as Claude Code does over ACP.
     persistSession: true,
     // Only Orrery's relayed servers (added by the session); `strictMcpConfig` keeps every other
