@@ -30,7 +30,7 @@ const OWNER = "local-owner";
 const owner = { principalId: OWNER };
 
 const services: MemoryService[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory"));
 afterEach(() => {
   for (const service of services.splice(0)) service.close();
   vi.unstubAllEnvs();

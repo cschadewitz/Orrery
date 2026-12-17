@@ -461,7 +461,7 @@ export interface Stores {
    */
   toolTelemetry?: ToolTelemetryStore;
   /**
-   * Project memory's journal (#1394, incubating flag `project-memory`); see memory-store.ts.
+   * Project memory's journal (#1394, experimental flag `project-memory`); see memory-store.ts.
    * Files on every durable backend. Nothing touches it while the flag is off.
    */
   memory?: MemoryJournal;

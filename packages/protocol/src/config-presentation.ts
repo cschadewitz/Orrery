@@ -230,8 +230,8 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "agents[].diagnostics.toolCalls": hidden("Tool call records", "agent-extras"),
   "agents[].diagnostics.retainDays": hidden("Days kept", "agent-extras"),
   "agents[].cancelGraceMs": hidden("Cancel grace", "agent-extras"),
-  // Incubating on main (#1237 `tailnet-hosts`, #1399 `project-memory`): kept off the form until
-  // each feature graduates, like the other flag-gated keys.
+  // Behind experimental flags (#1237 `tailnet-hosts`, #1399 `project-memory`): kept off the form
+  // until each feature graduates, like the other flag-gated keys.
   "agents[].pool": hidden("Remote pool", "agent-extras"),
   "agents[].ownMemory": hidden("Agent's own memory", "agent-extras"),
   "agents[].mcpServers": hidden(
@@ -305,7 +305,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   // Dashboard hub members (#2012): incubating `daemon-dashboard`, not on the form yet.
   dashboard: hidden("Dashboard", "remotes"),
   "dashboard.members": hidden("Dashboard hub members", "remotes"),
-  // Project memory (#1387): incubating `project-memory`, not on the form yet.
+  // Project memory (#1387): experimental `project-memory`, not on the form yet.
   memory: hidden("Project memory"),
   "memory.privateEntries": hidden("Private entries"),
   "memory.repo": hidden("Repository memory"),

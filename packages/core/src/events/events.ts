@@ -333,7 +333,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       model: z.string().optional(),
       /**
        * What Orrery did about the agent's own memory (#1399): present only for a session opened
-       * with project memory on (incubating flag `project-memory`).
+       * with project memory on (experimental flag `project-memory`).
        */
       ownMemory: AgentOwnMemoryRecordSchema.optional(),
       /**

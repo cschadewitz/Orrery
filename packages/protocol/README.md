@@ -1176,7 +1176,7 @@ is one `schedule.get` away.
 params: { subscriptionId; at }
 ```
 
-Added in **2.15** (#1397), behind the incubating `project-memory` flag: only a daemon with
+Added in **2.15** (#1397), behind the `project-memory` flag (incubating then, experimental since #1814): only a daemon with
 the flag on sends it, only on store-wide subscriptions, and only to a subscriber holding
 `memory.read`. It names no entry and has no cursor; `at` is the daemon's clock. It is sent
 only for a change that can alter what that subscriber sees: one touching a shared entry or

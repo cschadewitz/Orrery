@@ -1,5 +1,5 @@
 /**
- * Who a daemon actor is to project memory (#1395, incubating flag `project-memory`; ADR 0012).
+ * Who a daemon actor is to project memory (#1395, experimental flag `project-memory`; ADR 0012).
  *
  * User memory is the daemon owner's only for now. The decision is made from the exact credential
  * that authenticated the actor, never from the principal's name or its other credentials:
