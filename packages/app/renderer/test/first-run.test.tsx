@@ -10,6 +10,7 @@ import type {
 } from "../../src/first-run-contract.js";
 import { FIRST_RUN_SAMPLE } from "../../src/first-run-sample.js";
 import { FirstRunSection } from "../src/first-run/first-run-section.js";
+import { reopenRefusal, setReopenRefusal } from "../src/first-run/reopen-binding.js";
 import { useEscapeClosesTopLayer } from "../src/layers-context.js";
 import { fakeBridge } from "./fake-bridge.js";
 import { harness } from "./harness.js";
@@ -23,6 +24,7 @@ function Escape(): null {
 afterEach(() => {
   cleanup();
   while (teardown.length) teardown.pop()?.();
+  setReopenRefusal(undefined);
 });
 function setup(overrides: Partial<FirstRunBridge> = {}) {
   const fake = fakeBridge();
@@ -295,6 +297,45 @@ it("reviews executable availability and requires explicit saved-config binding w
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Bind reviewed saved configuration" })));
   expect(bindConfiguration).toHaveBeenCalledExactlyOnceWith(id);
   expect(f.firstRun.connect).not.toHaveBeenCalled();
+});
+it("clears the reopen notice once Dedicated project setup binds that save, and only that one (#2197)", async () => {
+  const id = "22222222-2222-4222-8222-222222222222";
+  const bindReviewed = async (revision: string) => {
+    const bindConfiguration = vi.fn(async () => ({
+      ok: true as const,
+      result: { state: "prepared" as const, project: "/Sample α", workspace: "/App β", sample: FIRST_RUN_SAMPLE },
+    }));
+    setup({
+      reviewConfiguration: vi.fn(async () => ({
+        ok: true as const,
+        result: {
+          state: "configuration-review" as const,
+          review: { id, revision, agentCount: 1, checks: [toolCheck("missing")] },
+        },
+      })),
+      bindConfiguration,
+    });
+    await act(async () =>
+      fireEvent.click(await screen.findByRole("button", { name: "Review saved configuration for reopening" })),
+    );
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Bind reviewed saved configuration" })));
+    expect(bindConfiguration).toHaveBeenCalledExactlyOnceWith(id);
+    cleanup();
+    while (teardown.length) teardown.pop()?.();
+  };
+  // A save outside Settings left revision "saved" unbound, as keepReopenable records it.
+  const refused = {
+    text: "Saved, but not bound for reopening: …",
+    revision: "saved",
+    path: "/App β/orrery.config.yaml",
+  };
+  setReopenRefusal(refused);
+  // Binding some other revision is not that recovery: the notice stays.
+  await bindReviewed("other");
+  expect(reopenRefusal()).toBe(refused.text);
+  // Binding the refused revision of that workspace is: it clears.
+  await bindReviewed("saved");
+  expect(reopenRefusal()).toBeUndefined();
 });
 it("shows an unexpected Bind failure's code with only Bind's own recovery instruction (#1839)", async () => {
   const id = "22222222-2222-4222-8222-222222222222";

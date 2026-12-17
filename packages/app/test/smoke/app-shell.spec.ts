@@ -271,7 +271,7 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // viewer draws (#177). Written down here, in the PR that widened `src/bridge.ts`.
     "config",
     "connection",
-    // #1883's coordinator panel (incubating): the focused daemon's threads, a person's message and
+    // #1883's coordinator panel (experimental): the focused daemon's threads, a person's message and
     // a stop for the running turn. Offered only while the daemon lists the methods. #1895 (2.91)
     // adds `coordinator.watchesCancel` inside it: the person's cancel of one of their thread's
     // watches, taking only the thread and watch ids; no new top-level key.
@@ -1289,7 +1289,7 @@ test("an agent step's prompt is saved as a template and the step uses it (#1379)
   await expect(page.getByText("smoke-created v2")).toBeVisible();
 });
 
-/* The coordinator panel (#1883, incubating flag `coordinator`, which the smoke daemon runs with):
+/* The coordinator panel (#1883, experimental flag `coordinator`, which the smoke daemon runs with):
    open the panel from the palette, send a message in a thread (whose `coordinator.changed` also
    reads the seeded action again for its card, #1886),
    follow a tool row to its run, and see it in both themes. The stub service answers no turn, so

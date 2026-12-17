@@ -312,6 +312,14 @@ When present, `check-support-matrix.js` (`scopedProblems`) requires:
 - `receipts`: an attested installed receipt on that pin and route that passes every covered
   case and `checks.optInDefaultOff` (the opt-in is off by default and explicit).
 
+On the Claude Agent SDK route (`claude-sdk-hook`, #1128) the route itself is the opt-in.
+ORCA's hook decides every call in process whatever `nativeToolHook` says, so the ACP route's
+evidence (without the field, a denied write lands) cannot hold there. Its receipt shows instead
+that a `driver: claude-agent-sdk` session is refused while the owner's `claude-agent-sdk` flag
+is off, that `nativeToolHook: on` is refused, and that a write ORCA's rule denies has no effect
+both without the field and with `nativeToolHook: experimental`. The field adds the runtime
+attestation: with it, a Claude Code other than the pinned image is refused.
+
 B also needs `checks.cancelledNoEffect` and `checks.freshSessionFreshDecision`. These show
 that a normally pending request that is cancelled has no independently observed effect, and
 that a fresh session needs a fresh decision rather than inheriting the cancelled request's
@@ -322,9 +330,10 @@ No check is taken on its word. Each one stands on the receipt's `lifecycle` evid
 call's effect from its `effectRef`, evidence that neither ORCA nor the agent writes. A receipt
 with the labels but not the observations qualifies nothing.
 
-**Only Claude's native hook route is enabled, and only at A.** The checker refuses a populated
-`scoped` field unless its `route:level` is in `SCOPED_ENABLED`, the way `PROMOTABLE_TIERS`
-refuses a promoted tier. Today that list is `claude-native-hook:A`. Each enabled scope must
+**Only Claude's native hook and Agent SDK routes are enabled, and only at A.** The checker
+refuses a populated `scoped` field unless its `route:level` is in `SCOPED_ENABLED`, the way
+`PROMOTABLE_TIERS` refuses a promoted tier. Today that list is `claude-native-hook:A` and
+`claude-sdk-hook:A` (B on the SDK route is #1129). Each enabled scope must
 also meet its route's eligibility requirements in the committed matrix
 (`scopedEligibilityProblems`):
 
@@ -341,7 +350,12 @@ row holds one only after an attested installed receipt is recorded. The receipt 
 build. The release need not be that commit: the release gate (`--release`, `releaseProblems`)
 accepts a descendant of it whose certified inputs are unchanged. Permitted changes are docs,
 receipts, a `package.json` version, and in the matrix the row's `tier`, `pin`, `receipts` and
-`scoped` (the claim can only be written after the build it pins). Route requirements,
+`scoped` (the claim can only be written after the build it pins). In a row's `tuple` and
+`unverified` lines, only the pin words that `record-receipts.js` substitutes may change: the
+pinned versions, the build, the `guard-receipts.yml` run and the clause that names the receipt.
+A change to the host, route or coverage wording still counts. The checker
+(`pinWordingProblems`) also refuses a pinned row whose words name another build, miss a pinned
+version, or name a run other than the one in its receipts' verified signing certificates. Route requirements,
 eligibility (`knownFailOpen`, `recoveryUnverified`), cases and covered source must be unchanged. Nothing renders it as a badge until that is reviewed.
 
 The Claude installed run (`enforcement-installed-claude-1026.test.js`) records that evidence:

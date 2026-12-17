@@ -120,7 +120,7 @@ describe.skipIf(process.platform === "win32")("tailnet-manual.sh reachable step"
     );
     chmodSync(cli, 0o755);
     return spawnSync("bash", [SCRIPT, "linked-1"], {
-      env: { ...process.env, ORRERY: cli, ORRERY_INCUBATING: "coordinator" },
+      env: { ...process.env, ORRERY: cli, ORRERY_EXPERIMENTAL: "coordinator", ORRERY_INCUBATING: "coordinator-remote" },
       input: "",
       encoding: "utf8",
     });

@@ -184,7 +184,7 @@ export type SecurityDaemon = Awaited<ReturnType<typeof securityDaemon>>;
 
 export async function securityDaemon(closers: (() => Promise<void> | void)[], options: SecurityDaemonOptions = {}) {
   // The flag decides what an owner credential is issued with, so it is set before any is.
-  vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "agent-ui");
   const f = await uiDataFixture();
   const planted = options.hostile === false ? undefined : await plantHostile(f);
   if (options.runs) await plantMany(f, options.runs);

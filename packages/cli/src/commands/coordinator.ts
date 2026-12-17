@@ -34,7 +34,7 @@
  */
 import { writeFile } from "node:fs/promises";
 import readline from "node:readline";
-import { featureEnabled, OrreryError } from "@orrery/core";
+import { featureEnabled, featureTurnOn, OrreryError, setProcessOptIns } from "@orrery/core";
 import {
   COORDINATOR_CANCEL_TURN_METHOD,
   COORDINATOR_DAEMONS_LIST_METHOD,
@@ -59,14 +59,16 @@ import {
   type CoordinatorThreadView,
   type CoordinatorTurnView,
 } from "@orrery/protocol";
+import { workspaceOptIns } from "../bootstrap.js";
 import { daemonCall } from "../daemon-client.js";
 import { inline, quoted } from "../human-input-cli.js";
 import { ORRERY_VERSION, type CommandContext } from "./index.js";
 
 export const COORDINATOR_HELP =
-  "coordinator <chat|threads|stop|export|daemons> ...  The daemon's coordinator agent (incubating, flag coordinator), from a terminal. Through the running daemon.";
+  "coordinator <chat|threads|stop|export|daemons> ...  The daemon's coordinator agent (experimental, flag coordinator), from a terminal. Through the running daemon.";
 
-export const COORDINATOR_USAGE = `Incubating: needs ORRERY_INCUBATING=coordinator here and on the daemon.
+export const COORDINATOR_USAGE = `Experimental: needs experimental: { coordinator: true } in orrery.config.yaml (or
+ORRERY_EXPERIMENTAL=coordinator) here and on the daemon.
 
   coordinator threads [--status open|closed] [--limit n] [--json]
   coordinator chat [<threadId>] [--title text] [--message text]
@@ -87,7 +89,8 @@ you): what the daemon's thread read returns to you, nothing more. A purged threa
 content gone. --out is refused on Windows, where Orrery cannot make a file only you can read: print to
 standard output and redirect it to a folder you know is private.
 daemons lists this daemon and the linked daemons its coordinator reaches (coordinator.linkedDaemons,
-each enrolled with orrery remote enroll <id> --coordinator): whether each answered just now, when it
+each enrolled with orrery remote enroll <id> --coordinator; linked daemons are incubating and need
+ORRERY_INCUBATING=coordinator-remote on the daemon too): whether each answered just now, when it
 was last heard, its protocol, when its credential expires and how many tools it offers.
 What the coordinator says is printed inert: control characters show as ?.
 --endpoint <url>, --host/--port or ORRERY_DAEMON_URL choose the daemon (default 127.0.0.1:6722).
@@ -123,7 +126,7 @@ async function connect(ctx: CommandContext, url: string): Promise<Call> {
   if (!hello.methods?.includes(COORDINATOR_THREADS_LIST_METHOD))
     throw new OrreryError(
       "NOT_SUPPORTED",
-      `the daemon at ${url} does not offer the coordinator to this credential: the daemon needs ORRERY_INCUBATING=coordinator (a release with protocol 2.83 or later), and the credential needs coordinator.use`,
+      `the daemon at ${url} does not offer the coordinator to this credential: the daemon needs the coordinator turned on (experimental: { coordinator: true } in its orrery.config.yaml, or ORRERY_EXPERIMENTAL=coordinator; a release with protocol 2.83 or later), and the credential needs coordinator.use`,
       { url },
     );
   const methods = new Set(hello.methods);
@@ -181,11 +184,11 @@ export async function coordinatorCommand(
   url: string,
   options: CoordinatorCommandOptions = {},
 ): Promise<number> {
+  // Experimental (#1908): on where this workspace's configuration turns it on, or
+  // ORRERY_EXPERIMENTAL names it.
+  setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
   if (!featureEnabled("coordinator"))
-    throw new OrreryError(
-      "NOT_SUPPORTED",
-      "the coordinator is off: it is incubating; set ORRERY_INCUBATING=coordinator to try it",
-    );
+    throw new OrreryError("NOT_SUPPORTED", `the coordinator is off: it needs ${featureTurnOn("coordinator")}`);
   const [sub, ...args] = ctx.positionals;
   switch (sub) {
     case undefined:

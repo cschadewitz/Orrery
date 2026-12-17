@@ -26,4 +26,9 @@ export interface StoreSwitchState {
     message?: string | undefined;
   };
   message?: string;
+  /**
+   * With `error` before anything stopped: why the switch was refused, as the check that refused
+   * it said (for example "Workspace is busy: a workspace is being opened"). Also in `message`.
+   */
+  reason?: string;
 }

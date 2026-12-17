@@ -79,7 +79,7 @@ Incubating behind the `project-memory` flag (#1387); see [PROJECT-MEMORY.md](PRO
 
 ## Coordinator thread and journal (`model/coordinator.ts`)
 
-Incubating behind the `coordinator` flag; the design is [ADR 0014](adr/0014-coordinator-agent.md).
+Experimental, behind the `coordinator` flag (#1908); the design is [ADR 0014](adr/0014-coordinator-agent.md).
 A thread (`thr_…`) is one conversation between a person and the daemon's coordinator agent,
 owned by the principal who opened it. Its journal (`cev_…`, gap-free `seq` from 0) is the source
 of truth: `thread.opened/renamed/closed`, `message.user/agent`, `turn.started/finished/interrupted`,
@@ -279,7 +279,7 @@ can fall back to current. Same-version edits are not immutable recipe snapshots.
 model the session was opened on (#187). All are absent on older logs and read as "none".
 
 `run.created` may also carry `coordinator: { workspaceId, threadId, actionId, attribution }` (#1893,
-protocol 2.87, incubating flag `coordinator`): the coordinator workspace, thread and approved action a
+protocol 2.87, flag `coordinator`): the coordinator workspace, thread and approved action a
 run was admitted through. `attribution` is the admitting daemon's: `verified` when its own
 coordinator made the call for an approved action (matching `via`), `caller-reported` for any other
 caller's statement, which nothing has verified and which surfaces show as that caller's report. `Run.coordinator` and `RunSummary.coordinator` project it. It is part of the

@@ -326,6 +326,50 @@ describe("the coordinator thread reducer", () => {
     expect(after(ran, result("call_1", "ok"))().thread?.toolCalls.call_1?.result?.outcome).toBe("ok");
   });
 
+  it("records how a held message_agent came out once, and only for words that were held (#1888)", () => {
+    const call = [opened(), said("tell it"), started("turn_1"), called("turn_1", "call_1", "message_agent")];
+    const approved = [
+      ...call,
+      {
+        ...proposed("act_1", "call_1", "message_agent"),
+        payload: { ...proposed("act_1", "call_1", "message_agent").payload, effect: "message" },
+      } as CoordinatorEventInput,
+      result("call_1", "waiting"),
+      decided("act_1", "approved"),
+      callStarted("act_1"),
+    ];
+    const ran = (extra: Record<string, unknown>, outcome = "ok") =>
+      ({ ...executed("act_1"), payload: { ...executed("act_1").payload, outcome, ...extra } }) as CoordinatorEventInput;
+    const delivery = (outcome: "sent" | "dropped" | "unconfirmed"): CoordinatorEventInput => ({
+      type: "action.delivery",
+      origin: daemon,
+      payload: { actionId: "act_1", outcome, eventSeq: 7 },
+    });
+    const held = [...approved, ran({ held: "next-prompt" })];
+    expect(after(held, delivery("dropped"))().thread?.actions.act_1).toMatchObject({
+      held: "next-prompt",
+      delivery: "dropped",
+    });
+    // Once only.
+    expect(refusal(after([...held, delivery("dropped")], delivery("sent")))).toMatch(/already came out dropped/);
+    // Nothing held, nothing to tell; and only an ok message can hold anything.
+    expect(refusal(after([...approved, ran({})], delivery("sent")))).toMatch(/held nothing/);
+    expect(refusal(after(approved, ran({ held: "next-prompt" }, "failed")))).toMatch(/nothing of it is held/);
+    // Only the daemon writes it.
+    expect(refusal(after(held, { ...delivery("sent"), origin: casey }))).toBeTruthy();
+    // Told is separate from the outcome: only after it, once, in a turn the journal knows.
+    const notified = (turnId = "turn_1"): CoordinatorEventInput => ({
+      type: "action.notified",
+      origin: daemon,
+      payload: { actionId: "act_1", turnId },
+    });
+    expect(refusal(after(held, notified()))).toMatch(/no outcome to tell/);
+    const resolved = [...held, delivery("dropped")];
+    expect(after(resolved, notified())().thread?.actions.act_1).toMatchObject({ delivery: "dropped", notified: true });
+    expect(refusal(after([...resolved, notified()], notified()))).toMatch(/already told/);
+    expect(refusal(after(resolved, notified("turn_9")))).toMatch(/no turn turn_9/);
+  });
+
   it("keeps the reserved action records in order: proposed, decided, executed only when approved", () => {
     const call = [opened(), said("go"), started("turn_1"), called("turn_1", "call_1", "start_run")];
     const waiting = [...call, proposed("act_1", "call_1")];

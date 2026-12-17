@@ -741,14 +741,15 @@ export type PresetName = keyof typeof PRESETS;
 export const PRESET_NAMES = Object.keys(PRESETS) as PresetName[];
 
 /** Presets offered only while their incubating flag is on. */
-const FLAGGED_PRESETS: Partial<Record<PresetName, string>> = {
-  coordinator: "coordinator",
+export const FLAGGED_PRESETS: Partial<Record<PresetName, string>> = {
+  coordinator: "coordinator-remote",
   dashboard: "daemon-dashboard",
 };
 
 /**
- * Whether `preset` may be issued now: every preset, `coordinator` only with its flag on, and
- * `dashboard` only with the `daemon-dashboard` flag on.
+ * Whether `preset` may be issued now: every preset, `coordinator` only with the incubating
+ * `coordinator-remote` flag on (#1908: it is held only by another workspace's coordinator or an app
+ * relay, the coordinator's remote use), and `dashboard` only with the `daemon-dashboard` flag on.
  */
 export function presetAvailable(preset: PresetName): boolean {
   const flag = FLAGGED_PRESETS[preset];

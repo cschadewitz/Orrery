@@ -267,6 +267,63 @@ describe("feedback git publisher", () => {
     expect(await headOf(f)).toBe(f.head);
   });
 
+  it("holds a push to a network remote with no credential, contacting nothing (#1852: serve hands git none)", async () => {
+    const spy = spyGit();
+    const { f, outbox, publisher } = await setUp(spy.git);
+    const https = "https://github.test/acme/widgets.git";
+    expect(await publisher.publish(f.intent, pushTarget(https, f.objectsDir))).toMatchObject({
+      state: "held",
+      outcome: { outcome: "held", reason: "publisher-secret-unavailable" },
+    });
+    expect(spy.calls).toEqual([]);
+    expect((await outbox.list("github-42")).map((v) => v.state)).toEqual(["held"]);
+    // A resolver that has nothing to give is the same.
+    const second = pushIntent(f.head, f.candidate, "push-2");
+    expect(
+      await publisher.publish(second, { ...pushTarget(https, f.objectsDir), credential: async () => undefined }),
+    ).toMatchObject({ state: "held", outcome: { reason: "publisher-secret-unavailable" } });
+    expect(spy.calls).toEqual([]);
+    expect(await headOf(f)).toBe(f.head);
+  });
+
+  it("reads an open push to a network remote with no credential, and never sends it again", async () => {
+    // The https remote is reached as the local bare one, so the read is real.
+    const https = "https://github.test/acme/widgets.git";
+    const spy = spyGit();
+    const { f, outbox } = await setUp();
+    const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-publisher-"));
+    cleanup.push(() => rm(scratchRoot, { recursive: true, force: true }));
+    const publisher = new GitPublisher({
+      outbox,
+      outboxId: "github-42",
+      scratchRoot,
+      git: (call) =>
+        spy.git({
+          ...call,
+          env: Object.fromEntries(Object.entries(call.env).map(([k, v]) => [k, v === https ? f.remote.url : v])),
+        }),
+    });
+    await outbox.recordIntent("github-42", f.intent);
+    const target = pushTarget(https, f.objectsDir);
+    expect(await publisher.reconcile(f.intent, target)).toMatchObject({
+      state: "pending",
+      blocked: "publisher-secret-unavailable",
+    });
+    expect(spy.count("ls-remote")).toBe(1);
+    expect(spy.count("push")).toBe(0);
+    expect(await headOf(f)).toBe(f.head);
+    // A push that did land is still settled by the read.
+    await exec("git", ["push", "-q", f.remote.url, `${f.candidate}:refs/heads/feature`], {
+      cwd: f.clone,
+      env: f.remote.env,
+    });
+    expect(await publisher.reconcile(f.intent, target)).toMatchObject({
+      state: "success",
+      outcome: { remoteHead: f.candidate },
+    });
+    expect(spy.count("push")).toBe(0);
+  });
+
   describe("authority and lease at the effect boundary", () => {
     it("holds a new intent whose authority names another repository, contacting nothing", async () => {
       const spy = spyGit();

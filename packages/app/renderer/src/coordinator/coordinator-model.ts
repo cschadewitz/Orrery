@@ -59,8 +59,8 @@ export function unavailableReason(daemonVersion: string | undefined, support: Co
   if (support.read) return undefined;
   const daemon = daemonVersion === undefined ? "This daemon" : `orrery-daemon ${daemonVersion}`;
   return (
-    `${daemon} does not list the coordinator methods. The coordinator is incubating: a daemon ` +
-    "serves it only when started with the coordinator flag on (ORRERY_INCUBATING=coordinator)."
+    `${daemon} does not list the coordinator methods. The coordinator is experimental: a daemon ` +
+    "serves it only when its owner turns it on (experimental: { coordinator: true } in orrery.config.yaml) and it restarts."
   );
 }
 

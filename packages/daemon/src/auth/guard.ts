@@ -537,7 +537,8 @@ export class Authorizer {
             }
             if (name.startsWith("operator.") && ["AUTH_REQUIRED", "AUTH_INVALID", "AUTH_FORBIDDEN"].includes(codeOf(e)))
               this.deny(principal, meta, name, params, codeOf(e), "operator-authority-refused");
-            if (spec.audit) this.operation(principal, meta, name, params, "failed", codeOf(e));
+            if (spec.audit)
+              this.operation(principal, meta, name, params, "failed", codeOf(e), undefined, refusedGateTarget(e));
             throw e;
           }
         },
@@ -1230,6 +1231,7 @@ export class Authorizer {
     outcome: "succeeded" | "failed",
     code?: string,
     result?: unknown,
+    refused?: Record<string, string>,
   ): void {
     const resultRun =
       result && typeof result === "object" && typeof (result as { runId?: unknown }).runId === "string"
@@ -1240,11 +1242,14 @@ export class Authorizer {
       transport: meta.transport,
       actor: actorOf(principal),
       operation: name,
-      target: operationTarget(
-        name,
-        params,
-        result,
-        resultRun && resultRun !== (params as { runId?: string })?.runId ? { resultRunId: resultRun } : undefined,
+      target: withRefusedGate(
+        operationTarget(
+          name,
+          params,
+          result,
+          resultRun && resultRun !== (params as { runId?: string })?.runId ? { resultRunId: resultRun } : undefined,
+        ),
+        refused,
       ),
       outcome,
       ...(code ? { code } : {}),
@@ -1318,6 +1323,26 @@ function operationTarget(
     }
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * A run refused at a gate (#2251, from #1940): `HOOK_REFUSED` names the gate that decided it (a
+ * hook's id, `hooks` when the run's hooks could not be read, or a plugin gate's id) and, when that
+ * gate failed, its fixed failure code. The audit record keeps both, as ids and codes only: never
+ * the refusal's message or a reason a hook wrote.
+ */
+function refusedGateTarget(e: unknown): Record<string, string> | undefined {
+  if (!isOrreryError(e) || e.code !== "HOOK_REFUSED") return undefined;
+  const { gate, failure } = e.details ?? {};
+  if (typeof gate !== "string") return undefined;
+  return { gate: gate.slice(0, 64), ...(typeof failure === "string" ? { gateFailure: failure.slice(0, 64) } : {}) };
+}
+
+function withRefusedGate(
+  target: Record<string, string> | undefined,
+  refused: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  return refused ? { ...target, ...refused } : target;
 }
 
 function codeOf(e: unknown): string {

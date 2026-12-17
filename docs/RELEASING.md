@@ -47,6 +47,12 @@ Closing a milestone stops at a pull request on purpose. A milestone can be close
 accident and reopened; a published tag cannot be unpublished cleanly. One merge click is
 the whole cost of that safety.
 
+**Theme milestones never release.** Only a release milestone proposes a release: its title is
+a version (`0.9.1`, `0.10.0`, `0.9.0-rc.1`), or its description pins one with a
+`Release: vX.Y.Z` line of its own (the same words inside a sentence are not a pin). Closing any other milestone (`Docker images`, `CI and tooling`) runs
+**Release (prepare)**, which notes in its summary that the milestone is not a release
+milestone and stops, whatever `release:*` labels its issues carry (#1818).
+
 **The release pull request shows no CI checks.** GitHub does not start a workflow run from
 an event created with `GITHUB_TOKEN`, so the PR that `release-prepare.yml` opens never
 triggers `ci.yml`. That is why `release-publish.yml` re-runs the full check set against
@@ -786,7 +792,7 @@ only patch milestones count.
 **Candidate to final.** The same `X.Y.0` milestone, reopened and closed again, prepares the
 next candidate (pin `Release: vX.Y.0-rc.N`) or the final. The final needs no pin: a candidate
 is finalized by its own bump, so `0.9.0-rc.1` with `release:minor` labels gives `0.9.0`, from the
-existing line, whether the milestone's title is `0.9.0` or anything else and whether or not
+existing line, whether the milestone's title is `0.9.0` or another version (or it carries a pin) and whether or not
 `main` has recorded the candidate yet. Prepare decides the version, the line and any cut first
 (`tools/release-plan.js`), and pushes nothing until that passes. It refuses to cut a new minor
 while an older minor's line is still stabilizing (cut, with no `.0` tagged), so a milestone

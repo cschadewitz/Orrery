@@ -8,7 +8,9 @@
  *    tool name in `disallowedTools` as well (a deny rule that also covers calls made inside
  *    Claude Code without a name lookup), no settings files (`settingSources: []`, whatever the
  *    agent's `claudeCode.settingSources` says, so no user or project hooks, commands, skills,
- *    plugins or MCP servers are read), no `plugins`, no subagents (`agents`), and only the
+ *    plugins or MCP servers are read), no `plugins`, every plugin Claude Code ships built in
+ *    switched off in Orrery's `--settings` layer (`CLAUDE_SDK_TOOL_ONLY_SETTINGS`: those load
+ *    whatever the settings sources say), no subagents (`agents`), and only the
  *    session's own servers as MCP (`mcpServers` with `strictMcpConfig`). Everything that would
  *    add a tool is refused before anything starts (`claudeSdkToolOnlyProblem`): Orrery's read and
  *    step tools (#1142), the agent's MCP servers (#1125), role subagents (#1141), a typed result
@@ -103,6 +105,47 @@ export function claudeSdkToolOnlyProblem(
         return refuse(`server ${server.name} has a tool named "${tool.name}"`);
   return undefined;
 }
+
+/**
+ * The plugins Claude Code ships built in (`<name>@builtin`, as `claude plugin list` names them).
+ * They load with no settings file at all (`settingSources: []`, `--bare` and `--safe-mode` leave
+ * them on too): Claude Code 2.1.337 and 2.1.340 report `cc-plugin-agents-md`, `-telemetry`,
+ * `-privacy`, `-plugin-authoring` and `-verbs` on every start, and the rest are ones those
+ * releases carry for other conditions (an organization's managed settings, a mode). The only
+ * switch Claude Code offers is per plugin, `enabledPlugins` with the full id set to `false`; an id
+ * a release does not carry is ignored. A built-in plugin not named here still shows in the turn's
+ * `system/init`, and `claudeSdkToolOnlyBreach` refuses it.
+ */
+export const CLAUDE_SDK_BUILTIN_PLUGINS: readonly string[] = [
+  "agents-md",
+  "claude-test",
+  "diff",
+  "easel",
+  "example-prompts",
+  "hipaa-default",
+  "keep-awake",
+  "mermaid",
+  "mods-guide",
+  "plugin-authoring",
+  "privacy",
+  "promos",
+  "responsive-mode",
+  "sec-default",
+  "telemetry",
+  "terminal-progress",
+  "tips",
+  "title-mark",
+  "verbs",
+  "you-should-know",
+].map((name) => `cc-plugin-${name}@builtin`);
+
+/**
+ * What a tool-only session adds to Orrery's `--settings` layer: every built-in plugin off. Spread
+ * last, so nothing set before it can turn one back on.
+ */
+export const CLAUDE_SDK_TOOL_ONLY_SETTINGS = {
+  enabledPlugins: Object.fromEntries(CLAUDE_SDK_BUILTIN_PLUGINS.map((id) => [id, false])) as Record<string, false>,
+};
 
 /**
  * The Claude Code options that leave it with only `servers` as tools. Spread last over everything
