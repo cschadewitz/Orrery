@@ -1135,7 +1135,7 @@ workspace:
   recursion, every filter driver off. Git LFS files arrive as pointers.
 - **Delegation never pushes.** The ref must already be on the remote. (The incubating feedback
   triggers' publisher is a separate actor that may push a tested candidate to an enrolled pull
-  request's own branch; in v1 it holds every push. See [feedback triggers](feedback-triggers.md).)
+  request's own branch, only on input-bound verify evidence and with the binding's publish token. See [feedback triggers](feedback-triggers.md).)
 - **Refusals.** Another workspace provider, a disallowed, unknown or short ref, or a failing fetch
   fails the step with `DELEGATION_REFUSED`, reason `git-ref`, before admission. A remote whose
   `hello` does not list `gitRef` in `admitFields` (before protocol 2.7) is refused with reason

@@ -109,8 +109,12 @@ export interface FeedbackPublicationSource {
    * push has passed every gate before it, never for one already held.
    */
   secretValues(): Promise<readonly string[]>;
-  /** The publisher token, read at the moment of use. */
-  publisherToken(binding: FeedbackBinding): Promise<string | undefined>;
+  /**
+   * The publisher token for git to send to `remoteUrl`, read at the moment of use (`GitPushTarget`'s
+   * `credential`); `undefined` when there is none for that remote (not granted, not readable, or
+   * a remote the token's pinned destination does not serve).
+   */
+  publisherToken(binding: FeedbackBinding, remoteUrl: string): Promise<string | undefined>;
   /**
    * The publisher token's own account, by numeric id, verified from the provider (the
    * authenticated-user endpoint). Throws when it cannot be read.
@@ -349,13 +353,13 @@ export class FeedbackPublication {
           ...(now.refusal ? { refusal: now.refusal } : {}),
         };
       },
-      credential: async () => {
+      credential: async (remoteUrl) => {
         const now = await this.o.source.binding(batch.bindingId);
         if (!now)
           throw new OrreryError("REVISION_STALE", `binding ${batch.bindingId} is gone`, {
             reason: "binding-not-current",
           });
-        return this.o.source.publisherToken(now);
+        return this.o.source.publisherToken(now, remoteUrl);
       },
     };
   }
