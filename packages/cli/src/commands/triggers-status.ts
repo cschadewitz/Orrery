@@ -6,11 +6,17 @@
  * run, and each effect with its outcome.
  *
  * Read-only: it calls the two reads and nothing else, so it can run beside a daemon at any time.
+ * It also says whether this host offers sealed verify under `feedbackTriggers.verifyIsolation`, as
+ * the configuration file reads now (`feedbackSealedVerify`): the file is read and parsed, nothing
+ * adopted or written, and the host is asked as `serve` asks it at its start (the probe works in a
+ * directory of its own under the system's temporary directory, removed when it ends). The daemon
+ * decided when it started and logged it; a configuration changed since applies at its restart.
  * It follows every page the daemon offers (bindings by id, lanes by pull request number), each
  * cursor strictly past the last, and says what a view left out rather than hiding it.
  * It shows ids, logins, counts and reason codes; the daemon sends no reviewer text to show.
  */
-import { OrreryError } from "@orrery/core";
+import { readFile } from "node:fs/promises";
+import { OrreryError, parseOrreryConfig, type FeedbackTriggersConfig } from "@orrery/core";
 import {
   HELLO_METHOD,
   helloOffer,
@@ -24,7 +30,14 @@ import {
   type TriggerLaneView,
   type TriggerSummaryView,
 } from "@orrery/protocol";
+import { findConfig, parseConfigFile } from "../bootstrap.js";
 import { daemonCall } from "../daemon-client.js";
+import {
+  feedbackSealedVerify,
+  sealedVerifyLines,
+  type FeedbackSealedVerify,
+  type FeedbackSealedVerifyHost,
+} from "../feedback-sealed-verify.js";
 import { ORRERY_VERSION, type CommandContext } from "./index.js";
 
 const LANE_ORDER = [
@@ -149,10 +162,39 @@ async function wholeTrigger(call: (method: string, params: unknown) => Promise<u
   throw new OrreryError("NOT_SUPPORTED", "the daemon's triggers.get lane pages did not end");
 }
 
+/** The workspace's `feedbackTriggers:` as its configuration file reads now: read and parsed, nothing written. */
+export async function readFeedbackTriggersSettings(
+  cwd: string,
+  configPath?: string,
+): Promise<FeedbackTriggersConfig | undefined> {
+  const file = configPath ?? (await findConfig(cwd));
+  if (!file) return undefined;
+  try {
+    return parseOrreryConfig(parseConfigFile(file, await readFile(file, "utf8"))).feedbackTriggers;
+  } catch (error) {
+    throw new OrreryError("CONFIG_INVALID", `${file}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** Sealed verify on this host, or why it is not known (a configuration that cannot be read). */
+async function localSealedVerify(
+  ctx: CommandContext,
+  host: FeedbackSealedVerifyHost | undefined,
+): Promise<FeedbackSealedVerify | { state: "unknown"; reason: string }> {
+  let settings: FeedbackTriggersConfig | undefined;
+  try {
+    settings = await readFeedbackTriggersSettings(ctx.cwd, ctx.configPath);
+  } catch (error) {
+    return { state: "unknown", reason: error instanceof Error ? error.message : String(error) };
+  }
+  return (await feedbackSealedVerify(settings, host)).status;
+}
+
 export async function triggersStatusCommand(
   ctx: CommandContext,
   args: readonly string[],
   url: string,
+  sealedVerifyHost?: FeedbackSealedVerifyHost,
 ): Promise<number> {
   if (args.length > 1) throw new OrreryError("CONFIG_INVALID", "triggers status takes at most one binding id");
   const hello = (await daemonCall(ctx, url, HELLO_METHOD, { client: `orrery/${ORRERY_VERSION}`, ...helloOffer() })) as
@@ -171,19 +213,26 @@ export async function triggersStatusCommand(
     return result;
   };
   const json = ctx.flags.json === true;
+  const sealedLines = (sealed: Awaited<ReturnType<typeof localSealedVerify>>) =>
+    sealed.state === "unknown" ? [`sealed verify: not known: ${sealed.reason}`] : sealedVerifyLines(sealed);
   if (args[0] !== undefined) {
     const { trigger, asOf } = await wholeTrigger(call, args[0]);
-    if (json) ctx.out(JSON.stringify({ trigger, asOf }, null, 2));
-    else for (const line of detailLines(trigger, asOf)) ctx.out(line);
+    const sealedVerify = await localSealedVerify(ctx, sealedVerifyHost);
+    if (json) ctx.out(JSON.stringify({ trigger, asOf, sealedVerify }, null, 2));
+    else for (const line of [...detailLines(trigger, asOf), ...sealedLines(sealedVerify)]) ctx.out(line);
     return 0;
   }
   const { triggers: pages, asOf } = await allTriggers(call);
+  const sealedVerify = await localSealedVerify(ctx, sealedVerifyHost);
   // The daemon pages by id; a person reads them by name.
   const triggers = pages.sort(
     (a, b) => a.repositoryName.localeCompare(b.repositoryName) || a.bindingId.localeCompare(b.bindingId),
   );
-  if (json) ctx.out(JSON.stringify({ triggers, asOf }, null, 2));
-  else if (!triggers.length) ctx.out("No repository is enrolled.");
-  else for (const line of triggers.flatMap((view) => summaryLines(view, asOf))) ctx.out(line);
+  if (json) ctx.out(JSON.stringify({ triggers, asOf, sealedVerify }, null, 2));
+  else {
+    if (!triggers.length) ctx.out("No repository is enrolled.");
+    else for (const line of triggers.flatMap((view) => summaryLines(view, asOf))) ctx.out(line);
+    for (const line of sealedLines(sealedVerify)) ctx.out(line);
+  }
   return 0;
 }

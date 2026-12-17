@@ -1909,11 +1909,12 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   }
   // Feedback triggers (#1852, #2152; incubating flag `feedback-triggers`): off unless the flag is on.
   // The intake poller and the stages after it (batching, dispatch, recovery, publication), which
-  // hold no lease and do nothing while no repository is enrolled. Every push is held in v1.
+  // hold no lease and do nothing while no repository is enrolled. Every push is held in v1. With
+  // `feedbackTriggers.verifyIsolation` set, the host is asked once here for sealed verify.
   const feedbackProfile = workspaceProfileCheck(ctx.cwd, ctx.configPath);
   const feedbackTriggers =
     !readOnly && authDir
-      ? startFeedbackTriggers({
+      ? await startFeedbackTriggers({
           configDir: app.configDir,
           storeDir,
           workspaceId,

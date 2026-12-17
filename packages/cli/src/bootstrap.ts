@@ -368,7 +368,7 @@ export async function workspaceOptIns(cwd: string, configPath?: string): Promise
 }
 
 /** Match the initial loader when checking startup bytes too (JSON permits duplicate keys). */
-function parseConfigFile(file: string, text: string): unknown {
+export function parseConfigFile(file: string, text: string): unknown {
   return file.endsWith(".json") ? JSON.parse(text) : parseYaml(text);
 }
 
