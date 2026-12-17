@@ -91,6 +91,9 @@ async function openActive(): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole("button", { name: "Views" }));
   const article = await screen.findByRole("article", { name: "Active work" });
   await waitFor(() => expect(document.querySelector(".orrery-objhead")?.textContent).toContain("Active work"));
+  /* The header's controls are handed up in an effect, a commit after the heading: wait for
+     Revisions, which every open view has, so a control's absence is read only once they are in. */
+  await screen.findByRole("button", { name: "Revisions" });
   return article;
 }
 const action = (name: string | RegExp): HTMLElement => screen.getByRole("button", { name });
