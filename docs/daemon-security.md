@@ -268,7 +268,9 @@ exactly the binding's two secrets as the catalog pins them then; a credential wh
 other use is not the trigger's ([feedback-triggers.md](feedback-triggers.md)). The publisher may push only to
 an enrolled pull request's own head branch with an exact expected-head lease, never force, never a
 protected branch; it holds every push (`verify-provisional`) whose verify did not run on bound
-inputs ([feedback triggers](feedback-triggers.md)).
+inputs, and every push with no publish token for its remote (`publisher-secret-unavailable`). Git
+gets that token only for the push, on a pipe to a one-shot credential helper, never on argv, in a
+URL, in config on disk or in the environment ([feedback triggers](feedback-triggers.md)).
 
 The one exception is a scope that names its plans. It may hold `plan.read` and `plan.write`,
 and they apply to the plan methods below for those plans only:
