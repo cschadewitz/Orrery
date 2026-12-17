@@ -432,7 +432,8 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                   Install Copilot CLI on the machine where the agent runs. Follow the{" "}
                   <a href={COPILOT_PLATFORM_GUIDE} target="_blank" rel="noreferrer">
                     Copilot CLI platform guide
-                  </a>{" "}for that machine platform.
+                  </a>{" "}
+                  for that machine platform.
                 </Text>
               )}
               {preset.kind !== "copilot" && !preset.install && (
