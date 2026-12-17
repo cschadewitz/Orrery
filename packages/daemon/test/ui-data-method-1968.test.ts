@@ -63,7 +63,7 @@ afterEach(async () => {
 
 async function setup(options: { flag?: boolean; views?: boolean; stored?: { owner: string; spec: unknown }[] } = {}) {
   // The flag decides what an owner credential is issued with, so it is set before any is.
-  vi.stubEnv("ORRERY_INCUBATING", options.flag === false ? "" : "agent-ui");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", options.flag === false ? "" : "agent-ui");
   const f = await uiDataFixture();
   const journal = new InMemoryUiViewJournal({ clock: f.clock });
   // What a journal may hold that no save would write: put there before the daemon reads it.
@@ -465,7 +465,7 @@ describe("the rate limit", () => {
 describe("authority that changes while a view is being answered", () => {
   /** The method over the fixture's guarded table, with a credential the test can change under it. */
   async function live(start: Principal) {
-    vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "agent-ui");
     const f = await uiDataFixture();
     const journal = new InMemoryUiViewJournal({ clock: f.clock });
     const viewId = newId("view", f.clock.now());

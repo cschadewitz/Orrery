@@ -414,4 +414,4 @@ Recorded in [docs/adr/](adr/):
 | 0013 | Peer mailboxes: participants, a per-scope journal and one service (incubating, `peer-collaboration`) |
 | 0014 | Coordinator agent: a daemon service hosting a tool-only session behind an approval gate (incubating, `coordinator`) |
 | 0015 | Daemon dashboard: a read-only web page each daemon serves from its own HTTP server, never on a public address (proposed; incubating, `daemon-dashboard`) |
-| 0016 | Agent-designed UI: a view is a declarative spec over two closed catalogs, filled in by the daemon as the viewer (incubating, `agent-ui`) |
+| 0016 | Agent-designed UI: a view is a declarative spec over two closed catalogs, filled in by the daemon as the viewer (experimental, `agent-ui`) |

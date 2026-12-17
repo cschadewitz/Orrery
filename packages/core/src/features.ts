@@ -43,10 +43,12 @@ export interface FeatureFlag {
 export const FEATURES: readonly FeatureFlag[] = [
   {
     name: "agent-ui",
-    stage: "incubating",
+    stage: "experimental",
     issue: 1963,
     summary:
       "Let an agent design a view as a declarative spec over a fixed catalog, which the daemon fills in as the person looking and only that person keeps.",
+    warning:
+      "Agent-designed views are experimental. An agent holding a credential with ui.propose can save views that you will see. A view shows only what you may read yourself, read by the daemon as you, and nothing in a view can act. Without the coordinator flag on, only outside agents and `orrery ui` can propose views.",
   },
   {
     name: "claude-agent-sdk",
