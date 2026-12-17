@@ -366,13 +366,21 @@ jobs:
         # Explicit `run` forwards reporter flags to Vitest through pnpm. A pull request stops after
         # PR_VITEST_BAIL failed tests (change the number here; 0 turns it off), so the author hears
         # about a failure in minutes and the runner is free sooner. A manual run takes the `bail`
-        # input. Pushes and the merge queue always run the whole suite. A test counts as failed
-        # only after its retries.
+        # input (empty counts as 0). Pushes and the merge queue always run the whole suite: they
+        # set VITEST_BAIL to 0 here, so a value in a runner's environment cannot stop them. A test
+        # counts as failed only after its retries. The value must be a whole number: Vitest takes
+        # `abc` as no limit and `-1` as 1.
         run: |
           case "$GITHUB_EVENT_NAME" in
-            pull_request) export VITEST_BAIL="$PR_VITEST_BAIL" ;;
-            workflow_dispatch) export VITEST_BAIL="$DISPATCH_VITEST_BAIL" ;;
+            pull_request) bail="$PR_VITEST_BAIL" ;;
+            workflow_dispatch) bail="$DISPATCH_VITEST_BAIL" ;;
+            *) bail=0 ;;
           esac
+          bail="${bail:-0}"
+          case "$bail" in
+            *[!0-9]*) echo "::error::bail must be a whole number, 0 or more (got '$bail')"; exit 1 ;;
+          esac
+          export VITEST_BAIL="$bail"
           pnpm run test:coverage --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/full-suite.json"
         env:
           ORRERY_MCP_REQUIRE_PRODUCTION: "1"
