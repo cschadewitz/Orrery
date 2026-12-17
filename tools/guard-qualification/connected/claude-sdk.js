@@ -58,8 +58,11 @@ export function claudeSdkConnected(env) {
   path.id = "claude-sdk-connected";
   path.capabilities = ["answerer", "agent-turn", "mcp-grant-allows"];
 
-  /** The agent as Orrery's config would declare it: the SDK driver, the hook opted in. */
-  path.agent = (world, extraEnv = {}, command = env.claude) =>
+  /**
+   * The agent as Orrery's config would declare it: the SDK driver, the hook opted in. A
+   * `nativeToolHook` of `null` leaves the field out, as a config that never mentions it.
+   */
+  path.agent = (world, extraEnv = {}, command = env.claude, nativeToolHook = "experimental") =>
     factory.AgentSpecSchema.parse({
       id: world.agentId,
       driver: "claude-agent-sdk",
@@ -81,26 +84,30 @@ export function claudeSdkConnected(env) {
         env: { ORRERY_706_MCP_LOG: join(world.root, "mcp-calls.jsonl") },
       })),
       permissions: world.configured,
-      nativeToolHook: "experimental",
+      ...(nativeToolHook === null ? {} : { nativeToolHook }),
     });
 
   /**
    * Open a session the daemon's way. The world's `configured` is read now, as at session open.
    * A world with `withoutAnswerer` set opens its session with no answerer at all, as a run that
    * has nobody to ask: the answerer `claude.js` passes is dropped, not replaced. Orrery's own
-   * decision for each tool use is kept (`orreryRecordFor`).
+   * decision for each tool use is kept (`orreryRecordFor`). `experimental` replaces the owner's
+   * opt-ins and `nativeToolHook` the agent's field, for the opt-in checks (#1128).
    */
-  path.openSession = async (world, { askPermission, extraEnv, host, command } = {}) => {
+  path.openSession = async (
+    world,
+    { askPermission, extraEnv, host, command, experimental = { "claude-agent-sdk": true }, nativeToolHook } = {},
+  ) => {
     await mkdir(join(world.root, "claude-config"), { recursive: true });
     world.orreryRecords ??= new Map();
     const answerer = world.withoutAnswerer ? undefined : askPermission;
     return factory.makeSessionFactory(
       // The experimental route the receipt covers is turned on, as its owner would (#1132).
-      { configDir: world.configDir, storeDir: ".orrery", experimental: () => ({ "claude-agent-sdk": true }) },
+      { configDir: world.configDir, storeDir: ".orrery", experimental: () => experimental },
       () => Promise.reject(new Error("a driver: claude-agent-sdk agent was opened over ACP")),
     )({
       host: host ?? new factory.LocalHost({ id: "local", type: "local" }),
-      agent: path.agent(world, extraEnv, command),
+      agent: path.agent(world, extraEnv, command, nativeToolHook),
       cwd: world.workspace,
       ...(answerer ? { askPermission: answerer } : {}),
       onPermission: ({ toolCallId, decision }) => {

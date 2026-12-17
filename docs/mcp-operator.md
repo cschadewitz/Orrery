@@ -287,6 +287,13 @@ prompt, `unknown` when it did not say, or `not-deliverable` with the reason (als
 and `session-changed`) when nothing was sent. `set_session_control` never takes `permission-mode`
 or the MCP kinds: those stay with a person in the app. The run's log records each applied control
 as `agent.session.controlled` with the caller as actor and `route: "operator"`, never the text.
+`next-prompt` is a promise only the step can keep: a step may end before it sends another prompt.
+Words the step's live delivery held (a route with no native steer, such as ACP) are followed in
+the run's log (protocol 2.162): `guidance: "held"` on the steer, then, with the same actor, `sent`
+once the prompt that carried them was answered, `unconfirmed` when that prompt was interrupted
+after it may have reached the agent, or `dropped` when no prompt sent them before the step let go.
+Through the coordinator, its agent is told at the start of a later turn which it was, and the same
+notice is repeated until a turn carrying it is answered (#1888).
 The guarded run methods run with the scope and permissions the call was bound with: a grant that
 changed before dispatch (say, during the session read) is refused with a plain auth error and nothing
 is sent; one that changed after dispatch withholds the result with the auth error and

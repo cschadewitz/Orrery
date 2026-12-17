@@ -342,7 +342,7 @@ process.exit(end);
       ["ended-well", "end = 0;", "the wrapper did not end with 125"],
       ["ended-otherwise", "end = 1;", "the wrapper did not end with 125"],
       ["no-report", "write = false;", "the wrapper wrote no report"],
-      ["too-much-printed", 'printed = "x".repeat(200_000);', "the wrapper did not end with 125"],
+      ["too-much-printed", 'printed = "x".repeat(200_000);', "the wrapper printed more than 65536 bytes"],
     ];
     for (const [name, how, said] of rejected) {
       // Rejected in the first case, and in the second after the first was verified.
