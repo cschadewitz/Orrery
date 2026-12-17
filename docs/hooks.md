@@ -368,10 +368,9 @@ under `config.read`.
   live session's); there is no fallback to the configuration's roots. Without that resolver, or
   when it throws, the test is `HOOK_REFUSED` (`writable-roots-unavailable`) before the trust check
   and before anything starts, and a daemon without one leaves `hooks.test` out of its method table
-  (`PROTOCOL_METHOD`). `orrery serve` still does not offer `hooks.test` (#1950). Live dispatch has a
-  writable-roots resolver (`SessionRoots`), but it sees only the sessions that the daemon's own
-  process opened. A test runs a real program on demand, outside any run, so it is not offered on
-  that resolver without its own review. The model and its tests are ready for that. Untrusted
+  (`PROTOCOL_METHOD`). `orrery serve` offers `hooks.test` wherever it wires live dispatch (flag on,
+  never `--read-only`), on a snapshot of the roots that daemon tracks (see
+  [What `orrery serve` wires](#what-orrery-serve-wires-1950)). Untrusted
   is `HOOK_UNTRUSTED` with the trust store's reason; disabled, no command, an event the hook does
   not name, a program in a writable root, no containment, a missing run context or an envelope over
   its bound is `HOOK_REFUSED` with a fixed `reason`, before anything starts. The decision is
@@ -379,8 +378,8 @@ under `config.read`.
   is `failed: completion-unverified`. Nothing is recorded or applied, and the answer carries fixed
   codes, ids, completion, exit code and duration only, never what the hook wrote. A fixture's run
   and step context are the caller's own; a recorded event needs the run to be readable by the
-  caller and a source of run context. Since `orrery serve` offers no `hooks.test`, neither applies
-  there yet.
+  caller and a source of run context: in `orrery serve`, the run's own log, replayed as the
+  dispatcher recovers it, with the run's context and redaction as a delivery gets them.
 - `hooks.deliveries.list` lists the journal's deliveries (ids, states, attempts, fixed codes,
   completion, exit code, duration), filtered exactly as a last outcome is: a run's only for a
   caller that may read the run, a plan's or memory journal's only for one that reads every run,
@@ -422,8 +421,14 @@ it is set:
   `agent.permission` event's `rule.hooks` (reference, id, `ask` or `deny`) for the hooks that made
   the decision stricter, with the decision `deny:hook` (or `deny:hook-failed`); and on an ask a
   `tool.pre` hook raised from an allow, `context.hook` naming it. The agent is told a hook denied by
-  the hook's id (on the Claude route; ACP asks carry no reason). Never a hook's reason, note,
-  stdout or stderr: a `permission.request` `note` has no field before 2.132 and is dropped.
+  the hook's id (on the Claude route; ACP asks carry no reason). Never a hook's reason, stdout or
+  stderr. The one exception is a `permission.request` hook's `note` (#2251, 2.163). When the hook
+  answered `continue` and its answer was taken (a verified end, a whole `http` answer), the note
+  goes on the ask that then reaches the person, as `context.hookNotes`: the hook's reference, id
+  and text, redacted by the run's redaction after the runner's, trimmed, cut after redaction to
+  500 UTF-16 units (JavaScript string length, as the protocol counts it) without splitting a
+  character, at most 8 notes. The ask is recorded in the run log (`human.requested`), so the note is there too.
+  A denied ask or a failed hook carries none, and `hook.ran` never does.
 - **Coverage.** A route is described by class of call, not by its name: `toolHookCoverage`
   (`packages/agents/src/tool-hooks.ts`) reads the session's configuration (driver, delegation,
   whether Orrery's memory tools are offered, read-only) and marks each class in
@@ -484,7 +489,10 @@ only make the decision stricter. It refuses to be constructed with the flag off.
   A block throws `HOOK_REFUSED` with fixed text (`run.admit gate <id> refused the run`, or `... failed
   (<code>), which counts as a refusal`) and `details: { gate, failed, failure?, reason?, workflowId }`,
   the reason only for a gate that opted in, redacted by the launch's own protected values and
-  bounded. The daemon log records it with the gate's id. A durable admission (`runs.admit`) records it
+  bounded. The daemon log records it with the gate's id. When the refusal is thrown to the caller
+  (`runs.start`), the method's `operation` audit record (`failed`, code `HOOK_REFUSED`) names it too:
+  `target.gate`, with `target.gateFailure` for a gate that failed, never the message or a reason
+  (#2251). A durable admission (`runs.admit`) records it
   as its final refusal, as it does a moved git ref: the admission answers `recoverable-failure` with
   `failure.code: HOOK_REFUSED`, reconciling answers the same, and the reserved run is never created.
   The payload's `origin` is `delegated` for a run another daemon delegated, else `local`.
@@ -566,7 +574,8 @@ method, so nothing of hooks appears. The app runs no hook and holds no definitio
   names the gates that added prompt context (`hookContext`, by id and size); a step or run failed
   `HOOK_BLOCKED`, `HOOK_REFUSED` or `HOOK_UNTRUSTED` is named by code, gate and failure code, never
   its message or a reason a gate kept. A permission card names the hooks that turned an allow
-  into its ask (`attention/hook-note.tsx`).
+  into its ask (`attention/hook-note.tsx`), and shows each `permission.request` hook's note
+  labelled as that hook's own words (#2251).
 
 Not yet: delivery history beyond the last outcome (`hooks.deliveries.list` is not read), the
 configuration review step listing new and changed hooks at Save, and a smoke test against a demo
@@ -625,14 +634,14 @@ canaries in answers and fixtures that never reach the output.
 
 ### Acceptance and red-team fixtures (#1948)
 
-`.github/workflows/hooks-acceptance.yml` runs on every push to `feature/hooks`, every pull request
-into it and on dispatch, on GitHub-hosted `ubuntu-24.04` (three hosts: `cgroup`, `pid-namespace`,
+`.github/workflows/hooks-acceptance.yml` runs on every push to `main` and every pull request into it
+that touches the hooks code, its shared seams or the suite (#2251), weekly, and on dispatch, on GitHub-hosted `ubuntu-24.04` (three hosts: `cgroup`, `pid-namespace`,
 `none`) and `windows-2025`, with no secret. Its jobs:
 
 - `runner`: the command runner's suites (#1935, #2073), as described above.
 - `suites`: every promise's suite on the same four hosts, the new acceptance suites below and the
   existing suites that already prove a promise. Linux fails if any case is skipped. On Windows the
-  skipped cases must be exactly the 45 POSIX-only cases (trust store, real links) listed by name in
+  skipped cases must be exactly the 49 POSIX-only cases (trust store, real links) listed by name in
   `tools/hooks-acceptance/windows-skips.txt` (the store does not open there): any other skip, or a
   listed case that ran, fails the lane, so a green Windows lane names every check it did not run.
 - `e2e`: one real agent end to end (`packages/cli/test/hooks-acceptance-e2e.test.ts`): the pinned
@@ -707,6 +716,19 @@ or directory (`hooks/`, `hook-journal/`, `hook-effects/`) is made under the stor
   with `secrets.use` whose secret grants cover the secret, its provider and this host. Each decision
   is audited (`secret.use`, transport `engine`, the hook and delivery ids, never a value); a refusal
   is the hook's `secret` failure.
+- **`hooks.test`** (#1944). Offered over the same trust store, runner, containment, process slots
+  and secrets as a delivery (`ServeHookDispatch.test`). A fixture test is outside any run, so its
+  writable roots are a snapshot of the roots this daemon tracks: the active generation's
+  configuration roots, those of every generation a run this process drives or is admitting was
+  admitted under (`Orchestrator.hookGenerations`), and every open session's directories. Sessions
+  this daemon did not open (an agent run outside Orrery, another process) are outside every
+  delivery's check alike. `--from-run <runId> --seq <n> [--index <i>]` reads the event back from
+  the run's log (`LifecycleBus.replay`, as recovery does) with the run's context and redaction
+  and, when the event names a step, that step's. Its check adds the roots of the generation that
+  run was admitted under, even for a finished run, as the run's own delivery would
+  (`hookTestSource`). A cursor with no event, or a run whose admitted generation or context cannot
+  be read, is `event-unavailable`, never checked against the daemon's roots alone. A test still running when the daemon stops is
+  aborted.
 - **Shutdown.** The bus and the dispatcher drain for at most 5 seconds, then the subscription and
   the dispatcher close. A delivery still running is redelivered at the next start.
 
@@ -721,8 +743,6 @@ Not wired, and why:
 - **`hook.ran` for observe deliveries.** Not appended to the run's log: the run is usually over by
   then, and its log has one writer. The journal holds every delivery, and `hooks.deliveries.list`
   reads it. The tool gates append `hook.ran` before their answer is applied.
-- **`hooks.test`.** Not offered. The writable-roots resolver above knows only the sessions this
-  process opened, and a test runs a real program on demand, outside any run.
 
 `packages/cli/test/hooks-serve-1950.test.ts` runs a real `orrery serve` with the flag on and the
 scripted stand-in agent: a trusted command hook on `run.finished`, a `tool.pre` hook that denies,
@@ -1738,8 +1758,8 @@ the memory permissions are) so an older release still reads the credentials file
 ([Daemon security](daemon-security.md)).
 
 The workstream holds protocol minors **2.130-2.139**. 2.130 and 2.131 are used (#1938),
-2.132-2.134 (#1944) and 2.135 (#1943); the branch renumbers them above `main` when it lands, and the renumbering is
-noted in #1950.
+2.132-2.134 (#1944) and 2.135 (#1943). When the branch landed on `main` (PR 2221) the block was
+kept as numbered, not renumbered: `main` was below it then and has numbered above it since.
 
 | Minor | Adds | Issue |
 | --- | --- | --- |
@@ -1749,6 +1769,7 @@ noted in #1950.
 | 2.133 | `hooks.test` | #1944 |
 | 2.134 | `hooks.deliveries.list`, `hooks.deliveries.retry` | #1944 |
 | 2.135 | A `hook` variant of `via` (`{ hook, delivery }`) on the verified actor of run events and on `startedBy` and `cancelledBy`, withheld from older readers (`actorForReader`); `mcp` and `orrery` handler kinds | #1943 |
+| 2.163 | `context.hookNotes` on a permission ask: each `permission.request` hook's note, by reference and id (on main, after the block) | #2251 |
 | 2.136 | Internal `hooks.relay` for the native-hook relay, never offered to a client credential | #1949 |
 | 2.137-2.139 | Spare | |
 

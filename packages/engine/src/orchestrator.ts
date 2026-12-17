@@ -2189,6 +2189,22 @@ export class Orchestrator {
     };
   }
 
+  /**
+   * Hooks (#1944): the generation of every run this process drives now and of every launch whose
+   * `run.admit` gate is being asked, each once. A run with no recorded generation adds none. With the
+   * active generation's, these are every generation whose configuration an agent of this process can
+   * be working under now, so their writable roots cover every run's (`hooks.test` asks them).
+   */
+  hookGenerations(): GenerationMaterial[] {
+    const out = new Set<GenerationMaterial>();
+    for (const admitting of this.admitting.values()) if (admitting.generation) out.add(admitting.generation);
+    for (const rc of this.live.values()) {
+      const generation = this.contextGenerations.get(rc);
+      if (generation) out.add(generation);
+    }
+    return [...out];
+  }
+
   async definitionFor(workflowId: string, version: string, stored = true): Promise<WorkflowDefinition> {
     const rootId = workflowId.split(INLINE_SEP)[0]!;
     const live = this.workflows.has(rootId) ? this.workflows.get(rootId) : undefined;
@@ -4454,12 +4470,15 @@ export class Orchestrator {
             // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
             // never the rule's revision (a content digest) or which judge configuration decided.
             // The hooks that turned a call Orrery would have allowed into this ask (#1939): ids only.
+            // The notes `permission.request` hooks answered with (#2251, 2.163): their own key, so
+            // a client that does not know it ignores it and still reads `hook`.
             context: (() => {
-              const hook = toolHooks?.askNote(req.toolCall.toolCallId);
+              const kept = toolHooks?.askNote(req.toolCall.toolCallId);
               return {
                 toolCall: req.toolCall,
                 ...(judged ? { judge: askJudgeNote(judged) } : {}),
-                ...(hook ? { hook } : {}),
+                ...(kept?.hooks?.length ? { hook: { hooks: kept.hooks } } : {}),
+                ...(kept?.notes?.length ? { hookNotes: { notes: kept.notes } } : {}),
               };
             })(),
             // A session that carries a person's note to the agent (#1122) is told it with the answer.

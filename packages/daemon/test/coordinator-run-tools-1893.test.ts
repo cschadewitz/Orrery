@@ -41,7 +41,10 @@ import { coordinatorToRecord } from "../src/coordinator/admit-field.js";
 import { OperatorReadModel } from "../src/operator-read-model.js";
 
 const cleanups: (() => Promise<unknown>)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "");
+});
 afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -250,7 +253,7 @@ describe("the coordinator's run tools (#1893)", () => {
     const hello = HelloResultSchema.parse(
       s.value(await s.call("hello", { client: "test", protocol: PROTOCOL_VERSION })),
     );
-    expect(hello.protocol).toEqual({ major: 2, minor: 160 });
+    expect(hello.protocol).toEqual({ major: 2, minor: 163 });
     expect(hello.admitFields).toContain("coordinator");
     const tools = s.value(await s.call("coordinator.tools.list", { threadId: s.threadId })).tools as {
       name: string;
@@ -504,6 +507,7 @@ describe("the admit field's checks (#1893)", () => {
   });
 
   it("is not taken with the flag off", () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     expect(() => coordinatorToRecord(own, { principalId: "owner" }, randomUUID())).toThrow(
       expect.objectContaining({ code: "NOT_SUPPORTED" }),

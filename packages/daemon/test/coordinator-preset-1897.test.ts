@@ -51,7 +51,10 @@ import { emptyFixture } from "./fixture.js";
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string } };
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "coordinator-remote");
+});
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -152,6 +155,7 @@ describe("the coordinator preset (#1897)", () => {
 
   it("is offered only with the coordinator flag on", () => {
     expect(availablePresetNames()).toContain("coordinator");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     expect(availablePresetNames()).toEqual(["owner", "operator", "viewer", "client"]);
   });
@@ -441,6 +445,7 @@ describe("coordinator enrollment (#1897)", () => {
   it("asks for nothing with the coordinator flag off", async () => {
     const r = await remote();
     const l = await local();
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     const error = await refusal(enrollCoordinator(l, r));
     expect(error.code).toBe("DELEGATION_REFUSED");

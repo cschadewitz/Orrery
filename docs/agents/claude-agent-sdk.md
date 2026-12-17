@@ -911,7 +911,7 @@ Because Orrery serves its tools under the name `orrery`, an agent's own MCP serv
 
 ### The coordinator's session: no tools of its own
 
-With the `coordinator` incubating flag on as well as this route's experimental setting, this route
+With the experimental `coordinator` flag on as well as this route's experimental setting, this route
 can host the coordinator's session (#1881, #1904): an agent named in `coordinator.agent` with
 `driver: claude-agent-sdk`, on Orrery's own machine. It is the only route that can. Such a session
 has no tools of its own, which Orrery enforces in three places:

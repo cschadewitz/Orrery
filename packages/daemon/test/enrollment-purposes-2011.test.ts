@@ -379,7 +379,12 @@ describe("the purposes", () => {
     // The protocol's purposes, the coordinator's (#1897) among them since #1898 (protocol 2.89).
     expect(Object.keys(PURPOSES).sort()).toEqual([...REMOTE_ENROLLMENT_PURPOSES].sort());
     expect(REMOTE_ENROLLMENT_PURPOSES).toContain("coordinator");
-    expect(PURPOSES.coordinator).toMatchObject({ preset: "coordinator", takesSaved: false, flag: "coordinator" });
+    expect(PURPOSES.coordinator).toMatchObject({
+      preset: "coordinator",
+      takesSaved: false,
+      flag: "coordinator-remote",
+      needs: ["coordinator"],
+    });
     expect(RemotesEnrollParamsSchema.parse({ id: "member" }).purpose).toBeUndefined();
     expect(PURPOSES.delegation).toMatchObject({ takesSaved: true, bindsDelegations: true });
     expect(PURPOSES.delegation.flag).toBeUndefined();

@@ -78,7 +78,7 @@ type Called = { ok?: Record<string, unknown>; error?: { code: string; message: s
 
 async function setup() {
   // The flag decides what an owner credential is issued with, so it is set before any is.
-  vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "agent-ui");
   const fixture = await artifactFixture();
   // What the run "found": an artifact whose body is addressed to whichever model reads it.
   const spec = (await fixture.stores.artifacts.get("art-spec-v3"))!;

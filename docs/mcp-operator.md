@@ -184,7 +184,7 @@ What a view is, the catalogs a spec is written against and the limits are in
 The daemon's own coordinator is not offered these yet: its gateway holds no `ui.*` grant until
 the proposal loop of #1974 lands, so today they reach an outside MCP client only.
 
-The five rows exist only on a daemon with the incubating `agent-ui` flag on (protocol
+The five rows exist only on a daemon with the experimental `agent-ui` flag on (protocol
 2.144, [ADR 0016](adr/0016-agent-designed-ui.md)); with the flag off discovery lists none of
 their methods and `tools/list` is what it was. They call the `ui.*` methods themselves, as the
 caller: a view belongs to the principal whose credential saved it, so the tools take no
@@ -233,9 +233,9 @@ caller: a view belongs to the principal whose credential saved it, so the tools 
 ### The `orrery ui` CLI
 
 `orrery ui` exercises views without an agent. Every command goes through the running daemon
-over the same `ui.*` methods, as the credential the CLI presents. It is incubating: it needs
-`ORRERY_INCUBATING=agent-ui` in the CLI's environment and in the daemon's, and it says so when
-either is missing. `--host`/`--port` or `ORRERY_DAEMON_URL` choose the daemon.
+over the same `ui.*` methods, as the credential the CLI presents. It is experimental: it needs
+`experimental: { agent-ui: true }` in `orrery.config.yaml` (or `ORRERY_EXPERIMENTAL=agent-ui`) for the CLI and for the daemon, and it says
+so when either is missing. `--host`/`--port` or `ORRERY_DAEMON_URL` choose the daemon.
 
 | Command | Calls | Does |
 | --- | --- | --- |
@@ -260,7 +260,7 @@ either is missing. `--host`/`--port` or `ORRERY_DAEMON_URL` choose the daemon.
   is printed as one line where a line is expected, and no control, bidirectional or invisible
   character reaches the terminal as itself.
 
-¹ Protocol 2.84 (#1882), behind the incubating `coordinator` flag. The adapter publishes these
+¹ Protocol 2.84 (#1882), behind the `coordinator` flag (experimental since #1908). The adapter publishes these
 tools, and `list_runs`'s optional `status` filter (display statuses), only while the flag is on
 in its own process (`operatorToolsWith`); with it off, `tools/list` takes the same arguments as
 before. The daemon pages the `agents`, `plans`, `planItems` and `schedule` collections, takes the
@@ -275,7 +275,7 @@ them, and any other plan, by id or key, is the not-found a missing plan gets. `l
 over MCP reports this daemon alone, id `here`. The coordinator's own `list_daemons` also lists its
 linked daemons (#1898); the MCP tool is unchanged.
 
-² Protocol 2.86 (#1887), behind the incubating `coordinator` flag and absent on `--read-only`,
+² Protocol 2.86 (#1887), behind the experimental `coordinator` flag and absent on `--read-only`,
 like the run methods under them. `get_agent_session` is a read (`runs.read`): a running step's live
 session, or `session: null` with `absent` naming why (the run `finished`, is `parked` at a gate or
 wait, is driven by another process: `owner-unavailable`, or the step holds `no-live-session`) and,
@@ -287,6 +287,13 @@ prompt, `unknown` when it did not say, or `not-deliverable` with the reason (als
 and `session-changed`) when nothing was sent. `set_session_control` never takes `permission-mode`
 or the MCP kinds: those stay with a person in the app. The run's log records each applied control
 as `agent.session.controlled` with the caller as actor and `route: "operator"`, never the text.
+`next-prompt` is a promise only the step can keep: a step may end before it sends another prompt.
+Words the step's live delivery held (a route with no native steer, such as ACP) are followed in
+the run's log (protocol 2.162): `guidance: "held"` on the steer, then, with the same actor, `sent`
+once the prompt that carried them was answered, `unconfirmed` when that prompt was interrupted
+after it may have reached the agent, or `dropped` when no prompt sent them before the step let go.
+Through the coordinator, its agent is told at the start of a later turn which it was, and the same
+notice is repeated until a turn carrying it is answered (#1888).
 The guarded run methods run with the scope and permissions the call was bound with: a grant that
 changed before dispatch (say, during the session read) is refused with a plain auth error and nothing
 is sent; one that changed after dispatch withholds the result with the auth error and
@@ -303,7 +310,7 @@ this adapter never publishes them.
 
 ### Coordinator tools
 
-The coordinator ([COORDINATOR.md](COORDINATOR.md), incubating flag `coordinator`) reads the same
+The coordinator ([COORDINATOR.md](COORDINATOR.md), experimental flag `coordinator`) reads the same
 registry. Its gateway, not this adapter, decides each tool: reads run as the thread's owner, narrowed
 to runs, artifacts, workflows, plans and agents (five reads add exactly one more of the owner's
 grants, for that read alone; see [COORDINATOR.md](COORDINATOR.md#tools)); every other tool is an

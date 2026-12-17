@@ -380,6 +380,15 @@ detail; **Open messages** opens the tab on that step's agent. The tab re-reads o
 connection is down, and says newly arrived messages once in the live region. With the flag off
 the daemon lists none of the reads, and neither the tab nor the strip appears.
 
+## Hooks and the lifecycle bus
+
+Peer messages are kept out of hooks. A peer inbox turn's prompt still passes the `prompt.pre` hook
+gate ([hooks](hooks.md)), but the gate sees a placeholder that gives only how many messages the
+prompt carries (`peerBlockPlaceholder`), never their bodies, senders or ids, and `payload: full`
+does not change that. The hooks' lifecycle bus (`LifecycleBus`, `packages/engine/src/lifecycle/`)
+reserves the `peer.` prefix (`peer.message.admitted`, `peer.message.delivered`) for peer events
+published there later, with ids and counts only. Nothing is published on it yet.
+
 ## Limits
 
 Every bound has a default and a ceiling no configuration may raise it past

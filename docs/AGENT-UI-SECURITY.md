@@ -1,13 +1,13 @@
 # Agent-designed UI: what the security suite proves
 
-Agent-designed UI (incubating flag `agent-ui`, [ADR 0016](adr/0016-agent-designed-ui.md)) treats
+Agent-designed UI (experimental flag `agent-ui`, [ADR 0016](adr/0016-agent-designed-ui.md)) treats
 every view spec as untrusted input, whoever wrote it. The ADR's security model is a list of
 claims. This note says which test holds each claim, what each hostile fixture is evidence of,
 and what the suite does not cover. It is the result note of #1975.
 
-The suite runs with the rest of the tests. Each file turns the flag on for itself, so it runs
-in the ordinary CI job and again in the incubating job (`.github/workflows/incubating.yml`), and
-a regression fails the build in both.
+The suite runs with the rest of the tests. Each file turns the flag on for itself
+(`ORRERY_EXPERIMENTAL=agent-ui`), so it runs in the ordinary CI job and a regression fails the
+build there.
 
 ## Where it lives
 

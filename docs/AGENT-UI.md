@@ -5,11 +5,25 @@ the tools to propose one, or adds a component or a data source. It says what a v
 is proposed and kept, what it may be made of, what bounds it, and what the security model does
 and does not cover.
 
-Agent-designed views are **incubating**, behind the flag `agent-ui` (#1963). The flag is off
-by default and is turned on only by `ORRERY_INCUBATING=agent-ui` in the daemon's environment, and in
-the CLI's for `orrery ui`
-([Workstreams](WORKSTREAMS.md)). With it off a daemon lists no `ui.*` method, creates no
-`ui-views` directory, and the app shows the seven surfaces it always had.
+Agent-designed views are **experimental**, behind the flag `agent-ui` (#1963, promoted in #1978).
+The flag is off by default. The owner turns it on for the daemon, and for the CLI in that
+workspace for `orrery ui`, in one of these ways ([Workstreams](WORKSTREAMS.md)):
+
+- **Settings in the app.** A change that turns the flag on shows its warning in the review, and
+  Save stays disabled until the owner accepts it for that exact review.
+- **`experimental: { agent-ui: true }` in `orrery.config.yaml`, edited directly**, or
+  **`ORRERY_EXPERIMENTAL=agent-ui`** in the environment. Neither passes through that review, so
+  neither asks for an acceptance first.
+
+Whichever path turned it on, a daemon names the warning in its log (a `warn` line with
+`feature: "agent-ui"`) when it starts with the flag on, and again when an applied configuration
+turns it on. The warning says that views are experimental, that an agent holding `ui.propose`
+can save views the person will see, that a view shows only what its viewer may read, read by
+the daemon as them, that nothing in a view can act, and that without the `coordinator` flag
+only outside agents and `orrery ui` can propose views.
+
+With the flag off a daemon lists no `ui.*` method, creates no `ui-views` directory, and the app
+shows the seven surfaces it always had.
 
 Read next:
 

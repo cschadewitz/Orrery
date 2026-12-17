@@ -86,7 +86,7 @@ interface SetupOptions {
 
 async function setup(options: SetupOptions = {}) {
   // The flag decides what an owner credential is issued with, so it is set before any is.
-  vi.stubEnv("ORRERY_INCUBATING", options.flag === false ? "" : "agent-ui");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", options.flag === false ? "" : "agent-ui");
   const { orchestrator: orc } = emptyFixture();
   const reads = new ReadModel({ orchestrator: orc });
   const credentials = options.credentials ?? new CredentialStore();

@@ -274,7 +274,9 @@ describe("agents, plans and the schedule (2.84)", () => {
         .map((r) => r.slug)
         .sort(),
     ).toEqual(["key-leak", "vendor-slip"]);
-    expect(JSON.stringify(rows)).not.toContain("HSM");
+    // The risk's mitigation is not read out. Match the fixture's sentence, not a bare "HSM":
+    // a random Crockford id such as dec_…VYHSM1… can hold those three letters.
+    expect(JSON.stringify(rows)).not.toContain("Rotate through the HSM");
   });
 
   it("says what the scheduler holds and why, and for one item its whole account", async () => {

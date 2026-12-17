@@ -37,7 +37,8 @@ const DAY = 24 * 60 * 60_000;
 let dir: string;
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "coordinator");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "");
   dir = await mkdtemp(join(tmpdir(), "orrery-coordinator-1906-"));
 });
 afterEach(async () => {
