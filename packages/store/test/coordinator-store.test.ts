@@ -20,7 +20,7 @@ import {
   type CoordinatorJournal,
 } from "@orrery/store";
 
-const ON: FeatureContext = { env: { ORRERY_INCUBATING: "coordinator" } };
+const ON: FeatureContext = { env: { ORRERY_EXPERIMENTAL: "coordinator" } };
 const OFF: FeatureContext = { env: {} };
 const THREAD = "thr_01JF0000000000000000000000";
 const OTHER = "thr_01JF0000000000000000000001";

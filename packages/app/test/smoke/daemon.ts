@@ -367,15 +367,18 @@ async function seedAttention(url: string, tokenFile: string): Promise<void> {
 }
 
 /** Build a demo workspace, add what an audit needs to it, and serve it. Call `stop` however the test ends. */
-/** The incubating flag the smoke daemon runs with (#1883). */
+/** The experimental flag the smoke daemon runs with (#1883, experimental since #1908). */
 const COORDINATOR_FLAG = "coordinator";
-/** `ORRERY_INCUBATING` with `flag` in it, keeping whatever was already there (`all` included). */
+/**
+ * `ORRERY_EXPERIMENTAL` with `flag` in it, keeping whatever was already there. It takes names only:
+ * `all` there turns nothing on, so the name is added beside it.
+ */
 function withFlag(current: string | undefined, flag: string): string {
   const named = (current ?? "")
     .split(",")
     .map((name) => name.trim())
     .filter(Boolean);
-  return named.includes(flag) || named.includes("all") ? named.join(",") : [...named, flag].join(",");
+  return named.includes(flag) ? named.join(",") : [...named, flag].join(",");
 }
 
 export async function startDemoDaemon(): Promise<Daemon> {
@@ -402,9 +405,9 @@ export async function startDemoDaemon(): Promise<Daemon> {
   const serve: ChildProcess = spawn(process.execPath, [cli, "--config", configPath, "serve", "--port", String(port)], {
     cwd: dir,
     stdio: ["ignore", "pipe", "pipe"],
-    // The coordinator panel's smoke (#1883) needs its methods, which an incubating flag gates.
+    // The coordinator panel's smoke (#1883) needs its methods, which an experimental flag gates.
     // Nothing else changes with it on: the panel stays closed until that test opens it.
-    env: { ...process.env, ORRERY_INCUBATING: withFlag(process.env.ORRERY_INCUBATING, COORDINATOR_FLAG) },
+    env: { ...process.env, ORRERY_EXPERIMENTAL: withFlag(process.env.ORRERY_EXPERIMENTAL, COORDINATOR_FLAG) },
   });
   const log: string[] = [];
   serve.stdout?.on("data", (d: Buffer) => log.push(d.toString()));
@@ -573,7 +576,7 @@ export async function startStoreFixtureDaemon(fixture: string): Promise<StoreFix
 
 /**
  * A coordinator thread with a tool row in it (#1883) and an action waiting on the person (#1886), on the smoke daemon, which runs with the
- * incubating `coordinator` flag on. The stub service records a person's messages and starts no turn, so the
+ * experimental `coordinator` flag on. The stub service records a person's messages and starts no turn, so the
  * one way to put a turn and a tool call in a thread before the agent service lands (#1881) is the
  * thread journal's own writer: the store's `JsonlCoordinatorJournal`, whose every append is checked
  * against the thread it follows. Nothing is written as raw lines.
@@ -602,7 +605,7 @@ export async function seedCoordinatorThread(
     };
   };
   const journal = new store.JsonlCoordinatorJournal(storeDir, {
-    features: { env: { ORRERY_INCUBATING: withFlag(process.env.ORRERY_INCUBATING, COORDINATOR_FLAG) } },
+    features: { env: { ORRERY_EXPERIMENTAL: withFlag(process.env.ORRERY_EXPERIMENTAL, COORDINATOR_FLAG) } },
   });
   const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
   const seededId = `thr_01${Array.from({ length: 24 }, () => crockford[Math.floor(Math.random() * 32)]).join("")}`;

@@ -67,10 +67,17 @@ export const FEATURES: readonly FeatureFlag[] = [
   },
   {
     name: "coordinator",
-    stage: "incubating",
+    stage: "experimental",
     issue: 1875,
     summary:
       "A chat coordinator in the daemon that reads runs freely and acts only on a person's approval or a bounded mandate.",
+  },
+  {
+    name: "coordinator-remote",
+    stage: "incubating",
+    issue: 1902,
+    summary:
+      "Let the coordinator reach other daemons: linked daemons enrolled for it, watches on their runs, the coordinator preset and the app relay (only with `coordinator` on).",
   },
   {
     name: "daemon-dashboard",
@@ -228,6 +235,23 @@ export function experimentalWarningsTurnedOn(
   return flags
     .filter((flag) => flag.stage === "experimental" && flag.warning && now[flag.name] && !was[flag.name])
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * How to turn the product flag `name` on, as a refusal names it: "the experimental 'x' flag: set
+ * experimental: { x: true } in orrery.config.yaml, or ORRERY_EXPERIMENTAL=x", or "the incubating 'x'
+ * flag: set ORRERY_INCUBATING=x". An unknown name throws.
+ */
+export function featureTurnOn(name: string): string {
+  const flag = registry.get(name);
+  switch (flag.stage) {
+    case "experimental":
+      return `the experimental '${name}' flag: set experimental: { ${name}: true } in orrery.config.yaml, or ORRERY_EXPERIMENTAL=${name}`;
+    case "incubating":
+      return `the incubating '${name}' flag: set ORRERY_INCUBATING=${name}`;
+    case "stable":
+      return `the '${name}' feature, which is on`;
+  }
 }
 
 /** A product flag's `warning`, or an empty string when it has none. An unknown name throws. */

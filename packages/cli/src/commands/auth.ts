@@ -3,6 +3,7 @@ import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fenc
 import { resolve } from "node:path";
 import {
   featureEnabled,
+  featureTurnOn,
   OrreryError,
   PEER_COLLABORATION_FLAG,
   secretPurpose,
@@ -293,7 +294,10 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
           "CONFIG_INVALID",
           `--preset dashboard needs the incubating '${DASHBOARD_FLAG}' flag: set ORRERY_INCUBATING=${DASHBOARD_FLAG}`,
         );
-      // `coordinator` (#1897) only with the incubating `coordinator` flag on.
+      // `coordinator` (#1897) is the coordinator's remote use (#1908): only with the incubating
+      // `coordinator-remote` flag on, named so an enrolling daemon can say which flag is missing.
+      if (preset === "coordinator" && !presetAvailable(preset))
+        throw new OrreryError("CONFIG_INVALID", `--preset coordinator needs ${featureTurnOn("coordinator-remote")}`);
       if (!PRESET_NAMES.includes(preset) || !presetAvailable(preset))
         throw new OrreryError("CONFIG_INVALID", `--preset must be one of ${availablePresetNames().join(", ")}`);
       const runs = (ctx.flags["runs-scope"] as ResourceScope["runs"] | undefined) ?? PRESETS[preset].scope.runs;

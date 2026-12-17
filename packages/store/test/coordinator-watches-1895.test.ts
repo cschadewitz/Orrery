@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { FakeClock, type CoordinatorEventInput, type FeatureContext } from "@orrery/core";
 import { coordinatorActionKey, InMemoryCoordinatorJournal } from "@orrery/store";
 
-const ON: FeatureContext = { env: { ORRERY_INCUBATING: "coordinator" } };
+const ON: FeatureContext = { env: { ORRERY_EXPERIMENTAL: "coordinator" } };
 const THREAD = "thr_01JF0000000000000000000000";
 const DIGEST = `sha256:${"b".repeat(64)}`;
 const casey = { kind: "person", principal: "casey" } as const;

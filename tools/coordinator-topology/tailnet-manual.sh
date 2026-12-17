@@ -10,12 +10,13 @@
 #
 #   <remote-id>  a `remotes[]` id bound to a tailnet node (`tailnet: { node: <stable node ID> }`) and
 #                listed under `coordinator.linkedDaemons`; the remote runs Tailscale SSH and an
-#                `orrery serve` of the same release with ORRERY_INCUBATING=coordinator.
+#                `orrery serve` of the same release with ORRERY_INCUBATING=coordinator-remote.
 #   --ask        also ask this daemon's coordinator (its configured agent, a real model, which spends
 #                that agent's usage) to list the remote's runs. Off by default.
 #
-# Before it: `experimental: { tailnet-hosts: true }` in this workspace's orrery.config.yaml, and
-# ORRERY_INCUBATING=coordinator in this shell and in this daemon's environment; the daemon running.
+# Before it: `experimental: { tailnet-hosts: true, coordinator: true }` in this workspace's
+# orrery.config.yaml, and ORRERY_INCUBATING=coordinator-remote (the coordinator's remote use, still
+# incubating) in this shell and in this daemon's environment; the daemon running.
 #
 # Steps, each stopping the run on failure:
 #
@@ -58,8 +59,8 @@ done
 ORRERY="${ORRERY:-orrery}"
 command -v "$ORRERY" >/dev/null || { echo "no orrery on PATH (set ORRERY=<path to the CLI>)" >&2; exit 2; }
 case ",${ORRERY_INCUBATING:-}," in
-  *,coordinator,* | *,all,*) ;;
-  *) echo "set ORRERY_INCUBATING=coordinator in this shell (and in the daemon's environment)" >&2; exit 2 ;;
+  *,coordinator-remote,* | *,all,*) ;;
+  *) echo "set ORRERY_INCUBATING=coordinator-remote in this shell (and in the daemon's environment)" >&2; exit 2 ;;
 esac
 
 STARTED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

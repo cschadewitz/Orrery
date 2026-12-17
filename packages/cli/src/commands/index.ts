@@ -134,6 +134,8 @@ import {
   repoIdentity,
   MEMORY_BRIEF_BUDGET_TOKENS,
   featureEnabled,
+  featureTurnOn,
+  setProcessOptIns,
   type OrreryConfig,
   type RunState,
   consoleLogger,
@@ -168,7 +170,7 @@ import { serveAcpFacade, inspectKeplerTask } from "@orrery/integrations";
 import { memoryStores } from "@orrery/store";
 import { scriptedAgentSpec } from "@orrery/testing";
 import type { InstalledPluginRelease } from "../plugin-release.js";
-import { bootstrap, loadConfig, loadPlugins, type OrreryApp } from "../bootstrap.js";
+import { bootstrap, loadConfig, loadPlugins, workspaceOptIns, type OrreryApp } from "../bootstrap.js";
 import { formatEvent, formatPaused, formatPendingInput, formatRunState, stepAgents } from "../format.js";
 import { daemonCall, DaemonRedirectError, isAuthenticationFailure } from "../daemon-client.js";
 import { parseVars, workflowGuards } from "./launch-options.js";
@@ -340,6 +342,10 @@ export const commands: Record<string, Command> = {
       "Connects to a running daemon with a credential you supply; it does not start a daemon.\n--endpoint <url> (or ORRERY_DAEMON_URL) selects the daemon; --token-env <name> names the environment variable holding the credential (default ORRERY_MCP_TOKEN).\n--toolset peers (incubating peer-collaboration) is the one Orrery starts beside an agent session itself: it takes a session token from ORRERY_SESSION_TOKEN or ORRERY_SESSION_TOKEN_FD, reaches only a loopback daemon, and serves that session's peer tools.\n",
     async run(ctx) {
       const ended = new Promise<void>((resolve) => process.stdin.once("end", resolve));
+      // The operator tools follow the experimental flags this workspace turns on (`coordinator`,
+      // #1908). Never for the peers toolset, which Orrery starts in an agent's own worktree.
+      if (ctx.flags.toolset === undefined || ctx.flags.toolset === "operator")
+        setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
       const handle = await mcpCommand({
         ...(typeof ctx.flags.endpoint === "string" ? { endpoint: ctx.flags.endpoint } : {}),
         ...(typeof ctx.flags["token-env"] === "string" ? { tokenEnv: ctx.flags["token-env"] } : {}),
@@ -353,13 +359,13 @@ export const commands: Record<string, Command> = {
   auth: {
     help: "auth [issue <principal>|list|rotate <credentialId>|revoke <credentialId>]  Manage this workspace's daemon credentials.",
     usage:
-      "issue defaults to --preset client (owner, operator, viewer also supported; coordinator with the incubating coordinator feature: read runs, artifacts, workflows, plans and agents, nothing else (read-only for now: no start, control or answer), for another workspace's coordinator; --permission may only narrow it; dashboard, the viewer plus host telemetry, with the incubating daemon-dashboard flag).\n--workflow-scope id may be repeated; --runs-scope all|owned selects run scope.\n--plan-scope id-or-key (repeatable) limits the plan methods to those plans and adds plan.read and plan.write; it fits the client preset, since a plan-scoped credential holds no other workspace-wide grant.\n--secret id@host (repeatable) or --secret '*' grants use of secret references and adds secrets.use; the owner preset grants '*'.\n--mcp-server id@host and --skill id (repeatable) let the credential's runs be given those catalog MCP servers (on that host) and skills, and add capabilities.use; '*' alone grants every one; the owner preset grants '*'.\n--judge-disclosure lets the credential's runs send action evidence to the plain-rule judge configured now under review.plainRules.judge (that destination and provider only; never in a preset).\n--judge-disclosure-kind edits|mcp-calls|commands (repeatable, with --judge-disclosure) also lets the judge see that experimental kind, each its own grant.\n--peers (incubating, flag peer-collaboration) lets the credential's runs collaborate as peers and adds peers.use; the owner preset grants it while the flag is on.\n--label text names a credential; --expires-at ISO sets an expiry for issue or rotate.\n--json prints structured results. Only issue and rotate print a token, once. Restart serve to rotate its local bootstrap credential.\nLocal clients use ORRERY_DAEMON_TOKEN, ORRERY_DAEMON_TOKEN_FILE, or auth/local-client.token beside the workspace config.\n",
+      "issue defaults to --preset client (owner, operator, viewer also supported; coordinator with the incubating coordinator-remote flag: read runs, artifacts, workflows, plans and agents, nothing else (read-only for now: no start, control or answer), for another workspace's coordinator; --permission may only narrow it; dashboard, the viewer plus host telemetry, with the incubating daemon-dashboard flag).\n--workflow-scope id may be repeated; --runs-scope all|owned selects run scope.\n--plan-scope id-or-key (repeatable) limits the plan methods to those plans and adds plan.read and plan.write; it fits the client preset, since a plan-scoped credential holds no other workspace-wide grant.\n--secret id@host (repeatable) or --secret '*' grants use of secret references and adds secrets.use; the owner preset grants '*'.\n--mcp-server id@host and --skill id (repeatable) let the credential's runs be given those catalog MCP servers (on that host) and skills, and add capabilities.use; '*' alone grants every one; the owner preset grants '*'.\n--judge-disclosure lets the credential's runs send action evidence to the plain-rule judge configured now under review.plainRules.judge (that destination and provider only; never in a preset).\n--judge-disclosure-kind edits|mcp-calls|commands (repeatable, with --judge-disclosure) also lets the judge see that experimental kind, each its own grant.\n--peers (incubating, flag peer-collaboration) lets the credential's runs collaborate as peers and adds peers.use; the owner preset grants it while the flag is on.\n--label text names a credential; --expires-at ISO sets an expiry for issue or rotate.\n--json prints structured results. Only issue and rotate print a token, once. Restart serve to rotate its local bootstrap credential.\nLocal clients use ORRERY_DAEMON_TOKEN, ORRERY_DAEMON_TOKEN_FILE, or auth/local-client.token beside the workspace config.\n",
     run: authCommand,
   },
   remote: {
     help: "remote add [user@]host | remote enroll <id>  Make a Linux machine a managed Orrery server over SSH, in one step; or enroll a configured remote daemon for delegated steps.",
     usage:
-      "add: --ssh-port N and --identity FILE choose how to reach it; --port N is the daemon's port there (default 6722).\nThe server's host key is pinned on first use under ~/.config/orrery/known_hosts. Re-running verifies and repairs.\nIt refuses a machine with an Orrery installation it did not make. --json prints the typed result.\nenroll: trusts a host key only if it is already pinned in auth/remotes/<id>.known_hosts (.jump for the jump host) or matches a fingerprint you give: --host-key SHA256:... (and --jump-host-key), as ssh-keygen -l prints it on that machine. It refuses an unverified host before sending anything.\nIt then pins the keys, checks the credential in auth/remotes/<id>.token (with no such file, or with --issue, the remote's orrery CLI first issues one over the same ssh: a client credential scoped to the workflows this config's agents delegate there, saved 0600; one it issued before is revoked), and records the route, workspace and principal in auth/remotes/<id>.json. Delegated steps go only to an enrolled remote, over that route and those keys, with that credential. Enroll again after replacing the credential or changing the remote's route.\nenroll --coordinator (incubating coordinator feature): the remote issues this workspace's coordinator its own coordinator-preset credential over the same pinned ssh, kept in auth/remotes/<id>.coordinator.json and its own token file; delegation's enrollment is not touched. --issue replaces it.\nunenroll <id> --coordinator: removes that enrollment and revokes its credential on the remote (or lists it as pending until it can); delegation's enrollment is not touched.\nenroll --dashboard (with the incubating daemon-dashboard flag): enrolls the remote as a member this daemon reads for its dashboard. The remote issues a separate, read-only credential (the dashboard preset) over the same verified ssh, saved 0600 in auth/remotes/<id>.dashboard.<credential id>.token and recorded in auth/remotes/<id>.dashboard.json. It never touches the delegation enrollment, and either credential is revoked without the other. It expires after 90 days, or at --expires-at <date>; enrolling again within 30 days of the expiry renews it, and --issue replaces it at once.\n--json prints the enrollment record.\n",
+      "add: --ssh-port N and --identity FILE choose how to reach it; --port N is the daemon's port there (default 6722).\nThe server's host key is pinned on first use under ~/.config/orrery/known_hosts. Re-running verifies and repairs.\nIt refuses a machine with an Orrery installation it did not make. --json prints the typed result.\nenroll: trusts a host key only if it is already pinned in auth/remotes/<id>.known_hosts (.jump for the jump host) or matches a fingerprint you give: --host-key SHA256:... (and --jump-host-key), as ssh-keygen -l prints it on that machine. It refuses an unverified host before sending anything.\nIt then pins the keys, checks the credential in auth/remotes/<id>.token (with no such file, or with --issue, the remote's orrery CLI first issues one over the same ssh: a client credential scoped to the workflows this config's agents delegate there, saved 0600; one it issued before is revoked), and records the route, workspace and principal in auth/remotes/<id>.json. Delegated steps go only to an enrolled remote, over that route and those keys, with that credential. Enroll again after replacing the credential or changing the remote's route.\nenroll --coordinator (the experimental coordinator flag, and the incubating coordinator-remote flag here and on the remote): the remote issues this workspace's coordinator its own coordinator-preset credential over the same pinned ssh, kept in auth/remotes/<id>.coordinator.json and its own token file; delegation's enrollment is not touched. --issue replaces it.\nunenroll <id> --coordinator: removes that enrollment and revokes its credential on the remote (or lists it as pending until it can); delegation's enrollment is not touched.\nenroll --dashboard (with the incubating daemon-dashboard flag): enrolls the remote as a member this daemon reads for its dashboard. The remote issues a separate, read-only credential (the dashboard preset) over the same verified ssh, saved 0600 in auth/remotes/<id>.dashboard.<credential id>.token and recorded in auth/remotes/<id>.dashboard.json. It never touches the delegation enrollment, and either credential is revoked without the other. It expires after 90 days, or at --expires-at <date>; enrolling again within 30 days of the expiry renews it, and --issue replaces it at once.\n--json prints the enrollment record.\n",
     run: (ctx) => remoteCommand(ctx),
   },
 
@@ -1306,6 +1312,14 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       })
     : loopbackCapabilityUse(LOCAL_PRINCIPAL);
   const workspaceId = await workspaceIdentity(storeDir);
+  // The coordinator's remote use (#1908): linked daemons stay incubating until #1902 passes. A
+  // configuration that names some with the flag off starts with this daemon alone, and says so.
+  const coordinatorRemoteOn = featureEnabled("coordinator") && featureEnabled("coordinator-remote");
+  if (featureEnabled("coordinator") && !coordinatorRemoteOn && app.config.coordinator?.linkedDaemons?.length)
+    app.logger.warn(
+      `coordinator.linkedDaemons is set, but linked daemons need ${featureTurnOn("coordinator-remote")}; the coordinator reaches this daemon only`,
+      { feature: "coordinator-remote" },
+    );
   // Project memory (#1395, incubating flag `project-memory`): its one writer, constructed only
   // with the flag on. The daemon owner's user-memory home is opened on first use; on Windows
   // through the native boundary that makes it private and checks it (ADR 0012).
@@ -1700,15 +1714,20 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
               // Nor runs watches or the turns they start (#1895): a read-only daemon writes nothing.
               watches: !readOnly,
               // Linked daemons (#1898): the remotes enrolled for the coordinator that its
-              // configuration names, read with the credential each remote issued.
-              linkedDaemons: {
-                configDir: app.configDir,
-                config: () => ({
-                  linked: app.generations.effectiveConfig().coordinator?.linkedDaemons ?? [],
-                  remotes: app.generations.current.snapshot.config.remotes,
-                }),
-                workspaceId: async () => workspaceId,
-              },
+              // configuration names, read with the credential each remote issued. Remote use stays
+              // behind the incubating `coordinator-remote` flag (#1908) until #1902 passes.
+              ...(coordinatorRemoteOn
+                ? {
+                    linkedDaemons: {
+                      configDir: app.configDir,
+                      config: () => ({
+                        linked: app.generations.effectiveConfig().coordinator?.linkedDaemons ?? [],
+                        remotes: app.generations.current.snapshot.config.remotes,
+                      }),
+                      workspaceId: async () => workspaceId,
+                    },
+                  }
+                : {}),
               // Project memory for the coordinator (#1905): this daemon's own memory service, only
               // when the `project-memory` flag constructed it.
               ...(app.memory

@@ -83,7 +83,7 @@ describe.runIf(process.platform !== "win32")("coordinator topology: the app rela
     });
     bundled = await startTestDaemon({
       name: "bundled",
-      env: { ORRERY_INCUBATING: "coordinator" },
+      env: { ORRERY_EXPERIMENTAL: "coordinator", ORRERY_INCUBATING: "coordinator-remote" },
       config: JSON.stringify({ version: 1, workflows: [join(wf, "*.yaml")], templates: [] }),
     });
     const admitted = await bundled.call("runs.admit", { workflowId: "hold", vars: {}, idempotencyKey: randomUUID() });

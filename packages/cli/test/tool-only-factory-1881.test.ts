@@ -26,8 +26,8 @@ it.each([
   [{ id: "sdk", command: "claude", driver: "claude-agent-sdk" }, "claude-agent-sdk"],
   [{ id: "codex", command: "codex", driver: "codex-app-server" }, "codex-app-server"],
 ] as const)("refuses %o before opening anything", async (raw, route) => {
-  // With the coordinator flag off, as a release runs: the incubating job turns every flag on.
-  vi.stubEnv("ORRERY_INCUBATING", "");
+  // With the coordinator flag off, as a release runs unless its owner opts in.
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "");
   const open = vi.fn<(o: OpenSessionOptions) => Promise<AgentSession>>(() => Promise.reject(new Error("opened")));
   const factory = makeSessionFactory(
     {
@@ -56,7 +56,7 @@ it.each([
 ] as const)(
   "the Claude Agent SDK route qualifies only with both settings on (coordinator %s, experimental %s)",
   async (coordinator, experimental, refused) => {
-    vi.stubEnv("ORRERY_INCUBATING", coordinator ? "coordinator" : "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", coordinator ? "coordinator" : "");
     try {
       const open = vi.fn<(o: OpenSessionOptions) => Promise<AgentSession>>(() => Promise.reject(new Error("opened")));
       const factory = makeSessionFactory(

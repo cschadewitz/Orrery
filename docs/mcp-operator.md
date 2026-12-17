@@ -260,7 +260,7 @@ so when either is missing. `--host`/`--port` or `ORRERY_DAEMON_URL` choose the d
   is printed as one line where a line is expected, and no control, bidirectional or invisible
   character reaches the terminal as itself.
 
-¹ Protocol 2.84 (#1882), behind the incubating `coordinator` flag. The adapter publishes these
+¹ Protocol 2.84 (#1882), behind the `coordinator` flag (experimental since #1908). The adapter publishes these
 tools, and `list_runs`'s optional `status` filter (display statuses), only while the flag is on
 in its own process (`operatorToolsWith`); with it off, `tools/list` takes the same arguments as
 before. The daemon pages the `agents`, `plans`, `planItems` and `schedule` collections, takes the
@@ -275,7 +275,7 @@ them, and any other plan, by id or key, is the not-found a missing plan gets. `l
 over MCP reports this daemon alone, id `here`. The coordinator's own `list_daemons` also lists its
 linked daemons (#1898); the MCP tool is unchanged.
 
-² Protocol 2.86 (#1887), behind the incubating `coordinator` flag and absent on `--read-only`,
+² Protocol 2.86 (#1887), behind the experimental `coordinator` flag and absent on `--read-only`,
 like the run methods under them. `get_agent_session` is a read (`runs.read`): a running step's live
 session, or `session: null` with `absent` naming why (the run `finished`, is `parked` at a gate or
 wait, is driven by another process: `owner-unavailable`, or the step holds `no-live-session`) and,
@@ -310,7 +310,7 @@ this adapter never publishes them.
 
 ### Coordinator tools
 
-The coordinator ([COORDINATOR.md](COORDINATOR.md), incubating flag `coordinator`) reads the same
+The coordinator ([COORDINATOR.md](COORDINATOR.md), experimental flag `coordinator`) reads the same
 registry. Its gateway, not this adapter, decides each tool: reads run as the thread's owner, narrowed
 to runs, artifacts, workflows, plans and agents (five reads add exactly one more of the owner's
 grants, for that read alone; see [COORDINATOR.md](COORDINATOR.md#tools)); every other tool is an

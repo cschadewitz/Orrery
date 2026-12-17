@@ -359,7 +359,8 @@ export interface CoordinatorServiceSource {
   memory?: Omit<CoordinatorMemoryOptions, "holds"> | undefined;
   /**
    * The linked daemons the coordinator reaches (#1898): `coordinator.linkedDaemons`, each a remote
-   * enrolled for the coordinator. Absent: this daemon alone.
+   * enrolled for the coordinator. Absent, or the incubating `coordinator-remote` flag off (#1908):
+   * this daemon alone.
    */
   linkedDaemons?: LinkedDaemonsOptions | undefined;
 }
@@ -1084,7 +1085,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               holds: (actor, permission) => coordinatorMemoryHolds(actor, permission),
             })
           : undefined;
-      const linked = svc.linkedDaemons ? new LinkedDaemons(svc.linkedDaemons) : undefined;
+      // Remote use (#1908): linked daemons, their watches and the app relay stay behind the
+      // incubating `coordinator-remote` flag until the topology matrix (#1902) passes. Without it
+      // the coordinator reaches this daemon only: its tools take no `daemon`, and no relay is offered.
+      const linked =
+        svc.linkedDaemons && featureEnabled("coordinator-remote") ? new LinkedDaemons(svc.linkedDaemons) : undefined;
       // The app relay (#1903, 2.90): beside the dialled links, on the same terms, reached through the
       // connection that offered it. Never under a dialled link's id.
       const relays =
@@ -1622,8 +1627,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   // The app relay's credential (#1903): the desktop app obtains, with its own credential, the
   // coordinator credential its relay carries for a remote coordinator. Only with token authentication
-  // and a workspace identity, and with the flag on; `methodsFor` mounts it only where the daemon writes.
-  if (featureEnabled("coordinator") && auth.mode === "token" && identity)
+  // and a workspace identity, and with both the `coordinator` and the incubating `coordinator-remote`
+  // flags on (#1908); `methodsFor` mounts it only where the daemon writes.
+  if (featureEnabled("coordinator") && featureEnabled("coordinator-remote") && auth.mode === "token" && identity)
     ctx.coordinatorRelayCredentials = { credentials: auth.credentials, workspaceId: identity.workspaceId };
   // The workspace proof (#2011): answered under the same three conditions as the reads a hub
   // makes of a member, and by nothing else. With the flag off the path is not found.

@@ -6,6 +6,7 @@ import {
   experimentalWarningsTurnedOn,
   featureEnabled,
   featureRegistry,
+  featureTurnOn,
   featureWarning,
   featuresAt,
   setProcessOptIns,
@@ -121,16 +122,43 @@ describe("agent-designed UI (#1963, #1964)", () => {
 describe("the coordinator flag (ADR 0014)", () => {
   afterEach(() => setProcessOptIns({}));
 
-  it("is incubating and off by default; only ORRERY_INCUBATING turns it on, never an opt-in", () => {
-    expect(FEATURES.find((flag) => flag.name === "coordinator")?.stage).toBe("incubating");
+  it("is experimental (#1908): off by default, on by the owner's opt-in or ORRERY_EXPERIMENTAL", () => {
+    const flag = FEATURES.find((entry) => entry.name === "coordinator");
+    expect(flag).toMatchObject({ stage: "experimental", issue: 1875 });
+    expect(flag?.warning).toBeUndefined();
     expect(featureEnabled("coordinator", { env: {} })).toBe(false);
-    expect(featureEnabled("coordinator", { env: {}, optIns: { coordinator: true } })).toBe(false);
-    expect(featureEnabled("coordinator", { env: { ORRERY_EXPERIMENTAL: "coordinator" } })).toBe(false);
+    // The incubating switch no longer reaches it, `all` included.
+    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "coordinator" } })).toBe(false);
+    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "all" } })).toBe(false);
+    expect(featureEnabled("coordinator", { env: { ORRERY_EXPERIMENTAL: "all" } })).toBe(false);
+    expect(featureEnabled("coordinator", { env: { ORRERY_EXPERIMENTAL: "coordinator" } })).toBe(true);
+    expect(featureEnabled("coordinator", { env: {}, optIns: { coordinator: true } })).toBe(true);
     setProcessOptIns({ coordinator: true });
-    expect(featureEnabled("coordinator", { env: {} })).toBe(false);
-    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "coordinator" } })).toBe(true);
-    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
-    expect(() => parseOrreryConfig({ experimental: { coordinator: true } })).toThrow(/incubating, not experimental/);
+    expect(featureEnabled("coordinator", { env: {} })).toBe(true);
+    expect(parseOrreryConfig({ experimental: { coordinator: true } }).experimental).toEqual({ coordinator: true });
+    expect(featureTurnOn("coordinator")).toBe(
+      "the experimental 'coordinator' flag: set experimental: { coordinator: true } in orrery.config.yaml, or ORRERY_EXPERIMENTAL=coordinator",
+    );
+  });
+
+  it("keeps remote use incubating behind coordinator-remote until #1902 passes", () => {
+    const flag = FEATURES.find((entry) => entry.name === "coordinator-remote");
+    expect(flag).toMatchObject({ stage: "incubating", issue: 1902 });
+    expect(featureEnabled("coordinator-remote", { env: {} })).toBe(false);
+    expect(featureEnabled("coordinator-remote", { env: { ORRERY_INCUBATING: "coordinator-remote" } })).toBe(true);
+    expect(featureEnabled("coordinator-remote", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
+    // Neither the owner's opt-in nor the experimental switch reaches it.
+    expect(featureEnabled("coordinator-remote", { env: { ORRERY_EXPERIMENTAL: "coordinator-remote" } })).toBe(false);
+    expect(featureEnabled("coordinator-remote", { env: {}, optIns: { "coordinator-remote": true } })).toBe(false);
+    setProcessOptIns({ "coordinator-remote": true });
+    expect(featureEnabled("coordinator-remote", { env: {} })).toBe(false);
+    expect(() => parseOrreryConfig({ experimental: { "coordinator-remote": true } })).toThrow(
+      /incubating, not experimental/,
+    );
+    expect(featureTurnOn("coordinator-remote")).toBe(
+      "the incubating 'coordinator-remote' flag: set ORRERY_INCUBATING=coordinator-remote",
+    );
+    expect(() => featureTurnOn("coordinator-remotes")).toThrow(/unknown feature flag/);
   });
 });
 
