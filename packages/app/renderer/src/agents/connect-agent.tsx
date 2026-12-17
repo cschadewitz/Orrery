@@ -19,7 +19,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { stringify } from "yaml";
-import { AGENT_DETECT_PRESETS, AGENT_DETECT_PRESET_IDS, type AgentDetectPreset } from "@orrery/protocol";
+import {
+  AGENT_DETECT_PRESETS,
+  AGENT_DETECT_PRESET_IDS,
+  type AgentDetectPreset,
+  type AgentsDetectResult,
+} from "@orrery/protocol";
 import {
   AGENT_PRESETS,
   agentChoiceProblems,
@@ -67,6 +72,7 @@ function connectionEpoch(): number | undefined {
 const COPILOT_WINDOWS_INSTALL =
   "npm.cmd install --prefix (Join-Path (Join-Path $env:LOCALAPPDATA 'orrery-agents/copilot-cli') '1.0.114') --ignore-scripts @github/copilot-win32-x64@1.0.114";
 const COPILOT_WINDOWS_GUIDE = "https://github.com/cschadewitz/Orrery/blob/main/docs/agents/copilot-cli.md#windows-x64";
+const COPILOT_PLATFORM_GUIDE = "https://github.com/cschadewitz/Orrery/blob/main/docs/agents/copilot-cli.md";
 
 export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: ConnectAgentPanelProps): JSX.Element {
   const studio = useConfigurationStudio();
@@ -74,7 +80,6 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const [step, setStep] = useState(resumed ? 3 : 0);
   const [kind, setKind] = useState<AgentPresetKind>("claude");
   const preset = agentPreset(kind);
-  const windowsCopilot = preset.kind === "copilot" && window.orrery.platform === "win32";
   const agents = feed.state.phase === "ready" ? feed.state.agents : [];
   const takenIds = useMemo(() => agents.map((agent) => agent.id), [agents]);
   /* The id the person typed; until then, the preset's own id or the first free one after it. */
@@ -87,6 +92,8 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const [newRole, setNewRole] = useState("");
   const [model, setModel] = useState("");
   const [lookup, setLookup] = useState<Lookup | undefined>(undefined);
+  const copilotMissing = preset.kind === "copilot" && lookup !== "checking" && lookup?.state !== "found";
+  const windowsCopilot = copilotMissing && windowsX64AgentHost(lookup);
   /* Whether the program the command adapts (Claude Code for its ACP adapter) is on this computer,
      looked for only after the adapter was not found there. */
   const [adapted, setAdapted] = useState<boolean | undefined>(undefined);
@@ -131,10 +138,10 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const blocked = writeBlocked(studio) ?? (live ? undefined : "The daemon is not connected.");
 
   const check = useCallback(async () => {
-    const where = lookupPlace(daemonPreset(command.trim()));
+    const where = lookupPlace(preset.kind === "copilot" ? "copilot" : daemonPreset(command.trim()));
     const request = ++lookupFor.current;
     setAdapted(undefined);
-    if (!where || command.trim() === "") return setLookup(undefined);
+    if (!where || (command.trim() === "" && preset.kind !== "copilot")) return setLookup(undefined);
     setLookup("checking");
     const settle = (next: Lookup) => {
       if (request === lookupFor.current) setLookup(next);
@@ -161,7 +168,12 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
     }
   }, [command, preset]);
   useEffect(() => {
-    if (step === 1 && lookup === undefined && command.trim() !== "" && lookupPlace(daemonPreset(command.trim())))
+    if (
+      step === 1 &&
+      lookup === undefined &&
+      (command.trim() !== "" || preset.kind === "copilot") &&
+      lookupPlace(preset.kind === "copilot" ? "copilot" : daemonPreset(command.trim()))
+    )
       void check();
   }, [step, lookup, command, check]);
 
@@ -372,7 +384,12 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                   />
                 )}
               </ConfigField>
-              <LookupLine lookup={lookup} command={command.trim()} onRecheck={() => void check()} />
+              <LookupLine
+                lookup={lookup}
+                command={command.trim()}
+                copilot={preset.kind === "copilot"}
+                onRecheck={() => void check()}
+              />
               {preset.adapterFor && adapted !== undefined && (
                 <Text style="caption" as="p" className="orrery-connect__note" role="status">
                   {adapted
@@ -380,12 +397,12 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                     : `${preset.adapterFor.label} (${preset.adapterFor.command}) was not found here either. Install it as well as the adapter.`}
                 </Text>
               )}
-              {windowsCopilot && lookup !== "checking" && lookup?.state !== "found" && (
+              {windowsCopilot && (
                 <>
                   <CommandLine
                     label="Install the pinned Windows build"
                     text={COPILOT_WINDOWS_INSTALL}
-                    note="Run in PowerShell. Then enter the copilot.exe path and a private profile path under your Windows account."
+                    note="Run in PowerShell on the machine where the agent runs. Then enter its copilot.exe path and a private profile path on that machine."
                   />
                   <Text style="caption" as="p" className="orrery-connect__note">
                     Follow the{" "}
@@ -397,7 +414,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                 </>
               )}
               {preset.install &&
-                !windowsCopilot &&
+                preset.kind !== "copilot" &&
                 lookup !== "checking" &&
                 lookup?.state !== "found" &&
                 (preset.adapterFor && command.trim() !== preset.command ? (
@@ -410,7 +427,15 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                 ) : (
                   <CommandLine label="Install it yourself" text={preset.install} note={preset.installNote} />
                 ))}
-              {!preset.install && (
+              {copilotMissing && !windowsCopilot && (
+                <Text style="caption" as="p" className="orrery-connect__note">
+                  Install Copilot CLI on the machine where the agent runs. Follow the{" "}
+                  <a href={COPILOT_PLATFORM_GUIDE} target="_blank" rel="noreferrer">
+                    Copilot CLI platform guide
+                  </a>{" "}for that machine platform.
+                </Text>
+              )}
+              {preset.kind !== "copilot" && !preset.install && (
                 <Text style="caption" as="p" className="orrery-connect__note">
                   Install it by following the setup steps in {preset.docs}; it is not one command.
                 </Text>
@@ -618,8 +643,8 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
  * flight, or a failed look-up.
  */
 type Lookup =
-  | ({ state: "found"; path?: string } & { where: LookupPlace })
-  | ({ state: "missing" | "unavailable" | "architecture" } & { where: LookupPlace })
+  | ({ state: "found"; path?: string } & { where: LookupPlace; host?: AgentsDetectResult["host"] })
+  | ({ state: "missing" | "unavailable" | "architecture" } & { where: LookupPlace; host?: AgentsDetectResult["host"] })
   | "checking"
   | { state: "error"; message: string };
 
@@ -644,10 +669,21 @@ async function lookUp(where: LookupPlace, command: string): Promise<Lookup> {
     if (!result.ok) return { state: "error", message: result.error.message };
     const found = result.result.commands.find((entry) => entry.preset === where.preset);
     if (!found) return { state: "error", message: "The daemon did not answer for this command." };
-    return { state: found.state === "remote" ? "unavailable" : found.state, where };
+    return { state: found.state === "remote" ? "unavailable" : found.state, where, host: result.result.host };
   }
   const result = await window.orrery.agentConnect!.detect({ command });
   return result.ok ? { ...result.result, where } : { state: "error", message: result.error.message };
+}
+
+function windowsX64AgentHost(lookup: Lookup | undefined): boolean {
+  return (
+    lookup !== undefined &&
+    lookup !== "checking" &&
+    "host" in lookup &&
+    lookup.where.on === "daemon" &&
+    lookup.host?.platform === "win32" &&
+    lookup.host.arch === "x64"
+  );
 }
 
 function labelOf(entry: Record<string, unknown>): string {
@@ -704,13 +740,15 @@ function Input({
 function LookupLine({
   lookup,
   command,
+  copilot,
   onRecheck,
 }: {
   lookup: Lookup | undefined;
   command: string;
+  copilot: boolean;
   onRecheck: () => void;
 }): JSX.Element | null {
-  const place = lookupPlace(daemonPreset(command));
+  const place = lookupPlace(copilot ? "copilot" : daemonPreset(command));
   if (!place) return null;
   const where = lookup !== undefined && lookup !== "checking" && "where" in lookup ? lookup.where : place;
   const here = where.on === "daemon" ? "where the daemon runs" : "on this computer";

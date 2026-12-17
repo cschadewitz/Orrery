@@ -122,6 +122,7 @@ function mount(
     reconnects?: boolean;
     /** The daemon answers `agents.detect` (#1370) with this for every command. */
     daemon?: AgentsDetectResult["commands"][number]["state"];
+    daemonHost?: AgentsDetectResult["host"];
   } = {},
 ) {
   fake = installBridge({
@@ -144,7 +145,7 @@ function mount(
         return {
           ok: true,
           result: {
-            host: { platform: "linux", arch: "arm64" },
+            host: options.daemonHost ?? { platform: "linux", arch: "arm64" },
             commands: (params.presets ?? []).map((preset) => ({ preset, state })),
             asOf: AS_OF,
           },
@@ -202,11 +203,42 @@ describe("Connect an agent", () => {
     while (teardown.length) teardown.pop()?.();
   });
 
-  it("shows pinned Windows setup when Copilot is missing, then formats PowerShell sign-in", async () => {
-    mount({ found: false, platform: "win32" });
+  it("shows pinned Windows setup only when the daemon host is Windows x64", async () => {
+    mount({ platform: "win32", daemon: "missing", daemonHost: { platform: "win32", arch: "x64" } });
     await open();
     fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
     next();
+    await within(panel()).findByText("Not found where the daemon runs.");
+    expect(panel().textContent).toContain("@github/copilot-win32-x64@1.0.114");
+    expect(panel().textContent).not.toContain("@github/copilot-linux-x64");
+    expect(within(panel()).getByRole("link", { name: "Windows x64 setup guide" }).getAttribute("href")).toContain(
+      "copilot-cli.md#windows-x64",
+    );
+  });
+
+  it.each([
+    { platform: "linux", arch: "x64" },
+    { platform: "win32", arch: "arm64" },
+  ])("uses platform guidance when the agent host is $platform $arch", async ({ platform, arch }) => {
+    mount({ platform: "win32", daemon: "missing", daemonHost: { platform, arch } });
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
+    next();
+    await within(panel()).findByText("Not found where the daemon runs.");
+    expect(panel().textContent).toContain("Install Copilot CLI on the machine where the agent runs.");
+    expect(within(panel()).getByRole("link", { name: "Copilot CLI platform guide" }).getAttribute("href")).toContain(
+      "docs/agents/copilot-cli.md",
+    );
+    expect(panel().textContent).not.toContain("@github/copilot-win32-x64@1.0.114");
+    expect(panel().textContent).not.toContain("@github/copilot-linux-x64@1.0.114");
+  });
+
+  it("formats PowerShell sign-in for a manually selected Windows executable", async () => {
+    mount({ platform: "win32", daemon: "missing", daemonHost: { platform: "win32", arch: "x64" } });
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
+    next();
+    await within(panel()).findByText("Not found where the daemon runs.");
     fireEvent.change(within(panel()).getByLabelText(/^Command/), {
       target: {
         value: [
@@ -223,7 +255,7 @@ describe("Connect an agent", () => {
       },
     });
     fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
-    await within(panel()).findByText("Not found on this computer.");
+    await within(panel()).findByText("Not found where the daemon runs.");
     expect(panel().textContent).toContain("@github/copilot-win32-x64@1.0.114");
     expect(panel().textContent).not.toContain("@github/copilot-linux-x64");
     expect(within(panel()).getByRole("link", { name: "Windows x64 setup guide" }).getAttribute("href")).toContain(
