@@ -162,6 +162,11 @@ jobs:
       - name: Build the Orrery CLI
         run: pnpm exec tsc -b packages/cli
 
+      # The suite bundles the CLI, which imports the daemon dashboard's web bundle (#2008): esbuild
+      # cannot resolve `@orrery/dashboard/embedded` until it is built, and the suite stops there.
+      - name: Build the daemon dashboard's web bundle
+        run: pnpm --filter @orrery/dashboard run build
+
       # Everything the suite starts is a process of this one command: the harness, the daemons,
       # the agents and the stand-in model. Nothing of it runs outside the sandbox.
       #

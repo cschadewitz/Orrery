@@ -28,8 +28,8 @@ describe("the device methods", () => {
     expect([...DEVICE_OWNER_METHODS, ...DEVICE_PAIRING_METHODS].sort()).toEqual([...DEVICE_METHODS].sort());
     expect(DEVICE_PAIRING_METHODS).toEqual(["devices.pairClaim", "devices.pairStatus"]);
     expect(PROTOCOL_VERSION.major).toBe(2);
-    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(120);
-    expect(PROTOCOL_VERSION.minor).toBeLessThanOrEqual(129);
+    // Main has passed the block, so the branch carries main's minor with 2.120-2.125 below it.
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(125);
   });
 
   it("states the pairing limits", () => {

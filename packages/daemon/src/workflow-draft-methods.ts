@@ -31,6 +31,7 @@ function service(ctx: MethodContext): {
       principalId: ctx.mutationActor?.principalId ?? LOCAL_OWNER,
       read: () => authority(false),
       write: () => authority(true),
+      ...(ctx.coordinatorDraftInstance ? { instance: ctx.coordinatorDraftInstance } : {}),
     },
   };
 }
@@ -109,9 +110,14 @@ export function workflowDraftMethods(writable: boolean): MethodTable {
         handle: async (params, ctx) => {
           if (!ctx.control) throw new OrreryError("NOT_SUPPORTED", "this daemon is read-only: it does not drive runs");
           const s = service(ctx);
-          const { definition, revision } = await s.model.dryRunSource(params, s.caller);
+          const { definition, revision, admit } = await s.model.dryRunSource(params, s.caller);
+          const authorize = ctx.dryRunAuthority ? () => ctx.dryRunAuthority!(params.workflowId) : undefined;
           return ctx.control.dryRun(definition, revision, params, ctx.mutationActor, {
-            ...(ctx.dryRunAuthority ? { authorize: () => ctx.dryRunAuthority!(params.workflowId) } : {}),
+            ...(authorize ? { authorize } : {}),
+            // A covered dry run (#1891) is admitted under the draft's lock, against the live draft:
+            // the person's authority, then the approval's check with the draft as it is then, then
+            // the run is made, before any editor can replace or change the draft.
+            ...(s.caller.instance ? { admit } : {}),
             ...(ctx.attributeStartedRun ? { attributeStartedRun: ctx.attributeStartedRun } : {}),
           });
         },

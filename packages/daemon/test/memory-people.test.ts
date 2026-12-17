@@ -68,7 +68,7 @@ describe("memory grants", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("are never in a preset's record, so a credential issued with the flag off stays readable by an older release", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     for (const preset of PRESET_NAMES) {
       expect(PRESETS[preset].permissions as readonly string[]).not.toContain("memory.read");
       expect(PRESETS[preset].permissions as readonly string[]).not.toContain("memory.write");
@@ -80,7 +80,7 @@ describe("memory grants", () => {
   });
 
   it("are given with the owner preset only while project memory is on", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
     const credentials = new CredentialStore();
     const owner = await credentials.issue({ principal: "laptop", preset: "owner" });
     expect(owner.credential.memoryPermissions).toEqual(["memory.read", "memory.write"]);
@@ -93,7 +93,7 @@ describe("memory grants", () => {
   });
 
   it("issued with the flag on, stay out of what a release from before them reads (#1395)", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
     const dir = await mkdtemp(join(tmpdir(), "orrery-memory-grants-"));
     try {
       const file = join(dir, "credentials.json");

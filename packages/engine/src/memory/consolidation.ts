@@ -1,5 +1,5 @@
 /**
- * Consolidation's record (#1402, incubating flag `project-memory`; ADR 0012): the evidence of a
+ * Consolidation's record (#1402, experimental flag `project-memory`; ADR 0012): the evidence of a
  * request, read from its program run and every run below it, for `memoryEvidence` to bound.
  */
 import {

@@ -28,13 +28,36 @@ import { presentationRevision } from "./operator-commands.js";
 import { isDeepStrictEqual } from "node:util";
 
 const sha256Hex = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
+/**
+ * A verified actor as a run view shows it: the principal, and the route when there was one: the
+ * coordinator's thread and action (2.85), or the hook and delivery of an `orrery` hook's call
+ * (2.135, #1943).
+ */
+const actorView = (actor: { principalId: string; via?: ActorVia | undefined }) => ({
+  principalId: actor.principalId,
+  ...(isHookVia(actor.via)
+    ? { via: { hook: actor.via.hook, delivery: actor.via.delivery } }
+    : isCoordinatorVia(actor.via)
+      ? {
+          via: {
+            coordinator: actor.via.coordinator,
+            action: actor.via.action,
+            // 2.88 (#1894): the mandate that decided the action, when one did rather than a card.
+            ...(actor.via.mandate !== undefined ? { mandate: actor.via.mandate } : {}),
+          },
+        }
+      : {}),
+});
 import {
+  isCoordinatorVia,
+  isHookVia,
   OrreryError,
   RUN_SUMMARY_EVENT_TYPES,
   reduceRun,
   validateRevisionCapability,
   reduceRunSummary,
   runSummary,
+  type ActorVia,
   type Artifact,
   type Clock,
   type ErrorInfo,
@@ -548,6 +571,7 @@ class Pass {
       ...(summary.parentRunId ? { parentRunId: summary.parentRunId } : {}),
       ...(summary.checkpoint ? { checkpoint: { ...summary.checkpoint } } : {}),
       ...(summary.origin ? { origin: { ...summary.origin } } : {}),
+      ...(summary.coordinator ? { coordinator: { ...summary.coordinator } } : {}),
       ...(summary.dryRun
         ? {
             dryRun: {
@@ -556,8 +580,9 @@ class Pass {
             },
           }
         : {}),
-      ...(summary.startedBy ? { startedBy: { principalId: summary.startedBy.principalId } } : {}),
-      ...(summary.cancelledBy ? { cancelledBy: { principalId: summary.cancelledBy.principalId } } : {}),
+      // `via` (2.85) names the coordinator thread and action a call was made for, beside the approver.
+      ...(summary.startedBy ? { startedBy: actorView(summary.startedBy) } : {}),
+      ...(summary.cancelledBy ? { cancelledBy: actorView(summary.cancelledBy) } : {}),
       ...(summary.requestId ? { requestId: summary.requestId } : {}),
       ...(workItem ? { workItem } : {}),
       ...(facts.agentId ? { agentId: facts.agentId } : {}),

@@ -74,7 +74,7 @@ import {
   type InputsAnswerParams,
   type NotificationMessage,
 } from "@orrery/protocol";
-import { FIXTURE, startDemoDaemon, type Daemon } from "./daemon.js";
+import { FIXTURE, startDemoDaemon, type Daemon, seedCoordinatorThread } from "./daemon.js";
 
 /**
  * What the renderer sees on `window`. Declared here rather than imported: the bridge's types
@@ -99,6 +99,8 @@ interface SmokeWindow {
   };
   liveInputProbe?: {
     notifications: NotificationMessage[];
+    /** When (renderer `performance.now()`) each push that can move Attention's list arrived. */
+    listMoves: number[];
     connections: SmokeConnection[];
     stop: () => void;
   };
@@ -169,6 +171,15 @@ const AUDITED = [
      check asks that the last section is on screen rather than that something overflowed. */
   { id: "machines", ready: ".orrery-machine--focused .orrery-machine__row", fitsWhenShort: true },
 ] as const satisfies readonly { id: SurfaceId; ready: string; fitsWhenShort?: true }[];
+
+/**
+ * The surfaces a daemon has to offer before the rail shows them, so this smoke's daemon, which
+ * runs with no incubating flag, has none of them: Views (#1971) is in the rail only while the
+ * focused daemon lists `ui.views.list`. They are in `SURFACE_IDS`, last, so no digit above moves.
+ */
+const OFFERED_BY_THE_DAEMON: readonly SurfaceId[] = ["views"];
+/** What the rail holds against this smoke's daemon. */
+const RAIL = SURFACE_IDS.filter((id) => !OFFERED_BY_THE_DAEMON.includes(id));
 
 let daemon: Daemon;
 let app: ElectronApplication;
@@ -260,10 +271,19 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // viewer draws (#177). Written down here, in the PR that widened `src/bridge.ts`.
     "config",
     "connection",
+    // #1883's coordinator panel (experimental): the focused daemon's threads, a person's message and
+    // a stop for the running turn. Offered only while the daemon lists the methods. #1895 (2.91)
+    // adds `coordinator.watchesCancel` inside it: the person's cancel of one of their thread's
+    // watches, taking only the thread and watch ids; no new top-level key.
+    "coordinator",
     "daemonConnection",
     // #1368's "Restart daemon now": read, subscribe, dismiss, and a restart that carries only an
     // opaque confirmation token main issued. Main alone decides whether and what it restarts.
     "daemonRestart",
+    // #2018's Settings › Dashboard (incubating `daemon-dashboard`): the daemon dashboard's status,
+    // browser sessions and waiting sign-ins, with approve, deny and sign-out. Offered only while the
+    // daemon lists each method; no answer carries a token.
+    "dashboard",
     "deepLink",
     // The seven keys below that no comment introduces — `diagnostics`, `firstRun`,
     // `guidedLaunch`, `macUpdates`, `operator`, `templates` and `workflowDrafts` — were
@@ -274,6 +294,12 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "firstRun",
     "guidedLaunch",
     "hello",
+    // #1946's Settings › Hooks (experimental `hooks`): list the daemon's hooks, trust and revoke one
+    // by its digests, and retry a delivery. Each call is offered only while the daemon lists the
+    // method (hooks.trust needs the `hooks.trust` permission) and carries the connection binding
+    // (epoch, grant, daemon id) so a stale one is refused; no hook body, secret or token crosses it.
+    // Added with feature/hooks (#1950) and recorded at its landing.
+    "hooks",
     // #492's Machines "Resources" panel: one read of the focused daemon's advisory host snapshot
     // through `operator.hostResources`. It takes only the daemon's own read parameters, carries
     // no credential, and the daemon lists it only for a credential holding `host.telemetry.read`.
@@ -291,6 +317,11 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "memory",
     "notifications",
     "operator",
+    // #377's peer collaboration (incubating `peer-collaboration`): an operator's reads of a run's
+    // participants and messages and a cancel, each offered only while the daemon lists the
+    // method. Ids and the daemon's read parameters only; no session token crosses it. Added with
+    // the feature branch's landing (#2207) and recorded here after it.
+    "peers",
     "plan",
     "platform",
     "preferences",
@@ -314,6 +345,13 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // carries no argument. Main alone decides whether it is offered and which workspace it is.
     "storeSwitch",
     "templates",
+    // `triggers` is the feedback-trigger view (#1852, incubating `feedback-triggers`): the
+    // trigger reads and pause/resume only.
+    "triggers",
+    // Agent-designed views (#1970, #1971; incubating `agent-ui`): a stored revision's data, the
+    // person's own views and the choices that are theirs (which revision, pin, rename, delete).
+    // Typed calls to the focused daemon; no spec is written from here and nothing in one is run.
+    "ui",
     // `updates` is v0.6.0's desktop updater (#306): read, act, subscribe and the unsaved-
     // draft challenge. No feed URL, credential or install command crosses it.
     "updates",
@@ -498,6 +536,13 @@ for (const surface of AUDITED) {
  */
 const SHORT_WINDOW = { width: 1280, height: 340 } as const;
 
+/**
+ * Attention's reconcile (`RECONCILE_MS` in `renderer/src/attention/use-attention.ts`): one full
+ * `inputs.list` this long after a push that can move its list, with later pushes folded into one
+ * already pending. Not imported: that module is the renderer's, React and all.
+ */
+const ATTENTION_RECONCILE_MS = 750;
+
 /** What one scroll region measured, after being scrolled to its end. */
 interface ScrollProof {
   /** The region's class, so a failure names the box rather than "an element". */
@@ -645,8 +690,14 @@ test("no surface is passed off as unbuilt", async () => {
      both halves of that promise: every surface `SURFACE_IDS` names is in `AUDITED`, so a
      new one cannot join the rail unaudited the way Workflows did, and none of them still
      shows the placeholder. */
-  expect(AUDITED.map((surface) => surface.id).sort()).toEqual([...SURFACE_IDS].sort());
-  for (const id of SURFACE_IDS) {
+  expect(AUDITED.map((surface) => surface.id).sort()).toEqual([...RAIL].sort());
+  /* A surface the daemon does not offer is not in the rail and has no key (#1971). */
+  for (const id of OFFERED_BY_THE_DAEMON) {
+    await page.keyboard.press(`ControlOrMeta+Digit${SURFACE_IDS.indexOf(id) + 1}`);
+    await expect(page.locator(`main.orrery-main[data-surface="${id}"]`)).toHaveCount(0);
+    await expect(page.locator(".orrery-sidebar button.orrery-nav")).toHaveCount(RAIL.length);
+  }
+  for (const id of RAIL) {
     const pane = await gotoSurface(id);
     /* A count rather than `not.toContainText`: a surface that has been built has no
        `.orrery-state--empty` at all, and a negated text assertion against an element that is
@@ -786,11 +837,33 @@ test("a connected live permission expires without dispatching a stale answer", a
     const orrery = target.orrery!;
     const snapshot = orrery.connection.read();
     const notifications: NotificationMessage[] = [];
+    const listMoves: number[] = [];
     const connections = [snapshot];
-    const offNotifications = orrery.notifications.subscribe((message) => notifications.push(message));
+    // The pushes use-attention.ts reconciles on: an ask opened, answered or invalidated, a step
+    // waiting on a person, and a run that pauses or ends.
+    const movesList = (message: NotificationMessage): boolean => {
+      const params = (message.params ?? {}) as { waitingOn?: unknown; event?: unknown };
+      switch (message.method) {
+        case "input.opened":
+        case "input.answered":
+        case "input.invalidated":
+          return true;
+        case "step.changed":
+          return params.waitingOn === "human-input";
+        case "run.changed":
+          return ["run.paused", "run.completed", "run.failed", "run.cancelled"].includes(String(params.event));
+        default:
+          return false;
+      }
+    };
+    const offNotifications = orrery.notifications.subscribe((message) => {
+      notifications.push(message);
+      if (movesList(message)) listMoves.push(performance.now());
+    });
     const offConnection = orrery.connection.subscribe((next) => connections.push(next));
     target.liveInputProbe = {
       notifications,
+      listMoves,
       connections,
       stop: () => {
         offNotifications();
@@ -873,6 +946,23 @@ test("a connected live permission expires without dispatching a stale answer", a
       contentType: "image/png",
     });
 
+    // The ask's own opening scheduled a reconcile. Were it still pending at the cancel, its full
+    // read could land at any point after it and, rightly, drop the cancelled run's ask: the card
+    // would go mid-assertion (App smoke run 49020997059, line "await expect(answer).toBeDisabled()"
+    // after the gate check). Let it run and answer first, so the only read after the cancel is the
+    // one the cancel's own pushes schedule, a whole reconcile interval after them.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const moves = (window as unknown as SmokeWindow).liveInputProbe!.listMoves;
+            return moves.length === 0 ? 0 : performance.now() - Math.max(...moves);
+          }),
+        { timeout: 10_000 },
+      )
+      .toBeGreaterThan(ATTENTION_RECONCILE_MS * 2);
+    await expect(answer).toBeEnabled();
+
     // Cancel at the owning daemon while leaving the window and socket alone. Awaiting
     // the original runs.start also proves its interpreter has finished, not just that
     // the read model has briefly painted an expired state.
@@ -908,6 +998,15 @@ test("a connected live permission expires without dispatching a stale answer", a
       resume: true,
     });
     expect(stale).toMatchObject({ ok: false, error: { code: "RUN_STATE", details: { liveInputState: "expired" } } });
+    // Checked while the expired card is still drawn, before the cancel's own reconcile is due.
+    await expect(answer).toBeDisabled();
+    // A disabled-click/keyboard regression would expose its rejected dispatch here;
+    // the direct stale bridge call above deliberately does not invoke card handlers.
+    await expect(card.locator('.orrery-card__hint[role="status"]')).toHaveCount(0);
+    await test.info().attach("live-permission-expired.png", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
 
     const events = RunsEventsResultSchema.parse(
       await daemon.rpc("runs.events", { runId: input.runId, limit: 500 }),
@@ -928,14 +1027,10 @@ test("a connected live permission expires without dispatching a stale answer", a
     await expect(page.locator(".orrery-statusbar .orrery-conn--live")).toBeVisible();
     const gate = attention.getByRole("region", { name: `gate, ${FIXTURE.gate.question}`, exact: true });
     await expect(gate.getByRole("button", { name: "Answer", exact: true })).toBeEnabled();
-    await expect(answer).toBeDisabled();
-    // A disabled-click/keyboard regression would expose its rejected dispatch here;
-    // the direct stale bridge call above deliberately does not invoke card handlers.
-    await expect(card.locator('.orrery-card__hint[role="status"]')).toHaveCount(0);
-    await test.info().attach("live-permission-expired.png", {
-      body: await page.screenshot(),
-      contentType: "image/png",
-    });
+    // Then the cancel's reconcile reads the daemon's list, which no longer holds the cancelled
+    // run's ask: the expired card goes, unanswered, and the gate stays answerable.
+    await expect(card).toHaveCount(0);
+    await expect(gate.getByRole("button", { name: "Answer", exact: true })).toBeEnabled();
   } finally {
     if (live && !cancelled) await live.cancel();
     await setWindowSize(1200, 800);
@@ -1192,4 +1287,272 @@ test("an agent step's prompt is saved as a template and the step uses it (#1379)
   await bar.getByRole("button", { name: "Review and publish" }).click();
   await page.locator(".orrery-wfedit__review-head").getByRole("button", { name: "Publish v2" }).click();
   await expect(page.getByText("smoke-created v2")).toBeVisible();
+});
+
+/* The coordinator panel (#1883, experimental flag `coordinator`, which the smoke daemon runs with):
+   open the panel from the palette, send a message in a thread (whose `coordinator.changed` also
+   reads the seeded action again for its card, #1886),
+   follow a tool row to its run, and see it in both themes. The stub service answers no turn, so
+   the thread with a tool row is written through the journal's own writer (`seedCoordinatorThread`). */
+test("the coordinator panel opens a thread, sends a message and follows a tool row to its run (#1883)", async () => {
+  const runs = (await daemon.rpc("runs.list", { limit: 50 })) as { runs: { id: string; workflowId: string }[] };
+  const failed = runs.runs.find((run) => run.workflowId === FIXTURE.failure.workflowId);
+  expect(failed, "the fixture's failed run").toBeDefined();
+  const seeded = await seedCoordinatorThread(daemon, failed!.id);
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1440, 900));
+  await gotoSurface("attention");
+  await page.keyboard.press("ControlOrMeta+KeyK");
+  const query = page.getByRole("combobox", { name: "Command palette" });
+  await query.fill("Open the coordinator");
+  await page.keyboard.press("Enter");
+
+  const panel = page.getByRole("region", { name: "Coordinator", exact: true });
+  await expect(panel).toBeVisible();
+  const list = panel.getByRole("list", { name: "Threads" });
+  await expect(list.getByRole("button", { name: /Smoke conversation/ })).toBeVisible();
+  await expect(list.locator(`[data-thread-id="${seeded.seededId}"]`)).toContainText(seeded.title);
+  // The panel stands beside the surface; it did not replace it.
+  await expect(page.locator('main.orrery-main[data-surface="attention"]')).toBeVisible();
+
+  // A message in the fixture's own thread: recorded, and said to have started no turn.
+  await list.getByRole("button", { name: /Smoke conversation/ }).click();
+  const field = panel.getByLabel("Message the coordinator");
+  await expect(field).toBeFocused();
+  await field.fill("Which runs failed overnight?");
+  await panel.getByRole("button", { name: "Send" }).click();
+  const conversation = panel.getByRole("region", { name: "Conversation" });
+  await expect(conversation.getByText("Which runs failed overnight?")).toBeVisible();
+  await expect(panel.getByText(/No coordinator agent answers on this daemon yet/)).toBeVisible();
+  await expect(panel.locator("[aria-live]")).toHaveCount(0);
+
+  // The seeded thread: the conversation and a tool row whose run opens through the route table.
+  await panel.getByRole("button", { name: "← Threads" }).click();
+  await expect(list.locator(`[data-thread-id="${seeded.openedId}"]`)).toBeFocused();
+  await list.locator(`[data-thread-id="${seeded.seededId}"]`).click();
+  await expect(conversation.getByText("get_run")).toBeVisible();
+  await expect(conversation.locator(".orrery-coord__msg").getByText(/exited with status 1/)).toBeVisible();
+
+  // #1886: the action the coordinator proposed, as a card after its tool row, drawn from the
+  // structured arguments (the exact text, markup and spacing kept), with the model's words beside
+  // it and labelled. Attention is on screen and announces it, so the panel's copy does not.
+  const card = conversation.locator(".orrery-coord-action", { hasText: "Cancel a run" });
+  await expect(card).toBeVisible();
+  await expect(card.locator("dd").filter({ hasText: "nightly" })).toHaveText(seeded.reason);
+  await expect(card.getByRole("figure", { name: "The coordinator's words" })).toContainText("exited with status 1");
+  await expect(card.getByRole("button", { name: "Approve" })).toBeVisible();
+  const attention = page.getByRole("region", { name: "Coordinator actions" });
+  await expect(attention.getByRole("alert")).toContainText("Cancel a run");
+
+  const shots = process.env.ORRERY_SMOKE_COORDINATOR_SHOTS;
+  for (const theme of ["light", "dark"] as const) {
+    await setTheme(theme);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const body = await page.screenshot({ path: test.info().outputPath(`coordinator-${theme}.png`) });
+    await test.info().attach(`coordinator-${theme}.png`, { body, contentType: "image/png" });
+    if (shots) await page.screenshot({ path: join(shots, `coordinator-panel-${theme}.png`) });
+    // The panel itself, audited like a surface: contrast in this theme, names and roles.
+    const audit = await new AxeBuilder({ page })
+      .setLegacyMode(true)
+      .include(".orrery-coord")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    expect(audit.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+  }
+
+  const tool = conversation.locator(".orrery-coord__tool", { hasText: "get_run" });
+  await tool.getByRole("button", { name: /^run / }).click();
+  const runsPane = page.locator('main.orrery-main[data-surface="runs"]');
+  await expect(runsPane).toBeVisible();
+  await expect(runsPane.locator(".orrery-tree-row--selected")).toContainText(FIXTURE.failure.workflowId);
+  // The thread is still open beside the run.
+  await expect(conversation.getByText("get_run")).toBeVisible();
+});
+
+/**
+ * A relayed start's review (#1903, review round 2), in the real app: the built `relay-review.js` over
+ * the app's own window, at the app's smallest window (560×380, `MIN_WINDOW_SIZE`) and a request at the
+ * supported limit (`RELAY_START_INPUTS_MAX_LINES` lines, within `RELAY_START_INPUTS_MAX_CHARS`). The
+ * person scrolls with the wheel; the last input line comes into view, and only then is Start enabled.
+ * Without a live window nothing opens. Synthetic values only.
+ */
+interface RelayReviewSmokeMain {
+  orreryRelayReview?: { answer?: unknown; abort?: () => void };
+}
+
+async function openRelayReview(parent: "window" | "none"): Promise<{ snapshot: string; lines: number }> {
+  return app.evaluate(
+    ({ app: electronApp, BrowserWindow }, { parent, dir }) => {
+      const requireFromApp = process
+        .getBuiltinModule("module")
+        .createRequire(process.getBuiltinModule("path").join(electronApp.getAppPath(), "package.json"));
+      const relay = requireFromApp(
+        `${dir}/coordinator-relay.js`,
+      ) as typeof import("../../src/main/coordinator-relay.js");
+      const review = requireFromApp(`${dir}/relay-review.js`) as typeof import("../../src/main/relay-review.js");
+      // At the limit: the most lines, each as long as the character limit allows, one an unbroken token.
+      const keys = relay.RELAY_START_INPUTS_MAX_LINES - 2;
+      const width = Math.floor(relay.RELAY_START_INPUTS_MAX_CHARS / relay.RELAY_START_INPUTS_MAX_LINES) - 18;
+      const vars = Object.fromEntries(
+        Array.from({ length: keys }, (_, i) => [`k${String(i).padStart(3, "0")}`, `${i}`.padEnd(width, "x")]),
+      );
+      vars.k000 = "t".repeat(width * 4);
+      vars[`k${String(keys - 1).padStart(3, "0")}`] = "the last input line";
+      const shown = {
+        remote: { name: "smoke-remote", workspaceId: "0b3e4d6a-6f0e-4f43-9d7b-1d2c3e4f5a6b" },
+        thread: "thr_smoke",
+        action: "act_smoke",
+        workflowId: "build",
+        workflowVersion: "1",
+        revision: "rev-1",
+        configGeneration: "gen-1",
+        inputs: JSON.stringify(vars, null, 2),
+        expiresAt: new Date(Date.now() + 120_000).toISOString(),
+      };
+      if (!relay.relayStartReviewable(shown)) throw new Error("the smoke's request is over the supported limit");
+      const prompt = { ...shown, snapshot: relay.relayStartSnapshot(shown, JSON.stringify({ vars })) };
+      const controller = new AbortController();
+      const state: NonNullable<RelayReviewSmokeMain["orreryRelayReview"]> = { abort: () => controller.abort() };
+      (globalThis as RelayReviewSmokeMain).orreryRelayReview = state;
+      void review
+        .reviewRelayStart(parent === "window" ? BrowserWindow.getAllWindows()[0] : undefined, prompt, controller.signal)
+        .then((answer) => (state.answer = answer));
+      return { snapshot: prompt.snapshot, lines: shown.inputs.split("\n").length };
+    },
+    { parent, dir: join(appDir, "dist/main") },
+  );
+}
+
+async function relayReviewAnswer(): Promise<unknown> {
+  return app.evaluate(() => (globalThis as RelayReviewSmokeMain).orreryRelayReview?.answer);
+}
+
+/** The review's own page: its view's contents, a `data:` document beside the app's window. */
+async function relayReviewPage(): Promise<Page> {
+  let found: Page | undefined;
+  await expect
+    .poll(
+      () => {
+        found = app
+          .context()
+          .pages()
+          .find((candidate) => candidate.url().startsWith("data:text/html"));
+        return found !== undefined;
+      },
+      { message: "the review's page opens over the window" },
+    )
+    .toBe(true);
+  await found!.waitForLoadState("domcontentloaded");
+  return found!;
+}
+
+test.describe("a relayed start's review at the supported limit, in the smallest window (#1903)", () => {
+  test.beforeAll(async () => {
+    await setWindowSize(560, 380);
+  });
+
+  test.afterAll(async () => {
+    await app.evaluate(() => (globalThis as RelayReviewSmokeMain).orreryRelayReview?.abort?.());
+    await setWindowSize(1200, 800);
+  });
+
+  test("opens nothing without a live window, and answers no-window", async () => {
+    const before = app.context().pages().length;
+    await openRelayReview("none");
+    await expect.poll(relayReviewAnswer).toEqual({ decision: "no-window" });
+    expect(app.context().pages().length).toBe(before);
+    expect(
+      app
+        .context()
+        .pages()
+        .some((candidate) => candidate.url().startsWith("data:")),
+    ).toBe(false);
+  });
+
+  test("the last input line is scrolled into view before Start is enabled; Start approves that snapshot", async () => {
+    const { snapshot, lines } = await openRelayReview("window");
+    const review = await relayReviewPage();
+    const layout = () =>
+      review.evaluate(() => {
+        const details = document.getElementById("details")!;
+        const box = details.getBoundingClientRect();
+        const last = document.querySelectorAll("#inputs .line");
+        const lastBox = last[last.length - 1]!.getBoundingClientRect();
+        const start = document.getElementById("start") as HTMLButtonElement;
+        const startBox = start.getBoundingClientRect();
+        return {
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          lines: last.length,
+          lastText: last[last.length - 1]!.textContent,
+          keyText: last[last.length - 2]!.textContent,
+          lastVisible: lastBox.top >= box.top - 2 && lastBox.bottom <= box.bottom + 2,
+          reachedEnd: details.scrollTop + details.clientHeight >= details.scrollHeight - 1,
+          horizontalOverflow: details.scrollWidth > details.clientWidth + 1,
+          regionHeight: box.height,
+          startOnScreen:
+            startBox.top >= 0 && startBox.bottom <= window.innerHeight && startBox.right <= window.innerWidth,
+          startDisabled: start.disabled,
+          focused: document.activeElement?.id,
+        };
+      });
+    const first = await layout();
+    expect(first.viewport.width).toBeLessThanOrEqual(564);
+    expect(first.viewport.height).toBeLessThanOrEqual(384);
+    expect(first.lines).toBe(lines);
+    expect(first.lastText).toBe("}");
+    expect(first.keyText).toContain("the last input line");
+    // Nothing hidden sideways, a region to read in, and both answers on screen at this size.
+    expect(first.horizontalOverflow).toBe(false);
+    expect(first.regionHeight).toBeGreaterThanOrEqual(96);
+    expect(first.startOnScreen).toBe(true);
+    expect(first.lastVisible).toBe(false);
+    expect(first.startDisabled).toBe(true);
+    expect(first.focused).toBe("deny");
+    const body = await review.screenshot({ path: test.info().outputPath("relay-review-top.png") });
+    await test.info().attach("relay-review-top.png", { body, contentType: "image/png" });
+
+    // Read it the way a person does: the wheel over the details, until the end.
+    const details = review.locator("#details");
+    await details.hover();
+    let halfway = false;
+    for (let step = 0; step < 400; step++) {
+      const now = await layout();
+      if (now.reachedEnd) break;
+      if (!halfway && step === 5) {
+        // Part way down, Start still waits.
+        expect(now.startDisabled).toBe(true);
+        halfway = true;
+      }
+      await review.mouse.wheel(0, 300);
+    }
+    expect(halfway).toBe(true);
+    await expect.poll(async () => (await layout()).lastVisible).toBe(true);
+    await expect(review.locator("#start")).toBeEnabled();
+    const end = await review.screenshot({ path: test.info().outputPath("relay-review-end.png") });
+    await test.info().attach("relay-review-end.png", { body: end, contentType: "image/png" });
+
+    await review.locator("#start").click();
+    await expect.poll(relayReviewAnswer).toEqual({ decision: "approved", snapshot });
+    // The review is gone, and the app's window is back in front of the person.
+    await expect
+      .poll(() =>
+        app
+          .context()
+          .pages()
+          .some((candidate) => candidate.url().startsWith("data:")),
+      )
+      .toBe(false);
+  });
+
+  test("Escape denies, before the end", async () => {
+    await openRelayReview("window");
+    const review = await relayReviewPage();
+    await expect(review.locator("#start")).toBeDisabled();
+    // The main process closes the review on the key's way down, so the press's key-up has no page left.
+    await review.keyboard.press("Escape").catch((error: unknown) => {
+      if (!review.isClosed()) throw error;
+    });
+    await expect.poll(relayReviewAnswer).toEqual({ decision: "denied" });
+    await expect.poll(() => review.isClosed()).toBe(true);
+  });
 });

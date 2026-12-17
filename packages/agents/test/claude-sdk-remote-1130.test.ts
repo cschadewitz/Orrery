@@ -29,6 +29,7 @@ import {
   openClaudeSdkSession,
   type AgentSession,
 } from "../src/index.js";
+import { alive } from "./process-alive.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
 
@@ -78,7 +79,7 @@ async function remoteClaude(auth: string): Promise<string> {
   await writeFile(
     path,
     `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.346 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
 ${auth}
 fi
@@ -590,7 +591,7 @@ describe("preflight on an SSH host (#1130)", () => {
   it("asks that machine's claude for its version and sign-in, over the host's ssh", async () => {
     await remoteClaude(SIGNED_IN);
     const preflight = await claudeSdkSshPreflight({ host, agent, cwd: ws, orreryEnv: { ORRERY_RUN: "r" } });
-    expect(preflight).toMatchObject({ executable: "claude", version: "2.1.337", env: { ORRERY_RUN: "r" } });
+    expect(preflight).toMatchObject({ executable: "claude", version: "2.1.346", env: { ORRERY_RUN: "r" } });
     const lines = (await readFile(sshLog, "utf8")).trim().split("\n");
     expect(lines).toHaveLength(2);
     for (const line of lines) expect(line).toMatch(/^-T -o BatchMode=yes .*build-box\.invalid -- bash -c /);
@@ -791,19 +792,4 @@ function groupAlive(pgid: number): boolean {
     }
   }
   return false;
-}
-
-/** Running, not a zombie waiting for a parent that does not reap (a container's init). */
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
-  } catch {
-    return true;
-  }
 }

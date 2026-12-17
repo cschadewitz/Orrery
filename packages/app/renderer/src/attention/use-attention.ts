@@ -44,6 +44,7 @@ import type { OpenInputView, ProtocolError, RunSummaryView, RunChangedParams } f
 import { useAuthority, useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import { applyRunChanged, mergeRun, orderRuns } from "../runs/run-rows.js";
+import type { AlertItem } from "../../../src/bridge.js";
 import { useRevisions, type RevisionsFeed } from "./use-revisions.js";
 import { alertItems, invalidateLiveInput, liveInputKey, mergeInput, orderWaits } from "./items.js";
 
@@ -91,7 +92,17 @@ export interface AttentionFeed {
   answered: (requestId: string) => void;
 }
 
-export function useAttention(): AttentionFeed {
+/**
+ * What else is waiting on a person and is not an input (#1886): the coordinator's pending actions,
+ * read by `use-coordinator-actions.ts`. Added to what the main process is told, so the badge and
+ * the notifications carry them; the daemon's own `waiting` is never recounted.
+ */
+export interface ExtraWaiting {
+  waiting: number;
+  items: readonly AlertItem[];
+}
+
+export function useAttention(extra?: ExtraWaiting): AttentionFeed {
   const stream = useNotifications();
   const generation = useSubscriptionGeneration();
   const authority = useAuthority();
@@ -318,10 +329,13 @@ export function useAttention(): AttentionFeed {
   useEffect(() => {
     if (state.phase !== "ready") return;
     window.orrery.alerts.update(
-      { waiting: state.waiting, items: alertItems(state.waits, state.failures) },
+      {
+        waiting: state.waiting + (extra?.waiting ?? 0),
+        items: [...alertItems(state.waits, state.failures), ...(extra?.items ?? [])],
+      },
       state.authority,
     );
-  }, [state]);
+  }, [state, extra]);
 
   return { state, reload, answered, revisions };
 }

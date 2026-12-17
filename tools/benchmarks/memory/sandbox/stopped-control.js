@@ -104,6 +104,10 @@ export function stoppedControl({
         ...options({ marker, agents: agentsAccount, trusted: trustedAccount }),
         ...["--report", report, "--", "true"],
       ]);
+      // Checked first: past the cap the wrapper is killed, but it can have ended on its own by
+      // then, with what it printed cut short. Which comes first is a race, not the verdict.
+      if (ran.error?.code === "ENOBUFS")
+        return problem(`${name}: the wrapper printed more than ${PRINTED_BYTES} bytes`);
       if (ran.status !== NOT_RUN) return problem(`${name}: the wrapper did not end with ${NOT_RUN}`);
       let reported;
       try {

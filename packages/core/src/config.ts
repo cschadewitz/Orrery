@@ -18,7 +18,14 @@ import {
   validateSecretReferences,
 } from "./model/agent.js";
 import { RiskMatrixInputSchema, SchedulingPolicySchema } from "./model/plan.js";
-import { FEATURES } from "./features.js";
+import { experimentalOptIns, FEATURES } from "./features.js";
+import { HooksConfigSchema } from "./hooks/config.js";
+import { HOOKS_FLAG_OFF_MESSAGE, hooksEnabled } from "./hooks/older-releases.js";
+import { hookSecretIssues } from "./hooks/secret-refs.js";
+import { hookHttpUrlMessage, hookHttpUrlRefusal } from "./hooks/http-url.js";
+import { hookMcpServerIssue } from "./hooks/tool-handlers.js";
+import { PeerCollaborationConfigSchema } from "./peers/collaboration.js";
+import { FeedbackTriggersConfigSchema } from "./model/feedback-triggers.js";
 
 /**
  * `experimental:` - the owner's opt-ins to `experimental` feature flags (packages/core/src/features.ts),
@@ -152,14 +159,24 @@ export const LEGACY_CONFIG_FILENAMES: readonly string[] = [
 /** The config version that may hold `command` permission rules (#702). */
 export const CONFIG_COMMAND_RULES_VERSION = 2;
 
+/**
+ * The config version that may hold `hooks:` (#1933, experimental flag `hooks`). Releases without
+ * hooks accept only 1 and 2 and drop keys they do not know, so they would run without the hooks'
+ * gates; asking for 3 makes them refuse the file instead (`hooks/older-releases.ts`).
+ */
+export const CONFIG_HOOKS_VERSION = 3;
+
 export const OrreryConfigSchema = z
   .object({
     /**
      * 1, or 2 when an agent's permission rules use `command` (#702). Releases before 0.8 accept
      * only 1 and drop keys they do not know, so they would read `{kind: execute, command: "npm *"}`
-     * as every command; asking for 2 makes them refuse the file instead.
+     * as every command; asking for 2 makes them refuse the file instead. 3 when the file has
+     * `hooks:` (#1933), which only a process with the experimental `hooks` flag on accepts.
      */
-    version: z.union([z.literal(1), z.literal(CONFIG_COMMAND_RULES_VERSION)]).default(1),
+    version: z
+      .union([z.literal(1), z.literal(CONFIG_COMMAND_RULES_VERSION), z.literal(CONFIG_HOOKS_VERSION)])
+      .default(1),
     /** Where event logs, artifacts and indexes are stored (relative to the config file). */
     storeDir: z.string().default(".orrery"),
     admissionRetry: z
@@ -269,6 +286,19 @@ export const OrreryConfigSchema = z
      * experimental flag `tailnet-hosts`).
      */
     pools: z.array(RemotePoolSpecSchema).default([]),
+    /**
+     * The daemon dashboard (#2012, incubating flag `daemon-dashboard`; read only with it on).
+     * `members` names the `remotes` this daemon reads for its dashboard, at most 16: with any, it
+     * is a hub, and its `dashboard.fleet` shows each member's last overview and how fresh it is.
+     * Each member is read with the credential `orrery remote enroll <id> --dashboard` issued, and
+     * with nothing else. Read when the daemon starts.
+     */
+    dashboard: z
+      .object({
+        members: z.array(z.string().min(1)).max(16).default([]),
+      })
+      .strict()
+      .optional(),
     /** Explicit role -> agent id mapping. Falls back to the first agent listing the role. */
     roles: z.record(z.string(), z.string()).default({}),
     /** Glob patterns (relative to the config file) for workflow YAML files. */
@@ -306,7 +336,25 @@ export const OrreryConfigSchema = z
      * the next session.
      */
     experimental: ExperimentalOptInsSchema.optional(),
-    /** Project memory (#1395, #1396; incubating flag `project-memory`): read only with the flag on. */
+    /**
+     * Peer collaboration (#373, incubating flag `peer-collaboration`; ADR 0013): the groups a
+     * workflow's agent nodes may join and the workspace's mailbox limits. Read only with the flag
+     * on; absent, no node may collaborate.
+     */
+    collaboration: PeerCollaborationConfigSchema.optional(),
+    /**
+     * Feedback triggers' daemon settings (#1852, incubating flag `feedback-triggers`;
+     * docs/feedback-triggers.md): read only with the flag on, when `orrery serve` starts. Absent:
+     * verify evidence is provisional and every push is held. `verifyIsolation.toolchain` turns on
+     * sealed verify where the host offers it (`FeedbackTriggersConfigSchema`).
+     */
+    feedbackTriggers: FeedbackTriggersConfigSchema.optional(),
+    /**
+     * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): handlers the owner configures and
+     * trusts at Orrery's lifecycle points. Needs `version: 3`, and is refused while the flag is off.
+     */
+    hooks: HooksConfigSchema.optional(),
+    /** Project memory (#1395, #1396; experimental flag `project-memory`): read only with the flag on. */
     memory: z
       .object({
         /**
@@ -410,8 +458,128 @@ export const OrreryConfigSchema = z
       })
       .strict()
       .optional(),
+    /**
+     * The coordinator agent (#1881; incubating flag `coordinator`, ADR 0014): read only with the
+     * flag on. Like every setting outside `RELOADABLE_CONFIG_FIELDS`, an edit applies when the
+     * daemon restarts.
+     */
+    coordinator: z
+      .object({
+        /**
+         * The `agents[]` id that hosts the coordinator's session. Absent: no coordinator agent, so a
+         * person's message is recorded and no turn starts. The agent must be one whose route can
+         * take its own tools away (see `ownTools` in `@orrery/agents`); any other is refused when
+         * the first turn opens it, with the reason.
+         */
+        agent: z.string().min(1).optional(),
+        /**
+         * How many coordinator sessions may be live at once. Each holds a slot reserved for the
+         * coordinator, outside `limits.maxAgentSessions` and every agent and host cap, so a daemon
+         * whose slots are all busy can still be asked what is running.
+         */
+        maxLiveSessions: z.number().int().positive().max(16).default(1),
+        /** A live session with no turn for this long is closed; its thread stays. */
+        idleCloseMinutes: z
+          .number()
+          .int()
+          .positive()
+          .max(24 * 60)
+          .default(10),
+        /**
+         * Once the messages a thread has not summarized yet hold this many characters, the turn
+         * that crossed it ends by asking the session's model for a summary (`thread.summarized`), and
+         * a fresh session is primed from that summary and what follows it rather than from every
+         * message. The summary is labelled as the model's, never as a record. `0`: never summarize.
+         */
+        summaryAfterChars: z.number().int().min(0).max(1_000_000).default(24_000),
+        /**
+         * A closed thread's content is purged this many days after it closed: its journal keeps only
+         * ids, owner, event types and times (`thread.redacted`). A thread with an action that is not
+         * settled is kept until it is. `0`: keep closed threads forever.
+         */
+        retentionDays: z.number().int().min(0).max(36_500).default(30),
+        /**
+         * How long a proposed action waits for a person before it expires (into `expired`, never a
+         * yes): 24 hours by default, at most 7 days (#1885).
+         */
+        actionExpiryMinutes: z
+          .number()
+          .int()
+          .positive()
+          .max(7 * 24 * 60)
+          .default(24 * 60),
+        /**
+         * What the gateway does with each side-effect class of tool. `read` runs as the thread's
+         * owner (`allow`) or is not offered (`deny`). The other classes become actions that wait for
+         * a person (`ask`, the action gate, #1885) or are not offered (`deny`). The one exception,
+         * `memory_propose` (#1905, ADR 0014), is a private pending write for the owner to accept in
+         * the memory review, not an action; it is offered only under `mutate: ask`, and never under
+         * `mutate: deny`.
+         */
+        approvals: z
+          .object({
+            read: z.enum(["allow", "deny"]).default("allow"),
+            message: z.enum(["ask", "deny"]).default("ask"),
+            mutate: z.enum(["ask", "deny"]).default("ask"),
+            run: z.enum(["ask", "deny"]).default("ask"),
+          })
+          .strict()
+          .default({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
+        /**
+         * The daemons this coordinator reaches as linked daemons (#1898): ids from `remotes[]`, each
+         * enrolled for the coordinator (`orrery remote enroll <id> --coordinator`), listed by
+         * `list_daemons` in this order after this daemon. Not a `peers:` key: peers belong to peer
+         * collaboration. A tailnet-bound remote also needs the `tailnet-hosts` feature.
+         */
+        linkedDaemons: z
+          .array(z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "a remotes[] id"))
+          .max(16)
+          .default([]),
+        /**
+         * The limits of a mandate (#1894): the most actions one may cover and the longest it may
+         * last. A mandate request over either is refused, and a person can only narrow one. A
+         * mandate covers only what an `ask` class above offers, and never an answer, a revision,
+         * publishing or a draft. `maxActions: 0` turns mandates off: `request_mandate` is not
+         * offered and no mandate covers anything, so every change is an ordinary card.
+         */
+        mandates: z
+          .object({
+            maxActions: z.number().int().min(0).max(200).default(20),
+            maxHours: z
+              .number()
+              .int()
+              .positive()
+              .max(7 * 24)
+              .default(24),
+          })
+          .strict()
+          .default({ maxActions: 20, maxHours: 24 }),
+      })
+      .strict()
+      .optional(),
   })
   .superRefine((config, ctx) => {
+    if (config.coordinator?.agent !== undefined && !config.agents.some((a) => a.id === config.coordinator!.agent))
+      ctx.addIssue({
+        code: "custom",
+        path: ["coordinator", "agent"],
+        message: `no agents[] entry has id ${config.coordinator.agent}`,
+      });
+    // Linked daemons (#1898) are configured remotes, each named once.
+    for (const [index, id] of (config.coordinator?.linkedDaemons ?? []).entries()) {
+      if (!config.remotes.some((r) => r.id === id))
+        ctx.addIssue({
+          code: "custom",
+          path: ["coordinator", "linkedDaemons", index],
+          message: `no remotes[] entry has id ${id}`,
+        });
+      else if (config.coordinator!.linkedDaemons.indexOf(id) !== index)
+        ctx.addIssue({
+          code: "custom",
+          path: ["coordinator", "linkedDaemons", index],
+          message: `${id} is listed twice`,
+        });
+    }
     // Catalog references in the config scopes are checked here, so a typo fails the config
     // rather than the first run that reaches the agent (#335).
     for (const issue of [...validateCapabilitiesConfig(config).errors, ...validateSecretReferences(config)])
@@ -439,6 +607,36 @@ export const OrreryConfigSchema = z
             });
         }),
       );
+    if (config.hooks !== undefined || config.version === CONFIG_HOOKS_VERSION) {
+      if (!hooksEnabled(experimentalOptIns(config)))
+        ctx.addIssue({
+          code: "custom",
+          path: [config.hooks !== undefined ? "hooks" : "version"],
+          message: HOOKS_FLAG_OFF_MESSAGE,
+        });
+      else if (config.hooks !== undefined && config.version !== CONFIG_HOOKS_VERSION)
+        ctx.addIssue({
+          code: "custom",
+          path: ["version"],
+          message: `hooks need version: ${CONFIG_HOOKS_VERSION} at the top of the config, so releases without hooks refuse the file rather than run without them`,
+        });
+      else
+        config.hooks?.list?.forEach((hook, i) => {
+          for (const issue of hookSecretIssues(hook, config))
+            ctx.addIssue({ code: "custom", path: ["hooks", "list", i, ...issue.path], message: issue.message });
+          // The allow-list, checked here and again at every send (#1942).
+          const refusal = hook.http ? hookHttpUrlRefusal(hook.http.url, config.hooks?.http?.allowedUrls) : undefined;
+          if (refusal)
+            ctx.addIssue({
+              code: "custom",
+              path: ["hooks", "list", i, "http", "url"],
+              message: hookHttpUrlMessage(refusal),
+            });
+          // An mcp hook's server comes from the capability catalog (#1943).
+          const missing = hook.mcp ? hookMcpServerIssue(hook.mcp.server, config.capabilities) : undefined;
+          if (missing) ctx.addIssue({ code: "custom", path: ["hooks", "list", i, "mcp", "server"], message: missing });
+        });
+    }
     const pools = new Set<string>();
     config.pools.forEach((pool, i) => {
       if (pools.has(pool.id))
@@ -476,6 +674,22 @@ export const OrreryConfigSchema = z
           });
         draining.add(member);
       });
+    });
+    const members = new Set<string>();
+    config.dashboard?.members.forEach((member, i) => {
+      if (!remotes.has(member))
+        ctx.addIssue({
+          code: "custom",
+          path: ["dashboard", "members", i],
+          message: `no remotes[] entry has id ${member}`,
+        });
+      if (members.has(member))
+        ctx.addIssue({
+          code: "custom",
+          path: ["dashboard", "members", i],
+          message: `remote ${member} is listed twice in dashboard.members`,
+        });
+      members.add(member);
     });
     config.agents.forEach((agent, i) => {
       if (agent.type === "orrery-daemon" && agent.pool !== undefined && !pools.has(agent.pool))

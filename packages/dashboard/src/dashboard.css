@@ -1,0 +1,259 @@
+/* The dashboard's layout (#2008, #2009). Token-bound like every app stylesheet: `pnpm run
+   lint:css` rejects a literal colour, size or duration here (docs/design/RULES.md rule 1).
+   The page is a stack of content, so it scrolls at its root, and only downwards: every box can
+   shrink to a 360 px phone (`min-width: 0`, wrapping bars and grids), so nothing scrolls
+   sideways. */
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+.orrery-dashboard {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--surface-base);
+}
+.orrery-dashboard a {
+  color: var(--accent);
+}
+/* Out of sight until it is focused, then the first thing on the page. */
+/* type: label */
+.orrery-dash-skip {
+  position: absolute;
+  inset-inline-start: var(--space-2);
+  inset-block-start: calc(-1 * var(--space-16));
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-raised);
+  border-radius: var(--radius-sm);
+}
+.orrery-dash-skip:focus {
+  inset-block-start: var(--space-2);
+}
+.orrery-dashboard__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-dashboard__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+/* type: title */
+.orrery-dashboard .orrery-dashboard__title {
+  margin: 0;
+  color: var(--ink-primary);
+  text-decoration: none;
+}
+/* type: caption */
+.orrery-dashboard__meta {
+  min-width: 0;
+  color: var(--ink-secondary);
+}
+.orrery-dashboard__conn {
+  margin-inline-start: auto;
+  min-width: 0;
+}
+.orrery-dashboard__nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.orrery-dashboard__nav .orrery-nav {
+  width: auto;
+  text-decoration: none;
+}
+.orrery-dashboard__main {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-4);
+  outline: none;
+}
+/* type: title */
+.orrery-dash-screen-title {
+  margin: 0 0 var(--space-2);
+}
+.orrery-dash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 44ch), 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+.orrery-dash-card {
+  min-width: 0;
+}
+.orrery-dash-card h2,
+.orrery-dash-card p {
+  margin: 0 0 var(--space-2);
+}
+.orrery-dash-counts,
+.orrery-dash-warnings {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.orrery-dash-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22ch), 1fr));
+  gap: var(--space-1) var(--space-3);
+}
+/* A count is its chip and its number on one line, and the whole is the link to its rows. */
+.orrery-dashboard .orrery-dash-count {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-md);
+  text-decoration: none;
+}
+/* type: mono-strong */
+.orrery-dash-count__n {
+  margin-inline-start: auto;
+  text-decoration: underline;
+}
+.orrery-dash-warnings li {
+  padding: var(--space-1) 0;
+}
+.orrery-dash-line {
+  display: block;
+}
+.orrery-dash-absent p {
+  margin: 0 0 var(--space-1);
+}
+.orrery-dash-signin {
+  max-width: var(--measure-prose);
+}
+.orrery-dash-signin__form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+.orrery-dash-signin__form .orrery-input {
+  width: 100%;
+}
+.orrery-dash-signin__form p {
+  margin: 0;
+}
+/* Approve-in-app sign-in (#2018): the code the owner approves, below the credential form. */
+.orrery-dash-signin__ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+}
+.orrery-dash-signin__ask h2,
+.orrery-dash-signin__ask p {
+  margin: 0;
+}
+.orrery-dash-signin__code {
+  letter-spacing: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+/* The row screens (#2009): runs, a run's steps, attention, agents. A list of rows, each two
+   lines: its status and its name, then the facts that place it, which wrap on a phone rather
+   than push the page sideways. */
+.orrery-dash-section {
+  min-width: 0;
+  margin-top: var(--space-4);
+}
+.orrery-dash-section h2 {
+  margin: 0 0 var(--space-2);
+}
+.orrery-dash-rows {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.orrery-dash-rows > li {
+  padding: var(--space-2) 0;
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-dash-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.orrery-dash-row p {
+  margin: 0;
+}
+.orrery-dash-row__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* type: label-strong */
+.orrery-dash-row__name {
+  min-width: 0;
+  max-width: 100%;
+}
+/* type: caption */
+.orrery-dash-row__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orrery-dash-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.orrery-dash-screen-title .orrery-objid-named {
+  display: inline-flex;
+}
+
+/* The Fleet screen and the daemon switcher (#2013). Cards are list items; facts and links wrap
+   rather than push a phone sideways. */
+.orrery-dash-cards {
+  padding: 0;
+  list-style: none;
+}
+.orrery-dash-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orrery-dash-glyph {
+  margin-inline-end: var(--space-1);
+}
+/* type: mono-id */
+.orrery-dash-member-id {
+  overflow-wrap: anywhere;
+}
+.orrery-dash-card h2 {
+  overflow-wrap: anywhere;
+}
+/* type: label */
+.orrery-dash-daemon {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-raised);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

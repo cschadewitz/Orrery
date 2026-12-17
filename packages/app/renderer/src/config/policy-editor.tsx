@@ -266,7 +266,9 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
   const editable = canSet && held !== undefined;
 
   return (
-    <aside className="orrery-policy" aria-label={`Permissions for ${agentId}`}>
+    /* Focusable from script and never a `Tab` stop: the Agents surface puts focus here when the
+       panel opens, so the landmark is announced by name and the next Tab enters the editor. */
+    <aside className="orrery-policy" aria-label={`Permissions for ${agentId}`} tabIndex={-1}>
       <div className="orrery-policy__head">
         <Text style="heading" as="h2">
           Permissions
@@ -298,7 +300,7 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
 
       {data && (
         <>
-          <Text style="caption">
+          <Text style="caption" className="orrery-policy__intro">
             In the order Orrery evaluates it: the rules in the config first, then the ones written to the sidecar, then
             Orrery&apos;s own defaults. Sidecar allows marked ignored do not participate. Among the remaining rules, the
             first rule that matches decides, and anything no rule matches takes the fallthrough below. Written rules

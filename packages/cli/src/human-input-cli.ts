@@ -186,7 +186,7 @@ export function inert(text: string): string {
 }
 
 /** `inert` text, each line indented under Orrery's own label so none of it can pass for one. */
-function quoted(text: string): string {
+export function quoted(text: string): string {
   return inert(text)
     .split("\n")
     .map((line) => `  ${line}`)
@@ -194,6 +194,6 @@ function quoted(text: string): string {
 }
 
 /** `inert` text on one line: an option or an id. */
-function inline(text: string): string {
+export function inline(text: string): string {
   return inert(text).replace(/\n/g, " ");
 }

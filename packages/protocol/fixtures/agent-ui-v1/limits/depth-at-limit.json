@@ -1,0 +1,53 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "8 levels",
+  "data": { "slots": { "source": "agents.sessionSlots" } },
+  "root": {
+    "id": "level-1",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "level-2",
+        "kind": "stack",
+        "children": [
+          {
+            "id": "level-3",
+            "kind": "stack",
+            "children": [
+              {
+                "id": "level-4",
+                "kind": "stack",
+                "children": [
+                  {
+                    "id": "level-5",
+                    "kind": "stack",
+                    "children": [
+                      {
+                        "id": "level-6",
+                        "kind": "stack",
+                        "children": [
+                          {
+                            "id": "level-7",
+                            "kind": "stack",
+                            "children": [
+                              {
+                                "id": "leaf",
+                                "kind": "stat",
+                                "label": "Agent sessions in use",
+                                "value": { "data": "slots", "field": "inUse" }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

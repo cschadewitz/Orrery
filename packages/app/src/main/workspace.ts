@@ -19,6 +19,7 @@ import { ConnectionRefusal, type ConnectionCandidate } from "./connection-target
 import { FirstRunRefusal } from "./first-run/refusal.js";
 import { handOffStoreForUpdate, type StoppedReservation } from "./first-run/update-handoff.js";
 import type { UpdateHandoff } from "@orrery/protocol/update-handoff";
+import { firstRunLayout } from "@orrery/protocol/first-run-fence";
 import {
   MAINTENANCE_RUNTIME_METHOD,
   RuntimeMaintenanceResultSchema,
@@ -290,7 +291,7 @@ export class Workspace {
       appSpeaks(hello.protocol) &&
       hello?.identity?.workspaceId === expected.workspaceId &&
       hello.identity.instanceId === expected.instanceId &&
-      hello.storeDir === join(directory, ".orrery");
+      hello.storeDir === firstRunLayout(directory).store;
     if (!daemon || !hello || !Number.isSafeInteger(daemon.pid) || !daemon.pid || !current()) return undefined;
     return Object.freeze({
       target: Object.freeze({ ...expected }),
@@ -457,7 +458,7 @@ export class Workspace {
         hello.identity?.workspaceId !== target.workspaceId ||
         hello.identity.instanceId !== target.instanceId ||
         !appSpeaks(hello.protocol) ||
-        hello.storeDir !== join(resolve(this.target.path), ".orrery")
+        hello.storeDir !== firstRunLayout(resolve(this.target.path)).store
       )
         return undefined;
       captured = true;
@@ -719,7 +720,7 @@ export class Workspace {
       this.verifiedHello &&
       appSpeaks(this.verifiedHello.protocol) &&
       this.verifiedHello.processId === this.daemon?.pid &&
-      this.verifiedHello.storeDir === join(path, ".orrery") &&
+      this.verifiedHello.storeDir === firstRunLayout(path).store &&
       (["runs.read", "runs.control", "runs.subscribe"] as const).every((capability) =>
         this.verifiedHello?.capabilities.includes(capability),
       ) &&
@@ -807,7 +808,8 @@ export class Workspace {
           entry,
           cwd: path,
           readOnly: false,
-          configPath: join(path, "orrery.config.yaml"),
+          // A workspace set up before the rename keeps its pre-rename config and store (#2192).
+          configPath: firstRunLayout(path).config,
           ...(ownership.launchToken ? { firstRunToken: ownership.launchToken() } : {}),
           ...(storeSwitch ? { storeSwitch } : {}),
           onExit: () => {
@@ -852,7 +854,7 @@ export class Workspace {
       check();
       const validateActivation = (hello: HelloResult) => {
         check();
-        if (!hello.identity || hello.processId !== processId || hello.storeDir !== join(path, ".orrery"))
+        if (!hello.identity || hello.processId !== processId || hello.storeDir !== firstRunLayout(path).store)
           throw new ConnectionRefusal("Owned first-run identity changed.");
         if (recovery && hello.identity.workspaceId !== recovery.firstRun?.identity.workspaceId)
           throw new FirstRunOwnershipRefusal();
@@ -1318,17 +1320,18 @@ export class Workspace {
       throw new UpdatePreflightRefusal(token, message);
     };
     const checkPreflight = () => {
-      if (
-        this.closed ||
-        this.updating ||
-        this.pending ||
-        this.candidates.size ||
-        this.macUpdateHold ||
-        this.firstRunHold ||
-        this.deps.setupBusy?.() ||
-        this.connectionPreparations.size
-      )
-        refuseUnclaimed("Workspace is busy");
+      // Name what is busy, so a refusal can be told apart in the app and its log (#2156).
+      const busy = [
+        this.closed && "closing",
+        this.updating && "an update or restart is already in progress",
+        this.pending && "a workspace is being opened",
+        this.candidates.size && "a bundled daemon is starting",
+        this.macUpdateHold && "a macOS update holds the workspace",
+        this.firstRunHold && "first-run setup holds the workspace",
+        this.deps.setupBusy?.() && "setup is running",
+        this.connectionPreparations.size && "a connection is being prepared",
+      ].filter((reason): reason is string => typeof reason === "string");
+      if (busy.length) refuseUnclaimed(`Workspace is busy: ${busy.join("; ")}`);
       if (this.parkedDefault) refuseUnclaimed("Return to the bundled daemon before updating the app");
     };
     checkPreflight();

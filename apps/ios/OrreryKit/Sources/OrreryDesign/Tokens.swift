@@ -116,6 +116,10 @@ public enum OrreryColorToken: String, Sendable, CaseIterable {
     case scanGround = "scan-ground"
     /// The dark modules of a code a camera reads, on scan-ground only. The same in both themes, for the reason scan-ground gives.
     case scanModule = "scan-module"
+    /// The fill of a quiet data bar: one row's bar in a bar list, measuring a count against the longest row. Neutral on purpose: a bar is a quantity, not a state, so it never takes a status colour and never accent. A mark, 3:1 or better on surface-canvas, surface-base, surface-raised and surface-sunken; the count it measures is always printed beside it, so the bar is never the only carrier.
+    case dataBar = "data-bar"
+    /// The track a data bar is drawn in, and the status-counts bar when there is nothing to count: the length a full bar would have. Decorative, as border-hairline is: it identifies nothing and holds no contrast floor. Translucent, so it sits on surface-canvas, surface-base, surface-raised and surface-sunken alike. Never carries text.
+    case dataTrack = "data-track"
 
     public func rgba(_ theme: OrreryTheme) -> OrreryRGBA {
         switch theme {
@@ -172,6 +176,8 @@ public enum OrreryColorToken: String, Sendable, CaseIterable {
         case .riskSevere: OrreryRGBA(0xf8, 0xda, 0xd6, 0xff)
         case .scanGround: OrreryRGBA(0xff, 0xff, 0xff, 0xff)
         case .scanModule: OrreryRGBA(0x1e, 0x1b, 0x16, 0xff)
+        case .dataBar: OrreryRGBA(0x85, 0x7e, 0x6f, 0xff)
+        case .dataTrack: OrreryRGBA(0x1e, 0x1b, 0x16, 0x14)
         }
     }
 
@@ -223,6 +229,8 @@ public enum OrreryColorToken: String, Sendable, CaseIterable {
         case .riskSevere: OrreryRGBA(0x3d, 0x1f, 0x1c, 0xff)
         case .scanGround: OrreryRGBA(0xff, 0xff, 0xff, 0xff)
         case .scanModule: OrreryRGBA(0x1e, 0x1b, 0x16, 0xff)
+        case .dataBar: OrreryRGBA(0x7d, 0x76, 0x69, 0xff)
+        case .dataTrack: OrreryRGBA(0xf2, 0xef, 0xe9, 0x1f)
         }
     }
 }
@@ -487,6 +495,9 @@ public enum OrreryStateView: String, Sendable, CaseIterable {
     case error
     case disconnected
     case noResults = "no-results"
+    case noAccess = "no-access"
+    case notFound = "not-found"
+    case unavailable
 
     public var word: String {
         switch self {
@@ -495,6 +506,9 @@ public enum OrreryStateView: String, Sendable, CaseIterable {
         case .error: "error"
         case .disconnected: "disconnected"
         case .noResults: "no results"
+        case .noAccess: "no access"
+        case .notFound: "not found"
+        case .unavailable: "not available"
         }
     }
 
@@ -505,6 +519,9 @@ public enum OrreryStateView: String, Sendable, CaseIterable {
         case .error: "✕"
         case .disconnected: "◷"
         case .noResults: "◌"
+        case .noAccess: "⊘"
+        case .notFound: "◌"
+        case .unavailable: "◌"
         }
     }
 
@@ -515,6 +532,9 @@ public enum OrreryStateView: String, Sendable, CaseIterable {
         case .error: .statusFailed
         case .disconnected: .statusStale
         case .noResults: .inkTertiary
+        case .noAccess: .inkTertiary
+        case .notFound: .inkTertiary
+        case .unavailable: .inkTertiary
         }
     }
 }
@@ -527,6 +547,10 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
     case step
     case gate
     case event
+    case peer
+    case message
+    case thread
+    case view
 
     public var prefix: String {
         switch self {
@@ -536,6 +560,10 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
         case .step: "step"
         case .gate: "hi"
         case .event: "evt"
+        case .peer: "ppt"
+        case .message: "msg"
+        case .thread: "thr"
+        case .view: "view"
         }
     }
 
@@ -547,6 +575,10 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
         case .step: "step"
         case .gate: "gate"
         case .event: "event"
+        case .peer: "peer"
+        case .message: "message"
+        case .thread: "thread"
+        case .view: "view"
         }
     }
 
@@ -558,6 +590,10 @@ public enum OrreryObjectKind: String, Sendable, CaseIterable {
         case .step: "◫"
         case .gate: "⊓"
         case .event: "✦"
+        case .peer: "◎"
+        case .message: "✉"
+        case .thread: "⇄"
+        case .view: "◰"
         }
     }
 }

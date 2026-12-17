@@ -94,7 +94,7 @@ identity. Remote HTTP errors do not include credential or backend diagnostic tex
 
 The reference client uses `StreamableHTTPClientTransport` from
 `@modelcontextprotocol/client` 2.4.0 with `requestInit.headers.Authorization`. The server SDK
-is pinned to 2.4.0; this follows the [official SDK serving API](https://ts.sdk.modelcontextprotocol.io/v2/).
+is pinned to 2.5.0; this follows the [official SDK serving API](https://ts.sdk.modelcontextprotocol.io/v2/).
 The server and HTTP handler are constructed afresh for each request, because the SDK (since
 2.3.0) refuses to reconnect an active server or reuse a stateless transport. Repeated requests
 and concurrent clients retain their own bearer-bound backend; no shared session holds authority.
@@ -105,36 +105,246 @@ A client that cannot present this credential mode needs a separately reviewed id
 
 ## Tools, schemas and shared services
 
-`MCP_OPERATIONS` in `contracts.ts` contains executable strict input schemas and allowlisted
-output schemas. MCP `tools/list` publishes those JSON schemas, descriptions and read/write
-annotations. Tools appear only when the current verified backend advertises their exact
-operation, and page tools additionally require their collection to be implemented. The
-low-level SDK call handler checks authority before argument validation. Discovery is repeated
-at invocation and after results, so cached tool availability never substitutes for authority.
+Tool definitions live in `@orrery/protocol`, in
+[`operator-tools.ts`](../packages/protocol/src/operator-tools.ts), so the daemon can publish the
+same tools without depending on `@orrery/integrations`. `OPERATOR_OPERATIONS` there holds each
+operation's daemon method, executable strict input schema and allowlisted output schema
+(`MCP_OPERATIONS` in `contracts.ts` is the same table). `OPERATOR_TOOLS` holds each tool's
+name, description, operation and three more fields: `effect` (`read`, `message`, `mutate` or
+`run`), `approval` and `audience`. `approval` records whether a person is asked before a
+coordinator calls the tool: `auto` (never asked; every read), `ask` (asked unless a mandate
+covers it) or `ask-always` (asked on every call; no mandate covers it). Answering an input
+(`respond_to_approval`, and `continue_run`, which can carry an answer) and revising one
+(`revise_input`) are `ask-always`, and so is `publish_workflow_draft`; the other writes are `ask`.
+Only the coordinator's action gate acts on `approval` ([COORDINATOR.md](COORDINATOR.md#the-action-gate));
+this adapter does not, because an outside client's writes run as its own credential.
+`audience` is `all`, `coordinator` or `agent-peer` (reserved). The adapter lists and calls only
+`all` tools; the table under [Coordinator tools](#coordinator-tools) says which tools are which. Dispatch, authority checks and result bounds stay in
+[`server.ts`](../packages/integrations/src/mcp/server.ts).
 
-All calls except discovery require `target: {workspaceId, instanceId}` copied from discovery.
+MCP `tools/list` publishes those JSON schemas, descriptions and read/write annotations. The
+annotations derive from `effect`: only a `read` tool is read-only, idempotent and
+non-destructive. `mcp-operator-tools-list.test.ts` pins the published list for the owner,
+operator, viewer and client presets. Tools appear only when the current verified backend
+advertises their exact operation, and page tools additionally require their collection to be
+implemented. The low-level SDK call handler checks authority before argument validation.
+Discovery is repeated at invocation and after results, so cached tool availability never
+substitutes for authority.
+
+All calls except discovery and the agent-designed UI tools below require
+`target: {workspaceId, instanceId}` copied from discovery.
 There are no generic RPC, config-edit, shell, file-read, credential, grant or lease-break tools.
 
-| MCP tool | Private daemon operation / shared service | Parameters beyond target |
+| MCP tool                                     | Private daemon operation / shared service                               | Parameters beyond target                                                         |
+| -------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `discover_orrery`                            | `operator.discover`                                                     | none (also no target)                                                            |
+| `list_runs`                                  | `operator.page`, runs                                                   | optional runId/workflowId/requestId, cursor, limit                               |
+| `list_steps`, `list_children`, `get_events`  | `operator.page`, steps/children/events                                  | runId, optional stepRunId, cursor, limit                                         |
+| `list_approvals`, `list_artifacts`           | `operator.page`, inputs/artifacts                                       | runId, optional stepRunId, cursor, limit                                         |
+| `list_workflows`, `get_workflow_graph`       | `operator.page`, workflows/graph                                        | workflowId/version, or runId for the pinned graph                                |
+| `list_requests`, `list_work_items`           | `operator.page`, requests/items                                         | optional runId/requestId, cursor, limit                                          |
+| `get_run_provenance`, `list_launch_choices`  | `operator.page`, provenance/choices                                     | runId for provenance; cursor, limit                                              |
+| `list_daemons` ¹                             | `operator.discover`, projected by the adapter (`linkedDaemonsOf`)       | none (also no target)                                                            |
+| `list_agents` ¹                              | `operator.page`, agents                                                 | cursor, limit                                                                    |
+| `get_plan` ¹                                 | `operator.page`, plans, or planItems with planId                        | optional planId (id or key), cursor, limit                                       |
+| `get_schedule` ¹                             | `operator.page`, schedule                                               | planId, optional itemId (id or slug), cursor, limit                              |
+| `get_workflow_draft` ¹                       | `workflowDrafts.get` (target checked, then left out)                    | workflowId                                                                       |
+| `get_dry_run_report` ¹                       | `runs.dryRunReport` (target checked, then left out)                     | runId                                                                            |
+| `get_agent_session` ²                        | `operator.liveSession` → guarded `runs.liveSession`                     | runId, stepRunId                                                                 |
+| `message_agent` ²                            | `operator.controlSession` → guarded `runs.controlSession`, as a `steer` | runId, stepRunId, text (16 KiB at most), optional sessionId                      |
+| `set_session_control` ²                      | `operator.controlSession` → guarded `runs.controlSession`               | runId, stepRunId, control (`model`, `effort` or `stop-task`), optional sessionId |
+| `get_configuration_status`                   | `operator.config`                                                       | none                                                                             |
+| `preflight_launch`                           | `operator.preflight`, #330 validator + #332 capture                     | purpose (`request`/`workflow`), optional workflowId/version, vars                |
+| `get_artifact`                               | `operator.artifact`, existing protected artifact read                   | exact runId + artifactId, maxBytes                                               |
+| `submit_request`                             | `operator.submitRequest` → #331 `submit`                                | guarded SubmissionCommand, retry                                                 |
+| `start_workflow`                             | `operator.admitRun` → #331 `admitRun`                                   | guarded DirectAdmissionCommand, retry                                            |
+| `get_admission`, `reconcile_admission`       | `operator.admission/reconcileAdmission` → sealed #331 operation         | operationId                                                                      |
+| `cancel_run`                                 | `operator.cancel` → shared run control                                  | runId, optional reason                                                           |
+| `respond_to_approval`                        | `operator.answer` → exact shared input control                          | discriminated decision (below)                                                   |
+| `continue_run`                               | `operator.continueRun` → parent ContinuationService.admit               | production ContinuationCommand, retry                                            |
+| `get_continuation`, `reconcile_continuation` | `operator.continuation/reconcileContinuation`                           | continuationId                                                                   |
+| `revise_input`                               | `operator.revise` → #356 RevisionInputService.submit                    | production RevisionCommand, retry                                                |
+| `get_ui_catalog`, `validate_ui_view` | `ui.catalog`, `ui.views.validate` | none; spec |
+| `list_ui_views`, `get_ui_view` | `ui.views.list`, `ui.views.get` | optional status/pinned/threadId; viewId, optional revision |
+| `propose_ui_view` | `ui.views.save`, on a proposer's credential only | spec, optional viewId + expectedRevision, note, addresses |
+
+### Agent-designed UI tools (#1973)
+
+What a view is, the catalogs a spec is written against and the limits are in
+[AGENT-UI.md](AGENT-UI.md). This section is the tools.
+
+| Tool | Calls | Needs | Answers |
+| --- | --- | --- | --- |
+| `get_ui_catalog` | `ui.catalog` | `ui.read` | The component kinds and data sources as JSON Schema, the limits, the accepted spec version and one worked example. Reads no user data. |
+| `validate_ui_view` | `ui.views.validate` | `ui.read` | The spec as read with any warnings, or the issues to fix, each with a path and a code. Stores nothing. |
+| `list_ui_views` | `ui.views.list` | `ui.read` | The caller's own views: id, title, whether it is a draft, the current and the latest revision, and how many comments are open. |
+| `get_ui_view` | `ui.views.get` | `ui.read` | One revision's spec with the view's history. Never the data a view shows. |
+| `propose_ui_view` | `ui.views.save` | `ui.propose`, and no `ui.manage` | The view after the save, the revision written and the validator's advice. |
+
+The daemon's own coordinator is not offered these yet: its gateway holds no `ui.*` grant until
+the proposal loop of #1974 lands, so today they reach an outside MCP client only.
+
+The five rows exist only on a daemon with the experimental `agent-ui` flag on (protocol
+2.144, [ADR 0016](adr/0016-agent-designed-ui.md)); with the flag off discovery lists none of
+their methods and `tools/list` is what it was. They call the `ui.*` methods themselves, as the
+caller: a view belongs to the principal whose credential saved it, so the tools take no
+`target` and reach only the caller's own views. The reads need `ui.read` and the proposal
+`ui.propose`, which is absent on a `--read-only` daemon.
+
+- **Give the agent a proposer's credential.** Issue one for the person's own principal with
+  `ui.read` and `ui.propose` and nothing else of the view grants, beside whatever operator
+  reads the agent should have:
+  `orrery auth issue <principal> --permission ui.read --permission ui.propose`. The daemon's
+  guard then refuses that credential every `ui.manage` method (activate, pin, unpin, rename,
+  delete, writing and resolving a comment) and `ui.data.query`, whatever program holds it and
+  whether or not a tool for the method exists. The tool list is a convenience; the credential
+  is the boundary.
+- **A proposal is not a decision.** `propose_ui_view` saves a draft, or a revision that waits
+  as the view's latest. It never changes the revision a person sees. The daemon records it as
+  agent-authored because the credential it verified may propose and not manage, with that
+  credential's id and the route `credential`. This adapter adds nothing to the call: no
+  marker, route or thread of its own, and the tool's input schema has no such key.
+- **Not offered on the person's own credential.** A save on a credential that holds
+  `ui.manage` is the person's own, and the daemon records it so; nothing an adapter sends
+  could be trusted to say otherwise. So `propose_ui_view` is published only when discovery
+  lists `ui.views.save` and none of the `ui.manage` methods (`uiProposalOffered`), and a call
+  to it on any other credential answers `NOT_SUPPORTED`. The four reads are published either
+  way.
+- **No thread.** A proposal through this adapter belongs to no coordinator thread. Only the
+  daemon's own coordinator gateway binds one, from its session, and no argument names one.
+- **What is deliberately absent.** No tool keeps, activates, pins, unpins, renames or deletes a
+  view, writes or resolves a comment, or reads the data a view shows
+  (`UI_METHODS_WITHOUT_A_TOOL`, held by a test). Those are the person's own acts, and a
+  view's data goes to the person looking at it, never back to a model.
+- **Without an agent.** `orrery ui` calls the same methods from a terminal as the credential it
+  presents: see [The `orrery ui` CLI](#the-orrery-ui-cli) below.
+- **What comes back is untrusted data.** A spec, title or note read through these tools was
+  written by an agent or a person, and the tool descriptions say so. The validator's text
+  rules bound what a string can hold; they do not make it an instruction.
+- **Bounds.** A spec is at most 64 KiB by the validator. The two tools that carry a spec,
+  `validate_ui_view` and `propose_ui_view`, take a command of 72 KiB: the spec and 8 KiB beside
+  it for the view id, the note, the comment ids and the envelope (`operatorCommandBytes`). So the
+  largest spec a person can save can also be checked and proposed here, and a spec past the
+  limit is answered with the validator's `too-large` issue instead of a transport refusal.
+  Every other tool keeps the 64 KiB ceiling below. The Streamable HTTP entry point still holds
+  a whole request body to 64 KiB and answers 413 past it, so over HTTP a spec and its envelope
+  must fit in that; the room beside the spec is for stdio and in-process callers.
+
+### The `orrery ui` CLI
+
+`orrery ui` exercises views without an agent. Every command goes through the running daemon
+over the same `ui.*` methods, as the credential the CLI presents. It is experimental: it needs
+`experimental: { agent-ui: true }` in `orrery.config.yaml` (or `ORRERY_EXPERIMENTAL=agent-ui`) for the CLI and for the daemon, and it says
+so when either is missing. `--host`/`--port` or `ORRERY_DAEMON_URL` choose the daemon.
+
+| Command | Calls | Does |
 | --- | --- | --- |
-| `discover_orrery` | `operator.discover` | none (also no target) |
-| `list_runs` | `operator.page`, runs | optional runId/workflowId/requestId, cursor, limit |
-| `list_steps`, `list_children`, `get_events` | `operator.page`, steps/children/events | runId, optional stepRunId, cursor, limit |
-| `list_approvals`, `list_artifacts` | `operator.page`, inputs/artifacts | runId, optional stepRunId, cursor, limit |
-| `list_workflows`, `get_workflow_graph` | `operator.page`, workflows/graph | workflowId/version, or runId for the pinned graph |
-| `list_requests`, `list_work_items` | `operator.page`, requests/items | optional runId/requestId, cursor, limit |
-| `get_run_provenance`, `list_launch_choices` | `operator.page`, provenance/choices | runId for provenance; cursor, limit |
-| `get_configuration_status` | `operator.config` | none |
-| `preflight_launch` | `operator.preflight`, #330 validator + #332 capture | purpose (`request`/`workflow`), optional workflowId/version, vars |
-| `get_artifact` | `operator.artifact`, existing protected artifact read | exact runId + artifactId, maxBytes |
-| `submit_request` | `operator.submitRequest` → #331 `submit` | guarded SubmissionCommand, retry |
-| `start_workflow` | `operator.admitRun` → #331 `admitRun` | guarded DirectAdmissionCommand, retry |
-| `get_admission`, `reconcile_admission` | `operator.admission/reconcileAdmission` → sealed #331 operation | operationId |
-| `cancel_run` | `operator.cancel` → shared run control | runId, optional reason |
-| `respond_to_approval` | `operator.answer` → exact shared input control | discriminated decision (below) |
-| `continue_run` | `operator.continueRun` → parent ContinuationService.admit | production ContinuationCommand, retry |
-| `get_continuation`, `reconcile_continuation` | `operator.continuation/reconcileContinuation` | continuationId |
-| `revise_input` | `operator.revise` → #356 RevisionInputService.submit | production RevisionCommand, retry |
+| `orrery ui catalog [--json]` | `ui.catalog` | Prints the spec version, the kinds and the sources with the permission each needs. `--json` is the whole catalog, with the props, params, fields, limits and a worked example. |
+| `orrery ui validate <file>` | `ui.views.validate` | Checks a spec file. Advice is printed and does not fail it. |
+| `orrery ui list [--status draft\|kept] [--pinned] [--json]` | `ui.views.list` | Lists the caller's own views. `orrery ui` alone does the same. |
+| `orrery ui show <id> [--revision <n>] [--json]` | `ui.views.get` | Prints the view, its revisions with who saved each, and one revision's spec (the current one unless named). |
+| `orrery ui save <file> [--view <id> --expected <n>] [--note <text>] [--json]` | `ui.views.validate`, then `ui.views.save` | Without `--view`, makes a new view, a draft. With `--view` and `--expected` (the view's latest revision as `show` printed it), adds a revision. |
+| `orrery ui delete <id> [--yes]` | `ui.views.delete` | Deletes the view, then rewrites its local journal to drop its specs, notes and comments; if that rewrite fails the delete still succeeds (`purged: 0`) and the daemon retries at its next writable start. Backups and exported copies are not reached. It asks first; without a terminal it needs `--yes`. |
+
+- **Whose a save is follows the credential.** With the person's own (one that holds
+  `ui.manage`) it is recorded as theirs, and with a proposer's as an agent's. No flag says
+  which.
+- **A save never changes the revision a person sees.** After adding a revision the CLI says
+  which revision is still shown. Choosing a revision, keeping, pinning, renaming and commenting
+  are done in the app; the CLI has no command for them.
+- **`validate` and `save` exit 1** when the spec does not validate, with one line an issue: its
+  path, its code and what is wrong. `save` validates first, so nothing is written.
+- **A spec file is read whole before the daemon sees it**, and one over four times the spec
+  limit (256 KiB) is refused.
+- **What is printed is inert.** A title, a note or a spec that somebody else may have written
+  is printed as one line where a line is expected, and no control, bidirectional or invisible
+  character reaches the terminal as itself.
+
+¹ Protocol 2.84 (#1882), behind the `coordinator` flag (experimental since #1908). The adapter publishes these
+tools, and `list_runs`'s optional `status` filter (display statuses), only while the flag is on
+in its own process (`operatorToolsWith`); with it off, `tools/list` takes the same arguments as
+before. The daemon pages the `agents`, `plans`, `planItems` and `schedule` collections, takes the
+`status`, `planId` and `itemId` filters, and reads `list_approvals` without a `runId` (across every
+run the caller can see: a client credential, its own runs) only while the flag is on in the
+daemon; otherwise it refuses them as a 2.83 daemon does and discovery lists none of the
+collections. A tool still appears only when discovery advertises its method and every collection
+it reads to the credential: the agents collection needs `agents.read`, the plan collections
+`plan.read`, `get_workflow_draft` `config.read`. A credential whose scope names its plans (#366)
+reads the plan collections for those plans only, as the plan methods do: `plans` lists only
+them, and any other plan, by id or key, is the not-found a missing plan gets. `list_daemons`
+over MCP reports this daemon alone, id `here`. The coordinator's own `list_daemons` also lists its
+linked daemons (#1898); the MCP tool is unchanged.
+
+² Protocol 2.86 (#1887), behind the experimental `coordinator` flag and absent on `--read-only`,
+like the run methods under them. `get_agent_session` is a read (`runs.read`): a running step's live
+session, or `session: null` with `absent` naming why (the run `finished`, is `parked` at a gate or
+wait, is driven by another process: `owner-unavailable`, or the step holds `no-live-session`) and,
+for a parked run, what does work instead (`respond_to_approval`, `revise_input`, `continue_run`).
+`message_agent` and `set_session_control` are `message` effects with approval `ask` (`runs.control`
+and `runs.read`). `message_agent`'s `delivery` is only what the route answered: `steered` when the
+agent confirmed its running turn took the words, `next-prompt` when they go first in the next
+prompt, `unknown` when it did not say, or `not-deliverable` with the reason (also `not-supported`
+and `session-changed`) when nothing was sent. `set_session_control` never takes `permission-mode`
+or the MCP kinds: those stay with a person in the app. The run's log records each applied control
+as `agent.session.controlled` with the caller as actor and `route: "operator"`, never the text.
+`next-prompt` is a promise only the step can keep: a step may end before it sends another prompt.
+Words the step's live delivery held (a route with no native steer, such as ACP) are followed in
+the run's log (protocol 2.162): `guidance: "held"` on the steer, then, with the same actor, `sent`
+once the prompt that carried them was answered, `unconfirmed` when that prompt was interrupted
+after it may have reached the agent, or `dropped` when no prompt sent them before the step let go.
+Through the coordinator, its agent is told at the start of a later turn which it was, and the same
+notice is repeated until a turn carrying it is answered (#1888).
+The guarded run methods run with the scope and permissions the call was bound with: a grant that
+changed before dispatch (say, during the session read) is refused with a plain auth error and nothing
+is sent; one that changed after dispatch withholds the result with the auth error and
+`details: { dispatched: true, outcome: "unknown" }`, since the control may have taken effect.
+`message_agent` marks `text` as `verbatim`, what an approval card shows exactly and the
+coordinator's thread journal keeps. Through the coordinator the two writes are actions a person
+approves (#1885); over MCP they run as the caller's credential.
+
+The registry's workflow draft tools (`create_workflow_draft`, `open_workflow_draft`,
+`edit_workflow_draft`, `review_workflow_draft`, `dry_run_workflow_draft`,
+`discard_workflow_draft`, #1891) and `publish_workflow_draft` (#1892, `ask-always`) have the
+`coordinator` audience: their approvals are the coordinator gateway's (docs/daemon-security.md), so
+this adapter never publishes them.
+
+### Coordinator tools
+
+The coordinator ([COORDINATOR.md](COORDINATOR.md), experimental flag `coordinator`) reads the same
+registry. Its gateway, not this adapter, decides each tool: reads run as the thread's owner, narrowed
+to runs, artifacts, workflows, plans and agents (five reads add exactly one more of the owner's
+grants, for that read alone; see [COORDINATOR.md](COORDINATOR.md#tools)); every other tool is an
+action a person approves.
+Mandates, watches and notifications stay coordinator-only. The `audience` column is the registry's;
+the last column is whether an outside MCP client gets the tool, under its own credential.
+
+| Tool | Effect | Approval (coordinator) | Audience | Over MCP |
+| --- | --- | --- | --- | --- |
+| `discover_orrery`, `list_runs`, `list_steps`, `list_children`, `get_events`, `list_approvals`, `list_artifacts`, `get_artifact`, `list_workflows`, `get_workflow_graph`, `list_requests`, `list_work_items`, `get_run_provenance`, `get_continuation` | read | auto | `all` | yes |
+| `list_daemons`, `list_agents`, `get_plan`, `get_schedule`, `get_dry_run_report`, `get_agent_session` | read | auto | `all` | yes, with the flag on in the adapter's process (`list_daemons`: this daemon only) |
+| `get_configuration_status`, `list_launch_choices` | read | auto, only while the owner holds `config.read`; run narrowed to the reads plus `config.read`, on this daemon only | `all` | yes |
+| `preflight_launch`, `get_admission` | read | auto, only while the owner holds `runs.start`; run narrowed to the reads plus `runs.start`, on this daemon only | `all` | yes |
+| `get_workflow_draft` | read | auto, only beside the draft tools and only for the draft an approval in the thread covers (`config.read`) | `all` | yes, with the flag on |
+| `get_daemon_resources` | read | never offered: host telemetry (host identity, processor, memory, storage) is outside the coordinator's reads | `all` | yes |
+| `message_agent`, `set_session_control` | message | ask | `all` | yes, with the flag on |
+| `submit_request`, `start_workflow`, `reconcile_admission`, `reconcile_continuation` | run | ask | `all` | yes |
+| `cancel_run` | mutate | ask | `all` | yes |
+| `continue_run` | run | ask-always | `all` | yes |
+| `respond_to_approval`, `revise_input` | mutate | ask-always; never a permission ask, never "always" | `all` | yes |
+| `resume_run` | run | ask | `coordinator` | no |
+| `create_workflow_draft`, `open_workflow_draft` | mutate | ask, once per draft | `coordinator` | no |
+| `edit_workflow_draft`, `review_workflow_draft`, `dry_run_workflow_draft` | mutate | covered by the draft's approval | `coordinator` | no |
+| `discard_workflow_draft` | mutate | ask | `coordinator` | no |
+| `publish_workflow_draft` | mutate | ask-always | `coordinator` | no |
+| `join_peer_collaboration`, `send_peer_message` | mutate, message | ask | `coordinator` | no |
+| `read_peer_inbox`, `ack_peer_messages` | read | auto | `coordinator` | no |
+| `request_mandate` | gateway's own | always a card | not in the registry | no |
+| `watch_run`, `notify_user` | gateway's own | runs freely, within their limits | not in the registry | no |
+| `memory_search`, `memory_propose` | gateway's own (project memory) | search runs freely; a proposal waits in the memory review | not in the registry | no |
+
+`coordinator.tools.list` and `coordinator.tools.call` are daemon methods, not MCP tools: the
+coordinator's session reaches its gateway in process, and `coordinator.tools.call` refuses every
+caller until the shared stdio tool host's session token exists (#1855).
 
 Current `orrery serve` registers the five read/preflight operations when their sources are
 available and conditionally registers all ten mutation/receipt aliases when their production
@@ -169,10 +379,12 @@ captured definition is unavailable to this read projection, preflight fails clos
 This limitation also applies to an older stored version when a newer version is active: a
 valid stored version may remain launchable through admission while unavailable to preflight.
 
+
 ## Bounds, freshness and non-secret projections
 
 Page default: **50**, maximum **100**. Each MCP tool result, including text and structured
-content, is capped at **256 KiB**. Commands are capped at **64 KiB**. Artifact text is limited
+content, is capped at **256 KiB**. Commands are capped at **64 KiB** (72 KiB for the two
+agent-ui tools that carry a view spec; an HTTP request body stays at 64 KiB). Artifact text is limited
 to **16 KiB**, with existing binary/sensitivity rules; no range or arbitrary-file escape hatch.
 Oversized rows become `{id, kind, runId?, omitted:["oversized-item"]}`. The ID is preserved,
 although this first version does not offer arbitrary byte-range expansion of an omitted row.
@@ -218,9 +430,17 @@ permission separately.
 A durable answer is:
 
 ```json
-{"target":{"workspaceId":"<uuid>","instanceId":"<uuid>"},
- "decision":{"lifetime":"durable","runId":"run","stepRunId":"step",
- "requestId":"input","optionId":"approve","resume":false}}
+{
+  "target": { "workspaceId": "<uuid>", "instanceId": "<uuid>" },
+  "decision": {
+    "lifetime": "durable",
+    "runId": "run",
+    "stepRunId": "step",
+    "requestId": "input",
+    "optionId": "approve",
+    "resume": false
+  }
+}
 ```
 
 A live answer instead has `lifetime:"live"` and an exact `live` object containing all seven
@@ -273,9 +493,9 @@ Production mutation discovery depends on these implemented boundaries:
    metadata. Caller-provided actor/source labels must not become authenticated attribution.
 4. Wire exact durable input identity and live invalidation/owner checks. Keep decision-only durable
    recording separate from continuation; never call a legacy blocking resume from an MCP handler.
-The compiled production matrix verifies the covered admission crash/restart/retry,
-gated workflow, live callback and HTTP/WS cases. Actual-Cal evaluation is a
-separate acceptance gate.
+   The compiled production matrix verifies the covered admission crash/restart/retry,
+   gated workflow, live callback and HTTP/WS cases. Actual-Cal evaluation is a
+   separate acceptance gate.
 
 The MCP adapter owns no duplicate ledger, auth service or deployment story. The shared
 schemas and pinned SDK dependencies are in current main.
@@ -299,7 +519,6 @@ The adapter tests alone do not prove actual-Cal selection/confirmation, remote n
 reachability, durable retry crash boundaries or continuation dispatch. The separate compiled
 production matrix covers the latter service behaviors for its stated cases. Actual-client and
 deployment acceptance remain open.
-
 
 ## Historical A-branch verification (3 October 2026)
 

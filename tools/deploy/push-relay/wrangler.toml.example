@@ -1,6 +1,6 @@
-# The push relay Worker (#475). push-relay-deploy.yml deploys it from this file. To deploy by
-# hand, copy it to wrangler.toml (not committed), add a route if you want one, and run
-# `npx wrangler deploy` from this directory; then set the secrets (README.md).
+# The push relay Worker (#475). The maintainers' deployment builds the same settings itself
+# (README.md). To deploy by hand, copy this to wrangler.toml (not committed), add a route if you
+# want one, and run `npx wrangler deploy` from this directory; then set the secrets.
 name = "orrery-push-relay"
 main = "worker.js"
 compatibility_date = "2026-11-01"

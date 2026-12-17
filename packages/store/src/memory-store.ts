@@ -1,5 +1,5 @@
 /**
- * The memory journal (#1394, incubating flag `project-memory`; ADR 0012): the append-only log of
+ * The memory journal (#1394, experimental flag `project-memory`; ADR 0012): the append-only log of
  * every change to project memory, one log per journal id (a workspace identity, or later the
  * daemon owner's user-memory home).
  *

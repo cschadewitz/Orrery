@@ -33,25 +33,54 @@ export interface TailnetIngressRequest {
   serveCommand: string;
   /** Set when the tailnet has no HTTPS certificate domain, so serve cannot terminate TLS yet. */
   httpsWarning?: string | undefined;
+  /** The tailnet HTTPS name (`CertDomains`) serve answers on, when the tailnet lists one. */
+  certDomain?: string | undefined;
+}
+
+const HTTPS_WARNING =
+  "this tailnet lists no HTTPS certificate domain yet; turn on MagicDNS and HTTPS certificates for the tailnet before running the serve command";
+
+/**
+ * The tailnet HTTPS name `tailscale status --json` lists first in `CertDomains`, which it does
+ * only when MagicDNS and HTTPS certificates are on for the tailnet; `undefined` when it lists none
+ * or does not answer. Its absence is a warning, not a refusal, for the ingress alone: the owner may
+ * turn HTTPS on after the daemon starts, and serve itself refuses until then.
+ */
+async function certDomain(cli: string, options: ReadTailnetOptions): Promise<string | undefined> {
+  try {
+    const run = await (options.run ?? execRunner)(cli, ["status", "--json"]);
+    if (run.kind !== "exited" || run.code !== 0) return undefined;
+    const status = JSON.parse(run.stdout) as { CertDomains?: unknown };
+    if (!Array.isArray(status.CertDomains)) return undefined;
+    const name = status.CertDomains.find((d): d is string => typeof d === "string" && d !== "");
+    // A DNS name and nothing else: it becomes the dashboard's ingress origin.
+    return name && /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/.test(name) ? name.toLowerCase() : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
- * Whether `tailscale status --json` lists a certificate domain (`CertDomains`), which it does
- * only when MagicDNS and HTTPS certificates are on for the tailnet. A warning, not a refusal:
- * the owner may turn HTTPS on after the daemon starts, and serve itself refuses until then.
+ * A warning when `tailscale serve status --json` shows Funnel turned on for `<name>:443`, the
+ * port the serve command uses; otherwise `undefined`, also when serve does not answer. Advice
+ * only: the ingress refuses every Funnel request whatever serve's configuration says.
  */
-async function httpsWarning(cli: string, options: ReadTailnetOptions): Promise<string | undefined> {
-  const warning =
-    "this tailnet lists no HTTPS certificate domain yet; turn on MagicDNS and HTTPS certificates for the tailnet before running the serve command";
+export async function funnelWarning(name: string, options: ReadTailnetOptions = {}): Promise<string | undefined> {
+  const cli = options.cliPath ?? TAILSCALE_CLI[options.platform ?? process.platform] ?? "tailscale";
   try {
-    const run = await (options.run ?? execRunner)(cli, ["status", "--json"]);
-    if (run.kind !== "exited" || run.code !== 0) return warning;
-    const status = JSON.parse(run.stdout) as { CertDomains?: unknown };
-    return Array.isArray(status.CertDomains) && status.CertDomains.some((d) => typeof d === "string" && d !== "")
-      ? undefined
-      : warning;
+    const run = await (options.run ?? execRunner)(cli, ["serve", "status", "--json"]);
+    if (run.kind !== "exited" || run.code !== 0) return undefined;
+    const status = JSON.parse(run.stdout) as { AllowFunnel?: unknown };
+    const allow = status.AllowFunnel;
+    if (!allow || typeof allow !== "object") return undefined;
+    const on = Object.entries(allow as Record<string, unknown>).some(
+      ([key, value]) => value === true && key.toLowerCase() === `${name}:443`,
+    );
+    return on
+      ? `tailscale serve shows Funnel on for ${name}:443, which puts that port on the public internet; the daemon refuses every Funnel request, but turn it off with 'tailscale funnel 443 off'`
+      : undefined;
   } catch {
-    return warning;
+    return undefined;
   }
 }
 
@@ -86,11 +115,11 @@ export async function tailnetIngressRequest(
   if (!check.ok) throw new OrreryError("CONFIG_INVALID", `tailnet ingress stays disabled: ${check.detail}`);
   const cli = options.cliPath ?? TAILSCALE_CLI[options.platform ?? process.platform] ?? "tailscale";
   const serveCommand = ["sudo", cli, ...tailscaleServeArgs(socketPath, appCapability)].map(quote).join(" ");
-  const warning = await httpsWarning(cli, options);
+  const name = await certDomain(cli, options);
   return {
     socketPath,
     ...(appCapability ? { appCapability } : {}),
     serveCommand,
-    ...(warning ? { httpsWarning: warning } : {}),
+    ...(name ? { certDomain: name } : { httpsWarning: HTTPS_WARNING }),
   };
 }

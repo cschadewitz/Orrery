@@ -5,7 +5,7 @@
     "weight": "400",
     "source": "DejaVuSans.ttf",
     "sourceSha256": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
-    "sha256": "8fb02b59a766a6cb2f32e02286597ecc49f8c29601b32c6dd67026bdd1fd34ec",
+    "sha256": "412b52d0dd833d0fa9d38a61eed6a1c701cf7653bad2f09c842f9106fbb81b58",
     "fontFamily": "DejaVu Sans"
   },
   {
@@ -14,7 +14,7 @@
     "weight": "500 700",
     "source": "DejaVuSans-Bold.ttf",
     "sourceSha256": "a4c5bc453ca281d90ea079e596da7ae0dfeb5777497c29ec254e76d97ff6f890",
-    "sha256": "953dacd45fc774b31929725272ba6542d8e6a0eab0e8e79b43fa8338e192b899",
+    "sha256": "ed7cb3ebb3f88b9e9795cb8fe5f8c144285f65c8eecd0bcda6b04a2c873981c5",
     "fontFamily": "DejaVu Sans"
   },
   {
@@ -23,7 +23,7 @@
     "weight": "400",
     "source": "DejaVuSansMono.ttf",
     "sourceSha256": "54bf827eb99404e8f430c330ad30f063334f637eba0109b6a18d4f566a8e9dd8",
-    "sha256": "05355227861b7c04f654ee31a1d1f8f885d9e861bb6eb1dfe753defe7b979b1c",
+    "sha256": "daf788fb22cbbf110156183e2cf631770d7a43f9bd5902a9b4e49cd10d90feb8",
     "fontFamily": "DejaVu Sans Mono"
   },
   {
@@ -32,7 +32,7 @@
     "weight": "500 700",
     "source": "DejaVuSansMono-Bold.ttf",
     "sourceSha256": "0d3c03d1b667192f91223660a3163325cf83132662fe4d9f7d6e596bf7a995c2",
-    "sha256": "2f8badfca8f83607960692622c706b743b4be4030a9809a2d9b2ed7d504d45a2",
+    "sha256": "7c272625608e4428753519f756ff295218fea62267686b97cd0dcb413e19e917",
     "fontFamily": "DejaVu Sans Mono"
   },
   {
@@ -41,7 +41,7 @@
     "weight": "400",
     "source": "NotoSansSymbols2-Regular.ttf",
     "sourceSha256": "876598db5f1e3bef2bc77c4d94c5b0d5d2c1620be4878a06f18fb5434e331688",
-    "sha256": "225d088d58b6bd6edf9bb67aa9a007e52b748e6e68db0f4229d207a782ed2225",
+    "sha256": "54648d96efabd793e394817e01eff9dc47dc8f8b751b85e37840462c79eb539a",
     "fontFamily": "Noto Sans Symbols2"
   }
 ]

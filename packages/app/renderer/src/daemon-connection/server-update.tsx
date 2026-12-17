@@ -1,7 +1,8 @@
 /**
  * The connected server, in the connection dialog (#879): its version, protocol, ring, host
  * key and workspace, whether it is behind this app, and, for a server the managed updater
- * installed, "Update now".
+ * installed, "Update now". A server that runs in a container (#1866) shows its image and
+ * digest instead, and how a container is updated; the app offers it no update of its own.
  *
  * Everything the person confirms comes from one preview main made (`bridge.read`): the server
  * version, the target version, the host key, the workspace, the daemon's hint and the
@@ -13,10 +14,13 @@
 import { useCallback, useEffect, useId, useRef, useState, type JSX } from "react";
 import type { ConnectionSnapshot } from "../../../src/bridge.js";
 import {
+  CONTAINER_SERVER_UPDATE,
   serverBehind,
+  shortDigest,
   serverUpdateCommand,
   SERVER_RUNNING_VERSION,
   SERVER_UPDATE_VERSION,
+  type ContainerServerView,
   type ServerUpdateBridge,
   type ServerUpdateOutcome,
   type ServerUpdatePreview,
@@ -58,7 +62,11 @@ export function ServerUpdatePanel({
   useEffect(() => {
     void refresh();
   }, [refresh, connection]);
-  if (connection.orreryVersion === undefined || !preview) return null;
+  if (connection.orreryVersion === undefined) return null;
+  // A container is updated by pulling a newer image, never over SSH (#1866).
+  if (connection.containerServer)
+    return <ContainerServerPanel connection={connection} container={connection.containerServer} />;
+  if (!preview) return null;
   const managed = connection.managedServer;
   const { serverVersion, targetVersion, declared, approved } = preview;
   const approve = async () => {
@@ -163,6 +171,37 @@ export function ServerUpdatePanel({
   );
 }
 
+/**
+ * A server that runs in a container (#1866): its version, protocol, image and short digest, and
+ * the one way such a server is updated. No button: the app runs nothing on it.
+ */
+export function ContainerServerPanel({
+  connection,
+  container,
+}: {
+  connection: ConnectionSnapshot;
+  container: ContainerServerView;
+}): JSX.Element {
+  return (
+    <section className="orrery-connection-stack" aria-labelledby="connected-server-title">
+      <h3 id="connected-server-title" className={textClass("label-strong")}>
+        Connected server
+      </h3>
+      <KeyValueList
+        values={{
+          ...(connection.orreryVersion !== undefined ? { version: connection.orreryVersion } : {}),
+          ...(connection.versions ? { protocol: connection.versions.daemon } : {}),
+          image: container.image,
+          ...(container.digest !== undefined ? { digest: shortDigest(container.digest) } : {}),
+        }}
+      />
+      <Text style="caption" as="p">
+        {CONTAINER_SERVER_UPDATE}
+      </Text>
+    </section>
+  );
+}
+
 /** One path on the server, typed by the person. */
 function PathInput({
   label,
@@ -220,13 +259,19 @@ export function describe(outcome: ServerUpdateOutcome): string {
   }
 }
 
-/** The panel, fed from the bridge's live connection snapshot. */
-export function ConnectedServer({ bridge }: { bridge: ServerUpdateBridge }): JSX.Element | null {
+/**
+ * The panel, fed from the bridge's live connection snapshot. With no update bridge (a
+ * connection that is not an SSH profile) only a container's panel is shown, since nothing else
+ * about such a server is the dialog's to say.
+ */
+export function ConnectedServer({ bridge }: { bridge?: ServerUpdateBridge | undefined }): JSX.Element | null {
   const [connection, setConnection] = useState<ConnectionSnapshot>(() => window.orrery.connection.read());
   useEffect(() => {
     const off = window.orrery.connection.subscribe(setConnection);
     setConnection(window.orrery.connection.read());
     return off;
   }, []);
-  return <ServerUpdatePanel bridge={bridge} connection={connection} />;
+  if (bridge) return <ServerUpdatePanel bridge={bridge} connection={connection} />;
+  if (!connection.containerServer || connection.orreryVersion === undefined) return null;
+  return <ContainerServerPanel connection={connection} container={connection.containerServer} />;
 }

@@ -20,7 +20,7 @@ import type { WorkflowDraftBridge } from "./workflow-draft-bridge.js";
 import type { DiagnosticsBridge } from "./diagnostics-contract.js";
 import type { FirstRunBridge } from "./first-run-contract.js";
 import type { AgentSignInView, DaemonConnectionBridge } from "./daemon-connection.js";
-import type { ManagedServerView, ServerUpdateBridge } from "./server-update.js";
+import type { ContainerServerView, ManagedServerView, ServerUpdateBridge } from "./server-update.js";
 import type { UpdateAction, UpdateSnapshot } from "./update-contract.js";
 import type { MacUpdateCommand, MacUpdateView } from "./mac-update-contract.js";
 import type { LinuxRestartState, LinuxUpdateAction, LinuxUpdateNotice } from "./linux-update-contract.js";
@@ -185,6 +185,37 @@ export type ProtectedStorageStage = "before-send" | "after-send" | "unconfirmed"
  */
 type Params<T> = Partial<T>;
 
+/** A feedback-trigger act with the connection it was shown under (#1852): the `binding` its `triggers.list` read answered with. */
+export type TriggersBound<P> = P & { binding: string };
+/** `triggers.list` as the bridge answers it: with the binding the read was made under. */
+export type TriggersListBoundResult = import("@orrery/protocol").TriggersListResult & { binding: string };
+/** A hooks act with the connection it was shown under (#1946): the `binding` its `hooks.list` read answered with. */
+export type HooksBound<P> = P & { binding: string };
+/** `hooks.list` as the bridge answers it: with the binding the read was made under. */
+export type HooksListBoundResult = import("@orrery/protocol").HooksListResult & { binding: string };
+
+/**
+ * An agent-designed view's read as the bridge answers it (#1970): with the `binding` it was read
+ * under, the opaque connection (target, grant and daemon identity) of the moment
+ * (`main/ui-binding.ts`). Compared for equality, never parsed.
+ */
+export type UiBound<R> = R & { binding: string };
+/**
+ * A person's act on one of their views with the connection it was shown under (#1971): the
+ * `binding` of the read its row, or its confirmation, was drawn from. The main process refuses
+ * the act (`CONNECTION_STALE`) unless that is still the current connection's.
+ */
+export type UiAct<P> = P & { binding: string };
+
+/**
+ * An agent-designed view's read as the renderer sends it (#1970): with `expected`, the binding
+ * of the connection the view that asks is drawn for (`ui-connection-binding.ts`). The main
+ * process refuses the read before any daemon is asked unless that is the connection of the
+ * moment, so a read started while a switch is still on its way to the window is never answered
+ * by the next daemon or under the next grant. Not sent to the daemon.
+ */
+export type UiRead<P> = P & { expected: string };
+
 /**
  * What the main process knows about the daemon connection, as one object. The state
  * machine behind it is `src/main/connection-state.ts`; this is only its wire shape, and it
@@ -242,6 +273,12 @@ export interface ConnectionSnapshot {
    * offer to update it over the profile's SSH connection. Absent for any other daemon.
    */
   managedServer?: ManagedServerView;
+  /**
+   * The connected server runs in a container (#1866): the image and its digest. The app shows
+   * them and offers no update, since a container is updated by pulling a newer image. Absent
+   * for any other daemon, and never present together with `managedServer`.
+   */
+  containerServer?: ContainerServerView;
 }
 
 /** How the app arrived at the store it is showing. */
@@ -275,14 +312,57 @@ export interface WorkspaceSnapshot {
  * table, even though it never enters the count — `waiting` is the count, sent separately
  * for exactly that reason.
  */
+/**
+ * The connection a coordinator action was read on (#1886): the target epoch, the app's grant on
+ * that daemon (#882) and the daemon's verified identity when it has one. Every card keeps it, and
+ * a decision sends it back; see `main/coordinator-actions-binding.ts`.
+ */
+export interface CoordinatorActionsBinding {
+  epoch: number;
+  grant: number;
+  workspaceId?: string;
+  instanceId?: string;
+}
+
+/** `coordinator.actions.list`'s answer over the bridge: the daemon's, and the binding it was read under. */
+export type CoordinatorActionsListAnswer = import("@orrery/protocol").CoordinatorActionsListResult & {
+  binding: CoordinatorActionsBinding;
+};
+
+/**
+ * `coordinator.actions.list`'s params over the bridge: the daemon's, and the binding of the view
+ * that asks. The main process refuses the read, before it picks a daemon, unless that is exactly
+ * the connection of the moment.
+ */
+export type BoundCoordinatorActionsListParams = Partial<import("@orrery/protocol").CoordinatorActionsListParams> & {
+  expected: CoordinatorActionsBinding;
+};
+
+/**
+ * A Settings › Dashboard call (#2018) with the connection its row was drawn for: the same shape
+ * as a coordinator card's binding. Refused before any daemon is chosen unless it is current.
+ */
+export type DashboardBound<P> = P & { expected: CoordinatorActionsBinding };
+
+/** A decision over the bridge: the daemon's params, and the binding of the card it was made on. */
+export type BoundCoordinatorActionsDecideParams = import("@orrery/protocol").CoordinatorActionsDecideParams & {
+  binding: CoordinatorActionsBinding;
+};
+
 export interface AlertItem {
   /** The input's id, or the run's for a failure: what a repeat of the same alert is keyed by. */
   id: string;
-  tier: "permission" | "gate" | "failure";
+  tier: "permission" | "gate" | "failure" | "action" | "notice";
   /** What the notification says, in one line. Already sentence case. */
   title: string;
   body: string;
-  runId: string;
+  /** The run it is about; absent for a coordinator action that names none. */
+  runId?: string;
+  /**
+   * A coordinator action waiting for a decision (#1886), or a notification the coordinator sent
+   * with `notify_user` (#1895, a `notice`, which names no action): the thread it is in.
+   */
+  coordinator?: { threadId: string; actionId?: string };
   /** Set for the two waiting tiers; a failure is the run itself. */
   inputId?: string;
   /** ISO 8601: when the ask was made. The gate delay is measured from it, not from arrival. */
@@ -478,7 +558,7 @@ export interface OrreryBridge {
     controlSession?: (params: RunsControlSessionParams) => Promise<BridgeResult<RunsControlSessionResult>>;
   };
   /**
-   * Project memory's review (#1403, incubating flag `project-memory`): present in an app that
+   * Project memory's review (#1403, experimental flag `project-memory`): present in an app that
    * knows the methods, and offered only while `hello.methods` lists each.
    */
   memory?: {
@@ -501,6 +581,207 @@ export interface OrreryBridge {
     declinePin: (
       params: import("@orrery/protocol").MemoryDeclinePinParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
+  };
+  /**
+   * Peer collaboration's reads (#377, incubating flag `peer-collaboration`): present in an app
+   * that knows the methods, and offered only while `hello.methods` lists each.
+   */
+  peers?: {
+    participants: (
+      params: import("@orrery/protocol").PeersParticipantsListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersParticipantsListResult>>;
+    messages: (
+      params: import("@orrery/protocol").PeersMessagesListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesListResult>>;
+    message: (
+      params: import("@orrery/protocol").PeersMessagesGetParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesGetResult>>;
+    /** `peers.messages.cancel` (2.101): an operator's cancel, offered only while `hello.methods` lists it. */
+    cancel: (
+      params: import("@orrery/protocol").PeersMessagesCancelParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesCancelResult>>;
+  };
+  /**
+   * The coordinator's threads on the focused daemon (#1883, incubating flag `coordinator`):
+   * present in an app that knows the methods, and offered only while `hello.methods` lists each.
+   * Agent text in a thread is data: the renderer draws it inert.
+   */
+  coordinator?: {
+    list: (
+      params?: Partial<import("@orrery/protocol").CoordinatorThreadsListParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadsListResult>>;
+    /** One bounded page; `limit` defaults to the daemon's. Read on with `cursor: nextCursor`. */
+    get: (
+      params: Omit<import("@orrery/protocol").CoordinatorThreadsGetParams, "limit"> & { limit?: number },
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>>;
+    open: (
+      params?: import("@orrery/protocol").CoordinatorThreadsOpenParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>>;
+    close: (
+      params: import("@orrery/protocol").CoordinatorThreadsCloseParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>>;
+    send: (
+      params: import("@orrery/protocol").CoordinatorSendParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorSendResult>>;
+    cancelTurn: (
+      params: import("@orrery/protocol").CoordinatorCancelTurnParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
+    /**
+     * `coordinator.watches.cancel` (#1895, protocol 2.91): the owner ends one of their thread's
+     * watches. Offered only while `hello.methods` lists it; absent from an app that predates it.
+     */
+    watchesCancel?: (
+      params: import("@orrery/protocol").CoordinatorWatchesCancelParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorWatchesCancelResult>>;
+    /**
+     * The caller's actions with their exact arguments (#1886, protocol 2.85), and the connection
+     * they were read on. A read names the binding of the view that asks (`expected`), and is
+     * refused unless that is the connection of the moment. Arguments are the agent's data: the
+     * renderer draws them inert, as text.
+     */
+    actionsList: (
+      params?: Partial<BoundCoordinatorActionsListParams>,
+    ) => Promise<BridgeResult<CoordinatorActionsListAnswer>>;
+    /**
+     * Approve (naming the digest the card showed) or deny one action, on the connection the card
+     * was read on: the main process refuses it, before choosing a daemon, if that moved.
+     */
+    actionsDecide: (
+      params: BoundCoordinatorActionsDecideParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorActionsDecideResult>>;
+    /**
+     * `coordinator.daemons.list` (#1898, protocol 2.89; shown by #1901): the daemons this caller's
+     * coordinator can reach, each as the focused daemon checked it. Offered only while
+     * `hello.methods` lists it; absent from an app that predates it.
+     */
+    daemons?: () => Promise<BridgeResult<import("@orrery/protocol").CoordinatorDaemonsListResult>>;
+  };
+  /**
+   * Feedback triggers (#1852, incubating flag `feedback-triggers`): the reads and pause/resume,
+   * offered only while `hello.methods` lists each.
+   */
+  triggers?: {
+    /**
+     * One page of bindings; `params.cursor` is the page before's `nextCursor`. With `binding`: the
+     * opaque connection (target, grant and daemon identity) the page was read under. Keep it with
+     * what is shown; `setEnabled` sends it back, and the main process refuses the act
+     * (`CONNECTION_STALE`) unless it is still the current connection's.
+     */
+    list: (params?: import("@orrery/protocol").TriggersListParams) => Promise<BridgeResult<TriggersListBoundResult>>;
+    /**
+     * One binding's detail, with the `binding` of the list read it is shown beside: refused
+     * (`CONNECTION_STALE`) before dispatch, and again on the reply, unless that is still the current
+     * connection's, so a detail from another daemon or grant is never combined with the list.
+     */
+    get: (
+      params: TriggersBound<import("@orrery/protocol").TriggersGetParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").TriggersGetResult>>;
+    /** Pause, resume or pause-and-cancel, with the `binding` of the read the row came from. */
+    setEnabled: (
+      params: TriggersBound<import("@orrery/protocol").TriggersSetEnabledParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").TriggersSetEnabledResult>>;
+  };
+  /**
+   * Agent-designed views (#1970, incubating flag `agent-ui`): present in an app that knows the
+   * methods, and offered only while `hello.methods` lists each. A view's data is answered by
+   * the focused daemon for the person looking; the app sends a stored revision's id and never a
+   * query of its own.
+   */
+  ui?: {
+    data: {
+      /**
+       * With `binding`: the opaque connection (target, grant and daemon identity) the answer was
+       * read under. The main process refuses an answer read across a switch of daemon or a new
+       * grant (`CONNECTION_STALE`) rather than hand it to a window now on another, and refuses
+       * a read whose `expected` binding is not the connection of the moment before it asks any
+       * daemon. Draw an answer only when its `binding` is the `expected` it was asked under.
+       */
+      query: (
+        params: UiRead<import("@orrery/protocol").UiDataQueryParams>,
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiDataQueryResult>>>;
+    };
+    /**
+     * The person's own views (#1971). The reads, and the five choices that are theirs alone:
+     * which revision they see, pinned or not, the name, and deleting. There is no `save` here:
+     * the app does not write a spec.
+     *
+     * Each read names the binding of the connection its screen is drawn for (`expected`) and is
+     * refused before any daemon is asked unless that is the connection of the moment; it answers
+     * with the `binding` it was read under, which is shown only when it is the one expected.
+     * Keep it with what is shown: each
+     * choice sends back the binding of the read its control was drawn from, and the main process
+     * refuses the choice (`CONNECTION_STALE`) unless it is still the current connection's, so a
+     * choice made on one daemon or under one grant never lands on another.
+     */
+    views: {
+      list: (
+        params: UiRead<import("@orrery/protocol").UiViewsListParams>,
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiViewsListResult>>>;
+      get: (
+        params: UiRead<import("@orrery/protocol").UiViewsGetParams>,
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiViewsGetResult>>>;
+      activate: (
+        params: UiAct<import("@orrery/protocol").UiViewsActivateParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      pin: (
+        params: UiAct<import("@orrery/protocol").UiViewsPinParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      unpin: (
+        params: UiAct<import("@orrery/protocol").UiViewsPinParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      rename: (
+        params: UiAct<import("@orrery/protocol").UiViewsRenameParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewResult>>;
+      delete: (
+        params: UiAct<import("@orrery/protocol").UiViewsDeleteParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiViewsDeleteResult>>;
+    };
+    /**
+     * The person's own comments on one of their views (#1972, protocol 2.143). `list` reads
+     * them; `add` and `resolve` are the person's own acts and are offered only while
+     * `hello.methods` lists each. The author is whoever the daemon authenticated: no params say
+     * who wrote a comment, and there is no call that reopens one.
+     *
+     * `list` names the binding of the connection its panel is drawn for (`expected`), is refused
+     * before any daemon is asked unless that is the connection of the moment, and answers with
+     * the `binding` it was read under. `add` sends the binding its draft was
+     * begun under and `resolve` the binding of the read that showed the comment; the main
+     * process refuses either (`CONNECTION_STALE`) unless it is still the current connection's.
+     */
+    feedback: {
+      list: (
+        params: UiRead<import("@orrery/protocol").UiFeedbackListParams>,
+      ) => Promise<BridgeResult<UiBound<import("@orrery/protocol").UiFeedbackListResult>>>;
+      add: (
+        params: UiAct<import("@orrery/protocol").UiFeedbackAddParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>;
+      resolve: (
+        params: UiAct<import("@orrery/protocol").UiFeedbackResolveParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>;
+    };
+  };
+  /**
+   * Hooks (#1946, experimental flag `hooks`, protocol 2.130-2.134): present in an app that knows
+   * the methods, and each offered only while `hello.methods` lists it. A daemon with the flag
+   * off lists none, and the app then shows nothing of hooks.
+   */
+  hooks?: {
+    /**
+     * With `binding`: the opaque connection (target, grant and daemon identity) the list was read
+     * under. Keep it with what is shown; each act below sends it back, and the main process refuses
+     * the act (`CONNECTION_STALE`) unless it is still the current connection's.
+     */
+    list: (params?: import("@orrery/protocol").HooksListParams) => Promise<BridgeResult<HooksListBoundResult>>;
+    /** Without `reviewed`, trusts nothing and answers the review; with it, trusts exactly that. */
+    trust: (
+      params: HooksBound<import("@orrery/protocol").HooksTrustParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksTrustResult>>;
+    revoke: (
+      params: HooksBound<import("@orrery/protocol").HooksRevokeParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksRevokeResult>>;
+    retryDelivery: (
+      params: HooksBound<import("@orrery/protocol").HooksDeliveriesRetryParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksDeliveriesRetryResult>>;
   };
   inputs: {
     revise?: (
@@ -719,6 +1000,33 @@ export interface OrreryBridge {
     pairConfirm: (params: DevicesPairConfirmParams) => Promise<BridgeResult<DevicesPairConfirmResult>>;
     rename: (params: DevicesRenameParams) => Promise<BridgeResult<DevicesRenameResult>>;
     revoke: (params: DevicesRevokeParams) => Promise<BridgeResult<DevicesRevokeResult>>;
+  };
+  /**
+   * The daemon dashboard's owner methods (#2017, #2018; incubating flag `daemon-dashboard`):
+   * present in an app that knows them, and offered by Settings › Dashboard only while
+   * `hello.methods` lists each. The daemon decides who may: `status`, `sessions` and `pending`
+   * need `config.read`, `revoke` and `deny` `config.write`, and `approve` `permissions.grant` and
+   * `config.write`. No answer carries a token. Each call carries `expected`, the connection the
+   * row was drawn for, and is refused (`CONNECTION_STALE`) before any daemon is chosen unless that
+   * is the connection of the moment; see `main/dashboard-binding.ts`.
+   */
+  dashboard?: {
+    status: (params: DashboardBound<object>) => Promise<BridgeResult<import("@orrery/protocol").DashboardStatusResult>>;
+    sessions: (
+      params: DashboardBound<object>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSessionsListResult>>;
+    revokeSession: (
+      params: DashboardBound<import("@orrery/protocol").DashboardSessionsRevokeParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSessionsRevokeResult>>;
+    pending: (
+      params: DashboardBound<object>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInPendingResult>>;
+    approve: (
+      params: DashboardBound<import("@orrery/protocol").DashboardSignInApproveParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInApproveResult>>;
+    deny: (
+      params: DashboardBound<import("@orrery/protocol").DashboardSignInDenyParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").DashboardSignInDenyResult>>;
   };
   /** Optional until the integration owner registers the typed template IPC dispatcher. */
   templates?: TemplateBridge;

@@ -90,3 +90,20 @@
 .preview__narrow--bar {
   width: var(--panel-width);
 }
+
+/* The view primitives (#1969): one column per density, each a surface of its own so
+   `data-density` rebinds `--row-h` for it, and the frame in a pane of a fixed height so its
+   body is the thing that scrolls, as it is on a surface. */
+.preview__stack--fill {
+  align-items: stretch;
+}
+.preview__density {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.preview__view {
+  display: flex;
+  height: var(--pane-max-side);
+}

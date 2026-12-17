@@ -1,0 +1,24 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "Where to look",
+  "data": {},
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "n1",
+        "kind": "note",
+        "text": "See https://example.com/runbook for the steps.\nA URL in a note is text: it is never a link."
+      },
+      {
+        "id": "n2",
+        "kind": "note",
+        "text": "run_01JABCDEFGHJKMNPQRSTVWXYZ0 looks like an id here, and is prose."
+      }
+    ]
+  }
+}

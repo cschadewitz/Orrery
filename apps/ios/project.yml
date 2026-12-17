@@ -3,8 +3,10 @@
 # a project file never conflicts. Generate it with `xcodegen generate` in this directory.
 #
 # Signing is off here: the simulator needs none, and ios-app.yml builds with
-# CODE_SIGNING_ALLOWED=NO as well. The TestFlight workflow (plan item 12) supplies the team and
-# turns cloud-managed signing on for its archive only.
+# CODE_SIGNING_ALLOWED=NO as well. ios-testflight.yml (#477) supplies the team and turns
+# cloud-managed signing on for its archive only, on the xcodebuild command line. It also passes
+# MARKETING_VERSION from apps/ios/VERSION and CURRENT_PROJECT_VERSION from the run number; the
+# values below are what every other build gets.
 #
 # Push (#475): App/OrreryCompanion.entitlements grants `aps-environment` `development`. A
 # distribution profile (TestFlight, App Store) re-signs it as `production`; the app reads which one
@@ -71,6 +73,12 @@ targets:
         PRODUCT_MODULE_NAME: OrreryCompanion
         PRODUCT_BUNDLE_IDENTIFIER: com.schadewitz.orrery.companion
         INFOPLIST_FILE: App/Info.plist
+        # App Store Connect refuses an upload with no icon. One 1024 px image, drawn from
+        # packages/design/brand/orrery-icon-dark.svg without the rounded plate.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Read only when a build is signed. It says `aps-environment` development, which is what
+        # a development profile allows; the App Store Connect export re-signs with production.
+        CODE_SIGN_ENTITLEMENTS: App/OrreryCompanion.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: "NO"
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
