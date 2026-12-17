@@ -26,6 +26,7 @@ function scripted(
     signIn: async () => ({ ok: false, kind: "refused", code: "AUTH_INVALID" }),
     signOut: async () => {
       signedIn = false;
+      return { ok: true, value: undefined };
     },
     askOwner: async () => {
       counts.asks++;

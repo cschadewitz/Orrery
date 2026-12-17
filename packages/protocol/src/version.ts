@@ -1070,6 +1070,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * numbered between. An addition.
  */
 /**
+ * 2.161 (#2260) adds an optional `includeModels` on `agents.ping` and an optional `models` on its
+ * result: the ids and names the agent's session offers in its `category: "model"` select, read
+ * from the same handshake before it closes. Sent only when `includeModels` is `true` and the
+ * handshake completed, and empty when the agent offers none. Optional fields on non-strict
+ * objects: a 2.160 daemon strips the param and answers without `models`, which a client reads as
+ * "this daemon cannot list models", never as none offered; a 2.160 client never asks and strips
+ * the field. No method or capability is added.
+ */
+/**
  * 2.162 (#1888, the coordinator workstream #1875; incubating flag `coordinator`) adds `guidance` to
  * the `agent.session.controlled` run-log event: `held` on a steer whose words the step's live
  * delivery keeps for its next prompt (a route with no native steer, such as ACP), then one later

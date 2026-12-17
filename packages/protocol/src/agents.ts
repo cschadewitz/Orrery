@@ -327,8 +327,21 @@ export const AgentsPingParamsSchema = z.object({
    * directory on a local host - a handshake does no work, so the directory only has to exist.
    */
   cwd: z.string().min(1).optional(),
+  /**
+   * Also answer with the models the agent's session offers (#2260, protocol 2.161). Only an
+   * explicit `true` asks: the handshake is the same one, read before it closes. A daemon before
+   * 2.161 strips the key and answers without `models`.
+   */
+  includeModels: z.boolean().optional(),
 });
 export type AgentsPingParams = z.infer<typeof AgentsPingParamsSchema>;
+
+/** One model an agent's session offers: the id a config's `models[].id` takes, and its name. */
+export const AgentModelViewSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+});
+export type AgentModelView = z.infer<typeof AgentModelViewSchema>;
 
 export const AgentsPingResultSchema = z.object({
   /** The agent as it now reads - the same shape `agents.list` returns, post-handshake. */
@@ -339,6 +352,14 @@ export const AgentsPingResultSchema = z.object({
   roundTripMs: z.number().int().nonnegative().optional(),
   /** Why it failed, when it did. The same error is on `agent.lastError`. */
   error: ViewErrorSchema.optional(),
+  /**
+   * The models the session's `category: "model"` select offered, groups flattened, in the
+   * agent's order (#2260, protocol 2.161). Present only when `includeModels` was `true` and the
+   * handshake completed: empty when the agent offers no model option or an empty one. Absent
+   * otherwise, on a failed ping, and from a daemon before 2.161, so absence never means "none".
+   * Ids and names only: no other session option and no current value is sent.
+   */
+  models: z.array(AgentModelViewSchema).optional(),
   asOf: z.string(),
 });
 export type AgentsPingResult = z.infer<typeof AgentsPingResultSchema>;

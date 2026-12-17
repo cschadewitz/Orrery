@@ -69,7 +69,7 @@ const MAX_BACKOFF_MS = 10_000;
 
 export type Link = "live" | "reconnecting" | "disconnected";
 /** Why the sign-in screen is showing, when it is not the first visit. */
-export type Notice = "signed-out" | "ended" | "restarted";
+export type Notice = "signing-out" | "signed-out" | "sign-out-unconfirmed" | "ended" | "restarted";
 /** `ask-ended`: the owner denied the request, or it expired or was voided (#2018). */
 export type SignInError = "refused" | "offline" | "rate-limited" | "ask-ended";
 /** A request waiting for the owner's approval (#2018): the code the page shows, and its end. */
@@ -409,10 +409,14 @@ export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[]
     setState({ phase: "signed-out", busy: false });
   }, []);
 
+  // The protected view goes at once, but "You signed out" waits for the daemon to confirm it:
+  // a refused or unanswered request leaves the session possibly live there, and the page says so.
   const signOut = useCallback(async () => {
-    generation.current++;
-    setState({ phase: "signed-out", notice: "signed-out", busy: false });
-    await client.signOut();
+    const mine = ++generation.current;
+    setState({ phase: "signed-out", notice: "signing-out", busy: false });
+    const answer = await client.signOut();
+    if (generation.current !== mine) return;
+    setState({ phase: "signed-out", notice: answer.ok ? "signed-out" : "sign-out-unconfirmed", busy: false });
   }, [client]);
 
   // The reads the screen names changed: drop the ones no longer shown, read the new ones now.
