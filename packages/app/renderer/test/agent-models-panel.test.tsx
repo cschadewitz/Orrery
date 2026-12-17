@@ -132,6 +132,34 @@ describe("AgentModelsPanel", () => {
     expect(sets()).toHaveLength(0);
   });
 
+  it("shows refresh feedback without adding a second live region", async () => {
+    renderPanel();
+    await screen.findByRole("checkbox", { name: /my-manual-model/ });
+    fake.script({ "agents.ping": answer({ models: [] }) });
+    fireEvent.click(refresh());
+    await screen.findByText("The agent offered no models. You can still enter a model ID.");
+    const panel = screen.getByRole("region", { name: "Models for claude" });
+    expect(panel.querySelector('[role="status"], [aria-live]')).toBeNull();
+  });
+
+  it("returns focus to Model ID if an unchecked manual model disappears", async () => {
+    renderPanel();
+    const saved = (await screen.findByRole("checkbox", { name: /my-manual-model/ })) as HTMLInputElement;
+    const input = screen.getByRole("textbox", { name: "Model ID" });
+    fireEvent.change(input, { target: { value: "local-example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add model" }));
+    const manual = screen.getByRole("checkbox", { name: "local-example" });
+    manual.focus();
+    fireEvent.click(manual);
+    expect(screen.queryByRole("checkbox", { name: "local-example" })).toBeNull();
+    expect(document.activeElement).toBe(input);
+    saved.focus();
+    fireEvent.click(saved);
+    expect(saved.checked).toBe(false);
+    expect(document.activeElement).toBe(saved);
+    expect(sets()).toHaveLength(0);
+  });
+
   it("asks for models only on request, scoped to this agent, and lists names and IDs", async () => {
     renderPanel();
     await screen.findByRole("checkbox", { name: /my-manual-model/ });

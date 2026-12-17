@@ -1,5 +1,5 @@
 /** Explicit model discovery for one configured agent (#2260). Refresh never edits Settings. */
-import { useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 import type { AgentModelView } from "@orrery/protocol";
 import { useConfigurationStudio } from "../config/configuration-studio-context.js";
 import type { EditIntent } from "../config/structured-form/contracts.js";
@@ -29,6 +29,7 @@ export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClos
   const [draft, setDraft] = useState<{ base: string; selection: Selection }>();
   const [offers, setOffers] = useState<AgentModelView[]>([]);
   const [manual, setManual] = useState("");
+  const manualInput = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const current = draft?.selection ?? saved ?? { models: [], defaultModel: "" };
@@ -130,7 +131,7 @@ export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClos
       </div>
       <Text style="caption">Refresh starts a session without sending a prompt. Only enabled models are saved.</Text>
       {message && (
-        <Text style="caption" as="p" role="status">
+        <Text style="caption" as="p">
           {message}
         </Text>
       )}
@@ -145,7 +146,14 @@ export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClos
                 <input
                   type="checkbox"
                   checked={current.models.some((x) => x.id === m.id)}
-                  onChange={(e) => toggle(saved.models.find((x) => x.id === m.id) ?? m, e.target.checked)}
+                  onChange={(e) => {
+                    const savedModel = saved.models.find((x) => x.id === m.id);
+                    const checkbox = e.currentTarget;
+                    const disappears = !checkbox.checked && !savedModel && !offers.some((offer) => offer.id === m.id);
+                    // Only move focus when the focused checkbox is about to disappear.
+                    if (disappears && document.activeElement === checkbox) manualInput.current?.focus();
+                    toggle(savedModel ?? m, checkbox.checked);
+                  }}
                 />
                 <Text style="caption">{m.name === m.id ? m.id : `${m.name} (${m.id})`}</Text>
               </label>
@@ -153,6 +161,7 @@ export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClos
             <div className="orrery-connect__row">
               <input
                 className="orrery-input orrery-text-mono-body"
+                ref={manualInput}
                 aria-label="Model ID"
                 placeholder="Model ID"
                 value={manual}
