@@ -29,13 +29,15 @@ import { hookListSchema, type HookScope } from "./scope.js";
 export const HOOKS_FLAG = "hooks";
 
 /**
- * Whether this process runs hooks: the owner opted in (`experimental: { hooks: true }` in the
- * configuration it started with) or `ORRERY_EXPERIMENTAL` names `hooks`. `optIns`, when given, are
- * a configuration's own opt-ins, which also count: a file is checked with the opt-in it carries,
- * before any process has started with it (a change to `experimental:` waits for a restart).
+ * Whether hooks are on. Without `optIns`: in this process, which the owner opted into
+ * (`experimental: { hooks: true }` in the configuration it started with) or `ORRERY_EXPERIMENTAL`
+ * names. With `optIns`, a configuration's own opt-ins: whether a process started with that file
+ * would run hooks, which is its opt-ins and the environment only, never the opt-in of the
+ * configuration this process happens to be running. A file is checked that way, so one saved now
+ * is one the next start accepts (a change to `experimental:` waits for a restart).
  */
 export function hooksEnabled(optIns?: Readonly<Record<string, boolean>>): boolean {
-  return featureEnabled(HOOKS_FLAG) || (optIns !== undefined && featureEnabled(HOOKS_FLAG, { optIns }));
+  return optIns === undefined ? featureEnabled(HOOKS_FLAG) : featureEnabled(HOOKS_FLAG, { optIns });
 }
 
 /** How the owner turns hooks on, for a refusal while they are off. */

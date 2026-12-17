@@ -19,8 +19,10 @@ configuration turns them on:
 > a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer
 > counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.
 
-A change to `experimental:` waits for a restart. A configuration file that opts in is checked as
-one with hooks on, so its `hooks:` section is accepted before any daemon has started with it.
+A change to `experimental:` waits for a restart. A configuration file is checked by its own opt-in
+and the environment, as a fresh start would check it, never by the opt-in of the file the daemon
+is running: a file that opts in has its `hooks:` section accepted before any daemon has started
+with it, and Settings refuses to save one that keeps `hooks:` or `version: 3` but drops the opt-in.
 With the flag on, `orrery serve` runs hooks. It starts the bus, gives plugins
 `api.lifecycle`, accepts and validates hook declarations, and wires the dispatcher and every hook
 gate (see [What `orrery serve` wires](#what-orrery-serve-wires-1950)). With the flag off it
