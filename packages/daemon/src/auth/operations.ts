@@ -380,7 +380,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
     audit: "mutation",
   },
 
-  // Project memory (#1397, incubating flag `project-memory`): answered only with the flag on.
+  // Project memory (#1397, experimental flag `project-memory`): answered only with the flag on.
   // The service decides who the caller is from its exact credential and filters what it may
   // see; these grants are workspace-wide and only an unrestricted scope holds them.
   "memory.list": { permission: "memory.read", resource: "none" },

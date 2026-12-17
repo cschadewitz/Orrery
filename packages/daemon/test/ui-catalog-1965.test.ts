@@ -316,9 +316,14 @@ describe("the ui.read grant", () => {
     }
     expect(designer.uiPermissions).toEqual(["ui.read"]);
     // A record that names it only in `permissions` (hand-edited) grants nothing by it.
-    expect(grantedPermissions({ ...owner, permissions: ["runs.read", "ui.read"], uiPermissions: undefined })).toEqual([
-      "runs.read",
-    ]);
+    // (Only the ui grant is asserted: with other flags on, the owner's other grant fields stay.)
+    const handEdited = grantedPermissions({
+      ...owner,
+      permissions: ["runs.read", "ui.read"],
+      uiPermissions: undefined,
+    });
+    expect(handEdited).toContain("runs.read");
+    expect(handEdited).not.toContain("ui.read");
     const viewer = records.find((record) => record.principal === "viewer")!;
     expect(viewer.uiPermissions).toBeUndefined();
     expect(grantedPermissions(viewer)).not.toContain("ui.read");

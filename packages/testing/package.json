@@ -46,6 +46,6 @@
     "orrery-scripted-agent": "./dist/scripted-agent/main.js"
   },
   "devDependencies": {
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   }
 }

@@ -501,6 +501,25 @@ it("shows agent-ui's own warning before a change that opts in is saved, and save
   await screen.findByText(/^Saved and applied\./);
   expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1);
 });
+it("shows project memory's own warning before a change that opts in is saved, and saves only once accepted (#1814)", async () => {
+  const f = setup({ candidate: { experimental: { "project-memory": true } } });
+  await screen.findByRole("group", { name: "Configuration" });
+  fireEvent.change(command(), { target: { value: "new-command" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  await screen.findByText("Review configuration changes");
+  const warning = screen.getByRole("group", { name: "Experimental features this change turns on" });
+  expect(warning.textContent).toContain(`project-memory is experimental. ${featureWarning("project-memory")}`);
+  expect(warning.textContent).toContain("the agent's model provider sees that brief");
+  const save = screen.getByRole("button", { name: "Save and apply" });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(save);
+  expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
+  fireEvent.click(screen.getByRole("checkbox", { name: "I understand, and turn it on at my own risk" }));
+  expect(save.getAttribute("aria-disabled")).not.toBe("true");
+  fireEvent.click(save);
+  await screen.findByText(/^Saved and applied\./);
+  expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1);
+});
 it("binds an accepted warning to the exact review: a new review of the same draft needs a fresh choice", async () => {
   const f = setup({
     candidate: {

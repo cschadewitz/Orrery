@@ -1,5 +1,5 @@
 /**
- * Project memory's daemon methods (#1397, protocol 2.15; incubating flag `project-memory`, ADR 0012).
+ * Project memory's daemon methods (#1397, protocol 2.15; experimental flag `project-memory`, ADR 0012).
  *
  * A thin layer over the engine's one memory writer (`MemoryService`): every call names the
  * verified actor the guard bound to it (`MethodContext.mutationActor`), and the service decides

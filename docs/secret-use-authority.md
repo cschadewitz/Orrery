@@ -68,9 +68,15 @@ trailing slash, query or credentials; core `canonicalApiDestination`), and the t
 transport reads the token for each request it is about to send, paging links and redirects
 included, only after checking that the URL is on its endpoint and, when it has a repository
 scope, under `/repositories/<id>` or `/user`. The reader it is given, `feedbackSecretToken`,
-passes that endpoint as the destination and refuses a URL off it. This is incubating and not a
-certified guard: it keeps the token on one endpoint and repository, not away from code running
-with the daemon's own privileges.
+passes that endpoint as the destination and refuses a URL off it. The publish token also goes to
+git, for a push: `orrery serve` reads it the same way (the endpoint as the destination, so the pin
+must be it) only right before a push that passed every gate, and only for exactly the git remote
+that endpoint serves for the binding's repository (`https://github.com/<owner>/<name>.git` for
+`https://api.github.com`). Git gets it on a pipe of that one process, through an inline
+credential helper that answers only that remote's protocol, host and path; never on argv, in a
+URL, in config on disk or in the environment ([feedback-triggers.md](feedback-triggers.md),
+"Publish token to git"). This is incubating and not a certified guard: it keeps the token on one
+endpoint and repository, not away from code running with the daemon's own privileges.
 
 ## The use decision
 

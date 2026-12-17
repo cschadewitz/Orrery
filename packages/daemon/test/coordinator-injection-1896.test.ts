@@ -77,8 +77,7 @@ import {
 import { emptyFixture } from "./fixture.js";
 
 beforeEach(() => {
-  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
-  vi.stubEnv("ORRERY_INCUBATING", "project-memory");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator,project-memory");
 });
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();

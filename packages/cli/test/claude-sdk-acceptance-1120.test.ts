@@ -1238,7 +1238,7 @@ rl.on("line", (line) => {
         agentExtra: Record<string, unknown>,
       ) => {
         await writeFile(join(config, "settings.json"), JSON.stringify(userSettings));
-        vi.stubEnv("ORRERY_INCUBATING", flag ? "project-memory" : "");
+        vi.stubEnv("ORRERY_EXPERIMENTAL", flag ? "project-memory" : "");
         const before = model.requests.length;
         try {
           const session = await open({}, undefined, { env, ...agentExtra });

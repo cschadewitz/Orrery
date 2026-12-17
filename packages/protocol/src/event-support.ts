@@ -22,7 +22,7 @@ export const EVENT_TYPES_SINCE: Readonly<Record<string, ProtocolVersion>> = {
   "step.files.restored": { major: 2, minor: 63 },
   // A person's live control of a running agent session (#1144, #1181; held Codex branch block).
   "agent.session.controlled": { major: 2, minor: 70 },
-  // A mark an agent left on the record (#1401; incubating flag `project-memory`).
+  // A mark an agent left on the record (#1401; experimental flag `project-memory`).
   "agent.memory.marked": { major: 2, minor: 16 },
   // Peer messages handed to an agent (#376, #377; incubating flag `peer-collaboration`, the
   // branch's reserved block 2.100-2.105). Ids, counts and mode, never bodies. One type for every

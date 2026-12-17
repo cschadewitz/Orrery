@@ -8,8 +8,7 @@ import { MEMORY_PROPOSALS_PER_TURN } from "@orrery/engine";
 import { CoordinatorMemory, type CoordinatorMemoryOptions } from "../src/coordinator/memory.js";
 
 beforeEach(() => {
-  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
-  vi.stubEnv("ORRERY_INCUBATING", "project-memory");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator,project-memory");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -132,7 +131,6 @@ describe("CoordinatorMemory", () => {
     expect(denied.tools(ACTOR, ALLOW)).toEqual([]);
     expect(await denied.brief(ACTOR)).toBeUndefined();
     vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
-    vi.stubEnv("ORRERY_INCUBATING", "");
     const off = memory({ briefForActor });
     expect(off.tools(ACTOR, ALLOW)).toEqual([]);
     expect(await off.brief(ACTOR)).toBeUndefined();
@@ -206,10 +204,8 @@ describe("CoordinatorMemory: a brief's dispatch check", () => {
     allowed = true;
 
     vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
-    vi.stubEnv("ORRERY_INCUBATING", "");
     expect(m.withheld(ACTOR, brief)).toBe("authority");
-    vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
-    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator,project-memory");
 
     for (const changed of [{ privateEntries: false }, { privateEntries: true, briefTokens: 10 }]) {
       live = changed;

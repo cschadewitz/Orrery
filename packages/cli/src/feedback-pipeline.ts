@@ -20,14 +20,19 @@
  * - **Tokens** are read for the binding's trigger principal through `feedbackSecrets` (the catalog
  *   and the principal's token grant, checked at each read), per request, the source token for
  *   reads and the publish token for the summary comment, each with the transport scoped to the
- *   binding's repository. The publish token is never handed to git: `serve` sends no push in v1,
- *   so a remote read of an open push uses no credential.
+ *   binding's repository. Git gets the publish token only through `feedbackPublisherToken`: when
+ *   the publisher asks for it (right before a push that passed every gate, or to read an open
+ *   push's remote), for exactly the git remote the token's pinned endpoint serves for the
+ *   binding's repository (`feedbackGitRemote`: `https://github.com/<owner>/<name>.git` for
+ *   `https://api.github.com`, no other); the publisher hands it to that one git process's
+ *   credential helper on a pipe. Not granted, not readable or another remote: none, and the push
+ *   is held with `publisher-secret-unavailable`, nothing sent.
  * - **Sealed verify** (`feedbackTriggers.verifyIsolation`, `feedback-sealed-verify.ts`): absent,
  *   or set where the host does not offer it, the stages give verify no `verifyIsolation`, every
  *   candidate is provisional, and publication holds it with `verify-provisional`. Available, its
- *   candidates can be input-bound and pass every gate; the publisher, given no credential, then
- *   holds the push with `publisher-secret-unavailable` before anything is sent.
- * - **Publication** is `FeedbackPublication`, unchanged: under `serve` no push is sent.
+ *   candidates can be input-bound and pass every gate, and are pushed when the publish token is
+ *   granted and readable.
+ * - **Publication** is `FeedbackPublication`, unchanged.
  * - **Storage:** lanes, batches, dispatch intents and the lane fence counter under `<store>/feedback`,
  *   the effect outboxes under `<store>/effects`, the comment tag key in the auth directory
  *   (`feedbackEffectKey`), and
@@ -107,6 +112,7 @@ import {
 import {
   feedbackSecrets,
   feedbackSecretToken,
+  FeedbackSecretRefused,
   resolveTriggerPrincipal,
   triggerLookup,
   triggerPublicationRuns,
@@ -270,6 +276,45 @@ interface Tenure {
   stages: Stages;
 }
 
+/**
+ * The git remote the provider API at `endpoint` serves for the repository `repositoryName`
+ * (`owner/name`), or `undefined` when none is known: only GitHub's, `https://github.com/…`, for
+ * `https://api.github.com`.
+ */
+export function feedbackGitRemote(endpoint: string, repositoryName: string): string | undefined {
+  if (endpoint !== GITHUB_API_URL || !/^[\w.-]+\/[\w.-]+$/.test(repositoryName)) return undefined;
+  return `https://github.com/${repositoryName}.git`;
+}
+
+/**
+ * The publish token git may send to `remoteUrl` for `binding`, read now: the binding's
+ * `feedback-publisher` secret, for its trigger principal, through `feedbackSecrets`, so the
+ * principal's grant and the catalog are checked again and the secret must be pinned to
+ * `endpoint`; and only when `remoteUrl` is exactly the git remote that endpoint serves for the
+ * binding's repository (`feedbackGitRemote`). `undefined` for any other remote, a binding with no
+ * principal, or a read refused (not granted, not pinned there, not set): the publisher then holds
+ * the push. Any other failure is thrown, by reason only.
+ */
+export async function feedbackPublisherToken(
+  secrets: FeedbackSecrets,
+  endpoint: string,
+  binding: FeedbackBinding,
+  remoteUrl: string,
+): Promise<string | undefined> {
+  if (!binding.principal || remoteUrl !== feedbackGitRemote(endpoint, binding.repositoryName)) return undefined;
+  try {
+    return await secrets.read({
+      principalId: binding.principal.id,
+      secret: binding.publishSecret,
+      purpose: "feedback-publisher",
+      destination: endpoint,
+    });
+  } catch (error) {
+    if (error instanceof FeedbackSecretRefused) return undefined;
+    throw error;
+  }
+}
+
 /** The stages after intake, or undefined while the flag is off. Not started. */
 export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): FeedbackPipeline | undefined {
   if (!(wiring.enabled ?? (() => featureEnabled("feedback-triggers")))()) return undefined;
@@ -362,9 +407,10 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
   const pushRemote =
     wiring.pushRemote ??
     (async (binding: FeedbackBinding) => {
-      if (baseUrl !== GITHUB_API_URL)
+      const remote = feedbackGitRemote(baseUrl, binding.repositoryName);
+      if (remote === undefined)
         throw new OrreryError("CONFIG_INVALID", "no push remote is known for this provider endpoint");
-      return `https://github.com/${binding.repositoryName}.git`;
+      return remote;
     });
   const objectsDir = async () => {
     const repo = wiring.workspaceRepo();
@@ -417,8 +463,7 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
             return [...seen].map(([id, login]) => ({ id, login }));
           },
           secretValues,
-          // Never handed to git in v1: with none, the publisher sends no push (see the module comment).
-          publisherToken: async () => undefined,
+          publisherToken: (b, remoteUrl) => feedbackPublisherToken(secrets, baseUrl, b, remoteUrl),
           publisherAccountId: async (b) => (await reader(b, "feedback-publisher").authenticatedUser()).id,
           pushTarget: async (b) => ({ remoteUrl: await pushRemote(b), objectsDir: await objectsDir() }),
         },

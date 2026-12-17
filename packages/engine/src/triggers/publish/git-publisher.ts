@@ -15,12 +15,18 @@
  * - **No caller value on argv.** The intent's object ids are written to fixed refs of the scratch
  *   repository through `update-ref --stdin`; the remote's URL and the push and fetch refspecs are
  *   in the child's config. Every git argument is a constant.
- * - **Credentials only in the child's environment.** The token is read from the caller's resolver
- *   at the moment of use and reaches git as an `http.extraHeader` in `GIT_CONFIG_*` variables of
- *   that one process, never in argv or a URL. The process gets a fixed, small environment: no
- *   system or global config, no credential helper, no hooks, no fsmonitor, no prompts, no
- *   redirects. With no token, only a `file:` remote is pushed to: a push to any other is held
- *   (`publisher-secret-unavailable`) before anything is sent, and an open one is only read.
+ * - **The token only through a one-shot credential helper.** Every process gets a fixed, small
+ *   environment: no system or global config, no stored credential helper, no askpass, no hooks, no
+ *   fsmonitor, no prompts, no redirects. The token is read from the caller's resolver only for a
+ *   network remote, only right before a push (after the authority and the lease were checked
+ *   again, and they are checked once more after it is read) or the read of an open push, and only
+ *   for that call's git processes. It reaches git on
+ *   a pipe at descriptor 3 of each such process, read by an inline helper that answers only a
+ *   `get` for exactly the remote's protocol, host and path and ignores `store` and `erase`: never
+ *   in argv, a URL, the environment, git config on disk or the repository, and any copy in git's
+ *   output is replaced before the result is returned. With none, only a `file:` remote is pushed
+ *   to: a push to any other is held (`publisher-secret-unavailable`) before anything is sent, and
+ *   an open one is only read, without a credential.
  * - **Own scratch repository.** Git runs in a new bare repository that borrows the source's
  *   objects through `objects/info/alternates`, so no command runs under the source repository's
  *   config (its hooks, helpers or `insteadOf` rewrites), and two publishes share no state.
@@ -49,6 +55,7 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { devNull } from "node:os";
 import { join } from "node:path";
+import type { Writable } from "node:stream";
 import {
   FeedbackEffectIntentSchema,
   OrreryError,
@@ -72,6 +79,13 @@ export interface GitInvocation {
   maxOutputBytes?: number;
   /** Written to the child's stdin, which is otherwise closed. */
   input?: string;
+  /**
+   * The publish token for this one process: written, with a newline, to a pipe at the child's
+   * descriptor 3 (`PUBLISHER_CREDENTIAL_FD`), which the credential helper in its environment
+   * reads, then closed. Never in argv or the environment. A runner replaces any copy of it in
+   * stdout and stderr.
+   */
+  credential?: string;
 }
 export interface GitResult {
   /** `null` when the process was killed or could not start. */
@@ -118,12 +132,13 @@ export interface GitPushTarget {
    */
   authority: (intent: FeedbackPushIntent) => Promise<FeedbackPushAuthority | undefined>;
   /**
-   * Reads the publisher token at the moment of use; `undefined` for a `file:` remote, which needs
-   * none. With none, a push to any other remote is held (`publisher-secret-unavailable`), nothing
-   * sent, and an open one is only read. A resolver that throws stops the publish before anything
-   * is recorded.
+   * Reads the publisher token for `remoteUrl` (the authority's remote), at the moment of use: right
+   * before a push, once its authority and lease were checked again, and before an open push's
+   * remote is read. Never asked for a `file:` remote, which needs none. None, a resolver that
+   * fails, or a value that is empty or spans lines is the same: a push is held
+   * (`publisher-secret-unavailable`) with nothing sent, and an open one is only read, without one.
    */
-  credential?: () => Promise<string | undefined>;
+  credential?: (remoteUrl: string) => Promise<string | undefined>;
 }
 
 export interface GitPublisherOptions {
@@ -169,6 +184,25 @@ export const PUBLISHER_REFS = {
   remote: "refs/publisher/remote",
 } as const;
 
+/** The child's descriptor the credential helper reads the token from (`GitInvocation.credential`). */
+export const PUBLISHER_CREDENTIAL_FD = 3;
+
+/**
+ * The one-shot credential helper, inline (`!`: no file anywhere). For a `get` whose protocol, host
+ * and path are exactly the remote's (`ORRERY_PUBLISH_*`, never the token) it answers with the line
+ * on descriptor 3; for anything else, and for `store` and `erase`, it answers nothing, so git
+ * fails without a credential. `read`, `test` and `printf` are shell builtins: the token is on no
+ * process's argv.
+ */
+const CREDENTIAL_HELPER = [
+  `!f() { test "$1" = get || exit 0; p= h= q=;`,
+  `while IFS= read -r l && test -n "$l"; do case "$l" in`,
+  `protocol=*) p=\${l#protocol=};; host=*) h=\${l#host=};; path=*) q=\${l#path=};; esac; done;`,
+  `test "$p" = "$ORRERY_PUBLISH_PROTOCOL" && test "$h" = "$ORRERY_PUBLISH_HOST" && test "$q" = "$ORRERY_PUBLISH_PATH" || exit 0;`,
+  `IFS= read -r t <&${PUBLISHER_CREDENTIAL_FD} && test -n "$t" || exit 0;`,
+  `printf 'username=x-access-token\\npassword=%s\\n' "$t"; }; f`,
+].join(" ");
+
 /** Config every publisher git process runs with, on top of an empty system and global config. */
 const CONTAINED_CONFIG: readonly (readonly [string, string])[] = [
   ["credential.helper", ""],
@@ -187,10 +221,22 @@ const CONTAINED_CONFIG: readonly (readonly [string, string])[] = [
 
 export const spawnGit: GitRunner = (call) =>
   new Promise((resolve) => {
-    const child = spawn("git", call.args, { cwd: call.cwd, env: call.env, stdio: ["pipe", "pipe", "pipe"] });
+    const secret = call.credential;
+    const child = spawn("git", call.args, {
+      cwd: call.cwd,
+      env: call.env,
+      stdio: secret === undefined ? ["pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe", "pipe"],
+    });
     // Stdin carries `input` and is closed after it, so git never waits on it.
     child.stdin.on("error", () => undefined);
     child.stdin.end(call.input ?? "");
+    // The token, on its own pipe: buffered there until the helper reads it, or dropped unread.
+    if (secret !== undefined) {
+      const pipe = child.stdio[PUBLISHER_CREDENTIAL_FD] as Writable;
+      pipe.on("error", () => undefined);
+      pipe.end(`${secret}\n`);
+    }
+    const scrub = (text: string) => (secret ? text.split(secret).join("[redacted]") : text);
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     const limit = call.maxOutputBytes ?? OUTPUT_LIMIT;
@@ -213,13 +259,13 @@ export const spawnGit: GitRunner = (call) =>
     }, call.timeoutMs);
     const done = (code: number | null) => {
       clearTimeout(timer);
-      const raw = Buffer.concat(out);
+      const stdout = scrub(Buffer.concat(out).toString("utf8"));
       resolve({
         code: timedOut ? null : code,
-        stdout: raw.toString("utf8"),
-        raw,
+        stdout,
+        raw: secret === undefined ? Buffer.concat(out) : Buffer.from(stdout, "utf8"),
         truncated,
-        stderr: Buffer.concat(err).toString("utf8"),
+        stderr: scrub(Buffer.concat(err).toString("utf8")),
         timedOut,
       });
     };
@@ -227,22 +273,14 @@ export const spawnGit: GitRunner = (call) =>
     child.on("close", done);
   });
 
-/** The environment of one publisher git process; `token`, when given, only as a header. */
-export function publisherGitEnv(token?: string, remoteUrl?: string): Record<string, string> {
+/** The environment of one publisher git process: no credential (see `credentialEnv`). */
+export function publisherGitEnv(remoteUrl?: string): Record<string, string> {
   const config: (readonly [string, string])[] = [...CONTAINED_CONFIG];
   if (remoteUrl !== undefined)
     config.push(
       ["remote.origin.url", checkRemoteUrl(remoteUrl)],
       ["remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"],
     );
-  if (token !== undefined) {
-    if (token === "" || /[\r\n]/.test(token))
-      throw new OrreryError("CONFIG_INVALID", "the publisher token is empty or spans lines", {
-        reason: "publisher-secret-unavailable",
-      });
-    const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
-    config.push(["http.extraHeader", `Authorization: Basic ${basic}`]);
-  }
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "",
     HOME: devNull,
@@ -262,9 +300,35 @@ export function publisherGitEnv(token?: string, remoteUrl?: string): Record<stri
   return env;
 }
 
-/** Whether a push to `remoteUrl` would go out with no credential: only a `file:` remote needs none. */
-function uncredentialed(token: string | undefined, remoteUrl: string): boolean {
-  return token === undefined && !remoteUrl.startsWith("file:");
+/**
+ * `env` with the one-shot credential helper for `remoteUrl` (already checked), after the contained
+ * config's reset of `credential.helper`: it answers only that remote's protocol, host and path, as
+ * git names them (the path decoded, with no leading or trailing slash).
+ */
+export function credentialEnv(env: Readonly<Record<string, string>>, remoteUrl: string): Record<string, string> {
+  const url = new URL(remoteUrl);
+  const next = appendConfig(env, [
+    ["credential.helper", CREDENTIAL_HELPER],
+    ["credential.useHttpPath", "true"],
+  ]);
+  next.ORRERY_PUBLISH_PROTOCOL = url.protocol.slice(0, -1);
+  next.ORRERY_PUBLISH_HOST = url.host;
+  next.ORRERY_PUBLISH_PATH = decodeURIComponent(url.pathname).replace(/^\/+|\/+$/g, "");
+  return next;
+}
+
+function appendConfig(
+  env: Readonly<Record<string, string>>,
+  entries: readonly (readonly [string, string])[],
+): Record<string, string> {
+  const next = { ...env };
+  let count = Number(env.GIT_CONFIG_COUNT ?? "0");
+  for (const [key, value] of entries) {
+    next[`GIT_CONFIG_KEY_${count}`] = key;
+    next[`GIT_CONFIG_VALUE_${count++}`] = value;
+  }
+  next.GIT_CONFIG_COUNT = String(count);
+  return next;
 }
 
 /** Refuses a remote that could carry credentials or reach git by another transport. */
@@ -275,11 +339,21 @@ function checkRemoteUrl(url: string): string {
   } catch {
     throw new OrreryError("CONFIG_INVALID", "the publish remote is not a URL", { reason: "remote-url" });
   }
+  let path: string | undefined;
+  try {
+    path = decodeURIComponent(parsed.pathname);
+  } catch {
+    path = undefined;
+  }
   if (
     url.startsWith("-") ||
     (parsed.protocol !== "https:" && parsed.protocol !== "file:") ||
     parsed.username ||
-    parsed.password
+    parsed.password ||
+    parsed.search ||
+    parsed.hash ||
+    path === undefined ||
+    [...path].some((c) => c.charCodeAt(0) < 0x20)
   )
     throw new OrreryError("CONFIG_INVALID", "the publish remote must be an https or file URL with no credentials", {
       reason: "remote-url",
@@ -311,25 +385,32 @@ interface Runner {
   timeoutMs: number;
 }
 
+/** The publish token for one call's contacts with one network remote, as the resolver gave it. */
+interface Credential {
+  token: string;
+  remoteUrl: string;
+}
+
 /**
  * One git process. Module-private, and kept off the class: argv is only ever built here from
- * the constants the publisher's own steps name.
+ * the constants the publisher's own steps name. A credential goes to the process's helper only.
  */
 function run(
   runner: Runner,
   cwd: string,
   env: Record<string, string>,
   args: string[],
-  input?: string,
-  maxOutputBytes?: number,
+  extra: { input?: string; maxOutputBytes?: number; credential?: Credential | undefined } = {},
 ): Promise<GitResult> {
+  const { input, maxOutputBytes, credential } = extra;
   return runner.git({
     args,
     cwd,
-    env,
+    env: credential ? credentialEnv(env, credential.remoteUrl) : env,
     timeoutMs: runner.timeoutMs,
     ...(input === undefined ? {} : { input }),
     ...(maxOutputBytes === undefined ? {} : { maxOutputBytes }),
+    ...(credential ? { credential: credential.token } : {}),
   });
 }
 
@@ -353,11 +434,9 @@ export class GitPublisher {
     const access = await this.access(intent, target);
     // Nothing was sent: a refusal before the intent is a held effect, visible as such.
     if (access.level !== "write") return this.hold(intent, access.reason);
-    const token = await target.credential?.();
-    // A push to a network remote with no credential is never sent (`orrery serve` hands git none).
-    if (uncredentialed(token, access.remoteUrl)) return this.hold(intent, "publisher-secret-unavailable");
+    // No token yet: it is read at the push, once everything before it passed (`push`).
     return this.inScratch(target, async (repo) => {
-      const env = publisherGitEnv(token, access.remoteUrl);
+      const env = publisherGitEnv(access.remoteUrl);
       const fits = await this.fastForward(repo, env, intent);
       const { fresh } = await this.o.outbox.recordIntent(this.o.outboxId, intent, this.write());
       if (!fresh) return this.reconcileIn(repo, env, intent, target, access);
@@ -410,13 +489,8 @@ export class GitPublisher {
     const stored = checkPushIntent(view.intent);
     const access = await this.access(stored, target);
     if (access.level === "none") return this.open(stored, access.reason);
-    const token = await target.credential?.();
-    // Read with no credential, never pushed again without one.
-    const resendRefusal =
-      options.resendRefusal ??
-      (uncredentialed(token, access.remoteUrl) ? ("publisher-secret-unavailable" as const) : undefined);
     return this.inScratch(target, (repo) =>
-      this.reconcileIn(repo, publisherGitEnv(token, access.remoteUrl), stored, target, access, resendRefusal),
+      this.reconcileIn(repo, publisherGitEnv(access.remoteUrl), stored, target, access, options.resendRefusal),
     );
   }
 
@@ -430,11 +504,15 @@ export class GitPublisher {
   ): Promise<PublishResult> {
     const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
     if (view?.outcome) return { state: view.state, outcome: view.outcome };
+    // The open push's remote is read with the publish token, read now; with none, it is read
+    // without one and never sent again.
+    const read = await this.credential(target, access.remoteUrl);
     await this.pin(repo, env, intent);
-    const decided = await this.decide(repo, env, intent);
+    const decided = await this.decide(repo, env, intent, read === "unavailable" ? undefined : read);
     if (decided !== "not-applied") return decided;
     // Not applied, and the caller refuses a resend: read only, left open with why.
-    if (resendRefusal) return this.open(intent, resendRefusal);
+    const refusal = resendRefusal ?? (read === "unavailable" ? "publisher-secret-unavailable" : undefined);
+    if (refusal) return this.open(intent, refusal);
     // Not applied: a retry is a new write, and needs the authority a first push would.
     if (access.level !== "write") return this.open(intent, access.reason);
     if (!(await this.fastForward(repo, env, intent))) return this.settle(intent, "held", "candidate-mismatch");
@@ -484,8 +562,32 @@ export class GitPublisher {
   }
 
   /**
+   * The publish token for this call's contacts with `remoteUrl`, read now from the target's
+   * resolver. `undefined` for a `file:` remote, which needs none and is never asked for one.
+   * `unavailable` for a network remote with none: the resolver gave none or failed (its error is
+   * dropped: it may name what it read), or gave a value git's helper could not be handed, or the
+   * platform cannot hand one.
+   */
+  private async credential(target: GitPushTarget, remoteUrl: string): Promise<Credential | undefined | "unavailable"> {
+    if (remoteUrl.startsWith("file:")) return undefined;
+    // On Windows a child's extra descriptor is no pipe the helper's shell can read: none, and
+    // nothing is opened (the v1 profile is Linux only).
+    if (process.platform === "win32") return "unavailable";
+    let token: string | undefined;
+    try {
+      token = await target.credential?.(remoteUrl);
+    } catch {
+      return "unavailable";
+    }
+    if (typeof token !== "string" || token === "" || /[\0\r\n]/.test(token)) return "unavailable";
+    return { token, remoteUrl };
+  }
+
+  /**
    * Push `intent` with the exact lease. `fresh`: this call recorded the intent, so nothing was
-   * sent under it, and a refusal at the boundary is `held`; otherwise the effect stays open.
+   * sent under it, and a refusal at the boundary is `held`; otherwise the effect stays open. The
+   * token is read only here, after the authority and the lease were checked again (a push refused
+   * there opens no secret), and both are checked a last time after it is read, before git starts.
    */
   private async push(
     repo: string,
@@ -498,25 +600,35 @@ export class GitPublisher {
     // The lease's expected value is the remote-tracking ref of the scratch repository's only
     // remote, set to exactly the expected head: no caller value is ever an option on argv.
     const tracking = `refs/remotes/origin/${intent.ref.slice("refs/heads/".length)}`;
-    const set = await run(
-      this.runner,
-      repo,
-      env,
-      ["update-ref", "--stdin"],
-      `update ${tracking} ${intent.expectedHead}\n`,
-    );
+    const set = await run(this.runner, repo, env, ["update-ref", "--stdin"], {
+      input: `update ${tracking} ${intent.expectedHead}\n`,
+    });
     if (set.code !== 0) throw new OrreryError("INTERNAL", "could not set the publisher's lease", { reason: "scratch" });
     const refused = await this.mayPush(intent, target, granted);
     if (refused) return fresh ? this.settle(intent, "held", refused) : this.open(intent, refused);
+    const credential = await this.credential(target, granted.remoteUrl);
+    // A push to a network remote with no credential is never sent.
+    if (credential === "unavailable") {
+      const reason = "publisher-secret-unavailable" as const;
+      return fresh ? this.settle(intent, "held", reason) : this.open(intent, reason);
+    }
+    // The token was read while nothing held the authority still: the binding revision, the ref,
+    // the remote and the lease are checked once more before git starts, and the token dropped if
+    // any changed.
+    if (credential !== undefined) {
+      const changed = await this.mayPush(intent, target, granted);
+      if (changed) return fresh ? this.settle(intent, "held", changed) : this.open(intent, changed);
+    }
     const result = await run(
       this.runner,
       repo,
       this.refspecEnv(env, { push: `${PUBLISHER_REFS.candidate}:${intent.ref}` }),
       ["push", "--porcelain", "--no-verify", "--no-follow-tags", "--no-signed", "--force-with-lease", "--", "origin"],
+      { credential },
     );
     if (result.code === 0) return this.settle(intent, "success", undefined, intent.candidate);
     // Refused, failed or unacknowledged: what happened is read from the remote, never guessed.
-    const decided = await this.decide(repo, env, intent);
+    const decided = await this.decide(repo, env, intent, credential);
     return decided === "not-applied" ? this.settle(intent, "uncertain", "effect-uncertain") : decided;
   }
 
@@ -525,16 +637,13 @@ export class GitPublisher {
     repo: string,
     env: Record<string, string>,
     intent: FeedbackPushIntent,
+    credential: Credential | undefined,
   ): Promise<PublishResult | "not-applied"> {
     // Every branch: a pattern would put the caller's ref on argv. Too many to read is a failed read.
-    const listed = await run(
-      this.runner,
-      repo,
-      env,
-      ["ls-remote", "--refs", "--heads", "--", "origin"],
-      undefined,
-      LISTING_LIMIT,
-    );
+    const listed = await run(this.runner, repo, env, ["ls-remote", "--refs", "--heads", "--", "origin"], {
+      maxOutputBytes: LISTING_LIMIT,
+      credential,
+    });
     if (listed.code !== 0 || listed.truncated) return this.settle(intent, "uncertain", "effect-uncertain");
     const lines = listed.stdout.split("\n").filter(Boolean);
     const match = lines.map((line) => line.split("\t")).filter(([, name]) => name === intent.ref);
@@ -550,6 +659,7 @@ export class GitPublisher {
       repo,
       this.refspecEnv(env, { fetch: `+${intent.ref}:${PUBLISHER_REFS.remote}` }),
       ["fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--", "origin"],
+      { credential },
     );
     if (fetched.code !== 0) return this.settle(intent, "uncertain", "effect-uncertain");
     const named = await run(this.runner, repo, env, [
@@ -580,20 +690,12 @@ export class GitPublisher {
    * then missing, and whatever reads it fails.
    */
   private async pin(repo: string, env: Record<string, string>, intent: FeedbackPushIntent): Promise<void> {
-    await run(
-      this.runner,
-      repo,
-      env,
-      ["update-ref", "--stdin"],
-      `update ${PUBLISHER_REFS.candidate} ${intent.candidate}\n`,
-    );
-    await run(
-      this.runner,
-      repo,
-      env,
-      ["update-ref", "--stdin"],
-      `update ${PUBLISHER_REFS.expected} ${intent.expectedHead}\n`,
-    );
+    await run(this.runner, repo, env, ["update-ref", "--stdin"], {
+      input: `update ${PUBLISHER_REFS.candidate} ${intent.candidate}\n`,
+    });
+    await run(this.runner, repo, env, ["update-ref", "--stdin"], {
+      input: `update ${PUBLISHER_REFS.expected} ${intent.expectedHead}\n`,
+    });
   }
 
   /** Whether pushing `candidate` over `expectedHead` is a fast-forward of commits we hold. */
