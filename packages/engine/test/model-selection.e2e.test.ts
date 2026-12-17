@@ -57,7 +57,10 @@ type LogLine = { sessionId: string; configId?: string; value?: unknown; text?: s
 
 async function setup(
   playbook: PlaybookInput,
-  agentOpts: Partial<Parameters<typeof scriptedAgentSpec>[0]> & { models?: { id: string; name: string }[]; defaultModel?: string },
+  agentOpts: Partial<Parameters<typeof scriptedAgentSpec>[0]> & {
+    models?: { id: string; name: string }[];
+    defaultModel?: string;
+  },
   wrap?: (s: AgentSession) => AgentSession,
   secondAgent?: { id: string; defaultModel: string },
 ) {
