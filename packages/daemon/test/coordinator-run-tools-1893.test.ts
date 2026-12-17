@@ -449,8 +449,15 @@ describe("the coordinator's run tools (#1893)", () => {
     // The run it started is covered for its run tools; any other workflow still asks.
     await turn([{ call: "cancel_run", arguments: { runId, reason: "stalled" } }]);
     expect((await s.actions()).find((a) => a.tool === "cancel_run")).toMatchObject({ status: "executed", mandateId });
-    const view = RunsGetResultSchema.parse(s.value(await s.call("runs.get", { runId }))).run;
-    expect(view.cancelledBy).toMatchObject({ principalId: "owner", via: { mandate: mandateId } });
+    // `cancelledBy` comes from `run.cancelled`, which the engine writes once the run has wound
+    // down, after the tool's answer: wait for it rather than read it at once.
+    await vi.waitFor(
+      async () => {
+        const view = RunsGetResultSchema.parse(s.value(await s.call("runs.get", { runId }))).run;
+        expect(view.cancelledBy).toMatchObject({ principalId: "owner", via: { mandate: mandateId } });
+      },
+      { timeout: 5000 },
+    );
   });
 
   it("resume_run is an action like the others: proposed, never called on the agent's say-so", async () => {
