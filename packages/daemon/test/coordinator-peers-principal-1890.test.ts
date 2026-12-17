@@ -760,8 +760,8 @@ describe("principal participation's grant and flags (#1890)", () => {
       ["coordinator", ""],
       ["", "peer-collaboration"],
     ]) {
-      vi.stubEnv("ORRERY_EXPERIMENTAL", experimental!);
-      vi.stubEnv("ORRERY_INCUBATING", incubating!);
+      vi.stubEnv("ORRERY_EXPERIMENTAL", experimental);
+      vi.stubEnv("ORRERY_INCUBATING", incubating);
       expect(peerParticipationEnabled()).toBe(false);
       expect(ownerPresetPermissions()).not.toContain("peers.participate");
       expect(coordinatorPresetPermissions()).not.toContain("peers.participate");
