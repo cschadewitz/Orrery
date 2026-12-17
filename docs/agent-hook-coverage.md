@@ -64,8 +64,11 @@ The user-hook column names classes of tool call (`TOOL_CALL_CLASSES` in `package
 Experimental in 0.9.0 and off by default: an agent with this driver is refused until the owner
 turns on `experimental: { claude-agent-sdk: true }` (#1132). The integration is not officially
 approved by Anthropic and is used at your own risk, and it has no formal support tier. The
-support matrix holds only a scoped A claim for it (#1128): it connects and fails closed, on Linux
-x64 on the daemon's own computer, for the pinned pair, and with `nativeToolHook: experimental`.
+support matrix holds only a scoped A claim for it (#1128). That claim is a historical result for
+one tested build: Orrery build `c173031a18a1817491e8f0fe9074b114c7a6c80b` and its bundled session
+factory, with Claude Code 2.1.340 through SDK 0.3.340, on Linux x64 on the daemon's own computer,
+and with `nativeToolHook: experimental` (signed run 49951665968). It is not a qualification of
+current or released builds, and not a general fail-closed guarantee.
 Setup and limits: [agents/claude-agent-sdk.md](agents/claude-agent-sdk.md). Acceptance:
 `packages/cli/test/claude-sdk-acceptance-1120.test.ts`, run by `claude-sdk-acceptance.yml`.
 

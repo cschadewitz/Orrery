@@ -40,11 +40,15 @@ Code 2.1.340) is an experimental feature, off by default: turn it on with
 `experimental: { claude-agent-sdk: true }` in `orrery.config.yaml`. The integration is not
 officially approved by Anthropic and is used at your own risk (#1132). It has an acceptance run against the real Claude Code with a scripted model
 (`claude-sdk-acceptance.yml`). Its support tier stays none. The support matrix
-(`tools/guard-qualification/support-matrix.json`) holds a narrower scoped A claim for it (#1128).
-That claim says the route connects and fails closed, and nothing more. It holds only on Linux
-x64, on the daemon's own computer, for the pinned SDK and Claude Code pair, and with
-`nativeToolHook: experimental`, as a signed installed receipt shows. It covers no judge review,
-no B and no C. It
+(`tools/guard-qualification/support-matrix.json`) holds a narrower scoped A claim for it
+(#1128). That claim is a historical result for one tested build, not a qualification of current
+or released builds, and not a general fail-closed guarantee. The signed installed receipt from
+`guard-receipts.yml` run 49951665968 shows that the route connected and failed closed for Orrery
+build `c173031a18a1817491e8f0fe9074b114c7a6c80b`, with that build's bundled session factory
+(the pinned `bridgeSha256`). It ran Claude Code 2.1.340 through SDK 0.3.340, on Linux x64 on the
+daemon's own computer, with `nativeToolHook: experimental`. Any other build is outside it until
+a new signed run covers it, and the release gate (`check-support-matrix.js --release`) refuses
+it for any build whose certified files changed. It covers no judge review, no B and no C. It
 runs your own signed-in `claude` on the daemon's own computer or an SSH host, not on Windows
 (refused before anything starts; use the ACP route there). The pinned-image check
 (`nativeToolHook: experimental`) is local only: the session factory refuses it on an SSH host,
