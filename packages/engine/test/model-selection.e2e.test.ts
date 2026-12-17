@@ -57,7 +57,7 @@ type LogLine = { sessionId: string; configId?: string; value?: unknown; text?: s
 
 async function setup(
   playbook: PlaybookInput,
-  agentOpts: Partial<Parameters<typeof scriptedAgentSpec>[0]> & { models?: { id: string; name: string }[] },
+  agentOpts: Partial<Parameters<typeof scriptedAgentSpec>[0]> & { models?: { id: string; name: string }[]; defaultModel?: string },
   wrap?: (s: AgentSession) => AgentSession,
   secondAgent?: { id: string; defaultModel: string },
 ) {
@@ -94,7 +94,6 @@ async function setup(
       playbookJson: playbook,
       stateFile: join(h.dir, ".orrery-test", secondAgent.id + ".json"),
       promptLog: h.promptLog,
-      defaultModel: secondAgent.defaultModel,
       configOptions: [MODEL],
     });
     agents.addAgent({ ...reviewer, defaultModel: secondAgent.defaultModel }).mapRole("reviewer", secondAgent.id);
