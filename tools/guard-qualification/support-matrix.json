@@ -196,7 +196,7 @@
   "agents": [
     {
       "id": "claude",
-      "tuple": "Claude ACP adapter 0.109.1 with Claude Code 2.1.330, linux-x64 (CLAUDE_HOOK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
+      "tuple": "Claude ACP adapter 0.109.1 with Claude Code 2.1.330, linux-x64 (CLAUDE_HOOK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-claude-native-hook.json from guard-receipts.yml run 49936273909 at build b1ae2fa3beb134cc4fbf6320ca66fe5426efe1f7",
       "pin": {
         "agentVersion": "2.1.330",
         "adapterVersion": "0.109.1",
@@ -297,7 +297,7 @@
     {
       "id": "claude-sdk",
       "driver": "claude-agent-sdk",
-      "tuple": "Claude Code 2.1.337 driven through the Claude Agent SDK 0.3.337, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-sdk-claude-sdk-hook.json from guard-receipts.yml run 48657325573 at build 0178d3f311753490e0657d58d08da0499f71c101 (main)",
+      "tuple": "Claude Code 2.1.340 driven through the Claude Agent SDK 0.3.340, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-sdk-claude-sdk-hook.json from guard-receipts.yml run 49936273909 at build b1ae2fa3beb134cc4fbf6320ca66fe5426efe1f7 (main)",
       "pin": {
         "agentVersion": "2.1.340",
         "sdkVersion": "0.3.340",
@@ -314,7 +314,7 @@
       "notAsserted": ["A02", "A04", "B01", "F05", "P03"],
       "receipts": ["tools/guard-qualification/receipts/claude-sdk-claude-sdk-hook.json"],
       "unverified": [
-        "The signed installed receipt covers linux-x64 only, from build 0178d3f311753490e0657d58d08da0499f71c101 (guard-receipts.yml run 48657325573, against the scripted stand-in model); no other host or Claude Code version is covered",
+        "The signed installed receipt covers linux-x64 only, from build b1ae2fa3beb134cc4fbf6320ca66fe5426efe1f7 (guard-receipts.yml run 49936273909, against the scripted stand-in model); no other host or Claude Code version is covered",
         "bridgeSha256 names the bundle of the daemon's session factory that the run imported and drove (installed/claude-sdk-factory.js), built from the receipt's commit; it is not the digest of a release's orrery-daemon.mjs",
         "Cases outside a B claim (notAsserted): the installed agent cannot make them or refuses them before Orrery answers, so its handling is not observed; they run on the bundled bridge as diagnostics only",
         "That events and logs about its calls are redacted"

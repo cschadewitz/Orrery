@@ -844,6 +844,7 @@ export function checkSupportMatrix(
       problems.push(
         `${at}: notAsserted must name exactly its routes' installed diagnostics (${diagnostics.join(",") || "none"})`,
       );
+    for (const p of pinWordingProblems(agent)) problems.push(`${at}: ${p}`);
     if (agent.scoped !== undefined && !scopedEnabled.includes(`${agent.scoped?.route}:${agent.scoped?.level}`))
       problems.push(`${at}: scoped: ${SCOPED_DISABLED}`);
     if (agent.scoped !== undefined)
@@ -955,6 +956,29 @@ export function checkSupportMatrix(
       }
     }
   }
+  return problems;
+}
+
+/**
+ * Why a pinned row's words disagree with its pin (#2281 review): its `tuple`, if any, must name each pinned
+ * version and the exact build and must not say it is unpinned, and no `tuple` or `unverified` line
+ * may name another build. `record-receipts.js` rewrites them when it moves a pin.
+ */
+export function pinWordingProblems(agent) {
+  const pin = agent.pin;
+  if (!pin || typeof pin.build !== "string") return [];
+  const shape = pinShape(agent);
+  const problems = [];
+  const tuple = typeof agent.tuple === "string" ? agent.tuple : "";
+  // A row without a tuple (a test fixture) has no words to keep in step but its unverified lines.
+  if (tuple)
+    for (const v of [...(shape?.versions ?? []), "build"])
+      if (typeof pin[v] === "string" && !tuple.includes(pin[v]))
+        problems.push(`tuple does not name the pinned ${v} ${pin[v]}`);
+  if (/not pinned/.test(tuple)) problems.push("tuple says the row is not pinned, but it is");
+  for (const [where, text] of [["tuple", tuple], ...(agent.unverified ?? []).map((u, i) => [`unverified[${i}]`, u])])
+    for (const build of String(text).match(/\b[0-9a-f]{40}\b/g) ?? [])
+      if (build !== pin.build) problems.push(`${where} names build ${build}, not the pinned ${pin.build}`);
   return problems;
 }
 

@@ -95,18 +95,19 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
     },
   };
   /**
-   * The committed Claude row without its live claim metadata (its pin, receipts and any scoped
-   * claim), so the synthetic fixtures below do not change when a real claim is recorded.
+   * The committed Claude row without its live claim metadata (its pin, receipts, any scoped
+   * claim and the tuple that names them), so the synthetic fixtures below do not change when a
+   * real claim is recorded.
    */
   const committedClaude = (from = matrix) => {
-    const { scoped: _scoped, ...row } = structuredClone(from.agents.find((a) => a.id === "claude"));
+    const { scoped: _scoped, tuple: _tuple, ...row } = structuredClone(from.agents.find((a) => a.id === "claude"));
     return { ...row, pin: null, receipts: [] };
   };
   /** The committed matrix with every row's live claim metadata removed, for path-structure fixtures. */
   const synthetic = () => ({
     ...matrix,
     agents: matrix.agents.map((a) => {
-      const { scoped: _scoped, ...row } = structuredClone(a);
+      const { scoped: _scoped, tuple: _tuple, ...row } = structuredClone(a);
       return { ...row, pin: null, receipts: [] };
     }),
   });
