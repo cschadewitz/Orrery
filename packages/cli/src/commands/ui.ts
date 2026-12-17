@@ -23,7 +23,8 @@
 import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import readline from "node:readline/promises";
-import { featureEnabled, OrreryError } from "@orrery/core";
+import { featureEnabled, OrreryError, setProcessOptIns } from "@orrery/core";
+import { workspaceOptIns } from "../bootstrap.js";
 import {
   HELLO_METHOD,
   helloOffer,
@@ -207,6 +208,9 @@ async function confirmDelete(ctx: CommandContext, id: string): Promise<boolean> 
 }
 
 export async function uiCommand(ctx: CommandContext, url: string): Promise<number> {
+  // Experimental (#1978): on where this workspace's configuration opts in
+  // (`experimental: { agent-ui: true }`), or `ORRERY_EXPERIMENTAL` names it.
+  setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
   if (!featureEnabled("agent-ui"))
     throw new OrreryError(
       "NOT_SUPPORTED",

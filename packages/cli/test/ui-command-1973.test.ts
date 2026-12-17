@@ -90,6 +90,18 @@ describe("orrery ui", () => {
     await expect(uiCommand(context(["explode"]).ctx, "http://127.0.0.1:1")).rejects.toThrow(/unknown ui command/);
   });
 
+  it("is on where the workspace's configuration opts in, with nothing in the environment (#1978)", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    const dir = mkdtempSync(join(tmpdir(), "orrery-ui-optin-"));
+    closers.push(() => rmSync(dir, { recursive: true, force: true }));
+    await expect(uiCommand(context(["catalog"], {}, dir).ctx, "http://127.0.0.1:1")).rejects.toThrow(/views are off/);
+    writeFileSync(join(dir, "orrery.config.yaml"), "experimental:\n  agent-ui: true\n");
+    // Past the flag: the command goes on to ask the daemon, which is not there.
+    await expect(uiCommand(context(["catalog"], {}, dir).ctx, "http://127.0.0.1:1")).rejects.toThrow(
+      /no daemon answers/,
+    );
+  });
+
   it("prints the catalog this daemon accepts, in short and whole", async () => {
     const { url } = await daemon();
     const short = context(["catalog"]);
