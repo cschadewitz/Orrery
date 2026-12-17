@@ -144,7 +144,7 @@ describe("AgentModelsPanel", () => {
 
   it("returns focus to Model ID if an unchecked manual model disappears", async () => {
     renderPanel();
-    const saved = (await screen.findByRole("checkbox", { name: /my-manual-model/ })) as HTMLInputElement;
+    const saved = await screen.findByRole<HTMLInputElement>("checkbox", { name: /my-manual-model/ });
     const input = screen.getByRole("textbox", { name: "Model ID" });
     fireEvent.change(input, { target: { value: "local-example" } });
     fireEvent.click(screen.getByRole("button", { name: "Add model" }));
