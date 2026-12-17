@@ -319,6 +319,11 @@ coordinator-only: it resumes a parked run under its owner's execution authority.
   just before its prompt is sent.
 - The thread view (2.91) shows which daemon a linked watch is on and, while it is unreachable, since
   when and when it was last heard. Cancelling it stops its polls.
+- Watches read the run-log feed directly, not the hooks' lifecycle bus (`LifecycleBus`,
+  `packages/engine/src/lifecycle/`; [hooks](hooks.md)). The bus is the one typed, replayable
+  stream of run, plan, memory and daemon events that hooks and plugins observe and gate. It
+  reserves the `coordinator.` prefix (`coordinator.action.proposed`, `coordinator.action.decided`)
+  for the coordinator to publish there later; it publishes nothing on it today.
 
 ## Memory
 

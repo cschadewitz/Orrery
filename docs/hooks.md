@@ -483,7 +483,9 @@ only make the decision stricter. It refuses to be constructed with the flag off.
   A block throws `HOOK_REFUSED` with fixed text (`run.admit gate <id> refused the run`, or `... failed
   (<code>), which counts as a refusal`) and `details: { gate, failed, failure?, reason?, workflowId }`,
   the reason only for a gate that opted in, redacted by the launch's own protected values and
-  bounded. The daemon log records it with the gate's id. A durable admission (`runs.admit`) records it
+  bounded. The daemon log records it with the gate's id, and so does the audit record of the method
+  that asked (`runs.start`, `runs.admit`, ...): `target.gate`, with `target.gateFailure` for a gate
+  that failed, never the message or a reason (#2251). A durable admission (`runs.admit`) records it
   as its final refusal, as it does a moved git ref: the admission answers `recoverable-failure` with
   `failure.code: HOOK_REFUSED`, reconciling answers the same, and the reserved run is never created.
   The payload's `origin` is `delegated` for a run another daemon delegated, else `local`.
@@ -624,14 +626,14 @@ canaries in answers and fixtures that never reach the output.
 
 ### Acceptance and red-team fixtures (#1948)
 
-`.github/workflows/hooks-acceptance.yml` runs on every push to `feature/hooks`, every pull request
-into it and on dispatch, on GitHub-hosted `ubuntu-24.04` (three hosts: `cgroup`, `pid-namespace`,
+`.github/workflows/hooks-acceptance.yml` runs on every push to `main` and every pull request into it
+that touches the hooks code, its shared seams or the suite (#2251), weekly, and on dispatch, on GitHub-hosted `ubuntu-24.04` (three hosts: `cgroup`, `pid-namespace`,
 `none`) and `windows-2025`, with no secret. Its jobs:
 
 - `runner`: the command runner's suites (#1935, #2073), as described above.
 - `suites`: every promise's suite on the same four hosts, the new acceptance suites below and the
   existing suites that already prove a promise. Linux fails if any case is skipped. On Windows the
-  skipped cases must be exactly the 45 POSIX-only cases (trust store, real links) listed by name in
+  skipped cases must be exactly the 49 POSIX-only cases (trust store, real links) listed by name in
   `tools/hooks-acceptance/windows-skips.txt` (the store does not open there): any other skip, or a
   listed case that ran, fails the lane, so a green Windows lane names every check it did not run.
 - `e2e`: one real agent end to end (`packages/cli/test/hooks-acceptance-e2e.test.ts`): the pinned
@@ -1748,8 +1750,8 @@ the memory permissions are) so an older release still reads the credentials file
 ([Daemon security](daemon-security.md)).
 
 The workstream holds protocol minors **2.130-2.139**. 2.130 and 2.131 are used (#1938),
-2.132-2.134 (#1944) and 2.135 (#1943); the branch renumbers them above `main` when it lands, and the renumbering is
-noted in #1950.
+2.132-2.134 (#1944) and 2.135 (#1943). When the branch landed on `main` (PR 2221) the block was
+kept as numbered, not renumbered: `main` was below it then and has numbered above it since.
 
 | Minor | Adds | Issue |
 | --- | --- | --- |
