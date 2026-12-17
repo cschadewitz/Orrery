@@ -594,3 +594,85 @@ export const FeedbackEffectOutcomeSchema = z
       issue("a posted comment records its id", "commentId");
   });
 export type FeedbackEffectOutcome = z.infer<typeof FeedbackEffectOutcomeSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// Daemon settings (`feedbackTriggers:` in the configuration)
+
+/**
+ * Never a verify toolchain directory, nor above or inside one of these (a home, `/etc`, `/var`,
+ * ...). The daemon's own home and temporary directory are refused as well, where it runs
+ * (`feedbackToolchainProblem` in `@orrery/engine`, which uses these lists).
+ */
+export const FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS: readonly string[] = Object.freeze([
+  "/etc",
+  "/home",
+  "/root",
+  "/var",
+  "/tmp",
+  "/run",
+  "/srv",
+  "/mnt",
+  "/media",
+  "/usr/local/etc",
+]);
+/** Never a verify toolchain directory, nor above one of these (inside is fine: `/opt/node`). */
+export const FEEDBACK_TOOLCHAIN_WHOLE_ROOTS: readonly string[] = Object.freeze([
+  "/opt",
+  "/usr/local",
+  "/usr",
+  "/proc",
+  "/sys",
+  "/dev",
+]);
+
+const isAbove = (path: string, root: string) => path === "/" || root === path || root.startsWith(`${path}/`);
+const isInside = (path: string, root: string) => path.startsWith(`${root}/`);
+
+/**
+ * Why `path` may not be named as a verify toolchain directory, from its spelling alone, or
+ * undefined: an absolute, normal path (no `.`, `..`, empty segment or trailing `/`) that is not,
+ * holds or is inside a private root, and is not and does not hold a whole root. Only part of the
+ * check: the daemon checks each directory again where it runs (a real directory, no link on the
+ * way, not its own home or temporary directory) before it offers sealed verify.
+ */
+export function feedbackToolchainPathIssue(path: string): string | undefined {
+  const segments = path.split("/").slice(1);
+  if (!path.startsWith("/") || segments.some((s) => s === "" || s === "." || s === ".."))
+    return `${path} is not an absolute, normal path`;
+  if (FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS.some((root) => isAbove(path, root) || isInside(path, root)))
+    return `${path} is, holds or is inside a directory a verify command may not read`;
+  if (FEEDBACK_TOOLCHAIN_WHOLE_ROOTS.some((root) => isAbove(path, root)))
+    return `${path} is, or holds, ${FEEDBACK_TOOLCHAIN_WHOLE_ROOTS.join(", ")} whole`;
+  return undefined;
+}
+
+/**
+ * `feedbackTriggers:` (#1852, incubating flag `feedback-triggers`): settings of the daemon that
+ * runs feedback triggers, read only with the flag on, when `orrery serve` starts.
+ *
+ * `verifyIsolation` turns on sealed verify: `serve` asks the host once, at its start, for a
+ * bubblewrap namespace that binds the verify step's inputs (Linux, the system's bubblewrap, a
+ * probe that passes), with `toolchain` the directories beyond the system's own a verify command
+ * may read, read-only (a language runtime's install, such as `/opt/node`; `[]` for none). Absent,
+ * verify evidence is provisional and every push is held, as before. Named, not digested; no
+ * network, prepare included. It approves no publication. Incubating, not a certified guard.
+ */
+export const FeedbackTriggersConfigSchema = z
+  .object({
+    verifyIsolation: z
+      .object({
+        toolchain: z
+          .array(
+            z.string().superRefine((path, ctx) => {
+              const issue = feedbackToolchainPathIssue(path);
+              if (issue) ctx.addIssue({ code: "custom", message: issue });
+            }),
+          )
+          .max(16)
+          .refine((dirs) => new Set(dirs).size === dirs.length, "a toolchain directory is listed twice"),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type FeedbackTriggersConfig = z.infer<typeof FeedbackTriggersConfigSchema>;
