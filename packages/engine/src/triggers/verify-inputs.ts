@@ -53,7 +53,7 @@ import { homedir, constants as osConstants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { systemBubblewrap } from "@orrery/agents";
-import { OrreryError } from "@orrery/core";
+import { FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS, FEEDBACK_TOOLCHAIN_WHOLE_ROOTS, OrreryError } from "@orrery/core";
 
 const exec = promisify(execFile);
 
@@ -81,10 +81,10 @@ export const FEEDBACK_VERIFY_SYSTEM_FILES: readonly string[] = [
   "/etc/alternatives",
   "/etc/localtime",
 ];
-/** Never a toolchain directory, nor above or inside one of these. */
-const PRIVATE_ROOTS = ["/etc", "/home", "/root", "/var", "/tmp", "/run", "/srv", "/mnt", "/media", "/usr/local/etc"];
+/** Never a toolchain directory, nor above or inside one of these (the configuration checks the same). */
+const PRIVATE_ROOTS = FEEDBACK_TOOLCHAIN_PRIVATE_ROOTS;
 /** Never a toolchain directory, nor above one of these (inside is fine: `/opt/node`). */
-const WHOLE_ROOTS = ["/opt", "/usr/local", "/usr", "/proc", "/sys", "/dev"];
+const WHOLE_ROOTS = FEEDBACK_TOOLCHAIN_WHOLE_ROOTS;
 /** Bytes of each output stream kept; the rest is dropped. */
 export const FEEDBACK_ISOLATED_OUTPUT_CAP = 1024 * 1024;
 /** The exit code a command stopped at its deadline is given, as `timeout(1)` does. */

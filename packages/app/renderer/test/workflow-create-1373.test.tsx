@@ -11,6 +11,7 @@ import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
 import type { WorkflowStarter } from "../../src/workflow-starters.js";
 import { describeApply, deriveWorkflowId, startersSupported, workflowIdProblem } from "../src/workflow/new-workflow.js";
 import { launchUrl, resolveRoute, workflowsUrl } from "../src/route-table.js";
+import { setReopenRefusal } from "../src/first-run/reopen-binding.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
 import { draftBridge } from "./fixtures-workflow-drafts.js";
 
@@ -18,6 +19,7 @@ const teardown: (() => void)[] = [];
 beforeEach(() => stubMatchMedia(1440));
 afterEach(() => {
   cleanup();
+  setReopenRefusal(undefined);
   while (teardown.length) teardown.pop()?.();
 });
 
@@ -289,6 +291,28 @@ describe("the Workflows list", () => {
     expect(order).toEqual(["config.get", "config.set", "config.apply"]);
   });
 
+  it("keeps a first-run workspace reopenable with the folder it added (#2197)", async () => {
+    const { order, bindConfiguration } = await registerWithFirstRun("rev-2");
+    expect(bindConfiguration).toHaveBeenCalledWith("review-1");
+    expect(order).toEqual(["config.set", "review", "bind", "config.apply"]);
+    expect(screen.queryByText(/not bound for reopening/)).toBeNull();
+  });
+
+  it("applies, and keeps a refused bind on screen with what to do, until dismissed (#2197)", async () => {
+    const { order, bindConfiguration } = await registerWithFirstRun("rev-elsewhere");
+    expect(bindConfiguration).not.toHaveBeenCalled();
+    // Applied all the same: one write, no second one to recover.
+    expect(order).toEqual(["config.set", "review", "config.apply"]);
+    const notice = await screen.findByText(/^Saved, but not bound for reopening: The configuration file changed again/);
+    expect(notice.textContent).toContain("choose Review saved configuration for reopening, then bind it.");
+    // The chrome's notice, not the sheet's: it outlasts the sheet and the screen.
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New workflow" })).toBeNull());
+    expect(screen.getByText(/^Saved, but not bound for reopening/)).toBeTruthy();
+    const banner = notice.closest("[data-reopen-binding]") as HTMLElement;
+    fireEvent.click(within(banner).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/not bound for reopening/)).toBeNull();
+  });
+
   it("offers nothing to create on a managed release", async () => {
     await openList({ reason: "Workflows from a managed release are read-only here.", drafts: [] });
     await screen.findAllByRole("button", { name: "Open" });
@@ -349,3 +373,86 @@ const STARTER: WorkflowStarter = {
     { id: "sdlc/build", text: "Build it." },
   ],
 };
+
+async function registerWithFirstRun(reviewed: string) {
+  const { fake, call } = await openList(
+    { target: { folder: "workflows", covered: false, pattern: "workflows/*.yaml" }, drafts: [] },
+    "orrery://workflows?new",
+  );
+  const order: string[] = [];
+  Object.assign(fake.bridge.config, {
+    get: vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        config: { revision: "rev-1", parsed: { workflows: ["first-run/workflow.yaml"] } },
+        generation: { activeGeneration: "gen-1" },
+      },
+    })),
+    set: vi.fn(async () => {
+      order.push("config.set");
+      return {
+        ok: true as const,
+        result: {
+          document: { revision: "rev-2", path: "/work/app/orrery.config.yaml" },
+          generation: { activeGeneration: "gen-1" },
+        },
+      };
+    }),
+    apply: vi.fn(async () => {
+      order.push("config.apply");
+      return {
+        ok: true as const,
+        result: {
+          outcome: "applied",
+          status: {
+            savedRevision: "rev-2",
+            activeGeneration: "gen-2",
+            activeRevision: "rev-2",
+            state: "active",
+            restartRequired: [],
+          },
+          validation: { errors: [] },
+        },
+      };
+    }),
+  });
+  const bindConfiguration = vi.fn(async () => {
+    order.push("bind");
+    return {
+      ok: true as const,
+      result: { state: "prepared" as const, project: "/work/project", workspace: "/work/app", sample: "x" },
+    };
+  });
+  Object.assign(fake.bridge, {
+    firstRun: {
+      status: vi.fn(async () => ({
+        ok: true as const,
+        result: {
+          state: "selection-required" as const,
+          reason: "unbound",
+          changedConfiguration: { workspace: "/work/app" },
+        },
+      })),
+      choose: vi.fn(),
+      prepare: vi.fn(),
+      connect: vi.fn(),
+      reviewConfiguration: vi.fn(async () => {
+        order.push("review");
+        return {
+          ok: true as const,
+          result: {
+            state: "configuration-review" as const,
+            review: { id: "review-1", revision: reviewed, agentCount: 0, checks: [] },
+          },
+        };
+      }),
+      bindConfiguration,
+    },
+  });
+  call.mockImplementationOnce(async () => ({ ok: true, result: {} }));
+  const dialog = await screen.findByRole("dialog", { name: "New workflow" });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: /Name/ }), { target: { value: "Fresh" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create draft" }));
+  await waitFor(() => expect(order).toContain("config.apply"));
+  return { order, bindConfiguration };
+}

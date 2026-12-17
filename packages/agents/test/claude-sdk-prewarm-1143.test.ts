@@ -26,6 +26,7 @@ import {
   type ClaudeSdkHostLevel,
   type ClaudeSdkSessionOptions,
 } from "../src/index.js";
+import { claudeSdkHostOptions } from "../src/claude-sdk/prewarm.js";
 import { alive } from "./process-alive.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
@@ -112,7 +113,7 @@ function host(over: Partial<ClaudeSdkHostLevel> = {}): ClaudeSdkHostLevel {
     agentId: "a",
     hostId: "local",
     executable: "/bin/claude",
-    claudeCodeVersion: "2.1.337",
+    claudeCodeVersion: "2.1.346",
     env: { PATH: "/bin" },
     settingOptions: { settingSources: [] },
     settings: { x: 1 },
@@ -121,6 +122,21 @@ function host(over: Partial<ClaudeSdkHostLevel> = {}): ClaudeSdkHostLevel {
     ...over,
   };
 }
+
+describe("start options a spare and a cold start share", () => {
+  it("sends Orrery's settings layer as one --settings flag, whatever the SDK's default", () => {
+    const callbacks = {
+      preToolUse: async () => ({}),
+      canUseTool: async () => ({ behavior: "deny" as const, message: "" }),
+    };
+    const options = claudeSdkHostOptions(host({ settings: { x: 1 } }), callbacks, new AbortController(), () => {
+      throw new Error("not started");
+    });
+    // Pinned: a later SDK defaults to `'initialize'` (over stdin), a change that needs its own review.
+    expect(options.settingsDelivery).toBe("argv");
+    expect(options.settings).toEqual({ x: 1 });
+  });
+});
 
 describe("spare keys and eligibility (#1143)", () => {
   it("keys a spare on everything fixed at start, and nothing else", () => {

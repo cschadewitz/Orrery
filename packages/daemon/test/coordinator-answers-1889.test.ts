@@ -34,7 +34,10 @@ import type { Principal } from "../src/auth/principal.js";
 import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { fixture } from "./fixture.js";
 
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "");
+});
 afterEach(() => vi.unstubAllEnvs());
 
 const THREAD = "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB";

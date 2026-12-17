@@ -230,8 +230,8 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "agents[].diagnostics.toolCalls": hidden("Tool call records", "agent-extras"),
   "agents[].diagnostics.retainDays": hidden("Days kept", "agent-extras"),
   "agents[].cancelGraceMs": hidden("Cancel grace", "agent-extras"),
-  // Incubating on main (#1237 `tailnet-hosts`, #1399 `project-memory`): kept off the form until
-  // each feature graduates, like the other flag-gated keys.
+  // Behind experimental flags (#1237 `tailnet-hosts`, #1399 `project-memory`): kept off the form
+  // until each feature graduates, like the other flag-gated keys.
   "agents[].pool": hidden("Remote pool", "agent-extras"),
   "agents[].ownMemory": hidden("Agent's own memory", "agent-extras"),
   "agents[].mcpServers": hidden(
@@ -305,9 +305,9 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   // Dashboard hub members (#2012): incubating `daemon-dashboard`, not on the form yet.
   dashboard: hidden("Dashboard", "remotes"),
   "dashboard.members": hidden("Dashboard hub members", "remotes"),
-  // Project memory (#1387): incubating `project-memory`, not on the form yet.
   // The mobile companion (#475): incubating `mobile-companion`, not on the form yet.
   mobile: hidden("Mobile companion"),
+  // Project memory (#1387): experimental `project-memory`, not on the form yet.
   memory: hidden("Project memory"),
   "memory.privateEntries": hidden("Private entries"),
   "memory.repo": hidden("Repository memory"),
@@ -328,6 +328,31 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "memory.promotion.pinConfirmations": hidden("Confirmations to pin"),
   "memory.promotion.pinReads": hidden("Reads to pin"),
   "memory.promotion.fadeDays": hidden("Days to fade"),
+  // Feedback triggers (#1852): incubating `feedback-triggers`, not on the form yet.
+  feedbackTriggers: hidden("Feedback triggers"),
+  "feedbackTriggers.verifyIsolation": hidden("Sealed verify"),
+  "feedbackTriggers.verifyIsolation.toolchain": hidden("Verify toolchain directories"),
+  // Peer collaboration (#373, ADR 0013): incubating `peer-collaboration`, not on the form yet.
+  collaboration: hidden("Peer collaboration"),
+  "collaboration.groups": hidden("Collaboration groups"),
+  "collaboration.limits": hidden("Collaboration limits"),
+  "collaboration.limits.ttlMs": hidden("Message lifetime"),
+  "collaboration.limits.maxBodyBytes": hidden("Message size"),
+  "collaboration.limits.maxArtifactRefs": hidden("Artifacts per message"),
+  "collaboration.limits.mailboxDepth": hidden("Messages waiting per recipient"),
+  "collaboration.limits.sendsPerMinute": hidden("Messages sent per minute"),
+  "collaboration.limits.maxFanOut": hidden("Recipients per message"),
+  "collaboration.limits.maxDeliveryAttempts": hidden("Delivery attempts"),
+  "collaboration.limits.maxMessagesPerScope": hidden("Messages per run"),
+  "collaboration.limits.claimTtlMs": hidden("Unconfirmed delivery lifetime"),
+  "collaboration.limits.idempotencyRetentionMs": hidden("Duplicate check window"),
+  "collaboration.limits.inboxWaitDefaultMs": hidden("Inbox wait"),
+  "collaboration.limits.inboxWaitMaxMs": hidden("Longest inbox wait"),
+  "collaboration.limits.maxBatchMessages": hidden("Messages per read"),
+  "collaboration.limits.maxBatchBytes": hidden("Bytes per read"),
+  "collaboration.limits.inboxTurns": hidden("Extra inbox turns"),
+  "collaboration.limits.steersPerStep": hidden("Steers per step"),
+  "collaboration.limits.steersPerMinute": hidden("Steers per minute"),
   // Coordinator agent (#1881): incubating `coordinator`, not on the form yet.
   coordinator: hidden("Coordinator"),
   "coordinator.agent": hidden("Coordinator agent"),
@@ -341,9 +366,20 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "coordinator.approvals.message": hidden("Messaging tools"),
   "coordinator.approvals.mutate": hidden("Changing tools"),
   "coordinator.approvals.run": hidden("Run tools"),
+  "coordinator.linkedDaemons": hidden("Linked daemons"),
   "coordinator.mandates": hidden("Coordinator mandates"),
   "coordinator.mandates.maxActions": hidden("Most actions one mandate covers"),
   "coordinator.mandates.maxHours": hidden("Longest a mandate lasts, in hours"),
+  // Hooks (#1933): experimental `hooks`, not on the form yet.
+  hooks: hidden("Hooks"),
+  "hooks.sources": hidden("Hook sources"),
+  "hooks.limits": hidden("Hook limits"),
+  "hooks.limits.maxConcurrent": hidden("Hook processes at once"),
+  "hooks.limits.queuePerHook": hidden("Pending deliveries per hook"),
+  "hooks.limits.retainDays": hidden("Days hook records are kept"),
+  "hooks.http": hidden("Hook web requests"),
+  "hooks.http.allowedUrls": hidden("Allowed hook addresses"),
+  "hooks.list": hidden("Daemon hooks"),
   "remotes[].jump.identityFile": advanced("remotes", "Jump identity file"),
   "remotes[].remotePort": advanced("remotes", "Daemon port"),
   "remotes[].serverCommand": advanced("remotes", "Daemon command"),

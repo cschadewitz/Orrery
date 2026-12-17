@@ -37,6 +37,10 @@
  *   agent's entry, scrolled to its command. An agent id is the key a workflow and a role name
  *   it by, so it is stable where a field path is not. It is where an agent card's "Check its
  *   command" goes.
+ * - **`orrery://view/<id>` and `?rev=<n>`** (#1971) are added with the Views surface: one of the
+ *   person's own agent-designed views, on the revision they see or on one named. The route
+ *   resolves in every app that knows it; whether this daemon has views is the chrome's to say
+ *   when the link lands, in words, rather than this table's to guess.
  */
 import type { ConfigDocument } from "@orrery/protocol";
 import type { SurfaceId } from "./chrome/surfaces.js";
@@ -86,7 +90,9 @@ export type Route =
   /** `orrery://config/settings` (#1365) is the settings form rather than the YAML. */
   | { kind: "config"; surface: "config"; document: ConfigDocument; form?: boolean }
   /** `orrery://config/agents/<id>` (#1369): the Config form on that agent's entry. */
-  | { kind: "agent-settings"; surface: "config"; agentId: string };
+  | { kind: "agent-settings"; surface: "config"; agentId: string }
+  /** `orrery://view/<id>[?rev=<n>]` (#1971): one of the person's views, on a named revision or the one they see. */
+  | { kind: "view"; surface: "views"; viewId: string; revision?: number };
 
 /** `build.2` — the node, and the attempt when one is named. */
 function parseStep(segment: string): StepAddress {
@@ -211,6 +217,17 @@ export function resolveRoute(url: string): Route | undefined {
     }
     case "connect":
       return first === undefined ? { kind: "connect", surface: "agents" } : undefined;
+    case "view": {
+      if (first === undefined || second !== undefined) return undefined;
+      /* A revision is a whole number from 1. Anything else in `rev` is a link this version does
+         not understand, and opening the current revision in its place would be answering with
+         something that was not asked for. */
+      const rev = parsed.searchParams.get("rev");
+      if (rev === null) return { kind: "view", surface: "views", viewId: first };
+      return /^[1-9]\d{0,8}$/.test(rev)
+        ? { kind: "view", surface: "views", viewId: first, revision: Number(rev) }
+        : undefined;
+    }
     case "config":
       /* The bare URL is the YAML, which is what "the configuration" means to everybody who
          is not thinking about ADR 0009. An unrecognised second segment resolves to nothing
@@ -345,6 +362,10 @@ export const workflowUrl = (workflowId: string, runId?: string): string =>
     ? path("workflow", workflowId)
     : `${path("workflow", workflowId)}?run=${encodeURIComponent(runId)}`;
 
+/** One of the person's views (#1971): the revision they see, or the one named. */
+export const viewUrl = (viewId: string, revision?: number): string =>
+  revision === undefined ? path("view", viewId) : `${path("view", viewId)}?rev=${revision}`;
+
 /** The workflow editor on `workflowId`'s draft (#181): the viewer's route, with `?edit`. */
 export const workflowEditUrl = (workflowId: string): string => `${path("workflow", workflowId)}?edit`;
 
@@ -366,6 +387,8 @@ export function urlForCrumb(crumbs: readonly Crumb[], crumb: Crumb): string | un
     item: () => itemUrl(crumb.id),
     workflow: () => workflowUrl(crumb.id),
     agent: () => agentUrl(crumb.id),
+    // The view itself, never a revision: a copied link opens whichever one the person then sees.
+    view: () => viewUrl(crumb.id),
     /* The Config surface's crumb is one of its two documents, and the crumb's label is the
        file name — which is how the sidecar is told from the YAML without putting an
        absolute path in a URL that would then differ between two checkouts of one repo. */
@@ -454,6 +477,8 @@ export function describeRoute(route: Route): { type: string; id: string } {
       return { type: "agent", id: "connect an agent" };
     case "agent-settings":
       return { type: "agent settings", id: route.agentId };
+    case "view":
+      return { type: "view", id: route.viewId };
     case "config":
       return route.document === "permissions"
         ? { type: "document", id: "orrery.permissions.json" }

@@ -12,19 +12,29 @@ import {
   OPERATOR_MAX_RESULT_BYTES,
   OPERATOR_ANSWER_CHARS,
   HOST_RESOURCE_LIMITS,
+  operatorCommandBytes,
   type OperatorDiscovery,
   type OperatorToolDefinition,
   type OperatorToolFlag,
+  uiProposalOffered,
 } from "@orrery/protocol";
 import { MCP_OPERATIONS, type AuthenticatedOperatorBackend, type McpOperation, type McpInput } from "./contracts.js";
 
 /**
  * A tool is offered only when the daemon advertises its method to this credential, and, for a
  * page tool, lists every collection it reads.
+ *
+ * `propose_ui_view` needs more (#1973; ADR 0016, "Authority"): the credential must be a
+ * proposer's, one that may save a view and may not manage one. The daemon records who wrote a
+ * revision from the credential the call came through, so a proposal made on the person's own
+ * credential would be recorded as the person's. This adapter sends nothing that says otherwise
+ * and is not trusted to, so with such a credential it offers no proposal at all: issue the agent
+ * one with `ui.read` and `ui.propose` only.
  */
 const allowed = (tool: OperatorToolDefinition, discovery: OperatorDiscovery) =>
   discoveredOperations(discovery).includes(tool.method) &&
-  toolCollections(tool).every((collection) => discovery.collections.includes(collection));
+  toolCollections(tool).every((collection) => discovery.collections.includes(collection)) &&
+  (tool.operation !== "uiPropose" || uiProposalOffered(discoveredOperations(discovery)));
 
 export interface OperatorServerOptions {
   /** Whether an incubating flag is on; `featureEnabled` in this process by default. */
@@ -109,8 +119,10 @@ export function createOperatorServer(
           "NOT_SUPPORTED",
           `The answer is over ${OPERATOR_ANSWER_CHARS} characters, more than this surface takes. If this is an agent question, answer it in the Orrery app, where it stays open while the agent's turn waits.`,
         );
-      if (Buffer.byteLength(JSON.stringify(raw)) > 64 * 1024)
-        return errorResult("PROTOCOL_MESSAGE", "Command exceeds 64 KiB");
+      // 64 KiB, with room beside the spec for the two tools that carry one (#1975).
+      const ceiling = operatorCommandBytes(tool.operation);
+      if (Buffer.byteLength(JSON.stringify(raw)) > ceiling)
+        return errorResult("PROTOCOL_MESSAGE", `Command exceeds ${ceiling / 1024} KiB`);
       const parsed = tool.input.safeParse(raw);
       if (!parsed.success)
         return errorResult("PROTOCOL_MESSAGE", "Invalid tool arguments; consult this tool's input schema");

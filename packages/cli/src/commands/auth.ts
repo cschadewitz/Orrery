@@ -1,7 +1,15 @@
 /** Local credential administration: only explicit issue/rotate output contains a bearer token. */
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { resolve } from "node:path";
-import { featureEnabled, OrreryError, secretPurpose, secretSource, type OrreryConfig } from "@orrery/core";
+import {
+  featureEnabled,
+  featureTurnOn,
+  OrreryError,
+  PEER_COLLABORATION_FLAG,
+  secretPurpose,
+  secretSource,
+  type OrreryConfig,
+} from "@orrery/core";
 import {
   availablePresetNames,
   DASHBOARD_FLAG,
@@ -19,6 +27,7 @@ import {
   type DisclosureGrant,
   DisclosureGrantSchema,
   ownerPresetPermissions,
+  PEER_PERMISSIONS,
   PermissionSchema,
 } from "@orrery/daemon";
 import { isAbsoluteCommand, mcpServerDefinitionDigest, secretHostBinding, secretSourceBinding } from "@orrery/agents";
@@ -285,7 +294,10 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
           "CONFIG_INVALID",
           `--preset dashboard needs the incubating '${DASHBOARD_FLAG}' flag: set ORRERY_INCUBATING=${DASHBOARD_FLAG}`,
         );
-      // `coordinator` (#1897) only with the incubating `coordinator` flag on.
+      // `coordinator` (#1897) is the coordinator's remote use (#1908): only with the incubating
+      // `coordinator-remote` flag on, named so an enrolling daemon can say which flag is missing.
+      if (preset === "coordinator" && !presetAvailable(preset))
+        throw new OrreryError("CONFIG_INVALID", `--preset coordinator needs ${featureTurnOn("coordinator-remote")}`);
       if (!PRESET_NAMES.includes(preset) || !presetAvailable(preset))
         throw new OrreryError("CONFIG_INVALID", `--preset must be one of ${availablePresetNames().join(", ")}`);
       const runs = (ctx.flags["runs-scope"] as ResourceScope["runs"] | undefined) ?? PRESETS[preset].scope.runs;
@@ -301,6 +313,14 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
       const secrets = secretGrant(ctx, config);
       const capabilities = capabilityGrant(ctx, config, configDir);
       const disclosures = disclosureGrant(ctx, config);
+      // `--peers` (#373): this credential's runs may collaborate as peers. Refused, never
+      // ignored, while the incubating flag is off.
+      const peers = ctx.flags.peers === true;
+      if (peers && !featureEnabled(PEER_COLLABORATION_FLAG))
+        throw new OrreryError(
+          "CONFIG_INVALID",
+          "--peers grants peers.use, which is incubating and off in this build (flag peer-collaboration)",
+        );
       // A grant is only usable with `secrets.use` or `capabilities.use`, so naming one adds
       // that permission to the preset's.
       const added = [
@@ -308,6 +328,7 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
         ...(capabilities !== undefined ? (["capabilities.use"] as const) : []),
         // Naming plans is asking to coordinate them (#366): read them and decide on them.
         ...(planIds ? (["plan.read", "plan.write"] as const) : []),
+        ...(peers ? (["peers.use"] as const) : []),
       ];
       // `--permission` (repeatable) names exactly the permissions to hold, in place of the
       // preset's; the preset still sets the scope. For a credential that may do one thing, such
@@ -316,6 +337,12 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
       const exact = only?.map((name) => {
         const parsed = PermissionSchema.safeParse(name);
         if (!parsed.success) throw new OrreryError("CONFIG_INVALID", `--permission ${name} is not a permission`);
+        // The same dark-launch rule as `--peers`, whichever spelling asks for the grant.
+        if (PEER_PERMISSIONS.includes(parsed.data) && !featureEnabled(PEER_COLLABORATION_FLAG))
+          throw new OrreryError(
+            "CONFIG_INVALID",
+            `--permission ${name} is incubating and off in this build (flag peer-collaboration)`,
+          );
         return parsed.data;
       });
       if (exact && preset === "owner")
@@ -372,7 +399,7 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
               ? "expired"
               : "active";
           ctx.out(
-            `${c.id} ${c.principal} ${state} workflows=${c.scope.workflows === "*" ? "*" : c.scope.workflows.join(",")} runs=${c.scope.runs}${c.scope.plans === undefined ? "" : ` plans=${c.scope.plans === "*" ? "*" : c.scope.plans.join(",")}`}${c.secrets === undefined ? "" : ` secrets=${c.secrets === "*" ? "*" : c.secrets.map((g) => `${g.secret}(${g.provider})@${g.host}`).join(",")}`}${c.capabilities === undefined ? "" : ` capabilities=${c.capabilities === "*" ? "mcpServer:*" : c.capabilities.map(grantLabel).join(",")}`}${c.disclosures === undefined ? "" : ` judge-disclosures=${c.disclosures.map((d) => d.destination).join(",")}`}${c.expiresAt ? ` expires=${c.expiresAt}` : ""}${c.label ? ` label=${c.label}` : ""}`,
+            `${c.id} ${c.principal} ${state} workflows=${c.scope.workflows === "*" ? "*" : c.scope.workflows.join(",")} runs=${c.scope.runs}${c.scope.plans === undefined ? "" : ` plans=${c.scope.plans === "*" ? "*" : c.scope.plans.join(",")}`}${c.secrets === undefined ? "" : ` secrets=${c.secrets === "*" ? "*" : c.secrets.map((g) => `${g.secret}(${g.provider})@${g.host}`).join(",")}`}${c.capabilities === undefined ? "" : ` capabilities=${c.capabilities === "*" ? "mcpServer:*" : c.capabilities.map(grantLabel).join(",")}`}${c.disclosures === undefined ? "" : ` judge-disclosures=${c.disclosures.map((d) => d.destination).join(",")}`}${c.peerPermissions?.length ? " peers" : ""}${c.expiresAt ? ` expires=${c.expiresAt}` : ""}${c.label ? ` label=${c.label}` : ""}`,
           );
         }
       return 0;

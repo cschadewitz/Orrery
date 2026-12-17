@@ -731,9 +731,9 @@ Claude Code process per session, with no settings files unless `claudeCode.setti
 lists some (`claudeCode.sandbox` applies here too, see above). Linux and macOS only; Windows is
 refused. Leave `driver` out to run Claude over ACP as before.
 
-#### The agent's own memory (`ownMemory`, incubating)
+#### The agent's own memory (`ownMemory`, experimental)
 
-With project memory on (incubating flag `project-memory`, #1387), Orrery switches off the memory
+With project memory on (experimental flag `project-memory`, #1387), Orrery switches off the memory
 an agent keeps for itself between sessions (Claude Code's auto memory, Codex's memories), so
 what is remembered comes from Orrery alone. `ownMemory: on` keeps the agent's own memory on
 beside Orrery's; `off` is the meaning of leaving it out. Workspace instruction files (`CLAUDE.md`,
@@ -1135,7 +1135,7 @@ workspace:
   recursion, every filter driver off. Git LFS files arrive as pointers.
 - **Delegation never pushes.** The ref must already be on the remote. (The incubating feedback
   triggers' publisher is a separate actor that may push a tested candidate to an enrolled pull
-  request's own branch; in v1 it holds every push. See [feedback triggers](feedback-triggers.md).)
+  request's own branch, only on input-bound verify evidence and with the binding's publish token. See [feedback triggers](feedback-triggers.md).)
 - **Refusals.** Another workspace provider, a disallowed, unknown or short ref, or a failing fetch
   fails the step with `DELEGATION_REFUSED`, reason `git-ref`, before admission. A remote whose
   `hello` does not list `gitRef` in `admitFields` (before protocol 2.7) is refused with reason
@@ -1511,7 +1511,7 @@ loads it.
 | `workflows/ai-sdlc.yaml` | plan → design → spec-gate → await-deps → build ⇄ test → review ⇄ build → deploy. High-risk specs stop at the gate; `await-deps` holds the build until build-phase dependencies are met; test and review loop back with bounded budgets. |
 | `workflows/program.yaml` | decompose → register → assess-risks → decide (a matrix per open decision) → schedule → plan-gate → dispatch → summarize. |
 | `workflows/plan-resume.yaml` | schedule → gate → dispatch with `scope: plan`. Picks up deferred work (`orrery plan dispatch`). |
-| `workflows/memory-consolidate.yaml` | Project memory consolidation (#1402; incubating flag `project-memory`, opt-in with `memory.consolidate.enabled`). Orrery starts it after a request ends; nobody starts it by hand. It proposes notes; the admission policy decides which become active. |
+| `workflows/memory-consolidate.yaml` | Project memory consolidation (#1402; experimental flag `project-memory`, opt-in with `memory.consolidate.enabled`). Orrery starts it after a request ends; nobody starts it by hand. It proposes notes; the admission policy decides which become active. |
 | `workflows/address-feedback.yaml` | Review feedback on an enrolled pull request (#1852; incubating flag `feedback-triggers`; a feedback trigger's dispatcher admits it, which `orrery serve` runs with the flag on). load → prepare → address → snapshot → verify → report → candidate. A feedback trigger starts it in an owned checkout of the pull request's head; its nodes refuse any other actor, and any item whose text is not exactly what the batch sealed. Prepare and verify run the binding's own fixed commands as command steps (Codex app-server driver), each under a per-run grant that checks the run, the binding revision and the exact argv again; a deny rule still wins. The snapshot records the agent's change as one tree on the batch's head; verify runs (after prepare again) in a fresh checkout of exactly that tree beside the run's own, never in the agent's, and each receipt records its exact argv, that tree, its exit code and the tree after it. The report checks the agent's answer against the batch, one status per item, and counts only the verify step's own receipts. When every verify command passed on that tree, the candidate node commits exactly it with a fixed identity and batch and run trailers. Where the daemon gives the source a host that binds verify inputs (Linux with bubblewrap; the acceptance tests do, `orrery serve` does not yet), verify instead writes that tree by object id into a fresh directory, proves it, runs prepare there in a namespace with no network, digests it, and runs each command read-only in a namespace of its own; those receipts and the candidate are `assurance: "input-bound"` with the inputs they ran on. Anywhere else they are `assurance: "provisional"` (candidate artifact `v: 2`): the verify checkout is writable, ignored inputs are not bound, and an unchanged tree does not show what a check read, so the candidate is not proof and not usable for publication. The agent never commits; nothing here pushes. A separate publisher may push an input-bound candidate later, and holds a provisional one (`verify-provisional`) ([feedback triggers](feedback-triggers.md)). Incubating, not a certified guard. |
 
 **Which item workflow runs.** Neither shipped program pins it on `custom:plan-dispatch`. Both

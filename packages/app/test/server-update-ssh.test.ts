@@ -99,7 +99,7 @@ describe("updating a managed server over its SSH profile", () => {
       version: target,
       connection: () => ({ epoch: 1, profile: "loopback", hostKey: tunnel!.hostKeyFingerprint!, workspaceId }),
       serverVersion: () => first.orreryVersion,
-      declared: () => deployment,
+      declared: () => (deployment?.kind === "managed" ? deployment : undefined),
       approved: () => approved,
       approve: (_profile, approval) => (approved = approval),
       run: (command, onLine) => {

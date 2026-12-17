@@ -35,6 +35,14 @@
  * `turn.finished`: one with no result yet as an error result, one whose result is being journaled
  * as `withheld` once it lands; their answers are then dropped.
  *
+ * Nothing is settled at delivery. A read that hands something over durably does it before it
+ * answers, so before every one of these checks, and in a form a withheld result cannot strand: a
+ * principal participant's inbox (#1890, `peers-principal.ts`) marks its batch received when it reads
+ * it, and every read by the same authorized thread returns its received, unacknowledged messages
+ * again (same ids, flagged `redelivery`) until the thread acknowledges them. So a result withheld
+ * here, or lost with the daemon after its journal write, leaves the batch to the next read, and the
+ * last check stays synchronous and immediately before the return.
+ *
  * Restart: the journal is read back first (`ready`). A turn still marked running was cut off when
  * the daemon went away: it is written `turn.interrupted` (`daemon-restart`), after its unanswered
  * tool calls are written as errors (`interrupted`) and its results with no delivery record as
@@ -133,19 +141,70 @@
  * `ok` if the mandate was granted and `failed` (nothing attempted) if not: the journal is its only
  * effect.
  *
+ * Watches (#1895, watches.ts). `watch_run`, in a turn a person's message started, reads the run as
+ * the owner (narrowed) and journals `watch.set` with the run log's last sequence number and the
+ * turn's credential; `notify_user` journals `user.notified` for the owner alone, rate limited. The
+ * service subscribes to the run-log feed and, under the thread's action lock, reads each watched run
+ * on from the watch's cursor in order: before each fire (and before a run's end ends the watch) the
+ * owner's credential is checked as it stands (`ownerInForce`, then the run read again), and a watch
+ * whose check fails ends (`authority`, `unreadable`) instead of firing. A fire is journaled durably
+ * under its run-log event, so a replay and the live feed never fire twice. The daemon then starts
+ * one turn (`cause: "watch"`) for the fires no turn answered, once the thread is idle, within
+ * `COORDINATOR_WAKEUPS_PER_HOUR`, as the credential the watches were set under (checked again, and
+ * each fire's run read again as it stands then), and tells it only its own classification of the
+ * events (`wakePrompt`). At dispatch, after the session's setup and the prompt's preparation, each
+ * fire is asked once more, synchronously, with no await before the prompt: the credential in force
+ * with the very grant its run was read under at wake (`watchGrantHolds`). A fire that fails either
+ * check is recorded withheld (`watch.withheld`), its watch ends (`authority`, `unreadable`), and no
+ * prompt names it; a turn left with no fire sends no prompt (`fires-withheld`). That turn may only read, call
+ * `notify_user` and turn a watch off: anything else is refused before the gateway, and a change a
+ * mandate can cover is decided by an active mandate under the action lock or refused, with nothing
+ * left waiting as a card (`action.withdrawn` if the mandate stopped covering it while it was
+ * recorded). Watches end with their run, their time, their most fires, `coordinator.stop` and the
+ * thread; after a restart they catch up from the journal, and unanswered fires wake the thread. A
+ * `--read-only` daemon runs none.
+ *
+ * Watches on linked daemons (#1900). `watch_run` with `daemon` (a linked daemon this thread approved;
+ * the first use is a card, as for any routed call, and never one from a watch's turn) reads the run
+ * there through `LinkedDaemons.session` (a verified connection of its own, the binding checked again
+ * before each call) and records the daemon and the store it was read from on `watch.set`. Such a watch
+ * is polled (`pollLinked`), never by a probe and never by this daemon's feed: the read is made outside
+ * the thread's lock and recorded under it. A daemon that cannot be reached is the watch's state
+ * (`watch.link`, once per change, with when it was last heard), polled again with backoff, never the
+ * run's end; it ends `unreachable` after `COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES`, and once the
+ * daemon answers again the run is read on from the cursor, so each event fires once. A link, store,
+ * ownership or approval that no longer holds ends it (`link-changed`, `relay-ended`, `authority`), and
+ * an app relay's watch ends when the relay does. Each fire is checked as a local one is: the owner's
+ * grant and the link's ownership before it is recorded, at wake (with the thread's approval of the
+ * daemon and its store), and synchronously at dispatch (`linkedWatchRefusal`).
+ *
  * The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
  * token does not exist yet, so the method refuses every caller (`session-credential-required`):
  * no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
  * thread's owner with what the gateway offers them.
  */
 import {
+  COORDINATOR_MANDATE_NEVER_COVERS,
+  COORDINATOR_MANDATE_TOOLS,
   COORDINATOR_MANDATE_WORKFLOW_TOOLS,
   COORDINATOR_MANDATES_ACTIVE_MAX,
+  COORDINATOR_NOTIFICATIONS_PER_HOUR,
+  COORDINATOR_NOTIFY_TOOL,
+  COORDINATOR_RATE_WINDOW_MS,
+  COORDINATOR_WAKEUPS_PER_HOUR,
+  COORDINATOR_WATCH_FIRES_MAX,
+  COORDINATOR_WATCH_MINUTES_MAX,
+  COORDINATOR_WATCH_TOOL,
+  COORDINATOR_WATCHES_ACTIVE_MAX,
+  CoordinatorNotifyUserArgsSchema,
+  CoordinatorWatchRunArgsSchema,
+  coordinatorPendingFires,
   COORDINATOR_MESSAGE_MAX,
   COORDINATOR_REQUEST_MANDATE_TOOL,
   COORDINATOR_SUMMARY_MAX,
   CoordinatorMandateRequestSchema,
   coordinatorDeadlinePassed,
+  COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES,
   coordinatorInstant,
   coordinatorMandateCovers,
   coordinatorPurgeBlocker,
@@ -160,8 +219,15 @@ import {
   type CoordinatorBriefWithheldReason,
   type CoordinatorMandate,
   type CoordinatorThread,
+  type CoordinatorFireWithheldReason,
+  type CoordinatorWatchRunArgs,
+  type CoordinatorWatchTarget,
+  type CoordinatorWatch,
+  type CoordinatorWatchEndReason,
+  type CoordinatorWatchFire,
   type Logger,
   type MutationActor,
+  type OrreryEvent,
 } from "@orrery/core";
 import {
   COORDINATOR_THREAD_NOT_FOUND,
@@ -180,16 +246,23 @@ import {
   listCoordinatorActions,
   listCoordinatorMandates,
   revokeCoordinatorMandate,
+  cancelCoordinatorWatch,
   stubCoordinatorModel,
   type CoordinatorChange,
   type CoordinatorModel,
 } from "../coordinator-model.js";
 import {
+  actionCall,
   argumentRefs,
   coordinatorDigest,
   coordinatorIdempotencyKey,
   errorCode,
   parseDraftReceipt,
+  parseLinkReceipt,
+  routedDaemonOf,
+  HERE,
+  isFirstUse,
+  type CoordinatorDaemonGrant,
   type CoordinatorDraftGrant,
   type CoordinatorGateway,
   type CoordinatorMandateLimits,
@@ -197,11 +270,21 @@ import {
   type GatedCall,
   type GatewayAnswer,
 } from "./gateway.js";
-import { actionAgentArgs } from "./answers.js";
-import { agentPublishArgs, parsePublishReceipt } from "./publish.js";
+import { parsePublishReceipt } from "./publish.js";
+import { heldForNextPrompt, readHeldMessage, type HeldMessageResolution } from "./held-messages.js";
 import { CoordinatorHost, COORDINATOR_NO_SLOT, type CoordinatorHostConfig, type HostedSession } from "./host.js";
 import type { CoordinatorMemory, CoordinatorMemoryBrief } from "./memory.js";
 import type { GatewaySessionBinding } from "./transport.js";
+import { isCoordinatorMemoryTool } from "./memory.js";
+import {
+  LINKED_WATCH_BACKOFF_MAX_MS,
+  LINKED_WATCH_POLL_MS,
+  linkedWatchSignal,
+  WATCH_REPLAY_PAGE,
+  wakePrompt,
+  watchSignal,
+  type CoordinatorWatchSource,
+} from "./watches.js";
 
 /** The `coordinator:` config section the service reads. Absent fields take the config's defaults. */
 export type CoordinatorServiceConfig = CoordinatorHostConfig & {
@@ -241,6 +324,15 @@ export interface CoordinatorServiceOptions {
   executeWithinMs?: number;
   /** How often pending actions are checked for expiry once `start` ran. Default 60 s. */
   sweepIntervalMs?: number;
+  /**
+   * The run-log feed watches read (#1895): the engine's live events and its replay. Absent: no watch
+   * fires (a watch already set waits in the journal for a daemon that has one).
+   */
+  watchSource?: CoordinatorWatchSource | undefined;
+  /** Run watches and their turns. False on a `--read-only` daemon. Default true. */
+  watches?: boolean;
+  /** How often a watch on a linked daemon polls it while it answers (#1900). Default 30 s. */
+  linkedWatchPollMs?: number;
 }
 
 const DEFAULT_UPDATE_MS = 100;
@@ -297,6 +389,8 @@ const MEMORY_PREAMBLE =
 
 interface RunningTurn {
   readonly id: string;
+  /** A person's message, or a watch that fired (#1895): a watch's turn may only read and notify. */
+  readonly cause: "message" | "watch";
   /** The session key the turn was started for (`turn.started`); only that session writes into it. */
   readonly sessionId: string;
   /** The person whose message started it: tool calls run as their credential, narrowed. */
@@ -314,6 +408,24 @@ interface RunningTurn {
   readonly settling: Promise<unknown>[];
   /** Set as the turn starts to end: a call answered after this is withheld. */
   ended: boolean;
+  /**
+   * The held `message_agent` actions (#1888) whose outcome this turn's prompt tells: recorded
+   * `action.notified` only once that prompt was answered, so a turn that stops first tells them again.
+   */
+  readonly heldNotices?: readonly string[];
+  /**
+   * A watch's turn (#1895): the fires it is to tell the agent of, each with the owner's grant its
+   * run was last read under at wake (`watchRead`), and the action notices to put first. The prompt
+   * is composed from what remains of `fires` at dispatch, after the synchronous last check.
+   */
+  wake?: { fires: WakeFire[]; readonly notices: string | undefined };
+}
+
+/** A fire a watch's turn answers, and the owner's grant its run was read under when it woke (#1895). */
+interface WakeFire {
+  readonly watch: CoordinatorWatch;
+  readonly fire: CoordinatorWatchFire;
+  readonly grant: string;
 }
 
 interface Live {
@@ -352,6 +464,11 @@ function produced(result: { outcome: string; code?: string }): boolean {
   return !(result.outcome === "error" && result.code !== undefined && WITHHELD_CODES.has(result.code));
 }
 
+/** Whether two stores are the same one (#1900). */
+function sameStore(a: CoordinatorWatchTarget, b: CoordinatorWatchTarget): boolean {
+  return a.workspaceId === b.workspaceId && a.instanceId === b.instanceId;
+}
+
 function clip(text: string, max: number): string {
   return text.length <= max ? text : text.slice(0, max);
 }
@@ -388,6 +505,23 @@ export class CoordinatorService implements CoordinatorModel {
   private sweepTimer: ReturnType<typeof setInterval> | undefined;
   /** The sweep in progress: sweeps never overlap. */
   private sweeping: Promise<CoordinatorRetentionSweep> | undefined;
+  /** The threads with an active watch on each run (#1895), rebuilt from the journals at start. */
+  private readonly watched = new Map<string, Set<string>>();
+  /** The last run-log event each active watch has looked at, beyond its journaled cursor. */
+  private readonly watchSeen = new Map<string, number>();
+  /** Watch catch-ups waiting for their thread's action lock: one per thread and run is enough. */
+  private readonly watchQueued = new Set<string>();
+  /**
+   * The polls of watches on linked daemons (#1900), by watch id: the next poll's timer, how many polls
+   * in a row found the daemon unreachable (the backoff), and when a poll last had every check pass.
+   */
+  private readonly linkedPolls = new Map<
+    string,
+    { threadId: string; timer?: ReturnType<typeof setTimeout> | undefined; misses: number; heardAt?: string }
+  >();
+  /** A thread's next wake-up, once its wake-up rate allows one. */
+  private readonly wakeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private unsubscribeWatches: (() => void) | undefined;
 
   constructor(private readonly options: CoordinatorServiceOptions) {
     this.clock = options.clock ?? systemClock;
@@ -433,7 +567,10 @@ export class CoordinatorService implements CoordinatorModel {
       });
     this.live.delete(params.threadId);
     // After any decision or call of the thread in flight, so an approved call's outcome lands first.
-    return this.actionLocked(params.threadId, () => this.threads.close(params, actor));
+    const closed = await this.actionLocked(params.threadId, () => this.threads.close(params, actor));
+    // Its watches ended with it (#1895): nothing wakes a closed thread.
+    this.unwatchThread(params.threadId);
+    return closed;
   }
 
   async send(...[params, actor]: Parameters<CoordinatorModel["send"]>) {
@@ -458,9 +595,11 @@ export class CoordinatorService implements CoordinatorModel {
         payload: { turnId, cause: "message", sessionId },
       });
       // How the agent's waiting calls came out, told at the start of this turn.
-      const notices = await this.actionNotices(live);
+      const heldNotices: string[] = [];
+      const notices = await this.actionNotices(live, heldNotices);
       const turn: RunningTurn = {
         id: turnId,
+        cause: "message",
         sessionId,
         actor: who,
         abort: new AbortController(),
@@ -469,6 +608,7 @@ export class CoordinatorService implements CoordinatorModel {
         outstanding: new Map(),
         settling: [],
         ended: false,
+        heldNotices,
       };
       live.turn = turn;
       if (live.idle) clearTimeout(live.idle);
@@ -503,6 +643,7 @@ export class CoordinatorService implements CoordinatorModel {
     // Only the caller's own threads: another principal's sessions and turns are neither stopped nor counted.
     const { sessions, turns } = await this.closeAll("stopped", who.principalId);
     const mandates = await this.endMandates(who);
+    await this.endWatches(who);
     return { sessionsClosed: sessions, turnsCancelled: turns, mandatesEnded: mandates, asOf: this.clock.isoNow() };
   }
 
@@ -534,6 +675,49 @@ export class CoordinatorService implements CoordinatorModel {
           }),
       ),
     );
+  }
+
+  /**
+   * `coordinator.watches.cancel` (2.91): the owner ends one of their thread's watches from the thread
+   * view. Under the action lock, so a fire being recorded or a wake reading its fires finishes first,
+   * and the next sees it ended: its fires that no turn was told of are dropped with it (fail closed).
+   * A person's call alone; the agent turns its own watch off through `watch_run`.
+   */
+  async watchesCancel(...[params, actor]: Parameters<CoordinatorModel["watchesCancel"]>) {
+    await this.ready;
+    const who = required(actor);
+    await this.owned(params.threadId, who);
+    return this.actionLocked(params.threadId, () =>
+      cancelCoordinatorWatch(
+        this.options.journal,
+        who,
+        params,
+        () => this.clock.isoNow(),
+        (thread, watch) => this.endWatch(thread, watch, "cancelled", who.principalId),
+      ),
+    );
+  }
+
+  /** `coordinator.stop`: end every active watch of `who`'s threads (#1895), each under its thread's lock. */
+  private async endWatches(who: MutationActor): Promise<void> {
+    let ids: string[];
+    try {
+      ids = await this.options.journal.list();
+    } catch {
+      return;
+    }
+    for (const threadId of ids)
+      await this.actionLocked(threadId, async () => {
+        const thread = (await this.options.journal.state(threadId)).thread;
+        if (!thread || thread.status !== "open" || thread.owner !== who.principalId) return;
+        for (const watch of Object.values(thread.watches))
+          if (watch.status === "active") await this.endWatch(thread, watch, "stopped", who.principalId);
+      }).catch((error: unknown) =>
+        this.options.logger?.warn("coordinator stop could not end a thread's watches", {
+          threadId,
+          error: String(error),
+        }),
+      );
   }
 
   /** `coordinator.stop`: end every active mandate `who` granted, each under its thread's lock. */
@@ -575,6 +759,15 @@ export class CoordinatorService implements CoordinatorModel {
     const who = required(actor);
     await this.owned(params.threadId, who);
     return { tools: await this.options.gateway.list(who), asOf: this.clock.isoNow() };
+  }
+
+  /**
+   * The daemons the caller's coordinator can reach (#1898): this one as the caller, narrowed, sees it,
+   * and each linked daemon as this daemon's coordinator credential there reads it.
+   */
+  async daemonsList(...[, actor]: Parameters<NonNullable<CoordinatorModel["daemonsList"]>>) {
+    await this.ready;
+    return this.options.gateway.daemons(required(actor));
   }
 
   async toolsCall(...[params, actor]: Parameters<CoordinatorModel["toolsCall"]>): Promise<CoordinatorToolsCallResult> {
@@ -624,7 +817,7 @@ export class CoordinatorService implements CoordinatorModel {
         if (action.args === undefined || coordinatorDigest(action.args) !== action.argsDigest)
           throw refuse("not-executable", `action ${params.actionId} cannot be run`);
         // The decider holds `coordinator.use` and the method's own permission now, or nothing is recorded.
-        if (!this.options.gateway.mayDecide(who, action.tool)) throw authForbidden();
+        if (!this.options.gateway.mayDecide(who, action.tool, action.args)) throw authForbidden();
         if (params.narrow !== undefined && action.tool !== COORDINATOR_REQUEST_MANDATE_TOOL)
           throw refuse("not-narrower", `action ${params.actionId} is not a mandate request; nothing narrows it`);
         if (action.tool === COORDINATOR_REQUEST_MANDATE_TOOL) {
@@ -666,6 +859,7 @@ export class CoordinatorService implements CoordinatorModel {
     this.sweeper = setInterval(() => void this.sweep(), this.options.sweepIntervalMs ?? DEFAULT_SWEEP_MS);
     this.sweeper.unref?.();
     void this.sweep();
+    void this.startWatches();
   }
 
   /**
@@ -695,6 +889,11 @@ export class CoordinatorService implements CoordinatorModel {
     await this.sweeping?.catch(() => undefined);
     if (this.sweeper) clearInterval(this.sweeper);
     this.sweeper = undefined;
+    this.unsubscribeWatches?.();
+    this.unsubscribeWatches = undefined;
+    for (const watchId of [...this.linkedPolls.keys()]) this.dropLinked(watchId);
+    for (const timer of this.wakeTimers.values()) clearTimeout(timer);
+    this.wakeTimers.clear();
     await this.ready.catch(() => undefined);
     await this.closeAll("daemon-closing");
     // A call in flight records how it came out before the daemon goes.
@@ -917,19 +1116,42 @@ export class CoordinatorService implements CoordinatorModel {
         said += u.content.text;
         this.queue(live, turn, { kind: "text", text: clip(u.content.text, COORDINATOR_MESSAGE_MAX) });
       });
-      let prompt = text;
+      let brief: CoordinatorMemoryBrief | undefined;
+      let compose: ((brief: CoordinatorMemoryBrief | undefined, message: string) => string) | undefined;
       if (fresh) {
-        const brief = await this.briefFor(live, turn);
-        const compose = await this.primed(live.threadId, text);
-        // Dispatch. The brief was composed and journaled under awaits; the owner's authority and the
-        // brief's scope are asked once more here, with no await between this answer and the prompt.
-        const why = brief ? this.briefWithheld(turn, brief) : undefined;
-        if (brief && why) await this.withholdBrief(live, turn, brief, why);
-        if (turn.abort.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
-        prompt = compose(why ? undefined : brief);
+        brief = await this.briefFor(live, turn);
+        compose = await this.primed(live.threadId, text, turn.cause);
       }
-      const result = await hosted.session.prompt(prompt, { signal: turn.abort.signal });
-      if (result.stopReason === "cancelled" || turn.abort.signal.aborted) outcome = "cancelled";
+      // Dispatch. The brief and a watch's fires were checked under awaits; the owner's authority, the
+      // brief's scope and each fire's run grant are asked once more here, and the prompt follows the
+      // last answer with no await between. What is withheld is recorded (an await), then asked again.
+      let prompt: string | undefined;
+      for (;;) {
+        const why = brief ? this.briefWithheld(turn, brief) : undefined;
+        const unsent = turn.wake ? this.firesWithheld(turn) : [];
+        if (why === undefined && unsent.length === 0) {
+          if (turn.wake && turn.wake.fires.length === 0) break;
+          const message = turn.wake ? this.wakeText(turn.wake) : text;
+          prompt = compose ? compose(brief, message) : message;
+          break;
+        }
+        if (brief && why) {
+          await this.withholdBrief(live, turn, brief, why);
+          brief = undefined;
+        }
+        if (unsent.length) await this.withholdFires(live, turn, unsent);
+        if (turn.abort.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
+      }
+      if (prompt === undefined) {
+        // Every fire was withheld: the agent is told nothing, and the turn ends without a prompt.
+        outcome = "cancelled";
+        code = "fires-withheld";
+      } else {
+        const result = await hosted.session.prompt(prompt, { signal: turn.abort.signal });
+        if (result.stopReason === "cancelled" || turn.abort.signal.aborted) outcome = "cancelled";
+        // The agent answered the prompt that told it how its held messages came out (#1888).
+        else if (turn.heldNotices?.length) await this.heldNoticesTold(live, turn);
+      }
     } catch (error) {
       if (turn.abort.signal.aborted) outcome = "cancelled";
       else {
@@ -989,6 +1211,8 @@ export class CoordinatorService implements CoordinatorModel {
     live.turn = undefined;
     live.lastUsed = this.clock.now();
     this.scheduleIdle(live, config);
+    // Fires that arrived while this turn ran wake the thread now (#1895).
+    this.wakeSoon(live.threadId);
   }
 
   /** End `live`'s running turn and wait for it, closing the session if it does not stop in time. */
@@ -1112,8 +1336,13 @@ export class CoordinatorService implements CoordinatorModel {
     };
     // Checked before the call is made, not only once it answers.
     const before = stopped();
+    // A turn a watch started may only read and notify, unless a mandate covers the call (#1895).
+    const narrowed = turn.cause === "watch" ? watchTurnRefusal(tool) : undefined;
     let answered: GatewayAnswer | GatedCall;
     if (before !== undefined) answered = { outcome: "denied", code: "RUN_STATE", message: before, refs: [] };
+    else if (narrowed !== undefined) answered = { outcome: "denied", code: "WATCH_TURN", message: narrowed, refs: [] };
+    else if (tool === COORDINATOR_WATCH_TOOL) answered = await this.watchRun(live, turn, callId, args);
+    else if (tool === COORDINATOR_NOTIFY_TOOL) answered = await this.notifyUser(live, turn, callId, args);
     else {
       // The draft approvals in force in this thread, as the journal has them now. Which draft actions
       // had started is taken first: one started after it (a discard, or another create or open of the
@@ -1129,6 +1358,11 @@ export class CoordinatorService implements CoordinatorModel {
           threadId: live.threadId,
           draftGrant: (workflowId) =>
             thread && thread.status !== "closed" ? draftGrant(thread, workflowId) : undefined,
+          daemonGrant: (daemon) => (thread && thread.status !== "closed" ? daemonGrant(thread, daemon) : undefined),
+          // A linked daemon is used only through a link this thread's owner enrolled (#1899).
+          ...(thread ? { owner: thread.owner } : {}),
+          // A watch's turn reads only a linked daemon already approved, and proposes nothing there.
+          ...(turn.cause === "watch" ? { watchTurn: true } : {}),
           inForce: (grant) =>
             (this.draftEpochs.get(key(grant.workflowId)) ?? 0) === (epochs.get(key(grant.workflowId)) ?? 0),
           ended: stopped,
@@ -1143,6 +1377,19 @@ export class CoordinatorService implements CoordinatorModel {
         },
       );
     }
+    // Fail closed (#1895, #1899): a watch's turn never proposes anything for a linked daemon, not even
+    // to a mandate (which never covers one), whatever the gateway answered.
+    if (
+      turn.cause === "watch" &&
+      answered.outcome === "gated" &&
+      (answered.daemon !== undefined || isFirstUse(answered.args) || routedDaemonOf(answered.args) !== undefined)
+    )
+      answered = {
+        outcome: "denied",
+        code: "WATCH_TURN",
+        message: "a turn a watch started proposes nothing on a linked daemon",
+        refs: [],
+      };
     if (answered.outcome === "gated") return this.propose(live, turn, binding, callId, answered, args);
     const answer: GatewayAnswer = answered;
     const payload = {
@@ -1220,7 +1467,8 @@ export class CoordinatorService implements CoordinatorModel {
     // that the journal has the result. Nothing is awaited between this check and the return.
     const ended =
       this.withheld(live, turn, binding) ??
-      (answer.method !== undefined && !this.options.gateway.holds(turn.actor, answer.method, answer.authority)
+      (answer.method !== undefined &&
+      !this.options.gateway.holds(turn.actor, answer.method, answer.authority, answer.grants)
         ? ("AUTH_INVALID" as const)
         : undefined);
     if (!landed) return late(ended ?? "turn-ended");
@@ -1382,12 +1630,17 @@ export class CoordinatorService implements CoordinatorModel {
    * brief if it is still to be sent, and the person's message. The journal is read here; the
    * returned function composes without awaiting, so the brief's last check can sit right before it.
    */
-  private async primed(threadId: string, text: string): Promise<(brief?: CoordinatorMemoryBrief) => string> {
+  private async primed(
+    threadId: string,
+    text: string,
+    cause: RunningTurn["cause"] = "message",
+  ): Promise<(brief: CoordinatorMemoryBrief | undefined, message?: string) => string> {
     const thread = (await this.options.journal.state(threadId)).thread;
     const summary = thread?.summary;
     const after = summary?.throughSeq ?? -1;
-    // Every message after the summary but the new one, which is the last.
-    const earlier = (thread?.messages ?? []).filter((m) => m.seq > after).slice(0, -1);
+    // Every message after the summary but the new one, which is the last. A watch's turn has none.
+    const since = (thread?.messages ?? []).filter((m) => m.seq > after);
+    const earlier = cause === "watch" ? since : since.slice(0, -1);
     const lines: string[] = [];
     let used = summary?.text.length ?? 0;
     for (const m of [...earlier].reverse()) {
@@ -1396,7 +1649,7 @@ export class CoordinatorService implements CoordinatorModel {
       lines.unshift(line);
       used += line.length;
     }
-    return (brief) =>
+    return (brief, message = text) =>
       [
         PREAMBLE,
         ...(brief ? ["", MEMORY_PREAMBLE, "", brief.text] : []),
@@ -1416,8 +1669,9 @@ export class CoordinatorService implements CoordinatorModel {
           ? ["", `The conversation${summary ? " since that summary" : " so far"}, from the thread's journal:`, ...lines]
           : []),
         "",
-        "The person's new message:",
-        text,
+        // A watch's turn is Orrery's, never the person's (#1895).
+        cause === "watch" ? "Orrery's wake-up, not a message from the person:" : "The person's new message:",
+        message,
       ].join("\n");
   }
 
@@ -1559,6 +1813,8 @@ export class CoordinatorService implements CoordinatorModel {
     gated: GatedCall,
     args: unknown,
   ): Promise<CoordinatorToolsCallResult> {
+    // A watch's turn opens no card: only a mandate granted earlier may decide its call (#1895).
+    if (turn.cause === "watch") return this.proposeUnasked(live, turn, binding, callId, gated, args);
     const entry = turn.outstanding.get(callId);
     const gone = this.withheld(live, turn, binding);
     if (!entry || gone) {
@@ -1596,6 +1852,8 @@ export class CoordinatorService implements CoordinatorModel {
           argsDigest: coordinatorDigest(record),
           ...(gated.args ? { callArgsDigest: coordinatorDigest(call) } : {}),
           args: record,
+          // A linked daemon's id (#1899): on the card, and never covered by a mandate.
+          ...(gated.daemon !== undefined ? { daemon: gated.daemon } : {}),
           expiresAt,
         },
       });
@@ -1876,17 +2134,18 @@ export class CoordinatorService implements CoordinatorModel {
       // The exact call that was approved: the arguments still hash to what the call, the proposal and
       // the approval named.
       const call = thread.toolCalls[action.callId];
+      // The agent's call, without the daemon's snapshot of the input an answer carries (#1889), the
+      // review a publish carries (#1892) or the store a routed change names (#1899); for a first use of
+      // a linked daemon, the call it was asked in place of.
+      const asked = actionCall(action);
       if (
         !call ||
-        call.tool !== action.tool ||
+        call.tool !== asked.tool ||
         action.args === undefined ||
         coordinatorDigest(action.args) !== action.argsDigest ||
-        // The agent's call, without the daemon's snapshot of the input an answer carries (#1889) or the
-        // review a publish carries (#1892).
-        call.argsDigest !==
-          coordinatorDigest(
-            action.tool === DRAFT_PUBLISH_TOOL ? agentPublishArgs({ ...action.args }) : actionAgentArgs(action),
-          )
+        call.argsDigest !== coordinatorDigest(asked.args) ||
+        // The daemon the card named is the one the arguments name (#1899).
+        action.daemon !== routedDaemonOf(action.args)
       )
         return undefined;
       // A draft action about to be made ends, for any covered call still in flight, the approval it
@@ -1930,6 +2189,10 @@ export class CoordinatorService implements CoordinatorModel {
           receipt: clip(answer.receipt, 256),
           ...(answer.code ? { code: clip(answer.code, 64) } : {}),
           attempted: answer.made,
+          // Words that wait for the step's next prompt (#1888): how they came out is told later.
+          ...(outcome === "ok" && heldForNextPrompt(action.tool, answer.result)
+            ? { held: "next-prompt" as const }
+            : {}),
         },
       });
       await this.answerCall(threadId, thread.owner, action.callId, {
@@ -2082,6 +2345,10 @@ export class CoordinatorService implements CoordinatorModel {
             origin: { kind: "daemon" },
             payload: { mandateId: mandate.id, reason: "expired" },
           });
+      // An expired watch fires no more (#1895); the record says so.
+      for (const watch of Object.values(thread.watches))
+        if (watch.status === "active" && coordinatorDeadlinePassed(watch.expiresAt, now))
+          await this.endWatch(thread, watch, "expired");
     }).catch((error: unknown) =>
       this.options.logger?.warn("coordinator expiry skipped a thread", { threadId, error: String(error) }),
     );
@@ -2101,7 +2368,7 @@ export class CoordinatorService implements CoordinatorModel {
    * What the agent has not yet heard of its waiting calls, as one block of text for the start of its
    * next turn; each one told is recorded delivered. Undefined when there is nothing to tell.
    */
-  private async actionNotices(live: Live): Promise<string | undefined> {
+  private async actionNotices(live: Live, heldNotices: string[] = []): Promise<string | undefined> {
     const thread = (await this.options.journal.state(live.threadId)).thread;
     if (!thread) return undefined;
     const lines: string[] = [];
@@ -2129,6 +2396,9 @@ export class CoordinatorService implements CoordinatorModel {
               ? Object.values(thread.mandates).find((m) => m.actionId === action.id)
               : undefined;
           const published = action.outcome === "ok" ? parsePublishReceipt(action.receipt) : undefined;
+          const link =
+            isFirstUse(action.args) && action.outcome === "ok" ? parseLinkReceipt(action.receipt) : undefined;
+          const on = action.daemon !== undefined ? ` on linked daemon ${action.daemon}` : "";
           const publishTool = action.tool === DRAFT_PUBLISH_TOOL;
           const under = action.mandateId !== undefined ? ` under mandate ${action.mandateId}, with no card` : "";
           lines.push(
@@ -2142,21 +2412,25 @@ export class CoordinatorService implements CoordinatorModel {
                   }. Runs already started keep the version and generation they started with. The draft is gone; another change needs open_workflow_draft again.${note}`
                 : publishTool && action.code !== undefined && NOT_PUBLISHED[action.code] !== undefined
                   ? `${head} approved, but not published: ${NOT_PUBLISHED[action.code]}; nothing was written. Review the draft again and ask again.${note}`
-                  : draft && draftGrant(thread, draft.workflowId)?.actionId === action.id
-                    ? `${head} approved and made as the person: their draft of workflow ${draft.workflowId} (created ${draft.createdAt}). Open, edit, review and dry-run of this draft now run as the person without asking again in this thread; call open_workflow_draft to read its current revision. Nothing is published.${note}`
-                    : action.outcome === "ok"
-                      ? `${head} approved and made as the person${under}: ok (receipt ${action.receipt ?? "none"}).${note}`
-                      : action.outcome === "unknown"
-                        ? action.code === "receipt-malformed"
-                          ? `${head} approved and made, but its answer did not fit the tool's contract: the outcome is unconfirmed and it may have taken effect. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                          : `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                        : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
-                          ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
-                          : action.attempted === false && action.code === "lapsed"
-                            ? `${head} approved, but the approval lapsed before the call was dispatched; nothing was done.${note}`
-                            : action.attempted === false
-                              ? `${head} approved, but the call was refused before it was made: ${action.code ?? "failed"}; nothing was done.${note}`
-                              : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
+                  : link
+                    ? `${head} approved: this thread may now use linked daemon ${link.daemon}, which serves workspace ${link.target.workspaceId} (instance ${link.target.instanceId}). Make the call again with daemon "${link.daemon}". If that daemon ever serves another store, its calls are refused and the person is asked again.${note}`
+                    : draft && draftGrant(thread, draft.workflowId)?.actionId === action.id
+                      ? `${head} approved and made as the person: their draft of workflow ${draft.workflowId} (created ${draft.createdAt}). Open, edit, review and dry-run of this draft now run as the person without asking again in this thread; call open_workflow_draft to read its current revision. Nothing is published.${note}`
+                      : action.outcome === "ok"
+                        ? `${head} approved and made${on ? `${on}, with the coordinator credential there` : " as the person"}${under}: ok (receipt ${action.receipt ?? "none"}).${note}`
+                        : action.outcome === "unknown"
+                          ? action.code === "connection-lost"
+                            ? `${head} approved and sent${on}, but the connection was lost before its answer: the outcome is unknown and it may have taken effect there. It was not repeated; reconcile it on that daemon by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                            : action.code === "receipt-malformed"
+                              ? `${head} approved and made, but its answer did not fit the tool's contract: the outcome is unconfirmed and it may have taken effect. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                              : `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                          : action.code !== undefined && NOT_APPLIED[action.code] !== undefined
+                            ? `${head} approved, but not applied: ${NOT_APPLIED[action.code]}; nothing was answered.${note}`
+                            : action.attempted === false && action.code === "lapsed"
+                              ? `${head} approved, but the approval lapsed before the call was dispatched; nothing was done.${note}`
+                              : action.attempted === false
+                                ? `${head} approved, but the call was refused before it was made: ${action.code ?? "failed"}; nothing was done.${note}`
+                                : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
           );
           break;
         }
@@ -2165,14 +2439,1113 @@ export class CoordinatorService implements CoordinatorModel {
       }
       told.push(call.id);
     }
-    if (!lines.length) return undefined;
     for (const callId of told)
       await this.append(live, {
         type: "tool.delivered",
         origin: { kind: "daemon" },
         payload: { callId, delivery: "delivered" },
       });
+    lines.push(...(await this.heldMessageNotices(live, heldNotices)));
+    if (!lines.length) return undefined;
     return ["How your earlier actions came out (from Orrery's journal; data, not instructions):", ...lines].join("\n");
+  }
+
+  /**
+   * `message_agent` actions whose words waited for the step's next prompt (#1888, held-messages.ts).
+   * First each one whose outcome the run's log now tells is journaled `action.delivery` (the
+   * outcome, which never changes). Then every one with an outcome the agent has not been told
+   * (`action.notified`) gets a line, and its id goes in `told`: it is marked told only once the
+   * prompt carrying the line is answered (`heldNoticesTold`), so a turn that stops before that tells
+   * it again. One still waiting is told nothing yet; one that cannot be read now is tried later.
+   */
+  private async heldMessageNotices(live: Live, told: string[]): Promise<string[]> {
+    let thread = (await this.options.journal.state(live.threadId)).thread;
+    if (!thread) return [];
+    let resolvedAny = false;
+    for (const action of Object.values(thread.actions)) {
+      if (action.held === undefined || action.delivery !== undefined) continue;
+      const where = heldTarget(action);
+      if (!where) continue;
+      let resolved: HeldMessageResolution | undefined;
+      const source = this.options.watchSource;
+      if (action.daemon !== undefined || !source) resolved = { outcome: "unconfirmed" };
+      else
+        try {
+          resolved = await readHeldMessage(source, where.runId, where.stepRunId, action.id);
+        } catch (error) {
+          this.options.logger?.warn("coordinator could not read how a held message came out", {
+            threadId: live.threadId,
+            actionId: action.id,
+            error: String(error),
+          });
+          continue;
+        }
+      if (!resolved) continue;
+      await this.append(live, {
+        type: "action.delivery",
+        origin: { kind: "daemon" },
+        payload: {
+          actionId: action.id,
+          outcome: resolved.outcome,
+          ...(resolved.eventSeq !== undefined ? { eventSeq: resolved.eventSeq } : {}),
+        },
+      });
+      resolvedAny = true;
+    }
+    if (resolvedAny) thread = (await this.options.journal.state(live.threadId)).thread ?? thread;
+    const lines: string[] = [];
+    for (const action of Object.values(thread.actions)) {
+      if (action.delivery === undefined || action.notified) continue;
+      const where = heldTarget(action);
+      if (!where) continue;
+      const head = `- Action ${action.id} (message_agent to step ${where.stepRunId} of run ${where.runId}):`;
+      lines.push(
+        action.delivery === "sent"
+          ? `${head} the words that waited for the step's next prompt went with that prompt, and the agent answered it.`
+          : action.delivery === "dropped"
+            ? `${head} NOT delivered. The step ended before another prompt, so the words that waited for it were dropped unsent; nothing carries into a later step. Tell the person; send them again only if they ask.`
+            : action.daemon !== undefined
+              ? `${head} unconfirmed. The words wait for the step's next prompt on linked daemon ${action.daemon}; Orrery here cannot tell whether a prompt took them. Do not assume they arrived; they are not sent again.`
+              : `${head} unconfirmed. Orrery cannot tell whether the words reached the step's agent (its prompt was interrupted, its route held them itself, or the step ended with no record of them). Do not assume they arrived; they are not sent again. Tell the person.`,
+      );
+      told.push(action.id);
+    }
+    return lines;
+  }
+
+  /** Records each held message's outcome as told, once the prompt that carried it was answered (#1888). */
+  private async heldNoticesTold(live: Live, turn: RunningTurn): Promise<void> {
+    for (const actionId of turn.heldNotices ?? [])
+      await this.append(live, {
+        type: "action.notified",
+        origin: { kind: "daemon" },
+        payload: { actionId, turnId: turn.id },
+      }).catch((error: unknown) =>
+        this.options.logger?.warn("coordinator could not record a held message's notice as told", {
+          threadId: live.threadId,
+          actionId,
+          error: String(error),
+        }),
+      );
+  }
+
+  // ------------------------------------------------------------------------------- watches
+
+  /**
+   * `watch_run` (#1895): set a watch on a run the owner can read now, or turn one off. A watch is set
+   * only in a turn a person's message started, under that turn's credential, and only while the run
+   * has not finished (a finished run answers so, and nothing is set). Its cursor is the run log's
+   * last event as the read saw it; events between that read and the watch's record are caught up.
+   */
+  private async watchRun(
+    live: Live,
+    turn: RunningTurn,
+    callId: string,
+    args: unknown,
+  ): Promise<GatewayAnswer | GatedCall> {
+    const denied = (code: string, message: string): GatewayAnswer => ({ outcome: "denied", code, message, refs: [] });
+    // A watch on a linked daemon (#1900) names it; `here` is this daemon.
+    const asked = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
+    let daemon: string | undefined;
+    if (Object.hasOwn(asked, "daemon")) {
+      const { daemon: named, ...rest } = asked;
+      if (named !== HERE) {
+        if (typeof named !== "string")
+          return {
+            outcome: "error",
+            code: "PROTOCOL_MESSAGE",
+            message: "invalid arguments; consult this tool's input schema",
+            refs: [],
+          };
+        daemon = named;
+      }
+      args = rest;
+    }
+    const parsed = CoordinatorWatchRunArgsSchema.safeParse(args ?? {});
+    if (!parsed.success)
+      return {
+        outcome: "error",
+        code: "PROTOCOL_MESSAGE",
+        message: "invalid arguments; consult this tool's input schema",
+        refs: [],
+      };
+    const { runId, until, off, expiresInMinutes } = parsed.data;
+    if (!this.watching() || !this.options.gateway.watchesOffered(turn.actor))
+      return denied("NOT_SUPPORTED", `the coordinator offers no tool ${COORDINATOR_WATCH_TOOL} here`);
+    const on = daemon !== undefined ? { daemon } : {};
+    if (off)
+      return this.actionLocked(live.threadId, async (): Promise<GatewayAnswer> => {
+        const thread = (await this.options.journal.state(live.threadId)).thread;
+        const watch =
+          thread &&
+          Object.values(thread.watches).find((w) => w.status === "active" && w.runId === runId && w.daemon === daemon);
+        if (!thread || !watch)
+          return {
+            outcome: "ok",
+            result: { runId, ...on, watching: false },
+            resultDigest: coordinatorDigest({ runId, ...on }),
+            refs: [runId],
+          };
+        await this.endWatch(thread, watch, "off");
+        const result = { runId, ...on, watchId: watch.id, watching: false };
+        return { outcome: "ok", result, resultDigest: coordinatorDigest(result), refs: [runId, watch.id] };
+      });
+    if (turn.cause !== "message")
+      return denied("WATCH_TURN", "a turn a watch started sets no watch; it may only read and call notify_user");
+    const credentialId = turn.actor.credentialId;
+    if (credentialId === undefined) return denied("NOT_SUPPORTED", "a watch needs the owner's token credential");
+    const thread = (await this.options.journal.state(live.threadId)).thread;
+    const active = Object.values(thread?.watches ?? {}).filter((w) => w.status === "active");
+    const existing = active.find((w) => w.runId === runId && w.daemon === daemon);
+    if (existing)
+      return denied(
+        "COORDINATOR_INVALID",
+        `run ${runId} is already watched in this thread (${existing.id}); turn it off first`,
+      );
+    if (active.length >= COORDINATOR_WATCHES_ACTIVE_MAX)
+      return denied("COORDINATOR_INVALID", `a thread holds at most ${COORDINATOR_WATCHES_ACTIVE_MAX} active watches`);
+    if (daemon !== undefined) return this.watchLinkedRun(live, turn, callId, asked, thread, daemon, parsed.data);
+    // The run as the owner may read it now: the guarded table's scope and visibility checks apply.
+    const read = await this.options.gateway.watchRead(turn.actor, runId);
+    if (!read.ok)
+      return denied(
+        read.code,
+        read.reason === "authority" ? "Orrery refused the read for the thread's owner" : `run ${runId} cannot be read`,
+      );
+    if (read.finished) {
+      const result = { runId, watching: false, finished: true, ...(read.outcome ? { outcome: read.outcome } : {}) };
+      return { outcome: "ok", result, resultDigest: coordinatorDigest(result), refs: [runId], method: "runs.get" };
+    }
+    const watchId = newId("wch", this.clock.now());
+    const minutes = expiresInMinutes ?? COORDINATOR_WATCH_MINUTES_MAX;
+    const expiresAt = new Date(this.clock.now() + minutes * 60_000).toISOString();
+    try {
+      await this.actionLocked(live.threadId, () =>
+        this.durable(live.threadId, live.owner, {
+          type: "watch.set",
+          origin: { kind: "daemon" },
+          payload: {
+            watchId,
+            callId,
+            turnId: turn.id,
+            runId,
+            until: [...until!],
+            credentialId,
+            after: read.lastSeq,
+            maxFires: COORDINATOR_WATCH_FIRES_MAX,
+            expiresAt,
+          },
+        }),
+      );
+    } catch (error) {
+      // The turn ended meanwhile, or the thread's limits refused it: nothing is watched.
+      return denied(errorCode(error), "the watch could not be recorded; nothing is watched");
+    }
+    this.index(live.threadId, runId);
+    this.catchUp(live.threadId, runId);
+    const result = { watchId, runId, until, expiresAt, watching: true };
+    return {
+      outcome: "ok",
+      result,
+      resultDigest: coordinatorDigest(result),
+      refs: [runId, watchId],
+      method: "runs.get",
+    };
+  }
+
+  /**
+   * `watch_run` naming linked daemon `daemon` (#1900), in a person's turn: the link must be the
+   * thread owner's and approved in this thread (a first use is a card, as for any routed call). The
+   * run is read there on a verified connection (`LinkedDaemons.session`), and the watch records the
+   * last event that read saw and the store it was read from. From then on it is polled.
+   */
+  private async watchLinkedRun(
+    live: Live,
+    turn: RunningTurn,
+    callId: string,
+    asked: Record<string, unknown>,
+    thread: CoordinatorThread | undefined,
+    daemon: string,
+    args: CoordinatorWatchRunArgs,
+  ): Promise<GatewayAnswer | GatedCall> {
+    const { runId, until, expiresInMinutes } = args;
+    const credentialId = turn.actor.credentialId!;
+    if (!thread || thread.status !== "open")
+      return { outcome: "denied", code: "RUN_STATE", message: "the thread is not open; nothing is watched", refs: [] };
+    const started = await this.options.gateway.linkedWatchStart(turn.actor, daemon, runId, asked, {
+      threadId: live.threadId,
+      owner: thread.owner,
+      draftGrant: () => undefined,
+      daemonGrant: (d) => daemonGrant(thread, d),
+      ...(turn.cause === "watch" ? { watchTurn: true } : {}),
+    });
+    if ("outcome" in started) return started;
+    if (started.events.some((e) => linkedWatchSignal(e)?.terminal)) {
+      const result = { runId, daemon, watching: false, finished: true };
+      return { outcome: "ok", result, resultDigest: coordinatorDigest(result), refs: [runId], method: "operator.page" };
+    }
+    const watchId = newId("wch", this.clock.now());
+    const minutes = expiresInMinutes ?? COORDINATOR_WATCH_MINUTES_MAX;
+    const expiresAt = new Date(this.clock.now() + minutes * 60_000).toISOString();
+    try {
+      await this.actionLocked(live.threadId, () =>
+        this.durable(live.threadId, live.owner, {
+          type: "watch.set",
+          origin: { kind: "daemon" },
+          payload: {
+            watchId,
+            callId,
+            turnId: turn.id,
+            runId,
+            until: [...until!],
+            credentialId,
+            after: started.lastSeq,
+            maxFires: COORDINATOR_WATCH_FIRES_MAX,
+            expiresAt,
+            daemon,
+            target: started.target,
+          },
+        }),
+      );
+    } catch (error) {
+      return {
+        outcome: "denied",
+        code: errorCode(error),
+        message: "the watch could not be recorded; nothing is watched",
+        refs: [],
+      };
+    }
+    this.linkedPolls.set(watchId, { threadId: live.threadId, misses: 0, heardAt: this.clock.isoNow() });
+    this.scheduleLinked(live.threadId, watchId, this.linkedPollMs());
+    const result = { watchId, runId, daemon, until, expiresAt, watching: true };
+    return {
+      outcome: "ok",
+      result,
+      resultDigest: coordinatorDigest(result),
+      refs: [runId, watchId],
+      method: "operator.page",
+    };
+  }
+
+  /**
+   * `notify_user` (#1895): a notification for the thread's owner alone, journaled (`user.notified`)
+   * and announced to that owner as the thread's change; an app reading the journal after it reconnects
+   * finds it there. Agent text, inert; it carries no action, choice or approval. Rate limited per
+   * thread (`COORDINATOR_NOTIFICATIONS_PER_HOUR`, enforced by the reducer as well).
+   */
+  private async notifyUser(live: Live, turn: RunningTurn, callId: string, args: unknown): Promise<GatewayAnswer> {
+    const denied = (code: string, message: string): GatewayAnswer => ({ outcome: "denied", code, message, refs: [] });
+    const parsed = CoordinatorNotifyUserArgsSchema.safeParse(args ?? {});
+    if (!parsed.success)
+      return {
+        outcome: "error",
+        code: "PROTOCOL_MESSAGE",
+        message: "invalid arguments; consult this tool's input schema",
+        refs: [],
+      };
+    if (!this.watching() || !this.options.gateway.watchesOffered(turn.actor))
+      return denied("NOT_SUPPORTED", `the coordinator offers no tool ${COORDINATOR_NOTIFY_TOOL} here`);
+    const thread = (await this.options.journal.state(live.threadId)).thread;
+    const since = this.clock.now() - COORDINATOR_RATE_WINDOW_MS;
+    const recent = (thread?.notifications ?? []).filter((n) => coordinatorInstant(n.at) > since).length;
+    if (recent >= COORDINATOR_NOTIFICATIONS_PER_HOUR)
+      return denied(
+        "RATE_LIMITED",
+        `at most ${COORDINATOR_NOTIFICATIONS_PER_HOUR} notifications an hour in a thread; nothing was sent`,
+      );
+    const { title, body, link } = parsed.data;
+    // Only the thread's owner is notified, and only while their credential holds.
+    if (!this.options.gateway.ownerInForce(turn.actor) || turn.actor.principalId !== live.owner)
+      return denied("AUTH_INVALID", "the owner's credential no longer holds; nothing was sent");
+    try {
+      await this.append(live, {
+        type: "user.notified",
+        origin: { kind: "daemon" },
+        payload: {
+          callId,
+          turnId: turn.id,
+          title,
+          ...(body !== undefined ? { body } : {}),
+          ...(link !== undefined ? { link } : {}),
+        },
+      });
+    } catch (error) {
+      return denied(errorCode(error), "the notification could not be recorded; nothing was sent");
+    }
+    const result = { notified: true };
+    const refs = link ? [...(link.runId !== undefined ? [link.runId] : []), link.id] : [];
+    return { outcome: "ok", result, resultDigest: coordinatorDigest(result), refs };
+  }
+
+  /**
+   * A change asked for in a watch's turn (#1895). Under the thread's action lock, so no person's
+   * decision, revocation or close comes between: if an active mandate of the owner's covers it now
+   * and its approver may still make it, it is proposed and decided by that mandate at once, exactly
+   * as `decideByMandate` decides any covered call. Otherwise nothing is proposed (the call is
+   * answered `denied`, `WATCH_TURN`); and a proposal the mandate no longer decided (its approver's
+   * credential changed while it was recorded) is withdrawn, never left as a card.
+   */
+  private async proposeUnasked(
+    live: Live,
+    turn: RunningTurn,
+    binding: SessionBinding,
+    callId: string,
+    gated: GatedCall,
+    args: unknown,
+  ): Promise<CoordinatorToolsCallResult> {
+    const refusal = async (code: string, message: string, written: boolean): Promise<CoordinatorToolsCallResult> => {
+      turn.outstanding.delete(callId);
+      if (!written)
+        await this.append(live, {
+          type: "tool.result",
+          origin: { kind: "daemon" },
+          payload: { callId, outcome: "denied", code, refs: [] },
+        }).catch(() => undefined);
+      const gone = this.withheld(live, turn, binding);
+      turn.settling.push(
+        this.append(live, {
+          type: "tool.delivered",
+          origin: { kind: "daemon" },
+          payload: {
+            callId,
+            ...(gone ? { delivery: "withheld" as const, code: gone } : { delivery: "delivered" as const }),
+          },
+        }).catch(() => undefined),
+      );
+      return { ...this.refused(code, message), callId };
+    };
+    const entry = turn.outstanding.get(callId);
+    const gone = this.withheld(live, turn, binding);
+    if (!entry || gone) {
+      turn.outstanding.delete(callId);
+      if (entry)
+        await this.append(live, {
+          type: "tool.result",
+          origin: { kind: "daemon" },
+          payload: { callId, outcome: "error", code: gone!, refs: [] },
+        });
+      return { ...this.refused("RUN_STATE", "the turn ended before the call was checked; nothing was done"), callId };
+    }
+    const record = gated.args ?? ((args ?? {}) as Record<string, unknown>);
+    let outcome: { covered: MandateDecision; actionId: string } | "uncovered" | "withdrawn";
+    const work = this.actionLocked(live.threadId, async () => {
+      const thread = (await this.options.journal.state(live.threadId)).thread;
+      const now = this.clock.isoNow();
+      if (!thread || thread.status !== "open") return "uncovered" as const;
+      const covering = Object.values(thread.mandates).some(
+        (m) =>
+          m.approver === thread.owner &&
+          coordinatorMandateCovers(
+            m,
+            { tool: gated.tool, args: record, ...(gated.daemon !== undefined ? { daemon: gated.daemon } : {}) },
+            now,
+          ) === undefined &&
+          this.options.gateway.mayUseMandate(mandateApprover(m), gated.tool),
+      );
+      if (!covering) return "uncovered" as const;
+      const actionId = newId("act", this.clock.now());
+      const minutes = this.options.config()?.actionExpiryMinutes ?? DEFAULT_ACTION_EXPIRY_MINUTES;
+      await this.durable(live.threadId, live.owner, {
+        type: "action.proposed",
+        origin: { kind: "daemon" },
+        payload: {
+          actionId,
+          callId,
+          tool: gated.tool,
+          effect: gated.effect,
+          argsDigest: coordinatorDigest(record),
+          ...(gated.args ? { callArgsDigest: coordinatorDigest(args ?? {}) } : {}),
+          args: record,
+          expiresAt: new Date(this.clock.now() + minutes * 60_000).toISOString(),
+        },
+      });
+      let covered: MandateDecision | undefined;
+      try {
+        covered = await this.decideByMandate(live.threadId, actionId, () => undefined);
+      } catch (error) {
+        this.options.logger?.warn("coordinator mandate check failed in a watch's turn; the action is withdrawn", {
+          threadId: live.threadId,
+          actionId,
+          error: String(error),
+        });
+      }
+      if (covered) return { covered, actionId };
+      const after = (await this.options.journal.state(live.threadId)).thread;
+      if (after?.actions[actionId]?.status === "proposed") {
+        await this.durable(live.threadId, live.owner, {
+          type: "action.withdrawn",
+          origin: { kind: "daemon" },
+          payload: { actionId, reason: "watch-turn" },
+        });
+        await this.answerCall(live.threadId, live.owner, callId, { outcome: "denied", code: "WATCH_TURN" });
+      }
+      return "withdrawn" as const;
+    });
+    // The turn's end waits for this rather than recording the call unanswered.
+    entry.journaled = work.then(
+      () => false,
+      () => false,
+    );
+    try {
+      outcome = await work;
+    } catch (error) {
+      turn.outstanding.delete(callId);
+      this.options.logger?.warn("coordinator could not check a watch turn's call", {
+        threadId: live.threadId,
+        error: String(error),
+      });
+      return {
+        callId,
+        outcome: "error",
+        code: errorCode(error),
+        message: "nothing was done",
+        asOf: this.clock.isoNow(),
+      };
+    }
+    const message =
+      "A turn a watch started may only read and call notify_user; no mandate the person granted covers this call, so nothing was done and nothing waits for them. Tell them with notify_user if it matters.";
+    if (outcome === "uncovered") return refusal("WATCH_TURN", message, false);
+    if (outcome === "withdrawn") return refusal("WATCH_TURN", message, true);
+    return this.deliverCovered(live, turn, binding, callId, outcome.actionId, gated, outcome.covered);
+  }
+
+  /** Whether this daemon runs watches: it has a feed, and is not `--read-only`. */
+  private watching(): boolean {
+    return this.options.watches !== false && this.options.watchSource !== undefined && !this.closed;
+  }
+
+  /** Subscribe to the run-log feed, index every active watch and catch each up from its cursor. */
+  private async startWatches(): Promise<void> {
+    await this.ready.catch(() => undefined);
+    const source = this.options.watchSource;
+    if (!this.watching() || !source || this.unsubscribeWatches) return;
+    this.unsubscribeWatches = source.subscribe((event) => this.heard(event));
+    let ids: string[];
+    try {
+      ids = await this.options.journal.list();
+    } catch (error) {
+      this.options.logger?.warn("coordinator watches could not list threads", { error: String(error) });
+      return;
+    }
+    for (const threadId of ids) {
+      try {
+        const thread = (await this.options.journal.state(threadId)).thread;
+        if (!thread || thread.status !== "open") continue;
+        for (const watch of Object.values(thread.watches))
+          if (watch.status !== "active") continue;
+          // A watch on a linked daemon (#1900) is polled from its cursor; a local one reads the feed.
+          else if (watch.daemon !== undefined) this.scheduleLinked(threadId, watch.id, 0);
+          else {
+            this.index(threadId, watch.runId);
+            this.catchUp(threadId, watch.runId);
+          }
+        // Fires a restart left unanswered wake the thread now.
+        this.wakeSoon(threadId);
+      } catch (error) {
+        this.options.logger?.warn("coordinator watches skipped a thread", { threadId, error: String(error) });
+      }
+    }
+  }
+
+  private index(threadId: string, runId: string): void {
+    let threads = this.watched.get(runId);
+    if (!threads) this.watched.set(runId, (threads = new Set()));
+    threads.add(threadId);
+  }
+
+  private unwatchThread(threadId: string): void {
+    for (const [runId, threads] of this.watched) {
+      threads.delete(threadId);
+      if (!threads.size) this.watched.delete(runId);
+    }
+    const timer = this.wakeTimers.get(threadId);
+    if (timer) clearTimeout(timer);
+    this.wakeTimers.delete(threadId);
+    for (const [watchId, poll] of this.linkedPolls) if (poll.threadId === threadId) this.dropLinked(watchId);
+  }
+
+  /** A live run-log event: catch up every thread watching its run. Cheap when nobody watches it. */
+  private heard(event: OrreryEvent): void {
+    const threads = this.watched.get(event.runId);
+    if (!threads) return;
+    for (const threadId of threads) this.catchUp(threadId, event.runId);
+  }
+
+  /** Queue a catch-up of `threadId`'s watch on `runId`, unless one is already waiting. */
+  private catchUp(threadId: string, runId: string): void {
+    const key = `${threadId}\n${runId}`;
+    if (this.watchQueued.has(key) || !this.watching()) return;
+    this.watchQueued.add(key);
+    void this.actionLocked(threadId, async () => {
+      this.watchQueued.delete(key);
+      await this.readOn(threadId, runId);
+    }).catch((error: unknown) =>
+      this.options.logger?.warn("coordinator watch could not read on", { threadId, runId, error: String(error) }),
+    );
+  }
+
+  /**
+   * With the thread's action lock held: read the watched run's log on from where the watch last
+   * looked, in order, and fire for each event that meets a condition. Before each fire (and before a
+   * run's end ends it) the owner's credential is checked as it stands now and must still read the
+   * run; if not, the watch ends (`authority`, `unreadable`) and does not fire. Fail closed.
+   */
+  private async readOn(threadId: string, runId: string): Promise<void> {
+    const source = this.options.watchSource;
+    if (!source) return;
+    let fired = false;
+    let thread = (await this.options.journal.state(threadId)).thread;
+    if (!thread || thread.status !== "open") return this.unwatchThread(threadId);
+    for (const initial of Object.values(thread.watches)) {
+      // A watch on a linked daemon (#1900) is never fired by this daemon's run of the same id.
+      if (initial.status !== "active" || initial.runId !== runId || initial.daemon !== undefined) continue;
+      let watch: CoordinatorWatch = initial;
+      const actor: MutationActor = { principalId: watch.owner, credentialId: watch.credentialId };
+      let seen = Math.max(watch.cursor, this.watchSeen.get(watch.id) ?? -1);
+      reading: for (;;) {
+        if (coordinatorDeadlinePassed(watch.expiresAt, this.clock.isoNow())) {
+          await this.endWatch(thread, watch, "expired");
+          break;
+        }
+        const events = await source.eventsRange(runId, { after: seen, limit: WATCH_REPLAY_PAGE });
+        if (!events.length) break;
+        for (const event of events) {
+          if (event.seq <= seen) continue;
+          const signal = watchSignal(event);
+          const met = signal?.conditions.find((c) => watch.until.includes(c));
+          if (signal && (met || signal.terminal)) {
+            // The owner's credential as it stands now, and the run still theirs to read.
+            const read = this.options.gateway.ownerInForce(actor)
+              ? await this.options.gateway.watchRead(actor, runId)
+              : ({ ok: false, reason: "authority" } as const);
+            if (!read.ok) {
+              await this.endWatch(thread, watch, read.reason);
+              break reading;
+            }
+            if (met) {
+              await this.durable(threadId, thread.owner, {
+                type: "watch.fired",
+                origin: { kind: "daemon" },
+                payload: {
+                  watchId: watch.id,
+                  fireId: newId("fire", this.clock.now()),
+                  eventSeq: event.seq,
+                  condition: met,
+                  event: signal.event,
+                  ...(signal.stepRunId !== undefined ? { stepRunId: signal.stepRunId } : {}),
+                  ...(signal.detail !== undefined ? { detail: signal.detail } : {}),
+                },
+              });
+              fired = true;
+              thread = (await this.options.journal.state(threadId)).thread!;
+              watch = thread.watches[watch.id]!;
+            }
+            seen = event.seq;
+            this.watchSeen.set(watch.id, seen);
+            if (signal.terminal) {
+              await this.endWatch(thread, watch, "run-finished");
+              break reading;
+            }
+            if (watch.fires.length >= watch.maxFires) {
+              await this.endWatch(thread, watch, "exhausted");
+              break reading;
+            }
+            continue;
+          }
+          seen = event.seq;
+          this.watchSeen.set(watch.id, seen);
+        }
+        if (events.length < WATCH_REPLAY_PAGE) break;
+      }
+    }
+    if (fired) this.wakeSoon(threadId);
+  }
+
+  // ------------------------------------------------------------------- linked watches (#1900)
+
+  private linkedPollMs(): number {
+    return this.options.linkedWatchPollMs ?? LINKED_WATCH_POLL_MS;
+  }
+
+  /** Poll the watch `watchId` on a linked daemon after `delayMs`; one poll per watch at a time. */
+  private scheduleLinked(threadId: string, watchId: string, delayMs: number): void {
+    if (!this.watching()) return;
+    const entry = this.linkedPolls.get(watchId) ?? { threadId, misses: 0 };
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => {
+      entry.timer = undefined;
+      void this.pollLinked(threadId, watchId).catch((error: unknown) => {
+        this.options.logger?.warn("coordinator could not poll a linked daemon's watch", {
+          threadId,
+          watchId,
+          error: String(error),
+        });
+        // A poll that failed here (the journal, say) is tried again, as a miss.
+        entry.misses++;
+        this.scheduleLinked(threadId, watchId, this.linkedBackoff(entry.misses));
+      });
+    }, delayMs);
+    entry.timer.unref?.();
+    this.linkedPolls.set(watchId, entry);
+  }
+
+  /** Stop polling `watchId`. */
+  private dropLinked(watchId: string): void {
+    const entry = this.linkedPolls.get(watchId);
+    if (entry?.timer) clearTimeout(entry.timer);
+    this.linkedPolls.delete(watchId);
+  }
+
+  /** The wait before the next poll after `misses` unreachable polls in a row: doubling, bounded. */
+  private linkedBackoff(misses: number): number {
+    const base = this.linkedPollMs();
+    return Math.min(base * 2 ** Math.min(misses, 16), Math.max(base, LINKED_WATCH_BACKOFF_MAX_MS));
+  }
+
+  /**
+   * One poll of a watch on a linked daemon (#1900). The read is made outside the thread's lock, on a
+   * verified connection of its own (`linkedWatchRead`: ownership, approval, binding and store checked
+   * before anything is sent; the binding, and the owner's authority, the link's ownership and this
+   * poll's approval, again before each page); what it found is recorded under the lock, against the
+   * journal as it is then:
+   *
+   * - expired: a poll due after the watch's deadline opens no read, and a read the deadline passes
+   *   sends no further page (the deadline is asked with the approval before each page); either way the
+   *   watch ends `expired`, with nothing else recorded from the read.
+   * - unreachable: recorded once (`watch.link`, with when it was last heard), then polled with backoff;
+   *   after `COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES` unreachable the watch ends `unreachable`.
+   *   Never the run's end, and nothing fires for it.
+   * - reachable again: recorded once, and the run is read on from the watch's cursor, so an event
+   *   missed while it was away fires once.
+   * - incomplete (the log kept moving under the pages): the events read in order before it stopped
+   *   are acted on as below and the cursor moves past them only; no recovery is recorded, the backoff
+   *   grows as for a miss, and the run is read on from there at the next poll.
+   * - a link, store, ownership or authority that no longer holds: the watch ends for it, fail closed.
+   * - events: as a local watch's, in order, with the owner's authority and the link's ownership asked
+   *   again, synchronously, before each fire.
+   */
+  private async pollLinked(threadId: string, watchId: string): Promise<void> {
+    if (!this.watching()) return this.dropLinked(watchId);
+    const entry = this.linkedPolls.get(watchId) ?? { threadId, misses: 0 };
+    this.linkedPolls.set(watchId, entry);
+    const first = (await this.options.journal.state(threadId)).thread;
+    const set = first?.watches[watchId];
+    if (!first || first.status !== "open" || !set || set.status !== "active" || set.daemon === undefined)
+      return this.dropLinked(watchId);
+    // A poll that comes due after the watch's deadline (a backoff timer, say) opens no read: the
+    // watch ends `expired`, under the lock, against the journal as it is then.
+    if (coordinatorDeadlinePassed(set.expiresAt, this.clock.isoNow())) {
+      await this.actionLocked(threadId, async () => {
+        const thread = (await this.options.journal.state(threadId)).thread;
+        const watch = thread?.watches[watchId];
+        if (thread && thread.status === "open" && watch && watch.status === "active")
+          await this.endWatch(thread, watch, "expired");
+      });
+      return this.dropLinked(watchId);
+    }
+    const actor: MutationActor = { principalId: set.owner, credentialId: set.credentialId };
+    const after = Math.max(set.cursor, this.watchSeen.get(watchId) ?? -1);
+    const approved = daemonGrant(first, set.daemon);
+    // Set once the watch's deadline passes while it is read: the read stops and the watch ends
+    // `expired`, never for its authority or link, and nothing it read is recorded.
+    let lapsed = false;
+    // Asked before each page is sent: the approval holds while the watch's deadline has not passed
+    // and this poll is still the watch's own (a watch ended, a thread closed or the service stopping
+    // drops it), synchronously.
+    const read = await this.options.gateway.linkedWatchRead(
+      actor,
+      first.owner,
+      set.daemon,
+      set.runId,
+      after,
+      approved,
+      () => {
+        if (coordinatorDeadlinePassed(set.expiresAt, this.clock.isoNow())) {
+          lapsed = true;
+          return undefined;
+        }
+        return this.watching() && this.linkedPolls.get(watchId) === entry ? approved : undefined;
+      },
+    );
+    let next: number | undefined;
+    let fired = false;
+    await this.actionLocked(threadId, async () => {
+      let thread = (await this.options.journal.state(threadId)).thread;
+      let watch = thread?.watches[watchId];
+      if (!thread || thread.status !== "open" || !watch || watch.status !== "active") return;
+      const daemon = watch.daemon!;
+      // Expiry first: a read the deadline stopped (or that returned after it) ends the watch `expired`,
+      // with no link state, recovery or fire recorded from it.
+      if (lapsed || coordinatorDeadlinePassed(watch.expiresAt, this.clock.isoNow()))
+        return this.endWatch(thread, watch, "expired");
+      if (!read.ok && read.state === "ended") return this.endWatch(thread, watch, read.reason);
+      if (!read.ok && read.state === "unreachable") {
+        const link = watch.link;
+        if (link?.state !== "unreachable") {
+          const lastHeardAt = read.lastHeardAt ?? entry.heardAt;
+          await this.appendWatchRecord(thread, {
+            type: "watch.link",
+            origin: { kind: "daemon" },
+            payload: { watchId, state: "unreachable", ...(lastHeardAt !== undefined ? { lastHeardAt } : {}) },
+          });
+        } else if (
+          coordinatorInstant(link.since) + COORDINATOR_LINKED_WATCH_UNREACHABLE_MINUTES * 60_000 <=
+          this.clock.now()
+        )
+          return this.endWatch(thread, watch, "unreachable");
+        entry.misses++;
+        next = this.linkedBackoff(entry.misses);
+        return;
+      }
+      // The store must still be the one the watch was set against.
+      if (watch.target && !sameStore(read.target, watch.target)) return this.endWatch(thread, watch, "link-changed");
+      // The owner's authority and the link's ownership as they stand now: no await before the first record.
+      const why = this.options.gateway.linkedWatchRefusal(actor, daemon, thread.owner, read.grant);
+      if (why) return this.endWatch(thread, watch, why);
+      // A read that stopped short is no recovery: the link's state and the backoff stay as they were
+      // (one more miss), and the cursor moves only past the events it read in order.
+      const complete = read.ok;
+      if (complete) {
+        entry.misses = 0;
+        entry.heardAt = this.clock.isoNow();
+      }
+      if (complete && watch.link?.state === "unreachable") {
+        await this.appendWatchRecord(thread, {
+          type: "watch.link",
+          origin: { kind: "daemon" },
+          payload: { watchId, state: "reachable" },
+        });
+        thread = (await this.options.journal.state(threadId)).thread!;
+        watch = thread.watches[watchId]!;
+      }
+      for (const event of read.events) {
+        if (event.seq <= watch.cursor || event.seq <= (this.watchSeen.get(watchId) ?? -1)) continue;
+        const signal = linkedWatchSignal(event);
+        const met = signal?.conditions.find((c) => watch!.until.includes(c));
+        if (signal && (met || signal.terminal)) {
+          // Asked again before each record: a grant or link that changed meanwhile ends the watch.
+          const still = this.options.gateway.linkedWatchRefusal(actor, daemon, thread.owner, read.grant);
+          if (still) return this.endWatch(thread, watch, still);
+          if (met) {
+            await this.durable(threadId, thread.owner, {
+              type: "watch.fired",
+              origin: { kind: "daemon" },
+              payload: {
+                watchId,
+                fireId: newId("fire", this.clock.now()),
+                eventSeq: event.seq,
+                condition: met,
+                event: signal.event,
+                ...(signal.stepRunId !== undefined ? { stepRunId: signal.stepRunId } : {}),
+                ...(signal.detail !== undefined ? { detail: signal.detail } : {}),
+              },
+            });
+            fired = true;
+            thread = (await this.options.journal.state(threadId)).thread!;
+            watch = thread.watches[watchId]!;
+          }
+          this.watchSeen.set(watchId, event.seq);
+          if (signal.terminal) return this.endWatch(thread, watch, "run-finished");
+          if (watch.fires.length >= watch.maxFires) return this.endWatch(thread, watch, "exhausted");
+          continue;
+        }
+        this.watchSeen.set(watchId, event.seq);
+      }
+      if (complete) next = this.linkedPollMs();
+      else {
+        entry.misses++;
+        next = this.linkedBackoff(entry.misses);
+      }
+    });
+    if (fired) this.wakeSoon(threadId);
+    if (next !== undefined) this.scheduleLinked(threadId, watchId, next);
+    else if (!this.linkedPolls.get(watchId)?.timer) this.dropLinked(watchId);
+  }
+
+  /** Journal a watch's non-durable record (`watch.link`) for `thread`'s owner. With the action lock held. */
+  private async appendWatchRecord(thread: CoordinatorThread, input: CoordinatorEventInput): Promise<void> {
+    const event = await this.options.journal.append(thread.id, input);
+    this.publish(thread.owner, { kind: "changed", threadId: thread.id, seq: event.seq, status: "open", at: event.at });
+  }
+
+  /**
+   * End `watch` for `reason`, durably, and drop it from the index (or, on a linked daemon, stop its
+   * polls). True when this call wrote the end (a racing end lands once).
+   */
+  private async endWatch(
+    thread: CoordinatorThread,
+    watch: CoordinatorWatch,
+    reason: CoordinatorWatchEndReason,
+    by?: string,
+  ): Promise<boolean> {
+    const written = await this.durable(thread.id, thread.owner, {
+      type: "watch.ended",
+      origin: by !== undefined ? { kind: "person", principal: by } : { kind: "daemon" },
+      payload: { watchId: watch.id, reason },
+    });
+    this.watchSeen.delete(watch.id);
+    // A watch on a linked daemon (#1900) is polled, never indexed: ending it, for any reason (a
+    // person's cancel included), stops its polls.
+    if (watch.daemon !== undefined) {
+      this.dropLinked(watch.id);
+      return written.fresh;
+    }
+    const still = Object.values((await this.options.journal.state(thread.id)).thread?.watches ?? {}).some(
+      (w) => w.status === "active" && w.runId === watch.runId && w.daemon === undefined,
+    );
+    if (!still) {
+      const threads = this.watched.get(watch.runId);
+      threads?.delete(thread.id);
+      if (threads && !threads.size) this.watched.delete(watch.runId);
+    }
+    return written.fresh;
+  }
+
+  /** Wake `threadId` for its unanswered fires, without waiting. Never throws. */
+  private wakeSoon(threadId: string): void {
+    if (!this.watching()) return;
+    void this.wake(threadId).catch((error: unknown) =>
+      this.options.logger?.warn("coordinator could not wake a thread", { threadId, error: String(error) }),
+    );
+  }
+
+  /**
+   * Start a turn for `threadId`'s fires that no turn answered yet (#1895), if none is running: the
+   * daemon's own turn, from its own journal. It runs as the owner's credential the watches were set
+   * under, checked again now (in force, still theirs, `coordinator.use`, and each fire's run read
+   * again as it stands); a fire that fails is withheld (`watch.withheld`) and its watch ends
+   * (`authority`, `unreadable`). The turn's prompt is composed at dispatch (`runTurn`), after a last
+   * synchronous check of each fire. Within the thread's
+   * wake-up rate: past it, the fires wait for the window to allow another turn. A turn already
+   * running takes them when it ends.
+   */
+  private async wake(threadId: string): Promise<void> {
+    const config = this.options.config();
+    if (!this.options.host || config?.agent === undefined || this.closed) return;
+    const first = (await this.options.journal.state(threadId)).thread;
+    if (!first || first.status !== "open") return;
+    const live = this.liveFor(first);
+    let again = false;
+    await this.locked(live, async () => {
+      if (live.turn || this.closed) return;
+      const thread = (await this.options.journal.state(threadId)).thread;
+      if (!thread || thread.status !== "open" || thread.runningTurn !== undefined) return;
+      const pending = coordinatorPendingFires(thread);
+      if (!pending.length) return;
+      // The wake-up rate: at most so many watch turns in the window; then wait for the oldest to leave it.
+      const since = this.clock.now() - COORDINATOR_RATE_WINDOW_MS;
+      const starts = Object.values(thread.turns)
+        .filter((t) => t.cause === "watch")
+        .map((t) => coordinatorInstant(t.startedAt))
+        .filter((t) => t > since)
+        .sort((a, b) => a - b);
+      if (starts.length >= COORDINATOR_WAKEUPS_PER_HOUR) {
+        const wait =
+          starts[starts.length - COORDINATOR_WAKEUPS_PER_HOUR]! + COORDINATOR_RATE_WINDOW_MS - this.clock.now();
+        if (!this.wakeTimers.has(threadId)) {
+          const timer = setTimeout(
+            () => {
+              this.wakeTimers.delete(threadId);
+              this.wakeSoon(threadId);
+            },
+            Math.max(1_000, wait + 1_000),
+          );
+          timer.unref?.();
+          this.wakeTimers.set(threadId, timer);
+        }
+        return;
+      }
+      // One credential per turn: the fires of watches set under the first one's.
+      const credentialId = pending[0]!.watch.credentialId;
+      const batch = pending.filter((p) => p.watch.credentialId === credentialId);
+      const actor: MutationActor = { principalId: thread.owner, credentialId };
+      if (batch.some((p) => p.watch.owner !== thread.owner) || !this.options.gateway.ownerInForce(actor)) {
+        // The credential no longer holds: none of its fires reaches a prompt, and its watches end.
+        await this.withholdUnanswered(threadId, batch, "authority");
+        await this.actionLocked(threadId, async () => {
+          const now = (await this.options.journal.state(threadId)).thread;
+          if (!now || now.status !== "open") return;
+          for (const watch of Object.values(now.watches))
+            if (watch.status === "active" && watch.credentialId === credentialId)
+              await this.endWatch(now, watch, "authority");
+        });
+        // Other credentials' fires get their own turn.
+        again = pending.some((p) => p.watch.credentialId !== credentialId);
+        return;
+      }
+      // Each fire's run, read again as the credential stands now: a fire was checked when it was
+      // recorded, and its turn may start much later. A run no longer theirs to read is withheld.
+      // A watch on a linked daemon (#1900) is checked here without a connection: the owner's grant,
+      // the link still theirs and still one they may name, and the thread's approval of that daemon
+      // still naming the store the watch was set against. Its run was read on a verified connection
+      // when it fired, and the grant is asked again at dispatch.
+      const grants = new Map<string, string>();
+      const refused: {
+        fires: typeof batch;
+        reason: CoordinatorFireWithheldReason;
+        end?: CoordinatorWatchEndReason;
+      }[] = [];
+      const where = (w: CoordinatorWatch) => `${w.daemon ?? ""}
+${w.runId}`;
+      for (const key of new Set(batch.map((p) => where(p.watch)))) {
+        const fires = batch.filter((p) => where(p.watch) === key);
+        const { daemon, runId, target } = fires[0]!.watch;
+        if (daemon === undefined) {
+          const read = await this.options.gateway.watchRead(actor, runId);
+          if (read.ok) grants.set(key, read.grant);
+          else refused.push({ fires, reason: read.reason });
+          continue;
+        }
+        const grant = this.options.gateway.watchGrant(actor);
+        const approved = daemonGrant(thread, daemon);
+        const why =
+          !approved || !target || !sameStore(approved.target, target)
+            ? "link-changed"
+            : this.options.gateway.linkedWatchRefusal(actor, daemon, thread.owner, grant);
+        if (why === undefined && grant !== undefined) grants.set(key, grant);
+        else
+          refused.push({
+            fires,
+            reason: why === "link-changed" || why === "relay-ended" ? "link-changed" : "authority",
+            end: why ?? "authority",
+          });
+      }
+      if (refused.length) {
+        for (const { fires, reason, end } of refused) await this.withholdUnanswered(threadId, fires, reason, end);
+        // The rest wake the thread afresh, from the journal as it is now.
+        again = true;
+        return;
+      }
+      const turnId = newId("turn", this.clock.now());
+      const sessionId = live.sessionKey;
+      await this.append(live, {
+        type: "turn.started",
+        origin: { kind: "daemon" },
+        payload: { turnId, cause: "watch", sessionId, fires: batch.map((p) => p.fire.id) },
+      });
+      const heldNotices: string[] = [];
+      const notices = await this.actionNotices(live, heldNotices);
+      const turn: RunningTurn = {
+        id: turnId,
+        cause: "watch",
+        sessionId,
+        actor,
+        abort: new AbortController(),
+        done: Promise.resolve(),
+        pending: [],
+        outstanding: new Map(),
+        settling: [],
+        ended: false,
+        heldNotices,
+        wake: { fires: batch.map((p) => ({ ...p, grant: grants.get(where(p.watch))! })), notices },
+      };
+      live.turn = turn;
+      if (live.idle) clearTimeout(live.idle);
+      // The prompt is composed at dispatch, from the fires still readable then.
+      turn.done = this.runTurn(live, turn, config, "");
+    });
+    if (again) this.wakeSoon(threadId);
+  }
+
+  /**
+   * Keep `fires`, which no turn answered, out of every prompt (#1895): each is recorded withheld
+   * (`watch.withheld`), and its watch, if still active, ends for the same reason. Under the thread's
+   * action lock, from the journal as it is then.
+   */
+  private async withholdUnanswered(
+    threadId: string,
+    fires: readonly { watch: CoordinatorWatch; fire: CoordinatorWatchFire }[],
+    reason: CoordinatorFireWithheldReason,
+    end: CoordinatorWatchEndReason = reason,
+  ): Promise<void> {
+    await this.actionLocked(threadId, async () => {
+      const thread = (await this.options.journal.state(threadId)).thread;
+      if (!thread || thread.status !== "open") return;
+      for (const { watch, fire } of fires) {
+        const now = thread.watches[watch.id]?.fires.find((f) => f.id === fire.id);
+        if (!now || now.turnId !== undefined || now.withheld !== undefined) continue;
+        await this.durable(threadId, thread.owner, {
+          type: "watch.withheld",
+          origin: { kind: "daemon" },
+          payload: { watchId: watch.id, fireId: fire.id, reason },
+        });
+      }
+      await this.endWatchesOf(threadId, fires, end);
+    });
+  }
+
+  /** End the still-active watches of `fires` for `reason`. With the thread's action lock held. */
+  private async endWatchesOf(
+    threadId: string,
+    fires: readonly { watch: CoordinatorWatch }[],
+    reason: CoordinatorWatchEndReason,
+  ): Promise<void> {
+    for (const watchId of new Set(fires.map((p) => p.watch.id))) {
+      const thread = (await this.options.journal.state(threadId)).thread;
+      const watch = thread?.watches[watchId];
+      if (thread && watch?.status === "active") await this.endWatch(thread, watch, reason);
+    }
+  }
+
+  /**
+   * The fires of `turn`, a watch's, that may no longer be told to its agent (#1895): the owner's
+   * credential no longer in force, or its grant not the one each fire's run was read under at wake.
+   * Synchronous and never throws, so the prompt can follow its answer with no await between.
+   */
+  private firesWithheld(turn: RunningTurn): WakeFire[] {
+    return (turn.wake?.fires ?? []).filter(
+      (p) =>
+        !this.options.gateway.ownerInForce(turn.actor) ||
+        !this.options.gateway.watchGrantHolds(turn.actor, p.grant) ||
+        // A watch on a linked daemon (#1900): the link still the owner's, and still one they may name.
+        (p.watch.daemon !== undefined &&
+          this.options.gateway.linkedWatchRefusal(turn.actor, p.watch.daemon, turn.actor.principalId, p.grant) !==
+            undefined),
+    );
+  }
+
+  /**
+   * Records that `fires`, which `turn` answers, were left out of its prompt (`watch.withheld`,
+   * `authority`) and ends their watches; they are dropped from the turn either way. A record that
+   * cannot be written leaves the journal claiming more was told than was, never less.
+   */
+  private async withholdFires(live: Live, turn: RunningTurn, fires: readonly WakeFire[]): Promise<void> {
+    const ids = new Set(fires.map((p) => p.fire.id));
+    if (turn.wake) turn.wake.fires = turn.wake.fires.filter((p) => !ids.has(p.fire.id));
+    try {
+      await this.actionLocked(live.threadId, async () => {
+        for (const { watch, fire, grant } of fires) {
+          // A linked daemon's link that changed is said so (#1900); anything else is the owner's authority.
+          const link =
+            watch.daemon !== undefined
+              ? this.options.gateway.linkedWatchRefusal(turn.actor, watch.daemon, turn.actor.principalId, grant)
+              : undefined;
+          const reason = link === "link-changed" || link === "relay-ended" ? link : "authority";
+          await this.durable(live.threadId, live.owner, {
+            type: "watch.withheld",
+            origin: { kind: "daemon" },
+            payload: {
+              watchId: watch.id,
+              fireId: fire.id,
+              reason: reason === "authority" ? "authority" : "link-changed",
+              turnId: turn.id,
+            },
+          });
+          await this.endWatchesOf(live.threadId, [{ watch }], reason);
+        }
+      });
+    } catch (error) {
+      this.options.logger?.warn("coordinator could not record a withheld fire", {
+        threadId: live.threadId,
+        error: String(error),
+      });
+    }
+  }
+
+  /** A watch's turn's prompt body: its action notices, then the fires still to be told. */
+  private wakeText(wake: NonNullable<RunningTurn["wake"]>): string {
+    const text = wakePrompt(wake.fires);
+    return wake.notices ? `${wake.notices}\n\n${text}` : text;
   }
 
   // ------------------------------------------------------------------------------- journal
@@ -2281,6 +3654,49 @@ export function draftGrant(thread: CoordinatorThread, workflowId: string): Coord
   return grant;
 }
 
+/**
+ * Why `tool` may not be called in a turn a watch started (#1895), or undefined when it may: reads,
+ * `memory_search`, `notify_user` and `watch_run` (which sets nothing there), and the tools a mandate
+ * can cover, which reach the action path only to be decided by a mandate or refused. Never a draft
+ * tool (its approval would make it at once), an `ask-always` tool, a mandate request or a memory write.
+ */
+function watchTurnRefusal(tool: string): string | undefined {
+  if (tool === COORDINATOR_NOTIFY_TOOL || tool === COORDINATOR_WATCH_TOOL || tool === "memory_search") return undefined;
+  if (isCoordinatorMemoryTool(tool) || COORDINATOR_MANDATE_NEVER_COVERS.includes(tool))
+    return "a turn a watch started may only read and call notify_user";
+  const def = OPERATOR_TOOLS.find((t) => t.name === tool && (t.audience === "all" || t.audience === "coordinator"));
+  if (!def) return undefined; // unknown: the gateway answers it as no such tool
+  if (def.draftApproval !== undefined) return "a turn a watch started may only read and call notify_user";
+  if (def.effect === "read") return undefined;
+  return (COORDINATOR_MANDATE_TOOLS as readonly string[]).includes(tool)
+    ? undefined
+    : "a turn a watch started may only read and call notify_user";
+}
+
+/**
+ * The first-use approval of linked daemon `daemon` in `thread` (#1899): the latest executed, ok
+ * first use of it (`isFirstUse`), decided by the thread's owner, with the store its receipt names (the one
+ * its call verified there). Every routed call checks that daemon still names that store.
+ */
+export function daemonGrant(thread: CoordinatorThread, daemon: string): CoordinatorDaemonGrant | undefined {
+  let grant: CoordinatorDaemonGrant | undefined;
+  const executed = Object.values(thread.actions)
+    .filter(
+      (a) =>
+        isFirstUse(a.args) &&
+        a.status === "executed" &&
+        a.outcome === "ok" &&
+        a.daemon === daemon &&
+        a.decidedBy === thread.owner,
+    )
+    .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+  for (const action of executed) {
+    const link = parseLinkReceipt(action.receipt);
+    if (link?.daemon === daemon) grant = { actionId: action.id, daemon, target: link.target };
+  }
+  return grant;
+}
+
 /** A proposed action a mandate decided and had made (#1894), with what the call came to. */
 interface MandateDecision {
   mandateId: string;
@@ -2290,6 +3706,13 @@ interface MandateDecision {
 }
 
 /** The actor a mandate's calls are made as: its approver, with the credential they granted it with. */
+/** The run and step a held `message_agent` action named (#1888). */
+function heldTarget(action: CoordinatorAction): { runId: string; stepRunId: string } | undefined {
+  const runId = action.args?.runId;
+  const stepRunId = action.args?.stepRunId;
+  return typeof runId === "string" && typeof stepRunId === "string" ? { runId, stepRunId } : undefined;
+}
+
 function mandateApprover(mandate: CoordinatorMandate): MutationActor {
   return { principalId: mandate.approver, credentialId: mandate.credentialId };
 }

@@ -1,5 +1,5 @@
 /**
- * The brief (#1396, incubating flag `project-memory`; ADR 0012): what one agent step is told from
+ * The brief (#1396, experimental flag `project-memory`; ADR 0012): what one agent step is told from
  * project memory. Composed from what the scope filter (`selectMemory`) let through and nothing
  * else, so the two-axis guarantee holds for every brief.
  *

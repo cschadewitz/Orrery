@@ -35,7 +35,7 @@ import {
 
 const WORKSPACE = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const services: MemoryService[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory"));
 afterEach(() => {
   for (const service of services.splice(0)) service.close();
   vi.unstubAllEnvs();

@@ -3,7 +3,9 @@
 # dark: an outside gate, or a store or protocol break. Left alone it falls behind main and its
 # landing pull request becomes a large conflict; this makes that cost daily and small.
 #
-# For each `feature/*` branch that does not already contain main, it merges main into a
+# A `feature/*` branch whose head is already on main has landed: it is skipped, and the bot
+# closes its own open sync pull request for it. For each other branch that does not already
+# contain main, it merges main into a
 # `feature-sync/<name>` branch and opens (or refreshes) one pull request into the feature branch.
 # On a later run, a sync pull request whose head is exactly the bot's clean merge of the current
 # feature head and main, and on which CI's `check (node 24)` job passed, is merged with a merge

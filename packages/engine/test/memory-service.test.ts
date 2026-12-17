@@ -102,7 +102,7 @@ const service = (stores: Stores, extra: Partial<ConstructorParameters<typeof Mem
   return made;
 };
 
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory"));
 afterEach(() => {
   for (const made of services) made.close();
   services = [];
@@ -544,7 +544,7 @@ describe("one writer, and only with the flag on", () => {
   });
 
   it("is not constructed with the flag off", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const stores = sealedStores();
     expect(
       createMemoryService({
@@ -555,7 +555,7 @@ describe("one writer, and only with the flag on", () => {
         people,
       }),
     ).toBe(undefined);
-    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
     const made = createMemoryService({
       journal: stores.memory,
       events: stores.events,

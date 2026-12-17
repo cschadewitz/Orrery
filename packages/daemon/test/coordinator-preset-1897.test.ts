@@ -51,7 +51,10 @@ import { emptyFixture } from "./fixture.js";
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string } };
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "coordinator-remote");
+});
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -152,6 +155,7 @@ describe("the coordinator preset (#1897)", () => {
 
   it("is offered only with the coordinator flag on", () => {
     expect(availablePresetNames()).toContain("coordinator");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     expect(availablePresetNames()).toEqual(["owner", "operator", "viewer", "client"]);
   });
@@ -228,12 +232,14 @@ async function remote() {
                 permissions: "permissions" in as ? as.permissions : named.length ? named : as.preset,
                 scope: { workflows: "*", runs: "all" },
                 label: after("--label"),
+                ...(args.includes("--expires-at") ? { expiresAt: new Date(after("--expires-at")!) } : {}),
               }),
             );
           const issued = await credentials.issue({
             principal: args[2]!,
             preset: as,
             label: after("--label"),
+            ...(args.includes("--expires-at") ? { expiresAt: new Date(after("--expires-at")!) } : {}),
             ...(as === "coordinator" && named.length ? { permissions: named } : {}),
             ...(workflows.length ? { scope: { workflows, runs: "owned" as const } } : {}),
           });
@@ -306,7 +312,8 @@ function enrollCoordinator(
     purpose: "coordinator",
     workflows: [],
     receiptsDir: l.receiptsDir,
-    issue: { principal: PRINCIPAL, ...(options.rotate ? { rotate: true } : {}) },
+    // The link's owner (#1899): the principal enrolling it here.
+    issue: { principal: PRINCIPAL, enrolledBy: "owner", ...(options.rotate ? { rotate: true } : {}) },
     tunnel: () => r.tunnel(),
     ...(options.warn ? { warn: options.warn } : {}),
   });
@@ -438,6 +445,7 @@ describe("coordinator enrollment (#1897)", () => {
   it("asks for nothing with the coordinator flag off", async () => {
     const r = await remote();
     const l = await local();
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     const error = await refusal(enrollCoordinator(l, r));
     expect(error.code).toBe("DELEGATION_REFUSED");
@@ -652,7 +660,8 @@ describe("a coordinator credential is read-only until the member enforces an app
     const warnings: string[] = [];
     const record = await enrollCoordinator(l, r, { warn: (m) => warnings.push(m) });
     expect(record.credentialId).not.toBe(old.id);
-    expect(warnings.join("\n")).toMatch(/no longer fits .*runs\.start/);
+    // Not reused at all (#1898): a coordinator credential with no recorded expiry is always replaced.
+    expect(warnings.join("\n")).toMatch(/has no recorded expiry; issuing a new one/);
     expect(r.credentials.list().find((c) => c.id === old.id)?.revokedAt).toBeDefined();
     expect((await r.call(old.token, "runs.list")).ok).toBe(false);
     const held = r.credentials.list().find((c) => c.id === record.credentialId)!;

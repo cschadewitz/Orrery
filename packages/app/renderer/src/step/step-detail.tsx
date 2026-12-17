@@ -31,6 +31,7 @@ import { useArtifactsList } from "../artifacts/use-artifacts.js";
 import { Duration, KeyValueList, ObjectId, StateView, StatusChip, Text, textClass } from "../ui/index.js";
 import { OutputPane, outputLabel, type OutputPaneHandle } from "./output-pane.js";
 import { LiveSession } from "./live-session.js";
+import { PeerStrip } from "../peers/peer-strip.js";
 import { RunRecovery } from "./run-recovery.js";
 import { sessionOf } from "./step-facts.js";
 import { ToolCallRow } from "./tool-call-row.js";
@@ -156,6 +157,9 @@ function Step({
 
       {/* A running step's agent session, when the daemon can steer it (#1144). */}
       <LiveSession runId={detail.run.id} stepRunId={step.id} running={step.status === "running"} />
+
+      {/* How this step's agent takes peer messages, when it joined a peer group (#377). */}
+      <PeerStrip runId={detail.run.id} nodeId={step.nodeId} stepRunId={step.id} />
 
       <StepArtifacts runId={detail.run.id} stepRunId={step.id} />
 

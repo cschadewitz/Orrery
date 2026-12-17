@@ -72,8 +72,11 @@ export * from "./mobile-watch.js";
 export * from "./mobile-commands.js";
 export * from "./mobile-outbox.js";
 export * from "./push/index.js";
+export * from "./peers-model.js";
+export * from "./peers-principal.js";
 export * from "./coordinator-model.js";
 export * from "./coordinator/index.js";
+export * from "./ui/index.js";
 export * from "./triggers-model.js";
 export * from "./intake-model.js";
 export * from "./triggers-control.js";
@@ -92,7 +95,15 @@ export * from "./delegation/index.js";
 export * from "./judge-budget.js";
 export * from "./plain-rule-judge.js";
 export * from "./judge-status.js";
+export * from "./session-rpc.js";
+export * from "./peers-toolset.js";
 export * from "./triggers/trigger-principal.js";
 export * from "./triggers/trigger-admission.js";
 export * from "./triggers/trigger-recovery.js";
 export * from "./triggers/trigger-publication.js";
+// Hooks (#1934, experimental flag `hooks`): trust and revoke acts, and untrusted-hook attention.
+export * from "./hook-trust.js";
+export * from "./hook-operator.js";
+export * from "./hook-trust-attention.js";
+// Hooks (#1938, protocol 2.130): `hooks.list`, `hooks.get` and `hooks.changed`.
+export * from "./hooks-model.js";

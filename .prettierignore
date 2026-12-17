@@ -2,6 +2,9 @@
 docs/archive/
 
 # Generated or vendored.
+# Docker's default seccomp profile, byte for byte, and the profile generated from it
+# (tools/docker/seccomp-profile.mjs).
+docker/server/seccomp/
 node_modules/
 dist/
 coverage/

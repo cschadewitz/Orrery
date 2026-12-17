@@ -17,7 +17,10 @@ import { coordinatorCommand } from "../src/commands/coordinator.js";
 import type { CommandContext } from "../src/commands/index.js";
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "");
+});
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -158,9 +161,12 @@ const threadIdIn = (line: string) => /thr_[0-9A-Z]{26}/.exec(line)![0];
 
 describe("orrery coordinator", () => {
   it("says the feature is off with the flag off", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     const { ctx } = context(["threads"]);
-    await expect(coordinatorCommand(ctx, "http://127.0.0.1:1")).rejects.toThrow(/the coordinator is off/);
+    await expect(coordinatorCommand(ctx, "http://127.0.0.1:1")).rejects.toThrow(
+      /the coordinator is off: it needs the experimental 'coordinator' flag/,
+    );
   });
 
   it("says when no daemon answers", async () => {
@@ -171,7 +177,7 @@ describe("orrery coordinator", () => {
   it("says clearly when the daemon lacks the methods, or does not offer them to this credential", async () => {
     const without = await daemon({ coordinator: "none" });
     await expect(coordinatorCommand(context(["threads"]).ctx, without.url)).rejects.toThrow(
-      /does not offer the coordinator to this credential: the daemon needs ORRERY_INCUBATING=coordinator .*protocol 2\.83.*coordinator\.use/,
+      /does not offer the coordinator to this credential: the daemon needs the coordinator turned on \(experimental: \{ coordinator: true \}.*ORRERY_EXPERIMENTAL=coordinator.*protocol 2\.83.*coordinator\.use/,
     );
     const { url, viewer } = await daemon();
     vi.stubEnv("ORRERY_DAEMON_TOKEN", viewer);

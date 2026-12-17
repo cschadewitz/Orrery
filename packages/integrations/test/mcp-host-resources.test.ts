@@ -93,7 +93,8 @@ async function fixture(mount = true, mode: "token" | "loopback-unauthenticated" 
       },
       body: JSON.stringify({ kind: "request", id: 1, method, params }),
     });
-    return { status: response.status, body: (await response.json()) as unknown };
+    const body: unknown = await response.json();
+    return { status: response.status, body };
   };
   const connect = async (token: string) => {
     const backend = new DaemonOperatorBackend({ endpoint: daemon.url, credential: async () => token });

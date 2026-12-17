@@ -1,6 +1,6 @@
 # ADR 0014 — Coordinator agent: a daemon service that hosts a tool-only session behind an approval gate
 
-**Status:** accepted (incubating behind the `coordinator` flag, #1875)
+**Status:** accepted (experimental behind the `coordinator` flag since #1908, tracked in #1875; remote use incubating behind `coordinator-remote` until #1902)
 
 ## Context
 Orrery has no orchestrator agent. `Orchestrator` (`packages/engine/src/orchestrator.ts`) is the
@@ -127,7 +127,9 @@ remote daemons, and a store journal added without a format change (the memory jo
   An answer to any other input kind passes only with the person's exact, current approval of that
   answer: recorded for that input and that value, given after the input was raised, not expired,
   and never covered by a mandate. A turn nobody asked for (a watch firing) may only read and
-  notify unless a mandate covers the call.
+  notify unless a mandate covers the call. The thread view shows the thread's watches (by run and
+  condition, never by id) and its notifications (2.91); a person may cancel a watch there, and the
+  agent has no tool that does what that cancel does.
 - **Linked daemons.** A coordinator reaches other daemons only by dialling out over a link it was
   enrolled on, through the existing `remotes:` enrollment (`orrery remote enroll <id>
   --coordinator`): host key pinned first, then a credential issued by the remote over the pinned
@@ -173,7 +175,8 @@ remote daemons, and a store journal added without a format change (the memory jo
   `changelog.d/incubating/coordinator/`, in small pull requests. Nothing here breaks the store or
   the protocol: every wire change is a new method, notification or optional field, found by
   method name in `hello.methods`, and a daemon with the flag off lists none of it. Protocol
-  minors 2.83 to 2.90 are reserved for it. The flag moves to `experimental` for single-daemon use
+  minors 2.83 to 2.91 are reserved for it (2.91, watches on the thread view, landed after the
+  dashboard's block). The flag moves to `experimental` for single-daemon use
   once approvals, authoring, runs and mandates land; linked daemons stay incubating until their
   acceptance matrix passes.
 
@@ -216,5 +219,8 @@ The slices that build the runtime are accepted only with tests for these boundar
   gateway, and the in-process transports remove it later.
 − Linked daemons are polled (`RemoteDaemonClient` has no push), so a watch on one lags and costs
   requests.
++ Watches keep their own cursor on the run-log feed. The lifecycle bus that hooks use (`LifecycleBus`,
+  docs/hooks.md, #1932) is the shared seam for observing the same events; its `coordinator.` prefix
+  is reserved for coordinator actions, published there later, and nothing is published on it yet.
 − Approval fatigue is a real risk; cards stay short and specific, and mandates are bounded and
   expire.

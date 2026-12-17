@@ -3,7 +3,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { featureEnabled, featuresAt, memorySessionPlace, placeContains, repoIdentity } from "../src/index.js";
+import {
+  featureEnabled,
+  featureWarning,
+  featuresAt,
+  memorySessionPlace,
+  parseOrreryConfig,
+  placeContains,
+  repoIdentity,
+} from "../src/index.js";
 
 describe("repoIdentity", () => {
   it.each([
@@ -145,10 +153,19 @@ describe("a session's place", () => {
 });
 
 describe("the project-memory flag", () => {
-  it("is registered as incubating and is off by default", () => {
-    expect(featuresAt("incubating").map((flag) => flag.name)).toContain("project-memory");
+  it("is experimental (#1814): off by default, on only by an owner opt-in, with a warning", () => {
+    expect(featuresAt("experimental").map((flag) => flag.name)).toContain("project-memory");
+    expect(featureWarning("project-memory")).toMatch(/experimental/);
+    expect(featureWarning("project-memory")).toMatch(/model provider/);
     expect(featureEnabled("project-memory", { env: {} })).toBe(false);
-    expect(featureEnabled("project-memory", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
+    expect(featureEnabled("project-memory", { env: { ORRERY_EXPERIMENTAL: "project-memory" } })).toBe(true);
+    expect(featureEnabled("project-memory", { env: {}, optIns: { "project-memory": true } })).toBe(true);
+    // The incubating switch no longer reaches it, not even `all`.
+    expect(featureEnabled("project-memory", { env: { ORRERY_INCUBATING: "project-memory" } })).toBe(false);
+    expect(featureEnabled("project-memory", { env: { ORRERY_INCUBATING: "all" } })).toBe(false);
+    expect(parseOrreryConfig({ experimental: { "project-memory": true } }).experimental).toEqual({
+      "project-memory": true,
+    });
   });
 
   it("changes nothing in core while it is off: only the barrels import the memory code", () => {
