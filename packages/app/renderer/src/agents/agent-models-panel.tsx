@@ -64,7 +64,10 @@ export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClos
       if (!result.ok) return report(result.error?.message ?? "Model refresh failed.");
       if (result.agent.id !== agentId) return report("The daemon answered for a different agent.");
       if (!result.models) return report("This daemon does not report models. Enter a model ID manually.");
-      if (!result.models.length) return report("The agent offered no models. You can still enter a model ID.");
+      if (!result.models.length) {
+        setOffers([]);
+        return report("The agent offered no models. You can still enter a model ID.");
+      }
       setOffers(result.models);
       report(`Received ${counted(result.models.length, "model")}.`);
     } catch {

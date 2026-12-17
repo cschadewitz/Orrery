@@ -155,6 +155,21 @@ describe("AgentModelsPanel", () => {
     expect(sets()).toHaveLength(0);
   });
 
+  it("clears stale offers after a populated refresh is followed by an empty one", async () => {
+    renderPanel();
+    await screen.findByRole("checkbox", { name: /my-manual-model/ });
+    fake.script({ "agents.ping": answer({ models: [{ id: "new-offer", name: "New offer" }] }) });
+    fireEvent.click(refresh());
+    await screen.findByRole("checkbox", { name: /New offer/ });
+    expect(screen.getByRole("checkbox", { name: /my-manual-model/ })).toBeTruthy();
+
+    fake.script({ "agents.ping": answer({ models: [] }) });
+    fireEvent.click(refresh());
+    await screen.findByText(/agent offered no models/i);
+    expect(screen.queryByRole("checkbox", { name: /New offer/ })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /my-manual-model/ })).toBeTruthy();
+    expect(sets()).toHaveLength(0);
+  });
   it("explains a failed refresh and keeps saved choices", async () => {
     renderPanel();
     await screen.findByRole("checkbox", { name: /my-manual-model/ });

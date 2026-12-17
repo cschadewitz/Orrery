@@ -43,7 +43,7 @@ nodes:
     produces: [{ kind: first, path: ".orrery/first.md" }]
   second:
     type: agent
-    agent: { role: builder }
+    agent: { role: reviewer }
     prompt: "second"
     produces: [{ kind: second, path: ".orrery/second.md" }]
   done: { type: end, outcome: success }
@@ -59,6 +59,7 @@ async function setup(
   playbook: PlaybookInput,
   agentOpts: Partial<Parameters<typeof scriptedAgentSpec>[0]> & { models?: { id: string; name: string }[] },
   wrap?: (s: AgentSession) => AgentSession,
+  secondAgent?: { id: string; defaultModel: string },
 ) {
   const workflows = new WorkflowRegistry();
   workflows.register(parseWorkflow(twoSteps, "two.yaml"));
@@ -81,7 +82,25 @@ async function setup(
     ...rest,
   });
   const agents: AgentRegistry = h.orchestrator.agents;
-  agents.addAgent(models ? { ...spec, models } : spec).mapRole("builder", "claude");
+  const configured = {
+    ...spec,
+    ...(models ? { models } : {}),
+    ...(typeof agentOpts.defaultModel === "string" ? { defaultModel: agentOpts.defaultModel } : {}),
+  };
+  agents.addAgent(configured).mapRole("builder", "claude");
+  if (secondAgent) {
+    const reviewer = scriptedAgentSpec({
+      id: secondAgent.id,
+      playbookJson: playbook,
+      stateFile: join(h.dir, ".orrery-test", secondAgent.id + ".json"),
+      promptLog: h.promptLog,
+      defaultModel: secondAgent.defaultModel,
+      configOptions: [MODEL],
+    });
+    agents.addAgent({ ...reviewer, defaultModel: secondAgent.defaultModel }).mapRole("reviewer", secondAgent.id);
+  } else {
+    agents.mapRole("reviewer", "claude");
+  }
   const log = () => readJsonl(h.promptLog, { parse: (raw) => raw as LogLine });
   return { h, opened, log };
 }
@@ -119,6 +138,23 @@ describe("applying a run's model (#187)", () => {
     expect((opened?.payload as { model?: string }).model).toBe("sonnet");
   });
 
+  it("uses each configured agent's persisted default without changing the other agent", async () => {
+    const { h } = await setup({}, { configOptions: [MODEL], defaultModel: "opus" }, undefined, {
+      id: "reviewer",
+      defaultModel: "sonnet",
+    });
+    const state = await h.orchestrator.startAndRun({ workflowId: "two" });
+    expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
+    const opened = (await events(h, state.run.id)).filter((e) => e.type === "agent.session.opened");
+    expect(
+      opened.map((e) => [(e.payload as { agentId: string }).agentId, (e.payload as { model?: string }).model]),
+    ).toEqual([
+      ["claude", "opus"],
+      ["reviewer", "sonnet"],
+    ]);
+    const lines = await readJsonl(h.promptLog, { parse: (raw) => raw as LogLine });
+    expect(lines.filter((line) => line.configId === "model").map((line) => line.value)).toEqual(["opus"]);
+  });
   it("re-applies the model on a pooled per-run session the agent drifted off", async () => {
     // The first step's turn switches the agent to sonnet by itself.
     const playbook: PlaybookInput = { kinds: { first: [{ setConfig: { configId: "model", value: "sonnet" } }] } };
