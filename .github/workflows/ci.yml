@@ -21,6 +21,10 @@ on:
         description: "Run the full suite with coverage thresholds (skipped on a manual run otherwise)"
         type: boolean
         default: false
+      bail:
+        description: "Stop the full suite after this many failed tests (0 runs everything)"
+        type: string
+        default: "0"
 
 permissions:
   contents: read
@@ -359,10 +363,21 @@ jobs:
 
       - name: Test with coverage
         if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted' && env.TESTS_DEFERRED != 'true'
-        # Explicit `run` forwards reporter flags to Vitest through pnpm.
-        run: pnpm run test:coverage --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/full-suite.json"
+        # Explicit `run` forwards reporter flags to Vitest through pnpm. A pull request stops after
+        # PR_VITEST_BAIL failed tests (change the number here; 0 turns it off), so the author hears
+        # about a failure in minutes and the runner is free sooner. A manual run takes the `bail`
+        # input. Pushes and the merge queue always run the whole suite. A test counts as failed
+        # only after its retries.
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) export VITEST_BAIL="$PR_VITEST_BAIL" ;;
+            workflow_dispatch) export VITEST_BAIL="$DISPATCH_VITEST_BAIL" ;;
+          esac
+          pnpm run test:coverage --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/full-suite.json"
         env:
           ORRERY_MCP_REQUIRE_PRODUCTION: "1"
+          PR_VITEST_BAIL: "1"
+          DISPATCH_VITEST_BAIL: ${{ inputs.bail }}
 
       # Both still run when the thresholds fail: a red build is exactly when the numbers
       # are worth reading. `hashFiles` keeps them quiet when coverage never ran at all.
