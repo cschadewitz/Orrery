@@ -383,7 +383,7 @@ async function startDaemon(opts: {
   });
   return startTestDaemon({
     name: opts.name,
-    env: opts.flag ? { ORRERY_INCUBATING: "project-memory" } : {},
+    env: opts.flag ? { ORRERY_EXPERIMENTAL: "project-memory" } : {},
     prepare: async (dir) => {
       if (opts.from)
         await cp(opts.from, dir, { recursive: true, filter: (src) => !src.endsWith("orrery.config.yaml") });

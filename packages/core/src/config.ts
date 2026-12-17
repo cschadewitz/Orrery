@@ -312,7 +312,7 @@ export const OrreryConfigSchema = z
      * trusts at Orrery's lifecycle points. Needs `version: 3`, and is refused while the flag is off.
      */
     hooks: HooksConfigSchema.optional(),
-    /** Project memory (#1395, #1396; incubating flag `project-memory`): read only with the flag on. */
+    /** Project memory (#1395, #1396; experimental flag `project-memory`): read only with the flag on. */
     memory: z
       .object({
         /**

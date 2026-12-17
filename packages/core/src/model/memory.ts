@@ -1,5 +1,5 @@
 /**
- * Project memory (#1387, incubating flag `project-memory`): what Orrery learned across requests
+ * Project memory (#1387, experimental flag `project-memory`): what Orrery learned across requests
  * that no plan, run or artifact already answers. A preference, a convention, a lesson, a note
  * about a person, the rationale behind a choice, or context.
  *

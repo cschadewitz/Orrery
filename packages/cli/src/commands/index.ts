@@ -1320,7 +1320,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       `coordinator.linkedDaemons is set, but linked daemons need ${featureTurnOn("coordinator-remote")}; the coordinator reaches this daemon only`,
       { feature: "coordinator-remote" },
     );
-  // Project memory (#1395, incubating flag `project-memory`): its one writer, constructed only
+  // Project memory (#1395, experimental flag `project-memory`): its one writer, constructed only
   // with the flag on. The daemon owner's user-memory home is opened on first use; on Windows
   // through the native boundary that makes it private and checks it (ADR 0012).
   const memoryHome = daemonMemoryHome(DAEMON_OWNER_PERSON);

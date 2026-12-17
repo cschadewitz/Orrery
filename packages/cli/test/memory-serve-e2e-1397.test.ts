@@ -18,7 +18,7 @@ import { CLI_ENTRY, startTestDaemon, type TestDaemon } from "@orrery/testing/two
 import { repoRoot } from "@orrery/testing/child-bundle";
 
 const SCRIPTED = join(repoRoot, "packages", "testing", "dist", "scripted-agent", "main.js");
-const FLAG = { ORRERY_INCUBATING: "project-memory" };
+const FLAG = { ORRERY_EXPERIMENTAL: "project-memory" };
 
 const SHARED = "Run pnpm lint before committing.";
 const OWN = "Casey-style answers: short, no headings.";
