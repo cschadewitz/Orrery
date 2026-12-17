@@ -61,7 +61,7 @@ describe("daemonClient", () => {
     await client.signOut();
     expect(sent.map((s) => [s.init.method, s.url, s.init.body, s.init.headers])).toEqual([
       ["GET", "/dashboard/api/session", undefined, { "x-orrery-dashboard": "1" }],
-      ["DELETE", "/dashboard/api/session", undefined, { "x-orrery-dashboard": "1" }],
+      ["DELETE", "/dashboard/api/session", "{}", { "x-orrery-dashboard": "1", "content-type": "application/json" }],
     ]);
   });
 

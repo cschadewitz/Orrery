@@ -167,7 +167,9 @@ export function daemonClient(fetcher: Fetch = (input, init) => fetch(input, init
       return response.status === 401 ? { ok: false, kind: "refused", code: "AUTH_INVALID" } : refusal(response);
     },
     async signOut() {
-      await send("session", "DELETE");
+      // A write, so the daemon's cross-site gate wants a JSON body type (gate.ts `crossSite`);
+      // without it the daemon refuses the request and the session stays live.
+      await send("session", "DELETE", {});
     },
     async askOwner() {
       const response = await send(SIGNIN_PATH.slice(API.length), "POST", {});

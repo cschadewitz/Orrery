@@ -1,0 +1,1 @@
+- **dashboard:** Sign out now ends the session on the daemon. The page sent its sign-out without the JSON content type the daemon requires of every write, so the daemon refused it and a reload showed the dashboard still signed in.
