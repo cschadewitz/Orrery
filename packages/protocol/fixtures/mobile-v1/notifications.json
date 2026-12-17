@@ -1,0 +1,21 @@
+{
+  "changed": {
+    "kind": "notification",
+    "method": "mobile.invalidated",
+    "params": {
+      "collection": "runs",
+      "runId": "synthetic-run-waiting",
+      "seq": 13,
+      "reason": "changed"
+    }
+  },
+  "live-expired": {
+    "kind": "notification",
+    "method": "mobile.invalidated",
+    "params": {
+      "collection": "attention",
+      "runId": "synthetic-run-running",
+      "reason": "live-expired"
+    }
+  }
+}

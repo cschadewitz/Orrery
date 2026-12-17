@@ -857,8 +857,15 @@ function routedInput(tool: OperatorToolDefinition): z.ZodType<object> {
   });
 }
 
+/**
+ * Whether an action's call carries the retry key derived from its action id: only where the
+ * command requires one (admission, requests, continuation). An optional key, as on
+ * `operator.answer` and `operator.cancel` (#474), is left out, so those calls stay unkeyed: a live
+ * answer refuses a key, and a daemon without the retry journal cannot take one.
+ */
 function takesRetry(tool: OperatorToolDefinition): boolean {
-  return tool.effect !== "read" && tool.input instanceof z.ZodObject && "retry" in tool.input.shape;
+  if (tool.effect === "read" || !(tool.input instanceof z.ZodObject) || !("retry" in tool.input.shape)) return false;
+  return !(tool.input.shape.retry as z.ZodType).safeParse(undefined).success;
 }
 
 /**

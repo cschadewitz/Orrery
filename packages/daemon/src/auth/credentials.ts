@@ -26,6 +26,9 @@ import { featureEnabled, PEER_COLLABORATION_FLAG } from "@orrery/core";
 import {
   PRESETS,
   MEMORY_PERMISSIONS,
+  DEVICE_ADMIN_PERMISSIONS,
+  DeviceBindingSchema,
+  MobilePermissionSchema,
   PEER_PERMISSIONS,
   PEER_PARTICIPATE_PERMISSIONS,
   peerParticipationEnabled,
@@ -52,6 +55,8 @@ import {
   type SecretGrant,
   type CapabilityGrant,
   type DisclosureGrant,
+  type DeviceBinding,
+  type MobilePermission,
   FeedbackSecretGrantSchema,
   type FeedbackSecretGrant,
 } from "./principal.js";
@@ -86,6 +91,21 @@ export const CredentialRecordSchema = z.object({
    * unrestricted scope, as every workspace-wide grant is.
    */
   memoryPermissions: z.array(z.enum(["memory.read", "memory.write"])).optional(),
+  /**
+   * Device administration's grant (#472), kept apart from `permissions` like the two above: a
+   * reader from before it drops this key and reads the record as unable to manage devices,
+   * instead of refusing the whole file. Honoured only on an unrestricted scope.
+   */
+  devicePermissions: z.array(z.enum(["devices.manage"])).optional(),
+  /**
+   * The enrollment a device credential is bound to (#472). A record with it is a device's: it
+   * holds no `permissions` (the list is empty), only `mobilePermissions`, and the guard lets it
+   * call nothing outside the mobile operations. A reader from before it drops this key and
+   * `mobilePermissions`, and so reads a record that grants nothing.
+   */
+  device: DeviceBindingSchema.optional(),
+  /** A device credential's grants (#472). Honoured only beside `device`. */
+  mobilePermissions: z.array(MobilePermissionSchema).optional(),
   /**
    * Peer collaboration's grant (#373, `peers.use`), kept apart from `permissions` like
    * `memoryPermissions`, so a release from before it reads the record as holding none instead of
@@ -183,6 +203,12 @@ export interface IssueOptions {
   expiresAt?: Date | undefined;
   ttlMs?: number | undefined;
   bootstrap?: boolean | undefined;
+  /**
+   * A device credential (#472): bound to this enrollment, holding `mobilePermissions` and no
+   * `permissions`, secrets, capabilities or disclosures. It must expire.
+   */
+  device?: DeviceBinding | undefined;
+  mobilePermissions?: readonly MobilePermission[] | undefined;
 }
 
 /** The credentials as an issuing transaction holds them, after its reload (`CredentialStore.issue`). */
@@ -226,7 +252,9 @@ export function parseToken(token: string): { id: string; secret: string } | unde
 }
 
 /**
- * Every permission a record grants: its `permissions`, and its plan grants beside a plan list.
+ * Every permission a record grants: its `permissions`, its plan grants beside a plan list, and
+ * its memory and device administration grants on an unrestricted scope. A device's record
+ * grants none, whatever it lists.
  *
  * A stored peer grant (`peerPermissions`, #373) counts only while `peer-collaboration` is on: with
  * the flag off it is dormant, never live, whatever the record holds.
@@ -237,6 +265,7 @@ export function grantedPermissions(
     | "permissions"
     | "planPermissions"
     | "memoryPermissions"
+    | "devicePermissions"
     | "coordinatorPermissions"
     | "triggerPermissions"
     | "uiPermissions"
@@ -244,12 +273,15 @@ export function grantedPermissions(
     | "peerPermissions"
     | "participatePermissions"
     | "scope"
+    | "device"
   >,
 ): Permission[] {
+  if (record.device) return [];
   return [
     ...record.permissions.filter(
       (p) =>
         !MEMORY_PERMISSIONS.includes(p) &&
+        !DEVICE_ADMIN_PERMISSIONS.includes(p) &&
         !COORDINATOR_PERMISSIONS.includes(p) &&
         !TRIGGER_PERMISSIONS.includes(p) &&
         !UI_PERMISSIONS.includes(p) &&
@@ -259,6 +291,7 @@ export function grantedPermissions(
     ),
     ...(plansRestricted(record.scope) ? (record.planPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.memoryPermissions ?? []) : []),
+    ...(isUnrestricted(record.scope) ? (record.devicePermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.coordinatorPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.triggerPermissions ?? []) : []),
     ...(record.uiPermissions ?? []),
@@ -266,6 +299,13 @@ export function grantedPermissions(
     ...(featureEnabled(PEER_COLLABORATION_FLAG) ? (record.peerPermissions ?? []) : []),
     ...(peerParticipationEnabled() ? (record.participatePermissions ?? []) : []),
   ];
+}
+
+/** A device record's mobile grants; none for any other record. */
+export function grantedMobilePermissions(
+  record: Pick<CredentialRecord, "device" | "mobilePermissions">,
+): MobilePermission[] {
+  return record.device ? [...new Set(record.mobilePermissions ?? [])] : [];
 }
 
 /** Write JSON to `file` atomically, readable by its owner alone. */
@@ -343,7 +383,20 @@ export class CredentialStore {
     const disclosures = opts.disclosures;
     const feedbackSecrets = opts.feedbackSecrets;
     if (!scope) throw new CredentialError("a credential needs a preset or an explicit scope");
-    if (permissions.length === 0) throw new CredentialError("a credential needs at least one permission");
+    const mobile = [...new Set(opts.mobilePermissions ?? [])].map((p) => MobilePermissionSchema.parse(p));
+    const device = opts.device ? DeviceBindingSchema.parse(opts.device) : undefined;
+    if (device) {
+      // A device credential is only ever what the mobile table lets it be.
+      if (opts.preset || permissions.length || secrets !== undefined || capabilities !== undefined || disclosures)
+        throw new CredentialError("a device credential holds mobile grants only");
+      if (mobile.length === 0) throw new CredentialError("a device credential needs at least one mobile grant");
+      if (opts.bootstrap) throw new CredentialError("a device credential is never a bootstrap credential");
+      if (opts.expiresAt === undefined && opts.ttlMs === undefined)
+        throw new CredentialError("a device credential must expire");
+    } else {
+      if (mobile.length) throw new CredentialError("mobile grants belong to a device credential");
+      if (permissions.length === 0) throw new CredentialError("a credential needs at least one permission");
+    }
     const parsedScope = ResourceScopeSchema.parse(scope);
     if (!isUnrestricted(parsedScope)) {
       // A scope that names its plans may hold the plan grants, for those plans only (#366).
@@ -361,6 +414,8 @@ export class CredentialStore {
     const planGrants = plansRestricted(parsedScope) ? permissions.filter((p) => PLAN_PERMISSIONS.includes(p)) : [];
     // Memory grants likewise, so a release from before them still reads the file (#1395).
     const memoryGrants = permissions.filter((p) => MEMORY_PERMISSIONS.includes(p));
+    // And device administration's grant, for the same reason (#472).
+    const deviceGrants = permissions.filter((p) => DEVICE_ADMIN_PERMISSIONS.includes(p));
     // And the coordinator's (#1880).
     const coordinatorGrants = permissions.filter((p) => COORDINATOR_PERMISSIONS.includes(p));
     // And the trigger grants (#1852).
@@ -389,6 +444,7 @@ export class CredentialStore {
       (p) =>
         !planGrants.includes(p) &&
         !memoryGrants.includes(p) &&
+        !deviceGrants.includes(p) &&
         !coordinatorGrants.includes(p) &&
         !triggerGrants.includes(p) &&
         !uiGrants.includes(p) &&
@@ -407,6 +463,8 @@ export class CredentialStore {
       scope: parsedScope,
       ...(planGrants.length ? { planPermissions: planGrants as ("plan.read" | "plan.write")[] } : {}),
       ...(memoryGrants.length ? { memoryPermissions: memoryGrants as ("memory.read" | "memory.write")[] } : {}),
+      ...(deviceGrants.length ? { devicePermissions: deviceGrants as "devices.manage"[] } : {}),
+      ...(device ? { device, mobilePermissions: mobile } : {}),
       ...(peerGrants.length ? { peerPermissions: peerGrants as "peers.use"[] } : {}),
       ...(participateGrants.length ? { participatePermissions: participateGrants as "peers.participate"[] } : {}),
       ...(coordinatorGrants.length ? { coordinatorPermissions: coordinatorGrants as "coordinator.use"[] } : {}),
@@ -442,6 +500,26 @@ export class CredentialStore {
   }
 
   /**
+   * Add or remove a live device credential's `mobile.command` grant (#476), leaving its secret,
+   * scope, expiry and every other grant as they are. Only `devices.setPolicy` calls it, after the
+   * enrollment's policy is written. False when there is no such live device credential.
+   */
+  async setDeviceCommandGrant(id: string, granted: boolean): Promise<boolean> {
+    return this.mutate(() => {
+      let changed = false;
+      this.records = this.records.map((r) => {
+        if (r.id !== id || r.revokedAt || !r.device) return r;
+        const others = grantedMobilePermissions(r).filter((p) => p !== "mobile.command");
+        const next: MobilePermission[] = granted ? [...others, "mobile.command"] : others;
+        if (next.length === 0) return r;
+        changed = true;
+        return { ...r, mobilePermissions: next };
+      });
+      return changed;
+    });
+  }
+
+  /**
    * A new secret for the same principal and grants; the old credential is revoked.
    *
    * A stored peer grant (`peerPermissions`, and `participatePermissions`, #1890) is copied verbatim,
@@ -468,6 +546,7 @@ export class CredentialStore {
           expiresAt: opts.expiresAt,
           ttlMs: opts.ttlMs,
           bootstrap: old.bootstrap,
+          ...(old.device ? { device: old.device, mobilePermissions: grantedMobilePermissions(old) } : {}),
         },
         { peerPermissions: old.peerPermissions, participatePermissions: old.participatePermissions },
       );
@@ -585,19 +664,24 @@ export class CredentialStore {
         ...(record.disclosures !== undefined ? { disclosures: record.disclosures } : {}),
         ...(record.feedbackSecrets !== undefined ? { feedbackSecrets: record.feedbackSecrets } : {}),
         ...(record.expiresAt !== undefined ? { expiresAt: record.expiresAt } : {}),
+        ...(record.device
+          ? { device: record.device, mobilePermissions: new Set(grantedMobilePermissions(record)) }
+          : {}),
       },
     };
   }
 
   /**
    * Every principal record `principalId` holds right now: its credentials that are neither
-   * revoked nor expired, re-read from the file. Empty when the file cannot be read.
+   * revoked nor expired, re-read from the file. Empty when the file cannot be read. A device's
+   * credential is left out: it acts as its human principal on the mobile surface only, and
+   * never lends that principal a scope or a grant anywhere else.
    */
   currentForPrincipal(principalId: string): Principal[] {
     this.reload();
     if (this.broken) return [];
     return this.records
-      .filter((r) => r.principal === principalId)
+      .filter((r) => r.principal === principalId && !r.device)
       .map((r) => this.check(r))
       .flatMap((c) => (c.ok ? [c.principal] : []));
   }
