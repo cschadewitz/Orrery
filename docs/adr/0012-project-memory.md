@@ -1,6 +1,6 @@
 # ADR 0012 — Project memory: scoped entries on a journal, read through one filter
 
-**Status:** accepted (incubating behind the `project-memory` flag, #1387)
+**Status:** accepted (experimental behind the `project-memory` flag, #1387; incubating until #1814)
 
 ## Context
 Orrery keeps what happened (the run event log, ADR 0001), what is being done and why (the plan,

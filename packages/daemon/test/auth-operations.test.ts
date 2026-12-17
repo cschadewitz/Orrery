@@ -82,16 +82,32 @@ function everyAnsweredMethod(): string[] {
     memory: present,
     devices: present,
     mobile: present,
+    peers: present,
+    peerSteer: present,
+    peerBridge: present,
+    principalPeers: present,
     dashboardReads: present,
     dashboardOwner: present,
-    coordinator: present,
+    // The service answers `coordinator.daemons.list` (#1898); the stub does not.
+    coordinator: { daemonsList: () => undefined } as never,
+    // The app relay's methods (#1903), the socket's own, listed beside the coordinator's linked daemons.
+    coordinatorRelays: present,
+    // The relay's credential (#1903), on the app's bundled daemon.
+    coordinatorRelayCredentials: present,
+    // A view service that may write: `uiViewMethods` asks it before it mounts the writes.
+    ui: { writable: true } as never,
     triggers: present,
     intake: present,
     triggersControl: present,
+    uiData: present,
+    // With the owner's acts (#1944), as a daemon with `control` has them, and a test source.
+    hooks: { acting: true, testing: true } as never,
+    hookActor: present,
   };
-  // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
+  // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`;
+  // `ui.catalog`, `ui.views.validate` and `ui.data.query` only with `agent-ui`, #1965, #1968).
   const saved = process.env.ORRERY_EXPERIMENTAL;
-  process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts";
+  process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts,agent-ui";
   try {
     return Object.keys(methodsFor(full));
   } finally {

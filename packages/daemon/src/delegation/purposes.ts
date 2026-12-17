@@ -20,12 +20,12 @@
  * so rolling back leaves delegation working.
  *
  * A further purpose is one more name in `ENROLLMENT_PURPOSES` and one more entry in `PURPOSES`
- * here. `coordinator` (#1897, incubating flag `coordinator`) is one: a linked daemon's read-only
- * credential for this workspace's coordinator. It is enrolled only from the CLI, so it is not one
- * of the protocol's `REMOTE_ENROLLMENT_PURPOSES`: `remotes.enroll` never names it and `remotes.list`
- * never shows it.
+ * here. `coordinator` (#1897) is one: a linked daemon's read-only credential for this workspace's
+ * coordinator. Since #1898 (protocol 2.89) it is one of the protocol's `REMOTE_ENROLLMENT_PURPOSES`
+ * too: `remotes.enroll` takes it and `remotes.list` shows it under `purposes`, both only with the
+ * experimental `coordinator` flag and the incubating `coordinator-remote` flag on (#1908).
  */
-import { OrreryError } from "@orrery/core";
+import { featureTurnOn, OrreryError } from "@orrery/core";
 import {
   daemonRelation,
   discoveredOperations,
@@ -41,10 +41,10 @@ import { DASHBOARD_FLAG } from "../dashboard/options.js";
 import { DELEGATION_METHODS } from "./daemon-session.js";
 
 /**
- * The purposes: those `remotes.enroll` names on the wire (`@orrery/protocol`, remotes.ts), and the
- * coordinator's (#1897), which only the CLI enrolls.
+ * The purposes: those `remotes.enroll` names on the wire (`@orrery/protocol`, remotes.ts). The
+ * coordinator's (#1897) is one of them since #1898 (protocol 2.89), enrolled from the CLI or the app.
  */
-export const ENROLLMENT_PURPOSES = [...REMOTE_ENROLLMENT_PURPOSES, "coordinator"] as const;
+export const ENROLLMENT_PURPOSES = REMOTE_ENROLLMENT_PURPOSES;
 export type EnrollmentPurpose = (typeof ENROLLMENT_PURPOSES)[number];
 /** The purpose of an enrollment that names none: every record written before purposes. */
 export const DEFAULT_PURPOSE = "delegation" as const satisfies EnrollmentPurpose;
@@ -71,8 +71,13 @@ export interface IssuedCredential {
 }
 
 export interface PurposeSpec {
-  /** The incubating flag the purpose is behind, when it has one. */
+  /**
+   * The incubating flag the purpose is behind, when it has one: on this daemon, and on the remote
+   * that issues its preset.
+   */
   flag?: string;
+  /** Other flags the purpose needs on this daemon, checked before `flag`. */
+  needs?: readonly string[];
   /** The purpose in a sentence: "delegation", "the dashboard". */
   noun: string;
   /** The preset the remote issues the credential from. */
@@ -218,6 +223,18 @@ function coordinatorAuthority({ hello, discovery, exact }: PurposeProof): string
   return undefined;
 }
 
+/**
+ * The same check, for a credential already on file (#1898): the linked-daemon reach applies it to
+ * every remote it calls, before each authenticated call, as enrollment applied it at issue.
+ */
+export function checkCoordinatorAuthority(
+  hello: HelloResult,
+  discovery: OperatorDiscovery,
+  principal: string,
+): string | undefined {
+  return coordinatorAuthority({ hello, discovery, workflows: [], exact: { principal } });
+}
+
 export const PURPOSES: Readonly<Record<EnrollmentPurpose, PurposeSpec>> = {
   delegation: {
     noun: "delegation",
@@ -248,18 +265,23 @@ export const PURPOSES: Readonly<Record<EnrollmentPurpose, PurposeSpec>> = {
     principalNamesMachine: true,
   },
   /**
-   * This workspace's coordinator reaching the remote as a linked daemon (#1897, incubating flag
-   * `coordinator`): the `coordinator` preset narrowed by `--permission` to exactly its reads,
+   * This workspace's coordinator reaching the remote as a linked daemon (#1897; the coordinator's
+   * remote use, behind the incubating flag `coordinator-remote` until #1902 passes, #1908): the `coordinator` preset narrowed by `--permission` to exactly its reads,
    * issued by the remote during enrollment and never taken from a person, for the principal
-   * `coordinator-<workspace id>`. It lasts until revoked (`unenrollRemote`).
+   * `coordinator-<workspace id>`. It expires (#1898): 90 days from issue unless another date is
+   * asked for, and enrolling again within a week of that, or with no recorded expiry, issues a new
+   * one and revokes the old. `unenrollRemote` takes it back before then.
    */
   coordinator: {
-    flag: "coordinator",
+    flag: "coordinator-remote",
+    needs: ["coordinator"],
     noun: "the coordinator",
     preset: "coordinator",
     takesSaved: false,
     bindsDelegations: false,
     scopedToWorkflows: false,
+    lifetimeMs: 90 * DAY,
+    renewWithinMs: 7 * DAY,
     authority: coordinatorAuthority,
     issueArgs: PRESETS.coordinator.permissions.flatMap((p) => ["--permission", p]),
   },
@@ -325,13 +347,19 @@ function trimDashes(text: string): string {
   return text.slice(from, to);
 }
 
+/** The first flag a purpose needs that is off here (its `needs`, then its `flag`), or undefined. */
+export function purposeFlagOff(purpose: EnrollmentPurpose, enabled: (flag: string) => boolean): string | undefined {
+  const spec = PURPOSES[purpose];
+  return [...(spec.needs ?? []), ...(spec.flag !== undefined ? [spec.flag] : [])].find((flag) => !enabled(flag));
+}
+
 /** Refuse a purpose whose flag is off, naming the flag. Nothing is read or sent before this. */
 export function assertPurposeEnabled(purpose: EnrollmentPurpose, enabled: (flag: string) => boolean): void {
-  const flag = PURPOSES[purpose].flag;
-  if (flag !== undefined && !enabled(flag))
+  const flag = purposeFlagOff(purpose, enabled);
+  if (flag !== undefined)
     throw new OrreryError(
       "CONFIG_INVALID",
-      `Enrolling a remote for ${PURPOSES[purpose].noun} needs the incubating '${flag}' flag: set ORRERY_INCUBATING=${flag}`,
+      `Enrolling a remote for ${PURPOSES[purpose].noun} needs ${featureTurnOn(flag)}`,
       { purpose, flag },
     );
 }

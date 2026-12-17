@@ -30,6 +30,19 @@ export interface AppMenuActions {
 }
 
 /**
+ * The coordinator relay's switch for the focused remote (#1903, incubating flag `coordinator`): a
+ * checkbox in File, present only while a remote is focused and this computer's daemon is running. The
+ * menu is the main process's own, so no page in the window can turn it on; turning it on still asks
+ * the person (`index.ts`). `detail` says where the relay stands.
+ */
+export interface RelayMenuItem {
+  remote: string;
+  on: boolean;
+  detail?: string;
+  toggle: () => void;
+}
+
+/**
  * Quit, with its shortcut written down (#1209). Electron's `quit` role brings
  * `CommandOrControl+Q` on macOS and Linux but no accelerator at all on Windows, where the
  * role's only shortcut is the window manager's Alt+F4 — so Ctrl+Q did nothing there. The
@@ -48,6 +61,7 @@ export function appMenuTemplate(
   appName: string,
   actions: AppMenuActions,
   isDev = false,
+  relay?: RelayMenuItem,
 ): MenuTemplateItem[] {
   const mac = platform === "darwin";
 
@@ -59,6 +73,17 @@ export function appMenuTemplate(
       // a menu item is a command, and "Open a store…" is how every other app spells it.
       { label: "Open a store…", accelerator: "CmdOrCtrl+O", click: actions.openStore },
       { label: "Connect to a daemon…", click: actions.connectLive },
+      ...(relay
+        ? ([
+            { type: "separator" },
+            {
+              label: `Relay this computer to ${relay.remote}'s coordinator${relay.detail ? ` (${relay.detail})` : ""}`,
+              type: "checkbox",
+              checked: relay.on,
+              click: relay.toggle,
+            },
+          ] satisfies MenuTemplateItem[])
+        : []),
       { type: "separator" },
       mac ? { role: "close" } : QUIT,
     ],

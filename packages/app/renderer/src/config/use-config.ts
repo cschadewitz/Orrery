@@ -54,6 +54,7 @@ import type {
   ProtocolError,
 } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
+import { keepReopenable } from "../first-run/reopen-binding.js";
 import { useNotifications } from "../notifications-context.js";
 import { patchFrom, type Draft } from "./config-model.js";
 import {
@@ -408,6 +409,21 @@ export function useConfigFeed(): ConfigFeed {
           setDrafts((current) => ({ ...current, [document]: afterWrite(current[document], sent) }));
           setSaves((current) => ({ ...current, [document]: { busy: false, errors: [], message: "Saved." } }));
           announce("Configuration saved");
+          /* A save here (the Agents policy panel, among others) is as much the app's own save as
+             one in Settings, so it keeps the first-run workspace reopenable the same way (#2197).
+             Only the configuration is bound; the permission sidecar never was. */
+          if (document === "config") {
+            const saved = result.result.document;
+            void keepReopenable(window.orrery.firstRun, saved).then((refusal) => {
+              if (refusal === undefined) return;
+              setSaves((current) =>
+                current[document]?.busy
+                  ? current
+                  : { ...current, [document]: { busy: false, errors: [], message: refusal } },
+              );
+              announce(refusal);
+            });
+          }
           /* And then one read, because a write changes more than the document it names: the
              effective permission policy and the schema's own defaults are computed by the
              daemon over both files, and `config.set` answers with neither. The

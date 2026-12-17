@@ -22,6 +22,19 @@ export interface MemoryTombstone {
   readonly origin: MemoryOrigin;
 }
 
+/**
+ * A proposal a `memory.admitting` gate held for a person (#1941, `memory.held`): when, by which
+ * gate, and whether it failed, by fixed code. Never what a gate wrote.
+ */
+export interface MemoryHold {
+  readonly at: string;
+  /** A hook's id, a plugin gate's id, or `hooks` when they could not be asked. */
+  readonly gate: string;
+  readonly failed: boolean;
+  /** The failure's fixed code, when it failed. */
+  readonly failure?: string;
+}
+
 /** A forgotten entry between its redacted add and its forget, while a purged journal replays. */
 export type MemoryPlaceholder = RedactedMemoryEntry & Pick<MemoryEntry, "copies" | "supersededBy">;
 
@@ -34,6 +47,11 @@ export interface MemoryState {
   readonly placeholders: Readonly<Record<string, MemoryPlaceholder>>;
   /** The keys of the consolidations this journal took (#1402), each with when: each is taken once. */
   readonly consolidated: Readonly<Record<string, string>>;
+  /**
+   * The proposals a `memory.admitting` gate held (#1941), by entry: only a person admits one. A
+   * hold ends when the note is admitted or forgotten.
+   */
+  readonly held: Readonly<Record<string, MemoryHold>>;
 }
 
 export const EMPTY_MEMORY_STATE: MemoryState = Object.freeze({
@@ -42,6 +60,7 @@ export const EMPTY_MEMORY_STATE: MemoryState = Object.freeze({
   forgotten: Object.freeze({}),
   placeholders: Object.freeze({}),
   consolidated: Object.freeze({}),
+  held: Object.freeze({}),
 });
 
 /** Only a person or a policy that names itself may put an entry in the pinned core. */
@@ -79,6 +98,12 @@ export function applyMemoryEvent(state: MemoryState, event: MemoryEvent): Memory
   const placeholders: Record<string, MemoryPlaceholder> = { ...state.placeholders };
   let forgotten = state.forgotten;
   let consolidated = state.consolidated;
+  let held = state.held;
+  const unhold = (id: string) => {
+    if (!held[id]) return;
+    const { [id]: _gone, ...rest } = held;
+    held = rest;
+  };
   const at = event.at;
   const existing = (id: string): Held => {
     const entry = entries[id] ?? placeholders[id];
@@ -196,6 +221,11 @@ export function applyMemoryEvent(state: MemoryState, event: MemoryEvent): Memory
       // proposal that names a note it would replace replaces it now, and not before.
       const entry = existing(event.payload.entryId);
       if (entry.status !== "proposed") refuse(`entry is ${entry.status}, not proposed`, entry.id);
+      // A held proposal (#1941) is a person's to admit, whoever else asks.
+      const hold = held[entry.id];
+      if (hold && event.origin.kind !== "person")
+        refuse(`entry is held by memory.admitting gate ${hold.gate}; only a person admits it`, entry.id);
+      unhold(entry.id);
       const replaced = entry.replaces;
       if (replaced !== undefined) {
         const target = live(replaced);
@@ -238,8 +268,18 @@ export function applyMemoryEvent(state: MemoryState, event: MemoryEvent): Memory
       moveLevel(entryId, from, to);
       break;
     }
+    case "memory.held": {
+      const { entryId, gate, failed, failure } = event.payload;
+      const entry = live(entryId);
+      if (entry.status !== "proposed")
+        refuse(`entry is ${entry.status}, not proposed; only a proposal is held`, entryId);
+      if (held[entryId]) refuse(`entry is already held by memory.admitting gate ${held[entryId].gate}`, entryId);
+      held = { ...held, [entryId]: { at, gate, failed, ...(failure === undefined ? {} : { failure }) } };
+      break;
+    }
     case "memory.forgotten": {
       const entry = existing(event.payload.entryId);
+      unhold(entry.id);
       delete entries[entry.id];
       delete placeholders[entry.id];
       forgotten = { ...forgotten, [entry.id]: { id: entry.id, at, origin: event.origin } };
@@ -265,7 +305,7 @@ export function applyMemoryEvent(state: MemoryState, event: MemoryEvent): Memory
       break;
     }
   }
-  return { nextSeq: state.nextSeq + 1, entries, forgotten, placeholders, consolidated };
+  return { nextSeq: state.nextSeq + 1, entries, forgotten, placeholders, consolidated, held };
 }
 
 /** Whether a batch's entry still holds what it said (it was not purged). */

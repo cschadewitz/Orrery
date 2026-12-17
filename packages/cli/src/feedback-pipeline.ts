@@ -20,10 +20,19 @@
  * - **Tokens** are read for the binding's trigger principal through `feedbackSecrets` (the catalog
  *   and the principal's token grant, checked at each read), per request, the source token for
  *   reads and the publish token for the summary comment, each with the transport scoped to the
- *   binding's repository. The publish token is never handed to git: `serve` sends no push in v1
- *   (it gives no `verifyIsolation`, so every candidate is provisional, and publication holds it
- *   with `verify-provisional`), so a remote read of an open push uses no credential.
- * - **Publication** is `FeedbackPublication`, unchanged: under `serve` its gates hold every push.
+ *   binding's repository. Git gets the publish token only through `feedbackPublisherToken`: when
+ *   the publisher asks for it (right before a push that passed every gate, or to read an open
+ *   push's remote), for exactly the git remote the token's pinned endpoint serves for the
+ *   binding's repository (`feedbackGitRemote`: `https://github.com/<owner>/<name>.git` for
+ *   `https://api.github.com`, no other); the publisher hands it to that one git process's
+ *   credential helper on a pipe. Not granted, not readable or another remote: none, and the push
+ *   is held with `publisher-secret-unavailable`, nothing sent.
+ * - **Sealed verify** (`feedbackTriggers.verifyIsolation`, `feedback-sealed-verify.ts`): absent,
+ *   or set where the host does not offer it, the stages give verify no `verifyIsolation`, every
+ *   candidate is provisional, and publication holds it with `verify-provisional`. Available, its
+ *   candidates can be input-bound and pass every gate, and are pushed when the publish token is
+ *   granted and readable.
+ * - **Publication** is `FeedbackPublication`, unchanged.
  * - **Storage:** lanes, batches, dispatch intents and the lane fence counter under `<store>/feedback`,
  *   the effect outboxes under `<store>/effects`, the comment tag key in the auth directory
  *   (`feedbackEffectKey`), and
@@ -103,6 +112,7 @@ import {
 import {
   feedbackSecrets,
   feedbackSecretToken,
+  FeedbackSecretRefused,
   resolveTriggerPrincipal,
   triggerLookup,
   triggerPublicationRuns,
@@ -125,6 +135,11 @@ import {
 } from "@orrery/integrations/github";
 import { createFeedbackIntake, type FeedbackIntakeWiring } from "./feedback-intake.js";
 import type { FeedbackReads } from "./feedback-reads.js";
+import {
+  feedbackSealedVerify,
+  type FeedbackSealedVerify,
+  type FeedbackSealedVerifyHost,
+} from "./feedback-sealed-verify.js";
 
 /** The lease the daemon that writes the lanes holds. */
 export const FEEDBACK_DISPATCH_LEASE = "feedback-dispatch";
@@ -207,7 +222,8 @@ export interface FeedbackPipelineWiring {
   runs?: ReturnType<typeof triggerPublicationRuns>;
   /**
    * What binds the verify step's inputs on this host (`systemFeedbackVerifyIsolation`). `serve`
-   * gives none yet, so its candidates are provisional and every push is held (`verify-provisional`).
+   * gives it only where `feedbackTriggers.verifyIsolation` is set and the host offers it; without
+   * it, candidates are provisional and every push is held (`verify-provisional`).
    */
   verifyIsolation?: AddressFeedbackSource["verifyIsolation"];
   /** Tests: the comment port as built, to observe its calls. */
@@ -258,6 +274,45 @@ interface Tenure {
   /** Effect outbox fences taken in this tenure, by outbox id: one acquisition each, shared. */
   outboxFences: Map<string, Promise<InboxFence>>;
   stages: Stages;
+}
+
+/**
+ * The git remote the provider API at `endpoint` serves for the repository `repositoryName`
+ * (`owner/name`), or `undefined` when none is known: only GitHub's, `https://github.com/…`, for
+ * `https://api.github.com`.
+ */
+export function feedbackGitRemote(endpoint: string, repositoryName: string): string | undefined {
+  if (endpoint !== GITHUB_API_URL || !/^[\w.-]+\/[\w.-]+$/.test(repositoryName)) return undefined;
+  return `https://github.com/${repositoryName}.git`;
+}
+
+/**
+ * The publish token git may send to `remoteUrl` for `binding`, read now: the binding's
+ * `feedback-publisher` secret, for its trigger principal, through `feedbackSecrets`, so the
+ * principal's grant and the catalog are checked again and the secret must be pinned to
+ * `endpoint`; and only when `remoteUrl` is exactly the git remote that endpoint serves for the
+ * binding's repository (`feedbackGitRemote`). `undefined` for any other remote, a binding with no
+ * principal, or a read refused (not granted, not pinned there, not set): the publisher then holds
+ * the push. Any other failure is thrown, by reason only.
+ */
+export async function feedbackPublisherToken(
+  secrets: FeedbackSecrets,
+  endpoint: string,
+  binding: FeedbackBinding,
+  remoteUrl: string,
+): Promise<string | undefined> {
+  if (!binding.principal || remoteUrl !== feedbackGitRemote(endpoint, binding.repositoryName)) return undefined;
+  try {
+    return await secrets.read({
+      principalId: binding.principal.id,
+      secret: binding.publishSecret,
+      purpose: "feedback-publisher",
+      destination: endpoint,
+    });
+  } catch (error) {
+    if (error instanceof FeedbackSecretRefused) return undefined;
+    throw error;
+  }
 }
 
 /** The stages after intake, or undefined while the flag is off. Not started. */
@@ -352,9 +407,10 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
   const pushRemote =
     wiring.pushRemote ??
     (async (binding: FeedbackBinding) => {
-      if (baseUrl !== GITHUB_API_URL)
+      const remote = feedbackGitRemote(baseUrl, binding.repositoryName);
+      if (remote === undefined)
         throw new OrreryError("CONFIG_INVALID", "no push remote is known for this provider endpoint");
-      return `https://github.com/${binding.repositoryName}.git`;
+      return remote;
     });
   const objectsDir = async () => {
     const repo = wiring.workspaceRepo();
@@ -407,8 +463,7 @@ export function createFeedbackPipeline(wiring: FeedbackPipelineWiring): Feedback
             return [...seen].map(([id, login]) => ({ id, login }));
           },
           secretValues,
-          // Never handed to git in v1: no push is sent (see the module comment).
-          publisherToken: async () => undefined,
+          publisherToken: (b, remoteUrl) => feedbackPublisherToken(secrets, baseUrl, b, remoteUrl),
           publisherAccountId: async (b) => (await reader(b, "feedback-publisher").authenticatedUser()).id,
           pushTarget: async (b) => ({ remoteUrl: await pushRemote(b), objectsDir: await objectsDir() }),
         },
@@ -728,13 +783,28 @@ export interface FeedbackTriggersWiring extends Omit<
   profileDigest(binding: FeedbackBinding): Promise<string | undefined>;
   /** The trigger reads `serve` answers (`feedbackReads`): given the poller's health and the pipeline's changes. */
   reads?: FeedbackReads;
+  /** Tests: the host asked for sealed verify (`feedbackSealedVerify`); this system's by default. */
+  sealedVerifyHost?: FeedbackSealedVerifyHost;
+}
+
+/** What `startFeedbackTriggers` started. */
+export interface FeedbackTriggers {
+  close(): Promise<void>;
+  /** Whether this host binds verify inputs, decided once at the start; absent without the pipeline. */
+  sealedVerify?: FeedbackSealedVerify;
+  /** The stages after intake (tests read the source they give the run's nodes). */
+  pipeline?: FeedbackPipeline;
 }
 
 /**
  * What `orrery serve` starts with the flag on (#1852, #2152): the intake poller and, beside it on the
  * same token service, journal and binding store, the stages after intake. Undefined with the flag off.
+ *
+ * With `feedbackTriggers.verifyIsolation` set, the host is asked once, here, for sealed verify
+ * (`feedbackSealedVerify`): available, the stages give it to verify as `verifyIsolation`;
+ * unavailable, they run without it, as with the setting absent, and the reason is logged.
  */
-export function startFeedbackTriggers(wiring: FeedbackTriggersWiring): { close(): Promise<void> } | undefined {
+export async function startFeedbackTriggers(wiring: FeedbackTriggersWiring): Promise<FeedbackTriggers | undefined> {
   if (!featureEnabled("feedback-triggers")) return undefined;
   const store = FileFeedbackBindingStore.forConfigDir(wiring.configDir);
   const journal = jsonlIntakeJournal(wiring.storeDir, { logger: wiring.logger });
@@ -747,6 +817,20 @@ export function startFeedbackTriggers(wiring: FeedbackTriggersWiring): { close()
   });
   const intake = createFeedbackIntake({ ...wiring, store, secrets, journal, payloads });
   if (!intake) return undefined;
+  const sealed = wiring.admissions
+    ? await feedbackSealedVerify(wiring.config().feedbackTriggers, wiring.sealedVerifyHost)
+    : undefined;
+  if (sealed?.status.state === "available")
+    wiring.logger.info("feedback triggers: sealed verify is available; verify inputs are bound on this host", {
+      bubblewrap: sealed.status.bubblewrap,
+      version: sealed.status.version,
+      toolchain: sealed.status.toolchain,
+    });
+  else if (sealed?.status.state === "unavailable")
+    wiring.logger.warn(
+      "feedback triggers: sealed verify is set but this host does not offer it; verify evidence stays provisional and every push is held (verify-provisional)",
+      { reason: sealed.status.reason, toolchain: sealed.status.toolchain },
+    );
   const pipeline = wiring.admissions
     ? createFeedbackPipeline({
         storeDir: wiring.storeDir,
@@ -771,6 +855,7 @@ export function startFeedbackTriggers(wiring: FeedbackTriggersWiring): { close()
         holder: wiring.holder,
         logger: wiring.logger,
         ...(wiring.reads ? { changed: wiring.reads.changed } : {}),
+        ...(sealed?.isolation ? { verifyIsolation: sealed.isolation } : {}),
       })
     : undefined;
   wiring.reads?.attachHealth(() => intake.health());
@@ -781,5 +866,7 @@ export function startFeedbackTriggers(wiring: FeedbackTriggersWiring): { close()
       await pipeline?.close();
       await intake.close();
     },
+    ...(sealed ? { sealedVerify: sealed.status } : {}),
+    ...(pipeline ? { pipeline } : {}),
   };
 }

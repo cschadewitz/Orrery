@@ -42,6 +42,15 @@ export interface FeatureFlag {
  */
 export const FEATURES: readonly FeatureFlag[] = [
   {
+    name: "agent-ui",
+    stage: "experimental",
+    issue: 1963,
+    summary:
+      "Let an agent design a view as a declarative spec over a fixed catalog, which the daemon fills in as the person looking and only that person keeps.",
+    warning:
+      "Agent-designed views are experimental. An agent holding a credential with ui.propose can save views that you will see. A view shows only what you may read yourself, read by the daemon as you, and nothing in a view can act. Without the coordinator flag on, only outside agents and `orrery ui` can propose views.",
+  },
+  {
     name: "claude-agent-sdk",
     stage: "experimental",
     issue: 1153,
@@ -57,24 +66,18 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
   },
   {
-    name: "mobile-companion",
-    stage: "incubating",
-    issue: 472,
-    summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
-  },
-  {
     name: "coordinator",
-    stage: "incubating",
+    stage: "experimental",
     issue: 1875,
     summary:
       "A chat coordinator in the daemon that reads runs freely and acts only on a person's approval or a bounded mandate.",
   },
   {
-    name: "feedback-triggers",
+    name: "coordinator-remote",
     stage: "incubating",
-    issue: 1852,
+    issue: 1902,
     summary:
-      "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
+      "Let the coordinator reach other daemons: linked daemons enrolled for it, watches on their runs, the coordinator preset and the app relay (only with `coordinator` on).",
   },
   {
     name: "daemon-dashboard",
@@ -84,10 +87,57 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Let a daemon serve a read-only web dashboard of its work in progress under /dashboard/, never on a public address.",
   },
   {
-    name: "project-memory",
+    name: "docker-images",
     stage: "incubating",
+    issue: 1857,
+    summary:
+      "Run the daemon in a container: the proxy socket a TLS sidecar fronts, saved HTTPS connections and Add a machine's Docker path in the app, and the agent namespace preflight.",
+  },
+  {
+    name: "feedback-triggers",
+    stage: "incubating",
+    issue: 1852,
+    summary:
+      "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
+  },
+  {
+    name: "hooks",
+    stage: "experimental",
+    issue: 1950,
+    summary:
+      "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
+    warning:
+      "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.",
+  },
+  {
+    name: "mobile-companion",
+    stage: "incubating",
+    issue: 472,
+    summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
+  },
+  {
+    name: "peer-collaboration",
+    stage: "incubating",
+    issue: 1853,
+    summary:
+      "Let agent steps in one request find each other and exchange short, durable messages through peer tools and checkpoint delivery, with operator inspection.",
+  },
+  {
+    name: "peer-stdio-shim",
+    stage: "experimental",
+    issue: 1855,
+    summary:
+      "Give a collaborating ACP agent without MCP over ACP the peer tools through the `orrery mcp --toolset peers` stdio shim (only with `peer-collaboration` on).",
+    warning:
+      "The peer tools' stdio shim hands each such agent a session token it can read, and so can any other process running as the same OS account, not only the programs the agent runs: any of them can make that one participant's peer tool calls while its session lives. Use it only on a trusted single-user host; an agent with MCP over ACP needs no token.",
+  },
+  {
+    name: "project-memory",
+    stage: "experimental",
     issue: 1387,
     summary: "Remember what was learned across requests and give each agent session a short, scoped brief of it.",
+    warning:
+      "Project memory is experimental. Orrery keeps notes across requests in its store and puts a short brief of them into each agent step's prompt, so the agent's model provider sees that brief. Private notes stay out of briefs unless memory.privateEntries is on, and a learned note waits for you unless memory.admission is auto. It may change before it is stable.",
   },
   {
     name: "role-subagents",
@@ -195,6 +245,23 @@ export function experimentalWarningsTurnedOn(
   return flags
     .filter((flag) => flag.stage === "experimental" && flag.warning && now[flag.name] && !was[flag.name])
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * How to turn the product flag `name` on, as a refusal names it: "the experimental 'x' flag: set
+ * experimental: { x: true } in orrery.config.yaml, or ORRERY_EXPERIMENTAL=x", or "the incubating 'x'
+ * flag: set ORRERY_INCUBATING=x". An unknown name throws.
+ */
+export function featureTurnOn(name: string): string {
+  const flag = registry.get(name);
+  switch (flag.stage) {
+    case "experimental":
+      return `the experimental '${name}' flag: set experimental: { ${name}: true } in orrery.config.yaml, or ORRERY_EXPERIMENTAL=${name}`;
+    case "incubating":
+      return `the incubating '${name}' flag: set ORRERY_INCUBATING=${name}`;
+    case "stable":
+      return `the '${name}' feature, which is on`;
+  }
 }
 
 /** A product flag's `warning`, or an empty string when it has none. An unknown name throws. */

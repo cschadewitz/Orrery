@@ -1,5 +1,5 @@
 /**
- * Consolidation (#1402, incubating flag `project-memory`; ADR 0012): turning what happened in a
+ * Consolidation (#1402, experimental flag `project-memory`; ADR 0012): turning what happened in a
  * request into proposed notes, with every proposal checked against the record before it is kept.
  *
  * Two pure halves, both deterministic:

@@ -1,6 +1,6 @@
 /**
- * Project memory for the coordinator (#1905; incubating flags `coordinator` and `project-memory`,
- * ADR 0012 and ADR 0014). Memory stays the coordinator's long-term memory: there is no second
+ * Project memory for the coordinator (#1905; incubating flag `coordinator` and experimental flag
+ * `project-memory`, ADR 0012 and ADR 0014). Memory stays the coordinator's long-term memory: there is no second
  * store. A thread is given what a step is given, from this daemon's own memory service and nothing
  * else:
  *

@@ -1,0 +1,28 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 1
+  },
+  "title": "Release train",
+  "summary": "Runs over the last week, the release workflow and the plan's dependencies.",
+  "data": {
+    "nodes": {
+      "source": "workflow.nodes",
+      "params": {
+        "workflowId": "ai-sdlc"
+      }
+    },
+    "edges": {
+      "source": "plan.dependencies",
+      "params": {
+        "planId": "sso"
+      }
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "workflow-graph",
+    "nodes": "nodes",
+    "edges": "edges"
+  }
+}

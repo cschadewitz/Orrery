@@ -2,6 +2,8 @@
  * Error hierarchy. Every Orrery error carries a stable `code` so callers (CLI,
  * integrations, UIs) can branch on it without parsing messages.
  */
+import type { PeerErrorCode } from "./peers/errors.js";
+
 export type OrreryErrorCode =
   | "RETRY_CONFLICT"
   | "RETRY_LIMIT"
@@ -139,6 +141,19 @@ export type OrreryErrorCode =
    * `details` has `seq` and `type`.
    */
   | "COORDINATOR_INVALID"
+  /**
+   * A view journal event that does not apply to the view it follows (#1966): a revision that does
+   * not exist, a deleted view, a stale revision number, a spec past its bound or not canonical, an
+   * event its author may not write. `details` has `reason` (`UiViewRefusal`), `seq` and `type`,
+   * and for a stale revision the `latestRevision` and `currentRevision` it met.
+   */
+  | "UI_VIEW_INVALID"
+  /**
+   * A principal asked for a view's data more often than the daemon answers (#1968). Nothing was
+   * read. Retryable: `details` has `retryable: true`, `retryAfterMs` (when one more call will be
+   * answered) and `limit` (calls a minute).
+   */
+  | "UI_RATE_LIMITED"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */
@@ -171,7 +186,30 @@ export type OrreryErrorCode =
    * under a new key, to work from where the ref is now.
    */
   | "GIT_REF_MOVED"
-  | "INTERNAL";
+  /**
+   * Hooks (#1944, protocol 2.132; experimental flag `hooks`): the hook is not trusted now, so it may
+   * not run. `details` has `hookRef` and `reason` (`HookUntrustedReason`: never trusted or
+   * revoked, its definition or program changed or moved, its program unreadable, its pinned copy
+   * damaged). Trust it again (`hooks.trust`) after reviewing it.
+   */
+  | "HOOK_UNTRUSTED"
+  /**
+   * Hooks (#1940, #1944, 2.132): a hook or gate refused, and nothing ran. Either a `run.admit` gate
+   * refused the run (#1940): a hook or a plugin's gate answered `block`, or failed where its failure
+   * counts as one; nothing of the run was written (no `run.created`, no inputs record, no
+   * workspace); `details` names the gate (`gate`), whether it failed (`failed`, with the fixed
+   * `failure` code), and its reason only when it opted in to keep one, redacted and bounded. Or
+   * `hooks.test` will not run this hook here, by fixed code in `details.reason` (disabled, no
+   * handler of its kind, a program inside a directory agents can write, no containment on this
+   * host, the event or its context unavailable, no authoritative writable roots). Not retryable as
+   * it stands. Raised only with the flag on.
+   */
+  | "HOOK_REFUSED"
+  /** Hooks (2.132): a `step.pre` or `prompt.pre` gate blocked the step before it did anything. Not retried. */
+  | "HOOK_BLOCKED"
+  | "INTERNAL"
+  /** Peer collaboration's refusals (ADR 0013, peers/errors.ts; incubating flag `peer-collaboration`). */
+  | PeerErrorCode;
 
 export class OrreryError extends Error {
   override readonly name: string = "OrreryError";

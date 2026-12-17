@@ -4,6 +4,7 @@ import {
   CONNECTION_PRESENTATION,
   RUN_STATUSES,
   SCHEDULE_PRESENTATION,
+  STATE_VIEW_KINDS,
   STATE_VIEW_PRESENTATION,
   STATUS_PRESENTATION,
   type ConnectionState,
@@ -186,7 +187,10 @@ describe("Text", () => {
 
 describe("StateView", () => {
   it("draws the declared glyph and the caller's body for every kind but loading", () => {
-    for (const kind of ["empty", "error", "disconnected", "no-results"] as const) {
+    const kinds = ["empty", "error", "disconnected", "no-results", "no-access", "not-found", "unavailable"] as const;
+    /* Every kind the design system declares, so a new one is drawn here the day it is added. */
+    expect([...kinds, "loading"].sort()).toEqual([...STATE_VIEW_KINDS].sort());
+    for (const kind of kinds) {
       const markup = html(<StateView kind={kind} title="A title" body="A body" />);
       expect(markup, kind).toContain(STATE_VIEW_PRESENTATION[kind].glyph);
       expect(markup, kind).toContain("A body");

@@ -27,7 +27,9 @@ fs.writeFile = async (...args) => {
   if (dirname(path) !== selected) return result;
   held = true;
   await fs.unlink(${JSON.stringify(armFile)});
-  await writeFile(${JSON.stringify(readyFile)}, path, {flag: 'wx'});
+  // Publish the ready file whole: a reader must never see it created but still empty.
+  await writeFile(${JSON.stringify(readyFile + ".tmp")}, path, {flag: 'wx'});
+  await fs.rename(${JSON.stringify(readyFile + ".tmp")}, ${JSON.stringify(readyFile)});
   await new Promise(() => {});
 };
 syncBuiltinESMExports();

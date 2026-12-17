@@ -10,6 +10,7 @@ import {
   writeDashboardStatus,
 } from "../dashboard.js";
 import { dashboardCommand } from "./dashboard.js";
+import { proxySocketRequest, startNamespacePreflight } from "./proxy-socket.js";
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { firstRunRequiresExplicitContinuationRecovery } from "../first-run-recovery-fence.js";
 import { continuationRecoveryLog } from "../continuation-recovery-log.js";
@@ -46,6 +47,9 @@ import { daemonMemoryHome } from "../memory-home.js";
 import { startFeedbackTriggers } from "../feedback-pipeline.js";
 import { feedbackReads } from "../feedback-reads.js";
 import { workspaceProfileCheck } from "../feedback-profile.js";
+import { daemonHookTrust } from "../hook-trust-serve.js";
+import { serveHookDispatch } from "../hook-dispatch-serve.js";
+import { publishDaemonLifecycle } from "../hook-daemon-records.js";
 import {
   localSubmissionAuthority,
   localDirectAdmissionAuthority,
@@ -57,7 +61,13 @@ import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { hostname, tmpdir } from "node:os";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
-import { agentProfileFindings, openAcpSession, permissionPolicyPath, withProviderGuards } from "@orrery/agents";
+import {
+  agentProfileFindings,
+  openAcpSession,
+  permissionPolicyPath,
+  probeAgentSandbox,
+  withProviderGuards,
+} from "@orrery/agents";
 import {
   AgentModel,
   Authorizer,
@@ -79,6 +89,15 @@ import {
   orchestratorResolver,
   credentialCapabilityUse,
   credentialSecretUse,
+  credentialPeerAuthority,
+  loopbackPeerAuthority,
+  peerTokenLifecycle,
+  sessionTokenAudit,
+  SessionTokenStore,
+  peerAuditSink,
+  peerLiveAuditSink,
+  peerShimLauncher,
+  peersToolset,
   plainRuleJudgeSource,
   inspectJudgeBudget,
   existingJudgeBudget,
@@ -86,6 +105,7 @@ import {
   loopbackCapabilityUse,
   loopbackSecretUse,
   LOCAL_PRINCIPAL,
+  LOCAL_OWNER,
   validateDeployment,
   WorkflowInputsModel,
   orchestratorDefinitionResolver,
@@ -107,21 +127,25 @@ import {
   formatProtocolVersion,
   isProtocolFault,
 } from "@orrery/protocol";
-import { managedDeployment } from "../managed-deployment.js";
+import { launchDeployment } from "../managed-deployment.js";
 import {
   succeeded,
   toMermaid,
   validateWorkflow,
+  hookLoadIssues,
   parseWorkflow,
   loadTemplates,
   loadWorkflows,
   OrreryError,
   repoIdentity,
   MEMORY_BRIEF_BUDGET_TOKENS,
+  featureEnabled,
+  featureTurnOn,
+  setProcessOptIns,
   type OrreryConfig,
   type RunState,
   consoleLogger,
-  featureEnabled,
+  PEER_COLLABORATION_FLAG,
 } from "@orrery/core";
 import { readFile } from "node:fs/promises";
 import { stringify as stringifyYaml } from "yaml";
@@ -143,6 +167,8 @@ import {
   createRevisionRuntime,
   createRevisionInputServices,
   readAdmissionExecutionStatus,
+  createPeerRuntime,
+  directRunPeerRefusal,
 } from "@orrery/engine";
 import { AgentRegistry } from "@orrery/agents";
 import { RequestSubmissionModel } from "@orrery/daemon";
@@ -150,7 +176,7 @@ import { serveAcpFacade, inspectKeplerTask } from "@orrery/integrations";
 import { memoryStores } from "@orrery/store";
 import { scriptedAgentSpec } from "@orrery/testing";
 import type { InstalledPluginRelease } from "../plugin-release.js";
-import { bootstrap, loadConfig, loadPlugins, type OrreryApp } from "../bootstrap.js";
+import { bootstrap, loadConfig, loadPlugins, workspaceOptIns, type OrreryApp } from "../bootstrap.js";
 import { formatEvent, formatPaused, formatPendingInput, formatRunState, stepAgents } from "../format.js";
 import { daemonCall, DaemonRedirectError, isAuthenticationFailure } from "../daemon-client.js";
 import { parseVars, workflowGuards } from "./launch-options.js";
@@ -165,7 +191,10 @@ import { judgeCommand } from "./judge.js";
 import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
 import { DEVICES_HELP, DEVICES_USAGE, devicesCommand } from "./devices.js";
+import { PEERS_HELP, PEERS_USAGE, peersCommand } from "./peers.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
+import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
+import { HOOKS_HELP, HOOKS_USAGE, hooksCommand } from "./hooks.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
 import { readOrreryVersion } from "../version.js";
@@ -315,14 +344,19 @@ interface Command {
 }
 export const commands: Record<string, Command> = {
   mcp: {
-    help: "mcp [--endpoint <url>] [--token-env <name>]  Serve the daemon's tools to an MCP client over stdio.",
+    help: "mcp [--endpoint <url>] [--token-env <name>] [--toolset operator|peers]  Serve the daemon's tools to an MCP client over stdio.",
     usage:
-      "Connects to a running daemon with a credential you supply; it does not start a daemon.\n--endpoint <url> (or ORRERY_DAEMON_URL) selects the daemon; --token-env <name> names the environment variable holding the credential (default ORRERY_MCP_TOKEN).\n",
+      "Connects to a running daemon with a credential you supply; it does not start a daemon.\n--endpoint <url> (or ORRERY_DAEMON_URL) selects the daemon; --token-env <name> names the environment variable holding the credential (default ORRERY_MCP_TOKEN).\n--toolset peers (incubating peer-collaboration) is the one Orrery starts beside an agent session itself: it takes a session token from ORRERY_SESSION_TOKEN or ORRERY_SESSION_TOKEN_FD, reaches only a loopback daemon, and serves that session's peer tools.\n",
     async run(ctx) {
       const ended = new Promise<void>((resolve) => process.stdin.once("end", resolve));
+      // The operator tools follow the experimental flags this workspace turns on (`coordinator`,
+      // #1908). Never for the peers toolset, which Orrery starts in an agent's own worktree.
+      if (ctx.flags.toolset === undefined || ctx.flags.toolset === "operator")
+        setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
       const handle = await mcpCommand({
         ...(typeof ctx.flags.endpoint === "string" ? { endpoint: ctx.flags.endpoint } : {}),
         ...(typeof ctx.flags["token-env"] === "string" ? { tokenEnv: ctx.flags["token-env"] } : {}),
+        ...(typeof ctx.flags.toolset === "string" ? { toolset: ctx.flags.toolset } : {}),
       });
       await ended;
       await handle.close();
@@ -332,20 +366,32 @@ export const commands: Record<string, Command> = {
   auth: {
     help: "auth [issue <principal>|list|rotate <credentialId>|revoke <credentialId>]  Manage this workspace's daemon credentials.",
     usage:
-      "issue defaults to --preset client (owner, operator, viewer also supported; coordinator with the incubating coordinator feature: read runs, artifacts, workflows, plans and agents, nothing else (read-only for now: no start, control or answer), for another workspace's coordinator; --permission may only narrow it; dashboard, the viewer plus host telemetry, with the incubating daemon-dashboard flag).\n--workflow-scope id may be repeated; --runs-scope all|owned selects run scope.\n--plan-scope id-or-key (repeatable) limits the plan methods to those plans and adds plan.read and plan.write; it fits the client preset, since a plan-scoped credential holds no other workspace-wide grant.\n--secret id@host (repeatable) or --secret '*' grants use of secret references and adds secrets.use; the owner preset grants '*'.\n--mcp-server id@host and --skill id (repeatable) let the credential's runs be given those catalog MCP servers (on that host) and skills, and add capabilities.use; '*' alone grants every one; the owner preset grants '*'.\n--judge-disclosure lets the credential's runs send action evidence to the plain-rule judge configured now under review.plainRules.judge (that destination and provider only; never in a preset).\n--judge-disclosure-kind edits|mcp-calls|commands (repeatable, with --judge-disclosure) also lets the judge see that experimental kind, each its own grant.\n--label text names a credential; --expires-at ISO sets an expiry for issue or rotate.\n--json prints structured results. Only issue and rotate print a token, once. Restart serve to rotate its local bootstrap credential.\nLocal clients use ORRERY_DAEMON_TOKEN, ORRERY_DAEMON_TOKEN_FILE, or auth/local-client.token beside the workspace config.\n",
+      "issue defaults to --preset client (owner, operator, viewer also supported; coordinator with the incubating coordinator-remote flag: read runs, artifacts, workflows, plans and agents, nothing else (read-only for now: no start, control or answer), for another workspace's coordinator; --permission may only narrow it; dashboard, the viewer plus host telemetry, with the incubating daemon-dashboard flag).\n--workflow-scope id may be repeated; --runs-scope all|owned selects run scope.\n--plan-scope id-or-key (repeatable) limits the plan methods to those plans and adds plan.read and plan.write; it fits the client preset, since a plan-scoped credential holds no other workspace-wide grant.\n--secret id@host (repeatable) or --secret '*' grants use of secret references and adds secrets.use; the owner preset grants '*'.\n--mcp-server id@host and --skill id (repeatable) let the credential's runs be given those catalog MCP servers (on that host) and skills, and add capabilities.use; '*' alone grants every one; the owner preset grants '*'.\n--judge-disclosure lets the credential's runs send action evidence to the plain-rule judge configured now under review.plainRules.judge (that destination and provider only; never in a preset).\n--judge-disclosure-kind edits|mcp-calls|commands (repeatable, with --judge-disclosure) also lets the judge see that experimental kind, each its own grant.\n--peers (incubating, flag peer-collaboration) lets the credential's runs collaborate as peers and adds peers.use; the owner preset grants it while the flag is on.\n--label text names a credential; --expires-at ISO sets an expiry for issue or rotate.\n--json prints structured results. Only issue and rotate print a token, once. Restart serve to rotate its local bootstrap credential.\nLocal clients use ORRERY_DAEMON_TOKEN, ORRERY_DAEMON_TOKEN_FILE, or auth/local-client.token beside the workspace config.\n",
     run: authCommand,
   },
   remote: {
     help: "remote add [user@]host | remote enroll <id>  Make a Linux machine a managed Orrery server over SSH, in one step; or enroll a configured remote daemon for delegated steps.",
     usage:
-      "add: --ssh-port N and --identity FILE choose how to reach it; --port N is the daemon's port there (default 6722).\nThe server's host key is pinned on first use under ~/.config/orrery/known_hosts. Re-running verifies and repairs.\nIt refuses a machine with an Orrery installation it did not make. --json prints the typed result.\nenroll: trusts a host key only if it is already pinned in auth/remotes/<id>.known_hosts (.jump for the jump host) or matches a fingerprint you give: --host-key SHA256:... (and --jump-host-key), as ssh-keygen -l prints it on that machine. It refuses an unverified host before sending anything.\nIt then pins the keys, checks the credential in auth/remotes/<id>.token (with no such file, or with --issue, the remote's orrery CLI first issues one over the same ssh: a client credential scoped to the workflows this config's agents delegate there, saved 0600; one it issued before is revoked), and records the route, workspace and principal in auth/remotes/<id>.json. Delegated steps go only to an enrolled remote, over that route and those keys, with that credential. Enroll again after replacing the credential or changing the remote's route.\nenroll --coordinator (incubating coordinator feature): the remote issues this workspace's coordinator its own coordinator-preset credential over the same pinned ssh, kept in auth/remotes/<id>.coordinator.json and its own token file; delegation's enrollment is not touched. --issue replaces it.\nunenroll <id> --coordinator: removes that enrollment and revokes its credential on the remote (or lists it as pending until it can); delegation's enrollment is not touched.\nenroll --dashboard (with the incubating daemon-dashboard flag): enrolls the remote as a member this daemon reads for its dashboard. The remote issues a separate, read-only credential (the dashboard preset) over the same verified ssh, saved 0600 in auth/remotes/<id>.dashboard.<credential id>.token and recorded in auth/remotes/<id>.dashboard.json. It never touches the delegation enrollment, and either credential is revoked without the other. It expires after 90 days, or at --expires-at <date>; enrolling again within 30 days of the expiry renews it, and --issue replaces it at once.\n--json prints the enrollment record.\n",
+      "add: --ssh-port N and --identity FILE choose how to reach it; --port N is the daemon's port there (default 6722).\nThe server's host key is pinned on first use under ~/.config/orrery/known_hosts. Re-running verifies and repairs.\nIt refuses a machine with an Orrery installation it did not make. --json prints the typed result.\nenroll: trusts a host key only if it is already pinned in auth/remotes/<id>.known_hosts (.jump for the jump host) or matches a fingerprint you give: --host-key SHA256:... (and --jump-host-key), as ssh-keygen -l prints it on that machine. It refuses an unverified host before sending anything.\nIt then pins the keys, checks the credential in auth/remotes/<id>.token (with no such file, or with --issue, the remote's orrery CLI first issues one over the same ssh: a client credential scoped to the workflows this config's agents delegate there, saved 0600; one it issued before is revoked), and records the route, workspace and principal in auth/remotes/<id>.json. Delegated steps go only to an enrolled remote, over that route and those keys, with that credential. Enroll again after replacing the credential or changing the remote's route.\nenroll --coordinator (the experimental coordinator flag, and the incubating coordinator-remote flag here and on the remote): the remote issues this workspace's coordinator its own coordinator-preset credential over the same pinned ssh, kept in auth/remotes/<id>.coordinator.json and its own token file; delegation's enrollment is not touched. --issue replaces it.\nunenroll <id> --coordinator: removes that enrollment and revokes its credential on the remote (or lists it as pending until it can); delegation's enrollment is not touched.\nenroll --dashboard (with the incubating daemon-dashboard flag): enrolls the remote as a member this daemon reads for its dashboard. The remote issues a separate, read-only credential (the dashboard preset) over the same verified ssh, saved 0600 in auth/remotes/<id>.dashboard.<credential id>.token and recorded in auth/remotes/<id>.dashboard.json. It never touches the delegation enrollment, and either credential is revoked without the other. It expires after 90 days, or at --expires-at <date>; enrolling again within 30 days of the expiry renews it, and --issue replaces it at once.\n--json prints the enrollment record.\n",
     run: (ctx) => remoteCommand(ctx),
   },
 
   validate: {
     help: "validate [files...] [--template-pack name]  Validate workflow definitions (defaults to those in orrery.config.yaml); with a template pack, report which templates it overrides and which it inherits.",
     async run(ctx) {
-      const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
+      let loaded: Awaited<ReturnType<typeof loadConfig>>;
+      try {
+        loaded = await loadConfig(ctx.cwd, ctx.configPath);
+      } catch (error) {
+        // An invalid configuration is reported issue by issue, each by its path (#1933).
+        const issues = (error as OrreryError).details?.issues;
+        if (!(error instanceof OrreryError) || error.code !== "CONFIG_INVALID" || !Array.isArray(issues)) throw error;
+        ctx.out("FAIL configuration");
+        for (const issue of issues as { path: string; message: string }[])
+          ctx.out(`     error   ${issue.path}: ${issue.message}`);
+        return 1;
+      }
+      const { config, configDir } = loaded;
       const assets = await releaseAssets(config);
       const templates = await loadTemplates(assets.templates, configDir);
       const files = ctx.positionals;
@@ -399,6 +445,13 @@ export const commands: Record<string, Command> = {
         for (const w of r.warnings) ctx.out(`     warning ${w.path}: ${w.message}`);
         if (!r.ok) failed++;
         if (ctx.flags.mermaid) ctx.out("\n" + toMermaid(def, def.name) + "\n");
+      }
+      // Hooks (#1933): secret references across files and program locations.
+      const hookIssues = await hookLoadIssues({ config, workflows: definitions, configDir: resolvePath(configDir) });
+      if (hookIssues.length) {
+        ctx.out("FAIL hooks");
+        for (const issue of hookIssues) ctx.out(`     error   ${issue.path}: ${issue.message}`);
+        failed++;
       }
       if (files.length && definitions.some(usesAgent))
         ctx.err(
@@ -538,7 +591,19 @@ export const commands: Record<string, Command> = {
       if (!workflowId) throw new OrreryError("CONFIG_INVALID", "run needs a workflow id");
       const vars = parseVars(ctx.flags.var as string[] | undefined, ctx.flags["var-json"] as string[] | undefined);
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
-      app.workflows.get(workflowId);
+      const definition = app.workflows.get(workflowId);
+      // Peer collaboration (#376) needs a daemon to serve its mailbox: refused here, before anything
+      // starts, rather than run with its steps quietly not collaborating. Inert with the flag off.
+      if (featureEnabled(PEER_COLLABORATION_FLAG)) {
+        const refusal = directRunPeerRefusal(
+          workflowId,
+          Object.entries(definition.nodes).map(([id, node]) => ({
+            id,
+            ...(node.type === "agent" && node.collaboration ? { collaboration: node.collaboration } : {}),
+          })),
+        );
+        if (refusal) throw refusal;
+      }
       const overrides = selectionOverrides(ctx, {
         agents: app.agents,
         workflows: app.workflows,
@@ -669,11 +734,32 @@ export const commands: Record<string, Command> = {
     run: devicesCommand,
   },
 
+  peers: {
+    help: PEERS_HELP,
+    usage: PEERS_USAGE,
+    run: (ctx) => peersCommand(ctx, daemonAddress(ctx)),
+  },
   coordinator: {
     help: COORDINATOR_HELP,
     usage: COORDINATOR_USAGE,
     run: (ctx) =>
       coordinatorCommand(ctx, typeof ctx.flags.endpoint === "string" ? ctx.flags.endpoint : daemonAddress(ctx)),
+  },
+
+  ui: {
+    help: UI_HELP,
+    usage: UI_USAGE,
+    run: (ctx) => uiCommand(ctx, daemonAddress(ctx)),
+  },
+  hooks: {
+    help: HOOKS_HELP,
+    usage: HOOKS_USAGE,
+    run: (ctx) =>
+      hooksCommand(ctx, {
+        url: daemonAddress(ctx),
+        explicit:
+          ctx.flags.host !== undefined || ctx.flags.port !== undefined || process.env.ORRERY_DAEMON_URL !== undefined,
+      }),
   },
 
   plan: {
@@ -850,9 +936,9 @@ export const commands: Record<string, Command> = {
   },
 
   serve: {
-    help: "serve [--host addr] [--port n] [--read-only] [--unauthenticated-loopback]  Run the authenticated Orrery daemon until interrupted. Default 127.0.0.1:6722; --read-only omits run controls.",
+    help: "serve [--host addr] [--port n] [--read-only] [--unauthenticated-loopback] [--tailnet-ingress socket | --proxy-socket socket]  Run the authenticated Orrery daemon until interrupted. Default 127.0.0.1:6722; --read-only omits run controls.",
     usage:
-      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n--allow-origin origin permits a browser origin (repeatable; none by default).\n--dashboard serves the daemon dashboard (incubating flag 'daemon-dashboard'; token authentication only) on the loopback listener and, with --tailnet-ingress, at the tailnet's HTTPS name. It prints the addresses; sign in with a viewer credential ('orrery auth issue <name> --preset viewer'), or '--preset dashboard' for the host panel (viewer plus host telemetry; a bearer token on every daemon API).\n--dashboard-lan <address>:<port> (with --dashboard) also serves it on the local network: a separate TLS listener, dashboard routes only, bound to one private address of this machine (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10; never 0.0.0.0, ::, public or tailnet addresses). Peers must be on that interface's subnet; --dashboard-allow <cidr> (repeatable, private ranges only) adds more. --dashboard-name <name> (repeatable) adds a host name browsers may use. --dashboard-tls-cert <file> --dashboard-tls-key <file> name your own certificate; otherwise the daemon makes one in auth/ (key created owner-only and checked owner-only on every reuse; on Windows kept in memory for that start only) and prints its SHA-256 fingerprint to compare with the browser's warning.\n",
+      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n--proxy-socket <socket> opens the same listener for a TLS sidecar in front of a containerized daemon (Linux, incubating 'docker-images' flag; no Tailscale check).\n--allow-origin origin permits a browser origin (repeatable; none by default).\n--dashboard serves the daemon dashboard (incubating flag 'daemon-dashboard'; token authentication only) on the loopback listener and, with --tailnet-ingress, at the tailnet's HTTPS name. It prints the addresses; sign in with a viewer credential ('orrery auth issue <name> --preset viewer'), or '--preset dashboard' for the host panel (viewer plus host telemetry; a bearer token on every daemon API).\n--dashboard-lan <address>:<port> (with --dashboard) also serves it on the local network: a separate TLS listener, dashboard routes only, bound to one private address of this machine (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7, fe80::/10; never 0.0.0.0, ::, public or tailnet addresses). Peers must be on that interface's subnet; --dashboard-allow <cidr> (repeatable, private ranges only) adds more. --dashboard-name <name> (repeatable) adds a host name browsers may use. --dashboard-tls-cert <file> --dashboard-tls-key <file> name your own certificate; otherwise the daemon makes one in auth/ (key created owner-only and checked owner-only on every reuse; on Windows kept in memory for that start only) and prints its SHA-256 fingerprint to compare with the browser's warning.\n",
     run: (ctx) => serveDaemon(ctx),
   },
 
@@ -1156,6 +1242,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   });
   // The two configuration documents, `--read-only` or not: `config.get` is a read, and
   // `config.set` is kept out by being in the control half of the table (#174, #266).
+  // Hooks (#1934, experimental flag `hooks`): untrusted-hook attention. Applying never trusts.
+  const hookTrust = daemonHookTrust(app, storeDir);
   const config = new ConfigModel({
     generations: app.generations,
     configDir: app.configDir,
@@ -1202,10 +1290,16 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         mode: "loopback-unauthenticated" as const,
         allowedOrigins: ctx.flags["allow-origin"] as string[] | undefined,
       };
+  hookTrust?.start();
   // Refuse an unsafe bind before rotating the credential local clients already use.
   validateDeployment(auth, (ctx.flags.host as string | undefined) ?? "127.0.0.1");
   // The tailnet ingress (#1645): refused here, before anything starts, unless it may be enabled.
+  // The proxy socket (#1863) first: it refuses being combined with --tailnet-ingress before
+  // the tailnet ingress would read the local Tailscale.
+  const proxySocket = proxySocketRequest(ctx.flags);
   const tailnetIngress = await tailnetIngressRequest(ctx.flags);
+  // The agent namespace preflight (#1862), started now so its deadline overlaps start-up.
+  const namespacePreflight = startNamespacePreflight({ probe: () => probeAgentSandbox() });
   // The daemon dashboard (#2010): only with --dashboard, which is refused without the incubating
   // flag or token authentication. On loopback and, when it is open, the tailnet ingress, whose
   // browser origin is the tailnet HTTPS name serve answers on. Resolved before anything starts.
@@ -1231,7 +1325,15 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       })
     : loopbackCapabilityUse(LOCAL_PRINCIPAL);
   const workspaceId = await workspaceIdentity(storeDir);
-  // Project memory (#1395, incubating flag `project-memory`): its one writer, constructed only
+  // The coordinator's remote use (#1908): linked daemons stay incubating until #1902 passes. A
+  // configuration that names some with the flag off starts with this daemon alone, and says so.
+  const coordinatorRemoteOn = featureEnabled("coordinator") && featureEnabled("coordinator-remote");
+  if (featureEnabled("coordinator") && !coordinatorRemoteOn && app.config.coordinator?.linkedDaemons?.length)
+    app.logger.warn(
+      `coordinator.linkedDaemons is set, but linked daemons need ${featureTurnOn("coordinator-remote")}; the coordinator reaches this daemon only`,
+      { feature: "coordinator-remote" },
+    );
+  // Project memory (#1395, experimental flag `project-memory`): its one writer, constructed only
   // with the flag on. The daemon owner's user-memory home is opened on first use; on Windows
   // through the native boundary that makes it private and checks it (ADR 0012).
   const memoryHome = daemonMemoryHome(DAEMON_OWNER_PERSON);
@@ -1245,6 +1347,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     people: memoryPeople(authDir?.credentials),
     ...(memoryHome ? { home: memoryHome } : {}),
   });
+  // The lifecycle bus (#1932, experimental flag `hooks`) reads project memory's journals when memory
+  // says one changed; both exist only with their flags on.
+  const memoryJournal = app.orchestrator.stores.memory;
+  const changes = app.memory;
+  if (app.lifecycle && changes && memoryJournal)
+    void app.lifecycle
+      .attachMemory({ journal: memoryJournal, onChange: (listener) => changes.onChange(() => listener()) })
+      .catch((error: unknown) =>
+        app.logger.warn("lifecycle bus: project memory not attached", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
   // Each agent step's brief (#1396): the workspace identity, and the repo only as the owner
   // configured it, never the checkout's remote; scoped by the run's admitted settings and the
   // live ones together.
@@ -1300,6 +1414,59 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         },
       }
     : undefined;
+  // Peer collaboration (#373, #375; incubating flag `peer-collaboration`): the one peer service over
+  // the store's mailbox journal, under each run owner's live `peers.use`, recovered before any run
+  // is driven again. Not built with the flag off or on a read-only daemon; refused on a store that
+  // cannot keep a mailbox durably.
+  // Session capability tokens for the stdio shim (#1855): in memory, digests only; a participant's
+  // new generation or close revokes its tokens. Served on /session-rpc beside the peer tools. Each
+  // token's issue, binding and end is audited (`session.token`), by id, never its secret.
+  const sessionTokens = new SessionTokenStore(authDir ? sessionTokenAudit(authDir.audit) : {});
+  app.sessionTokens = sessionTokens;
+  /** This daemon's loopback URL once it listens, for the shim; set below, after `startDaemon`. */
+  const shimAddress: { endpoint?: string | undefined } = {};
+  app.peers = readOnly
+    ? undefined
+    : createPeerRuntime({
+        onLifecycle: peerTokenLifecycle(sessionTokens),
+        // The stdio shim (#1855): `orrery mcp --toolset peers` with a session token for the step's
+        // participant, for an ACP agent without MCP over ACP. Offered to such an agent only where
+        // the session factory opts in (`peerStdioFallback`): only on the owner's explicit
+        // `experimental: { peer-stdio-shim: true }`, because the agent can read the token
+        // (docs/peer-collaboration.md, "The stdio shim's credential boundary").
+        shim: peerShimLauncher({
+          tokens: sessionTokens,
+          endpoint: () => shimAddress.endpoint,
+          ...shimCommand(),
+          ...(process.env.ORRERY_INCUBATING ? { env: { ORRERY_INCUBATING: process.env.ORRERY_INCUBATING } } : {}),
+        }),
+        // A message's artifact reference is handed over only to a run that may read it (#375).
+        artifactVisible: (ref, viewer) => app.orchestrator.peerArtifactVisible(ref, viewer),
+        stores: app.orchestrator.stores,
+        orchestrator: app.orchestrator,
+        collaboration: () => app.generations.effectiveConfig().collaboration,
+        authorize: authDir
+          ? credentialPeerAuthority({
+              resolver: orchestratorResolver(app.orchestrator),
+              ownership: authDir.ownership,
+              credentials: authDir.credentials,
+              audit: authDir.audit,
+            })
+          : loopbackPeerAuthority(LOCAL_PRINCIPAL),
+        ...(authDir ? { audit: peerAuditSink(authDir.audit) } : {}),
+        onError: (error, scopeId) =>
+          app.logger.warn("peer sweep failed", {
+            ...(scopeId ? { scopeId } : {}),
+            error: error instanceof Error ? error.message : String(error),
+          }),
+      });
+  if (app.peers) {
+    const recovered = await app.peers.start();
+    if (recovered.swept || recovered.closed) app.logger.info("peer mailboxes recovered", { ...recovered });
+    // Every attempt to reach a running turn, by a peer's steer or an operator's guidance (#1854).
+    if (authDir) app.orchestrator.peerLiveAudit = peerLiveAuditSink(authDir.audit);
+  }
+  const peerRuntime = app.peers;
   // The plain-rule review judge (#701): prepared per session from the judge config, the run
   // owner's key and disclosure grants and the qualified budget, from each run's pinned judge
   // settings while they match the active generation's. Token mode only: loopback keeps no
@@ -1320,6 +1487,32 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       (info) => app.logger.warn("plain-language rules are not judged in this session", info),
     );
   const identity = createDaemonIdentity(workspaceId);
+  // Hooks (#1950, experimental flag `hooks`): live dispatch and the hook gates, over the trust store
+  // and journal above, only with the flag on and only where this daemon drives runs (never
+  // --read-only). Constructed after the judge's wrapper, so every session it opens is registered for
+  // the writable-roots check; the dispatcher takes live events once `start` has recovered the journal.
+  const hookDispatch =
+    hookTrust && !readOnly
+      ? serveHookDispatch({
+          app,
+          storeDir,
+          trust: hookTrust.store,
+          journal: hookTrust.journal,
+          daemon: {
+            instanceId: identity.instanceId,
+            workspaceId,
+            orreryVersion: ORRERY_VERSION,
+            protocol: formatProtocolVersion(PROTOCOL_VERSION),
+          },
+          owner: authDir
+            ? {
+                id: LOCAL_OWNER,
+                principals: (id) => authDir.credentials.currentForPrincipal(id),
+                audit: authDir.audit,
+              }
+            : { id: LOCAL_PRINCIPAL.id, principals: () => [LOCAL_PRINCIPAL] },
+        })
+      : undefined;
   // Advisory daemon-machine resources (#490): sampled only when a credential holding
   // `host.telemetry.read` asks, never on a timer. Token daemons only; the read refuses others.
   const hostResources = authDir
@@ -1444,6 +1637,46 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         })
       : undefined;
   const daemon = await startDaemon({
+    // Peer collaboration (#373, #377, #1854, #1855; incubating `peer-collaboration`): the operator
+    // reads and cancel, `peers.steer`, and the stdio shim's toolset on /session-rpc. Only with the
+    // runtime, which exists only with the flag on and a writable daemon.
+    ...(peerRuntime
+      ? {
+          peersSource: {
+            service: peerRuntime.service,
+            warn: (message: string) => app.logger.warn(message),
+          },
+          // A coordinator thread as a principal participant (#1890): the daemon mounts it only with
+          // both flags on and a coordinator service; a group's bound is the live configuration's.
+          peerPrincipalSource: {
+            groupBound: (group: string) =>
+              app.generations.effectiveConfig().collaboration?.groups[group]?.maxParticipants,
+          },
+          peerSteer: async (params, principalId) => {
+            const outcome = await app.orchestrator.peerOperatorSteer({ ...params, principalId });
+            switch (outcome.outcome) {
+              case "steered":
+                return { outcome: "steered", ...(outcome.uncertain ? { uncertain: outcome.uncertain } : {}) };
+              case "queued-for-checkpoint":
+                return { outcome: "queued-for-checkpoint", reason: outcome.reason };
+              case "refused":
+                return { outcome: "refused", code: outcome.code, reason: outcome.reason };
+            }
+          },
+          sessionTools: {
+            tokens: sessionTokens,
+            ...(authDir ? { audit: authDir.audit } : {}),
+            toolsets: {
+              peers: peersToolset({
+                // The step session's own handlers, so a shim call is held to the node's limits and
+                // its receipts settle at that session's turn end.
+                handlers: (binding) => peerRuntime.seam.handlersOf(binding),
+                turnId: (binding) => peerRuntime.seam.turnOf(binding),
+              }),
+            },
+          },
+        }
+      : {}),
     runtimeIdle: liveRuntime,
     ...(feedbackTriggerReads ? { triggersSource: feedbackTriggerReads.source } : {}),
     // Secret reference metadata from the current configuration generation (#336).
@@ -1526,6 +1759,23 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
               },
               // A `--read-only` daemon never purges a closed thread past retention (#1906).
               retention: !readOnly,
+              // Nor runs watches or the turns they start (#1895): a read-only daemon writes nothing.
+              watches: !readOnly,
+              // Linked daemons (#1898): the remotes enrolled for the coordinator that its
+              // configuration names, read with the credential each remote issued. Remote use stays
+              // behind the incubating `coordinator-remote` flag (#1908) until #1902 passes.
+              ...(coordinatorRemoteOn
+                ? {
+                    linkedDaemons: {
+                      configDir: app.configDir,
+                      config: () => ({
+                        linked: app.generations.effectiveConfig().coordinator?.linkedDaemons ?? [],
+                        remotes: app.generations.current.snapshot.config.remotes,
+                      }),
+                      workspaceId: async () => workspaceId,
+                    },
+                  }
+                : {}),
               // Project memory for the coordinator (#1905): this daemon's own memory service, only
               // when the `project-memory` flag constructed it.
               ...(app.memory
@@ -1542,6 +1792,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           },
         }
       : {}),
+    // The hook reads (#1938), only when the flag constructed the trust store; the owner's acts
+    // (#1944) beside them, which the daemon keeps only when it has `control` (never --read-only).
+    // `hooks.test` (#1944) only where live dispatch is wired: its writable-roots resolver.
+    ...(hookTrust ? { hooksSource: hookTrust.hooksSource(hookDispatch?.test) } : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {
@@ -1603,11 +1857,12 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     ...(tailnetIngress
       ? { tailnetIngress: { socketPath: tailnetIngress.socketPath, appCapability: tailnetIngress.appCapability } }
       : {}),
+    ...(proxySocket ? { proxySocket: { socketPath: proxySocket.socketPath } } : {}),
     ...(dashboard ? { dashboard: dashboard.option } : {}),
     port,
     orreryVersion: ORRERY_VERSION,
     storeDir,
-    deployment: managedDeployment(process.env),
+    deployment: launchDeployment(process.env),
     store: app.storeStatus,
     // With control on - the default - this process is one of the store's writers. It
     // takes each run's single-writer lease before it appends, exactly as a CLI does, and
@@ -1647,6 +1902,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     // the same boundary the run feed has just above.
     planSource: app.orchestrator.stores.plan.journal,
   });
+  // The shim reaches this daemon on loopback only (#1855): a listener bound elsewhere gets none.
+  shimAddress.endpoint = loopbackEndpoint(daemon.host, daemon.port);
   try {
     if (authDir && !isClosedUpdateBootstrap()) await bootstrapLocalOwner(authDir);
   } catch (error) {
@@ -1688,6 +1945,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           // The live configuration, and for a running consolidation the one it was admitted under too.
           place: (admitted) => consolidationPlace(workspaceId, app.generations.effectiveConfig().memory, admitted),
           settings: (admitted) => consolidationSettings(app.generations.effectiveConfig().memory, admitted),
+          // `memory.admitting` (#1941): the hook gates, only where live hook dispatch is wired.
+          ...(hookDispatch ? { admissionGates: () => hookDispatch.admissionGates } : {}),
           // A run nobody started by hand, admitted under the active configuration like `runs.start`.
           launch: async ({ workflowId, vars, overrides }) => {
             const release = app.orchestrator.runtimeActivity?.enter("dispatch", true);
@@ -1718,11 +1977,12 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   }
   // Feedback triggers (#1852, #2152; incubating flag `feedback-triggers`): off unless the flag is on.
   // The intake poller and the stages after it (batching, dispatch, recovery, publication), which
-  // hold no lease and do nothing while no repository is enrolled. Every push is held in v1.
+  // hold no lease and do nothing while no repository is enrolled. Every push is held in v1. With
+  // `feedbackTriggers.verifyIsolation` set, the host is asked once here for sealed verify.
   const feedbackProfile = workspaceProfileCheck(ctx.cwd, ctx.configPath);
   const feedbackTriggers =
     !readOnly && authDir
-      ? startFeedbackTriggers({
+      ? await startFeedbackTriggers({
           configDir: app.configDir,
           storeDir,
           workspaceId,
@@ -1752,6 +2012,12 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             )?.profileDigest,
         })
       : undefined;
+  // Hooks (#1937, experimental flag `hooks`): the daemon's own records on the lifecycle bus, which
+  // exists only with the flag on.
+  // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
+  // the journal's recovery is done.
+  void hookDispatch?.start();
+  const daemonRecords = publishDaemonLifecycle(app);
   ctx.out(
     `orrery daemon ${ORRERY_VERSION} listening on ${daemon.url} (protocol ${formatProtocolVersion(PROTOCOL_VERSION)})`,
   );
@@ -1759,6 +2025,17 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     ctx.out(`tailnet ingress listening on ${daemon.ingressSocket}`);
     ctx.out(`point tailscale serve at it once, as root: ${tailnetIngress.serveCommand}`);
     if (tailnetIngress.httpsWarning) ctx.err(`warning: ${tailnetIngress.httpsWarning}`);
+  }
+  if (proxySocket && daemon.ingressSocket)
+    ctx.out(`proxy socket listening on ${daemon.ingressSocket}; a TLS sidecar sharing its directory fronts it`);
+  // The agent namespace preflight (#1862): whether the namespaces agents' sandboxes start from
+  // can be made here, so a container whose seccomp or AppArmor profile forbids them says so at
+  // start. Advisory only: each route still checks its own sandbox when a session starts and
+  // refuses without it.
+  if (namespacePreflight) {
+    const { line, warning } = await namespacePreflight;
+    if (warning) ctx.err(`warning: ${line}`);
+    else ctx.out(line);
   }
   let clearDashboardStatus: (() => void) | undefined;
   if (dashboard && authDir) {
@@ -1819,10 +2096,15 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
   });
+  daemonRecords?.stopping();
+  // Let running deliveries finish (bounded), then stop: what is pending stays in the journal.
+  await hookDispatch?.close();
   clearDashboardStatus?.();
   if (continuationTimer) clearInterval(continuationTimer);
   await feedbackTriggers?.close();
   consolidator?.close();
+  await app.peers?.stop();
+  app.sessionTokens?.revokeAll();
   await recoveringContinuations;
   liveRuntime?.close();
   hostResources?.close();
@@ -1836,4 +2118,28 @@ function usesAgent(def: unknown): boolean {
   if (Array.isArray(def)) return def.some(usesAgent);
   if (!def || typeof def !== "object") return false;
   return Object.entries(def).some(([key, value]) => (key === "agent" && value !== undefined) || usesAgent(value));
+}
+
+/**
+ * How this process starts the CLI again, for the stdio shim (#1855): the same node binary and CLI
+ * entry, with any module loader flags it was started with (a source checkout runs through `tsx`).
+ */
+function shimCommand(): { command: string; args: string[] } {
+  const loaders: string[] = [];
+  const argv = process.execArgv;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (/^--(import|loader|experimental-loader|require)=/.test(arg)) loaders.push(arg);
+    else if (/^--(import|loader|experimental-loader|require)$/.test(arg) && argv[i + 1] !== undefined)
+      loaders.push(arg, argv[++i]!);
+  }
+  return { command: process.execPath, args: [...loaders, ...(process.argv[1] ? [process.argv[1]] : [])] };
+}
+
+/** The loopback URL of a listener on `host`, or undefined when it does not listen on loopback. */
+export function loopbackEndpoint(host: string, port: number): string | undefined {
+  const bare = host.replace(/^\[|\]$/g, "");
+  if (bare === "127.0.0.1" || bare === "localhost" || bare === "0.0.0.0") return `http://127.0.0.1:${port}`;
+  if (bare === "::1" || bare === "::") return `http://[::1]:${port}`;
+  return undefined;
 }

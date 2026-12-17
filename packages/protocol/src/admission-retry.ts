@@ -1,6 +1,11 @@
 /** Additive receipt schemas. Registration/capabilities require production wiring. */
 import { z } from "zod";
-import { RunCoordinatorStatementSchema, RunOriginSchema, SubmissionCommandSchema } from "@orrery/core/schemas";
+import {
+  RunCollaborationSchema,
+  RunCoordinatorStatementSchema,
+  RunOriginSchema,
+  SubmissionCommandSchema,
+} from "@orrery/core/schemas";
 import { RunsStartParamsSchema } from "./control.js";
 import type { DirectAdmissionResult, RetryResult, RetryOptions } from "../../core/src/model/admission-retry.js";
 export const RetryKeySchema = z.string().refine((key) => {
@@ -37,6 +42,15 @@ export const RunsAdmitParamsSchema = RunsStartParamsSchema.extend({
    * recorded `caller-reported`, and may not name this daemon's workspace.
    */
   coordinator: RunCoordinatorParamsSchema.optional(),
+  /**
+   * Protocol 2.102 (#376, incubating flag `peer-collaboration`): the parent daemon's collaboration
+   * group for the delegated step, its workspace and its scope. Listed in `hello.admitFields` as
+   * `collaboration` only by a daemon that bridges it (the flag on, a peer service and control); a
+   * parent sends it only to a daemon that lists it, never by protocol minor. Recorded on the run:
+   * the daemon then serves `peers.bridge.*` for that run, that group and mirrors from that workspace
+   * only. A record, never a grant: the run's agents join the group by their own nodes' selection.
+   */
+  collaboration: RunCollaborationSchema.optional(),
   /**
    * Protocol 2.7 (#883): a named git ref (a fully qualified branch or tag) the run works from. The
    * daemon's workspace checks it before admitting and fetches it into the run's own checkout.

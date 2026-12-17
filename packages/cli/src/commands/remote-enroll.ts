@@ -30,13 +30,14 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { hostname } from "node:os";
 import { dirname, resolve as resolvePath } from "node:path";
-import { featureEnabled, OrreryError, workflowsDelegatedTo } from "@orrery/core";
+import { featureEnabled, featureTurnOn, OrreryError, setProcessOptIns, workflowsDelegatedTo } from "@orrery/core";
 import {
   assertPurposeEnabled,
   enrolledCredentialFile,
   enrollmentFile,
   enrollRemote,
   issuingPrincipal,
+  LOCAL_OWNER,
   purposeEnrollmentFile,
   PURPOSES,
   readRemoteCredential,
@@ -47,7 +48,7 @@ import {
 } from "@orrery/daemon";
 import { workspaceIdentity } from "@orrery/store";
 import { advertisedEnrollmentKeys, readTailnet, TAILNET_TURN_ON, tailnetEnabled } from "@orrery/protocol/tailnet";
-import { loadConfig } from "../bootstrap.js";
+import { loadConfig, workspaceOptIns } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
 
 export async function remoteEnrollCommand(ctx: CommandContext): Promise<number> {
@@ -82,11 +83,12 @@ async function configuredRemote(ctx: CommandContext, id: string) {
  * this route and host and still exactly the preset, and `--issue` always replaces it.
  */
 async function enrollCoordinator(ctx: CommandContext, id: string): Promise<number> {
-  if (!featureEnabled("coordinator"))
-    throw new OrreryError(
-      "CONFIG_INVALID",
-      "--coordinator needs the incubating coordinator feature (ORRERY_INCUBATING=coordinator).",
-    );
+  // The experimental `coordinator` flag is on where this workspace turns it on (#1908); linking a
+  // daemon is its remote use, which stays behind the incubating `coordinator-remote` flag until
+  // #1902 passes. Each is refused by name before the remote is looked up or anything is sent.
+  setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
+  for (const flag of ["coordinator", "coordinator-remote"])
+    if (!featureEnabled(flag)) throw new OrreryError("CONFIG_INVALID", `--coordinator needs ${featureTurnOn(flag)}`);
   const { config, configDir, remote, profile, files } = await configuredRemote(ctx, id);
   const file = enrollmentFile(configDir, id, "coordinator");
   const record = await enrollRemote({
@@ -99,6 +101,9 @@ async function enrollCoordinator(ctx: CommandContext, id: string): Promise<numbe
     receiptsDir: resolve(configDir, config.storeDir, "delegations"),
     issue: {
       principal: `coordinator-${await workspaceIdentity(resolve(configDir, config.storeDir))}`,
+      // The link's owner (#1899): the CLI runs as the workspace's own user, the same proof the
+      // local bootstrap credential (`local-owner`) carries, so it enrolls for that principal.
+      enrolledBy: LOCAL_OWNER,
       rotate: ctx.flags.issue === true,
     },
     hostKeys: await enrollmentHostKeys(ctx, profile.destination, profile.tailnet?.node),
@@ -113,6 +118,8 @@ async function enrollCoordinator(ctx: CommandContext, id: string): Promise<numbe
     ctx.out(
       `credential ${record.credentialId} issued there (coordinator preset), saved beside ${file}; delegation's enrollment is unchanged`,
     );
+    if (record.expiresAt) ctx.out(`it expires ${record.expiresAt}; enroll again before then to replace it`);
+    ctx.out(`list it under coordinator.linkedDaemons for the coordinator to reach it as a linked daemon`);
   }
   return 0;
 }

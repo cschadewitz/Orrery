@@ -197,7 +197,7 @@ async function tell(_ctx, { call, notes }) {
   for (const note of notes) await call("memory.add", { ...note });
 }
 
-const ORRERY_DAEMON = { env: { ORRERY_INCUBATING: MEMORY_FLAG } };
+const ORRERY_DAEMON = { env: { ORRERY_EXPERIMENTAL: MEMORY_FLAG } };
 
 export const orreryMemory = {
   id: "orrery-memory",

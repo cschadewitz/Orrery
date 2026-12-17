@@ -141,7 +141,7 @@ describe("memory benchmark: the Orrery arms", () => {
 
   it("turns Orrery's memory on for the daemon, and the agent's own memory off or on through Orrery", async () => {
     const alone = await orreryMemory.prepare({ agents });
-    expect(alone.daemon).toEqual({ env: { ORRERY_INCUBATING: "project-memory" } });
+    expect(alone.daemon).toEqual({ env: { ORRERY_EXPERIMENTAL: "project-memory" } });
     expect(alone.config).toEqual({ memory: ORRERY_MEMORY_CONFIG });
     // Claude Code needs Orrery's hook for the memory tools to reach it; the stand-in needs nothing.
     // What `no-memory` switches off stays off, instruction files included, so only Orrery's store carries.

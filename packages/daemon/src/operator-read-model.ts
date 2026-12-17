@@ -1066,7 +1066,9 @@ export async function runDetailIndex(
         });
         continue;
       }
-      const step = "stepRunId" in event.payload ? steps.get(event.payload.stepRunId) : undefined;
+      // Some events carry an optional step id (main's later event types): without one, no step.
+      const stepRunId = "stepRunId" in event.payload ? event.payload.stepRunId : undefined;
+      const step = stepRunId ? steps.get(stepRunId) : undefined;
       if (!step) continue;
       delete step.waitingOn;
       step.updatedAt = event.at;

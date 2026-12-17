@@ -22,14 +22,22 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync
 import { dirname } from "node:path";
 import { z } from "zod";
 import { withFileLock } from "@orrery/store";
+import { featureEnabled, PEER_COLLABORATION_FLAG } from "@orrery/core";
 import {
   PRESETS,
   MEMORY_PERMISSIONS,
   DEVICE_ADMIN_PERMISSIONS,
   DeviceBindingSchema,
   MobilePermissionSchema,
+  PEER_PERMISSIONS,
+  PEER_PARTICIPATE_PERMISSIONS,
+  peerParticipationEnabled,
+  coordinatorPresetPermissions,
   COORDINATOR_PERMISSIONS,
   TRIGGER_PERMISSIONS,
+  UI_PERMISSIONS,
+  UI_PERMISSION_NAMES,
+  HOOK_PERMISSIONS,
   ownerPresetPermissions,
   PermissionSchema,
   ResourceScopeSchema,
@@ -57,6 +65,9 @@ import { linkProof } from "./link-proof.js";
 export const TOKEN_PREFIX = "orca1";
 const TOKEN_RE = /^orca1\.([A-Za-z0-9_-]{12})\.([A-Za-z0-9_-]{43})$/;
 const PRINCIPAL_RE = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/;
+
+type UiPermissionName = (typeof UI_PERMISSION_NAMES)[number];
+const UI_NAMES: ReadonlySet<string> = new Set(UI_PERMISSION_NAMES);
 
 export const CredentialRecordSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{12}$/),
@@ -96,6 +107,20 @@ export const CredentialRecordSchema = z.object({
   /** A device credential's grants (#472). Honoured only beside `device`. */
   mobilePermissions: z.array(MobilePermissionSchema).optional(),
   /**
+   * Peer collaboration's grant (#373, `peers.use`), kept apart from `permissions` like
+   * `memoryPermissions`, so a release from before it reads the record as holding none instead of
+   * refusing the file. Honoured on any scope: it covers the principal's own runs.
+   */
+  peerPermissions: z.array(z.enum(["peers.use"])).optional(),
+  /**
+   * Principal participation's grant (#1890, `peers.participate`), kept apart from `permissions`
+   * and from `peerPermissions` (whose older readers know only `peers.use`), so a release from before
+   * it reads the record as holding none instead of refusing the file. Counts only while both
+   * `peer-collaboration` and `coordinator` are on. Honoured on any scope: every call is still
+   * checked against the run it names.
+   */
+  participatePermissions: z.array(z.enum(["peers.participate"])).optional(),
+  /**
    * The coordinator's grant (#1880), kept apart from `permissions` like `memoryPermissions`, for the
    * same reason: a release from before it reads the record as holding no coordinator grant rather
    * than refusing the file. Honoured only on an unrestricted scope.
@@ -107,6 +132,26 @@ export const CredentialRecordSchema = z.object({
    * scope.
    */
   triggerPermissions: z.array(z.enum(["triggers.read", "triggers.manage"])).optional(),
+  /**
+   * Agent-designed UI's grants (#1965), kept apart from `permissions` for the same reason: a
+   * reader from before them reads the record as holding none. Honoured on any scope, because
+   * they cover only the principal's own views (`UI_PERMISSIONS`).
+   *
+   * A name this build does not know grants nothing and does not refuse the file. The grants
+   * are incubating and have been renamed once (a build before #1967's review wrote `ui.write`
+   * for what is now `ui.propose`, `ui.manage` and `ui.data.read`). Dropping it fails closed: a
+   * record that held the old write grant holds no way to change a view until it is issued again.
+   */
+  uiPermissions: z
+    .array(z.string())
+    .transform((names) => names.filter((name): name is UiPermissionName => UI_NAMES.has(name)))
+    .optional(),
+  /**
+   * The hooks grant (#1934, experimental flag `hooks`), kept apart from `permissions` like
+   * `memoryPermissions` so a release from before it still reads the file and sees no grant.
+   * Honoured only on an unrestricted scope.
+   */
+  hookPermissions: z.array(z.enum(["hooks.trust"])).optional(),
   /** The secret references this credential's principal may use (#336). Absent: none. */
   secrets: SecretGrantSchema.optional(),
   /** The catalog capabilities this credential's principal's runs may be given (#337). Absent: none. */
@@ -210,6 +255,9 @@ export function parseToken(token: string): { id: string; secret: string } | unde
  * Every permission a record grants: its `permissions`, its plan grants beside a plan list, and
  * its memory and device administration grants on an unrestricted scope. A device's record
  * grants none, whatever it lists.
+ *
+ * A stored peer grant (`peerPermissions`, #373) counts only while `peer-collaboration` is on: with
+ * the flag off it is dormant, never live, whatever the record holds.
  */
 export function grantedPermissions(
   record: Pick<
@@ -220,6 +268,10 @@ export function grantedPermissions(
     | "devicePermissions"
     | "coordinatorPermissions"
     | "triggerPermissions"
+    | "uiPermissions"
+    | "hookPermissions"
+    | "peerPermissions"
+    | "participatePermissions"
     | "scope"
     | "device"
   >,
@@ -231,13 +283,21 @@ export function grantedPermissions(
         !MEMORY_PERMISSIONS.includes(p) &&
         !DEVICE_ADMIN_PERMISSIONS.includes(p) &&
         !COORDINATOR_PERMISSIONS.includes(p) &&
-        !TRIGGER_PERMISSIONS.includes(p),
+        !TRIGGER_PERMISSIONS.includes(p) &&
+        !UI_PERMISSIONS.includes(p) &&
+        !HOOK_PERMISSIONS.includes(p) &&
+        !PEER_PERMISSIONS.includes(p) &&
+        !PEER_PARTICIPATE_PERMISSIONS.includes(p),
     ),
     ...(plansRestricted(record.scope) ? (record.planPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.memoryPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.devicePermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.coordinatorPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.triggerPermissions ?? []) : []),
+    ...(record.uiPermissions ?? []),
+    ...(isUnrestricted(record.scope) ? (record.hookPermissions ?? []) : []),
+    ...(featureEnabled(PEER_COLLABORATION_FLAG) ? (record.peerPermissions ?? []) : []),
+    ...(peerParticipationEnabled() ? (record.participatePermissions ?? []) : []),
   ];
 }
 
@@ -291,12 +351,30 @@ export class CredentialStore {
     return this.mutate(() => this.create(guard ? guard({ current: (id) => this.held(id) }, opts) : opts));
   }
 
-  private create(opts: IssueOptions): { token: string; credential: CredentialInfo } {
+  /**
+   * `carried` is rotation's: a stored peer grant copied verbatim from the credential it replaces,
+   * never re-checked against the flag and never newly issued (see `rotate`).
+   */
+  private create(
+    opts: IssueOptions,
+    carried: {
+      peerPermissions?: readonly "peers.use"[] | undefined;
+      participatePermissions?: readonly "peers.participate"[] | undefined;
+    } = {},
+  ): { token: string; credential: CredentialInfo } {
     if (!PRINCIPAL_RE.test(opts.principal))
       throw new CredentialError("a principal is 1-64 letters, digits and . _ @ -, starting with a letter or digit");
     const preset = opts.preset ? PRESETS[opts.preset] : undefined;
     const permissions = [
-      ...new Set(opts.permissions ?? (opts.preset === "owner" ? ownerPresetPermissions() : preset?.permissions) ?? []),
+      ...new Set(
+        opts.permissions ??
+          (opts.preset === "owner"
+            ? ownerPresetPermissions()
+            : opts.preset === "coordinator"
+              ? coordinatorPresetPermissions()
+              : preset?.permissions) ??
+          [],
+      ),
     ];
     const scope = opts.scope ?? preset?.scope;
     const secrets = opts.secrets ?? (preset && "secrets" in preset ? preset.secrets : undefined);
@@ -342,13 +420,37 @@ export class CredentialStore {
     const coordinatorGrants = permissions.filter((p) => COORDINATOR_PERMISSIONS.includes(p));
     // And the trigger grants (#1852).
     const triggerGrants = permissions.filter((p) => TRIGGER_PERMISSIONS.includes(p));
+    // And the view grants (#1965).
+    const uiGrants = permissions.filter((p) => UI_PERMISSIONS.includes(p));
+    // And the hooks grant (#1934).
+    const hookGrants = permissions.filter((p) => HOOK_PERMISSIONS.includes(p));
+    // And the peer grant (#373). A new one is refused while its flag is off, whichever way it was
+    // asked for (a preset, `--peers`, `--permission peers.use`, an embedder's `issue`), so no
+    // credential acquires a dormant grant that a later enable would make live.
+    const asked = permissions.filter((p) => PEER_PERMISSIONS.includes(p));
+    if (asked.length && !featureEnabled(PEER_COLLABORATION_FLAG))
+      throw new CredentialError(
+        `${asked.join(", ")} is incubating and off in this build (flag ${PEER_COLLABORATION_FLAG}); it cannot be granted`,
+      );
+    const peerGrants = [...new Set([...asked, ...(carried.peerPermissions ?? [])])];
+    // And principal participation's (#1890), on the same terms, under both of its flags.
+    const participating = permissions.filter((p) => PEER_PARTICIPATE_PERMISSIONS.includes(p));
+    if (participating.length && !peerParticipationEnabled())
+      throw new CredentialError(
+        `${participating.join(", ")} is incubating and off in this build (flags peer-collaboration and coordinator); it cannot be granted`,
+      );
+    const participateGrants = [...new Set([...participating, ...(carried.participatePermissions ?? [])])];
     const stored = permissions.filter(
       (p) =>
         !planGrants.includes(p) &&
         !memoryGrants.includes(p) &&
         !deviceGrants.includes(p) &&
         !coordinatorGrants.includes(p) &&
-        !triggerGrants.includes(p),
+        !triggerGrants.includes(p) &&
+        !uiGrants.includes(p) &&
+        !hookGrants.includes(p) &&
+        !peerGrants.includes(p) &&
+        !participateGrants.includes(p),
     );
     const id = newCredentialId();
     const secret = randomBytes(32).toString("base64url");
@@ -363,8 +465,12 @@ export class CredentialStore {
       ...(memoryGrants.length ? { memoryPermissions: memoryGrants as ("memory.read" | "memory.write")[] } : {}),
       ...(deviceGrants.length ? { devicePermissions: deviceGrants as "devices.manage"[] } : {}),
       ...(device ? { device, mobilePermissions: mobile } : {}),
+      ...(peerGrants.length ? { peerPermissions: peerGrants as "peers.use"[] } : {}),
+      ...(participateGrants.length ? { participatePermissions: participateGrants as "peers.participate"[] } : {}),
       ...(coordinatorGrants.length ? { coordinatorPermissions: coordinatorGrants as "coordinator.use"[] } : {}),
       ...(triggerGrants.length ? { triggerPermissions: triggerGrants as ("triggers.read" | "triggers.manage")[] } : {}),
+      ...(uiGrants.length ? { uiPermissions: uiGrants as UiPermissionName[] } : {}),
+      ...(hookGrants.length ? { hookPermissions: hookGrants as "hooks.trust"[] } : {}),
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),
       ...(disclosures !== undefined ? { disclosures: DisclosureGrantSchema.parse(disclosures) } : {}),
@@ -413,25 +519,37 @@ export class CredentialStore {
     });
   }
 
-  /** A new secret for the same principal and grants; the old credential is revoked. */
+  /**
+   * A new secret for the same principal and grants; the old credential is revoked.
+   *
+   * A stored peer grant (`peerPermissions`, and `participatePermissions`, #1890) is copied verbatim,
+   * whatever the flags say now: it was
+   * authorized when it was issued, rotation is not a new issuance, and `grantedPermissions` keeps it
+   * dormant while the flag is off. A record without one (an older format included) gets none.
+   */
   async rotate(id: string, opts: { ttlMs?: number | undefined; expiresAt?: Date | undefined } = {}) {
     return this.mutate(() => {
       const old = this.records.find((r) => r.id === id && !r.revokedAt);
       if (!old) throw new CredentialError(`no live credential ${id}`);
-      const issued = this.create({
-        principal: old.principal,
-        label: old.label,
-        permissions: grantedPermissions(old),
-        scope: old.scope,
-        secrets: old.secrets,
-        capabilities: old.capabilities,
-        disclosures: old.disclosures,
-        feedbackSecrets: old.feedbackSecrets,
-        expiresAt: opts.expiresAt,
-        ttlMs: opts.ttlMs,
-        bootstrap: old.bootstrap,
-        ...(old.device ? { device: old.device, mobilePermissions: grantedMobilePermissions(old) } : {}),
-      });
+      const issued = this.create(
+        {
+          principal: old.principal,
+          label: old.label,
+          permissions: grantedPermissions(old).filter(
+            (p) => !PEER_PERMISSIONS.includes(p) && !PEER_PARTICIPATE_PERMISSIONS.includes(p),
+          ),
+          scope: old.scope,
+          secrets: old.secrets,
+          capabilities: old.capabilities,
+          disclosures: old.disclosures,
+          feedbackSecrets: old.feedbackSecrets,
+          expiresAt: opts.expiresAt,
+          ttlMs: opts.ttlMs,
+          bootstrap: old.bootstrap,
+          ...(old.device ? { device: old.device, mobilePermissions: grantedMobilePermissions(old) } : {}),
+        },
+        { peerPermissions: old.peerPermissions, participatePermissions: old.participatePermissions },
+      );
       this.markRevoked(id);
       return issued;
     });

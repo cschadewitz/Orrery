@@ -63,7 +63,7 @@ import {
 import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { featureEnabled, OrreryError, type RemoteDaemonSpec } from "@orrery/core";
+import { featureEnabled, featureTurnOn, OrreryError, type RemoteDaemonSpec } from "@orrery/core";
 import { HelloResultSchema, helloOffer, OperatorDiscoverySchema } from "@orrery/protocol";
 import {
   LEGACY_SERVER_COMMAND,
@@ -78,6 +78,7 @@ import { tailnetHostResolver } from "@orrery/protocol/tailnet";
 import {
   DEFAULT_PURPOSE,
   PURPOSES,
+  purposeFlagOff,
   purposeLabelPattern,
   purposeRecordName,
   purposeTokenFileName,
@@ -88,6 +89,8 @@ import {
   type NamedPurpose,
 } from "./purposes.js";
 import { askLinkProof } from "../auth/link-proof.js";
+
+export { checkCoordinatorAuthority } from "./purposes.js";
 import { DelegationReceipts } from "./receipts.js";
 import { RemoteDaemonClient, RemoteFault } from "./remote-client.js";
 
@@ -200,6 +203,13 @@ export interface Enrollment {
   purpose?: NamedPurpose | undefined;
   /** When the issued credential expires on the remote, as the remote stated it. */
   expiresAt?: string | undefined;
+  /**
+   * Coordinator records only (#1899): the principal on this daemon who enrolled the link, as the
+   * enrolling call authenticated it. ADR 0014: only that person's coordinator threads may use the
+   * link. A record without it (one written before #1899) has no verified owner, and no thread may
+   * use it until it is enrolled again.
+   */
+  enrolledBy?: string | undefined;
 }
 
 /**
@@ -208,7 +218,10 @@ export interface Enrollment {
  */
 export const EnrollmentSchema = coherent(z.object(enrollmentShape(DEFAULT_PURPOSE)).strict(), DEFAULT_PURPOSE);
 
-/** A record of any other purpose, `<id>.<purpose>.json`: it names its purpose, and may expire. */
+/**
+ * A record of any other purpose, `<id>.<purpose>.json`: it names its purpose, and may expire. A
+ * coordinator record may also name the local principal who enrolled it (`enrolledBy`, #1899).
+ */
 const purposeEnrollmentSchema = (purpose: NamedPurpose) =>
   coherent(
     z
@@ -216,6 +229,8 @@ const purposeEnrollmentSchema = (purpose: NamedPurpose) =>
         ...enrollmentShape(purpose),
         purpose: z.literal(purpose),
         expiresAt: z.iso.datetime().optional(),
+        // Never on another purpose's record: no value but absence parses there.
+        enrolledBy: purpose === "coordinator" ? z.string().min(1).max(256).optional() : z.undefined().optional(),
       })
       .strict(),
     purpose,
@@ -375,6 +390,13 @@ export interface IssueRequest {
    * purpose's own lifetime from now. Naming a date always issues a new credential.
    */
   expiresAt?: Date;
+  /**
+   * The coordinator purpose only (#1899): the principal on this daemon enrolling the link, as the
+   * caller authenticated it (the `remotes.enroll` call's principal; `local-owner` for the CLI, which
+   * holds the same proof as the local bootstrap credential). Recorded as `enrolledBy`. A credential
+   * an earlier enrollment issued is never reused for another enrolling principal.
+   */
+  enrolledBy?: string;
 }
 
 export interface EnrollOptions {
@@ -667,10 +689,8 @@ export async function enrollRemote(options: EnrollOptions): Promise<Enrollment> 
     );
   // Checked here, not only by the caller: no credential for a purpose behind a flag is asked for
   // with the flag off.
-  if (spec.flag !== undefined && !featureEnabled(spec.flag))
-    throw refuse(
-      `Enrolling remote ${id} for ${spec.noun} needs the incubating ${spec.flag} feature (ORRERY_INCUBATING=${spec.flag}).`,
-    );
+  const off = purposeFlagOff(purpose, (flag) => featureEnabled(flag));
+  if (off !== undefined) throw refuse(`Enrolling remote ${id} for ${spec.noun} needs ${featureTurnOn(off)}.`);
   // A purpose that takes no saved credential holds only what the remote issued for it.
   if (!spec.takesSaved && !options.issue)
     throw refuse(
@@ -899,7 +919,31 @@ async function enrollLocked(
     // still bound to this very route and these keys and still grants exactly what the config
     // delegates; `--issue` (`rotate`), or any of those changing, issues a new one instead. One
     // that expires is reused only while it is not yet due for renewal, and never when a date is
-    // asked for: enrolling again before the expiry is how it is renewed (#2011).
+    // asked for: enrolling again before the expiry is how it is renewed (#2011). A renewal is said
+    // (#1898), so the person sees why the credential changed.
+    if (
+      options.issue &&
+      !options.issue.rotate &&
+      options.issue.expiresAt === undefined &&
+      previous?.issued &&
+      renewalDue(previous, spec.lifetimeMs, spec.renewWithinMs)
+    )
+      options.warn?.(
+        `The credential for ${spec.noun} issued for remote ${id} earlier ${
+          previous.expiresAt === undefined ? "has no recorded expiry" : `expires at ${previous.expiresAt}`
+        }; issuing a new one.`,
+      );
+    if (
+      purpose === "coordinator" &&
+      options.issue &&
+      previous?.issued &&
+      previous.enrolledBy !== options.issue.enrolledBy
+    )
+      options.warn?.(
+        `The coordinator credential for remote ${id} was enrolled ${
+          previous.enrolledBy === undefined ? "with no recorded owner" : "by another person"
+        }; issuing a new one for this enrollment.`,
+      );
     if (
       options.issue &&
       !options.issue.rotate &&
@@ -908,7 +952,11 @@ async function enrollLocked(
       previousToken &&
       sameRoute(previous.route, route) &&
       previous.keys === keys &&
-      !renewalDue(previous, spec.lifetimeMs, spec.renewWithinMs)
+      !renewalDue(previous, spec.lifetimeMs, spec.renewWithinMs) &&
+      // A link belongs to the person who enrolled it (#1899): its credential is never carried over
+      // to another, nor to one whose record named nobody.
+      (purpose !== "coordinator" ||
+        (previous.enrolledBy !== undefined && previous.enrolledBy === options.issue.enrolledBy))
     ) {
       // The credential on file is sent again only to the workspace it was enrolled with. For a
       // purpose other than delegation the daemon proves that first, without the credential; a
@@ -1021,6 +1069,10 @@ async function enrollLocked(
       // Only a purpose other than delegation names itself: the delegation record keeps the shape
       // a release from before purposes reads.
       ...(purpose === DEFAULT_PURPOSE ? {} : { purpose, ...(expiresAt !== undefined ? { expiresAt } : {}) }),
+      // The coordinator link's owner (#1899), as the enrolling call authenticated them.
+      ...(purpose === "coordinator" && options.issue?.enrolledBy !== undefined
+        ? { enrolledBy: options.issue.enrolledBy }
+        : {}),
     };
     // The generation being replaced is journaled before the record stops naming it, so a crash
     // right after the commit still finds it; until then the filter above ignores it.
@@ -1487,7 +1539,7 @@ function issueRefusal(purpose: EnrollmentPurpose, cli: string, code: number, ser
   if (purpose === DEFAULT_PURPOSE)
     return `\`${cli} auth issue\` exited ${code} (is Orrery installed there, and serverConfig right?)`;
   if (purpose === "coordinator")
-    return `\`${cli} auth issue --preset coordinator\` exited ${code} (is a release with the coordinator preset installed there, with the incubating coordinator feature on for its ssh commands, and serverConfig right?)`;
+    return `\`${cli} auth issue --preset coordinator\` exited ${code} (is a release with the coordinator preset installed there, with the incubating coordinator-remote flag on for its ssh commands, and serverConfig right?)`;
   const said = (pattern: RegExp) => serverLines.some((line) => pattern.test(line));
   const ran = `\`${cli} auth issue --preset ${spec.preset}\` exited ${code} there`;
   if (said(/--preset must be one of/))

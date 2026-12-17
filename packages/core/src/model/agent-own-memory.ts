@@ -1,5 +1,5 @@
 /**
- * An agent's own memory under project memory (#1399, incubating flag `project-memory`): the
+ * An agent's own memory under project memory (#1399, experimental flag `project-memory`): the
  * memory an agent product keeps for itself between sessions (Claude Code's auto memory, Codex's
  * memories), as opposed to what Orrery remembers (#1387). With project memory on, Orrery is the
  * source of truth, so it switches the agent's own memory off where the agent has a switch Orrery

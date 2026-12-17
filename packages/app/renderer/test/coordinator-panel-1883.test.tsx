@@ -171,7 +171,7 @@ describe("the coordinator panel", () => {
     const region = await panel();
     expect(within(region).getByText("The coordinator is not available here")).toBeTruthy();
     expect(within(region).getByText(/does not list the coordinator methods/)).toBeTruthy();
-    expect(within(region).getByText(/ORRERY_INCUBATING=coordinator/)).toBeTruthy();
+    expect(within(region).getByText(/experimental: \{ coordinator: true \}/)).toBeTruthy();
     expect(calls("coordinator.threads.list")).toBe(0);
   });
 
