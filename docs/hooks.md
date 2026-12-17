@@ -368,10 +368,9 @@ under `config.read`.
   live session's); there is no fallback to the configuration's roots. Without that resolver, or
   when it throws, the test is `HOOK_REFUSED` (`writable-roots-unavailable`) before the trust check
   and before anything starts, and a daemon without one leaves `hooks.test` out of its method table
-  (`PROTOCOL_METHOD`). `orrery serve` still does not offer `hooks.test` (#1950). Live dispatch has a
-  writable-roots resolver (`SessionRoots`), but it sees only the sessions that the daemon's own
-  process opened. A test runs a real program on demand, outside any run, so it is not offered on
-  that resolver without its own review. The model and its tests are ready for that. Untrusted
+  (`PROTOCOL_METHOD`). `orrery serve` offers `hooks.test` wherever it wires live dispatch (flag on,
+  never `--read-only`), on a snapshot of the roots that daemon tracks (see
+  [What `orrery serve` wires](#what-orrery-serve-wires-1950)). Untrusted
   is `HOOK_UNTRUSTED` with the trust store's reason; disabled, no command, an event the hook does
   not name, a program in a writable root, no containment, a missing run context or an envelope over
   its bound is `HOOK_REFUSED` with a fixed `reason`, before anything starts. The decision is
@@ -379,8 +378,8 @@ under `config.read`.
   is `failed: completion-unverified`. Nothing is recorded or applied, and the answer carries fixed
   codes, ids, completion, exit code and duration only, never what the hook wrote. A fixture's run
   and step context are the caller's own; a recorded event needs the run to be readable by the
-  caller and a source of run context. Since `orrery serve` offers no `hooks.test`, neither applies
-  there yet.
+  caller and a source of run context: in `orrery serve`, the run's own log, replayed as the
+  dispatcher recovers it, with the run's context and redaction as a delivery gets them.
 - `hooks.deliveries.list` lists the journal's deliveries (ids, states, attempts, fixed codes,
   completion, exit code, duration), filtered exactly as a last outcome is: a run's only for a
   caller that may read the run, a plan's or memory journal's only for one that reads every run,
@@ -707,6 +706,19 @@ or directory (`hooks/`, `hook-journal/`, `hook-effects/`) is made under the stor
   with `secrets.use` whose secret grants cover the secret, its provider and this host. Each decision
   is audited (`secret.use`, transport `engine`, the hook and delivery ids, never a value); a refusal
   is the hook's `secret` failure.
+- **`hooks.test`** (#1944). Offered over the same trust store, runner, containment, process slots
+  and secrets as a delivery (`ServeHookDispatch.test`). A fixture test is outside any run, so its
+  writable roots are a snapshot of the roots this daemon tracks: the active generation's
+  configuration roots, those of every generation a run this process drives or is admitting was
+  admitted under (`Orchestrator.hookGenerations`), and every open session's directories. Sessions
+  this daemon did not open (an agent run outside Orrery, another process) are outside every
+  delivery's check alike. `--from-run <runId> --seq <n> [--index <i>]` reads the event back from
+  the run's log (`LifecycleBus.replay`, as recovery does) with the run's context and redaction
+  and, when the event names a step, that step's. Its check adds the roots of the generation that
+  run was admitted under, even for a finished run, as the run's own delivery would
+  (`hookTestSource`). A cursor with no event, or a run whose admitted generation or context cannot
+  be read, is `event-unavailable`, never checked against the daemon's roots alone. A test still running when the daemon stops is
+  aborted.
 - **Shutdown.** The bus and the dispatcher drain for at most 5 seconds, then the subscription and
   the dispatcher close. A delivery still running is redelivered at the next start.
 
@@ -721,8 +733,6 @@ Not wired, and why:
 - **`hook.ran` for observe deliveries.** Not appended to the run's log: the run is usually over by
   then, and its log has one writer. The journal holds every delivery, and `hooks.deliveries.list`
   reads it. The tool gates append `hook.ran` before their answer is applied.
-- **`hooks.test`.** Not offered. The writable-roots resolver above knows only the sessions this
-  process opened, and a test runs a real program on demand, outside any run.
 
 `packages/cli/test/hooks-serve-1950.test.ts` runs a real `orrery serve` with the flag on and the
 scripted stand-in agent: a trusted command hook on `run.finished`, a `tool.pre` hook that denies,
