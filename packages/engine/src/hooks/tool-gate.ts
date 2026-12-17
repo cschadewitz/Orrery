@@ -19,9 +19,12 @@
  * 4. is recorded as `hook.ran` in the run log, awaited, before its answer is applied. A record that
  *    cannot be written counts as the hook's failure.
  *
- * Nothing a hook wrote is kept: no reason, no note, no stdout or stderr. What leaves here is ids and
- * `ask` or `deny` (`agent.permission.rule.hooks`, a permission ask's `context.hook`). A
- * `permission.request` hook's `note` has no field before protocol 2.132 and is dropped.
+ * Nothing a hook wrote is kept but one thing: no reason, no stdout or stderr. What leaves here is
+ * ids and `ask` or `deny` (`agent.permission.rule.hooks`, a permission ask's `context.hook`), and
+ * (#2251, protocol 2.163) the `note` a `permission.request` hook answered with `continue`, for the
+ * card of the ask that then reaches the person (`context.hookNotes`): redacted by the run's
+ * redaction after the runner's own, cut to `HOOK_LIMITS.noteChars`, at most 8, and only from a
+ * hook whose answer was taken (a verified end, a whole `http` answer). A deny carries none.
  *
  * Constructed only with the flag on; with it off the constructor refuses.
  */
@@ -34,6 +37,7 @@ import {
   hookFailureDecision,
   hookHandlerKind,
   hookTimeoutSeconds,
+  HOOK_LIMITS,
   HookRanPayloadSchema,
   OrreryError,
   systemClock,
@@ -90,9 +94,22 @@ export const HOOK_GATE_GRACE_MS = 3_000;
 /** How many asks a session remembers the `tool.pre` hooks of, for the ask's `context.hook`. */
 const ASK_NOTES = 256;
 
-/** A permission ask's `context.hook` (`HookAskNoteSchema`, protocol 2.131). */
+/**
+ * What a permission ask's context carries from the hooks: `hooks`, its `context.hook`
+ * (`HookAskNoteSchema`, protocol 2.131), when `tool.pre` hooks turned an allowed call into the ask;
+ * `notes`, its `context.hookNotes` (`HookAskNotesSchema`, 2.163), when `permission.request` hooks
+ * answered `continue` with a note. Either may be absent, never both.
+ */
 export interface ToolHookAskNote {
-  readonly hooks: readonly { readonly hookRef: string; readonly hookId: string; readonly decision: "ask" }[];
+  readonly hooks?: readonly { readonly hookRef: string; readonly hookId: string; readonly decision: "ask" }[];
+  readonly notes?: readonly ToolHookNote[];
+}
+
+/** A `permission.request` hook's note for the ask's card: the hook by reference and id, and its text. */
+export interface ToolHookNote {
+  readonly hookRef: string;
+  readonly hookId: string;
+  readonly note: string;
 }
 
 export interface HookToolGateOptions {
@@ -140,9 +157,26 @@ export interface HookToolGateOptions {
 interface HookRun {
   readonly decision: string;
   readonly failed: boolean;
+  /** `permission.request` only: the note its taken answer carried, as the runner redacted it. */
+  readonly note?: string | undefined;
 }
 
 class HookGateFailed extends Error {}
+
+/**
+ * A hook's note as an ask's card shows it: redacted by the run's redaction (after the runner's
+ * own), trimmed, and cut to `HOOK_LIMITS.noteChars` at a character boundary. Empty: no note.
+ */
+function askCardNote(text: string, context: NonNullable<HookEnvelopeContext["run"]>): string {
+  let redacted: string;
+  try {
+    redacted = context.secrets.redactSecrets(text);
+  } catch {
+    return "";
+  }
+  if (typeof redacted !== "string") return "";
+  return [...redacted.trim()].slice(0, HOOK_LIMITS.noteChars).join("");
+}
 
 /** The owner's `tool.pre` and `permission.request` hooks for one session. */
 export class HookToolGate implements ToolHooks {
@@ -201,14 +235,21 @@ export class HookToolGate implements ToolHooks {
       options: query.options.map((o) => ({ id: o.id || "option", label: o.label })),
     };
     const verdict = await this.ask("permission.request", payload, signal);
-    if (verdict.decision !== "deny") return { decision: "continue" };
+    if (verdict.decision !== "deny") {
+      if (query.toolCallId !== undefined && verdict.notes.length > 0)
+        this.remember(query.toolCallId, { notes: verdict.notes });
+      return { decision: "continue" };
+    }
     const hooks = verdict.entries.filter((e) => e.decision === "deny");
     return { decision: "deny", ...(hooks.length ? { hooks } : {}) };
   }
 
+  /** Keep what an ask's card is to carry, merged with what an earlier gate kept for the same call. */
   private remember(toolCallId: string, note: ToolHookAskNote): void {
+    const earlier = this.notes.get(toolCallId);
+    this.notes.delete(toolCallId);
     while (this.notes.size >= ASK_NOTES) this.notes.delete(this.notes.keys().next().value!);
-    this.notes.set(toolCallId, note);
+    this.notes.set(toolCallId, { ...earlier, ...note });
   }
 
   /**
@@ -258,7 +299,7 @@ export class HookToolGate implements ToolHooks {
     name: ToolGateEvent,
     payload: object,
     signal: AbortSignal,
-  ): Promise<{ decision: string; entries: ToolHookEntry[] }> {
+  ): Promise<{ decision: string; entries: ToolHookEntry[]; notes: ToolHookNote[] }> {
     const context = this.options.context();
     const failure = hookFailureDecision(name);
     if (!context?.step) {
@@ -272,21 +313,24 @@ export class HookToolGate implements ToolHooks {
                     .slice(0, 8)
                     .map((h) => entry(h, "deny"))
                 : [],
+            notes: [],
           }
-        : { decision: "continue", entries: [] };
+        : { decision: "continue", entries: [], notes: [] };
     }
     const at = new Date(this.clock.now()).toISOString();
     const event = gateEvent(name, at, { runId: context.run.id, stepRunId: context.step.id }, payload as never);
     const matched = this.declared(name).filter((hook) => hookMatches(hook, event, context));
-    if (matched.length === 0) return { decision: "continue", entries: [] };
+    if (matched.length === 0) return { decision: "continue", entries: [], notes: [] };
     const byRef = new Map(matched.map((hook) => [hook.ref, hook]));
     const told = new Set<string>();
+    const written = new Map<string, string>();
     const gates: Gate<ToolGateEvent>[] = matched.map((hook) => ({
       id: hook.ref,
       gate: async (e, _current, s) => {
         const ran = await this.runOne(hook, e, context, s);
         told.add(hook.ref);
         if (ran.failed) throw new HookGateFailed();
+        if (ran.note !== undefined) written.set(hook.ref, ran.note);
         return { decision: ran.decision } as never;
       },
     }));
@@ -317,7 +361,17 @@ export class HookToolGate implements ToolHooks {
       const hook = byRef.get(f.gateId);
       if (hook && (f.counted === "ask" || f.counted === "deny")) entries.push(entry(hook, f.counted));
     }
-    return { decision: verdict.decision, entries: entries.slice(0, 8) };
+    // Notes only from answers taken, and only for an ask that still reaches the person.
+    const notes: ToolHookNote[] = [];
+    if (name === "permission.request" && verdict.decision === "continue")
+      for (const answer of verdict.answers) {
+        const hook = byRef.get(answer.gateId);
+        const text = written.get(answer.gateId);
+        if (!hook || text === undefined) continue;
+        const note = askCardNote(text, context);
+        if (note !== "") notes.push({ hookRef: hook.ref, hookId: hook.definition.id, note });
+      }
+    return { decision: verdict.decision, entries: entries.slice(0, 8), notes: notes.slice(0, 8) };
   }
 
   /** Run one hook once, record `hook.ran`, and say what it counts as. Never throws for the hook's own reasons. */
@@ -441,7 +495,8 @@ export class HookToolGate implements ToolHooks {
       attempts: 1,
       ...resultFields(verified),
     });
-    return { decision, failed: false };
+    const note = name === "permission.request" ? (verified as { note?: string }).note : undefined;
+    return { decision, failed: false, ...(note !== undefined ? { note } : {}) };
   }
 
   /** One `http` hook, once (#1942): trusted afresh, the allow-list at the send, a whole answer only. */
@@ -512,7 +567,8 @@ export class HookToolGate implements ToolHooks {
       attempts: 1,
       durationMs,
     });
-    return { decision, failed: false };
+    const note = name === "permission.request" ? (judged.answer as { note?: string }).note : undefined;
+    return { decision, failed: false, ...(note !== undefined ? { note } : {}) };
   }
 
   private async record(

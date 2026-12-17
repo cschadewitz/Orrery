@@ -4470,12 +4470,15 @@ export class Orchestrator {
             // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
             // never the rule's revision (a content digest) or which judge configuration decided.
             // The hooks that turned a call Orrery would have allowed into this ask (#1939): ids only.
+            // The notes `permission.request` hooks answered with (#2251, 2.163): their own key, so
+            // a client that does not know it ignores it and still reads `hook`.
             context: (() => {
-              const hook = toolHooks?.askNote(req.toolCall.toolCallId);
+              const kept = toolHooks?.askNote(req.toolCall.toolCallId);
               return {
                 toolCall: req.toolCall,
                 ...(judged ? { judge: askJudgeNote(judged) } : {}),
-                ...(hook ? { hook } : {}),
+                ...(kept?.hooks?.length ? { hook: { hooks: kept.hooks } } : {}),
+                ...(kept?.notes?.length ? { hookNotes: { notes: kept.notes } } : {}),
               };
             })(),
             // A session that carries a person's note to the agent (#1122) is told it with the answer.

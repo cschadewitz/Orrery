@@ -31,7 +31,7 @@ import { AnswerCard, type AnswerRequest } from "./answer-card.js";
 import { PERMISSION_DETAIL_CUT_NOTE, permissionDetail, permissionSubject } from "./card-model.js";
 import { WaitedAge } from "./waited-age.js";
 import { JudgeNote, judgeAskNote } from "./judge-note.js";
-import { HookNote, hookAskNote } from "./hook-note.js";
+import { HookNote, HookNotes, hookAskNote, hookAskNotes } from "./hook-note.js";
 import { ScopedRuleChoices } from "./scoped-rule-choices.js";
 import { scopedRulePort } from "./scoped-rule-port.js";
 import type { ScopedRuleReviewPort } from "./scoped-rule-review.js";
@@ -68,6 +68,7 @@ export function PermissionCard({ input, scopedRuleReview, ...rest }: PermissionC
   const cut = !scopedRuleReview && detail?.cut === true;
   const judge = judgeAskNote(input.context);
   const hooks = hookAskNote(input.context);
+  const hookNotes = hookAskNotes(input.context);
   const agent = input.agent;
   return (
     <AnswerCard
@@ -109,11 +110,13 @@ export function PermissionCard({ input, scopedRuleReview, ...rest }: PermissionC
       detail={scopedRuleReview ? undefined : detail?.text}
       detailNote={!scopedRuleReview && detail?.cut ? PERMISSION_DETAIL_CUT_NOTE : undefined}
       judgeNote={
-        !scopedRuleReview && (judge || hooks) ? (
+        !scopedRuleReview && (judge || hooks || hookNotes) ? (
           <>
             {judge && <JudgeNote note={judge} />}
             {/* A permission card a hook made stricter names it (#1946). */}
             {hooks && <HookNote note={hooks} />}
+            {/* What `permission.request` hooks wrote for the person (#2251): their words, labelled. */}
+            {hookNotes && <HookNotes notes={hookNotes} />}
           </>
         ) : undefined
       }

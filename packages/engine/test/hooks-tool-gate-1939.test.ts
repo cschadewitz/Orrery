@@ -287,6 +287,50 @@ describe("permission.request (#1939)", () => {
       const { g, ran } = gate([hook("note", { event: "permission.request" })], run);
       expect(await g.permissionRequest(asked, signal())).toEqual({ decision: "continue" });
       expect(ran[0]?.decision).toBe("continue");
+      // A failed hook's note never reaches the card.
+      expect(g.askNote("tc_1")).toBeUndefined();
     }
+  });
+
+  it("a continue's note goes to the ask's card once, redacted and bounded; it is not recorded (#2251)", async () => {
+    const long = "x".repeat(600);
+    const { g, ran } = gate(
+      [hook("explain", { event: "permission.request" }), hook("long", { event: "permission.request" })],
+      (request) =>
+        verified(request.hookId === "explain" ? { note: `  Prod access needs a ticket ${CANARY}  ` } : { note: long }),
+    );
+    expect(await g.permissionRequest(asked, signal())).toEqual({ decision: "continue" });
+    expect(g.askNote("tc_1")).toEqual({
+      notes: [
+        { hookRef: "daemon/explain", hookId: "explain", note: "Prod access needs a ticket [REDACTED]" },
+        { hookRef: "daemon/long", hookId: "long", note: "x".repeat(500) },
+      ],
+    });
+    expect(g.askNote("tc_1")).toBeUndefined();
+    expect(JSON.stringify(ran)).not.toContain("Prod access");
+  });
+
+  it("a deny carries no note, and a blank note is none", async () => {
+    const denied = gate([hook("no", { event: "permission.request" })], () =>
+      verified({ outcome: "blocked", decision: "deny", note: "never shown" }),
+    );
+    await denied.g.permissionRequest(asked, signal());
+    expect(denied.g.askNote("tc_1")).toBeUndefined();
+    const blank = gate([hook("blank", { event: "permission.request" })], () => verified({ note: "   " }));
+    await blank.g.permissionRequest(asked, signal());
+    expect(blank.g.askNote("tc_1")).toBeUndefined();
+  });
+
+  it("keeps a tool.pre ask's hooks beside a permission.request note for the same call", async () => {
+    const { g } = gate(
+      [hook("review", { event: "tool.pre" }), hook("explain", { event: "permission.request" })],
+      (request) => (request.hookId === "review" ? ask : verified({ note: "Ask the on-call" })),
+    );
+    expect((await g.toolPre(call(), signal())).decision).toBe("ask");
+    await g.permissionRequest(asked, signal());
+    expect(g.askNote("tc_1")).toEqual({
+      hooks: [{ hookRef: "daemon/review", hookId: "review", decision: "ask" }],
+      notes: [{ hookRef: "daemon/explain", hookId: "explain", note: "Ask the on-call" }],
+    });
   });
 });

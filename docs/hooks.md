@@ -421,8 +421,13 @@ it is set:
   `agent.permission` event's `rule.hooks` (reference, id, `ask` or `deny`) for the hooks that made
   the decision stricter, with the decision `deny:hook` (or `deny:hook-failed`); and on an ask a
   `tool.pre` hook raised from an allow, `context.hook` naming it. The agent is told a hook denied by
-  the hook's id (on the Claude route; ACP asks carry no reason). Never a hook's reason, note,
-  stdout or stderr: a `permission.request` `note` has no field before 2.132 and is dropped.
+  the hook's id (on the Claude route; ACP asks carry no reason). Never a hook's reason, stdout or
+  stderr. The one exception is a `permission.request` hook's `note` (#2251, 2.163). When the hook
+  answered `continue` and its answer was taken (a verified end, a whole `http` answer), the note
+  goes on the ask that then reaches the person, as `context.hookNotes`: the hook's reference, id
+  and text, redacted by the run's redaction after the runner's, trimmed, cut to 500 characters,
+  at most 8 notes. The ask is recorded in the run log (`human.requested`), so the note is there too.
+  A denied ask or a failed hook carries none, and `hook.ran` never does.
 - **Coverage.** A route is described by class of call, not by its name: `toolHookCoverage`
   (`packages/agents/src/tool-hooks.ts`) reads the session's configuration (driver, delegation,
   whether Orrery's memory tools are offered, read-only) and marks each class in
@@ -568,7 +573,8 @@ method, so nothing of hooks appears. The app runs no hook and holds no definitio
   names the gates that added prompt context (`hookContext`, by id and size); a step or run failed
   `HOOK_BLOCKED`, `HOOK_REFUSED` or `HOOK_UNTRUSTED` is named by code, gate and failure code, never
   its message or a reason a gate kept. A permission card names the hooks that turned an allow
-  into its ask (`attention/hook-note.tsx`).
+  into its ask (`attention/hook-note.tsx`), and shows each `permission.request` hook's note
+  labelled as that hook's own words (#2251).
 
 Not yet: delivery history beyond the last outcome (`hooks.deliveries.list` is not read), the
 configuration review step listing new and changed hooks at Save, and a smoke test against a demo
@@ -1762,6 +1768,7 @@ kept as numbered, not renumbered: `main` was below it then and has numbered abov
 | 2.133 | `hooks.test` | #1944 |
 | 2.134 | `hooks.deliveries.list`, `hooks.deliveries.retry` | #1944 |
 | 2.135 | A `hook` variant of `via` (`{ hook, delivery }`) on the verified actor of run events and on `startedBy` and `cancelledBy`, withheld from older readers (`actorForReader`); `mcp` and `orrery` handler kinds | #1943 |
+| 2.163 | `context.hookNotes` on a permission ask: each `permission.request` hook's note, by reference and id (on main, after the block) | #2251 |
 | 2.136 | Internal `hooks.relay` for the native-hook relay, never offered to a client credential | #1949 |
 | 2.137-2.139 | Spare | |
 

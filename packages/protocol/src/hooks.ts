@@ -34,6 +34,7 @@ import {
   HookRanIdSchema,
   HookReasonCodeSchema,
   HOOK_SCOPES,
+  HOOK_LIMITS,
 } from "@orrery/core/schemas";
 
 export const HOOKS_LIST_METHOD = "hooks.list";
@@ -163,6 +164,33 @@ export const HookAskNoteSchema = z
   })
   .strict();
 export type HookAskNote = z.infer<typeof HookAskNoteSchema>;
+
+/**
+ * The notes `permission.request` hooks answered an ask with (2.163, #2251), on its own
+ * `context.hookNotes` (`inputs.list`, `inputs.open`, the run log's `human.requested`): each hook by
+ * reference and id, and the text it answered `continue` with, for the person to read on the ask's
+ * card. A hook's own words, never Orrery's: redacted of the run's secrets, at most
+ * `HOOK_LIMITS.noteChars` characters, at most 8, and never an answer to the ask (a hook never
+ * answers one). Its own key, not part of `context.hook`, so a client before 2.163 that parses
+ * `context.hook` strictly still reads it and ignores this. A note this build does not know is not shown.
+ */
+export const HookAskNotesSchema = z
+  .object({
+    notes: z
+      .array(
+        z
+          .object({
+            hookRef: HookRefSchema,
+            hookId: HookRanIdSchema,
+            note: z.string().min(1).max(HOOK_LIMITS.noteChars),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(8),
+  })
+  .strict();
+export type HookAskNotes = z.infer<typeof HookAskNotesSchema>;
 
 /**
  * Hooks over the daemon, the owner's acts (#1944, protocol 2.132-2.134; incubating flag `hooks`,
