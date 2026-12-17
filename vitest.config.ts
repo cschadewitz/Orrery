@@ -86,6 +86,11 @@ export default defineConfig({
     // launch transpiling its TypeScript through tsx (packages/testing/src/child-bundle.ts).
     globalSetup: ["./vitest.global-setup.ts"],
     testTimeout: 30_000,
+    // Retries for a failing test, off unless a runner sets VITEST_RETRY. Vitest has no env var of
+    // its own and the workflow's command line is fixed, so this is how one self-hosted node can
+    // run with retries while another does not. A test that passes on a retry is still reported as
+    // flaky, so it stays visible.
+    retry: Number(process.env.VITEST_RETRY || 0),
     hookTimeout: 30_000,
     // Vitest's default is one worker per core less one, so the suite's memory footprint is a
     // property of whatever machine it lands on and nothing bounds what two concurrent runs
