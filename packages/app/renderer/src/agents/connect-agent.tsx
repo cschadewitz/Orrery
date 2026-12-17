@@ -138,17 +138,37 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const blocked = writeBlocked(studio) ?? (live ? undefined : "The daemon is not connected.");
 
   const check = useCallback(async () => {
-    const where = lookupPlace(preset.kind === "copilot" ? "copilot" : daemonPreset(command.trim()));
+    const isCopilot = preset.kind === "copilot";
+    const isDefaultCopilot = isCopilot && command.trim() === preset.command;
+    const daemonCopilot = isCopilot ? lookupPlace("copilot") : undefined;
+    const where = isDefaultCopilot
+      ? daemonCopilot
+      : (lookupPlace(daemonPreset(command.trim())) ?? (isCopilot ? daemonCopilot : undefined));
     const request = ++lookupFor.current;
     setAdapted(undefined);
-    if (!where || (command.trim() === "" && preset.kind !== "copilot")) return setLookup(undefined);
+    if (!where || (command.trim() === "" && !isCopilot)) return setLookup(undefined);
     setLookup("checking");
     const settle = (next: Lookup) => {
       if (request === lookupFor.current) setLookup(next);
     };
     let found: Lookup;
     try {
-      found = await lookUp(where, command.trim());
+      if (isCopilot && !isDefaultCopilot && daemonCopilot?.on === "daemon") {
+        const hostLookup = await lookUp(daemonCopilot, "copilot");
+        if (hostLookup === "checking" || hostLookup.state === "error") {
+          found = hostLookup === "checking" ? hostLookup : { state: "error", message: hostLookup.message };
+        } else if (daemonIsRemote()) {
+          found = { state: "unverified", where: daemonCopilot, ...(hostLookup.host ? { host: hostLookup.host } : {}) };
+        } else {
+          const local = await lookUp({ on: "computer" }, command.trim());
+          found =
+            local === "checking" || local.state === "error"
+              ? local
+              : { ...local, ...(hostLookup.host ? { host: hostLookup.host } : {}) };
+        }
+      } else {
+        found = await lookUp(where, command.trim());
+      }
     } catch {
       found = { state: "error", message: "The app could not look for the command." };
     }
@@ -157,7 +177,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
        the preset's own adapter command: the install below cannot put the adapter at a path or
        wrapper the person typed, so for those the line about the command is all that is said. */
     const program = preset.adapterFor;
-    if (!program || command.trim() !== preset.command || where.on !== "computer") return;
+    if (!program || command.trim() !== preset.command || where?.on !== "computer") return;
     if (found === "checking" || found.state !== "missing") return;
     try {
       const other = await lookUp(where, program.command);
@@ -645,7 +665,10 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
  */
 type Lookup =
   | ({ state: "found"; path?: string } & { where: LookupPlace; host?: AgentsDetectResult["host"] })
-  | ({ state: "missing" | "unavailable" | "architecture" } & { where: LookupPlace; host?: AgentsDetectResult["host"] })
+  | ({ state: "missing" | "unavailable" | "architecture" | "unverified" } & {
+      where: LookupPlace;
+      host?: AgentsDetectResult["host"];
+    })
   | "checking"
   | { state: "error"; message: string };
 
@@ -681,10 +704,21 @@ function windowsX64AgentHost(lookup: Lookup | undefined): boolean {
     lookup !== undefined &&
     lookup !== "checking" &&
     "host" in lookup &&
-    lookup.where.on === "daemon" &&
     lookup.host?.platform === "win32" &&
     lookup.host.arch === "x64"
   );
+}
+
+function daemonIsRemote(): boolean {
+  const target = window.orrery.daemonConnection?.read();
+  if (!target) return true;
+  if (target.profile) return true;
+  try {
+    const hostname = new URL(target.url).hostname.toLowerCase();
+    return !["localhost", "127.0.0.1", "::1", "[::1]"].includes(hostname);
+  } catch {
+    return true;
+  }
 }
 
 function labelOf(entry: Record<string, unknown>): string {
@@ -767,9 +801,11 @@ function LookupLine({
               : `Found ${here}.`
             : lookup.state === "architecture"
               ? `Found ${here}, but built for another processor.`
-              : lookup.state === "unavailable"
-                ? `Found something there, but not a file ${machine} can run.`
-                : `Not found ${here}.`;
+              : lookup.state === "unverified"
+                ? "Cannot check this custom path on the daemon. Verify it on the machine where the agent runs."
+                : lookup.state === "unavailable"
+                  ? `Found something there, but not a file ${machine} can run.`
+                  : `Not found ${here}.`;
   return (
     <div className="orrery-connect__row" role="status">
       <Text
