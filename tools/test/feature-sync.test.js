@@ -12,7 +12,7 @@ const { parse } = createRequire(new URL("../../packages/cli/package.json", impor
 
 // gh: logs every call; `pr list` answers $PRS (the JSON gh returns) and every `api` call its JSON
 // ($RUNS for workflow runs, $RULES for branch rules, $FEATURE_REF for the feature ref, $CHECKS for
-// check runs), each through the call's real --jq filter; `issue list` answers $ISSUES.
+// check runs, or the file $CHECKS_FILE), each through the call's real --jq filter; `issue list` answers $ISSUES.
 const FAKE_GH = `#!/usr/bin/env node
 const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
@@ -30,7 +30,8 @@ else if (args[0] === "api" && args[1].includes("/rulesets/")) {
 }
 else if (args[0] === "api" && args[1].includes("/git/ref/heads/")) process.stdout.write(jq(JSON.stringify({ object: { sha: process.env.FEATURE_REF } })));
 else if (args[0] === "api" && args[1].includes("/actions/runs")) process.stdout.write(jq(process.env.RUNS || '{"workflow_runs":[]}'));
-else if (args[0] === "api") process.stdout.write(jq(process.env.CHECKS || '{"check_runs":[]}'));
+else if (args[0] === "api")
+  process.stdout.write(jq(process.env.CHECKS_FILE ? fs.readFileSync(process.env.CHECKS_FILE, "utf8") : process.env.CHECKS || '{"check_runs":[]}'));
 else if (args[0] === "issue" && args[1] === "list") process.stdout.write((process.env.ISSUES || "") + "\\n");
 `;
 
@@ -286,6 +287,18 @@ describe("tools/feature-sync.sh", () => {
     );
   });
 
+  it("reads check runs larger than one command-line argument may be", () => {
+    run();
+    const sync = git(origin, "rev-parse", "refs/heads/feature-sync/sdk");
+    // Over the kernel's 128 KiB per-argument limit, as long check outputs made it (2026-12-15).
+    const big = { output: { text: "x".repeat(300 * 1024) } };
+    const file = join(work, "checks.json");
+    writeFileSync(file, checks(check(REQUIRED, "success", big), check("lint", "success", big)));
+    writeFileSync(log, "");
+    const calls = run({ PRS: prs(sync), AUTO_MERGE: "true", RUNS: ciRun(sync), CHECKS_FILE: file, ...ruled() });
+    expect(calls).toContain(`pr merge 12 --repo o/r --merge --match-head-commit ${sync}`);
+  });
+
   it("reads a same-repository pull request's explicit false through the real filter", () => {
     run();
     const sync = git(origin, "rev-parse", "refs/heads/feature-sync/sdk");
@@ -354,6 +367,21 @@ describe("tools/feature-sync.sh", () => {
     expect(readFileSync(join(work, "summary"), "utf8")).toContain("feature/old shares no history with main; skipped");
     // The other feature branch is still synced.
     expect(calls).toMatch(/pr create --repo o\/r --base feature\/sdk/);
+  });
+
+  it("skips a feature branch that is fully on main, and closes the bot's own sync pull request", () => {
+    // feature/sdk landed: main merged it.
+    git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "feature/sdk");
+    commit(origin, "after.txt", "main moved on\n");
+    const calls = run({ PRS: prs("a".repeat(40)), ISSUES: "41" });
+    expect(calls).not.toContain("pr create");
+    expect(calls).toMatch(/pr close 12 --repo o\/r --delete-branch/);
+    expect(calls).toMatch(/issue close 41 --repo o\/r/);
+    expect(git(origin, "branch", "--list", "feature-sync/*")).toBe("");
+    expect(readFileSync(join(work, "summary"), "utf8")).toContain("feature/sdk is fully on main; nothing to sync");
+    // A sync pull request someone else opened is left alone.
+    writeFileSync(log, "");
+    expect(run({ PRS: prs("a".repeat(40), { bot: false }) })).not.toContain("pr close");
   });
 
   it("leaves a feature branch that already contains main alone, and closes its conflict issue", () => {
