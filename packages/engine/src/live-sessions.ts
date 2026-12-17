@@ -94,6 +94,15 @@ const DELIVERY_RECORD = {
   "next-prompt": "guidance held for the step's next prompt",
 } as const;
 
+/** The record for guidance a step let go of with no prompt to take it (#1888). */
+export const GUIDANCE_DROPPED_RECORD =
+  "guidance held for the step's next prompt was dropped unsent: the step let go of its session";
+/** The record for guidance the step's next prompt took, its turn answered (#1888). */
+export const GUIDANCE_SENT_RECORD = "guidance held for the step's next prompt went with that prompt";
+/** The record for guidance whose prompt was interrupted after it may have reached the agent (#1888). */
+export const GUIDANCE_UNCONFIRMED_RECORD =
+  "guidance held for the step's next prompt was sent, but the turn was interrupted: whether the agent read it is unknown";
+
 /** The controls a session with none of its own takes while the step has a live delivery. */
 const DELIVERY_ONLY_KINDS: readonly LiveSessionControlKind[] = ["steer"];
 
@@ -132,8 +141,9 @@ export class LiveSessions {
       if (this.entries.get(key) === hold) this.entries.delete(key);
       while (hold.running.size) await Promise.allSettled([...hold.running]);
       // A person's words the live delivery still holds for a prompt this step will not send: they
-      // are dropped, never carried into the next step, and the log says so (#1888).
-      if (entry.live && entry.live.takeQueued().length > 0)
+      // are dropped, never carried into the next step, and the log says so, one event for each
+      // with who approved it (`guidance: "dropped"`), so whoever sent them can be told (#1888).
+      for (const dropped of entry.live?.takeQueued() ?? [])
         await entry
           .emit({
             type: "agent.session.controlled",
@@ -141,7 +151,10 @@ export class LiveSessions {
               stepRunId: entry.stepRunId,
               sessionId: entry.session.id,
               control: "steer",
-              record: "guidance held for the step's next prompt was dropped unsent: the step let go of its session",
+              record: GUIDANCE_DROPPED_RECORD,
+              guidance: "dropped",
+              ...(dropped.actor ? { actor: dropped.actor } : {}),
+              ...(dropped.route ? { route: dropped.route } : {}),
             },
           })
           .catch(() => undefined);
@@ -237,11 +250,15 @@ export class LiveSessions {
   ): Promise<LiveControlApplied> {
     const entry = hold.entry;
     let applied: { record: string; delivery?: LiveControlApplied["delivery"] };
+    /** Held by the live delivery for the step's next prompt (#1888): its fate is logged later. */
+    let heldHere = false;
     if (control.kind === "steer" && entry.live) {
       const outcome = await entry.live.deliver({
         kind: "operator",
         principalId: actor?.principalId ?? "unattributed",
         text: control.text,
+        ...(actor ? { actor: publicActor(actor) } : {}),
+        ...(route ? { route } : {}),
       });
       // Refused: nothing was sent and nothing is held, so nothing goes in the run's log.
       if (outcome.outcome === "refused")
@@ -251,6 +268,7 @@ export class LiveSessions {
         };
       const delivery =
         outcome.outcome === "queued-for-checkpoint" ? "next-prompt" : outcome.uncertain ? "unknown" : "steered";
+      heldHere = outcome.outcome === "queued-for-checkpoint" && outcome.heldHere === true;
       applied = { record: DELIVERY_RECORD[delivery], delivery };
     } else {
       // `kindsOf` let only `steer` through for a session with no controls, and it has a live delivery.
@@ -265,6 +283,9 @@ export class LiveSessions {
         sessionId,
         control: control.kind,
         record: record.slice(0, 400),
+        // Words held here for the next prompt: a later event of this actor says whether that prompt
+        // took them (`sent`) or the step dropped them (`dropped`).
+        ...(heldHere ? { guidance: "held" as const } : {}),
         ...(actor ? { actor: publicActor(actor) } : {}),
         ...(route ? { route } : {}),
       },

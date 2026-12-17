@@ -979,7 +979,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * "this daemon cannot list models", never as none offered; a 2.160 client never asks and strips
  * the field. No method or capability is added.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 161 };
+/**
+ * 2.162 (#1888, the coordinator workstream #1875; incubating flag `coordinator`) adds `guidance` to
+ * the `agent.session.controlled` run-log event: `held` on a steer whose words the step's live
+ * delivery keeps for its next prompt (a route with no native steer, such as ACP), then one later
+ * event for the same approver (`actor`, with `via` when a coordinator action sent them): `sent`
+ * when that prompt took them, `dropped` when the step let go of its session first. The coordinator
+ * reads them to tell its agent how a `message_agent` answered `next-prompt` came out. Never the
+ * words. 2.161 is assigned to another change (model discovery, #2260), so a daemon at 2.162 does not
+ * by that alone have it; a client that does not know the field ignores it. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 162 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

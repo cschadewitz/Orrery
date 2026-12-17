@@ -38,13 +38,35 @@
  *   failed, a refusal before the send. A person's guidance held for the next prompt was handed
  *   off, so it keeps its share.
  */
-import { OrreryError, type PeerCaller, type PeerHandedMessage, type PeerLimits } from "@orrery/core";
+import { OrreryError, type PeerCaller, type PeerHandedMessage, type PeerLimits, type RunActor } from "@orrery/core";
 import { personGuidance, type AgentSession, type SteerResult } from "@orrery/agents";
 import { peerCheckpointBlock, promptMayHaveReached, type StepPeerDelivery } from "./checkpoint.js";
 
 /** Who is sending into the running turn. */
 export type LiveSource =
-  { readonly kind: "peer" } | { readonly kind: "operator"; readonly principalId: string; readonly text: string };
+  | { readonly kind: "peer" }
+  | {
+      readonly kind: "operator";
+      readonly principalId: string;
+      readonly text: string;
+      /**
+       * Who approved the words and the route they came by (#1888), kept with them while they wait
+       * here for the step's next prompt, so the run's log can say of each whether it went with that
+       * prompt or was dropped. Never the words.
+       */
+      readonly actor?: RunActor;
+      readonly route?: "operator" | "coordinator";
+    };
+
+/**
+ * A person's guidance held here for the step's next prompt (#1888): the framed text that prompt
+ * sends, and who approved it and how it came, for the run's log.
+ */
+export interface QueuedGuidance {
+  readonly text: string;
+  readonly actor?: RunActor;
+  readonly route?: "operator" | "coordinator";
+}
 
 export type LiveOutcome =
   | {
@@ -54,7 +76,16 @@ export type LiveOutcome =
       /** Set when the session could not say whether the words reached the turn (`unknown`). */
       readonly uncertain?: string;
     }
-  | { readonly outcome: "queued-for-checkpoint"; readonly reason: string; readonly messageIds: readonly string[] }
+  | {
+      readonly outcome: "queued-for-checkpoint";
+      readonly reason: string;
+      readonly messageIds: readonly string[];
+      /**
+       * An operator's words held here (`takeQueued`), not by the session (#1888): the step's next
+       * prompt takes them, or the step's let-go drops them, and either is told in the run's log.
+       */
+      readonly heldHere?: true;
+    }
   | {
       readonly outcome: "refused";
       readonly code: "NOT_SUPPORTED" | "PEER_LIMIT" | "RUN_STATE" | "PEER_UNSUPPORTED";
@@ -110,7 +141,12 @@ export interface LiveDelivery {
   /** Try to reach the running turn now. */
   deliver(source: LiveSource, signal?: AbortSignal): Promise<LiveOutcome>;
   /** Operator guidance queued here for the next prompt (a session with no native steer). Taken once. */
-  takeQueued(): string[];
+  takeQueued(): QueuedGuidance[];
+  /**
+   * Put back guidance a prompt took but never handed to the session (a `prompt.pre` block, a
+   * failure before the send), ahead of anything queued since, so the step's let-go tells it dropped.
+   */
+  requeue(items: readonly QueuedGuidance[]): void;
   /**
    * Steers taken this visit (`steered` and uncertain). A person's guidance held for the next prompt
    * is not a steer, though it holds a share of the same bounds.
@@ -158,7 +194,7 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
   const shares = new Set<BudgetShare>();
   /** Of `shares`, those of a person's guidance held for the next prompt rather than steered. */
   const heldShares = new Set<BudgetShare>();
-  const queued: string[] = [];
+  const queued: QueuedGuidance[] = [];
   /**
    * The peer steer under way, reserved synchronously before its first await, so there is never
    * more than one and `end` waits for it. Only its owner clears it.
@@ -402,9 +438,13 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
     // are one budget for every word a person sends this visit, whichever way it travels).
     const hold = (reason: string, told = reason): LiveOutcome => {
       heldShares.add(share);
-      queued.push(personGuidance(words));
+      queued.push({
+        text: personGuidance(words),
+        ...(source.actor ? { actor: source.actor } : {}),
+        ...(source.route ? { route: source.route } : {}),
+      });
       audit({ ...base, outcome: "queued-for-checkpoint", reason, bytes: 0 });
-      return { outcome: "queued-for-checkpoint", reason: told, messageIds: [] };
+      return { outcome: "queued-for-checkpoint", reason: told, messageIds: [], heldHere: true };
     };
     if (!turn) return hold("no turn is running");
     if (!turn.session.steer) return hold("the agent's route has no native steer");
@@ -470,6 +510,7 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
     },
     deliver: (source, signal) => (source.kind === "peer" ? deliverPeer(signal) : deliverOperator(source, signal)),
     takeQueued: () => queued.splice(0),
+    requeue: (items) => void queued.unshift(...items),
     steers: () => shares.size - heldShares.size,
   };
 }

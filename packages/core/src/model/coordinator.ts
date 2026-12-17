@@ -681,8 +681,36 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
        * as after a restart.
        */
       attempted: z.boolean().optional(),
+      /**
+       * `message_agent` (#1888): the step did not take the words in its running turn; they wait for
+       * its next prompt. Only with `ok`. An `action.delivery` later says how they came out, and the
+       * agent is told at the start of a turn after that.
+       */
+      held: z.literal("next-prompt").optional(),
     }),
   ),
+  /**
+   * How the words of a `message_agent` action that waited for the step's next prompt came out
+   * (#1888), as the daemon read the run's log (`agent.session.controlled` `guidance`): `sent` (that
+   * prompt carrying them was answered), `dropped` (no prompt sent them before the step ended;
+   * nothing carries into another step), or `unconfirmed` (anything ambiguous: an interrupted prompt,
+   * no outcome record, a route that holds them itself, a linked daemon). At most one per action, and
+   * it never changes. It is the outcome, not the telling: `action.notified` records that.
+   */
+  base(
+    "action.delivery",
+    z.object({
+      actionId: RefId,
+      outcome: z.enum(["sent", "dropped", "unconfirmed"]),
+      /** The run-log event it was read from, when there is one. */
+      eventSeq: z.number().int().nonnegative().optional(),
+    }),
+  ),
+  /**
+   * The agent was told a held message's outcome (`action.delivery`, #1888): the prompt of `turnId`
+   * that carried the notice was answered. Until this is written, each turn's prompt tells it again.
+   */
+  base("action.notified", z.object({ actionId: RefId, turnId: RefId })),
   /**
    * A mandate granted (#1894): the daemon carrying out the owner's approval of a `request_mandate`
    * action, after its `action.started` and before its `action.executed`. The scope, count and expiry
@@ -881,6 +909,8 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "action.decided",
           "action.started",
           "action.executed",
+          "action.delivery",
+          "action.notified",
           "mandate.granted",
           "mandate.used",
           "mandate.ended",
@@ -1000,6 +1030,12 @@ export interface CoordinatorAction {
   readonly code?: string;
   /** `false`: the call was refused before dispatch and no effect was attempted (`action.executed`). */
   readonly attempted?: boolean;
+  /** `message_agent` (#1888): its words waited for the step's next prompt (`action.executed`). */
+  readonly held?: "next-prompt";
+  /** How those words came out (`action.delivery`), once the daemon read it. */
+  readonly delivery?: "sent" | "dropped" | "unconfirmed";
+  /** The agent was told `delivery` (`action.notified`): the prompt that carried it was answered. */
+  readonly notified?: true;
 }
 
 /** A mandate as the journal folds it (#1894). */

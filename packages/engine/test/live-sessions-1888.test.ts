@@ -175,7 +175,9 @@ describe("LiveSessions steers through the step's live delivery (#1888)", () => {
     ).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
     // The step's next prompt takes it, once; nothing was sent as a prompt meanwhile.
     expect(fx.prompt).not.toHaveBeenCalled();
-    expect(h.live.takeQueued()).toEqual(["A person sent you this guidance while you work: prefer the small fix"]);
+    expect(h.live.takeQueued().map((g) => g.text)).toEqual([
+      "A person sent you this guidance while you work: prefer the small fix",
+    ]);
     expect(h.live.takeQueued()).toEqual([]);
     await h.letGo();
     // Taken by a prompt: nothing to drop.
@@ -196,6 +198,42 @@ describe("LiveSessions steers through the step's live delivery (#1888)", () => {
     // Let go: the next control finds no session here.
     expect(await h.sessions.view("run_1", "step_1")).toBeUndefined();
     await expect(h.steer("too late")).rejects.toMatchObject({ code: "RUN_STATE" });
+  });
+
+  it("logs each held message's fate with its own approver: held on the steer, dropped at let-go (2.162)", async () => {
+    const fx = sessionOf({});
+    const h = held(fx, { turn: false });
+    const other = { principalId: "casey", via: { coordinator: "thr_1", action: "act_2" } };
+    await h.steer("first");
+    await h.sessions.control("run_1", "step_1", "sess_1", { kind: "steer", text: "second" }, other, "coordinator");
+    await h.letGo();
+    expect(h.events.map((e) => [e.payload.guidance, e.payload.actor, e.payload.route])).toEqual([
+      ["held", ACTOR, "coordinator"],
+      ["held", other, "coordinator"],
+      ["dropped", ACTOR, "coordinator"],
+      ["dropped", other, "coordinator"],
+    ]);
+    expect(JSON.stringify(h.events)).not.toMatch(/first|second/);
+  });
+
+  it("marks nothing held when the route keeps the words itself: Orrery cannot follow them", async () => {
+    const fx = sessionOf({ steer: { outcome: "next-prompt" }, controls: ["steer"] });
+    const h = held(fx);
+    await h.steer("later");
+    await h.letGo();
+    expect(h.events).toHaveLength(1);
+    expect(h.events[0]!.payload.guidance).toBeUndefined();
+  });
+
+  it("drops at let-go what a prompt took and put back unsent (a prompt.pre block)", async () => {
+    const fx = sessionOf({ turn: "turn_1" });
+    const h = held(fx);
+    await h.steer("one");
+    const taken = h.live.takeQueued();
+    expect(taken).toEqual([expect.objectContaining({ actor: ACTOR, route: "coordinator" })]);
+    h.live.requeue(taken);
+    await h.letGo();
+    expect(h.events.map((e) => e.payload.guidance)).toEqual(["held", "dropped"]);
   });
 
   it("refuses over the step's bounds: nothing sent, nothing logged", async () => {
