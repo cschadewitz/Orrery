@@ -196,7 +196,7 @@
   "agents": [
     {
       "id": "claude",
-      "tuple": "Claude ACP adapter 0.109.1 with Claude Code 2.1.330, linux-x64 (CLAUDE_HOOK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
+      "tuple": "Claude ACP adapter 0.109.1 with Claude Code 2.1.330, linux-x64 (CLAUDE_HOOK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-claude-native-hook.json from guard-receipts.yml run 48657325573 at build 0178d3f311753490e0657d58d08da0499f71c101",
       "pin": {
         "agentVersion": "2.1.330",
         "adapterVersion": "0.109.1",
