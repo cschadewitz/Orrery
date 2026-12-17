@@ -52,7 +52,8 @@ import {
   type ThreadAction,
 } from "@orrery/testing/two-daemons";
 
-const FLAG = "coordinator";
+/** Remote use stays incubating (#1908): the coordinator itself is experimental. */
+const FLAG = "coordinator-remote";
 const GATE = `
 id: hold
 name: hold
@@ -133,7 +134,7 @@ describe("coordinator topology matrix between real daemons (#1902)", () => {
     new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
       const child = spawn(process.execPath, [CLI_ENTRY, ...args], {
         cwd: daemon.dir,
-        env: { ...process.env, ORRERY_INCUBATING: FLAG },
+        env: { ...process.env, ORRERY_EXPERIMENTAL: "coordinator", ORRERY_INCUBATING: FLAG },
       });
       let stdout = "";
       let stderr = "";
@@ -175,7 +176,7 @@ describe("coordinator topology matrix between real daemons (#1902)", () => {
     );
     writeFileSync(
       join(bin, "orrery"),
-      `#!/bin/sh\nORRERY_INCUBATING=${FLAG} exec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`,
+      `#!/bin/sh\nORRERY_EXPERIMENTAL=coordinator ORRERY_INCUBATING=${FLAG} exec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`,
       { mode: 0o755 },
     );
     sshd = await loopbackSshd({ forcedCommand: shell });
@@ -184,7 +185,7 @@ describe("coordinator topology matrix between real daemons (#1902)", () => {
     for (const id of ["box-b", "box-c"] as const)
       boxes[id] = await startTestDaemon({
         name: id,
-        env: { ORRERY_INCUBATING: FLAG },
+        env: { ORRERY_EXPERIMENTAL: "coordinator", ORRERY_INCUBATING: FLAG },
         config: JSON.stringify({ version: 1, workflows: [pattern], templates: [] }),
       });
     net = await network(boxes["box-c"].port);

@@ -92,7 +92,12 @@ const rowsUnder = (group: string): string[] => {
 /** The open view's frame, once the chrome's header has its controls too (they arrive an effect later). */
 async function frame(title: string): Promise<HTMLElement> {
   const article = await screen.findByRole("article", { name: title });
-  await waitFor(() => expect(document.querySelector(".orrery-objhead")?.textContent).toContain(title));
+  /* The title can be in the header from an earlier report, before the controls are: wait for both. */
+  await waitFor(() => {
+    const header = document.querySelector(".orrery-objhead");
+    expect(header?.textContent).toContain(title);
+    expect(header?.querySelector(".orrery-views__actions")).not.toBeNull();
+  });
   return article;
 }
 const notice = (): string | null => document.querySelector(".orrery-viewframe__notice")?.textContent ?? null;
@@ -659,8 +664,9 @@ describe("what the daemon offers, and when it is away", () => {
     await waitFor(() => expect(within(list()).getByText("Last known, read")).toBeTruthy());
     expect(rowsUnder("Pinned")).toEqual(["Active work"]);
     expect(await frame("Active work")).toBeTruthy();
+    /* The header's controls follow an effect later than the list. */
+    await waitFor(() => expect(action("Unpin").getAttribute("aria-disabled")).toBe("true"));
     const unpin = action("Unpin");
-    expect(unpin.getAttribute("aria-disabled")).toBe("true");
     expect(unpin.title).toBe("no daemon is answering");
     fireEvent.click(unpin);
     expect(writes()).toEqual([]);
@@ -670,7 +676,8 @@ describe("what the daemon offers, and when it is away", () => {
     act(() => fake.connect({ ...fake.connection, state: "live" }));
     await waitFor(() => expect(within(list()).queryByText("Last known, read")).toBeNull());
     expect(calls("ui.views.list").length).toBe(reads + 1);
-    expect(action("Unpin").getAttribute("aria-disabled")).toBeNull();
+    /* The header's controls follow an effect later than the list. */
+    await waitFor(() => expect(action("Unpin").getAttribute("aria-disabled")).toBeNull());
   });
 
   it("leaves the surface when the daemon stops offering views", async () => {

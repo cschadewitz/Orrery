@@ -164,6 +164,30 @@ describe("the hook note on a permission card", () => {
   it("draws no note on an ask without one", () => {
     render(card(PERMISSION_ASK));
     expect(screen.queryByRole("note", { name: "Hooks" })).toBeNull();
+    expect(screen.queryByRole("note", { name: "Notes from hooks" })).toBeNull();
+  });
+
+  const withNotes = (hookNotes: unknown) => ({ ...PERMISSION_ASK, context: { ...PERMISSION_ASK.context, hookNotes } });
+
+  it("shows a permission.request hook's note as the hook's own words (#2251)", () => {
+    render(card(withNotes({ notes: [{ hookRef: "daemon/explain", hookId: "explain", note: "Prod needs a ticket" }] })));
+    const note = screen.getByRole("note", { name: "Notes from hooks" });
+    expect(note.textContent).toContain("A note from a hook (its own words)");
+    expect(note.textContent).toContain("Prod needs a ticket");
+    expect(within(note).getByTitle("daemon/explain")).toBeTruthy();
+  });
+
+  it("shows no notes it cannot read: an unknown field, an empty or too long note", () => {
+    for (const notes of [
+      [{ hookRef: "daemon/a", hookId: "a", note: "x", reason: CANARY }],
+      [{ hookRef: "daemon/a", hookId: "a", note: "" }],
+      [{ hookRef: "daemon/a", hookId: "a", note: CANARY + "y".repeat(500) }],
+    ]) {
+      cleanup();
+      render(card(withNotes({ notes })));
+      expect(screen.queryByRole("note", { name: "Notes from hooks" })).toBeNull();
+      expect(document.body.innerHTML).not.toContain(CANARY);
+    }
   });
 });
 

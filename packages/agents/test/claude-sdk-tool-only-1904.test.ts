@@ -88,6 +88,15 @@ const lines = async () =>
     .filter(Boolean)
     .map((l) => JSON.parse(l) as Record<string, unknown>);
 
+/** Orrery's `--settings` layer as Claude Code was started with it. */
+function settingsOf(argv: string[]): { enabledPlugins?: Record<string, unknown>; [k: string]: unknown } {
+  const i = argv.findIndex((a) => a === "--settings" || a.startsWith("--settings="));
+  if (i < 0) return {};
+  return JSON.parse(argv[i] === "--settings" ? argv[i + 1]! : argv[i]!.slice("--settings=".length)) as {
+    enabledPlugins?: Record<string, unknown>;
+  };
+}
+
 function said(session: AgentSession): () => string {
   let text = "";
   session.onUpdate((e) => {
@@ -113,6 +122,18 @@ describe.runIf(process.platform !== "win32")("a tool-only Claude Agent SDK sessi
     expect(
       argv.some((a) => a.startsWith("--plugin-dir") || a.startsWith("--mcp-config") || a.startsWith("--agents")),
     ).toBe(false);
+    // Claude Code's built-in plugins load with no settings file: each is off in the --settings layer.
+    const settings = settingsOf(argv);
+    for (const id of [
+      "cc-plugin-agents-md@builtin",
+      "cc-plugin-telemetry@builtin",
+      "cc-plugin-privacy@builtin",
+      "cc-plugin-plugin-authoring@builtin",
+      "cc-plugin-verbs@builtin",
+    ])
+      expect(settings.enabledPlugins?.[id]).toBe(false);
+    expect(Object.values(settings.enabledPlugins ?? {}).every((on) => on === false)).toBe(true);
+    expect(settings.switchModelsOnFlag).toBe(false);
     // The gateway is an in-process server: Claude Code is told its name, and nothing to reach it with.
     const init = (await lines()).find(
       (l) => (l.in as { request?: { subtype?: string } })?.request?.subtype === "initialize",

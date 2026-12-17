@@ -187,6 +187,12 @@
   padding: 0;
 }
 
+/* A permission.request hook's note (#2251): the hook's own words, kept whole and wrapped. */
+.orrery-attn__hook-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* An agent's question (#1133): the form that stands in for the option buttons. */
 .orrery-attn__form {
   display: flex;

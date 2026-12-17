@@ -656,7 +656,7 @@ export async function standInCoordinator(id = "coordinator"): Promise<StandInCoo
   );
   return {
     agent: { id, driver: "claude-agent-sdk", command: claude },
-    env: { ORRERY_INCUBATING: "coordinator", ORRERY_EXPERIMENTAL: "claude-agent-sdk" },
+    env: { ORRERY_INCUBATING: "coordinator-remote", ORRERY_EXPERIMENTAL: "claude-agent-sdk,coordinator" },
     next: (tool, args = {}) =>
       writeFile(script, `mcpcall ${JSON.stringify({ server: COORDINATOR_SERVER, name: tool, arguments: args })}`),
     close: () => rm(root, { recursive: true, force: true }),

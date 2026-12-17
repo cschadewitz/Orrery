@@ -1,6 +1,6 @@
 # ADR 0014 — Coordinator agent: a daemon service that hosts a tool-only session behind an approval gate
 
-**Status:** accepted (incubating behind the `coordinator` flag, #1875)
+**Status:** accepted (experimental behind the `coordinator` flag since #1908, tracked in #1875; remote use incubating behind `coordinator-remote` until #1902)
 
 ## Context
 Orrery has no orchestrator agent. `Orchestrator` (`packages/engine/src/orchestrator.ts`) is the
@@ -219,5 +219,8 @@ The slices that build the runtime are accepted only with tests for these boundar
   gateway, and the in-process transports remove it later.
 − Linked daemons are polled (`RemoteDaemonClient` has no push), so a watch on one lags and costs
   requests.
++ Watches keep their own cursor on the run-log feed. The lifecycle bus that hooks use (`LifecycleBus`,
+  docs/hooks.md, #1932) is the shared seam for observing the same events; its `coordinator.` prefix
+  is reserved for coordinator actions, published there later, and nothing is published on it yet.
 − Approval fatigue is a real risk; cards stay short and specific, and mandates are bounded and
   expire.

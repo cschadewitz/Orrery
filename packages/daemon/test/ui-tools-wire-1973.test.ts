@@ -208,7 +208,7 @@ describe("over the daemon's own transports (#1973)", () => {
   type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string } };
 
   async function setup() {
-    vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "agent-ui");
     const { orchestrator: orc } = emptyFixture();
     const reads = new ReadModel({ orchestrator: orc });
     const credentials = new CredentialStore();

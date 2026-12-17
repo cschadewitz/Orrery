@@ -95,18 +95,19 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
     },
   };
   /**
-   * The committed Claude row without its live claim metadata (its pin, receipts and any scoped
-   * claim), so the synthetic fixtures below do not change when a real claim is recorded.
+   * The committed Claude row without its live claim metadata (its pin, receipts, any scoped
+   * claim and the tuple that names them), so the synthetic fixtures below do not change when a
+   * real claim is recorded.
    */
   const committedClaude = (from = matrix) => {
-    const { scoped: _scoped, ...row } = structuredClone(from.agents.find((a) => a.id === "claude"));
+    const { scoped: _scoped, tuple: _tuple, ...row } = structuredClone(from.agents.find((a) => a.id === "claude"));
     return { ...row, pin: null, receipts: [] };
   };
   /** The committed matrix with every row's live claim metadata removed, for path-structure fixtures. */
   const synthetic = () => ({
     ...matrix,
     agents: matrix.agents.map((a) => {
-      const { scoped: _scoped, ...row } = structuredClone(a);
+      const { scoped: _scoped, tuple: _tuple, ...row } = structuredClone(a);
       return { ...row, pin: null, receipts: [] };
     }),
   });
@@ -643,10 +644,11 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
     const checkScoped = (s, r = scopedReceipt(), verify = attested) =>
       check(claude({ scoped: s }), { "s.json": r }, testPaths, inventoryFor(testPaths), verify, PROMOTABLE_TIERS);
 
-    it("enables only Claude's native hook route at A in the production checker", () => {
-      expect(SCOPED_ENABLED).toEqual(["claude-native-hook:A"]);
+    it("enables only Claude's native hook and Agent SDK routes, at A, in the production checker", () => {
+      expect(SCOPED_ENABLED).toEqual(["claude-native-hook:A", "claude-sdk-hook:A"]);
       const committed = new Map(matrix.paths.map((p) => [p.id, p]));
       expect(scopedEligibilityProblems("claude-native-hook:A", committed)).toEqual([]);
+      expect(scopedEligibilityProblems("claude-sdk-hook:A", committed)).toEqual([]);
       // B stays off while the route lists recovery checks as unverified.
       expect(scopedEligibilityProblems("claude-native-hook:B", committed)).toEqual([
         "claude-native-hook: recovery check unverified: That Claude blocks the call when the hook times out",

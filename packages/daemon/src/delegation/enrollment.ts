@@ -63,7 +63,7 @@ import {
 import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { featureEnabled, OrreryError, type RemoteDaemonSpec } from "@orrery/core";
+import { featureEnabled, featureTurnOn, OrreryError, type RemoteDaemonSpec } from "@orrery/core";
 import { HelloResultSchema, helloOffer, OperatorDiscoverySchema } from "@orrery/protocol";
 import {
   LEGACY_SERVER_COMMAND,
@@ -78,6 +78,7 @@ import { tailnetHostResolver } from "@orrery/protocol/tailnet";
 import {
   DEFAULT_PURPOSE,
   PURPOSES,
+  purposeFlagOff,
   purposeLabelPattern,
   purposeRecordName,
   purposeTokenFileName,
@@ -688,10 +689,8 @@ export async function enrollRemote(options: EnrollOptions): Promise<Enrollment> 
     );
   // Checked here, not only by the caller: no credential for a purpose behind a flag is asked for
   // with the flag off.
-  if (spec.flag !== undefined && !featureEnabled(spec.flag))
-    throw refuse(
-      `Enrolling remote ${id} for ${spec.noun} needs the incubating ${spec.flag} feature (ORRERY_INCUBATING=${spec.flag}).`,
-    );
+  const off = purposeFlagOff(purpose, (flag) => featureEnabled(flag));
+  if (off !== undefined) throw refuse(`Enrolling remote ${id} for ${spec.noun} needs ${featureTurnOn(off)}.`);
   // A purpose that takes no saved credential holds only what the remote issued for it.
   if (!spec.takesSaved && !options.issue)
     throw refuse(
@@ -1540,7 +1539,7 @@ function issueRefusal(purpose: EnrollmentPurpose, cli: string, code: number, ser
   if (purpose === DEFAULT_PURPOSE)
     return `\`${cli} auth issue\` exited ${code} (is Orrery installed there, and serverConfig right?)`;
   if (purpose === "coordinator")
-    return `\`${cli} auth issue --preset coordinator\` exited ${code} (is a release with the coordinator preset installed there, with the incubating coordinator feature on for its ssh commands, and serverConfig right?)`;
+    return `\`${cli} auth issue --preset coordinator\` exited ${code} (is a release with the coordinator preset installed there, with the incubating coordinator-remote flag on for its ssh commands, and serverConfig right?)`;
   const said = (pattern: RegExp) => serverLines.some((line) => pattern.test(line));
   const ran = `\`${cli} auth issue --preset ${spec.preset}\` exited ${code} there`;
   if (said(/--preset must be one of/))

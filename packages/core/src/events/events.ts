@@ -444,6 +444,16 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
        * coordinator on its approver's authority). `actor` is then the approver. Never the words.
        */
       route: z.enum(["operator", "coordinator"]).optional(),
+      /**
+       * A person's words the step's live delivery held for its next prompt (#1888, protocol 2.162;
+       * incubating flag `coordinator`): `held` on the steer that queued them, then at most one later
+       * event for the same `actor` saying how they came out: `sent` (the prompt that carried them
+       * was answered), `unconfirmed` (that prompt was interrupted after it may have reached the
+       * agent), or `dropped` (no prompt sent them before the step let go of its session; nothing
+       * carries into another step). Absent on every other control, and on a steer the route took
+       * or held itself.
+       */
+      guidance: z.enum(["held", "sent", "unconfirmed", "dropped"]).optional(),
     }),
   ),
   /**

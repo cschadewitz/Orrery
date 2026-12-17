@@ -43,7 +43,10 @@ import { emptyFixture } from "./fixture.js";
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string; message?: string } };
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "coordinator-remote");
+});
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -490,6 +493,7 @@ describe("coordinator.relay.credential (#1903, part 2)", () => {
   });
 
   it("is not answered with the flag off, nor where the daemon does not write", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     const b = await bundled();
     const answer = await b.rpc(b.owner, COORDINATOR_RELAY_CREDENTIAL_METHOD, { coordinator: WORKSPACE });

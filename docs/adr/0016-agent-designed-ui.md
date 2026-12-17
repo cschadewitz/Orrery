@@ -1,7 +1,7 @@
 # ADR 0016 — Agent-designed UI: a view is a declarative spec over two closed catalogs
 
-**Status:** accepted (incubating behind the `agent-ui` flag, #1963; lands through the held branch
-`feature/agent-ui`)
+**Status:** accepted (landed on main from the held branch `feature/agent-ui` in #2246 behind the
+incubating `agent-ui` flag, #1963; experimental since #1978)
 
 Number 0014 is the coordinator agent's record (#1877); 0013 and 0015 are taken by records on open
 branches that are not on `main` yet. This one takes 0016 so none collide.

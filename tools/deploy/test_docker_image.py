@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import platform as host
+import re
 import shutil
 import subprocess
 import sys
@@ -638,6 +639,27 @@ class DebianPackages(unittest.TestCase):
         order = [dockerfile.index(text) for text in ("could not point", "apt-get -o Acquire::Check-Valid-Until=false",
                                                      "install -y", "diff -u /tmp/packages.locked")]
         self.assertEqual(order, sorted(order))
+
+    def test_a_security_overlay_stops_once_the_base_has_its_fix(self):
+        # #2270: passwd and login.defs come from one pinned debian-security snapshot until a base
+        # digest carries the fix. The base's own version is checked first, the overlay's source is
+        # gone before the lock check, and the lock holds exactly the overlay's version.
+        dockerfile = (REPO / "docker" / "server" / "Dockerfile").read_text()
+        if "security-overlay.sources" not in dockerfile:
+            return
+        version = re.search(r"overlay_version=(\S+);", dockerfile).group(1)
+        self.assertRegex(dockerfile, r"overlay_snapshot=[0-9]{8}T[0-9]{6}Z;")
+        order = [dockerfile.index(text) for text in (
+            "install -y --no-install-recommends \\\n      bubblewrap",
+            'dpkg --compare-versions "$base_version" ge "$overlay_version"',
+            "> /etc/apt/sources.list.d/security-overlay.sources",
+            '"passwd=$overlay_version" "login.defs=$overlay_version"',
+            "rm /etc/apt/sources.list.d/security-overlay.sources",
+            "diff -u /tmp/packages.locked")]
+        self.assertEqual(order, sorted(order))
+        lock = (REPO / "docker" / "server" / "debian-packages.lock").read_text().splitlines()
+        for package in ("passwd", "login.defs"):
+            self.assertIn(f"{package} {version}", lock)
 
 
 # A stand-in `docker` for build-image.sh: it logs every call, "builds" by writing the iid and

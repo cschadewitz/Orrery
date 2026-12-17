@@ -19,7 +19,8 @@
  *   at the moment of use and reaches git as an `http.extraHeader` in `GIT_CONFIG_*` variables of
  *   that one process, never in argv or a URL. The process gets a fixed, small environment: no
  *   system or global config, no credential helper, no hooks, no fsmonitor, no prompts, no
- *   redirects.
+ *   redirects. With no token, only a `file:` remote is pushed to: a push to any other is held
+ *   (`publisher-secret-unavailable`) before anything is sent, and an open one is only read.
  * - **Own scratch repository.** Git runs in a new bare repository that borrows the source's
  *   objects through `objects/info/alternates`, so no command runs under the source repository's
  *   config (its hooks, helpers or `insteadOf` rewrites), and two publishes share no state.
@@ -117,8 +118,10 @@ export interface GitPushTarget {
    */
   authority: (intent: FeedbackPushIntent) => Promise<FeedbackPushAuthority | undefined>;
   /**
-   * Reads the publisher token at the moment of use; `undefined` for a remote that needs none.
-   * A resolver that throws stops the publish before anything is recorded.
+   * Reads the publisher token at the moment of use; `undefined` for a `file:` remote, which needs
+   * none. With none, a push to any other remote is held (`publisher-secret-unavailable`), nothing
+   * sent, and an open one is only read. A resolver that throws stops the publish before anything
+   * is recorded.
    */
   credential?: () => Promise<string | undefined>;
 }
@@ -259,6 +262,11 @@ export function publisherGitEnv(token?: string, remoteUrl?: string): Record<stri
   return env;
 }
 
+/** Whether a push to `remoteUrl` would go out with no credential: only a `file:` remote needs none. */
+function uncredentialed(token: string | undefined, remoteUrl: string): boolean {
+  return token === undefined && !remoteUrl.startsWith("file:");
+}
+
 /** Refuses a remote that could carry credentials or reach git by another transport. */
 function checkRemoteUrl(url: string): string {
   let parsed: URL;
@@ -346,6 +354,8 @@ export class GitPublisher {
     // Nothing was sent: a refusal before the intent is a held effect, visible as such.
     if (access.level !== "write") return this.hold(intent, access.reason);
     const token = await target.credential?.();
+    // A push to a network remote with no credential is never sent (`orrery serve` hands git none).
+    if (uncredentialed(token, access.remoteUrl)) return this.hold(intent, "publisher-secret-unavailable");
     return this.inScratch(target, async (repo) => {
       const env = publisherGitEnv(token, access.remoteUrl);
       const fits = await this.fastForward(repo, env, intent);
@@ -401,8 +411,12 @@ export class GitPublisher {
     const access = await this.access(stored, target);
     if (access.level === "none") return this.open(stored, access.reason);
     const token = await target.credential?.();
+    // Read with no credential, never pushed again without one.
+    const resendRefusal =
+      options.resendRefusal ??
+      (uncredentialed(token, access.remoteUrl) ? ("publisher-secret-unavailable" as const) : undefined);
     return this.inScratch(target, (repo) =>
-      this.reconcileIn(repo, publisherGitEnv(token, access.remoteUrl), stored, target, access, options.resendRefusal),
+      this.reconcileIn(repo, publisherGitEnv(token, access.remoteUrl), stored, target, access, resendRefusal),
     );
   }
 

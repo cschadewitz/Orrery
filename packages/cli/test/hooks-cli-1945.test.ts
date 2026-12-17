@@ -30,6 +30,8 @@ import { hooksCommand, type HooksDeps } from "../src/commands/hooks.js";
 import type { DaemonHello, DaemonTransport } from "../src/commands/hooks-client.js";
 
 const posixOnly = it.skipIf(process.platform === "win32");
+// An absolute interpreter that exists on this host: `validate` checks its real path (#2251: Windows lane).
+const INTERPRETER = process.platform === "win32" ? process.execPath : "/bin/sh";
 const URL_ = "http://127.0.0.1:6722";
 const CANARY = "stdout-canary-7f3a";
 const D = (c: string) => `sha256:${c.repeat(64)}`;
@@ -61,7 +63,7 @@ templates: []
 workspace: { provider: local, root: ${JSON.stringify(join(dir, "workspace"))} }
 hooks:
   list:
-    - { id: notify, event: run.finished, command: { program: "\${ORRERY_HOOKS_DIR}/notify.sh", interpreter: /bin/sh } }
+    - { id: notify, event: run.finished, command: { program: "\${ORRERY_HOOKS_DIR}/notify.sh", interpreter: ${JSON.stringify(INTERPRETER)} } }
     - { id: off, event: run.started, enabled: false, command: { program: "\${ORRERY_HOOKS_DIR}/notify.sh" } }
 `,
   );

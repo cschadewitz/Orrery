@@ -2,6 +2,9 @@
  * `orrery triggers status` (#1852): where each enrolled repository stands, read from the running
  * daemon over `triggers.list` and `triggers.get`, against an in-memory trigger source.
  */
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReadModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../../daemon/src/auth/index.js";
@@ -14,7 +17,8 @@ import {
   workspaceRecords,
   type FakeTriggerRecords,
 } from "../../daemon/test/triggers-fixture.js";
-import { triggersCommand } from "../src/commands/triggers.js";
+import { DEFAULT_TRIGGERS_DEPS, triggersCommand } from "../src/commands/triggers.js";
+import type { FeedbackSealedVerifyHost } from "../src/feedback-sealed-verify.js";
 import { ago } from "../src/commands/triggers-status.js";
 import type { CommandContext } from "../src/commands/index.js";
 
@@ -132,6 +136,94 @@ describe("orrery triggers status", () => {
   it("refuses with the flag off", async () => {
     vi.stubEnv("ORRERY_INCUBATING", "");
     await expect(triggersCommand(context(["status"]).ctx)).rejects.toThrow(/incubating/);
+  });
+
+  describe("sealed verify on this host (feedbackTriggers.verifyIsolation)", () => {
+    /** A workspace whose configuration file is `yaml`, and what is in its directory. */
+    async function workspace(yaml?: string) {
+      const dir = await mkdtemp(join(tmpdir(), "orrery-status-sealed-"));
+      closers.push(() => rm(dir, { recursive: true, force: true }));
+      if (yaml !== undefined) await writeFile(join(dir, "orrery.config.yaml"), yaml);
+      return { dir, entries: () => readdir(dir) };
+    }
+    const host = (offer: FeedbackSealedVerifyHost["offer"]): FeedbackSealedVerifyHost => ({
+      platform: "linux",
+      bubblewrap: () => "/usr/bin/bwrap",
+      toolchainProblem: async () => undefined,
+      offer,
+    });
+    const offered = host(async (toolchain) => ({
+      bubblewrap: "/usr/bin/bwrap",
+      version: "bubblewrap 0.9.0",
+      hostRoots: toolchain.map((path) => ({ path })),
+      covered: [],
+    }));
+    const SET =
+      "# sealed verify for feedback triggers\nfeedbackTriggers:\n  verifyIsolation:\n    toolchain: [/opt/node] # the runtime\n";
+    async function status(cwd: string, sealedVerifyHost: FeedbackSealedVerifyHost, json = false, args: string[] = []) {
+      const { ctx, out } = context(["status", ...args], json ? { json: true } : {});
+      ctx.cwd = cwd;
+      expect(await triggersCommand(ctx, { ...DEFAULT_TRIGGERS_DEPS, sealedVerifyHost })).toBe(0);
+      return out.join("\n");
+    }
+
+    it("absent: says so, and asks the host nothing", async () => {
+      await daemon();
+      const { dir } = await workspace("agents: []\n");
+      const never = host(() => expect.unreachable());
+      expect(await status(dir, never)).toContain(
+        "sealed verify: not set (feedbackTriggers.verifyIsolation): verify evidence is provisional and every push is held (verify-provisional)",
+      );
+      expect(JSON.parse(await status(dir, never, true))).toMatchObject({ sealedVerify: { state: "absent" } });
+      // No configuration file at all reads the same.
+      const empty = await workspace();
+      expect(JSON.parse(await status(empty.dir, never, true)).sealedVerify).toEqual({ state: "absent" });
+    });
+
+    it("set but unavailable: says why, and that every push stays held", async () => {
+      await daemon();
+      const { dir } = await workspace(SET);
+      const refused = host(async () => undefined);
+      const text = await status(dir, refused);
+      expect(text).toMatch(/sealed verify: set, unavailable on this host: bubblewrap's probe did not show/);
+      expect(text).toContain("toolchain:     /opt/node (named, not digested)");
+      expect(text).toContain("verify evidence stays provisional and every push is held (verify-provisional)");
+      expect(JSON.parse(await status(dir, refused, true)).sealedVerify).toEqual({
+        state: "unavailable",
+        toolchain: ["/opt/node"],
+        reason: expect.stringMatching(/probe/),
+      });
+    });
+
+    it("available: bubblewrap's version and the toolchain, claiming no publication", async () => {
+      await daemon();
+      const { dir, entries } = await workspace(SET);
+      const before = await entries();
+      const text = await status(dir, offered);
+      expect(text).toContain("sealed verify: available on this host: bubblewrap 0.9.0 (/usr/bin/bwrap)");
+      expect(text).toContain("toolchain:     /opt/node (named, not digested)");
+      expect(text).toMatch(/approves no publication; incubating, not a certified guard/);
+      expect(JSON.parse(await status(dir, offered, true, ["fb_widgets"]))).toMatchObject({
+        trigger: { bindingId: "fb_widgets" },
+        sealedVerify: {
+          state: "available",
+          toolchain: ["/opt/node"],
+          bubblewrap: "/usr/bin/bwrap",
+          version: "bubblewrap 0.9.0",
+        },
+      });
+      // A reader: nothing written beside the configuration, which is as it was.
+      expect(await entries()).toEqual(before);
+      expect(await readFile(join(dir, "orrery.config.yaml"), "utf8")).toBe(SET);
+    });
+
+    it("says it is not known when the configuration cannot be read, and still reports the daemon", async () => {
+      await daemon();
+      const { dir } = await workspace("feedbackTriggers:\n  verifyIsolation:\n    toolchain: [/etc]\n");
+      const text = await status(dir, offered);
+      expect(text).toContain("fb_widgets  acme/widgets (#7001)");
+      expect(text).toMatch(/sealed verify: not known: .*orrery\.config\.yaml/);
+    });
   });
 
   it("formats ages", () => {
