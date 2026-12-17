@@ -1,5 +1,5 @@
 /**
- * MemoryService (#1395, incubating flag `project-memory`; ADR 0012): the only writer of project
+ * MemoryService (#1395, experimental flag `project-memory`; ADR 0012): the only writer of project
  * memory, as `PlanService` is of the plan, and the one place that decides whose run this is.
  *
  * **Who a run works for.** The person comes from the verified `actor` (principal and the

@@ -384,11 +384,11 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")(
   () => {
     let root: string;
     beforeAll(async () => {
-      process.env["ORRERY_INCUBATING"] = "project-memory";
+      process.env["ORRERY_EXPERIMENTAL"] = "project-memory";
       root = realpathSync(await mkdtemp(join(tmpdir(), "orrery-consolidation-1402-")));
     });
     afterAll(async () => {
-      delete process.env["ORRERY_INCUBATING"];
+      delete process.env["ORRERY_EXPERIMENTAL"];
       await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     });
 

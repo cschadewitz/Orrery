@@ -58,8 +58,7 @@ const owner = { principalId: OWNER, credentialId: "cred-owner" };
 const dirs: string[] = [];
 const services: MemoryService[] = [];
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "project-memory");
-  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory,hooks");
 });
 afterEach(async () => {
   for (const service of services.splice(0)) service.close();
@@ -455,7 +454,7 @@ describe("memory.admitting (#1941)", () => {
   });
 
   it("without a gate (the flag off), admission and the digest are as before", async () => {
-    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
     const { f, state } = await consolidated();
     expect(memoryEntries(await f.stores.memory!.state(WORKSPACE))).toMatchObject([{ status: "active" }]);
     const digest = await f.memory.digest(owner);

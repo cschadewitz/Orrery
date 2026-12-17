@@ -61,7 +61,7 @@ export const PERMISSIONS = [
   "secrets.use",
   /** The principal's runs may be given the catalog MCP servers its `capabilities` grant names (#337). */
   "capabilities.use",
-  /** Project memory reads (#1395, incubating flag `project-memory`); never in the bounded client preset. */
+  /** Project memory reads (#1395, experimental flag `project-memory`); never in the bounded client preset. */
   "memory.read",
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",

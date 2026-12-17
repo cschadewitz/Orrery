@@ -549,7 +549,7 @@ export interface OrreryBridge {
     controlSession?: (params: RunsControlSessionParams) => Promise<BridgeResult<RunsControlSessionResult>>;
   };
   /**
-   * Project memory's review (#1403, incubating flag `project-memory`): present in an app that
+   * Project memory's review (#1403, experimental flag `project-memory`): present in an app that
    * knows the methods, and offered only while `hello.methods` lists each.
    */
   memory?: {

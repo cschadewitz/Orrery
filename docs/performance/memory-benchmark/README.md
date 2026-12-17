@@ -12,7 +12,7 @@ two-request smoke task, the [gate](GATE.md) with the code that computes its verd
 the [twelve tasks](TASKS.md) (#1389), the two baselines (#1390): the `no-memory` and
 `agent-memory` arms, with Claude Code and Codex as agents and
 [what each remembers on its own](AGENT-MEMORY.md), and Orrery's own arms (#1400):
-`orrery-memory` and `both`. The Orrery arms turn on the incubating `project-memory` flag for
+`orrery-memory` and `both`. The Orrery arms turn on the experimental `project-memory` flag (through `ORRERY_EXPERIMENTAL`) for
 the run's daemon only; nothing else needs it, and the person running the benchmark sets no
 flag. The scheduled job runs the arms that `plan.js` names: all four, the two baselines and
 Orrery's two, which are the gate's candidates. The job's summary puts the four side by side and

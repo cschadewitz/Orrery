@@ -29,8 +29,7 @@ const CANARY = "held-durable-canary-1941";
 const dirs: string[] = [];
 const services: MemoryService[] = [];
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "project-memory");
-  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory,hooks");
 });
 afterEach(async () => {
   for (const service of services.splice(0)) service.close();

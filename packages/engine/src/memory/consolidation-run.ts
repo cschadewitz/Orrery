@@ -1,5 +1,5 @@
 /**
- * Consolidation, run (#1402, incubating flag `project-memory`; ADR 0012): the workflow that turns
+ * Consolidation, run (#1402, experimental flag `project-memory`; ADR 0012): the workflow that turns
  * an ended request's record into proposed notes, and what starts it.
  *
  * - `MemoryConsolidator` starts the configured workflow (the shipped `memory-consolidate`) when a

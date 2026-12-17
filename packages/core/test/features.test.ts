@@ -186,9 +186,7 @@ describe("experimental opt-ins in the configuration", () => {
       "claude-agent-sdk": true,
     });
     expect(parseOrreryConfig({}).experimental).toBeUndefined();
-    expect(() => parseOrreryConfig({ experimental: { "project-memory": true } })).toThrow(
-      /incubating, not experimental/,
-    );
+    expect(() => parseOrreryConfig({ experimental: { hooks: true } })).toThrow(/incubating, not experimental/);
     expect(() => parseOrreryConfig({ experimental: { "claude-sdk": true } })).toThrow(/not an experimental feature/);
     expect(() => parseOrreryConfig({ experimental: { "claude-agent-sdk": "yes" } })).toThrow();
   });
@@ -212,8 +210,8 @@ describe("tailnet hosts (#1225) and the opt-ins a process starts with", () => {
     expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(true);
     expect(featureEnabled("codex-app-server", { env: {} })).toBe(false);
     expect(featureEnabled("tailnet-hosts", { env: {}, optIns: {} })).toBe(false);
-    setProcessOptIns({ "project-memory": true });
-    expect(featureEnabled("project-memory", { env: {} })).toBe(false);
+    setProcessOptIns({ hooks: true });
+    expect(featureEnabled("hooks", { env: {} })).toBe(false);
     expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(false);
   });
 });
