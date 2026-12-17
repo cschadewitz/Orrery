@@ -166,9 +166,11 @@ async function switchAndRestart(button: string, want: (epoch: string) => boolean
     let timer: ReturnType<typeof setTimeout> | undefined;
     const outcome = await Promise.race([
       exited.then(() => "exited" as const),
+      // The wait also ends when the window closes because the switch worked and the app is
+      // exiting; that is not a timeout, so it falls back to the exit (or the budget below).
       refusal.waitFor({ state: "visible", timeout: left() }).then(
         () => "refused" as const,
-        () => "timeout" as const,
+        () => exited.then(() => "exited" as const),
       ),
       new Promise<"timeout">((resolve) => (timer = setTimeout(() => resolve("timeout"), left()))),
     ]);

@@ -350,7 +350,12 @@ row holds one only after an attested installed receipt is recorded. The receipt 
 build. The release need not be that commit: the release gate (`--release`, `releaseProblems`)
 accepts a descendant of it whose certified inputs are unchanged. Permitted changes are docs,
 receipts, a `package.json` version, and in the matrix the row's `tier`, `pin`, `receipts` and
-`scoped` (the claim can only be written after the build it pins). Route requirements,
+`scoped` (the claim can only be written after the build it pins). In a row's `tuple` and
+`unverified` lines, only the pin words that `record-receipts.js` substitutes may change: the
+pinned versions, the build, the `guard-receipts.yml` run and the clause that names the receipt.
+A change to the host, route or coverage wording still counts. The checker
+(`pinWordingProblems`) also refuses a pinned row whose words name another build, miss a pinned
+version, or name a run other than the one in its receipts' verified signing certificates. Route requirements,
 eligibility (`knownFailOpen`, `recoveryUnverified`), cases and covered source must be unchanged. Nothing renders it as a badge until that is reviewed.
 
 The Claude installed run (`enforcement-installed-claude-1026.test.js`) records that evidence:
