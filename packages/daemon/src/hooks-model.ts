@@ -1,5 +1,5 @@
 /**
- * Hooks over the daemon (#1938, protocol 2.130; incubating flag `hooks`, docs/hooks.md): the reads
+ * Hooks over the daemon (#1938, protocol 2.130; experimental flag `hooks`, docs/hooks.md): the reads
  * `hooks.list` and `hooks.get`, and the change seam behind `hooks.changed`.
  *
  * A view is built afresh on each read from three things the daemon already holds: the active
@@ -104,11 +104,19 @@ export interface HooksTestSource extends Pick<
   readonly roots?: HookTestOptions["roots"] | undefined;
   /**
    * The lifecycle event at `seq` (`index`) of `runId`'s log and its run context, or `undefined`.
-   * Absent: a recorded event is refused `event-unavailable` (what `orrery serve` does for now).
+   * Absent: a recorded event is refused `event-unavailable`. With `roots`, that test's launch check
+   * uses them instead of `roots` above: a recorded run's own refusal roots (its admitted
+   * generation's with the daemon's), as its delivery would check.
    */
-  readonly recorded?: ((runId: string, seq: number, index: number) => Promise<HookTestEvent | undefined>) | undefined;
+  readonly recorded?:
+    ((runId: string, seq: number, index: number) => Promise<HookTestRecordedEvent | undefined>) | undefined;
   /** Stops a test run (the daemon stopping). */
   readonly signal?: AbortSignal | undefined;
+}
+
+/** A recorded event to test against, and the writable roots its own delivery would check. */
+export interface HookTestRecordedEvent extends HookTestEvent {
+  readonly roots?: HookTestOptions["roots"] | undefined;
 }
 
 /** Who acts, and where the audit line goes. */
@@ -424,7 +432,7 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
       const { store, test } = acting();
       if (!test) throw new OrreryError("NOT_SUPPORTED", "this daemon cannot run hook tests");
       const { hook, config } = declared(params.hookRef);
-      let input: HookTestEvent | undefined;
+      let input: HookTestRecordedEvent | undefined;
       if (params.fixture) {
         const { event, run, step } = params.fixture;
         // The fixture's text is the caller's own: nothing of a run's is in it to redact.
@@ -449,7 +457,8 @@ export function hooksModel(options: HooksModelOptions): HooksModel {
       const result = await testHook(hook, input, {
         trust: store,
         variables: context.variables,
-        roots: test.roots,
+        // A recorded event's own roots when it has them; a fixture's are the daemon's.
+        roots: input.roots ?? test.roots,
         daemon: test.daemon,
         workspaceRoot: test.workspaceRoot ?? workspace.root ?? options.configDir,
         slots: test.slots,

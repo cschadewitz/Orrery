@@ -1,5 +1,5 @@
 /**
- * Hooks (#1936, incubating flag `hooks`; docs/hooks.md): the envelope builder. It turns one
+ * Hooks (#1936, experimental flag `hooks`; docs/hooks.md): the envelope builder. It turns one
  * lifecycle event (#1932) and the context it happened in into the exact bytes one hook receives:
  * version 1 of `HookEnvelope`, redacted of the run's secrets, bounded, as canonical JSON.
  *

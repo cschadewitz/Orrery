@@ -1,5 +1,5 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): the scopes a hook is declared in and the
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): the scopes a hook is declared in and the
  * list each scope holds. A daemon hook (`hooks.list` in `orrery.config.yaml`) may name any event.
  * A workflow's hooks (`hooks:` at the top of a workflow file) see only that workflow's runs, so
  * they may name only events that happen inside a run; a node's hooks (`hooks:` on a node) see

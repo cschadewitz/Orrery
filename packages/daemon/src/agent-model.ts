@@ -25,16 +25,19 @@ import { statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import type { AgentRegistry, AgentHealth } from "@orrery/agents";
 import {
+  configOptionValues,
   describeError,
   featureEnabled,
   resolveCapabilities,
   secretRefs,
   type Clock,
   type OrreryConfig,
+  type SessionConfigOption,
 } from "@orrery/core";
 import type { Orchestrator } from "@orrery/engine";
 import { agentKindOf } from "@orrery/protocol";
 import type {
+  AgentModelView,
   AgentsListResult,
   AgentsPingParams,
   AgentsPingResult,
@@ -223,11 +226,14 @@ export class AgentModel {
         clock: this.clock,
       });
       const health = handshake.ok();
+      // Read before the close, and only when asked (#2260): the options are the session's.
+      const models = params.includeModels === true ? offeredModels(session.configOptions) : undefined;
       await session.close().catch(() => undefined);
       return {
         agent: agentView(health, registry),
         ok: true,
         ...(health.roundTripMs === undefined ? {} : { roundTripMs: health.roundTripMs }),
+        ...(models === undefined ? {} : { models }),
         asOf: this.clock.isoNow(),
       };
     } catch (e) {
@@ -236,6 +242,27 @@ export class AgentModel {
       return { agent: agentView(health, registry), ok: false, error: { code, message }, asOf: this.clock.isoNow() };
     }
   }
+}
+
+/**
+ * The models a session offers (#2260): its `category: "model"` select, groups flattened, as new
+ * `{ id, name }` objects in the agent's order. Nothing else an option carries (its current value,
+ * descriptions, any other option) leaves the daemon. Empty when there is no such select. It
+ * never throws: what an agent advertised must not turn a completed handshake into a failed one,
+ * so an entry without a usable id is left out and a repeated id is sent once.
+ */
+function offeredModels(options: readonly SessionConfigOption[] | undefined): AgentModelView[] {
+  const option = (options ?? []).find((o) => o?.type === "select" && o.category === "model");
+  if (!option) return [];
+  const seen = new Set<string>();
+  const models: AgentModelView[] = [];
+  for (const choice of configOptionValues(option)) {
+    const id = choice?.value;
+    if (typeof id !== "string" || id === "" || seen.has(id)) continue;
+    seen.add(id);
+    models.push({ id, name: typeof choice.name === "string" && choice.name !== "" ? choice.name : id });
+  }
+  return models;
 }
 
 /**

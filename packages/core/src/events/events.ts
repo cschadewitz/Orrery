@@ -333,7 +333,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       model: z.string().optional(),
       /**
        * What Orrery did about the agent's own memory (#1399): present only for a session opened
-       * with project memory on (incubating flag `project-memory`).
+       * with project memory on (experimental flag `project-memory`).
        */
       ownMemory: AgentOwnMemoryRecordSchema.optional(),
       /**
@@ -444,6 +444,16 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
        * coordinator on its approver's authority). `actor` is then the approver. Never the words.
        */
       route: z.enum(["operator", "coordinator"]).optional(),
+      /**
+       * A person's words the step's live delivery held for its next prompt (#1888, protocol 2.162;
+       * incubating flag `coordinator`): `held` on the steer that queued them, then at most one later
+       * event for the same `actor` saying how they came out: `sent` (the prompt that carried them
+       * was answered), `unconfirmed` (that prompt was interrupted after it may have reached the
+       * agent), or `dropped` (no prompt sent them before the step let go of its session; nothing
+       * carries into another step). Absent on every other control, and on a steer the route took
+       * or held itself.
+       */
+      guidance: z.enum(["held", "sent", "unconfirmed", "dropped"]).optional(),
     }),
   ),
   /**
@@ -519,7 +529,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
             .optional(),
           /**
            * The hooks that made this decision stricter, and what each said (#1938, protocol 2.131;
-           * incubating flag `hooks`). Ids and the decision only, never a reason a hook wrote.
+           * experimental flag `hooks`). Ids and the decision only, never a reason a hook wrote.
            */
           hooks: z.array(HookStricterEntrySchema).min(1).max(HOOK_RAN_HOOKS_PER_GATE).optional(),
         })
@@ -608,7 +618,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
   ),
 
   /**
-   * One hook ran, or was skipped, for an event in this run (#1938, protocol 2.131; incubating flag
+   * One hook ran, or was skipped, for an event in this run (#1938, protocol 2.131; experimental flag
    * `hooks`). Fixed codes and ids only (`hook-ran.ts`); withheld from a client reading events in
    * 2.130 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
    */

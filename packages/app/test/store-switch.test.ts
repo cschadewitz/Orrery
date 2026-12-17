@@ -25,6 +25,7 @@ function rig(
     guards?: Partial<UpdateGuards>;
     settle?: (token: string) => Promise<{ path: string; claimHash: string }>;
     request?: (workspace: string, after: string, to: "sqlite" | "files") => void;
+    log?: (message: string) => void;
   } = {},
 ) {
   const calls: string[] = [];
@@ -57,6 +58,7 @@ function rig(
     changed: (state) => states.push(state),
     enabled: options.enabled ?? true,
     platform: options.platform ?? "linux",
+    ...(options.log ? { log: options.log } : {}),
   });
   restart.refresh();
   return { restart, calls, guards, relaunch, states, setStore: (next: StoreStatus | undefined) => (store = next) };
@@ -147,6 +149,30 @@ describe("StoreSwitchRestart", () => {
     await r.restart.restart();
     expect(token).not.toBe("");
     expect(r.calls).toEqual(["prepareDrafts", "releaseDrafts"]);
+  });
+
+  it("keeps the refusal's reason in the state, the message and the log (#2156)", async () => {
+    const log = vi.fn();
+    const r = rig({
+      log,
+      guards: {
+        prepareDaemon: vi.fn(async (t: string) => {
+          throw new UpdatePreflightRefusal(t, "Workspace is busy: a workspace is being opened");
+        }),
+      },
+    });
+    const state = await r.restart.restart();
+    expect(state).toMatchObject({
+      phase: "error",
+      reason: "Workspace is busy: a workspace is being opened",
+      message: expect.stringContaining("(Workspace is busy: a workspace is being opened)"),
+    });
+    expect(log).toHaveBeenCalledWith(
+      "the switch to SQLite did not start: Workspace is busy: a workspace is being opened",
+    );
+    // Still offered, with the reason kept until the next attempt.
+    r.restart.refresh();
+    expect(r.restart.state).toMatchObject({ phase: "ready", reason: "Workspace is busy: a workspace is being opened" });
   });
 
   it("after the stop, never restarts or records anything when the stop, settlement or request fails", async () => {

@@ -70,6 +70,16 @@ Where a profile takes a secret (an API key), the app writes a [secret reference]
 with the id you give, never a key. Test connection cannot deliver secrets (#336), so an agent
 that uses one is saved but reported as not tested; its first run is its test.
 
+## Choose models for a connected agent
+
+On the agent's card, open **Models** and select **Refresh models**. This starts a session
+without sending a prompt. Check the models to offer in Guided Launch, or enter a model ID
+and select **Add model**. Choose a default or leave **Agent chooses** selected.
+
+**Save models** validates and applies the changes through Settings. Restart the daemon if
+Settings asks you to. Refreshing alone never saves changes. If the agent returns no models
+or the refresh fails, your choices and manual entries stay in the panel.
+
 ## Claude Code
 
 The ACP adapter, `@agentclientprotocol/claude-agent-acp`. Its sign-in is Claude Code's own

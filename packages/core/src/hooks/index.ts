@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): the contract later work builds on. Pure
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): the contract later work builds on. Pure
  * schemas, the event catalogue and the strictest-decision fold (#1931); the configuration
  * section, scopes, references and the hooks a run uses (#1933). Node-free, like the rest of
  * `@orrery/core/schemas`; the checks that read the file system and the trust hash are exported

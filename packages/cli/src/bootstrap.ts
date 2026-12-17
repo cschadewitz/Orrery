@@ -271,7 +271,7 @@ export interface OrreryApp {
   /** What this daemon has learned of each remote's session cap (#884), for `agents.list`'s pools (#1237). */
   remoteCapacity?: RemoteCapacity | undefined;
   /**
-   * The lifecycle bus (#1932, docs/hooks.md): started only with the incubating flag `hooks` on,
+   * The lifecycle bus (#1932, docs/hooks.md): started only with the experimental flag `hooks` on,
    * for the consumers that read Orrery's lifecycle. Absent with the flag off.
    */
   lifecycle?: LifecycleBus | undefined;
@@ -368,7 +368,7 @@ export async function workspaceOptIns(cwd: string, configPath?: string): Promise
 }
 
 /** Match the initial loader when checking startup bytes too (JSON permits duplicate keys). */
-function parseConfigFile(file: string, text: string): unknown {
+export function parseConfigFile(file: string, text: string): unknown {
   return file.endsWith(".json") ? JSON.parse(text) : parseYaml(text);
 }
 
@@ -1193,7 +1193,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
     },
   });
 
-  // Hooks (#1932, incubating flag `hooks`): plugins' `api.lifecycle`, only with the flag on. With it
+  // Hooks (#1932, experimental flag `hooks`): plugins' `api.lifecycle`, only with the flag on. With it
   // off a plugin sees no `lifecycle`, no gate is asked and no bus is started.
   const lifecycle = featureEnabled("hooks")
     ? new LifecycleRegistry({
@@ -1319,7 +1319,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   let currentRemotes = () => config.remotes;
   // Each remote daemon's session cap, as its hello reports it (#884), for the slot queue.
   const remoteCapacity = new RemoteCapacity();
-  // Hooks (#1947, incubating flag `hooks`): a remote's reachability and refused steps as the daemon's
+  // Hooks (#1947, experimental flag `hooks`): a remote's reachability and refused steps as the daemon's
   // `remote.changed` record, published on the lifecycle bus once there is one (only with the flag on).
   const remoteChanges: { publish?: ((change: RemoteChange) => void) | undefined } = {};
   const bootstrapped: { app?: OrreryApp } = {};

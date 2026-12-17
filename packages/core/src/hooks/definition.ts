@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): one hook as an owner writes it, in any
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): one hook as an owner writes it, in any
  * scope (the daemon's configuration, a workflow, a node). This checks a definition on its own;
  * where definitions live, uniqueness of ids within a scope, program locations, trust and the
  * configuration version are checked where definitions are loaded (#1933). Defaults (timeout,

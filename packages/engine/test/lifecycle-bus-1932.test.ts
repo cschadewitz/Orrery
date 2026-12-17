@@ -1,4 +1,4 @@
-// The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): replay is deterministic, the
+// The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): replay is deterministic, the
 // live stream equals the replay of the same log, queues are bounded without losing a durable
 // event, and plan, memory and daemon records reach consumers. What the bus carries is raw and in
 // process only: never an envelope, and refused at the delivery boundary.

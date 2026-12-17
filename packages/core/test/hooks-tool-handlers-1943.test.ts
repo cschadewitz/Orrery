@@ -146,7 +146,7 @@ describe("mcp hooks and templates (#1943)", () => {
   });
 
   it("refuses at validation an mcp server that is not in the capability catalog", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "hooks");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
     const daemon = (mcpServers: Record<string, unknown>) =>
       OrreryConfigSchema.safeParse({
         version: CONFIG_HOOKS_VERSION,

@@ -512,7 +512,7 @@ describe("live delivery: an operator's guidance (#1854)", () => {
     const end = live.turn({}, "turn-1");
     await expect(live.deliver(operator("on ACP"))).resolves.toMatchObject({ outcome: "queued-for-checkpoint" });
     await end();
-    expect(live.takeQueued()).toEqual([
+    expect(live.takeQueued().map((g) => g.text)).toEqual([
       "A person sent you this guidance while you work: before any turn",
       "A person sent you this guidance while you work: on ACP",
     ]);
@@ -561,7 +561,7 @@ describe("live delivery: an operator's guidance (#1854)", () => {
     });
     await end();
     expect(steer).toHaveBeenCalledTimes(3);
-    expect(live.takeQueued()).toEqual(["A person sent you this guidance while you work: three"]);
+    expect(live.takeQueued().map((g) => g.text)).toEqual(["A person sent you this guidance while you work: three"]);
     // Held guidance is admitted, not a steer; taking it into a prompt does not give its share back.
     expect(live.steers()).toBe(1);
     const next = live.turn(steering(() => ({ outcome: "steered" })).session, "turn-2");
@@ -614,7 +614,7 @@ describe("live delivery: an operator's guidance (#1854)", () => {
     await expect(live.deliver(operator("again"))).resolves.toMatchObject({ outcome: "steered" });
     await expect(live.deliver(operator("over again"))).resolves.toMatchObject({ outcome: "refused" });
     await end();
-    expect(live.takeQueued()).toEqual(["A person sent you this guidance while you work: queued"]);
+    expect(live.takeQueued().map((g) => g.text)).toEqual(["A person sent you this guidance while you work: queued"]);
   });
 
   it("gives the share back for guidance that surely went nowhere", async () => {

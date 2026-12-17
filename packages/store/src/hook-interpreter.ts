@@ -1,5 +1,5 @@
 /**
- * Hooks (#1934, incubating flag `hooks`; docs/hooks.md): the absolute path a command hook's
+ * Hooks (#1934, experimental flag `hooks`; docs/hooks.md): the absolute path a command hook's
  * interpreter or shell resolves to when the hook is trusted. The trust record keeps that path,
  * the trust hash covers it, and the hook runs it by that path, never by a later search.
  *

@@ -67,9 +67,9 @@ export {
   type SqliteVerifyReport,
 } from "./sqlite/maintenance.js";
 export { HOOK_SESSION_DIR } from "./store-format-carryover.js";
-// Hooks (#1934, incubating flag `hooks`): the trust store and pinned program copies.
+// Hooks (#1934, experimental flag `hooks`): the trust store and pinned program copies.
 export * from "./hook-trust-store.js";
 export * from "./hook-pinned-program.js";
 export * from "./hook-interpreter.js";
-// Hooks (#1937, incubating flag `hooks`): the hook journal of observe deliveries.
+// Hooks (#1937, experimental flag `hooks`): the hook journal of observe deliveries.
 export * from "./hook-journal.js";

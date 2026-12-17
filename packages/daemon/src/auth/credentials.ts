@@ -127,7 +127,7 @@ export const CredentialRecordSchema = z.object({
     .transform((names) => names.filter((name): name is UiPermissionName => UI_NAMES.has(name)))
     .optional(),
   /**
-   * The hooks grant (#1934, incubating flag `hooks`), kept apart from `permissions` like
+   * The hooks grant (#1934, experimental flag `hooks`), kept apart from `permissions` like
    * `memoryPermissions` so a release from before it still reads the file and sees no grant.
    * Honoured only on an unrestricted scope.
    */

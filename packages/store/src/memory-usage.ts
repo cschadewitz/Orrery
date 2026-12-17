@@ -1,5 +1,5 @@
 /**
- * How often each memory entry was read (#1404, incubating flag `project-memory`; ADR 0012): put
+ * How often each memory entry was read (#1404, experimental flag `project-memory`; ADR 0012): put
  * into a brief or returned by a search. One of the two counters the promotion ladder moves entries
  * by; the other, how often later work confirmed an entry, is already in the journal
  * (`memoryConfirmations`) and is counted from it.

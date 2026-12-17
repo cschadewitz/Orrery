@@ -30,7 +30,7 @@ type Answer = {
 };
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();

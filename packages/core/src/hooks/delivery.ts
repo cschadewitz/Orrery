@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): the delivery-ready boundary, the last
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): the delivery-ready boundary, the last
  * check an envelope passes before it leaves Orrery. `HookEnvelopeSchema` says what an envelope may
  * hold; this says whether one may be sent:
  *

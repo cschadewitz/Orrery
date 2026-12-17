@@ -98,7 +98,7 @@ describe("the allow-list is checked at validation (#1942)", () => {
   });
 
   it("refuses a daemon hook whose URL the list does not take, and takes one it does", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "hooks");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
     for (const list of [undefined, [], ["https://other.example/*"]]) {
       const parsed = OrreryConfigSchema.safeParse(daemonConfig(list));
       expect(parsed.success).toBe(false);
@@ -113,7 +113,7 @@ describe("the allow-list is checked at validation (#1942)", () => {
   });
 
   it("refuses a workflow's or a node's http hook whose URL the daemon's list does not take", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "hooks");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
     const config = parseOrreryConfig({
       version: CONFIG_HOOKS_VERSION,
       hooks: { http: { allowedUrls: ["https://hooks.example.com/*"] } },

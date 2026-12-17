@@ -147,7 +147,7 @@ export const RunSummaryViewSchema = z.object({
    * a child run, a log from before 2.14) - never a guess. A principal id, never a credential.
    * Protocol 2.85 (#1885): `via` names the coordinator thread and action when the daemon made the
    * call for an approved coordinator action; the principal is the person who approved it.
-   * Protocol 2.135 (#1943, incubating flag `hooks`): or `{ hook, delivery }`, an `orrery` hook's
+   * Protocol 2.135 (#1943, experimental flag `hooks`): or `{ hook, delivery }`, an `orrery` hook's
    * call; the principal is the one that trusted the hook. Sent only to a client at 2.135 or later
    * (`actorViaFor`).
    */

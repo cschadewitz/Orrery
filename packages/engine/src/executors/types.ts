@@ -85,7 +85,7 @@ export interface StepContext {
    */
   readonly memoryBrief?: (() => Promise<import("@orrery/core").MemoryBrief | undefined>) | undefined;
   /**
-   * The `prompt.pre` gate (#1940, incubating flag `hooks`; docs/hooks.md): asked before each prompt
+   * The `prompt.pre` gate (#1940, experimental flag `hooks`; docs/hooks.md): asked before each prompt
    * an agent turn sends, first (`followUp` 0), follow-ups and peer inbox turns, on the prompt as
    * composed, with a count in place of any peer messages (`gateTurnPrompt` in agent-step.ts). Set only when a gate is registered
    * there; unset, prompts are sent as before. `blocked` fails the step with its error, not retried;
@@ -216,7 +216,7 @@ export interface StepContext {
     defs: NonNullable<import("@orrery/core").AgentNode["subagents"]>,
   ): import("@orrery/agents").OpenSessionSubagent[];
   /**
-   * The `step.completing` gate (#1941, incubating flag `hooks`; docs/hooks.md): asked by an agent
+   * The `step.completing` gate (#1941, experimental flag `hooks`; docs/hooks.md): asked by an agent
    * turn's completion loop once the deliverables are collected and pass Orrery's own checks, before
    * the step completes. Set only when a gate is registered there; unset, steps complete as before.
    * `retry` sends `prompt` as the next follow-up (one of `completion.maxFollowUps`, never more);

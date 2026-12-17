@@ -7,7 +7,13 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FirstRunBridge, FirstRunStatus } from "../../src/first-run-contract.js";
 import { FIRST_RUN_SAMPLE } from "../../src/first-run-sample.js";
-import { bindSavedConfigurationForReopening, isWorkspaceConfig } from "../src/first-run/reopen-binding.js";
+import {
+  bindSavedConfigurationForReopening,
+  isWorkspaceConfig,
+  keepReopenable,
+  reopenRefusal,
+  setReopenRefusal,
+} from "../src/first-run/reopen-binding.js";
 import { NoDaemonView, noDaemonReason } from "../src/first-run/no-daemon-view.js";
 import { fakeBridge } from "./fake-bridge.js";
 
@@ -40,6 +46,49 @@ function bridge(status: FirstRunStatus, revision = saved.revision, overrides: Pa
   } satisfies FirstRunBridge;
   return Object.assign(firstRun, overrides);
 }
+
+describe("keeping a save made outside Settings reopenable (#2197)", () => {
+  afterEach(() => setReopenRefusal(undefined));
+
+  it("binds it and has nothing to say", async () => {
+    const firstRun = bridge(changed);
+    expect(await keepReopenable(firstRun, saved)).toBeUndefined();
+    expect(firstRun.bindConfiguration).toHaveBeenCalledWith("review-1");
+  });
+
+  it("says why it was not bound and what to do before quitting", async () => {
+    const firstRun = bridge(changed, "sha256:other");
+    expect(await keepReopenable(firstRun, saved)).toMatch(
+      /^Saved, but not bound for reopening: The configuration file changed again after this save, so it was not bound\. Before quitting, open Settings/,
+    );
+    expect(firstRun.bindConfiguration).not.toHaveBeenCalled();
+    // Held for the chrome's notice, and cleared by a later bind.
+    expect(reopenRefusal()).toMatch(/^Saved, but not bound for reopening/);
+    expect(await keepReopenable(bridge(changed), saved)).toBeUndefined();
+    expect(reopenRefusal()).toBeUndefined();
+  });
+
+  it("is cleared by a Settings save that binds the same revision, not by another (#2197)", async () => {
+    setReopenRefusal({ text: "refused", ...saved });
+    expect(
+      await bindSavedConfigurationForReopening(bridge(changed, "sha256:newer"), { ...saved, revision: "sha256:newer" }),
+    ).toEqual({
+      state: "bound",
+    });
+    expect(reopenRefusal()).toBe("refused");
+    expect(await bindSavedConfigurationForReopening(bridge(changed), saved)).toEqual({ state: "bound" });
+    expect(reopenRefusal()).toBeUndefined();
+  });
+
+  it("says so when setup does not answer", async () => {
+    const firstRun = bridge(changed, saved.revision, {
+      status: vi.fn<FirstRunBridge["status"]>(async () => {
+        throw new Error("gone");
+      }),
+    });
+    expect(await keepReopenable(firstRun, saved)).toContain("it is unknown whether this was bound");
+  });
+});
 
 describe("binding a saved configuration for reopening", () => {
   it("reviews and binds exactly the revision Config saved", async () => {

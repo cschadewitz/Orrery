@@ -1,5 +1,5 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): the hooks a run uses. A run is pinned to
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): the hooks a run uses. A run is pinned to
  * the configuration generation it was admitted under and to one workflow definition, so its hooks
  * are that generation's daemon hooks plus that definition's workflow and node hooks, in scope
  * order (daemon, workflow, node) and declaration order within a scope. `hooks.sources` decides

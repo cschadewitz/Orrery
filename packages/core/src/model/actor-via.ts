@@ -5,7 +5,7 @@
  *
  * - `{ coordinator, action, mandate? }` (#1885, protocol 2.85): an approved coordinator action; the
  *   actor is the person who approved it.
- * - `{ hook, delivery }` (#1943, protocol 2.135; incubating flag `hooks`): an `orrery` hook's call;
+ * - `{ hook, delivery }` (#1943, protocol 2.135; experimental flag `hooks`): an `orrery` hook's call;
  *   the actor is the principal that trusted the hook. `hook` is the hook's reference and `delivery`
  *   the delivery's id, the same on every attempt.
  */

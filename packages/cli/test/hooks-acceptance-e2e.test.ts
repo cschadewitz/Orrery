@@ -172,7 +172,7 @@ describe.runIf(CLAUDE !== undefined && process.platform === "linux")(
     let sinkUrl: string;
 
     beforeAll(async () => {
-      vi.stubEnv("ORRERY_INCUBATING", "hooks");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
       vi.stubEnv("HOOK_E2E_SIGNING", SIGNING);
       root = await realpath(await mkdtemp(join(tmpdir(), "orrery-hooks-e2e-")));
       await mkdir(join(root, "claude-config"), { recursive: true });

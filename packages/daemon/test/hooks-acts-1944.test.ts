@@ -53,7 +53,7 @@ let workspace: string;
 const closers: (() => Promise<void> | void)[] = [];
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hooks-acts-")));
   configDir = join(base, "config");
   workspace = join(base, "workspace");
@@ -294,7 +294,7 @@ describe("hooks.trust and hooks.revoke (#1944, 2.132)", () => {
   posixOnly("trust in two steps, exactly what was reviewed, audited by reference and digests", async () => {
     const { call, trust, tokens, audit } = await setup();
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
-    expect(hello.result!.protocol).toEqual({ major: 2, minor: 160 });
+    expect(hello.result!.protocol).toEqual({ major: 2, minor: 163 });
     expect(hello.result!.methods).toEqual(expect.arrayContaining([...HOOK_ACT_METHODS, HOOKS_DELIVERIES_LIST_METHOD]));
 
     // Step one trusts nothing.
@@ -631,7 +631,7 @@ describe("hooks.deliveries.list and hooks.deliveries.retry (#1944, 2.134)", () =
 
 describe("with the flag off, or read-only (#1944)", () => {
   it("lists none of the methods with the flag off: they answer PROTOCOL_METHOD", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const off = await setup();
     const hello = await off.call(off.tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     for (const method of [...HOOK_ACT_METHODS, HOOKS_DELIVERIES_LIST_METHOD])

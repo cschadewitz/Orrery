@@ -712,7 +712,14 @@ test("Agents: Permissions takes Claimed work's place at the pane's width, a rule
         return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
       };
       const bodyStyle = getComputedStyle(body);
+      const asideStyle = getComputedStyle(aside);
       return {
+        // Whether the panel's @container policy (min-width: 56em) holds: its content box in
+        // its own ems, as the query measures it.
+        room:
+          (aside.clientWidth - parseFloat(asideStyle.paddingLeft) - parseFloat(asideStyle.paddingRight)) /
+            parseFloat(asideStyle.fontSize) >=
+          56,
         // The column's content box, inside its scrollbar.
         inner: body.clientWidth - parseFloat(bodyStyle.paddingLeft) - parseFloat(bodyStyle.paddingRight),
         panel: aside.getBoundingClientRect().width,
@@ -722,14 +729,24 @@ test("Agents: Permissions takes Claimed work's place at the pane's width, a rule
       };
     });
 
-  // At a large window the panel is as wide as the cards column, and the help sits beside the
-  // control rather than wrapping under it in a narrow column.
+  // At a large window the panel is as wide as the cards column. Where that column has room for
+  // the one-line field (56em), the help sits beside the control rather than wrapping under it.
+  // The Windows runner's largest window (1000 px) leaves the column short of it, so there the
+  // help is checked under its control, as at 800×600.
   const wide = await measure();
-  test.info().annotations.push({ type: "policy-panel-width", description: `${wide.panel} of ${wide.inner} px` });
+  test.info().annotations.push({
+    type: "policy-panel-width",
+    description: `${wide.panel} of ${wide.inner} px, one-line fields: ${wide.room}`,
+  });
   expect(wide.panel).toBeGreaterThan(wide.inner - 2);
   expect(wide.sideways).toBe(false);
-  expect(wide.help.left, "help to the right of its control").toBeGreaterThanOrEqual(wide.control.right);
-  expect(wide.help.top, "help on the control's line").toBeLessThan(wide.control.bottom);
+  if (process.platform !== "win32") expect(wide.room, "room for one-line fields at the large window").toBe(true);
+  if (wide.room) {
+    expect(wide.help.left, "help to the right of its control").toBeGreaterThanOrEqual(wide.control.right);
+    expect(wide.help.top, "help on the control's line").toBeLessThan(wide.control.bottom);
+  } else {
+    expect(wide.help.top, "help under its control").toBeGreaterThanOrEqual(wide.control.bottom - 1);
+  }
   await shot("agents-permissions-open");
 
   // At 800×600 there is no room for three columns: the help goes back under its control, and

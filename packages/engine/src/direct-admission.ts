@@ -113,7 +113,7 @@ type Material = z.infer<typeof MaterialSchema>;
 const REFUSED_WORKFLOW = "orca:refused-admission"; // rename-keep: recorded in stored run inputs and compared on read
 const refusalId = (binding: { materialId: string }) => `${binding.materialId}-refused`;
 /**
- * `HOOK_REFUSED` (#1940, incubating flag `hooks`): a `run.admit` gate refused the reserved run.
+ * `HOOK_REFUSED` (#1940, experimental flag `hooks`): a `run.admit` gate refused the reserved run.
  * `startRun` asks the gate before it writes anything of the run, so this record is the only thing
  * written for it; its message is the refusal's fixed text, naming the gate.
  */

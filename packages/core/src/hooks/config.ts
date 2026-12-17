@@ -1,12 +1,12 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): the `hooks:` section of
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): the `hooks:` section of
  * `orrery.config.yaml`. `sources` says which scopes' hooks run; `limits` bounds the dispatcher;
  * `http.allowedUrls` is the allow-list the `http` handler (#1942) checks a hook's URL against;
  * `list` holds the daemon's own hooks. Every object is strict, so a misspelt key is refused
  * rather than dropped. Defaults are left unapplied, so the section stays as written; readers take
  * them from `HOOK_CONFIG_DEFAULTS`.
  *
- * The configuration's version, the incubating flag and secret references are checked by
+ * The configuration's version, the experimental flag and secret references are checked by
  * `OrreryConfigSchema` (`config.ts`), which sees the whole file.
  */
 import { z } from "zod";

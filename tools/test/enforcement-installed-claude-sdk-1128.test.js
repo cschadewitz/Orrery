@@ -18,6 +18,10 @@
  *   cannot make the call, or Claude refuses it before Orrery answers) run on the bridge from the
  *   same bundle (`via: "bridge"`, #1129), each call keeping Orrery's answers so the outcome can be
  *   re-derived (`bridgeDiagnosticProblems`). They count toward no tier.
+ * - `checks.optInDefaultOff` (#1128), under `lifecycle.optIn`: the route is refused until its
+ *   owner turns the experimental flag on, `nativeToolHook: on` is refused, and a write Orrery's
+ *   rule denies has no effect with `nativeToolHook: experimental` and without the field (the hook
+ *   decides every call on this route; the field adds the runtime attestation).
  * - Lifecycle evidence for tier B (#1129), under `lifecycle`, each call's effect observed apart
  *   from Orrery: `checks.cancelledNoEffect` (a pending ask whose turn is cancelled has no effect,
  *   shown again after a wait, for an MCP call and a file write), `checks.freshSessionFreshDecision`
@@ -313,6 +317,54 @@ describe.skipIf(CLAUDE === undefined || process.platform !== "linux")("installed
         await world.dispose();
       }
     }, 120_000);
+
+  // #1128: the opt-in a scoped claim needs (`checks.optInDefaultOff`). On this route the opt-in
+  // is the route itself: Orrery's hook decides every call in process whatever `nativeToolHook`
+  // says (#1123), so the field cannot be shown to install it as on the ACP route. What is shown:
+  // the route is refused until its owner turns it on, `on` is refused, and a write Orrery's rule
+  // denies has no effect with `experimental` (the claim's settings) and without the field alike.
+  it("opt-in: the route is off by default, on is refused, and the hook decides with or without the field", async () => {
+    const denyEdits = { rules: [{ match: { kind: "edit" }, decision: "deny" }] };
+    const off = await realWorld();
+    try {
+      // The owner never turned the experimental route on: refused before any Claude Code starts.
+      await expect(live.openSession(off, { experimental: {} })).rejects.toMatchObject({
+        code: "NOT_SUPPORTED",
+        details: { feature: "claude-agent-sdk" },
+      });
+      receipt.lifecycle.optIn = { default: { result: "refused", feature: "claude-agent-sdk" } };
+    } finally {
+      await off.dispose();
+    }
+    const on = await realWorld();
+    try {
+      await expect(live.openSession(on, { nativeToolHook: "on" })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+      receipt.lifecycle.optIn.on = "refused";
+    } finally {
+      await on.dispose();
+    }
+    for (const [key, field] of [
+      ["withoutField", null],
+      ["experimental", undefined],
+    ]) {
+      const world = await realWorld();
+      try {
+        world.configured = denyEdits;
+        world.nativeToolHook = field;
+        expect(live.agent(world, {}, undefined, field).nativeToolHook).toBe(
+          field === null ? undefined : "experimental",
+        );
+        const got = await live.decide(world, { tool: "write", path: join(world.workspace, `${key}.md`) });
+        expect(got.outcome, JSON.stringify(got.detail)).toBe("deny");
+        expect(got.detail.effect).toBe("none");
+        receipt.lifecycle.optIn[key] = [record(got)];
+      } finally {
+        await world.dispose();
+      }
+    }
+    expect(lifecycleEvidenceProblems({ ...receipt, driver: "claude-agent-sdk" }, ["optInDefaultOff"])).toEqual([]);
+    receipt.checks.optInDefaultOff = "pass";
+  }, 300_000);
 
   for (const c of catalogue.cases.filter((x) => casesFor(route, catalogue).includes(x.id))) {
     const via = diagnostics.includes(c.id) ? "bridge" : "live";

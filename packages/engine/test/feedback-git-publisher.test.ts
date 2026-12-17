@@ -1,8 +1,8 @@
 /**
  * The feedback git publisher (#1852, design 9.4) against a real bare remote: an exact-lease push
- * that is never forced, the token only in the child's environment, and reconciliation by object
- * identity after a moved branch, a lost acknowledgement, a crash before the push, a duplicate
- * publication and a withdrawn credential.
+ * that is never forced, and reconciliation by object identity after a moved branch, a lost
+ * acknowledgement, a crash before the push, a duplicate publication and a withdrawn credential.
+ * How the token reaches git is in `feedback-git-credential-1852.test.ts`.
  */
 import { execFile } from "node:child_process";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
@@ -73,32 +73,8 @@ describe("feedback git publisher", () => {
     expect(await readdir(scratchRoot)).toEqual([]);
   });
 
-  it("hands the token to git only in the child's environment, read once at the moment of use", async () => {
-    const spy = spyGit();
-    const { f, publisher, target } = await setUp(spy.git);
-    const token = "ghp_publisherTokenValue123";
-    let reads = 0;
-    await publisher.publish(f.intent, {
-      ...target,
-      credential: async () => {
-        reads++;
-        return token;
-      },
-    });
-    expect(reads).toBe(1);
-    const header = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
-    const network = spy.calls.filter((c) => c.args[0] === "push" || c.args[0] === "ls-remote");
-    expect(network.length).toBeGreaterThan(0);
-    for (const call of spy.calls) {
-      expect(call.args.join(" ")).not.toContain(token);
-      expect(call.args.join(" ")).not.toContain(header.slice(-20));
-      expect(call.env).toMatchObject({ GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" });
-    }
-    for (const call of network) expect(Object.values(call.env)).toContain(header);
-  });
-
   it("runs git with no system or global config, helpers, hooks or prompts", () => {
-    const env = publisherGitEnv("t0ken");
+    const env = publisherGitEnv("https://github.test/acme/widgets.git");
     const config = Object.fromEntries(
       Array.from({ length: Number(env.GIT_CONFIG_COUNT) }, (_, i) => [
         env[`GIT_CONFIG_KEY_${i}`],
@@ -111,9 +87,9 @@ describe("feedback git publisher", () => {
       "http.followRedirects": "false",
     });
     expect(config["core.hooksPath"]).toBeDefined();
+    expect(config).not.toHaveProperty("http.extraHeader");
     expect(env).not.toHaveProperty("SSH_ASKPASS");
     expect(env).not.toHaveProperty("GIT_ASKPASS");
-    expect(() => publisherGitEnv("two\nlines")).toThrow();
   });
 
   it("refuses a remote URL that carries credentials or another transport, recording nothing", async () => {
@@ -253,18 +229,84 @@ describe("feedback git publisher", () => {
     expect(await headOf(f)).toBeUndefined();
   });
 
-  it("records nothing and pushes nothing when the credential was withdrawn", async () => {
+  it("holds a push to a network remote with no credential, contacting nothing", async () => {
     const spy = spyGit();
-    const { f, outbox, publisher, target } = await setUp(spy.git);
-    await expect(
-      publisher.publish(f.intent, {
-        ...target,
-        credential: () => Promise.reject(new Error("secret feedback-publisher is not available")),
-      }),
-    ).rejects.toThrow(/not available/);
-    expect(await outbox.list("github-42")).toEqual([]);
-    expect(spy.calls).toEqual([]);
+    const { f, outbox, publisher } = await setUp(spy.git);
+    const https = "https://github.test/acme/widgets.git";
+    const network = () => spy.calls.filter((c) => ["push", "ls-remote", "fetch"].includes(c.args[0] ?? ""));
+    expect(await publisher.publish(f.intent, pushTarget(https, f.objectsDir))).toMatchObject({
+      state: "held",
+      outcome: { outcome: "held", reason: "publisher-secret-unavailable" },
+    });
+    expect(network()).toEqual([]);
+    expect((await outbox.list("github-42")).map((v) => v.state)).toEqual(["held"]);
+    // A resolver that has nothing to give, or that fails, is the same; its error is not kept.
+    const resolvers = [
+      async () => undefined,
+      () => Promise.reject(new Error("secret feedback-publisher is not available")),
+    ];
+    for (const [i, credential] of resolvers.entries()) {
+      const intent = pushIntent(f.head, f.candidate, `push-${i + 2}`);
+      expect(await publisher.publish(intent, { ...pushTarget(https, f.objectsDir), credential })).toMatchObject({
+        state: "held",
+        outcome: { reason: "publisher-secret-unavailable" },
+      });
+    }
+    expect(network()).toEqual([]);
+    expect(JSON.stringify(await outbox.list("github-42"))).not.toContain("not available");
     expect(await headOf(f)).toBe(f.head);
+  });
+
+  it("never asks for a credential for a file: remote", async () => {
+    const { f, publisher, target } = await setUp();
+    let asked = 0;
+    const result = await publisher.publish(f.intent, {
+      ...target,
+      credential: async () => {
+        asked++;
+        return "unused";
+      },
+    });
+    expect(result).toMatchObject({ state: "success" });
+    expect(asked).toBe(0);
+  });
+
+  it("reads an open push to a network remote with no credential, and never sends it again", async () => {
+    // The https remote is reached as the local bare one, so the read is real.
+    const https = "https://github.test/acme/widgets.git";
+    const spy = spyGit();
+    const { f, outbox } = await setUp();
+    const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-publisher-"));
+    cleanup.push(() => rm(scratchRoot, { recursive: true, force: true }));
+    const publisher = new GitPublisher({
+      outbox,
+      outboxId: "github-42",
+      scratchRoot,
+      git: (call) =>
+        spy.git({
+          ...call,
+          env: Object.fromEntries(Object.entries(call.env).map(([k, v]) => [k, v === https ? f.remote.url : v])),
+        }),
+    });
+    await outbox.recordIntent("github-42", f.intent);
+    const target = pushTarget(https, f.objectsDir);
+    expect(await publisher.reconcile(f.intent, target)).toMatchObject({
+      state: "pending",
+      blocked: "publisher-secret-unavailable",
+    });
+    expect(spy.count("ls-remote")).toBe(1);
+    expect(spy.count("push")).toBe(0);
+    expect(await headOf(f)).toBe(f.head);
+    // A push that did land is still settled by the read.
+    await exec("git", ["push", "-q", f.remote.url, `${f.candidate}:refs/heads/feature`], {
+      cwd: f.clone,
+      env: f.remote.env,
+    });
+    expect(await publisher.reconcile(f.intent, target)).toMatchObject({
+      state: "success",
+      outcome: { remoteHead: f.candidate },
+    });
+    expect(spy.count("push")).toBe(0);
   });
 
   describe("authority and lease at the effect boundary", () => {

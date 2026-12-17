@@ -1,4 +1,4 @@
-// The hooks contract (#1931, incubating flag `hooks`; docs/hooks.md): flag, catalogue, decisions,
+// The hooks contract (#1931, experimental flag `hooks`; docs/hooks.md): flag, catalogue, decisions,
 // the strictest() lattice, matchers, definitions, envelopes and lifecycle events. No behaviour.
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -53,13 +53,19 @@ const messages = (result: { success: boolean; error?: { issues: { message: strin
   (result.error?.issues ?? []).map((issue) => issue.message).join("; ");
 
 describe("the hooks flag", () => {
-  it("is incubating under the tracking issue, off by default and on under ORRERY_INCUBATING=hooks", () => {
-    expect(FEATURES.find((flag) => flag.name === "hooks")).toMatchObject({ stage: "incubating", issue: 1950 });
+  it("is experimental under the tracking issue: off by default, on only by an owner opt-in, with a warning", () => {
+    const flag = FEATURES.find((entry) => entry.name === "hooks");
+    expect(flag).toMatchObject({ stage: "experimental", issue: 1950 });
+    expect(flag?.warning).toMatch(/^Hooks are experimental\./);
+    expect(flag?.warning).toMatch(/daemon's own account and outside any agent sandbox/);
+    expect(flag?.warning).toMatch(/only make Orrery's decision stricter/);
     expect(featureEnabled("hooks", { env: {} })).toBe(false);
-    expect(featureEnabled("hooks", { env: { ORRERY_INCUBATING: "hooks" } })).toBe(true);
-    expect(featureEnabled("hooks", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
-    // Configuration cannot turn an incubating flag on.
-    expect(featureEnabled("hooks", { env: {}, optIns: { hooks: true } })).toBe(false);
+    expect(featureEnabled("hooks", { env: { ORRERY_EXPERIMENTAL: "hooks" } })).toBe(true);
+    expect(featureEnabled("hooks", { env: {}, optIns: { hooks: true } })).toBe(true);
+    // The incubating switch no longer reaches it, not even `all`; nor does `all` as an opt-in.
+    expect(featureEnabled("hooks", { env: { ORRERY_INCUBATING: "hooks" } })).toBe(false);
+    expect(featureEnabled("hooks", { env: { ORRERY_INCUBATING: "all" } })).toBe(false);
+    expect(featureEnabled("hooks", { env: { ORRERY_EXPERIMENTAL: "all" } })).toBe(false);
   });
 });
 

@@ -38,7 +38,7 @@ let audit: MemoryAuditSink;
 let acts: HookTrustActs;
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hook-trust-daemon-")));
   configDir = join(base, "config");
   workspace = join(base, "workspace");
@@ -91,7 +91,7 @@ async function request(cfg: OrreryConfig, index = 0) {
 describe("hooks.trust (#1934)", () => {
   it("is in the owner preset only, and only while the flag is on", () => {
     expect(ownerPresetPermissions()).toContain("hooks.trust");
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     expect(ownerPresetPermissions()).not.toContain("hooks.trust");
     for (const preset of Object.values(PRESETS))
       expect(preset.permissions as readonly string[]).not.toContain("hooks.trust");
@@ -114,7 +114,7 @@ describe("hooks.trust (#1934)", () => {
     const current = credentials.current(owner);
     expect(current.ok && holds(current.principal, "hooks.trust")).toBe(true);
     // This release with the flag off reads the file and the grant it holds.
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const flagOff = new CredentialStore({ file }).current(owner);
     expect(flagOff.ok && flagOff.principal.permissions.has("hooks.trust")).toBe(true);
     // A release from before the permission, frozen here: its list and its non-strict record schema.
@@ -145,7 +145,7 @@ describe("hooks.trust (#1934)", () => {
       ["authz.denied", "hooks.trust", "denied", { ref: "daemon/notify" }],
       ["authz.denied", "hooks.revoke", "denied", { ref: "daemon/notify" }],
     ]);
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     await expect(trustHookAs(owner, await request(cfg), acts)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
   });
 

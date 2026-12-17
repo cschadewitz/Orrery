@@ -1,4 +1,4 @@
-// Lifecycle gates (#1932, incubating flag `hooks`; docs/hooks.md): a gate may only make a decision
+// Lifecycle gates (#1932, experimental flag `hooks`; docs/hooks.md): a gate may only make a decision
 // stricter. A weaker, invalid, thrown or late answer is refused, recorded as a gate failure and
 // counts as the event's failure decision. A failure is recorded by a fixed code and message, never
 // by what the gate threw or wrote, and a gate's reason is kept only when it opted in. Also

@@ -76,7 +76,12 @@ import {
 } from "./coordinator-injection-fixture.js";
 import { emptyFixture } from "./fixture.js";
 
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator,project-memory"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator,project-memory");
+  // Pin the incubating set too, so a lane that turns every incubating flag on (peer-collaboration
+  // among them) does not change the coordinator preset this suite's linked daemons issue.
+  vi.stubEnv("ORRERY_INCUBATING", "");
+});
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -756,7 +761,10 @@ describe("the app relay's answers (#1896)", () => {
 });
 
 describe("peer messages (#1896)", () => {
-  beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator,peer-collaboration"));
+  beforeEach(() => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+    vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+  });
 
   const ROOT = "run_root";
   const SCOPE = peerRunScopeId(ROOT);

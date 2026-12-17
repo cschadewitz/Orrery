@@ -346,7 +346,7 @@ export interface OpenSessionOptions {
    */
   judgePermission?: JudgePermission;
   /**
-   * The owner's `tool.pre` and `permission.request` hooks (#1939, incubating flag `hooks`): asked
+   * The owner's `tool.pre` and `permission.request` hooks (#1939, experimental flag `hooks`): asked
    * after the policy and the judge, only to make a decision stricter. On this route they see the
    * agent's permission asks, Orrery's file gate and the MCP relay; a call the agent runs without
    * asking Orrery is not shown to them (docs/agent-hook-coverage.md).

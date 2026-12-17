@@ -1,8 +1,22 @@
-# Project memory (incubating)
+# Project memory (experimental)
 
 Project memory is what Orrery remembers for agent sessions in a workspace: conventions,
-preferences, lessons. It is **incubating**: everything here is off unless both the CLI and the
-daemon run with `ORRERY_INCUBATING=project-memory`, and it may change before it is stable. The
+preferences, lessons. It is **experimental**: everything here is off unless the owner opts in,
+on the daemon and where `orrery memory` runs, with this in the workspace's `orrery.config.yaml`
+(or `ORRERY_EXPERIMENTAL=project-memory` in the environment):
+
+```yaml
+experimental:
+  project-memory: true
+```
+
+`experimental:` waits for a restart of the daemon. The daemon logs the feature's warning when it
+starts with the flag on, and the Settings review shows it before a change that turns it on is
+saved: Orrery keeps notes across requests in its store and puts a short brief of them into each
+agent step's prompt, so the agent's model provider sees that brief. It may change before it is
+stable; it becomes stable only when the [memory benchmark's gate](performance/memory-benchmark/GATE.md)
+passes (#1391). Turning it off again stops briefs, tools and learning; notes already kept stay
+in the store until you forget them. The
 design is [ADR 0012](adr/0012-project-memory.md); the entry model is in
 [DATA-MODEL.md](DATA-MODEL.md#memory-entry-and-journal-modelmemoryts-modelmemory-eventsts).
 
@@ -401,7 +415,7 @@ window"):
   `memory.*` in `hello.methods`. `orrery memory` then says the daemon keeps no project memory and
   sends nothing after `hello`; the app shows no memory section and never asks for a digest.
 - A daemon from before #1941 cannot read a journal that holds a `memory.held` record (a
-  `memory.admitting` hook's hold, incubating flag `hooks`; docs/hooks.md): it refuses that
+  `memory.admitting` hook's hold, experimental flag `hooks`; docs/hooks.md): it refuses that
   workspace's memory and writes nothing to it, rather than admit a note a hook held for you.
   Upgrading again restores it as it was.
 

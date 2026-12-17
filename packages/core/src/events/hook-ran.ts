@@ -1,5 +1,5 @@
 /**
- * Hooks in the run log (#1938, protocol 2.131; incubating flag `hooks`, docs/hooks.md
+ * Hooks in the run log (#1938, protocol 2.131; experimental flag `hooks`, docs/hooks.md
  * "Observability"): the `hook.ran` event's payload, and the entry an `agent.permission` rule carries
  * for each hook that made its decision stricter.
  *

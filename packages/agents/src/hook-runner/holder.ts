@@ -1,5 +1,5 @@
 /**
- * Hooks (#2073, incubating flag `hooks`; docs/hooks.md "Containment"): the holder, a small program
+ * Hooks (#2073, experimental flag `hooks`; docs/hooks.md "Containment"): the holder, a small program
  * of Orrery's that starts a command hook's program from inside its containment, and Orrery's end
  * of the channel to it.
  *

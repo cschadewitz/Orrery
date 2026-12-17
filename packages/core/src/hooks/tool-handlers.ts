@@ -1,5 +1,5 @@
 /**
- * Hooks (#1943, incubating flag `hooks`; docs/hooks.md "The `mcp` and `orrery` handlers"): the two
+ * Hooks (#1943, experimental flag `hooks`; docs/hooks.md "The `mcp` and `orrery` handlers"): the two
  * handlers that call a tool instead of running a program or posting the envelope.
  *
  * - `mcp` calls one tool on one server of the `capabilities` catalog. The server must be in the

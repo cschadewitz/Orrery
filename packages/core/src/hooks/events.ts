@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): the event catalogue. Every name a hook
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): the event catalogue. Every name a hook
  * may name, whether it is a gate (a hook may make Orrery's decision there stricter) or an observe
  * event (a hook is told afterwards and decides nothing), which gates the owner may not relax, and
  * which run and step context each event carries. Names under the reserved prefixes belong to

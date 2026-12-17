@@ -1,5 +1,5 @@
 /**
- * Hooks (#1937, incubating flag `hooks`; docs/hooks.md "Durability, concurrency and limits"): the
+ * Hooks (#1937, experimental flag `hooks`; docs/hooks.md "Durability, concurrency and limits"): the
  * observe hook dispatcher. It reads the lifecycle bus as one consumer (`hooks`), matches each
  * event against the hooks that apply to it, records a delivery per match in the hook journal, and
  * runs, folds and records each delivery. Observe hooks never block anything: the bus hands the
@@ -87,6 +87,7 @@ import {
   type HookPathRules,
   type HookRefusedRoot,
   type RealPathOf,
+  HOOKS_OFF_MESSAGE,
 } from "@orrery/core";
 import {
   HookCompletionUnverified,
@@ -316,11 +317,7 @@ export class HookDispatcher {
   private closed = false;
 
   constructor(private readonly options: HookDispatcherOptions) {
-    if (!featureEnabled("hooks"))
-      throw new OrreryError(
-        "NOT_SUPPORTED",
-        "hooks are off: they are incubating; set ORRERY_INCUBATING=hooks to try them",
-      );
+    if (!featureEnabled("hooks")) throw new OrreryError("NOT_SUPPORTED", HOOKS_OFF_MESSAGE);
     if (!options.bootId) throw new OrreryError("INTERNAL", "a hook dispatcher needs this process's boot id");
     this.clock = options.clock ?? systemClock;
   }

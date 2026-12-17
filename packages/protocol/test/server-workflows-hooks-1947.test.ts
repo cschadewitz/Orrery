@@ -156,14 +156,14 @@ function server() {
 
 describe.each(["hooks", ""])("workflows with hooks stay on this computer (flag %j)", (flag) => {
   it("tells a hook-free workflow from one that declares hooks", () => {
-    vi.stubEnv("ORRERY_INCUBATING", flag);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", flag);
     expect(classifyWorkflowForCopy(Buffer.from(PLAIN)).kind).toBe("hook-free");
     for (const text of [WORKFLOW_HOOK, NODE_HOOK])
       expect(classifyWorkflowForCopy(Buffer.from(text))).toEqual({ kind: "refused", code: WORKFLOW_NOT_HOOK_FREE });
   });
 
   it("refuses whatever it cannot show to be a valid, hook-free workflow", () => {
-    vi.stubEnv("ORRERY_INCUBATING", flag);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", flag);
     for (const [, text] of UNCLASSIFIABLE)
       expect(classifyWorkflowForCopy(Buffer.from(text))).toEqual({ kind: "refused", code: WORKFLOW_NOT_HOOK_FREE });
     validator.throws = true;
@@ -171,7 +171,7 @@ describe.each(["hooks", ""])("workflows with hooks stay on this computer (flag %
   });
 
   it("offers only workflows without hooks", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", flag);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", flag);
     const dir = tmp();
     mkdirSync(join(dir, "workflows"));
     writeFileSync(join(dir, "workflows/plain.yaml"), PLAIN);
@@ -183,7 +183,7 @@ describe.each(["hooks", ""])("workflows with hooks stay on this computer (flag %
   });
 
   it("refuses to copy one that declares hooks, before anything is sent", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", flag);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", flag);
     const dir = tmp();
     const host = server();
     for (const [id, text] of [
@@ -202,7 +202,7 @@ describe.each(["hooks", ""])("workflows with hooks stay on this computer (flag %
   });
 
   it("never reaches the transport with a workflow it cannot classify", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", flag);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", flag);
     const dir = tmp();
     const root = "/srv/orrery-server";
     const cases: [string, string | Buffer, boolean][] = [
@@ -225,7 +225,7 @@ describe.each(["hooks", ""])("workflows with hooks stay on this computer (flag %
   });
 
   it("sends nothing when one workflow of several cannot be classified", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", flag);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", flag);
     const dir = tmp();
     const root = "/srv/orrery-server";
     const transport = spyTransport();
@@ -243,7 +243,7 @@ describe.each(["hooks", ""])("workflows with hooks stay on this computer (flag %
   });
 
   it("refuses a workflow sent anywhere but as a copied workflow, before the transport", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", flag);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", flag);
     const dir = tmp();
     const transport = spyTransport();
     const file = join(dir, "hooked.yaml");
@@ -259,7 +259,7 @@ describe.each(["hooks", ""])("workflows with hooks stay on this computer (flag %
   });
 
   it("sends a valid, hook-free workflow byte for byte", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", flag);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", flag);
     const dir = tmp();
     const host = server();
     const file = join(dir, "plain.yaml");

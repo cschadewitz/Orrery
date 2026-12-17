@@ -23,7 +23,7 @@ let base: string;
 let configDir: string;
 let pinned: string;
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hook-remote-gate-")));
   configDir = join(base, "config");
   await mkdir(join(configDir, "hooks"), { recursive: true });

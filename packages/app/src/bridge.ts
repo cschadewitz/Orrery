@@ -549,7 +549,7 @@ export interface OrreryBridge {
     controlSession?: (params: RunsControlSessionParams) => Promise<BridgeResult<RunsControlSessionResult>>;
   };
   /**
-   * Project memory's review (#1403, incubating flag `project-memory`): present in an app that
+   * Project memory's review (#1403, experimental flag `project-memory`): present in an app that
    * knows the methods, and offered only while `hello.methods` lists each.
    */
   memory?: {
@@ -752,7 +752,7 @@ export interface OrreryBridge {
     };
   };
   /**
-   * Hooks (#1946, incubating flag `hooks`, protocol 2.130-2.134): present in an app that knows
+   * Hooks (#1946, experimental flag `hooks`, protocol 2.130-2.134): present in an app that knows
    * the methods, and each offered only while `hello.methods` lists it. A daemon with the flag
    * off lists none, and the app then shows nothing of hooks.
    */

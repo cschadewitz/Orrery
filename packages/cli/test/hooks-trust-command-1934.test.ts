@@ -10,7 +10,7 @@ const posixOnly = it.skipIf(process.platform === "win32");
 let dir: string;
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   dir = await realpath(await mkdtemp(join(tmpdir(), "orrery-hooks-command-")));
   const config = join(dir, "config");
   await mkdir(join(config, "hooks"), { recursive: true });
@@ -167,7 +167,7 @@ describe("orrery hooks (#1934)", () => {
     await expect(
       commands.hooks!.run(ctx(["trust", "daemon/notify"], { program: "sha256:" + "0".repeat(64) }).context),
     ).rejects.toMatchObject({ code: "CONFIG_INVALID" });
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     await expect(commands.hooks!.run(ctx(["trust", "daemon/notify"]).context)).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
     });

@@ -1,5 +1,5 @@
 /**
- * Hooks (#1938, protocol 2.131; incubating flag `hooks`, docs/hooks.md "Observability"): a final
+ * Hooks (#1938, protocol 2.131; experimental flag `hooks`, docs/hooks.md "Observability"): a final
  * hook delivery as the run log's `hook.ran` event. A pure function of the journal's fold, so it
  * holds what the journal holds and nothing else: ids, the event's name, an outcome, the fixed reason
  * code, attempt numbers, completion, exit code and duration. Never an envelope, a hook's output, a

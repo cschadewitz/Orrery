@@ -1,5 +1,5 @@
 /**
- * Hooks (#1943, incubating flag `hooks`; docs/hooks.md "The `mcp` and `orrery` handlers"): the
+ * Hooks (#1943, experimental flag `hooks`; docs/hooks.md "The `mcp` and `orrery` handlers"): the
  * daemon's side of an `orrery` hook's call. `hookOperatorExecute` makes one call of one operator
  * tool as the principal that trusted the hook, through the guarded method table, so every
  * operation, scope, resource and ownership check of that principal's current credential applies,

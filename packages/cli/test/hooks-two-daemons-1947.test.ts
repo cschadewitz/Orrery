@@ -149,7 +149,7 @@ async function startRemote(program: string): Promise<TestDaemon> {
   };
   return startTestDaemon({
     name: "remote-1947",
-    env: { ORRERY_INCUBATING: "hooks" },
+    env: { ORRERY_EXPERIMENTAL: "hooks" },
     config: JSON.stringify({
       version: 3,
       workflows: [join(wf, "*.yaml")],
@@ -175,7 +175,7 @@ function issueCredential(remote: TestDaemon, principal: string): string {
   const out = spawnSync(process.execPath, [CLI_ENTRY, "auth", "issue", principal, "--preset", "client", "--json"], {
     cwd: remote.dir,
     encoding: "utf8",
-    env: { PATH: process.env.PATH ?? "", HOME: join(remote.dir, "..", "home"), ORRERY_INCUBATING: "hooks" },
+    env: { PATH: process.env.PATH ?? "", HOME: join(remote.dir, "..", "home"), ORRERY_EXPERIMENTAL: "hooks" },
   });
   if (out.status !== 0) throw new Error(`auth issue failed: ${out.stderr}`);
   return (JSON.parse(out.stdout) as { token: string }).token;
@@ -316,7 +316,7 @@ describe("hooks across two daemons (#1947)", () => {
   let remoteProgram: string;
 
   beforeAll(async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "hooks");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
     base = await realpath(await mkdtemp(join(tmpdir(), "orrery-1947-")));
     dirs.push(base);
     await mkdir(join(base, "remote-hooks"));

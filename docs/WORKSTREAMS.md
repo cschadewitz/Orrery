@@ -79,7 +79,9 @@ even dark code, or the change breaks the store format or protocol and cannot be 
   `feature-sync/*` branch, and a pull request from a fork gets GitHub-hosted runners whatever
   its base (docs/ci-runners.md).
 - **Kept current, unattended.** **Feature sync** (`feature-sync.yml`, `tools/feature-sync.sh`)
-  runs nightly and after every push to `main`. For each `feature/*` branch that does not
+  runs nightly and after every push to `main`. A `feature/*` branch whose head is already on
+  `main` has landed and is skipped (the run summary says to retire it, and the bot closes its
+  own open sync pull request and conflict issue for it). For each other branch that does not
   already contain `main`, it merges `main` into `feature-sync/<name>`, keeps one pull request
   open into the feature branch, and merges it with a merge commit only when its head is exactly
   the bot's clean merge of the current feature head and `main` (same repository, opened by the
@@ -102,7 +104,8 @@ even dark code, or the change breaks the store format or protocol and cannot be 
   pull request waits for a person. The run log names which of these held. Right before merging it also
   reads the feature branch again and skips the merge if it moved since the check; between that
   read and the merge, the strict, unbypassable rule is what makes GitHub refuse a merge onto a
-  moved branch. Set the variable only after that ruleset exists.
+  moved branch. With the strict policy off the sync pull request passes CI but is left for a
+  person to merge. Set the variable only after that ruleset exists.
 - **Landing.** One pull request from `feature/<name>` into `main` when the gate opens. Its
   changelog fragments live in `changelog.d/` on the branch and arrive with it; the landing pull
   request takes the target release's milestone.

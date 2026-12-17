@@ -51,7 +51,10 @@ import { emptyFixture } from "./fixture.js";
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string; message?: string } };
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "coordinator-remote");
+});
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -919,7 +922,35 @@ describe("coordinator.daemons.list and list_daemons (#1898)", () => {
     expect((await d.call(d.owner, "coordinator.daemons.list", { daemon: "box" })).ok).toBe(false);
   });
 
+  it("reaches this daemon alone with the coordinator on and coordinator-remote off (#1908)", async () => {
+    const r = await linked();
+    const l = await local();
+    await enroll(l, r);
+    vi.stubEnv("ORRERY_INCUBATING", "");
+    const d = await coordinatorDaemon({
+      configDir: l.configDir,
+      config: () => ({ linked: ["box"], remotes: [l.spec] }),
+      workspaceId: async () => LOCAL_WORKSPACE,
+      freshMs: 0,
+      tunnel: () => r.tunnel(),
+    });
+    const hello = await d.call(d.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
+    const methods = hello.result!.methods as string[];
+    expect(methods).toContain("coordinator.threads.list");
+    // No relay is offered or issued for: both are remote use.
+    expect(methods).not.toContain("coordinator.relay.offer");
+    expect(methods).not.toContain("coordinator.relay.credential");
+    const opened = r.state.opened;
+    const answer = await d.call(d.owner, "coordinator.daemons.list");
+    expect(answer.ok, JSON.stringify(answer)).toBe(true);
+    const result = CoordinatorDaemonsListResultSchema.parse(answer.result);
+    expect(result.daemons.map((x) => x.id)).toEqual(["here"]);
+    // Nothing was dialled: the configured link is not read with the flag off.
+    expect(r.state.opened).toBe(opened);
+  });
+
   it("is not offered with the flag off", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     const d = await coordinatorDaemon();
     const hello = await d.call(d.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
@@ -990,6 +1021,13 @@ describe("remotes.list and remotes.enroll for the coordinator (#1898)", () => {
     expect(readEnrollment(enrollmentFile(l.configDir, "box"))).toBeUndefined();
   });
 
+  it("does not offer the purpose with coordinator-remote off (#1908)", async () => {
+    const r = await linked();
+    const l = await local();
+    vi.stubEnv("ORRERY_INCUBATING", "");
+    expect(model(l, r).list().remotes[0]!.purposes?.coordinator).toBeUndefined();
+  });
+
   it("refuses a pasted credential, and the purpose with the flag off", async () => {
     const r = await linked();
     const l = await local();
@@ -997,11 +1035,21 @@ describe("remotes.list and remotes.enroll for the coordinator (#1898)", () => {
       .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [], credential: "orca1.x" }, OWNER)
       .catch((e: unknown) => e);
     expect(isOrreryError(pasted)).toBe(true);
+    // Remote use stays incubating (#1908): with the coordinator on, the refusal names coordinator-remote.
     vi.stubEnv("ORRERY_INCUBATING", "");
+    const remoteOff = await model(l, r)
+      .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] }, OWNER)
+      .catch((e: unknown) => e);
+    expect(isOrreryError(remoteOff) && remoteOff.message).toMatch(
+      /needs the incubating 'coordinator-remote' flag: set ORRERY_INCUBATING=coordinator-remote/,
+    );
+    // With the coordinator off as well, it names the coordinator first, whatever else is on.
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    vi.stubEnv("ORRERY_INCUBATING", "coordinator-remote");
     const off = await model(l, r)
       .enroll({ id: "box", purpose: "coordinator", hostKeys: [], jumpHostKeys: [] }, OWNER)
       .catch((e: unknown) => e);
-    expect(isOrreryError(off) && off.message).toMatch(/needs the incubating 'coordinator' flag/);
+    expect(isOrreryError(off) && off.message).toMatch(/needs the experimental 'coordinator' flag/);
     expect(r.commands).toEqual([]);
   });
 
@@ -1020,6 +1068,7 @@ describe("remotes.list and remotes.enroll for the coordinator (#1898)", () => {
   it("sends no coordinator view with the flag off", async () => {
     const r = await linked();
     const l = await local();
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     expect(model(l, r).list().remotes[0]!.purposes).toBeUndefined();
   });

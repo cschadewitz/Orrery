@@ -1,13 +1,15 @@
 /**
  * `orrery auth issue --preset coordinator` and `orrery remote enroll|unenroll --coordinator`
- * (#1897; incubating flag `coordinator`): the preset only with the flag on, never widened, and the
- * enrollment purpose refused before anything is read or sent with the flag off.
+ * (#1897): the coordinator's remote use, behind the incubating `coordinator-remote` flag (#1908; the
+ * coordinator itself is experimental). The preset only with that flag on, never widened, and the
+ * enrollment purpose refused, naming the flag, before anything is read or sent with either flag off.
  */
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setProcessOptIns } from "@orrery/core";
 import { openAuthDirectory, PRESETS } from "@orrery/daemon";
 import { authCommand } from "../src/commands/auth.js";
 import type { CommandContext } from "../src/commands/index.js";
@@ -15,7 +17,8 @@ import { remoteEnrollCommand, remoteUnenrollCommand } from "../src/commands/remo
 
 let dir: string;
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "coordinator");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "coordinator-remote");
   dir = await mkdtemp(join(tmpdir(), "orrery-auth-coordinator-"));
   await writeFile(
     join(dir, "orrery.config.yaml"),
@@ -34,6 +37,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
+  setProcessOptIns({});
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -61,9 +65,12 @@ describe("auth issue --preset coordinator", () => {
     expect(c.capabilities).toBeUndefined();
   });
 
-  it("is not offered with the coordinator flag off", async () => {
+  it("is not offered with the coordinator-remote flag off, and says which flag it needs", async () => {
     vi.stubEnv("ORRERY_INCUBATING", "");
     await expect(issue("coordinator-ws", {})).rejects.toThrow(
+      /--preset coordinator needs the incubating 'coordinator-remote' flag: set ORRERY_INCUBATING=coordinator-remote$/,
+    );
+    await expect(authCommand(ctx(["issue", "x"], { preset: "nope" }))).rejects.toThrow(
       /--preset must be one of owner, operator, viewer, client$/,
     );
     expect(stored("coordinator-ws")).toBeUndefined();
@@ -99,10 +106,30 @@ describe("auth issue --preset coordinator", () => {
 });
 
 describe("remote enroll|unenroll --coordinator", () => {
-  it("refuses to enroll with the coordinator flag off, before reading the config or connecting", async () => {
+  it("refuses to enroll with either flag off, naming it, before connecting or writing anything", async () => {
     vi.stubEnv("ORRERY_INCUBATING", "");
     await expect(remoteEnrollCommand(ctx(["enroll", "box"], { coordinator: true }))).rejects.toThrow(
-      /incubating coordinator feature/,
+      /--coordinator needs the incubating 'coordinator-remote' flag: set ORRERY_INCUBATING=coordinator-remote/,
+    );
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    vi.stubEnv("ORRERY_INCUBATING", "coordinator-remote");
+    await expect(remoteEnrollCommand(ctx(["enroll", "box"], { coordinator: true }))).rejects.toThrow(
+      /--coordinator needs the experimental 'coordinator' flag/,
+    );
+    expect(existsSync(join(dir, "auth"))).toBe(false);
+  });
+
+  it("reads the coordinator's opt-in from the workspace's own configuration", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    vi.stubEnv("ORRERY_INCUBATING", "");
+    await writeFile(
+      join(dir, "orrery.config.yaml"),
+      ["version: 1", "workflows: []", "templates: []", "experimental: { coordinator: true }", ""].join("\n"),
+      "utf8",
+    );
+    // The coordinator is on from the file; remote use still needs its incubating flag.
+    await expect(remoteEnrollCommand(ctx(["enroll", "box"], { coordinator: true }))).rejects.toThrow(
+      /needs the incubating 'coordinator-remote' flag/,
     );
     expect(existsSync(join(dir, "auth"))).toBe(false);
   });
@@ -111,6 +138,7 @@ describe("remote enroll|unenroll --coordinator", () => {
     await expect(remoteUnenrollCommand(ctx(["unenroll", "box"], {}))).rejects.toThrow(/pass --coordinator/);
     const out: string[] = [];
     // Taking authority back is not gated by the flag.
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     expect(
       await remoteUnenrollCommand({ ...ctx(["unenroll", "box"], { coordinator: true }), out: (l) => out.push(l) }),

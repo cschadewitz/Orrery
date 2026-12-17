@@ -33,7 +33,7 @@ afterAll(async () => {
   await rm(base, { recursive: true, force: true });
 });
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -148,7 +148,7 @@ describe("hooks are pinned with the configuration generation (#1933)", () => {
   it("will not restore a generation with hooks into a process with the flag off", async () => {
     const { generations } = await fixture(parseOrreryConfig(raw(["a"])));
     const id = generations.current.snapshot.id;
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     await expect(generations.restore(id)).rejects.toMatchObject({ code: "RUN_STATE" });
   });
 });

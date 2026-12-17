@@ -30,6 +30,8 @@ import { hooksCommand, type HooksDeps } from "../src/commands/hooks.js";
 import type { DaemonHello, DaemonTransport } from "../src/commands/hooks-client.js";
 
 const posixOnly = it.skipIf(process.platform === "win32");
+// An absolute interpreter that exists on this host: `validate` checks its real path (#2251: Windows lane).
+const INTERPRETER = process.platform === "win32" ? process.execPath : "/bin/sh";
 const URL_ = "http://127.0.0.1:6722";
 const CANARY = "stdout-canary-7f3a";
 const D = (c: string) => `sha256:${c.repeat(64)}`;
@@ -46,7 +48,7 @@ const ALL = [
 let dir: string;
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   dir = await realpath(await mkdtemp(join(tmpdir(), "orrery-hooks-cli-")));
   const config = join(dir, "config");
   await mkdir(join(config, "hooks"), { recursive: true });
@@ -61,7 +63,7 @@ templates: []
 workspace: { provider: local, root: ${JSON.stringify(join(dir, "workspace"))} }
 hooks:
   list:
-    - { id: notify, event: run.finished, command: { program: "\${ORRERY_HOOKS_DIR}/notify.sh", interpreter: /bin/sh } }
+    - { id: notify, event: run.finished, command: { program: "\${ORRERY_HOOKS_DIR}/notify.sh", interpreter: ${JSON.stringify(INTERPRETER)} } }
     - { id: off, event: run.started, enabled: false, command: { program: "\${ORRERY_HOOKS_DIR}/notify.sh" } }
 `,
   );
@@ -219,7 +221,7 @@ describe("orrery hooks list and show (#1945)", () => {
     expect(await hooksCommand(c.context, deps(transport))).toBe(0);
     expect(calls).toEqual([]);
     expect(c.err).toEqual([
-      `note: the daemon at ${URL_} has hooks off: it was not started with ORRERY_INCUBATING=hooks; acting on this workspace's store directly`,
+      `note: the daemon at ${URL_} has hooks off: its configuration does not opt in with \`experimental: { hooks: true }\` and it was not started with ORRERY_EXPERIMENTAL=hooks; acting on this workspace's store directly`,
     ]);
     expect(c.out[0]).toMatch(/^daemon\/notify {2}run\.finished/);
   });
@@ -619,11 +621,11 @@ hooks:
 
 describe("orrery hooks with the flag off (#1945)", () => {
   it("refuses every subcommand and names the flag", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     for (const sub of [["list"], ["logs"], ["validate"], ["test", "daemon/notify"]])
       await expect(hooksCommand(ctx(sub).context, deps(noDaemon()))).rejects.toMatchObject({
         code: "NOT_SUPPORTED",
-        message: expect.stringContaining("ORRERY_INCUBATING=hooks"),
+        message: expect.stringContaining("ORRERY_EXPERIMENTAL=hooks"),
       });
   });
 });

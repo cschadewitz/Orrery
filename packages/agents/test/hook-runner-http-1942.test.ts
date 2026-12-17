@@ -135,7 +135,7 @@ afterAll(() => {
   if (tlsDir) rmSync(tlsDir, { recursive: true, force: true });
 });
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -147,7 +147,7 @@ afterEach(async () => {
 
 describe("runHookHttp (#1942)", () => {
   it("refuses with the flag off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     await expect(runHookHttp(request("daemon.started", "http://127.0.0.1:1/hook"))).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
     });

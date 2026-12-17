@@ -1,5 +1,5 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "The `command` handler's contract"): the
+ * Hooks (#1935, experimental flag `hooks`; docs/hooks.md "The `command` handler's contract"): the
  * fresh scratch directory a command hook runs in, never the workspace. One per run, made just
  * before the process starts and removed after it ends.
  *

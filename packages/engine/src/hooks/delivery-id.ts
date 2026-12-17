@@ -1,5 +1,5 @@
 /**
- * Hooks (#1937, incubating flag `hooks`; docs/hooks.md "Durability, concurrency and limits"): a
+ * Hooks (#1937, experimental flag `hooks`; docs/hooks.md "Durability, concurrency and limits"): a
  * delivery's id. It is a function of the hook's reference and where the event sits in its log,
  * so the same event reaching the same hook has the same id however often it is seen: live, read
  * back after a full queue, replayed after a restart. That is what makes opening a delivery in

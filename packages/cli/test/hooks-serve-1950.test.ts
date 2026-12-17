@@ -16,6 +16,8 @@
  *   leaf it runs once and ends `completion-unverified`; with no containment it never starts
  *   (`refused`);
  * - a restart recovers the journal and delivers nothing twice;
+ * - `hooks.test` (#1944) is offered, runs `notify` against the run's recorded `run.finished` through
+ *   the same containment as a delivery, and leaves the hook journal and effect outbox byte-identical;
  * - with the flag off, no hook file or directory appears and no hook method is offered.
  *
  * Needs `pnpm run build` (the daemon is the compiled CLI, the agent the compiled testing package).
@@ -30,6 +32,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hookContainment } from "@orrery/agents";
 import { PROTOCOL_VERSION } from "@orrery/protocol";
+import { replayLifecycle } from "@orrery/engine";
 import { fileStores } from "@orrery/store";
 import { startTestDaemon, type TestDaemon } from "@orrery/testing/two-daemons";
 import { repoRoot } from "@orrery/testing/child-bundle";
@@ -239,13 +242,14 @@ const helloMethods = async (daemon: TestDaemon): Promise<string[]> =>
 describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
   let daemon: TestDaemon;
   let out: string;
+  let finishedRunId: string | undefined;
   const trusted = new Map<string, boolean>();
 
   beforeAll(async () => {
     out = join(base, "notified.jsonl");
     daemon = await startTestDaemon({
       name: "hooks-serve-1950",
-      env: { ORRERY_INCUBATING: "hooks", HOOK_SERVE_SIGNING: SIGNING },
+      env: { ORRERY_EXPERIMENTAL: "hooks", HOOK_SERVE_SIGNING: SIGNING },
       config: config(out, true),
     });
     for (const ref of ["daemon/notify", "daemon/guard", "daemon/sink"]) trusted.set(ref, await trust(daemon, ref));
@@ -259,6 +263,7 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
   it("a deny blocks the tool, the observe hooks fire once, the http delivery is signed and journaled, and a restart duplicates nothing", async () => {
     const before = received.length;
     const { runId, events } = await runToEnd(daemon);
+    finishedRunId = runId;
 
     // ---- tool.pre: the hook's deny (or, on a host that cannot verify its end, its failure) blocks the call ----
     expect(existsSync(join(daemon.dir, "out", "report.md"))).toBe(false);
@@ -363,7 +368,7 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
     expect(journalText(storeDir)).toBe(journalBefore);
   }, 180_000);
 
-  it("offers the hook reads and acts, and still not hooks.test", async () => {
+  it("offers the hook reads, the acts and hooks.test", async () => {
     const methods = await helloMethods(daemon);
     expect(methods).toEqual(
       expect.arrayContaining([
@@ -373,10 +378,72 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
         "hooks.revoke",
         "hooks.deliveries.list",
         "hooks.deliveries.retry",
+        "hooks.test",
       ]),
     );
-    expect(methods).not.toContain("hooks.test");
   });
+
+  it("hooks.test runs a hook against a recorded event as a delivery would, and records nothing (#1944)", async () => {
+    expect(finishedRunId).toBeDefined();
+    const runId = finishedRunId!;
+    const storeDir = join(daemon.dir, ".orrery");
+    const recorded = await replayLifecycle({ events: fileStores(storeDir).events }, { source: "run", key: runId });
+    const finished = recorded.find((delivery) => delivery.event.name === "run.finished");
+    expect(finished).toBeDefined();
+    const effects = () => {
+      const dir = join(storeDir, "hook-effects");
+      return existsSync(dir)
+        ? readdirSync(dir)
+            .sort()
+            .map((name) => readFileSync(join(dir, name), "utf8"))
+            .join("\n")
+        : "";
+    };
+    const journalBefore = journalText(storeDir);
+    const effectsBefore = effects();
+    const linesBefore = existsSync(out) ? readFileSync(out, "utf8").split("\n").filter(Boolean).length : 0;
+
+    // A cursor with no event behind it: refused before anything starts.
+    const missing = await daemon.call("hooks.test", {
+      hookRef: "daemon/notify",
+      recorded: { runId, seq: 999_999 },
+    });
+    expect(missing).toMatchObject({ ok: false, error: { code: "HOOK_REFUSED" } });
+    if (!missing.ok) expect(missing.error.details).toMatchObject({ reason: "event-unavailable" });
+
+    const answer = await daemon.call("hooks.test", {
+      hookRef: "daemon/notify",
+      recorded: { runId, seq: finished!.cursor.seq, index: finished!.cursor.index },
+    });
+    const lines = () => (existsSync(out) ? readFileSync(out, "utf8").split("\n").filter(Boolean) : []);
+    if (!POSIX) {
+      // Windows: nothing is trusted or contained, so nothing runs.
+      expect(answer.ok).toBe(false);
+      expect(lines()).toHaveLength(linesBefore);
+    } else if (VERIFIED) {
+      expect(answer).toMatchObject({
+        ok: true,
+        result: { hookRef: "daemon/notify", event: "run.finished", outcome: "ok", completion: "verified" },
+      });
+      // The real program ran once, with the run's own context, under the test's own delivery id.
+      expect(lines()).toHaveLength(linesBefore + 1);
+      const envelope = JSON.parse(lines().at(-1)!) as { deliveryId: string; run: { id: string } };
+      expect(envelope.run.id).toBe(runId);
+      if (answer.ok) expect(envelope.deliveryId).toBe((answer.result as { deliveryId: string }).deliveryId);
+    } else if (HOST.containment) {
+      expect(answer).toMatchObject({
+        ok: true,
+        result: { outcome: "failed", reasonCode: "completion-unverified" },
+      });
+    } else {
+      expect(answer).toMatchObject({ ok: false, error: { code: "HOOK_REFUSED" } });
+      if (!answer.ok) expect(answer.error.details).toMatchObject({ reason: "no-containment" });
+      expect(lines()).toHaveLength(linesBefore);
+    }
+    // Nothing recorded: the journal and the effect outbox are byte-identical.
+    expect(journalText(storeDir)).toBe(journalBefore);
+    expect(effects()).toBe(effectsBefore);
+  }, 60_000);
 });
 
 describe("orrery serve with the hooks flag off (#1950)", () => {

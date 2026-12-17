@@ -1,5 +1,5 @@
 /**
- * What Attention shows of project memory (#1403, incubating flag `project-memory`), in a plain
+ * What Attention shows of project memory (#1403, experimental flag `project-memory`), in a plain
  * module with a plain test, like `items.ts`.
  *
  * Two things a person is asked about, both from `memory.digest`:

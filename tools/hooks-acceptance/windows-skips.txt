@@ -48,3 +48,7 @@ packages/store/test/hook-trust-store-1934.test.ts > hook trust store (#1934) > t
 packages/store/test/hook-trust-store-1934.test.ts > hook trust store durability (#1934) > a committed journal line is seen before its checkpoint; a torn last line never is
 packages/store/test/hook-trust-store-1934.test.ts > hook trust store durability (#1934) > a gap or a malformed line is a damaged store, and nothing in it is trusted
 packages/store/test/hook-trust-store-1934.test.ts > hook trust store durability (#1934) > readers never write: checking an empty store creates nothing
+packages/cli/test/hooks-cli-1945.test.ts > orrery hooks list and show (#1945) > lists and shows from the store when no daemon answers
+packages/cli/test/hooks-cli-1945.test.ts > orrery hooks list and show (#1945) > falls back to the store, with a note, when the daemon has hooks off
+packages/cli/test/hooks-cli-1945.test.ts > orrery hooks trust and pending (#1945) > pending at a terminal trusts each confirmed hook in the store, exactly as reviewed
+packages/cli/test/hooks-cli-1945.test.ts > orrery hooks revoke (#1945) > --local, or no daemon, revokes in the store

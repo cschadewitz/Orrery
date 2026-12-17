@@ -63,6 +63,10 @@ extraResources:
     to: daemon
     filter:
       - "**/*.mjs"
+      # The host-resources telemetry worker the daemon starts beside itself, and the
+      # `"type": "module"` manifest that makes it ESM (scripts/build-daemon.js).
+      - "native-io-worker.js"
+      - "package.json"
   # Starters (#1377): the standard workflows New workflow can start from, and the prompt
   # templates they use. This build's own files, read by the main process (workflow-starters.ts).
   - from: ../../workflows

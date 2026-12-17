@@ -311,7 +311,7 @@ Verified pairs, Linux x64 only for now:
 
 | Claude Agent SDK | Claude Code | Image (`@anthropic-ai/claude-code-linux-x64`, `claude`) |
 | --- | --- | --- |
-| 0.3.340 | 2.1.340 | `sha256:cbb5466c580f0d0dbff671571eba215867736d43af8e7b894446fd4393aac5b4` |
+| 0.3.346 | 2.1.346 | `sha256:b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06` |
 
 - **With `nativeToolHook: experimental`** an unverified Claude Code (another version, another
   build of the same version, a wrapper, another platform) is refused before the session is
@@ -911,7 +911,7 @@ Because Orrery serves its tools under the name `orrery`, an agent's own MCP serv
 
 ### The coordinator's session: no tools of its own
 
-With the `coordinator` incubating flag on as well as this route's experimental setting, this route
+With the experimental `coordinator` flag on as well as this route's experimental setting, this route
 can host the coordinator's session (#1881, #1904): an agent named in `coordinator.agent` with
 `driver: claude-agent-sdk`, on Orrery's own machine. It is the only route that can. Such a session
 has no tools of its own, which Orrery enforces in three places:

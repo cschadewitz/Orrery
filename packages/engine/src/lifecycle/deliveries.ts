@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): turning the events one record
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): turning the events one record
  * yields into deliveries, each with its cursor and checked against its schema.
  *
  * Shared by the live bus and by replay, so both number and check events the same way: an event's

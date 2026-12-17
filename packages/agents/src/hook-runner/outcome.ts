@@ -1,5 +1,5 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "The `command` handler's contract" and
+ * Hooks (#1935, experimental flag `hooks`; docs/hooks.md "The `command` handler's contract" and
  * "Decisions"): what a finished command hook's exit and output mean. Pure.
  *
  * - Exit 0 and stdout empty (or only JSON whitespace): `continue`.

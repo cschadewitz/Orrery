@@ -268,7 +268,7 @@ export interface OpenCodexAppServerSessionOptions {
   /** The judge for plain-language rules: command advice, as on the ACP route (#701). */
   judgePermission?: JudgePermission;
   /**
-   * The owner's `tool.pre` and `permission.request` hooks (#1939, incubating flag `hooks`): asked
+   * The owner's `tool.pre` and `permission.request` hooks (#1939, experimental flag `hooks`): asked
    * on each ask Codex sends, after the policy and the judge, only ever to make it stricter.
    */
   toolHooks?: ToolHooks | undefined;

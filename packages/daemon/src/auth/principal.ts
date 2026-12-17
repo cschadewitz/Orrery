@@ -61,7 +61,7 @@ export const PERMISSIONS = [
   "secrets.use",
   /** The principal's runs may be given the catalog MCP servers its `capabilities` grant names (#337). */
   "capabilities.use",
-  /** Project memory reads (#1395, incubating flag `project-memory`); never in the bounded client preset. */
+  /** Project memory reads (#1395, experimental flag `project-memory`); never in the bounded client preset. */
   "memory.read",
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
@@ -103,7 +103,7 @@ export const PERMISSIONS = [
    */
   "ui.data.read",
   /**
-   * Trusting and revoking hooks (#1934, incubating flag `hooks`): what lets a hook's program run on
+   * Trusting and revoking hooks (#1934, experimental flag `hooks`): what lets a hook's program run on
    * the daemon's host. Owner preset only, and only with the flag on; never in the bounded client preset.
    */
   "hooks.trust",
@@ -741,14 +741,15 @@ export type PresetName = keyof typeof PRESETS;
 export const PRESET_NAMES = Object.keys(PRESETS) as PresetName[];
 
 /** Presets offered only while their incubating flag is on. */
-const FLAGGED_PRESETS: Partial<Record<PresetName, string>> = {
-  coordinator: "coordinator",
+export const FLAGGED_PRESETS: Partial<Record<PresetName, string>> = {
+  coordinator: "coordinator-remote",
   dashboard: "daemon-dashboard",
 };
 
 /**
- * Whether `preset` may be issued now: every preset, `coordinator` only with its flag on, and
- * `dashboard` only with the `daemon-dashboard` flag on.
+ * Whether `preset` may be issued now: every preset, `coordinator` only with the incubating
+ * `coordinator-remote` flag on (#1908: it is held only by another workspace's coordinator or an app
+ * relay, the coordinator's remote use), and `dashboard` only with the `daemon-dashboard` flag on.
  */
 export function presetAvailable(preset: PresetName): boolean {
   const flag = FLAGGED_PRESETS[preset];

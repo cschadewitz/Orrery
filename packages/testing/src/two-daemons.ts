@@ -647,7 +647,7 @@ export async function standInCoordinator(id = "coordinator"): Promise<StandInCoo
     claude,
     [
       "#!/bin/sh",
-      'if [ "$1" = "--version" ]; then echo "2.1.340 (Claude Code)"; exit 0; fi',
+      'if [ "$1" = "--version" ]; then echo "2.1.346 (Claude Code)"; exit 0; fi',
       `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi`,
       `STAND_IN_INIT_SDK=1 STAND_IN_SCRIPT_FILE='${script}' exec '${process.execPath}' '${CLAUDE_SDK_STAND_IN}' "$@"`,
       "",
@@ -656,7 +656,7 @@ export async function standInCoordinator(id = "coordinator"): Promise<StandInCoo
   );
   return {
     agent: { id, driver: "claude-agent-sdk", command: claude },
-    env: { ORRERY_INCUBATING: "coordinator", ORRERY_EXPERIMENTAL: "claude-agent-sdk" },
+    env: { ORRERY_INCUBATING: "coordinator-remote", ORRERY_EXPERIMENTAL: "claude-agent-sdk,coordinator" },
     next: (tool, args = {}) =>
       writeFile(script, `mcpcall ${JSON.stringify({ server: COORDINATOR_SERVER, name: tool, arguments: args })}`),
     close: () => rm(root, { recursive: true, force: true }),

@@ -55,7 +55,7 @@ const credentialOf = (token: string) => token.split(".")[1]!;
 
 async function setup(options: { flag?: boolean } = {}) {
   // The flag decides what an owner credential is issued with, so it is set before any is.
-  vi.stubEnv("ORRERY_INCUBATING", options.flag === false ? "" : "agent-ui");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", options.flag === false ? "" : "agent-ui");
   const fixture = await artifactFixture();
   const orc = fixture.orchestrator;
   const reads = new ReadModel({ orchestrator: orc });

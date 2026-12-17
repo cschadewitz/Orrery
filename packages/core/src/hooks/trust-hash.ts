@@ -1,5 +1,5 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): the trust hash, which the trust store
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): the trust hash, which the trust store
  * (#1934) records and every later load compares. It is the SHA-256 of the canonical JSON
  * (`canonicalHookJson`) of the hook's scope and source, its whole definition as written, the
  * SHA-256 of its program's bytes and the absolute path its interpreter or shell resolved to.
