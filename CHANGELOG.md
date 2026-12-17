@@ -29,6 +29,33 @@ Pending entries live in [`changelog.d/`](changelog.d/), one file per entry; prep
 release renders them into a dated section below. Run `node tools/release.js notes --unreleased`
 to read them as they stand.
 
+## 0.9.1 - 2026-12-16
+
+### Store format
+
+No change.
+
+### Changed
+
+#### app
+
+- On Agents, Permissions opens in Claimed work's place under the cards, at the pane's
+  full width, instead of a narrow column beside them; each rule's label, control and help sit
+  on one line when the pane is wide enough. Close brings Claimed work back.
+
+### Fixed
+
+#### app
+
+- When Switch to SQLite (or back to files) is refused before anything stops, Workspace
+  storage now says why, for example "Workspace is busy: a workspace is being opened", and the
+  app's log records it. Before, every refusal showed the same generic message.
+- A configuration save made outside Settings, such as New workflow or New template adding
+  its folder, now keeps the app's first-run workspace reopenable, as a save in Settings does. Before,
+  the next launch asked for Review saved configuration, Bind and Connect by hand. When the bind is
+  refused, a notice under the header says why and what to do before quitting, and stays until a
+  later bind succeeds or it is dismissed.
+
 ## 0.9.0 - 2026-12-11
 
 ### Store format
