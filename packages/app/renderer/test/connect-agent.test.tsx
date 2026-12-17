@@ -124,6 +124,8 @@ function mount(
     daemon?: AgentsDetectResult["commands"][number]["state"];
     daemonHost?: AgentsDetectResult["host"];
     remote?: boolean;
+    targetSource?: "env" | "saved" | "bundled" | "development" | "store";
+    environmentOverride?: boolean;
   } = {},
 ) {
   fake = installBridge({
@@ -134,17 +136,18 @@ function mount(
   const detects: string[] = [];
   const restarts: (string | undefined)[] = [];
   let epoch = 1;
-  if (options.reconnects || options.remote || options.daemon)
-    // Main's connection target, plus an SSH profile when this fixture is remote.
-    Object.assign(fake.bridge, {
-      daemonConnection: {
-        read: () => ({
-          epoch,
-          url: options.remote ? "http://127.0.0.1:6722" : "http://127.0.0.1:6722",
-          ...(options.remote ? { profile: { id: "remote", name: "Remote", destination: "daemon" } } : {}),
-        }),
-      },
-    });
+  // Main's default local target, plus an SSH profile when this fixture is remote.
+  Object.assign(fake.bridge, {
+    daemonConnection: {
+      read: () => ({
+        epoch,
+        url: "http://127.0.0.1:6722",
+        source: options.targetSource ?? (options.remote ? "saved" : "bundled"),
+        environmentOverride: options.environmentOverride ?? false,
+        ...(options.remote ? { profile: { id: "remote", name: "Remote", destination: "daemon" } } : {}),
+      }),
+    },
+  });
   const daemonDetects: unknown[] = [];
   if (options.daemon) {
     const state = options.daemon;
@@ -164,16 +167,16 @@ function mount(
   }
   Object.assign(fake.bridge, {
     agentConnect: {
-      detect:
-        options.detect ??
-        (async ({ command }: { command: string }): Promise<BridgeResult<AgentCommandLookup>> => {
-          detects.push(command);
-          return {
-            ok: true,
-            result:
-              options.found === false ? { state: "missing" } : { state: "found", path: `/usr/local/bin/${command}` },
-          };
-        }),
+      detect: async ({ command }: { command: string }): Promise<BridgeResult<AgentCommandLookup>> => {
+        detects.push(command);
+        return options.detect
+          ? options.detect({ command })
+          : {
+              ok: true,
+              result:
+                options.found === false ? { state: "missing" } : { state: "found", path: `/usr/local/bin/${command}` },
+            };
+      },
     },
     daemonRestart: {
       read: (): DaemonRestartState => ({ phase: "ready" }),
@@ -327,6 +330,37 @@ describe("Connect an agent", () => {
     expect(within(panel()).getByRole("checkbox", { name: /Save it anyway/ })).toBeTruthy();
     expect(detects).toEqual([]);
     expect(daemonDetects).toEqual([{ presets: ["copilot"] }, { presets: ["copilot"] }]);
+  });
+
+  it.each([
+    { targetSource: "saved" as const, environmentOverride: false },
+    { targetSource: "env" as const, environmentOverride: true },
+  ])("keeps a custom path unverified for a profile-less $targetSource URL", async (target) => {
+    studio.current = fakeStudio().port;
+    const { detects } = mount({
+      platform: "win32",
+      detect: async ({ command }) => ({ ok: true, result: { state: "found", path: `C:\\desktop\\${command}` } }),
+      ...target,
+    });
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
+    next();
+    await waitFor(() => expect(detects).toEqual([""]));
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), {
+      target: { value: "C:\\private\\copilot.exe" },
+    });
+    fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
+    await within(panel()).findByText(
+      "Cannot check this custom path on the daemon. Verify it on the machine where the agent runs.",
+    );
+    expect(detects).toEqual([""]);
+    next();
+    next();
+    expect(
+      within(panel()).getByText(
+        "This custom path could not be verified on the machine where the agent runs. Save it anyway and verify it there before testing.",
+      ),
+    ).toBeTruthy();
   });
   it("connects Gemini CLI from the empty state, writing the documented entry, and ends ready", async () => {
     const s = fakeStudio();

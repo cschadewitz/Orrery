@@ -153,18 +153,26 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
     };
     let found: Lookup;
     try {
-      if (isCopilot && !isDefaultCopilot && daemonCopilot?.on === "daemon") {
-        const hostLookup = await lookUp(daemonCopilot, "copilot");
-        if (hostLookup === "checking" || hostLookup.state === "error") {
-          found = hostLookup === "checking" ? hostLookup : { state: "error", message: hostLookup.message };
-        } else if (daemonIsRemote()) {
-          found = { state: "unverified", where: daemonCopilot, ...(hostLookup.host ? { host: hostLookup.host } : {}) };
+      if (isCopilot && !isDefaultCopilot) {
+        let host: AgentsDetectResult["host"] | undefined;
+        if (daemonCopilot?.on === "daemon") {
+          try {
+            const hostLookup = await lookUp(daemonCopilot, "copilot");
+            if (hostLookup !== "checking" && hostLookup.state !== "error" && "host" in hostLookup)
+              host = hostLookup.host;
+          } catch {
+            // Host details are helpful for setup guidance, but do not verify the entered path.
+          }
+        }
+        if (!daemonPathIsKnownLocal()) {
+          found = {
+            state: "unverified",
+            where: daemonCopilot?.on === "daemon" ? daemonCopilot : where,
+            ...(host ? { host } : {}),
+          };
         } else {
           const local = await lookUp({ on: "computer" }, command.trim());
-          found =
-            local === "checking" || local.state === "error"
-              ? local
-              : { ...local, ...(hostLookup.host ? { host: hostLookup.host } : {}) };
+          found = local === "checking" || local.state === "error" ? local : { ...local, ...(host ? { host } : {}) };
         }
       } else {
         found = await lookUp(where, command.trim());
@@ -561,9 +569,11 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                 <label className="orrery-connect__choice">
                   <input type="checkbox" checked={anyway} onChange={(event) => setAnyway(event.target.checked)} />
                   <Text style="caption">
-                    {typeof lookup === "object" && "where" in lookup && lookup.where.on === "daemon"
-                      ? "The command was not found where the daemon runs. Save it anyway (I will install it before testing)."
-                      : "The command was not found on this computer. Save it anyway (the daemon runs elsewhere, or I will install it before testing)."}
+                    {typeof lookup === "object" && lookup.state === "unverified"
+                      ? "This custom path could not be verified on the machine where the agent runs. Save it anyway and verify it there before testing."
+                      : typeof lookup === "object" && "where" in lookup && lookup.where.on === "daemon"
+                        ? "The command was not found where the daemon runs. Save it anyway (I will install it before testing)."
+                        : "The command was not found on this computer. Save it anyway (the daemon runs elsewhere, or I will install it before testing)."}
                   </Text>
                 </label>
               )}
@@ -709,16 +719,14 @@ function windowsX64AgentHost(lookup: Lookup | undefined): boolean {
   );
 }
 
-function daemonIsRemote(): boolean {
+function daemonPathIsKnownLocal(): boolean {
   const target = window.orrery.daemonConnection?.read();
-  if (!target) return true;
-  if (target.profile) return true;
-  try {
-    const hostname = new URL(target.url).hostname.toLowerCase();
-    return !["localhost", "127.0.0.1", "::1", "[::1]"].includes(hostname);
-  } catch {
-    return true;
-  }
+  return Boolean(
+    target &&
+    !target.profile &&
+    !target.environmentOverride &&
+    (target.source === "bundled" || target.source === "development"),
+  );
 }
 
 function labelOf(entry: Record<string, unknown>): string {
