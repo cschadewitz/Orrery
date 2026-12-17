@@ -13,7 +13,9 @@ import { ScreenTitle } from "../ui.js";
 
 /** Why the sign-in screen is back: shown above the field and said in the live region. */
 export const NOTICES: Record<Notice, string> = {
+  "signing-out": "Signing out.",
   "signed-out": "You signed out.",
+  "sign-out-unconfirmed": "Sign-out not confirmed: the daemon did not end this session, so it may still be live there.",
   ended: "Your session ended. Sign in again.",
   restarted: "The daemon restarted. Sign in again.",
 };
@@ -43,6 +45,7 @@ export function SignIn({
   asking,
   onAsk,
   onCancelAsk,
+  onRetrySignOut,
 }: {
   /** Where the page was served from: the daemon this signs in to. */
   host: string;
@@ -55,6 +58,8 @@ export function SignIn({
   /** Ask the owner instead; absent where the page cannot (fixture playback). */
   onAsk?: (() => void) | undefined;
   onCancelAsk?: (() => void) | undefined;
+  /** Send the sign-out again, after the daemon did not confirm it. */
+  onRetrySignOut?: (() => void) | undefined;
 }): JSX.Element {
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
@@ -96,6 +101,11 @@ export function SignIn({
         The Orrery daemon at <span className="orrery-mono">{host}</span>. Read only.
       </p>
       {notice && <p className="orrery-text-label-strong">{NOTICES[notice]}</p>}
+      {notice === "sign-out-unconfirmed" && onRetrySignOut && (
+        <button type="button" className="orrery-btn orrery-btn--ghost orrery-text-label" onClick={onRetrySignOut}>
+          Try signing out again
+        </button>
+      )}
       <form className="orrery-dash-signin__form" onSubmit={submit}>
         <label htmlFor={id} className="orrery-text-label-strong">
           Credential

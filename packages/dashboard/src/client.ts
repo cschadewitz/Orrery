@@ -58,7 +58,11 @@ export type Answer<T> =
 export interface DashboardClient {
   whoAmI(): Promise<Answer<WhoAmI>>;
   signIn(credential: string): Promise<Answer<WhoAmI>>;
-  signOut(): Promise<void>;
+  /**
+   * End this session on the daemon. `ok` only on the sign-out route's 204; anything else leaves
+   * the session possibly live there.
+   */
+  signOut(): Promise<Answer<void>>;
   /**
    * Ask the owner to approve this browser (#2018). Absent where there is no owner to ask
    * (fixture playback), and the page then offers only the credential.
@@ -167,7 +171,15 @@ export function daemonClient(fetcher: Fetch = (input, init) => fetch(input, init
       return response.status === 401 ? { ok: false, kind: "refused", code: "AUTH_INVALID" } : refusal(response);
     },
     async signOut() {
-      await send("session", "DELETE");
+      // A write, so the daemon's cross-site gate wants a JSON body type (gate.ts `crossSite`);
+      // without it the daemon refuses the request and the session stays live.
+      const response = await send("session", "DELETE", {});
+      if (!response) return offline;
+      // Only the route's own answer, 204 after it closed the session and cleared the cookie (also
+      // when there was none), confirms it. Any other status, a 401 from something in front of
+      // the daemon included, is not an acknowledgment.
+      if (response.status === 204) return { ok: true, value: undefined };
+      return response.status === 403 || response.status === 429 ? refusal(response) : offline;
     },
     async askOwner() {
       const response = await send(SIGNIN_PATH.slice(API.length), "POST", {});

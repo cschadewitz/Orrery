@@ -244,7 +244,14 @@ test("signed in with a viewer credential, every screen renders under the policy,
   expect(
     console_.slice(before).filter((line) => /csp-violation|Refused to|Content Security Policy/i.test(line)),
   ).toEqual([]);
+  // The daemon must end the session, not only the page: a reload after sign-out shows sign-in.
+  const ended = page.waitForResponse(
+    (response) => response.url().endsWith("/dashboard/api/session") && response.request().method() === "DELETE",
+  );
   await page.getByRole("button", { name: "Sign out" }).click();
+  expect((await ended).status()).toBe(204);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+  await page.reload();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
 });
 
