@@ -17,6 +17,10 @@
     "./mcp": {
       "types": "./dist/mcp/index.d.ts",
       "import": "./dist/mcp/index.js"
+    },
+    "./github": {
+      "types": "./dist/github/index.d.ts",
+      "import": "./dist/github/index.js"
     }
   },
   "files": [
@@ -30,6 +34,6 @@
     "@agentclientprotocol/sdk": "^2.8.0",
     "zod": "^4.6.7",
     "@orrery/protocol": "workspace:*",
-    "@modelcontextprotocol/server": "2.4.0"
+    "@modelcontextprotocol/server": "2.5.0"
   }
 }

@@ -1,0 +1,30 @@
+{
+  // The dashboard is its own TypeScript project, as the desktop renderer is: it runs in a
+  // browser, so it needs the DOM lib, and Vite resolves its imports, so it is `moduleResolution:
+  // bundler`. `pnpm run typecheck` runs it beside the root project; nothing emits from it (Vite
+  // owns the output). The root project leaves `packages/dashboard` out.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    // `node` is here for vite.config.ts and the Node-side tests, and because `@orrery/core`'s
+    // sources are compiled transitively through `@orrery/protocol`. Nothing under `src/` may use it.
+    "types": ["vite/client", "node"],
+    // The two workspace packages the dashboard may import (the lint boundary says the same),
+    // resolved to sources as vite.config.ts does, plus core because protocol type-imports its
+    // root and takes its runtime schemas from the node-free `@orrery/core/schemas` subpath.
+    "paths": {
+      "@orrery/protocol": ["../protocol/src/index.ts"],
+      "@orrery/design": ["../design/src/index.ts"],
+      "@orrery/core": ["../core/src/index.ts"],
+      "@orrery/core/schemas": ["../core/src/schemas.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts", "test/**/*.tsx", "vite.config.ts", "embedded.d.ts"]
+}

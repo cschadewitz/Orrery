@@ -677,6 +677,97 @@ test("#1200 an agent whose command is missing says so", async () => {
   await shot("1200-agents-command-missing");
 });
 
+test("Agents: Permissions takes Claimed work's place at the pane's width, a rule's help beside its control", async () => {
+  await frame(...LARGE);
+  await surface("Agents");
+  await expect(page.getByRole("region", { name: "Claimed work" })).toBeVisible({ timeout: 30_000 });
+  await shot("agents-permissions-closed");
+  // By keyboard: focus goes into the panel, and the next Tab is one of its controls rather than
+  // the next card above it.
+  const invoker = page.getByRole("button", { name: /^Permissions for / }).first();
+  await invoker.focus();
+  await page.keyboard.press("Enter");
+  const panel = page.getByRole("complementary", { name: /^Permissions for / });
+  await expect(panel).toBeVisible({ timeout: 30_000 });
+  await expect(panel).toBeFocused();
+  await page.keyboard.press("Tab");
+  expect(await panel.evaluate((el) => el !== document.activeElement && el.contains(document.activeElement))).toBe(true);
+  await expect(page.getByRole("region", { name: "Claimed work" })).toHaveCount(0);
+  // A grant in the draft (never saved; removed below), so the panel has a rule's fields to lay out.
+  await panel.getByRole("button", { name: "Add a grant", exact: true }).click();
+  const grant = panel.locator(".orrery-policy__grant").first();
+  await expect(grant).toBeVisible({ timeout: 30_000 });
+  await grant.scrollIntoViewIfNeeded();
+  await settled();
+
+  const measure = () =>
+    page.evaluate(() => {
+      const body = document.querySelector(".orrery-agents__body")!;
+      const aside = document.querySelector<HTMLElement>(".orrery-policy")!;
+      const field = [...aside.querySelectorAll(".orrery-policy__grant .orrery-field")].find((el) =>
+        el.textContent?.startsWith("Path prefix"),
+      )!;
+      const box = (el: Element | null) => {
+        const r = el!.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      };
+      const bodyStyle = getComputedStyle(body);
+      const asideStyle = getComputedStyle(aside);
+      return {
+        // Whether the panel's @container policy (min-width: 56em) holds: its content box in
+        // its own ems, as the query measures it.
+        room:
+          (aside.clientWidth - parseFloat(asideStyle.paddingLeft) - parseFloat(asideStyle.paddingRight)) /
+            parseFloat(asideStyle.fontSize) >=
+          56,
+        // The column's content box, inside its scrollbar.
+        inner: body.clientWidth - parseFloat(bodyStyle.paddingLeft) - parseFloat(bodyStyle.paddingRight),
+        panel: aside.getBoundingClientRect().width,
+        sideways: aside.scrollWidth > aside.clientWidth + 1,
+        control: box(field.querySelector(".orrery-field__control > :first-child")),
+        help: box(field.querySelector(".orrery-field__help")),
+      };
+    });
+
+  // At a large window the panel is as wide as the cards column. Where that column has room for
+  // the one-line field (56em), the help sits beside the control rather than wrapping under it.
+  // The Windows runner's largest window (1000 px) leaves the column short of it, so there the
+  // help is checked under its control, as at 800×600.
+  const wide = await measure();
+  test.info().annotations.push({
+    type: "policy-panel-width",
+    description: `${wide.panel} of ${wide.inner} px, one-line fields: ${wide.room}`,
+  });
+  expect(wide.panel).toBeGreaterThan(wide.inner - 2);
+  expect(wide.sideways).toBe(false);
+  if (process.platform !== "win32") expect(wide.room, "room for one-line fields at the large window").toBe(true);
+  if (wide.room) {
+    expect(wide.help.left, "help to the right of its control").toBeGreaterThanOrEqual(wide.control.right);
+    expect(wide.help.top, "help on the control's line").toBeLessThan(wide.control.bottom);
+  } else {
+    expect(wide.help.top, "help under its control").toBeGreaterThanOrEqual(wide.control.bottom - 1);
+  }
+  await shot("agents-permissions-open");
+
+  // At 800×600 there is no room for three columns: the help goes back under its control, and
+  // nothing in the panel scrolls sideways.
+  await frame(800, 600);
+  const narrow = await measure();
+  expect(narrow.panel).toBeGreaterThan(narrow.inner - 2);
+  expect(narrow.sideways).toBe(false);
+  expect(narrow.help.top, "help under its control").toBeGreaterThanOrEqual(narrow.control.bottom - 1);
+  await shot("agents-permissions-open-800x600");
+
+  await frame(...LARGE);
+  await grant.getByRole("button", { name: /^Remove/ }).click();
+  await expect(panel.locator(".orrery-policy__grant")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Close", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: "Claimed work" })).toBeVisible();
+  // Close returns focus to the Permissions that opened the panel.
+  await expect(invoker).toBeFocused();
+});
+
 test("#1112 Workflows: a wide graph opens fitted, every node in the canvas", async () => {
   await frame(...LARGE);
   await surface("Workflows");

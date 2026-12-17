@@ -1,0 +1,22 @@
+{
+  "daemons": [
+    {
+      "id": "here",
+      "link": "local",
+      "reachable": true,
+      "tools": ["list_runs", "cancel_run"]
+    },
+    {
+      "id": "linked-1",
+      "link": "dial",
+      "reachable": true,
+      "lastHeardAt": "2026-12-12T10:00:00.000Z",
+      "checkedAt": "2026-12-12T10:00:00.000Z",
+      "protocol": {
+        "major": 2,
+        "minor": 89
+      },
+      "credentialExpiresAt": "2027-03-12T10:00:00.000Z"
+    }
+  ]
+}

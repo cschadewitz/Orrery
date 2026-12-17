@@ -1,0 +1,169 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "Plan board",
+  "summary": "One plan's items by schedule class, with its open risks.",
+  "data": {
+    "plans": {
+      "source": "plans.list"
+    },
+    "items": {
+      "source": "plan.items",
+      "params": {
+        "planId": "plan_01JABCDEFGHJKMNPQRSTVWXYZ0",
+        "classification": ["ready", "running", "waiting", "held"]
+      },
+      "limit": 100
+    },
+    "schedule": {
+      "source": "plan.schedule",
+      "params": {
+        "planId": "plan_01JABCDEFGHJKMNPQRSTVWXYZ0"
+      }
+    },
+    "claims": {
+      "source": "claims.list"
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "summary",
+        "kind": "grid",
+        "columns": 2,
+        "children": [
+          {
+            "id": "schedule-kv",
+            "kind": "key-value",
+            "data": "schedule",
+            "pairs": [
+              {
+                "field": "ready",
+                "label": "Ready",
+                "as": "count"
+              },
+              {
+                "field": "running",
+                "label": "Running"
+              },
+              {
+                "field": "openRisks",
+                "label": "Open risks"
+              },
+              {
+                "field": "highestRiskLevel",
+                "label": "Highest risk",
+                "as": "machine"
+              },
+              {
+                "field": "openDecisions",
+                "label": "Open decisions"
+              }
+            ]
+          },
+          {
+            "id": "schedule-bars",
+            "kind": "bar-list",
+            "data": "schedule",
+            "label": {
+              "field": "classification",
+              "as": "schedule"
+            },
+            "value": {
+              "field": "count"
+            },
+            "noun": "item",
+            "empty": "This plan has no items."
+          }
+        ]
+      },
+      {
+        "id": "ready-stat",
+        "kind": "stat",
+        "label": "Ready to run",
+        "value": {
+          "data": "schedule",
+          "field": "ready"
+        },
+        "noun": "item"
+      },
+      {
+        "id": "items-section",
+        "kind": "section",
+        "title": "Open items",
+        "children": [
+          {
+            "id": "items-table",
+            "kind": "table",
+            "data": "items",
+            "empty": "Nothing is open.",
+            "columns": [
+              {
+                "field": "item",
+                "label": "Item",
+                "as": "object"
+              },
+              {
+                "field": "classification",
+                "label": "Schedule",
+                "as": "schedule"
+              },
+              {
+                "field": "status",
+                "label": "Item status",
+                "as": "machine"
+              },
+              {
+                "field": "priorityBand",
+                "label": "Priority"
+              },
+              {
+                "field": "riskLevel",
+                "label": "Risk"
+              },
+              {
+                "field": "claimRun",
+                "label": "Claimed by",
+                "as": "object"
+              },
+              {
+                "field": "updatedAt",
+                "label": "Updated",
+                "as": "time"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "claims-list",
+        "kind": "list",
+        "data": "claims",
+        "primary": {
+          "field": "workItem"
+        },
+        "meta": {
+          "field": "claimedAt",
+          "as": "time"
+        },
+        "empty": "Nothing is claimed."
+      },
+      {
+        "id": "plans-list",
+        "kind": "list",
+        "data": "plans",
+        "primary": {
+          "field": "plan",
+          "as": "object"
+        },
+        "meta": {
+          "field": "key"
+        }
+      }
+    ]
+  }
+}

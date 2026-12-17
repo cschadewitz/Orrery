@@ -177,12 +177,16 @@ jobs:
       - name: Install, over the Latest release's arm64 build when there is one
         run: |
           $ErrorActionPreference = 'Stop'
-          function Install-Orrery([string] $installer, [string] $version) {
+          function Install-Orrery([string] $installer, [string] $version, [string] $role) {
             $process = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "$installer exited $($process.ExitCode)" }
-            $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
-              Where-Object DisplayName -like 'Orrery*'
-            if (@($entry).Count -ne 1) { throw "expected one Orrery uninstall entry, found $(@($entry).Count)" }
+            # Exactly one entry under either name; the pre-rename name only for the predecessor.
+            $entries = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+              Select-Object DisplayName, DisplayVersion, DisplayIcon)
+            $picked = ConvertTo-Json -InputObject $entries -Depth 2 -Compress |
+              node tools/deploy/windows-uninstall-entry.js $role
+            if ($LASTEXITCODE -ne 0) { throw "no single $role uninstall entry after installing $version" }
+            $entry = $picked | ConvertFrom-Json
             if ($entry.DisplayVersion -ne $version) { throw "Windows reports $($entry.DisplayVersion), not $version" }
             # electron-builder writes no InstallLocation; DisplayIcon is "<install dir>\Orrery.exe,0".
             $exe = ($entry.DisplayIcon -replace ',\d+$', '').Trim('"')
@@ -191,9 +195,9 @@ jobs:
             return $exe
           }
           if ($env:PREVIOUS) {
-            $null = Install-Orrery "accept/previous/Orrery-$($env:PREVIOUS)-win-arm64.exe" $env:PREVIOUS
+            $null = Install-Orrery "accept/previous/Orrery-$($env:PREVIOUS)-win-arm64.exe" $env:PREVIOUS predecessor
           }
-          $exe = Install-Orrery "accept/new/Orrery-$($env:VERSION)-win-arm64.exe" $env:VERSION
+          $exe = Install-Orrery "accept/new/Orrery-$($env:VERSION)-win-arm64.exe" $env:VERSION candidate
           # IMAGE_FILE_MACHINE_ARM64 (0xAA64) in the PE header: native arm64, not emulated x64.
           $bytes = [System.IO.File]::ReadAllBytes($exe)
           $pe = [BitConverter]::ToInt32($bytes, 0x3C)

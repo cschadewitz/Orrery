@@ -1,0 +1,74 @@
+/* Settings › Devices (#472): pairings in progress and paired phones. Each is a block, not a
+   row, like a remote daemon: it holds sentences, a QR code or a code to compare, and while a
+   revoke is asked, its consequence. */
+.orrery-devices__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orrery-devices__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+
+/* A revoke being asked: the one place on this resting screen that takes the danger tone. */
+.orrery-devices__item--armed {
+  border-bottom-color: var(--status-failed);
+}
+
+.orrery-devices__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: var(--measure-prose);
+}
+
+.orrery-devices__rename {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The QR code beside its instruction; under it when the column is narrow. */
+.orrery-devices__pairing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.orrery-devices__pairing > :last-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Dark on light in both themes: a camera reads it, and some scanners refuse an inverted code. */
+.orrery-devices__qr {
+  flex: none;
+  width: var(--scan-code);
+  height: var(--scan-code);
+}
+
+.orrery-devices__qr-ground {
+  fill: var(--scan-ground);
+}
+
+.orrery-devices__qr-modules {
+  fill: var(--scan-module);
+}
+
+/* type: display. The daemon derived it, so mono (rule 8); tabular so both groups line up. */
+.orrery-devices__code {
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}

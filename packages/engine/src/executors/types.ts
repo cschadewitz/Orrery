@@ -85,6 +85,43 @@ export interface StepContext {
    */
   readonly memoryBrief?: (() => Promise<import("@orrery/core").MemoryBrief | undefined>) | undefined;
   /**
+   * The `prompt.pre` gate (#1940, experimental flag `hooks`; docs/hooks.md): asked before each prompt
+   * an agent turn sends, first (`followUp` 0), follow-ups and peer inbox turns, on the prompt as
+   * composed, with a count in place of any peer messages (`gateTurnPrompt` in agent-step.ts). Set only when a gate is registered
+   * there; unset, prompts are sent as before. `blocked` fails the step with its error, not retried;
+   * otherwise `prompt` is what to send (the original, with any context gates added appended in
+   * labelled blocks) and `blocks` names each block for the turn's record.
+   */
+  readonly promptGate?:
+    | ((input: {
+        followUp: number;
+        prompt: string;
+      }) => Promise<
+        | { blocked: { code: string; message: string; details: Record<string, unknown> } }
+        | import("../lifecycle/gate-outcomes.js").PromptHookContext
+      >)
+    | undefined;
+  /**
+   * This step's peer participant for checkpoint delivery (#376; incubating `peer-collaboration`):
+   * absent unless the step joined a collaboration group. Set by the orchestrator's `peers` seam
+   * once the participant is registered; only `runAgentTurn` reads it.
+   */
+  readonly peers?: import("../peers/checkpoint.js").StepPeerDelivery | undefined;
+  /**
+   * The collaboration group a delegated step's session bridges (#376; incubating
+   * `peer-collaboration`): set by the orchestrator only for an agent step whose agent runs on
+   * another daemon (`type: orrery-daemon`) and selects `collaboration`; it then has no `peers`.
+   * `runAgentTurn` hands it to the session on each turn (`TurnContext.collaboration`).
+   */
+  readonly peerBridge?: import("@orrery/agents").TurnCollaboration | undefined;
+  /**
+   * Live delivery into this step's running turns (#1854; incubating `peer-collaboration`): peer
+   * steer requests and an operator's guidance. Absent unless the node opted in to steering. Set
+   * by the orchestrator, which also hands it to the daemon's operator method; only `runAgentTurn`
+   * opens turns on it.
+   */
+  readonly live?: import("../peers/live-delivery.js").LiveDelivery | undefined;
+  /**
    * The `memory` configuration this run was admitted under (the generation it was pinned to), or
    * `undefined` for a run outside any generation. For a node that must not act wider than its
    * admission, alongside the live configuration (consolidation, #1402).
@@ -157,11 +194,13 @@ export interface StepContext {
    * Obtain an ACP session for an agent (honours sessionMode). With `fork` (#1140), a session of
    * the step's own that branches the earlier step's session, in the fork's own checkout.
    * `readOnly` (#1176): a session of the step's own that cannot write, for a code review step;
-   * refused by a factory that has none.
+   * refused by a factory that has none. `workspace` (#1852, trusted engine code only): a session of
+   * the step's own in that checkout instead of the run's.
    */
   openSession(
     selector: import("@orrery/core").AgentSelector,
     options?: {
+      workspace?: import("@orrery/core").Workspace;
       fork?: import("../orchestrator.js").StepFork;
       subagents?: readonly import("@orrery/agents").OpenSessionSubagent[];
       readOnly?: boolean;
@@ -176,6 +215,18 @@ export interface StepContext {
   resolveSubagents?(
     defs: NonNullable<import("@orrery/core").AgentNode["subagents"]>,
   ): import("@orrery/agents").OpenSessionSubagent[];
+  /**
+   * The `step.completing` gate (#1941, experimental flag `hooks`; docs/hooks.md): asked by an agent
+   * turn's completion loop once the deliverables are collected and pass Orrery's own checks, before
+   * the step completes. Set only when a gate is registered there; unset, steps complete as before.
+   * `retry` sends `prompt` as the next follow-up (one of `completion.maxFollowUps`, never more);
+   * `failed` fails the step with its error, not retried.
+   */
+  readonly completionGate?:
+    | ((
+        input: import("../lifecycle/completion-gates.js").StepCompletingInput,
+      ) => Promise<import("../lifecycle/completion-gates.js").StepCompletingOutcome>)
+    | undefined;
 }
 
 export interface NodeExecutor<N extends NodeDef = NodeDef> {

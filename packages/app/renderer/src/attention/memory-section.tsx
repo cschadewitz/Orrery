@@ -1,5 +1,5 @@
 /**
- * Project memory in Attention (#1403, incubating flag `project-memory`): the notes waiting for a
+ * Project memory in Attention (#1403, experimental flag `project-memory`): the notes waiting for a
  * person, each answered in place (accept, accept in your own words, reject), and what the `auto`
  * admission method made active on its own, each with undo while it still applies.
  *

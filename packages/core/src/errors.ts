@@ -2,6 +2,8 @@
  * Error hierarchy. Every Orrery error carries a stable `code` so callers (CLI,
  * integrations, UIs) can branch on it without parsing messages.
  */
+import type { PeerErrorCode } from "./peers/errors.js";
+
 export type OrreryErrorCode =
   | "RETRY_CONFLICT"
   | "RETRY_LIMIT"
@@ -90,11 +92,68 @@ export type OrreryErrorCode =
   | "PLAN_NOT_FOUND"
   | "PLAN_INVALID"
   /**
+   * A feedback trigger read named nothing this workspace has (#1852): an unknown binding id, or
+   * an unknown intake event. `details` names the id it looked for.
+   */
+  | "TRIGGER_NOT_FOUND"
+  /**
    * A memory journal event that does not apply to the entries it follows (#1393): an unknown or
    * forgotten entry, a status or level move from the wrong state, a copy less private than its
    * original. `details` has `seq` and `type`, and `entryId` when there is one.
    */
   | "MEMORY_INVALID"
+  /**
+   * A device pairing could not go on (#472, incubating flag `mobile-companion`): `details.reason`
+   * is `limit` (too many open pairings), `not-found`, `not-claimed`, `code` (a wrong confirmation
+   * code) or, to a phone, `refused` and nothing more. A pairing that is refused for good is
+   * voided, and the owner begins a new one.
+   */
+  | "DEVICE_PAIRING"
+  /** No enrolled device and no open pairing has that enrollment id (#472). */
+  | "DEVICE_NOT_FOUND"
+  /**
+   * A `mobile.*` read could not be answered just now (#472, protocol 2.121). It says nothing
+   * about why: the cause never leaves the daemon. `details` is `{ retryable: true }`.
+   */
+  | "MOBILE_UNAVAILABLE"
+  /**
+   * One enrollment called `mobile.*` more often than its allowance (#472, protocol 2.122).
+   * `details` is `{ retryable: true }`: wait, then ask again.
+   */
+  | "MOBILE_RATE_LIMITED"
+  /**
+   * A mobile command was refused before it had any effect (#476, protocol 2.124). `details` is
+   * `{ retryable: false, reason }`, `reason` one of `MOBILE_COMMAND_REFUSALS` in
+   * `@orrery/protocol`; the message is fixed and never says more.
+   */
+  | "MOBILE_COMMAND_REFUSED"
+  /**
+   * A durable inbox (store `durable-inbox.ts`) refused a write or could not replay its log: an id,
+   * key or body it does not accept, a record over its size bound, a cursor moved past the end, or
+   * a stored log that is not valid, or a log at its size bound. `details.reason` says which; the
+   * refused write appended nothing.
+   */
+  | "INBOX_INVALID"
+  /**
+   * A coordinator thread journal event that does not apply to the thread it follows (ADR 0014): a
+   * journal not opened by its owner, a message or call outside the running turn, a call answered
+   * twice, an action decided or executed from the wrong state, anything after the close.
+   * `details` has `seq` and `type`.
+   */
+  | "COORDINATOR_INVALID"
+  /**
+   * A view journal event that does not apply to the view it follows (#1966): a revision that does
+   * not exist, a deleted view, a stale revision number, a spec past its bound or not canonical, an
+   * event its author may not write. `details` has `reason` (`UiViewRefusal`), `seq` and `type`,
+   * and for a stale revision the `latestRevision` and `currentRevision` it met.
+   */
+  | "UI_VIEW_INVALID"
+  /**
+   * A principal asked for a view's data more often than the daemon answers (#1968). Nothing was
+   * read. Retryable: `details` has `retryable: true`, `retryAfterMs` (when one more call will be
+   * answered) and `limit` (calls a minute).
+   */
+  | "UI_RATE_LIMITED"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */
@@ -127,7 +186,30 @@ export type OrreryErrorCode =
    * under a new key, to work from where the ref is now.
    */
   | "GIT_REF_MOVED"
-  | "INTERNAL";
+  /**
+   * Hooks (#1944, protocol 2.132; experimental flag `hooks`): the hook is not trusted now, so it may
+   * not run. `details` has `hookRef` and `reason` (`HookUntrustedReason`: never trusted or
+   * revoked, its definition or program changed or moved, its program unreadable, its pinned copy
+   * damaged). Trust it again (`hooks.trust`) after reviewing it.
+   */
+  | "HOOK_UNTRUSTED"
+  /**
+   * Hooks (#1940, #1944, 2.132): a hook or gate refused, and nothing ran. Either a `run.admit` gate
+   * refused the run (#1940): a hook or a plugin's gate answered `block`, or failed where its failure
+   * counts as one; nothing of the run was written (no `run.created`, no inputs record, no
+   * workspace); `details` names the gate (`gate`), whether it failed (`failed`, with the fixed
+   * `failure` code), and its reason only when it opted in to keep one, redacted and bounded. Or
+   * `hooks.test` will not run this hook here, by fixed code in `details.reason` (disabled, no
+   * handler of its kind, a program inside a directory agents can write, no containment on this
+   * host, the event or its context unavailable, no authoritative writable roots). Not retryable as
+   * it stands. Raised only with the flag on.
+   */
+  | "HOOK_REFUSED"
+  /** Hooks (2.132): a `step.pre` or `prompt.pre` gate blocked the step before it did anything. Not retried. */
+  | "HOOK_BLOCKED"
+  | "INTERNAL"
+  /** Peer collaboration's refusals (ADR 0013, peers/errors.ts; incubating flag `peer-collaboration`). */
+  | PeerErrorCode;
 
 export class OrreryError extends Error {
   override readonly name: string = "OrreryError";

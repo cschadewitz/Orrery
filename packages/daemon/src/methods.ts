@@ -1,5 +1,6 @@
 /** Typed daemon dispatch, including opt-in authenticated operator projections. */
 import { createOperatorMutationMethods, type OperatorMutationComposition } from "./operator-mutations.js";
+import { createOperatorSessionMethods } from "./operator-sessions.js";
 import { z } from "zod";
 import type { OperatorReadModel } from "./operator-read-model.js";
 import type { ContinuationAdmissionModel, ContinuationAccess } from "./continuation-admission.js";
@@ -8,7 +9,8 @@ import {
   legacyVersionField,
   ContinuationsGetParamsSchema,
   ContinuationsReconcileParamsSchema,
-  type ManagedDeployment,
+  deploymentForReader,
+  type Deployment,
   type StoreStatus,
 } from "@orrery/protocol";
 import type { SearchScope } from "./search-model.js";
@@ -104,9 +106,39 @@ import {
 import type { RequestSubmissionModel } from "./request-submission.js";
 import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
 import type { Maintenance } from "./maintenance.js";
-import { featureEnabled, OrreryError, type MutationActor } from "@orrery/core";
+import { featureEnabled, isHookVia, OrreryError, type MutationActor } from "@orrery/core";
+import { coordinatorToRecord, takesCoordinatorField } from "./coordinator/admit-field.js";
 import {
   REMOTES_ENROLL_METHOD,
+  DEVICES_LIST_METHOD,
+  DEVICES_PAIR_BEGIN_METHOD,
+  DEVICES_PAIR_CLAIM_METHOD,
+  DEVICES_PAIR_CONFIRM_METHOD,
+  DEVICES_PAIR_STATUS_METHOD,
+  DEVICES_RENAME_METHOD,
+  DEVICES_REVOKE_METHOD,
+  DEVICES_SET_POLICY_METHOD,
+  DevicesListParamsSchema,
+  DevicesPairBeginParamsSchema,
+  DevicesPairClaimParamsSchema,
+  DevicesPairConfirmParamsSchema,
+  DevicesPairStatusParamsSchema,
+  DevicesRenameParamsSchema,
+  DevicesRevokeParamsSchema,
+  DevicesSetPolicyParamsSchema,
+  MOBILE_ARTIFACT_METHOD,
+  MOBILE_RENEW_METHOD,
+  MOBILE_CATALOG_METHOD,
+  MOBILE_COMMAND_PREPARE_METHOD,
+  MOBILE_COMMAND_SUBMIT_METHOD,
+  MOBILE_COMMAND_GET_METHOD,
+  MOBILE_WATCH_METHOD,
+  MOBILE_ATTENTION_METHOD,
+  MOBILE_RUN_METHOD,
+  MOBILE_RUNS_METHOD,
+  MOBILE_SESSION_METHOD,
+  MOBILE_PUSH_REGISTER_METHOD,
+  MOBILE_PUSH_UNREGISTER_METHOD,
   MEMORY_ACCEPT_METHOD,
   MEMORY_ADD_METHOD,
   MEMORY_DIGEST_METHOD,
@@ -139,6 +171,130 @@ import {
 } from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
+import type { DeviceAdminAuthority, DevicePairingAuthority, DevicesModel } from "./devices-model.js";
+import { mobileError, type MobileFacade, type MobileReadAuthority } from "./mobile-facade.js";
+import type { MobileCommands } from "./mobile-commands.js";
+import type { MobilePushRegistration } from "./push/registration.js";
+import type { PeersModel } from "./peers-model.js";
+import type { PeerBridgeModel } from "./delegation/peer-bridge-remote.js";
+import { collaborationToRecord } from "./delegation/peer-bridge.js";
+import { LOCAL_PRINCIPAL, type Principal } from "./auth/principal.js";
+import {
+  PEERS_MESSAGES_CANCEL_METHOD,
+  PEERS_STEER_METHOD,
+  PEERS_JOIN_METHOD,
+  PEERS_SEND_METHOD,
+  PEERS_INBOX_METHOD,
+  PEERS_ACK_METHOD,
+  PeersJoinParamsSchema,
+  PeersSendParamsSchema,
+  PeersInboxParamsSchema,
+  PeersAckParamsSchema,
+  PEERS_BRIDGE_PARTICIPANTS_METHOD,
+  PEERS_BRIDGE_MIRROR_METHOD,
+  PEERS_BRIDGE_CLOSE_MIRROR_METHOD,
+  PEERS_BRIDGE_CLAIM_METHOD,
+  PEERS_BRIDGE_CONFIRM_METHOD,
+  PEERS_BRIDGE_RELEASE_METHOD,
+  PEERS_BRIDGE_SEND_METHOD,
+  PEERS_BRIDGE_COUNTERPARTS_METHOD,
+  PeersBridgeParticipantsParamsSchema,
+  PeersBridgeMirrorParamsSchema,
+  PeersBridgeCloseMirrorParamsSchema,
+  PeersBridgeClaimParamsSchema,
+  PeersBridgeConfirmParamsSchema,
+  PeersBridgeReleaseParamsSchema,
+  PeersBridgeSendParamsSchema,
+  PeersBridgeCounterpartsParamsSchema,
+  PeersSteerParamsSchema,
+  type PeersSteerParams,
+  type PeersSteerResult,
+  PEERS_MESSAGES_GET_METHOD,
+  PEERS_MESSAGES_LIST_METHOD,
+  PEERS_PARTICIPANTS_LIST_METHOD,
+  PeersMessagesCancelParamsSchema,
+  PeersMessagesGetParamsSchema,
+  PeersMessagesListParamsSchema,
+  PeersParticipantsListParamsSchema,
+} from "@orrery/protocol";
+import type { CoordinatorModel } from "./coordinator-model.js";
+import type { CoordinatorRelays } from "./coordinator/relay.js";
+import { relayCredential, type RelayCredentialSource } from "./coordinator/relay-credential.js";
+import { principalOf } from "./auth/guard.js";
+import type { PrincipalPeersCaller, PrincipalPeersModel } from "./peers-principal.js";
+import type { DraftInstance } from "./workflow-drafts.js";
+import type { TriggersModel } from "./triggers-model.js";
+import type { TriggersControl } from "./triggers-control.js";
+import type { IntakeModel } from "./intake-model.js";
+import type { HookActor, HooksModel } from "./hooks-model.js";
+import {
+  COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_SEND_METHOD,
+  COORDINATOR_STOP_METHOD,
+  COORDINATOR_THREADS_CLOSE_METHOD,
+  COORDINATOR_THREADS_GET_METHOD,
+  COORDINATOR_THREADS_LIST_METHOD,
+  COORDINATOR_THREADS_OPEN_METHOD,
+  COORDINATOR_TOOLS_CALL_METHOD,
+  COORDINATOR_ACTIONS_DECIDE_METHOD,
+  COORDINATOR_ACTIONS_LIST_METHOD,
+  COORDINATOR_DAEMONS_LIST_METHOD,
+  COORDINATOR_RELAY_CREDENTIAL_METHOD,
+  CoordinatorRelayCredentialParamsSchema,
+  type CoordinatorRelayCredentialParams,
+  COORDINATOR_RELAY_OFFER_METHOD,
+  COORDINATOR_RELAY_RESULT_METHOD,
+  CoordinatorRelayOfferParamsSchema,
+  CoordinatorRelayResultParamsSchema,
+  CoordinatorDaemonsListParamsSchema,
+  COORDINATOR_MANDATES_LIST_METHOD,
+  COORDINATOR_MANDATES_REVOKE_METHOD,
+  COORDINATOR_WATCHES_CANCEL_METHOD,
+  COORDINATOR_TOOLS_LIST_METHOD,
+  CoordinatorActionsDecideParamsSchema,
+  CoordinatorActionsListParamsSchema,
+  CoordinatorMandatesListParamsSchema,
+  CoordinatorMandatesRevokeParamsSchema,
+  CoordinatorWatchesCancelParamsSchema,
+  CoordinatorCancelTurnParamsSchema,
+  CoordinatorSendParamsSchema,
+  CoordinatorStopParamsSchema,
+  CoordinatorThreadsCloseParamsSchema,
+  CoordinatorThreadsGetParamsSchema,
+  CoordinatorThreadsListParamsSchema,
+  CoordinatorThreadsOpenParamsSchema,
+  CoordinatorToolsCallParamsSchema,
+  CoordinatorToolsListParamsSchema,
+  INTAKE_GET_METHOD,
+  INTAKE_LIST_METHOD,
+  IntakeGetParamsSchema,
+  IntakeListParamsSchema,
+  TRIGGERS_GET_METHOD,
+  TRIGGERS_LIST_METHOD,
+  TRIGGERS_SET_ENABLED_METHOD,
+  TriggersSetEnabledParamsSchema,
+  TriggersGetParamsSchema,
+  TriggersListParamsSchema,
+  HOOKS_DELIVERIES_LIST_METHOD,
+  HOOKS_DELIVERIES_RETRY_METHOD,
+  HOOKS_GET_METHOD,
+  HOOKS_LIST_METHOD,
+  HOOKS_REVOKE_METHOD,
+  HOOKS_TEST_METHOD,
+  HOOKS_TRUST_METHOD,
+  HooksDeliveriesListParamsSchema,
+  HooksDeliveriesRetryParamsSchema,
+  HooksGetParamsSchema,
+  HooksListParamsSchema,
+  HooksRevokeParamsSchema,
+  HooksTestParamsSchema,
+  HooksTrustParamsSchema,
+} from "@orrery/protocol";
+import { uiCatalogMethods } from "./ui/catalog-methods.js";
+import { uiViewMethods } from "./ui/view-methods.js";
+import { uiFeedbackMethods } from "./ui/feedback.js";
+import type { UiViewService } from "./ui/view-service.js";
+import { uiDataMethods, type UiDataMethodsOptions } from "./ui/data/method.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -215,6 +371,8 @@ import {
   SCHEDULE_EXPLAIN_METHOD,
   SCHEDULE_GET_METHOD,
   SUBSCRIBE_METHOD,
+  DASHBOARD_WATCH_METHOD,
+  DashboardWatchParamsSchema,
   ScheduleExplainParamsSchema,
   ScheduleGetParamsSchema,
   SubscribeParamsSchema,
@@ -227,6 +385,7 @@ import {
   PROTOCOL_WINDOW,
   describeProtocolRefusal,
   negotiateProtocol,
+  isCompatible,
   type AgentsListParams,
   type HelloParams,
   SEARCH_METHOD,
@@ -298,7 +457,10 @@ import {
 import type { WorkflowInputsModel } from "./workflow-inputs.js";
 import type { AgentModel } from "./agent-model.js";
 import type { ConfigModel } from "./config-model.js";
-import type { ControlModel } from "./control.js";
+import type { ControlModel, OperatorDecisionTarget } from "./control.js";
+import type { OperatorCommandModel } from "./operator-commands.js";
+import type { CancelGuard } from "@orrery/engine";
+import type { RetryAuthority } from "../../core/src/model/admission-retry.js";
 import type { PlanControlModel } from "./plan-control.js";
 import type { PlanModel } from "./plan-model.js";
 import type { ReadModel, RunListScope } from "./read-model.js";
@@ -306,6 +468,9 @@ import type { PlanChangeSource, SubscriptionSource } from "./subscriptions.js";
 
 import type { LiveInputChangeSource } from "./live-input-notifications.js";
 import { templateMethods } from "./template-methods.js";
+import { dashboardMethods, type DashboardFacadeSource } from "./dashboard/facade.js";
+import { dashboardOwnerMethods, type DashboardOwnerSource } from "./dashboard/owner.js";
+import type { DashboardSignInChangeSource } from "./subscriptions.js";
 import { workflowDraftMethods } from "./workflow-draft-methods.js";
 import { detectAgentCommands } from "./agent-detect.js";
 
@@ -338,6 +503,19 @@ export interface MethodContext {
    * `PROTOCOL_WINDOW`; a test sets it to stand a daemon one major ahead of its clients.
    */
   protocolWindow?: ProtocolWindow;
+  /**
+   * Set only by the daemon's coordinator execution path (`startDaemon`), never from a request: for a
+   * workflow draft call covered by a draft's approval (#1891), the check the draft service asks at
+   * the effect boundary, inside the draft's lock, with the caller's draft as it is then
+   * (`DraftCaller.instance`). It throws to refuse.
+   */
+  coordinatorDraftInstance?: ((draft: DraftInstance | undefined) => void) | undefined;
+  /**
+   * Set only by the daemon's coordinator read path (`startDaemon`), never from a request: the
+   * coordinator thread a read is made for (#1890), which a principal participant's inbox and
+   * acknowledge act as. The thread's owner must be the caller, checked again by the model.
+   */
+  coordinatorThread?: string | undefined;
   /** Guard-owned current workspace authority, rechecked after reads and under the config writer lock. */
   configurationAuthority?: (write: boolean, read?: boolean, grant?: boolean) => Promise<void>;
   /** Internal authenticated mount; never a collector constructed by the method table. */
@@ -363,10 +541,154 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /**
+   * Device pairing, inventory and revocation (#472), present only while the `mobile-companion`
+   * flag is on. `admin` and `pairing` resolve the caller the transport verified, as it is now:
+   * the owner holding `devices.manage`, or the phone's pairing credential.
+   */
+  devices?:
+    | {
+        model: DevicesModel;
+        admin(invocation: MethodContext): DeviceAdminAuthority;
+        pairing(invocation: MethodContext): DevicePairingAuthority;
+      }
+    | undefined;
+  /**
+   * The mobile read facade (#472), present only while the `mobile-companion` flag is on and the
+   * daemon has the sources it reads. `authority` resolves the device the transport verified, as
+   * it is each time it is asked.
+   */
+  mobile?:
+    | {
+        facade: MobileFacade;
+        authority(invocation: MethodContext): MobileReadAuthority;
+        /** The command surface (#476, protocol 2.124), when this daemon serves it. */
+        commands?: MobileCommands | undefined;
+        /**
+         * The `mobile.invalidated` feed (protocol 2.122), for the socket: the authority of the
+         * device a connection verified, and the Authorizer's check on each notification.
+         */
+        feed?:
+          | {
+              authority(principal: Principal): MobileReadAuthority;
+              allows(principal: Principal, method: string, params: Record<string, unknown>): Promise<boolean>;
+            }
+          | undefined;
+        /** Push address registration (#475, protocol 2.123). */
+        push?: MobilePushRegistration | undefined;
+      }
+    | undefined;
+  /**
+   * Peer collaboration's operator reads (#377, protocol 2.100), present only while the
+   * `peer-collaboration` flag is on and the daemon has a peer service. The guard checks `runs.read`
+   * on the named run before a call reaches the model.
+   */
+  peers?: PeersModel | undefined;
+  /**
+   * `peers.steer` (#1854, protocol 2.103): an operator's guidance into a step's running turn through
+   * the engine's live delivery. Present only with the flag on and a peer runtime; a control, so a
+   * `--read-only` daemon has no such method.
+   */
+  peerSteer?: ((params: PeersSteerParams, principalId: string) => Promise<PeersSteerResult>) | undefined;
+  /**
+   * 2.104 (#1890): a coordinator thread as a principal participant. Present only with both the
+   * `peer-collaboration` and `coordinator` flags on, a peer service and a coordinator service; its
+   * methods are in the table only beside `peers` and control.
+   */
+  principalPeers?: PrincipalPeersModel | undefined;
+  /** 2.102: the delegation bridge's remote end (#376), present with `peers` and control. */
+  peerBridge?: PeerBridgeModel | undefined;
+  /**
+   * The daemon dashboard's read facade (#2004, #2005), present only while the incubating
+   * `daemon-dashboard` flag is on: every `dashboard.*` method, each built from the caller's own
+   * guarded reads. Absent means none of them is in the table or `hello.methods`.
+   */
+  dashboardReads?: DashboardFacadeSource | undefined;
+  /**
+   * The owner's dashboard methods (#2017, protocol 2.98): `dashboard.status`,
+   * `dashboard.sessions.list` and, where the daemon writes, `dashboard.sessions.revoke`. Present
+   * only with the `daemon-dashboard` flag on and token authentication.
+   */
+  dashboardOwner?: DashboardOwnerSource | undefined;
+  /**
+   * The waiting approve-in-app sign-ins' change seam (#2018, protocol 2.106), for
+   * `dashboard.signin.changed`. Present only where `dashboard.signin.pending` is answered: the
+   * `daemon-dashboard` flag on, token authentication, a listener carrying the dashboard and a
+   * daemon that writes.
+   */
+  dashboardSignIns?: DashboardSignInChangeSource | undefined;
+  /**
+   * The coordinator (#1880), present only while the `coordinator` flag is on: its reads always,
+   * its writes only beside `control` (never `--read-only`). Each call names the actor the guard
+   * bound to it, never one from the params.
+   */
+  coordinator?: CoordinatorModel | undefined;
+  /**
+   * A person's own agent-designed views (#1967), present only while the `agent-ui` flag is on
+   * and the daemon authenticates its callers, since a view belongs to the principal whose
+   * credential saved it. Its two reads always, its writes only when the service may write
+   * (never `--read-only`). Each call names the actor the guard bound to it.
+   */
+  ui?: UiViewService | undefined;
+  /**
+   * The app relays (#1903, 2.90), present only beside the coordinator service and its linked daemons:
+   * the socket answers `coordinator.relay.offer` and `coordinator.relay.result` with it.
+   */
+  coordinatorRelays?: CoordinatorRelays | undefined;
+  /**
+   * The app relay's credential (#1903, 2.90, on the app's bundled daemon): with token authentication
+   * and the `coordinator` flag; `coordinator.relay.credential` is mounted only where the daemon writes.
+   */
+  coordinatorRelayCredentials?: RelayCredentialSource | undefined;
+  /** Feedback triggers' reads (#1852), present only with `feedback-triggers` on and the stores wired. */
+  triggers?: TriggersModel | undefined;
+  /** The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired. */
+  intake?: IntakeModel | undefined;
+  /** `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`. */
+  triggersControl?: TriggersControl | undefined;
+  /**
+   * A view's data (#1968), present only while the `agent-ui` flag is on and the daemon stores
+   * views: where `ui.data.query` reads a stored revision, the per-principal rate limit, and the
+   * path by which it calls this table again as its own caller. Installed by the server, which
+   * owns the guarded table; a table built without one does not answer the method.
+   */
+  uiData?: UiDataMethodsOptions | undefined;
+  /**
+   * The hook reads (#1938, protocol 2.130), present only while the `hooks` flag is on. Both are
+   * reads under `config.read`, so a `--read-only` daemon answers them too.
+   */
+  hooks?: HooksModel | undefined;
+  /**
+   * Who is acting on hooks (#1944), as the guard bound the call: the principal as it is now, and
+   * where its audit line goes. Installed by the server beside `hooks` when it can act.
+   */
+  hookActor?: ((invocation: MethodContext) => HookActor) | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
-  operatorDecisionTarget?:
-    { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" } | undefined;
+  operatorDecisionTarget?: OperatorDecisionTarget | undefined;
+  /**
+   * Internal (#1887): the route a live control came by, set only by `operator.controlSession`
+   * before it calls the guarded `runs.controlSession`; never parsed from RPC params.
+   */
+  liveControlRoute?: "operator" | "coordinator" | undefined;
+  /** Internal keyed cancel guard and correlation (#474); never parsed from legacy RPC params. */
+  operatorCancelGuard?: CancelGuard | undefined;
+  /**
+   * Keyed `operator.answer` and `operator.cancel` and `operator.commandStatus` (#474): their
+   * claims in the shared retry journal. Absent without one; the unkeyed aliases need none.
+   */
+  operatorCommands?: OperatorCommandModel | undefined;
+  /**
+   * The keyed commands' retry authority for an invocation: its principal and persistent
+   * workspace, and a check, repeated at every step and under the run's lease, of the credential
+   * as it is now, the grant and access to the command's run.
+   */
+  operatorCommandAuthority?:
+    | ((
+        invocation: MethodContext,
+        permission: "inputs.answer" | "runs.control",
+      ) => Promise<RetryAuthority<{ runId: string }>>)
+    | undefined;
   admissionExecution?:
     ((invocation: MethodContext, runId: string) => Promise<RunsGetResult["admissionExecution"]>) | undefined;
   continuationAdmissions?: ContinuationAdmissionModel | undefined;
@@ -421,8 +743,11 @@ export interface MethodContext {
   maintenance?: Maintenance | undefined;
   processId?: number | undefined;
   storeDir?: string | undefined;
-  /** The managed server updater that launched this daemon (#879), reported in `hello`. */
-  deployment?: ManagedDeployment | undefined;
+  /**
+   * How this daemon was installed, reported in `hello`: the managed server updater that launched
+   * it (#879), or the container image it runs from (#1866, withheld below protocol 2.160).
+   */
+  deployment?: Deployment | undefined;
   /** The store's backend and the desktop app's SQLite switch (#339), reported in `hello`. */
   store?: StoreStatus | undefined;
   capabilities: readonly DaemonCapability[];
@@ -543,6 +868,11 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(window.previous ? { previous: window.previous } : {}),
       });
     }
+    /* A container deployment (2.160) would fail an older client's whole parse (#1866). The
+       daemon answers in its own version, so the reader is the client's: the version it offered
+       that the answer is compatible with, which is the schema it parses the answer with. */
+    const reader = offered.find((client) => isCompatible(client, negotiated.protocol)) ?? params.protocol;
+    const deployment = ctx.deployment ? deploymentForReader(ctx.deployment, reader) : undefined;
     return {
       protocol: negotiated.protocol,
       ...legacyVersionField(ctx.orreryVersion),
@@ -550,7 +880,7 @@ export const hello: Method<HelloParams, HelloResult> = {
       ...(ctx.processId === undefined ? {} : { processId: ctx.processId }),
       ...(ctx.identity ? { identity: ctx.identity } : {}),
       ...(ctx.storeDir ? { storeDir: ctx.storeDir } : {}),
-      ...(ctx.deployment ? { deployment: ctx.deployment } : {}),
+      ...(deployment ? { deployment } : {}),
       ...(ctx.store ? { store: ctx.store } : {}),
       ...(ctx.agents ? { sessionSlots: ctx.agents.sessionSlotsSummary() } : {}),
       capabilities: [
@@ -587,18 +917,46 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
       ],
       methods: Object.keys(methodsFor(ctx)),
-      ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities ? { admitFields: [...ADMIT_FIELDS] } : {}),
+      ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
+        ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
+        : {}),
     };
   },
 };
 
 /** The optional `runs.admit` fields this daemon takes (`hello.admitFields`). */
-export const ADMIT_FIELDS = ["origin", "gitRef", "sensitiveVars", "protectedValues"] as const;
+export const ADMIT_FIELDS = ["origin", "gitRef", "sensitiveVars", "protectedValues", "expectedGitRefObject"] as const;
+
+/**
+ * What `hello.admitFields` lists: `ADMIT_FIELDS`, and `coordinator` (2.87, #1893) while the
+ * incubating `coordinator` flag is on. The coordinator's gateway asks the same list before it sends
+ * the field, so a daemon never receives a field it does not take.
+ */
+export function admitFields(collaboration = false): string[] {
+  return [
+    ...ADMIT_FIELDS,
+    ...(takesCoordinatorField() ? ["coordinator"] : []),
+    ...(collaboration ? ["collaboration"] : []),
+  ];
+}
+
+/**
+ * Whether this daemon takes `runs.admit` `collaboration` (#376, protocol 2.102): only when it serves
+ * the delegation bridge for what it records, which is with `peer-collaboration` on, a peer service,
+ * this daemon's identity and control (`peers.bridge.*` are listed on the same terms).
+ */
+export function bridgesCollaboration(ctx: Pick<MethodContext, "peers" | "peerBridge" | "control">): boolean {
+  return Boolean(ctx.peers && ctx.peerBridge && ctx.control);
+}
 
 /** `runs.list`: the run list, newest first. */
 export const runsList: Method<Parameters<ReadModel["runsList"]>[0], RunsListResult> = {
   params: RunsListParamsSchema,
-  handle: (params, ctx) => reads(ctx).runsList(params, ctx.listScope),
+  handle: async (params, ctx) => {
+    const page = await reads(ctx).runsList(params, ctx.listScope);
+    // 2.81 (#1852): which runs a feedback trigger admitted, with the flag on.
+    return ctx.triggers ? { ...page, runs: await ctx.triggers.withTriggers(page.runs) } : page;
+  },
 };
 
 /** `runs.get`: one run's tree - steps, attempts, children, artifacts. */
@@ -606,6 +964,7 @@ export const runsGet: Method<Parameters<ReadModel["runsGet"]>[0], RunsGetResult>
   params: RunsGetParamsSchema,
   handle: async (params, ctx) => {
     const result = await reads(ctx).runsGet(params);
+    if (ctx.triggers) result.run = (await ctx.triggers.withTriggers([result.run]))[0]!;
     const admissionExecution = await ctx.admissionExecution?.(ctx, params.runId);
     if (admissionExecution) result.admissionExecution = admissionExecution;
     if (!ctx.continuationAdmissions || !ctx.continuationAccess) return result;
@@ -828,7 +1187,7 @@ export const runsResume: Method<RunsResumeParams, RunsResumeResult> = {
 /** `runs.cancel`: close a run and the children it is waiting on. */
 export const runsCancel: Method<RunsCancelParams, RunsCancelResult> = {
   params: RunsCancelParamsSchema,
-  handle: (params, ctx) => control(ctx).cancelRun(params, ctx.mutationActor),
+  handle: (params, ctx) => control(ctx).cancelRun(params, ctx.mutationActor, ctx.operatorCancelGuard),
 };
 
 /** `runs.liveSession` (#1144): a running step's live session and its diagnostics. */
@@ -840,7 +1199,7 @@ export const runsLiveSession: Method<RunsLiveSessionParams, RunsLiveSessionResul
 /** `runs.controlSession` (#1144): one live control on a running step's session. */
 export const runsControlSession: Method<RunsControlSessionParams, RunsControlSessionResult> = {
   params: RunsControlSessionParamsSchema,
-  handle: (params, ctx) => control(ctx).controlSession(params, ctx.mutationActor),
+  handle: (params, ctx) => control(ctx).controlSession(params, ctx.mutationActor, ctx.liveControlRoute),
 };
 
 /** `runs.recovery` (#357): how this run could be recovered. Read-only. */
@@ -1163,8 +1522,65 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       };
     table[REMOTES_ENROLL_METHOD] = {
       params: RemotesEnrollParamsSchema,
-      handle: (p: z.infer<typeof RemotesEnrollParamsSchema>) => remotes.enroll(p),
+      // The caller, as the guard authenticated it: a coordinator link's owner (#1899).
+      handle: (p: z.infer<typeof RemotesEnrollParamsSchema>, call) =>
+        remotes.enroll(p, call.mutationActor?.principalId),
     };
+  }
+  // Agent-designed UI (#1965, 2.140): with the incubating flag only. Both are reads that touch
+  // no store, so a `--read-only` daemon answers them too.
+  if (ctx.reads && featureEnabled("agent-ui")) Object.assign(table, uiCatalogMethods());
+  // A person's own views (#1967, 2.141): only where a view service was constructed.
+  if (ctx.ui) Object.assign(table, uiViewMethods(ctx.ui));
+  // A person's comments on their own views (#1972, 2.143): the same service, the same journal.
+  if (ctx.ui) Object.assign(table, uiFeedbackMethods(ctx.ui));
+  // `ui.data.query` (#1968, 2.142): a read, so a `--read-only` daemon answers it. Every binding
+  // is read through this table again as the caller, never from a model here.
+  if (ctx.reads && ctx.uiData && featureEnabled("agent-ui")) Object.assign(table, uiDataMethods(ctx.uiData));
+  if (ctx.hooks) {
+    const hooks = ctx.hooks;
+    table[HOOKS_LIST_METHOD] = {
+      params: HooksListParamsSchema,
+      // Definitions are configuration; a last outcome only from a run the caller may read.
+      handle: (p: z.infer<typeof HooksListParamsSchema>, call) => hooks.list(p, call.planRunVisible),
+    };
+    table[HOOKS_GET_METHOD] = {
+      params: HooksGetParamsSchema,
+      handle: (p: z.infer<typeof HooksGetParamsSchema>, call) => hooks.get(p, call.planRunVisible),
+    };
+    // 2.134: a read; a run's deliveries only from a run the caller may read, as a last outcome.
+    table[HOOKS_DELIVERIES_LIST_METHOD] = {
+      params: HooksDeliveriesListParamsSchema,
+      handle: (p: z.infer<typeof HooksDeliveriesListParamsSchema>, call) => hooks.deliveries(p, call.planRunVisible),
+    };
+    // 2.132-2.134: the owner's acts, never on a --read-only daemon (no `control`).
+    if (ctx.control && hooks.acting && ctx.hookActor) {
+      const actor = ctx.hookActor;
+      table[HOOKS_TRUST_METHOD] = {
+        params: HooksTrustParamsSchema,
+        handle: (p: z.infer<typeof HooksTrustParamsSchema>, call) => hooks.trust(p, actor(call)),
+      };
+      table[HOOKS_REVOKE_METHOD] = {
+        params: HooksRevokeParamsSchema,
+        handle: (p: z.infer<typeof HooksRevokeParamsSchema>, call) => hooks.revoke(p, actor(call)),
+      };
+      // A test runs the real program: only where an authoritative writable-roots check is wired.
+      if (hooks.testing)
+        table[HOOKS_TEST_METHOD] = {
+          params: HooksTestParamsSchema,
+          handle: (p: z.infer<typeof HooksTestParamsSchema>, call) => {
+            actor(call);
+            return hooks.test(p, call.planRunVisible);
+          },
+        };
+      table[HOOKS_DELIVERIES_RETRY_METHOD] = {
+        params: HooksDeliveriesRetryParamsSchema,
+        handle: (p: z.infer<typeof HooksDeliveriesRetryParamsSchema>, call) => {
+          actor(call);
+          return hooks.retry(p, call.planRunVisible);
+        },
+      };
+    }
   }
   if (ctx.memory) {
     const memory = ctx.memory;
@@ -1218,6 +1634,325 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         handle: (p: z.infer<typeof MemoryDeclinePinParamsSchema>, call) => memory.declinePin(p, call.mutationActor),
       };
     }
+  }
+  if (ctx.devices) {
+    const devices = ctx.devices;
+    const model = devices.model;
+    const admin = (call: MethodContext) => devices.admin(call);
+    const pairing = (call: MethodContext) => devices.pairing(call);
+    table[DEVICES_PAIR_BEGIN_METHOD] = {
+      params: DevicesPairBeginParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairBeginParamsSchema>, call) => model.pairBegin(p, admin(call)),
+    };
+    table[DEVICES_PAIR_CLAIM_METHOD] = {
+      params: DevicesPairClaimParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairClaimParamsSchema>, call) => model.pairClaim(p, pairing(call)),
+    };
+    table[DEVICES_PAIR_CONFIRM_METHOD] = {
+      params: DevicesPairConfirmParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairConfirmParamsSchema>, call) => model.pairConfirm(p, admin(call)),
+    };
+    table[DEVICES_PAIR_STATUS_METHOD] = {
+      params: DevicesPairStatusParamsSchema,
+      handle: (p: z.infer<typeof DevicesPairStatusParamsSchema>, call) => model.pairStatus(p, pairing(call)),
+    };
+    table[DEVICES_LIST_METHOD] = { params: DevicesListParamsSchema, handle: (_p, call) => model.list(admin(call)) };
+    table[DEVICES_RENAME_METHOD] = {
+      params: DevicesRenameParamsSchema,
+      handle: (p: z.infer<typeof DevicesRenameParamsSchema>, call) => model.rename(p, admin(call)),
+    };
+    table[DEVICES_REVOKE_METHOD] = {
+      params: DevicesRevokeParamsSchema,
+      handle: (p: z.infer<typeof DevicesRevokeParamsSchema>, call) => model.revoke(p, admin(call)),
+    };
+    table[DEVICES_SET_POLICY_METHOD] = {
+      params: DevicesSetPolicyParamsSchema,
+      handle: (p: z.infer<typeof DevicesSetPolicyParamsSchema>, call) => model.setPolicy(p, admin(call)),
+    };
+  }
+  if (ctx.mobile) {
+    const mobile = ctx.mobile;
+    const facade = mobile.facade;
+    const authority = (call: MethodContext) => mobile.authority(call);
+    // Parameters are read by the facade, after it has established who is asking, and a refusal
+    // of them is its fixed error: nothing of a caller's input is echoed back.
+    const params = z.unknown();
+    table[MOBILE_SESSION_METHOD] = { params, handle: (p, call) => facade.session(p, authority(call)) };
+    table[MOBILE_RUNS_METHOD] = { params, handle: (p, call) => facade.runs(p, authority(call)) };
+    table[MOBILE_RUN_METHOD] = { params, handle: (p, call) => facade.oneRun(p, authority(call)) };
+    table[MOBILE_ATTENTION_METHOD] = { params, handle: (p, call) => facade.attention(p, authority(call)) };
+    table[MOBILE_ARTIFACT_METHOD] = { params, handle: (p, call) => facade.artifact(p, authority(call)) };
+    table[MOBILE_RENEW_METHOD] = { params, handle: (p, call) => facade.renew(p, authority(call)) };
+    // The command surface (protocol 2.124): registered only where it is served, so with the flag
+    // off, or on a daemon without the shared keyed services, the methods do not exist.
+    const commands = mobile.commands;
+    if (commands) {
+      table[MOBILE_CATALOG_METHOD] = { params, handle: (p, call) => commands.catalog(p, authority(call)) };
+      table[MOBILE_COMMAND_PREPARE_METHOD] = { params, handle: (p, call) => commands.prepare(p, authority(call)) };
+      table[MOBILE_COMMAND_SUBMIT_METHOD] = { params, handle: (p, call) => commands.submit(p, authority(call)) };
+      table[MOBILE_COMMAND_GET_METHOD] = { params, handle: (p, call) => commands.get(p, authority(call)) };
+    }
+    // The feed's lifetime is a connection's, so the socket answers `mobile.watch` (socket.ts).
+    // Anywhere else there is nowhere to push to, and the call is refused with a fixed error.
+    table[MOBILE_WATCH_METHOD] = {
+      params,
+      handle: (_p, call) => {
+        authority(call).current();
+        throw mobileError("PROTOCOL_MESSAGE");
+      },
+    };
+    const push = mobile.push;
+    if (push) {
+      table[MOBILE_PUSH_REGISTER_METHOD] = { params, handle: (p, call) => push.register(p, authority(call)) };
+      table[MOBILE_PUSH_UNREGISTER_METHOD] = { params, handle: (p, call) => push.unregister(p, authority(call)) };
+    }
+  }
+  if (ctx.peers) {
+    const peers = ctx.peers;
+    table[PEERS_PARTICIPANTS_LIST_METHOD] = {
+      params: PeersParticipantsListParamsSchema,
+      handle: (p: z.infer<typeof PeersParticipantsListParamsSchema>) => peers.participants(p),
+    };
+    table[PEERS_MESSAGES_LIST_METHOD] = {
+      params: PeersMessagesListParamsSchema,
+      handle: (p: z.infer<typeof PeersMessagesListParamsSchema>) => peers.messages(p),
+    };
+    table[PEERS_MESSAGES_GET_METHOD] = {
+      params: PeersMessagesGetParamsSchema,
+      handle: (p: z.infer<typeof PeersMessagesGetParamsSchema>) => peers.message(p),
+    };
+    // 2.101: an operator's cancel, audited as a mutation, and a write, so a `--read-only` daemon
+    // has no such method. Loopback compatibility speaks for the local principal, as every other
+    // control method does with no authenticated actor.
+    if (ctx.control) {
+      table[PEERS_MESSAGES_CANCEL_METHOD] = {
+        params: PeersMessagesCancelParamsSchema,
+        handle: (p: z.infer<typeof PeersMessagesCancelParamsSchema>, call) =>
+          peers.cancel(p, call.mutationActor?.principalId ?? LOCAL_PRINCIPAL.id),
+      };
+      // 2.103: an operator's guidance into a step's running turn, audited as a mutation here and
+      // by the engine's live delivery audit as the attempt it was (#1854).
+      if (ctx.peerSteer) {
+        const steer = ctx.peerSteer;
+        table[PEERS_STEER_METHOD] = {
+          params: PeersSteerParamsSchema,
+          handle: (p: z.infer<typeof PeersSteerParamsSchema>, call) =>
+            steer(p, call.mutationActor?.principalId ?? LOCAL_PRINCIPAL.id),
+        };
+      }
+      // 2.104: a coordinator thread as a principal participant (#1890). The caller is the guard's,
+      // the thread the daemon's own coordinator path named (an approved action's `via`, or the read
+      // it makes for a thread); nothing in the params says who participates.
+      if (ctx.principalPeers) {
+        const principals = ctx.principalPeers;
+        const caller = (call: MethodContext): PrincipalPeersCaller => ({
+          principalId: call.mutationActor?.principalId,
+          // A hook's `via` (2.135) is never a coordinator thread's: it names no participant.
+          via: isHookVia(call.mutationActor?.via) ? undefined : call.mutationActor?.via,
+          thread: call.coordinatorThread,
+        });
+        table[PEERS_JOIN_METHOD] = {
+          params: PeersJoinParamsSchema,
+          handle: (p: z.infer<typeof PeersJoinParamsSchema>, call) => principals.join(p, caller(call)),
+        };
+        table[PEERS_SEND_METHOD] = {
+          params: PeersSendParamsSchema,
+          handle: (p: z.infer<typeof PeersSendParamsSchema>, call) => principals.send(p, caller(call)),
+        };
+        table[PEERS_INBOX_METHOD] = {
+          params: PeersInboxParamsSchema,
+          handle: (p: z.infer<typeof PeersInboxParamsSchema>, call) => principals.inbox(p, caller(call)),
+        };
+        table[PEERS_ACK_METHOD] = {
+          params: PeersAckParamsSchema,
+          handle: (p: z.infer<typeof PeersAckParamsSchema>, call) => principals.ack(p, caller(call)),
+        };
+      }
+      // 2.102: the delegation bridge's remote end (#376). A parent daemon's bridge mirrors this
+      // run's participants on its side and its own here; every call is a control of the delegated
+      // run, and the model lets the caller act only as one of the mirrors it registered itself.
+      if (ctx.peerBridge) {
+        const bridge = ctx.peerBridge;
+        const who = (call: { mutationActor?: { principalId: string } | undefined }) =>
+          call.mutationActor?.principalId ?? LOCAL_PRINCIPAL.id;
+        table[PEERS_BRIDGE_PARTICIPANTS_METHOD] = {
+          params: PeersBridgeParticipantsParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeParticipantsParamsSchema>, call) => bridge.participants(p, who(call)),
+        };
+        table[PEERS_BRIDGE_MIRROR_METHOD] = {
+          params: PeersBridgeMirrorParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeMirrorParamsSchema>, call) => bridge.mirror(p, who(call)),
+        };
+        table[PEERS_BRIDGE_CLOSE_MIRROR_METHOD] = {
+          params: PeersBridgeCloseMirrorParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeCloseMirrorParamsSchema>, call) => bridge.closeMirror(p, who(call)),
+        };
+        table[PEERS_BRIDGE_CLAIM_METHOD] = {
+          params: PeersBridgeClaimParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeClaimParamsSchema>, call) => bridge.claim(p, who(call)),
+        };
+        table[PEERS_BRIDGE_CONFIRM_METHOD] = {
+          params: PeersBridgeConfirmParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeConfirmParamsSchema>, call) => bridge.confirm(p, who(call)),
+        };
+        table[PEERS_BRIDGE_RELEASE_METHOD] = {
+          params: PeersBridgeReleaseParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeReleaseParamsSchema>, call) => bridge.release(p, who(call)),
+        };
+        table[PEERS_BRIDGE_SEND_METHOD] = {
+          params: PeersBridgeSendParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeSendParamsSchema>, call) => bridge.send(p, who(call)),
+        };
+        table[PEERS_BRIDGE_COUNTERPARTS_METHOD] = {
+          params: PeersBridgeCounterpartsParamsSchema,
+          handle: (p: z.infer<typeof PeersBridgeCounterpartsParamsSchema>, call) => bridge.counterparts(p, who(call)),
+        };
+      }
+    }
+  }
+  if (ctx.dashboardReads) Object.assign(table, dashboardMethods(ctx.dashboardReads));
+  if (ctx.dashboardOwner) Object.assign(table, dashboardOwnerMethods(ctx.dashboardOwner, Boolean(ctx.control)));
+  // Its invalidations (#2007) are the connection's, like a subscription: the socket answers
+  // `dashboard.watch`, and it is in the table so `hello.methods` lists it and `/rpc` says why not.
+  if (ctx.dashboardReads && ctx.source)
+    table[DASHBOARD_WATCH_METHOD] = {
+      params: DashboardWatchParamsSchema,
+      handle: () => socketOnly(DASHBOARD_WATCH_METHOD),
+    };
+  // The app relay (#1903, 2.90) is the connection's, like a subscription: the socket answers both
+  // methods, and they are in the table so `hello.methods` lists them and `/rpc` says why not.
+  if (ctx.coordinator && ctx.coordinatorRelays) {
+    table[COORDINATOR_RELAY_OFFER_METHOD] = {
+      params: CoordinatorRelayOfferParamsSchema,
+      handle: () => socketOnly(COORDINATOR_RELAY_OFFER_METHOD),
+    };
+    table[COORDINATOR_RELAY_RESULT_METHOD] = {
+      params: CoordinatorRelayResultParamsSchema,
+      handle: () => socketOnly(COORDINATOR_RELAY_RESULT_METHOD),
+    };
+  }
+  // The relay's credential (#1903): issued with the caller's own credential, which the guard bound.
+  if (ctx.coordinatorRelayCredentials && ctx.control) {
+    const source = ctx.coordinatorRelayCredentials;
+    table[COORDINATOR_RELAY_CREDENTIAL_METHOD] = {
+      params: CoordinatorRelayCredentialParamsSchema,
+      handle: (params: CoordinatorRelayCredentialParams, call: MethodContext) => {
+        const principal = principalOf(call)?.principal;
+        return relayCredential(source, params, {
+          principalId: principal?.id ?? "",
+          credentialId: principal?.credentialId,
+        });
+      },
+    };
+  }
+  if (ctx.coordinator) {
+    const coordinator = ctx.coordinator;
+    table[COORDINATOR_THREADS_LIST_METHOD] = {
+      params: CoordinatorThreadsListParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorThreadsListParamsSchema>, call) => coordinator.list(p, call.mutationActor),
+    };
+    table[COORDINATOR_THREADS_GET_METHOD] = {
+      params: CoordinatorThreadsGetParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorThreadsGetParamsSchema>, call) => coordinator.get(p, call.mutationActor),
+    };
+    table[COORDINATOR_TOOLS_LIST_METHOD] = {
+      params: CoordinatorToolsListParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorToolsListParamsSchema>, call) =>
+        coordinator.toolsList(p, call.mutationActor),
+    };
+    table[COORDINATOR_ACTIONS_LIST_METHOD] = {
+      params: CoordinatorActionsListParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorActionsListParamsSchema>, call) =>
+        coordinator.actionsList(p, call.mutationActor),
+    };
+    // Linked daemons (#1898, 2.89): a read, answered only by the service.
+    if (coordinator.daemonsList) {
+      const daemonsList = coordinator.daemonsList.bind(coordinator);
+      table[COORDINATOR_DAEMONS_LIST_METHOD] = {
+        params: CoordinatorDaemonsListParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorDaemonsListParamsSchema>, call) => daemonsList(p, call.mutationActor),
+      };
+    }
+    table[COORDINATOR_MANDATES_LIST_METHOD] = {
+      params: CoordinatorMandatesListParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorMandatesListParamsSchema>, call) =>
+        coordinator.mandatesList(p, call.mutationActor),
+    };
+    if (ctx.control) {
+      table[COORDINATOR_THREADS_OPEN_METHOD] = {
+        params: CoordinatorThreadsOpenParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorThreadsOpenParamsSchema>, call) =>
+          coordinator.open(p, call.mutationActor),
+      };
+      table[COORDINATOR_THREADS_CLOSE_METHOD] = {
+        params: CoordinatorThreadsCloseParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorThreadsCloseParamsSchema>, call) =>
+          coordinator.close(p, call.mutationActor),
+      };
+      table[COORDINATOR_SEND_METHOD] = {
+        params: CoordinatorSendParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorSendParamsSchema>, call) => coordinator.send(p, call.mutationActor),
+      };
+      table[COORDINATOR_CANCEL_TURN_METHOD] = {
+        params: CoordinatorCancelTurnParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorCancelTurnParamsSchema>, call) =>
+          coordinator.cancelTurn(p, call.mutationActor),
+      };
+      table[COORDINATOR_STOP_METHOD] = {
+        params: CoordinatorStopParamsSchema,
+        handle: (_p, call) => coordinator.stop(call.mutationActor),
+      };
+      table[COORDINATOR_TOOLS_CALL_METHOD] = {
+        params: CoordinatorToolsCallParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorToolsCallParamsSchema>, call) =>
+          coordinator.toolsCall(p, call.mutationActor),
+      };
+      table[COORDINATOR_ACTIONS_DECIDE_METHOD] = {
+        params: CoordinatorActionsDecideParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorActionsDecideParamsSchema>, call) =>
+          coordinator.actionsDecide(p, call.mutationActor),
+      };
+      table[COORDINATOR_MANDATES_REVOKE_METHOD] = {
+        params: CoordinatorMandatesRevokeParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorMandatesRevokeParamsSchema>, call) =>
+          coordinator.mandatesRevoke(p, call.mutationActor),
+      };
+      // Watches (#1895, 2.91): the owner's cancel from the thread view.
+      table[COORDINATOR_WATCHES_CANCEL_METHOD] = {
+        params: CoordinatorWatchesCancelParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorWatchesCancelParamsSchema>, call) =>
+          coordinator.watchesCancel(p, call.mutationActor),
+      };
+    }
+  }
+  if (ctx.triggers) {
+    const triggers = ctx.triggers;
+    table[TRIGGERS_LIST_METHOD] = {
+      params: TriggersListParamsSchema,
+      handle: (p: z.infer<typeof TriggersListParamsSchema>) => triggers.list(p),
+    };
+    table[TRIGGERS_GET_METHOD] = {
+      params: TriggersGetParamsSchema,
+      handle: (p: z.infer<typeof TriggersGetParamsSchema>) => triggers.get(p),
+    };
+  }
+  if (ctx.triggersControl && ctx.control) {
+    const control = ctx.triggersControl;
+    table[TRIGGERS_SET_ENABLED_METHOD] = {
+      params: TriggersSetEnabledParamsSchema,
+      handle: (p: z.infer<typeof TriggersSetEnabledParamsSchema>) => control.setEnabled(p),
+    };
+  }
+  if (ctx.intake) {
+    const intake = ctx.intake;
+    table[INTAKE_LIST_METHOD] = {
+      params: IntakeListParamsSchema,
+      handle: (p: z.infer<typeof IntakeListParamsSchema>) => intake.list(p),
+    };
+    table[INTAKE_GET_METHOD] = {
+      params: IntakeGetParamsSchema,
+      handle: (p: z.infer<typeof IntakeGetParamsSchema>, call) => intake.get(p, call),
+    };
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {
@@ -1293,7 +2028,20 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table["runs.admit"] = {
       params: RunsAdmitParamsSchema,
       handle: async (params, invocation) => {
-        const { idempotencyKey, expectedScope, ...command } = params;
+        const { idempotencyKey, expectedScope, coordinator: stated, collaboration: group, ...rest } = params;
+        // A record of the coordinator the admission came through (#1893), never authority.
+        const coordinator = coordinatorToRecord(stated, invocation.mutationActor, ctx.identity?.workspaceId);
+        // The parent's collaboration group the delegation bridge serves this run for (#376).
+        const collaboration = collaborationToRecord(group, {
+          takes: bridgesCollaboration(ctx),
+          workspaceId: ctx.identity?.workspaceId,
+          origin: rest.origin,
+        });
+        const command = {
+          ...rest,
+          ...(coordinator ? { coordinator } : {}),
+          ...(collaboration ? { collaboration } : {}),
+        };
         const authority = await authorities(invocation);
         await checkAdmissionScope(expectedScope, authority);
         return model.admit(command, idempotencyKey === undefined ? {} : { idempotencyKey }, await authority.direct());
@@ -1405,5 +2153,6 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     }
   }
   Object.assign(table, createOperatorMutationMethods(ctx));
+  Object.assign(table, createOperatorSessionMethods(ctx));
   return ctx.maintenance ? ctx.maintenance.wrap(table) : table;
 }

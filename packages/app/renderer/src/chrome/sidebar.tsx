@@ -1,21 +1,27 @@
-/** The 228px surface nav: one entry per surface, ⌘1–⌘7, collapsing to icon-only below the sidebar breakpoint. */
+/**
+ * The 228px surface nav: one entry per surface, `⌘1` onward in order, collapsing to icon-only
+ * below the sidebar breakpoint. Which surfaces is the caller's to say: the chrome passes the ones
+ * the focused daemon offers (`surfacesFor`), and with none passed it is the seven every daemon has.
+ */
 import type { JSX } from "react";
 import { textClass } from "../ui/index.js";
-import { SURFACES, type SurfaceId } from "./surfaces.js";
+import { ALWAYS_SURFACES, type SurfaceDef, type SurfaceId } from "./surfaces.js";
 
 export interface SidebarProps {
   active: SurfaceId;
   onSelect: (id: SurfaceId) => void;
   /** The same number the title bar shows, on the Attention row. Hidden at zero (#161). */
   waitingCount?: number;
+  /** The surfaces in the rail, in order. */
+  surfaces?: readonly SurfaceDef[];
 }
 
-export function Sidebar({ active, onSelect, waitingCount }: SidebarProps): JSX.Element {
+export function Sidebar({ active, onSelect, waitingCount, surfaces = ALWAYS_SURFACES }: SidebarProps): JSX.Element {
   return (
     <div className="orrery-sidebar">
       <div className={`orrery-eyebrow ${textClass("eyebrow")}`}>Surfaces</div>
       <nav aria-label="Surfaces">
-        {SURFACES.map((surface) => (
+        {surfaces.map((surface) => (
           <button
             key={surface.id}
             type="button"

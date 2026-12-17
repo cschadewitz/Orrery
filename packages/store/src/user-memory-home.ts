@@ -1,5 +1,5 @@
 /**
- * The user-memory home (#1394, incubating flag `project-memory`; ADR 0012): where a user's own
+ * The user-memory home (#1394, experimental flag `project-memory`; ADR 0012): where a user's own
  * entries that apply everywhere live, outside any one workspace store, so every workspace the
  * daemon owner opens reads the same ones.
  *

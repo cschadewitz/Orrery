@@ -1,8 +1,8 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, it } from "vitest";
-import { parseOrreryConfig } from "@orrery/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { parseOrreryConfig, setProcessOptIns } from "@orrery/core";
 import { InMemoryWorkflowVersionStore } from "@orrery/store";
 import { ConfigurationGenerations, type GenerationSnapshot } from "../../engine/src/configuration-generation.js";
 import { ConfigModel } from "../src/config-model.js";
@@ -98,5 +98,38 @@ describe("custom node types for the workflow editor (#1376)", () => {
     expect(() => generations.customNodeTypes()).toThrow();
     await generations.initialize(parseOrreryConfig({}), "");
     expect(generations.customNodeTypes()).toEqual(["custom:deploy", "custom:plan-await"]);
+  });
+});
+
+describe("hooks are experimental: a saved file must start a daemon on its own (#1950)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    setProcessOptIns({});
+  });
+  const HOOKS = "version: 3\nhooks: {}\n";
+
+  it("refuses, before writing, a file that keeps hooks but drops its own opt-in, in a daemon that started with it", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    const { model, dir } = await fixture();
+    // The daemon started from a file with `experimental: { hooks: true }`.
+    setProcessOptIns({ hooks: true });
+    await expect(model.set({ document: "config", expectedRevision: "", text: HOOKS })).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+    });
+    await expect(readFile(join(dir, "orrery.config.yaml"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    // The same file opting in itself is one a fresh start accepts.
+    const saved = await model.set({
+      document: "config",
+      expectedRevision: "",
+      text: `experimental: { hooks: true }\n${HOOKS}`,
+    });
+    expect(saved.document.revision).not.toBe("");
+  });
+
+  it("accepts it when the environment opts in, which every start sees", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
+    const { model } = await fixture();
+    const saved = await model.set({ document: "config", expectedRevision: "", text: HOOKS });
+    expect(saved.document.revision).not.toBe("");
   });
 });

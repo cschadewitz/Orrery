@@ -55,7 +55,9 @@ import {
   useState,
   type FocusEvent as ReactFocusEvent,
   type JSX,
+  type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { CHROME_GLYPHS, type ConnectionState } from "@orrery/design";
 import { AGENTS_PING_METHOD, CLAIMS_RELEASE_METHOD, type ClaimView } from "@orrery/protocol";
 import { useMethodPresent, useWritability } from "../chrome/use-connection.js";
@@ -179,7 +181,12 @@ function AgentsView({
   const groups = useMemo(() => (agents ? groupByHost(agents) : []), [agents]);
   const claims = state.phase === "ready" ? state.claims : EMPTY_CLAIMS;
 
+  /* Where focus was when the panel was last asked for — the card's Permissions, or the
+     palette's input, which is gone by the time the panel closes — and so where Close returns it. */
+  const policyInvoker = useRef<HTMLElement | null>(null);
   const openPolicy = useCallback((agentId: string) => {
+    const active = document.activeElement;
+    policyInvoker.current = active instanceof HTMLElement && active !== document.body ? active : null;
     setConnecting(false);
     setResumed(undefined);
     setPolicyFor(agentId);
@@ -187,7 +194,42 @@ function AgentsView({
   useEffect(() => {
     if (openPermissions !== undefined) openPolicy(openPermissions);
   }, [openPermissions, openRequest, openPolicy]);
-  const panelOpen = policyFor !== undefined || connecting;
+  /* Opening the panel brings it into view and puts focus on it: it is below the cards now,
+     and with more than a screenful of them a press of Permissions would otherwise change
+     nothing you can see, and leave the next Tab walking the cards above it rather than the
+     editor. Focus goes to the panel itself — a named landmark, so it is announced by name —
+     and the next Tab is its first control. Only on opening, not on switching agents, so moving
+     between cards neither jumps the pane nor takes focus from the card just pressed. */
+  const policySlot = useRef<HTMLDivElement>(null);
+  const policyOpen = policyFor !== undefined;
+  useEffect(() => {
+    if (!policyOpen) return;
+    const slot = policySlot.current;
+    slot?.scrollIntoView?.({ block: "nearest" });
+    slot?.querySelector<HTMLElement>(".orrery-policy")?.focus({ preventScroll: true });
+  }, [policyOpen]);
+
+  /* Close takes the focused Close button away with the panel, so focus goes back to what
+     opened it, while that is still on screen. A palette command or a link has no such
+     element to return to, so the stable fallback is the agent's own Permissions on its card,
+     and failing that Claimed work, which is back where the panel was. */
+  const closePolicy = useCallback(() => {
+    const agentId = policyFor;
+    const invoker = policyInvoker.current;
+    policyInvoker.current = null;
+    flushSync(() => setPolicyFor(undefined));
+    if (invoker?.isConnected) {
+      invoker.focus();
+      return;
+    }
+    const button =
+      agentId === undefined
+        ? null
+        : [...document.querySelectorAll<HTMLElement>(".orrery-agents button")].find(
+            (el) => el.getAttribute("aria-label") === `Permissions for ${agentId}`,
+          );
+    (button ?? document.querySelector<HTMLElement>(".orrery-agents__claims"))?.focus();
+  }, [policyFor]);
   usePaletteActions(agents, claims, canRelease, openPolicy, feed.releaseClaim);
 
   return (
@@ -210,7 +252,7 @@ function AgentsView({
         </Button>
       </div>
 
-      <div className={panelOpen ? "orrery-agents__split orrery-agents__split--panel" : "orrery-agents__split"}>
+      <div className={connecting ? "orrery-agents__split orrery-agents__split--panel" : "orrery-agents__split"}>
         <Body
           state={state}
           groups={groups}
@@ -223,18 +265,20 @@ function AgentsView({
           canTest={canTest}
           testBlocked={testBlocked}
           onConnect={openConnect}
+          policy={
+            /* Mounted only while it is open, and keyed by nothing: switching agents keeps the
+               same panel — and therefore the same draft — rather than remounting `useConfig`
+               and throwing away an unsaved grant edit. It takes Claimed work's place under the
+               cards, at the pane's full width, rather than a narrow column beside them: a
+               rule's label, control and help then sit on one line instead of the help wrapping
+               down a column a few words wide. Close brings Claimed work back. */
+            policyFor === undefined ? undefined : (
+              <div ref={policySlot} className="orrery-agents__policy">
+                <PolicyPanel agentId={policyFor} live={live} {...(onOpen ? { onOpen } : {})} onClose={closePolicy} />
+              </div>
+            )
+          }
         />
-        {/* Mounted only while it is open, and keyed by nothing: switching agents keeps the
-            same panel — and therefore the same draft — rather than remounting `useConfig`
-            and throwing away an unsaved grant edit. */}
-        {policyFor !== undefined && (
-          <PolicyPanel
-            agentId={policyFor}
-            live={live}
-            {...(onOpen ? { onOpen } : {})}
-            onClose={() => setPolicyFor(undefined)}
-          />
-        )}
         {connecting && (
           <ConnectAgentPanel
             feed={feed}
@@ -268,6 +312,8 @@ interface BodyProps {
   testBlocked: string | undefined;
   /** Opens "Connect an agent": the empty state's action. */
   onConnect: () => void;
+  /** The permissions panel while it is open. It stands where Claimed work does. */
+  policy?: ReactNode;
 }
 
 /** The groups and the claims, or the one state view that stands in for them. */
@@ -283,44 +329,60 @@ function Body({
   canTest,
   testBlocked,
   onConnect,
+  policy,
 }: BodyProps): JSX.Element {
-  if (state.phase === "loading") return <StateView kind="loading" title="Loading agents" />;
+  /* A link to an agent's permissions can open the panel before, or without, a list of agents
+     to draw: the panel reads the configuration, not the agents, so it still shows, under the
+     view that stands in for the list. */
+  const alone = (view: JSX.Element): JSX.Element =>
+    policy === undefined ? (
+      view
+    ) : (
+      <div className="orrery-agents__body">
+        {view}
+        {policy}
+      </div>
+    );
+
+  if (state.phase === "loading") return alone(<StateView kind="loading" title="Loading agents" />);
 
   /* The sign-in this connection uses may not read agents (#1740): say so and how to fix it,
      not a raw AUTH_FORBIDDEN. */
   if (state.phase === "error" && connection === "live" && state.error.code === "AUTH_FORBIDDEN")
-    return (
+    return alone(
       <StateView
         kind="error"
         title="This sign-in can't read agents"
         body="The credential this connection uses does not allow reading the daemon's agents. For your own server, set the SSH profile's Sign in as to Owner and connect again, or import an owner credential."
         action={{ label: "Try again", onClick: onRetry }}
-      />
+      />,
     );
 
   if (state.phase === "error") {
     /* A daemon that never answered is `disconnected`, not an error: nothing is broken and
        there is nothing to report but the absence of a daemon. */
-    return connection === "live" ? (
-      <StateView
-        kind="error"
-        title="Could not load the agents"
-        body={`${state.error.code}: ${state.error.message}`}
-        action={{ label: "Try again", onClick: onRetry }}
-      />
-    ) : (
-      <NoDaemonView title="No daemon to read agents from" onRetry={onRetry} />
+    return alone(
+      connection === "live" ? (
+        <StateView
+          kind="error"
+          title="Could not load the agents"
+          body={`${state.error.code}: ${state.error.message}`}
+          action={{ label: "Try again", onClick: onRetry }}
+        />
+      ) : (
+        <NoDaemonView title="No daemon to read agents from" onRetry={onRetry} />
+      ),
     );
   }
 
   if (state.agents.length === 0) {
-    return (
+    return alone(
       <StateView
         kind="empty"
         title="No agents configured"
         body="Connect one to run workflow steps: choose it, install and sign it in, and test it, here."
         action={{ label: "Connect an agent", onClick: onConnect }}
-      />
+      />,
     );
   }
 
@@ -337,7 +399,9 @@ function Body({
           testBlocked={testBlocked}
         />
       ))}
-      <Claims claims={state.claims} asOf={state.asOf} live={live} feed={feed} canRelease={canRelease && live} />
+      {policy ?? (
+        <Claims claims={state.claims} asOf={state.asOf} live={live} feed={feed} canRelease={canRelease && live} />
+      )}
     </div>
   );
 }

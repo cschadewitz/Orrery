@@ -93,17 +93,28 @@ describe("tokens.css", () => {
   });
 });
 
-describe("the seven surfaces", () => {
+describe("the surfaces", () => {
   const semantics = JSON.parse(read("semantics.json")) as {
     surface?: Record<string, { word?: string; glyph?: string }>;
   };
 
   /* The order is the sidebar's and the ⌘<n> shortcuts are read off it, so it is part of the
-     declaration rather than an accident of JSON key order. */
-  test("semantics.json declares all seven, in sidebar order, each with a word and a glyph", () => {
+     declaration rather than an accident of JSON key order. The eighth, Views (#1971), is last
+     because the app lists it only for a daemon that offers views: the seven before it keep
+     their place and their shortcut either way. */
+  test("semantics.json declares all eight, in sidebar order, each with a word and a glyph", () => {
     const surface = semantics.surface;
     assert.ok(surface, "semantics.json has no `surface` map: the collapsed rail has nothing to draw");
-    assert.deepEqual(Object.keys(surface), ["attention", "runs", "plan", "workflows", "agents", "config", "machines"]);
+    assert.deepEqual(Object.keys(surface), [
+      "attention",
+      "runs",
+      "plan",
+      "workflows",
+      "agents",
+      "config",
+      "machines",
+      "views",
+    ]);
     for (const [id, presentation] of Object.entries(surface)) {
       assert.ok(presentation.word, `surface ${id} has no word — it is the button's accessible name`);
       assert.ok(presentation.glyph, `surface ${id} has no glyph — below 960px it would draw nothing`);
@@ -111,7 +122,7 @@ describe("the seven surfaces", () => {
     }
   });
 
-  /* Seven destinations told apart by shape alone, once the labels are hidden. Two surfaces
+  /* The destinations told apart by shape alone, once the labels are hidden. Two surfaces
      sharing a glyph would make the rail ambiguous in exactly the way #261 was filed about. */
   test("no two surfaces share a glyph", () => {
     const glyphs = Object.values(semantics.surface ?? {}).map((s) => s.glyph);
@@ -178,9 +189,10 @@ describe("object kind glyphs", () => {
   const kinds = semantics.objectKind ?? {};
 
   /* A kind glyph may be a surface's only where the two mean the same thing on purpose: the
-     run's ☰ is the Runs rail's and the work item's ⬡ is the Plan rail's, the way Attention's
-     ◆ is the waiting status's. Any other overlap is a glyph saying two things. */
-  const SHARED_WITH_SURFACE: Readonly<Record<string, string>> = { run: "runs", workItem: "plan" };
+     run's ☰ is the Runs rail's, the work item's ⬡ is the Plan rail's and the view's ◰ is the
+     Views rail's (#1971), the way Attention's ◆ is the waiting status's. Any other overlap is
+     a glyph saying two things. */
+  const SHARED_WITH_SURFACE: Readonly<Record<string, string>> = { run: "runs", workItem: "plan", view: "views" };
 
   /** Every glyph in semantics.json outside `objectKind`, by the domain that gives it a word. */
   const elsewhere = (): Map<string, string[]> => {

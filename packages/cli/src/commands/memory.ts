@@ -21,7 +21,7 @@
  * never makes a second writer.
  */
 import readline from "node:readline/promises";
-import { featureEnabled, MemoryStatusSchema, OrreryError, type MemoryEntry } from "@orrery/core";
+import { featureEnabled, MemoryStatusSchema, OrreryError, setProcessOptIns, type MemoryEntry } from "@orrery/core";
 import {
   HELLO_METHOD,
   helloOffer,
@@ -44,13 +44,15 @@ import {
   MemoryListResultSchema,
   type MemoryAddParams,
 } from "@orrery/protocol";
+import { workspaceOptIns } from "../bootstrap.js";
 import { daemonCall } from "../daemon-client.js";
 import { ORRERY_VERSION, type CommandContext } from "./index.js";
 
 export const MEMORY_HELP =
-  "memory <list|show|add|supersede|pin|unpin|forget|digest|accept|reject|undo|decline-pin> ...  Project memory (incubating, flag project-memory): what Orrery remembers for agent sessions here. Through the running daemon.";
+  "memory <list|show|add|supersede|pin|unpin|forget|digest|accept|reject|undo|decline-pin> ...  Project memory (experimental, flag project-memory): what Orrery remembers for agent sessions here. Through the running daemon.";
 
-export const MEMORY_USAGE = `Incubating: needs ORRERY_INCUBATING=project-memory here and on the daemon.
+export const MEMORY_USAGE = `Experimental: needs "experimental: { project-memory: true }" in orrery.config.yaml (or
+ORRERY_EXPERIMENTAL=project-memory) here and on the daemon.
 
   memory list [--status proposed,active,...] [--json]
   memory show <id> [--json]
@@ -92,7 +94,7 @@ async function connect(ctx: CommandContext, url: string): Promise<Call> {
   if (!hello.methods?.includes(MEMORY_LIST_METHOD))
     throw new OrreryError(
       "NOT_SUPPORTED",
-      `the daemon at ${url} keeps no project memory: start it with ORRERY_INCUBATING=project-memory (needs a release with protocol 2.15)`,
+      `the daemon at ${url} keeps no project memory: turn on "experimental: { project-memory: true }" in its configuration and restart it (needs a release with protocol 2.15)`,
       { url },
     );
   const methods = new Set(hello.methods);
@@ -182,10 +184,13 @@ async function confirmForget(ctx: CommandContext, id: string): Promise<boolean> 
 }
 
 export async function memoryCommand(ctx: CommandContext, url: string): Promise<number> {
+  // The experimental `project-memory` feature (#1814) is on where this workspace's configuration
+  // turns it on (`experimental: { project-memory: true }`), or `ORRERY_EXPERIMENTAL` names it.
+  setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
   if (!featureEnabled("project-memory"))
     throw new OrreryError(
       "NOT_SUPPORTED",
-      "project memory is off: it is incubating; set ORRERY_INCUBATING=project-memory to try it",
+      "project memory is off: it is experimental; opt in with `experimental: { project-memory: true }` in orrery.config.yaml (or ORRERY_EXPERIMENTAL=project-memory)",
     );
   const [sub, ...args] = ctx.positionals;
   const json = ctx.flags.json === true;

@@ -1,5 +1,5 @@
 /**
- * Memory search (#1398, incubating flag `project-memory`; ADR 0012): what an agent step finds
+ * Memory search (#1398, experimental flag `project-memory`; ADR 0012): what an agent step finds
  * when it asks project memory a question mid-turn, through Orrery's `memory_search` tool.
  *
  * It searches only what the brief could draw on: the entries the scope filter (`selectMemory`)

@@ -17,7 +17,11 @@ import {
   openAuthDirectory,
   parseToken,
   readLocalToken,
+  writePrivateFile,
+  type CredentialRecord,
+  type IssueGuard,
 } from "../src/auth/index.js";
+import { withFileLock } from "@orrery/store";
 import { childBundle } from "@orrery/testing/child-bundle";
 
 let dir: string;
@@ -171,6 +175,75 @@ describe("CredentialStore", () => {
     await writeFile(file, "{ not json");
     expect(store.authenticate(token)).toMatchObject({ ok: false, reason: "unavailable" });
     expect(() => new CredentialStore({ file })).toThrow(CredentialError);
+  });
+
+  describe("issue's guard", () => {
+    /** Rewrite one record in the file directly, as a writer holding the lock would. */
+    async function edit(file: string, id: string, change: (r: CredentialRecord) => CredentialRecord) {
+      const parsed = JSON.parse(await readFile(file, "utf8")) as { version: 1; credentials: CredentialRecord[] };
+      parsed.credentials = parsed.credentials.map((r) => (r.id === id ? change(r) : r));
+      writePrivateFile(file, JSON.stringify(parsed, null, 2));
+    }
+    /** A guard that requires `id` to be live, and ends the issued credential no later than it. */
+    const within =
+      (id: string): IssueGuard =>
+      (held, opts) => {
+        const check = held.current(id);
+        if (!check.ok) throw new CredentialError(`issuer ${check.reason}`);
+        const end = check.principal.expiresAt;
+        return end && (!opts.expiresAt || Date.parse(end) < opts.expiresAt.getTime())
+          ? { ...opts, expiresAt: new Date(end) }
+          : opts;
+      };
+
+    it("judges the file as reloaded under the lock: refused, nothing is written", async () => {
+      const file = join(dir, "credentials.json");
+      const store = new CredentialStore({ file });
+      const issuer = (await store.issue({ principal: "issuer", preset: "owner" })).credential;
+      const before = await readFile(file, "utf8");
+      let issuing: Promise<unknown> | undefined;
+      let edited = "";
+      // Hold the store's lock, start the issue (it waits for the lock), and revoke the issuer
+      // in the file meanwhile: the guard runs only after this callback returns.
+      await withFileLock(`${file}.lock`, async () => {
+        issuing = store.issue({ principal: "minted", preset: "viewer" }, within(issuer.id));
+        issuing.catch(() => undefined);
+        await edit(file, issuer.id, (r) => ({ ...r, revokedAt: new Date().toISOString() }));
+        edited = await readFile(file, "utf8");
+      });
+      await expect(issuing).rejects.toThrow("issuer revoked");
+      expect(edited).not.toBe(before);
+      expect(await readFile(file, "utf8")).toBe(edited);
+      expect(store.list().map((c) => c.principal)).toEqual(["issuer"]);
+    });
+
+    it("issues with the options it returns, from the record as reloaded", async () => {
+      const file = join(dir, "credentials.json");
+      const store = new CredentialStore({ file });
+      const far = new Date(Date.now() + 30 * 86_400_000);
+      const near = new Date(Date.now() + 86_400_000);
+      const issuer = (await store.issue({ principal: "issuer", preset: "owner", expiresAt: far })).credential;
+      let issuing: Promise<{ credential: { expiresAt?: string | undefined } }> | undefined;
+      await withFileLock(`${file}.lock`, async () => {
+        issuing = store.issue({ principal: "minted", preset: "viewer", expiresAt: far }, within(issuer.id));
+        // Shortened while the issue waits: the issued credential ends with it.
+        await edit(file, issuer.id, (r) => ({ ...r, expiresAt: near.toISOString() }));
+      });
+      const { credential } = await issuing!;
+      expect(credential.expiresAt).toBe(near.toISOString());
+      const reread = new CredentialStore({ file }).list().find((c) => c.principal === "minted");
+      expect(reread?.expiresAt).toBe(near.toISOString());
+    });
+
+    it("refuses in memory too, writing nothing", async () => {
+      const store = new CredentialStore();
+      await expect(
+        store.issue({ principal: "minted", preset: "viewer" }, () => {
+          throw new CredentialError("no");
+        }),
+      ).rejects.toThrow("no");
+      expect(store.list()).toEqual([]);
+    });
   });
 
   it("issues ids that never start with a dash, so they work as command-line arguments", () => {

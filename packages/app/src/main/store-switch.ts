@@ -18,10 +18,10 @@
  */
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { z } from "zod";
 import type { StoreStatus } from "@orrery/protocol";
-import { fenceDirectory } from "@orrery/protocol/first-run-fence";
+import { fenceDirectory, firstRunLayout } from "@orrery/protocol/first-run-fence";
 import type { StoreSwitchState } from "../store-switch-contract.js";
 import { UpdatePreflightRefusal, type UpdateGuards } from "./updates.js";
 
@@ -46,7 +46,8 @@ export type StoreSwitchTo = "sqlite" | "files";
 export type StoreSwitchDirectories = (workspace: string) => { workspace: Directory; store: Directory };
 export const fenceDirectories: StoreSwitchDirectories = (workspace) => ({
   workspace: fenceDirectory(workspace),
-  store: fenceDirectory(join(workspace, ".orrery")),
+  // An upgraded 0.8 workspace keeps its pre-rename store (#2192).
+  store: fenceDirectory(firstRunLayout(workspace).store),
 });
 
 /**
@@ -123,6 +124,8 @@ export interface StoreSwitchRestartOptions {
   enabled: boolean;
   /** Tests; defaults to this process's platform. */
   platform?: NodeJS.Platform;
+  /** Where a refusal's reason is written (the app's log). */
+  log?: (message: string) => void;
 }
 
 export class StoreSwitchRestart {
@@ -151,6 +154,7 @@ export class StoreSwitchRestart {
       ...(to ? { to } : {}),
       ...(store?.lastSwitch ? { last: store.lastSwitch } : {}),
       ...(this.state.phase === "error" && offered && this.state.message ? { message: this.state.message } : {}),
+      ...(this.state.phase === "error" && offered && this.state.reason ? { reason: this.state.reason } : {}),
     };
     this.set(next);
   }
@@ -218,10 +222,14 @@ export class StoreSwitchRestart {
       } catch {
         return this.stranded("The background service could not be stopped or resumed with certainty.");
       }
+      // Keep why it was refused (#2156): which check said no, for the person and the log.
+      const reason = error instanceof Error && error.message ? error.message : String(error);
+      this.options.log?.(`the switch to ${targetName} did not start: ${reason}`);
       this.set({
         ...base,
         phase: "error",
-        message: `The switch to ${targetName} did not start. Save or discard drafts and let running work finish, then try again. Nothing was changed.`,
+        reason,
+        message: `The switch to ${targetName} did not start (${reason}). Save or discard drafts and let running work finish, then try again. Nothing was changed.`,
       });
       return this.state;
     } finally {

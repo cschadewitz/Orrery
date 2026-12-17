@@ -19,6 +19,7 @@ import { useAnnounce } from "../a11y/announce-context.js";
 import { useTransientLayer } from "../layers-context.js";
 import { Button, Text } from "../ui/index.js";
 import { textClass } from "../ui/text.js";
+import { noteReopenBound } from "./reopen-binding.js";
 import "./first-run.css";
 
 /** Optional for clients whose native build does not provide setup. */
@@ -372,7 +373,14 @@ export function FirstRunSection({
                 disabled={busy}
                 onClick={() =>
                   void perform(
-                    () => bridge.bindConfiguration!(state.review.id),
+                    async () => {
+                      const reviewed = state.review.revision;
+                      const bound = await bridge.bindConfiguration!(state.review.id);
+                      // The recovery the reopen notice points to (#2197): its save is bound now.
+                      if (bound.ok && bound.result.state === "prepared")
+                        noteReopenBound(bound.result.workspace, reviewed);
+                      return bound;
+                    },
                     "Saved configuration bound for reopening. ACP and real-agent acceptance remain separate.",
                     "Configuration binding could not be confirmed. Read setup again, then review the saved configuration in Settings before retrying so any recorded binding can be reconciled. Keep the existing workspace and ownership evidence. No provider check was run.",
                   )

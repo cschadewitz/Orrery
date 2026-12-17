@@ -5,7 +5,15 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { AgentRegistry, LocalHost, SshHost } from "@orrery/agents";
-import { FakeClock, OrreryError, SshHostSchema, TemplateRegistry, WorkflowRegistry, silentLogger } from "@orrery/core";
+import {
+  FakeClock,
+  OrreryError,
+  SshHostSchema,
+  TemplateRegistry,
+  WorkflowRegistry,
+  featureEnabled,
+  silentLogger,
+} from "@orrery/core";
 import { Orchestrator } from "@orrery/engine";
 import { memoryStores, type EventRange } from "@orrery/store";
 import {
@@ -20,6 +28,7 @@ import {
   RunsEventsResultSchema,
   RunsGetResultSchema,
   RunsListResultSchema,
+  UI_CATALOG_METHODS,
 } from "@orrery/protocol";
 import { ReadModel, dispatch, methods, type MethodContext } from "@orrery/daemon";
 import { artifactFixture, emptyFixture, fixture, PNG_BODY, START, STEP_MS, type Fixture } from "./fixture.js";
@@ -539,7 +548,10 @@ describe("hello", () => {
     // fixture is a store alone. A method this daemon will not answer is a method it does not
     // advertise, which is the whole of `methodsFor` (#174).
     const absent: readonly string[] = [CONFIG_GET_METHOD];
-    expect(r.methods).toEqual(["hello", ...READ_METHODS.filter((m) => !absent.includes(m))]);
+    // With the incubating `agent-ui` flag on (the all-flags run), a store alone also answers the
+    // catalog reads, which read no store (#1965).
+    const ui: readonly string[] = featureEnabled("agent-ui") ? UI_CATALOG_METHODS : [];
+    expect(r.methods).toEqual(["hello", ...READ_METHODS.filter((m) => !absent.includes(m)), ...ui]);
     expect(r.storeDir).toBe("/work/orrery/.orrery");
   });
 
