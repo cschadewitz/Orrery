@@ -64,12 +64,17 @@ function connectionEpoch(): number | undefined {
   return window.orrery.daemonConnection?.read().epoch;
 }
 
+const COPILOT_WINDOWS_INSTALL =
+  "npm.cmd install --prefix (Join-Path (Join-Path $env:LOCALAPPDATA 'orrery-agents/copilot-cli') '1.0.114') --ignore-scripts @github/copilot-win32-x64@1.0.114";
+const COPILOT_WINDOWS_GUIDE = "https://github.com/cschadewitz/Orrery/blob/main/docs/agents/copilot-cli.md#windows-x64";
+
 export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: ConnectAgentPanelProps): JSX.Element {
   const studio = useConfigurationStudio();
   const announce = useAnnounce();
   const [step, setStep] = useState(resumed ? 3 : 0);
   const [kind, setKind] = useState<AgentPresetKind>("claude");
   const preset = agentPreset(kind);
+  const windowsCopilot = preset.kind === "copilot" && window.orrery.platform === "win32";
   const agents = feed.state.phase === "ready" ? feed.state.agents : [];
   const takenIds = useMemo(() => agents.map((agent) => agent.id), [agents]);
   /* The id the person typed; until then, the preset's own id or the first free one after it. */
@@ -375,7 +380,24 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                     : `${preset.adapterFor.label} (${preset.adapterFor.command}) was not found here either. Install it as well as the adapter.`}
                 </Text>
               )}
+              {windowsCopilot && lookup !== "checking" && lookup?.state !== "found" && (
+                <>
+                  <CommandLine
+                    label="Install the pinned Windows build"
+                    text={COPILOT_WINDOWS_INSTALL}
+                    note="Run in PowerShell. Then enter the copilot.exe path and a private profile path under your Windows account."
+                  />
+                  <Text style="caption" as="p" className="orrery-connect__note">
+                    Follow the{" "}
+                    <a href={COPILOT_WINDOWS_GUIDE} target="_blank" rel="noreferrer">
+                      Windows x64 setup guide
+                    </a>{" "}
+                    to verify the executable and profile.
+                  </Text>
+                </>
+              )}
               {preset.install &&
+                !windowsCopilot &&
                 lookup !== "checking" &&
                 lookup?.state !== "found" &&
                 (preset.adapterFor && command.trim() !== preset.command ? (

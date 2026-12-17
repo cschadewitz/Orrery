@@ -116,6 +116,7 @@ type Detect = (params: { command: string }) => Promise<BridgeResult<AgentCommand
 function mount(
   options: {
     found?: boolean;
+    platform?: string;
     restart?: DaemonRestartState["phase"];
     detect?: Detect;
     reconnects?: boolean;
@@ -124,6 +125,7 @@ function mount(
   } = {},
 ) {
   fake = installBridge({
+    platform: options.platform ?? "darwin",
     connection: options.daemon ? { ...live, methods: [...(live.methods ?? []), "agents.detect"] } : live,
   });
   fake.script({ "agents.list": () => ({ ok: true, result: EMPTY }) });
@@ -177,7 +179,7 @@ function mount(
       subscribe: () => () => {},
     },
   });
-  const h = harness();
+  const h = harness(options.platform ?? "darwin");
   teardown.push(h.dispose);
   render(
     <h.Providers>
@@ -200,6 +202,59 @@ describe("Connect an agent", () => {
     while (teardown.length) teardown.pop()?.();
   });
 
+  it("shows pinned Windows setup when Copilot is missing, then formats PowerShell sign-in", async () => {
+    mount({ found: false, platform: "win32" });
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
+    next();
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), {
+      target: {
+        value: [
+          "C:",
+          "Users",
+          "Matthew",
+          "AppData",
+          "Local",
+          "orrery-agents",
+          "copilot-cli",
+          "1.0.114",
+          "copilot.exe",
+        ].join("\\"),
+      },
+    });
+    fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
+    await within(panel()).findByText("Not found on this computer.");
+    expect(panel().textContent).toContain("@github/copilot-win32-x64@1.0.114");
+    expect(panel().textContent).not.toContain("@github/copilot-linux-x64");
+    expect(within(panel()).getByRole("link", { name: "Windows x64 setup guide" }).getAttribute("href")).toContain(
+      "copilot-cli.md#windows-x64",
+    );
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), {
+      target: {
+        value: [
+          "C:",
+          "Users",
+          "Matthew",
+          "AppData",
+          "Local",
+          "orrery-agents",
+          "copilot-cli",
+          "1.0.114",
+          "node_modules",
+          "@github",
+          "copilot-win32-x64",
+          "copilot.exe",
+        ].join("\\\\"),
+      },
+    });
+    fireEvent.change(within(panel()).getByLabelText(/Copilot profile/), {
+      target: {
+        value: ["C:", "Users", "Matthew", "AppData", "Local", "orrery-agents", "copilot-cli", "profile"].join("\\\\"),
+      },
+    });
+    expect(panel().textContent).toContain("$env:COPILOT_HOME");
+    expect(panel().textContent).toContain("--no-auto-update login");
+  });
   it("connects Gemini CLI from the empty state, writing the documented entry, and ends ready", async () => {
     const s = fakeStudio();
     studio.current = s.port;
@@ -535,7 +590,9 @@ describe("Connect an agent after a daemon restart", () => {
   it("finishes with the test on the Agents surface the restart remounted", async () => {
     studio.current = undefined;
     rememberConnect({ agentId: "gemini", label: "Gemini CLI" });
-    fake = installBridge({ connection: live });
+    fake = installBridge({
+      connection: live,
+    });
     fake.script({
       "agents.ping": () => ({
         ok: true,
