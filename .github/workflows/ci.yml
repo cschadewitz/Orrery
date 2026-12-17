@@ -364,6 +364,13 @@ jobs:
         env:
           ORRERY_MCP_REQUIRE_PRODUCTION: "1"
 
+      # A test that fails and then passes on a retry (a runner sets VITEST_RETRY) no longer turns
+      # the job red; list it as a warning and in the job summary so it still gets fixed.
+      - name: Report flaky tests
+        if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+        continue-on-error: true
+        run: node tools/flaky-report.js "$RUNNER_TEMP/full-suite.json"
+
       # Both still run when the thresholds fail: a red build is exactly when the numbers
       # are worth reading. `hashFiles` keeps them quiet when coverage never ran at all.
       - name: Report coverage
