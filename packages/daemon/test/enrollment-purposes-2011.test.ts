@@ -195,7 +195,9 @@ class Member {
             .filter(
               ([name, spec]) =>
                 this.alsoAnswers.includes(name) ||
-                [spec.permission, ...(spec.additionalPermissions ?? [])].every((p) => p === null || holds.has(p)),
+                // A mobile operation is a device credential's alone (`permittedMethods`), never listed here.
+                (spec.mobile === undefined &&
+                  [spec.permission, ...(spec.additionalPermissions ?? [])].every((p) => p === null || holds.has(p))),
             )
             .map(([name]) => name);
           return answer({

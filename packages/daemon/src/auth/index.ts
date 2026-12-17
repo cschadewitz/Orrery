@@ -5,6 +5,7 @@
 export * from "./principal.js";
 export * from "./errors.js";
 export * from "./credentials.js";
+export * from "./devices.js";
 export * from "./link-proof.js";
 export * from "./ownership.js";
 export * from "./resources.js";

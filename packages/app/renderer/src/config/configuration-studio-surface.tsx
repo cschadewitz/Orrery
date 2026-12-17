@@ -22,6 +22,7 @@ import { PermissionsLinks } from "./permissions-links.js";
 import { agentPermissionsUrl } from "../route-table.js";
 import { PreferencesSection } from "./preferences-section.js";
 import { RemotesSection } from "./remotes-section.js";
+import { DevicesSection } from "../devices/devices-section.js";
 import { DashboardSection } from "./dashboard-section.js";
 import { HostAgentsSection } from "./host-agents-section.js";
 import { HostRepositoriesSection } from "./host-repositories-section.js";
@@ -472,6 +473,8 @@ export function ConfigurationStudioSurface({
           <HooksSection />
           {/* Delegation remotes this daemon enrolls (#1206); offered only by a daemon that lists them. */}
           <RemotesSection />
+          {/* Phones paired with this daemon (#472); only from a daemon with the mobile-companion flag on. */}
+          <DevicesSection />
           {/* The daemon's browser dashboard and its waiting sign-ins (#2018); only while the daemon lists dashboard.status. */}
           <DashboardSection />
           {/* Agents installed on this managed server (#1235); only while connected to its profile. */}
