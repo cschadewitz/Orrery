@@ -91,6 +91,10 @@ export default defineConfig({
     // run with retries while another does not. A test that passes on a retry is still reported as
     // flaky, so it stays visible.
     retry: Number(process.env.VITEST_RETRY || 0),
+    // Stop the run after this many failed tests, off unless VITEST_BAIL is set (ci.yml sets it for
+    // pull requests). A test counts once its retries are used up, so a flaky test that passes on a
+    // retry never counts toward it.
+    bail: Number(process.env.VITEST_BAIL || 0),
     hookTimeout: 30_000,
     // Vitest's default is one worker per core less one, so the suite's memory footprint is a
     // property of whatever machine it lands on and nothing bounds what two concurrent runs
