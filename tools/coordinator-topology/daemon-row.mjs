@@ -41,8 +41,6 @@ export const READ_ONLY_INVENTORY = Object.freeze([
   "get_dry_run_report",
   "get_agent_session",
   "get_continuation",
-  // The keyed-command lookup (#474): reads a receipt by its retry key, never applies or retries.
-  "get_command_status",
   "read_peer_inbox",
   "ack_peer_messages",
 ]);
