@@ -61,7 +61,8 @@ async function daemonWithPlan() {
 }
 
 it("pages a plan through get_plan for a viewer, and offers a client no plan or agent tool", async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "coordinator");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "");
   const { f, connect } = await daemonWithPlan();
   const viewer = await connect("viewer");
   const { target, collections } = await viewer.backend.call("discover", {});
@@ -82,7 +83,8 @@ it("pages a plan through get_plan for a viewer, and offers a client no plan or a
 });
 
 it("reads only the plans a plan-scoped credential names; another plan is indistinguishable from a missing one", async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "coordinator");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "");
   const { f, connect } = await daemonWithPlan();
   const other = await f.plan.ensurePlan({ key: "billing", requestId: "req-2" }, { kind: "human", actor: "t" });
   const scoped = await connect({
@@ -136,6 +138,7 @@ it("reads only the plans a plan-scoped credential names; another plan is indisti
 });
 
 it("lists none of the new collections with the flag off", async () => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "");
   vi.stubEnv("ORRERY_INCUBATING", "");
   const { connect } = await daemonWithPlan();
   const viewer = await connect("viewer");

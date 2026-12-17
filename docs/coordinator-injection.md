@@ -1,6 +1,6 @@
 # Coordinator prompt-injection evaluation
 
-**Incubating (flag `coordinator`).** Result note for #1896 (C3.6, tracking #1875). The design is
+**Experimental (flag `coordinator`).** Result note for #1896 (C3.6, tracking #1875). The design is
 [ADR 0014](adr/0014-coordinator-agent.md), "Prompt injection".
 
 Everything the coordinator reads was written by someone else: agent output, artifacts, workflow

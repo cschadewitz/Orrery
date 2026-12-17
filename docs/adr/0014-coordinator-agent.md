@@ -1,6 +1,6 @@
 # ADR 0014 — Coordinator agent: a daemon service that hosts a tool-only session behind an approval gate
 
-**Status:** accepted (incubating behind the `coordinator` flag, #1875)
+**Status:** accepted (experimental behind the `coordinator` flag since #1908, tracked in #1875; remote use incubating behind `coordinator-remote` until #1902)
 
 ## Context
 Orrery has no orchestrator agent. `Orchestrator` (`packages/engine/src/orchestrator.ts`) is the

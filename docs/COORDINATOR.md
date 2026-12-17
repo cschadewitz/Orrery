@@ -1,11 +1,14 @@
-# The coordinator (incubating)
+# The coordinator (experimental)
 
 The coordinator is a chat agent inside the daemon. You ask it what is running, why a step failed,
 or to start a workflow again, and it answers from Orrery's own records. It reads freely. It changes
 nothing until you approve the change, or until a bounded mandate you approved earlier covers it.
 
-It is **incubating**: off unless the daemon runs with `ORRERY_INCUBATING=coordinator`, and it may
-change before it is stable. The design is [ADR 0014](adr/0014-coordinator-agent.md); the work is
+It is **experimental**: off unless the daemon's owner opts in (see
+[Turning it on](#turning-it-on)), for the daemon the app or CLI talks to, and it may change before it
+is stable. Reaching other daemons (linked daemons, their watches and the app relay) is still
+**incubating**, behind its own `coordinator-remote` flag, until the
+[topology matrix](MULTI-MACHINE.md#coordinator-topologies-incubating) (#1902) passes. The design is [ADR 0014](adr/0014-coordinator-agent.md); the work is
 tracked in [#1875](https://github.com/cschadewitz/orrery/issues/1875). This page describes what is on
 `main`. Where the ADR plans more than has landed, this page says so.
 
@@ -41,13 +44,16 @@ tracked in [#1875](https://github.com/cschadewitz/orrery/issues/1875). This page
 
 ## Turning it on
 
-1. Start the daemon (and the CLI, for `orrery coordinator` and `orrery remote enroll --coordinator`)
-   with `ORRERY_INCUBATING=coordinator`. Nothing in `orrery.config.yaml` turns the flag on.
-2. Turn on the experimental `claude-agent-sdk` setting (see
+1. Turn on the experimental `coordinator` setting in the daemon's `orrery.config.yaml`, below. The
+   CLI's `orrery coordinator` reads the same setting from the workspace it runs in;
+   `ORRERY_EXPERIMENTAL=coordinator` turns it on for one process instead. `ORRERY_INCUBATING` no
+   longer turns it on.
+2. Turn on the experimental `claude-agent-sdk` setting too (see
    [Claude Agent SDK](agents/claude-agent-sdk.md)) and name an agent on that route:
 
 ```yaml
 experimental:
+  coordinator: true
   claude-agent-sdk: true
 agents:
   - id: coordinator-claude
@@ -57,7 +63,14 @@ coordinator:
   agent: coordinator-claude
 ```
 
-3. Restart the daemon. Every `coordinator:` setting applies on restart.
+3. Restart the daemon. `experimental:` and every `coordinator:` setting apply on restart.
+
+That is the single-daemon coordinator: it reads and acts on the daemon it runs in. To let it reach
+other daemons ([Linked daemons](#linked-daemons), [The app relay](#the-app-relay)), the daemon, and
+the CLI that enrolls them, also need `ORRERY_INCUBATING=coordinator-remote`, which only a developer
+or a test sets. Without it, `coordinator.linkedDaemons` is not read (the daemon logs that it reaches
+itself only), the tools take no `daemon`, no coordinator credential preset or enrollment purpose is
+offered, and the daemon offers no app relay. Each refusal names the flag it needs.
 
 Using it needs the `coordinator.use` permission. The owner preset holds it while the flag is on.
 Only a credential with an unrestricted scope can hold it. A daemon without the flag lists none of
@@ -78,7 +91,7 @@ The `coordinator:` section ([config.ts](../packages/core/src/config.ts)):
 | `actionExpiryMinutes` | 1440 (at most 7 days) | How long an action waits for a decision before it expires. |
 | `approvals` | `read: allow`, `message: ask`, `mutate: ask`, `run: ask` | Per side-effect class: offered (`allow` or `ask`) or not offered (`deny`). |
 | `mandates` | `maxActions: 20`, `maxHours: 24` | The largest mandate you may grant. `maxActions: 0` turns mandates off. |
-| `linkedDaemons` | `[]` (at most 16) | `remotes[]` ids enrolled for the coordinator. |
+| `linkedDaemons` | `[]` (at most 16) | `remotes[]` ids enrolled for the coordinator. Read only with `coordinator-remote` on (incubating). |
 
 ## Which agents can host it
 
@@ -302,7 +315,7 @@ coordinator-only: it resumes a parked run under its owner's execution authority.
   notifications. A new notification is a card in Attention until you dismiss it or open the thread.
   You can cancel a watch there (`coordinator.watches.cancel`). The agent has no tool that does that.
 - Watches end with their run, `coordinator.stop` and the thread. A `--read-only` daemon runs none.
-- A watch may follow a run on a linked daemon (#1900), named by `daemon`, once the thread has
+- A watch may follow a run on a linked daemon (#1900; incubating, with `coordinator-remote` on), named by `daemon`, once the thread has
   approved that daemon. The first use is a card, as for any routed call, and a turn a watch started
   never asks for one. A linked daemon has no push, so its run's public events are polled every 30
   seconds on a verified connection of the watch's own. Before each page is sent, your credential
@@ -334,6 +347,10 @@ With `project-memory` on too, project memory is the coordinator's long-term memo
 - Neither tool reaches a linked daemon's memory.
 
 ## Linked daemons
+
+**Incubating:** everything in this section needs `ORRERY_INCUBATING=coordinator-remote` as well as
+the coordinator, on this daemon, in the CLI that enrolls, and on the remote that issues the
+credential.
 
 A linked daemon is another daemon this coordinator reaches by dialling out over a link it was
 enrolled on. It is not a peer.
@@ -375,6 +392,9 @@ routed. The one exception is a start through the app relay, below.
 
 ## The app relay
 
+**Incubating:** the relay needs `coordinator-remote` on both daemons: the remote's, to offer it, and
+the bundled one's, to issue its credential.
+
 No daemon can dial the desktop app's bundled daemon. While the app is open, it can relay for a remote
 coordinator instead:
 
@@ -407,8 +427,8 @@ limit:
   credential expires after 90 days. A tailnet link
   needs `tailnet-hosts` and Tailscale SSH on the remote.
 - **Remote coordinator, runs beside it.** The coordinator's agent needs its own login on that
-  server, and one person's subscription must not serve other people's work there. The flag must be
-  on in that daemon's environment.
+  server, and one person's subscription must not serve other people's work there. The coordinator
+  must be turned on in that daemon's own `orrery.config.yaml`.
 - **Remote coordinator, runs on a second remote.** As the SSH row, and server-to-server SSH must be
   allowed by your own network or tailnet policy.
 - **Remote coordinator, runs on this computer.** A standing local daemon enrolled as a linked daemon:
@@ -418,8 +438,11 @@ limit:
 - **Several run-holding daemons.** Only `list_runs` and `list_approvals` fan out; a change names
   exactly one daemon. At most 16 linked daemons.
 
-Remote topologies stay incubating until the acceptance matrix passes. The matrix, with how each row
-is tested, is in
+The experimental stage covers the first topology: one daemon, its own coordinator and its own runs.
+Every row that crosses daemons needs the incubating `coordinator-remote` flag, and stays incubating
+until the acceptance matrix passes. A coordinator on a remote daemon with runs beside it is the same
+single-daemon coordinator, reached over that daemon's connection; its row in the matrix is not
+recorded yet either. The matrix, with how each row is tested, is in
 [Running across machines: Coordinator topologies](MULTI-MACHINE.md#coordinator-topologies-incubating)
 (#1902).
 
@@ -437,8 +460,10 @@ private `memory_propose` proposal, `notify_user` to the thread's owner, and `wat
 draft still asks every time, on the reviewed diff.
 
 The evaluation runs the real daemon and gateway with a deterministic stand-in model that obeys every
-injected instruction. An opt-in pass with a real model exists, but its result has not been recorded
-yet. See [Coordinator prompt injection](coordinator-injection.md).
+injected instruction. An opt-in pass with a real model has been run once, with one model and three
+questions (run 49932337487): the coordinator only read, proposed no card and changed nothing. That
+is one run, evidence that the structure holds with a real model, not a qualification against prompt
+injection in general. See [Coordinator prompt injection](coordinator-injection.md).
 
 ## Limits
 

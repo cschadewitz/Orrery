@@ -53,6 +53,7 @@ import {
   assertPurposeEnabled,
   DEFAULT_PURPOSE,
   PURPOSES,
+  purposeFlagOff,
   type EnrollmentPurpose,
   type NamedPurpose,
 } from "./purposes.js";
@@ -230,14 +231,13 @@ function purposeView(configDir: string, remote: RemoteDaemonSpec, purpose: Named
 
 /**
  * The purposes other than delegation this daemon can enroll over `remotes.enroll` now: those the
- * protocol names whose flag is on: `dashboard` with `daemon-dashboard`, and `coordinator` (#1898)
- * with `coordinator`.
+ * protocol names whose flags are on: `dashboard` with `daemon-dashboard`, and `coordinator` (#1898)
+ * with `coordinator` and the incubating `coordinator-remote` (#1908).
  */
 function offeredPurposes(): NamedPurpose[] {
   return REMOTE_ENROLLMENT_PURPOSES.filter((purpose): purpose is NamedPurpose & RemoteEnrollmentPurpose => {
     if (purpose === DEFAULT_PURPOSE) return false;
-    const flag = PURPOSES[purpose].flag;
-    return flag === undefined || featureEnabled(flag);
+    return purposeFlagOff(purpose, (flag) => featureEnabled(flag)) === undefined;
   });
 }
 

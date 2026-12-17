@@ -42,7 +42,10 @@ import {
   type Principal,
 } from "../src/auth/index.js";
 
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator,peer-collaboration"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+});
 afterEach(() => vi.unstubAllEnvs());
 
 const ROOT = "run_root";
@@ -752,8 +755,13 @@ describe("an inbox batch stays readable by its thread until acknowledged (#1890)
 
 describe("principal participation's grant and flags (#1890)", () => {
   it("is off unless both flags are on: no grant, no preset, no method, no tool", async () => {
-    for (const flags of ["", "coordinator", "peer-collaboration"]) {
-      vi.stubEnv("ORRERY_INCUBATING", flags);
+    for (const [experimental, incubating] of [
+      ["", ""],
+      ["coordinator", ""],
+      ["", "peer-collaboration"],
+    ]) {
+      vi.stubEnv("ORRERY_EXPERIMENTAL", experimental!);
+      vi.stubEnv("ORRERY_INCUBATING", incubating!);
       expect(peerParticipationEnabled()).toBe(false);
       expect(ownerPresetPermissions()).not.toContain("peers.participate");
       expect(coordinatorPresetPermissions()).not.toContain("peers.participate");
@@ -768,6 +776,7 @@ describe("principal participation's grant and flags (#1890)", () => {
       const owner = await store.issue({ principal: "o", preset: "owner" });
       expect(owner.credential.participatePermissions).toBeUndefined();
     }
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     expect(operatorToolsWith(() => false).map((t) => t.name)).not.toContain("read_peer_inbox");
     // The MCP operator adapter publishes `all` tools only: none of these, flag on or off.
@@ -795,7 +804,7 @@ describe("principal participation's grant and flags (#1890)", () => {
     // Rotation carries it verbatim; with a flag off it counts for nothing.
     const rotated = await store.rotate(coordinator.credential.id);
     expect(rotated.credential.participatePermissions).toEqual(["peers.participate"]);
-    vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     expect(grantedPermissions(rotated.credential)).not.toContain("peers.participate");
   });
 });
