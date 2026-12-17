@@ -425,8 +425,9 @@ it is set:
   stderr. The one exception is a `permission.request` hook's `note` (#2251, 2.163). When the hook
   answered `continue` and its answer was taken (a verified end, a whole `http` answer), the note
   goes on the ask that then reaches the person, as `context.hookNotes`: the hook's reference, id
-  and text, redacted by the run's redaction after the runner's, trimmed, cut to 500 characters,
-  at most 8 notes. The ask is recorded in the run log (`human.requested`), so the note is there too.
+  and text, redacted by the run's redaction after the runner's, trimmed, cut after redaction to
+  500 UTF-16 units (JavaScript string length, as the protocol counts it) without splitting a
+  character, at most 8 notes. The ask is recorded in the run log (`human.requested`), so the note is there too.
   A denied ask or a failed hook carries none, and `hook.ran` never does.
 - **Coverage.** A route is described by class of call, not by its name: `toolHookCoverage`
   (`packages/agents/src/tool-hooks.ts`) reads the session's configuration (driver, delegation,

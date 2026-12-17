@@ -310,6 +310,27 @@ describe("permission.request (#1939)", () => {
     expect(JSON.stringify(ran)).not.toContain("Prod access");
   });
 
+  it("bounds a note as the protocol counts it, after redaction lengthens it, never splitting a character (#2251)", async () => {
+    // 491 UTF-16 units as the hook wrote it; this run's redaction makes each "#" ten units long.
+    const written = `${"#".repeat(10)} ${"\u{1F600}".repeat(240)}`;
+    expect(written.length).toBe(491);
+    const expanding = {
+      redactSecrets: <T>(value: T): T => (typeof value === "string" ? value.replaceAll("#", "[REDACTED]") : value) as T,
+    };
+    const { g } = gate([hook("wide", { event: "permission.request" })], () => verified({ note: written }), {
+      context: () => ({
+        run: { id: RUN, rootRunId: RUN, workflowId: "ai-sdlc", workflowVersion: "3" },
+        step: { id: STEP, nodeId: "build", nodeType: "agent", attempt: 1, agentId: "claude", hostId: "local" },
+        secrets: expanding,
+      }),
+    });
+    await g.permissionRequest(asked, signal());
+    const note = g.askNote("tc_1")?.notes?.[0]?.note ?? "";
+    // 101 units of redacted text, then 199 whole pairs: one more would be 501.
+    expect(note).toBe(`${"[REDACTED]".repeat(10)} ${"\u{1F600}".repeat(199)}`);
+    expect(note.length).toBe(499);
+  });
+
   it("a deny carries no note, and a blank note is none", async () => {
     const denied = gate([hook("no", { event: "permission.request" })], () =>
       verified({ outcome: "blocked", decision: "deny", note: "never shown" }),

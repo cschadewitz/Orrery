@@ -175,7 +175,14 @@ function askCardNote(text: string, context: NonNullable<HookEnvelopeContext["run
     return "";
   }
   if (typeof redacted !== "string") return "";
-  return [...redacted.trim()].slice(0, HOOK_LIMITS.noteChars).join("");
+  // Bounded as the protocol counts it (`HookAskNotesSchema`, JavaScript string length, so UTF-16
+  // units), after redaction, which may lengthen it; whole characters only, never half a pair.
+  let note = "";
+  for (const char of redacted.trim()) {
+    if (note.length + char.length > HOOK_LIMITS.noteChars) break;
+    note += char;
+  }
+  return note;
 }
 
 /** The owner's `tool.pre` and `permission.request` hooks for one session. */
