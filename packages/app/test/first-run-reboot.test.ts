@@ -1,7 +1,7 @@
 /** Person-confirmed settlement after a restart: offered for an earlier boot only, never automatic, fenced, verifiable. */
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { PROTOCOL_VERSION, type HelloResult } from "@orrery/protocol";
@@ -145,6 +145,30 @@ it("leaves a same-boot attempt on the existing same-boot route", async () => {
   expect(await f.setup.reconcileRecovery(request.recovery.requestId, () => {})).toMatchObject({ state: "prepared" });
   expect(await attemptFiles(f.workspace)).toEqual(["claim.json", "recovery-request.json", "recovery.json"]);
   expect(() => lost.check()).toThrow("reconciliation");
+});
+
+it("binds a config edited by hand after a same-boot recovery and a quit before Connect (#1839)", async () => {
+  const f = await rig();
+  reserveFirstRunOwnership(f.workspace);
+  const request = await f.setup.prepareRecovery(() => {});
+  if (request.state !== "recovery" || request.recovery.state === "previous-boot") throw new Error("expected ready");
+  expect(await f.setup.reconcileRecovery(request.recovery.requestId, () => {})).toMatchObject({ state: "prepared" });
+  // The person quits without connecting, then edits the file by hand.
+  await appendFile(join(f.workspace, "orrery.config.yaml"), "# edited by hand\n");
+  const reopened = new FirstRunSetup(f.deps);
+  expect(await reopened.status()).toMatchObject({ state: "selection-required" });
+  const review = await reopened.reviewConfiguration(() => {});
+  if (review.state !== "configuration-review") throw new Error("expected configuration review");
+  expect(await reopened.bindConfiguration(review.review.id, () => {})).toMatchObject({ state: "prepared" });
+  expect(await attemptFiles(f.workspace)).toEqual([
+    "claim.json",
+    "config-rebind-settled-000001.json",
+    "recovery-request.json",
+    "recovery.json",
+  ]);
+  // The resolved request still verifies, and the next attempt claims the reviewed bytes.
+  expect(inspectFirstRunOwnership(f.workspace, true).latest!.settled).toBe(true);
+  expect(() => reserveFirstRunOwnership(f.workspace)).not.toThrow();
 });
 
 it("refuses while anything holds the lifetime fence, and writes nothing", async () => {

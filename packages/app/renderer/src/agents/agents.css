@@ -36,8 +36,8 @@
 }
 
 /* The cards column, and the region that scrolls: the long thing on this screen is the
-   stack of host sections and the claims below them, and the policy inspector beside it
-   scrolls on its own (`config/policy.css`). The summary above stays put, which is what a
+   stack of host sections and the claims below them, or the permissions panel in the claims'
+   place, and Connect an agent beside it scrolls on its own. The summary above stays put, which is what a
    count of what is on screen is for. */
 .orrery-agents__body {
   display: flex;
@@ -80,7 +80,7 @@
 
 /* A card is wide enough for its widest metric row and no wider; the track count follows the
    pane, so a narrow window stacks them rather than squeezing every card. `min(100%, …)` is
-   the one exception: a pane narrower than a single card — the policy panel open in a small
+   the one exception: a pane narrower than a single card — Connect an agent open in a small
    window — gets one card as wide as the pane rather than a card that runs out past its edge,
    which is what the card's own header and roles are built to give way inside. The same
    floor `resources.css` gives its cards. */
@@ -177,11 +177,12 @@
   color: var(--ink-secondary);
 }
 
-/* ---------- the policy panel beside the cards (#176) ---------- */
+/* ---------- the connect panel beside the cards (#1371) ---------- */
 
-/* The cards and the inspector, side by side. One column until a panel is open, which is why
+/* The cards and Connect an agent, side by side. One column until it is open, which is why
    the modifier is on the container rather than a width on the panel: with nothing open the
-   cards have the whole pane and the grid's `auto-fill` uses it. */
+   cards have the whole pane and the grid's `auto-fill` uses it. The permissions panel used to
+   open here too; it takes Claimed work's place under the cards now. */
 .orrery-agents__split {
   display: flex;
   flex: 1;
@@ -189,6 +190,13 @@
 }
 .orrery-agents__split > .orrery-agents__body {
   flex: 1;
+  min-width: 0;
+}
+
+/* The permissions panel, where Claimed work was: one more block in the cards column, so it
+   scrolls with them and has the pane's whole width (`config/policy.css`). */
+.orrery-agents__policy {
+  flex: none;
   min-width: 0;
 }
 
@@ -278,8 +286,9 @@
 
 /* ---------- Connect an agent (#1371) ---------- */
 
-/* The same column beside the cards the policy panel takes, and the same width token: one
-   panel at a time is open there. */
+/* A column of its own beside the cards, wide enough for a step's sentence and no wider. The
+   width is a token (`panel-w-policy`, named for the permissions panel that opened here first)
+   rather than a number written here: rule 1. */
 .orrery-connect {
   display: flex;
   flex-direction: column;

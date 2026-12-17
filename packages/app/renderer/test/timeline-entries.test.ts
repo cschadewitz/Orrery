@@ -148,6 +148,45 @@ describe("what a row says, per event type", () => {
       },
       reads: "Run created from sdlc v2",
     },
+    {
+      // Admitted through this daemon's coordinator (#1893), verified: the line names its thread and action.
+      event: {
+        type: "run.created",
+        payload: {
+          workflowId: "sdlc",
+          workflowVersion: "2",
+          workspace: WORKSPACE,
+          vars: {},
+          coordinator: {
+            workspaceId: "40000000-0000-4000-8000-000000000001",
+            threadId: "thr_01JZ0000000000000000000000",
+            actionId: "act_1",
+            attribution: "verified",
+          },
+        },
+      },
+      reads: "Run created from sdlc v2, through the coordinator, thread thr_01JZ0000000000000000000000, action act_1",
+    },
+    {
+      // A linked caller's statement (#1893), unverified: labelled as its report, never "through the coordinator".
+      event: {
+        type: "run.created",
+        payload: {
+          workflowId: "sdlc",
+          workflowVersion: "2",
+          workspace: WORKSPACE,
+          vars: {},
+          coordinator: {
+            workspaceId: "40000000-0000-4000-8000-000000000002",
+            threadId: "thr_01JZ0000000000000000000000",
+            actionId: "act_1",
+            attribution: "caller-reported",
+          },
+        },
+      },
+      reads:
+        "Run created from sdlc v2; the caller reported coordinator thread thr_01JZ0000000000000000000000, action act_1, workspace 40000000-0000-4000-8000-000000000002 (not verified)",
+    },
     { event: { type: "run.started", payload: {} }, reads: "Run started" },
     { event: { type: "run.paused", payload: {} }, reads: "Run paused" },
     { event: { type: "run.paused", payload: { reason: "the lease lapsed" } }, reads: "Run paused, the lease lapsed" },

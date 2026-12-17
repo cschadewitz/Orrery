@@ -68,4 +68,27 @@ describe("appMenuTemplate", () => {
     expect(roles(menu(appMenuTemplate("linux", "Orrery", NOTHING, true), "View"))).toContain("toggleDevTools");
     expect(roles(menu(appMenuTemplate("linux", "Orrery", NOTHING, false), "View"))).not.toContain("toggleDevTools");
   });
+
+  it("offers the coordinator relay's switch in File only when there is a remote to relay for (#1903)", () => {
+    expect(menu(appMenuTemplate("linux", "Orrery", NOTHING), "File").some((i) => i.type === "checkbox")).toBe(false);
+    let toggled = 0;
+    const file = menu(
+      appMenuTemplate("linux", "Orrery", NOTHING, false, {
+        remote: "build-box",
+        on: true,
+        detail: "on",
+        toggle: () => toggled++,
+      }),
+      "File",
+    );
+    const item = file.find((i) => i.type === "checkbox");
+    expect(item).toMatchObject({ label: "Relay this computer to build-box's coordinator (on)", checked: true });
+    (item?.click as (() => void) | undefined)?.();
+    expect(toggled).toBe(1);
+    const off = menu(
+      appMenuTemplate("linux", "Orrery", NOTHING, false, { remote: "build-box", on: false, toggle: () => {} }),
+      "File",
+    ).find((i) => i.type === "checkbox");
+    expect(off).toMatchObject({ label: "Relay this computer to build-box's coordinator", checked: false });
+  });
 });

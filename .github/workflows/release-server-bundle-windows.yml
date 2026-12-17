@@ -109,6 +109,11 @@ jobs:
       - name: Build
         run: pnpm exec tsc -b tsconfig.build.json
 
+      # The daemon dashboard's web bundle (#2008): build-daemon.js inlines it and refuses to
+      # build without it, so the server bundle serves /dashboard/ with no file beside it.
+      - name: Build the dashboard's web bundle
+        run: pnpm --filter @orrery/dashboard run build
+
       - name: Node's Windows x64 build of this Node version
         id: node
         run: |

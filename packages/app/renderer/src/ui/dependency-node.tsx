@@ -23,6 +23,9 @@ const TARGET_WORD: Record<DependencyTarget, string> = {
   external: "external",
 };
 
+/** What a node with no state says where its state would be. */
+const NO_STATE = "no dependency shown";
+
 export interface DependencyNodeProps {
   /** The DOM id, so the canvas can name it in `aria-activedescendant`. */
   id: string;
@@ -31,7 +34,12 @@ export interface DependencyNodeProps {
   /** The item's title or the decision's, when there is one. */
   title?: string | undefined;
   target: DependencyTarget;
-  state: DependencyState;
+  /**
+   * Absent where nothing read says what the node waits for: an item in a view's embedded graph
+   * (#1976) with no dependency of its own among the rows. It is then drawn with no state's
+   * border and says so, rather than as satisfied, which nobody evaluated.
+   */
+  state: DependencyState | undefined;
   /** Said on the node when it sits on a `blocks` cycle. */
   inCycle?: boolean;
   selected?: boolean;
@@ -48,9 +56,9 @@ export function DependencyNode({
   selected,
   onOpen,
 }: DependencyNodeProps): JSX.Element {
-  const classes = ["orrery-node", "orrery-dep", `orrery-dep--${state}`];
+  const classes = ["orrery-node", "orrery-dep", ...(state === undefined ? [] : [`orrery-dep--${state}`])];
   if (selected) classes.push("orrery-node--selected");
-  const words = [state, ...(inCycle ? ["on a cycle"] : [])];
+  const words = [state ?? NO_STATE, ...(inCycle ? ["on a cycle"] : [])];
   return (
     <div
       id={id}

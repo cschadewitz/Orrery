@@ -5,7 +5,7 @@ something. It lists what main implements, its known limits, and the open work, w
 owns each item. Issues are the source of truth: re-read one before scheduling work, and follow
 [Contributing](../CONTRIBUTING.md) to change it.
 
-Main's root version is **0.8.0** (0.9.0 is cut on `release/0.9`), wire protocol **2.77**, store
+Main's root version is **0.8.0** (0.9.0 is cut on `release/0.9`), wire protocol **2.106**, store
 epoch **`operator-journals-v4`**. A source version is not a deployed build or a native release
 verdict. Release history is in the
 [changelog](../CHANGELOG.md); pending notes are in [`changelog.d/`](../changelog.d/README.md).
@@ -42,7 +42,9 @@ acceptance criterion on its issue.
 | Advisory daemon-host resources | [Host resources](host-resources.md), [access policy](host-resource-access-policy.md) | `orrery serve` mounts the collector on token daemons; the owner and client presets hold host telemetry; workstream counts need a bounded run index. |
 | Several machines: SSH profiles, one-step server setup, watching several daemons, step delegation | [Multi-machine](MULTI-MACHINE.md), [delegation](WORKFLOWS.md#delegating-steps-to-another-daemon) | Text artifacts only; no code sync beyond an allowed `gitRef` or a pushed repository. No capacity placement (#343), host registry (#342) or budgets (#346). |
 | Tailnet hosts (#1225–#1239, #1644–#1646): enroll over your own tailnet, Linux and Windows hosts, host agents and repositories, `orrery remote push-repo`, pools with drain, HTTPS ingress and saved HTTPS connections | [Multi-machine](MULTI-MACHINE.md) | Experimental flag `tailnet-hosts`, off by default. A pool picks its least-used member; it does not reserve capacity. |
-| Project memory (#1387, #1393–#1402): remembered facts per person and repository, admission, consolidation | [Project memory](PROJECT-MEMORY.md), [ADR 0012](adr/0012-project-memory.md) | Incubating flag `project-memory`: off unless a developer sets `ORRERY_INCUBATING`. |
+| Project memory (#1387, #1393–#1402): remembered facts per person and repository, admission, consolidation | [Project memory](PROJECT-MEMORY.md), [ADR 0012](adr/0012-project-memory.md) | Experimental flag `project-memory` (#1814): off unless the owner opts in (`experimental:` in `orrery.config.yaml`); the daemon logs its warning. Stable only when the benchmark gate (#1391) passes. |
+| Feedback-triggered workflows (#1852): enroll a GitHub repository once; reviews from enrolled reviewers are polled, batched per pull request and addressed by an `address-feedback` run in an owned root worktree, then published through an effect outbox | [Feedback triggers](feedback-triggers.md) | Incubating flag `feedback-triggers`: off unless a developer sets `ORRERY_INCUBATING`. Not a certified guard. `orrery serve` runs intake, batching, dispatch, recovery and publication with the flag on, and idles while no repository is enrolled. A push is published only on input-bound verify evidence (Linux with bubblewrap), which `serve` produces only with sealed verify set (`feedbackTriggers.verifyIsolation`) and offered, and only with the binding's publish token, handed to git for that push alone. No live run yet: the first is a trial on a scratch repository. |
+| Coordinator agent (#1875): a chat coordinator in the daemon that reads freely and acts only on a person's approval or a bounded mandate | [ADR 0014](adr/0014-coordinator-agent.md) | Experimental flag `coordinator` (#1908), off by default: the owner opts in with `experimental: { coordinator: true }`, for one daemon. Reaching other daemons (linked daemons, the app relay) stays incubating behind `coordinator-remote` until the topology matrix (#1902) passes. |
 | Maintenance MCP contract | [Maintenance MCP](maintenance-mcp.md) | Refusal-only. No host collector, restart or management authority. |
 
 Other standing limits:

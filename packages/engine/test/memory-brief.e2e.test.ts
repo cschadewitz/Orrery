@@ -36,7 +36,7 @@ const services: MemoryService[] = [];
 afterAll(async () => {
   for (const d of dirs) await rm(d, { recursive: true, force: true });
 });
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory"));
 afterEach(() => {
   for (const service of services.splice(0)) service.close();
   vi.unstubAllEnvs();

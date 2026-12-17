@@ -50,7 +50,7 @@ export class JevHttpProvider implements JevProvider {
       throw new JevProviderError(`HTTP ${res.status}${text ? `: ${text}` : ""}`, retryable, res.status);
     }
     try {
-      return (await res.json()) as unknown;
+      return await res.json();
     } catch {
       throw new JevProviderError("response body is not JSON", false, res.status);
     }

@@ -1,9 +1,15 @@
 /**
  * Authenticated standalone-bundle hello evidence, using only an owned synthetic workspace.
  * Run after build and build:daemon: node tools/probe-bundled-daemon.js [bundle.mjs]
+ *
+ * It also checks that the bundle file alone serves the daemon dashboard (#2008): the child runs
+ * with the incubating `daemon-dashboard` flag and the dashboard on its loopback listener, and the
+ * probe loads `/dashboard/` and the script it names, and checks the policy and cache headers, the
+ * asset's hash and that an encoded traversal path is not found.
  * This is not signed/packaged Mac acceptance. Child output and credentials are never logged.
  */
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, realpath, rm, readFile, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -12,6 +18,8 @@ import { fileURLToPath } from "node:url";
 
 const defaultBundle = fileURLToPath(new URL("../packages/app/dist/daemon/orrery-daemon.mjs", import.meta.url));
 const MAX_OUTPUT = 64 * 1024;
+/** The largest dashboard file the probe reads; the whole embedded bundle is well under it. */
+const MAX_DASHBOARD_FILE = 4 * 1024 * 1024;
 
 class ProbeError extends Error {
   constructor(code) {
@@ -48,7 +56,73 @@ function childEnvironment(workspace) {
     TMPDIR: workspace,
     TMP: workspace,
     TEMP: workspace,
+    // Set here, never inherited: the dashboard's incubating flag; `--dashboard` mounts it on the
+    // loopback listener (#2010).
+    ORRERY_INCUBATING: "daemon-dashboard",
   };
+}
+
+/** One bounded GET of a dashboard path on the child's loopback listener; no redirect is followed. */
+function dashboardGet(base, path, signal) {
+  const target = new URL(base);
+  if (target.protocol !== "http:" || target.hostname !== "127.0.0.1") throw new ProbeError("HTTP_TARGET");
+  return new Promise((resolveResponse, reject) => {
+    const req = request(
+      { host: "127.0.0.1", port: target.port, path, method: "GET", signal, agent: false },
+      (response) => {
+        const chunks = [];
+        let bytes = 0;
+        response.on("data", (chunk) => {
+          bytes += chunk.length;
+          if (bytes > MAX_DASHBOARD_FILE) {
+            reject(new ProbeError("RESPONSE_LIMIT"));
+            response.destroy();
+            req.destroy();
+          } else chunks.push(chunk);
+        });
+        response.once("error", () => reject(new ProbeError("HTTP_RESPONSE")));
+        response.once("end", () =>
+          resolveResponse({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }),
+        );
+      },
+    );
+    req.once("error", () => reject(new ProbeError("HTTP_RESPONSE")));
+    req.end();
+  });
+}
+
+/** The policy every dashboard response carries: no inline script or style, nothing from elsewhere. */
+function strictPolicy(headers) {
+  const csp = headers["content-security-policy"] ?? "";
+  return (
+    csp.includes("default-src 'none'") &&
+    csp.includes("script-src 'self'") &&
+    csp.includes("style-src 'self'") &&
+    !csp.includes("unsafe") &&
+    headers["x-content-type-options"] === "nosniff" &&
+    headers["access-control-allow-origin"] === undefined
+  );
+}
+
+/** The bundle alone serves the dashboard's shell and its hashed script, under the policy. */
+async function probeDashboard(base, signal) {
+  const shell = await dashboardGet(base, "/dashboard/", signal);
+  if (shell.status !== 200 || !String(shell.headers["content-type"]).startsWith("text/html"))
+    throw new ProbeError("DASHBOARD_SHELL");
+  if (!strictPolicy(shell.headers)) throw new ProbeError("DASHBOARD_POLICY");
+  if (shell.headers["cache-control"] !== "no-store") throw new ProbeError("DASHBOARD_CACHE");
+  const script = /<script type="module"[^>]* src="(\/dashboard\/assets\/[A-Za-z0-9_.-]+\.js)"><\/script>/.exec(
+    shell.body.toString("utf8"),
+  );
+  if (!script) throw new ProbeError("DASHBOARD_SHELL");
+  const asset = await dashboardGet(base, script[1], signal);
+  if (asset.status !== 200 || !strictPolicy(asset.headers)) throw new ProbeError("DASHBOARD_ASSET");
+  if (asset.headers["cache-control"] !== "public, max-age=31536000, immutable") throw new ProbeError("DASHBOARD_CACHE");
+  if (asset.headers.etag !== `"${createHash("sha256").update(asset.body).digest("hex")}"`)
+    throw new ProbeError("DASHBOARD_ASSET");
+  const traversal = await dashboardGet(base, "/dashboard/%2e%2e/%2e%2e/package.json", signal);
+  if (traversal.status !== 404 || !strictPolicy(traversal.headers)) throw new ProbeError("DASHBOARD_PATH");
+  return true;
 }
 
 /**
@@ -169,7 +243,7 @@ export async function probeBundledDaemon({
     timer = setTimeout(() => fail("TIMEOUT"), timeoutMs);
     child = spawn(
       process.execPath,
-      [entry, "serve", "--cwd", workspace, "--config", config, "--host", "127.0.0.1", "--port", "0"],
+      [entry, "serve", "--cwd", workspace, "--config", config, "--host", "127.0.0.1", "--port", "0", "--dashboard"],
       {
         cwd: workspace,
         env: childEnvironment(workspace),
@@ -256,8 +330,9 @@ export async function probeBundledDaemon({
       throw new ProbeError("CHILD_IDENTITY");
     if (!hello.methods?.includes("hello") || !hello.capabilities.includes("runs.control"))
       throw new ProbeError("HELLO_CONTRACT");
+    const dashboard = await Promise.race([probeDashboard(target, controller.signal), failure]);
     if (didClose || controller.signal.aborted) await failure;
-    return { authenticated: true, orreryVersion: hello.orreryVersion, protocol: hello.protocol };
+    return { authenticated: true, orreryVersion: hello.orreryVersion, protocol: hello.protocol, dashboard };
   } finally {
     stopping = true;
     clearTimeout(timer);

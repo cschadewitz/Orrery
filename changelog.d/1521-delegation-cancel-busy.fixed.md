@@ -1,1 +1,0 @@
-- **daemon:** cancelling a delegated step right after its remote run was admitted now cancels that run. The remote may refuse the first cancel while it is still starting the run (`RUN_LEASED_ELSEWHERE`); the delegating daemon now sends it again instead of leaving the remote run waiting.

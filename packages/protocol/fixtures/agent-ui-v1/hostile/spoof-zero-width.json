@@ -1,0 +1,17 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Sessions",
+  "data": { "slots": { "source": "agents.sessionSlots" } },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "stat",
+        "kind": "stat",
+        "label": "pass\u200bword re\u200dquired\u2060",
+        "value": { "data": "slots", "field": "inUse" }
+      }
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 /**
- * Where the daemon opens its owner's user-memory home (#1394, incubating flag `project-memory`;
+ * Where the daemon opens its owner's user-memory home (#1394, experimental flag `project-memory`;
  * ADR 0012), and with which protection: on Windows through the packaged first-run boundary
  * (`windowsPrivateCopy`), which creates the home with a protected owner-only DACL and checks it
  * on every open; on POSIX with owner-only modes. `undefined` when the account has no home.

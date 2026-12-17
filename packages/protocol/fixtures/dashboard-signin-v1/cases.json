@@ -1,0 +1,409 @@
+{
+  "pending": [
+    {
+      "id": "one-waiting",
+      "decode": "accept",
+      "value": {
+        "requests": [
+          {
+            "code": "K7QM-4XRT",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          }
+        ]
+      },
+      "expectation": "One browser waits on the loopback listener, with its client address."
+    },
+    {
+      "id": "none",
+      "decode": "accept",
+      "value": {
+        "requests": []
+      },
+      "expectation": "Nobody waits."
+    },
+    {
+      "id": "no-remote",
+      "decode": "accept",
+      "value": {
+        "requests": [
+          {
+            "code": "K7QM-4XRT",
+            "listener": "main",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          }
+        ]
+      },
+      "expectation": "The listener saw no client address."
+    },
+    {
+      "id": "code-unformatted",
+      "decode": "refuse",
+      "value": {
+        "requests": [
+          {
+            "code": "K7QM4XRT",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          }
+        ]
+      },
+      "expectation": "A shown code always has its hyphen."
+    },
+    {
+      "id": "code-ambiguous",
+      "decode": "refuse",
+      "value": {
+        "requests": [
+          {
+            "code": "K7QM-4XR0",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          }
+        ]
+      },
+      "expectation": "0 is not in the alphabet."
+    },
+    {
+      "id": "cookie-leaked",
+      "decode": "refuse",
+      "value": {
+        "requests": [
+          {
+            "code": "K7QM-4XRT",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z",
+            "cookie": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        ]
+      },
+      "expectation": "A row never carries the pre-session cookie."
+    },
+    {
+      "id": "duplicate-code",
+      "decode": "refuse",
+      "value": {
+        "requests": [
+          {
+            "code": "K7QM-4XRT",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          },
+          {
+            "code": "K7QM-4XRT",
+            "listener": "lan",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          }
+        ]
+      },
+      "expectation": "A code is listed once."
+    },
+    {
+      "id": "too-many",
+      "decode": "refuse",
+      "value": {
+        "requests": [
+          {
+            "code": "K7QM-4XR2",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          },
+          {
+            "code": "K7QM-4XR3",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          },
+          {
+            "code": "K7QM-4XR4",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          },
+          {
+            "code": "K7QM-4XR5",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          },
+          {
+            "code": "K7QM-4XR6",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          },
+          {
+            "code": "K7QM-4XRA",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:05:00.000Z"
+          }
+        ]
+      },
+      "expectation": "At most five wait."
+    },
+    {
+      "id": "ends-before-made",
+      "decode": "refuse",
+      "value": {
+        "requests": [
+          {
+            "code": "K7QM-4XRT",
+            "listener": "main",
+            "remote": "192.0.2.10",
+            "createdAt": "2026-12-11T10:00:00.000Z",
+            "expiresAt": "2026-12-11T10:00:00.000Z"
+          }
+        ]
+      },
+      "expectation": "A request ends after it is made."
+    }
+  ],
+  "approve": [
+    {
+      "id": "approved",
+      "decode": "accept",
+      "value": {
+        "approved": true,
+        "credentialId": "Q2FzZXlDcmVk",
+        "principal": "browser-main-Ab3dE6gH",
+        "preset": "dashboard",
+        "expiresAt": "2026-12-18T10:00:00.000Z"
+      },
+      "expectation": "The credential issued for the browser, by id."
+    },
+    {
+      "id": "not-waiting",
+      "decode": "accept",
+      "value": {
+        "approved": false
+      },
+      "expectation": "No browser waits with that code."
+    },
+    {
+      "id": "token-leaked",
+      "decode": "refuse",
+      "value": {
+        "approved": true,
+        "credentialId": "Q2FzZXlDcmVk",
+        "principal": "browser-main-Ab3dE6gH",
+        "preset": "dashboard",
+        "expiresAt": "2026-12-18T10:00:00.000Z",
+        "token": "orca1.Q2FzZXlDcmVk.c2VjcmV0"
+      },
+      "expectation": "An approval never carries a token."
+    },
+    {
+      "id": "owner-preset",
+      "decode": "refuse",
+      "value": {
+        "approved": true,
+        "credentialId": "Q2FzZXlDcmVk",
+        "principal": "browser-main-Ab3dE6gH",
+        "preset": "owner",
+        "expiresAt": "2026-12-18T10:00:00.000Z"
+      },
+      "expectation": "Only a read-only preset is issued."
+    },
+    {
+      "id": "refused-with-id",
+      "decode": "refuse",
+      "value": {
+        "approved": false,
+        "credentialId": "Q2FzZXlDcmVk"
+      },
+      "expectation": "A refusal names no credential."
+    }
+  ],
+  "deny": [
+    {
+      "id": "denied",
+      "decode": "accept",
+      "value": {
+        "denied": true
+      },
+      "expectation": "A waiting browser was refused."
+    },
+    {
+      "id": "not-waiting",
+      "decode": "accept",
+      "value": {
+        "denied": false
+      },
+      "expectation": "No browser waits with that code."
+    },
+    {
+      "id": "extra",
+      "decode": "refuse",
+      "value": {
+        "denied": true,
+        "code": "K7QM-4XRT"
+      },
+      "expectation": "The answer echoes no code."
+    }
+  ],
+  "start": [
+    {
+      "id": "started",
+      "decode": "accept",
+      "value": {
+        "code": "K7QM-4XRT",
+        "expiresAt": "2026-12-11T10:05:00.000Z",
+        "pollMs": 2000
+      },
+      "expectation": "The code to show and when the request ends."
+    },
+    {
+      "id": "token-leaked",
+      "decode": "refuse",
+      "value": {
+        "code": "K7QM-4XRT",
+        "expiresAt": "2026-12-11T10:05:00.000Z",
+        "pollMs": 2000,
+        "token": "x"
+      },
+      "expectation": "The start never carries anything to sign in with."
+    },
+    {
+      "id": "code-lowercase",
+      "decode": "refuse",
+      "value": {
+        "code": "k7qm-4xrt",
+        "expiresAt": "2026-12-11T10:05:00.000Z",
+        "pollMs": 2000
+      },
+      "expectation": "A shown code is upper case."
+    }
+  ],
+  "wait": [
+    {
+      "id": "waiting",
+      "decode": "accept",
+      "value": {
+        "state": "waiting",
+        "expiresAt": "2026-12-11T10:05:00.000Z"
+      },
+      "expectation": "Still waiting, and nothing else."
+    },
+    {
+      "id": "approved",
+      "decode": "accept",
+      "value": {
+        "state": "approved",
+        "session": {
+          "principal": "browser-main-Ab3dE6gH",
+          "credentialId": "Q2FzZXlDcmVk",
+          "mode": "read-only",
+          "listener": "main",
+          "permissions": ["agents.read", "runs.read"],
+          "expiresAt": "2026-12-18T10:00:00.000Z",
+          "idleExpiresAt": "2026-12-11T22:00:00.000Z"
+        }
+      },
+      "expectation": "Who the new session is."
+    },
+    {
+      "id": "waiting-leaks-code",
+      "decode": "refuse",
+      "value": {
+        "state": "waiting",
+        "expiresAt": "2026-12-11T10:05:00.000Z",
+        "code": "K7QM-4XRT"
+      },
+      "expectation": "Waiting says nothing about the request."
+    },
+    {
+      "id": "waiting-leaks-principal",
+      "decode": "refuse",
+      "value": {
+        "state": "waiting",
+        "expiresAt": "2026-12-11T10:05:00.000Z",
+        "principal": "browser-main-Ab3dE6gH"
+      },
+      "expectation": "Nothing of an approval before it is claimed."
+    },
+    {
+      "id": "approved-token",
+      "decode": "refuse",
+      "value": {
+        "state": "approved",
+        "session": {
+          "principal": "browser-main-Ab3dE6gH",
+          "credentialId": "Q2FzZXlDcmVk",
+          "mode": "read-only",
+          "listener": "main",
+          "permissions": ["agents.read", "runs.read"],
+          "expiresAt": "2026-12-18T10:00:00.000Z",
+          "idleExpiresAt": "2026-12-11T22:00:00.000Z",
+          "token": "orca1.Q2FzZXlDcmVk.c2VjcmV0"
+        }
+      },
+      "expectation": "A session answer never carries a token."
+    },
+    {
+      "id": "approved-write-mode",
+      "decode": "refuse",
+      "value": {
+        "state": "approved",
+        "session": {
+          "principal": "browser-main-Ab3dE6gH",
+          "credentialId": "Q2FzZXlDcmVk",
+          "mode": "read-write",
+          "listener": "main",
+          "permissions": ["agents.read", "runs.read"],
+          "expiresAt": "2026-12-18T10:00:00.000Z",
+          "idleExpiresAt": "2026-12-11T22:00:00.000Z"
+        }
+      },
+      "expectation": "A dashboard session is read only."
+    }
+  ],
+  "changed": [
+    {
+      "id": "changed",
+      "decode": "accept",
+      "value": {
+        "subscriptionId": "sub-1",
+        "at": "2026-12-11T10:00:01.000Z"
+      },
+      "expectation": "The waiting requests changed: re-read pending. Nothing about any request travels."
+    },
+    {
+      "id": "no-subscription",
+      "decode": "refuse",
+      "value": {
+        "at": "2026-12-11T10:00:01.000Z"
+      },
+      "expectation": "Like every subscribe notification, it names the subscription it is for."
+    },
+    {
+      "id": "at-not-a-time",
+      "decode": "refuse",
+      "value": {
+        "subscriptionId": "sub-1",
+        "at": "yesterday"
+      },
+      "expectation": "When the daemon saw the change is a timestamp."
+    }
+  ]
+}

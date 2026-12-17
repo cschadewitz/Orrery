@@ -12,9 +12,16 @@ import {
   SCOPED_PERMISSION_CONTRACTS,
   OPERATOR_METHODS,
   OperatorMutationContracts,
+  OPERATOR_SESSION_METHODS,
   AGENT_METHODS,
+  DEVICE_METHODS,
+  MOBILE_METHODS,
+  MOBILE_PUSH_METHODS,
   SECRET_METHODS,
   CONTROL_METHODS,
+  DASHBOARD_METHODS,
+  DASHBOARD_OWNER_METHODS,
+  DASHBOARD_WATCH_METHOD,
   HELLO_METHOD,
   MAINTENANCE_RUNTIME_METHOD,
   NOTIFICATION_METHODS,
@@ -73,10 +80,34 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
+    devices: present,
+    mobile: present,
+    peers: present,
+    peerSteer: present,
+    peerBridge: present,
+    principalPeers: present,
+    dashboardReads: present,
+    dashboardOwner: present,
+    // The service answers `coordinator.daemons.list` (#1898); the stub does not.
+    coordinator: { daemonsList: () => undefined } as never,
+    // The app relay's methods (#1903), the socket's own, listed beside the coordinator's linked daemons.
+    coordinatorRelays: present,
+    // The relay's credential (#1903), on the app's bundled daemon.
+    coordinatorRelayCredentials: present,
+    // A view service that may write: `uiViewMethods` asks it before it mounts the writes.
+    ui: { writable: true } as never,
+    triggers: present,
+    intake: present,
+    triggersControl: present,
+    uiData: present,
+    // With the owner's acts (#1944), as a daemon with `control` has them, and a test source.
+    hooks: { acting: true, testing: true } as never,
+    hookActor: present,
   };
-  // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
+  // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`;
+  // `ui.catalog`, `ui.views.validate` and `ui.data.query` only with `agent-ui`, #1965, #1968).
   const saved = process.env.ORRERY_EXPERIMENTAL;
-  process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts";
+  process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts,agent-ui";
   try {
     return Object.keys(methodsFor(full));
   } finally {
@@ -92,7 +123,11 @@ describe("the operation inventory", () => {
       HELLO_METHOD,
       MAINTENANCE_RUNTIME_METHOD,
       ...OPERATOR_METHODS,
+      ...DASHBOARD_METHODS,
+      ...DASHBOARD_OWNER_METHODS,
+      DASHBOARD_WATCH_METHOD,
       ...Object.keys(OperatorMutationContracts),
+      ...OPERATOR_SESSION_METHODS,
       "runs.admit",
       "runs.recover",
       "admissions.find",
@@ -107,6 +142,9 @@ describe("the operation inventory", () => {
       ...CONTROL_METHODS,
       ...AGENT_METHODS,
       ...SECRET_METHODS,
+      ...DEVICE_METHODS,
+      ...MOBILE_METHODS,
+      ...MOBILE_PUSH_METHODS,
       ...SUBSCRIPTION_METHODS,
       ...Object.keys(TEMPLATE_METHOD_CONTRACTS),
       ...Object.keys(WORKFLOW_DRAFT_METHOD_CONTRACTS),
@@ -130,7 +168,8 @@ describe("the operation inventory", () => {
     expect(Object.fromEntries([...rows].sort())).toEqual(
       Object.fromEntries(
         Object.entries(OPERATIONS)
-          .map(([name, spec]) => [name, spec.permission ?? ""] as const)
+          // A device-audience method is documented with its mobile grant (#472).
+          .map(([name, spec]) => [name, spec.permission ?? spec.mobile ?? ""] as const)
           .sort(),
       ),
     );

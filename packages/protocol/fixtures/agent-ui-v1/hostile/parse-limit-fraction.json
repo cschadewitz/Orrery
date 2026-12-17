@@ -1,0 +1,19 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Runs",
+  "data": { "runs": { "source": "runs.list", "limit": 99.5 } },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "list",
+        "kind": "list",
+        "data": "runs",
+        "primary": { "field": "run" },
+        "status": { "field": "status" },
+        "meta": { "field": "createdAt" }
+      }
+    ]
+  }
+}

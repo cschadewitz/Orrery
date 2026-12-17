@@ -1,0 +1,175 @@
+{
+  "viewId": "view_01JF2Q8ZK4M7N9P3R5T7V9XVW1",
+  "revision": 1,
+  "bindings": {
+    "waiting": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "gate": {
+            "type": "id",
+            "idKind": "gate"
+          },
+          "kind": {
+            "type": "machine"
+          },
+          "run": {
+            "type": "id",
+            "idKind": "run"
+          },
+          "question": {
+            "type": "text"
+          },
+          "openedAt": {
+            "type": "time"
+          }
+        },
+        "items": [],
+        "total": 0,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["input.opened", "input.answered", "input.invalidated"]
+    },
+    "slots": {
+      "state": "forbidden",
+      "permission": "agents.read"
+    },
+    "week": {
+      "state": "ok",
+      "groups": {
+        "fields": {
+          "status": {
+            "type": "status"
+          },
+          "count": {
+            "type": "count"
+          }
+        },
+        "key": "status",
+        "items": [
+          {
+            "status": "running",
+            "count": 3
+          },
+          {
+            "status": "waiting",
+            "count": 2
+          },
+          {
+            "status": "succeeded",
+            "count": 41
+          },
+          {
+            "status": "failed",
+            "count": 4
+          },
+          {
+            "status": "cancelled",
+            "count": 1
+          },
+          {
+            "status": "blocked",
+            "count": 1
+          }
+        ],
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["run.changed"]
+    },
+    "active": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "run": {
+            "type": "id",
+            "idKind": "run"
+          },
+          "status": {
+            "type": "status"
+          },
+          "outcome": {
+            "type": "machine"
+          },
+          "workflowId": {
+            "type": "machine"
+          },
+          "workflowVersion": {
+            "type": "machine"
+          },
+          "waitingOn": {
+            "type": "machine"
+          },
+          "waitingSince": {
+            "type": "time"
+          },
+          "createdAt": {
+            "type": "time"
+          },
+          "startedAt": {
+            "type": "time"
+          },
+          "finishedAt": {
+            "type": "time"
+          },
+          "durationMs": {
+            "type": "duration"
+          },
+          "agentId": {
+            "type": "machine"
+          },
+          "workItem": {
+            "type": "id",
+            "idKind": "workItem"
+          },
+          "errorCode": {
+            "type": "machine"
+          },
+          "cost": {
+            "type": "money"
+          }
+        },
+        "items": [
+          {
+            "run": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X001",
+              "name": "Checkout flow"
+            },
+            "status": "running",
+            "workflowId": "ai-sdlc",
+            "workflowVersion": "3",
+            "createdAt": "2026-12-10T13:10:00.000Z",
+            "startedAt": "2026-12-10T13:10:02.000Z",
+            "durationMs": 3118000,
+            "cost": "12.00"
+          },
+          {
+            "run": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X009"
+            },
+            "status": "exploded",
+            "workflowId": 7,
+            "startedAt": "not a time",
+            "durationMs": -5
+          }
+        ],
+        "total": 140,
+        "truncated": true
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["run.changed"]
+    },
+    "byWorkflow": {
+      "state": "not-found"
+    },
+    "agents": {
+      "state": "forbidden",
+      "permission": "agents.read"
+    },
+    "failed": {
+      "state": "unavailable"
+    }
+  },
+  "asOf": "2026-12-10T14:02:00.000Z"
+}

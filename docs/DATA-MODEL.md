@@ -66,7 +66,7 @@ and writes the record, so two processes over one store extend one journal.
 
 ## Memory entry and journal (`model/memory.ts`, `model/memory-events.ts`)
 
-Incubating behind the `project-memory` flag (#1387); see [PROJECT-MEMORY.md](PROJECT-MEMORY.md). The design is
+Experimental behind the `project-memory` flag (#1387, #1814); see [PROJECT-MEMORY.md](PROJECT-MEMORY.md). The design is
 [ADR 0012](adr/0012-project-memory.md). A `MemoryEntry` (`mem_…`) has `kind`, `owner`
 (`{kind: shared}` \| `{kind: user, principal}`), `place` (`{kind: everywhere}` \|
 `{kind: project, workspace}` by workspace identity \| `{kind: repo, repo}` by `repoIdentity`: `github.com/owner/name` on github.com, the remote's transport and path as written elsewhere),
@@ -76,6 +76,110 @@ Incubating behind the `project-memory` flag (#1387); see [PROJECT-MEMORY.md](PRO
 0) holds `memory.added/activated/confirmed/marked-stale/superseded/level-moved/forgotten`;
 `reduceMemory` (`memory/reduce.ts`) folds it into the entries, and `memoryInScope` /
 `selectMemory` (`memory/scope.ts`) decide what a session may read.
+
+## Coordinator thread and journal (`model/coordinator.ts`)
+
+Experimental, behind the `coordinator` flag (#1908); the design is [ADR 0014](adr/0014-coordinator-agent.md).
+A thread (`thr_…`) is one conversation between a person and the daemon's coordinator agent,
+owned by the principal who opened it. Its journal (`cev_…`, gap-free `seq` from 0) is the source
+of truth: `thread.opened/renamed/closed`, `message.user/agent`, `turn.started/finished/interrupted`,
+`tool.called/result` (arguments and results as `sha256:` digests and the ids they named, never
+bodies) and the action gate's `action.proposed/decided/started/executed` (#1885). `reduceCoordinatorThread`
+(`coordinator/reduce.ts`) folds it into the thread and refuses an event that does not follow.
+An action (`act_…`) names the exact call it gates: the same tool and `argsDigest` as the recorded
+`tool.called`, and it keeps the arguments themselves (`args`, at most 64 KiB) because they are what
+the person approves; a thread page leaves them out and `coordinator.actions.list` returns them. Only
+the thread's owner decides an action as a person, and an approval names the `argsDigest` it
+approves. Both deadlines are checked against event time: an approval at or after the proposal's
+`expiresAt` is refused, the approval sets an execution deadline `executeBy`, and an `action.started`
+at or after it is refused; the daemon may expire a proposed action from `expiresAt` and lapse an
+approval whose call never started from `executeBy`, never earlier, and never a started one.
+`action.started` carries the call's idempotency key (`coordinator:<actionId>`); `action.executed`
+follows it, repeating its time, with an outcome `ok`, `failed` or `unknown` (a restart found the
+start and no outcome, or the call's answer did not fit the tool's contract, `receipt-malformed`)
+and the receipt. `attempted: false` marks a call the daemon refused before dispatch (`failed`
+only; for example `lapsed`, when `executeBy` passed while the call was being prepared), so no
+effect was attempted. Every time is an ISO 8601 instant with an offset, compared
+as an instant (`coordinatorInstant`, `coordinatorDeadlinePassed`). A gated call's final `tool.result` follows its action
+(`denied` after a denial, expiry or withdrawal; `ok` or `error` after its execution). A call that
+is no action of its own but was covered by an executed, ok approval (a workflow draft's, #1891)
+names it in its `tool.result` as `coveredBy`. A publish action's `args` (#1892) hold, under
+`reviewed`, the daemon's review of the draft it publishes (the diff the card shows, and under
+`reviewed.writes` every other file publish writes: a starter's new templates and the layout
+sidecar); its `callArgsDigest` is then the agent's call. `action.decided` with a `mandateId` is refused for the
+`ask-always` tools (`COORDINATOR_ASK_ALWAYS_TOOLS`): answers, `continue_run` and publishing. A thread
+does not close while an approved action has neither run nor lapsed. The journal's ordinary appends
+are plain; the `action.*` events go through `appendDurable`, keyed by the action id and the record's
+kind and fsynced with the directory before it returns, and a key already present is answered as it
+is (`fresh: false`) rather than written twice. The daemon makes an approved call only after the
+approval and `action.started` are durable, and only the writer that lands `action.started` fresh
+makes it. The verified actor on run events (`MutationActor`, and `RunActor` in views) may carry
+`via: { coordinator, action }` when the call was made for a coordinator action, and `via.mandate` (2.88)
+when a mandate rather than a card decided it. A mandate (`mnd_…`, #1894) is a bounded standing
+approval from the thread's owner: `mandate.granted` is written by the daemon while carrying out an
+approved `request_mandate` action, and records the approver, the credential they approved with, a
+scope (tools, exact workflow ids, exact run ids), `maxActions` and `expiresAt`. A use is an
+`action.decided` that names the `mandateId`; the reducer checks coverage at event time
+(`coordinatorMandateCovers`: active, unexpired, a use left, a coverable tool on a named workflow or
+run, no linked `daemon`) and records the approver as the decider. `mandate.used` lists the runs a
+covered admission started, which the mandate then covers for its run tools; `mandate.ended` closes
+it (`revoked`, `stopped`, `expired`, `exhausted`), and `thread.closed` ends what is left. A mandate
+never covers a permission answer, an input revision, a continuation, publishing a draft or another
+`request_mandate`. The `mandate.*` events are durable keyed appends. `turn.started` names the agent
+session it was started for, and only that session writes the turn's messages and calls. Stored as
+`coordinator/<threadId>.jsonl` through `JsonlLogDir` (`packages/store/src/coordinator-store.ts`);
+reads see only newline-terminated events, refuse a journal that opens another thread, and never
+create the directory. A purge rewrites a closed thread's events to `thread.redacted` at the same
+`seq`: the opening keeps the thread's id and owner, and every other event keeps only its id, `seq`,
+time and former type, written by the daemon. No content, principal or session is left; the number,
+types and times of the events are.
+
+The coordinator's host session (#1881) keeps one empty working directory per thread under
+`private-execution/coordinator-scratch/<threadId>`; nothing is written there by Orrery and no
+store format reads it. Which earlier agent session a thread resumes is held in memory only: after
+a restart a fresh session is primed from the journal.
+
+## View and journal (`model/ui-view.ts`)
+
+Incubating behind the `agent-ui` flag (#1963); the design is
+[ADR 0016](adr/0016-agent-designed-ui.md). A `UiView` (`view_…`) is a screen somebody asked for,
+kept as data: `owner` (the principal whose credential saved it; another principal's view answers
+as one that does not exist), `title`, `status` (`draft` until its owner keeps it, then `kept`),
+`pinned`, `currentRevision` (what the owner sees; only their own call moves it),
+`latestRevision`, `revisions` and `feedback`. A revision has a `number` from 1, the `spec` as
+canonical JSON text with its `digest` (`sha256:…`), the `author` the daemon recorded from the
+call it verified (`{kind: person, principal, credentialId?}` for a call with the owner's
+authority, `{kind: agent, principal, credentialId?, via?}` for one that may only propose, or
+`{kind: system}`; never a claim from the request), `at` and an optional `note`. An agent's `via`
+is the daemon's own record of the route (#1973): `route` is `credential` for a proposal-only
+credential and `coordinator` for the daemon's own gateway, which alone adds the `threadId` of the
+session that made the call (and, with the action gate, the `actionId` it approved). No request
+field sets it, it names no owner and grants nothing. Core treats the spec as opaque sealed JSON
+(`ui-view/spec.ts`): its schema is `@orrery/protocol`'s view spec, which the daemon validates
+before every append and again on read.
+
+The journal (`vev_…`, gap-free `seq` from 0) holds `view.created` (with revision 1),
+`view.revised`, `view.activated`, `view.kept`, `view.pinned`, `view.unpinned`, `view.renamed`,
+`view.feedback.added`, `view.feedback.resolved` and `view.deleted`; `reduceUiView`
+(`ui-view/reduce.ts`) folds it into the view and refuses an event that does not apply. Stored
+as `ui-views/<viewId>.jsonl` on every backend, sequenced on disk like a plan's journal. The
+directory is new, so no store format or epoch changes, and nothing creates it until the first
+view is saved with the flag on. Two rewrites replace events with content-free `view.redacted`
+ones at the same `seq`: a purge after a delete (title, specs, notes and comments) and a
+compaction of the revisions the quota dropped. The daemon's view service
+(`packages/daemon/src/ui/view-service.ts`) is the journal's one writer and holds the per-owner
+bounds: 100 views, 20 drafts, and a draft removed 14 days after it last changed. A view holds
+50 revisions.
+
+A comment in `feedback` (#1972) is the owner's own: its `id` is the id of the
+`view.feedback.added` event that recorded it, and it has the `revision` it was written on, an
+optional `nodeId` (a node of that revision's spec, which the service checks; the whole view when
+absent), `text` of at most 1000 characters, `author` (always a person: the service writes one
+only for a call with the owner's authority, and the reducer refuses any other author), `at`, `addressedIn`
+(the latest revision whose `view.revised` named it in `addresses`) and `resolvedAt`. It is open
+until its owner resolves it; a revision that addresses it leaves it open. A view holds 200
+comments: past that the oldest resolved one is dropped, and a new one is refused while all are
+open.
 
 ## Artifact (`model/artifact.ts`)
 
@@ -173,6 +277,25 @@ the live definition when its version matches, otherwise the stored copy; legacy 
 can fall back to current. Same-version edits are not immutable recipe snapshots.
 `agent.session.opened` gains an optional `model`, the
 model the session was opened on (#187). All are absent on older logs and read as "none".
+
+`run.created` may also carry `coordinator: { workspaceId, threadId, actionId, attribution }` (#1893,
+protocol 2.87, flag `coordinator`): the coordinator workspace, thread and approved action a
+run was admitted through. `attribution` is the admitting daemon's: `verified` when its own
+coordinator made the call for an approved action (matching `via`), `caller-reported` for any other
+caller's statement, which nothing has verified and which surfaces show as that caller's report. `Run.coordinator` and `RunSummary.coordinator` project it. It is part of the
+admission's sealed command, so a replay of the same action's key must carry the same record, and
+the admission's execution policy checks the root records it. It is a record and never authority;
+absent on every other run and on older logs.
+
+`run.created` may also carry `collaboration: { group, workspaceId, scopeId }` (#376, protocol 2.102,
+incubating flag `peer-collaboration`): on a daemon that took a delegated step in a peer
+collaboration group, the group, the parent's workspace and the parent's peer scope its admission
+named. `Run.collaboration` and `RunSummary.collaboration` project it. It is part of the admission's
+sealed command (a replay of the key must carry the same record), and the bridge's methods serve a
+run only from it, so a restarted daemon still serves the bridge for that run and only for the
+workspace it names. The parent's delegation receipt (`delegation/receipts`) keeps the same field,
+so a delegating `DaemonSession` that recovers the step from its receipt re-sends it on a
+replayed admission. Absent on every other run and on older logs and receipts.
 
 ### Store format: dry runs
 

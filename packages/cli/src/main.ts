@@ -31,6 +31,7 @@ const OPTIONS = {
   config: { type: "string" },
   endpoint: { type: "string" },
   "token-env": { type: "string" },
+  toolset: { type: "string" },
   cwd: { type: "string" },
   var: { type: "string", multiple: true },
   "var-json": { type: "string", multiple: true },
@@ -39,6 +40,7 @@ const OPTIONS = {
   "trusted-proxy": { type: "string", multiple: true },
   "tailnet-ingress": { type: "string" },
   "tailnet-app-capability": { type: "string" },
+  "proxy-socket": { type: "string" },
   "allow-origin": { type: "string", multiple: true },
   "unauthenticated-loopback": { type: "boolean" },
   preset: { type: "string" },
@@ -49,11 +51,14 @@ const OPTIONS = {
   "mcp-server": { type: "string", multiple: true },
   skill: { type: "string", multiple: true },
   "judge-disclosure": { type: "boolean" },
+  peers: { type: "boolean" },
   "judge-disclosure-kind": { type: "string", multiple: true },
   "host-key": { type: "string", multiple: true },
   permission: { type: "string", multiple: true },
   "jump-host-key": { type: "string", multiple: true },
   issue: { type: "boolean" },
+  /** `remote enroll|unenroll <id> --coordinator` (#1897, incubating). */
+  coordinator: { type: "boolean" },
   "runs-scope": { type: "string" },
   "expires-at": { type: "string" },
   agent: { type: "string", multiple: true },
@@ -90,11 +95,36 @@ const OPTIONS = {
   kind: { type: "string" },
   why: { type: "string" },
   topic: { type: "string" },
+  // `orrery peers messages` (#377): its filters and paging.
+  participant: { type: "string" },
+  state: { type: "string" },
+  limit: { type: "string" },
+  cursor: { type: "string" },
   mine: { type: "boolean" },
   place: { type: "string" },
   shareable: { type: "boolean" },
+  // `orrery ui` (#1973).
+  view: { type: "string" },
+  expected: { type: "string" },
+  revision: { type: "string" },
+  pinned: { type: "boolean" },
   reason: { type: "string" },
+  title: { type: "string" },
+  message: { type: "string" },
   yes: { type: "boolean" },
+  definition: { type: "string" },
+  program: { type: "string" },
+  interpreter: { type: "string" },
+  event: { type: "string" },
+  scope: { type: "string" },
+  hook: { type: "string" },
+  fixture: { type: "string" },
+  "from-run": { type: "string" },
+  seq: { type: "string" },
+  index: { type: "string" },
+  follow: { type: "boolean" },
+  pending: { type: "boolean" },
+  local: { type: "boolean" },
   force: { type: "boolean" },
   quiet: { type: "boolean" },
   mermaid: { type: "boolean" },
@@ -103,6 +133,20 @@ const OPTIONS = {
   abandon: { type: "boolean" },
   "no-resume": { type: "boolean" },
   "read-only": { type: "boolean" },
+  dashboard: { type: "boolean" },
+  "dashboard-lan": { type: "string" },
+  "dashboard-name": { type: "string", multiple: true },
+  "dashboard-allow": { type: "string", multiple: true },
+  "dashboard-tls-cert": { type: "string" },
+  "dashboard-tls-key": { type: "string" },
+  reviewer: { type: "string", multiple: true },
+  "source-secret": { type: "string" },
+  "publish-secret": { type: "string" },
+  verify: { type: "string", multiple: true },
+  prepare: { type: "string" },
+  "protected-branch": { type: "string", multiple: true },
+  "opt-out-label": { type: "string" },
+  update: { type: "boolean" },
   help: { type: "boolean" },
   version: { type: "boolean" },
 } as const;
@@ -227,11 +271,36 @@ export function installProcessErrorHandlers(options: {
   process.on("uncaughtException", (e: unknown) => report("uncaught exception", e));
 }
 
+/** How long a finished command may take to exit on its own before it is ended (`exitWhenDone`). */
+export const EXIT_GRACE_MS = 2_000;
+
+/**
+ * End the process with `code` once a command has returned: by letting it exit on its own, and only
+ * if something still holds the event loop open after `graceMs`, with `process.exit` (#2107).
+ *
+ * Not `process.exit` straight away. That path (Node 24) shuts the V8 platform down and joins its
+ * worker threads before the heap is torn down, so a background job that is waiting for the main
+ * thread to collect garbage, such as a concurrent baseline compile that ran out of space, is never
+ * released, and the process hangs in the join for good. It was seen on hosted CI runners: a remote
+ * `orrery auth issue` run over ssh reached its exit and never left it, and the ssh exec waiting for
+ * it timed out after 60 s. A natural exit tears the heap down first, which wakes such a job. The
+ * forced exit after `graceMs` remains only for a command that still holds a handle open; none of
+ * the commands the CLI's own tests run needed it.
+ */
+export function exitWhenDone(
+  code: number,
+  graceMs = EXIT_GRACE_MS,
+  exit: (code: number) => void = (c) => process.exit(c),
+): void {
+  process.exitCode = code;
+  setTimeout(() => exit(code), graceMs).unref();
+}
+
 const invokedDirectly = process.argv[1] && /main\.(ts|js)$/.test(process.argv[1]);
 if (invokedDirectly) {
   // Before the parse, because a handler installed after the thing it would have caught is
   // no handler at all. `serve` anywhere in the arguments is the daemon: mistaking a flag's
   // value for it only means logging and carrying on, which is the safer way to be wrong.
   installProcessErrorHandlers({ keepRunning: process.argv.slice(2).includes("serve") });
-  void main().then((code) => process.exit(code));
+  void main().then((code) => exitWhenDone(code));
 }

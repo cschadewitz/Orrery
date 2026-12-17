@@ -1,0 +1,575 @@
+{
+  "status": [
+    {
+      "id": "status-hub",
+      "decode": "accept",
+      "value": {
+        "served": true,
+        "listeners": [
+          {
+            "name": "main",
+            "url": "http://127.0.0.1:6722/dashboard/"
+          },
+          {
+            "name": "tailnet-ingress",
+            "url": "https://daemon.example.invalid/dashboard/"
+          },
+          {
+            "name": "lan",
+            "url": "https://192.0.2.20:6723/dashboard/",
+            "fingerprint": "AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"
+          }
+        ],
+        "role": "hub",
+        "sessions": {
+          "open": 1,
+          "max": 32
+        },
+        "members": [
+          {
+            "id": "build-box",
+            "link": "ssh",
+            "state": "current",
+            "lastHeardAt": "2026-12-11T01:00:00.000Z"
+          },
+          {
+            "id": "laptop",
+            "name": "Laptop",
+            "link": "tailnet",
+            "state": "stale",
+            "reason": "timed-out",
+            "lastHeardAt": "2026-12-10T23:00:00.000Z"
+          }
+        ]
+      },
+      "expectation": "Three listeners, the local network one with its certificate fingerprint; a hub's members by state."
+    },
+    {
+      "id": "status-not-served",
+      "decode": "accept",
+      "value": {
+        "served": false,
+        "listeners": [],
+        "role": "standalone",
+        "sessions": {
+          "open": 0,
+          "max": 32
+        },
+        "members": []
+      },
+      "expectation": "The flag is on but no listener carries the dashboard."
+    },
+    {
+      "id": "status-listener-when-not-served",
+      "decode": "refuse",
+      "value": {
+        "served": false,
+        "listeners": [
+          {
+            "name": "main",
+            "url": "http://127.0.0.1:6722/dashboard/"
+          },
+          {
+            "name": "tailnet-ingress",
+            "url": "https://daemon.example.invalid/dashboard/"
+          },
+          {
+            "name": "lan",
+            "url": "https://192.0.2.20:6723/dashboard/",
+            "fingerprint": "AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"
+          }
+        ],
+        "role": "hub",
+        "sessions": {
+          "open": 1,
+          "max": 32
+        },
+        "members": [
+          {
+            "id": "build-box",
+            "link": "ssh",
+            "state": "current",
+            "lastHeardAt": "2026-12-11T01:00:00.000Z"
+          },
+          {
+            "id": "laptop",
+            "name": "Laptop",
+            "link": "tailnet",
+            "state": "stale",
+            "reason": "timed-out",
+            "lastHeardAt": "2026-12-10T23:00:00.000Z"
+          }
+        ]
+      },
+      "expectation": "A dashboard that is not served has no listener."
+    },
+    {
+      "id": "status-fingerprint-on-main",
+      "decode": "refuse",
+      "value": {
+        "served": true,
+        "listeners": [
+          {
+            "name": "main",
+            "url": "http://127.0.0.1:6722/dashboard/",
+            "fingerprint": "AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"
+          }
+        ],
+        "role": "hub",
+        "sessions": {
+          "open": 1,
+          "max": 32
+        },
+        "members": [
+          {
+            "id": "build-box",
+            "link": "ssh",
+            "state": "current",
+            "lastHeardAt": "2026-12-11T01:00:00.000Z"
+          },
+          {
+            "id": "laptop",
+            "name": "Laptop",
+            "link": "tailnet",
+            "state": "stale",
+            "reason": "timed-out",
+            "lastHeardAt": "2026-12-10T23:00:00.000Z"
+          }
+        ]
+      },
+      "expectation": "Only the local network listener serves a certificate of its own."
+    },
+    {
+      "id": "status-url-not-dashboard",
+      "decode": "refuse",
+      "value": {
+        "served": true,
+        "listeners": [
+          {
+            "name": "main",
+            "url": "http://127.0.0.1:6722/"
+          }
+        ],
+        "role": "hub",
+        "sessions": {
+          "open": 1,
+          "max": 32
+        },
+        "members": [
+          {
+            "id": "build-box",
+            "link": "ssh",
+            "state": "current",
+            "lastHeardAt": "2026-12-11T01:00:00.000Z"
+          },
+          {
+            "id": "laptop",
+            "name": "Laptop",
+            "link": "tailnet",
+            "state": "stale",
+            "reason": "timed-out",
+            "lastHeardAt": "2026-12-10T23:00:00.000Z"
+          }
+        ]
+      },
+      "expectation": "A listener's URL is where the dashboard opens."
+    },
+    {
+      "id": "status-listener-twice",
+      "decode": "refuse",
+      "value": {
+        "served": true,
+        "listeners": [
+          {
+            "name": "main",
+            "url": "http://127.0.0.1:6722/dashboard/"
+          },
+          {
+            "name": "main",
+            "url": "http://127.0.0.1:6724/dashboard/"
+          }
+        ],
+        "role": "hub",
+        "sessions": {
+          "open": 1,
+          "max": 32
+        },
+        "members": [
+          {
+            "id": "build-box",
+            "link": "ssh",
+            "state": "current",
+            "lastHeardAt": "2026-12-11T01:00:00.000Z"
+          },
+          {
+            "id": "laptop",
+            "name": "Laptop",
+            "link": "tailnet",
+            "state": "stale",
+            "reason": "timed-out",
+            "lastHeardAt": "2026-12-10T23:00:00.000Z"
+          }
+        ]
+      },
+      "expectation": "A listener is named once."
+    },
+    {
+      "id": "status-standalone-with-members",
+      "decode": "refuse",
+      "value": {
+        "served": true,
+        "listeners": [
+          {
+            "name": "main",
+            "url": "http://127.0.0.1:6722/dashboard/"
+          },
+          {
+            "name": "tailnet-ingress",
+            "url": "https://daemon.example.invalid/dashboard/"
+          },
+          {
+            "name": "lan",
+            "url": "https://192.0.2.20:6723/dashboard/",
+            "fingerprint": "AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"
+          }
+        ],
+        "role": "standalone",
+        "sessions": {
+          "open": 1,
+          "max": 32
+        },
+        "members": [
+          {
+            "id": "build-box",
+            "link": "ssh",
+            "state": "current",
+            "lastHeardAt": "2026-12-11T01:00:00.000Z"
+          },
+          {
+            "id": "laptop",
+            "name": "Laptop",
+            "link": "tailnet",
+            "state": "stale",
+            "reason": "timed-out",
+            "lastHeardAt": "2026-12-10T23:00:00.000Z"
+          }
+        ]
+      },
+      "expectation": "A standalone daemon reads no members."
+    },
+    {
+      "id": "status-member-overview",
+      "decode": "refuse",
+      "value": {
+        "served": true,
+        "listeners": [
+          {
+            "name": "main",
+            "url": "http://127.0.0.1:6722/dashboard/"
+          },
+          {
+            "name": "tailnet-ingress",
+            "url": "https://daemon.example.invalid/dashboard/"
+          },
+          {
+            "name": "lan",
+            "url": "https://192.0.2.20:6723/dashboard/",
+            "fingerprint": "AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB:AB"
+          }
+        ],
+        "role": "hub",
+        "sessions": {
+          "open": 1,
+          "max": 32
+        },
+        "members": [
+          {
+            "id": "build-box",
+            "link": "ssh",
+            "state": "current",
+            "lastHeardAt": "2026-12-11T01:00:00.000Z",
+            "overview": {}
+          }
+        ]
+      },
+      "expectation": "Status names a member's state, never what the hub read of it."
+    },
+    {
+      "id": "status-unknown-listener",
+      "decode": "refuse",
+      "value": {
+        "served": true,
+        "listeners": [
+          {
+            "name": "public",
+            "url": "https://example.invalid/dashboard/"
+          }
+        ],
+        "role": "hub",
+        "sessions": {
+          "open": 1,
+          "max": 32
+        },
+        "members": [
+          {
+            "id": "build-box",
+            "link": "ssh",
+            "state": "current",
+            "lastHeardAt": "2026-12-11T01:00:00.000Z"
+          },
+          {
+            "id": "laptop",
+            "name": "Laptop",
+            "link": "tailnet",
+            "state": "stale",
+            "reason": "timed-out",
+            "lastHeardAt": "2026-12-10T23:00:00.000Z"
+          }
+        ]
+      },
+      "expectation": "Only the listeners the daemon has."
+    }
+  ],
+  "list": [
+    {
+      "id": "list-one",
+      "decode": "accept",
+      "value": {
+        "sessions": [
+          {
+            "id": "ds_Q2FzZXlTZXNzaW9u",
+            "credentialId": "AbCdEfGhIjKl",
+            "principal": "phone",
+            "listener": "tailnet-ingress",
+            "remote": "100.64.0.7",
+            "createdAt": "2026-12-11T00:00:00.000Z",
+            "lastSeenAt": "2026-12-11T01:00:00.000Z",
+            "idleExpiresAt": "2026-12-11T13:00:00.000Z",
+            "expiresAt": "2026-12-18T00:00:00.000Z",
+            "streams": 1
+          }
+        ]
+      },
+      "expectation": "One session, by its public id, with its client address and times."
+    },
+    {
+      "id": "list-no-remote",
+      "decode": "accept",
+      "value": {
+        "sessions": [
+          {
+            "id": "ds_Q2FzZXlTZXNzaW9u",
+            "credentialId": "AbCdEfGhIjKl",
+            "principal": "phone",
+            "listener": "main",
+            "createdAt": "2026-12-11T00:00:00.000Z",
+            "lastSeenAt": "2026-12-11T01:00:00.000Z",
+            "idleExpiresAt": "2026-12-11T13:00:00.000Z",
+            "expiresAt": "2026-12-18T00:00:00.000Z",
+            "streams": 0
+          }
+        ]
+      },
+      "expectation": "A listener that saw no client address."
+    },
+    {
+      "id": "list-empty",
+      "decode": "accept",
+      "value": {
+        "sessions": []
+      },
+      "expectation": "No browser is signed in."
+    },
+    {
+      "id": "list-cookie-field",
+      "decode": "refuse",
+      "value": {
+        "sessions": [
+          {
+            "id": "ds_Q2FzZXlTZXNzaW9u",
+            "credentialId": "AbCdEfGhIjKl",
+            "principal": "phone",
+            "listener": "tailnet-ingress",
+            "remote": "100.64.0.7",
+            "createdAt": "2026-12-11T00:00:00.000Z",
+            "lastSeenAt": "2026-12-11T01:00:00.000Z",
+            "idleExpiresAt": "2026-12-11T13:00:00.000Z",
+            "expiresAt": "2026-12-18T00:00:00.000Z",
+            "streams": 1,
+            "cookie": "orrery-dash=AAAA"
+          }
+        ]
+      },
+      "expectation": "No session row carries a cookie."
+    },
+    {
+      "id": "list-token-field",
+      "decode": "refuse",
+      "value": {
+        "sessions": [
+          {
+            "id": "ds_Q2FzZXlTZXNzaW9u",
+            "credentialId": "AbCdEfGhIjKl",
+            "principal": "phone",
+            "listener": "tailnet-ingress",
+            "remote": "100.64.0.7",
+            "createdAt": "2026-12-11T00:00:00.000Z",
+            "lastSeenAt": "2026-12-11T01:00:00.000Z",
+            "idleExpiresAt": "2026-12-11T13:00:00.000Z",
+            "expiresAt": "2026-12-18T00:00:00.000Z",
+            "streams": 1,
+            "token": "orca1.AbCdEfGhIjKl.AAAA"
+          }
+        ]
+      },
+      "expectation": "No session row carries a token."
+    },
+    {
+      "id": "list-cookie-as-id",
+      "decode": "refuse",
+      "value": {
+        "sessions": [
+          {
+            "id": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "credentialId": "AbCdEfGhIjKl",
+            "principal": "phone",
+            "listener": "tailnet-ingress",
+            "remote": "100.64.0.7",
+            "createdAt": "2026-12-11T00:00:00.000Z",
+            "lastSeenAt": "2026-12-11T01:00:00.000Z",
+            "idleExpiresAt": "2026-12-11T13:00:00.000Z",
+            "expiresAt": "2026-12-18T00:00:00.000Z",
+            "streams": 1
+          }
+        ]
+      },
+      "expectation": "A session's id is ds_ and 16 characters, never a cookie value."
+    },
+    {
+      "id": "list-hash-as-id",
+      "decode": "refuse",
+      "value": {
+        "sessions": [
+          {
+            "id": "ds_0000000000000000000000000000000000000000000000000000000000000000",
+            "credentialId": "AbCdEfGhIjKl",
+            "principal": "phone",
+            "listener": "tailnet-ingress",
+            "remote": "100.64.0.7",
+            "createdAt": "2026-12-11T00:00:00.000Z",
+            "lastSeenAt": "2026-12-11T01:00:00.000Z",
+            "idleExpiresAt": "2026-12-11T13:00:00.000Z",
+            "expiresAt": "2026-12-18T00:00:00.000Z",
+            "streams": 1
+          }
+        ]
+      },
+      "expectation": "Nor a hash of one."
+    },
+    {
+      "id": "list-twice",
+      "decode": "refuse",
+      "value": {
+        "sessions": [
+          {
+            "id": "ds_Q2FzZXlTZXNzaW9u",
+            "credentialId": "AbCdEfGhIjKl",
+            "principal": "phone",
+            "listener": "tailnet-ingress",
+            "remote": "100.64.0.7",
+            "createdAt": "2026-12-11T00:00:00.000Z",
+            "lastSeenAt": "2026-12-11T01:00:00.000Z",
+            "idleExpiresAt": "2026-12-11T13:00:00.000Z",
+            "expiresAt": "2026-12-18T00:00:00.000Z",
+            "streams": 1
+          },
+          {
+            "id": "ds_Q2FzZXlTZXNzaW9u",
+            "credentialId": "AbCdEfGhIjKl",
+            "principal": "phone",
+            "listener": "tailnet-ingress",
+            "remote": "100.64.0.7",
+            "createdAt": "2026-12-11T00:00:00.000Z",
+            "lastSeenAt": "2026-12-11T01:00:00.000Z",
+            "idleExpiresAt": "2026-12-11T13:00:00.000Z",
+            "expiresAt": "2026-12-18T00:00:00.000Z",
+            "streams": 1
+          }
+        ]
+      },
+      "expectation": "A session is listed once."
+    },
+    {
+      "id": "list-idle-past-end",
+      "decode": "refuse",
+      "value": {
+        "sessions": [
+          {
+            "id": "ds_Q2FzZXlTZXNzaW9u",
+            "credentialId": "AbCdEfGhIjKl",
+            "principal": "phone",
+            "listener": "tailnet-ingress",
+            "remote": "100.64.0.7",
+            "createdAt": "2026-12-11T00:00:00.000Z",
+            "lastSeenAt": "2026-12-11T01:00:00.000Z",
+            "idleExpiresAt": "2026-12-19T00:00:00.000Z",
+            "expiresAt": "2026-12-18T00:00:00.000Z",
+            "streams": 1
+          }
+        ]
+      },
+      "expectation": "A session never idles past its end."
+    },
+    {
+      "id": "list-seen-before-made",
+      "decode": "refuse",
+      "value": {
+        "sessions": [
+          {
+            "id": "ds_Q2FzZXlTZXNzaW9u",
+            "credentialId": "AbCdEfGhIjKl",
+            "principal": "phone",
+            "listener": "tailnet-ingress",
+            "remote": "100.64.0.7",
+            "createdAt": "2026-12-11T00:00:00.000Z",
+            "lastSeenAt": "2026-12-10T00:00:00.000Z",
+            "idleExpiresAt": "2026-12-11T13:00:00.000Z",
+            "expiresAt": "2026-12-18T00:00:00.000Z",
+            "streams": 1
+          }
+        ]
+      },
+      "expectation": "A session is seen after it is made."
+    }
+  ],
+  "revoke": [
+    {
+      "id": "revoke-ended",
+      "decode": "accept",
+      "value": {
+        "id": "ds_Q2FzZXlTZXNzaW9u",
+        "revoked": true
+      },
+      "expectation": "The session ended; its credential did not."
+    },
+    {
+      "id": "revoke-none",
+      "decode": "accept",
+      "value": {
+        "id": "ds_Q2FzZXlTZXNzaW9u",
+        "revoked": false
+      },
+      "expectation": "No open session had that id: asking twice is safe."
+    },
+    {
+      "id": "revoke-extra",
+      "decode": "refuse",
+      "value": {
+        "id": "ds_Q2FzZXlTZXNzaW9u",
+        "revoked": true,
+        "credentialId": "AbCdEfGhIjKl"
+      },
+      "expectation": "The answer names the session and nothing else."
+    }
+  ]
+}

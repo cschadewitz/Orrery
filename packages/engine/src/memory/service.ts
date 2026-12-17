@@ -1,5 +1,5 @@
 /**
- * MemoryService (#1395, incubating flag `project-memory`; ADR 0012): the only writer of project
+ * MemoryService (#1395, experimental flag `project-memory`; ADR 0012): the only writer of project
  * memory, as `PlanService` is of the plan, and the one place that decides whose run this is.
  *
  * **Who a run works for.** The person comes from the verified `actor` (principal and the
@@ -78,6 +78,7 @@ import {
   type MemorySearchOptions,
   type MemorySearchResult,
   type MemorySessionPlace,
+  type MemoryHold,
   type MemoryState,
   type MemoryVisibility,
   type MutationActor,
@@ -170,7 +171,31 @@ export interface MemoryAdmissionResult {
   uncertain?: string[];
   /** Why it stopped before the end, when it did. */
   stopped?: string;
+  /**
+   * Notes the method would have admitted that a `memory.admitting` gate held (#1941, incubating
+   * flag `hooks`): each is also in `waiting`. By gate id and fixed codes only.
+   */
+  held?: MemoryAdmissionHeld[];
 }
+
+/** A note a `memory.admitting` gate held, by gate id and fixed codes only (#1941). */
+export interface MemoryAdmissionHeld {
+  entryId: string;
+  gate: string;
+  failed: boolean;
+  failure?: string;
+}
+
+/** What a `memory.admitting` gate said of one note (#1941): `hold` keeps it waiting for a person. */
+export type MemoryAdmittingVerdict =
+  | { readonly hold: false }
+  | { readonly hold: true; readonly gate: string; readonly failed: boolean; readonly failure?: string };
+
+/**
+ * The `memory.admitting` gate (#1941, `lifecycle/completion-gates.ts`), asked for each note the
+ * admission method would admit, just before it is made active. It can only hold a note.
+ */
+export type MemoryAdmittingGate = (entry: MemoryEntry) => Promise<MemoryAdmittingVerdict>;
 
 /** What the promotion pass did (#1404): the moves the journal holds, the pins left to a person, and whether it stopped. */
 export interface MemoryPromotionResult {
@@ -280,6 +305,11 @@ export interface MemoryDigest {
   readonly admitted: readonly { entryId: string; at: string; entry?: MemoryEntry; undoable: boolean }[];
   /** Proposals still waiting for a person. */
   readonly waiting: readonly MemoryEntry[];
+  /**
+   * Which of `waiting` a `memory.admitting` gate held (#1941, experimental flag `hooks`), by the
+   * gate's id and fixed codes only. Absent when none was.
+   */
+  readonly held?: readonly ({ entryId: string } & MemoryHold)[];
 }
 
 export interface MemoryChange {
@@ -293,6 +323,29 @@ export function createMemoryService(
 ): MemoryService | undefined {
   if (!featureEnabled("project-memory") || !options.journal) return undefined;
   return new MemoryService({ ...options, journal: options.journal });
+}
+
+/** A note's waiting reason for a `memory.admitting` hold (#1941): the gate's id and fixed code only. */
+function heldReason(hold: Pick<MemoryHold, "gate" | "failure">): string {
+  return hold.failure !== undefined
+    ? `memory.admitting gate ${hold.gate} failed (${hold.failure}), which counts as a hold; a person decides`
+    : `held by memory.admitting gate ${hold.gate}; a person decides`;
+}
+
+function heldBy(entryId: string, hold: Pick<MemoryHold, "gate" | "failed" | "failure">): MemoryAdmissionHeld {
+  return {
+    entryId,
+    gate: hold.gate,
+    failed: hold.failed,
+    ...(hold.failure === undefined ? {} : { failure: hold.failure }),
+  };
+}
+
+/** A `memory.admitting` hold the journal did not take (#1941): admission stops there. */
+class HoldNotRecorded extends Error {
+  constructor(entryId: string, gate: string) {
+    super(`the hold of ${entryId} by memory.admitting gate ${gate} could not be recorded; admission stopped`);
+  }
 }
 
 export class MemoryService {
@@ -375,7 +428,28 @@ export class MemoryService {
     place: MemorySessionPlace,
     options: Omit<BriefOptions, "now"> = {},
   ): Promise<MemoryBrief | undefined> {
-    const person = await this.personForRun(runId);
+    return this.briefOf(await this.personForRun(runId), place, options);
+  }
+
+  /**
+   * The brief for a coordinator thread of `actor` in `place` (#1905): the same brief a step of a
+   * run working for `actor`'s person gets, from shared entries and that person's own. An actor that
+   * maps to no person is told shared entries only.
+   */
+  async briefForActor(
+    actor: MutationActor,
+    place: MemorySessionPlace,
+    options: Omit<BriefOptions, "now"> = {},
+  ): Promise<MemoryBrief | undefined> {
+    this.open();
+    return this.briefOf(this.personOf(actor), place, options);
+  }
+
+  private async briefOf(
+    person: string | undefined,
+    place: MemorySessionPlace,
+    options: Omit<BriefOptions, "now">,
+  ): Promise<MemoryBrief | undefined> {
     const scoped = selectMemory(await this.entriesFor(person), { person, place });
     const counts = await this.countsOrNone(person);
     const brief = composeBrief(scoped.entries, { ...options, now: this.clock.isoNow(), ...(counts ? { counts } : {}) });
@@ -392,7 +466,27 @@ export class MemoryService {
     place: MemorySessionPlace,
     options: Omit<MemorySearchOptions, "now">,
   ): Promise<MemorySearchResult> {
-    const person = await this.personForRun(runId);
+    return this.searchOf(await this.personForRun(runId), place, options);
+  }
+
+  /**
+   * A search by a coordinator thread of `actor` in `place` (#1905): over exactly what its brief
+   * could draw on (`briefForActor`), private entries only with `allowPrivate`.
+   */
+  async searchForActor(
+    actor: MutationActor,
+    place: MemorySessionPlace,
+    options: Omit<MemorySearchOptions, "now">,
+  ): Promise<MemorySearchResult> {
+    this.open();
+    return this.searchOf(this.personOf(actor), place, options);
+  }
+
+  private async searchOf(
+    person: string | undefined,
+    place: MemorySessionPlace,
+    options: Omit<MemorySearchOptions, "now">,
+  ): Promise<MemorySearchResult> {
     const scoped = selectMemory(await this.entriesFor(person), { person, place });
     const counts = await this.countsOrNone(person);
     const result = searchMemory(scoped.entries, {
@@ -705,6 +799,80 @@ export class MemoryService {
   }
 
   /**
+   * A note a coordinator thread of `actor` proposes with `memory_propose` (#1905): like a step's
+   * (`proposeFromRun`), always a proposal, private, inferred, the own entry of `actor`'s person and
+   * placed where the thread works (the repo when its scope names one, else the project). It is
+   * sourced to the thread's tool call (`event`, `<threadId>/<callId>`), so the journal can be asked
+   * whether a write whose answer was lost landed (`coordinatorProposal`). Nothing here admits it:
+   * it waits for a person under every `memory.admission` method. An actor that maps to no person
+   * cannot propose. The text is the agent's and untrusted: `options.secrets` are redacted from the
+   * text and why by the journal, and a topic holding one is dropped. `options.guard` runs under the
+   * journal's lock just before the write.
+   */
+  async proposeFromCoordinator(
+    actor: MutationActor,
+    from: { threadId: string; callId: string; agentId?: string | undefined },
+    place: MemorySessionPlace,
+    write: { kind: MemoryKind; text: string; why?: string | undefined; topic?: string | undefined },
+    options: MemoryAppendOptions = {},
+  ): Promise<MemoryEntry> {
+    this.open();
+    const kind = MemoryKindSchema.parse(write.kind);
+    const parsedTopic = write.topic === undefined ? undefined : MemoryTopicSchema.parse(write.topic);
+    const secrets = options.secrets ?? [];
+    const topic =
+      parsedTopic !== undefined && secrets.some((secret) => secretIn(parsedTopic, secret)) ? undefined : parsedTopic;
+    const person = this.personOf(actor);
+    if (person === undefined)
+      return refuse("not-a-person", "only a coordinator working for a person may propose a note", {
+        threadId: from.threadId,
+      });
+    const now = this.clock.isoNow();
+    const origin = { kind: "agent" as const, ...(from.agentId !== undefined ? { actor: from.agentId } : {}) };
+    const entry: MemoryEntry = {
+      id: newId("mem", this.clock.now()),
+      kind,
+      owner: { kind: "user", principal: person },
+      place:
+        place.repo !== undefined ? { kind: "repo", repo: place.repo } : { kind: "project", workspace: place.workspace },
+      text: write.text,
+      ...(write.why !== undefined ? { why: write.why } : {}),
+      ...(topic !== undefined ? { topic } : {}),
+      sources: [{ kind: "event", ref: coordinatorSourceRef(from.threadId, from.callId), at: now }],
+      trust: "inferred",
+      level: "L1",
+      status: "proposed",
+      visibility: "private",
+      validFrom: now,
+      supersedes: [],
+      copies: [],
+      origin,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const event = await this.append(
+      this.options.workspace,
+      { type: "memory.added", origin, payload: { entry } },
+      options,
+      [entry.owner],
+    );
+    return (event as Extract<MemoryEvent, { type: "memory.added" }>).payload.entry;
+  }
+
+  /**
+   * The entry the workspace journal holds as proposed by coordinator call `callId` of thread
+   * `threadId`, if any: how a proposal whose write failed after it may have landed is reconciled.
+   */
+  async coordinatorProposal(threadId: string, callId: string): Promise<MemoryEntry | undefined> {
+    this.open();
+    const ref = coordinatorSourceRef(threadId, callId);
+    for (const event of await this.journal.read(this.options.workspace))
+      if (event.type === "memory.added" && event.payload.entry.sources.some((s) => s.kind === "event" && s.ref === ref))
+        return event.payload.entry;
+    return undefined;
+  }
+
+  /**
    * Who a consolidation of the request run `runId` (#1402) works for, the notes it is shown and
    * reconciled with (those the run's person may see in `place`, of any status but superseded), and
    * which of them it may replace or confirm.
@@ -942,11 +1110,26 @@ export class MemoryService {
    * way that leaves its outcome unknown is re-read from the journal, and only when that read fails
    * too is the note reported in `uncertain`. A proposal that is no longer one (a person acted
    * first) is left alone.
+   *
+   * A proposal the journal holds as held (#1941, a `memory.held` record) waits for a person whatever
+   * the method says and whether or not a gate is given: the hold is a fact of the note, and the
+   * journal itself refuses any activation of it but a person's.
+   *
+   * With `options.gate` (the `memory.admitting` gate, experimental flag `hooks`), each note the method
+   * would admit, and that is not held already, is asked about just before its activation. A hold
+   * is appended to the journal as `memory.held`, by the gate's id and fixed codes only, before
+   * anything else is admitted; a hold that cannot be written stops admission, so no later note is
+   * admitted past it. The gate is never asked about a note the method does not admit: it can only
+   * say no.
    */
   async admit(
     proposed: readonly string[],
     context: MemoryAdmissionContext,
-    options: MemoryAppendOptions & { consolidationRunId: string; method: MemoryAdmissionMethodName },
+    options: MemoryAppendOptions & {
+      consolidationRunId: string;
+      method: MemoryAdmissionMethodName;
+      gate?: MemoryAdmittingGate | undefined;
+    },
   ): Promise<MemoryAdmissionResult> {
     this.open();
     const workspace = this.options.workspace;
@@ -954,16 +1137,35 @@ export class MemoryService {
     const admitted: string[] = [];
     const waiting: { entryId: string; reason: string }[] = [];
     const uncertain: string[] = [];
+    const held: MemoryAdmissionHeld[] = [];
+    const withHeld = <T extends object>(result: T): T & { held?: MemoryAdmissionHeld[] } =>
+      held.length ? { ...result, held } : result;
     const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
     for (const [index, entryId] of proposed.entries()) {
       let refusedByGuard = false;
       try {
-        const entry = (await this.journal.state(workspace)).entries[entryId];
+        const state = await this.journal.state(workspace);
+        const entry = state.entries[entryId];
         if (!entry) continue;
+        // Held before (#1941): a person's, whatever the method says or is wired now. Not asked again.
+        const prior = state.held[entryId];
+        if (prior) {
+          waiting.push({ entryId, reason: heldReason(prior) });
+          held.push(heldBy(entryId, prior));
+          continue;
+        }
         const decision = await Promise.resolve(method.decide(entry, context));
         if (!decision.admit || !("policy" in method)) {
           waiting.push({ entryId, reason: decision.admit ? "the method names no policy" : decision.reason });
           continue;
+        }
+        if (options.gate) {
+          const hold = await this.admittingHold(entry, options.gate, options.consolidationRunId);
+          if (hold) {
+            waiting.push({ entryId, reason: heldReason(hold) });
+            held.push(heldBy(entryId, hold));
+            continue;
+          }
         }
         const guard = options.guard;
         await this.append(
@@ -1008,10 +1210,45 @@ export class MemoryService {
           }
         for (const rest of proposed.slice(index + 1))
           waiting.push({ entryId: rest, reason: `admission stopped: ${stopped}` });
-        return { admitted, waiting, ...(uncertain.length ? { uncertain } : {}), stopped };
+        return withHeld({ admitted, waiting, ...(uncertain.length ? { uncertain } : {}), stopped });
       }
     }
-    return { admitted, waiting };
+    return withHeld({ admitted, waiting });
+  }
+
+  /**
+   * Whether the `memory.admitting` gate holds `entry` (#1941), and the hold, appended to the journal
+   * as `memory.held`. A gate that throws holds. A hold that cannot be written throws
+   * `HoldNotRecorded`, which stops admission.
+   */
+  private async admittingHold(
+    entry: MemoryEntry,
+    gate: MemoryAdmittingGate,
+    runId: string,
+  ): Promise<Omit<MemoryHold, "at"> | undefined> {
+    let verdict: MemoryAdmittingVerdict;
+    try {
+      verdict = await gate(entry);
+    } catch {
+      verdict = { hold: true, gate: "hooks", failed: true, failure: "HOOK_GATE_THREW" };
+    }
+    if (!verdict.hold) return undefined;
+    const hold = {
+      gate: verdict.gate.slice(0, 64) || "(unknown)",
+      failed: verdict.failed,
+      ...(verdict.failure === undefined || verdict.failure === "" ? {} : { failure: verdict.failure.slice(0, 64) }),
+    };
+    try {
+      await this.append(
+        this.options.workspace,
+        { type: "memory.held", origin: { kind: "system", runId }, payload: { entryId: entry.id, ...hold } },
+        {},
+        [entry.owner],
+      );
+    } catch {
+      throw new HoldNotRecorded(entry.id, hold.gate);
+    }
+    return hold;
   }
 
   /**
@@ -1141,7 +1378,13 @@ export class MemoryService {
     const waiting = memoryEntries(state).filter(
       (entry) => entry.status === "proposed" && mine(entry.owner) && entry.createdAt <= until,
     );
-    return { since, until, admitted, waiting };
+    // Which of them a `memory.admitting` gate held (#1941), from the journal: only what this
+    // reader is shown waiting.
+    const held = waiting.flatMap((entry) => {
+      const hold = state.held[entry.id];
+      return hold ? [{ entryId: entry.id, ...hold }] : [];
+    });
+    return { since, until, admitted, waiting, ...(held.length ? { held } : {}) };
   }
 
   /** Move an entry to L3, the pinned core. Only a person. `reason` is redacted like an entry's text. */
@@ -1432,6 +1675,11 @@ export class MemoryService {
 }
 
 /** Whether `secret`, as run redaction sees it, appears in `text`. */
+/** The source a coordinator's proposal cites: the thread and the tool call that made it (#1905). */
+export function coordinatorSourceRef(threadId: string, callId: string): string {
+  return `${threadId}/${callId}`;
+}
+
 function secretIn(text: string, secret: unknown): boolean {
   if (typeof secret === "string") return secret.length > 0 && text.includes(secret);
   if (typeof secret === "number" || typeof secret === "boolean") return text.includes(String(secret));

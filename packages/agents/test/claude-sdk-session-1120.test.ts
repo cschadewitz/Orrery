@@ -26,6 +26,7 @@ import {
   type ClaudeSdkSessionOptions,
   type SessionUpdateEvent,
 } from "../src/index.js";
+import { alive } from "./process-alive.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
 const SENTINEL = "SENTINEL-7c1e-cli-text";
@@ -64,21 +65,27 @@ function collect(session: AgentSession): SessionUpdateEvent[] {
   return events;
 }
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function until(check: () => boolean, ms = 5_000): Promise<void> {
   const end = Date.now() + ms;
   while (!check()) {
     if (Date.now() > end) throw new Error("condition not reached");
     await new Promise((r) => setTimeout(r, 25));
   }
+}
+
+/** The values of `key` in the stand-in's log, in order. */
+async function logged(file: string, key: string): Promise<unknown[]> {
+  return (await readFile(file, "utf8"))
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as Record<string, unknown>)
+    .flatMap((l) => (key in l ? [l[key]] : []));
+}
+
+/** The stand-in's own pid, from its log. */
+async function loggedPid(file: string): Promise<number> {
+  const [pid] = await logged(file, "pid");
+  return pid as number;
 }
 
 const texts = (events: SessionUpdateEvent[]) =>
@@ -377,24 +384,107 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
     await session.terminated;
   });
 
-  it("close ends claude and everything it started", async () => {
+  it("close stops claude and leaves what it started running (#1951)", async () => {
+    const session = await open();
+    const events = collect(session);
+    await session.prompt("grandchild");
+    const pid = Number(texts(events)[0]);
+    try {
+      expect(alive(pid)).toBe(true);
+      await session.close();
+      // Claude Code's exit was observed; the command it started in its group was not touched.
+      await session.terminated;
+      expect(alive(pid)).toBe(true);
+    } finally {
+      process.kill(pid, "SIGKILL");
+    }
+  });
+
+  it("stops the whole process group when a turn does not end after the interrupt (#1951)", async () => {
+    const session = await open({}, { cancelGraceMs: 300 });
+    const events = collect(session);
+    await session.prompt("grandchild");
+    const pid = Number(texts(events)[0]);
+    expect(alive(pid)).toBe(true);
+    const turn = session.prompt("wedge");
+    await until(() => texts(events).includes("working"));
+    await session.cancel();
+    await expect(turn).rejects.toThrow(/did not end its turn within 300ms of an interrupt/);
+    await session.closed;
+    await until(() => !alive(pid));
+  });
+
+  it("stops the whole process group when claude fails, exiting with an error (#1951)", async () => {
     const session = await open();
     const events = collect(session);
     await session.prompt("grandchild");
     const pid = Number(texts(events)[0]);
     expect(alive(pid)).toBe(true);
-    await session.close();
-    await session.terminated;
+    await expect(session.prompt("die")).rejects.toThrow(/session failed/);
+    await session.closed;
     await until(() => !alive(pid));
   });
 
-  it("kills a claude that outlives the end of its input", async () => {
-    const session = await open({ STAND_IN_STUBBORN: "1" }, { exitGraceMs: 300 });
-    await session.prompt("hello");
-    const started = Date.now();
-    await session.close();
-    await session.terminated;
-    expect(Date.now() - started).toBeLessThan(5_000);
+  it("stops the whole process group when the stream ends under a running turn (#1951)", async () => {
+    const session = await open();
+    const events = collect(session);
+    await session.prompt("grandchild");
+    const pid = Number(texts(events)[0]);
+    try {
+      expect(alive(pid)).toBe(true);
+      // A clean exit mid-turn: the stream ends without a result and without an error, which is a
+      // dead session, not a close.
+      const failure = (await session.prompt("eof").catch((x: unknown) => x)) as OrreryError;
+      expect(failure.code).toBe("AGENT_TRANSPORT");
+      await session.closed;
+      await until(() => !alive(pid));
+    } finally {
+      // Cleanup must not throw: it would replace the failure it runs after.
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+  });
+
+  it("sends SIGTERM to a claude that outlives the end of its input, and SIGKILL if it stays", async () => {
+    const logFile = join(dir, "log.jsonl");
+    const session = await open({ STAND_IN_STUBBORN: "1", STAND_IN_LOG: logFile }, { exitGraceMs: 300 });
+    const events = collect(session);
+    await session.prompt("grandchild");
+    const descendant = Number(texts(events)[0]);
+    const claudePid = await loggedPid(logFile);
+    try {
+      const started = Date.now();
+      await session.close();
+      await session.terminated;
+      expect(Date.now() - started).toBeLessThan(5_000);
+      // It ignored the SIGTERM, so only the SIGKILL that followed stopped it; nothing else was.
+      expect(await logged(logFile, "sigterm")).toEqual([claudePid]);
+      expect(alive(claudePid)).toBe(false);
+      expect(alive(descendant)).toBe(true);
+    } finally {
+      process.kill(descendant, "SIGKILL");
+    }
+  });
+
+  it("stops a claude that exits on SIGTERM with that, and leaves what it started", async () => {
+    const logFile = join(dir, "log.jsonl");
+    const session = await open({ STAND_IN_STUBBORN: "term", STAND_IN_LOG: logFile }, { exitGraceMs: 300 });
+    const events = collect(session);
+    await session.prompt("grandchild");
+    const descendant = Number(texts(events)[0]);
+    const claudePid = await loggedPid(logFile);
+    try {
+      await session.close();
+      await session.terminated;
+      expect(await logged(logFile, "sigterm")).toEqual([claudePid]);
+      expect(alive(claudePid)).toBe(false);
+      expect(alive(descendant)).toBe(true);
+    } finally {
+      process.kill(descendant, "SIGKILL");
+    }
   });
 
   it("refuses Windows before starting anything", async () => {

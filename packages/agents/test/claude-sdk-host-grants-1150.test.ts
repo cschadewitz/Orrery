@@ -407,7 +407,8 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
   }, 20_000);
 
   it("starts the new Claude Code only after the old one's commands are gone too", async () => {
-    // The stand-in starts a long `sleep` in its process group, as a command would.
+    // The stand-in starts a long `sleep` in its process group, as a command would. Unlike a
+    // normal close (#1951), a revoked grant takes the whole group.
     const { session } = await open(
       { judgePermission: fakeJudge(), judgeKinds: { network: fakeJudge() } },
       { STAND_IN_DESCENDANT: "1" },

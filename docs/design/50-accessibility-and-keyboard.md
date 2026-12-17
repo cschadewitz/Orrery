@@ -65,6 +65,7 @@ the meantime stays where they put it.
 | --- | --- | --- |
 | Global | `⌘K` | Command palette |
 | Global | `⌘1`–`⌘7` | Attention, Runs, Plan, Workflows, Agents, Settings, Machines |
+| Global | `⌘8` | Views, only while the daemon offers views (#1971); otherwise the key does nothing |
 | Global | `⌘\` | Toggle the docked panel |
 | Global | `⌘⇧D` | Toggle density on the focused surface |
 | Global | `⌘⇧L` | Cycle theme: system, light, dark |
@@ -97,6 +98,8 @@ the meantime stays where they put it.
 | Plan graph | `+` / `-` / `0` | Zoom in, zoom out, back to rest (100%, no pan) |
 | Plan graph | `⇧↑` `⇧↓` `⇧←` `⇧→` | Pan |
 | Panel | `[` / `]` | Previous / next artifact version |
+| Peer messages | `J` / `K`, `↑` / `↓` | Move selection |
+| Peer messages | `Enter` | Open the selected message |
 | Settings | `⌘S` | Save the configuration draft |
 | Anywhere | `Esc` | Close the topmost transient layer, never lose an unsent draft |
 
@@ -111,7 +114,8 @@ schedule table, so they take `list` when the schedule is not mounted. The workfl
 (#181) is its own scope, `workflow-edit`, rather than the viewer's `workflow`: it adds keys
 that change a draft, and the viewer must not have them. Every pointer gesture in the editor
 (dragging a palette item, a node or a connection) has one of these keys or a palette or
-inspector control as its keyboard path.
+inspector control as its keyboard path. The Messages tab in the docked panel on Runs (#377) is a
+list beside the Runs surface's own, so it has its own scope, `peer-messages`.
 
 Every action in this map is also in the command palette, with its key shown beside it. The
 converse does not hold, and deliberately: a command may register with **no key at all** and be

@@ -18,7 +18,7 @@ import {
   loadMatrix,
   releaseProblems,
 } from "../guard-qualification/check-support-matrix.js";
-import { endToEnd, verifierTestReceipt } from "../guard-qualification/e2e-check.js";
+import { checkAt, endToEnd, verifierTestReceipt } from "../guard-qualification/e2e-check.js";
 import { recordReceipts } from "../guard-qualification/record-receipts.js";
 
 const matrix = loadMatrix();
@@ -118,6 +118,44 @@ describe("the proposal after it, on the committed matrix", () => {
     // The release gate then measures the claim from the new build, not the old one.
     const asked = [];
     releaseProblems(matrix, REPO_ROOT, (_root, b) => (asked.push(b), []));
-    expect(asked).toEqual([nextBuild.build]);
+    // Every other row's claim (the Claude Agent SDK row's, #1128) is still measured from its own build.
+    const others = matrix.agents.filter((a) => a.id !== "claude" && a.scoped).map((a) => a.scoped.pin.build);
+    expect(asked).toEqual([nextBuild.build, ...others]);
+  });
+});
+
+describe("the end-to-end check on the Claude Agent SDK row (#1128)", () => {
+  it("checks only the receipt's own row, so another row's receipts need not be laid out", () => {
+    const dir = mkdtempSync(join(tmpdir(), "guard-e2e-sdk-"));
+    try {
+      // A bare SDK receipt: refused for its content, but the check must still read nothing but it.
+      // It is on the row's pinned pair, so recording it moves the row's scoped claim with the build.
+      const pin = loadMatrix().agents.find((a) => a.id === "claude-sdk").pin;
+      writeFileSync(
+        join(dir, "q.json"),
+        JSON.stringify({
+          kind: "installed",
+          driver: "claude-agent-sdk",
+          agent: "claude-sdk",
+          route: "claude-sdk-hook",
+          agentVersion: pin.agentVersion,
+          sdkVersion: pin.sdkVersion,
+          host: "linux-x64",
+          build: "0123456789abcdef0123456789abcdef01234567",
+          inputs: {
+            sdk: { integrity: pin.artifacts.sdkIntegrity },
+            runtime: { sha256: pin.artifacts.runtimeSha256 },
+            bridge: { sha256: "2".repeat(64) },
+          },
+          cases: [],
+        }),
+      );
+      const findings = checkAt(dir, "q.json", "B", () => []);
+      expect(findings.length).toBeGreaterThan(0);
+      expect(findings.every((f) => f.startsWith("agent claude-sdk:"))).toBe(true);
+      expect(findings.some((f) => f.includes(RECEIPT))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

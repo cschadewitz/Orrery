@@ -1,0 +1,44 @@
+// The app shell's unit tests, hosted in the app on a simulator: the fixtures project.yml copies
+// into the bundle decode through the strict decoder, and every launch argument opens a screen.
+// OrreryKit's own tests (swift test, on Linux in ios-kit.yml) cover the models in depth.
+
+import OrreryUI
+import XCTest
+
+@testable import OrreryCompanion
+
+final class FixtureBundleTests: XCTestCase {
+    func testTheBundledFixturesDecode() throws {
+        let source = try XCTUnwrap(FixtureBundle.source())
+        XCTAssertEqual(source.runs.data.items.count, 8)
+        XCTAssertTrue(source.snapshot().isSynthetic)
+    }
+
+    func testEveryConnectionFixtureMakesASnapshot() throws {
+        let source = try XCTUnwrap(FixtureBundle.source())
+        for connection in FixtureConnection.allCases {
+            let snapshot = source.snapshot(connection)
+            switch connection {
+            case .connected: XCTAssertEqual(snapshot.availability, .content(nil))
+            case .revoked: XCTAssertEqual(snapshot.availability, .blocked(.revoked))
+            case .offlineEmpty: XCTAssertEqual(snapshot.availability, .blocked(.offlineEmpty))
+            case .offline, .reconnecting, .unavailable:
+                guard case .content(let notice) = snapshot.availability else {
+                    return XCTFail("\(connection.rawValue) keeps the prior snapshot")
+                }
+                XCTAssertNotNil(notice, connection.rawValue)
+            }
+        }
+    }
+
+    func testEveryScreenHasADestination() throws {
+        let snapshot = try XCTUnwrap(FixtureBundle.source()).snapshot()
+        for screen in FixtureScreen.allCases {
+            let destination = LaunchOptions(screen: screen).destination(in: snapshot)
+            switch screen {
+            case .attention, .runs, .connection: XCTAssertTrue(destination.path.isEmpty)
+            case .approval, .runDetail, .artifact: XCTAssertFalse(destination.path.isEmpty, screen.rawValue)
+            }
+        }
+    }
+}

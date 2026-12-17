@@ -21,9 +21,21 @@ export type AuditEvent =
   | "authz.denied"
   | "operation"
   | "connection.closed"
+  | "session.opened"
+  | "session.closed"
+  | "signin.requested"
+  | "signin.ended"
   | "secret.use"
   | "capability.use"
-  | "judge.disclosure";
+  | "judge.disclosure"
+  /** A peer participant operation refused by the run owner's live grant (#373). */
+  | "peer.use"
+  /** A peer mailbox fact: a message admitted, refused or cancelled, a participant revoked (#375). */
+  | "peer.mailbox"
+  /** A call made with a session capability token (#1855): its toolset, subject and outcome. */
+  | "session.tool"
+  /** A session capability token issued, bound to a generation, or ended, with why (#1855). */
+  | "session.token";
 
 export interface AuditActor {
   principal: string;
@@ -34,8 +46,15 @@ export interface AuditActor {
 export interface AuditRecord {
   at: string;
   event: AuditEvent;
-  /** `engine` for a decision the daemon makes for a run, not for a call (a secret use). */
-  transport: "http" | "socket" | "engine";
+  /**
+   * `engine` for a decision the daemon makes for a run, not for a call (a secret use);
+   * `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881),
+   * or for a call the daemon made as the approver of a coordinator action (#1885, with `via`);
+   * `local` for an act of the OS user's own CLI against the store, with no daemon between (#1934);
+   * `hook` for a call the daemon made for an `orrery` hook as the principal that trusted it (#1943,
+   * with `via: { hook, delivery }`).
+   */
+  transport: "http" | "socket" | "dashboard" | "engine" | "coordinator" | "local" | "hook";
   actor?: AuditActor | undefined;
   operation?: string | undefined;
   target?: Record<string, string> | undefined;
@@ -46,6 +65,16 @@ export interface AuditRecord {
   reason?: string | undefined;
   /** The peer, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
+  /**
+   * The route of a call the daemon made for an approved coordinator action (#1885): the thread and
+   * the action, and the mandate that decided it when one did (#1894). The actor is the person who
+   * approved it (for a mandate, its approver). Identifiers only, like the rest.
+   */
+  via?:
+    | { coordinator: string; action: string; mandate?: string | undefined }
+    /** An `orrery` hook's call (#1943): the hook's reference and the delivery; the actor trusted the hook. */
+    | { hook: string; delivery: string }
+    | undefined;
 }
 
 export interface AuditSink {
@@ -69,6 +98,21 @@ const TARGET_KEYS = [
   "agentId",
   "subscriptionId",
   "action",
+  "enrollmentId",
+  "pairingId",
+  "bindingId",
+  // Coordinator thread, turn, tool-call and action ids: opaque ids, never text (#1880, #1885).
+  "threadId",
+  "turnId",
+  "callId",
+  "actionId",
+  // An agent-designed view (#1967): its id, never its title or spec.
+  "viewId",
+  // A comment on one (#1972): its id, never its text.
+  "feedbackId",
+  // Hooks (#1944): which hook, which delivery. Ids only.
+  "hookRef",
+  "deliveryId",
 ] as const;
 
 export function targetOf(

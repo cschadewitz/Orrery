@@ -6,11 +6,14 @@
  *   pnpm run design:check            exit 1 if they are out of date (for CI)
  *
  * Inputs  (edit these):      tokens.json, semantics.json (next to this file)
- * Outputs (never edit):      css/tokens.css, src/tokens.ts
+ * Outputs (never edit):      css/tokens.css, src/tokens.ts, and the phone's
+ *                            apps/ios/OrreryKit/Sources/OrreryDesign/Tokens.swift
+ *                            (build-swift-tokens.js)
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSwift } from "./build-swift-tokens.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (f) => JSON.parse(readFileSync(join(here, f), "utf8"));
@@ -328,6 +331,33 @@ export const HOST_AGENT_STATE_PRESENTATION: Record<HostAgentState, {
 ${presentation(S.hostAgentState, true)}
 };
 
+export type PeerDeliveryState = ${union(Object.keys(S.peerDelivery))};
+export const PEER_DELIVERY_STATES: readonly PeerDeliveryState[] = [${Object.keys(S.peerDelivery).map(quote).join(", ")}] as const;
+/**
+ * One peer message's delivery to one recipient (#377, incubating \`peer-collaboration\`): what
+ * Orrery observed, never what an agent understood. \`received\` is receipt and \`acknowledged\` is
+ * the agent's \`inbox_ack\`; neither is agreement. Word and glyph, no \`fg\`: not a run status, so
+ * drawn as a plain \`Chip\`, with glyphs reused from the states that mean the same.
+ */
+export const PEER_DELIVERY_PRESENTATION: Record<PeerDeliveryState, {
+  word: string; glyph: string;
+}> = {
+${presentation(S.peerDelivery, true)}
+};
+
+export type PeerPresence = ${union(Object.keys(S.peerPresence))};
+export const PEER_PRESENCES: readonly PeerPresence[] = [${Object.keys(S.peerPresence).map(quote).join(", ")}] as const;
+/**
+ * A peer participant's presence (#377), computed by the daemon when read and never stored.
+ * \`unknown\` is a run another process drives, never a guess. Word and glyph, drawn as a plain
+ * \`Chip\` like the delivery states.
+ */
+export const PEER_PRESENCE_PRESENTATION: Record<PeerPresence, {
+  word: string; glyph: string;
+}> = {
+${presentation(S.peerPresence, true)}
+};
+
 export type StateViewKind = ${union(Object.keys(S.stateView))};
 export const STATE_VIEW_KINDS: readonly StateViewKind[] = [${Object.keys(S.stateView).map(quote).join(", ")}] as const;
 /** The word is the accessible name of the view; 'loading' has no glyph because it draws skeletons. */
@@ -395,7 +425,11 @@ ${Object.entries(S.density)
 const outputs = [
   ["css/tokens.css", buildCss()],
   ["src/tokens.ts", buildTs()],
+  ["../../apps/ios/OrreryKit/Sources/OrreryDesign/Tokens.swift", buildSwift(T, S)],
 ];
+
+/** An output's path from the repository root, for the messages. */
+const shown = (name) => join("packages/design", name);
 
 let stale = false;
 for (const [name, content] of outputs) {
@@ -409,11 +443,11 @@ for (const [name, content] of outputs) {
     }
     if (current !== content) {
       stale = true;
-      console.error(`packages/design/${name} is out of date — run: pnpm run design:build`);
+      console.error(`${shown(name)} is out of date — run: pnpm run design:build`);
     }
   } else {
     writeFileSync(path, content);
-    console.log(`packages/design/${name}  ${content.length.toLocaleString()} bytes`);
+    console.log(`${shown(name)}  ${content.length.toLocaleString()} bytes`);
   }
 }
 if (check && stale) process.exit(1);

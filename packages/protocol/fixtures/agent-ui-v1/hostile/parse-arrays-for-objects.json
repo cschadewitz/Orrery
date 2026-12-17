@@ -1,0 +1,6 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Arrays",
+  "data": [],
+  "root": [{ "id": "n", "kind": "note", "text": "x" }]
+}
