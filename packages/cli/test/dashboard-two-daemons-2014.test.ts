@@ -391,8 +391,12 @@ describe("a hub and its members, end to end (#2014)", () => {
     await expect.poll(() => browser.fleetEvents(), { timeout: CHANGE_BOUND_MS }).toBeGreaterThan(events);
     // Nothing of the link leaks into the fleet: no host, port, credential id or token.
     const text = JSON.stringify(await browser.fleet());
-    for (const secret of [record.credentialId, String(member.port), String(sshd.port), member.token])
-      expect(text).not.toContain(secret);
+    for (const secret of [record.credentialId, member.token]) expect(text).not.toContain(secret);
+    // A port is five digits at most, so it is looked for as a number on its own: as a bare
+    // substring it can turn up inside a random id (a host id ending in ...039419, say) or a
+    // decimal fraction.
+    for (const port of [member.port, sshd.port])
+      expect(text, String(port)).not.toMatch(new RegExp(`(?<![0-9A-Za-z.])${port}(?![0-9A-Za-z])`));
   }, 180_000);
 
   it("says a member whose daemon serves no dashboard is unsupported, not idle", async (ctx) => {
