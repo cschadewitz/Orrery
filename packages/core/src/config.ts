@@ -25,6 +25,7 @@ import { hookSecretIssues } from "./hooks/secret-refs.js";
 import { hookHttpUrlMessage, hookHttpUrlRefusal } from "./hooks/http-url.js";
 import { hookMcpServerIssue } from "./hooks/tool-handlers.js";
 import { PeerCollaborationConfigSchema } from "./peers/collaboration.js";
+import { FeedbackTriggersConfigSchema } from "./model/feedback-triggers.js";
 
 /**
  * `experimental:` - the owner's opt-ins to `experimental` feature flags (packages/core/src/features.ts),
@@ -299,6 +300,13 @@ export const OrreryConfigSchema = z
      * on; absent, no node may collaborate.
      */
     collaboration: PeerCollaborationConfigSchema.optional(),
+    /**
+     * Feedback triggers' daemon settings (#1852, incubating flag `feedback-triggers`;
+     * docs/feedback-triggers.md): read only with the flag on, when `orrery serve` starts. Absent:
+     * verify evidence is provisional and every push is held. `verifyIsolation.toolchain` turns on
+     * sealed verify where the host offers it (`FeedbackTriggersConfigSchema`).
+     */
+    feedbackTriggers: FeedbackTriggersConfigSchema.optional(),
     /**
      * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): handlers the owner configures and
      * trusts at Orrery's lifecycle points. Needs `version: 3`, and is refused while the flag is off.

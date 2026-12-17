@@ -326,6 +326,10 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "memory.promotion.pinConfirmations": hidden("Confirmations to pin"),
   "memory.promotion.pinReads": hidden("Reads to pin"),
   "memory.promotion.fadeDays": hidden("Days to fade"),
+  // Feedback triggers (#1852): incubating `feedback-triggers`, not on the form yet.
+  feedbackTriggers: hidden("Feedback triggers"),
+  "feedbackTriggers.verifyIsolation": hidden("Sealed verify"),
+  "feedbackTriggers.verifyIsolation.toolchain": hidden("Verify toolchain directories"),
   // Peer collaboration (#373, ADR 0013): incubating `peer-collaboration`, not on the form yet.
   collaboration: hidden("Peer collaboration"),
   "collaboration.groups": hidden("Collaboration groups"),
