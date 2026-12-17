@@ -58,7 +58,11 @@ export type Answer<T> =
 export interface DashboardClient {
   whoAmI(): Promise<Answer<WhoAmI>>;
   signIn(credential: string): Promise<Answer<WhoAmI>>;
-  signOut(): Promise<void>;
+  /**
+   * End this session on the daemon. `ok` only when the daemon confirmed it (or said there is no
+   * session); anything else leaves the session possibly live there.
+   */
+  signOut(): Promise<Answer<void>>;
   /**
    * Ask the owner to approve this browser (#2018). Absent where there is no owner to ask
    * (fixture playback), and the page then offers only the credential.
@@ -169,7 +173,11 @@ export function daemonClient(fetcher: Fetch = (input, init) => fetch(input, init
     async signOut() {
       // A write, so the daemon's cross-site gate wants a JSON body type (gate.ts `crossSite`);
       // without it the daemon refuses the request and the session stays live.
-      await send("session", "DELETE", {});
+      const response = await send("session", "DELETE", {});
+      if (!response) return offline;
+      // 401: the daemon holds no session for this page, so there is nothing left to end.
+      if (response.ok || response.status === 401) return { ok: true, value: undefined };
+      return refusal(response);
     },
     async askOwner() {
       const response = await send(SIGNIN_PATH.slice(API.length), "POST", {});

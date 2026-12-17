@@ -65,6 +65,23 @@ describe("daemonClient", () => {
     ]);
   });
 
+  it("reads a sign-out as done only when the daemon confirms it or holds no session", async () => {
+    const empty = (status: number) => () => new Response(null, { status });
+    expect(await fake(empty(204)).client.signOut()).toEqual({ ok: true, value: undefined });
+    expect(await fake(() => json(401, {})).client.signOut()).toEqual({ ok: true, value: undefined });
+    expect(await fake(() => json(403, {})).client.signOut()).toEqual({
+      ok: false,
+      kind: "refused",
+      code: "AUTH_FORBIDDEN",
+    });
+    expect(await fake(empty(503)).client.signOut()).toEqual({ ok: false, kind: "offline" });
+    expect(
+      await fake(() => {
+        throw new TypeError("network");
+      }).client.signOut(),
+    ).toEqual({ ok: false, kind: "offline" });
+  });
+
   it("sends one request envelope per read and maps each answer", async () => {
     let reply: Response = json(200, { kind: "response", id: 1, ok: true, result: { kind: "overview" } });
     const { client, sent } = fake(() => reply);

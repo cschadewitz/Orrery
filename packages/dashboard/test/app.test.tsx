@@ -21,6 +21,8 @@ function scripted() {
   let signedIn = false;
   const overviews: OverviewReply[] = [{ ok: true, value: structuredClone(PACKETS.overview) }];
   const calls: { method: string; params: Record<string, unknown> }[] = [];
+  /** The daemon's answers to the next sign-outs; after them it confirms. */
+  const signOuts: Answer<void>[] = [];
   const me: Answer<WhoAmI> = { ok: true, value: { principal: "synthetic-viewer-a" } };
   const client: DashboardClient = {
     whoAmI: async () => (signedIn ? me : { ok: false, kind: "signed-out" }),
@@ -30,7 +32,9 @@ function scripted() {
       return me;
     },
     signOut: async () => {
-      signedIn = false;
+      const next = signOuts.shift() ?? { ok: true, value: undefined };
+      if (next.ok) signedIn = false;
+      return next;
     },
     call: async (method, params) => {
       calls.push({ method, params });
@@ -47,6 +51,7 @@ function scripted() {
     endSessions: () => {
       signedIn = false;
     },
+    failSignOut: (...answers: Answer<void>[]) => signOuts.push(...answers),
   };
 }
 
@@ -199,6 +204,38 @@ describe("the dashboard page", () => {
     await tick(POLL_MS * 2);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Sign in");
     expect(document.body.textContent).not.toMatch(/Synthetic build daemon|failed 4|synthetic-viewer-a/);
+  });
+
+  it("claims sign-out only once the daemon confirms it; a refused or unanswered one offers a retry", async () => {
+    const daemon = scripted();
+    render(<App client={daemon.client} source={dashboardSource(null)} host="h" />);
+    await settle();
+    await signIn();
+    daemon.failSignOut({ ok: false, kind: "refused", code: "AUTH_FORBIDDEN" }, { ok: false, kind: "offline" });
+    for (const _ of [1, 2]) {
+      await act(async () => {
+        (
+          screen.queryByRole("button", { name: "Sign out" }) ??
+          screen.getByRole("button", { name: "Try signing out again" })
+        ).click();
+      });
+      await settle();
+      // The protected view is gone, but the page does not say the session ended.
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Sign in");
+      expect(document.body.textContent).not.toMatch(/Synthetic build daemon|failed 4|synthetic-viewer-a/);
+      expect(document.body.textContent).not.toContain("You signed out.");
+      expect(document.body.textContent).toContain("Sign-out not confirmed");
+      expect(document.querySelector("[aria-live]")!.textContent).toContain("Sign-out not confirmed");
+    }
+    // The session is still live on the daemon, and the retry ends it.
+    expect(await daemon.client.whoAmI()).toEqual({ ok: true, value: { principal: "synthetic-viewer-a" } });
+    await act(async () => {
+      screen.getByRole("button", { name: "Try signing out again" }).click();
+    });
+    await settle();
+    expect(document.body.textContent).toContain("You signed out.");
+    expect(screen.queryByRole("button", { name: "Try signing out again" })).toBeNull();
+    expect(await daemon.client.whoAmI()).toEqual({ ok: false, kind: "signed-out" });
   });
 
   it("plays back the fixtures, with a case chosen by name", async () => {
