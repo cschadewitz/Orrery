@@ -134,14 +134,17 @@ missing, stale or wrong one costs speed, never correctness.
 
 ## Failing fast and retries
 
-A pull request's full-suite run stops after `PR_VITEST_BAIL` failed tests, 1 by default (the
-number is in the `Test with coverage` step of `ci.yml`; `0` runs everything). A manual run takes
-the `bail` input instead. The first failure
-used to show about 3 minutes into an 8.8 minute test step, and 43% of the test minutes in failed
-jobs ran after it (December 2026, 61 failed test steps). Pushes to `main` and the merge queue
-keep running the whole suite. A test counts toward the limit only after its retries are used up
-(checked with Vitest 5.1: a test that failed once and passed on its retry did not stop the run).
-Coverage thresholds are not meaningful after a stopped run, but the job is already red.
+A pull request's full-suite run (the `Test with coverage` step) stops after `PR_VITEST_BAIL`
+failed tests, 1 by default; the number is in that step of `ci.yml`, and `0` runs everything. A
+manual run that ticks `full_tests` takes the `bail` input instead (a whole number, default `0`;
+anything else fails the step). Pushes and the merge queue always run the whole suite, whatever
+`VITEST_BAIL` a runner's environment holds. A pull request that gets the selected-files run
+(`Test selected files`) is not affected. The first failure used to show about 3 minutes into an
+8.8 minute test step, and 43% of the test minutes in failed jobs ran after it (December 2026, 61
+failed test steps). A test counts toward the limit only after its retries are used up (checked
+with Vitest 5.1: a test that failed once and passed on its retry did not stop the run, and one
+that failed on every attempt stopped it after its last retry). Coverage thresholds are not
+meaningful after a stopped run, but the job is already red.
 
 A self-hosted runner can retry failing tests by setting `VITEST_RETRY` (for example `1`) in its
 environment; unset means no retries. Vitest still reports a test that passed on a retry as flaky.
