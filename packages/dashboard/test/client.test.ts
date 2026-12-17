@@ -65,10 +65,12 @@ describe("daemonClient", () => {
     ]);
   });
 
-  it("reads a sign-out as done only when the daemon confirms it or holds no session", async () => {
+  it("reads a sign-out as done only on the route's 204", async () => {
     const empty = (status: number) => () => new Response(null, { status });
     expect(await fake(empty(204)).client.signOut()).toEqual({ ok: true, value: undefined });
-    expect(await fake(() => json(401, {})).client.signOut()).toEqual({ ok: true, value: undefined });
+    // A 200 or a bare 401 (an ingress in front of the daemon can answer one) confirms nothing.
+    expect(await fake(() => json(200, {})).client.signOut()).toEqual({ ok: false, kind: "offline" });
+    expect(await fake(empty(401)).client.signOut()).toEqual({ ok: false, kind: "offline" });
     expect(await fake(() => json(403, {})).client.signOut()).toEqual({
       ok: false,
       kind: "refused",

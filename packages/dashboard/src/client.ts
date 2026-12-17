@@ -59,8 +59,8 @@ export interface DashboardClient {
   whoAmI(): Promise<Answer<WhoAmI>>;
   signIn(credential: string): Promise<Answer<WhoAmI>>;
   /**
-   * End this session on the daemon. `ok` only when the daemon confirmed it (or said there is no
-   * session); anything else leaves the session possibly live there.
+   * End this session on the daemon. `ok` only on the sign-out route's 204; anything else leaves
+   * the session possibly live there.
    */
   signOut(): Promise<Answer<void>>;
   /**
@@ -175,9 +175,11 @@ export function daemonClient(fetcher: Fetch = (input, init) => fetch(input, init
       // without it the daemon refuses the request and the session stays live.
       const response = await send("session", "DELETE", {});
       if (!response) return offline;
-      // 401: the daemon holds no session for this page, so there is nothing left to end.
-      if (response.ok || response.status === 401) return { ok: true, value: undefined };
-      return refusal(response);
+      // Only the route's own answer, 204 after it closed the session and cleared the cookie (also
+      // when there was none), confirms it. Any other status, a 401 from something in front of
+      // the daemon included, is not an acknowledgment.
+      if (response.status === 204) return { ok: true, value: undefined };
+      return response.status === 403 || response.status === 429 ? refusal(response) : offline;
     },
     async askOwner() {
       const response = await send(SIGNIN_PATH.slice(API.length), "POST", {});
