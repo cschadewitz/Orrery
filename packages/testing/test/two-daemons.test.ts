@@ -85,6 +85,35 @@ describe("two daemons", () => {
     expect(result(await pair.a.call(HELLO_METHOD, recorded.request.params)).protocol).toEqual(PROTOCOL_VERSION);
   });
 
+  it("stops a daemon and starts it again from the same store, on the same port (#2014)", async () => {
+    const third = await startTestDaemon({ name: "c" });
+    try {
+      const before = result(await third.call(HELLO_METHOD, hello("before")));
+      await third.stop();
+      await expect(third.call(HELLO_METHOD, hello("down"))).rejects.toThrow();
+      await third.stop();
+      await third.start();
+      await expect(third.start()).rejects.toThrow(/already running/);
+      const after = result(await third.call(HELLO_METHOD, hello("after")));
+      // The same installation, back where it was, with the token it holds now.
+      expect(after.identity?.workspaceId).toBe(before.identity?.workspaceId);
+      expect(after.storeDir).toBe(before.storeDir);
+      // Another daemon may take a port given to it, as a replaced store behind a route does.
+      await third.stop();
+      const replacement = await startTestDaemon({ name: "d", port: third.port });
+      try {
+        expect(replacement.url).toBe(third.url);
+        const other = result(await replacement.call(HELLO_METHOD, hello("replacement")));
+        expect(other.identity?.workspaceId).not.toBe(before.identity?.workspaceId);
+      } finally {
+        await replacement.close();
+      }
+    } finally {
+      await third.close();
+    }
+    await expect(third.start()).rejects.toThrow(/closed/);
+  }, 60_000);
+
   it("stops one daemon without the other noticing", async () => {
     const third = await startTestDaemon({ name: "c" });
     await third.close();

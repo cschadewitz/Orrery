@@ -1,10 +1,16 @@
 /** "Switch to SQLite" and back for the app's own workspace (#339): the restart, and the one-shot request. */
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { StoreStatus } from "@orrery/protocol";
-import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } from "../src/main/store-switch.js";
+import { fenceDirectory } from "@orrery/protocol/first-run-fence";
+import {
+  fenceDirectories,
+  StoreSwitchRestart,
+  takeStoreSwitchRequest,
+  writeStoreSwitchRequest,
+} from "../src/main/store-switch.js";
 import { UpdatePreflightRefusal, type UpdateGuards } from "../src/main/updates.js";
 import type { StoreSwitchState } from "../src/store-switch-contract.js";
 
@@ -19,6 +25,7 @@ function rig(
     guards?: Partial<UpdateGuards>;
     settle?: (token: string) => Promise<{ path: string; claimHash: string }>;
     request?: (workspace: string, after: string, to: "sqlite" | "files") => void;
+    log?: (message: string) => void;
   } = {},
 ) {
   const calls: string[] = [];
@@ -51,6 +58,7 @@ function rig(
     changed: (state) => states.push(state),
     enabled: options.enabled ?? true,
     platform: options.platform ?? "linux",
+    ...(options.log ? { log: options.log } : {}),
   });
   restart.refresh();
   return { restart, calls, guards, relaunch, states, setStore: (next: StoreStatus | undefined) => (store = next) };
@@ -141,6 +149,30 @@ describe("StoreSwitchRestart", () => {
     await r.restart.restart();
     expect(token).not.toBe("");
     expect(r.calls).toEqual(["prepareDrafts", "releaseDrafts"]);
+  });
+
+  it("keeps the refusal's reason in the state, the message and the log (#2156)", async () => {
+    const log = vi.fn();
+    const r = rig({
+      log,
+      guards: {
+        prepareDaemon: vi.fn(async (t: string) => {
+          throw new UpdatePreflightRefusal(t, "Workspace is busy: a workspace is being opened");
+        }),
+      },
+    });
+    const state = await r.restart.restart();
+    expect(state).toMatchObject({
+      phase: "error",
+      reason: "Workspace is busy: a workspace is being opened",
+      message: expect.stringContaining("(Workspace is busy: a workspace is being opened)"),
+    });
+    expect(log).toHaveBeenCalledWith(
+      "the switch to SQLite did not start: Workspace is busy: a workspace is being opened",
+    );
+    // Still offered, with the reason kept until the next attempt.
+    r.restart.refresh();
+    expect(r.restart.state).toMatchObject({ phase: "ready", reason: "Workspace is busy: a workspace is being opened" });
   });
 
   it("after the stop, never restarts or records anything when the stop, settlement or request fails", async () => {
@@ -252,5 +284,15 @@ describe("store switch request", () => {
     writeFileSync(path, JSON.stringify({ version: 1, workspace: "/w" }));
     expect(take(path)).toBeUndefined();
     expect(readdirSync(join(path, ".."))).toEqual([]);
+  });
+});
+
+describe("an upgraded 0.8 workspace (#2192)", () => {
+  it("fences its pre-rename store, not a store it does not have", () => {
+    const workspace = mkdtempSync(join(tmpdir(), "orrery-switch-legacy-"));
+    writeFileSync(join(workspace, "orca.config.yaml"), "version: 1\nstoreDir: .orca\n"); // rename-keep: a 0.8 workspace
+    mkdirSync(join(workspace, ".orca-first-run-ownership")); // rename-keep: a 0.8 workspace
+    mkdirSync(join(workspace, ".orca")); // rename-keep: a 0.8 workspace
+    expect(fenceDirectories(workspace).store).toEqual(fenceDirectory(join(workspace, ".orca"))); // rename-keep
   });
 });

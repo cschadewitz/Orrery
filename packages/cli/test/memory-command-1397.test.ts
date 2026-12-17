@@ -2,10 +2,12 @@
  * `orrery memory` (#1397): every command goes through the running daemon, and an entry stated from
  * the CLI reaches the next session's brief in scope until it is forgotten.
  */
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MEMORY_PROMOTION_DEFAULTS, memorySessionPlace } from "@orrery/core";
+import { MEMORY_PROMOTION_DEFAULTS, memorySessionPlace, setProcessOptIns } from "@orrery/core";
 import { CLIENT_PROTOCOL, isCompatible, type ProtocolVersion } from "@orrery/protocol";
 import { MemoryService } from "@orrery/engine";
 import { memoryStores } from "@orrery/store";
@@ -18,10 +20,11 @@ import type { CommandContext } from "../src/commands/index.js";
 const WORKSPACE = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
+  setProcessOptIns({});
 });
 
 function context(positionals: string[], flags: CommandContext["flags"] = {}) {
@@ -66,9 +69,23 @@ async function daemon() {
 
 describe("orrery memory", () => {
   it("says the feature is off with the flag off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const { ctx } = context(["list"]);
     await expect(memoryCommand(ctx, "http://127.0.0.1:1")).rejects.toThrow(/project memory is off/);
+  });
+
+  it("is on where the workspace's configuration opts in, with no environment switch (#1814)", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    const dir = await mkdtemp(join(tmpdir(), "orrery-memory-optin-"));
+    closers.push(() => rm(dir, { recursive: true, force: true }));
+    const { ctx } = context(["list"]);
+    const optedIn = { ...ctx, cwd: dir };
+    // A workspace without the opt-in: still off.
+    await writeFile(join(dir, "orrery.config.yaml"), "agents: []\n");
+    await expect(memoryCommand(optedIn, "http://127.0.0.1:1")).rejects.toThrow(/project memory is off/);
+    // With it, the command goes on to the daemon (none answers here).
+    await writeFile(join(dir, "orrery.config.yaml"), "agents: []\nexperimental:\n  project-memory: true\n");
+    await expect(memoryCommand(optedIn, "http://127.0.0.1:1")).rejects.toThrow(/no daemon answers/);
   });
 
   it("says when no daemon answers, and writes nothing itself", async () => {

@@ -10,7 +10,17 @@ export * from "./lease-store.js";
 export * from "./plan-store.js";
 export * from "./memory-store.js";
 export * from "./memory-usage.js";
+export * from "./durable-inbox.js";
+export * from "./mailbox-store.js";
+export * from "./effect-outbox.js";
+export * from "./feedback-binding-store.js";
+export * from "./feedback-lane-store.js";
+export * from "./feedback-dispatch.js";
+export * from "./intake-journal.js";
+export * from "./intake-payloads.js";
 export * from "./user-memory-home.js";
+export * from "./coordinator-store.js";
+export * from "./ui-view-store.js";
 export * from "./workflow-store.js";
 export * from "./execution-store.js";
 export * from "./protected-event-store.js";
@@ -57,3 +67,9 @@ export {
   type SqliteVerifyReport,
 } from "./sqlite/maintenance.js";
 export { HOOK_SESSION_DIR } from "./store-format-carryover.js";
+// Hooks (#1934, experimental flag `hooks`): the trust store and pinned program copies.
+export * from "./hook-trust-store.js";
+export * from "./hook-pinned-program.js";
+export * from "./hook-interpreter.js";
+// Hooks (#1937, experimental flag `hooks`): the hook journal of observe deliveries.
+export * from "./hook-journal.js";

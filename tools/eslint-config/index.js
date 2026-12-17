@@ -15,6 +15,11 @@ import orrery from "./rules/index.js";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 
+// tools/lint.js lints one package at a time and points the root project's type-aware rules at a
+// tsconfig holding only that package's share of the root project (ORRERY_LINT_PROJECT, an absolute
+// path). Unset — an editor, `eslint` run by hand — it is the root project itself.
+const rootProject = process.env.ORRERY_LINT_PROJECT || "./tsconfig.json";
+
 // The desktop app sees Orrery only through the wire contract (ADR 0008) and renders with the
 // design system. Reaching past `@orrery/protocol` into the engine or the stores would tie the
 // app to internals the daemon is supposed to own, and would break the "attach to a remote
@@ -29,6 +34,30 @@ const appImportBoundary = {
           group: ["@orrery/*", "!@orrery/protocol", "!@orrery/design"],
           message:
             "The app may only import @orrery/protocol and @orrery/design; everything else goes through the daemon.",
+        },
+      ],
+    },
+  ],
+};
+
+// The daemon dashboard's web bundle (#2008) is held to the same rule, and more strictly: it is a
+// page served to other devices, so it reaches the daemon only over the dashboard's routes and
+// renders only with the design system. It covers the package's tests as well as its source, so
+// a test cannot be the way another workspace package's code gets into it.
+export const dashboardImportBoundary = {
+  "no-restricted-imports": [
+    "error",
+    {
+      patterns: [
+        {
+          group: ["@orrery/*", "!@orrery/protocol", "!@orrery/design"],
+          message:
+            "The dashboard may only import @orrery/protocol and @orrery/design; everything else goes through the daemon.",
+        },
+        {
+          group: ["**/packages/*/src/**", "../../*/src/**", "../../../*/src/**"],
+          message:
+            "The dashboard may not reach into another package's sources; import @orrery/protocol or @orrery/design.",
         },
       ],
     },
@@ -51,7 +80,7 @@ export default tseslint.config(
   tseslint.configs.recommendedTypeChecked,
   {
     languageOptions: {
-      parserOptions: { project: "./tsconfig.json", tsconfigRootDir: repoRoot },
+      parserOptions: { project: rootProject, tsconfigRootDir: repoRoot },
     },
     plugins: { orrery },
     rules: {
@@ -124,6 +153,7 @@ export default tseslint.config(
       "docs/preparation/**/validate-*.mjs",
       "packages/design/build-tokens.js",
       "packages/app/scripts/**/*.js",
+      "packages/dashboard/scripts/**/*.js",
     ],
     rules: { "no-console": "off" },
   },
@@ -143,6 +173,16 @@ export default tseslint.config(
     rules: appImportBoundary,
   },
   {
+    // The dashboard is its own TypeScript project, like the renderer (browser globals, DOM lib,
+    // bundler resolution); its import boundary covers source and tests alike.
+    files: ["packages/dashboard/**/*.{ts,tsx}"],
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: { project: "./packages/dashboard/tsconfig.json", tsconfigRootDir: repoRoot },
+    },
+    rules: { ...dashboardImportBoundary, "orrery/design-tokens-only": "error" },
+  },
+  {
     // docs/design/RULES.md rule 1, the TSX half: no literal colours or sizes in an inline
     // `style` object. The CSS half is `pnpm run lint:css`, which the `lint` script chains.
     // Scoped to the app because that is where screens are written; `packages/design` owns
@@ -152,7 +192,7 @@ export default tseslint.config(
   },
   {
     // Tests poke at internals and fake ports; the strictness that protects src gets in the way.
-    files: ["packages/*/test/**/*.ts", "packages/app/renderer/test/**/*.{ts,tsx}"],
+    files: ["packages/*/test/**/*.{ts,tsx}", "packages/app/renderer/test/**/*.{ts,tsx}"],
     rules: {
       "orrery/file-header-comment": "off",
       "@typescript-eslint/no-explicit-any": "off",

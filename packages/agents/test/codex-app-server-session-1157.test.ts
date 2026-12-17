@@ -24,6 +24,7 @@ import {
   codexLiveMcpServers,
   codexPlanUpdate,
   codexStopReason,
+  commandGrantable,
   commandStepAuthority,
   LocalHost,
   openCodexAppServerSession,
@@ -35,7 +36,8 @@ import {
   type PermissionInvocation,
   type SessionUpdateEvent,
 } from "../src/index.js";
-import type { TurnContext } from "../src/session.js";
+import type { TrustedCommandGrant, TurnContext } from "../src/session.js";
+import type { LocalMcpServer } from "../src/mcp-relay.js";
 import type { PermissionRuleRecord } from "../src/permissions.js";
 import {
   CONFIG_ANSWERS,
@@ -4307,6 +4309,108 @@ describe("command steps (#1180)", () => {
     expect([...s.peer.received, ...quiet.peer.received].some((m) => m.method === "command/exec")).toBe(false);
   });
 
+  describe("a trusted step's grant (#1852)", () => {
+    const turn: TurnContext = {
+      runId: "run_1",
+      stepRunId: "step_1",
+      delegationId: "step_1",
+      nodeId: "verify",
+      attempt: 1,
+      followUp: 0,
+      task: "command: pnpm test",
+      deliverables: [],
+    };
+    const grant = (over: Partial<TrustedCommandGrant> = {}): TrustedCommandGrant => ({
+      runId: "run_1",
+      argv: ["pnpm", "test"],
+      source: "feedback-trigger:fb_1@4",
+      confirm: async () => true,
+      ...over,
+    });
+
+    it("runs exactly the granted argv in the granted run, with no allow rule and nobody asked", async () => {
+      const s = scriptedHost(executing({ exitCode: 0, stdout: "", stderr: "" }));
+      const decisions: { decision: string }[] = [];
+      const asked: string[] = [];
+      const session = await open(s.host, {
+        agent: policy,
+        onPermission: (d) => decisions.push(d),
+        askPermission: async (req) => (asked.push(req.toolCall.title ?? ""), "accept"),
+      });
+      await expect(session.runCommand!(["pnpm", "test"], { turn, trustedStep: grant() })).resolves.toMatchObject({
+        outcome: "ran",
+        exitCode: 0,
+      });
+      expect(asked).toEqual([]);
+      expect(decisions.at(-1)).toMatchObject({ decision: "allow:trusted-step:feedback-trigger:fb_1@4" });
+      await session.close();
+    });
+
+    it("refuses another run, another argv, a grant that no longer holds, and anything a rule denies", async () => {
+      const s = scriptedHost(executing({ exitCode: 0, stdout: "", stderr: "" }));
+      const session = await open(s.host, { agent: policy, askPermission: async () => "accept" });
+      const refused = { outcome: "denied", decision: "trusted-step:refused" };
+      const run = (argv: string[], over: Partial<TrustedCommandGrant>, ctx = turn) =>
+        session.runCommand!(argv, { turn: ctx, trustedStep: grant(over) });
+      await expect(run(["pnpm", "test"], {}, { ...turn, runId: "run_2" })).resolves.toMatchObject(refused);
+      // No turn: no run to match.
+      await expect(session.runCommand!(["pnpm", "test"], { trustedStep: grant() })).resolves.toMatchObject(refused);
+      await expect(run(["pnpm", "test", "--", "-u"], {})).resolves.toMatchObject(refused);
+      await expect(run(["pnpm"], {})).resolves.toMatchObject(refused);
+      await expect(run(["pnpm", "test"], { confirm: async () => false })).resolves.toMatchObject(refused);
+      await expect(
+        run(["pnpm", "test"], { confirm: () => Promise.reject(new Error("binding unreadable")) }),
+      ).resolves.toMatchObject(refused);
+      // A deny still wins over a grant.
+      await expect(run(["rm", "-rf", "src"], { argv: ["rm", "-rf", "src"] })).resolves.toMatchObject({
+        outcome: "denied",
+        decision: "deny",
+      });
+      expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(false);
+      await session.close();
+    });
+
+    it("runs an allowed command with the grant's runner, not command/exec (#2150)", async () => {
+      const s = scriptedHost(executing({ exitCode: 0, stdout: "codex", stderr: "" }));
+      const session = await open(s.host, { agent: policy });
+      const calls: { timeoutMs?: number }[] = [];
+      const run = async (options: { timeoutMs?: number }) => (
+        calls.push(options),
+        { exitCode: 3, stdout: "bound", stderr: "e" }
+      );
+      await expect(
+        session.runCommand!(["pnpm", "test"], { turn, timeoutMs: 5000, trustedStep: grant({ run }) }),
+      ).resolves.toMatchObject({ outcome: "ran", exitCode: 3, stdout: "bound", stderr: "e" });
+      expect(calls).toEqual([expect.objectContaining({ timeoutMs: 5000 })]);
+      expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(false);
+      await session.close();
+    });
+
+    it("never calls the runner of a command that is not allowed, and passes on a runner's stop", async () => {
+      const s = scriptedHost(executing({ exitCode: 0, stdout: "", stderr: "" }));
+      const session = await open(s.host, { agent: policy });
+      let ran = 0;
+      const run = async () => (ran++, { exitCode: 0, stdout: "", stderr: "" });
+      await expect(
+        session.runCommand!(["pnpm", "test"], { turn, trustedStep: grant({ run, confirm: async () => false }) }),
+      ).resolves.toMatchObject({ outcome: "denied", decision: "trusted-step:refused" });
+      await expect(
+        session.runCommand!(["rm", "-rf", "src"], { turn, trustedStep: grant({ run, argv: ["rm", "-rf", "src"] }) }),
+      ).resolves.toMatchObject({ outcome: "denied", decision: "deny" });
+      expect(ran).toBe(0);
+      const stopped = new OrreryErrorClass("CANCELLED", "stopped", { cancel: "confirmed" });
+      await expect(
+        session.runCommand!(["pnpm", "test"], { turn, trustedStep: grant({ run: () => Promise.reject(stopped) }) }),
+      ).rejects.toBe(stopped);
+      // The session is still usable: the runner said the command ended.
+      await expect(session.runCommand!(["pnpm", "test"], { turn, trustedStep: grant({ run }) })).resolves.toMatchObject(
+        { outcome: "ran" },
+      );
+      expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(false);
+      await session.close();
+    });
+  });
+
   it("terminates a command the step stops, and takes no prompt while one runs", async () => {
     const s = scriptedHost(executing(NO_ANSWER));
     const updates: SessionUpdateEvent[] = [];
@@ -4450,6 +4554,23 @@ describe("command steps (#1180)", () => {
       "cancelled",
     ])
       expect(commandStepAuthority({ decision })).toBe("refused");
+  });
+
+  it("leaves a command to a trusted step's grant only after an allow or an ask nobody answers (#1852)", () => {
+    expect(commandGrantable("allow")).toBe(true);
+    expect(commandGrantable("ask:no-answerer")).toBe(true);
+    // A deny, a protected path, an expired or cancelled ask, or anything unknown is never overridden.
+    for (const decision of [
+      "deny",
+      "deny:protected",
+      "ask:expired",
+      "ask:cancelled",
+      "ask:reject_once",
+      "cancelled",
+      "allow:no-one-time-option",
+      "something-new",
+    ])
+      expect(commandGrantable(decision)).toBe(false);
   });
 
   it("stops the session when the answer after a terminate is not Codex's final result (#1180 review)", async () => {
@@ -4842,6 +4963,7 @@ describe("a person's guidance into a running turn (#1174)", () => {
     // No turn yet: the words wait for the next prompt.
     await expect(live.apply({ kind: "steer", text: "use the small fixture" })).resolves.toEqual({
       record: "guidance held for the next prompt",
+      delivery: "next-prompt",
     });
     const turn = session.prompt("go");
     await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
@@ -4849,11 +4971,45 @@ describe("a person's guidance into a running turn (#1174)", () => {
     await settle();
     await expect(live.apply({ kind: "steer", text: "secret plan B" })).resolves.toEqual({
       record: "guidance sent into the running turn",
+      delivery: "steered",
     });
     expect(texts(s.peer, "turn/steer")).toEqual([[GUIDE("secret plan B")]]);
     t.finish();
     await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
     await session.close();
+  });
+
+  it("reports where a live control's words went only as Codex answered: refused is next-prompt, an unnamed turn unknown (#1887)", async () => {
+    // Codex refuses the steer (a review or compaction turn): the words wait for the next prompt.
+    const refused = longTurn({ steer: "refuse" });
+    const r = scriptedHost(refused.table);
+    const one = await open(r.host);
+    const first = one.prompt("go");
+    await vi.waitFor(() => expect(r.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(one.liveControls!.apply({ kind: "steer", text: "not now" })).resolves.toEqual({
+      record: "guidance held for the next prompt",
+      delivery: "next-prompt",
+    });
+    refused.finish();
+    await expect(first).resolves.toMatchObject({ stopReason: "end_turn" });
+    await one.close();
+
+    // Codex answers without naming the turn the steer was bound to: never claimed as steered.
+    const unnamed = longTurn();
+    unnamed.table["turn/steer"] = () => ({ turnId: "turn_other" });
+    const u = scriptedHost(unnamed.table);
+    const two = await open(u.host);
+    const second = two.prompt("go");
+    await vi.waitFor(() => expect(u.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(two.liveControls!.apply({ kind: "steer", text: "maybe" })).resolves.toEqual({
+      record: "guidance sent, but Codex did not confirm the running turn took it",
+      delivery: "unknown",
+    });
+    unnamed.finish();
+    await expect(second).resolves.toMatchObject({ stopReason: "end_turn" });
+    await two.close();
   });
 
   it("drops a step's unsent guidance when it lets go of a pooled session: the next step's first prompt does not carry it", async () => {
@@ -4866,6 +5022,7 @@ describe("a person's guidance into a running turn (#1174)", () => {
     const a = live.checkpoint!();
     await expect(live.apply({ kind: "steer", text: "only for step A" }, { held: () => aHeld })).resolves.toEqual({
       record: "guidance held for the next prompt",
+      delivery: "next-prompt",
     });
     // A decline note queued outside any step's controls is not the step's and stays.
     await session.steer!("a decline note");
@@ -4971,6 +5128,46 @@ describe("a person's guidance into a running turn (#1174)", () => {
     t.finish();
     await turn;
     expect(texts(s.peer, "turn/start")[0]).toEqual([GUIDE("then add a test"), "go"]);
+    await session.close();
+  });
+
+  it("steers Orrery's framed peer messages as they are, unframed as a person's (#1854)", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(
+      session.steer!("--- Messages from other agents ---\n| hi", { from: "peer", holdForNext: false }),
+    ).resolves.toEqual({ outcome: "steered" });
+    expect(texts(s.peer, "turn/steer")).toEqual([["--- Messages from other agents ---\n| hi"]]);
+    t.finish();
+    await turn;
+    await session.close();
+  });
+
+  it("holds nothing with holdForNext false: the caller keeps what no turn took (#1854)", async () => {
+    const t = longTurn({ steer: "refuse" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    await expect(session.steer!("peer block", { from: "peer", holdForNext: false })).resolves.toMatchObject({
+      outcome: "not-steered",
+    });
+    const turn = session.prompt("first");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    // Codex refuses the steer: not held either.
+    await expect(session.steer!("peer block 2", { from: "peer", holdForNext: false })).resolves.toMatchObject({
+      outcome: "not-steered",
+    });
+    t.finish();
+    await turn;
+    const next = session.prompt("second");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")).toEqual([["first"], ["second"]]);
     await session.close();
   });
 
@@ -5951,5 +6148,77 @@ describe("the judge's advice on a delegated task (#1187)", () => {
       if (o.rules === undefined) expect(prompt).not.toHaveBeenCalled();
       expect(decisions.filter((d) => d.decision === "prompt:judged:advisory")).toEqual([]);
     }
+  });
+});
+
+describe("peer tools on a started and a resumed thread (#376)", () => {
+  /** A stand-in `orrery-peers` server: one tool, answered with its name. */
+  const peersServer = (): LocalMcpServer => ({
+    name: "orrery-peers",
+    serverInfo: { name: "orrery-peers", version: "1" },
+    tools: [{ name: "peers_list", description: "peers", inputSchema: { type: "object" } }],
+    call: async (tool) => ({ content: [{ type: "text", text: `answered ${tool}` }] }),
+  });
+  /** A turn during which Codex calls `orrery/peers_list`; resolves with Orrery's answer. */
+  const callingTurn = () => {
+    let answered!: (r: unknown) => void;
+    const answer = new Promise<unknown>((r) => (answered = r));
+    const table: Record<string, Responder> = {
+      ...BASE,
+      "thread/resume": () => THREAD(),
+      "thread/turns/list": () => ({ data: [], nextCursor: null, backwardsCursor: null }),
+      "turn/start": (_msg, peer) => {
+        setTimeout(() => {
+          peer.say({
+            id: "tool_1",
+            method: "item/tool/call",
+            params: {
+              threadId: "thr_1",
+              turnId: "turn_1",
+              callId: "call_1",
+              namespace: "orrery",
+              tool: "peers_list",
+              arguments: {},
+            },
+          });
+          const wait = setInterval(() => {
+            const reply = peer.received.find((m) => m.id === "tool_1" && m.method === undefined);
+            if (!reply) return;
+            clearInterval(wait);
+            answered(reply.result);
+            peer.notify("turn/completed", {
+              threadId: "thr_1",
+              turn: { id: "turn_1", status: "completed", error: null },
+            });
+          }, 5);
+        }, 10);
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    };
+    return { table, answer };
+  };
+
+  it("serves and answers them on a thread this session started", async () => {
+    const t = callingTurn();
+    const s = scriptedHost(t.table);
+    const session = await open(s.host, { orreryTools: { peers: peersServer() } });
+    expect(session.servedLocalMcpServers).toEqual(["orrery-peers"]);
+    await session.prompt("go");
+    expect(await t.answer).toMatchObject({ success: true, contentItems: [{ text: "answered peers_list" }] });
+    await session.close();
+  });
+
+  it("neither serves nor answers them on a resumed thread, whose retained tools Orrery cannot verify", async () => {
+    const t = callingTurn();
+    const s = scriptedHost(t.table);
+    const session = await open(s.host, { resumeThreadId: "thr_1", orreryTools: { peers: peersServer() } });
+    expect(s.peer.received.some((m) => m.method === "thread/resume")).toBe(true);
+    expect(s.peer.received.some((m) => m.method === "thread/start")).toBe(false);
+    // The same fact for delivery and dispatch: checkpoint-only, and a call is refused.
+    expect(session.servedLocalMcpServers).toEqual([]);
+    await session.prompt("go");
+    expect(await t.answer).toMatchObject({ success: false });
+    expect(JSON.stringify(await t.answer)).not.toContain("answered");
+    await session.close();
   });
 });

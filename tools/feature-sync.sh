@@ -34,8 +34,10 @@ ci_verdict() {
     [.workflow_runs[] | select(.path == \"$REQUIRED_WORKFLOW\" and .head_sha == \"$2\" and ([.pull_requests[]?.number] | index($1)))]
     | sort_by(.run_number) | last | if . == null then null else {status, conclusion, check_suite_id} end")
   checks=$(gh api "repos/$REPO/commits/$2/check-runs?per_page=100" --jq '[.check_runs[]]')
-  jq -n -r --argjson run "${run:-null}" --argjson checks "${checks:-[]}" --arg sha "$2" --arg name "$REQUIRED_CHECK" '
-    ($checks | map(select(.head_sha == null or .head_sha == $sha))) as $c
+  # The check runs go in on stdin: as an argument they can pass the kernel's per-argument limit
+  # (128 KiB) once check outputs are long ("Argument list too long", 2026-12-15).
+  printf '%s' "${checks:-[]}" | jq -r --argjson run "${run:-null}" --arg sha "$2" --arg name "$REQUIRED_CHECK" '
+    (map(select(.head_sha == null or .head_sha == $sha))) as $c
     | if $run == null then "pending: no CI run for this head yet"
       elif $run.status != "completed" then "pending: CI is \($run.status)"
       else
@@ -146,6 +148,22 @@ for name in "${branches[@]}"; do
   if ! git merge-base "$main" "$head" >/dev/null 2>&1; then
     summary "$feature shares no history with main; skipped. Archive it, or rebuild it from main."
     echo "::warning::$feature shares no history with main; skipped"
+    continue
+  fi
+  # A branch whose head is already on main has landed: merging main into it would only open a
+  # pull request that brings the branch up to main. Close a sync pull request left from before
+  # (only the bot's own) and point at retiring the branch.
+  if git merge-base --is-ancestor "$head" "$main"; then
+    summary "$feature is fully on main; nothing to sync. Retire it (rename it to feature-old/$name, or delete it)."
+    read -r pr _ cross is_bot _ < <(gh pr list --repo "$REPO" --state open --base "$feature" --head "$sync" \
+      --json number,headRefOid,isCrossRepository,author,labels --jq "$PR_FIELDS") || true
+    if [ -n "${pr:-}" ] && [ "$cross" = "false" ] && [ "$is_bot" = "true" ]; then
+      gh pr close "$pr" --repo "$REPO" --delete-branch \
+        --comment "\`$feature\` is already fully on main, so there is nothing left to sync. Closed by Feature sync." >/dev/null
+      summary "$feature: closed sync #$pr."
+    fi
+    issue=$(conflict_issue "$name")
+    [ -z "$issue" ] || gh_issues issue close "$issue" --repo "$REPO" --comment "$feature is fully on main." >/dev/null
     continue
   fi
   if git merge-base --is-ancestor "$main" "$head"; then

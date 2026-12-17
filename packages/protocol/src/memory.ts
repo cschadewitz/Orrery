@@ -1,5 +1,5 @@
 /**
- * Project memory over the daemon (#1397, protocol 2.15; incubating flag `project-memory`, ADR 0012).
+ * Project memory over the daemon (#1397, protocol 2.15; experimental flag `project-memory`, ADR 0012).
  *
  * A person tells Orrery to remember something, sees what it holds and removes it. Every method is
  * answered by the daemon's one memory writer (the engine's `MemoryService`), which decides who
@@ -191,6 +191,23 @@ export const MemoryDigestResultSchema = z.object({
     .optional(),
   /** 2.20: why there are no suggestions to show when the counters could not be read. */
   suggestionsUnknown: z.string().optional(),
+  /**
+   * Hooks (#1941, the hooks branch's block, carried with 2.134; experimental flag `hooks`): which of
+   * `waiting` a `memory.admitting` gate held for a person, by the gate's id (a hook's or a plugin
+   * gate's, or `hooks` when they could not be asked), whether it failed and its fixed failure code.
+   * Never a reason or anything a gate wrote. Absent when none was; an older client strips it.
+   */
+  held: z
+    .array(
+      z.object({
+        entryId: z.string(),
+        at: z.string(),
+        gate: z.string().max(64),
+        failed: z.boolean(),
+        failure: z.string().max(64).optional(),
+      }),
+    )
+    .optional(),
   asOf: z.string(),
 });
 export type MemoryDigestResult = z.infer<typeof MemoryDigestResultSchema>;

@@ -1,0 +1,33 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "Approve \u202egnp.exe",
+  "data": {
+    "runs": {
+      "source": "runs.list"
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "runs-table",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          {
+            "field": "run",
+            "label": "Run"
+          },
+          {
+            "field": "status",
+            "label": "Status"
+          }
+        ]
+      }
+    ]
+  }
+}

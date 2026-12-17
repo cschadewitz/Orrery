@@ -319,7 +319,7 @@ ${bottom}
 › 412 new lines… ↓`;
 
 /* Real ids from the dev demo store, one per kind, for the object-id section. The kinds are
-   `OBJECT_KINDS`, so a seventh kind without a sample is a type error here. */
+   `OBJECT_KINDS`, so a new kind without a sample is a type error here. */
 const SAMPLE_IDS: Record<(typeof OBJECT_KINDS)[number], string> = {
   run: "run_01M4M8A1WDAQMMX98Q6KJH7X8P",
   workItem: "wi_01M4M899VKJZRZSBHNDY5M579G",
@@ -327,6 +327,10 @@ const SAMPLE_IDS: Record<(typeof OBJECT_KINDS)[number], string> = {
   step: "step_01M4M899NFEG7WR79H3HC6SE2Q",
   gate: "hi_01M4M9GJ07FBCJC9NNGJQBY7RQ",
   event: "evt_01M4M9G8FA79TQJVJ8GR4BFJ1C",
+  peer: "ppt_01M4MA2C1V0Q8XG3D9K6T5R4WE",
+  message: "msg_01M4MA2F7N3B6YH8J1P4S9C2ZD",
+  thread: "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB",
+  view: "view_01M4M9J2Q7T3ZC5H8XN4W6KD2B",
 };
 const SAMPLE_NAMES: Record<(typeof OBJECT_KINDS)[number], string> = {
   run: "Database schema",
@@ -335,6 +339,10 @@ const SAMPLE_NAMES: Record<(typeof OBJECT_KINDS)[number], string> = {
   step: "design · attempt 2",
   gate: "Signed cookies or a server-side store?",
   event: "#148",
+  peer: "reviewer",
+  message: "question to reviewer",
+  thread: "Why did the build fail?",
+  view: "Active work",
 };
 
 /** Every glyph the design system declares, with what declares it. Nothing is written twice. */

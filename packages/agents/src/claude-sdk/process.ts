@@ -1,9 +1,13 @@
 /**
  * The one `claude` process a Claude Agent SDK session owns (#1120), started through the SDK's
- * `spawnClaudeCodeProcess`: in its own process group, so that stopping it stops everything it
- * started, with its exit observed. A session starts one itself, or takes over the one a
- * prewarmed spare started (#1143, `prewarm.ts`); either way exactly one process is started, and
- * only the executable Orrery's preflight checked.
+ * `spawnClaudeCodeProcess`: in its own process group, with its exit observed. A session starts
+ * one itself, or takes over the one a prewarmed spare started (#1143, `prewarm.ts`); either way
+ * exactly one process is started, and only the executable Orrery's preflight checked.
+ *
+ * Its own group is so that a stop that needs it can reach everything Claude started: a revoked
+ * host grant, a stuck or failed session, a spare no session took. A normal close stops Claude
+ * Code itself and leaves what it started (#1951), so `kill` signals that one process and
+ * `killGroup` the whole group.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
@@ -21,6 +25,8 @@ export interface OwnedClaudeProcess {
   readonly spawned: boolean;
   /** Whether its exit has been seen. */
   readonly exitObserved: boolean;
+  /** Signal Claude Code's own process only; nothing when it never started or has exited. */
+  kill(signal: NodeJS.Signals): void;
   /** Signal its whole process group; nothing when it never started or the group is gone. */
   killGroup(signal: NodeJS.Signals): void;
 }
@@ -33,7 +39,7 @@ export function ownedClaudeProcess(o: {
   cwd?: string | undefined;
   /** Claude Code on another machine (#1130): started there instead of as Orrery's own child. */
   remote?: ClaudeSdkRemoteLaunch | undefined;
-  /** Called when the SDK's own signal fires (after its stdin-EOF grace), beside the group kill. */
+  /** Called when the SDK's own signal fires (after its stdin-EOF grace), beside the kill. */
   onSdkAbort?: (() => void) | undefined;
 }): OwnedClaudeProcess {
   let child: ChildProcess | undefined;
@@ -44,6 +50,15 @@ export function ownedClaudeProcess(o: {
   const markExited = () => {
     exitObserved = true;
     resolveExit();
+  };
+  const kill = (signal: NodeJS.Signals) => {
+    // The child's own handle: once its exit is reaped this signals nothing, so a reused pid is safe.
+    if (!child || exitObserved) return;
+    try {
+      child.kill(signal);
+    } catch {
+      // Already gone.
+    }
   };
   const killGroup = (signal: NodeJS.Signals) => {
     const pid = child?.pid;
@@ -97,11 +112,14 @@ export function ownedClaudeProcess(o: {
       // A spawn that failed has no process to wait for.
       if (proc.pid === undefined) markExited();
     });
-    // The SDK's forwarded signal fires only after its own stdin-EOF grace: stop everything.
+    // The SDK's forwarded signal fires only after its own stdin-EOF grace, on a normal close too:
+    // it stops Claude Code itself (#1951). On another machine the local process is ssh, whose
+    // group is killed as before (#1952).
     s.signal.addEventListener(
       "abort",
       () => {
-        killGroup("SIGKILL");
+        if (o.remote) killGroup("SIGKILL");
+        else kill("SIGKILL");
         o.onSdkAbort?.();
       },
       { once: true },
@@ -120,6 +138,7 @@ export function ownedClaudeProcess(o: {
     get exitObserved() {
       return exitObserved;
     },
+    kill,
     killGroup,
   };
 }

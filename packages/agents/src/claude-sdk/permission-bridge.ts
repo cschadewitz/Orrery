@@ -66,10 +66,12 @@ import {
   loadEffectivePermissionPolicy,
   permissionRuleRecord,
   resolvePermission,
+  withHooks,
   type PermissionEvalContext,
   type PermissionRuleRecord,
   type ProtectedPaths,
 } from "../permissions.js";
+import { gateToolPre, type ToolHookEntry, type ToolHooks, type ToolPreGated } from "../tool-hooks.js";
 import type { PolicyCall } from "../policy-call.js";
 import type { TurnDeliverable } from "../session.js";
 import { explainFsCall, fsToolCall, stricterExplanation } from "../owned-fs-gate.js";
@@ -86,6 +88,7 @@ import {
 import type { JudgePermission } from "../review-judge/plain-rule.js";
 import { claudeLabel } from "./config-options.js";
 import { CLAUDE_ASK_USER_QUESTION, answeredAskUserQuestion, askUserQuestionForm } from "./questions.js";
+import { decidePeerToolCall, PEER_TOOL_POLICY_REFUSALS, peerToolPolicyTitle } from "../peer-tool-policy.js";
 import {
   CLAUDE_REFUSAL_FALLBACK_DIALOG,
   refusalFallbackChoice,
@@ -193,6 +196,8 @@ export const CLAUDE_SDK_DENIALS = {
   askedSince:
     "Orrery's permission policy now asks a person about this tool call, and nobody has answered it; it was denied.",
   failed: "Orrery could not decide this tool call; it was denied.",
+  /** An owner's `tool.pre` or `permission.request` hook (#1939) denied it, or failed, which counts as a deny. */
+  hook: "An owner's hook denies this tool call.",
   /** Claude's question (#1135): nobody in this run answers questions. */
   noQuestion: "Nobody can answer questions in this run; the question was not asked.",
   /** Claude's question is beyond the form Orrery shows. */
@@ -205,6 +210,8 @@ export const CLAUDE_SDK_DENIALS = {
   /** A judged host grant (#1150) no longer holds: Claude Code is being stopped. */
   hostGrantRevoked:
     "A host Orrery's judge allowed for this session is no longer allowed by Orrery's permission policy; the session is being restarted, and this tool call was denied.",
+  toolOnly:
+    "This session has no tools of its own: only the tools Orrery serves it run. The tool call was denied before it ran.",
   planTooLong: `The plan is longer than Orrery shows a person whole (${CLAUDE_PLAN_REVIEW_LIMIT} characters), so nobody was asked to approve it. Keep planning, and ask again with a shorter plan.`,
 } as const;
 
@@ -320,6 +327,11 @@ export interface ClaudeSdkPermissionBridgeOptions {
    */
   orreryTools?: ReadonlySet<string> | undefined;
   /**
+   * A tool-only session's tools (#1904, `tool-only.ts`), by Claude's name for them: every other
+   * tool is denied, in the hook and at Claude's ask, before anything else decides it.
+   */
+  toolOnly?: ReadonlySet<string> | undefined;
+  /**
    * The judge for this agent's plain-language rules (#701), as on the ACP route: the `read`
    * class: it may allow one read Orrery performs itself (`authorizeRead`, #1148), once, of the very
    * file Orrery bound and then reads, on Orrery's own machine only (not `remoteWorkspace`). It also
@@ -327,6 +339,12 @@ export interface ClaudeSdkPermissionBridgeOptions {
    * it, as on the ACP route. Omitted, no judge is asked anything.
    */
   judgePermission?: JudgePermission | undefined;
+  /**
+   * The owner's `tool.pre` and `permission.request` hooks (#1939, experimental flag `hooks`): asked in
+   * the `PreToolUse` callback after Orrery's policy, only when it did not deny, and only ever to make
+   * the decision stricter; their answer stands when Claude then asks through `canUseTool`.
+   */
+  toolHooks?: ToolHooks | undefined;
   /**
    * The experimental classes (#701 per-kind switches) on this route (#1146, #1147), each its own
    * judge with its own disclosure grant, each off unless the owner turned it on:
@@ -462,6 +480,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     signal: AbortSignal,
     binding?: { readonly identity: string; readonly exists: boolean },
   ) => Promise<OrreryReadAuthorization>;
+  /**
+   * Orrery's peer tools (#376): one call decided by the policy as `orrery-peers: <tool>`, the
+   * grant standing in for the default only (`decidePeerToolCall`). The refusal's fixed text, or
+   * undefined when it may run.
+   */
+  authorizePeerTool: (tool: string, toolUseId: string | undefined, signal: AbortSignal) => Promise<string | undefined>;
   /** The effective policy as it is now, bounded as every decision's read of it is. */
   currentPolicy: () => Promise<PermissionPolicy>;
 } {
@@ -475,6 +499,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
    * turn, another tool, other input, a second ask) is decided by a person only.
    */
   const workspaceScope = new Map<string, { turnId: string; tool: string; input: string; inside: boolean }>();
+  /**
+   * What the owner's `tool.pre` hooks said about each call in `PreToolUse` (#1939), by tool use id:
+   * Claude's ask through `canUseTool` is then never decided more loosely, and the hooks are not
+   * asked twice about one call. Only the current turn's, bounded like `workspaceScope`.
+   */
+  const hookedByToolUse = new Map<string, { turnId: string; gated: ToolPreGated }>();
   const scope: PermissionEvalContext = {
     workspaceCwd: o.cwd,
     ...(o.protectedPaths ? { protectedPaths: o.protectedPaths } : {}),
@@ -1002,6 +1032,11 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const toolName = hookInput.tool_name;
     const call = describe(toolName, hookInput.tool_input);
     const toolUseId = hookInput.tool_use_id;
+    // A tool-only session (#1904): no tool but its own runs, whatever would decide it below.
+    if (o.toolOnly && !o.toolOnly.has(toolName)) {
+      record(call, toolUseId, "gate:deny:tool-only");
+      return { out: deny(CLAUDE_SDK_DENIALS.toolOnly), decision: "deny", rule: "tool-only", call };
+    }
     // Which role subagent makes this call (#1141), settled first so every record names it.
     const role = roleOf(hookInput.agent_id, hookInput.agent_type);
     bind(toolUseId, role);
@@ -1078,6 +1113,40 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         isProtected ? "protected" : seen.unreadable ? "sidecar-unreadable" : "policy",
       );
     }
+    // The owner's `tool.pre` hooks (#1939): after the policy, on what it allowed or asks about
+    // (a call outside the workspace is an ask), and only ever stricter.
+    if (o.toolHooks) {
+      const before = explained.decision === "ask" || !inside ? "ask" : "allow";
+      const hooked = await gateToolPre(
+        o.toolHooks,
+        { ...explained, decision: before },
+        { call, toolCallId: toolUseId },
+        turn.signal,
+      );
+      if (o.liveTurn()?.id !== turn.id) {
+        record(call, toolUseId, "gate:turn-ended");
+        return gated(deny(CLAUDE_SDK_DENIALS.noTurn), "deny", "no-turn");
+      }
+      if (toolUseId) {
+        for (const [id, entry] of hookedByToolUse) if (entry.turnId !== turn.id) hookedByToolUse.delete(id);
+        while (hookedByToolUse.size >= WORKSPACE_SCOPE_LIMIT)
+          hookedByToolUse.delete(hookedByToolUse.keys().next().value!);
+        hookedByToolUse.set(toolUseId, { turnId: turn.id, gated: hooked });
+      }
+      if (hooked.explained.decision === "deny") {
+        record(
+          call,
+          toolUseId,
+          hooked.failed ? "gate:deny:hook-failed" : "gate:deny:hook",
+          withHooks(ruleOf(explained), hooked.hooks),
+        );
+        return gated(deny(hookDenial(hooked.hooks)), "deny", "hook");
+      }
+      if (hooked.explained.decision === "ask" && before === "allow") {
+        record(call, toolUseId, "gate:ask:hook", withHooks(ruleOf(explained), hooked.hooks));
+        return gated(askClaude("An owner's hook asks a person about this tool call."), "ask", "hook");
+      }
+    }
     // To Claude's ask, so `canUseTool` decides it: a call Claude would let through by itself
     // still reaches Orrery's answerer.
     if (explained.decision === "ask") {
@@ -1114,6 +1183,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     // Taken before anything is awaited, so no other ask for this use can draw on it.
     const where = workspaceScope.get(toolUseId);
     workspaceScope.delete(toolUseId);
+    // What the owner's hooks said about this very call in `PreToolUse` (#1939), taken once like `where`.
+    const hookedEntry = hookedByToolUse.get(toolUseId);
+    hookedByToolUse.delete(toolUseId);
     const parent = o.parentOf(toolUseId);
     // The roles this call is held to (#1141): as the hook found this very call, and from the id
     // Claude Code gives here. Two answers that differ place the caller nowhere: every role.
@@ -1134,6 +1206,8 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       record(call, toolUseId, decision, rule);
       return { behavior: "deny" as const, message, ...(interrupt ? { interrupt: true } : {}), toolUseID: toolUseId };
     };
+    // A tool-only session (#1904): no tool but its own runs, a sandbox's host ask included.
+    if (o.toolOnly && !o.toolOnly.has(toolName)) return refuse("ask:deny:tool-only", CLAUDE_SDK_DENIALS.toolOnly);
     if (!(await checkHostGrants()))
       return refuse("ask:deny:host-grant-revoked", CLAUDE_SDK_DENIALS.hostGrantRevoked, true);
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) return refuse("ask:deny:search", CLAUDE_SDK_DENIALS.search);
@@ -1211,6 +1285,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         call,
         signal: invocation.signal,
         scope,
+        // The hooks' answer from `PreToolUse` for this turn's call stands; without one they are asked here (#1939).
+        ...(o.toolHooks ? { toolHooks: o.toolHooks } : {}),
+        ...(hookedEntry && hookedEntry.turnId === turn.id ? { toolPre: hookedEntry.gated } : {}),
         ...(o.askPermission
           ? {
               ask: async (request: acp.RequestPermissionRequest, judged?: JudgedDecision) => {
@@ -1262,8 +1339,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       // This call only. No `updatedPermissions`: Claude remembers nothing, and asks again.
       return { behavior: "allow", updatedInput: asInput(toolInput), toolUseID: toolUseId };
     }
-    const message =
-      decision === "deny:protected"
+    const message = decision.startsWith("deny:hook")
+      ? hookDenial(rule?.hooks)
+      : decision === "deny:protected"
         ? CLAUDE_SDK_DENIALS.protected
         : decision === "deny"
           ? CLAUDE_SDK_DENIALS.policy
@@ -1795,6 +1873,35 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     };
   };
 
+  const authorizePeerTool = async (
+    tool: string,
+    toolUseId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<string | undefined> => {
+    const turn = o.liveTurn();
+    const title = peerToolPolicyTitle(tool);
+    const note = (decision: string, rule?: PermissionRuleRecord) =>
+      o.onPermission?.({ ...(toolUseId ? { toolCallId: toolUseId } : {}), title, decision, ...(rule ? { rule } : {}) });
+    if (!turn || signal.aborted) {
+      note("orrery:no-turn");
+      return PEER_TOOL_POLICY_REFUSALS["no-turn"];
+    }
+    const callSignal = AbortSignal.any([turn.signal, signal]);
+    const decided = await decidePeerToolCall({
+      tool,
+      toolCallId: toolUseId,
+      sessionId: o.sessionId,
+      policy,
+      scope,
+      turn: { id: turn.id, signal: callSignal },
+      live: () => o.liveTurn()?.id === turn.id && !callSignal.aborted,
+      ask: o.askPermission ? (request, invocation) => o.askPermission!(request, invocation) : undefined,
+      onAskFailed: o.onAskFailed,
+      note,
+    });
+    return decided.allowed ? undefined : PEER_TOOL_POLICY_REFUSALS[decided.refusal];
+  };
+
   return {
     preToolUse,
     canUseTool,
@@ -1804,6 +1911,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     hostGrants: { check: checkHostGrants, size: () => hostGrants.size },
     ...(promptSubmitted ? { promptSubmitted } : {}),
     authorizeRead,
+    authorizePeerTool,
     currentPolicy: () => policy(),
   };
 }
@@ -1980,4 +2088,10 @@ function withoutAllows(policy: PermissionPolicy): PermissionPolicy {
     default: policy.default === "allow" ? "ask" : policy.default,
     rules: policy.rules.filter((rule) => rule.decision !== "allow"),
   };
+}
+
+/** What Claude is told when an owner's hook denies a call (#1939): the hooks by id, never their own text. */
+function hookDenial(hooks: readonly ToolHookEntry[] | undefined): string {
+  const named = (hooks ?? []).filter((h) => h.decision === "deny").map((h) => h.hookId);
+  return named.length ? `${CLAUDE_SDK_DENIALS.hook} (hook ${named.join(", ")})` : CLAUDE_SDK_DENIALS.hook;
 }

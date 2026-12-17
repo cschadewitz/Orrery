@@ -386,7 +386,7 @@ describe("installing the hook", () => {
   });
 
   it("with project memory on, sets Claude Code's memory switch beside the hook's settings (#1399)", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
     try {
       const t = await setup(CLAUDE);
       const session = await t.open();
@@ -740,7 +740,7 @@ describe("installing the hook in Codex (#705)", () => {
   it.skipIf(script === undefined || process.platform === "win32")(
     "with project memory on, hands Codex its memories switch in the same CODEX_CONFIG as the hook (#1399)",
     async () => {
-      vi.stubEnv("ORRERY_INCUBATING", "project-memory");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
       try {
         const t = await codexSetup();
         const session = await t.open();

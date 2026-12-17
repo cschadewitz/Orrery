@@ -58,6 +58,12 @@ export interface TestDaemonOptions {
    * workspace the desktop app set up in first-run (#1206).
    */
   prepare?: (dir: string) => Promise<void> | void;
+  /**
+   * The port to listen on instead of a free one the system picks: for a daemon that must come
+   * back where another stood, such as a member whose store is replaced behind a hub's enrolled
+   * route (#2014).
+   */
+  port?: number;
 }
 
 /** One JSON-RPC answer, as the daemon sent it. */
@@ -71,10 +77,19 @@ export interface TestDaemon {
   readonly port: number;
   /** The store's working directory (`orrery.config.yaml` and `.orrery/` live here). */
   readonly dir: string;
-  /** The daemon's own local-owner bearer token, read from its token file. */
+  /** The daemon's own local-owner bearer token, read from its token file at each start. */
   readonly token: string;
+  /** Everything the current (or last) `orrery serve` process wrote to stdout and stderr so far. */
+  readonly output: string;
   /** Call a method with this daemon's token, or with `token` (`null` sends none). */
   call(method: string, params: unknown, token?: string | null): Promise<RpcAnswer>;
+  /**
+   * Stop the process and keep its store, home and port (#2014): the daemon is down, as a machine
+   * that stopped is, until `start`. Safe to call when it is already stopped.
+   */
+  stop(): Promise<void>;
+  /** Start it again from the same store and home, on the same port. Throws if it is running. */
+  start(): Promise<void>;
   /** Stop the process and remove its directories. Safe to call twice. */
   close(): Promise<void>;
 }
@@ -102,45 +117,82 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
     throw error;
   }
 
-  const child = spawn(
-    options.executable ?? process.execPath,
-    [entry, "serve", "--port", "0", "--cwd", dir, ...(options.args ?? [])],
-    {
-      cwd: dir,
-      env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: home, ...options.env },
-      stdio: ["pipe", "pipe", "pipe"],
-    },
-  );
-  // A spawn failure (a missing executable) arrives as `error`, never as `exit`; recorded here
-  // so it is never unhandled, and `ready` fails on it at once.
-  const failure = failureOf(child);
-  const output: string[] = [];
+  /** One `orrery serve` of this store, on `port` (0: a free one), ready. */
+  const launch = async (port: number) => {
+    const child = spawn(
+      options.executable ?? process.execPath,
+      [entry, "serve", "--port", String(port), "--cwd", dir, ...(options.args ?? [])],
+      {
+        cwd: dir,
+        env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: home, ...options.env },
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+    // A spawn failure (a missing executable) arrives as `error`, never as `exit`; recorded here
+    // so it is never unhandled, and `ready` fails on it at once.
+    const failure = failureOf(child);
+    const output: string[] = [];
+    try {
+      return { child, output, ...(await ready(child, failure, output, options.name)) };
+    } catch (error) {
+      await stop(child, options.stopMs);
+      throw new Error(`daemon ${options.name} did not start: ${(error as Error).message}\n${output.join("")}`, {
+        cause: error,
+      });
+    }
+  };
+
+  let running: ChildProcessWithoutNullStreams | undefined;
   let closing: Promise<void> | undefined;
+  const halt = async () => {
+    const child = running;
+    running = undefined;
+    if (child) await stop(child, options.stopMs);
+  };
   const close = () =>
     (closing ??= (async () => {
-      await stop(child, options.stopMs);
+      await halt();
       await rm(root, { recursive: true, force: true });
     })());
 
+  let first: Awaited<ReturnType<typeof launch>>;
   try {
-    const { url, tokenFile } = await ready(child, failure, output, options.name);
-    const token = (await readFile(tokenFile, "utf8")).trim();
-    const daemon: TestDaemon = {
-      name: options.name,
-      url,
-      port: Number(new URL(url).port),
-      dir,
-      token,
-      call: (method, params, as) => rpc(url, method, params, as === undefined ? token : as),
-      close,
-    };
-    return daemon;
+    first = await launch(options.port ?? 0);
   } catch (error) {
     await close();
-    throw new Error(`daemon ${options.name} did not start: ${(error as Error).message}\n${output.join("")}`, {
-      cause: error,
-    });
+    throw error;
   }
+  running = first.child;
+  let output = first.output;
+  const { url, tokenFile } = first;
+  const port = Number(new URL(url).port);
+  let token = (await readFile(tokenFile, "utf8")).trim();
+  const daemon: TestDaemon = {
+    name: options.name,
+    url,
+    port,
+    dir,
+    // A start writes a new local token, so this is always the one the running daemon holds.
+    get token() {
+      return token;
+    },
+    get output() {
+      return output.join("");
+    },
+    call: (method, params, as) => rpc(url, method, params, as === undefined ? token : as),
+    stop: halt,
+    start: async () => {
+      if (closing) throw new Error(`daemon ${options.name} is closed`);
+      if (running) throw new Error(`daemon ${options.name} is already running`);
+      const again = await launch(port);
+      running = again.child;
+      output = again.output;
+      if (again.url !== url) throw new Error(`daemon ${options.name} came back at ${again.url}, not ${url}`);
+      token = (await readFile(again.tokenFile, "utf8")).trim();
+    },
+    close,
+  };
+  return daemon;
 }
 
 /** Two independent daemons, `a` and `b`, started side by side. */
@@ -556,4 +608,125 @@ function freePort(): Promise<number> {
       );
     });
   });
+}
+
+/**
+ * The Claude Agent SDK stand-in (`packages/agents/test/fixtures/claude-sdk-stand-in.mjs`): a process
+ * that speaks the SDK's control protocol as `claude` does and plays a script, with no account and no
+ * model. The coordinator's one qualifying route is the SDK's (#1904), so this is how a real
+ * `orrery serve` hosts a coordinator in a test.
+ */
+export const CLAUDE_SDK_STAND_IN = join(repoRoot, "packages", "agents", "test", "fixtures", "claude-sdk-stand-in.mjs");
+
+/** The coordinator's in-process tool server, as Claude Code is told its name (`COORDINATOR_MCP_SERVER`). */
+const COORDINATOR_SERVER = "orrery-coordinator";
+
+/** A coordinator agent for a compiled daemon, played by the SDK stand-in, turn by turn (#1902). */
+export interface StandInCoordinator {
+  /** The `agents[]` entry to configure, and to name in `coordinator.agent`. */
+  readonly agent: { id: string; driver: "claude-agent-sdk"; command: string };
+  /** What the daemon needs in its environment for the coordinator and its route. */
+  readonly env: Readonly<Record<string, string>>;
+  /** The next turn calls `tool` with `args` on the coordinator's own server, then says what came of it. */
+  next(tool: string, args?: Record<string, unknown>): Promise<void>;
+  close(): Promise<void>;
+}
+
+/**
+ * A coordinator agent played by the SDK stand-in. `claude` is a wrapper that answers the launch checks
+ * (`--version`, `auth status`) as a signed-in Claude Code does and otherwise runs the stand-in, which
+ * plays the script file at each turn: one `mcpcall` of the coordinator's own tools, so a test scripts a
+ * long-lived session one turn at a time. No credential, no model, no network.
+ */
+export async function standInCoordinator(id = "coordinator"): Promise<StandInCoordinator> {
+  const root = await mkdtemp(join(tmpdir(), "orrery-coordinator-stand-in-"));
+  const script = join(root, "script");
+  const claude = join(root, "claude");
+  await writeFile(script, "hello");
+  await writeFile(
+    claude,
+    [
+      "#!/bin/sh",
+      'if [ "$1" = "--version" ]; then echo "2.1.346 (Claude Code)"; exit 0; fi',
+      `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi`,
+      `STAND_IN_INIT_SDK=1 STAND_IN_SCRIPT_FILE='${script}' exec '${process.execPath}' '${CLAUDE_SDK_STAND_IN}' "$@"`,
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  return {
+    agent: { id, driver: "claude-agent-sdk", command: claude },
+    env: { ORRERY_INCUBATING: "coordinator-remote", ORRERY_EXPERIMENTAL: "claude-agent-sdk,coordinator" },
+    next: (tool, args = {}) =>
+      writeFile(script, `mcpcall ${JSON.stringify({ server: COORDINATOR_SERVER, name: tool, arguments: args })}`),
+    close: () => rm(root, { recursive: true, force: true }),
+  };
+}
+
+/** A coordinator action as `coordinator.actions.list` shows it, the fields a test reads. */
+export interface ThreadAction {
+  id: string;
+  tool: string;
+  status: string;
+  argsDigest: string;
+  daemon?: string;
+  outcome?: string;
+  args?: Record<string, unknown>;
+}
+
+/** One coordinator thread on a daemon, driven through `call` (a daemon's own, or one through a tunnel). */
+export interface CoordinatorThread {
+  readonly id: string;
+  /** Play one turn that calls `tool`; answers what the tool answered the agent, parsed. */
+  use(tool: string, args?: Record<string, unknown>): Promise<Record<string, unknown>>;
+  actions(): Promise<ThreadAction[]>;
+  /** Approve an action as the thread's owner, by its digest. */
+  approve(action: ThreadAction): Promise<RpcAnswer>;
+}
+
+/** Open a thread with `call` (the owner's), whose turns `agent` plays. */
+export async function openCoordinatorThread(
+  call: (method: string, params: unknown) => Promise<RpcAnswer>,
+  agent: StandInCoordinator,
+  turnMs = 30_000,
+): Promise<CoordinatorThread> {
+  const ok = async (method: string, params: unknown) => {
+    const answer = await call(method, params);
+    if (!answer.ok) throw new Error(`${method}: ${answer.error.code}: ${answer.error.message}`);
+    return answer.result as Record<string, unknown>;
+  };
+  type Thread = { runningTurn?: string; messages: { role: string; text: string; turnId?: string }[] };
+  const opened = (await ok("coordinator.threads.open", {})) as { thread: { id: string } };
+  const id = opened.thread.id;
+  const thread = async () => ((await ok("coordinator.threads.get", { threadId: id })) as { thread: Thread }).thread;
+  return {
+    id,
+    async use(tool, args = {}) {
+      await agent.next(tool, args);
+      const sent = (await ok("coordinator.send", { threadId: id, text: `use ${tool}` })) as { turnId?: string };
+      if (!sent.turnId) throw new Error(`${tool}: no turn started; is coordinator.agent configured?`);
+      const deadline = Date.now() + turnMs;
+      for (;;) {
+        const now = await thread();
+        if (now.runningTurn === undefined) {
+          // The stand-in says `{"result": <the tools/call result>}` (or `{"denied": true}`) as its turn's text.
+          const said = now.messages.filter((m) => m.role === "agent" && m.turnId === sent.turnId).at(-1)?.text ?? "";
+          const came = JSON.parse(said || "{}") as { result?: { content?: { text: string }[] }; denied?: boolean };
+          if (!came.result) throw new Error(`${tool}: the tool was not called: ${said}`);
+          return JSON.parse(came.result.content?.[0]?.text ?? "null") as Record<string, unknown>;
+        }
+        if (Date.now() > deadline) throw new Error(`${tool}: the turn did not end within ${turnMs} ms`);
+        await delay(100);
+      }
+    },
+    actions: async () =>
+      ((await ok("coordinator.actions.list", { threadId: id })) as { actions: ThreadAction[] }).actions,
+    approve: (action) =>
+      call("coordinator.actions.decide", {
+        threadId: id,
+        actionId: action.id,
+        decision: "approve",
+        argsDigest: action.argsDigest,
+      }),
+  };
 }

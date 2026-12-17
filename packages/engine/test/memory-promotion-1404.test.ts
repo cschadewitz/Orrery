@@ -77,7 +77,7 @@ async function setup(onDisk = false): Promise<{ stores: Stores; memory: MemorySe
 }
 
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "project-memory");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
   time = START;
 });
 afterEach(async () => {
