@@ -306,7 +306,7 @@ export interface MemoryDigest {
   /** Proposals still waiting for a person. */
   readonly waiting: readonly MemoryEntry[];
   /**
-   * Which of `waiting` a `memory.admitting` gate held (#1941, incubating flag `hooks`), by the
+   * Which of `waiting` a `memory.admitting` gate held (#1941, experimental flag `hooks`), by the
    * gate's id and fixed codes only. Absent when none was.
    */
   readonly held?: readonly ({ entryId: string } & MemoryHold)[];
@@ -1115,7 +1115,7 @@ export class MemoryService {
    * the method says and whether or not a gate is given: the hold is a fact of the note, and the
    * journal itself refuses any activation of it but a person's.
    *
-   * With `options.gate` (the `memory.admitting` gate, incubating flag `hooks`), each note the method
+   * With `options.gate` (the `memory.admitting` gate, experimental flag `hooks`), each note the method
    * would admit, and that is not held already, is asked about just before its activation. A hold
    * is appended to the journal as `memory.held`, by the gate's id and fixed codes only, before
    * anything else is admitted; a hold that cannot be written stops admission, so no later note is

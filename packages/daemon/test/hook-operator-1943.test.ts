@@ -44,7 +44,7 @@ const TARGET = {
 const CANARY = "SYNTHETIC-CANARY-HOOK1943-d4Kx9Lq2";
 
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
 });
 afterEach(() => {
   vi.unstubAllEnvs();

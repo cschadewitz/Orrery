@@ -1,5 +1,5 @@
 /**
- * Hooks (#1939, incubating flag `hooks`; docs/hooks.md "Layering and coverage"): the owner's
+ * Hooks (#1939, experimental flag `hooks`; docs/hooks.md "Layering and coverage"): the owner's
  * `tool.pre` and `permission.request` hooks as one session's `ToolHooks` (`@orrery/agents`).
  *
  * A route asks it about a tool call after Orrery's policy and judge decided it, and only when they
@@ -50,6 +50,7 @@ import {
   type HookRefusedRoot,
   type RealPathOf,
   workspaceRelativePath,
+  HOOKS_OFF_MESSAGE,
 } from "@orrery/core";
 import {
   HookCompletionUnverified,
@@ -193,11 +194,7 @@ export class HookToolGate implements ToolHooks {
   private readonly notes = new Map<string, ToolHookAskNote>();
 
   constructor(private readonly options: HookToolGateOptions) {
-    if (!featureEnabled("hooks"))
-      throw new OrreryError(
-        "NOT_SUPPORTED",
-        "hooks are off: they are incubating; set ORRERY_INCUBATING=hooks to try them",
-      );
+    if (!featureEnabled("hooks")) throw new OrreryError("NOT_SUPPORTED", HOOKS_OFF_MESSAGE);
     this.clock = options.clock ?? systemClock;
     const budget = (event: ToolGateEvent) =>
       this.declared(event).reduce((sum, hook) => sum + timeoutHookMs(hook, event) + HOOK_GATE_GRACE_MS, 1_000);

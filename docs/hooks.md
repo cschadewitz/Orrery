@@ -1,4 +1,4 @@
-# Hooks (incubating)
+# Hooks (experimental)
 
 Hooks are handlers the owner configures that Orrery is to run at its own lifecycle points: a run
 is admitted or finishes, a step starts or is about to complete, an agent is about to be
@@ -7,14 +7,27 @@ artifact is recorded, a plan or memory changes, a remote daemon drops. Most hook
 observe. At a few points, the **gates**, a hook may make Orrery's decision stricter, and never
 looser.
 
-**Status.** Incubating behind the flag `hooks` (tracking issue #1950), off by default. With the
-flag on (`ORRERY_INCUBATING=hooks`), `orrery serve` runs hooks. It starts the bus, gives plugins
+**Status.** Experimental behind the flag `hooks` (tracking issue #1950) since 0.10.0, off by
+default. The owner opts in with `experimental: { hooks: true }` in `orrery.config.yaml` (or
+`ORRERY_EXPERIMENTAL=hooks`); the incubating switch `ORRERY_INCUBATING` no longer reaches it. Turning
+it on in Settings shows this warning, and Save waits until the owner accepts it; the daemon logs it
+(a `warn` with `feature: "hooks"`) whenever it starts with hooks on, and when an applied
+configuration turns them on:
+
+> Hooks are experimental. A hook you trust runs its program, request or tool call with the
+> daemon's own account and outside any agent sandbox, so it can do anything that account can. At
+> a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer
+> counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.
+
+A change to `experimental:` waits for a restart. A configuration file that opts in is checked as
+one with hooks on, so its `hooks:` section is accepted before any daemon has started with it.
+With the flag on, `orrery serve` runs hooks. It starts the bus, gives plugins
 `api.lifecycle`, accepts and validates hook declarations, and wires the dispatcher and every hook
 gate (see [What `orrery serve` wires](#what-orrery-serve-wires-1950)). With the flag off it
 constructs none of this and creates no hook file. Sections that do not name a file that holds the
 behaviour describe the design.
-The work lands in small pull requests on the `feature/hooks` branch and reaches `main` with
-the flag still off ([Workstreams](WORKSTREAMS.md)).
+The work landed in small pull requests on the `feature/hooks` branch and reached `main` with the
+flag off; it was promoted to experimental in 0.10.0 ([Workstreams](WORKSTREAMS.md)).
 
 ## What exists today
 
@@ -579,12 +592,13 @@ method, so nothing of hooks appears. The app runs no hook and holds no definitio
 
 Not yet: delivery history beyond the last outcome (`hooks.deliveries.list` is not read), the
 configuration review step listing new and changed hooks at Save, and a smoke test against a demo
-daemon (the demo seed does not turn the incubating flag on or declare hooks).
+daemon (the demo seed does not opt in to hooks or declare any).
 
 ### The `orrery hooks` CLI (#1945)
 
 `packages/cli/src/commands/hooks.ts` and `hooks-client.ts`. Behind the flag: with it off every
-subcommand refuses and names `ORRERY_INCUBATING=hooks`. `--json` prints the protocol's own result
+subcommand refuses and names the opt-in (`experimental: { hooks: true }`, or
+`ORRERY_EXPERIMENTAL=hooks`). The command reads the opt-in from this workspace's configuration. `--json` prints the protocol's own result
 object (`HooksListResult`, `HooksGetResult`, `HooksTrustResult`, `HooksRevokeResult`,
 `HooksTestResult`, `HooksDeliveriesListResult`); `logs --follow --json` prints one
 `HookDeliveryView` per line.
@@ -682,7 +696,7 @@ failure decision was taken, with the fixed code.
 
 ### What `orrery serve` wires (#1950)
 
-With `ORRERY_INCUBATING=hooks`, `orrery serve` (not `--read-only`) builds the following in
+With hooks on (`experimental: { hooks: true }` or `ORRERY_EXPERIMENTAL=hooks`), `orrery serve` (not `--read-only`) builds the following in
 `packages/cli/src/hook-trust-serve.ts` and `packages/cli/src/hook-dispatch-serve.ts`. With the flag
 off it builds none of it: no hook method is offered, no gate or dispatcher exists, and no hook file
 or directory (`hooks/`, `hook-journal/`, `hook-effects/`) is made under the store.
@@ -1787,10 +1801,10 @@ Every addition follows `version.ts`'s rule: nothing sent before is sent differen
 | 5 Surfaces | #1944 protocol 2.132-2.134, #1945 CLI, #1946 app | Trust, test and logs everywhere |
 | 6 Reach and proof | #1947 delegation and SSH, #1948 acceptance CI, #1949 relay (deferred unless needed) | Promotion evidence |
 
-**Promotion** from incubating to experimental needs the acceptance suite green on Linux and
-Windows, the `tool.pre` coverage table published, `orrery hooks test` documented, and the owner's
-acceptance of this warning: "Hooks run programs you configure with the daemon's own account and
-outside any agent sandbox."
+**Promotion** from incubating to experimental (0.10.0, #1950) needed the acceptance suite green on
+Linux and Windows, the `tool.pre` coverage table published, `orrery hooks test` documented, and the
+owner's acceptance of the warning under "Status" at the top of this page. All four held when the
+flag moved.
 
 ## Risks
 

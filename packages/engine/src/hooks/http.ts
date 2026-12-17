@@ -1,5 +1,5 @@
 /**
- * Hooks (#1942, incubating flag `hooks`; docs/hooks.md "The `http` handler's contract"): what the
+ * Hooks (#1942, experimental flag `hooks`; docs/hooks.md "The `http` handler's contract"): what the
  * dispatcher and the gates share for `http` hooks.
  *
  * - **Trust** (`hookHttpLaunch`): `HookTrustStore.check` afresh at every send; only `trusted`

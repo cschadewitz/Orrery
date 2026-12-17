@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): a plan journal record, mapped
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): a plan journal record, mapped
  * to its `plan.changed` event.
  *
  * Every append to a plan's journal is one change to the plan, so every record yields exactly one

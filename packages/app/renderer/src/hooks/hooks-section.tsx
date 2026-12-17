@@ -1,5 +1,5 @@
 /**
- * Settings › Hooks (#1946, incubating flag `hooks`, docs/hooks.md "Observability"): every hook the
+ * Settings › Hooks (#1946, experimental flag `hooks`, docs/hooks.md "Observability"): every hook the
  * daemon's active configuration declares, grouped by the event it runs at, each with its scope, a
  * trust chip and its last delivery; Trust, Revoke and Retry where this caller may use them.
  *

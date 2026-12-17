@@ -1,5 +1,5 @@
 /**
- * Where `orrery hooks` acts (#1945, incubating flag `hooks`; docs/hooks.md "The `orrery hooks`
+ * Where `orrery hooks` acts (#1945, experimental flag `hooks`; docs/hooks.md "The `orrery hooks`
  * CLI"): the running daemon's hook methods (protocol 2.130-2.134) when it offers them, or this
  * workspace's store directly, as the OS user who owns it, when no daemon answers.
  *
@@ -160,7 +160,7 @@ export function missingMethod(hello: DaemonHello, method: string, url: string): 
     };
   if (!hello.methods.includes(HOOKS_LIST_METHOD))
     return {
-      reason: `the daemon at ${url} has hooks off: it was not started with ORRERY_INCUBATING=hooks`,
+      reason: `the daemon at ${url} has hooks off: its configuration does not opt in with \`experimental: { hooks: true }\` and it was not started with ORRERY_EXPERIMENTAL=hooks`,
       hooksOff: true,
     };
   if (method === HOOKS_TEST_METHOD && hello.methods.includes(HOOKS_TRUST_METHOD))
@@ -168,7 +168,7 @@ export function missingMethod(hello: DaemonHello, method: string, url: string): 
       reason:
         `the daemon at ${url} does not offer '${method}': it has no authoritative check of every directory ` +
         "agents can write now (live sessions' included), and a test may run only after that check. " +
-        "`orrery serve` cannot make that check yet, so it does not offer hook tests",
+        "`orrery serve` before 0.10 cannot make that check, so it does not offer hook tests",
       hooksOff: false,
     };
   return {

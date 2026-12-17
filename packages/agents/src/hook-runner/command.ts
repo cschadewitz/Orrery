@@ -1,5 +1,5 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "The `command` handler's contract"): run one
+ * Hooks (#1935, experimental flag `hooks`; docs/hooks.md "The `command` handler's contract"): run one
  * command hook once, on the daemon's host, and say what it decided.
  *
  * In order, every step inside the hook's timeout:
@@ -50,6 +50,7 @@ import {
   type HookEventName,
   type HookOnFailure,
   type HookShell,
+  HOOKS_OFF_MESSAGE,
 } from "@orrery/core";
 import type { ProcessExit } from "../host.js";
 import { captureHead, captureStdout, STDERR_HEAD_BYTES, stderrReason } from "./capture.js";
@@ -70,7 +71,7 @@ import {
 } from "./containment.js";
 import type { HookProcessSlots } from "./slots.js";
 
-/** The incubating flag the runner is behind. */
+/** The experimental flag the runner is behind. */
 export const HOOKS_FLAG = "hooks";
 
 /** One delivery of one command hook, resolved by the dispatcher. */
@@ -175,11 +176,7 @@ export async function runHookCommand<E extends HookEventName>(
   request: HookCommandRequest<E>,
   options: HookRunnerOptions,
 ): Promise<HookCommandResult<E>> {
-  if (!featureEnabled(HOOKS_FLAG))
-    throw new OrreryError(
-      "NOT_SUPPORTED",
-      "hooks are off: they are incubating; set ORRERY_INCUBATING=hooks to try them",
-    );
+  if (!featureEnabled(HOOKS_FLAG)) throw new OrreryError("NOT_SUPPORTED", HOOKS_OFF_MESSAGE);
   const started = performance.now();
   const needles = [...(options.redact ?? [])];
   let stderr = "";

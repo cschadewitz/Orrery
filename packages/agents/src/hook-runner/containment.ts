@@ -1,5 +1,5 @@
 /**
- * Hooks (#2073, incubating flag `hooks`; docs/hooks.md "Containment"): where a command hook's
+ * Hooks (#2073, experimental flag `hooks`; docs/hooks.md "Containment"): where a command hook's
  * processes run, so that Orrery can prove that every one of them has ended.
  *
  * A route is chosen once per daemon, in `HOOK_CONTAINMENT_ORDER`, before any hook starts:

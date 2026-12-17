@@ -79,7 +79,7 @@ export const MemoryEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
-   * A `memory.admitting` gate held a proposal for a person (#1941, incubating flag `hooks`): from
+   * A `memory.admitting` gate held a proposal for a person (#1941, experimental flag `hooks`): from
    * this record on only a person admits it (`memory.activated` with `origin.kind: person`), whatever
    * an admission method says and whether or not a gate is wired. The gate's id (a hook's, a plugin
    * gate's, or `hooks` when they could not be asked), whether it failed and its fixed failure code:

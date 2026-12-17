@@ -1,5 +1,5 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): how a file that holds hooks is refused,
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): how a file that holds hooks is refused,
  * rather than read without them, by a release that does not run hooks. That is a release from
  * before hooks, and this release while the `hooks` flag is off.
  *
@@ -25,16 +25,27 @@ import { featureEnabled } from "../features.js";
 import type { NodeDef, SubworkflowRef, WorkflowDefinition, WorkflowGraph } from "../model/workflow.js";
 import { hookListSchema, type HookScope } from "./scope.js";
 
-/** The incubating flag hooks are behind. */
+/** The experimental flag hooks are behind. */
 export const HOOKS_FLAG = "hooks";
 
-/** Whether this process runs hooks (`ORRERY_INCUBATING` names `hooks`). */
-export function hooksEnabled(): boolean {
-  return featureEnabled(HOOKS_FLAG);
+/**
+ * Whether this process runs hooks: the owner opted in (`experimental: { hooks: true }` in the
+ * configuration it started with) or `ORRERY_EXPERIMENTAL` names `hooks`. `optIns`, when given, are
+ * a configuration's own opt-ins, which also count: a file is checked with the opt-in it carries,
+ * before any process has started with it (a change to `experimental:` waits for a restart).
+ */
+export function hooksEnabled(optIns?: Readonly<Record<string, boolean>>): boolean {
+  return featureEnabled(HOOKS_FLAG) || (optIns !== undefined && featureEnabled(HOOKS_FLAG, { optIns }));
 }
 
+/** How the owner turns hooks on, for a refusal while they are off. */
+export const HOOKS_OPT_IN = `opt in with \`experimental: { ${HOOKS_FLAG}: true }\` in orrery.config.yaml (or ORRERY_EXPERIMENTAL=${HOOKS_FLAG})`;
+
+/** What a runner, gate or command refuses with while hooks are off in its process. */
+export const HOOKS_OFF_MESSAGE = `hooks are off: they are experimental; ${HOOKS_OPT_IN}`;
+
 /** What a file that holds hooks is refused with while the flag is off. */
-export const HOOKS_FLAG_OFF_MESSAGE = `hooks are incubating and off in this process (turn on the incubating flag ${HOOKS_FLAG} with ORRERY_INCUBATING=${HOOKS_FLAG}); a file that declares them is refused rather than run without them`;
+export const HOOKS_FLAG_OFF_MESSAGE = `hooks are experimental and off here (${HOOKS_OPT_IN}); a file that declares them is refused rather than run without them`;
 
 export interface WorkflowHookIssue {
   readonly path: readonly (string | number)[];

@@ -1,5 +1,5 @@
 /**
- * Hooks (#1934, incubating flag `hooks`; docs/hooks.md): the daemon's hook trust, wired by
+ * Hooks (#1934, experimental flag `hooks`; docs/hooks.md): the daemon's hook trust, wired by
  * `orrery serve` only while the flag is on. With it off nothing here is constructed and the
  * store's `hooks` directory is never opened.
  *

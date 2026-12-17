@@ -1,5 +1,5 @@
 /**
- * Hooks (#1942, incubating flag `hooks`; docs/hooks.md "Durability, concurrency and limits"): one
+ * Hooks (#1942, experimental flag `hooks`; docs/hooks.md "Durability, concurrency and limits"): one
  * attempt of an observe delivery to an `http` hook, as the effect outbox (`EffectOutbox`, #1852)
  * keeps it. The intent is durable before the request is made; one outcome follows it.
  *

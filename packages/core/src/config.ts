@@ -18,7 +18,7 @@ import {
   validateSecretReferences,
 } from "./model/agent.js";
 import { RiskMatrixInputSchema, SchedulingPolicySchema } from "./model/plan.js";
-import { FEATURES } from "./features.js";
+import { experimentalOptIns, FEATURES } from "./features.js";
 import { HooksConfigSchema } from "./hooks/config.js";
 import { HOOKS_FLAG_OFF_MESSAGE, hooksEnabled } from "./hooks/older-releases.js";
 import { hookSecretIssues } from "./hooks/secret-refs.js";
@@ -117,7 +117,7 @@ export const LEGACY_CONFIG_FILENAMES: readonly string[] = [
 export const CONFIG_COMMAND_RULES_VERSION = 2;
 
 /**
- * The config version that may hold `hooks:` (#1933, incubating flag `hooks`). Releases without
+ * The config version that may hold `hooks:` (#1933, experimental flag `hooks`). Releases without
  * hooks accept only 1 and 2 and drop keys they do not know, so they would run without the hooks'
  * gates; asking for 3 makes them refuse the file instead (`hooks/older-releases.ts`).
  */
@@ -129,7 +129,7 @@ export const OrreryConfigSchema = z
      * 1, or 2 when an agent's permission rules use `command` (#702). Releases before 0.8 accept
      * only 1 and drop keys they do not know, so they would read `{kind: execute, command: "npm *"}`
      * as every command; asking for 2 makes them refuse the file instead. 3 when the file has
-     * `hooks:` (#1933), which only a process with the incubating `hooks` flag on accepts.
+     * `hooks:` (#1933), which only a process with the experimental `hooks` flag on accepts.
      */
     version: z
       .union([z.literal(1), z.literal(CONFIG_COMMAND_RULES_VERSION), z.literal(CONFIG_HOOKS_VERSION)])
@@ -300,7 +300,7 @@ export const OrreryConfigSchema = z
      */
     collaboration: PeerCollaborationConfigSchema.optional(),
     /**
-     * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): handlers the owner configures and
+     * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): handlers the owner configures and
      * trusts at Orrery's lifecycle points. Needs `version: 3`, and is refused while the flag is off.
      */
     hooks: HooksConfigSchema.optional(),
@@ -547,7 +547,7 @@ export const OrreryConfigSchema = z
         }),
       );
     if (config.hooks !== undefined || config.version === CONFIG_HOOKS_VERSION) {
-      if (!hooksEnabled())
+      if (!hooksEnabled(experimentalOptIns(config)))
         ctx.addIssue({
           code: "custom",
           path: [config.hooks !== undefined ? "hooks" : "version"],

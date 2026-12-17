@@ -1,5 +1,5 @@
 /**
- * The hook note on a permission ask (#1946; protocol 2.131 `context.hook`, incubating flag
+ * The hook note on a permission ask (#1946; protocol 2.131 `context.hook`, experimental flag
  * `hooks`): the hooks whose `tool.pre` answer turned a call Orrery would have allowed into this
  * ask. By reference and id only: a reason or note a hook wrote is never carried, and a note this
  * build cannot read is not shown rather than guessed at. With the flag off no ask carries one.

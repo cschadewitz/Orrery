@@ -103,7 +103,7 @@ export const PERMISSIONS = [
    */
   "ui.data.read",
   /**
-   * Trusting and revoking hooks (#1934, incubating flag `hooks`): what lets a hook's program run on
+   * Trusting and revoking hooks (#1934, experimental flag `hooks`): what lets a hook's program run on
    * the daemon's host. Owner preset only, and only with the flag on; never in the bounded client preset.
    */
   "hooks.trust",

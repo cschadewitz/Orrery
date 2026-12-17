@@ -1,5 +1,5 @@
 /**
- * Hooks (#1935, #2073, incubating flag `hooks`; docs/hooks.md "The `command` handler's contract"):
+ * Hooks (#1935, #2073, experimental flag `hooks`; docs/hooks.md "The `command` handler's contract"):
  * what the runner knows about the end of everything a command hook started, and the one check a
  * dispatcher must pass a result through before it acts on it.
  *

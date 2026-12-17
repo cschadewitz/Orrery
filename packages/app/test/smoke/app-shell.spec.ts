@@ -294,7 +294,7 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "firstRun",
     "guidedLaunch",
     "hello",
-    // #1946's Settings › Hooks (incubating `hooks`): list the daemon's hooks, trust and revoke one
+    // #1946's Settings › Hooks (experimental `hooks`): list the daemon's hooks, trust and revoke one
     // by its digests, and retry a delivery. Each call is offered only while the daemon lists the
     // method (hooks.trust needs the `hooks.trust` permission) and carries the connection binding
     // (epoch, grant, daemon id) so a stale one is refused; no hook body, secret or token crosses it.

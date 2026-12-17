@@ -17,7 +17,7 @@ const RUN = "run_01";
 let base: string;
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-ask-notes-")));
   await mkdir(join(base, "config", "hooks"), { recursive: true });
   await mkdir(join(base, "workspace"), { recursive: true });

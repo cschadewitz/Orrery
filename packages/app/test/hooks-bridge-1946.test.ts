@@ -1,5 +1,5 @@
 /**
- * Hooks on the app bridge (#1946, incubating flag `hooks`): `DaemonClient` sends each method with
+ * Hooks on the app bridge (#1946, experimental flag `hooks`): `DaemonClient` sends each method with
  * its params as given and parses the answer with the protocol's strict schemas, so a view that
  * carries a program, an address or output is refused before it reaches the renderer; the preload
  * sends each on its own channel; the main process handles each.

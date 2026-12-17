@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md "What `orrery serve` wires"): what a daemon
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md "What `orrery serve` wires"): what a daemon
  * knows about the run a hook is asked about, by run id, for the dispatcher's and the gates' scopes.
  *
  * - **Which hooks.** A run's are those of the generation it was admitted under and of the workflow

@@ -112,7 +112,7 @@ export interface MemoryConsolidationSource {
   readonly place: (admitted?: AdmittedMemory) => MemorySessionPlace;
   readonly settings: (admitted?: AdmittedMemory) => MemoryConsolidationSettings | undefined;
   /**
-   * The gates `memory.admitting` asks (#1941, incubating flag `hooks`): read at each admission, and
+   * The gates `memory.admitting` asks (#1941, experimental flag `hooks`): read at each admission, and
    * asked only when one is registered there. Absent or `undefined`, admission is as before.
    */
   readonly admissionGates?: (() => LifecycleGateRunner | undefined) | undefined;

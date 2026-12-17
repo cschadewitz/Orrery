@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): a run's log, mapped to its
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): a run's log, mapped to its
  * lifecycle events.
  *
  * In the style of the daemon's `notifications.ts`, and a pure fold for the same reason: what a

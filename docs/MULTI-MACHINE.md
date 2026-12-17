@@ -272,7 +272,7 @@ Limits: text artifacts only. The worker needs the repository, or an allowed `git
 fetch. Windows parents do not issue credentials during enrollment, so save one by hand
 ([details](WORKFLOWS.md#delegating-steps-to-another-daemon)).
 
-### Hooks on other machines (incubating, #1947)
+### Hooks on other machines (experimental, #1947)
 
 Hooks ([docs/hooks.md](hooks.md#delegated-runs-and-ssh-hosts-1947)) run only on the host of the
 daemon whose run they belong to:

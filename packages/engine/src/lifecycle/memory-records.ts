@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): a memory journal record,
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): a memory journal record,
  * mapped to its `memory.changed` events.
  *
  * A fold, like a run's (`run-events.ts`): most records name an entry by id only, and the payload

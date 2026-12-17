@@ -1420,7 +1420,7 @@ drops it as a method it does not know.
 params: { subscriptionId; at }
 ```
 
-Added in **2.130** (#1938), behind the incubating `hooks` flag: only a daemon with the flag on
+Added in **2.130** (#1938), behind the experimental `hooks` flag: only a daemon with the flag on
 sends it, only on store-wide subscriptions, and only to a subscriber holding `config.read`. It
 names no hook and has no cursor; `at` is the daemon's clock. `orrery serve` sends it when it
 activates a configuration generation, and since 2.132 when `hooks.trust`, `hooks.revoke` or
@@ -1431,7 +1431,7 @@ it as a method it does not know.
 
 ## Hooks — `hooks.list`, `hooks.get`
 
-Added in **2.130** (#1938), behind the incubating `hooks` flag (`docs/hooks.md`). Both are reads
+Added in **2.130** (#1938), behind the experimental `hooks` flag (`docs/hooks.md`). Both are reads
 under `config.read`, listed in `hello.methods` only while the flag is on; with it off they answer
 `PROTOCOL_METHOD`. A `--read-only` daemon lists them too.
 
@@ -1464,7 +1464,7 @@ hooks that made it stricter, which an older client strips; a permission ask's `c
 
 ## Hooks — trust, revoke, test and deliveries
 
-Added in **2.132–2.134** (#1944), behind the incubating `hooks` flag: with it off none is in
+Added in **2.132–2.134** (#1944), behind the experimental `hooks` flag: with it off none is in
 `hello.methods` and each answers `PROTOCOL_METHOD`, so an older client sees nothing new. The acts
 (`hooks.trust`, `hooks.revoke`, `hooks.test`, `hooks.deliveries.retry`) need the `hooks.trust`
 permission, which only the owner preset holds and only with the flag on, and are absent from a

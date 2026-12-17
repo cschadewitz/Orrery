@@ -1,5 +1,5 @@
 /**
- * Hooks (#1942, incubating flag `hooks`; docs/hooks.md "The `http` handler's contract"): where an
+ * Hooks (#1942, experimental flag `hooks`; docs/hooks.md "The `http` handler's contract"): where an
  * `http` hook may post. Pure and node-free; checked when a configuration is validated or loaded
  * (`OrreryConfigSchema`, `hookLoadIssues`) and again by the runner at every send.
  *

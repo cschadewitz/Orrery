@@ -56,7 +56,7 @@ let pinned: string;
 const dirs: string[] = [];
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hook-gates-")));
   dirs.push(base);
   configDir = join(base, "config");
@@ -184,7 +184,7 @@ const promptPre = (followUp: number, text = "Build it") =>
 
 describe("HookGates (#1940)", () => {
   it("refuses to construct with the flag off", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     expect(() => gates([hook("g", { event: "run.admit" })])).toThrow(
       expect.objectContaining({ code: "NOT_SUPPORTED" }),
     );
@@ -545,7 +545,7 @@ describe("decision points (#1940)", () => {
   });
 
   it("with the flag off no gate is set, nothing is asked and prompts are as before", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     expect(() => new LifecycleRegistry()).not.toThrow();
     const h = await orchestrated();
     expect(h.orchestrator.lifecycleGates).toBeUndefined();

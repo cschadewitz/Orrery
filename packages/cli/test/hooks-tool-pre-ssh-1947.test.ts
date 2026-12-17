@@ -58,7 +58,7 @@ afterAll(async () => {
   if (base) await rm(base, { recursive: true, force: true });
 });
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   vi.stubEnv("ORRERY_EXPERIMENTAL", "claude-agent-sdk");
 });
 afterEach(() => vi.unstubAllEnvs());

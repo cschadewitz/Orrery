@@ -1,5 +1,5 @@
 /**
- * Hooks over the daemon (#1938, protocol 2.130; incubating flag `hooks`, docs/hooks.md): which hooks
+ * Hooks over the daemon (#1938, protocol 2.130; experimental flag `hooks`, docs/hooks.md): which hooks
  * exist and what each last did.
  *
  * - `hooks.list`, `hooks.get` (`config.read`): every hook the active configuration generation
@@ -193,7 +193,7 @@ export const HookAskNotesSchema = z
 export type HookAskNotes = z.infer<typeof HookAskNotesSchema>;
 
 /**
- * Hooks over the daemon, the owner's acts (#1944, protocol 2.132-2.134; incubating flag `hooks`,
+ * Hooks over the daemon, the owner's acts (#1944, protocol 2.132-2.134; experimental flag `hooks`,
  * docs/hooks.md "Permissions and protocol"). All behind the flag, as the reads are: with it off
  * they are `PROTOCOL_METHOD` and not in `hello.methods`.
  *

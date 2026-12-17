@@ -43,7 +43,7 @@ edges:
   - { from: work, to: done }
 `;
 
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "hooks"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks"));
 afterEach(() => vi.unstubAllEnvs());
 
 describe("a workflow's view carries no hook definition (#1947)", () => {

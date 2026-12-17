@@ -22,7 +22,7 @@ import {
   type HookOrigin,
 } from "@orrery/core";
 
-const flag = (on: boolean) => vi.stubEnv("ORRERY_INCUBATING", on ? "hooks" : "");
+const flag = (on: boolean) => vi.stubEnv("ORRERY_EXPERIMENTAL", on ? "hooks" : "");
 afterEach(() => {
   vi.unstubAllEnvs();
 });
@@ -157,7 +157,18 @@ describe("a configuration with hooks declares version 3 (#1933)", () => {
     expect(configIssues(hooksConfig([notify]))).toEqual([{ path: "hooks", message: HOOKS_FLAG_OFF_MESSAGE }]);
     expect(configIssues({ version: 3 })).toEqual([{ path: "version", message: HOOKS_FLAG_OFF_MESSAGE }]);
     expect(configIssues({ hooks: {} })).toEqual([{ path: "hooks", message: HOOKS_FLAG_OFF_MESSAGE }]);
-    expect(HOOKS_FLAG_OFF_MESSAGE).toContain("ORRERY_INCUBATING=hooks");
+    expect(HOOKS_FLAG_OFF_MESSAGE).toContain("ORRERY_EXPERIMENTAL=hooks");
+    expect(HOOKS_FLAG_OFF_MESSAGE).toContain("experimental: { hooks: true }");
+  });
+
+  it("accepts a file that opts in itself (`experimental: { hooks: true }`) with the process's flag off (#1950)", () => {
+    flag(false);
+    const config = parseOrreryConfig({ ...hooksConfig([notify]), experimental: { hooks: true } });
+    expect(config.hooks?.list?.map((hook) => hook.id)).toEqual(["notify-failures"]);
+    // Only a `true` opts in.
+    expect(configIssues({ ...hooksConfig([notify]), experimental: { hooks: false } })).toEqual([
+      { path: "hooks", message: HOOKS_FLAG_OFF_MESSAGE },
+    ]);
   });
 
   it("accepts version 3 without hooks with the flag on, and command rules under it", () => {

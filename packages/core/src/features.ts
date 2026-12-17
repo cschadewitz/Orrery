@@ -102,10 +102,12 @@ export const FEATURES: readonly FeatureFlag[] = [
   },
   {
     name: "hooks",
-    stage: "incubating",
+    stage: "experimental",
     issue: 1950,
     summary:
       "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
+    warning:
+      "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.",
   },
   {
     name: "peer-collaboration",

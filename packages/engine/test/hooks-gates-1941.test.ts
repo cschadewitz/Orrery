@@ -57,7 +57,7 @@ let pinned: string;
 const dirs: string[] = [];
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hook-gates-1941-")));
   dirs.push(base);
   configDir = join(base, "config");
@@ -190,7 +190,7 @@ const envelopeOf = (request: HookCommandRequest) =>
 
 describe("HookCompletionGates (#1941)", () => {
   it("refuses to construct with the flag off", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     expect(() => gates([hook("g", { event: "step.completing" })])).toThrow(
       expect.objectContaining({ code: "NOT_SUPPORTED" }),
     );
@@ -659,7 +659,7 @@ describe("the step.completing decision point (#1941)", () => {
   });
 
   it("with the flag off no gate is set, nothing is asked and the step completes as before", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const h = await orchestrated();
     expect(h.orchestrator.lifecycleGates).toBeUndefined();
     const state = await h.orchestrator.startAndRun({ workflowId: "completing", vars: { token: "tok-1941" } });

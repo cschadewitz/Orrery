@@ -15,7 +15,7 @@ afterAll(async () => {
   await rm(base, { recursive: true, force: true });
 });
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -81,10 +81,10 @@ hooks:
   });
 
   it("names the flag when it is off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const dir = await workspace("flag-off", "version: 3\ntemplates: []\nhooks: { list: [] }\n");
     const c = ctx(dir);
     expect(await commands.validate!.run(c)).toBe(1);
-    expect(c.lines.join("\n")).toMatch(/error {3}hooks: .*ORRERY_INCUBATING=hooks/);
+    expect(c.lines.join("\n")).toMatch(/error {3}hooks: .*ORRERY_EXPERIMENTAL=hooks/);
   });
 });

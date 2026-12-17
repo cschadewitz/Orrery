@@ -1062,7 +1062,7 @@ const defaults: Handlers = {
   "ui.feedback.resolve": ({ viewId }) => noView(viewId),
   "ui.data.query": ({ viewId }) => noView(viewId),
 
-  // Hooks (#1946, incubating): none declared. Not in `HELLO.methods`, so Settings shows no
+  // Hooks (#1946, experimental flag `hooks`): none declared. Not in `HELLO.methods`, so Settings shows no
   // hooks section unless a test lists the methods.
   "hooks.list": () => ok({ hooks: [], asOf: AS_OF }),
   "hooks.trust": () => err("PROTOCOL_METHOD", "hooks.trust is not offered"),

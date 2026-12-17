@@ -33,7 +33,7 @@ let configDir: string;
 let pinned: string;
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hook-tool-gate-")));
   configDir = join(base, "config");
   await mkdir(join(configDir, "hooks"), { recursive: true });
@@ -131,7 +131,7 @@ const signal = () => new AbortController().signal;
 
 describe("with the flag off (#1939)", () => {
   it("refuses to construct the gate", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     expect(() => gate([hook("g", { event: "tool.pre" })], () => verified())).toThrow(
       expect.objectContaining({ code: "NOT_SUPPORTED" }),
     );

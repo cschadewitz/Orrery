@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): the daemon's own lifecycle
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): the daemon's own lifecycle
  * records, and the event each yields.
  *
  * These happen in the daemon's process rather than in a log: it started, it is stopping, it

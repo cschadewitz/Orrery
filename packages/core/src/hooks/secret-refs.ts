@@ -1,5 +1,5 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): the secret references in a hook's
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): the secret references in a hook's
  * definition. A hook runs on the daemon's host, so every `{ secret: <id> }` it names (in `env`, in
  * an `http` handler's `headers` or as its `signingKey`) must be defined in `secrets:` and bound to
  * a local host, where the daemon reads it. A secret pinned to a destination is only for Orrery's

@@ -1,5 +1,5 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): how a validation issue's path is
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): how a validation issue's path is
  * written for a person: keys joined by `.`, list positions in brackets, as `hooks.list[2].match.tool`.
  */
 import { z } from "zod";

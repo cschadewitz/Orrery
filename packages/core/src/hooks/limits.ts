@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): the fixed bounds of the hook contract.
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): the fixed bounds of the hook contract.
  * The schemas in this folder enforce the ones that describe a value; the rest bound what the
  * runner, the envelope builder and the dispatcher do, and are here so every later piece reads one
  * number. Nothing reads them at run time yet.

@@ -1,5 +1,5 @@
 /**
- * Hooks (#1943, incubating flag `hooks`; docs/hooks.md "The `mcp` and `orrery` handlers"): the fixed
+ * Hooks (#1943, experimental flag `hooks`; docs/hooks.md "The `mcp` and `orrery` handlers"): the fixed
  * failure codes of the tool handlers, and one attempt of an observe delivery to an `mcp` hook as the
  * effect outbox (`EffectOutbox`, #1852) keeps it: the intent durable before the call, one outcome
  * after.

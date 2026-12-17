@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): one typed, replayable stream
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): one typed, replayable stream
  * of lifecycle events, read by hooks and by anything else that wants Orrery's lifecycle (the
  * coordinator's watches, peer collaboration, feedback triggers), so nobody builds a second one.
  *

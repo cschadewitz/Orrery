@@ -1,5 +1,5 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "Durability, concurrency and limits"): the
+ * Hooks (#1935, experimental flag `hooks`; docs/hooks.md "Durability, concurrency and limits"): the
  * daemon-wide limit on command hook processes running at once, `hooks.limits.maxConcurrent`. The
  * daemon makes one and gives it to every run; a run waits for a slot first-come first-served, and
  * the wait spends that run's own timeout (its signal aborts the wait).

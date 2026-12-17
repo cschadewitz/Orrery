@@ -1,5 +1,5 @@
 /**
- * Hooks (#1936, incubating flag `hooks`; docs/hooks.md): what building an envelope does to each
+ * Hooks (#1936, experimental flag `hooks`; docs/hooks.md): what building an envelope does to each
  * value a lifecycle event carries. The walk follows the contract's own schema, so every field is
  * treated by what the contract says it is, and a field the contract gains later is never passed
  * on untreated:

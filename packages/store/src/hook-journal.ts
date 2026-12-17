@@ -1,5 +1,5 @@
 /**
- * Hooks (#1937, incubating flag `hooks`; docs/hooks.md): the hook journal, where every observe
+ * Hooks (#1937, experimental flag `hooks`; docs/hooks.md): the hook journal, where every observe
  * delivery is recorded before anything acts on it. One delivery is one hook told of one lifecycle
  * event. It moves `pending` -> `running` -> `succeeded` | `failed` | `skipped`, or from `running`
  * back to `pending` for another attempt, at most `HOOK_DELIVERY_ATTEMPTS` of them. Each change is

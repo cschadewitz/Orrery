@@ -468,7 +468,7 @@ export function ConfigurationStudioSurface({
           )}
           {/* Where the plain-language rule judge's setup stands (#701); offered only by a daemon that lists it. */}
           <JudgeSetup />
-          {/* Hooks (#1946, incubating flag `hooks`); offered only by a daemon that lists hooks.list. */}
+          {/* Hooks (#1946, experimental flag `hooks`); offered only by a daemon that lists hooks.list. */}
           <HooksSection />
           {/* Delegation remotes this daemon enrolls (#1206); offered only by a daemon that lists them. */}
           <RemotesSection />

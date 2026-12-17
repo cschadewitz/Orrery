@@ -1,5 +1,5 @@
 /**
- * Hooks (#2073, incubating flag `hooks`; docs/hooks.md "Containment"): the `pid-namespace` route.
+ * Hooks (#2073, experimental flag `hooks`; docs/hooks.md "Containment"): the `pid-namespace` route.
  * Each command hook runs in a user and pid namespace of its own, made by the system's bubblewrap,
  * and its end is the end of that namespace's first process, which the kernel does not let happen
  * before every other process in the namespace has gone.

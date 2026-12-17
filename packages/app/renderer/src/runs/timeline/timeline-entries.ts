@@ -285,7 +285,7 @@ const updatesSummary = (subject: string, count: number): string =>
 /** `CODE: message`, the way a person reads an error they have to act on. */
 const said = (error: { code: string; message: string }): string => `${error.code}: ${error.message}`;
 
-/* ---------- hooks (#1946, incubating flag `hooks`) ----------
+/* ---------- hooks (#1946, experimental flag `hooks`) ----------
  *
  * Ids and fixed codes only, as the run log holds them (#1938): a hook's reference and id, the
  * event, the outcome, the decision, a reason code, attempts. Never stdout, stderr, a reason or

@@ -165,7 +165,7 @@ export interface PluginApi {
   setWorkspaceProvider(provider: WorkspaceProvider): void;
   /**
    * Observe lifecycle events and gate decision points (#1932, docs/hooks.md). Present only with
-   * the incubating flag `hooks` on; absent otherwise, so a plugin tests for it before using it.
+   * the experimental flag `hooks` on; absent otherwise, so a plugin tests for it before using it.
    */
   readonly lifecycle?: PluginLifecycleApi;
 }

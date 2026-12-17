@@ -53,7 +53,7 @@ const dirs: string[] = [];
 afterAll(async () => {
   for (const d of dirs) await rm(d, { recursive: true, force: true });
 });
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "hooks"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks"));
 afterEach(() => vi.unstubAllEnvs());
 
 const WORKFLOW = `

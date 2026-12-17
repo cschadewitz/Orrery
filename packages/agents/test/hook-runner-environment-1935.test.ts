@@ -18,7 +18,7 @@ const daemon = {
   LANG: "C.UTF-8",
   TMPDIR: "/tmp",
   ANTHROPIC_API_KEY: "sk-daemon",
-  ORRERY_INCUBATING: "hooks",
+  ORRERY_EXPERIMENTAL: "hooks",
   SystemRoot: "C:\\Windows",
   UNSET: undefined,
 };

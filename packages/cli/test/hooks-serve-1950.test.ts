@@ -249,7 +249,7 @@ describe(`orrery serve with the hooks flag on (#1950; ${ROUTE})`, () => {
     out = join(base, "notified.jsonl");
     daemon = await startTestDaemon({
       name: "hooks-serve-1950",
-      env: { ORRERY_INCUBATING: "hooks", HOOK_SERVE_SIGNING: SIGNING },
+      env: { ORRERY_EXPERIMENTAL: "hooks", HOOK_SERVE_SIGNING: SIGNING },
       config: config(out, true),
     });
     for (const ref of ["daemon/notify", "daemon/guard", "daemon/sink"]) trusted.set(ref, await trust(daemon, ref));

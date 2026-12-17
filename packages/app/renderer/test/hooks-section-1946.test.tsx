@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * Settings › Hooks (#1946, incubating flag `hooks`): what the daemon lists, grouped by event, with
+ * Settings › Hooks (#1946, experimental flag `hooks`): what the daemon lists, grouped by event, with
  * trust in two steps, revoke confirmed on the row, and nothing the daemon did not offer. Mounted
  * alone over the fake bridge, with the push channel and the layer stack the chrome would give it.
  */

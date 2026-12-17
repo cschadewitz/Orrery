@@ -149,7 +149,7 @@ describe.runIf(process.platform !== "win32")("on Linux, with real links (#1933)"
   });
 
   it("checks a whole configuration and its workflows where they are loaded", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "hooks");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
     try {
       const config = parseOrreryConfig({
         version: 3,

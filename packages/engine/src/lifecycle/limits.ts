@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): the bus's own bounds. Each is
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): the bus's own bounds. Each is
  * a count, not a time: nothing in the bus waits for a while to see whether more arrives.
  */
 import { HOOK_LIMITS } from "@orrery/core";

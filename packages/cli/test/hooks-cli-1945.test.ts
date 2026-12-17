@@ -48,7 +48,7 @@ const ALL = [
 let dir: string;
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   dir = await realpath(await mkdtemp(join(tmpdir(), "orrery-hooks-cli-")));
   const config = join(dir, "config");
   await mkdir(join(config, "hooks"), { recursive: true });
@@ -221,7 +221,7 @@ describe("orrery hooks list and show (#1945)", () => {
     expect(await hooksCommand(c.context, deps(transport))).toBe(0);
     expect(calls).toEqual([]);
     expect(c.err).toEqual([
-      `note: the daemon at ${URL_} has hooks off: it was not started with ORRERY_INCUBATING=hooks; acting on this workspace's store directly`,
+      `note: the daemon at ${URL_} has hooks off: its configuration does not opt in with \`experimental: { hooks: true }\` and it was not started with ORRERY_EXPERIMENTAL=hooks; acting on this workspace's store directly`,
     ]);
     expect(c.out[0]).toMatch(/^daemon\/notify {2}run\.finished/);
   });
@@ -621,11 +621,11 @@ hooks:
 
 describe("orrery hooks with the flag off (#1945)", () => {
   it("refuses every subcommand and names the flag", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     for (const sub of [["list"], ["logs"], ["validate"], ["test", "daemon/notify"]])
       await expect(hooksCommand(ctx(sub).context, deps(noDaemon()))).rejects.toMatchObject({
         code: "NOT_SUPPORTED",
-        message: expect.stringContaining("ORRERY_INCUBATING=hooks"),
+        message: expect.stringContaining("ORRERY_EXPERIMENTAL=hooks"),
       });
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Hooks (#1936, incubating flag `hooks`; docs/hooks.md): keeping an envelope within its size
+ * Hooks (#1936, experimental flag `hooks`; docs/hooks.md): keeping an envelope within its size
  * bound (`HOOK_LIMITS.envelopeBytes`, or `envelopeFullBytes` under `payload: full`), in UTF-8
  * bytes of the exact document the hook receives.
  *

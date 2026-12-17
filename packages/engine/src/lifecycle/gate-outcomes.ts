@@ -1,5 +1,5 @@
 /**
- * Gates (#1940, incubating flag `hooks`; docs/hooks.md): what the `run.admit` and `prompt.pre`
+ * Gates (#1940, experimental flag `hooks`; docs/hooks.md): what the `run.admit` and `prompt.pre`
  * decision points make of a gate's verdict. Kept apart from `gates.ts`, which asks the gates; this
  * file only turns a verdict into what a decision point records or sends.
  *
