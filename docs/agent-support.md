@@ -39,7 +39,12 @@ Claude Code through the Claude Agent SDK (`driver: claude-agent-sdk`, SDK 0.3.34
 Code 2.1.340) is an experimental feature, off by default: turn it on with
 `experimental: { claude-agent-sdk: true }` in `orrery.config.yaml`. The integration is not
 officially approved by Anthropic and is used at your own risk (#1132). It has an acceptance run against the real Claude Code with a scripted model
-(`claude-sdk-acceptance.yml`), but no support level is claimed for it yet: that is #1128. It
+(`claude-sdk-acceptance.yml`). Its support tier stays none. The support matrix
+(`tools/guard-qualification/support-matrix.json`) holds a narrower scoped A claim for it (#1128).
+That claim says the route connects and fails closed, and nothing more. It holds only on Linux
+x64, on the daemon's own computer, for the pinned SDK and Claude Code pair, and with
+`nativeToolHook: experimental`, as a signed installed receipt shows. It covers no judge review,
+no B and no C. It
 runs your own signed-in `claude` on the daemon's own computer or an SSH host, not on Windows
 (refused before anything starts; use the ACP route there). The pinned-image check
 (`nativeToolHook: experimental`) is local only: the session factory refuses it on an SSH host,
