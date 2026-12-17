@@ -265,6 +265,7 @@ export function App({
             asking={state.asking}
             onAsk={askOwner ? () => void askOwner() : undefined}
             onCancelAsk={cancelAsk}
+            onRetrySignOut={() => void signOut()}
           />
         )}
       </Shell>

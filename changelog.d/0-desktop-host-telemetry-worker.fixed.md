@@ -1,0 +1,1 @@
+- **app:** The desktop app now ships the daemon's host telemetry worker, so host CPU, memory and disk readings work with the bundled daemon instead of all reading as unknown (`source-failed`).
