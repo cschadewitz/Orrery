@@ -182,15 +182,15 @@ describe("AgentModelsPanel", () => {
   });
 
   it.each([
-    ["an empty list", { models: [] }],
-    ["an older daemon that sends no list", {}],
-  ])("explains %s and keeps saved choices", async (_label, extra) => {
+    ["an empty list", { models: [] }, "The agent offered no models. You can still enter a model ID."],
+    ["an older daemon that sends no list", {}, "This daemon does not report models. Enter a model ID manually."],
+  ])("explains %s and keeps saved choices", async (_label, extra, message) => {
     renderPanel();
     await screen.findByRole("checkbox", { name: /my-manual-model/ });
     fake.script({ "agents.ping": answer(extra) });
     fireEvent.click(refresh());
     await waitFor(() => expect(pings()).toHaveLength(1));
-    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/model/i));
+    await screen.findByText(message);
     expect(screen.getByRole("checkbox", { name: /my-manual-model/ })).toBeTruthy();
     expect(sets()).toHaveLength(0);
   });
