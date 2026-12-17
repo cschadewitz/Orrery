@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md "What `orrery serve` wires"): live hook
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md "What `orrery serve` wires"): live hook
  * dispatch and the hook gates in `orrery serve`, only while the flag is on. With it off nothing here
  * is constructed, nothing is opened and no file is made.
  *
@@ -516,7 +516,7 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
 
   let subscription: { close(): void } | undefined;
   let started: Promise<void> | undefined;
-  logger.info("hooks: live dispatch and gates are on (incubating)", {
+  logger.info("hooks: live dispatch and gates are on (experimental)", {
     containment: containment.containment?.kind ?? containment.refusal?.code,
   });
   return {

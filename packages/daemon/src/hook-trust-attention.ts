@@ -1,5 +1,5 @@
 /**
- * Hooks (#1934, incubating flag `hooks`; docs/hooks.md): the untrusted hooks the owner should
+ * Hooks (#1934, experimental flag `hooks`; docs/hooks.md): the untrusted hooks the owner should
  * see. Each time a configuration generation is loaded or applied, every enabled hook it declares
  * in a counted source (the configuration's own, and its workflows' and nodes') is checked
  * against the trust store, which re-reads and re-digests each original program. A hook that is

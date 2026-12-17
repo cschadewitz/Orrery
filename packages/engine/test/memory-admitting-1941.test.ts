@@ -58,8 +58,7 @@ const owner = { principalId: OWNER, credentialId: "cred-owner" };
 const dirs: string[] = [];
 const services: MemoryService[] = [];
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
-  vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "project-memory,hooks");
 });
 afterEach(async () => {
   for (const service of services.splice(0)) service.close();

@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): gates, the one interface every
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): gates, the one interface every
  * decision point asks, and the check that a gate only ever makes Orrery stricter.
  *
  * A decision point (a step about to start, a tool call Orrery has decided, …) holds a `current`

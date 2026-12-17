@@ -1,5 +1,5 @@
 /**
- * Hooks (#1934, incubating flag `hooks`; docs/hooks.md): pinned program copies. When a command
+ * Hooks (#1934, experimental flag `hooks`; docs/hooks.md): pinned program copies. When a command
  * hook is trusted its program's bytes are copied to `<store>/hooks/pinned/<sha256 hex>`, and
  * that copy is what runs, so a later change to the original (by anyone, an agent included) can
  * make the hook untrusted but can never change what runs.

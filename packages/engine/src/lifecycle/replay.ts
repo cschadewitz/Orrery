@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): replaying one durable log
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): replaying one durable log
  * from a cursor.
  *
  * A replay reads the whole log and folds it from its first record, exactly as the live bus does,

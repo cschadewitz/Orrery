@@ -192,7 +192,7 @@ export const MemoryDigestResultSchema = z.object({
   /** 2.20: why there are no suggestions to show when the counters could not be read. */
   suggestionsUnknown: z.string().optional(),
   /**
-   * Hooks (#1941, the hooks branch's block, carried with 2.134; incubating flag `hooks`): which of
+   * Hooks (#1941, the hooks branch's block, carried with 2.134; experimental flag `hooks`): which of
    * `waiting` a `memory.admitting` gate held for a person, by the gate's id (a hook's or a plugin
    * gate's, or `hooks` when they could not be asked), whether it failed and its fixed failure code.
    * Never a reason or anything a gate wrote. Absent when none was; an older client strips it.

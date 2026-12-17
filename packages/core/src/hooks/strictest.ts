@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): combining decisions at one gate.
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): combining decisions at one gate.
  *
  * Each event's decisions are a chain (`HOOK_GATE_DECISION_ORDER`), so the strictest of any
  * decisions is the one highest in it: the join of the lattice the chain forms. It is

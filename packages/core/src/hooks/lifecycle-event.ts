@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): the lifecycle event, version 1. This is
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): the lifecycle event, version 1. This is
  * what the lifecycle stream carries (#1932): one typed record per occurrence of a catalogue event,
  * with the run and step it belongs to by id and the same payload a hook's envelope carries. Hooks
  * consume it, and so may other features; names under the reserved prefixes

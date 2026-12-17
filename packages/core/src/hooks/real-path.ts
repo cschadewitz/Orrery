@@ -1,5 +1,5 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): a path's real location and whether one
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): a path's real location and whether one
  * real path lies inside another, as the hook program checks need them.
  *
  * - **Real path.** Symbolic links (and Windows junctions) are resolved by the operating system,

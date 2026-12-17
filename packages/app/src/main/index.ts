@@ -874,7 +874,7 @@ const triggersBound = triggersBindingHandlers({
   },
   client: () => client(),
 });
-// Hooks (#1946, incubating flag `hooks`): the list and the owner's acts, each offered by the
+// Hooks (#1946, experimental flag `hooks`): the list and the owner's acts, each offered by the
 // renderer only while `hello.methods` lists it; the daemon decides who holds `hooks.trust`.
 // The list answers with the binding it was read under, and Trust, Revoke and Retry are refused
 // before any client is touched unless they carry that binding and it is still current: an act

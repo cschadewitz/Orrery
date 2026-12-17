@@ -1,5 +1,5 @@
 /**
- * Gates (#1940, incubating flag `hooks`; docs/hooks.md): several gate runners asked as one, so a
+ * Gates (#1940, experimental flag `hooks`; docs/hooks.md): several gate runners asked as one, so a
  * decision point holds one `LifecycleGateRunner` whether its gates are plugins', configured hooks'
  * (`HookGates`), or both. Each runner is asked in turn from the decision the last one left, so the
  * chain is never weaker than any runner in it, and once the decision is the event's strongest no

@@ -1,5 +1,5 @@
 /**
- * Hooks (#1937, incubating flag `hooks`; docs/hooks.md "Matchers"): whether a hook's matcher, and
+ * Hooks (#1937, experimental flag `hooks`; docs/hooks.md "Matchers"): whether a hook's matcher, and
  * its scope, take one occurrence of an observe event. The matcher's schema (`hookMatchSchema`) was
  * checked when the definition was loaded; this evaluates it.
  *

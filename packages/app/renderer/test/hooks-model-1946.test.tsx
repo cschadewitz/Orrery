@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * Hooks in the app (#1946, incubating flag `hooks`), without the section: what is offered from a
+ * Hooks in the app (#1946, experimental flag `hooks`), without the section: what is offered from a
  * daemon's protocol and methods, the words for trust and outcomes, refusals worded from codes, the
  * hook note on a permission card, and the Attention line for hooks waiting for trust.
  */

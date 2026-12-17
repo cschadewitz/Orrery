@@ -55,7 +55,7 @@ const NodeBaseSchema = z.object({
   /** Free-form extension data for plugins/UIs (position, colour, owner...). */
   meta: z.record(z.string(), z.unknown()).optional(),
   /**
-   * This node's hooks (#1933, incubating flag `hooks`; docs/hooks.md): they see only this node's
+   * This node's hooks (#1933, experimental flag `hooks`; docs/hooks.md): they see only this node's
    * steps. Allowed on a workflow's top-level nodes; the workflow then carries
    * `capabilities: { hooks: true }` (`hooks/older-releases.ts`).
    */
@@ -482,7 +482,7 @@ export interface WorkflowDefinition extends WorkflowGraph {
    */
   capabilities?: WorkflowCapabilityScope | undefined;
   /**
-   * This workflow's hooks (#1933, incubating flag `hooks`; docs/hooks.md): they see only this
+   * This workflow's hooks (#1933, experimental flag `hooks`; docs/hooks.md): they see only this
    * workflow's runs. A workflow with hooks, here or on a node, carries `capabilities: { hooks:
    * true }` so releases without hooks refuse it (`hooks/older-releases.ts`).
    */

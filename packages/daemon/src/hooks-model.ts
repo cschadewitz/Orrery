@@ -1,5 +1,5 @@
 /**
- * Hooks over the daemon (#1938, protocol 2.130; incubating flag `hooks`, docs/hooks.md): the reads
+ * Hooks over the daemon (#1938, protocol 2.130; experimental flag `hooks`, docs/hooks.md): the reads
  * `hooks.list` and `hooks.get`, and the change seam behind `hooks.changed`.
  *
  * A view is built afresh on each read from three things the daemon already holds: the active

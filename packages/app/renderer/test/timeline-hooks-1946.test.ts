@@ -1,5 +1,5 @@
 /**
- * Hooks on the run timeline (#1946, incubating flag `hooks`): `hook.ran` rows, a permission a hook
+ * Hooks on the run timeline (#1946, experimental flag `hooks`): `hook.ran` rows, a permission a hook
  * made stricter, an ask a hook caused, prompt context a gate added, and a step or run a hook gate
  * blocked or refused. Ids and fixed codes only: a hook's message, a reason a gate kept, its output
  * never reach a row, even when a log carries them.

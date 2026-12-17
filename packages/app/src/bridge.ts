@@ -752,7 +752,7 @@ export interface OrreryBridge {
     };
   };
   /**
-   * Hooks (#1946, incubating flag `hooks`, protocol 2.130-2.134): present in an app that knows
+   * Hooks (#1946, experimental flag `hooks`, protocol 2.130-2.134): present in an app that knows
    * the methods, and each offered only while `hello.methods` lists it. A daemon with the flag
    * off lists none, and the app then shows nothing of hooks.
    */

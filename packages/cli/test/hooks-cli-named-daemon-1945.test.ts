@@ -35,7 +35,7 @@ const ALL = [
 const asOf = "2026-12-11T00:00:00.000Z";
 
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
 });
 afterEach(() => {
   vi.unstubAllEnvs();

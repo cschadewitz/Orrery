@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): the envelope, version 1. It is the one
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): the envelope, version 1. It is the one
  * JSON document a hook receives: on a command hook's stdin, as an HTTP hook's request body. One
  * shape per event, told apart by `event`; `run` and `step` are present, optional or absent as
  * `HOOK_EVENT_CONTEXT` says. A field this version does not list is refused, so nothing reaches a

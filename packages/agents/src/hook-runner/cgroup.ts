@@ -1,5 +1,5 @@
 /**
- * Hooks (#2073, incubating flag `hooks`; docs/hooks.md "Containment"): the `cgroup` route. Each
+ * Hooks (#2073, experimental flag `hooks`; docs/hooks.md "Containment"): the `cgroup` route. Each
  * command hook runs in a cgroup v2 leaf of its own, and its end is the kernel's word that the
  * leaf holds no process (`populated 0` in `cgroup.events`).
  *

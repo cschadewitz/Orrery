@@ -1,5 +1,5 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): where a declared hook comes from and the
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): where a declared hook comes from and the
  * reference that names it. A hook id is unique only within its scope's list, so a hook is named by
  * its scope, its source and its id: `daemon/<id>`, `workflow/<workflowId>/<id>` or
  * `node/<workflowId>/<nodeId>/<id>`. None of the parts can hold a `/` (hook ids are kebab-case,

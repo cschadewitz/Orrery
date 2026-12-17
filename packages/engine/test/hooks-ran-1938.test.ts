@@ -32,7 +32,7 @@ import { created, RUN, runLog, SESSION, STEP } from "./lifecycle-fixtures.js";
 const CANARY = "canary-1938-not-for-the-log";
 let base: string;
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hook-ran-")));
   await writeFile(join(base, "pinned"), "#!/bin/sh\n");
 });

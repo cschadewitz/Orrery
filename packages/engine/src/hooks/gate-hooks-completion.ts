@@ -1,5 +1,5 @@
 /**
- * Hooks (#1941, incubating flag `hooks`; docs/hooks.md "Decisions"): configured command hooks as
+ * Hooks (#1941, experimental flag `hooks`; docs/hooks.md "Decisions"): configured command hooks as
  * the gates of `step.completing` and `memory.admitting`. `HookCompletionGates` is a
  * `LifecycleGateRunner`, so a decision point asks it exactly as it asks plugins' gates, and every
  * answer goes through `runGates`: a hook can only make the decision stricter. It follows
@@ -48,6 +48,7 @@ import {
   type HookPathRules,
   type HookRefusedRoot,
   type RealPathOf,
+  HOOKS_OFF_MESSAGE,
 } from "@orrery/core";
 import {
   HookCompletionUnverified,
@@ -161,11 +162,7 @@ export class HookCompletionGates implements LifecycleGateRunner {
     private readonly options: HookCompletionGatesOptions,
     events: readonly HookCompletionGate[] = HOOK_COMPLETION_GATES,
   ) {
-    if (!featureEnabled("hooks"))
-      throw new OrreryError(
-        "NOT_SUPPORTED",
-        "hooks are off: they are incubating; set ORRERY_INCUBATING=hooks to try them",
-      );
+    if (!featureEnabled("hooks")) throw new OrreryError("NOT_SUPPORTED", HOOKS_OFF_MESSAGE);
     this.events = new Set(events.filter((name) => COMPLETION.has(name)));
   }
 

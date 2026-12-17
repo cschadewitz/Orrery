@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): the typed, replayable stream of
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): the typed, replayable stream of
  * lifecycle events, the gates decision points ask, and `api.lifecycle` for plugins. Nothing here
  * is constructed unless the flag is on.
  */

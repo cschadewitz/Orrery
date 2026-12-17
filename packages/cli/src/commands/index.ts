@@ -1229,7 +1229,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   });
   // The two configuration documents, `--read-only` or not: `config.get` is a read, and
   // `config.set` is kept out by being in the control half of the table (#174, #266).
-  // Hooks (#1934, incubating flag `hooks`): untrusted-hook attention. Applying never trusts.
+  // Hooks (#1934, experimental flag `hooks`): untrusted-hook attention. Applying never trusts.
   const hookTrust = daemonHookTrust(app, storeDir);
   const config = new ConfigModel({
     generations: app.generations,
@@ -1334,7 +1334,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     people: memoryPeople(authDir?.credentials),
     ...(memoryHome ? { home: memoryHome } : {}),
   });
-  // The lifecycle bus (#1932, incubating flag `hooks`) reads project memory's journals when memory
+  // The lifecycle bus (#1932, experimental flag `hooks`) reads project memory's journals when memory
   // says one changed; both exist only with their flags on.
   const memoryJournal = app.orchestrator.stores.memory;
   const changes = app.memory;
@@ -1474,7 +1474,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       (info) => app.logger.warn("plain-language rules are not judged in this session", info),
     );
   const identity = createDaemonIdentity(workspaceId);
-  // Hooks (#1950, incubating flag `hooks`): live dispatch and the hook gates, over the trust store
+  // Hooks (#1950, experimental flag `hooks`): live dispatch and the hook gates, over the trust store
   // and journal above, only with the flag on and only where this daemon drives runs (never
   // --read-only). Constructed after the judge's wrapper, so every session it opens is registered for
   // the writable-roots check; the dispatcher takes live events once `start` has recovered the journal.
@@ -1963,7 +1963,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             )?.profileDigest,
         })
       : undefined;
-  // Hooks (#1937, incubating flag `hooks`): the daemon's own records on the lifecycle bus, which
+  // Hooks (#1937, experimental flag `hooks`): the daemon's own records on the lifecycle bus, which
   // exists only with the flag on.
   // Live dispatch subscribes before `daemon.started` is published, and delivers nothing live until
   // the journal's recovery is done.

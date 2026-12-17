@@ -252,7 +252,7 @@ export function sessionCancelledBeforeOpen(message: string): OrreryError {
   return error;
 }
 
-/** What one session's tool hooks are built from (#1939, incubating flag `hooks`). */
+/** What one session's tool hooks are built from (#1939, experimental flag `hooks`). */
 export interface ToolHookSessionScope {
   readonly rc: RunContext;
   readonly agent: AgentSpec;
@@ -269,7 +269,7 @@ export interface ToolHookSessionScope {
 }
 
 /**
- * Hooks (#1950, incubating flag `hooks`): what this process holds of one run for a hook asked about
+ * Hooks (#1950, experimental flag `hooks`): what this process holds of one run for a hook asked about
  * it (`Orchestrator.hookRun`): the definition it is pinned to, the generation it was admitted under
  * and the run's own redaction (its protected inputs and the secret values its sessions read).
  */
@@ -334,7 +334,7 @@ export interface OrchestratorOptions {
    */
   secretUse?: (request: { runId: string; uses: SecretUse[] }) => Promise<void>;
   /**
-   * The owner's `tool.pre` and `permission.request` hooks for one session (#1939, incubating flag
+   * The owner's `tool.pre` and `permission.request` hooks for one session (#1939, experimental flag
    * `hooks`): asked at every session open, with the run, the agent and the step the session's call
    * is in now. `undefined`, or a gate with no hook (`active` false), changes nothing. Nothing in
    * `orrery serve` sets it yet: dispatching hooks is turned on separately.
@@ -742,7 +742,7 @@ export class Orchestrator {
   memoryBrief: MemoryBriefSource | undefined;
   /**
    * The lifecycle gates decision points ask (#1932, docs/hooks.md). Set by bootstrap only with the
-   * incubating flag `hooks` on; unset, no gate is asked and every step starts as before.
+   * experimental flag `hooks` on; unset, no gate is asked and every step starts as before.
    */
   lifecycleGates: LifecycleGateRunner | undefined;
   /**

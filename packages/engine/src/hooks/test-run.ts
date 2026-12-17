@@ -1,5 +1,5 @@
 /**
- * Hooks (#1944, protocol 2.133, incubating flag `hooks`; docs/hooks.md "Permissions and
+ * Hooks (#1944, protocol 2.133, experimental flag `hooks`; docs/hooks.md "Permissions and
  * protocol"): `hooks.test`, one run of one hook against an event the caller names, whose decision
  * is reported and never applied.
  *
@@ -44,6 +44,7 @@ import {
   type HookRefusedRoot,
   type LifecycleEvent,
   type RealPathOf,
+  HOOKS_OFF_MESSAGE,
 } from "@orrery/core";
 import {
   hookContainment,
@@ -148,11 +149,7 @@ export async function testHook(
   input: HookTestEvent,
   options: HookTestOptions,
 ): Promise<HookTestResult> {
-  if (!featureEnabled("hooks"))
-    throw new OrreryError(
-      "NOT_SUPPORTED",
-      "hooks are off: they are incubating; set ORRERY_INCUBATING=hooks to try them",
-    );
+  if (!featureEnabled("hooks")) throw new OrreryError("NOT_SUPPORTED", HOOKS_OFF_MESSAGE);
   const ref = hook.ref;
   if (hook.definition.enabled === false) throw refused(ref, "disabled");
   const command = hook.definition.command;

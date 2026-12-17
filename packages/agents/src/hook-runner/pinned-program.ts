@@ -1,5 +1,5 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "Trust"): the program a command hook runs is
+ * Hooks (#1935, experimental flag `hooks`; docs/hooks.md "Trust"): the program a command hook runs is
  * the trust store's private pinned copy (#1934), given to the runner with the digest it was trusted
  * with. The runner hashes the copy's bytes before every run and refuses one that differs, so a
  * copy changed after trust never runs. The digest is `sha256:` and 64 lowercase hex digits.

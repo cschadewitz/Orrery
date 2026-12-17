@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): one consumer's subscription,
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): one consumer's subscription,
  * with a bounded queue.
  *
  * The bus offers each delivery synchronously, as its record becomes durable; the subscription

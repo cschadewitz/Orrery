@@ -70,7 +70,7 @@ let pinned: string;
 const dirs: string[] = [];
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hook-dispatch-")));
   dirs.push(base);
   storeDir = join(base, "store");
@@ -295,7 +295,7 @@ async function storeBytes(): Promise<string> {
 
 describe("with the flag off (#1937)", () => {
   it("refuses to construct a dispatcher, so nothing is matched, journaled or run", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const run = runner();
     await expect(harness([hook("notify", { event: "run.started" })], { runner: run.run })).rejects.toThrow(
       expect.objectContaining({ code: "NOT_SUPPORTED" }),

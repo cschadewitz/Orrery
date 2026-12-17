@@ -1,5 +1,5 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "A definition's fields"): a command hook's
+ * Hooks (#1935, experimental flag `hooks`; docs/hooks.md "A definition's fields"): a command hook's
  * `env`, with each `{ secret: <id> }` reference read on the daemon's own host.
  *
  * - A hook runs on the daemon's host, so a reference must name a secret bound to that host

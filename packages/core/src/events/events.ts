@@ -529,7 +529,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
             .optional(),
           /**
            * The hooks that made this decision stricter, and what each said (#1938, protocol 2.131;
-           * incubating flag `hooks`). Ids and the decision only, never a reason a hook wrote.
+           * experimental flag `hooks`). Ids and the decision only, never a reason a hook wrote.
            */
           hooks: z.array(HookStricterEntrySchema).min(1).max(HOOK_RAN_HOOKS_PER_GATE).optional(),
         })
@@ -618,7 +618,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
   ),
 
   /**
-   * One hook ran, or was skipped, for an event in this run (#1938, protocol 2.131; incubating flag
+   * One hook ran, or was skipped, for an event in this run (#1938, protocol 2.131; experimental flag
    * `hooks`). Fixed codes and ids only (`hook-ran.ts`); withheld from a client reading events in
    * 2.130 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
    */

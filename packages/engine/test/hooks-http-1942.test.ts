@@ -64,7 +64,7 @@ const dirs: string[] = [];
 const servers: Server[] = [];
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hook-http-")));
   dirs.push(base);
   storeDir = join(base, "store");

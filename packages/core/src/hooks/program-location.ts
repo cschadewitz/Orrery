@@ -1,5 +1,5 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): where a command hook's program and
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): where a command hook's program and
  * interpreter may not be. An agent can write its workspace, its git worktrees, its sandbox's
  * `writePaths` and its session's additional directories, so a program or interpreter whose real
  * path lies inside any of them is refused: otherwise an agent could edit a hook it is subject to.

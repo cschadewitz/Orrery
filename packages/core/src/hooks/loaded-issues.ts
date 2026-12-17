@@ -1,5 +1,5 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): the checks on hooks that need more than
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): the checks on hooks that need more than
  * one file or the file system, run wherever definitions are loaded (a configuration generation is
  * prepared, `orrery validate`). The schemas have already checked each file on its own:
  *

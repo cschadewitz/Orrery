@@ -1,4 +1,4 @@
-// The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): every observe event in the
+// The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): every observe event in the
 // catalogue is mapped from a recorded record to exactly one expected `LifecycleEvent`, and every
 // event the mappers make is a valid version 1 lifecycle event.
 import { createHash } from "node:crypto";

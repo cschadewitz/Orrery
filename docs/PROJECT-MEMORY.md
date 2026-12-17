@@ -415,7 +415,7 @@ window"):
   `memory.*` in `hello.methods`. `orrery memory` then says the daemon keeps no project memory and
   sends nothing after `hello`; the app shows no memory section and never asks for a digest.
 - A daemon from before #1941 cannot read a journal that holds a `memory.held` record (a
-  `memory.admitting` hook's hold, incubating flag `hooks`; docs/hooks.md): it refuses that
+  `memory.admitting` hook's hold, experimental flag `hooks`; docs/hooks.md): it refuses that
   workspace's memory and writes nothing to it, rather than admit a note a hook held for you.
   Upgrading again restores it as it was.
 

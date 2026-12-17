@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): building one `LifecycleEvent`.
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): building one `LifecycleEvent`.
  *
  * Every mapper in this folder makes its events here, so each is spelled the one way the contract
  * (`LIFECYCLE_EVENT_SCHEMAS` in `@orrery/core`) says: `version`, `name`, `at`, the run and step ids

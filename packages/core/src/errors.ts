@@ -162,7 +162,7 @@ export type OrreryErrorCode =
    */
   | "GIT_REF_MOVED"
   /**
-   * Hooks (#1944, protocol 2.132; incubating flag `hooks`): the hook is not trusted now, so it may
+   * Hooks (#1944, protocol 2.132; experimental flag `hooks`): the hook is not trusted now, so it may
    * not run. `details` has `hookRef` and `reason` (`HookUntrustedReason`: never trusted or
    * revoked, its definition or program changed or moved, its program unreadable, its pinned copy
    * damaged). Trust it again (`hooks.trust`) after reviewing it.

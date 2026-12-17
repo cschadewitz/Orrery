@@ -1,5 +1,5 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "The `command` handler's contract"): the
+ * Hooks (#1935, experimental flag `hooks`; docs/hooks.md "The `command` handler's contract"): the
  * environment a command hook starts with. Pure: built from an explicit base, never by copying
  * the daemon's environment and removing what looks secret.
  *

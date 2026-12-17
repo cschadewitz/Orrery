@@ -368,7 +368,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "coordinator.mandates": hidden("Coordinator mandates"),
   "coordinator.mandates.maxActions": hidden("Most actions one mandate covers"),
   "coordinator.mandates.maxHours": hidden("Longest a mandate lasts, in hours"),
-  // Hooks (#1933): incubating `hooks`, not on the form yet.
+  // Hooks (#1933): experimental `hooks`, not on the form yet.
   hooks: hidden("Hooks"),
   "hooks.sources": hidden("Hook sources"),
   "hooks.limits": hidden("Hook limits"),

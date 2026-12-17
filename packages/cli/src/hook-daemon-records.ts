@@ -1,5 +1,5 @@
 /**
- * Hooks (#1937, incubating flag `hooks`; docs/hooks.md "Observe events"): the daemon's own
+ * Hooks (#1937, experimental flag `hooks`; docs/hooks.md "Observe events"): the daemon's own
  * lifecycle records, published on the lifecycle bus by `orrery serve`. The bus exists only with
  * the flag on, so with it off nothing here publishes anything.
  *

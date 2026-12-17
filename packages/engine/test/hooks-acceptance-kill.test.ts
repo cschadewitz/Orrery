@@ -56,7 +56,7 @@ const servers: Server[] = [];
 const children: ChildProcess[] = [];
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hooks-kill-")));
   dirs.push(base);
   storeDir = join(base, "store");
@@ -117,7 +117,7 @@ function daemon(o: Record<string, unknown>) {
       JSON.stringify({ storeDir, configDir, workspace, allowedUrls: ["http://127.0.0.1:*/*"], backoffMs: 10, ...o }),
     ],
     {
-      env: { ...process.env, ORRERY_INCUBATING: "hooks", HOOK_SIGNING: SIGNING },
+      env: { ...process.env, ORRERY_EXPERIMENTAL: "hooks", HOOK_SIGNING: SIGNING },
       stdio: ["ignore", "pipe", "pipe"],
     },
   );

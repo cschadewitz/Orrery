@@ -125,7 +125,7 @@ export interface PermissionContext {
    */
   judged?: JudgedLane | undefined;
   /**
-   * The owner's `tool.pre` and `permission.request` hooks (#1939, incubating flag `hooks`), asked
+   * The owner's `tool.pre` and `permission.request` hooks (#1939, experimental flag `hooks`), asked
    * after the policy and the judge, only when they did not deny, and only ever to make the decision
    * stricter. Absent (the flag off, or no hooks), nothing changes.
    */
