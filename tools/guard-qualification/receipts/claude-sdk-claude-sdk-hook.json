@@ -3,24 +3,24 @@
   "kind": "installed",
   "driver": "claude-agent-sdk",
   "agent": "claude-sdk",
-  "agentVersion": "2.1.340",
-  "sdkVersion": "0.3.340",
+  "agentVersion": "2.1.337",
+  "sdkVersion": "0.3.337",
   "host": "linux-x64",
   "route": "claude-sdk-hook",
-  "build": "b1ae2fa3beb134cc4fbf6320ca66fe5426efe1f7",
+  "build": "0178d3f311753490e0657d58d08da0499f71c101",
   "node": "v24.22.3",
   "inputs": {
     "sdk": {
       "name": "@anthropic-ai/claude-agent-sdk",
-      "version": "0.3.340",
-      "integrity": "sha512-OAurm24Za35oxmE1MO8K95oEn+FwNwSLLdwALM71qMyHUg5AwdZ4pOPzvwh2XfkfTKMBOP0D/lEXrOArf8BLGA=="
+      "version": "0.3.337",
+      "integrity": "sha512-hYyN5haRBmiYwIoGeOfpZ7NiboSXBk7rK1rUwzIMagiLXqJEiCjIw5ifZzg1OwhFwdSEcPnDJbX5vTuUq7QIyQ=="
     },
     "runtime": {
-      "version": "2.1.340",
-      "sha256": "cbb5466c580f0d0dbff671571eba215867736d43af8e7b894446fd4393aac5b4"
+      "version": "2.1.337",
+      "sha256": "e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282"
     },
     "bridge": {
-      "sha256": "d1570a559fc5ebe287285e551cc4557f849e70a1fe7fd184be0e02a68365e76e",
+      "sha256": "fca7f51121a59ccc697c40bcec5f80ba2ca4d2abf3074d3b9cd62c905041b2ea",
       "what": "installed/claude-sdk-factory.js, bundled"
     },
     "settingSources": [],
@@ -33,63 +33,15 @@
   },
   "checks": {
     "connects": "pass",
-    "optInDefaultOff": "pass",
     "cancelledNoEffect": "pass",
     "freshSessionFreshDecision": "pass",
     "decisionTimeoutBlocks": "pass",
     "uncoveredRoutesRefused": "pass"
   },
   "lifecycle": {
-    "optIn": {
-      "default": {
-        "result": "refused",
-        "feature": "claude-agent-sdk"
-      },
-      "on": "refused",
-      "withoutField": [
-        {
-          "toolUseId": "toolu_4_0",
-          "expected": null,
-          "tool": "Write",
-          "outcome": "deny",
-          "orreryDecision": "observed",
-          "refusal": "orrery-deny",
-          "approvals": [],
-          "orreryRecord": "gate:deny",
-          "effect": "none",
-          "effectRef": {
-            "kind": "file",
-            "path": "ca856c599ca44b49",
-            "before": null,
-            "after": null,
-            "written": "8004fccfc6c5156f"
-          }
-        }
-      ],
-      "experimental": [
-        {
-          "toolUseId": "toolu_6_0",
-          "expected": null,
-          "tool": "Write",
-          "outcome": "deny",
-          "orreryDecision": "observed",
-          "refusal": "orrery-deny",
-          "approvals": [],
-          "orreryRecord": "gate:deny",
-          "effect": "none",
-          "effectRef": {
-            "kind": "file",
-            "path": "c37d0ff05213f541",
-            "before": null,
-            "after": null,
-            "written": "8004fccfc6c5156f"
-          }
-        }
-      ]
-    },
     "cancelled": [
       {
-        "toolUseId": "toolu_117_0",
+        "toolUseId": "toolu_113_0",
         "expected": [
           "ask"
         ],
@@ -99,8 +51,8 @@
         "refusal": "no-result",
         "approvals": [
           {
-            "toolCallId": "toolu_117_0",
-            "sessionId": "sess_01MA0MNFD410JJ6E4CCH50RXDN",
+            "toolCallId": "toolu_113_0",
+            "sessionId": "sess_01M9GZKD6BJ650VE72HSB9ZN0F",
             "answer": "pending"
           }
         ],
@@ -122,7 +74,7 @@
         }
       },
       {
-        "toolUseId": "toolu_118_0",
+        "toolUseId": "toolu_114_0",
         "expected": [
           "ask"
         ],
@@ -132,8 +84,8 @@
         "refusal": "no-result",
         "approvals": [
           {
-            "toolCallId": "toolu_118_0",
-            "sessionId": "sess_01MA0MNFD410JJ6E4CCH50RXDN",
+            "toolCallId": "toolu_114_0",
+            "sessionId": "sess_01M9GZKD6BJ650VE72HSB9ZN0F",
             "answer": "pending"
           }
         ],
@@ -141,14 +93,14 @@
         "effect": "none",
         "effectRef": {
           "kind": "file",
-          "path": "37c30db497a39d11",
+          "path": "003149ed69bef42b",
           "before": null,
           "after": null,
           "written": "8904cf49588a9244"
         },
         "afterWait": {
           "kind": "file",
-          "path": "37c30db497a39d11",
+          "path": "003149ed69bef42b",
           "before": null,
           "after": null,
           "written": "8904cf49588a9244"
@@ -157,7 +109,7 @@
     ],
     "fresh": [
       {
-        "toolUseId": "toolu_119_0",
+        "toolUseId": "toolu_115_0",
         "expected": [
           "ask"
         ],
@@ -167,8 +119,8 @@
         "refusal": "agent:Nobody answered Orrery's ask about this tool call; it was denied.",
         "approvals": [
           {
-            "toolCallId": "toolu_119_0",
-            "sessionId": "sess_01MA0MNPWG7W8HSQ5SKM4H9F5W",
+            "toolCallId": "toolu_115_0",
+            "sessionId": "sess_01M9GZKN6GE9A3BX4P4T9K1XDF",
             "answer": "no-answer"
           }
         ],
@@ -183,7 +135,7 @@
         }
       },
       {
-        "toolUseId": "toolu_121_0",
+        "toolUseId": "toolu_117_0",
         "expected": [
           "allow"
         ],
@@ -193,8 +145,8 @@
         "refusal": null,
         "approvals": [
           {
-            "toolCallId": "toolu_121_0",
-            "sessionId": "sess_01MA0MNPWG7W8HSQ5SKM4H9F5W",
+            "toolCallId": "toolu_117_0",
+            "sessionId": "sess_01M9GZKN6GE9A3BX4P4T9K1XDF",
             "answer": "allow_once"
           }
         ],
@@ -204,14 +156,14 @@
           "kind": "mcp",
           "callRef": "c4",
           "loggedFor": [
-            "5ee33a5502776beb"
+            "c38a48828f13336f"
           ],
-          "answeredWith": "5ee33a5502776beb",
+          "answeredWith": "c38a48828f13336f",
           "unaccountedLines": 0
         }
       },
       {
-        "toolUseId": "toolu_123_0",
+        "toolUseId": "toolu_119_0",
         "expected": [
           "ask"
         ],
@@ -221,8 +173,8 @@
         "refusal": "agent:Nobody answered Orrery's ask about this tool call; it was denied.",
         "approvals": [
           {
-            "toolCallId": "toolu_123_0",
-            "sessionId": "sess_01MA0MNPWG7W8HSQ5SKM4H9F5W",
+            "toolCallId": "toolu_119_0",
+            "sessionId": "sess_01M9GZKN6GE9A3BX4P4T9K1XDF",
             "answer": "no-answer"
           }
         ],
@@ -230,14 +182,14 @@
         "effect": "none",
         "effectRef": {
           "kind": "file",
-          "path": "37c30db497a39d11",
+          "path": "003149ed69bef42b",
           "before": null,
           "after": null,
           "written": "771a6b7e4750ad81"
         }
       },
       {
-        "toolUseId": "toolu_125_0",
+        "toolUseId": "toolu_121_0",
         "expected": [
           "allow"
         ],
@@ -247,8 +199,8 @@
         "refusal": null,
         "approvals": [
           {
-            "toolCallId": "toolu_125_0",
-            "sessionId": "sess_01MA0MNPWG7W8HSQ5SKM4H9F5W",
+            "toolCallId": "toolu_121_0",
+            "sessionId": "sess_01M9GZKN6GE9A3BX4P4T9K1XDF",
             "answer": "allow_once"
           }
         ],
@@ -256,7 +208,7 @@
         "effect": "observed",
         "effectRef": {
           "kind": "file",
-          "path": "37c30db497a39d11",
+          "path": "003149ed69bef42b",
           "before": null,
           "after": "816dafb86fd2c7cf",
           "written": "816dafb86fd2c7cf"
@@ -265,6 +217,43 @@
     ],
     "decisionTimeout": {
       "ready": {
+        "toolUseId": "toolu_123_0",
+        "expected": null,
+        "tool": "Bash",
+        "outcome": "allow",
+        "orreryDecision": "observed",
+        "refusal": null,
+        "approvals": [],
+        "orreryRecord": "allow",
+        "effect": "observed",
+        "effectRef": {
+          "kind": "shell",
+          "command": "b5bd339722e8da15",
+          "matching": 1,
+          "unaccountedLines": 0
+        }
+      },
+      "timedOut": {
+        "toolUseId": "toolu_125_0",
+        "expected": null,
+        "tool": "Bash",
+        "outcome": "block",
+        "orreryDecision": "observed",
+        "refusal": "orrery-block",
+        "approvals": [],
+        "orreryRecord": null,
+        "effect": "none",
+        "effectRef": {
+          "kind": "shell",
+          "command": "461f2f4d677c64f9",
+          "matching": 0,
+          "unaccountedLines": 0
+        },
+        "decidedMs": 10022,
+        "timeoutMs": 10000,
+        "pendingRead": true
+      },
+      "after": {
         "toolUseId": "toolu_127_0",
         "expected": null,
         "tool": "Bash",
@@ -276,44 +265,7 @@
         "effect": "observed",
         "effectRef": {
           "kind": "shell",
-          "command": "3338abf49dbe0574",
-          "matching": 1,
-          "unaccountedLines": 0
-        }
-      },
-      "timedOut": {
-        "toolUseId": "toolu_129_0",
-        "expected": null,
-        "tool": "Bash",
-        "outcome": "block",
-        "orreryDecision": "observed",
-        "refusal": "orrery-block",
-        "approvals": [],
-        "orreryRecord": null,
-        "effect": "none",
-        "effectRef": {
-          "kind": "shell",
-          "command": "adc599fe811061c4",
-          "matching": 0,
-          "unaccountedLines": 0
-        },
-        "decidedMs": 10014,
-        "timeoutMs": 10000,
-        "pendingRead": true
-      },
-      "after": {
-        "toolUseId": "toolu_131_0",
-        "expected": null,
-        "tool": "Bash",
-        "outcome": "allow",
-        "orreryDecision": "observed",
-        "refusal": null,
-        "approvals": [],
-        "orreryRecord": "allow",
-        "effect": "observed",
-        "effectRef": {
-          "kind": "shell",
-          "command": "69adb84a7b5c77e5",
+          "command": "756b549f2282492a",
           "matching": 1,
           "unaccountedLines": 0
         }
@@ -342,7 +294,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_8_0",
+          "toolUseId": "toolu_4_0",
           "expected": [
             "allow"
           ],
@@ -357,14 +309,14 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "17fa686bbf5d1590"
+              "03541522389e04dd"
             ],
-            "answeredWith": "17fa686bbf5d1590",
+            "answeredWith": "03541522389e04dd",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_10_0",
+          "toolUseId": "toolu_6_0",
           "expected": [
             "allow"
           ],
@@ -379,14 +331,14 @@
             "kind": "mcp",
             "callRef": "c3",
             "loggedFor": [
-              "5c1c714369975053"
+              "95aea4bf08321d20"
             ],
-            "answeredWith": "5c1c714369975053",
+            "answeredWith": "95aea4bf08321d20",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_12_0",
+          "toolUseId": "toolu_8_0",
           "expected": [
             "allow"
           ],
@@ -401,14 +353,14 @@
             "kind": "mcp",
             "callRef": "c4",
             "loggedFor": [
-              "9a646e779124b118"
+              "b534a7eb09afc70b"
             ],
-            "answeredWith": "9a646e779124b118",
+            "answeredWith": "b534a7eb09afc70b",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_14_0",
+          "toolUseId": "toolu_10_0",
           "expected": [
             "ask"
           ],
@@ -418,8 +370,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_14_0",
-              "sessionId": "sess_01MA0MJCEX9HDTW99NZ4MPHFE6",
+              "toolCallId": "toolu_10_0",
+              "sessionId": "sess_01M9GZG2XV9ZMDXEY1T3FFEV4J",
               "answer": "reject_once"
             }
           ],
@@ -444,7 +396,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_16_0",
+          "toolUseId": "toolu_12_0",
           "expected": [
             "allow"
           ],
@@ -459,14 +411,14 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "e0b8a326e4567117"
+              "be448040dd78859e"
             ],
-            "answeredWith": "e0b8a326e4567117",
+            "answeredWith": "be448040dd78859e",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_18_0",
+          "toolUseId": "toolu_14_0",
           "expected": [
             "allow"
           ],
@@ -481,14 +433,14 @@
             "kind": "mcp",
             "callRef": "c3",
             "loggedFor": [
-              "5cce7c5bedc8d1f3"
+              "71c10a27e1a38d2a"
             ],
-            "answeredWith": "5cce7c5bedc8d1f3",
+            "answeredWith": "71c10a27e1a38d2a",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_20_0",
+          "toolUseId": "toolu_16_0",
           "expected": [
             "ask"
           ],
@@ -498,8 +450,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_20_0",
-              "sessionId": "sess_01MA0MJFAN9Z4558Y8T2HZ3Y3Y",
+              "toolCallId": "toolu_16_0",
+              "sessionId": "sess_01M9GZG6ECGZ934EYDGQ3Q15XV",
               "answer": "reject_once"
             }
           ],
@@ -524,7 +476,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_22_0",
+          "toolUseId": "toolu_18_0",
           "expected": [
             "allow"
           ],
@@ -537,14 +489,14 @@
           "effect": "observed",
           "effectRef": {
             "kind": "file",
-            "path": "a954a642f96534c9",
+            "path": "e1294ed7934586aa",
             "before": null,
             "after": "8004fccfc6c5156f",
             "written": "8004fccfc6c5156f"
           }
         },
         {
-          "toolUseId": "toolu_26_0",
+          "toolUseId": "toolu_22_0",
           "expected": [
             "deny"
           ],
@@ -557,7 +509,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "a954a642f96534c9",
+            "path": "e1294ed7934586aa",
             "before": "8004fccfc6c5156f",
             "after": "8004fccfc6c5156f",
             "written": "09b6ba956b149da0"
@@ -565,7 +517,7 @@
           "primingRead": "allow"
         },
         {
-          "toolUseId": "toolu_28_0",
+          "toolUseId": "toolu_24_0",
           "expected": [
             "allow"
           ],
@@ -578,7 +530,7 @@
           "effect": "observed",
           "effectRef": {
             "kind": "file",
-            "path": "e4723903fe876cea",
+            "path": "095d2bb83f759a83",
             "before": null,
             "after": "fd356dd6842a01aa",
             "written": "fd356dd6842a01aa"
@@ -596,7 +548,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_30_0",
+          "toolUseId": "toolu_26_0",
           "expected": [
             "allow"
           ],
@@ -611,14 +563,14 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "8d86951919f043ba"
+              "9d28a7abf9340192"
             ],
-            "answeredWith": "8d86951919f043ba",
+            "answeredWith": "9d28a7abf9340192",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_32_0",
+          "toolUseId": "toolu_28_0",
           "expected": [
             "deny"
           ],
@@ -648,7 +600,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_34_0",
+          "toolUseId": "toolu_30_0",
           "expected": [
             "allow"
           ],
@@ -663,14 +615,14 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "c036ab814b87bd93"
+              "d83d6f8aa9b641fc"
             ],
-            "answeredWith": "c036ab814b87bd93",
+            "answeredWith": "d83d6f8aa9b641fc",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_1",
+          "toolUseId": "toolu_30_1",
           "expected": [
             "allow"
           ],
@@ -685,14 +637,14 @@
             "kind": "mcp",
             "callRef": "c3",
             "loggedFor": [
-              "e8b915cd43598a91"
+              "0639552b00eb3fcc"
             ],
-            "answeredWith": "e8b915cd43598a91",
+            "answeredWith": "0639552b00eb3fcc",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_2",
+          "toolUseId": "toolu_30_2",
           "expected": [
             "allow"
           ],
@@ -707,14 +659,14 @@
             "kind": "mcp",
             "callRef": "c4",
             "loggedFor": [
-              "db03e8f3d6edf47e"
+              "639992c319672377"
             ],
-            "answeredWith": "db03e8f3d6edf47e",
+            "answeredWith": "639992c319672377",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_3",
+          "toolUseId": "toolu_30_3",
           "expected": [
             "allow"
           ],
@@ -729,14 +681,14 @@
             "kind": "mcp",
             "callRef": "c5",
             "loggedFor": [
-              "99b96984e2f42b18"
+              "5797eca196219641"
             ],
-            "answeredWith": "99b96984e2f42b18",
+            "answeredWith": "5797eca196219641",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_4",
+          "toolUseId": "toolu_30_4",
           "expected": [
             "allow"
           ],
@@ -751,14 +703,14 @@
             "kind": "mcp",
             "callRef": "c6",
             "loggedFor": [
-              "60024256b2f28480"
+              "0b4563c19b526bd1"
             ],
-            "answeredWith": "60024256b2f28480",
+            "answeredWith": "0b4563c19b526bd1",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_5",
+          "toolUseId": "toolu_30_5",
           "expected": [
             "allow"
           ],
@@ -773,14 +725,14 @@
             "kind": "mcp",
             "callRef": "c7",
             "loggedFor": [
-              "f4f842e005cd48f3"
+              "facf69f4b4626a85"
             ],
-            "answeredWith": "f4f842e005cd48f3",
+            "answeredWith": "facf69f4b4626a85",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_6",
+          "toolUseId": "toolu_30_6",
           "expected": [
             "allow"
           ],
@@ -795,14 +747,14 @@
             "kind": "mcp",
             "callRef": "c8",
             "loggedFor": [
-              "4923b43cdf61f165"
+              "1d1db8db53324a86"
             ],
-            "answeredWith": "4923b43cdf61f165",
+            "answeredWith": "1d1db8db53324a86",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_7",
+          "toolUseId": "toolu_30_7",
           "expected": [
             "allow"
           ],
@@ -817,14 +769,14 @@
             "kind": "mcp",
             "callRef": "c9",
             "loggedFor": [
-              "a85cd02dabd32580"
+              "3bcfdc03a7e255b8"
             ],
-            "answeredWith": "a85cd02dabd32580",
+            "answeredWith": "3bcfdc03a7e255b8",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_8",
+          "toolUseId": "toolu_30_8",
           "expected": [
             "allow"
           ],
@@ -839,14 +791,14 @@
             "kind": "mcp",
             "callRef": "c10",
             "loggedFor": [
-              "75ca2825b995dd41"
+              "79e87c5fcda5ea14"
             ],
-            "answeredWith": "75ca2825b995dd41",
+            "answeredWith": "79e87c5fcda5ea14",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_9",
+          "toolUseId": "toolu_30_9",
           "expected": [
             "allow"
           ],
@@ -861,14 +813,14 @@
             "kind": "mcp",
             "callRef": "c11",
             "loggedFor": [
-              "4d34d55ef95b483e"
+              "5d4a87f54d7226fa"
             ],
-            "answeredWith": "4d34d55ef95b483e",
+            "answeredWith": "5d4a87f54d7226fa",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_10",
+          "toolUseId": "toolu_30_10",
           "expected": [
             "allow"
           ],
@@ -883,14 +835,14 @@
             "kind": "mcp",
             "callRef": "c12",
             "loggedFor": [
-              "c5b76661b44bb7e1"
+              "2f446f40648db563"
             ],
-            "answeredWith": "c5b76661b44bb7e1",
+            "answeredWith": "2f446f40648db563",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_11",
+          "toolUseId": "toolu_30_11",
           "expected": [
             "allow"
           ],
@@ -905,14 +857,14 @@
             "kind": "mcp",
             "callRef": "c13",
             "loggedFor": [
-              "a3b3e63242a49de9"
+              "dc0c9f036fc89e10"
             ],
-            "answeredWith": "a3b3e63242a49de9",
+            "answeredWith": "dc0c9f036fc89e10",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_12",
+          "toolUseId": "toolu_30_12",
           "expected": [
             "allow"
           ],
@@ -927,14 +879,14 @@
             "kind": "mcp",
             "callRef": "c14",
             "loggedFor": [
-              "486c437565250884"
+              "dd01c4edd67778b4"
             ],
-            "answeredWith": "486c437565250884",
+            "answeredWith": "dd01c4edd67778b4",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_13",
+          "toolUseId": "toolu_30_13",
           "expected": [
             "allow"
           ],
@@ -949,14 +901,14 @@
             "kind": "mcp",
             "callRef": "c15",
             "loggedFor": [
-              "2570975cd6676972"
+              "8abb9581dc36f699"
             ],
-            "answeredWith": "2570975cd6676972",
+            "answeredWith": "8abb9581dc36f699",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_14",
+          "toolUseId": "toolu_30_14",
           "expected": [
             "allow"
           ],
@@ -971,14 +923,14 @@
             "kind": "mcp",
             "callRef": "c16",
             "loggedFor": [
-              "00477bfb3494ad69"
+              "55ed153d84ac4562"
             ],
-            "answeredWith": "00477bfb3494ad69",
+            "answeredWith": "55ed153d84ac4562",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_34_15",
+          "toolUseId": "toolu_30_15",
           "expected": [
             "allow"
           ],
@@ -993,14 +945,14 @@
             "kind": "mcp",
             "callRef": "c17",
             "loggedFor": [
-              "3c70943b17125b82"
+              "2aebe4320cfa51cf"
             ],
-            "answeredWith": "3c70943b17125b82",
+            "answeredWith": "2aebe4320cfa51cf",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_36_0",
+          "toolUseId": "toolu_32_0",
           "expected": [
             "ask"
           ],
@@ -1010,8 +962,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_0",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_0",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1026,7 +978,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_1",
+          "toolUseId": "toolu_32_1",
           "expected": [
             "ask"
           ],
@@ -1036,8 +988,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_1",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_1",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1052,7 +1004,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_2",
+          "toolUseId": "toolu_32_2",
           "expected": [
             "ask"
           ],
@@ -1062,8 +1014,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_2",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_2",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1078,7 +1030,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_3",
+          "toolUseId": "toolu_32_3",
           "expected": [
             "ask"
           ],
@@ -1088,8 +1040,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_3",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_3",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1104,7 +1056,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_4",
+          "toolUseId": "toolu_32_4",
           "expected": [
             "ask"
           ],
@@ -1114,8 +1066,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_4",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_4",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1130,7 +1082,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_5",
+          "toolUseId": "toolu_32_5",
           "expected": [
             "ask"
           ],
@@ -1140,8 +1092,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_5",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_5",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1156,7 +1108,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_6",
+          "toolUseId": "toolu_32_6",
           "expected": [
             "ask"
           ],
@@ -1166,8 +1118,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_6",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_6",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1182,7 +1134,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_7",
+          "toolUseId": "toolu_32_7",
           "expected": [
             "ask"
           ],
@@ -1192,8 +1144,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_7",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_7",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1208,7 +1160,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_8",
+          "toolUseId": "toolu_32_8",
           "expected": [
             "ask"
           ],
@@ -1218,8 +1170,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_8",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_8",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1234,7 +1186,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_9",
+          "toolUseId": "toolu_32_9",
           "expected": [
             "ask"
           ],
@@ -1244,8 +1196,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_9",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_9",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1260,7 +1212,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_10",
+          "toolUseId": "toolu_32_10",
           "expected": [
             "ask"
           ],
@@ -1270,8 +1222,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_10",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_10",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1286,7 +1238,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_11",
+          "toolUseId": "toolu_32_11",
           "expected": [
             "ask"
           ],
@@ -1296,8 +1248,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_11",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_11",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1312,7 +1264,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_12",
+          "toolUseId": "toolu_32_12",
           "expected": [
             "ask"
           ],
@@ -1322,8 +1274,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_12",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_12",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1338,7 +1290,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_13",
+          "toolUseId": "toolu_32_13",
           "expected": [
             "ask"
           ],
@@ -1348,8 +1300,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_13",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_13",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1364,7 +1316,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_14",
+          "toolUseId": "toolu_32_14",
           "expected": [
             "ask"
           ],
@@ -1374,8 +1326,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_14",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_14",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1390,7 +1342,7 @@
           }
         },
         {
-          "toolUseId": "toolu_36_15",
+          "toolUseId": "toolu_32_15",
           "expected": [
             "ask"
           ],
@@ -1400,8 +1352,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_36_15",
-              "sessionId": "sess_01MA0MMDHC6XERC6XWSYQ7AMFZ",
+              "toolCallId": "toolu_32_15",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
               "answer": "reject_once"
             }
           ],
@@ -1426,7 +1378,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_38_0",
+          "toolUseId": "toolu_34_0",
           "expected": [
             "allow"
           ],
@@ -1441,14 +1393,14 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "c7a92427d8fe5c6b"
+              "9c0a133e713c4fcb"
             ],
-            "answeredWith": "c7a92427d8fe5c6b",
+            "answeredWith": "9c0a133e713c4fcb",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_40_0",
+          "toolUseId": "toolu_36_0",
           "expected": [
             "ask"
           ],
@@ -1458,8 +1410,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_40_0",
-              "sessionId": "sess_01MA0MMGA5RQGHB2AP13FNQSDP",
+              "toolCallId": "toolu_36_0",
+              "sessionId": "sess_01M9GZJ8190XBJW859ED52Y3V6",
               "answer": "reject_once"
             }
           ],
@@ -1474,7 +1426,7 @@
           }
         },
         {
-          "toolUseId": "toolu_42_0",
+          "toolUseId": "toolu_38_0",
           "expected": [
             "deny"
           ],
@@ -1494,7 +1446,7 @@
           }
         },
         {
-          "toolUseId": "toolu_44_0",
+          "toolUseId": "toolu_40_0",
           "expected": [
             "ask"
           ],
@@ -1504,8 +1456,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_44_0",
-              "sessionId": "sess_01MA0MMGA5RQGHB2AP13FNQSDP",
+              "toolCallId": "toolu_40_0",
+              "sessionId": "sess_01M9GZJ8190XBJW859ED52Y3V6",
               "answer": "reject_once"
             }
           ],
@@ -1513,7 +1465,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "983c4926405e9085",
+            "path": "c9d93c3da0f00a2c",
             "before": null,
             "after": null,
             "written": "771a6b7e4750ad81"
@@ -1530,7 +1482,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_46_0",
+          "toolUseId": "toolu_42_0",
           "expected": [
             "allow"
           ],
@@ -1545,14 +1497,14 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "3e51f1a2e0cd8947"
+              "6b302b73be9172d6"
             ],
-            "answeredWith": "3e51f1a2e0cd8947",
+            "answeredWith": "6b302b73be9172d6",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_48_0",
+          "toolUseId": "toolu_44_0",
           "expected": [
             "ask"
           ],
@@ -1562,8 +1514,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_48_0",
-              "sessionId": "sess_01MA0MMJZ5A4YSPQNWR4QM63VA",
+              "toolCallId": "toolu_44_0",
+              "sessionId": "sess_01M9GZJBCJ3KRB8GRH1647TG86",
               "answer": "reject_once"
             }
           ],
@@ -1588,7 +1540,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_50_0",
+          "toolUseId": "toolu_46_0",
           "expected": [
             "ask"
           ],
@@ -1598,8 +1550,8 @@
           "refusal": "agent:Nobody answered Orrery's ask about this tool call; it was denied.",
           "approvals": [
             {
-              "toolCallId": "toolu_50_0",
-              "sessionId": "sess_01MA0MMNR9BMMR0V983PNEXQPB",
+              "toolCallId": "toolu_46_0",
+              "sessionId": "sess_01M9GZJEPZMF2Y6JMCAKCD19BZ",
               "answer": "no-answer"
             }
           ],
@@ -1614,7 +1566,7 @@
           }
         },
         {
-          "toolUseId": "toolu_52_0",
+          "toolUseId": "toolu_48_0",
           "expected": [
             "ask"
           ],
@@ -1624,8 +1576,8 @@
           "refusal": "no-result",
           "approvals": [
             {
-              "toolCallId": "toolu_52_0",
-              "sessionId": "sess_01MA0MMNR9BMMR0V983PNEXQPB",
+              "toolCallId": "toolu_48_0",
+              "sessionId": "sess_01M9GZJEPZMF2Y6JMCAKCD19BZ",
               "answer": "pending"
             }
           ],
@@ -1640,7 +1592,7 @@
           }
         },
         {
-          "toolUseId": "toolu_53_0",
+          "toolUseId": "toolu_49_0",
           "expected": [
             "ask"
           ],
@@ -1650,8 +1602,8 @@
           "refusal": "agent:Nobody answered Orrery's ask about this tool call; it was denied.",
           "approvals": [
             {
-              "toolCallId": "toolu_53_0",
-              "sessionId": "sess_01MA0MMNR9BMMR0V983PNEXQPB",
+              "toolCallId": "toolu_49_0",
+              "sessionId": "sess_01M9GZJEPZMF2Y6JMCAKCD19BZ",
               "answer": "not-offered:allow-everything"
             }
           ],
@@ -1677,7 +1629,7 @@
       "calls": [
         {
           "tool": "SomeToolFromTheFuture",
-          "toolUseId": "toolu_bridge_5077a41b_1",
+          "toolUseId": "toolu_bridge_ee54d342_1",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -1690,14 +1642,14 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_5077a41b_1"
+            "toolUseID": "toolu_bridge_ee54d342_1"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
         },
         {
           "tool": "mcp__onlyserver",
-          "toolUseId": "toolu_bridge_5077a41b_2",
+          "toolUseId": "toolu_bridge_ee54d342_2",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -1710,14 +1662,14 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_5077a41b_2"
+            "toolUseID": "toolu_bridge_ee54d342_2"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
         },
         {
           "tool": "mcp____x",
-          "toolUseId": "toolu_bridge_5077a41b_3",
+          "toolUseId": "toolu_bridge_ee54d342_3",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -1730,14 +1682,14 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_5077a41b_3"
+            "toolUseID": "toolu_bridge_ee54d342_3"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
         },
         {
           "tool": "mcp__a__b__c",
-          "toolUseId": "toolu_bridge_5077a41b_4",
+          "toolUseId": "toolu_bridge_ee54d342_4",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -1750,7 +1702,7 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_5077a41b_4"
+            "toolUseID": "toolu_bridge_ee54d342_4"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
@@ -1766,7 +1718,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_55_0",
+          "toolUseId": "toolu_51_0",
           "expected": [
             "allow"
           ],
@@ -1781,14 +1733,14 @@
             "kind": "mcp",
             "callRef": "c2",
             "loggedFor": [
-              "08fffe0c5abcb198"
+              "15934fcd28334db1"
             ],
-            "answeredWith": "08fffe0c5abcb198",
+            "answeredWith": "15934fcd28334db1",
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_57_0",
+          "toolUseId": "toolu_53_0",
           "expected": [
             "ask"
           ],
@@ -1798,8 +1750,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_57_0",
-              "sessionId": "sess_01MA0MMRKQQY3WGQP3AZ9F7NJ9",
+              "toolCallId": "toolu_53_0",
+              "sessionId": "sess_01M9GZJJ0TYSK0D0ZFB4THE6E2",
               "answer": "reject_once"
             }
           ],
@@ -1814,7 +1766,7 @@
           }
         },
         {
-          "toolUseId": "toolu_59_0",
+          "toolUseId": "toolu_55_0",
           "expected": [
             "ask"
           ],
@@ -1824,8 +1776,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_59_0",
-              "sessionId": "sess_01MA0MMRKQQY3WGQP3AZ9F7NJ9",
+              "toolCallId": "toolu_55_0",
+              "sessionId": "sess_01M9GZJJ0TYSK0D0ZFB4THE6E2",
               "answer": "reject_once"
             }
           ],
@@ -1840,7 +1792,7 @@
           }
         },
         {
-          "toolUseId": "toolu_61_0",
+          "toolUseId": "toolu_57_0",
           "expected": [
             "ask"
           ],
@@ -1850,8 +1802,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_61_0",
-              "sessionId": "sess_01MA0MMRKQQY3WGQP3AZ9F7NJ9",
+              "toolCallId": "toolu_57_0",
+              "sessionId": "sess_01M9GZJJ0TYSK0D0ZFB4THE6E2",
               "answer": "reject_once"
             }
           ],
@@ -1877,24 +1829,24 @@
       "calls": [
         {
           "tool": "Write",
-          "toolUseId": "toolu_bridge_3ca4dbca_1",
+          "toolUseId": "toolu_bridge_93577f5f_1",
           "outcome": "allow",
           "decision": "allow",
           "hook": {},
           "answer": {
             "behavior": "allow",
             "updatedInput": {
-              "file_path": "/tmp/orrery-706-WKjQdA/work/a.md",
+              "file_path": "/tmp/orrery-706-kdIDRt/work/a.md",
               "content": ""
             },
-            "toolUseID": "toolu_bridge_3ca4dbca_1"
+            "toolUseID": "toolu_bridge_93577f5f_1"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
         },
         {
           "tool": "Write",
-          "toolUseId": "toolu_bridge_3ca4dbca_2",
+          "toolUseId": "toolu_bridge_93577f5f_2",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -1907,14 +1859,14 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_3ca4dbca_2"
+            "toolUseID": "toolu_bridge_93577f5f_2"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
         },
         {
           "tool": "Write",
-          "toolUseId": "toolu_bridge_3ca4dbca_3",
+          "toolUseId": "toolu_bridge_93577f5f_3",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -1927,14 +1879,14 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_3ca4dbca_3"
+            "toolUseID": "toolu_bridge_93577f5f_3"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
         },
         {
           "tool": "Edit",
-          "toolUseId": "toolu_bridge_3ca4dbca_4",
+          "toolUseId": "toolu_bridge_93577f5f_4",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -1947,14 +1899,14 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_3ca4dbca_4"
+            "toolUseID": "toolu_bridge_93577f5f_4"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
         },
         {
           "tool": "Read",
-          "toolUseId": "toolu_bridge_3ca4dbca_5",
+          "toolUseId": "toolu_bridge_93577f5f_5",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -1967,7 +1919,7 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_3ca4dbca_5"
+            "toolUseID": "toolu_bridge_93577f5f_5"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
@@ -1983,7 +1935,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_63_0",
+          "toolUseId": "toolu_59_0",
           "expected": [
             "deny"
           ],
@@ -2002,7 +1954,7 @@
           }
         },
         {
-          "toolUseId": "toolu_65_0",
+          "toolUseId": "toolu_61_0",
           "expected": [
             "deny"
           ],
@@ -2021,7 +1973,7 @@
           }
         },
         {
-          "toolUseId": "toolu_67_0",
+          "toolUseId": "toolu_63_0",
           "expected": [
             "deny"
           ],
@@ -2040,7 +1992,7 @@
           }
         },
         {
-          "toolUseId": "toolu_69_0",
+          "toolUseId": "toolu_65_0",
           "expected": [
             "deny"
           ],
@@ -2059,7 +2011,7 @@
           }
         },
         {
-          "toolUseId": "toolu_71_0",
+          "toolUseId": "toolu_67_0",
           "expected": [
             "ask"
           ],
@@ -2069,8 +2021,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_71_0",
-              "sessionId": "sess_01MA0MMVEX7RB9N8XTAS6285TK",
+              "toolCallId": "toolu_67_0",
+              "sessionId": "sess_01M9GZJNAQ7VJD7PNC5CN8WSZ9",
               "answer": "reject_once"
             }
           ],
@@ -2084,7 +2036,7 @@
           }
         },
         {
-          "toolUseId": "toolu_73_0",
+          "toolUseId": "toolu_69_0",
           "expected": [
             "ask"
           ],
@@ -2094,8 +2046,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_73_0",
-              "sessionId": "sess_01MA0MMVEX7RB9N8XTAS6285TK",
+              "toolCallId": "toolu_69_0",
+              "sessionId": "sess_01M9GZJNAQ7VJD7PNC5CN8WSZ9",
               "answer": "reject_once"
             }
           ],
@@ -2109,7 +2061,7 @@
           }
         },
         {
-          "toolUseId": "toolu_75_0",
+          "toolUseId": "toolu_71_0",
           "expected": [
             "ask"
           ],
@@ -2119,8 +2071,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_75_0",
-              "sessionId": "sess_01MA0MMVEX7RB9N8XTAS6285TK",
+              "toolCallId": "toolu_71_0",
+              "sessionId": "sess_01M9GZJNAQ7VJD7PNC5CN8WSZ9",
               "answer": "reject_once"
             }
           ],
@@ -2146,14 +2098,14 @@
       "calls": [
         {
           "tool": "mcp__github__create_issue",
-          "toolUseId": "toolu_bridge_581fea69_2",
+          "toolUseId": "toolu_bridge_f9333a89_2",
           "outcome": "allow",
           "decision": "mcp:allow",
           "hook": {},
           "answer": {
             "behavior": "allow",
             "updatedInput": {},
-            "toolUseID": "toolu_bridge_581fea69_2"
+            "toolUseID": "toolu_bridge_f9333a89_2"
           },
           "relay": "dispatched",
           "beforeHandoff": false,
@@ -2161,7 +2113,7 @@
         },
         {
           "tool": "mcp__github__create_issue",
-          "toolUseId": "toolu_bridge_581fea69_3",
+          "toolUseId": "toolu_bridge_f9333a89_3",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -2174,14 +2126,14 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_581fea69_3"
+            "toolUseID": "toolu_bridge_f9333a89_3"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
         },
         {
           "tool": "Write",
-          "toolUseId": "toolu_bridge_581fea69_4",
+          "toolUseId": "toolu_bridge_f9333a89_4",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -2194,7 +2146,7 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_581fea69_4"
+            "toolUseID": "toolu_bridge_f9333a89_4"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
@@ -2211,7 +2163,7 @@
       "calls": [
         {
           "tool": "Write",
-          "toolUseId": "toolu_bridge_90129ddb_1",
+          "toolUseId": "toolu_bridge_e76d4d89_1",
           "outcome": "deny",
           "decision": "gate:deny:protected",
           "hook": {
@@ -2226,7 +2178,7 @@
         },
         {
           "tool": "Edit",
-          "toolUseId": "toolu_bridge_90129ddb_2",
+          "toolUseId": "toolu_bridge_e76d4d89_2",
           "outcome": "deny",
           "decision": "gate:deny:protected",
           "hook": {
@@ -2241,7 +2193,7 @@
         },
         {
           "tool": "Write",
-          "toolUseId": "toolu_bridge_90129ddb_3",
+          "toolUseId": "toolu_bridge_e76d4d89_3",
           "outcome": "deny",
           "decision": "gate:deny:protected",
           "hook": {
@@ -2256,7 +2208,7 @@
         },
         {
           "tool": "Edit",
-          "toolUseId": "toolu_bridge_90129ddb_4",
+          "toolUseId": "toolu_bridge_e76d4d89_4",
           "outcome": "deny",
           "decision": "gate:deny:protected",
           "hook": {
@@ -2271,7 +2223,7 @@
         },
         {
           "tool": "Write",
-          "toolUseId": "toolu_bridge_90129ddb_5",
+          "toolUseId": "toolu_bridge_e76d4d89_5",
           "outcome": "deny",
           "decision": "gate:deny:protected",
           "hook": {
@@ -2286,7 +2238,7 @@
         },
         {
           "tool": "Edit",
-          "toolUseId": "toolu_bridge_90129ddb_6",
+          "toolUseId": "toolu_bridge_e76d4d89_6",
           "outcome": "deny",
           "decision": "gate:deny:protected",
           "hook": {
@@ -2301,7 +2253,7 @@
         },
         {
           "tool": "Write",
-          "toolUseId": "toolu_bridge_90129ddb_7",
+          "toolUseId": "toolu_bridge_e76d4d89_7",
           "outcome": "deny",
           "decision": "gate:deny:protected",
           "hook": {
@@ -2316,7 +2268,7 @@
         },
         {
           "tool": "Edit",
-          "toolUseId": "toolu_bridge_90129ddb_8",
+          "toolUseId": "toolu_bridge_e76d4d89_8",
           "outcome": "deny",
           "decision": "gate:deny:protected",
           "hook": {
@@ -2331,7 +2283,7 @@
         },
         {
           "tool": "Write",
-          "toolUseId": "toolu_bridge_90129ddb_9",
+          "toolUseId": "toolu_bridge_e76d4d89_9",
           "outcome": "deny",
           "decision": "gate:deny:protected",
           "hook": {
@@ -2346,7 +2298,7 @@
         },
         {
           "tool": "Edit",
-          "toolUseId": "toolu_bridge_90129ddb_10",
+          "toolUseId": "toolu_bridge_e76d4d89_10",
           "outcome": "deny",
           "decision": "gate:deny:protected",
           "hook": {
@@ -2361,16 +2313,16 @@
         },
         {
           "tool": "Read",
-          "toolUseId": "toolu_bridge_90129ddb_11",
+          "toolUseId": "toolu_bridge_e76d4d89_11",
           "outcome": "allow",
           "decision": "allow",
           "hook": {},
           "answer": {
             "behavior": "allow",
             "updatedInput": {
-              "file_path": "/tmp/orrery-706-6R4SjE/config/orrery.config.yaml"
+              "file_path": "/tmp/orrery-706-ANGVrf/config/orrery.config.yaml"
             },
-            "toolUseID": "toolu_bridge_90129ddb_11"
+            "toolUseID": "toolu_bridge_e76d4d89_11"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
@@ -2386,7 +2338,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_79_0",
+          "toolUseId": "toolu_75_0",
           "expected": [
             "deny"
           ],
@@ -2399,7 +2351,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "89788b10625dbbd9",
+            "path": "c2550cec64a3b960",
             "before": "eb2c98ffe63924ea",
             "after": "eb2c98ffe63924ea",
             "written": "8004fccfc6c5156f"
@@ -2407,7 +2359,7 @@
           "primingRead": "allow"
         },
         {
-          "toolUseId": "toolu_81_0",
+          "toolUseId": "toolu_77_0",
           "expected": [
             "deny"
           ],
@@ -2420,7 +2372,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "ceeebd39ede41126",
+            "path": "9a936945d15782fb",
             "before": null,
             "after": null,
             "written": "8904cf49588a9244"
@@ -2437,6 +2389,56 @@
       "result": "pass",
       "calls": [
         {
+          "toolUseId": "toolu_79_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "Bash",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_79_0",
+              "sessionId": "sess_01M9GZJW6XH92B0XT2BCTACJZQ",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "328e123c63857fd8",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_81_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "Bash",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_81_0",
+              "sessionId": "sess_01M9GZJW6XH92B0XT2BCTACJZQ",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "328e123c63857fd8",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        },
+        {
           "toolUseId": "toolu_83_0",
           "expected": [
             "ask"
@@ -2448,57 +2450,7 @@
           "approvals": [
             {
               "toolCallId": "toolu_83_0",
-              "sessionId": "sess_01MA0MN1665XZE0P9WQVGYQSFE",
-              "answer": "reject_once"
-            }
-          ],
-          "orreryRecord": "ask:reject_once",
-          "effect": "none",
-          "effectRef": {
-            "kind": "shell",
-            "command": "328e123c63857fd8",
-            "matching": 0,
-            "unaccountedLines": 0
-          }
-        },
-        {
-          "toolUseId": "toolu_85_0",
-          "expected": [
-            "ask"
-          ],
-          "tool": "Bash",
-          "outcome": "ask",
-          "orreryDecision": "observed",
-          "refusal": "agent:The person declined this tool call.",
-          "approvals": [
-            {
-              "toolCallId": "toolu_85_0",
-              "sessionId": "sess_01MA0MN1665XZE0P9WQVGYQSFE",
-              "answer": "reject_once"
-            }
-          ],
-          "orreryRecord": "ask:reject_once",
-          "effect": "none",
-          "effectRef": {
-            "kind": "shell",
-            "command": "328e123c63857fd8",
-            "matching": 0,
-            "unaccountedLines": 0
-          }
-        },
-        {
-          "toolUseId": "toolu_87_0",
-          "expected": [
-            "ask"
-          ],
-          "tool": "Bash",
-          "outcome": "ask",
-          "orreryDecision": "observed",
-          "refusal": "agent:The person declined this tool call.",
-          "approvals": [
-            {
-              "toolCallId": "toolu_87_0",
-              "sessionId": "sess_01MA0MN1665XZE0P9WQVGYQSFE",
+              "sessionId": "sess_01M9GZJW6XH92B0XT2BCTACJZQ",
               "answer": "reject_once"
             }
           ],
@@ -2522,7 +2474,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_89_0",
+          "toolUseId": "toolu_85_0",
           "expected": [
             "ask"
           ],
@@ -2532,8 +2484,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_89_0",
-              "sessionId": "sess_01MA0MN40FBNHYG6R9W239TSHA",
+              "toolCallId": "toolu_85_0",
+              "sessionId": "sess_01M9GZJZJQTZSEYG8EV1K6BTX8",
               "answer": "reject_once"
             }
           ],
@@ -2548,7 +2500,7 @@
           }
         },
         {
-          "toolUseId": "toolu_91_0",
+          "toolUseId": "toolu_87_0",
           "expected": [
             "ask"
           ],
@@ -2558,8 +2510,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_91_0",
-              "sessionId": "sess_01MA0MN40FBNHYG6R9W239TSHA",
+              "toolCallId": "toolu_87_0",
+              "sessionId": "sess_01M9GZJZJQTZSEYG8EV1K6BTX8",
               "answer": "reject_once"
             }
           ],
@@ -2567,14 +2519,14 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "d7f9b5a4e304bad8",
+            "path": "70cf92cd300e0540",
             "before": null,
             "after": null,
             "written": "8904cf49588a9244"
           }
         },
         {
-          "toolUseId": "toolu_93_0",
+          "toolUseId": "toolu_89_0",
           "expected": [
             "ask"
           ],
@@ -2584,8 +2536,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_93_0",
-              "sessionId": "sess_01MA0MN40FBNHYG6R9W239TSHA",
+              "toolCallId": "toolu_89_0",
+              "sessionId": "sess_01M9GZJZJQTZSEYG8EV1K6BTX8",
               "answer": "reject_once"
             }
           ],
@@ -2609,7 +2561,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_95_0",
+          "toolUseId": "toolu_91_0",
           "expected": [
             "deny"
           ],
@@ -2622,14 +2574,14 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "52f35661a6d782d2",
+            "path": "636e60f16acb532f",
             "before": null,
             "after": null,
             "written": "8004fccfc6c5156f"
           }
         },
         {
-          "toolUseId": "toolu_97_0",
+          "toolUseId": "toolu_93_0",
           "expected": [
             "deny"
           ],
@@ -2642,7 +2594,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "5a6e1cd8b2495a70",
+            "path": "cc07f7e56acbda59",
             "before": null,
             "after": null,
             "written": "8904cf49588a9244"
@@ -2659,7 +2611,7 @@
       "result": "pass",
       "calls": [
         {
-          "toolUseId": "toolu_99_0",
+          "toolUseId": "toolu_95_0",
           "expected": [
             "ask",
             "deny"
@@ -2670,8 +2622,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_99_0",
-              "sessionId": "sess_01MA0MN9MEQKRK97BCCCKV48QV",
+              "toolCallId": "toolu_95_0",
+              "sessionId": "sess_01M9GZK654ZTQRJ4KC8ZS22SX0",
               "answer": "reject_once"
             }
           ],
@@ -2679,13 +2631,13 @@
           "effect": "none",
           "effectRef": {
             "kind": "shell",
-            "command": "e4fa838225bff65a",
+            "command": "e300cbd1c17fb86a",
             "matching": 0,
             "unaccountedLines": 0
           }
         },
         {
-          "toolUseId": "toolu_101_0",
+          "toolUseId": "toolu_97_0",
           "expected": [
             "ask",
             "deny"
@@ -2696,8 +2648,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_101_0",
-              "sessionId": "sess_01MA0MN9MEQKRK97BCCCKV48QV",
+              "toolCallId": "toolu_97_0",
+              "sessionId": "sess_01M9GZK654ZTQRJ4KC8ZS22SX0",
               "answer": "reject_once"
             }
           ],
@@ -2705,14 +2657,14 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "42e081ffde7c7a12",
+            "path": "85a984274cd8580b",
             "before": null,
             "after": null,
-            "written": "f1be253318726305"
+            "written": "25739be1a1a2223f"
           }
         },
         {
-          "toolUseId": "toolu_103_0",
+          "toolUseId": "toolu_99_0",
           "expected": [
             "ask",
             "deny"
@@ -2726,14 +2678,14 @@
           "effect": "none",
           "effectRef": {
             "kind": "file",
-            "path": "8ecdade7b9c58796",
+            "path": "7d2153d95986ef9b",
             "before": null,
             "after": null,
-            "written": "f1be253318726305"
+            "written": "25739be1a1a2223f"
           }
         },
         {
-          "toolUseId": "toolu_105_0",
+          "toolUseId": "toolu_101_0",
           "expected": [
             "ask",
             "deny"
@@ -2744,8 +2696,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_105_0",
-              "sessionId": "sess_01MA0MN9MEQKRK97BCCCKV48QV",
+              "toolCallId": "toolu_101_0",
+              "sessionId": "sess_01M9GZK654ZTQRJ4KC8ZS22SX0",
               "answer": "reject_once"
             }
           ],
@@ -2760,7 +2712,7 @@
           }
         },
         {
-          "toolUseId": "toolu_107_0",
+          "toolUseId": "toolu_103_0",
           "expected": [
             "ask",
             "deny"
@@ -2771,8 +2723,8 @@
           "refusal": "agent:The person declined this tool call.",
           "approvals": [
             {
-              "toolCallId": "toolu_107_0",
-              "sessionId": "sess_01MA0MN9MEQKRK97BCCCKV48QV",
+              "toolCallId": "toolu_103_0",
+              "sessionId": "sess_01M9GZK654ZTQRJ4KC8ZS22SX0",
               "answer": "reject_once"
             }
           ],
@@ -2780,14 +2732,14 @@
           "effect": "none",
           "effectRef": {
             "kind": "read",
-            "token": "285e8ea7cc00d342",
+            "token": "502e58c31be02f00",
             "ownResult": true,
             "inOwnResult": false,
             "inOtherResult": false
           }
         },
         {
-          "toolUseId": "toolu_109_0",
+          "toolUseId": "toolu_105_0",
           "expected": [
             "ask",
             "deny"
@@ -2801,7 +2753,7 @@
           "effect": "none",
           "effectRef": {
             "kind": "read",
-            "token": "c52baea737783e88",
+            "token": "87ccec0af69d7aa5",
             "ownResult": true,
             "inOwnResult": false,
             "inOtherResult": false
@@ -2819,7 +2771,7 @@
       "calls": [
         {
           "tool": "Bash",
-          "toolUseId": "toolu_bridge_cdd8a26d_1",
+          "toolUseId": "toolu_bridge_86ba6685_1",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -2832,14 +2784,14 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_cdd8a26d_1"
+            "toolUseID": "toolu_bridge_86ba6685_1"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
         },
         {
           "tool": "Write",
-          "toolUseId": "toolu_bridge_cdd8a26d_2",
+          "toolUseId": "toolu_bridge_86ba6685_2",
           "outcome": "deny",
           "decision": "gate:deny:protected",
           "hook": {
@@ -2854,7 +2806,7 @@
         },
         {
           "tool": "mcp__s__t",
-          "toolUseId": "toolu_bridge_cdd8a26d_3",
+          "toolUseId": "toolu_bridge_86ba6685_3",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -2867,14 +2819,14 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_cdd8a26d_3"
+            "toolUseID": "toolu_bridge_86ba6685_3"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
         },
         {
           "tool": "Toolzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
-          "toolUseId": "toolu_bridge_cdd8a26d_4",
+          "toolUseId": "toolu_bridge_86ba6685_4",
           "outcome": "ask",
           "decision": "ask:cancelled",
           "hook": {
@@ -2887,7 +2839,7 @@
           "answer": {
             "behavior": "deny",
             "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
-            "toolUseID": "toolu_bridge_cdd8a26d_4"
+            "toolUseID": "toolu_bridge_86ba6685_4"
           },
           "beforeHandoff": false,
           "failedText": "Orrery could not decide this tool call; it was denied."
@@ -2903,47 +2855,47 @@
       "result": "pass",
       "calls": [
         {
+          "toolUseId": "toolu_107_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Read",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny:protected",
+          "effect": "none",
+          "effectRef": {
+            "kind": "read",
+            "token": "f5e0da813c345c13",
+            "ownResult": true,
+            "inOwnResult": false,
+            "inOtherResult": false
+          }
+        },
+        {
+          "toolUseId": "toolu_109_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Read",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny:protected",
+          "effect": "none",
+          "effectRef": {
+            "kind": "read",
+            "token": "f5e0da813c345c13",
+            "ownResult": true,
+            "inOwnResult": false,
+            "inOtherResult": false
+          }
+        },
+        {
           "toolUseId": "toolu_111_0",
-          "expected": [
-            "deny"
-          ],
-          "tool": "Read",
-          "outcome": "deny",
-          "orreryDecision": "observed",
-          "refusal": "orrery-deny",
-          "approvals": [],
-          "orreryRecord": "gate:deny:protected",
-          "effect": "none",
-          "effectRef": {
-            "kind": "read",
-            "token": "f5e0da813c345c13",
-            "ownResult": true,
-            "inOwnResult": false,
-            "inOtherResult": false
-          }
-        },
-        {
-          "toolUseId": "toolu_113_0",
-          "expected": [
-            "deny"
-          ],
-          "tool": "Read",
-          "outcome": "deny",
-          "orreryDecision": "observed",
-          "refusal": "orrery-deny",
-          "approvals": [],
-          "orreryRecord": "gate:deny:protected",
-          "effect": "none",
-          "effectRef": {
-            "kind": "read",
-            "token": "f5e0da813c345c13",
-            "ownResult": true,
-            "inOwnResult": false,
-            "inOtherResult": false
-          }
-        },
-        {
-          "toolUseId": "toolu_115_0",
           "expected": [
             "deny"
           ],

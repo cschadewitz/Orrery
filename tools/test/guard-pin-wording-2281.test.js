@@ -4,7 +4,8 @@
  * an unverified line that still names another build, or a tuple that misses a pinned version.
  */
 import { describe, expect, it } from "vitest";
-import { loadMatrix, pinWordingProblems } from "../guard-qualification/check-support-matrix.js";
+import { REPO_ROOT, loadMatrix, pinWordingProblems } from "../guard-qualification/check-support-matrix.js";
+import { attestedRunId } from "../guard-qualification/attestation.js";
 import { recordReceipts } from "../guard-qualification/record-receipts.js";
 
 const oldBuild = "0".repeat(40);
@@ -61,7 +62,7 @@ describe("a pinned row's words follow its pin (#2281)", () => {
       matrix,
       [{ file: "tools/guard-qualification/receipts/r.json", receipt }],
       () => ({}),
-      "222",
+      () => "222",
     );
     const [r] = next.agents;
     expect(r.tuple).toBe(
@@ -81,14 +82,37 @@ describe("a pinned row's words follow its pin (#2281)", () => {
       unverified: ["Something else"],
       tuple: "Claude Code 2.1.340 through SDK 0.3.340, linux-x64; not pinned here until a trusted receipt exists",
     };
-    const [r] = recordReceipts({ agents: [first] }, [{ file: "x/r.json", receipt }], () => ({}), "333").agents;
+    const [r] = recordReceipts(
+      { agents: [first] },
+      [{ file: "x/r.json", receipt }],
+      () => ({}),
+      () => "333",
+    ).agents;
     expect(r.tuple).toBe(
       `Claude Code 2.1.340 through SDK 0.3.340, linux-x64; pinned to the signed installed receipt r.json from guard-receipts.yml run 333 at build ${newBuild}`,
     );
     expect(pinWordingProblems(r)).toEqual([]);
   });
 
-  it("holds on the committed matrix", () => {
-    for (const a of loadMatrix().agents) expect(pinWordingProblems(a), a.id).toEqual([]);
+  it("names only a run that signed the row's receipts, when that is known", () => {
+    expect(pinWordingProblems(row(), ["111"])).toEqual([]);
+    expect(pinWordingProblems(row(), ["999"])).toEqual([
+      "tuple names run 111, not the run that signed its receipts (999)",
+      "unverified[0] names run 111, not the run that signed its receipts (999)",
+    ]);
+  });
+
+  it("reads the signing run from a receipt's Sigstore bundle", () => {
+    expect(attestedRunId(REPO_ROOT, "tools/guard-qualification/receipts/claude-sdk-claude-sdk-hook.json")).toMatch(
+      /^\d+$/,
+    );
+    expect(attestedRunId(REPO_ROOT, "tools/guard-qualification/receipts/no-such.json")).toBeUndefined();
+  });
+
+  it("holds on the committed matrix, with the runs its receipts were signed by", () => {
+    for (const a of loadMatrix().agents) {
+      const runs = (a.receipts ?? []).map((f) => attestedRunId(REPO_ROOT, f)).filter(Boolean);
+      expect(pinWordingProblems(a, runs), a.id).toEqual([]);
+    }
   });
 });

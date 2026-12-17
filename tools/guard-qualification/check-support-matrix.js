@@ -22,7 +22,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { attestationProblems, staleProblems } from "./attestation.js";
+import { attestationProblems, attestedRunId, staleProblems } from "./attestation.js";
 import { effectFrom } from "./connected/evidence.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -844,7 +844,11 @@ export function checkSupportMatrix(
       problems.push(
         `${at}: notAsserted must name exactly its routes' installed diagnostics (${diagnostics.join(",") || "none"})`,
       );
-    for (const p of pinWordingProblems(agent)) problems.push(`${at}: ${p}`);
+    const signedBy = receipts
+      .filter((r) => r.trust.length === 0)
+      .map((r) => attestedRunId(REPO_ROOT, r.file))
+      .filter(Boolean);
+    for (const p of pinWordingProblems(agent, signedBy)) problems.push(`${at}: ${p}`);
     if (agent.scoped !== undefined && !scopedEnabled.includes(`${agent.scoped?.route}:${agent.scoped?.level}`))
       problems.push(`${at}: scoped: ${SCOPED_DISABLED}`);
     if (agent.scoped !== undefined)
@@ -962,9 +966,11 @@ export function checkSupportMatrix(
 /**
  * Why a pinned row's words disagree with its pin (#2281 review): its `tuple`, if any, must name each pinned
  * version and the exact build and must not say it is unpinned, and no `tuple` or `unverified` line
- * may name another build. `record-receipts.js` rewrites them when it moves a pin.
+ * may name another build. With `runs` (the guard-receipts.yml runs whose signing certificates the
+ * row's receipts carry, `attestedRunId`), every run they name must be one of them; without it the
+ * run is not checked. `record-receipts.js` rewrites them when it moves a pin.
  */
-export function pinWordingProblems(agent) {
+export function pinWordingProblems(agent, runs) {
   const pin = agent.pin;
   if (!pin || typeof pin.build !== "string") return [];
   const shape = pinShape(agent);
@@ -979,6 +985,12 @@ export function pinWordingProblems(agent) {
   for (const [where, text] of [["tuple", tuple], ...(agent.unverified ?? []).map((u, i) => [`unverified[${i}]`, u])])
     for (const build of String(text).match(/\b[0-9a-f]{40}\b/g) ?? [])
       if (build !== pin.build) problems.push(`${where} names build ${build}, not the pinned ${pin.build}`);
+  // The run named is the one whose signing certificate the row's receipts carry, when known.
+  if (runs?.length)
+    for (const [where, text] of [["tuple", tuple], ...(agent.unverified ?? []).map((u, i) => [`unverified[${i}]`, u])])
+      for (const [, run] of String(text).matchAll(/guard-receipts\.yml run (\d+)/g))
+        if (!runs.includes(run))
+          problems.push(`${where} names run ${run}, not the run that signed its receipts (${runs.join(", ")})`);
   return problems;
 }
 

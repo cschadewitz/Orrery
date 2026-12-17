@@ -272,20 +272,36 @@ describe("the release gate refuses a certification that is not current", () => {
     ).toContain(at);
   });
 
-  it("lets recording reword the tuple and the build and run an unverified line names, nothing more (#2281)", () => {
+  it("lets recording reword only the pin words in a row's tuple and unverified lines (#2281)", () => {
     const m = (row) =>
       JSON.stringify({ paths: [{ id: "acp-ask", excluded: {} }], agents: [{ id: "claude", routes: ["x"], ...row }] });
     const at = "tools/guard-qualification/support-matrix.json";
     const changed = `${at}\n`;
     const line = (b, run) => `From build ${b} (guard-receipts.yml run ${run}), linux-x64 only`;
-    const before = m({ tuple: "old words; not pinned here", unverified: [line("0".repeat(40), 1), "Other"] });
+    const tuple = (v, clause) => `Claude Code ${v}, linux-x64; ${clause}`;
+    const pinned = `pinned to the signed installed receipt r.json from guard-receipts.yml run 2 at build ${build}`;
+    const before = m({
+      pin: { agentVersion: "2.1.337" },
+      tuple: tuple("2.1.337", "not pinned here until a trusted receipt exists"),
+      unverified: [line("0".repeat(40), 1), "Other"],
+    });
+    const recorded = (extra = {}) =>
+      m({
+        pin: { agentVersion: "2.1.340", build },
+        tuple: tuple("2.1.340", pinned),
+        unverified: [line(build, 2), "Other"],
+        ...extra,
+      });
     const stale = (head) =>
       staleProblems("/r", build, git({ changed, files: { [`${build}:${at}`]: before, [`HEAD:${at}`]: head } }));
-    expect(stale(m({ tuple: `pinned at ${build}`, unverified: [line(build, 2), "Other"] }))).toEqual([]);
-    expect(
-      stale(m({ tuple: "x", unverified: [line(build, 2).replace("linux-x64", "any host"), "Other"] }))[0],
-    ).toContain(at);
-    expect(stale(m({ tuple: "x", unverified: [line(build, 2)] }))[0]).toContain(at);
+    // What recording substitutes: the versions, build, run and the clause naming the receipt.
+    expect(stale(recorded())).toEqual([]);
+    // Host, coverage or any other wording still counts, in the tuple as in an unverified line.
+    expect(stale(recorded({ tuple: tuple("2.1.340", pinned).replace("linux-x64", "any host") }))[0]).toContain(at);
+    expect(stale(recorded({ unverified: [line(build, 2).replace("linux-x64", "any host"), "Other"] }))[0]).toContain(
+      at,
+    );
+    expect(stale(recorded({ unverified: [line(build, 2)] }))[0]).toContain(at);
   });
 
   it("accepts recording a scoped claim after its checks-only build, in a real repository", () => {

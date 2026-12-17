@@ -161,8 +161,8 @@ function runGh(args, cwd) {
  *   scripts and dependencies included, must be unchanged);
  * - in the support matrix, a row's `tier`, `pin`, `receipts` and `scoped`: the promotion or the
  *   scoped claim and the pointer to its evidence, which can only be written after the build
- *   they pin. Likewise its `tuple`, and the build and run its `unverified` lines name, which
- *   recording rewrites to match the pin. The claim itself is still checked against its receipts (`scopedProblems`). The
+ *   they pin. In its `tuple` and `unverified` lines, only the pin words recording rewrites
+ *   (`pinWords`): versions, build, run and the clause naming the receipt. The claim itself is still checked against its receipts (`scopedProblems`). The
  *   routes, route paths and their eligibility (`knownFailOpen`, `recoveryUnverified`), cases,
  *   exclusions and requirements the receipts were judged against must be unchanged.
  *
@@ -207,8 +207,9 @@ export function staleProblems(repoRoot, build, run = runGit) {
 const withoutVersion = (pkg) => (pkg && typeof pkg === "object" ? { ...pkg, version: undefined } : pkg);
 /**
  * The matrix less what recording a certification may change: each row's tier, pin, receipts and
- * scoped claim, its `tuple` (which names the pin), and in its `unverified` lines only the build
- * and the guard-receipts.yml run they name (`record-receipts.js` rewrites both, #2281 review).
+ * scoped claim, and in its `tuple` and `unverified` lines only the words `record-receipts.js`
+ * substitutes for the pin (`pinWords`, #2281 review). Host, route, coverage or any other wording
+ * still counts.
  */
 const requirements = (m) =>
   m && Array.isArray(m.agents)
@@ -220,17 +221,58 @@ const requirements = (m) =>
           pin: undefined,
           receipts: undefined,
           scoped: undefined,
-          tuple: undefined,
-          unverified: Array.isArray(a.unverified) ? a.unverified.map(withoutPinWords) : a.unverified,
+          tuple: typeof a.tuple === "string" ? pinWords(a.tuple, a.pin) : a.tuple,
+          unverified: Array.isArray(a.unverified) ? a.unverified.map((u) => pinWords(u, a.pin)) : a.unverified,
         })),
       }
     : m;
-const withoutPinWords = (line) =>
-  typeof line === "string"
-    ? line
-        .replace(/\b[0-9a-f]{40}\b/g, "<build>")
-        .replace(/guard-receipts\.yml run \d+/g, "guard-receipts.yml run <run>")
-    : line;
+
+/**
+ * `text` with the words recording substitutes for a pin replaced by placeholders: the pinned
+ * versions, any 40-hex build, the guard-receipts.yml run, and the clause that names the receipt
+ * (or says there is none yet). Two texts that differ only there say the same about the row.
+ */
+export function pinWords(text, pin) {
+  if (typeof text !== "string") return text;
+  let out = text;
+  for (const [key, value] of Object.entries(pin ?? {}))
+    if (key !== "build" && key !== "host" && typeof value === "string" && value !== "")
+      out = out.split(value).join(`<${key}>`);
+  return out
+    .replace(/\b[0-9a-f]{40}\b/g, "<build>")
+    .replace(/guard-receipts\.yml run \d+/g, "guard-receipts.yml run <run>")
+    .replace(
+      /(not pinned here until a trusted receipt exists|pinned to the signed installed receipt [\w.-]+\.json( from guard-receipts\.yml run <run>)? at build <build>)/g,
+      "<pinned>",
+    );
+}
+
+/**
+ * The guard-receipts.yml run that signed a receipt, read from the signing certificate in its
+ * Sigstore bundle (the Run Invocation URI GitHub's OIDC identity carries). Only meaningful once
+ * `attestationProblems` has verified that bundle; undefined when there is none to read.
+ */
+export function attestedRunId(repoRoot, receiptPath) {
+  const bundle = join(repoRoot, bundlePathFor(receiptPath));
+  if (!existsSync(bundle)) return undefined;
+  try {
+    const vm = JSON.parse(readFileSync(bundle, "utf8")).verificationMaterial ?? {};
+    const raw = vm.certificate?.rawBytes ?? vm.x509CertificateChain?.certificates?.[0]?.rawBytes;
+    if (typeof raw !== "string") return undefined;
+    const runs = [
+      ...new Set(
+        [
+          ...Buffer.from(raw, "base64")
+            .toString("latin1")
+            .matchAll(/actions\/runs\/(\d+)/g),
+        ].map((x) => x[1]),
+      ),
+    ];
+    return runs.length === 1 ? runs[0] : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const sameJson = (a, b) => a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b);
 
 function runGit(args, cwd) {

@@ -21,6 +21,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
+import { attestedRunId } from "./attestation.js";
 import { REPO_ROOT, artifactsOf, driverOf, pinShape, rowReceiptProblems } from "./check-support-matrix.js";
 
 /** `read` reads a receipt the row already lists (repository-relative); injectable for tests. */
@@ -28,7 +29,7 @@ export function recordReceipts(
   matrix,
   receipts,
   read = (f) => JSON.parse(readFileSync(join(REPO_ROOT, f), "utf8")),
-  runId = process.env["GITHUB_RUN_ID"],
+  runOf = (f) => attestedRunId(REPO_ROOT, f),
 ) {
   const next = structuredClone(matrix);
   for (const { file, receipt } of receipts) {
@@ -67,7 +68,7 @@ export function recordReceipts(
     const before = row.pin;
     row.pin = pin;
     row.receipts = [...kept.filter((f) => f !== file), file].sort();
-    describePin(row, before, file, runId);
+    describePin(row, before, file, runOf(file));
     if (row.scoped?.route === receipt.route && receipt.kind === "installed") {
       const moved = claimFollowsBuild(shape)
         .filter(([, of]) => JSON.stringify(of(row.scoped.pin ?? {})) !== JSON.stringify(of(pin)))
@@ -86,8 +87,9 @@ export function recordReceipts(
 
 /**
  * Keeps the row's words in step with its new pin (#2281 review): in `tuple` and `unverified`, each
- * old pin value (versions, build) becomes the new one, a named guard-receipts.yml run becomes this
- * run, and a tuple that said it was not pinned names the receipt. The checker
+ * old pin value (versions, build) becomes the new one, a named guard-receipts.yml run becomes the
+ * run that signed the receipt (read from its Sigstore bundle, `attestedRunId`), and a tuple that
+ * said it was not pinned names the receipt. The checker
  * (`pinWordingProblems`) refuses whatever this leaves out of step.
  */
 function describePin(row, before, file, runId) {
