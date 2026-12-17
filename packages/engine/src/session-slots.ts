@@ -66,6 +66,13 @@
  * A pool request whose every member is draining is refused at once with `DELEGATION_REFUSED`
  * rather than left to wait for a member that will never take it. `view().inUse.remotes`
  * counts the slots held on each remote, so a draining member can be seen to be idle.
+ *
+ * Reserved slots (#1881). A daemon-owned session that must open whatever the steps hold - the
+ * coordinator's, so a daemon whose slots are all busy can still be asked what is running - takes
+ * a slot of its own class (`reserve`), bounded only by that class's own count. It is outside
+ * `limits.maxAgentSessions` and every agent, host and remote cap, never queues and never counts
+ * toward a step's wait. Its teardown is held to the same rule: an unconfirmed exit keeps it held
+ * and is reported in `teardownUnconfirmed`.
  */
 import { OrreryError } from "@orrery/core";
 
@@ -146,6 +153,16 @@ export interface SessionSlotRequest {
   onWait?: ((reason: string) => Promise<void> | void) | undefined;
 }
 
+/** A request for a reserved slot (see the file comment). */
+export interface ReservedSlotRequest {
+  /** The class the slot belongs to; each class is counted alone. */
+  class: "coordinator";
+  agentId: string;
+  hostId: string;
+  /** How many slots of the class may be held at once. */
+  max: number;
+}
+
 export interface SessionSlot {
   /** The remote the slot is counted under: `remoteId`, or the member a pool request was granted. */
   readonly remoteId?: string | undefined;
@@ -164,6 +181,8 @@ interface Held {
   pinnedTo?: string | undefined;
   closing?: boolean;
   unconfirmed?: boolean;
+  /** A reserved slot: counted by its class alone, never against a cap. */
+  reserved?: boolean;
 }
 
 type Blocker = { key: Key; reason: string };
@@ -192,8 +211,41 @@ export class SessionSlots {
   private readonly held = new Set<Held>();
   private waiters: Waiter[] = [];
   private seq = 0;
+  private readonly reservedHeld = new Map<string, number>();
 
   constructor(private readonly configured: () => ConfiguredSessionLimits = () => ({ agents: {}, hosts: {} })) {}
+
+  /**
+   * A slot of a reserved class at once, or undefined when the class already holds `max`. Outside
+   * every cap and the queue; see the file comment.
+   */
+  reserve(request: ReservedSlotRequest): SessionSlot | undefined {
+    const used = this.reservedHeld.get(request.class) ?? 0;
+    if (used >= request.max) return undefined;
+    const record: Held = { agentId: request.agentId, hostId: request.hostId, reserved: true };
+    this.held.add(record);
+    this.reservedHeld.set(request.class, used + 1);
+    let held = true;
+    return {
+      release: () => {
+        if (!held) return;
+        held = false;
+        this.held.delete(record);
+        this.reservedHeld.set(request.class, (this.reservedHeld.get(request.class) ?? 1) - 1);
+      },
+      closing: () => {
+        if (held) record.closing = true;
+      },
+      unconfirmed: () => {
+        if (held) record.unconfirmed = true;
+      },
+    };
+  }
+
+  /** The reserved slots held now, by class; classes with none are left out. */
+  reservedInUse(): Record<string, number> {
+    return Object.fromEntries([...this.reservedHeld].filter(([, n]) => n > 0));
+  }
 
   /** A slot at once when one is free and nobody is queued for it; otherwise undefined. */
   tryAcquire(request: SessionSlotRequest): SessionSlot | undefined {

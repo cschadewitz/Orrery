@@ -22,7 +22,7 @@
  * the server's own text and is shown as it is. ssh's own failure lines are never shown; they
  * become a refusal code (`SshTunnel.exec`).
  */
-import type { ServerRing } from "@orrery/protocol";
+import type { ContainerDeployment, ServerRing } from "@orrery/protocol";
 
 /** The versions the app offers to put on a server: a release tag's numbers. */
 export const SERVER_UPDATE_VERSION = /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/;
@@ -114,6 +114,34 @@ export interface ServerUpdateBridge {
 export interface ManagedServerView {
   ring?: ServerRing;
 }
+
+/**
+ * What the connection snapshot says about a server that runs in a container (#1866): the image
+ * reference it runs, without its digest, and the digest when the operator pinned one. A
+ * container is never updated in place, so nothing here is something the app could run.
+ */
+export interface ContainerServerView {
+  image: string;
+  digest?: string;
+}
+
+/** The renderer's view of a container deployment: the reference's name and tag, and its digest apart. */
+export function containerServerView(deployment: ContainerDeployment): ContainerServerView {
+  const at = deployment.image.lastIndexOf("@");
+  const image = at === -1 ? deployment.image : deployment.image.slice(0, at);
+  const digest = deployment.digest ?? (at === -1 ? undefined : deployment.image.slice(at + 1));
+  return { image, ...(digest !== undefined ? { digest } : {}) };
+}
+
+/** A digest as people compare it at a glance: the algorithm and the first twelve hex digits. */
+export function shortDigest(digest: string): string {
+  const colon = digest.indexOf(":");
+  return colon === -1 ? digest.slice(0, 12) : digest.slice(0, colon + 1 + 12);
+}
+
+/** What the app says, in place of an update, about a server that runs in a container. */
+export const CONTAINER_SERVER_UPDATE =
+  "This server runs in Docker. Update it by pulling a newer image and recreating the container.";
 
 /** A version a server can be running, as the updater records it. */
 export const SERVER_RUNNING_VERSION = /^\d+\.\d+\.\d+(?:-(?:rc|beta|alpha)\.\d+)?$/;

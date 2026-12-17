@@ -156,7 +156,9 @@ describe.each(["request", "direct"] as const)("real %s admission across processe
   );
 
   // Expected behavior at each completed durable call, before its caller sees the ack.
-  // A root without policy, or private inputs without a root, is deliberately uncertain.
+  // Private inputs without a root, or a Request's root without policy, is deliberately
+  // uncertain. A direct root's policy was reserved before the root existed (#2151), so
+  // reconciling publishes exactly that reservation.
   const cases: {
     boundary: Boundary;
     outcome: "in-progress" | "recoverable-failure" | "accepted";
@@ -166,8 +168,9 @@ describe.each(["request", "direct"] as const)("real %s admission across processe
     { boundary: "claimed", outcome: "in-progress", runs: 0, starts: 0 },
     { boundary: "bound", outcome: "recoverable-failure", runs: 0, starts: 0 },
     { boundary: "material", outcome: "accepted", runs: 1, starts: 1 },
+    ...(kind === "direct" ? [{ boundary: "reserved" as const, outcome: "accepted" as const, runs: 1, starts: 1 }] : []),
     { boundary: "inputs", outcome: "recoverable-failure", runs: 0, starts: 0 },
-    { boundary: "created", outcome: "recoverable-failure", runs: 1, starts: 0 },
+    { boundary: "created", outcome: kind === "direct" ? "accepted" : "recoverable-failure", runs: 1, starts: 0 },
     { boundary: "policy", outcome: "accepted", runs: 1, starts: 0 },
     { boundary: "owner", outcome: "accepted", runs: 1, starts: 0 },
     { boundary: "receipt", outcome: "accepted", runs: 1, starts: 0 },

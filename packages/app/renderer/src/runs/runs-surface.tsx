@@ -34,6 +34,10 @@
  *   the active runs the filter shows, live, and choosing a card opens that run in the tree,
  *   which is where its steps, attempts, events and artifacts are. Its step counts are counts,
  *   and the host load and usage it cannot measure per run say "unavailable".
+ * - **Triggers sit beside the board (#1852).** Against a daemon that offers `triggers.list` and
+ *   `triggers.get` (incubating flag `feedback-triggers`), **Triggers** takes the left column
+ *   too: each enrolled repository, its lanes and batches, and pause and resume. A batch's run
+ *   opens in the tree. Where the daemon does not offer them the button is not there.
  * - **History is paged (#340).** The tree holds the pages read so far, newest first; the count
  *   says how much of the filter that is, and **Load older runs** beside it reads the next page
  *   (`use-runs.ts` has the cursor, the fallback and the dropped-page rule). A link to a run no
@@ -51,6 +55,7 @@ import { useConnection, useMethodPresent } from "../chrome/use-connection.js";
 import { RunSearch } from "./search/run-search.js";
 import { PaneSplitter } from "../chrome/pane-splitter.js";
 import { StepDetail } from "../step/index.js";
+import { useOptionalPeerPanel } from "../peers/peer-panel-context.js";
 import { matchesText } from "./run-rows.js";
 import { RunTree } from "./tree/run-tree.js";
 import { useRunTree } from "./tree/use-run-tree.js";
@@ -64,6 +69,9 @@ import { RunBoard } from "./board/run-board.js";
 import { useBoardRecovery } from "./board/use-board-recovery.js";
 import { useRunBoard } from "./board/use-run-board.js";
 import { boardRuns } from "./board/board-model.js";
+import { TriggersPanel } from "./triggers/triggers-panel.js";
+import { triggersSupport } from "./triggers/trigger-model.js";
+import { useTriggers } from "./triggers/use-triggers.js";
 import "./runs.css";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
 
@@ -126,9 +134,14 @@ const SINCE_ITEMS: readonly (MenuItem & { ms?: number })[] = [
 ];
 const ALL_WORKFLOWS = "\u0000all";
 
-type View = "tree" | "board" | "search";
+type View = "tree" | "board" | "triggers" | "search";
 
-const VIEW_WORDS: Readonly<Record<View, string>> = { tree: "Tree", board: "Board", search: "Search" };
+const VIEW_WORDS: Readonly<Record<View, string>> = {
+  tree: "Tree",
+  board: "Board",
+  triggers: "Triggers",
+  search: "Search",
+};
 
 /** "7 runs", or "3 of 7 runs" once the text filter has narrowed what the daemon sent. */
 function countLabel(shown: number, total: number): string {
@@ -171,6 +184,12 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
   const indexRef = useRef<SelectionIndex>(EMPTY_INDEX);
   const selection = useRunSelection(indexRef, ids);
   const { selectedRunId, selectedStepRunId, selectedSeq } = selection;
+
+  /* The dock's Messages tab is about the run on screen (#377): told here, and taken back when
+     the surface goes, so the tab is never offered over a run nobody is looking at. */
+  const setPeerRun = useOptionalPeerPanel()?.setRun;
+  useEffect(() => setPeerRun?.(selectedRunId), [setPeerRun, selectedRunId]);
+  useEffect(() => () => setPeerRun?.(undefined), [setPeerRun]);
 
   /* The timeline's imperative half. A backward page lands in front of the list and moves
      every index down by its length; `shiftBy` is what keeps the reader where they were. */
@@ -356,6 +375,9 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
   );
   useRunWrites(selectedRunId, selectedRun?.name);
   const searchable = useMethodPresent(SEARCH_METHOD);
+  const triggerable = triggersSupport(useConnection().methods).read;
+  const [triggerId, setTriggerId] = useState<string | undefined>(undefined);
+  const triggers = useTriggers(view === "triggers", triggerId);
   /* A hit is a canonical URL; the chrome's route table opens it. Rendered without one (a test,
      a host that does not route), a hit still opens its run here. */
   const openHit = useCallback(
@@ -458,7 +480,7 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
           </>
         )}
         <div className="orrery-runs__views" role="group" aria-label="View">
-          {(["tree", "board"] as const).map((v) => (
+          {(triggerable ? (["tree", "board", "triggers"] as const) : (["tree", "board"] as const)).map((v) => (
             <button
               key={v}
               type="button"
@@ -547,6 +569,16 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
                 />
               ) : undefined
             }
+            triggers={
+              view === "triggers" ? (
+                <TriggersPanel
+                  triggers={triggers}
+                  selected={triggerId}
+                  onSelect={setTriggerId}
+                  onOpenRun={openInTree}
+                />
+              ) : undefined
+            }
             search={
               view === "search" && searchable ? (
                 <RunSearch
@@ -617,6 +649,8 @@ interface TreeBodyProps {
    * whatever the list is doing: a list re-read on reconnect does not unmount a query.
    */
   search?: JSX.Element | undefined;
+  /** The Triggers view, in place of the tree. Like search, it does not read the run list. */
+  triggers?: JSX.Element | undefined;
 }
 
 /** The tree, or the one state view that stands in for it. */
@@ -624,6 +658,7 @@ function TreeBody(props: TreeBodyProps): JSX.Element {
   const { state, tree, visible, live, filtered, connection, onSelect, onRetry, onClearFilter } = props;
 
   if (props.search) return props.search;
+  if (props.triggers) return props.triggers;
 
   if (state.phase === "loading") return <StateView kind="loading" title="Loading runs" />;
 

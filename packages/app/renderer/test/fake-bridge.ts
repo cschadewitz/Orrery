@@ -104,6 +104,12 @@ import type {
   MemoryDigestResult,
   MemoryEntryResult,
   MemoryForgetResult,
+  TriggersGetParams,
+  TriggersGetResult,
+  TriggersListParams,
+  TriggersListResult,
+  TriggersSetEnabledParams,
+  TriggersSetEnabledResult,
 } from "@orrery/protocol";
 import { hostResourceFixture, isAfterRunsListCursor, runsListCursor } from "@orrery/protocol";
 import type {
@@ -116,7 +122,17 @@ import type {
   RecoveryIntentView,
   WorkspaceSnapshot,
 } from "../../src/bridge.js";
+import { DaemonClientError } from "../../src/client/daemon-client.js";
+import { uiBindingHandlers, type UiClient, type UiConnectionFacts } from "../../src/main/ui-binding.js";
 import { DEFAULT_PREFERENCES, mergePreferences, type Preferences } from "../../src/preferences/schema.js";
+import {
+  BindingRefusal,
+  decideBound,
+  listBound,
+  type ActionsClient,
+  type BindingSource,
+} from "../../src/main/coordinator-actions-binding.js";
+import { uiConnectionBinding } from "../../src/ui-connection-binding.js";
 import { AS_OF, CLAIMS, EVENTS, HELLO, INPUTS, RUNS, RUN_DETAILS } from "./fixtures.js";
 import { AGENTS, AGENTS_LIST } from "./fixtures-agents.js";
 import { WORKFLOWS, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
@@ -137,6 +153,9 @@ import {
 
 /** Params as a caller passes them: the schema defaults (`limit`, `offset`) are the daemon's job. */
 type Params<T> = Partial<T>;
+
+/** The connection binding the fake answers `hooks.list` with when a script gives none (#1946). */
+export const FAKE_HOOKS_BINDING = "fake-binding";
 
 export type FakeOrreryBridge = OrreryBridge;
 
@@ -189,7 +208,39 @@ export type MethodName =
   | "memory.reject"
   | "memory.undo"
   | "memory.pin"
-  | "memory.declinePin";
+  | "memory.declinePin"
+  | "peers.participants.list"
+  | "peers.messages.list"
+  | "peers.messages.get"
+  | "peers.messages.cancel"
+  | "coordinator.threads.list"
+  | "coordinator.threads.get"
+  | "coordinator.threads.open"
+  | "coordinator.threads.close"
+  | "coordinator.send"
+  | "coordinator.cancelTurn"
+  | "coordinator.watches.cancel"
+  | "coordinator.actions.list"
+  | "coordinator.actions.decide"
+  | "coordinator.daemons.list"
+  | "triggers.list"
+  | "triggers.get"
+  | "triggers.setEnabled"
+  | "ui.views.list"
+  | "ui.views.get"
+  | "ui.views.activate"
+  | "ui.views.pin"
+  | "ui.views.unpin"
+  | "ui.views.rename"
+  | "ui.views.delete"
+  | "ui.feedback.list"
+  | "ui.feedback.add"
+  | "ui.feedback.resolve"
+  | "ui.data.query"
+  | "hooks.list"
+  | "hooks.trust"
+  | "hooks.revoke"
+  | "hooks.deliveries.retry";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -258,6 +309,97 @@ export interface Handlers {
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.pin": (params: import("@orrery/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
   "memory.declinePin": (params: { id: string }) => Answer<import("@orrery/protocol").MemoryDeclinePinResult>;
+  "peers.participants.list": (
+    params: import("@orrery/protocol").PeersParticipantsListParams,
+  ) => Answer<import("@orrery/protocol").PeersParticipantsListResult>;
+  "peers.messages.list": (
+    params: import("@orrery/protocol").PeersMessagesListParams,
+  ) => Answer<import("@orrery/protocol").PeersMessagesListResult>;
+  "peers.messages.get": (
+    params: import("@orrery/protocol").PeersMessagesGetParams,
+  ) => Answer<import("@orrery/protocol").PeersMessagesGetResult>;
+  "peers.messages.cancel": (
+    params: import("@orrery/protocol").PeersMessagesCancelParams,
+  ) => Answer<import("@orrery/protocol").PeersMessagesCancelResult>;
+  "coordinator.threads.list": (
+    params: Partial<import("@orrery/protocol").CoordinatorThreadsListParams>,
+  ) => Answer<import("@orrery/protocol").CoordinatorThreadsListResult>;
+  "coordinator.threads.get": (
+    params: Omit<import("@orrery/protocol").CoordinatorThreadsGetParams, "limit"> & { limit?: number },
+  ) => Answer<import("@orrery/protocol").CoordinatorThreadResult>;
+  "coordinator.threads.open": (
+    params: import("@orrery/protocol").CoordinatorThreadsOpenParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorThreadResult>;
+  "coordinator.threads.close": (
+    params: import("@orrery/protocol").CoordinatorThreadsCloseParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorThreadResult>;
+  "coordinator.send": (
+    params: import("@orrery/protocol").CoordinatorSendParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorSendResult>;
+  "coordinator.cancelTurn": (
+    params: import("@orrery/protocol").CoordinatorCancelTurnParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorCancelTurnResult>;
+  "coordinator.watches.cancel": (
+    params: import("@orrery/protocol").CoordinatorWatchesCancelParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorWatchesCancelResult>;
+  "coordinator.actions.list": (
+    params: Partial<import("@orrery/protocol").CoordinatorActionsListParams>,
+  ) => Answer<import("@orrery/protocol").CoordinatorActionsListResult>;
+  "coordinator.actions.decide": (
+    params: import("@orrery/protocol").CoordinatorActionsDecideParams,
+  ) => Answer<import("@orrery/protocol").CoordinatorActionsDecideResult>;
+  "coordinator.daemons.list": (
+    params: Record<string, never>,
+  ) => Answer<import("@orrery/protocol").CoordinatorDaemonsListResult>;
+  "triggers.list": (params: TriggersListParams) => Answer<TriggersListResult>;
+  "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
+  "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
+  "ui.views.list": (
+    params: import("@orrery/protocol").UiViewsListParams,
+  ) => Answer<import("@orrery/protocol").UiViewsListResult>;
+  "ui.views.get": (
+    params: import("@orrery/protocol").UiViewsGetParams,
+  ) => Answer<import("@orrery/protocol").UiViewsGetResult>;
+  "ui.views.activate": (
+    params: import("@orrery/protocol").UiViewsActivateParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.pin": (
+    params: import("@orrery/protocol").UiViewsPinParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.unpin": (
+    params: import("@orrery/protocol").UiViewsPinParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.rename": (
+    params: import("@orrery/protocol").UiViewsRenameParams,
+  ) => Answer<import("@orrery/protocol").UiViewResult>;
+  "ui.views.delete": (
+    params: import("@orrery/protocol").UiViewsDeleteParams,
+  ) => Answer<import("@orrery/protocol").UiViewsDeleteResult>;
+  "ui.feedback.list": (
+    params: import("@orrery/protocol").UiFeedbackListParams,
+  ) => Answer<import("@orrery/protocol").UiFeedbackListResult>;
+  "ui.feedback.add": (
+    params: import("@orrery/protocol").UiFeedbackAddParams,
+  ) => Answer<import("@orrery/protocol").UiFeedbackResult>;
+  "ui.feedback.resolve": (
+    params: import("@orrery/protocol").UiFeedbackResolveParams,
+  ) => Answer<import("@orrery/protocol").UiFeedbackResult>;
+  "ui.data.query": (
+    params: import("@orrery/protocol").UiDataQueryParams,
+  ) => Answer<import("@orrery/protocol").UiDataQueryResult>;
+  /** A scripted answer may leave `binding` out: the fake adds `FAKE_HOOKS_BINDING`. */
+  "hooks.list": (
+    params: import("@orrery/protocol").HooksListParams,
+  ) => Answer<import("@orrery/protocol").HooksListResult & { binding?: string }>;
+  "hooks.trust": (
+    params: import("../../src/bridge.js").HooksBound<import("@orrery/protocol").HooksTrustParams>,
+  ) => Answer<import("@orrery/protocol").HooksTrustResult>;
+  "hooks.revoke": (
+    params: import("../../src/bridge.js").HooksBound<import("@orrery/protocol").HooksRevokeParams>,
+  ) => Answer<import("@orrery/protocol").HooksRevokeResult>;
+  "hooks.deliveries.retry": (
+    params: import("../../src/bridge.js").HooksBound<import("@orrery/protocol").HooksDeliveriesRetryParams>,
+  ) => Answer<import("@orrery/protocol").HooksDeliveriesRetryResult>;
 }
 
 export interface BridgeCall {
@@ -318,6 +460,15 @@ export interface FakeBridge {
   /** Push a connection snapshot, the way the main process's state machine does. */
   connect: (snapshot: ConnectionSnapshot) => void;
   /**
+   * Move the main process's own connection for the agent-ui methods (`main/ui-binding.ts`) ahead
+   * of what the window is told, the way a switch of daemon or a new grant reaches main before its
+   * pushed update reaches the window. The facts given replace what the window's own snapshot
+   * says (`authority: undefined` is no grant); `undefined` puts main back on what the window is
+   * told. A read out when it moves is refused; so is a read that names another connection than
+   * main is on, before any handler runs, and an act that carries an earlier binding.
+   */
+  rebind: (moved: Partial<UiConnectionFacts> | undefined) => void;
+  /**
    * Every `alerts.update` the renderer has sent, oldest first: what the main process would
    * have posted notifications and set the badge from (#162).
    */
@@ -334,6 +485,24 @@ export interface FakeBridge {
   link: (url: string) => void;
   /** What `workspace.read()` would answer right now. */
   readonly workspace: WorkspaceSnapshot;
+  /**
+   * Move the main process's own connection for the action gate (#1886) without telling the
+   * renderer: what main reads while a pushed connection update is still on its way. `undefined`
+   * puts main back on what the renderer is told.
+   */
+  mainActionsConnection: (
+    moved:
+      { epoch: number; grant: number | undefined; identity?: { workspaceId: string; instanceId: string } } | undefined,
+  ) => void;
+}
+
+/** A daemon's refusal, thrown through the binding module the way `DaemonClientError` is. */
+class DaemonRefusal extends Error {
+  readonly error: ProtocolError;
+  constructor(error: ProtocolError) {
+    super(error.message);
+    this.error = error;
+  }
 }
 
 const ok = <T>(result: T): BridgeResult<T> => ({ ok: true, result });
@@ -842,7 +1011,82 @@ const defaults: Handlers = {
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.pin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  // Peer collaboration (#377, incubating): nobody collaborates. Not in `HELLO.methods`, so no
+  // Messages tab or step strip shows unless a test lists the methods.
+  "peers.participants.list": () => ok({ participants: [], observedAt: AS_OF }),
+  "peers.messages.list": () => ok({ messages: [] }),
+  "peers.messages.get": () => err("PEER_NOT_FOUND", "no such peer or message"),
+  "peers.messages.cancel": () => err("PEER_NOT_FOUND", "no such peer or message"),
+
+  // The coordinator (#1883, incubating): no threads. Not in `HELLO.methods`, so the panel says it
+  // is not available here unless a test lists the methods and scripts the answers.
+  "coordinator.threads.list": () => ok({ threads: [], total: 0, asOf: AS_OF }),
+  "coordinator.threads.get": ({ threadId }) => ({
+    ok: false,
+    error: {
+      code: "COORDINATOR_INVALID",
+      message: `no coordinator thread ${threadId}`,
+      details: { threadId, reason: "not-found" },
+    },
+  }),
+  "coordinator.threads.open": () => err("NOT_SUPPORTED", "no coordinator in the fixture daemon"),
+  "coordinator.threads.close": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  "coordinator.send": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  "coordinator.cancelTurn": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // A watch's cancel (#1895, 2.91): not in `HELLO.methods`, so no thread offers it.
+  "coordinator.watches.cancel": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // The action gate (#1886): nothing proposed. Not in `HELLO.methods` either.
+  "coordinator.actions.list": () => ok({ actions: [], total: 0, asOf: AS_OF }),
+  "coordinator.actions.decide": ({ threadId }) => err("COORDINATOR_INVALID", `no coordinator thread ${threadId}`),
+  // Linked daemons (#1901): none. Not in `HELLO.methods`, so no thread header lists them.
+  "coordinator.daemons.list": () => ok({ daemons: [], asOf: AS_OF }),
+  // Feedback triggers (#1852, incubating): nothing enrolled. Not in `HELLO.methods`, so the
+  // Runs surface shows no Triggers view unless a test lists the methods.
+  "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
+  "triggers.get": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
+  "triggers.setEnabled": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
+
+  // Agent-designed views (#1971, incubating): a person with no views yet. Not in
+  // `HELLO.methods`, so there is no Views surface unless a test lists the methods;
+  // `fixtures-views.ts` scripts a store of views over these.
+  "ui.views.list": () =>
+    ok({ views: [], quotas: { views: 100, drafts: 20, revisions: 50, draftDays: 14 }, asOf: AS_OF }),
+  "ui.views.get": ({ viewId }) => noView(viewId),
+  "ui.views.activate": ({ viewId }) => noView(viewId),
+  "ui.views.pin": ({ viewId }) => noView(viewId),
+  "ui.views.unpin": ({ viewId }) => noView(viewId),
+  "ui.views.rename": ({ viewId }) => noView(viewId),
+  "ui.views.delete": ({ viewId }) => noView(viewId),
+  "ui.feedback.list": ({ viewId }) => noView(viewId),
+  "ui.feedback.add": ({ viewId }) => noView(viewId),
+  "ui.feedback.resolve": ({ viewId }) => noView(viewId),
+  "ui.data.query": ({ viewId }) => noView(viewId),
+
+  // Hooks (#1946, incubating): none declared. Not in `HELLO.methods`, so Settings shows no
+  // hooks section unless a test lists the methods.
+  "hooks.list": () => ok({ hooks: [], asOf: AS_OF }),
+  "hooks.trust": () => err("PROTOCOL_METHOD", "hooks.trust is not offered"),
+  "hooks.revoke": () => err("PROTOCOL_METHOD", "hooks.revoke is not offered"),
+  "hooks.deliveries.retry": () => err("PROTOCOL_METHOD", "hooks.deliveries.retry is not offered"),
 };
+
+/** What every view method answers for a view that is not the caller's, or not there at all. */
+function noView(viewId: string): BridgeResult<never> {
+  return {
+    ok: false,
+    error: { code: "UI_VIEW_INVALID", message: `no view ${viewId}`, details: { reason: "missing" } },
+  };
+}
+
+/**
+ * The connection binding the fake's agent-ui reads answer with while nothing has moved: no
+ * daemon target on the bridge (epoch 0, no identity) and the first grant, as the main process
+ * makes it (`ui-connection-binding.ts`). A test that installs a target has that target's.
+ */
+export const FAKE_UI_BINDING = uiConnectionBinding(0, 1)!;
+
+/** The connection binding the fake's `triggers.list` answers with, as the main process would. */
+export const FAKE_TRIGGERS_BINDING = "fake-connection";
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
 export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
@@ -875,6 +1119,104 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     await held.get(method);
     return (handlers[method] as (p: unknown) => Answer<unknown>)(params);
   }
+
+  /**
+   * The connection of the moment, as the main process reads it for the action gate (#1886): the
+   * target's epoch and identity, and the grant: an absent `authority` is no grant, as it is there.
+   * Read from what the renderer is told, unless a test has moved main ahead of it.
+   */
+  let mainMoved:
+    { epoch: number; grant: number | undefined; identity?: { workspaceId: string; instanceId: string } } | undefined;
+  const actionsBinding: BindingSource = {
+    epoch: () => (mainMoved ? mainMoved.epoch : (bridge.daemonConnection?.read().epoch ?? 0)),
+    grant: () => (mainMoved ? mainMoved.grant : connection.authority),
+    identity: () => (mainMoved ? mainMoved.identity : (bridge.daemonConnection?.read().identity ?? undefined)),
+  };
+  /** The daemon behind the binding: the handlers, a refusal thrown the way `DaemonClient` throws one. */
+  const daemonActions = (): ActionsClient => {
+    const through = async <T>(answer: Promise<unknown>): Promise<T> => {
+      const result = (await answer) as BridgeResult<T>;
+      if (!result.ok) throw new DaemonRefusal(result.error);
+      return result.result;
+    };
+    return {
+      coordinatorActionsList: (params) => through(call("coordinator.actions.list", params)),
+      coordinatorActionsDecide: (params) => through(call("coordinator.actions.decide", params)),
+    };
+  };
+  /** `handle`'s answer: a refusal, the daemon's or the binding's, is an answer, never a rejection. */
+  const bound = async <T>(run: () => Promise<T>): Promise<BridgeResult<T>> => {
+    try {
+      return ok(await run());
+    } catch (e) {
+      if (e instanceof DaemonRefusal || e instanceof BindingRefusal) return { ok: false, error: e.error };
+      throw e;
+    }
+  };
+  /* The main process's half of the agent-ui fence, the real module (`main/ui-binding.ts`): a read
+     names the connection its screen is drawn for and is refused, before any handler runs, unless
+     main is on that one; it answers with the binding it ran under and is refused when that moved
+     meanwhile; an act is refused, before any handler runs, unless it carries the current one.
+     Main's connection is what the window is told (the target on the bridge and the snapshot's
+     grant) unless a test has moved main ahead of it (`rebind`). */
+  let uiMoved: Partial<UiConnectionFacts> | undefined;
+  /** A daemon's answer as `DaemonClient` gives it: the result, or the refusal thrown. */
+  const answered = async <T>(answer: Answer<unknown> | Promise<unknown>): Promise<T> => {
+    const result = (await answer) as BridgeResult<T>;
+    if (!result.ok) throw new DaemonClientError(result.error);
+    return result.result;
+  };
+  /** A read reaches its handler through `call`: recorded only once main has let it through. */
+  const daemonRead =
+    <K extends MethodName>(method: K) =>
+    (params?: unknown): Promise<never> =>
+      answered(call(method, (params ?? {}) as Parameters<Handlers[K]>[0]));
+  /** An act was recorded as the screen sent it (`uiAct`); the handler never sees the binding. */
+  const daemonAct =
+    <K extends MethodName>(method: K) =>
+    async (params: unknown): Promise<never> => {
+      await held.get(method);
+      return answered((handlers[method] as (p: unknown) => Answer<unknown>)(params));
+    };
+  const uiClient = {
+    uiDataQuery: daemonRead("ui.data.query"),
+    uiViewsList: daemonRead("ui.views.list"),
+    uiViewsGet: daemonRead("ui.views.get"),
+    uiViewsActivate: daemonAct("ui.views.activate"),
+    uiViewsPin: daemonAct("ui.views.pin"),
+    uiViewsUnpin: daemonAct("ui.views.unpin"),
+    uiViewsRename: daemonAct("ui.views.rename"),
+    uiViewsDelete: daemonAct("ui.views.delete"),
+    uiFeedbackList: daemonRead("ui.feedback.list"),
+    uiFeedbackAdd: daemonAct("ui.feedback.add"),
+    uiFeedbackResolve: daemonAct("ui.feedback.resolve"),
+  } as unknown as UiClient;
+  const uiBound = uiBindingHandlers({
+    connection: () => {
+      const target = bridge.daemonConnection?.read();
+      return {
+        epoch: target?.epoch ?? 0,
+        authority: connection.authority,
+        ...(target?.identity ? { identity: target.identity } : {}),
+        ...uiMoved,
+      };
+    },
+    client: () => uiClient,
+  });
+  /** `handle`'s answer in `main/index.ts`: a refusal, the daemon's or the binding's, is an answer. */
+  const uiAnswer = async <T>(run: () => Promise<T>): Promise<BridgeResult<T>> => {
+    try {
+      return ok(await run());
+    } catch (e) {
+      if (e instanceof DaemonClientError) return { ok: false, error: e.error };
+      throw e;
+    }
+  };
+  /** `calls` records the act as the screen sent it, binding and all. */
+  const uiAct = <P, T>(method: MethodName, params: P, run: (params: P) => Promise<T>): Promise<BridgeResult<T>> => {
+    calls.push({ method, params });
+    return uiAnswer(() => run(params));
+  };
 
   const bridge: FakeOrreryBridge = {
     platform: options.platform ?? "darwin",
@@ -945,6 +1287,22 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       list: (params = {}) => call("inputs.list", params) as Promise<BridgeResult<InputsListResult>>,
       answer: (params) => call("inputs.answer", params) as Promise<BridgeResult<InputsAnswerResult>>,
     },
+    hooks: {
+      list: async (params = {}) => {
+        const answer = (await call("hooks.list", params)) as BridgeResult<
+          import("@orrery/protocol").HooksListResult & { binding?: string }
+        >;
+        return answer.ok ? { ok: true, result: { binding: FAKE_HOOKS_BINDING, ...answer.result } } : answer;
+      },
+      trust: (params) =>
+        call("hooks.trust", params) as Promise<BridgeResult<import("@orrery/protocol").HooksTrustResult>>,
+      revoke: (params) =>
+        call("hooks.revoke", params) as Promise<BridgeResult<import("@orrery/protocol").HooksRevokeResult>>,
+      retryDelivery: (params) =>
+        call("hooks.deliveries.retry", params) as Promise<
+          BridgeResult<import("@orrery/protocol").HooksDeliveriesRetryResult>
+        >,
+    },
     memory: {
       digest: (params = {}) => call("memory.digest", params) as Promise<BridgeResult<MemoryDigestResult>>,
       accept: (params) => call("memory.accept", params) as Promise<BridgeResult<MemoryEntryResult>>,
@@ -953,6 +1311,94 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
       declinePin: (params) =>
         call("memory.declinePin", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>,
+    },
+    peers: {
+      participants: (params) =>
+        call("peers.participants.list", params) as Promise<
+          BridgeResult<import("@orrery/protocol").PeersParticipantsListResult>
+        >,
+      messages: (params) =>
+        call("peers.messages.list", params) as Promise<
+          BridgeResult<import("@orrery/protocol").PeersMessagesListResult>
+        >,
+      message: (params) =>
+        call("peers.messages.get", params) as Promise<BridgeResult<import("@orrery/protocol").PeersMessagesGetResult>>,
+      cancel: (params) =>
+        call("peers.messages.cancel", params) as Promise<
+          BridgeResult<import("@orrery/protocol").PeersMessagesCancelResult>
+        >,
+    },
+    coordinator: {
+      list: (params = {}) =>
+        call("coordinator.threads.list", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorThreadsListResult>
+        >,
+      get: (params) =>
+        call("coordinator.threads.get", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>
+        >,
+      open: (params = {}) =>
+        call("coordinator.threads.open", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>
+        >,
+      close: (params) =>
+        call("coordinator.threads.close", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>
+        >,
+      send: (params) =>
+        call("coordinator.send", params) as Promise<BridgeResult<import("@orrery/protocol").CoordinatorSendResult>>,
+      cancelTurn: (params) =>
+        call("coordinator.cancelTurn", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>
+        >,
+      watchesCancel: (params) =>
+        call("coordinator.watches.cancel", params) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorWatchesCancelResult>
+        >,
+      // The main process's half (#1886): the real binding module, so a list carries the binding it
+      // was read under and a decision on a moved target or grant never reaches a handler.
+      actionsList: (params = {}) => bound(() => listBound(actionsBinding, daemonActions, params)),
+      actionsDecide: (params) => bound(() => decideBound(actionsBinding, daemonActions, params)),
+      daemons: () =>
+        call("coordinator.daemons.list", {}) as Promise<
+          BridgeResult<import("@orrery/protocol").CoordinatorDaemonsListResult>
+        >,
+    },
+    triggers: {
+      // Answered with the connection binding the main process adds (`main/triggers-binding.ts`).
+      list: (params = {}) =>
+        (call("triggers.list", params) as Promise<BridgeResult<TriggersListResult>>).then((result) =>
+          result.ok ? { ok: true as const, result: { ...result.result, binding: FAKE_TRIGGERS_BINDING } } : result,
+        ),
+      // As the main process does (`main/triggers-binding.ts`): a detail read needs the list's binding,
+      // which the daemon never sees.
+      get: ({ binding, ...params }) =>
+        binding === FAKE_TRIGGERS_BINDING
+          ? (call("triggers.get", params) as Promise<BridgeResult<TriggersGetResult>>)
+          : Promise.resolve({
+              ok: false as const,
+              error: { code: "CONNECTION_STALE", message: "The connection changed since this was shown." },
+            }),
+      setEnabled: (params) => call("triggers.setEnabled", params) as Promise<BridgeResult<TriggersSetEnabledResult>>,
+    },
+    ui: {
+      data: {
+        query: (params) => uiAnswer(() => uiBound.dataQuery(params)),
+      },
+      views: {
+        list: (params) => uiAnswer(() => uiBound.viewsList(params)),
+        get: (params) => uiAnswer(() => uiBound.viewsGet(params)),
+        activate: (params) => uiAct("ui.views.activate", params, uiBound.viewsActivate),
+        pin: (params) => uiAct("ui.views.pin", params, uiBound.viewsPin),
+        unpin: (params) => uiAct("ui.views.unpin", params, uiBound.viewsUnpin),
+        rename: (params) => uiAct("ui.views.rename", params, uiBound.viewsRename),
+        delete: (params) => uiAct("ui.views.delete", params, uiBound.viewsDelete),
+      },
+      feedback: {
+        list: (params) => uiAnswer(() => uiBound.feedbackList(params)),
+        add: (params) => uiAct("ui.feedback.add", params, uiBound.feedbackAdd),
+        resolve: (params) => uiAct("ui.feedback.resolve", params, uiBound.feedbackResolve),
+      },
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,
@@ -1056,9 +1502,15 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     notify(notification) {
       for (const listener of [...listeners]) listener(notification);
     },
+    rebind(moved) {
+      uiMoved = moved;
+    },
     connect(snapshot) {
       connection = snapshot;
       for (const listener of [...connections]) listener(snapshot);
+    },
+    mainActionsConnection(moved) {
+      mainMoved = moved;
     },
     get alerts() {
       return alerts;

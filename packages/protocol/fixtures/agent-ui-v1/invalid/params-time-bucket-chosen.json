@@ -1,0 +1,22 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 1
+  },
+  "title": "Release train",
+  "summary": "Runs over the last week, the release workflow and the plan's dependencies.",
+  "data": {
+    "week": {
+      "source": "runs.countByTime",
+      "params": {
+        "window": "P7D",
+        "bucket": "PT1M"
+      }
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "timeline",
+    "data": "week"
+  }
+}

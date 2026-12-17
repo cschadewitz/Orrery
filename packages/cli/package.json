@@ -22,6 +22,7 @@
     "@orrery/testing": "workspace:*",
     "@orrery/integrations": "workspace:*",
     "@orrery/daemon": "workspace:*",
+    "@orrery/dashboard": "workspace:*",
     "@orrery/protocol": "workspace:*",
     "yaml": "^2.9.1"
   },

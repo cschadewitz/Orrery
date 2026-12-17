@@ -1482,3 +1482,30 @@ describe("pools of remote daemons (#1237)", () => {
     });
   });
 });
+
+describe("reserved slots (#1881)", () => {
+  it("are outside every cap, bounded by their own class, and held until confirmed gone", () => {
+    const slots = new SessionSlots(() => ({ maxAgentSessions: 1, agents: {}, hosts: {} }));
+    const caps = () => ({ daemon: 1, agent: 1, host: 1 });
+    const step = slots.tryAcquire({ agentId: "a", hostId: "h", caps });
+    expect(step).toBeDefined();
+    const reserved = slots.reserve({ class: "coordinator", agentId: "a", hostId: "h", max: 1 });
+    expect(reserved).toBeDefined();
+    // The class is full; the steps' count and caps are untouched.
+    expect(slots.reserve({ class: "coordinator", agentId: "a", hostId: "h", max: 1 })).toBeUndefined();
+    expect(slots.view().inUse).toMatchObject({ total: 1, agents: { a: 1 }, hosts: { h: 1 } });
+    expect(slots.reservedInUse()).toEqual({ coordinator: 1 });
+    // The reserved slot never counted toward the step cap: freeing the step frees the cap.
+    step!.release();
+    expect(slots.tryAcquire({ agentId: "a", hostId: "h", caps })).toBeDefined();
+    // An exit that could not be confirmed keeps it held and reported.
+    reserved!.closing();
+    reserved!.unconfirmed();
+    expect(slots.view().teardownUnconfirmed).toBe(1);
+    expect(slots.reservedInUse()).toEqual({ coordinator: 1 });
+    reserved!.release();
+    reserved!.release();
+    expect(slots.reservedInUse()).toEqual({});
+    expect(slots.reserve({ class: "coordinator", agentId: "a", hostId: "h", max: 1 })).toBeDefined();
+  });
+});

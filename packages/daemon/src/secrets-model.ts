@@ -8,7 +8,7 @@
  */
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
-import { OrreryError, secretSource, type SecretsConfig } from "@orrery/core";
+import { OrreryError, secretPurpose, secretSource, type SecretsConfig } from "@orrery/core";
 import { secretHostBinding, secretSourceBinding, type AgentHost } from "@orrery/agents";
 import type { SecretReferenceView, SecretsCheckResult, SecretsListResult } from "@orrery/protocol";
 import { holds, type Principal } from "./auth/principal.js";
@@ -58,8 +58,9 @@ export class SecretsReadModel {
           g.host === ref.host &&
           g.binding === binding &&
           // A judge grant (#701) shows its secret only while it is pinned to the granted
-          // destination and read from the granted source.
+          // destination, for the judge's purpose, and read from the granted source.
           g.destination === ref.destination &&
+          g.purpose === secretPurpose(ref) &&
           g.source === (ref.destination !== undefined ? secretSourceBinding(secretSource(ref)) : undefined),
       );
     });

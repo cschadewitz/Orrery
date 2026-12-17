@@ -142,13 +142,13 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `runs.start`         | Start runs and use installed operator launch preflight.                    |
 | `runs.control`       | Resume and cancel runs.                                                    |
 | `inputs.answer`      | Answer one open gate or permission ask, once.                              |
-| `permissions.grant`  | Answer a permission ask with `always`, which writes a standing rule; save a plain-language rule (`permissions.saveJudgedRule`, with `config.write` and `config.read`). |
+| `permissions.grant`  | Answer a permission ask with `always`, which writes a standing rule; save a plain-language rule (`permissions.saveJudgedRule`, with `config.write` and `config.read`); approve a dashboard sign-in, which issues a credential (`dashboard.signin.approve`, with `config.write` and every grant it issues); issue an app relay's coordinator credential (`coordinator.relay.credential`, with `config.write`, `coordinator.use` and every grant it issues; #1903). |
 | `claims.release`     | Release a work-item claim.                                                 |
 | `plan.read`          | The plan reads; `plan.changed`. Per plan for a plan-scoped principal.      |
 | `plan.write`         | Waive dependencies, decide and reopen decisions, update risks. Per plan for a plan-scoped principal. |
 | `agents.read`        | Agent health; `agent.changed`; `agents.detect`, which looks for a preset's or a configured agent's command on the daemon's machine without running one or returning its path (#1370). |
 | `agents.ping`        | Spawn an agent to perform a handshake.                                     |
-| `config.read`        | `config.get`, which returns the configuration **unredacted**; `config.changed`; `judge.status`; `remotes.list`; `remotes.binding`; `remotes.tailnetBinding`. |
+| `config.read`        | `config.get`, which returns the configuration **unredacted**; `config.changed`; `judge.status`; `remotes.list`; `remotes.binding`; `remotes.tailnetBinding`; with the `hooks` flag on, `hooks.list`, `hooks.get`, `hooks.deliveries.list` and `hooks.changed` (#1938, #1944). |
 | `config.write`       | `config.set` (also requires `config.read`), `config.apply`, `remotes.enroll` (#1206).                               |
 | `daemon.maintenance` | The update coordinator's admission control.                                |
 | `secrets.use`        | The principal's runs may receive values for the references its `secrets` grant names (#336). |
@@ -156,6 +156,16 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
+| `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.actions.list`, `coordinator.actions.decide`, `coordinator.mandates.list`, `coordinator.mandates.revoke`, `coordinator.watches.cancel`, `coordinator.daemons.list`, `coordinator.relay.offer`, `coordinator.relay.result`, `coordinator.changed`, `coordinator.update` (#1880, #1885, #1894, #1895, #1898, #1903; incubating flag `coordinator`). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
+| `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; incubating flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
+| `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; incubating). Stored like `triggers.read`. |
+| `hooks.trust`        | Trusting and revoking hooks (#1934; incubating flag `hooks`): `orrery hooks trust`/`revoke` use the daemon's `hooks.trust`/`hooks.revoke` when it offers them and otherwise act as the workspace owner locally (#1945), and a trust names the definition and program digests the owner reviewed. `config.apply` never grants trust, whoever calls it. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `hookPermissions` so a release from before it reads the file and grants nothing. With the flag on it is what `hooks.trust`, `hooks.revoke`, `hooks.test` and `hooks.deliveries.retry` need (protocol 2.132-2.134, #1944). Trust and revoke are audited as `operation` records whose target is the hook's reference and digests only (`ref`, `trustHash`, `programDigest`); a CLI act has transport `local`. |
+| `peers.use`          | The principal's runs may collaborate as peers: their agent steps may join the collaboration groups a workflow names and exchange messages (#373; incubating flag `peer-collaboration`). Asked of the run owner's current credential at every registration and participant operation, so revoking it stops delivery: the next operation is refused and the participant is closed as `revoked`, its queued deliveries undeliverable. A refusal is audited as `peer.use`; admitted, refused and cancelled messages and revoked participants as `peer.mailbox`, with ids and codes only, never a body. Not workspace-wide: a restricted principal's own runs may hold it. Issued only while the flag is on: by the owner preset, by `orrery auth issue --peers` or `--permission peers.use`, or by any other `CredentialStore.issue`; each of them is refused with the flag off. A stored grant counts only while the flag is on; rotation copies it verbatim without making it live. Kept in the record's separate `peerPermissions`, so a release from before it reads the file and grants none. `peers.participate` is a separate grant (below). |
+| `peers.participate` | The principal may itself be a participant in a collaboration scope (#1890, protocol 2.104; incubating flags `peer-collaboration` and `coordinator`): its coordinator threads may join a run's collaboration as it (`peers.join`), read and acknowledge their own inbox (`peers.inbox`, `peers.ack`) and send (`peers.send`). A participant is only ever a coordinator thread, bound to its owner: the daemon derives it from the verified caller and the thread its own coordinator path names, and refuses any thread that is not the caller's own open one as a missing participant. Joining and sending are approved coordinator actions, made with `via` and audited; the coordinator never answers a permission ask through it. Asked of the principal's current credential at every operation, with `runs.read` and visibility of the scope's root run, so revoking it refuses the next operation and closes the participant as `revoked`. Given by the owner preset and the `coordinator` preset while both flags are on, and refused at issue otherwise; a stored grant counts only while both are on, and rotation copies it verbatim. Kept in the record's separate `participatePermissions`, so a release from before it reads the file and grants none. A linked daemon's coordinator holding it reaches no peer method there: none is answered without that daemon's own coordinator thread. |
+| `ui.read`            | Agent-designed UI reads: `ui.catalog`, `ui.views.validate`, `ui.views.list`, `ui.views.get`, `ui.changed`, `ui.feedback.list` (#1963, #1965, #1967, #1972; incubating flag `agent-ui`). Not workspace-wide: it covers the fixed registries and the caller's own views with the comments on them, and what a view shows is never read under this grant: resolving a view's data is `ui.data.read`. Given with the owner preset only while the flag is on, never with `client`, and stored in the record's separate `uiPermissions` so a release from before it reads the file and grants no view access. |
+| `ui.propose`         | Agent-designed UI proposals: `ui.views.save` (#1967; incubating). Adds a draft or a revision to the caller's own views and never moves the revision a person sees. With `ui.read` it is everything a proposer holds: an outside agent is issued exactly these two for the person's own principal, and the guard then refuses it every `ui.manage` method, whether or not a tool for one exists. Given and stored as `ui.read` is. |
+| `ui.manage`          | Agent-designed UI decisions: `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`, `ui.feedback.add`, `ui.feedback.resolve` (#1967, #1972; incubating). The person's own authority over their views and their own words on them. A save or a comment is recorded as a person's only on a call whose credential holds this grant and that came over HTTP or a socket; every other save is recorded as an agent's, with the credential id it came through, and no request field says otherwise. Never issued to an agent. Given and stored as `ui.read` is. |
+| `ui.data.read`       | Agent-designed UI data: `ui.data.query` (#1968; incubating). The viewer's own grant, checked at the outer method and separate from `ui.read`, so a credential that may read the catalog and specs and propose (an agent's) is refused a view's data with `AUTH_FORBIDDEN` before anything is read. It opens no data by itself: each binding is then resolved as the caller under the grant and scope its own source names. Never issued to an agent. Given and stored as `ui.read` is. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
@@ -176,6 +186,57 @@ grants return `AUTH_FORBIDDEN`. A lost acknowledgement after a successful replac
 still requires reading and reconciling the saved revision; this adds no automatic
 retry or rollback of a committed write.
 
+### Agent-designed UI: who may propose, who may keep
+
+The four `ui.*` permissions (incubating flag `agent-ui`, [ADR 0016](adr/0016-agent-designed-ui.md))
+divide two authorities. What a view is and what it may be made of are in
+[AGENT-UI.md](AGENT-UI.md); the rows for each method are in the matrix below.
+
+| Holds | Is | May call |
+| --- | --- | --- |
+| `ui.read`, `ui.propose` | A proposer: an agent | `ui.catalog`, `ui.views.validate`, `ui.views.list`, `ui.views.get`, `ui.feedback.list`, `ui.views.save`; receives `ui.changed` |
+| those, and `ui.manage`, `ui.data.read` | The owner: the person's own clients | Those, and `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`, `ui.feedback.add`, `ui.feedback.resolve`, `ui.data.query` |
+
+- **Issued with the owner preset only while the flag is on**, and never with `client`. Issue a
+  proposer's credential by name: `orrery auth issue <principal> --permission ui.read
+  --permission ui.propose`.
+- **Stored apart.** A record keeps them in `uiPermissions`, not `permissions`, so a release
+  from before them reads the file and grants no view access. Unlike the memory, coordinator
+  and trigger grants they are honoured on a restricted scope: they cover only the principal's
+  own views, and what a view shows is read as its caller.
+- **The legacy `ui.write` grants nothing.** A build from before #1967's review wrote `ui.write`
+  for what is now `ui.propose`, `ui.manage` and `ui.data.read`. A name in `uiPermissions` that
+  this build does not know is dropped when the record is read, and does not refuse the file.
+  That fails closed: a record that held `ui.write` can change no view until it is issued
+  again.
+- **Authorship comes from the verified caller, never from a request**
+  (`packages/daemon/src/ui/caller.ts`). The guard binds the principal, the credential and the
+  transport to the invocation. A call is the owner's when its credential holds `ui.manage`
+  and it did not come through the coordinator's gateway; every other call is a proposer's,
+  whatever its principal holds. A proposer's save is recorded as an `agent`'s with the
+  credential id and the route `credential` or `coordinator`.
+- **A thread is bound only by the gateway.** A revision's `threadId` is read from
+  `RequestMeta.coordinator.threadId`, which only the daemon's coordinator gateway sets. No
+  `ui.*` params name a thread, and the `threadId` filter of `ui.views.list` selects among the
+  caller's own views.
+- **Checked twice.** The guard refuses a proposer every `ui.manage` method and `ui.data.query`
+  with `AUTH_FORBIDDEN` and an audit record. Below it, the view service refuses a lifecycle
+  change or a comment from a caller without owner authority, and `ui.data.query` refuses any
+  call through the coordinator's gateway.
+- **A view's data is read as the caller, with the credential read again.** Each binding of
+  `ui.data.query` calls its source's method through the guarded table, on that credential as
+  it stands at that moment. A credential revoked, expired or narrowed while a view is being
+  answered stops reading at the next binding, and one that became invalid ends the whole call.
+- **`--read-only`** lists the reads only: `ui.catalog`, `ui.views.validate`, `ui.views.list`,
+  `ui.views.get`, `ui.data.query` and `ui.feedback.list`. It writes no view and removes no
+  expired draft.
+- **Where a caller is a principal.** `ui.catalog` and `ui.views.validate` are listed whenever
+  the flag is on. The view, data and feedback methods are mounted only on a token daemon,
+  because a view belongs to the credential's principal.
+
+The coordinator's gateway holds no `ui.*` grant today. The proposal loop and its approval card
+are #1974 and are not built.
+
 A **resource scope** limits which resources those permissions apply to:
 
 - `workflows`: `"*"` or a list of root workflow ids. The principal may list, read and start
@@ -191,6 +252,23 @@ A scope that is anything other than `{ workflows: "*", runs: "all" }` with every
 Each of them would reveal or change something the scope hides: the plan links runs across
 owners, agent health names claimed work, and the configuration lists everything. `issue`
 rejects such a credential, and the permission check rejects it again at call time.
+
+**Feedback trigger principals (#1852; incubating flag `feedback-triggers`, not a certified
+guard).** Enrolling a repository (`orrery triggers enroll`) issues one restricted principal,
+`feedback-trigger.<bindingId>`, holding exactly `runs.start`, `runs.read`, `artifacts.read` and
+`runs.control`, scoped to the `address-feedback` workflow and its own runs. No token is kept for
+it: only the daemon acts as it, in process, to admit and look up that binding's runs. Every
+authorization step re-reads the binding (enabled, at the revision the batch was sealed under) and
+the credential (exactly that grant); revoking the credential fails admission closed, and the
+binding is suspended with `principal-revoked`. The source and publisher GitHub tokens are
+`secrets:` entries with a purpose pin (`feedback-source`, `feedback-publisher`) and a destination,
+never given to an agent. The daemon reads them for this principal only, at the moment of use, and
+only while its credential carries the token grant (`feedbackSecrets`) that enrollment issues for
+exactly the binding's two secrets as the catalog pins them then; a credential whose grant names any
+other use is not the trigger's ([feedback-triggers.md](feedback-triggers.md)). The publisher may push only to
+an enrolled pull request's own head branch with an exact expected-head lease, never force, never a
+protected branch; it holds every push (`verify-provisional`) whose verify did not run on bound
+inputs ([feedback triggers](feedback-triggers.md)).
 
 The one exception is a scope that names its plans. It may hold `plan.read` and `plan.write`,
 and they apply to the plan methods below for those plans only:
@@ -229,6 +307,33 @@ Presets are expanded into the record at issue time:
 | `operator` | Existing operator grants except `config.*`, `permissions.grant` and `daemon.maintenance`; excludes `host.telemetry.read`. | Unrestricted.            |
 | `viewer`   | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read`. | Unrestricted.            |
 | `client`   | `runs.read`, `artifacts.read`, `workflows.read`, `runs.start`, `runs.control`, `inputs.answer`, `host.telemetry.read` (#490). | `{ workflows: "*", runs: "owned" }`; narrow `workflows` at issue time. |
+| `coordinator` | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read` (#1897; offered only with the incubating `coordinator` flag). Read-only: no `runs.start`, `runs.control` or `inputs.answer` yet, and no configuration, standing-rule, secret, memory, maintenance, telemetry, plan-write, claim or agent-ping grant. | Unrestricted. |
+
+The `coordinator` preset (#1897) is what another workspace's coordinator holds on this daemon when it
+reaches it as a linked daemon. `orrery remote enroll <id> --coordinator` on that workspace has this
+daemon's CLI issue it over the pinned ssh, for the principal `coordinator-<its workspace id>`, and
+names each of the preset's permissions with `--permission`, so a release whose `coordinator` means
+more still issues only these. It refuses, and has this daemon revoke, a credential this daemon reads
+as anything but exactly the preset, a write grant above all. `--permission` may only narrow it; `--secret`, `--mcp-server`, `--skill`, `--judge-disclosure` and `--plan-scope` are refused
+with it. Every permission it holds is one a release from before it knows by the same name, so a
+rollback reads it as the same read-only grant. It is read-only because the coordinator's rules (an
+approved action, bound by its argument digest; never a permission ask) are kept on the enrolling
+side, and this daemon cannot check them yet: a plain `runs.start`, `runs.control` or `inputs.answer`
+would let the holder start, control and answer anything here, whatever the other side promised.
+The enrolling side routes its coordinator's tools here (#1899) through its own action gate, with the
+target and this daemon's id bound into the approval, but proposes no change while this credential is
+read-only. Write grants come in a follow-up, with a boundary this
+daemon enforces itself and under a grant an older release cannot read as a plain write grant. The peer-collaboration workstream (#1853) reserved
+`peers.participate` for this preset, and it carries it while both `peer-collaboration` and
+`coordinator` are on (#1890), stored apart from `permissions` (`participatePermissions`), so an
+older release reads the record as without it. Here it reaches nothing: every peer method a principal
+participant uses is answered only for this daemon's own coordinator threads. Revoke it here with
+`orrery auth revoke <id>`, or there with `orrery remote unenroll <id> --coordinator`; neither touches
+a delegation credential for the same workspace. Enrollment issues it with an expiry (`--expires-at`, 90 days from
+issue, #1898), proven on the answer, and replaces one with no recorded expiry or less than a week left.
+That workspace's coordinator reads this daemon as a linked daemon (`coordinator.daemons.list`) only over
+the pinned route and only after checking, on one connection, that this daemon names the enrolled
+workspace and reads the credential as exactly the preset.
 
 The `client` preset fits an adapter or a bot, including the MCP adapter (#327): it can
 launch work, steer it and answer its gates, and it sees nothing else of the workspace. It
@@ -253,6 +358,21 @@ that the two match. A method that is missing from the table is refused with
 | `operator.preflight` | `runs.start` | Authorized workflow and captured generation; no side effects. | — |
 | `operator.hostResources` | `host.telemetry.read` | Mounted by `orrery serve` on token daemons; separate caller-visible runs.read checks; policy in host-resource-access-policy.md. | — |
 | `operator.artifact` | `artifacts.read` | Exact run/artifact relation, plus runs.read; bounded sensitive-content projection. | — |
+| `dashboard.session` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. The caller's own principal, scope and credential expiry, and how each part of the overview stands for it (`ok`, `forbidden`, `unavailable`); read-only (#2004). | — |
+| `dashboard.overview` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. Each part checks its own grant in the facade and answers `forbidden` without it: run counts and the waiting count need `runs.read`, agent health `agents.read`, host resources `host.telemetry.read`; session slots are what `hello` tells every caller. Every part is the caller's own guarded read (`runs.list` totals, `inputs.list` `waiting`, `agents.list`, `operator.hostResources`), so the scope filter and recount are the guard's; counts and states only, never a row, a variable, output or error text (#2004). | — |
+| `dashboard.runs` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. Needs `runs.read` in the facade, else the part answers `forbidden`. A page of the caller's own guarded `runs.list` (its scope filter, order and cursor), as allowlisted rows: workflow, status, public title, times, agent, parent or delegating daemon. An agent's host is added only for a caller whose own `agents.list` names it. The cursor is sealed per boot and bound to the caller's authority and the status filter (#2005). | — |
+| `dashboard.run` | any authenticated principal | As `dashboard.runs`, for one run: the caller's own guarded `runs.get` and `inputs.list`, so the run check is the guard's. A run outside the caller's scope, a run that does not exist and a dry run answer the same `RUN_NOT_FOUND`. Steps are status and structure only (#2005). | — |
+| `dashboard.attention` | any authenticated principal | As `dashboard.runs`: the caller's own guarded `inputs.list` (and its `waiting` count) and `runs.list` of failed runs. An item says where something waits; never the question, an option, a tool call or an artifact (#2005). | — |
+| `dashboard.agents` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. Configured agents need `agents.read` (the caller's own guarded `agents.list`: kind, host, roles, health, session use; never a command, an environment or error text); steps in progress on an agent need `runs.read` (the caller's own `runs.list` and `runs.get`); session slots are what `hello` tells every caller (#2005). | — |
+| `dashboard.watch` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on `/socket` (`/rpc` answers `NOT_SUPPORTED`). Starts the connection's one stream of `dashboard.invalidated` notifications, each derived from a run, step, ask or agent notification that passed the notification check below for this caller at that moment. At most 16 watches a credential and 128 a daemon; past either the answer is the retryable `WATCH_LIMITED` refusal (#2007). | — |
+| `dashboard.fleet` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on a hub (`dashboard.members` configured). Answered from what the hub holds in memory; no member is reached by the call. A caller whose scope on the hub is not unrestricted gets `forbidden` for every member; an unrestricted caller gets each part of a member's overview only under the grant that part needs on the hub. A member's `context`, the error behind its state, host names, addresses and credential ids are never in the answer. In the browser session's method list, under the same rules (#2012, opened to a browser for the Fleet screen of #2013). | — |
+| `dashboard.status` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. Whether the dashboard is served, each listener that carries it with its URL (and the local network listener's certificate fingerprint, when there is one), the role, how many browser sessions are open against the limit, and on a hub each member's state and fixed reason. No credential, cookie or address of a client. Not in the browser session's method list (2.98, #2017). | — |
+| `dashboard.sessions.list` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons. The open browser sessions: a public id drawn apart from the cookie, the credential id and principal, the listener, the client address it signed in from, created, last seen, idle end, end, and open event streams. Never a cookie, a token or a hash of either. Each session's credential is read again first, and one that lapsed ends then (`session.closed`). Not in the browser session's method list (2.98, #2017). | — |
+| `dashboard.sessions.revoke` | `config.write` | Only with the `daemon-dashboard` flag on, token daemons; absent on `--read-only`. Ends one browser session by its public id (`revoked: false` when none is open with it): its next request is refused, a read it has in flight is withheld, and its event streams end at once. The credential is untouched and still signs in. The audit target is the public `id` only, and a `session.closed` record with `reason: "revoked"` follows. Not in the browser session's method list (2.98, #2017). | mutation |
+| `dashboard.signin.pending` | `config.read` | Only with the `daemon-dashboard` flag on, token daemons, and a daemon that writes (absent on `--read-only`). The browsers waiting for approve-in-app sign-in: each request's code, the listener it arrived on, the client address the listener saw, when it was made and when it ends. At most 5. Never a cookie or a token. Not in the browser session's method list (2.99, #2018). A change to the list is pushed as `dashboard.signin.changed` (2.106) to subscribers holding the same grant, with no code in it (see Notifications). | — |
+| `dashboard.signin.approve` | `permissions.grant` | additionally `config.write`. On the same terms. An approval transfers authority, so it is not an ordinary configuration write: the approver needs `permissions.grant` (which only the owner preset holds), an unrestricted scope, and every grant of the preset it issues, read from its credential as the file holds it now, before the code is compared and again inside the transaction that mints the credential, under the credentials file's lock after the file is reloaded and before anything is written (so an approver revoked, narrowed or shortened while the issue waited for the lock is judged as it is then). Refused at either point (`AUTH_FORBIDDEN`, or `AUTH_INVALID` for a credential revoked or expired meanwhile), nothing is issued, no wrong answer is counted and the request keeps waiting. The issued credential ends no later than the approver's own, as read in that same transaction. Approves the waiting request a code names, compared in constant time with every waiting code: issues a fresh credential from a read-only preset (`dashboard`, or `viewer`) for a principal that names the browser, ending in 7 days unless `expiresAt` (at most 30) says otherwise, and binds it to that request. Its token is discarded as it is issued; only the browser holding the request's pre-session cookie claims a session from it. A code that matches no waiting request answers `approved: false` and counts a wrong answer against every waiting request; the third voids one. The audit target is the issued `credentialId` only, never the code. Not in the browser session's method list (2.99, #2018). | mutation |
+| `dashboard.signin.deny` | `config.write` | On the same terms. Ends the waiting request a code names (`denied: false` when none, which counts as a wrong answer too). Its browser's next wait is refused. A denial issues and transfers nothing, so `config.write` is enough. No target in the audit record. Not in the browser session's method list (2.99, #2018). | mutation |
+| `dashboard.runs` / `run` / `attention` / `agents` with `daemon` | any authenticated principal | Only on a hub, from a bearer caller on `/rpc` or `/socket` or a browser session through `POST /dashboard/api/rpc` (#2013); `daemon` on a standalone daemon or naming a member the hub does not read is `NOT_SUPPORTED`. The hub makes that one read of that member by its fixed name over the enrolled link (the same proof and authority checks as its polls), with only the params it parsed. A caller whose scope on the hub is restricted gets every part `forbidden` for any id, and nothing is asked of a member. Otherwise each part only under its grant on the hub, a run's or live session's host only with `agents.read` there, the hub's context, a revision over what this caller sees, and cursors re-sealed to this caller, member and filter. A member's failure is a fixed word. At most 4 relayed reads at once (2.97, #2012). | — |
 | `operator.submitRequest` | `runs.start` | Also requires `plan.write` before validation; current target, workspace Request admission and authorized workflow. | mutation |
 | `operator.admitRun` | `runs.start` | Current target, authorized workflow and linked Request/work-item grants. | mutation |
 | `operator.admission` | `runs.start` | Current target and own operation in this workspace; original grants/resources, including `plan.write` for Request receipts. | — |
@@ -263,6 +383,8 @@ that the two match. A method that is missing from the table is refused with
 | `operator.continuation` | `runs.read` | Current target and the sealed receipt's run; locator IDs grant no authority. | — |
 | `operator.reconcileContinuation` | `runs.control` | Current target, original principal and run; original decision also needs `inputs.answer`, with separate execution-authority checks. | mutation |
 | `operator.revise` | `inputs.answer` | Also requires `runs.control` before validation; current target, exact durable run/input and declared destination. | decision |
+| `operator.liveSession` | `runs.read` | Only with the `coordinator` flag on; absent on `--read-only`. Current target, then the existing guarded `runs.liveSession` checks the exact run; `absent` (why no session, what does work instead) is read only after it allowed the run (2.86, #1887). | — |
+| `operator.controlSession` | `runs.control` | Also requires `runs.read` before validation; only with the `coordinator` flag on; absent on `--read-only`. Current target, then the guarded `runs.liveSession` and `runs.controlSession` check the exact run. A message (`steer`), `model`, `effort` or `stop-task` only: `permission-mode` and the MCP kinds are refused by the schema. The run log's `agent.session.controlled` names the caller as actor and the `route` (`operator`, or `coordinator` for the coordinator's gateway), never the text (2.86, #1887). | mutation |
 | `hello` | any authenticated principal | `methods` and `capabilities` are filtered to what the principal may use; `storeDir` needs `config.read` | — |
 | `runs.list` | `runs.read` | filtered to visible runs; `total` and paging recomputed | — |
 | `runs.get` | `runs.read` | the run | — |
@@ -349,10 +471,10 @@ that the two match. A method that is missing from the table is refused with
 | `secrets.list` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
 | `secrets.check` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
 | `judge.status` | `config.read` | workspace-wide; the caller's own grants; never a key or value | — |
-| `remotes.list` | `config.read` | workspace-wide; the active configuration's delegation remotes with their pinned fingerprints and enrollment record (credential id only, never a token) (#1206) | — |
+| `remotes.list` | `config.read` | workspace-wide; the active configuration's delegation remotes with their pinned fingerprints and enrollment record (credential id only, never a token) (#1206); with the `daemon-dashboard` flag on, each row also carries `purposes`: the enrollment state of every purpose but delegation (2.95, #2011), again a credential id and its expiry and never a token | — |
 | `remotes.binding` | `config.read` | workspace-wide; one remote as it resolves now and an opaque hash over its entry, credential file, credential id, enrollment record and pins (never a token); `remotes.enroll` with it as `expect` refuses a remote that changed since, before contacting it (#1229) | — |
 | `remotes.tailnetBinding` | `config.read` | as `remotes.binding`, plus the tailnet node ID and name a remote is bound to (2.21, `tailnet-hosts` flag only); the only read a bound remote is reviewed through: `remotes.binding`, and `remotes.enroll` without `expect`, refuse one (reason `tailnet-bound`) (#1229) | — |
-| `remotes.enroll` | `config.write` | additionally config.read; workspace-wide; absent on `--read-only`; refused unless the daemon still holds a first-run workspace's writer fence; pins the host keys the caller gave and saves (pasted) or has the remote issue the credential under the enrollment lock, as `orrery remote enroll` (#1206); with `expect`, refused before anything is contacted, saved or issued unless the remote still has that binding (#1229); the audit target is the remote `id` only | mutation |
+| `remotes.enroll` | `config.write` | additionally config.read; workspace-wide; absent on `--read-only`; refused unless the daemon still holds a first-run workspace's writer fence; pins the host keys the caller gave and saves (pasted) or has the remote issue the credential under the enrollment lock, as `orrery remote enroll` (#1206); with `expect`, refused before anything is contacted, saved or issued unless the remote still has that binding (#1229); with `purpose` (2.95, #2011) it enrolls for that purpose instead of delegation: `dashboard` needs the `daemon-dashboard` flag, takes no pasted credential, and has the remote issue a read-only, expiring one into that purpose's own files; the audit target is the remote `id` only, whatever the purpose | mutation |
 | `memory.list` | `memory.read` | workspace-wide; only with the `project-memory` flag on; shared entries and the caller's own person's, decided from the exact credential (memory-people.ts); another person's entries are never listed (#1397) | — |
 | `memory.get` | `memory.read` | as `memory.list`; another person's entry answers not found (#1397) | — |
 | `memory.add` | `memory.write` | flag on; absent on `--read-only`; the daemon owner's entry is active with trust `stated`, anyone else's is a shared proposal; the place is named by kind and filled in from the workspace identity and its configured `memory.repo`; redacted with the configured secrets; the audit target names no text (#1397) | mutation |
@@ -365,6 +487,67 @@ that the two match. A method that is missing from the table is refused with
 | `memory.reject` | `memory.write` | as `memory.accept`, over a proposal; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.undo` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over their own note the admission policy made active and nobody has changed since; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.declinePin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an active unpinned note that is theirs or shared; kept beside the journal with the read counters, so no entry changes; the policy neither suggests nor pins the note again until later work confirms it (#1404) | mutation |
+| `peers.participants.list` | `runs.read` | the run, whose root's collaboration scope is read; only with the `peer-collaboration` flag on and a peer service; participants with presence, delivery mode, generation and queue figures (`null` when unknown), no credentials, sessions or content (#377) | — |
+| `peers.messages.list` | `runs.read` | as `peers.participants.list`; metadata and per-recipient delivery state, never bodies; a participant filter outside the scope answers an empty page (#377) | — |
+| `peers.messages.get` | `runs.read` | as `peers.participants.list`; one message with its body; a message outside the scope answers `PEER_NOT_FOUND` as an unknown id; artifact references only with `artifacts.read`; for a restricted credential, only those whose artifact the store places in a run the caller can read, and whose claimed run (if any) the caller can also read; `artifactRefCount` stays the message's own, so a withheld reference is counted, never named (#377) | — |
+| `peers.messages.cancel` | `runs.control` | the run and, separately, its tree's root, whose whole mailbox it changes; only with the `peer-collaboration` flag on and a peer service; cancels, as an operator, every delivery of the message not yet received (`PEER_STATE` when none is); a message outside the scope answers `PEER_NOT_FOUND` as an unknown id; the answer is the message's metadata, never its body (#377) | mutation |
+| `peers.steer` | `runs.control` | the run the step is in; only with the `peer-collaboration` flag on, a peer service and control; an operator's guidance into the running turn of a step this daemon drives whose node opted in to steering, through the engine's live delivery (the same bounds and audit as a peer's steer request); `RUN_STATE` for a step not running here; never a second prompt (#1854, 2.103) | mutation |
+| `peers.bridge.participants` | `runs.control` | the delegated run; only with the `peer-collaboration` flag on, a peer service and control; the delegated run, whose tree's collaboration scope the parent daemon's bridge (#376) reaches; its participants and their grants as the bridge mirrors them, and of the mirrors only the caller's own, no credentials, sessions or content (2.102) | — |
+| `peers.bridge.mirror` | `runs.control` | as `peers.bridge.participants`; registers a mirror (`bridged`) of a parent-side participant in the bridged group, owned by the caller and bound to the delegated run, its grants no wider than asked; an origin another bridge already mirrors answers `PEER_NOT_FOUND` (2.102) | mutation |
+| `peers.bridge.closeMirror` | `runs.control` | as `peers.bridge.participants`; closes one of the bridge's mirrors; `runs.control` alone is not enough: any participant that is not a mirror the caller registered for this run (another principal's mirror included) answers `PEER_NOT_FOUND` as an unknown one (2.102) | mutation |
+| `peers.bridge.claim` | `runs.control` | as `peers.bridge.closeMirror`; claims a mirror's deliveries, bodies included, for the parent to forward; the bridge's poll, so not audited each pass: its `confirm` or `release` is (2.102) | — |
+| `peers.bridge.confirm` | `runs.control` | as `peers.bridge.closeMirror`; confirms a claim once its copies are admitted on the parent (2.102) | mutation |
+| `peers.bridge.release` | `runs.control` | as `peers.bridge.closeMirror`; releases a claim the parent could not forward (2.102) | mutation |
+| `peers.bridge.send` | `runs.control` | as `peers.bridge.closeMirror`; sends as a mirror under its own grants, keyed `bridge:<original id>` so a repeat is replayed, never doubled (2.102) | mutation |
+| `peers.bridge.counterparts` | `runs.control` | as `peers.bridge.participants`; the forwarded copies' `[copy, original]` ids that the caller's own mirrors sent, bounded, so a restarted parent translates replies again (2.102) | — |
+| `peers.join` | `peers.participate` | the run, and `runs.control` on it (for a restricted principal, on its tree's root too); only with the `peer-collaboration` and `coordinator` flags on, a peer service, a coordinator service and control; registers the calling coordinator thread as a principal participant (binding `principal`, delivery `pull`) in groups the scope's step participants already use, as the thread's owner; made only as an approved coordinator action (`via`), so a direct call answers `PEER_UNSUPPORTED`; a thread that is not the caller's own open one answers `PEER_NOT_FOUND` as a missing participant (#1890, 2.104) | mutation |
+| `peers.send` | `peers.participate` | as `peers.join`; one message from the thread's participant to peers it shares a group with, never `steer`, under the action's idempotency key; the participant is derived from the caller and the action's thread, never named (#1890, 2.104) | mutation |
+| `peers.inbox` | `peers.participate` | the run, and `runs.read` on it; as `peers.join`'s flags and services; the coordinator's read for one of its owner's open threads: the thread participant's received, unacknowledged messages again (same ids, flagged `redelivery`), or when there are none its next waiting messages, which become `received` before it answers; with the verified sender, the peers it can see and a fixed notice that their text is data (#1890, 2.104) | — |
+| `peers.ack` | `peers.participate` | as `peers.inbox`; acknowledges the thread participant's received messages, which retires them from `peers.inbox`; idempotent (#1890, 2.104) | — |
+| `coordinator.threads.list` | `coordinator.use` | workspace-wide; only with the `coordinator` flag on; the caller's own threads only, decided from the principal of the exact credential (#1880) | — |
+| `coordinator.threads.get` | `coordinator.use` | as `coordinator.threads.list`; another principal's thread answers as one that does not exist (#1880) | — |
+| `coordinator.threads.open` | `coordinator.use` | flag on; absent on `--read-only`; the thread's owner is the caller's principal, never a param; starts no process (#1880) | mutation |
+| `coordinator.threads.close` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread; idempotent (#1880) | mutation |
+| `coordinator.send` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own open thread; the message is journaled as the person's (#1880) | mutation |
+| `coordinator.cancelTurn` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread (#1880) | mutation |
+| `coordinator.stop` | `coordinator.use` | flag on; absent on `--read-only`; stops only the caller's own work: closes the live sessions of the caller's threads and cancels their running turns, and ends the mandates the caller granted (#1894); another principal's are untouched and uncounted; threads stay readable (#1880, #1881) | mutation |
+| `coordinator.tools.list` | `coordinator.use` | flag on; the caller's own thread; the tools the gateway offers that thread (#1880) | — |
+| `coordinator.tools.call` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Answered only for a coordinator session's own tool credential, never a person's: refused to every credential (`NOT_SUPPORTED`, `details.reason: "session-credential-required"`) until the stdio tool host's per-session token exists (#1855); the host session reaches the gateway in process (#1881). Writes wait on the action gate (#1885) | mutation |
+| `coordinator.actions.list` | `coordinator.use` | flag on; the caller's own threads only; each action with its exact arguments, which an approval binds by digest (#1885) | — |
+| `coordinator.actions.decide` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Approving also needs the permission of the method the action calls (`runs.start`, `runs.control`, `inputs.answer`, `plan.write`), held by the deciding credential at the decision and again when the call is made; a caller without it is refused and nothing is recorded. The approval names the argument digest it approves. The call is made as the approver through the guarded table with `via` (#1885) | decision |
+| `coordinator.mandates.list` | `coordinator.use` | flag on; the caller's own threads only; each mandate with its scope, what is left of it and its state, never the credential it was granted with (#1894) | — |
+| `coordinator.mandates.revoke` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own mandate; durable before it answers, and idempotent; it covers nothing from the next call on (#1894) | decision |
+| `coordinator.watches.cancel` | `coordinator.use` | flag on; absent on `--read-only`; one watch of the caller's own thread (2.91). A person's call, never a tool the agent has. Under the thread's action lock, recorded as the owner's `watch.ended` (`cancelled`, a reason no agent or daemon may write) durably before it answers, and idempotent; a watch already ended or past its expiry is answered as it is. Its fires no turn was told of are dropped with it (#1895) | decision |
+| `coordinator.daemons.list` | `coordinator.use` | flag on; answered by the coordinator service only; this daemon as the caller's narrowed discovery sees it, then each `coordinator.linkedDaemons` remote enrolled for the coordinator, read there with the coordinator credential that remote issued, under its own checks. Refused before any credential is sent when a linked daemon is not enrolled, its record or credential is missing, unreadable or expired, or its route or this workspace changed; fails closed on a lost connection (#1898) | — |
+| `coordinator.relay.offer` | `coordinator.use` | flag on, beside the coordinator's linked daemons; only on `/socket` (`/rpc` answers `NOT_SUPPORTED`). Offers the calling connection as the app relay to the bundled daemon serving `target`, or withdraws it. The relay is a linked daemon only the caller's own coordinator threads may name or use, for as long as the connection and its credential last; it never takes a dialled link's id, another person's relay or this daemon itself, and a person may hold at most 4. It adds no listener (#1903) | — |
+| `coordinator.relay.result` | `coordinator.use` | flag on, as above; only on `/socket`. Answers one `coordinator.relay.call` this connection's relay was sent and is still waiting for; anything else is `accepted: false`. Before each call the daemon checks the relay, its offering credential (still good, still holding `coordinator.use`) and the thread's owner again, and sends only `COORDINATOR_RELAY_METHODS`; every session checks, through the relay, the offered store and exactly the `coordinator` preset for `coordinator-<workspace id>` (#1903) | — |
+| `coordinator.relay.credential` | `permissions.grant` | additionally `config.write` and `coordinator.use`; flag on; token authentication; absent on `--read-only`. Answered by the app's bundled daemon to the app's own credential: `{ coordinator }` issues a fresh `coordinator` preset credential for `coordinator-<coordinator>` (another daemon's workspace id, never this one's), labelled as the issuer's relay credential, ending within 12 hours and never after the issuer's own; `{ revoke }` revokes only such a credential this issuer was issued. The issuer needs an unrestricted scope and every grant the preset issues, read from its credential before anything happens and again inside the issuing transaction. The token is answered once and kept nowhere on the daemon (#1903) | mutation |
+| `triggers.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and a triggers source; a page of bindings with their state, source health, intake counts and lane counts; at most 256 KiB an answer; read from the stores alone, never writes (#1852) | — |
+| `triggers.get` | `triggers.read` | as `triggers.list`; one binding with a page of its lanes, recent batches, dispatch receipts and effects, every list capped and its omissions counted; never reviewer text, secret ids or command lines (#1852) | — |
+| `intake.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and an intake source; one binding's observations in journal order, paged by `observationSeq`; envelopes only, never the text or where it is kept; moves no consumer cursor (#1852) | — |
+| `intake.get` | `triggers.read` | as `intake.list`, one observation; with `payload: true` also needs `artifacts.read` on the caller's current credential, checked before any text is read and again after it is read, just before it is answered, else refused; the text goes only with the requested observation of the requested binding, verified against its content digest, and only if one snapshot of both, read after the text and as the last await, shows the binding at the same generation and the observation unchanged; the text is untrusted data (#1852) | — |
+| `triggers.setEnabled` | `triggers.manage` | workspace-wide; only with the `feedback-triggers` flag on and a triggers control source; absent on `--read-only`; pauses or resumes a binding by compare-and-swap at the revision the caller read (else `REVISION_STALE`, nothing written or cancelled), on the binding store's rules (an enrolling binding, or any suspended one, is refused, so a suspension is never replaced by a pause); `cancel` (pause only) is refused before any write unless the daemon can list and cancel the binding's runs as its trigger principal; after the pause is durable it cancels exactly the runs the lanes held, of batches sealed at or before that revision, and only if the binding is still paused at the pause's revision; the audit target is the `bindingId` (#1852) | mutation |
+| `hooks.list` | `config.read` | flag `hooks` on; workspace-wide, like `config.get`; ids, scope, events, matcher, handler kind, trust state and the last delivery by fixed code, never a command, address, key or hook output (#1938) | — |
+| `hooks.get` | `config.read` | as `hooks.list`, for one hook by reference; `hook: null` for none (#1938) | — |
+| `hooks.trust` | `hooks.trust` | flag `hooks` on; absent on `--read-only`; owner preset only; without `reviewed` answers the review and trusts nothing, with it trusts exactly that or `REVISION_STALE`; audited by the act itself with the reference and digests only (#1944) | — (the act audits itself) |
+| `hooks.revoke` | `hooks.trust` | as `hooks.trust`; ends trust at once; audited with the reference only (#1944) | — (the act audits itself) |
+| `hooks.test` | `hooks.trust` | flag on; absent on `--read-only` and on a daemon without an authoritative writable-roots resolver (`orrery serve` today); a missing or failing resolver is `HOOK_REFUSED` (`writable-roots-unavailable`) before anything starts; runs the real program, which may have external effects; runs a trusted hook once through the delivery's checks, runner and containment and applies nothing; a recorded event only from a run the caller may read; answers fixed codes and ids only; the audit target is `hookRef` (#1944) | mutation |
+| `hooks.deliveries.list` | `config.read` | flag on; a delivery in a run only for a caller that may read the run, a plan's or memory journal's only for one that reads every run; ids and fixed codes only (#1944) | — |
+| `hooks.deliveries.retry` | `hooks.trust` | flag on; absent on `--read-only`; a `failed` delivery with an attempt left, in a run the caller may read, back to `pending` under its `deliveryId`; the audit target is `deliveryId` (#1944) | mutation |
+| `ui.catalog` | `ui.read` | only with the `agent-ui` flag on; the fixed registries a view may be made of (component kinds, data sources with the method and grant each reads through, limits), the same for every caller; reads no store (#1965) | — |
+| `ui.views.validate` | `ui.read` | only with the `agent-ui` flag on; runs the validator a save runs over the spec in the params and answers its issues; the spec is untrusted JSON, bounded before it is read; writes nothing and reads no store (#1965) | — |
+| `ui.views.list` | `ui.read` | only with the `agent-ui` flag on, on a token daemon; the caller's own views only, decided from the credential's principal and never from params; another principal's view answers exactly as one that does not exist and is never listed (#1967) | — |
+| `ui.views.get` | `ui.read` | as `ui.views.list`; one revision's spec, validated again on the way out, and the view's history; never resolved data (#1967) | — |
+| `ui.views.save` | `ui.propose` | flag on; absent on `--read-only`; the spec is validated before anything is written; a new view is the caller's, a revision is appended only to a view the caller owns and only over the revision it read (`expectedRevision`); the daemon records the author from the call it verified (a `person` only when the credential holds `ui.manage` and the call came over HTTP or a socket, an `agent` otherwise, with the credential id) and takes none from the params, which refuse a key that names an author, a surface or a route; a save never moves the current revision; a revision may name open comments of that same view as addressed (`addresses`, #1972), which resolves none; the audit target is the `viewId` when the call names one (#1967) | mutation |
+| `ui.views.activate` | `ui.manage` | flag on; absent on `--read-only`; the person's own decision, refused to a caller that may only propose before the view is looked for; over a view the caller owns; makes a revision the caller holds current, which keeps a draft; the audit target is the `viewId` (#1967) | mutation |
+| `ui.views.pin` | `ui.manage` | flag on; absent on `--read-only`; the person's own decision, refused to a caller that may only propose before the view is looked for; over a view the caller owns; pins, which keeps a draft; the audit target is the `viewId` (#1967) | mutation |
+| `ui.views.unpin` | `ui.manage` | flag on; absent on `--read-only`; the person's own decision, refused to a caller that may only propose before the view is looked for; over a view the caller owns; unpins; the audit target is the `viewId` (#1967) | mutation |
+| `ui.views.rename` | `ui.manage` | flag on; absent on `--read-only`; the person's own decision, refused to a caller that may only propose before the view is looked for; over a view the caller owns; sets the title, one line under the spec's text rules; the audit target is the `viewId` (#1967) | mutation |
+| `ui.views.delete` | `ui.manage` | flag on; absent on `--read-only`; the person's own decision, refused to a caller that may only propose before the view is looked for; over a view the caller owns; records the deletion, then rewrites the journal to drop the title, specs, notes and comments; a failed rewrite still answers success with `purged: 0` and is retried at the next start that is not read-only, so an acknowledged delete does not prove the text was erased; answers where copies may remain; the audit target is the `viewId` (#1967) | mutation |
+| `ui.data.query` | `ui.data.read` | only with the `agent-ui` flag on; the viewer's grant, which a caller that holds `ui.read` and `ui.propose` alone does not have, and refused again below the guard to any call through the coordinator's gateway; names a view, a revision and optionally some of its bindings, never a source or params of the caller's own; answers only a view the caller owns (anyone else's, and an id that names nothing, are the same not-found); each binding is read by calling its source's method through this table again as the caller, so that method's own row, scope and filters decide every row and count, and a binding the caller may not read answers `forbidden` or `not-found` for that binding alone; results are an allowlist of typed fields, bounded in rows and bytes; 60 calls a minute a principal, then `UI_RATE_LIMITED` (#1968) | — |
+| `ui.feedback.list` | `ui.read` | only with the `agent-ui` flag on, on a token daemon; the comments on one view the caller owns, decided from the credential's principal and never from params; another principal's view, and its comments, answer exactly as a view that does not exist; a proposer may read them (#1972) | — |
+| `ui.feedback.add` | `ui.manage` | flag on; absent on `--read-only`; the person's own act, refused to a caller that may only propose before the view is looked for; over a view the caller owns; a comment on a revision the view holds and optionally on one node of that revision's spec (an id that names none is refused); the text is the caller's own, one bounded string under the spec's text rules, so nothing invisible is stored or later read by an agent; the daemon records the author as the person from the call it verified, with the credential id, and no params say otherwise; the audit target is the `viewId`, never the text (#1972) | mutation |
+| `ui.feedback.resolve` | `ui.manage` | flag on; absent on `--read-only`; the person's own act, refused to a caller that may only propose before the view is looked for; over a view the caller owns; resolves one open comment of that view by its id; only this call resolves a comment: a revision that says it addresses one (`addresses` on `ui.views.save`) marks it and leaves it open; the audit target is the `viewId` and the `feedbackId` (#1972) | mutation |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |
@@ -408,12 +591,45 @@ that moment, before it is written to the socket:
 | Notification                                                                                   | Needs                                                  |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `input.invalidated`, `event.appended` | `runs.read`, and the run visible                       |
+| `peers.changed`                                                                                | `runs.read`, and the run it names visible: the root on a store-wide subscription, the subscribed run on a run-scoped one (only with the `peer-collaboration` flag on) |
 | `agent.changed`                                                                                | `agents.read`                                          |
 | `config.changed`                                                                               | `config.read`                                          |
 | `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
 | `workflows.changed`                                                                            | `workflows.read`, and the workflow in scope            |
 | `memory.changed`                                                                               | `memory.read`, and the change touched a shared entry or the caller's own (only with the `project-memory` flag on) |
+| `coordinator.changed`, `coordinator.update`                                                    | `coordinator.use`, and the thread is the caller's own (only with the `coordinator` flag on) |
+| `triggers.changed`                                                                             | `triggers.read` (only with the `feedback-triggers` flag on) |
+| `hooks.changed`                                                                                | `config.read` (only with the `hooks` flag on) |
+| `dashboard.invalidated`                                                                        | Sent only after `dashboard.watch` or on a dashboard session's event stream, never by `subscribe`. Each one stands for a notification above and needs what that one needs: `runs.read` and the run visible, or `agents.read` (only with the `daemon-dashboard` flag on) |
+| `dashboard.signin.changed`                                                                     | `config.read`, what `dashboard.signin.pending` needs. Sent only by a daemon that answers that read (the `daemon-dashboard` flag on, token authentication, not `--read-only`), and only on a store-wide `subscribe`; never on a dashboard session's event stream. Names no request: no code, listener, address or count (2.106, #2018) |
+| `coordinator.relay.call`                                                                       | Never by `subscribe`: sent only on the connection that offered an app relay, to that connection's principal while its credential holds `coordinator.use` (only with the `coordinator` flag on, 2.90, #1903) |
+| `ui.changed`                                                                                   | `ui.read`, and the view is the caller's own (only with the `agent-ui` flag on) |
 | anything else                                                                                  | withheld                                               |
+
+`dashboard.invalidated` (incubating `daemon-dashboard` flag, #2007) is the one notification a
+`subscribe` never sends. A connection that called `dashboard.watch` is told which dashboard
+collection to reread and nothing of what it holds: the params are a collection name, at most a
+run id and that run's event position, and a fixed word. The daemon derives each from a run,
+step, ask or agent notification and makes that notification's own check above, for the
+watching principal, twice: before the watch holds anything of the change, and again
+immediately before the frame is written. An `overview` or `agents` invalidation a run caused
+needs that run visible too. The credential is read again before every frame. A revoked or
+expired one closes the connection as above; one whose permissions or scope changed, narrower
+or wider, gets a single `session` invalidation and the watch ends, so nothing held under the
+old grant is sent under the new one. Invalidations are coalesced to one per collection and run
+a second, and nothing is sent because time passed.
+
+A change the watching principal may not see changes nothing about its watch. It is refused by
+the first check, under the grants the watch was opened with, and leaves nothing behind for
+that watcher: no entry held, no count toward a limit, no timer, no read of its credential and
+no frame. A watcher holds changes for at most 256 runs, and only changes that passed its own
+check are counted; past that the watch ends with `overflow`, and a connection holding more
+than 1 MiB of unread frames ends its watch the same way. So a watch overflows only on work its
+own reads show. Changes no watcher has been asked about yet wait in one intake for the whole
+daemon, at most 4096 runs. That intake belongs to no watch: a run that finds it full is put to
+no watcher, no frame is sent for it and no watch ends, so a watch cannot show how busy the
+rest of the daemon is. The cost is the change itself: it is announced to nobody, whoever
+could have seen it.
 
 ## Resource isolation
 
@@ -487,6 +703,71 @@ credentials get one identical response; the reason appears only in the audit log
 
 `GET /health` is unauthenticated and always answers exactly `{ "ok": true }`.
 
+With the incubating `daemon-dashboard` flag on, a token-mode daemon answers one more request
+without a credential, on its TCP listener only and to a loopback peer only: the workspace
+proof, `POST /link/proof` ([a hub's credential on a member](#dashboard-incubating)). Its answer
+is a keyed value that only the holder of one of the daemon's credentials can check. It names no
+workspace, and its response shape does not say whether a credential exists. A peer that is not
+loopback, or that is a trusted proxy, is refused with 403, and past 60 proofs a minute across
+every asker the answer is 429; neither reads the credentials file. With the flag off the path is
+not found.
+
+### Session toolsets `/session-rpc`
+
+`POST /session-rpc` (#1855; incubating, for the `peers` toolset `peer-collaboration`) is the
+one path a **session capability token** is taken on. Orrery issues such a token to the stdio
+MCP server it hands an agent session that cannot take its tools over ACP
+(`orrery mcp --toolset peers`), and only where the owner opted in (`experimental:
+{ peer-stdio-shim: true }`). The agent starts that server, so the agent can read the token, and so
+can any other process running as the same OS account (and a privileged user): the whole boundary, with where the token lives and what a leaked one adds, is in
+[peer collaboration](peer-collaboration.md#the-stdio-shims-credential-boundary). A session
+token is not a principal credential, and the agent still holds none:
+
+- It is bound to one subject (for peers, one participant at one generation) and one toolset.
+  It may call that toolset's methods (`session.tools.list` and, for peers, `peers.tool.call`)
+  and nothing else. It is refused on `/rpc` and `/socket`, for any other method, and once it
+  is expired or revoked. Every refusal is the same `401 AUTH_INVALID`, and the reason goes
+  only to the audit log (`session.tool`).
+- It is taken only from a loopback peer on the TCP listener, never through the tailnet ingress,
+  never from a peer that is a trusted proxy (`trustedProxies`: a reverse proxy on loopback relays
+  requests from elsewhere), never with a relay or client-address header (`Forwarded`, `Via`,
+  `X-Forwarded-*`, `X-Real-IP`, `Tailscale-*` and the like), with no `Origin`, and only in
+  `Authorization: Bearer`. The trusted-proxy rule looks at the socket address only, so if
+  `trustedProxies` names the loopback address the shim connects from (`127.0.0.1`, or `::1` for a
+  daemon bound to `::1` or `::`), a direct local shim request from that address is refused too.
+  That is a fail-closed limitation of such a configuration: the shim cannot be used there, and the
+  transport check is not relaxed for it.
+- It lives ten minutes unless renewed. Its subject's next generation revokes it, and so does
+  the subject's end (the participant closing). A peer token also ends with the session it was
+  issued for: when the step puts that session back, even if the participant stays registered. A token handed to a shim before its session
+  opens is provisional: until the open binds it to the generation that open reserved, it can
+  list its toolset's tools and nothing else, it is not renewed, and it is revoked if the open
+  fails or no listing comes. The session takes a listing made with the token as readiness: it
+  shows that a process holding the bearer reached this endpoint, not which process that was, so
+  it is not evidence of the shim's identity or isolation. The daemon keeps only its digest, in
+  memory: a restart ends every token.
+- It is handed over in `ORRERY_SESSION_TOKEN` or an inherited descriptor
+  (`ORRERY_SESSION_TOKEN_FD`), never written to the workspace. The stdio server reads it once
+  and removes it from its environment.
+- It grants nothing by itself. Each peer tool call still checks the run owner's live
+  `peers.use`, the participant's grant and its generation, exactly as on every other route.
+- It is checked for the whole of a call, not only at its start. A call runs under a fence that
+  aborts when the token is revoked (so a pending `inbox_wait` stops), and its answer, result or
+  error, is released only if the token is still live for the same subject and generation when
+  the call returns. Otherwise the caller gets the same `401 AUTH_INVALID` and nothing of the
+  outcome (audit reason `revoked-in-flight`). A peer call's answer also goes only to the turn
+  that was live when it arrived: if the step's turn changed meanwhile, the answer is refused.
+- Its life is audited. Each token's issue, its binding to a generation and its end (with the
+  reason: `generation-advanced`, `subject-ended`, `expired`, `daemon-stopped`) is a
+  `session.token` record naming the token id, toolset, subject and generation, never the secret.
+  `subject-ended` means the token ended with what it was issued for, not only that the subject
+  closed: for a peer token, the participant closing, the step releasing the session the token was
+  issued for, or that session's open failing, being cancelled or seeing no listing in time.
+- It holds at the durable write too. Every mailbox event a peer call writes is checked under the
+  journal's lock, beside the run's lease, against the call's token (still live for the same
+  claims: not revoked by id, subject or generation, and not expired) and its captured turn
+  (still the live one). A write already under way when either ends appends nothing.
+
 ### WebSocket `/socket`
 
 Authenticate the upgrade request in one of two ways:
@@ -511,6 +792,301 @@ nothing on any other connection: `unsubscribe` reports `stopped: false` there. R
 requires authenticating from scratch, and a resumed subscription (`since`) is authorized
 against the principal's grants at the time of reconnection. Holding an old connection, a
 subscription id or a run id grants nothing.
+
+### Dashboard `/dashboard/` (incubating)
+
+Behind the incubating `daemon-dashboard` flag, and only on a listener the `dashboard` option
+lists (#2003), a browser signs in once: `POST /dashboard/api/session` with `{ "credential":
+"<token>" }` in a JSON body. The daemon checks it with the credential store and answers with a
+session cookie, never the token: `__Host-orrery-dash` (`Secure; HttpOnly; SameSite=Strict;
+Path=/`) on the tailnet ingress and the local network listener, `orrery-dash` (the same without
+`Secure`) on the plain-HTTP loopback listener. The session is 256 random bits kept only as a SHA-256 in memory, bound to
+the credential id and the listener; it ends after 12 hours idle, 7 days in all, or at the
+credential's expiry, and a restart ends every session. Every request re-reads the credential,
+so a revocation or expiry answers `AUTH_INVALID` on the next request and a narrowed grant
+applies at once.
+
+- `POST /dashboard/api/rpc` dispatches one request envelope through the same guarded table as
+  `/rpc`, but only for the seven dashboard reads `dashboard.session`, `dashboard.overview`
+  (#2004), `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`
+  (#2005, opened to a browser for the screens of #2009), and `dashboard.fleet` (#2012, opened to
+  a browser for the Fleet screen of #2013), with the row reads' `daemon` on a hub, as the
+  session's principal, each under
+  its own grants (a list holds only the runs the principal can see; a section it lacks the
+  permission for reads `forbidden`) and the per-session read limit (`RATE_LIMITED`). They carry
+  status and structure; no read returns agent output, artifacts or a run's inputs. That list is written out in `dashboard/methods.ts`, an explicit subset of the
+  protocol's `DASHBOARD_METHODS` checked by type and at load; a method added to the protocol does
+  not reach a browser without its own reviewed change to that list. Every other
+  operation is `AUTH_FORBIDDEN` before its params are read, whatever the credential holds. The
+  session and credential are checked again after the body is read and again after the method
+  answers: a read still pending at sign-out, revocation or expiry is withheld (`AUTH_INVALID`),
+  and one whose grant narrowed while it ran is withheld (`AUTH_FORBIDDEN`) while the session
+  lives on.
+- `GET /dashboard/api/events` (#2007) is the session's event stream: `text/event-stream`, one
+  `dashboard.invalidated` event per invalidation, with the params `dashboard.watch` sends a
+  bearer connection and under the same checks, made for the session's principal before anything
+  of a change is held for the stream and again before each event is written. A stream names only
+  the collections the session can reread through the allowlist above: `session`, `overview`,
+  `runs`, `attention`, `agents` and `fleet`. `fleet` is sent only by a hub, and only to a
+  session whose scope there is unrestricted, when what it sees of a member moved. The set is derived from that allowlist in code
+  and no option widens it. An invalidation is a disclosure of its own, even when it holds only a
+  name or an id, so a collection reaches a stream only through the reviewed change that opens
+  its read. A run id and a run's event position are written only for a run the session's
+  principal can see, under the same per-notification check as on a socket; a burst of more
+  changed runs than a watch holds ends the stream with `session`/`overflow`, and the page
+  reconnects and rereads. The `session` events that end a stream (a changed grant, a reader that
+  stopped reading, an overflow) are kept. It names
+  what to reread and carries none of it; the page rereads through `POST /dashboard/api/rpc`. It
+  is a route, not a method: it adds nothing to that allowlist, and `subscribe`, `unsubscribe`
+  and `dashboard.watch` stay `AUTH_FORBIDDEN` for a session. It passes the same gate as every
+  API request (the listener's transport rules, `X-Orrery-Dashboard: 1`, the fetch-metadata and
+  `Origin` checks, then the cookie), so a page reads it with `fetch`, not `EventSource`. The
+  session and its credential are read again before every event and on the revalidation interval
+  (5 seconds): sign-out, expiry or revocation ends the response with nothing more written, and a
+  grant that changed gets one `session` event and then the end. A session holds 4 streams; a
+  fifth is refused with 429 `WATCH_LIMITED` before anything is written, and the refusal is
+  audited. A comment is written every 15 seconds so a dropped connection is noticed, the
+  response is sent unbuffered (`Cache-Control: no-store, no-transform`), and a reader more than
+  64 KiB behind is ended. Nothing is replayed: a page that connects again rereads.
+- `/rpc` and `/socket` never read the cookie.
+- Each listener keeps its transport rules (loopback `Host`, no undeclared proxy, no Funnel, no
+  credential in a URL). On the tailnet ingress, where `tailscale serve` sends `Host: localhost`,
+  `X-Forwarded-Host` must be the configured tailnet HTTPS name (`ingressOrigin`). On the local
+  network listener (#2015) the peer, `Host` and relay rules of
+  [its own section](#the-local-network-listener-2015) apply, and its origin is `https://` and that
+  `Host`.
+- The page's static files (#2008) need no session, but follow the same listener rules: on the
+  tailnet ingress the forwarded name must be the configured one, and any `Origin` must be the
+  configured `https://` origin, never one derived from the backend `Host` (#2010).
+- Every API request needs `X-Orrery-Dashboard: 1`, `Sec-Fetch-Site: same-origin` when sent, and
+  an `Origin` equal to the listener's own (required on every non-GET); every non-GET needs a
+  JSON content type. No dashboard response carries a CORS header.
+- Sign-in allows 5 failures a minute per client address and 30 per daemon, then answers 429
+  with `Retry-After`. Every invalid credential gets the same answer. Each attempt takes a slot
+  before its body is read and holds it until it succeeds or fails, so attempts in flight count
+  against the same limits and concurrent requests cannot all pass the check.
+- A sign-in or rpc body must arrive whole within 10 seconds of its route starting to read it
+  (#2016). A slower one gets 408 and its connection is closed, so a client that trickles its body
+  holds neither a socket nor a sign-in slot past that; the slot counts as a failed sign-in. A
+  sign-in body over 4 KiB and an rpc body over 64 KiB get 413, also closed.
+- On the loopback listener the dashboard also needs the socket's own peer to be a loopback
+  address (#2016). The bind already makes that so; the rule makes the route say it rather than
+  assume it, and refuses (`dashboard-peer-not-loopback`) anything else.
+
+### The coordinator's gateway
+
+The coordinator's host session (#1881, incubating flag `coordinator`) calls no transport. Its
+tool calls reach the gateway through a binding to its own thread and session, which can list and
+call the gateway's tools and nothing else, carries no credential, and is refused once the session
+ends. The gateway calls the guarded method table itself, as the thread's owner: under that
+person's current credential, checked again on every call, with its permissions intersected with
+the coordinator's reads (`runs.read`, `artifacts.read`, `workflows.read`, `plan.read`,
+`agents.read`). It offers only `read` tools of the operator registry whose method and collection
+need nothing outside that set. Each such call is checked and audited like any other, with
+`transport: "coordinator"`. The operator read model sees the same narrowed grants: its own checks
+never read a permission the binding left out, so `discover_orrery` lists only the narrowed
+permissions.
+
+A few reads need one more of the person's own grants (#1875), and run narrowed to the reads plus
+exactly that grant, for that read alone: `get_configuration_status` and `list_launch_choices`
+(`config.read`: configuration ids and status, declared agent, model, role and template ids, never a
+command, host or secret), `preflight_launch` and `get_admission` (`runs.start`: side-effect free
+validation that answers the launch guards, without the resolved step selections that need
+`config.read`; and the person's own admission receipt by id). `get_workflow_draft` (`config.read`) is
+offered only beside the draft tools and reads only the draft an approval in the thread covers, still
+the person's own and the same draft, or its content is withheld. Each is offered only while the
+person's credential holds its grant, asked again when the read completes and at delivery, and made
+on this daemon only, never routed to a linked daemon. `get_daemon_resources` is never offered: it
+answers the daemon machine's host identity and processor, memory and storage, host telemetry
+outside the coordinator's reads.
+
+A tool that changes anything is an action (#1885). It is offered only when its side-effect class
+is `ask` in `coordinator.approvals`, its method needs nothing beyond the reads and `runs.start`,
+`runs.control`, `inputs.answer` and `plan.write`, and the owner's current credential holds
+`coordinator.use` and that method's permission. A call of it is never made on the agent's say-so:
+the service journals `action.proposed` with the exact arguments and answers the agent `waiting`.
+The owner approves or denies it with `coordinator.actions.decide`. Authority is checked three
+times, each against the credential as it stands then, never a copy taken earlier: at the decision
+(`coordinator.use` and the method's permission; nothing is recorded for a refused decider); when
+the call is made (the approver's credential still in force and still the approver's, still holding
+`coordinator.use`, the tool still offered to them under the approvals in force, the approved
+arguments still hashing to the digest the call, the proposal and the approval named); and at the
+receiving side, because the call goes through the guarded method table as the approver, with every
+operation, scope, resource and run-ownership check. A run it starts is the approver's in
+`ownership.json`. The coordinator never answers a permission ask: the gateway refuses to propose
+or make such an answer, reading the input's kind from this daemon's own record, and
+`inputs.answer` refuses any call that carries a coordinator `via` for a `permission` input.
+`message_agent` and `set_session_control` (#1887, side-effect class `message`) are such actions:
+their method, `operator.controlSession`, needs `runs.control` and `runs.read`, and each waits for
+the owner's decision like any other. `get_agent_session` is a read and is offered as one.
+
+A mandate (#1894) is the owner's bounded standing approval, asked for with the coordinator-only
+tool `request_mandate`, which is always an ordinary card and is never covered by a mandate. Approved
+(possibly narrowed, never widened), the daemon grants it as the approver, recording the credential
+they approved with. It names its tools (`start_workflow`, `submit_request`, `cancel_run`,
+`resume_run`, `message_agent`, `set_session_control`), the exact workflows and runs they may act on
+(and the runs its covered admissions start), a count and an expiry within `coordinator.mandates`. A
+later call it covers is decided by it and made at once, without a card, only if every check of an
+approved action passes again at the call: the mandate still active, unexpired and with a use left,
+the approver's credential still the one the mandate was granted with, still in force and still
+holding `coordinator.use` and the method's permission. Anything else is an ordinary card. The call's
+records carry `via.mandate` beside the thread and action. A mandate never covers a permission
+answer, `respond_to_approval`, `revise_input`, `continue_run`, `publish_workflow_draft` or a call
+to a linked daemon; revoking it, `coordinator.stop` and closing the thread end it.
+
+An answer through the coordinator (`respond_to_approval`, `revise_input`, both `ask-always`; #1889)
+carries only the person's own choice. At the proposal the gateway reads the input from this
+daemon's own record (`inputs.list`, as the owner) and stores it in the action's arguments under
+`pending`, beside the agent's exact call: the question, its options or form, its live turn or
+revision boundary, the link to its card in Attention (`orrery://gate/<inputId>`), the agent's
+answer marked as the coordinator's suggestion, and a fingerprint of the input. `argsDigest` covers
+all of it, so the approval binds the answer to that exact input; the journal also records the
+digest of the agent's call (`callArgsDigest`), which is the call's own. Refused at the proposal and
+again when the call is made, failing closed when the input cannot be read: a `permission` input
+(with the link to its card, for the person to answer there); any "always" or remembered answer (an
+`always` field, or an option whose id or label reads as one); an input no longer open (`INPUT_CLOSED`,
+including a live question whose turn ended: never answered late); an input asked again or changed
+since the proposal (`INPUT_CHANGED`: another step attempt, live invocation or revision token, other
+options); and a live question held by another daemon instance or whose owner is unavailable
+(`INPUT_NOT_OWNED`). An approved answer refused at the call is recorded `failed` with that code,
+and the agent is told it was not applied. Made, the answer is the approver's own `human.answered`,
+with `via`.
+
+Every action record is appended durably (flushed with its directory) under a key derived from the
+action id before anything depends on it: the approval before the call starts, `action.started`
+(with the call's idempotency key, `coordinator:<actionId>`, which replaces any retry key the agent
+gave) before the call is made, and `action.executed` once it answered. Only the writer that lands
+`action.started` fresh makes the call. After a restart a started call with no `action.executed` is
+recorded `unknown` under its key and never made again; an approval whose call never started is not
+made by itself (the approver's credential is not in the journal) and lapses at its `executeBy`. A
+pending action expires after `coordinator.actionExpiryMinutes` (24 hours by default) into
+`expired`, never a yes; deadlines are compared as instants with one shared comparator. The
+approval's `executeBy` is carried to the dispatch itself: it is asked again after the gateway's
+discovery and checks and, synchronously, inside the guarded table immediately before the handler,
+so a slow append or discovery never starts an effect late; such a call is recorded `failed`
+(`lapsed`) with `attempted: false`. An answer that does not fit the tool's contract is never
+reported `ok`: it is recorded `unknown` (`receipt-malformed`) under the call's key and never made
+again.
+
+Workflow drafts take one approval per draft (#1891). The draft tools are coordinator-only (the MCP
+operator adapter does not publish them) and are the only actions that may need the configuration
+grants (`config.read`, `config.write`), and only for the draft methods `workflowDrafts.get`,
+`create`, `open`, `apply`, `review`, `dryRun`, `discard` and `publish` (below); deleting and
+renaming a workflow are not coordinator tools. `create_workflow_draft` and `open_workflow_draft` are actions
+like any other. When one is approved and its call, made as the approver, answers with the
+approver's own draft, its receipt names that draft (`workflow-draft:<id>@<createdAt>`), and the
+approval covers it in that thread: a later open, edit (`workflowDrafts.apply`), review or dry run
+of the same draft is made at once, as the person, through the same execute path with `via` naming
+the covering action. The approval is bound at the effect boundary, not on an earlier read: the
+call carries a check that the draft service asks synchronously inside the draft's own lock, after
+its last await before the write (for review, with the very record the review is made from; for a
+dry run, again just before its run is made). It refuses, and nothing is written, unless the turn
+the call was made in is still running and the session still bound, no draft action of that
+workflow (a discard, or another create or open) has started in the thread since the approval was
+read, the approvals in force still offer the call and the person's current credential still holds
+`coordinator.use` and the method's permission, and the draft is still the person's and the very
+draft the approval made or opened (`createdAt`). So a draft discarded and opened again in the
+editor, even while the call waited, or another person's, is not covered, and a covered create or
+open never makes a draft. The turn is also checked before the call is made. The execute path
+refuses the check on any method but the draft methods, and a draft method that answers without
+asking it is answered `INTERNAL`, its result withheld. Edit, review and dry run are refused
+without a covering approval; discard always asks, and an executed discard ends the approval. A
+covered call that passed its check is journaled with what it came to even if its turn ends
+meanwhile (the turn's end waits for it); only its delivery is withheld. The call's `tool.result` names the covering action
+(`coveredBy`), and its delivery is checked against the person's authority to act. A stale
+revision is answered `CONFIG_STALE`, as in the editor.
+
+Publishing a workflow (`publish_workflow_draft`, #1892) is an `ask-always` action: no draft approval
+covers it, and the journal's reducer refuses a mandate's approval of it, as of an answer
+(`COORDINATOR_ASK_ALWAYS_TOOLS`). The agent names the draft's revision and the `reviewToken` its
+review answered. Before anything is proposed, the gateway reviews the draft again itself, as the
+person, through the draft's approval in this thread (a covered `workflowDrafts.review`, which writes
+nothing and is bound to the very draft the approval made or opened), and refuses the publish unless
+that review is at the same revision with the same token: a draft, workflow file or template that
+changed since the agent's review is answered `CONFIG_STALE`, and a thread with no approval of the
+person's draft is answered `AUTH_FORBIDDEN`. The action stores that review beside the agent's
+arguments under `reviewed` (the published text, exactly the bytes publish writes, the versions, the
+draft's `createdAt`, the token, and `writes`: the workflow file's path, each template a starter
+brings that publish creates, with its whole text, and the `.layout` sidecar as it is now and as
+publish writes it), so the card draws every file publish writes from the daemon's own review and the
+person's approval binds all of it by `argsDigest`. The review token binds the same write set,
+including the layout file's current bytes. A review that does not say what else publish writes is
+never proposed; a draft whose writes would not fit an action's arguments (64 KiB) or bring more new
+templates than a card draws (`COORDINATOR_PUBLISH_TEMPLATES_MAX`, 16) is refused (`PUBLISH_IN_APP`)
+for the person to publish in the editor, and the app offers no approval on a publish card that does
+not draw every argument. The approved call is made as the approver with only the agent's arguments,
+and every check is made again: the execute path refuses `workflowDrafts.publish` without an
+effect-boundary check, and publish asks it inside its own critical section (the configuration writer
+lock and the draft's lock), after its last await and before its first change to the filesystem, with
+the draft, the review and the write set publish made there. Everything before it only reads: the
+paths are verified inside the configuration directory without making them, the drafts folder is
+never made for a publish (the draft's lock alone is taken inside it, and released), and a new
+workflow's folder is made only past the check (and removed again, while empty, if publish then
+fails). It refuses, and nothing is written and no folder made (`attempted: false`), unless the
+approval is still before its `executeBy`, the approvals still offer the call and the approver's
+current credential still holds `coordinator.use` and `config.write`, and the draft is still the
+approver's, the same draft (`createdAt`, so one discarded and made again to the same bytes is
+refused as `DRAFT_REPLACED`), with the same review (`REVIEW_CHANGED`), about to write exactly the
+files the card showed (`WRITES_CHANGED`). Publish's own checks (its token comparison and the guard's
+configuration authority, asked again under the lock and at activation) still apply. A publish that
+answered without asking the check is recorded `unknown`, never `ok`. An executed publish ends the
+draft's approval. Its receipt names the workflow, the version published, how activation came out and
+the generation then active (`workflow-published:<id>@<version>/<outcome>/<generation>`); a run
+admitted before it keeps the generation and version it captured.
+
+A read is checked again when it completes, before its result is used. If the person's credential
+was revoked, rotated or expired meanwhile, or no longer allows the method, the result is withheld
+and the call answers `denied` (`AUTH_INVALID`). If the turn the call was made in has ended
+(cancelled, stopped, closed) or the session it came through was closed, the result is withheld too:
+the agent is answered `RUN_STATE`, and the journal records the call as an error (`turn-ended` or
+`session-ended`) with no result digest or refs. A turn that ends with calls outstanding records
+them that way before `turn.finished`, and their late answers are dropped.
+
+Watches and `notify_user` (#1895) are the gateway's own tools, never in the operator registry and
+never over MCP. They are offered while this daemon runs watches (never on `--read-only`), reads are
+allowed and the owner's credential holds `coordinator.use` and may read a run. A watch reads the run
+as the owner, narrowed, and the owner's credential is asked again, synchronously, before a fire
+starts a turn; otherwise the fire is withheld. What reaches the model is the daemon's classification
+of the event, never run text. A turn a watch started may only read, notify and turn watches off: a
+change in it runs only under a mandate granted earlier, and nothing is proposed (no card, no first
+use of a linked daemon, no routed change). A watch on a linked daemon (#1900) names one the thread
+has already approved through the owner's own link, never a first use from a watch's turn. It polls
+the run's public events on a verified connection of its own, checking the link's binding, the
+owner's credential and grant, the link's ownership and the thread's approval before each page is
+sent. An unreachable daemon is recorded as such, never as the run finishing; the watch ends after 6
+hours unreachable, and at once, without firing, when the link, its owner, its store or the thread's
+approval changes or its app relay ends. Every fire is checked again against the owner's credential
+and the link's ownership when it is recorded, at wake and synchronously at dispatch. A person cancels a watch with `coordinator.watches.cancel`; the agent has no tool for that.
+
+With `project-memory` on (#1905), `memory_search` and `memory_propose` reach this daemon's memory
+service in process, under the owner's current `memory.read` or `memory.write` rather than the
+narrowed reads, asked again under the memory journal's lock and before delivery. `memory_propose`
+writes only a private, pending proposal that the owner accepts in the memory review (ADR 0014's one
+exception to the action gate), and is not offered under `coordinator.approvals.mutate: deny`.
+Neither reaches a linked daemon's memory.
+
+Linked daemons (#1898, #1899). A routed call runs there with the `coordinator` preset credential that
+daemon issued, under its own guard, and here the owner's own authority still bounds it: a read is
+offered only when they could read it here, narrowed, and a change only when they could approve it
+here. A link belongs to the principal who enrolled it (`enrolledBy`); any other person's thread is
+refused (`LINK_NOT_OWNED`, or `LINK_OWNER_UNVERIFIED` for a record that names nobody) before any
+connection opens. The first call a thread makes on a linked daemon is a card naming the daemon and
+its store; no mandate covers it. Every routed call opens its own pinned connection and checks the
+link, route, enrollment, credential, owner and workspace again before each call it sends, and is
+refused if the daemon now names another store. Because the credential is read-only there, no
+change is proposed, and answers, revisions, drafts and publishing are never routed. A change whose
+call was sent before the connection dropped is recorded `unknown`. A fan-out (`daemon: "all"`, only
+`list_runs` and `list_approvals`) answers one group per daemon; an unreachable one carries no rows.
+
+The app relay (#1903) is a linked daemon (`link: "relay"`) usable only by the offering person's
+threads, for as long as their connection and credential last. It carries only
+`COORDINATOR_RELAY_METHODS`, checked by the coordinator's daemon and again by the app, with a
+`coordinator` preset credential the bundled daemon issued (`coordinator.relay.credential`), never
+the person's own. Its one change is a routed `start_workflow`: approved in the thread, then asked
+again in the app, and made only if the person approves there, by the app with its own credential
+under a key derived from the action, stated as `caller-reported`. The relay's allowlist never
+carries an answer, and the bundled daemon's `inputs.answer` refuses a `permission` answer carrying a
+coordinator `via`. See [COORDINATOR.md](COORDINATOR.md) for the whole feature.
 
 ## Deployment
 
@@ -609,6 +1185,454 @@ fixes in 2026 (TS-2026-005, TS-2026-016, TS-2026-017), so the minimum is Tailsca
 the CLI leaves the ingress disabled outside the vetted range (#1645). Windows hosts cannot use
 this route: serve does not proxy to Unix sockets there.
 
+### Proxy socket, behind a TLS sidecar (containers, Linux)
+
+A daemon in a container (#1863) has no `tailscaled` of its own and no SSH server, and publishing
+its TCP port would make it see Docker's bridge, not loopback. It is reached through the same
+second listener as the tailnet ingress, under the name **proxy socket**: a Unix socket in a
+directory that a TLS-terminating sidecar container shares as a volume. The sidecar is
+`tailscale serve` in a Tailscale container, or Caddy with your own certificate. The daemon
+container publishes no port.
+
+`startDaemon({ proxySocket: { socketPath } })` opens it. From a shell:
+`orrery serve --proxy-socket <socket>`, with the incubating `docker-images` feature
+(`ORRERY_INCUBATING=docker-images`). It differs from the tailnet ingress only in these ways:
+
+- `orrery serve` does not read a local Tailscale release (#1645): there is none in the daemon's
+  container. Pin the sidecar's image in whatever runs it.
+- There is no app capability gate. A proxy other than `tailscale serve` passes a client's own
+  `Tailscale-App-Capabilities` header through, so the daemon never reads it on this listener.
+- It cannot be combined with `--tailnet-ingress`: they are one listener.
+
+Everything else is the tailnet ingress's, above:
+
+- token authentication only, and Linux only;
+- the socket's directory must already exist, owned by the daemon's user with mode `0700`, with
+  no ancestor that another user could swap; a leftover socket is replaced only when it is a dead
+  socket of the daemon's user;
+- the socket is created with mode `0600`, so only root and the daemon's user can connect;
+- `X-Forwarded-Proto` must be `https` (403 `ingress-not-https`), a `Tailscale-Funnel-Request`
+  header is refused (403 `ingress-funnel`), the `Origin` and no-credential-in-URL rules apply,
+  and the bearer credential is the only identity;
+- `X-Forwarded-For` is the audit record's `remote`; the loopback `Host` rule does not apply,
+  because the sidecar forwards the client's `Host`.
+
+#### What the socket cannot prove: the sidecar's deployment requirements
+
+The daemon sees only what the sidecar forwards. Its checks on this socket establish that a
+caller reached the socket's directory and presented a valid bearer credential; they do not
+establish that the caller came from a private network. Refusing a request that carries
+Tailscale's Funnel marker says nothing about a public proxy that never sets it: a Caddy sidecar
+published on the internet passes every check above. The proxy socket's tests show the daemon's
+rules, not these properties. So whoever deploys the sidecar must make it:
+
+- **enforce private ingress itself.** Serve the daemon only on the network you mean (a tailnet
+  name with Funnel off, or a Caddy listener bound to a private address or behind a firewall).
+  Caddy's route can be internet-facing; nothing in the daemon stops that. Where the sidecar can
+  mark a request as public, as `tailscale serve` does with `Tailscale-Funnel-Request`, keep that
+  marker so the daemon can refuse it;
+- **set the forwarded scheme itself:** write `X-Forwarded-Proto: https` for the TLS it
+  terminated, and never pass a client's copy through;
+- **set the audit address itself:** the daemon records the last `X-Forwarded-For` entry, so that
+  entry must be the peer address the sidecar accepted the connection from. A sidecar that passes
+  a client's header through unchanged lets the client choose the audit record's `remote`;
+- **run as root or as the daemon's user**, the only users the `0600` socket admits, and share
+  the socket's directory with that container only.
+
+Caddy's `reverse_proxy` sets `X-Forwarded-Proto` and `X-Forwarded-For` from the connection by
+default and does not trust a client's copies unless `trusted_proxies` says otherwise;
+`tailscale serve` sets both and marks Funnel requests. Keep those defaults. Whatever the sidecar, bearer
+credentials stay mandatory and the only identity: nothing the sidecar forwards (a scheme, an
+address, a Tailscale header) admits a request without one.
+
+Pair the client with a credential the container issues,
+`docker exec <container> orrery auth issue <name> --preset client --expires-at <time>`,
+imported into a saved HTTPS connection
+([daemon connection](daemon-connection.md#saved-https-connections-1646)).
+## Dashboard (incubating)
+
+The daemon dashboard is a read-only web page served by the daemon itself, behind the incubating
+`daemon-dashboard` flag (docs/adr/0015-daemon-dashboard.md). Nothing serves it unless the owner
+asks: `orrery serve --dashboard` (#2010).
+
+**Turning it on.** `ORRERY_INCUBATING=daemon-dashboard orrery serve --dashboard`. It is refused,
+and the daemon does not start, when:
+
+- the incubating flag is off (the message names it);
+- the daemon runs with `--unauthenticated-loopback`, because a browser signs in with a credential;
+- the main listener is not loopback-only: bound off loopback or behind a `--trusted-proxy`. The
+  daemon applies the same rule again where it resolves the mount. The local network listener is
+  a separate opt-in with its own rules: `--dashboard-lan`, below.
+- `--tailnet-ingress` is open but the tailnet lists no HTTPS certificate domain in
+  `tailscale status --json` (`CertDomains`), so no browser origin could be checked.
+
+**What becomes reachable.** With `--dashboard`, under `/dashboard/` only:
+
+- on the loopback listener (`http://127.0.0.1:<port>/dashboard/`), to processes on this machine;
+- with `--tailnet-ingress`, at `https://<CertDomains[0]>/dashboard/`, to the tailnet devices your
+  tailnet policy lets reach port 443 on this machine (and that carry the app capability, when the
+  daemon was started with `--tailnet-app-capability`).
+
+That is the page's static files, sign-in and sign-out (`/dashboard/api/session`), the event
+stream (`/dashboard/api/events`) and the six reads `dashboard.session`, `dashboard.overview`,
+`dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`
+(`/dashboard/api/rpc`). Nothing in it writes.
+`orrery serve` prints each address at start. Every rule in
+[the transport section](#dashboard-dashboard-incubating) applies; the expected origin on the
+ingress is `https://` and the first `CertDomains` name, which `X-Forwarded-Host` and `Origin` must
+match. Funnel requests are refused whatever serve's configuration says; when
+`tailscale serve status --json` shows Funnel on for that name's port 443, `orrery serve` also
+warns at start.
+
+**A credential for it.** Sign in with the least credential that does the job: a `viewer`
+credential (`orrery auth issue <name> --preset viewer`) signs in and sees every workflow and run,
+with "no access" on the host panel. For the host panel, `orrery auth issue <name> --preset
+dashboard` (also behind the flag) issues the viewer's grants plus `host.telemetry.read`, over
+every workflow and run. The record names only permissions earlier releases know, so they read it;
+`orrery auth list`, `rotate` and `revoke` treat it as any other credential. `orrery serve
+--dashboard` prints the `viewer` command first and names `dashboard` as the host-panel option.
+
+**Cookie and token are not the same scope.** The session cookie a browser receives at sign-in is
+accepted only on the dashboard routes, and only for the dashboard allowlist (`dashboard.session`,
+`dashboard.overview`, `dashboard.runs`, `dashboard.run`, `dashboard.attention`,
+`dashboard.agents`). The token typed in to get it is not narrowed by the dashboard: it is an
+ordinary bearer credential, accepted on every daemon API with its full grants. A token from
+`--preset dashboard` reads every workflow and run plus host telemetry through any read method a
+client could call, not only through the page. Treat it as any other daemon credential: set
+`--expires-at`, keep it off shared devices, and revoke it when the device is done with it.
+
+**A hub's credential on a member (#2011).** A daemon that will read another daemon for its
+dashboard (the hub reading a member, #2012) holds a credential there that is separate from the
+one delegation uses. Enrollment has a *purpose*:
+
+| Purpose | Enrolled with | Credential the remote issues | Files beside the config (`auth/remotes/`) |
+| --- | --- | --- | --- |
+| `delegation` (the default) | `orrery remote enroll <id>` | `client` preset, scoped to the delegated workflows and the parent's own runs; until revoked | `<id>.json`, `<id>.<credential id>.token`, `<id>.json.pending-revoke` |
+| `dashboard` | `orrery remote enroll <id> --dashboard` | `dashboard` preset: reads only, every workflow and run; expires (90 days, or `--expires-at`) | `<id>.dashboard.json`, `<id>.dashboard.<credential id>.token`, `<id>.dashboard.json.pending-revoke` |
+
+What the purposes share is what says which machine the remote is: the host-key pins
+(`<id>.known_hosts`, and `.jump`) and one enrollment lock per remote. Every purpose verifies the
+hops the same way, against a pin already on file or a fingerprint you give, and refuses before
+ssh starts otherwise. Everything else is per purpose, so:
+
+- **Either is revoked without the other.** `orrery auth revoke <credential id>` on the member
+  ends that one credential. Revoking the dashboard credential leaves delegation to the member
+  working; revoking the delegation credential leaves the hub reading. Re-enrolling or rotating
+  one never reads or writes the other's record, credential file or journal.
+- **The hub's credential cannot change anything on a member.** It is issued by the member's own
+  CLI from the `dashboard` preset (`runs.read`, `artifacts.read`, `workflows.read`, `plan.read`,
+  `agents.read`, `host.telemetry.read`), over the same pinned ssh. Enrollment keeps it only if
+  the record the member printed holds nothing but those permissions, no grant outside
+  `permissions` (secrets, capabilities, disclosures, plan or memory grants) and an expiry, and if
+  the member's daemon then lists no method for it that this release knows as a mutation, a
+  decision or a configuration method. Anything else is refused, revoked on the member and not
+  saved. The purpose takes no credential a person saved or pasted, so the hub cannot be handed a
+  broader one. A member's daemon enforces the grant on every call, as for any credential: used
+  directly against the member, it is refused every mutation, decision and configuration method
+  in the matrix above. Like any `dashboard` token it is still an ordinary bearer credential for
+  the member's read methods, so it is stored readable only by the daemon's user and expires.
+- **Checked before it is sent.** A reader on the hub never holds the credential. It gets an
+  enrolled link (`enrolledLink` in `packages/daemon/src/delegation/links.ts`): a remote that is
+  not enrolled for the purpose, whose record is unreadable or another remote's or another
+  purpose's, whose configured route is not the enrolled one, whose credential file is not the
+  enrolled credential, or whose credential has expired, is refused with nothing connected to and
+  nothing sent. ssh then goes only to the pinned hosts and only while they present the enrolled
+  keys. The credential is sent only by `withLinkedDaemon`, which makes two checks on every
+  connection, in order.
+- **The workspace is confirmed before the credential is sent.** The pinned host key says which
+  machine answered, not which workspace the daemon on its port serves. So the first request on
+  a connection carries no credential. It is the workspace proof: `POST /link/proof` with the
+  credential's public id and a fresh nonce in two headers, and no body. The member answers an
+  HMAC-SHA256 over the id, the nonce and its own workspace id, keyed with the SHA-256 of the
+  credential's secret half. That hash is all a daemon keeps of a credential, and the hub
+  computes it from the token. The hub compares the answer with the value for the workspace it
+  enrolled, and sends the credential on that same connection only when they match. A daemon
+  that serves another workspace, one that does not hold the credential's record (another store
+  behind the same host key and port), and one that cannot answer (an Orrery from before the
+  proof, or without the flag) are refused there: the credential was not sent, and reads of that
+  member stay unavailable until it proves or is enrolled again. Re-enrolling makes the same
+  check before it sends the credential on file again.
+
+  What the proof gives an uncredentialed caller is nothing it can read. The answer never names
+  the workspace; an id the member does not hold is answered in the same response shape under a
+  key drawn at start-up, so the shape does not say whether a credential exists (the shape
+  matches; no claim is made about timing); and the value is no credential, because `/rpc` still
+  takes only the token. The request must come from a loopback peer: the socket's own address,
+  whatever the listener is bound to, and not a trusted proxy. The hub's ssh forward to the
+  member's loopback port is such a peer. Proofs are bounded to 60 a minute across every asker,
+  reserved before the credentials file is read; past that the answer is 429 with `Retry-After`,
+  and the hub refuses the member for that connection as it does any unanswered proof. A request
+  refused by either rule reads no credential store. It then passes the listener's rules
+  (loopback `Host`, no undeclared proxy, no credential in the URL), is refused when it carries an
+  `Origin`, and is answered only on the TCP listener, in token mode, with the flag on. A revoked or
+  expired credential is still proven, because the member holding its record is the workspace
+  that issued it; the credential is then refused as any revoked one is.
+
+  The limits. The proof says the daemon that answered holds the enrolled credential's record
+  and serves the enrolled workspace. It does not show that nothing on the member's own machine
+  sits between ssh and that daemon: a process there that took the daemon's port and forwards
+  to the daemon passes the proof along with everything else, as it would for any local client
+  of that port. The ssh pin is what says the machine is the enrolled one. A person who can read
+  the member's credentials file and answer on its port could also answer the proof; that
+  person could not call the daemon with the file, and before the proof needed nothing at all
+  to be sent the credential. The first enrollment has no workspace to compare, so the
+  credential it has the member issue is proven by using it once, as delegation's is, and is
+  revoked on the member if the daemon does not accept it. Delegation's own sessions do not ask
+  for the proof yet: they check the workspace on the first credentialed answer, as before.
+- **The read scope is checked on every connection.** The first credentialed exchange
+  (`verifyLinkedDaemon`) must name the enrolled workspace and principal, and then passes the
+  same authority check enrollment made: the member's daemon must grant the credential nothing
+  but the `dashboard` preset's reads, and list no method for it that this release knows as a
+  mutation, a decision or a configuration method. A credential the member widened after
+  enrollment is refused on the next connection, before anything is read with it. A daemon that
+  fails either part is asked nothing else.
+- **Renewal.** Enrolling again within 30 days of the expiry issues a new credential and revokes
+  the old one on the member; before that it reuses the one on file. `--issue` replaces it at
+  once. A credential that could not be revoked stays in that purpose's journal, with a warning,
+  until the next enrollment of that purpose settles it.
+- **Refusals.** Without the incubating flag on the hub, `--dashboard` and `remotes.enroll` with
+  `purpose: dashboard` are refused by name before anything is read. A member whose Orrery has no
+  `dashboard` preset, or whose CLI runs without the flag, refuses to issue: enrollment then fails
+  saying which, and saves nothing (no record, credential, journal entry or pin). On Windows,
+  which cannot order the files across a power loss, a hub cannot enroll for the dashboard yet.
+- **Rolling back.** The delegation files are written exactly as before purposes, and a release
+  from before them never opens the `dashboard` files, so it still delegates.
+
+- **What the hub reads with it (#2012).** A daemon whose configuration lists `dashboard.members`
+  reads each member with that credential, only through `enrolledLink` and `withLinkedDaemon`, so
+  every read makes the checks above on its own connection. On its own schedule it asks the member
+  one method by fixed name, `dashboard.overview`. A caller's row read that names the member
+  (`daemon`, 2.97) makes one more read, again by fixed name from a table of four
+  (`dashboard.runs`, `dashboard.run`, `dashboard.attention`, `dashboard.agents`) with only the
+  params the hub parsed: a method name a caller sends is never passed on, and the strict params
+  refuse anything else before a member is reached. A browser session names a member under the same
+  clamps as a bearer caller (#2013). What it keeps is the last
+  overview, in memory, bound to the workspace and credential the link verified, without the
+  member's `context`. A refused credential, a widened one, a different workspace or principal,
+  and a member without the dashboard drop it at once; a member that stops answering keeps it,
+  marked with when it was last heard. A failure is kept only as a fixed word: never the error's
+  text, a host name, an address or a credential id. `dashboard.fleet` shows members only to a
+  caller whose scope on the hub is unrestricted, and each part of a member's overview only under
+  the grant that part needs on the hub, because the member credential sees all of the member.
+  Reads are bounded: four members at once, a 5 second deadline per call, every 5 seconds while
+  a `dashboard.watch` that can hear the fleet is open and every 60 otherwise, backing off from 2
+  to 60 seconds after a failure. A relayed read applies the same clamps as the fleet (restricted
+  scope sees no member; each part under its grant on the hub; hosts only with `agents.read`), and
+  its revision is over what that caller sees. A `fleet` invalidation reaches a watcher only when
+  what it sees of the member moved, compared under the grants its watch was opened with, so a
+  change confined to a part it may not read sends it nothing, and a restricted watcher, a
+  browser session's stream included, is never sent one.
+
+A further purpose is one more entry in the same table (`PURPOSES` in
+`packages/daemon/src/delegation/purposes.ts`). `coordinator` is one (#1897, #1898): the read-only
+credential a linked daemon issues another workspace's coordinator (see the `coordinator` preset).
+
+**Where it is.** `orrery dashboard status` says whether a daemon in this workspace serves the
+dashboard, each listener and its address (with the local network listener's certificate
+fingerprint), and the daemon's role. It asks the daemon with
+`dashboard.status` (2.98, #2017) under the local client credential, which also gives the open
+session count and a hub's members, and falls back to `dashboard.session` for the role on a daemon
+without it. It prints no credential. `serve` records this in `auth/dashboard.json` (no secret in
+it) and removes it when it stops.
+
+**Who is signed in (#2017).** `orrery dashboard sessions` lists the open browser sessions over
+`dashboard.sessions.list` (`config.read`): each session's public id, the credential and principal
+it was made from, the listener, the client address it signed in from, when it was made and last
+used, and when it ends. `orrery dashboard sessions revoke <id>` ends one session over
+`dashboard.sessions.revoke` (`config.write`) without revoking its credential; revoke the
+credential (`orrery auth revoke`) to end every session made from it and stop new sign-ins. The
+public id is 96 random bits drawn at sign-in apart from the cookie, so a list, a log line or an
+audit record that names it cannot be replayed as a session. A browser session cannot call
+either method, whatever its credential holds: neither is in the dashboard's allowlist. Sessions
+are still memory only, and a restart still ends them all.
+
+**Approve-in-app sign-in (#2018).** A browser can ask to be signed in instead of pasting a
+credential. `POST /dashboard/api/signin` (the dashboard's `Host`, `Origin`, custom header and
+JSON content-type checks, like every data route) first takes a slot in its own limiter, 3 a
+minute per client address and 12 per daemon, before anything else is read; the body is never
+read. It makes a waiting request, at most 5 per daemon, living 5 minutes, and answers an
+8-character code (31 characters with no `0`, `O`, `1`, `I` or `L`, about 2^39.6 codes) with a
+pre-session cookie: 256 random bits, `HttpOnly`, `SameSite=Strict`, `__Host-` and `Secure` on an
+https listener, of which the daemon keeps only the SHA-256. The owner lists waiting requests with
+`orrery dashboard pending` and approves one with `orrery dashboard approve <code>` (or denies it).
+The approval issues a read-only credential for that browser and discards its token; the page's
+`POST /dashboard/api/signin/wait`, carrying the pre-session cookie and nothing else the daemon
+reads, then makes a session from that credential exactly as a pasted credential's (same table,
+same rechecks, same revocation), once. Before approval the wait route answers `waiting` and the
+request's end and nothing more; a request denied, voided after three wrong codes, expired,
+claimed or unknown gets the refusal every failed sign-in gets, and its cookie is cleared. A code
+alone claims nothing: another browser that learned it has no cookie for the request. An approval
+no browser claims within the request's 5 minutes has its credential revoked. None of this exists
+on `--read-only` or with the flag off. Audit: `signin.requested` and `signin.ended` (listener and
+client address; never the code), the owner's `operation` record naming the issued credential id,
+and `session.opened` with reason `approved`.
+
+**Not yet qualified on a live tailnet.** The tailnet route is tested with a synthetic listener
+harness that speaks as `tailscale serve` over the Unix socket, not against a live tailnet; the
+local network listener with a synthetic interface and simulated peers, not on a real network.
+Live qualification of both is a hard promotion gate on the checklist below (#2020): not
+required to land on `main` with the flag incubating, required before the flag is promoted.
+Orrery never runs
+`tailscale serve` or edits tailnet policy.
+
+### The local network listener (#2015)
+
+For people and devices on the local network that are not on a tailnet. The main listener's rule
+does not change: it still refuses a non-loopback bind without `--trusted-proxy`, and
+`validateDeployment` is the same. The local network gets a door of its own, narrower than the
+main one:
+
+```sh
+ORRERY_INCUBATING=daemon-dashboard orrery serve --dashboard --dashboard-lan 192.168.1.20:6723 \
+  [--dashboard-name orrery.lan] [--dashboard-tls-cert cert.pem --dashboard-tls-key key.pem] \
+  [--dashboard-allow 192.168.2.0/24]
+```
+
+- **Opt-in at start-up, per machine.** A start-up flag, never workspace configuration, so
+  `config.set` from another machine cannot open it. It needs `--dashboard` and token
+  authentication; `--dashboard-name`, `--dashboard-allow` and the certificate flags are refused
+  without `--dashboard-lan`. The desktop app's bundled daemon never passes it: that daemon stays
+  on loopback.
+- **Dashboard routes only.** It is a separate TLS listener with its own gate. It answers the
+  page, sign-in and sign-out, the event stream and the six reads under `/dashboard/`, and 404 for
+  everything else: `/rpc`, `/socket` (no upgrade is answered), `/health` and the workspace proof
+  `/link/proof`. A bearer credential is never accepted there.
+- **One private address of this machine.** The bind address must be held by an interface of
+  this machine and lie in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`,
+  `fc00::/7` or `fe80::/10` (a link-local IPv6 address with its zone, `[fe80::…%en0]:6723`). The
+  start is refused with `DaemonSecurityError`, before any port opens, for `0.0.0.0`, `::`, a
+  public address, loopback, an address no interface holds, and tailnet addresses
+  (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), whose route is `--tailnet-ingress`.
+- **Peers.** The socket's own peer address, never a header, must be inside the bound interface's
+  subnet (from its netmask) or a range given with `--dashboard-allow` (repeatable). Both kinds of
+  range obey one rule: wholly inside one of the private ranges above, sharing no address with a
+  tailnet range (so `fd00::/8`, which holds `fd7a:115c:a1e0::/48`, is refused). When the OS
+  reports an interface subnet that breaks it (a `/0`, a `/8` on a `172.16/12` or `192.168/16`
+  address), the start is refused before any port opens; nothing is clamped. Anything else is 403
+  with an `authn.denied` record (`lan-peer-not-allowed`).
+- **Nothing relayed.** A request carrying `X-Forwarded-*`, `Forwarded`, `Via`, `X-Real-IP`,
+  `CF-Connecting-IP`, `True-Client-IP`, `X-Client-IP` or any `Tailscale-*` header (Funnel's
+  included) is 403 and audited (`lan-relayed`), so a port-forward through a proxy, or a public
+  proxy in front, fails closed.
+- **Host.** The bound address or a `--dashboard-name`, with the listener's port (or without it
+  on 443). Anything else is 403 and audited (`lan-host`): this is what stops DNS rebinding. The
+  page's `Origin` must then be `https://` and that same host.
+- **TLS always**, 1.2 or later; plain HTTP to the port gets no dashboard answer. With
+  `--dashboard-tls-cert` and `--dashboard-tls-key` (both or neither) the owner's own certificate
+  is served, and a certificate and key that do not match refuse the start. Otherwise the daemon
+  makes one: P-256, self-signed, the address and the names as subject alternative names,
+  `auth/dashboard-lan.key.pem` and `auth/dashboard-lan.cert.pem`. It is reused across restarts
+  while it names the same address and names and has more than 30 days left (it lasts 397);
+  otherwise a new one is made and the fingerprint changes. The key's privacy is established, not
+  assumed. On Linux and macOS the auth directory must be a real directory of this user's with no
+  group or other bits, and the key is created owner-only at creation (`O_CREAT|O_EXCL|O_NOFOLLOW`,
+  mode 0600, checked through its handle, flushed, renamed into place). A key on file is opened
+  without following links and reused only when it is a regular file with one link, owned by this
+  user, with no group or other bits; the certificate beside it must be this user's and writable by
+  no one else. Anything else refuses the start with `DaemonSecurityError` naming the file, and
+  changes nothing: remove it to have a new one made. On Windows, mode bits are not an ACL and the
+  packaged protected-storage boundary writes only its own fixed files under its own private roots,
+  so no key is kept: each start makes one in memory only, `orrery serve` says so, and the
+  fingerprint changes on every restart. Name your own certificate to keep one there.
+  `orrery serve` and `orrery dashboard status` print its SHA-256 fingerprint: compare it with the
+  one the browser shows before accepting the certificate warning.
+- **The browser session** is as on the other listeners, with the `__Host-orrery-dash` cookie
+  (`Secure; HttpOnly; SameSite=Strict; Path=/`), bound to this listener: a session made on
+  loopback or the ingress is no session here. No `Strict-Transport-Security` is sent, so the
+  daemon does not pin a browser to https for the address or name.
+- **Any operating system.** It is plain Node TLS, so a Windows or macOS standing daemon can use
+  it. The address and interface rules are unit-tested against what Linux, macOS and Windows
+  report; the listener itself has run natively on Linux only.
+
+What the daemon **cannot** detect: a person who tunnels the port out by hand (an SSH reverse
+forward, a VPN or a tunnelling agent on the same machine or subnet) so that the outside reaches
+it through a peer address that looks local, or a router that rewrites source addresses. Those
+requests carry no relay header the daemon can see. Authentication is still required in every
+case: a peer that passes every network rule gets only the sign-in page until it presents a
+credential. Firewall rules and discovery (mDNS) are not Orrery's; nothing opens a port in the
+firewall.
+
+### Dashboard threat model (#2016)
+
+What the dashboard defends against, how, and the test that fails if the defence is removed. Every
+test named here is in `packages/daemon/test/dashboard-security-2016.test.ts` unless another file
+is given; that suite walks each case on every listener that carries the dashboard (loopback,
+the tailnet ingress through a synthetic `tailscale serve` harness, and the local network
+listener with simulated peers) and every route under `/dashboard/`. The origin, host, clamp,
+revocation, peer, body deadline, sign-in limiter, Funnel, URL credential, custom header, content
+type, static path and policy header cases were mutation-checked: removing the check in the source
+makes its named test fail. So were the approve-in-app sign-in routes' (#2018) guard, pre-session
+cookie, listener binding and asking limiter.
+
+| Threat | Mitigation | Tested by |
+| --- | --- | --- |
+| The page is reachable from the internet | No public bind; Funnel refused; the local network listener binds one private address and admits only peers in its ranges; forwarding headers refused off a declared proxy; loopback requires a loopback peer; sign-in needed regardless | "refuses forwarding and relay headers from a peer nobody declared, and Funnel everywhere"; "refuses a non-loopback peer on the loopback listener"; "refuses a public, tailnet or out-of-subnet peer on the local network listener"; bind refusals in `dashboard-lan-2015.test.ts` |
+| Someone on the same network without a credential | Every data route needs a session; the cookie is 256 random bits kept only as a hash; forged, malformed, doubled and other listeners' cookies are no session; 5 failed sign-ins a minute per address and 30 per daemon, reserved before the body is read | "refuses every data route with no cookie"; "never turns a forged, malformed or doubled cookie into a session"; "refuses a cookie made on another listener on every one"; the two sign-in flood tests |
+| `POST /dashboard/api/signin` (#2018): a page or a peer asks the owner to approve a browser, or floods the table of waiting requests | The listener's gate, then the same guard as every API route (`Host`, exact `Origin`, fetch metadata, `X-Orrery-Dashboard: 1`, JSON content type); 3 requests a minute per address and 12 per daemon, reserved before the table is touched, and at most 5 waiting; the body is never read, so a slow one holds nothing; the answer is a code and a pre-session cookie (`HttpOnly`, `SameSite=Strict`, `__Host-` and `Secure` off loopback) named apart from the session cookie; no session is made, and only the owner typing the code approves | "refuses a cross-site, Origin-less or rebound request to ask or to wait on every listener, and starts or answers nothing"; "answers a request to ask without reading its body, limits asking per address before the table, and holds five"; every sweep over the suite's route list (Origin, fetch metadata, content type, `Host`, relay headers, peers, URL credentials, preflight, policy headers); limits and flow in `dashboard-signin-2018.test.ts` |
+| `POST /dashboard/api/signin/wait` (#2018): a pre-session cookie used as a session, a code or a forged cookie used to claim an approval, a cookie carried to another listener, or a wait used to learn a request's state | The same guard; only the pre-session cookie names the request (a code in the body is not read), and it is bound to the listener that issued it; a missing, forged, malformed, doubled or renamed cookie gets the one refusal every failed sign-in gets; before approval the answer is `waiting` and its end, nothing more; the session is made once, for the browser holding the cookie, from the credential re-read; the session cookie is read under its own name only, so dashboard reads, the event stream, `/rpc` and `/socket` take no pre-session cookie | "takes a pre-session cookie for no session: no dashboard read, no event stream, no /rpc or /socket"; "answers a wait with no cookie, or a forged, doubled or renamed one, as it answers none, and learns nothing"; "honours a pre-session cookie only on the listener that issued it, before and after approval"; the cross-site case and sweeps above; "signs in exactly the browser that asked …", the denial, voiding and expiry tests in `dashboard-signin-2018.test.ts` |
+| A web page in the person's browser calls the dashboard (CSRF) | `SameSite=Strict`; exact `Origin` (required on every write; `Referer` never stands in); `Sec-Fetch-Site: same-origin` when sent; `X-Orrery-Dashboard: 1`; JSON content type; no CORS and no preflight answer | the five tests under "cross-site requests" |
+| DNS rebinding | `Host` must be a loopback name on loopback, the configured tailnet name (`X-Forwarded-Host`) on the ingress, the address or a configured name on the local network listener; checked even when the rebound page's `Origin` agrees with its `Host` | "refuses a Host the listener does not answer to, on every route" |
+| A credential where it can leak | Never in a URL on any route; never echoed in a body, a header, an audit record or a log line, and neither is a cookie or the hash of either | "refuses a credential in the query on every route of every listener"; "never echoes a token, a secret, a cookie or its hash …" |
+| Cookie theft or a credential that should no longer work | `HttpOnly`, `Secure` off loopback, idle and absolute limits; every request re-reads the credential: revocation, expiry and a narrowed grant apply on the next request and end open streams; the owner can revoke one session (#2017) | "refuses the next request of every session once its credential is revoked"; "ends a session, and its open event stream, when its credential is revoked mid-stream"; "ends a session at its credential's expiry"; "ends a stream with one session event when the credential's scope is narrowed mid-stream"; `dashboard-lifecycle-2006.test.ts` (a read pending at revocation is withheld); `dashboard-session-management-2017.test.ts` |
+| A signed-in browser escalates to a write | The cookie route dispatches only the seven `DASHBOARD_METHODS` reads, whatever the credential holds; `/rpc` and `/socket` ignore the cookie; the local network listener has neither | "refuses every OPERATIONS entry outside the allowlist to owner, operator, viewer, client and dashboard sessions"; "refuses a write hidden in a batch, a duplicated key or a notification envelope"; "does not take the cookie as a credential on /rpc or /socket" |
+| Script injection through titles, workflow or agent names | Every daemon string is a text node; strict CSP with no inline script on every response; bidirectional controls and zero-width characters removed from shown names | "puts the strict policy headers on every response under /dashboard/, refusals included"; `packages/dashboard/test/deceptive-text-2016.test.tsx`; `row-screens.test.tsx` ("renders a title made of markup as text") |
+| Path tricks on the static files | No decoding or normalising: `%`, `\`, empty, `.` and `..` segments and anything outside a small character set are 404 before the bundle is asked | "answers 404 to every unusual path on every listener …" |
+| Load: slow or large bodies, many streams, many sessions, sign-in floods | 10 second body deadline (408, connection closed, slot released as a failure); 4 KiB sign-in and 64 KiB rpc bodies (413); 4 streams a session; 32 sessions a daemon, least recently used ended; per-session read limit | "answers 408 and closes a sign-in or rpc whose body is slower than the deadline"; the deadline tests on a moved clock; "answers 413 …"; "holds a session to four event streams …"; "holds the daemon to its session cap …"; read limit in `dashboard-sessions-2006.test.ts` |
+| Malformed input to the parsers | The cookie parser and the packet decoders never throw and accept nothing malformed | the two fuzzing tests |
+| A hub, or a member, that is not what it says | Read-only, independently revocable member credentials; pinned host keys; workspace proof before the credential is sent; member packets checked by the same strict schemas | `link-proof-2011.test.ts`, `dashboard-fleet-2012.test.ts`, `dashboard-hub-lifecycle-2012.test.ts`; two daemons end to end in #2014 |
+
+**Residual risks.** What the daemon cannot see or prevent, said plainly:
+
+- **A self-made certificate's first visit.** On the local network listener without an owner
+  certificate, the browser warns on the first visit; the person must compare the SHA-256
+  fingerprint `orrery dashboard status` prints before accepting. A person who accepts a warning
+  without comparing can be intercepted on that network.
+- **A port tunnelled out by hand.** An SSH reverse forward, a VPN or a tunnelling agent on the same
+  machine or subnet makes outside traffic arrive from a peer address that looks local, with no
+  relay header to refuse. Authentication is still required.
+- **Cookies are not port-scoped on loopback.** Another local service on `127.0.0.1` can read the
+  `orrery-dash` cookie a browser holds for the daemon's port. Do not run a loopback daemon beside
+  untrusted local users or local web services you do not trust.
+- **The tailnet ingress trusts `tailscale serve`.** It relies on serve's `X-Forwarded-*` and
+  `Tailscale-Funnel-Request` headers on the owner-only Unix socket; the suite drives a synthetic
+  harness that speaks as serve, not a live tailnet.
+- **Not run against live networks.** Neither route has been qualified on a live tailnet or a real
+  local network with a real browser. Both are hard promotion gates on the checklist below.
+
+**Review checklist (#2020): landing on `main`, then promotion.** The owner's decision in #2020 is
+to land this branch on `main` with `daemon-dashboard` still incubating, and to promote the flag to
+experimental later, in a separate change. The two steps have separate gates. The live tailnet and
+local network qualifications are **not** landing gates: they are **hard promotion gates**, and the
+flag must not be promoted until both have been run on real hardware and their results recorded
+here. Neither has been run.
+
+Landing on `main`, flag incubating:
+
+- [x] `dashboard-security-2016.test.ts` passes on the landing head, and no case in it is skipped on
+      Linux.
+- [ ] The same suite is green in the normal and incubating CI jobs on the landing head (checked at
+      merge).
+- [x] Every new browser-reachable method or route since this suite has a row above and a test in
+      the suite: the last added are the two #2018 sign-in routes (allowlist changes are separately
+      reviewed; see `dashboard/methods.ts`).
+- [x] The mutation checks above are re-run on the landing head for the origin, host, clamp and
+      revocation cases, and for the sign-in routes' guard, pre-session cookie, listener binding and
+      asking limiter.
+- [ ] This threat model is reviewed by someone other than its author (in review on the landing
+      change).
+
+Hard promotion gates, before `daemon-dashboard` is promoted to experimental (not required to land):
+
+- [ ] Live tailnet qualification: through a real `tailscale serve`, the page signs in from a
+      tailnet device; a Funnel request, a wrong host name and another tailnet device without a
+      credential are refused. Not run.
+- [ ] Live local network qualification: from a second device on the subnet, the fingerprint matches
+      `orrery dashboard status`; a device outside the ranges and a request through a proxy are
+      refused. Not run.
+- [ ] The landing items above hold again on the promotion head: the suite passes with no case
+      skipped, every route added since landing has a row and a test, and the mutation checks are
+      re-run.
+
 ## Audit
 
 The audit trail is `audit.jsonl`, created with mode `0600` before the daemon listens. Each
@@ -633,6 +1657,26 @@ line has this shape:
 | `authz.denied`      | An operation or resource refusal, with an internal `reason`.              |
 | `authn.denied`      | A transport refusal: missing, malformed, unknown, mismatch, expired, revoked, origin, host, proxy. |
 | `connection.closed` | A socket closed because its credential lapsed.                            |
+| `session.opened`    | A dashboard browser session made from a credential (incubating, #2006).   |
+| `signin.requested`  | A browser asked to be signed in with the owner's approval (incubating, #2018). |
+| `signin.ended`      | Such a request ended unclaimed: denied, voided, expired, replaced; `-unclaimed` when approved first. |
+| `session.closed`    | A dashboard session ended: signed out, replaced, evicted, idle, expired, revoked by the owner (#2017), or its credential lapsed. |
+| `session.tool`      | A call made with a session capability token (#1855): its toolset, subject and outcome, or why it was refused. |
+| `session.token`     | A session capability token issued, bound to its subject's generation, or ended, with the reason (#1855). |
+
+Dashboard records (incubating `daemon-dashboard` flag) use `"transport": "dashboard"` and name
+the listener in `target.listener` and the session's public id in `target.session` (#2017), the
+same id `dashboard.sessions.list` shows. They hold the credential id, never the credential or the
+session cookie.
+
+`transport` is `http` or `socket` for a call, `engine` for a decision the daemon makes for a run,
+and `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881)
+or a call the daemon made as the approver of a coordinator action (#1885). Such a call's records
+(the operation and any denial) carry `via: { coordinator: <threadId>, action: <actionId> }`, with
+`mandate: <mandateId>` when a mandate rather than a card decided it (#1894); the actor is the
+approver. The same `via` rides on the verified `actor` of the run events the call
+writes and on `RunSummaryView.startedBy` and `cancelledBy`. A decision on an action is audited as a
+`coordinator.actions.decide` decision, with the thread and action ids as its target.
 
 Targets are identifiers only: run, workflow, request, work item, artifact, plan, document,
 subscription, and which `always` decision was chosen. The `origin` a `runs.admit` states

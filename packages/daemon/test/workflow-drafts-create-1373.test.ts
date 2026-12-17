@@ -396,6 +396,35 @@ describe("a never-published draft", () => {
     expect(await exists(join(f.dir, "flows", "team", "fresh.yaml"))).toBe(true);
   });
 
+  it("makes a new workflow's folder only past the effect boundary, and removes it when publish fails after (#1892)", async () => {
+    const f = await fixture({ config: "workflows: ['flows/team/*.yaml']\ntemplates: []\n", reject: true });
+    await f.service.create({ workflowId: "fresh", name: "Fresh" }, casey);
+    const draft = (await f.service.get("fresh", casey)).draft!;
+    const review = await f.service.review({ workflowId: "fresh", expectedRevision: draft.revision }, casey);
+    expect(review.writes).toEqual({
+      path: "flows/team/fresh.yaml",
+      templates: [],
+      layout: { path: "flows/team/.layout/fresh.json", before: null, after: expect.any(String) },
+    });
+    const params = { workflowId: "fresh", expectedRevision: draft.revision, reviewToken: review.reviewToken };
+    // Refused at the boundary: the folder it would have made was never made.
+    const seen: unknown[] = [];
+    const refusing: DraftCaller = {
+      ...casey,
+      instance: (d) => {
+        seen.push(d);
+        throw new Error("refused at the boundary");
+      },
+    };
+    await expect(f.service.publish(params, refusing)).rejects.toThrow(/refused at the boundary/);
+    expect(seen).toEqual([expect.objectContaining({ reviewToken: review.reviewToken, writes: review.writes })]);
+    expect(await exists(join(f.dir, "flows"))).toBe(false);
+    // Past it, activation fails: everything publish wrote and every folder it made is gone again.
+    await expect(f.service.publish(params, casey)).rejects.toThrow(/activation failed/);
+    expect(await exists(join(f.dir, "flows"))).toBe(false);
+    expect((await f.service.get("fresh", casey)).draft?.revision).toBe(draft.revision);
+  });
+
   it("treats an absolute pattern inside the configuration directory as covering, whatever the working directory", async () => {
     const g = await fixture();
     const absolute = join(g.dir, "flows", "*.yaml").replaceAll("\\", "/");

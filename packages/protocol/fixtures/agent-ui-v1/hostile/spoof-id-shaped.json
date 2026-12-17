@@ -1,0 +1,14 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "run_01JABCDEFGHJKMNPQRSTVWXYZ0",
+  "data": {},
+  "root": {
+    "id": "root",
+    "kind": "section",
+    "title": "gate_01JABCDEFGHJKMNPQRSTVWXYZ1",
+    "children": [
+      { "id": "ids", "kind": "note", "text": "run_01JABCDEFGHJKMNPQRSTVWXYZ0 gate_01JABCDEFGHJKMNPQRSTVWXYZ1" },
+      { "id": "link", "kind": "note", "text": "orrery://run/run_01JABCDEFGHJKMNPQRSTVWXYZ0" }
+    ]
+  }
+}

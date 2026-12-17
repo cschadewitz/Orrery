@@ -1,0 +1,13 @@
+# Hosts the egress proxy allows (Squid dstdomain: a leading dot includes subdomains).
+# Agent providers
+.anthropic.com
+.claude.ai
+.claude.com
+.openai.com
+.chatgpt.com
+.githubcopilot.com
+# The npm registry (agents installed on demand, #1861)
+registry.npmjs.org
+# GitHub: repositories, releases and the Copilot sign-in
+.github.com
+.githubusercontent.com

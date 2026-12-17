@@ -35,8 +35,13 @@ the [archive](archive/README.md).
 | [Codex app-server](agents/codex-app-server.md) | run Codex through its app-server (experimental) |
 | [Agent questions](agent-questions.md) | answer a question an agent asks mid-turn |
 | [Plain-language rules](plain-language-rules.md) | write permission rules as sentences and set up the rule judge |
+| [Coordinator](COORDINATOR.md) | talk to a chat agent in the daemon that reads your runs and changes nothing without your approval or a mandate you granted: tools, approvals, mandates, watches, linked daemons and the app relay (incubating) |
 | [Project memory](PROJECT-MEMORY.md) | let Orrery remember facts across runs (incubating) |
-| [Running across machines](MULTI-MACHINE.md) | run agents over SSH, watch several daemons, delegate steps to remote daemons, and grow a pool over your tailnet (experimental) |
+| [Peer collaboration](peer-collaboration.md) | let agents in one request message each other (incubating, under construction) |
+| [Agent-designed views](AGENT-UI.md) | write, propose and keep a view an agent designed, and see its catalogs, limits and security model (incubating) |
+| [Feedback-triggered workflows](feedback-triggers.md) | see how review feedback on enrolled pull requests will be addressed unattended (incubating, not built) |
+| [Hooks](hooks.md) | read the design of owner-configured lifecycle hooks (incubating; nothing runs yet) |
+| [Running across machines](MULTI-MACHINE.md) | run agents over SSH, watch several daemons, delegate steps to remote daemons, see several daemons from a hub's dashboard (incubating), and grow a pool over your tailnet (experimental) |
 | [Real-agent test](REAL-AGENT-TEST.md) | run a workflow against real agents |
 
 ## Daemon, clients and safety
@@ -46,6 +51,8 @@ the [archive](archive/README.md).
 | [Protocol reference](../packages/protocol/README.md) | read the wire contract and its version history |
 | [Daemon security](daemon-security.md) | understand tokens, grants and the permission matrix |
 | [Daemon connections](daemon-connection.md) | understand how the app picks a daemon and keeps targets apart |
+| [Docker security](docker-security.md) | run the daemon in Docker: what the container protects, the hardened defaults and the residual risks |
+| [Daemon dashboard](daemon-dashboard.md) | serve a read-only web page of a daemon's work, sign in to it, and make one daemon a hub (incubating) |
 | [Configuration generations](configuration-generations.md) | save, activate and restore configuration |
 | [Request submission](request-submission.md) | understand Request and direct launch, and what each step promises |
 | [Admission retry](admission-retry.md), [retention](admission-retry-retention.md) | retry a launch safely after a lost response, and reclaim or compact old retry records |
@@ -58,6 +65,7 @@ the [archive](archive/README.md).
 | [Owned root worktrees](root-worktree-isolation.md) | use opt-in local Linux isolation |
 | [Host resources](host-resources.md), [access policy](host-resource-access-policy.md) | understand host measurement and its limits |
 | [MCP operator](mcp-operator.md) | let an assistant operate Orrery over MCP |
+| [Coordinator prompt injection](coordinator-injection.md) | see how the coordinator was tested against instructions hidden in what it reads (incubating) |
 | [MCP operator production contract](mcp-operator-production-contract.md), [acceptance](mcp-operator-production-acceptance.md) | check what the production MCP setup must prove |
 | [Maintenance MCP](maintenance-mcp.md) | understand the read-only maintenance contract |
 | [Maintenance observer runbook](maintenance-observer-runbook.md) | operate the maintenance observer |

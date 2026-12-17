@@ -29,7 +29,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PANE_GEOMETRY } from "@orrery/design";
-import { useKeyboard } from "../keyboard-context.js";
+import { useOptionalKeyboard } from "../keyboard-context.js";
 import type { ShortcutScope } from "../keyboard-map.js";
 import {
   REST,
@@ -57,8 +57,15 @@ const UNMEASURED: Size = { width: 0, height: 0 };
 const LINE = PANE_GEOMETRY["pane-step"];
 
 export interface CanvasViewOptions {
-  /** The keyboard scope the canvas owns, where `+`, `-`, `0` and the pans are registered. */
-  scope: ShortcutScope;
+  /**
+   * The keyboard scope the canvas owns, where `+`, `-`, `0` and the pans are registered.
+   *
+   * Absent for a canvas that is not the only one of its kind on screen: a graph embedded in a
+   * view (#1976), of which a view may hold four and Compare draws twice. The map throws on two
+   * shortcuts with one key in one scope, so such a canvas registers nothing and answers its own
+   * key presses, calling the same actions this hands back.
+   */
+  scope?: ShortcutScope | undefined;
   /**
    * Start fitted when the drawing is larger than the viewport at 100% (#1112): a wide graph
    * opened at rest showed its first few nodes and nothing to say there was more. Once, on the
@@ -96,6 +103,8 @@ export interface CanvasViewHandle {
   panBy: (dx: number, dy: number) => void;
   /** Show this pan outright at the current scale, following a pointer — the minimap's drag. */
   panTo: (pan: Point) => void;
+  /** Move the scene by a screen delta as one eased step: what a ⇧-arrow does. */
+  step: (dx: number, dy: number) => void;
 }
 
 export function useCanvasView({
@@ -178,10 +187,12 @@ export function useCanvasView({
 
   /* ---------- the keys ---------- */
 
-  const keyboard = useKeyboard();
+  const keyboard = useOptionalKeyboard();
+  if (scope !== undefined && keyboard === null) throw new Error("useCanvasView needs a <KeyboardProvider> above it");
   const actions = useRef({ zoomIn, zoomOut, rest, fit, step });
   actions.current = { zoomIn, zoomOut, rest, fit, step };
   useEffect(() => {
+    if (scope === undefined || keyboard === null) return;
     const pan = () => latest.current.panStep;
     const registrations = [
       { key: "+", label: "Zoom in", action: () => actions.current.zoomIn() },
@@ -246,5 +257,6 @@ export function useCanvasView({
     fit,
     panBy,
     panTo,
+    step,
   };
 }

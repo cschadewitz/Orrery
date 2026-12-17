@@ -1,1 +1,0 @@
-- **daemon:** `runs.liveSession` and `runs.controlSession` (protocol 2.67) read and steer a running step's Claude Agent SDK session; each control is recorded in the run's log as `agent.session.controlled` with who asked (#1144).

@@ -33,7 +33,7 @@ describe("glob loaders", () => {
         .list()
         .map((d) => d.id)
         .sort(),
-    ).toEqual(["ai-sdlc", "memory-consolidate", "plan-resume", "program"]);
+    ).toEqual(["address-feedback", "ai-sdlc", "memory-consolidate", "plan-resume", "program"]);
     expect((await loadTemplates(config.templates, repoRoot)).list().length).toBeGreaterThan(0);
   });
 
