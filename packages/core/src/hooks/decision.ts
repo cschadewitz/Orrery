@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): what a hook may answer, per event.
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): what a hook may answer, per event.
  *
  * A hook only ever makes Orrery stricter. There is no `allow` in any event's decisions:
  * `continue` (or no decision at all) means "no objection", and every other value is stronger.

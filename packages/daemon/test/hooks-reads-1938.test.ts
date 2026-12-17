@@ -23,7 +23,7 @@ type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: s
 
 const workspace = { hostId: "local", cwd: "/work/hooks", repo: "hooks", branch: "main" };
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "hooks"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -337,14 +337,14 @@ describe("hooks.list and hooks.get (#1938, 2.130)", () => {
   });
 
   it("are not in hello and answer as unknown methods with the flag off, or without a source", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const off = await setup();
     const hello = await off.call(off.tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     for (const method of HOOK_READ_METHODS) expect(hello.result!.methods).not.toContain(method);
     const answer = await off.call(off.tokens.owner, "hooks.list");
     expect(answer).toMatchObject({ ok: false, error: { code: "PROTOCOL_METHOD" } });
     expect(off.model()).toBeUndefined();
-    vi.stubEnv("ORRERY_INCUBATING", "hooks");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
     const none = await setup({ hooks: false });
     expect(await none.call(none.tokens.owner, "hooks.get", { hookRef: "daemon/notify" })).toMatchObject({
       ok: false,

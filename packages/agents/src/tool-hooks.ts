@@ -1,5 +1,5 @@
 /**
- * Hooks (#1939, incubating flag `hooks`; docs/hooks.md "Layering and coverage"): the seam through
+ * Hooks (#1939, experimental flag `hooks`; docs/hooks.md "Layering and coverage"): the seam through
  * which an owner's `tool.pre` and `permission.request` hooks reach the routes that decide tool calls
  * in Orrery's own process. This package runs no hook: a session is handed a `ToolHooks` (the engine's
  * `HookToolGate`, or a test's) and asks it here. Everything that makes the answer safe is enforced

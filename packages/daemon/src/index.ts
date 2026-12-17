@@ -94,7 +94,7 @@ export * from "./triggers/trigger-principal.js";
 export * from "./triggers/trigger-admission.js";
 export * from "./triggers/trigger-recovery.js";
 export * from "./triggers/trigger-publication.js";
-// Hooks (#1934, incubating flag `hooks`): trust and revoke acts, and untrusted-hook attention.
+// Hooks (#1934, experimental flag `hooks`): trust and revoke acts, and untrusted-hook attention.
 export * from "./hook-trust.js";
 export * from "./hook-operator.js";
 export * from "./hook-trust-attention.js";

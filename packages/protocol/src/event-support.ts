@@ -22,14 +22,14 @@ export const EVENT_TYPES_SINCE: Readonly<Record<string, ProtocolVersion>> = {
   "step.files.restored": { major: 2, minor: 63 },
   // A person's live control of a running agent session (#1144, #1181; held Codex branch block).
   "agent.session.controlled": { major: 2, minor: 70 },
-  // A mark an agent left on the record (#1401; incubating flag `project-memory`).
+  // A mark an agent left on the record (#1401; experimental flag `project-memory`).
   "agent.memory.marked": { major: 2, minor: 16 },
   // Peer messages handed to an agent (#376, #377; incubating flag `peer-collaboration`, the
   // branch's reserved block 2.100-2.105). Ids, counts and mode, never bodies. One type for every
   // mode (`prompt` and `inbox-turn` from workstream B's checkpoint delivery, `steer` from peer
   // steering), so all three are withheld below 2.100; the version is fixed here with the reads.
   "agent.peer.delivered": { major: 2, minor: 100 },
-  // One hook's run, or skip, for an event in the run (#1938; incubating flag `hooks`, the
+  // One hook's run, or skip, for an event in the run (#1938; experimental flag `hooks`, the
   // `feature/hooks` branch's reserved block 2.130-2.139, renumbered above main at landing).
   "hook.ran": { major: 2, minor: 131 },
 };

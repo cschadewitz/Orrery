@@ -88,6 +88,7 @@ export function fixtureClient(
     },
     signOut: async () => {
       signedIn = false;
+      return { ok: true, value: undefined };
     },
     call: async (method, params) => {
       if (!signedIn) return { ok: false, kind: "signed-out" };

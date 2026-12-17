@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): matchers, per event.
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): matchers, per event.
  *
  * A matcher narrows which occurrences of an event a hook sees. Each event has its own fields, and
  * a field the event does not have is a validation error, not ignored. A field's value is one

@@ -1,5 +1,5 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "The `command` handler's contract"): what
+ * Hooks (#1935, experimental flag `hooks`; docs/hooks.md "The `command` handler's contract"): what
  * the runner keeps of a command hook's output.
  *
  * - stdout: every byte up to `HOOK_LIMITS.stdoutBytes`. One byte more is over the bound: the

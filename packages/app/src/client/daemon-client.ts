@@ -693,7 +693,7 @@ export class DaemonClient {
     return this.call(TRIGGERS_SET_ENABLED_METHOD, params, TriggersSetEnabledResultSchema);
   }
   /**
-   * Hooks (#1946, incubating flag `hooks`, protocol 2.130-2.134): the list, and the owner's acts.
+   * Hooks (#1946, experimental flag `hooks`, protocol 2.130-2.134): the list, and the owner's acts.
    * Only while `hello.methods` lists them; a view carries ids, codes and digests, never a
    * program, its arguments, environment, an address or anything a hook wrote.
    */

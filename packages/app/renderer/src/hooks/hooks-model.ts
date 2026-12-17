@@ -1,5 +1,5 @@
 /**
- * What Settings › Hooks shows (#1946, incubating flag `hooks`, docs/hooks.md), in a plain module
+ * What Settings › Hooks shows (#1946, experimental flag `hooks`, docs/hooks.md), in a plain module
  * with a plain test, like `attention/memory-review.ts`.
  *
  * Everything here is what the daemon said, in Orrery's words: a hook's reference and id, its

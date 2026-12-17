@@ -23,7 +23,8 @@
 import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import readline from "node:readline/promises";
-import { featureEnabled, OrreryError } from "@orrery/core";
+import { featureEnabled, OrreryError, setProcessOptIns } from "@orrery/core";
+import { workspaceOptIns } from "../bootstrap.js";
 import {
   HELLO_METHOD,
   helloOffer,
@@ -49,9 +50,10 @@ import { daemonCall } from "../daemon-client.js";
 import { ORRERY_VERSION, type CommandContext } from "./index.js";
 
 export const UI_HELP =
-  "ui <catalog|validate|list|show|save|delete> ...  Agent-designed views (incubating, flag agent-ui): read the catalog, check and save a view spec, list and delete your views. Through the running daemon.";
+  "ui <catalog|validate|list|show|save|delete> ...  Agent-designed views (experimental, flag agent-ui): read the catalog, check and save a view spec, list and delete your views. Through the running daemon.";
 
-export const UI_USAGE = `Incubating: needs ORRERY_INCUBATING=agent-ui here and on the daemon.
+export const UI_USAGE = `Experimental: needs "experimental: { agent-ui: true }" in orrery.config.yaml (or
+ORRERY_EXPERIMENTAL=agent-ui) here and on the daemon.
 
   ui catalog [--json]
   ui validate <file>
@@ -86,7 +88,7 @@ async function connect(ctx: CommandContext, url: string): Promise<Call> {
   if (!hello.methods?.includes(UI_CATALOG_METHOD))
     throw new OrreryError(
       "NOT_SUPPORTED",
-      `the daemon at ${url} offers no agent-designed views: start it with ORRERY_INCUBATING=agent-ui, and use a credential that holds ui.read`,
+      `the daemon at ${url} offers no agent-designed views: turn on "experimental: { agent-ui: true }" in its configuration, and use a credential that holds ui.read`,
       { url },
     );
   const methods = new Set(hello.methods);
@@ -206,10 +208,13 @@ async function confirmDelete(ctx: CommandContext, id: string): Promise<boolean> 
 }
 
 export async function uiCommand(ctx: CommandContext, url: string): Promise<number> {
+  // Experimental (#1978): on where this workspace's configuration opts in
+  // (`experimental: { agent-ui: true }`), or `ORRERY_EXPERIMENTAL` names it.
+  setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
   if (!featureEnabled("agent-ui"))
     throw new OrreryError(
       "NOT_SUPPORTED",
-      "agent-designed views are off: they are incubating; set ORRERY_INCUBATING=agent-ui to try them",
+      "agent-designed views are off: they are experimental; opt in with `experimental: { agent-ui: true }` in orrery.config.yaml (or ORRERY_EXPERIMENTAL=agent-ui)",
     );
   const [sub, ...args] = ctx.positionals;
   const json = ctx.flags.json === true;

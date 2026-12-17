@@ -297,7 +297,7 @@ export function credentialCapabilityUse(opts: {
 }
 
 /**
- * Hooks (#1950, incubating flag `hooks`): the `secret.use` decision for a hook's own secret
+ * Hooks (#1950, experimental flag `hooks`): the `secret.use` decision for a hook's own secret
  * references (a command hook's `env`, an `http` hook's header secrets and signing key), asked by the
  * hook runner once per attempt before any value is read.
  *

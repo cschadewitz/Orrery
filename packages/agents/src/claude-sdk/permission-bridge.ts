@@ -340,7 +340,7 @@ export interface ClaudeSdkPermissionBridgeOptions {
    */
   judgePermission?: JudgePermission | undefined;
   /**
-   * The owner's `tool.pre` and `permission.request` hooks (#1939, incubating flag `hooks`): asked in
+   * The owner's `tool.pre` and `permission.request` hooks (#1939, experimental flag `hooks`): asked in
    * the `PreToolUse` callback after Orrery's policy, only when it did not deny, and only ever to make
    * the decision stricter; their answer stands when Claude then asks through `canUseTool`.
    */

@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.162**
+Everything below is exported from the package root. Current main speaks protocol **2.163**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -52,8 +52,8 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
 | 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
 | 2.88 | mandates, behind the `coordinator` flag: `coordinator.mandates.list` and `coordinator.mandates.revoke` under `coordinator.use`; the coordinator-only `request_mandate` tool (always a card, `kind: "mandate"` on its action, approvable `narrow`ed, refusal reason `not-narrower`); the optional `mandates` on a thread summary, `mandateId` on a tool call's answer and `mandate` on `via` (verified actor, run views, audit). A covered call is decided by the mandate and made at once as its approver, rechecked at execution against the approver's current credential and the mandate's state; uncovered, expired, used-up, revoked or excluded calls are ordinary cards. Never publishing, answers, revisions, continuations, drafts or a linked daemon (#1894) |
-| 2.89 | linked daemons, behind the `coordinator` flag: `coordinator.daemons.list` under `coordinator.use` (this daemon and each `coordinator.linkedDaemons` remote enrolled for the coordinator, with link, reachability, last heard, protocol, credential expiry and the tools each offers, reached over the pinned route with the remote's own coordinator credential), and `coordinator` as an enrollment purpose: `purpose: "coordinator"` on `remotes.enroll` (issued by the remote from the `coordinator` preset, read-only, 90-day expiry, never pasted) and `purposes.coordinator` on `remotes.list` rows, both from 2.95's purposes. The outside MCP `list_daemons` is unchanged (#1898); from the coordinator's block, landing after the dashboard block (2.92–2.99): a client finds it by `hello.methods` and a row's `purposes`, never by the minor |
-| 2.90 | the app relay to the bundled daemon, behind the `coordinator` flag: `coordinator.relay.offer` and `coordinator.relay.result` under `coordinator.use`, socket-only, and the `coordinator.relay.call` notification, sent only on the offering connection. The app's connection becomes a linked daemon (`link: "relay"`) usable only by the offering person's coordinator threads while it lasts; it carries only `COORDINATOR_RELAY_METHODS` with a `coordinator` preset credential the bundled daemon issued, checked through the relay on every session. A start goes to the app as a `coordinator.relay.start` request the person approves in the app, which admits it with its own credential; `coordinator.relay.credential` on the bundled daemon issues and revokes the relay's credential. No listener is added (#1903); from the coordinator's block, landing after 2.106: a client finds it by `hello.methods`, never by the minor |
+| 2.89 | linked daemons, behind the `coordinator` flag (and, since #1908, the incubating `coordinator-remote` flag): `coordinator.daemons.list` under `coordinator.use` (this daemon and each `coordinator.linkedDaemons` remote enrolled for the coordinator, with link, reachability, last heard, protocol, credential expiry and the tools each offers, reached over the pinned route with the remote's own coordinator credential), and `coordinator` as an enrollment purpose: `purpose: "coordinator"` on `remotes.enroll` (issued by the remote from the `coordinator` preset, read-only, 90-day expiry, never pasted) and `purposes.coordinator` on `remotes.list` rows, both from 2.95's purposes. The outside MCP `list_daemons` is unchanged (#1898); from the coordinator's block, landing after the dashboard block (2.92–2.99): a client finds it by `hello.methods` and a row's `purposes`, never by the minor |
+| 2.90 | the app relay to the bundled daemon, behind the `coordinator` flag (and, since #1908, the incubating `coordinator-remote` flag): `coordinator.relay.offer` and `coordinator.relay.result` under `coordinator.use`, socket-only, and the `coordinator.relay.call` notification, sent only on the offering connection. The app's connection becomes a linked daemon (`link: "relay"`) usable only by the offering person's coordinator threads while it lasts; it carries only `COORDINATOR_RELAY_METHODS` with a `coordinator` preset credential the bundled daemon issued, checked through the relay on every session. A start goes to the app as a `coordinator.relay.start` request the person approves in the app, which admits it with its own credential; `coordinator.relay.credential` on the bundled daemon issues and revokes the relay's credential. No listener is added (#1903); from the coordinator's block, landing after 2.106: a client finds it by `hello.methods`, never by the minor |
 | 2.91 | watches and notifications on the coordinator thread view, behind the `coordinator` flag: the optional `watches` (run, conditions, state, times, end reason, latest fires as the daemon classified them) and `notifications` (`notify_user`, inert agent text, id-only link) on the thread view, whole and bounded beside every page; the optional `watching` and `lastNotification` on a thread summary; and `coordinator.watches.cancel` under `coordinator.use` (absent on `--read-only`), the owner's cancel of one watch, journaled as `cancelled`. The coordinator's watches minor (#1895), landing after 2.106 like 2.89 and 2.90 |
 | 2.92 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). The first of the dashboard block, 2.92–2.99 (#2002): numbered 2.150–2.158 on its feature branch and renumbered when it landed (#2020), above the coordinator's block 2.83–2.90 (2.89 and 2.90 still reserved then) and its watches minor 2.91 |
 | 2.93 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
@@ -65,11 +65,12 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.99 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. A client reads `hello.methods`, not the minor (#2018) |
 | 2.100–2.105 | peer collaboration, numbered on the `feature/peer-collaboration` branch, landing after 2.106, behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); `peers.messages.cancel` and the peer error codes `PEER_WIRE_ERROR_CODES` (2.101, #377); the delegation bridge's `peers.bridge.*` methods, the `collaboration` admit field and `peers.tool.call` on `/session-rpc` only (2.102, #376, #1855); `peers.steer`, an operator's guidance into a step's running turn (2.103, #1854); 2.104 reserved for the coordinator-agent thread; 2.105 spare |
 | 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which were reserved for peer collaboration and landed after it (#2018) |
-| 2.130–2.135 | hooks, numbered on the held `feature/hooks` branch behind the `hooks` flag (block 2.130–2.139, renumbered above main when it lands): the reads `hooks.list` and `hooks.get` with `HookView`, and the `hooks.changed` notification (2.130, #1938); the `hook.ran` event, `hooks` on an `agent.permission` rule and `context.hook` on a permission ask (2.131, #1938); `hooks.trust`, `hooks.revoke` and the codes `HOOK_UNTRUSTED`, `HOOK_REFUSED`, `HOOK_BLOCKED` (2.132, #1944); `hooks.test` (2.133, #1944; runs the real program, offered only with an authoritative writable-roots check, not by `orrery serve` yet); `hooks.deliveries.list` and `hooks.deliveries.retry` (2.134, #1944); the `hook` variant of `via` (`{ hook, delivery }`) on the verified actor of run events and on `startedBy`/`cancelledBy`, withheld from older readers (`actorForReader`), and `mcp`/`orrery` handler kinds (2.135, #1943). 2.136 is reserved for the relay; 2.137–2.139 spare |
+| 2.130–2.135 | hooks, behind the `hooks` flag, from the block reserved on `feature/hooks` (2.130–2.139), kept as numbered when the branch landed on main (PR 2221) rather than renumbered: the reads `hooks.list` and `hooks.get` with `HookView`, and the `hooks.changed` notification (2.130, #1938); the `hook.ran` event, `hooks` on an `agent.permission` rule and `context.hook` on a permission ask (2.131, #1938); `hooks.trust`, `hooks.revoke` and the codes `HOOK_UNTRUSTED`, `HOOK_REFUSED`, `HOOK_BLOCKED` (2.132, #1944); `hooks.test` (2.133, #1944; runs the real program, offered only with an authoritative writable-roots check; `orrery serve` offers it where it wires live dispatch); `hooks.deliveries.list` and `hooks.deliveries.retry` (2.134, #1944); the `hook` variant of `via` (`{ hook, delivery }`) on the verified actor of run events and on `startedBy`/`cancelledBy`, withheld from older readers (`actorForReader`), and `mcp`/`orrery` handler kinds (2.135, #1943). 2.136 is reserved for the relay; 2.137–2.139 spare |
 | 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered on the held `feature/agent-ui` branch in its own block (2.140–2.149, #1963) and landed on main after 2.160 without renumbering: view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, the permission `ui.data.read` and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972); an agent's tools over the same methods in the shared operator registry, with the verified route in a revision's `author.via`, `threadId` on a view summary and as a `ui.views.list` filter (2.144, #1973); view spec 1.1 inside the same methods, with the `timeline`, `workflow-graph` and `dependency-graph` kinds and the sources `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and `workflow.edges` (2.145, #1976) |
 | 2.160 | the `container` kind of `hello.deployment` (`{ kind: "container", image, digest? }`, `ContainerDeploymentSchema`), reported by a daemon in Orrery's server image behind the `docker-images` flag, to a caller holding `config.read`; `deployment` becomes a union on `kind`, and a container deployment is withheld from a client older than 2.160 (`deploymentForReader`) (#1866). Assigned: main jumps from 2.135, 2.136–2.139 stay with the hooks block, and 2.140–2.159 were unused on main then (agent-ui's 2.140–2.145, above, landed after) |
 | 2.161 | Optional `includeModels` on `agents.ping` returns the session’s advertised model IDs and names. An empty list means none were offered. Older daemons omit the field (#2260). |
 | 2.162 | `guidance` (`held`, then `sent` or `dropped`) on the `agent.session.controlled` run-log event, behind the `coordinator` flag: how a steer held for an ACP step's next prompt came out (#1888). Numbered while 2.161 was assigned to model discovery, so a daemon at 2.162 from before that landed does not have 2.161 |
+| 2.163 | hooks, behind the `hooks` flag: `context.hookNotes` on a permission ask (`HookAskNotesSchema`), the note each `permission.request` hook answered `continue` with, by hook reference and id, redacted of the run's secrets, at most 500 characters and 8 notes; its own key beside `context.hook`, so an older client ignores it (#2251). 2.161 is assigned to #2260 and 2.162 to #1888 |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -1177,7 +1178,7 @@ is one `schedule.get` away.
 params: { subscriptionId; at }
 ```
 
-Added in **2.15** (#1397), behind the incubating `project-memory` flag: only a daemon with
+Added in **2.15** (#1397), behind the `project-memory` flag (incubating then, experimental since #1814): only a daemon with
 the flag on sends it, only on store-wide subscriptions, and only to a subscriber holding
 `memory.read`. It names no entry and has no cursor; `at` is the daemon's clock. It is sent
 only for a change that can alter what that subscriber sees: one touching a shared entry or
@@ -1191,7 +1192,7 @@ their own person's. Like `plan.changed` it hears this process's writes. A client
 "coordinator.update": { subscriptionId; threadId; turnId; updates: ({ kind: "text"; text } | { kind: "tool"; callId; tool })[]; at }
 ```
 
-Added in **2.83** (#1880), behind the incubating `coordinator` flag: only a daemon with the
+Added in **2.83** (#1880), behind the `coordinator` flag (experimental since #1908): only a daemon with the
 flag on sends them, only on store-wide subscriptions, only to a subscriber holding
 `coordinator.use`, and only about that subscriber's own threads; another principal's thread is
 not heard of at all. `coordinator.changed` says a thread's journal reached `seq`; a client
@@ -1421,7 +1422,7 @@ drops it as a method it does not know.
 params: { subscriptionId; at }
 ```
 
-Added in **2.130** (#1938), behind the incubating `hooks` flag: only a daemon with the flag on
+Added in **2.130** (#1938), behind the experimental `hooks` flag: only a daemon with the flag on
 sends it, only on store-wide subscriptions, and only to a subscriber holding `config.read`. It
 names no hook and has no cursor; `at` is the daemon's clock. `orrery serve` sends it when it
 activates a configuration generation, and since 2.132 when `hooks.trust`, `hooks.revoke` or
@@ -1432,7 +1433,7 @@ it as a method it does not know.
 
 ## Hooks — `hooks.list`, `hooks.get`
 
-Added in **2.130** (#1938), behind the incubating `hooks` flag (`docs/hooks.md`). Both are reads
+Added in **2.130** (#1938), behind the experimental `hooks` flag (`docs/hooks.md`). Both are reads
 under `config.read`, listed in `hello.methods` only while the flag is on; with it off they answer
 `PROTOCOL_METHOD`. A `--read-only` daemon lists them too.
 
@@ -1465,7 +1466,7 @@ hooks that made it stricter, which an older client strips; a permission ask's `c
 
 ## Hooks — trust, revoke, test and deliveries
 
-Added in **2.132–2.134** (#1944), behind the incubating `hooks` flag: with it off none is in
+Added in **2.132–2.134** (#1944), behind the experimental `hooks` flag: with it off none is in
 `hello.methods` and each answers `PROTOCOL_METHOD`, so an older client sees nothing new. The acts
 (`hooks.trust`, `hooks.revoke`, `hooks.test`, `hooks.deliveries.retry`) need the `hooks.trust`
 permission, which only the owner preset holds and only with the flag on, and are absent from a
@@ -1502,7 +1503,7 @@ runs only after the daemon's authoritative writable-roots check (every directory
 now, live sessions' included); a daemon that cannot make that check does not offer `hooks.test`
 (it is not in `hello.methods` and answers `PROTOCOL_METHOD`), and a check that is missing or
 fails is `HOOK_REFUSED` (`writable-roots-unavailable`) before anything starts. `orrery serve`
-does not offer it yet. It never loosens anything: an untrusted hook is
+offers it wherever it wires live dispatch (#1944). It never loosens anything: an untrusted hook is
 `HOOK_UNTRUSTED` and does not run; a disabled hook, one with no command, an event it does not
 name, a program inside a directory agents can write, or a host with no containment (Windows,
 macOS, a Linux host with neither route) is `HOOK_REFUSED` before anything starts. It goes through
@@ -2003,7 +2004,7 @@ advisory host read in [host resources](../../docs/host-resources.md). A token-mo
 | `plans` ¹ | `plan.read` | no; `planId` names one plan |
 | `planItems`, `schedule` ¹ | `plan.read` | no, but `planId` is required; `schedule` takes `itemId` |
 
-¹ Protocol 2.84 (#1882), paged only with the incubating `coordinator` flag on; with it off the
+¹ Protocol 2.84 (#1882), paged only with the `coordinator` flag on; with it off the
 daemon refuses them, and discovery lists none of them. With the flag on, `inputs` also takes no
 `runId` and then reads every run the caller can see, and `runs` takes `status`, a list of display
 statuses. A 2.84 filter given to any other collection is `PROTOCOL_MESSAGE`. `agents` rows carry
@@ -2700,7 +2701,7 @@ store recorded.
 
 ## Agent-designed UI — `ui.*`
 
-Behind the incubating flag `agent-ui` (#1963,
+Behind the experimental flag `agent-ui` (#1963, an owner opt-in since #1978;
 [ADR 0016](../../docs/adr/0016-agent-designed-ui.md)): a daemon with the flag off lists none of
 these methods. An agent designs a view as a **view spec**: plain JSON that names components
 from a fixed catalog and binds them to a fixed catalog of data sources. A spec carries no

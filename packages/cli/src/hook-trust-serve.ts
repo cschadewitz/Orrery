@@ -1,5 +1,5 @@
 /**
- * Hooks (#1934, incubating flag `hooks`; docs/hooks.md): the daemon's hook trust, wired by
+ * Hooks (#1934, experimental flag `hooks`; docs/hooks.md): the daemon's hook trust, wired by
  * `orrery serve` only while the flag is on. With it off nothing here is constructed and the
  * store's `hooks` directory is never opened.
  *
@@ -17,13 +17,12 @@
  * daemon keeps them only when it has `control`, never `--read-only`. Live dispatch and the hook
  * gates (#1950) are wired beside these by `hook-dispatch-serve.ts`, over this same store and journal.
  *
- * `hooks.test` is still not offered by `orrery serve`. Dispatch now has a writable-roots resolver
- * (`SessionRoots` with the generations' configuration roots), but it knows only the sessions this
- * process opened; a test is run on demand by a person, outside any run, and offering it is its own
- * reviewed change. No test source is given, so the method is not in serve's table.
+ * `hooks.test` is offered only where live dispatch is wired (`hook-dispatch-serve.ts`): its test
+ * source carries the authoritative writable-roots resolver, and `hooksSource` takes it. Without one
+ * (`--read-only`), the method is not in serve's table.
  */
 import { featureEnabled, type OrreryConfig, type WorkflowDefinition, type Logger } from "@orrery/core";
-import { HookTrustAttention, type HooksModel, type HooksModelOptions } from "@orrery/daemon";
+import { HookTrustAttention, type HooksModel, type HooksModelOptions, type HooksTestSource } from "@orrery/daemon";
 import { openHookJournal, openHookTrustStore, type HookJournal, type HookTrustStore } from "@orrery/store";
 import { storePrivacy } from "./store-privacy.js";
 
@@ -49,8 +48,9 @@ export interface DaemonHookTrust {
   /**
    * The hook reads (#1938, protocol 2.130) over the active generation, this trust store and the
    * store's hook journal. `hooks.changed` is said for each generation the daemon activates.
+   * `hooks.test` is offered only with `test`, live dispatch's source (#1944).
    */
-  hooksSource(): HooksModelOptions & { onModel: (model: HooksModel) => void };
+  hooksSource(test?: HooksTestSource): HooksModelOptions & { onModel: (model: HooksModel) => void };
 }
 
 /** The daemon's hook trust for the store at `storeDir`, or `undefined` with the flag off. */
@@ -76,7 +76,7 @@ export function daemonHookTrust(app: ServedApp, storeDir: string): DaemonHookTru
       review();
       app.generations.onChange(review);
     },
-    hooksSource() {
+    hooksSource(test) {
       return {
         generation: () => {
           const { snapshot, workflows } = app.generations.current;
@@ -85,8 +85,8 @@ export function daemonHookTrust(app: ServedApp, storeDir: string): DaemonHookTru
         configDir: app.configDir,
         trust: store,
         journal,
-        // No `test`: without the authoritative writable-roots resolver `hooks.test` is not offered.
-        acts: { store, journal },
+        // `test` only from live dispatch, whose writable-roots resolver is authoritative (#1944).
+        acts: { store, journal, ...(test ? { test } : {}) },
         onModel: (model) => {
           app.generations.onChange(() => model.changed());
           // A trust or revoke through the daemon (#1944) settles or raises attention items now.

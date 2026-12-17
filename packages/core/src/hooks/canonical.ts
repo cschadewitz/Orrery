@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): canonical JSON, the one serialization of
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): canonical JSON, the one serialization of
  * a hook document: the bytes of an envelope (`delivery.ts`), so the same envelope is always the
  * same bytes and its byte bound is measured on exactly what a hook receives, and the document a
  * hook's trust hash is computed over (#1933). Object keys are sorted by UTF-16 code unit, there is

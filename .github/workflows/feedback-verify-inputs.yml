@@ -1,7 +1,9 @@
 # Feedback triggers' verify inputs bound independently (#2150, part of #1852; incubating flag
 # `feedback-triggers`): on a host where the system's bubblewrap may make a user namespace, the
 # namespace tests and the cases that push on the run's own input-bound evidence run (the engine's
-# run alone, and the C10 acceptance and failure matrix), and one that cannot run is a failure,
+# run alone, the C10 acceptance and failure matrix, and `serve`'s sealed verify setting asked of
+# the system's bubblewrap; with them, how `serve` hands git the publish token), and one that cannot
+# run is a failure,
 # not a skip. Elsewhere (the main CI job among them) those cases do not run; the provisional
 # hold path runs everywhere.
 #
@@ -20,12 +22,19 @@ on:
       - packages/engine/src/executors/agent-step.ts
       - packages/engine/test/feedback-verify-inputs.test.ts
       - packages/engine/test/address-feedback-e2e-1852.test.ts
+      # The publish token's hand-off to git (a real git against a local smart-HTTP stand-in).
+      - packages/engine/test/feedback-git-*.ts
       - packages/daemon/src/triggers/**
       - packages/store/src/**
       - packages/integrations/src/github/**
       # The composition under test (feedback-intake.ts, feedback-pipeline.ts and their kin).
       - packages/cli/src/feedback-*.ts
       - packages/cli/test/feedback-*.ts
+      # Sealed verify: the setting, its toolchain lists, and what `triggers status` reports of it.
+      - packages/core/src/config.ts
+      - packages/core/src/model/feedback-triggers.ts
+      - packages/cli/src/commands/triggers-status.ts
+      - packages/cli/test/triggers-status-1852.test.ts
       - packages/testing/src/**
       - packages/agents/src/session.ts
       # The Codex session that calls a grant's bound runner in place of `command/exec`.
@@ -106,6 +115,9 @@ jobs:
             packages/engine/test/address-feedback-e2e-1852.test.ts \
             packages/cli/test/feedback-acceptance-1852.test.ts \
             packages/cli/test/feedback-failure-matrix-1852.test.ts \
+            packages/cli/test/feedback-sealed-verify-1852.test.ts \
+            packages/engine/test/feedback-git-credential-1852.test.ts \
+            packages/cli/test/feedback-publisher-token-1852.test.ts \
             --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/verify-inputs.json"
           node -e '
             const r = require(process.argv[1]);

@@ -1,5 +1,5 @@
 /**
- * Consolidation, run (#1402, incubating flag `project-memory`; ADR 0012): the workflow that turns
+ * Consolidation, run (#1402, experimental flag `project-memory`; ADR 0012): the workflow that turns
  * an ended request's record into proposed notes, and what starts it.
  *
  * - `MemoryConsolidator` starts the configured workflow (the shipped `memory-consolidate`) when a
@@ -112,7 +112,7 @@ export interface MemoryConsolidationSource {
   readonly place: (admitted?: AdmittedMemory) => MemorySessionPlace;
   readonly settings: (admitted?: AdmittedMemory) => MemoryConsolidationSettings | undefined;
   /**
-   * The gates `memory.admitting` asks (#1941, incubating flag `hooks`): read at each admission, and
+   * The gates `memory.admitting` asks (#1941, experimental flag `hooks`): read at each admission, and
    * asked only when one is registered there. Absent or `undefined`, admission is as before.
    */
   readonly admissionGates?: (() => LifecycleGateRunner | undefined) | undefined;

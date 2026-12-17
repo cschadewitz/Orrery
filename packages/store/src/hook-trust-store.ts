@@ -1,5 +1,5 @@
 /**
- * Hooks (#1934, incubating flag `hooks`; docs/hooks.md): the trust store. No hook runs until the
+ * Hooks (#1934, experimental flag `hooks`; docs/hooks.md): the trust store. No hook runs until the
  * owner has trusted its exact definition and program; an edit by anyone else ends trust.
  *
  * **Trusting is an explicit, reviewed act.** `inspect` shows what trusting a hook would record

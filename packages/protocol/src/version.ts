@@ -255,14 +255,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
 /**
  * 2.15 (#1397) adds project memory's methods (`memory.list`, `memory.get` under `memory.read`;
  * `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget` under
- * `memory.write`) and the `memory.changed` notification. All behind the incubating flag
+ * `memory.write`) and the `memory.changed` notification. All behind the flag (experimental since #1814)
  * `project-memory`: with it off a daemon lists none of them and answers them as unknown methods,
  * so a 2.14 client sees nothing new, and a 2.15 client offers memory only to a daemon whose
  * `hello.methods` lists them. A 2.14 client drops `memory.changed` as a method it does not know.
  */
 /**
  * 2.16 (#1401) adds the `agent.memory.marked` event: a mark an agent left on the record with
- * Orrery's `memory_mark` tool (incubating flag `project-memory`). Withheld from a client that reads
+ * Orrery's `memory_mark` tool (experimental flag `project-memory`). Withheld from a client that reads
  * events in 2.15 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
  */
 /**
@@ -989,7 +989,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * words. 2.161 is assigned to another change (model discovery, #2260), so a daemon at 2.162 does not
  * by that alone have it; a client that does not know the field ignores it. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 162 };
+/**
+ * 2.163 (#2251, the hooks workstream #1950; incubating flag `hooks`) adds `context.hookNotes` to a
+ * permission ask (`HookAskNotesSchema`): the note each `permission.request` hook answered
+ * `continue` with, by hook reference and id, for the person to read on the ask's card. A hook's
+ * own words, redacted of the run's secrets and bounded (500 characters, 8 notes). Its own key
+ * beside `context.hook` (2.131), so a client that does not know it ignores it. 2.161 is assigned
+ * to another change (#2260), so a daemon at 2.163 does not by that alone have it. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 163 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

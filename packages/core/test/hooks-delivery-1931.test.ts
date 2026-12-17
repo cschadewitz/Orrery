@@ -1,4 +1,4 @@
-// The hooks contract's delivery boundary (#1931, incubating flag `hooks`; docs/hooks.md): the
+// The hooks contract's delivery boundary (#1931, experimental flag `hooks`; docs/hooks.md): the
 // payload mode every envelope names, what a summary envelope cannot hold, and the last check an
 // envelope passes before it leaves Orrery (redacted, true to its mode, within its byte bound,
 // measured on its exact canonical bytes). Pure schemas and serialization; nothing is sent.

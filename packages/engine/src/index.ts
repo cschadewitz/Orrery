@@ -91,10 +91,10 @@ export * from "./triggers/address-feedback-candidate.js";
 export * from "./triggers/verify-inputs.js";
 export * from "./triggers/publish/index.js";
 
-// The lifecycle bus and gates (#1932, incubating flag `hooks`).
+// The lifecycle bus and gates (#1932, experimental flag `hooks`).
 export * from "./lifecycle/index.js";
 
-// Hooks (#1950, incubating flag `hooks`): the envelope builder (#1936) and the observe dispatcher
+// Hooks (#1950, experimental flag `hooks`): the envelope builder (#1936) and the observe dispatcher
 // (#1937), which nothing constructs yet but its tests.
 export * from "./hooks/envelope.js";
 export * from "./hooks/match.js";

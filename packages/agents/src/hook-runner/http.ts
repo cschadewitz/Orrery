@@ -1,5 +1,5 @@
 /**
- * Hooks (#1942, incubating flag `hooks`; docs/hooks.md "The `http` handler's contract"): post one
+ * Hooks (#1942, experimental flag `hooks`; docs/hooks.md "The `http` handler's contract"): post one
  * delivery's envelope to one `http` hook, once, and say what it answered.
  *
  * In order, every step inside the hook's timeout:
@@ -64,6 +64,7 @@ import {
   type HookHttpFailure,
   type HookOnFailure,
   type SecretRef,
+  HOOKS_OFF_MESSAGE,
 } from "@orrery/core";
 import { HOOKS_FLAG } from "./command.js";
 import { parseHookStdout } from "./outcome.js";
@@ -176,11 +177,7 @@ export async function runHookHttp<E extends HookEventName>(
   request: HookHttpRequest<E>,
   options: HookHttpOptions = {},
 ): Promise<HookHttpResult<E>> {
-  if (!featureEnabled(HOOKS_FLAG))
-    throw new OrreryError(
-      "NOT_SUPPORTED",
-      "hooks are off: they are incubating; set ORRERY_INCUBATING=hooks to try them",
-    );
+  if (!featureEnabled(HOOKS_FLAG)) throw new OrreryError("NOT_SUPPORTED", HOOKS_OFF_MESSAGE);
   const started = performance.now();
   const needles = [...(options.redact ?? [])];
   let sent: HookHttpSent = "no";

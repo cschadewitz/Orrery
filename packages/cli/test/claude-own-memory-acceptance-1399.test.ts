@@ -123,7 +123,7 @@ describe.skipIf(ADAPTER === undefined)("Claude Code's own memory under project m
 
   /** Opens one session through the session factory, prompts it once, and returns what reached the model. */
   async function probe(opts: { flag: boolean; agent?: Record<string, unknown>; env?: Record<string, string> }) {
-    vi.stubEnv("ORRERY_INCUBATING", opts.flag ? "project-memory" : "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", opts.flag ? "project-memory" : "");
     const session = await makeSessionFactory(
       { configDir: root, storeDir: ".orrery" },
       openAcpSession,

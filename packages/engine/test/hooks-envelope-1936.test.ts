@@ -1,4 +1,4 @@
-// The hook envelope builder (#1936, incubating flag `hooks`; docs/hooks.md): golden envelopes for
+// The hook envelope builder (#1936, experimental flag `hooks`; docs/hooks.md): golden envelopes for
 // every event, redaction with the run's own secrets, size bounds that leave values out whole and
 // say so, canonical bytes, and nothing outside the contract.
 import { createHash } from "node:crypto";

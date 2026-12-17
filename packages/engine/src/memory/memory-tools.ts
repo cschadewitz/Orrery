@@ -1,5 +1,5 @@
 /**
- * Orrery's project memory tools for agent steps (incubating flag `project-memory`; ADR 0012),
+ * Orrery's project memory tools for agent steps (experimental flag `project-memory`; ADR 0012),
  * served as one local MCP server (`orrery-memory`) through Orrery's relay, so only to an agent that
  * takes relayed servers. The session answers a call only in the live turn and records each one on
  * the step (`agent.permission`, `orrery-memory: <tool>`). An explicit deny rule for a tool still

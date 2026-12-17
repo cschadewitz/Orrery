@@ -1,5 +1,5 @@
 /**
- * Admission (#1403, incubating flag `project-memory`; ADR 0012): whether a checked proposal may
+ * Admission (#1403, experimental flag `project-memory`; ADR 0012): whether a checked proposal may
  * become active without a person. The owner chooses how, with `memory.admission`; each choice is
  * a method here, so another (a judge, say) is one more entry in `MEMORY_ADMISSION_METHODS`:
  *

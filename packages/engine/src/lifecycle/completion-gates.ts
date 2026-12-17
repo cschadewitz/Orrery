@@ -1,5 +1,5 @@
 /**
- * Gates (#1941, incubating flag `hooks`; docs/hooks.md): the `step.completing` and
+ * Gates (#1941, experimental flag `hooks`; docs/hooks.md): the `step.completing` and
  * `memory.admitting` decision points, as an agent step's completion loop and project memory's
  * admission ask them. Kept apart from `gates.ts`, which asks the gates; this file builds each
  * event and turns a verdict into what the decision point does and records.

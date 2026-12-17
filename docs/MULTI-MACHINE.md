@@ -171,8 +171,9 @@ Enrollment pins exactly that host key and has the worker issue the parent a cred
 ssh. The credential is scoped to the workflows this config delegates and to the runs the
 parent itself starts. After that, delegation needs nobody.
 
-With the incubating `coordinator` feature, the same remote can also be enrolled for this
-workspace's coordinator ([COORDINATOR.md](COORDINATOR.md)), which reaches it as a linked daemon (#1897):
+With the experimental `coordinator` feature on and the incubating `coordinator-remote` flag
+(`ORRERY_INCUBATING=coordinator-remote`, here and on the worker), the same remote can also be
+enrolled for this workspace's coordinator ([COORDINATOR.md](COORDINATOR.md)), which reaches it as a linked daemon (#1897):
 `orrery remote enroll build-box --coordinator`. The worker issues a second, separate credential
 with the `coordinator` preset (read runs, artifacts, workflows, plans and agents; nothing else: it
 cannot start, control or answer anything there yet), kept in `auth/remotes/<id>.coordinator.json` and its own token file. Either
@@ -271,7 +272,7 @@ Limits: text artifacts only. The worker needs the repository, or an allowed `git
 fetch. Windows parents do not issue credentials during enrollment, so save one by hand
 ([details](WORKFLOWS.md#delegating-steps-to-another-daemon)).
 
-### Hooks on other machines (incubating, #1947)
+### Hooks on other machines (experimental, #1947)
 
 Hooks ([docs/hooks.md](hooks.md#delegated-runs-and-ssh-hosts-1947)) run only on the host of the
 daemon whose run they belong to:
@@ -1021,14 +1022,15 @@ the five-agent peer proof, which is in-process ([Evidence](peer-collaboration.md
 
 ## Coordinator topologies (incubating)
 
-With the incubating `coordinator` feature, the coordinator a person talks to is the one on the
-daemon the app is focused on. That daemon reaches other daemons only by dialling them over a link
+With the experimental `coordinator` feature, the coordinator a person talks to is the one on the
+daemon the app is focused on. Reaching any other daemon needs the incubating `coordinator-remote`
+flag as well (#1908). That daemon reaches other daemons only by dialling them over a link
 enrolled for it (`orrery remote enroll <id> --coordinator`, section 4), or, for the app's bundled
 daemon that nothing can dial, through the open app's relay. Each topology is a pair: how the person
 reaches the coordinator's daemon, and how that daemon reaches the daemon that holds the runs.
 
-Remote use stays incubating until every dialled row below has a passing test or a recorded manual
-run (#1902). The automated rows run real `orrery serve` processes from the compiled CLI, each with
+Remote use stays incubating, behind `coordinator-remote`, until every dialled row below has a
+passing test or a recorded manual run (#1902). The automated rows run real `orrery serve` processes from the compiled CLI, each with
 its own store, port and credentials, and the Claude Agent SDK stand-in as the coordinator's agent.
 The stand-in uses no account and no model, and plays one scripted tool call per turn. Every linked
 daemon is reached through a throwaway loopback sshd over the route its `remotes[]` entry names, and

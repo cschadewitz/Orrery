@@ -1,5 +1,5 @@
 /**
- * Hooks (#1934, incubating flag `hooks`; docs/hooks.md): who may trust and revoke a hook, and the
+ * Hooks (#1934, experimental flag `hooks`; docs/hooks.md): who may trust and revoke a hook, and the
  * audit line each act leaves.
  *
  * Trusting or revoking needs `hooks.trust` (owner preset only, and only with the flag on). Each
@@ -27,6 +27,7 @@ import {
   type HookCommandVariables,
   type HookRefusedRoot,
   type OrreryConfig,
+  HOOKS_OFF_MESSAGE,
 } from "@orrery/core";
 import type { HookTrustRecord, HookTrustReview, HookTrustStore } from "@orrery/store";
 import { actorOf, type AuditRecord, type AuditSink } from "./auth/audit.js";
@@ -52,10 +53,7 @@ export interface HookTrustRequest {
 }
 
 function hooksOff(): OrreryError {
-  return new OrreryError(
-    "NOT_SUPPORTED",
-    "hooks are incubating and off in this process; turn them on with ORRERY_INCUBATING=hooks",
-  );
+  return new OrreryError("NOT_SUPPORTED", HOOKS_OFF_MESSAGE);
 }
 
 function record(acts: HookTrustActs, entry: Omit<AuditRecord, "at" | "transport">): void {

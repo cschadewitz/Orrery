@@ -1,5 +1,5 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md): the command hook runner. Nothing calls it
+ * Hooks (#1935, experimental flag `hooks`; docs/hooks.md): the command hook runner. Nothing calls it
  * yet but tests. The dispatcher (#1937) acts only on a result `requireVerifiedCompletion` passes,
  * which only the pid namespace's shown end gives (#2073; a cgroup leaf gives `observed`).
  */

@@ -1,5 +1,5 @@
 /**
- * `orrery hooks` (#1934, #1945; incubating flag `hooks`; docs/hooks.md "The `orrery hooks` CLI"):
+ * `orrery hooks` (#1934, #1945; experimental flag `hooks`; docs/hooks.md "The `orrery hooks` CLI"):
  * list, show, trust, revoke, test, logs and validate hooks from a terminal, with or without a
  * running daemon.
  *
@@ -34,6 +34,8 @@ import {
   loadWorkflows,
   OrreryError,
   workflowHooks,
+  HOOKS_OFF_MESSAGE,
+  setProcessOptIns,
 } from "@orrery/core";
 import {
   HOOK_DELIVERIES_LIMIT,
@@ -62,14 +64,15 @@ import {
   type HookView,
   type HooksTrustParams,
 } from "@orrery/protocol";
-import { loadConfig, releaseAssets } from "../bootstrap.js";
+import { loadConfig, releaseAssets, workspaceOptIns } from "../bootstrap.js";
 import { connectHooks, httpTransport, type DaemonTransport, type HooksBackend } from "./hooks-client.js";
 import type { CommandContext } from "./index.js";
 
 export const HOOKS_HELP =
-  "hooks list|show|pending|trust|revoke|test|logs|validate ...  Manage and debug hooks (incubating, flag hooks): through the daemon, or on this workspace's store when none answers.";
+  "hooks list|show|pending|trust|revoke|test|logs|validate ...  Manage and debug hooks (experimental, flag hooks): through the daemon, or on this workspace's store when none answers.";
 
-export const HOOKS_USAGE = `Incubating: needs ORRERY_INCUBATING=hooks.
+export const HOOKS_USAGE = `Experimental: needs "experimental: { hooks: true }" in orrery.config.yaml (or
+ORRERY_EXPERIMENTAL=hooks).
 
   hooks list [--event e] [--scope daemon|workflow|node] [--workflow id] [--json]
                            every declared hook: trust state and last delivery
@@ -692,11 +695,10 @@ export function deliveryLine(delivery: HookDeliveryView): string {
 }
 
 export async function hooksCommand(ctx: CommandContext, deps: HooksDeps): Promise<number> {
-  if (!featureEnabled("hooks"))
-    throw new OrreryError(
-      "NOT_SUPPORTED",
-      "hooks are off: they are incubating; set ORRERY_INCUBATING=hooks to try them",
-    );
+  // Hooks are experimental: on where this workspace's configuration opts in
+  // (`experimental: { hooks: true }`), or `ORRERY_EXPERIMENTAL` names them.
+  setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
+  if (!featureEnabled("hooks")) throw new OrreryError("NOT_SUPPORTED", HOOKS_OFF_MESSAGE);
   const [sub, ref, ...rest] = ctx.positionals;
   const cli = new HooksCli(ctx, deps);
   if (rest.length) return usage(ctx);

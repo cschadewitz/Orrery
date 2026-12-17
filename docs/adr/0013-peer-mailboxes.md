@@ -70,6 +70,11 @@ injection by cancelling a turn. No model may be needed for any delivery decision
   answering each other forever (rate, lifetime count, inbox turns, steer count).
 - Message bodies stay in the scope's journal, and in store backups, until a pruning command exists.
 - Each route has its own tool-call deadline; the longest `inbox_wait` must sit under all of them.
+- Peer activity is a future source for the hooks' lifecycle bus (`LifecycleBus`, docs/hooks.md,
+  #1932): the `peer.` prefix (`peer.message.admitted`, `peer.message.delivered`) is reserved for
+  it, and its payloads will carry ids and counts, never a message body. Nothing is published there
+  yet. A peer inbox turn already passes the `prompt.pre` gate, which sees a placeholder with the
+  number of peer messages in place of their text.
 - The work lands on a feature branch (`feature/peer-collaboration`) because it takes several
   protocol minors; they are reserved on the branch and renumbered at landing. The flag stays
   incubating after landing until a promotion pull request.

@@ -20,7 +20,7 @@ const CANARY = "hook-written-canary";
 let base: string;
 let program: string;
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hook-test-run-")));
   program = join(base, "guard.sh");
   await writeFile(program, "#!/bin/sh\nexit 0\n");
@@ -213,7 +213,7 @@ describe("testHook (#1944)", () => {
   );
 
   it("refuses with the flag off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const { opts } = options({});
     await expect(testHook({} as DeclaredHook, { event: toolPre }, opts)).rejects.toMatchObject({
       code: "NOT_SUPPORTED",

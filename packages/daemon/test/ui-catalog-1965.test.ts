@@ -56,7 +56,7 @@ afterEach(async () => {
 
 async function setup(options: { flag?: boolean; readOnly?: boolean } = {}) {
   // The flag decides what an owner credential is issued with, so it is set before any is.
-  vi.stubEnv("ORRERY_INCUBATING", options.flag === false ? "" : "agent-ui");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", options.flag === false ? "" : "agent-ui");
   const { orchestrator: orc } = emptyFixture();
   const reads = new ReadModel({ orchestrator: orc });
   const credentials = new CredentialStore();
@@ -136,12 +136,13 @@ describe("with the agent-ui flag off", () => {
   });
 
   it("issues an owner credential without the grant", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     expect(ownerPresetPermissions()).not.toContain("ui.read");
-    vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "agent-ui");
     expect(ownerPresetPermissions()).toContain("ui.read");
-    // Another incubating feature's flag does not bring it.
-    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
+    // Another feature's flag does not bring it, nor does the incubating switch since promotion.
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "tailnet-hosts");
+    vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
     expect(ownerPresetPermissions()).not.toContain("ui.read");
     // No preset holds it as written: only the owner's, as issued with the flag on.
     for (const name of ["owner", "operator", "viewer", "client"] as const)
@@ -315,9 +316,14 @@ describe("the ui.read grant", () => {
     }
     expect(designer.uiPermissions).toEqual(["ui.read"]);
     // A record that names it only in `permissions` (hand-edited) grants nothing by it.
-    expect(grantedPermissions({ ...owner, permissions: ["runs.read", "ui.read"], uiPermissions: undefined })).toEqual([
-      "runs.read",
-    ]);
+    // (Only the ui grant is asserted: with other flags on, the owner's other grant fields stay.)
+    const handEdited = grantedPermissions({
+      ...owner,
+      permissions: ["runs.read", "ui.read"],
+      uiPermissions: undefined,
+    });
+    expect(handEdited).toContain("runs.read");
+    expect(handEdited).not.toContain("ui.read");
     const viewer = records.find((record) => record.principal === "viewer")!;
     expect(viewer.uiPermissions).toBeUndefined();
     expect(grantedPermissions(viewer)).not.toContain("ui.read");
@@ -343,7 +349,7 @@ describe("the ui.read grant", () => {
   });
 
   it("mounts nothing on a daemon without reads", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "agent-ui");
     expect(Object.keys(methodsFor({ orreryVersion: "0.0.0", capabilities: [] }))).toEqual(["hello"]);
   });
 });

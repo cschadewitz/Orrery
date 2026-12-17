@@ -97,7 +97,7 @@ afterAll(() => {
   rmSync(work, { recursive: true, force: true, maxRetries: 3 });
 });
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -511,6 +511,7 @@ describe("environment and working directory", () => {
       ORRERY_WORKSPACE_DIR: "/work/space",
     });
     expect(env.ORRERY_INCUBATING).toBeUndefined();
+    expect(env.ORRERY_EXPERIMENTAL).toBeUndefined();
     // The working directory is the scratch directory: fresh, owner-only, removed afterwards.
     expect(cwd).toBe(env.ORRERY_HOOK_SCRATCH);
     expect(cwd.startsWith(work)).toBe(true);
@@ -657,7 +658,7 @@ describe("refusals before anything starts", () => {
   });
 
   it("the hooks flag off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     await expect(runHookCommand(nodeHook("tool.pre", ["empty"]), options())).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
     });

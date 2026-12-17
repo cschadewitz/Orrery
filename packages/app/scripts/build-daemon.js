@@ -16,12 +16,11 @@
  * Nothing here is Electron-specific: the same file is the release's standalone daemon
  * artifact, runnable on any Node the repository supports.
  *
- * `--server` also writes, beside the bundle, the two programs the daemon starts from a path
- * relative to its own module: `native-io-worker.js` (the host-resources telemetry worker) and
- * `scripted-agent/main.js` (the scripted agent `orrery demo` drives). Both are ESM, so the
- * directory needs a `package.json` with `"type": "module"`, which the headless server bundle
- * (tools/deploy/server-bundle.py, #876) carries. The desktop app's packaging takes the `.mjs`
- * alone and is unchanged.
+ * Beside the bundle it also writes `native-io-worker.js` (the host-resources telemetry worker,
+ * which the daemon starts from a path relative to its own module) and a `package.json` with
+ * `"type": "module"`, since the worker is ESM. `--server` adds `scripted-agent/main.js` (the
+ * scripted agent `orrery demo` drives) for the headless server bundle
+ * (tools/deploy/server-bundle.py, #876).
  *
  * Usage: node packages/app/scripts/build-daemon.js [--outfile <path>] [--server]
  */
@@ -31,6 +30,7 @@ import { parseArgs } from "node:util";
 import { build } from "esbuild";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { checkModuleManifest, placeModuleManifest } from "./daemon-manifest.js";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const appDir = fileURLToPath(new URL("../", import.meta.url));
@@ -51,6 +51,17 @@ const { values } = parseArgs({
 
 const cliDist = fileURLToPath(new URL("../../cli/dist/", import.meta.url));
 
+const outfile = values.outfile ?? fileURLToPath(new URL("../dist/daemon/orrery-daemon.mjs", import.meta.url));
+// Checked before anything is built: an existing manifest in the output directory is kept when it
+// already makes `.js` files ESM, and a conflicting one stops the build (daemon-manifest.js).
+let manifest;
+try {
+  manifest = checkModuleManifest(dirname(outfile));
+} catch (error) {
+  console.error(`build-daemon: ${error.message}`);
+  process.exit(1);
+}
+
 // The daemon dashboard's web bundle (#2008). The CLI imports `@orrery/dashboard/embedded` and
 // esbuild inlines it, so this one file serves `/dashboard/` with nothing beside it. A source run
 // without it answers 503 there; a bundle never ships without it, so its absence is a build error.
@@ -59,7 +70,6 @@ if (!existsSync(embeddedDashboard)) {
   console.error("build-daemon: packages/dashboard/dist/embedded.js is missing; run `pnpm run build` first");
   process.exit(1);
 }
-const outfile = values.outfile ?? fileURLToPath(new URL("../dist/daemon/orrery-daemon.mjs", import.meta.url));
 
 const result = await build({
   // A generated entry rather than `packages/cli/dist/main.js` itself. That file only runs
@@ -126,26 +136,29 @@ await build({
   logLevel: "info",
 });
 
-if (values.server) {
-  // Built from the compiled packages, the same JavaScript the unbundled daemon starts.
-  for (const [entry, target] of [
-    ["../../daemon/dist/host-resources/native-io-worker.js", "native-io-worker.js"],
-    ["../../testing/dist/scripted-agent/main.js", "scripted-agent/main.js"],
-  ]) {
-    await build({
-      entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
-      outfile: join(dirname(outfile), target),
-      bundle: true,
-      platform: "node",
-      format: "esm",
-      target: "node24",
-      banner: {
-        js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);",
-      },
-      minify: false,
-      logLevel: "info",
-    });
-  }
+// The host-resources telemetry worker, which the daemon starts from `./native-io-worker.js`
+// beside its own module. The desktop app needs it as much as the server bundle does: without it
+// every host reading is "source-failed". It is ESM in a `.js` file, so a `package.json` with
+// `"type": "module"` goes beside it (kept if one is already there, see above); the app's
+// `extraResources` filter carries both.
+// Built from the compiled packages, the same JavaScript the unbundled daemon starts.
+const helpers = [["../../daemon/dist/host-resources/native-io-worker.js", "native-io-worker.js"]];
+if (values.server) helpers.push(["../../testing/dist/scripted-agent/main.js", "scripted-agent/main.js"]);
+placeModuleManifest(dirname(outfile), manifest);
+for (const [entry, target] of helpers) {
+  await build({
+    entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
+    outfile: join(dirname(outfile), target),
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node24",
+    banner: {
+      js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);",
+    },
+    minify: false,
+    logLevel: "info",
+  });
 }
 
 const bytes = Object.values(result.metafile.outputs).reduce((total, out) => total + out.bytes, 0);

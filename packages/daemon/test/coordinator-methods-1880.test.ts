@@ -36,7 +36,10 @@ type Answer = {
 };
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "");
+});
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -135,6 +138,7 @@ const methodsOf = (hello: Answer) => hello.result!.methods as string[];
 
 describe("coordinator methods", () => {
   it("with the flag off, none of the methods is listed or answered", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     const { call, tokens } = await setup();
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
@@ -161,7 +165,7 @@ describe("coordinator methods", () => {
   it("an owner opens a thread and reads it back over HTTP and the socket", async () => {
     const { call, tokens, socket } = await setup();
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
-    expect(hello.result!.protocol).toEqual({ major: 2, minor: 162 });
+    expect(hello.result!.protocol).toEqual({ major: 2, minor: 163 });
     expect(methodsOf(hello)).toEqual(expect.arrayContaining([...COORDINATOR_METHODS]));
 
     const ws = await socket(tokens.owner);
@@ -337,6 +341,7 @@ describe("the coordinator grant", () => {
     const on = await store.issue({ principal: "on", preset: "owner" });
     expect(on.credential.coordinatorPermissions).toEqual(["coordinator.use"]);
     expect(on.credential.permissions).not.toContain("coordinator.use");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     const off = await store.issue({ principal: "off", preset: "owner" });
     expect(off.credential.coordinatorPermissions).toBeUndefined();
@@ -554,7 +559,7 @@ describe("the stub coordinator model's edges (#1880)", () => {
   }
 
   it("answers a close that lost to another close as closed, and a send that lost to a close as closed", async () => {
-    const journal = new RacingJournal({ features: { env: { ORRERY_INCUBATING: "coordinator" } } });
+    const journal = new RacingJournal({ features: { env: { ORRERY_EXPERIMENTAL: "coordinator" } } });
     const model = stubCoordinatorModel({ journal });
     const threadId = (await model.open({}, laptop)).thread.id;
     const closeNow = () =>
@@ -572,7 +577,7 @@ describe("the stub coordinator model's edges (#1880)", () => {
   });
 
   it("pages the caller's threads by cursor, newest first, and skips a journal that is not its thread's", async () => {
-    const journal = new SeededJournal({ features: { env: { ORRERY_INCUBATING: "coordinator" } } });
+    const journal = new SeededJournal({ features: { env: { ORRERY_EXPERIMENTAL: "coordinator" } } });
     const model = stubCoordinatorModel({ journal });
     const ids: string[] = [];
     for (let i = 0; i < 5; i++) ids.push((await model.open({ title: `t${i}` }, laptop)).thread.id);
@@ -597,7 +602,7 @@ describe("the stub coordinator model's edges (#1880)", () => {
   });
 
   it("orders and pages the list by instant, not by text, across offsets and equal instants", async () => {
-    const journal = new SeededJournal({ features: { env: { ORRERY_INCUBATING: "coordinator" } } });
+    const journal = new SeededJournal({ features: { env: { ORRERY_EXPERIMENTAL: "coordinator" } } });
     const model = stubCoordinatorModel({ journal });
     const person = { kind: "person" as const, principal: "laptop" };
     const thread = (n: number) => `thr_01JF00000000000000000000${n}0`;
@@ -659,7 +664,7 @@ describe("the stub coordinator model's edges (#1880)", () => {
     const dir = await mkdtemp(join(tmpdir(), "orrery-coordinator-ro-"));
     closers.push(() => rm(dir, { recursive: true, force: true }));
     const model = stubCoordinatorModel({
-      journal: new JsonlCoordinatorJournal(dir, { features: { env: { ORRERY_INCUBATING: "coordinator" } } }),
+      journal: new JsonlCoordinatorJournal(dir, { features: { env: { ORRERY_EXPERIMENTAL: "coordinator" } } }),
     });
     expect((await model.list({ limit: 50 }, laptop)).threads).toEqual([]);
     expect(await readdir(dir)).toEqual([]);

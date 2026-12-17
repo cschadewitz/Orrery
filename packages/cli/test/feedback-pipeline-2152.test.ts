@@ -43,7 +43,7 @@ describe("the feedback pipeline in the daemon (#2152)", () => {
     vi.stubEnv("ORRERY_INCUBATING", "");
     const wiring = {} as Parameters<typeof createFeedbackPipeline>[0];
     expect(createFeedbackPipeline(wiring)).toBeUndefined();
-    expect(startFeedbackTriggers({} as Parameters<typeof startFeedbackTriggers>[0])).toBeUndefined();
+    expect(await startFeedbackTriggers({} as Parameters<typeof startFeedbackTriggers>[0])).toBeUndefined();
   });
 
   it("holds no lease and does nothing while no repository is enrolled", async () => {

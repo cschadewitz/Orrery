@@ -1,5 +1,5 @@
 /**
- * Hooks (#1935, incubating flag `hooks`; docs/hooks.md "The `command` handler's contract"): the
+ * Hooks (#1935, experimental flag `hooks`; docs/hooks.md "The `command` handler's contract"): the
  * argument vector a command hook runs as. Pure: the platform is a parameter, so every shell's
  * vector is tested on every platform.
  *

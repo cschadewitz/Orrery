@@ -107,7 +107,10 @@ const DIAGNOSTICS: LiveSessionDiagnostics = {
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string; message?: string } };
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+beforeEach(() => {
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+  vi.stubEnv("ORRERY_INCUBATING", "");
+});
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -321,6 +324,7 @@ describe("operator.liveSession and operator.controlSession (#1887)", () => {
     expect(ok(await on.call("hello", { client: "t", protocol: PROTOCOL_VERSION })).methods).toEqual(
       expect.arrayContaining(["operator.liveSession", "operator.controlSession"]),
     );
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     const off = await setup();
     const hello = ok(await off.call("hello", { client: "t", protocol: PROTOCOL_VERSION }));
@@ -578,6 +582,7 @@ describe("message delivery through the shared live delivery (#1888)", () => {
   });
 
   it("holds no ACP session with the coordinator flag off", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     vi.stubEnv("ORRERY_INCUBATING", "");
     const s = await setup({ acp: true });
     const { runId, stepRunId } = await s.running();

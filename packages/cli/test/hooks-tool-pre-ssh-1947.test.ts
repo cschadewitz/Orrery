@@ -58,8 +58,7 @@ afterAll(async () => {
   if (base) await rm(base, { recursive: true, force: true });
 });
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
-  vi.stubEnv("ORRERY_EXPERIMENTAL", "claude-agent-sdk");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks,claude-agent-sdk");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -114,7 +113,7 @@ async function run(path: (remoteWorkspace: string) => string) {
   await writeFile(
     claude,
     `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.340 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.346 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ] && [ "$2" = "status" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}'; exit 0; fi
 exec "${process.execPath}" "${STAND_IN}" "$@"
 `,

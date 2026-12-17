@@ -6,6 +6,7 @@ import {
   experimentalWarningsTurnedOn,
   featureEnabled,
   featureRegistry,
+  featureTurnOn,
   featureWarning,
   featuresAt,
   setProcessOptIns,
@@ -97,17 +98,19 @@ describe("the feature flag registry", () => {
 });
 
 describe("agent-designed UI (#1963, #1964)", () => {
-  it("registers agent-ui as incubating: off by default, on only when ORRERY_INCUBATING names it", () => {
+  it("registers agent-ui as experimental (#1978): off by default, on only by an owner opt-in, with a warning", () => {
     const flag = FEATURES.find((entry) => entry.name === "agent-ui");
-    expect(flag).toMatchObject({ stage: "incubating", issue: 1963 });
-    expect(flag?.warning).toBeUndefined();
+    expect(flag).toMatchObject({ stage: "experimental", issue: 1963 });
+    expect(flag?.warning).toMatch(/experimental/);
+    expect(flag?.warning).toMatch(/only what you may read yourself/);
+    expect(flag?.warning).toMatch(/coordinator/);
     expect(featureEnabled("agent-ui", { env: {} })).toBe(false);
-    expect(featureEnabled("agent-ui", { env: { ORRERY_INCUBATING: "agent-ui" } })).toBe(true);
-    expect(featureEnabled("agent-ui", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
-    // Neither the experimental switch nor an owner opt-in reaches an incubating flag.
-    expect(featureEnabled("agent-ui", { env: { ORRERY_EXPERIMENTAL: "agent-ui" } })).toBe(false);
-    expect(featureEnabled("agent-ui", { env: {}, optIns: { "agent-ui": true } })).toBe(false);
-    expect(() => parseOrreryConfig({ experimental: { "agent-ui": true } })).toThrow(/incubating, not experimental/);
+    expect(featureEnabled("agent-ui", { env: { ORRERY_EXPERIMENTAL: "agent-ui" } })).toBe(true);
+    expect(featureEnabled("agent-ui", { env: {}, optIns: { "agent-ui": true } })).toBe(true);
+    // The incubating switch no longer reaches it, not even `all`.
+    expect(featureEnabled("agent-ui", { env: { ORRERY_INCUBATING: "agent-ui" } })).toBe(false);
+    expect(featureEnabled("agent-ui", { env: { ORRERY_INCUBATING: "all" } })).toBe(false);
+    expect(() => parseOrreryConfig({ experimental: { "agent-ui": true } })).not.toThrow();
   });
 
   it("keeps the product list in name order", () => {
@@ -119,16 +122,43 @@ describe("agent-designed UI (#1963, #1964)", () => {
 describe("the coordinator flag (ADR 0014)", () => {
   afterEach(() => setProcessOptIns({}));
 
-  it("is incubating and off by default; only ORRERY_INCUBATING turns it on, never an opt-in", () => {
-    expect(FEATURES.find((flag) => flag.name === "coordinator")?.stage).toBe("incubating");
+  it("is experimental (#1908): off by default, on by the owner's opt-in or ORRERY_EXPERIMENTAL", () => {
+    const flag = FEATURES.find((entry) => entry.name === "coordinator");
+    expect(flag).toMatchObject({ stage: "experimental", issue: 1875 });
+    expect(flag?.warning).toBeUndefined();
     expect(featureEnabled("coordinator", { env: {} })).toBe(false);
-    expect(featureEnabled("coordinator", { env: {}, optIns: { coordinator: true } })).toBe(false);
-    expect(featureEnabled("coordinator", { env: { ORRERY_EXPERIMENTAL: "coordinator" } })).toBe(false);
+    // The incubating switch no longer reaches it, `all` included.
+    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "coordinator" } })).toBe(false);
+    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "all" } })).toBe(false);
+    expect(featureEnabled("coordinator", { env: { ORRERY_EXPERIMENTAL: "all" } })).toBe(false);
+    expect(featureEnabled("coordinator", { env: { ORRERY_EXPERIMENTAL: "coordinator" } })).toBe(true);
+    expect(featureEnabled("coordinator", { env: {}, optIns: { coordinator: true } })).toBe(true);
     setProcessOptIns({ coordinator: true });
-    expect(featureEnabled("coordinator", { env: {} })).toBe(false);
-    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "coordinator" } })).toBe(true);
-    expect(featureEnabled("coordinator", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
-    expect(() => parseOrreryConfig({ experimental: { coordinator: true } })).toThrow(/incubating, not experimental/);
+    expect(featureEnabled("coordinator", { env: {} })).toBe(true);
+    expect(parseOrreryConfig({ experimental: { coordinator: true } }).experimental).toEqual({ coordinator: true });
+    expect(featureTurnOn("coordinator")).toBe(
+      "the experimental 'coordinator' flag: set experimental: { coordinator: true } in orrery.config.yaml, or ORRERY_EXPERIMENTAL=coordinator",
+    );
+  });
+
+  it("keeps remote use incubating behind coordinator-remote until #1902 passes", () => {
+    const flag = FEATURES.find((entry) => entry.name === "coordinator-remote");
+    expect(flag).toMatchObject({ stage: "incubating", issue: 1902 });
+    expect(featureEnabled("coordinator-remote", { env: {} })).toBe(false);
+    expect(featureEnabled("coordinator-remote", { env: { ORRERY_INCUBATING: "coordinator-remote" } })).toBe(true);
+    expect(featureEnabled("coordinator-remote", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
+    // Neither the owner's opt-in nor the experimental switch reaches it.
+    expect(featureEnabled("coordinator-remote", { env: { ORRERY_EXPERIMENTAL: "coordinator-remote" } })).toBe(false);
+    expect(featureEnabled("coordinator-remote", { env: {}, optIns: { "coordinator-remote": true } })).toBe(false);
+    setProcessOptIns({ "coordinator-remote": true });
+    expect(featureEnabled("coordinator-remote", { env: {} })).toBe(false);
+    expect(() => parseOrreryConfig({ experimental: { "coordinator-remote": true } })).toThrow(
+      /incubating, not experimental/,
+    );
+    expect(featureTurnOn("coordinator-remote")).toBe(
+      "the incubating 'coordinator-remote' flag: set ORRERY_INCUBATING=coordinator-remote",
+    );
+    expect(() => featureTurnOn("coordinator-remotes")).toThrow(/unknown feature flag/);
   });
 });
 
@@ -156,7 +186,7 @@ describe("experimental opt-ins in the configuration", () => {
       "claude-agent-sdk": true,
     });
     expect(parseOrreryConfig({}).experimental).toBeUndefined();
-    expect(() => parseOrreryConfig({ experimental: { "project-memory": true } })).toThrow(
+    expect(() => parseOrreryConfig({ experimental: { "peer-collaboration": true } })).toThrow(
       /incubating, not experimental/,
     );
     expect(() => parseOrreryConfig({ experimental: { "claude-sdk": true } })).toThrow(/not an experimental feature/);
@@ -182,8 +212,8 @@ describe("tailnet hosts (#1225) and the opt-ins a process starts with", () => {
     expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(true);
     expect(featureEnabled("codex-app-server", { env: {} })).toBe(false);
     expect(featureEnabled("tailnet-hosts", { env: {}, optIns: {} })).toBe(false);
-    setProcessOptIns({ "project-memory": true });
-    expect(featureEnabled("project-memory", { env: {} })).toBe(false);
+    setProcessOptIns({ "peer-collaboration": true });
+    expect(featureEnabled("peer-collaboration", { env: {} })).toBe(false);
     expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(false);
   });
 });

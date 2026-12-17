@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): where a lifecycle event sits
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): where a lifecycle event sits
  * in the record it came from, and the delivery a consumer is handed.
  *
  * A cursor names a source (`run`, `plan`, `memory`, `daemon`), the key of one ordered log in it

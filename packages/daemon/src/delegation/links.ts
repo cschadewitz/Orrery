@@ -40,7 +40,7 @@
  */
 import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { featureEnabled, OrreryError, type RemoteDaemonSpec } from "@orrery/core";
+import { featureEnabled, featureTurnOn, OrreryError, type RemoteDaemonSpec } from "@orrery/core";
 import {
   daemonRelation,
   formatProtocolVersion,
@@ -64,7 +64,7 @@ import {
   tailnetDial,
   type Enrollment,
 } from "./enrollment.js";
-import { DEFAULT_PURPOSE, PURPOSES, type EnrollmentPurpose } from "./purposes.js";
+import { DEFAULT_PURPOSE, PURPOSES, purposeFlagOff, type EnrollmentPurpose } from "./purposes.js";
 import {
   RemoteDaemonClient,
   RemoteFault,
@@ -126,10 +126,11 @@ export function enrolledLink(
   const refuse = (reason: DelegationRefusalReason, message: string, details: Record<string, unknown> = {}) =>
     delegationRefusal(id, reason, message, { ...(purpose === DEFAULT_PURPOSE ? {} : { purpose }), ...details });
   // A purpose behind a flag is not read with the flag off, whatever is on file.
-  if (spec.flag !== undefined && !featureEnabled(spec.flag))
+  const off = purposeFlagOff(purpose, (flag) => featureEnabled(flag));
+  if (off !== undefined)
     throw refuse(
       "not-enrolled",
-      `Reading remote ${id} for ${spec.noun} needs the incubating '${spec.flag}' flag. Nothing was sent.`,
+      `Reading remote ${id} for ${spec.noun} needs ${featureTurnOn(off)}. Nothing was sent.`,
     );
   const files = purposeFiles(configDir, id, purpose);
   // An enrollment under way may replace the record or the pins: the caller reads again later.

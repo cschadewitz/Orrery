@@ -19,7 +19,7 @@ import type { CommandContext } from "../src/commands/index.js";
 const FIXTURES = fileURLToPath(new URL("../../protocol/fixtures/agent-ui-v1/", import.meta.url));
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "agent-ui"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "agent-ui"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -83,11 +83,23 @@ const viewIdIn = (lines: string[]): string => /view_[0-9A-HJKMNP-TV-Z]{26}/.exec
 
 describe("orrery ui", () => {
   it("says the feature is off with the flag off, and when no daemon answers", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     await expect(uiCommand(context(["list"]).ctx, "http://127.0.0.1:1")).rejects.toThrow(/views are off/);
-    vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "agent-ui");
     await expect(uiCommand(context(["catalog"]).ctx, "http://127.0.0.1:1")).rejects.toThrow(/no daemon answers/);
     await expect(uiCommand(context(["explode"]).ctx, "http://127.0.0.1:1")).rejects.toThrow(/unknown ui command/);
+  });
+
+  it("is on where the workspace's configuration opts in, with nothing in the environment (#1978)", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
+    const dir = mkdtempSync(join(tmpdir(), "orrery-ui-optin-"));
+    closers.push(() => rmSync(dir, { recursive: true, force: true }));
+    await expect(uiCommand(context(["catalog"], {}, dir).ctx, "http://127.0.0.1:1")).rejects.toThrow(/views are off/);
+    writeFileSync(join(dir, "orrery.config.yaml"), "experimental:\n  agent-ui: true\n");
+    // Past the flag: the command goes on to ask the daemon, which is not there.
+    await expect(uiCommand(context(["catalog"], {}, dir).ctx, "http://127.0.0.1:1")).rejects.toThrow(
+      /no daemon answers/,
+    );
   });
 
   it("prints the catalog this daemon accepts, in short and whole", async () => {

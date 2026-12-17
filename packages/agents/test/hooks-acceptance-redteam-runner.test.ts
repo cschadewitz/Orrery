@@ -74,7 +74,7 @@ afterAll(() => {
     }
   rmSync(work, { recursive: true, force: true, maxRetries: 3 });
 });
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "hooks"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks"));
 afterEach(() => vi.unstubAllEnvs());
 
 let files = 0;

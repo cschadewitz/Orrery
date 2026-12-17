@@ -1,5 +1,5 @@
 /**
- * Hooks waiting for trust, on Attention (#1946, incubating flag `hooks`): an enabled hook in a
+ * Hooks waiting for trust, on Attention (#1946, experimental flag `hooks`): an enabled hook in a
  * counted source that is not trusted does not run, and at a security gate it fails closed, so it
  * is something a person should act on. The same rule the daemon logs its attention item by
  * (`waitsForTrust`). It blocks no run of its own and is out of the waiting count, like memory's

@@ -1,5 +1,5 @@
 /**
- * Hooks (#1940, incubating flag `hooks`; docs/hooks.md "Decisions"): configured command hooks as
+ * Hooks (#1940, experimental flag `hooks`; docs/hooks.md "Decisions"): configured command hooks as
  * the gates of `run.admit`, `step.pre` and `prompt.pre`. `HookGates` is a `LifecycleGateRunner`, so
  * a decision point asks it exactly as it asks plugins' gates (`chainGateRunners` asks both), and
  * every answer goes through `runGates`: a hook can only make the decision stricter.
@@ -50,6 +50,7 @@ import {
   type HookPathRules,
   type HookRefusedRoot,
   type RealPathOf,
+  HOOKS_OFF_MESSAGE,
 } from "@orrery/core";
 import {
   HookCompletionUnverified,
@@ -160,11 +161,7 @@ export class HookGates implements LifecycleGateRunner {
     private readonly options: HookGatesOptions,
     events: readonly HookAdmissionGate[] = HOOK_ADMISSION_GATES,
   ) {
-    if (!featureEnabled("hooks"))
-      throw new OrreryError(
-        "NOT_SUPPORTED",
-        "hooks are off: they are incubating; set ORRERY_INCUBATING=hooks to try them",
-      );
+    if (!featureEnabled("hooks")) throw new OrreryError("NOT_SUPPORTED", HOOKS_OFF_MESSAGE);
     this.events = new Set(events.filter((name) => ADMISSION.has(name)));
   }
 

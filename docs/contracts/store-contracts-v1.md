@@ -112,7 +112,7 @@ backend makes no durability promise (`durable: false`).
 - **Retention:** snapshots are never removed; a run resumes on the definition it started with.
 - **Errors:** a missing pair is `undefined`; an unreadable snapshot is `WORKFLOW_INVALID`.
 
-### 8. Memory journal (`MemoryJournal`, incubating flag `project-memory`)
+### 8. Memory journal (`MemoryJournal`, experimental flag `project-memory`)
 
 - **Identity:** `(journalId, seq)`; `id` is a unique `mev_` id. A journal id is a workspace
   identity or another opaque id with one portable spelling: lower‑case letters, digits, `_` and
@@ -125,7 +125,7 @@ backend makes no durability promise (`durable: false`).
   nothing, so a stored journal always replays.
 - **Ordering, durability, retention:** as the plan journal. The log is JSONL files on the file
   and the SQLite backend alike (`memory/`), so it adds no table, migration or format epoch.
-- **Holds (#1941, incubating flag `hooks`):** a `memory.held` record holds a proposal for a
+- **Holds (#1941, experimental flag `hooks`):** a `memory.held` record holds a proposal for a
   person: the gate's id, whether it failed and its fixed code, never a reason. From it on the
   journal refuses any `memory.activated` of that note whose origin is not a person
   (`MEMORY_INVALID`), whoever writes it; it holds only a proposal, once, and ends when the note is
@@ -243,7 +243,7 @@ Nothing writes it while the flag is off.
   removed yet.
 - **Errors:** an unknown source reads as empty.
 
-### 10. Hook journal (`HookJournal`, incubating flag `hooks`, #1937)
+### 10. Hook journal (`HookJournal`, experimental flag `hooks`, #1937)
 
 The record of every observe hook delivery (`packages/store/src/hook-journal.ts`;
 [Hooks](../hooks.md)). The dispatcher writes it before it acts.

@@ -252,7 +252,7 @@ export function sessionCancelledBeforeOpen(message: string): OrreryError {
   return error;
 }
 
-/** What one session's tool hooks are built from (#1939, incubating flag `hooks`). */
+/** What one session's tool hooks are built from (#1939, experimental flag `hooks`). */
 export interface ToolHookSessionScope {
   readonly rc: RunContext;
   readonly agent: AgentSpec;
@@ -269,7 +269,7 @@ export interface ToolHookSessionScope {
 }
 
 /**
- * Hooks (#1950, incubating flag `hooks`): what this process holds of one run for a hook asked about
+ * Hooks (#1950, experimental flag `hooks`): what this process holds of one run for a hook asked about
  * it (`Orchestrator.hookRun`): the definition it is pinned to, the generation it was admitted under
  * and the run's own redaction (its protected inputs and the secret values its sessions read).
  */
@@ -334,7 +334,7 @@ export interface OrchestratorOptions {
    */
   secretUse?: (request: { runId: string; uses: SecretUse[] }) => Promise<void>;
   /**
-   * The owner's `tool.pre` and `permission.request` hooks for one session (#1939, incubating flag
+   * The owner's `tool.pre` and `permission.request` hooks for one session (#1939, experimental flag
    * `hooks`): asked at every session open, with the run, the agent and the step the session's call
    * is in now. `undefined`, or a gate with no hook (`active` false), changes nothing. Nothing in
    * `orrery serve` sets it yet: dispatching hooks is turned on separately.
@@ -737,12 +737,12 @@ export class Orchestrator {
   capabilityUse: OrchestratorOptions["capabilityUse"];
   /**
    * Composes a step's project memory brief (#1396). Set by `orrery serve` with project memory on
-   * (incubating flag `project-memory`); unset, no step is given one and prompts are as before.
+   * (experimental flag `project-memory`); unset, no step is given one and prompts are as before.
    */
   memoryBrief: MemoryBriefSource | undefined;
   /**
    * The lifecycle gates decision points ask (#1932, docs/hooks.md). Set by bootstrap only with the
-   * incubating flag `hooks` on; unset, no gate is asked and every step starts as before.
+   * experimental flag `hooks` on; unset, no gate is asked and every step starts as before.
    */
   lifecycleGates: LifecycleGateRunner | undefined;
   /**
@@ -2187,6 +2187,22 @@ export class Orchestrator {
       ...(parentRunId ? { parentRunId } : {}),
       redactSecrets: <T>(value: T): T => rc.redactSecrets(value),
     };
+  }
+
+  /**
+   * Hooks (#1944): the generation of every run this process drives now and of every launch whose
+   * `run.admit` gate is being asked, each once. A run with no recorded generation adds none. With the
+   * active generation's, these are every generation whose configuration an agent of this process can
+   * be working under now, so their writable roots cover every run's (`hooks.test` asks them).
+   */
+  hookGenerations(): GenerationMaterial[] {
+    const out = new Set<GenerationMaterial>();
+    for (const admitting of this.admitting.values()) if (admitting.generation) out.add(admitting.generation);
+    for (const rc of this.live.values()) {
+      const generation = this.contextGenerations.get(rc);
+      if (generation) out.add(generation);
+    }
+    return [...out];
   }
 
   async definitionFor(workflowId: string, version: string, stored = true): Promise<WorkflowDefinition> {
@@ -4454,12 +4470,15 @@ export class Orchestrator {
             // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
             // never the rule's revision (a content digest) or which judge configuration decided.
             // The hooks that turned a call Orrery would have allowed into this ask (#1939): ids only.
+            // The notes `permission.request` hooks answered with (#2251, 2.163): their own key, so
+            // a client that does not know it ignores it and still reads `hook`.
             context: (() => {
-              const hook = toolHooks?.askNote(req.toolCall.toolCallId);
+              const kept = toolHooks?.askNote(req.toolCall.toolCallId);
               return {
                 toolCall: req.toolCall,
                 ...(judged ? { judge: askJudgeNote(judged) } : {}),
-                ...(hook ? { hook } : {}),
+                ...(kept?.hooks?.length ? { hook: { hooks: kept.hooks } } : {}),
+                ...(kept?.notes?.length ? { hookNotes: { notes: kept.notes } } : {}),
               };
             })(),
             // A session that carries a person's note to the agent (#1122) is told it with the answer.

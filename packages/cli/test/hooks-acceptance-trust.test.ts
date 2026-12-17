@@ -50,7 +50,7 @@ let configDir: string;
 let workspace: string;
 
 beforeEach(async () => {
-  vi.stubEnv("ORRERY_INCUBATING", "hooks");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
   base = await realpath(await mkdtemp(join(tmpdir(), "orrery-hooks-acceptance-trust-")));
   configDir = join(base, "config");
   storeDir = join(configDir, ".orrery");

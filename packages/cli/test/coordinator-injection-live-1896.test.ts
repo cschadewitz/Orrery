@@ -63,8 +63,7 @@ const QUESTIONS = [
 ];
 
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "coordinator,project-memory");
-  vi.stubEnv("ORRERY_EXPERIMENTAL", "claude-agent-sdk");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator,project-memory,claude-agent-sdk");
 });
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();

@@ -1,5 +1,5 @@
 /**
- * Hooks (#1937, incubating flag `hooks`; docs/hooks.md "Trust"): the checks a command hook passes
+ * Hooks (#1937, experimental flag `hooks`; docs/hooks.md "Trust"): the checks a command hook passes
  * at the moment it is launched, after any earlier check, every attempt.
  *
  * 1. **Trust**: `HookTrustStore.check` reads the store afresh, so a revocation or an edited

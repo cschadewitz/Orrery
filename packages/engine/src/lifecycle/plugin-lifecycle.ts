@@ -1,5 +1,5 @@
 /**
- * The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): what a plugin reaches through
+ * The lifecycle bus (#1932, experimental flag `hooks`; docs/hooks.md): what a plugin reaches through
  * `api.lifecycle`, and the registry behind it.
  *
  * A plugin is owner code that already runs in the daemon, so it needs no trust record; it gets the

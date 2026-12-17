@@ -1,4 +1,4 @@
-// `api.lifecycle` in a test daemon (#1932, incubating flag `hooks`; docs/hooks.md): through the
+// `api.lifecycle` in a test daemon (#1932, experimental flag `hooks`; docs/hooks.md): through the
 // production bootstrap, a plugin observes `run.finished` and gates `step.pre`. With the flag off a
 // plugin sees no `api.lifecycle`, no gate is asked, no bus is started and runs log exactly what
 // they logged before. A harmless synthetic canary sent through a gate that throws and through a
@@ -157,7 +157,7 @@ const shape = (events: OrreryEvent[]) =>
 
 describe("with the hooks flag on", () => {
   it("lets a plugin observe run.finished", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "hooks");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
     const seen = probe();
     const app = await daemon();
     expect(seen.hasLifecycle).toBe(true);
@@ -178,7 +178,7 @@ describe("with the hooks flag on", () => {
   });
 
   it("lets a plugin gate step.pre: a block fails the step before it starts, not retried, naming the gate", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "hooks");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
     const seen = probe();
     seen.block = true;
     const app = await daemon();
@@ -214,7 +214,7 @@ describe("with the hooks flag on", () => {
 
 describe("a synthetic canary through a step.pre gate, with the hooks flag on", () => {
   it("is never recorded when the gate throws it: a fixed failure code and message only", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "hooks");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
     const seen = probe();
     Object.assign(seen, { block: true, mode: "throw", retain: true, reason: CANARY });
     const { state, log, evidence, error, lines } = await canaryRun(seen);
@@ -237,7 +237,7 @@ describe("a synthetic canary through a step.pre gate, with the hooks flag on", (
   });
 
   it("drops a gate's reason that holds it unless the gate opted in", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "hooks");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
     const seen = probe();
     Object.assign(seen, { block: true, mode: "reason", retain: false, reason: `frozen: ${CANARY}` });
     const { log, evidence, error, lines } = await canaryRun(seen);
@@ -250,7 +250,7 @@ describe("a synthetic canary through a step.pre gate, with the hooks flag on", (
   });
 
   it("keeps an opted-in reason redacted by the run's redaction, in the public log and the private record alike", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "hooks");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "hooks");
     const seen = probe();
     Object.assign(seen, { block: true, mode: "reason", retain: true, reason: `frozen: ${CANARY}` });
     const { log, evidence, error, lines } = await canaryRun(seen);
@@ -271,7 +271,7 @@ describe("a synthetic canary through a step.pre gate, with the hooks flag on", (
 
 describe("with the hooks flag off", () => {
   it("gives a plugin no api.lifecycle, asks no gate, starts no bus and changes no run", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const seen = probe();
     seen.block = true;
     const app = await daemon();

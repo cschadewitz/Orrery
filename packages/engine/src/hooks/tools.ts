@@ -1,5 +1,5 @@
 /**
- * Hooks (#1943, incubating flag `hooks`; docs/hooks.md "The `mcp` and `orrery` handlers"): what the
+ * Hooks (#1943, experimental flag `hooks`; docs/hooks.md "The `mcp` and `orrery` handlers"): what the
  * dispatcher and the gates share for the two tool handlers.
  *
  * - **Input.** The delivery's envelope is built by `buildHookEnvelope` only (redacted, bounded), and

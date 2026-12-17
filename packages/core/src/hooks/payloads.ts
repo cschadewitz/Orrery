@@ -1,5 +1,5 @@
 /**
- * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): each event's payload, beyond the run,
+ * Hooks (#1950, experimental flag `hooks`; docs/hooks.md): each event's payload, beyond the run,
  * step and daemon context the envelope carries. A lifecycle event carries the same payload, so
  * building an envelope bounds and redacts it but never reshapes it.
  *

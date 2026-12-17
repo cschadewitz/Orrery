@@ -1,5 +1,5 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): the two variables a command hook's words
+ * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): the two variables a command hook's words
  * may reference, and their expansion. `${ORRERY_CONFIG_DIR}` is the directory of the
  * configuration file the daemon loaded; `${ORRERY_HOOKS_DIR}` is its `hooks` subdirectory. They
  * are expanded where definitions are loaded (to check program locations) and when a hook is

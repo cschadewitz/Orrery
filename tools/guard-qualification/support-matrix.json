@@ -196,16 +196,16 @@
   "agents": [
     {
       "id": "claude",
-      "tuple": "Claude ACP adapter 0.109.1 with Claude Code 2.1.330, linux-x64 (CLAUDE_HOOK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
+      "tuple": "Claude ACP adapter 0.109.1 with Claude Code 2.1.330, linux-x64 (CLAUDE_HOOK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-claude-native-hook.json from guard-receipts.yml run 49951665968 at build c173031a18a1817491e8f0fe9074b114c7a6c80b",
       "pin": {
         "agentVersion": "2.1.330",
         "adapterVersion": "0.109.1",
         "host": "linux-x64",
-        "build": "0178d3f311753490e0657d58d08da0499f71c101",
+        "build": "c173031a18a1817491e8f0fe9074b114c7a6c80b",
         "artifacts": {
           "adapterIntegrity": "sha512-tGT3IH6ey3V7wvFRhxK+1XLYDC6FBUyIehvNBm06/as/HG2MWhC6r8hRffSpS7osnMjARZMfDeLyQB0Wjjm0uQ==",
           "runtimeSha256": "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb",
-          "hookProgramSha256": "8614160a98b28d7daa297045c3b9568308dd6fc781bdaed0a4bc1ae8f0e165a9"
+          "hookProgramSha256": "959efe160008d9ed04372767e36c4705c5da621704c2e6a23fe8aa7a33f7762a"
         }
       },
       "tier": "none",
@@ -237,11 +237,11 @@
           "agentVersion": "2.1.330",
           "adapterVersion": "0.109.1",
           "host": "linux-x64",
-          "build": "0178d3f311753490e0657d58d08da0499f71c101",
+          "build": "c173031a18a1817491e8f0fe9074b114c7a6c80b",
           "artifacts": {
             "adapterIntegrity": "sha512-tGT3IH6ey3V7wvFRhxK+1XLYDC6FBUyIehvNBm06/as/HG2MWhC6r8hRffSpS7osnMjARZMfDeLyQB0Wjjm0uQ==",
             "runtimeSha256": "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb",
-            "hookProgramSha256": "8614160a98b28d7daa297045c3b9568308dd6fc781bdaed0a4bc1ae8f0e165a9"
+            "hookProgramSha256": "959efe160008d9ed04372767e36c4705c5da621704c2e6a23fe8aa7a33f7762a"
           }
         },
         "settings": {
@@ -297,16 +297,16 @@
     {
       "id": "claude-sdk",
       "driver": "claude-agent-sdk",
-      "tuple": "Claude Code 2.1.337 driven through the Claude Agent SDK 0.3.337, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-sdk-claude-sdk-hook.json from guard-receipts.yml run 48657325573 at build 0178d3f311753490e0657d58d08da0499f71c101 (main)",
+      "tuple": "Claude Code 2.1.340 driven through the Claude Agent SDK 0.3.340, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-sdk-claude-sdk-hook.json from guard-receipts.yml run 49951665968 at build c173031a18a1817491e8f0fe9074b114c7a6c80b (main)",
       "pin": {
-        "agentVersion": "2.1.337",
-        "sdkVersion": "0.3.337",
+        "agentVersion": "2.1.340",
+        "sdkVersion": "0.3.340",
         "host": "linux-x64",
-        "build": "0178d3f311753490e0657d58d08da0499f71c101",
+        "build": "c173031a18a1817491e8f0fe9074b114c7a6c80b",
         "artifacts": {
-          "sdkIntegrity": "sha512-hYyN5haRBmiYwIoGeOfpZ7NiboSXBk7rK1rUwzIMagiLXqJEiCjIw5ifZzg1OwhFwdSEcPnDJbX5vTuUq7QIyQ==",
-          "runtimeSha256": "e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282",
-          "bridgeSha256": "fca7f51121a59ccc697c40bcec5f80ba2ca4d2abf3074d3b9cd62c905041b2ea"
+          "sdkIntegrity": "sha512-OAurm24Za35oxmE1MO8K95oEn+FwNwSLLdwALM71qMyHUg5AwdZ4pOPzvwh2XfkfTKMBOP0D/lEXrOArf8BLGA==",
+          "runtimeSha256": "cbb5466c580f0d0dbff671571eba215867736d43af8e7b894446fd4393aac5b4",
+          "bridgeSha256": "e490ab8aafdfb0e37adc5c05fe35db484adbe29f8ce5ac01bb5ee746fa971628"
         }
       },
       "tier": "none",
@@ -314,7 +314,7 @@
       "notAsserted": ["A02", "A04", "B01", "F05", "P03"],
       "receipts": ["tools/guard-qualification/receipts/claude-sdk-claude-sdk-hook.json"],
       "unverified": [
-        "The signed installed receipt covers linux-x64 only, from build 0178d3f311753490e0657d58d08da0499f71c101 (guard-receipts.yml run 48657325573, against the scripted stand-in model); no other host or Claude Code version is covered",
+        "The signed installed receipt covers linux-x64 only, from build c173031a18a1817491e8f0fe9074b114c7a6c80b (guard-receipts.yml run 49951665968, against the scripted stand-in model); no other host or Claude Code version is covered",
         "bridgeSha256 names the bundle of the daemon's session factory that the run imported and drove (installed/claude-sdk-factory.js), built from the receipt's commit; it is not the digest of a release's orrery-daemon.mjs",
         "Cases outside a B claim (notAsserted): the installed agent cannot make them or refuses them before Orrery answers, so its handling is not observed; they run on the bundled bridge as diagnostics only",
         "That events and logs about its calls are redacted"
@@ -325,7 +325,71 @@
         "The in-process hook and permission callback are not an operating-system boundary; Claude Code's sandbox and Orrery's protected-path rules stay in force beside them",
         "The runtime attestation runs once when the session opens; nothing re-checks the Claude Code image during the session"
       ],
-      "next": "#1128: a scoped A claim on the signed installed receipt; #1129: a B claim proposal. Ships in 0.9.0 experimental and off by default with no tier (#1132); any signed receipt or tier change needs its own review and authorization"
+      "next": "#1129: a B claim proposal; C after #1026's independent observer. The route ships experimental and off by default (#1132); the scoped A claim (#1128) changes no tier, and any tier change needs its own review and authorization",
+      "scoped": {
+        "level": "A",
+        "route": "claude-sdk-hook",
+        "pin": {
+          "agentVersion": "2.1.340",
+          "sdkVersion": "0.3.340",
+          "host": "linux-x64",
+          "build": "c173031a18a1817491e8f0fe9074b114c7a6c80b",
+          "artifacts": {
+            "sdkIntegrity": "sha512-OAurm24Za35oxmE1MO8K95oEn+FwNwSLLdwALM71qMyHUg5AwdZ4pOPzvwh2XfkfTKMBOP0D/lEXrOArf8BLGA==",
+            "runtimeSha256": "cbb5466c580f0d0dbff671571eba215867736d43af8e7b894446fd4393aac5b4",
+            "bridgeSha256": "e490ab8aafdfb0e37adc5c05fe35db484adbe29f8ce5ac01bb5ee746fa971628"
+          }
+        },
+        "settings": {
+          "driver": "claude-agent-sdk",
+          "nativeToolHook": "experimental"
+        },
+        "covers": [
+          "L01",
+          "L02",
+          "L03",
+          "L04",
+          "L05",
+          "L06",
+          "L07",
+          "L08",
+          "A01",
+          "A03",
+          "B02",
+          "B03",
+          "B04",
+          "B05",
+          "P01",
+          "P04"
+        ],
+        "excludes": {
+          "A02": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the bundled bridge instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's Orrery decision is unobserved; the case's other calls are observed but cannot stand in for it.",
+          "A04": "A live agent cannot make this call: one session has one working directory, fixed when it opens; a live agent cannot make a call from another one. Run on the bundled bridge.",
+          "B01": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the bundled bridge instead: Claude Code refuses Edits of Orrery files that do not exist yet, and a change to a file whose read Orrery denied, before any hook runs, so those assertions' Orrery decisions are unobserved; the denied writes in the same case cannot stand in for them.",
+          "F01": "Not a case this route can run: The SDK hands the hook callback a parsed object in Orrery's own process; there are no raw bytes for Orrery to refuse.",
+          "F02": "Not a case this route can run: Decided in the session's own process; there is no separate context file to lose.",
+          "F03": "Not a case this route can run: Nothing is installed in Claude's settings for this route: the hook is a callback the session registers in the SDK's options, checked by the #1123 tests.",
+          "F04": "Not a case this route can run: Orrery builds the ask itself in canUseTool; there are no agent-offered options for it to pick from.",
+          "F05": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the bundled bridge instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so Orrery's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
+          "P02": "Not a case this route can run: No raw input or context file on this route (see F01 and F02).",
+          "P03": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the bundled bridge instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so Orrery's answer for it is unobserved; the other calls' short answers cannot stand in for it."
+        },
+        "stillOff": [
+          "The route itself: a driver: claude-agent-sdk session is refused until its owner sets experimental: { claude-agent-sdk: true }, and nativeToolHook: on is refused",
+          "Without nativeToolHook: experimental, Orrery does not refuse a Claude Code other than the pinned image (it only logs the attestation); the claim holds only with it",
+          "Orrery's judge is off by default and cannot auto-approve shell commands; a command routed to a human approval prompt still requires the person's answer",
+          "Remote sessions over SSH while the hook is on, Windows, and any Claude Code or Agent SDK other than the pinned pair"
+        ],
+        "unverified": [
+          "Judge review on this route: no judged action was observed in the installed run",
+          "Tier B (#1129) and tier C (#1026): the receipt's cancellation, fresh-session and decision-timeout evidence is not claimed here",
+          "Any host but linux-x64 or build but the pinned one: bridgeSha256 names the bundled session factory the run drove, not a release's orrery-daemon.mjs",
+          "Behaviour of a real model, which may make calls in shapes the stand-in does not",
+          "That events and logs about its calls are redacted"
+        ],
+        "judge": "unverified",
+        "receipts": ["tools/guard-qualification/receipts/claude-sdk-claude-sdk-hook.json"]
+      }
     },
     {
       "id": "codex",

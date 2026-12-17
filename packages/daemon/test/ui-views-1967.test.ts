@@ -96,7 +96,7 @@ interface SetupOptions {
 
 async function setup(options: SetupOptions = {}) {
   // The flag decides what an owner credential is issued with, so it is set before any is.
-  vi.stubEnv("ORRERY_INCUBATING", options.flag === false ? "" : "agent-ui");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", options.flag === false ? "" : "agent-ui");
   const { orchestrator: orc } = emptyFixture();
   const reads = new ReadModel({ orchestrator: orc });
   const credentials = options.credentials ?? new CredentialStore();
@@ -221,9 +221,9 @@ describe("with the agent-ui flag off", () => {
   });
 
   it("issues an owner credential with none of the grants", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     for (const grant of UI_PERMISSIONS) expect(ownerPresetPermissions()).not.toContain(grant);
-    vi.stubEnv("ORRERY_INCUBATING", "agent-ui");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "agent-ui");
     expect(ownerPresetPermissions()).toEqual(expect.arrayContaining([...UI_PERMISSIONS]));
     for (const name of ["owner", "operator", "viewer", "client"] as const)
       for (const grant of UI_PERMISSIONS) expect(PRESETS[name].permissions).not.toContain(grant);
