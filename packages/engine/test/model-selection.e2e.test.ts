@@ -4,17 +4,10 @@
  * off the model is re-applied (and reopened when it refuses), an agent with no model option runs
  * only on a model its config declares, and a model nobody offers fails the step before any turn.
  */
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { openAcpSession, type AgentRegistry, type AgentSession } from "@orrery/agents";
-import {
-  OrreryError,
-  parseOrreryConfig,
-  parseWorkflow,
-  readJsonl,
-  WorkflowRegistry,
-  type SessionConfigOption,
-} from "@orrery/core";
+import { OrreryError, parseWorkflow, readJsonl, WorkflowRegistry, type SessionConfigOption } from "@orrery/core";
 import { scriptedAgentSpec, type PlaybookInput } from "@orrery/testing";
 import { afterAll, describe, expect, it } from "vitest";
 import { harness } from "./helpers.js";
@@ -61,8 +54,6 @@ edges:
 `;
 
 type LogLine = { sessionId: string; configId?: string; value?: unknown; text?: string };
-type SavedAgentModels = { id: string; models: { id: string; name: string }[]; defaultModel?: string };
-
 async function setup(
   playbook: PlaybookInput,
   agentOpts: Partial<Parameters<typeof scriptedAgentSpec>[0]> & {
@@ -71,7 +62,6 @@ async function setup(
   },
   wrap?: (s: AgentSession) => AgentSession,
   secondAgent?: { id: string; defaultModel: string; models?: { id: string; name: string }[] },
-  persistedAgents?: SavedAgentModels[],
 ) {
   const workflows = new WorkflowRegistry();
   workflows.register(parseWorkflow(twoSteps, "two.yaml"));
@@ -85,20 +75,6 @@ async function setup(
     },
   });
   dirs.push(h.dir);
-  let restartedAgents: ReturnType<typeof parseOrreryConfig>["agents"] | undefined;
-  if (persistedAgents) {
-    const configPath = join(h.dir, "orrery.config.yaml");
-    await writeFile(
-      configPath,
-      JSON.stringify({
-        version: 1,
-        agents: persistedAgents.map((agent) => ({ command: "scripted-agent", ...agent })),
-      }),
-      "utf8",
-    );
-    restartedAgents = parseOrreryConfig(JSON.parse(await readFile(configPath, "utf8"))).agents;
-  }
-  const firstAgent = restartedAgents?.find((agent) => agent.id === "claude");
   const { models, ...rest } = agentOpts;
   const spec = scriptedAgentSpec({
     id: "claude",
@@ -110,14 +86,11 @@ async function setup(
   const agents: AgentRegistry = h.orchestrator.agents;
   const configured = {
     ...spec,
-    ...((firstAgent?.models ?? models) ? { models: firstAgent?.models ?? models } : {}),
-    ...(typeof (firstAgent?.defaultModel ?? agentOpts.defaultModel) === "string"
-      ? { defaultModel: firstAgent?.defaultModel ?? agentOpts.defaultModel }
-      : {}),
+    ...(models ? { models } : {}),
+    ...(typeof agentOpts.defaultModel === "string" ? { defaultModel: agentOpts.defaultModel } : {}),
   };
   agents.addAgent(configured).mapRole("builder", "claude");
-  const reviewerConfig = restartedAgents?.find((agent) => agent.id !== "claude");
-  const reviewerId = reviewerConfig?.id ?? secondAgent?.id;
+  const reviewerId = secondAgent?.id;
   if (reviewerId) {
     const reviewer = scriptedAgentSpec({
       id: reviewerId,
@@ -126,8 +99,8 @@ async function setup(
       promptLog: h.promptLog,
       configOptions: [MODEL],
     });
-    const reviewerModels = reviewerConfig?.models ?? secondAgent?.models;
-    const defaultModel = reviewerConfig?.defaultModel ?? secondAgent?.defaultModel;
+    const reviewerModels = secondAgent?.models;
+    const defaultModel = secondAgent?.defaultModel;
     agents
       .addAgent({
         ...reviewer,
@@ -175,25 +148,27 @@ describe("applying a run's model (#187)", () => {
     expect((opened?.payload as { model?: string }).model).toBe("sonnet");
   });
 
-  it("reopens saved two-agent defaults for Guided Launch and applies each to its scripted session", async () => {
-    const { h } = await setup({}, { configOptions: [MODEL] }, undefined, undefined, [
+  it("uses each configured agent's default without changing the other agent", async () => {
+    const { h } = await setup(
+      {},
       {
-        id: "claude",
+        configOptions: [MODEL],
         models: [
           { id: "opus", name: "Opus" },
           { id: "sonnet", name: "Sonnet" },
         ],
         defaultModel: "opus",
       },
+      undefined,
       {
         id: "reviewer",
+        defaultModel: "sonnet",
         models: [
           { id: "sonnet", name: "Sonnet" },
           { id: "opus", name: "Opus" },
         ],
-        defaultModel: "sonnet",
       },
-    ]);
+    );
     const guidedChoices = h.orchestrator.agents
       .listAgents()
       .filter((agent) => agent.id === "claude" || agent.id === "reviewer")

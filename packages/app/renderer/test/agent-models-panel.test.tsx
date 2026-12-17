@@ -9,8 +9,13 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ConfigGetResult } from "@orrery/protocol";
+import type { GuidedLaunchSnapshot } from "../../src/guided-launch-bridge.js";
 import { AgentsSurface } from "../src/agents/agents-surface.js";
 import { AgentModelsPanel } from "../src/agents/agent-models-panel.js";
+import { GuidedLaunch } from "../src/guided-launch/guided-launch.js";
+import { GuidedLaunchController } from "../src/guided-launch/controller.js";
+import { launchContext as guidedLaunchContext } from "../src/guided-launch/production-bindings.js";
+import { launchDraft, launchPorts } from "./guided-launch-fixtures.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { CONFIG_GET_WITH_FORM as CONFIG_GET, editableConfig } from "./fixtures-config-form.js";
 import { AS_OF, HELLO } from "./fixtures.js";
@@ -69,18 +74,24 @@ function answer(extra: Record<string, unknown>, ok = true) {
   });
 }
 
-function renderPanel(fromCard = false): void {
+function renderPanel(fromCard = false, config: ConfigGetResult = CONFIG, canApply = false) {
   fake = installBridge({
     connection: {
       state: "live",
       since: AS_OF,
       orreryVersion: HELLO.orreryVersion,
       capabilities: HELLO.capabilities,
-      methods: [...(HELLO.methods ?? []), "agents.ping", "config.get", "config.set"],
+      methods: [
+        ...(HELLO.methods ?? []),
+        "agents.ping",
+        "config.get",
+        "config.set",
+        ...(canApply ? ["config.apply"] : []),
+      ],
     },
   });
   editableConfig(fake);
-  fake.script({ "config.get": () => ({ ok: true, result: CONFIG }) });
+  fake.script({ "config.get": () => ({ ok: true, result: structuredClone(config) }) });
   const h = harness();
   teardown.push(h.dispose);
   const { Providers } = h;
@@ -91,6 +102,7 @@ function renderPanel(fromCard = false): void {
       </ConfigProvider>
     </Providers>,
   );
+  return h;
 }
 
 const refresh = () => screen.getByRole("button", { name: /refresh models/i });
@@ -220,6 +232,182 @@ describe("AgentModelsPanel", () => {
         ],
       }),
     );
+  });
+
+  it("saves a discovered default for restart and exposes it to Guided Launch", async () => {
+    let configOnDisk = structuredClone(CONFIG);
+    const applyCalls: unknown[] = [];
+    renderPanel(false, configOnDisk, true);
+    await screen.findByRole("checkbox", { name: /Opus/ });
+    fake.script({
+      "agents.ping": answer({ models: [{ id: "sonnet-5", name: "Sonnet Five" }] }),
+      "config.set": (params) => {
+        const parsed = parseYaml(params.text ?? configOnDisk.config.text) as {
+          agents: { id: string; models?: { id: string; name: string }[]; defaultModel?: string }[];
+        };
+        for (const edit of params.edits ?? []) {
+          const agent = parsed.agents[Number(edit.path[1])];
+          if (!agent || edit.path[0] !== "agents") continue;
+          if (edit.path[2] === "models" && edit.kind === "set")
+            agent.models = edit.value as { id: string; name: string }[];
+          if (edit.path[2] === "defaultModel" && edit.kind === "set") agent.defaultModel = edit.value as string;
+        }
+        const text = params.text ?? stringifyYaml(parsed);
+        const document = {
+          ...configOnDisk.config,
+          text,
+          parsed,
+          revision: "models-saved",
+        };
+        if (params.validateOnly)
+          return {
+            ok: true as const,
+            result: { document, written: false, validation: { errors: [] }, asOf: AS_OF },
+          };
+        const generation = {
+          savedRevision: document.revision,
+          activeGeneration: "generation-1",
+          activeRevision: "generation-1",
+          state: "restart-required" as const,
+          restartRequired: ["agents"],
+        };
+        configOnDisk = { ...configOnDisk, config: document, generation };
+        return { ok: true as const, result: { document, written: true, generation, asOf: AS_OF } };
+      },
+    });
+    Object.assign(fake.bridge.config, {
+      apply: async (params: unknown) => {
+        applyCalls.push(params);
+        return {
+          ok: true as const,
+          result: {
+            outcome: "restart-required" as const,
+            status: configOnDisk.generation!,
+            validation: { errors: [] },
+          },
+        };
+      },
+    });
+    fireEvent.click(refresh());
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Sonnet Five/ }));
+    expect(screen.getByRole("checkbox", { name: /Sonnet Five/ })).toHaveProperty("checked", true);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "sonnet-5" } });
+    expect(screen.getByRole("combobox")).toHaveProperty("value", "sonnet-5");
+    fireEvent.click(screen.getByRole("button", { name: "Save models" }));
+    await screen.findByText("Models saved. Restart the daemon from Settings.");
+    expect(applyCalls).toHaveLength(1);
+    const reopenedConfig = parseYaml(configOnDisk.config.text) as {
+      agents: { id: string; command: string; models?: { id: string; name: string }[]; defaultModel?: string }[];
+    };
+    expect(reopenedConfig.agents[0]).toMatchObject({
+      defaultModel: "sonnet-5",
+      models: [
+        { id: "opus", name: "Opus" },
+        { id: "my-manual-model", name: "my-manual-model" },
+        { id: "sonnet-5", name: "Sonnet Five" },
+      ],
+    });
+    expect(reopenedConfig.agents[1]).toEqual({
+      id: "codex",
+      command: "codex-acp",
+      models: [{ id: "gpt-keep", name: "Keep" }],
+    });
+
+    cleanup();
+    while (teardown.length) teardown.pop()?.();
+    const restarted = renderPanel(false, configOnDisk, true);
+    expect(await screen.findByRole("combobox")).toHaveProperty("value", "sonnet-5");
+    expect(await screen.findByRole("checkbox", { name: /Sonnet Five/ })).toHaveProperty("checked", true);
+    cleanup();
+
+    const savedAgents = reopenedConfig.agents;
+    const activeTarget = {
+      workspaceId: "workspace",
+      instanceId: "daemon",
+      epoch: 1,
+    };
+    const context = guidedLaunchContext({
+      target: activeTarget,
+      endpointId: "local",
+      principalId: "operator",
+      activeGeneration: configOnDisk.generation!.activeGeneration,
+      operations: ["operator.admitRun", "operator.submitRequest", "operator.reconcileAdmission"],
+      checkout: {
+        state: "verified",
+        target: activeTarget,
+        configGeneration: configOnDisk.generation!.activeGeneration,
+        evidenceId: "checkout-1",
+        profile: "prepared-local",
+        repository: "orrery",
+        cwd: "C:/Repos/Orrery",
+        branch: "main",
+        baseCommit: "base-1",
+        asOf: AS_OF,
+      },
+      workflows: [
+        {
+          id: "synthetic-work",
+          name: "Synthetic work",
+          version: "1",
+          revision: "revision-1",
+          inputSchema: { fields: {} },
+        },
+      ],
+      choices: savedAgents.flatMap((agent) => [
+        { id: `${agent.id}-agent`, kind: "agent", agentId: agent.id },
+        ...(agent.models ?? []).map((model) => ({
+          id: `${agent.id}-${model.id}`,
+          kind: "model",
+          agentId: agent.id,
+          modelId: model.id,
+        })),
+      ]),
+    } satisfies GuidedLaunchSnapshot);
+    const ports = launchPorts(context);
+    ports.submit.mockResolvedValue({
+      state: "accepted",
+      admissionId: "admission-request",
+      requestId: "request-1",
+      runId: "run-1",
+    });
+    ports.preflight.mockResolvedValue({
+      target: context.target,
+      workflowId: "synthetic-work",
+      workflowVersion: "1",
+      expectedWorkflowRevision: "revision-1",
+      expectedConfigGeneration: context.activeGeneration,
+      rootId: context.roots[0]!.id,
+      rootRevision: "checkout-1",
+      validation: { ok: true, errors: [], warnings: [] },
+      inputSchema: context.workflows[0]!.inputSchema!,
+    });
+    const controller = new GuidedLaunchController(
+      context,
+      { ...launchDraft(), mode: "request", rootId: context.roots[0]!.id },
+      ports,
+    );
+    render(
+      <restarted.Providers>
+        <GuidedLaunch
+          controller={controller}
+          overrideChoices={context.overrideChoices!}
+          onClose={() => {}}
+          onConfiguration={() => {}}
+          onConnections={() => {}}
+        />
+      </restarted.Providers>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Model for claude" }));
+    expect(screen.getByRole("menuitem", { name: "sonnet-5" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Use configured default" }));
+    expect(controller.read().draft.overrides?.model).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "Preview launch" }));
+    await waitFor(() => expect(controller.read().phase).toBe("review"));
+    fireEvent.click(screen.getByRole("button", { name: "Launch" }));
+    await waitFor(() => expect(controller.read().phase).toBe("admitted"));
+    const submittedCommand = ports.retain.mock.calls[0]![0].command;
+    expect(submittedCommand.mode).toBe("request");
+    if (submittedCommand.mode === "request") expect(submittedCommand.params.overrides?.model).toBeUndefined();
   });
 
   it("saves through config.set naming only this agent, leaving others unchanged", async () => {

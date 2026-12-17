@@ -25,7 +25,7 @@ function configured(value: unknown, agentId: string) {
 export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClose: () => void }): JSX.Element {
   const studio = useConfigurationStudio();
   const announce = useAnnounce();
-  const saved = configured(studio?.value, agentId);
+  const saved = configured(studio?.source.config.parsed, agentId);
   const [draft, setDraft] = useState<{ base: string; selection: Selection }>();
   const [offers, setOffers] = useState<AgentModelView[]>([]);
   const [manual, setManual] = useState("");
