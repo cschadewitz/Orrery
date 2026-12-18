@@ -13,11 +13,11 @@
     <!-- States every list shares (screens.md, "Shared state vocabulary"). -->
     <string name="not_paired_title">Not paired</string>
     <string name="not_paired_body">This build cannot connect to a daemon yet. There is nothing to show.</string>
-    <string name="loading_attention">Reading pending decisions…</string>
+    <string name="loading_attention">Reading what needs attention…</string>
     <string name="loading_runs">Reading runs…</string>
-    <string name="empty_attention">No pending decisions.</string>
+    <string name="empty_attention">Nothing needs attention.</string>
     <string name="empty_runs">No runs in this scope.</string>
-    <string name="unsupported_attention">This server does not provide pending decisions.</string>
+    <string name="unsupported_attention">This server does not provide what needs attention.</string>
     <string name="unsupported_runs">This server does not provide runs.</string>
     <string name="offline_no_data">Offline. No saved data available.</string>
     <string name="offline_last_observed">Offline. Last observed %1$s.</string>
@@ -46,22 +46,25 @@
     <!-- Attention -->
     <string name="lifetime_durable">Durable gate</string>
     <string name="lifetime_live">Live ask</string>
-    <string name="approval_pending">pending</string>
-    <string name="approval_answered">answered</string>
-    <string name="approval_expired">expired</string>
+    <string name="attention_pending">pending</string>
+    <string name="attention_answered">answered</string>
+    <string name="attention_expired">expired</string>
+    <string name="source_gate">Approval gate</string>
+    <string name="source_permission">Permission request</string>
+    <string name="source_failure">Failed run</string>
+    <string name="source_other">Something on this run needs attention. Open Orrery on your desktop to see it.</string>
     <string name="owner_available">Owner available</string>
     <string name="owner_unavailable">Owner unavailable</string>
     <string name="owner_unknown">Owner availability unknown</string>
     <string name="evidence_complete">Evidence complete</string>
-    <string name="evidence_missing">Evidence unavailable; review on desktop.</string>
-    <string name="evidence_redacted">Evidence redacted; review on desktop.</string>
     <string name="evidence_truncated">Evidence incomplete; review on desktop.</string>
+    <string name="evidence_omitted">Evidence not included; review on desktop.</string>
     <string name="review_on_desktop">Review on desktop.</string>
 
     <!-- Runs and run detail -->
     <string name="updated_at">Updated %1$s</string>
     <string name="run_unavailable">This run is not available.</string>
-    <string name="heading_pending">Pending decisions</string>
+    <string name="heading_pending">Needs attention</string>
     <string name="heading_steps">Steps</string>
     <string name="heading_evidence">Evidence</string>
     <string name="steps_none">No steps.</string>
@@ -94,9 +97,9 @@
     <string name="reason_denied">Access denied.</string>
     <string name="reason_unavailable">The daemon is unavailable.</string>
     <string name="capability_runs">Runs</string>
-    <string name="capability_approvals">Pending decisions</string>
-    <string name="capability_artifacts">Evidence</string>
-    <string name="capability_invalidations">Change hints</string>
+    <string name="capability_attention">What needs attention</string>
+    <string name="capability_artifact">Evidence</string>
+    <string name="capability_watch">Change hints</string>
     <string name="scenario_heading">Synthetic scenario</string>
     <string name="scenario_note">Plays a shared fixture scenario. Nothing is sent anywhere.</string>
 </resources>

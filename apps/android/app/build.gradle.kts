@@ -6,8 +6,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// The one copy of the shared contract fixtures, read from the repository (see wire/build.gradle.kts).
-val sharedFixtures = rootDir.resolve("../../docs/archive/preparation/swiftui-readonly-pilot/fixtures").canonicalFile
+// The one copy of the canonical contract fixtures, read from the repository (see wire/build.gradle.kts).
+val sharedFixtures = rootDir.resolve("../../packages/protocol/fixtures/mobile-v1").canonicalFile
 
 android {
     namespace = "com.schadewitz.orrery.companion"

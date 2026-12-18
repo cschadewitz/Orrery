@@ -16,9 +16,6 @@ public enum class IdentityVerdict {
 
     /** Another workspace, person or enrollment: block before display and quarantine the cache. */
     MISMATCH,
-
-    /** The packet names nobody (an error before identity was verified): drop protected content. */
-    UNVERIFIED,
 }
 
 /**
@@ -28,8 +25,7 @@ public enum class IdentityVerdict {
  *
  * @param session the context of the session packet currently in force, or null before one is.
  */
-public fun checkIdentity(trusted: TrustedEnrollment, session: PacketContext?, packet: PacketContext?): IdentityVerdict {
-    if (packet == null) return IdentityVerdict.UNVERIFIED
+public fun checkIdentity(trusted: TrustedEnrollment, session: PacketContext?, packet: PacketContext): IdentityVerdict {
     if (packet.workspaceId != trusted.workspaceId ||
         packet.principalId != trusted.principalId ||
         packet.enrollmentId != trusted.enrollmentId
