@@ -32,7 +32,7 @@ page (only one on `github.com`, or `auth.openai.com` for Codex) in your browser,
 in. **Cancel sign-in**, leaving the step, closing the panel or a 15-minute timeout stops the
 sign-in's whole process group, and nothing it prints from then on is shown. The agent keeps its
 credential where it always does; the app stores and sends none, and keeps none of what the agent
-prints. This is not offered on Windows.
+prints. On Windows x64, [sign in to Copilot in PowerShell](copilot-cli.md#windows-x64) instead.
 
 Codex is signed in the same way, with `codex login --device-auth`, on Linux x64 only. Its
 adapter, `codex-acp`, is not what signs in: the Codex it runs is. So the in-app sign-in needs the
@@ -69,6 +69,16 @@ or if a pinned version here differs from the one the agent's acceptance workflow
 Where a profile takes a secret (an API key), the app writes a [secret reference](../WORKFLOWS.md#secret-references)
 with the id you give, never a key. Test connection cannot deliver secrets (#336), so an agent
 that uses one is saved but reported as not tested; its first run is its test.
+
+## Choose models for a connected agent
+
+On the agent's card, open **Models** and select **Refresh models**. This starts a session
+without sending a prompt. Check the models to offer in Guided Launch, or enter a model ID
+and select **Add model**. Choose a default or leave **Agent chooses** selected.
+
+**Save models** validates and applies the changes through Settings. Restart the daemon if
+Settings asks you to. Refreshing alone never saves changes. If the agent returns no models
+or the refresh fails, your choices and manual entries stay in the panel.
 
 ## Claude Code
 

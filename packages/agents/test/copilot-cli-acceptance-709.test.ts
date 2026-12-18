@@ -23,7 +23,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } fr
 import { promisify } from "node:util";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -45,7 +45,7 @@ import {
 } from "@orrery/agents";
 
 /** The temporary directory without links (macOS reaches it through /var -> /private/var). */
-const TMP = realpathSync(tmpdir());
+const TMP = realpathSync(process.platform === "win32" ? homedir() : tmpdir());
 
 const COPILOT = process.env["ORRERY_COPILOT_CLI"];
 
@@ -144,8 +144,10 @@ interface Opened {
   updates: SessionUpdateEvent[];
 }
 
-const bash = (command: string, extra: Record<string, unknown> = {}) => ({
-  name: "bash",
+const windows = process.platform === "win32";
+const touch = windows ? "New-Item -ItemType File -Path" : "touch";
+const shell = (command: string, extra: Record<string, unknown> = {}) => ({
+  name: windows ? "powershell" : "bash",
   args: { command, description: "scripted", ...extra },
 });
 const script = (...steps: Step[]) => `SCRIPT:${JSON.stringify(steps)}`;
@@ -229,7 +231,7 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
       for (const n of [1, 2]) {
         const o = await openCopilot(pick("allow_always"), { home });
         try {
-          await o.session.prompt(script({ tools: [bash(`touch reuse-${n}`)] }));
+          await o.session.prompt(script({ tools: [shell(`${touch} reuse-${n}`)] }));
           expect(o.asks).toHaveLength(1);
           expect(await exists(join(o.workspace, `reuse-${n}`))).toBe(true);
         } finally {
@@ -293,7 +295,13 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
     it("cancels a running command: the turn stops and the command's effect never happens", async () => {
       const o = await openCopilot(pick("allow_once"));
       try {
-        const turn = o.session.prompt(script({ tools: [bash("sleep 6; touch late-marker", { initial_wait: 30 })] }));
+        const turn = o.session.prompt(
+          script({
+            tools: [
+              shell(`${windows ? "Start-Sleep -Seconds" : "sleep"} 6; ${touch} late-marker`, { initial_wait: 30 }),
+            ],
+          }),
+        );
         await expect.poll(() => o.asks.length, { timeout: 30_000 }).toBe(1);
         await sleep(1_500);
         await o.session.cancel();
@@ -310,14 +318,14 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
     it("offers once, always and deny, and a denied command does not run", async () => {
       const o = await openCopilot(pick("reject_once"));
       try {
-        await o.session.prompt(script({ tools: [bash("touch denied-marker")] }));
+        await o.session.prompt(script({ tools: [shell(`${touch} denied-marker`)] }));
         expect(o.asks).toHaveLength(1);
         expect(o.asks[0]!.options.map((x) => [x.optionId, x.kind])).toEqual([
           ["allow_once", "allow_once"],
           ["allow_always", "allow_always"],
           ["reject_once", "reject_once"],
         ]);
-        expect(o.asks[0]!.toolCall).toMatchObject({ kind: "execute", rawInput: { command: "touch denied-marker" } });
+        expect(o.asks[0]!.toolCall).toMatchObject({ kind: "execute", rawInput: { command: `${touch} denied-marker` } });
         expect(await exists(join(o.workspace, "denied-marker"))).toBe(false);
       } finally {
         await o.session.close();
@@ -327,7 +335,7 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
     it("an allowed command runs", async () => {
       const o = await openCopilot(pick("allow_once"));
       try {
-        await o.session.prompt(script({ tools: [bash("touch allowed-marker")] }));
+        await o.session.prompt(script({ tools: [shell(`${touch} allowed-marker`)] }));
         expect(o.asks).toHaveLength(1);
         expect(await exists(join(o.workspace, "allowed-marker"))).toBe(true);
       } finally {
@@ -340,7 +348,7 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
         permissions: { rules: [{ match: { kind: "execute" }, decision: "deny" }] },
       });
       try {
-        await o.session.prompt(script({ tools: [bash("touch ruled-marker")] }));
+        await o.session.prompt(script({ tools: [shell(`${touch} ruled-marker`)] }));
         expect(o.asks).toHaveLength(0);
         expect(await exists(join(o.workspace, "ruled-marker"))).toBe(false);
       } finally {
@@ -352,11 +360,11 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
       const o = await openCopilot(pick("allow_always"));
       try {
         await o.session.prompt(
-          script({ tools: [bash("touch always-1")] }, { tools: [bash("touch always-2")] }, { text: "done" }),
+          script({ tools: [shell(`${touch} always-1`)] }, { tools: [shell(`${touch} always-2`)] }, { text: "done" }),
         );
         expect(o.asks.map((a) => (a.toolCall.rawInput as { command: string }).command)).toEqual([
-          "touch always-1",
-          "touch always-2",
+          `${touch} always-1`,
+          `${touch} always-2`,
         ]);
         expect(await exists(join(o.workspace, "always-1"))).toBe(true);
         expect(await exists(join(o.workspace, "always-2"))).toBe(true);
@@ -382,7 +390,7 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
     it("a subagent's command is asked about in this session, and denied it does not run", async () => {
       const o = await openCopilot(pick("reject_once"));
       try {
-        const sub = script({ tools: [bash("touch sub-marker")] });
+        const sub = script({ tools: [shell(`${touch} sub-marker`)] });
         await o.session.prompt(
           script({
             tools: [
@@ -406,7 +414,7 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
         await expect(o.session.prompt("/allow-all on")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
         await expect(o.session.setConfigOption("allow_all", "on")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
         // Still asked about afterwards.
-        await o.session.prompt(script({ tools: [bash("touch after-slash")] }));
+        await o.session.prompt(script({ tools: [shell(`${touch} after-slash`)] }));
         expect(o.asks).toHaveLength(1);
         expect(await exists(join(o.workspace, "after-slash"))).toBe(false);
       } finally {
@@ -420,7 +428,7 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
       const o = await openCopilot(pick("reject_once"), { guarded: false });
       try {
         await o.session.prompt("/allow-all on");
-        await o.session.prompt(script({ tools: [bash("touch unasked-marker")] }));
+        await o.session.prompt(script({ tools: [shell(`${touch} unasked-marker`)] }));
         expect(o.asks).toHaveLength(0);
         expect(await exists(join(o.workspace, "unasked-marker"))).toBe(true);
       } finally {
@@ -431,7 +439,7 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
     it("a command Copilot calls read-only runs without an ask", async () => {
       const o = await openCopilot(pick("reject_once"));
       try {
-        await o.session.prompt(script({ tools: [bash("cat existing.txt")] }));
+        await o.session.prompt(script({ tools: [shell(windows ? "Get-Content existing.txt" : "cat existing.txt")] }));
         expect(o.asks).toHaveLength(0);
         const results = o.updates.map((u) => JSON.stringify(u.raw)).join("");
         expect(results).toContain("hello");

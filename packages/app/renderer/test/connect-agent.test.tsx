@@ -116,23 +116,38 @@ type Detect = (params: { command: string }) => Promise<BridgeResult<AgentCommand
 function mount(
   options: {
     found?: boolean;
+    platform?: string;
     restart?: DaemonRestartState["phase"];
     detect?: Detect;
     reconnects?: boolean;
     /** The daemon answers `agents.detect` (#1370) with this for every command. */
     daemon?: AgentsDetectResult["commands"][number]["state"];
+    daemonHost?: AgentsDetectResult["host"];
+    remote?: boolean;
+    targetSource?: "env" | "saved" | "bundled" | "development" | "store";
+    environmentOverride?: boolean;
   } = {},
 ) {
   fake = installBridge({
+    platform: options.platform ?? "darwin",
     connection: options.daemon ? { ...live, methods: [...(live.methods ?? []), "agents.detect"] } : live,
   });
   fake.script({ "agents.list": () => ({ ok: true, result: EMPTY }) });
   const detects: string[] = [];
   const restarts: (string | undefined)[] = [];
   let epoch = 1;
-  if (options.reconnects)
-    // Main's connection target: a restart that reconnects moves it to a new epoch.
-    Object.assign(fake.bridge, { daemonConnection: { read: () => ({ epoch }) } });
+  // Main's default local target, plus an SSH profile when this fixture is remote.
+  Object.assign(fake.bridge, {
+    daemonConnection: {
+      read: () => ({
+        epoch,
+        url: "http://127.0.0.1:6722",
+        source: options.targetSource ?? (options.remote ? "saved" : "bundled"),
+        environmentOverride: options.environmentOverride ?? false,
+        ...(options.remote ? { profile: { id: "remote", name: "Remote", destination: "daemon" } } : {}),
+      }),
+    },
+  });
   const daemonDetects: unknown[] = [];
   if (options.daemon) {
     const state = options.daemon;
@@ -142,7 +157,7 @@ function mount(
         return {
           ok: true,
           result: {
-            host: { platform: "linux", arch: "arm64" },
+            host: options.daemonHost ?? { platform: "linux", arch: "arm64" },
             commands: (params.presets ?? []).map((preset) => ({ preset, state })),
             asOf: AS_OF,
           },
@@ -152,16 +167,16 @@ function mount(
   }
   Object.assign(fake.bridge, {
     agentConnect: {
-      detect:
-        options.detect ??
-        (async ({ command }: { command: string }): Promise<BridgeResult<AgentCommandLookup>> => {
-          detects.push(command);
-          return {
-            ok: true,
-            result:
-              options.found === false ? { state: "missing" } : { state: "found", path: `/usr/local/bin/${command}` },
-          };
-        }),
+      detect: async ({ command }: { command: string }): Promise<BridgeResult<AgentCommandLookup>> => {
+        detects.push(command);
+        return options.detect
+          ? options.detect({ command })
+          : {
+              ok: true,
+              result:
+                options.found === false ? { state: "missing" } : { state: "found", path: `/usr/local/bin/${command}` },
+            };
+      },
     },
     daemonRestart: {
       read: (): DaemonRestartState => ({ phase: "ready" }),
@@ -177,7 +192,7 @@ function mount(
       subscribe: () => () => {},
     },
   });
-  const h = harness();
+  const h = harness(options.platform ?? "darwin");
   teardown.push(h.dispose);
   render(
     <h.Providers>
@@ -200,6 +215,153 @@ describe("Connect an agent", () => {
     while (teardown.length) teardown.pop()?.();
   });
 
+  it("shows pinned Windows setup only when the daemon host is Windows x64", async () => {
+    mount({ platform: "win32", daemon: "missing", daemonHost: { platform: "win32", arch: "x64" } });
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
+    next();
+    await within(panel()).findByText("Not found where the daemon runs.");
+    expect(panel().textContent).toContain("@github/copilot-win32-x64@1.0.114");
+    expect(panel().textContent).not.toContain("@github/copilot-linux-x64");
+    expect(within(panel()).getByRole("link", { name: "Windows x64 setup guide" }).getAttribute("href")).toContain(
+      "copilot-cli.md#windows-x64",
+    );
+  });
+
+  it.each([
+    { platform: "linux", arch: "x64" },
+    { platform: "win32", arch: "arm64" },
+  ])("uses platform guidance when the agent host is $platform $arch", async ({ platform, arch }) => {
+    mount({ platform: "win32", daemon: "missing", daemonHost: { platform, arch } });
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
+    next();
+    await within(panel()).findByText("Not found where the daemon runs.");
+    expect(panel().textContent).toContain("Install Copilot CLI on the machine where the agent runs.");
+    expect(within(panel()).getByRole("link", { name: "Copilot CLI platform guide" }).getAttribute("href")).toContain(
+      "docs/agents/copilot-cli.md",
+    );
+    expect(panel().textContent).not.toContain("@github/copilot-win32-x64@1.0.114");
+    expect(panel().textContent).not.toContain("@github/copilot-linux-x64@1.0.114");
+  });
+
+  it("formats PowerShell sign-in for a manually selected Windows executable", async () => {
+    mount({
+      platform: "win32",
+      daemon: "missing",
+      daemonHost: { platform: "win32", arch: "x64" },
+      found: false,
+    });
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
+    next();
+    await within(panel()).findByText("Not found where the daemon runs.");
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), {
+      target: {
+        value: [
+          "C:",
+          "Users",
+          "Matthew",
+          "AppData",
+          "Local",
+          "orrery-agents",
+          "copilot-cli",
+          "1.0.114",
+          "copilot.exe",
+        ].join("\\"),
+      },
+    });
+    fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
+    await within(panel()).findByText("Not found on this computer.");
+    expect(panel().textContent).toContain("@github/copilot-win32-x64@1.0.114");
+    expect(panel().textContent).not.toContain("@github/copilot-linux-x64");
+    expect(within(panel()).getByRole("link", { name: "Windows x64 setup guide" }).getAttribute("href")).toContain(
+      "copilot-cli.md#windows-x64",
+    );
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), {
+      target: {
+        value: [
+          "C:",
+          "Users",
+          "Matthew",
+          "AppData",
+          "Local",
+          "orrery-agents",
+          "copilot-cli",
+          "1.0.114",
+          "node_modules",
+          "@github",
+          "copilot-win32-x64",
+          "copilot.exe",
+        ].join("\\\\"),
+      },
+    });
+    fireEvent.change(within(panel()).getByLabelText(/Copilot profile/), {
+      target: {
+        value: ["C:", "Users", "Matthew", "AppData", "Local", "orrery-agents", "copilot-cli", "profile"].join("\\\\"),
+      },
+    });
+    expect(panel().textContent).toContain("$env:COPILOT_HOME");
+    expect(panel().textContent).toContain("--no-auto-update login");
+  });
+
+  it("does not treat the daemon's Copilot preset as a custom remote path check", async () => {
+    studio.current = fakeStudio().port;
+    const { detects, daemonDetects } = mount({
+      platform: "win32",
+      daemon: "found",
+      daemonHost: { platform: "win32", arch: "x64" },
+      remote: true,
+    });
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
+    next();
+    await within(panel()).findByText("Found where the daemon runs.");
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), {
+      target: { value: "C:\\private\\copilot.exe" },
+    });
+    fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
+    await within(panel()).findByText(
+      "Cannot check this custom path on the daemon. Verify it on the machine where the agent runs.",
+    );
+    expect(panel().textContent).toContain("@github/copilot-win32-x64@1.0.114");
+    next();
+    next();
+    expect(within(panel()).getByRole("checkbox", { name: /Save it anyway/ })).toBeTruthy();
+    expect(detects).toEqual([]);
+    expect(daemonDetects).toEqual([{ presets: ["copilot"] }, { presets: ["copilot"] }]);
+  });
+
+  it.each([
+    { targetSource: "saved" as const, environmentOverride: false },
+    { targetSource: "env" as const, environmentOverride: true },
+  ])("keeps a custom path unverified for a profile-less $targetSource URL", async (target) => {
+    studio.current = fakeStudio().port;
+    const { detects } = mount({
+      platform: "win32",
+      detect: async ({ command }) => ({ ok: true, result: { state: "found", path: `C:\\desktop\\${command}` } }),
+      ...target,
+    });
+    await open();
+    fireEvent.click(within(panel()).getByRole("radio", { name: /GitHub Copilot CLI/ }));
+    next();
+    await waitFor(() => expect(detects).toEqual([""]));
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), {
+      target: { value: "C:\\private\\copilot.exe" },
+    });
+    fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
+    await within(panel()).findByText(
+      "Cannot check this custom path on the daemon. Verify it on the machine where the agent runs.",
+    );
+    expect(detects).toEqual([""]);
+    next();
+    next();
+    expect(
+      within(panel()).getByText(
+        "This custom path could not be verified on the machine where the agent runs. Save it anyway and verify it there before testing.",
+      ),
+    ).toBeTruthy();
+  });
   it("connects Gemini CLI from the empty state, writing the documented entry, and ends ready", async () => {
     const s = fakeStudio();
     studio.current = s.port;
@@ -535,7 +697,9 @@ describe("Connect an agent after a daemon restart", () => {
   it("finishes with the test on the Agents surface the restart remounted", async () => {
     studio.current = undefined;
     rememberConnect({ agentId: "gemini", label: "Gemini CLI" });
-    fake = installBridge({ connection: live });
+    fake = installBridge({
+      connection: live,
+    });
     fake.script({
       "agents.ping": () => ({
         ok: true,

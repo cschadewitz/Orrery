@@ -59,6 +59,7 @@ export interface AgentCardProps {
    * to put it in, and a button that did nothing would be worse than no button.
    */
   onEditPermissions?: () => void;
+  onModels?: () => void;
   /**
    * Test this agent's connection (#1361). Absent where the daemon or the bridge has no
    * `agents.ping`: the control is absent rather than disabled, like every other.
@@ -76,6 +77,7 @@ export function AgentCard({
   agent,
   live,
   onEditPermissions,
+  onModels,
   onTest,
   testing = false,
   testBlocked,
@@ -291,7 +293,7 @@ export function AgentCard({
       {/* The card's actions. Each names the agent so that the accessible name is
           unambiguous with four cards on screen, and so the palette's keyless entry and this
           button read as the same command. */}
-      {(onTest !== undefined || onEditPermissions !== undefined) && (
+      {(onModels || onTest !== undefined || onEditPermissions !== undefined) && (
         <div className="orrery-agents__actions">
           {onTest !== undefined && (
             <Button
@@ -304,6 +306,11 @@ export function AgentCard({
               {...(testBlocked === undefined ? {} : { disabledReason: testBlocked })}
             >
               {testing ? "Testing\u2026" : "Test connection"}
+            </Button>
+          )}
+          {onModels && (
+            <Button size="sm" tone="ghost" onClick={onModels} aria-label={`Models for ${agent.id}`}>
+              Models
             </Button>
           )}
           {onEditPermissions !== undefined && (
