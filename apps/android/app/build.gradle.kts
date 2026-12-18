@@ -6,8 +6,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// The one copy of the shared contract fixtures, read from the repository (see wire/build.gradle.kts).
-val sharedFixtures = rootDir.resolve("../../docs/archive/preparation/swiftui-readonly-pilot/fixtures").canonicalFile
+// The one copy of the canonical contract fixtures, read from the repository (see wire/build.gradle.kts).
+val sharedFixtures = rootDir.resolve("../../packages/protocol/fixtures/mobile-v1").canonicalFile
 
 android {
     namespace = "com.schadewitz.orrery.companion"
@@ -79,6 +79,9 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.activity.compose)
+    // StateFlow, the repository's one output. Compose already brings it; named here because the
+    // state layer uses it directly.
+    implementation(libs.kotlinx.coroutines.core)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
