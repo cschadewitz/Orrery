@@ -689,6 +689,85 @@ describe("agents.list and agents.ping", () => {
     });
   });
 
+  describe("model discovery on request", () => {
+    const modelOption = (values: [string, string][]) => ({
+      type: "select" as const,
+      id: "model",
+      name: "Model",
+      category: "model",
+      currentValue: values[0]![0],
+      options: values.map(([value, name]) => ({ value, name })),
+    });
+
+    /** Each agent advertises its own models; `closed` records which sessions were shut. */
+    function advertising(h: ReturnType<typeof harness>, byAgent: Record<string, ReturnType<typeof modelOption>[]>) {
+      const base = fakeSessions(h.clock);
+      const closed: string[] = [];
+      (h.orchestrator as { sessionFactory: unknown }).sessionFactory = async (o: { agent: { id: string } }) => {
+        const session = await (base as (o: unknown) => Promise<AgentSession>)(o);
+        return Object.assign(session, {
+          configOptions: byAgent[o.agent.id] ?? [],
+          close: async () => void closed.push(o.agent.id),
+        });
+      };
+      return closed;
+    }
+
+    it("returns the agent's own models only when asked, and closes the session", async () => {
+      const h = harness();
+      const closed = advertising(h, {
+        builder: [
+          modelOption([
+            ["opus", "Opus"],
+            ["sonnet", "Sonnet"],
+          ]),
+        ],
+        reviewer: [modelOption([["haiku", "Haiku"]])],
+      });
+      const asked = await call(h.ctx, "agents.ping", { agentId: "builder", includeModels: true });
+      const ping = AgentsPingResultSchema.parse(asked.result);
+      expect(ping.ok).toBe(true);
+      expect((asked.result as { models?: unknown }).models).toEqual([
+        { id: "opus", name: "Opus" },
+        { id: "sonnet", name: "Sonnet" },
+      ]);
+      expect(closed).toEqual(["builder"]);
+
+      const other = await call(h.ctx, "agents.ping", { agentId: "reviewer", includeModels: true });
+      expect((other.result as { models?: unknown }).models).toEqual([{ id: "haiku", name: "Haiku" }]);
+    });
+
+    it("leaves the old ping unchanged: no models without the flag, even when advertised", async () => {
+      const h = harness();
+      advertising(h, { builder: [modelOption([["opus", "Opus"]])] });
+      for (const params of [{ agentId: "builder" }, { agentId: "builder", includeModels: false }]) {
+        const res = await call(h.ctx, "agents.ping", params);
+        expect(res.ok).toBe(true);
+        expect(res.result).not.toHaveProperty("models");
+        expect(AgentsPingResultSchema.parse(res.result).ok).toBe(true);
+      }
+    });
+
+    it("answers an empty list when the agent offers no models", async () => {
+      const h = harness();
+      advertising(h, {});
+      const res = await call(h.ctx, "agents.ping", { agentId: "builder", includeModels: true });
+      expect(AgentsPingResultSchema.parse(res.result).ok).toBe(true);
+      expect((res.result as { models?: unknown }).models).toEqual([]);
+    });
+
+    it("does not invent models when the handshake fails", async () => {
+      const h = harness();
+      (h.orchestrator as { sessionFactory: unknown }).sessionFactory = async () => {
+        throw new Error("spawn x ENOENT");
+      };
+      const res = await call(h.ctx, "agents.ping", { agentId: "builder", includeModels: true });
+      const ping = AgentsPingResultSchema.parse(res.result);
+      expect(ping.ok).toBe(false);
+      expect((res.result as { models?: unknown[] }).models ?? []).toEqual([]);
+    });
+  });
+
   it("does not wake a subscription that asked for other methods", async () => {
     const h = harness();
     const frames: { method: string }[] = [];
