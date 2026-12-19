@@ -456,7 +456,9 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
     const pending = claudeSdkPreflight({ ...base, verifyInstall: stalled(cancelSignals), signal: cancel.signal }).catch(
       (e: unknown) => e as OrreryError,
     );
-    await new Promise((r) => setTimeout(r, 20));
+    // Cancel once the check is running, not after a fixed delay: a slow runner may not have
+    // reached it yet, and then there is no check signal to see aborted.
+    await vi.waitFor(() => expect(cancelSignals).toHaveLength(1));
     cancel.abort();
     expect(await pending).toMatchObject({ code: "CANCELLED" });
     expect(cancelSignals[0]!.aborted).toBe(true);

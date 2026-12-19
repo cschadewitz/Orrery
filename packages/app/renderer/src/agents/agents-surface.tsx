@@ -78,6 +78,7 @@ import {
   textClass,
   useIdTails,
 } from "../ui/index.js";
+import { AgentModelsPanel } from "./agent-models-panel.js";
 import { AgentCard } from "./agent-card.js";
 import { AgentLinksContext } from "./agent-links.js";
 import { agentSettingsUrl } from "../route-table.js";
@@ -159,7 +160,7 @@ function AgentsView({
   /* Not `writability` itself: a live daemon with no run control still answers a ping. */
   const testBlocked = live ? undefined : writability.can ? "the daemon is not answering" : writability.reason;
 
-  /** Whose policy the panel is showing, or nothing. One panel, whichever card opened it. */
+  /** Whose permissions or models the panel is showing, or nothing. One panel, whichever card opened it. */
   const [policyFor, setPolicyFor] = useState<string | undefined>(undefined);
   /* "Connect an agent" (#1371), in the same place beside the cards; one panel at a time. A test
      owed from before a daemon restart reopens it on the mount after (`connect-resume.ts`), for
@@ -184,7 +185,9 @@ function AgentsView({
   /* Where focus was when the panel was last asked for — the card's Permissions, or the
      palette's input, which is gone by the time the panel closes — and so where Close returns it. */
   const policyInvoker = useRef<HTMLElement | null>(null);
-  const openPolicy = useCallback((agentId: string) => {
+  const [modelsOpen, setModelsOpen] = useState(false);
+  const openPanel = useCallback((agentId: string, models = false) => {
+    setModelsOpen(models);
     const active = document.activeElement;
     policyInvoker.current = active instanceof HTMLElement && active !== document.body ? active : null;
     setConnecting(false);
@@ -192,8 +195,8 @@ function AgentsView({
     setPolicyFor(agentId);
   }, []);
   useEffect(() => {
-    if (openPermissions !== undefined) openPolicy(openPermissions);
-  }, [openPermissions, openRequest, openPolicy]);
+    if (openPermissions !== undefined) openPanel(openPermissions);
+  }, [openPermissions, openRequest, openPanel]);
   /* Opening the panel brings it into view and puts focus on it: it is below the cards now,
      and with more than a screenful of them a press of Permissions would otherwise change
      nothing you can see, and leave the next Tab walking the cards above it rather than the
@@ -207,7 +210,7 @@ function AgentsView({
     const slot = policySlot.current;
     slot?.scrollIntoView?.({ block: "nearest" });
     slot?.querySelector<HTMLElement>(".orrery-policy")?.focus({ preventScroll: true });
-  }, [policyOpen]);
+  }, [policyOpen, modelsOpen]);
 
   /* Close takes the focused Close button away with the panel, so focus goes back to what
      opened it, while that is still on screen. A palette command or a link has no such
@@ -230,7 +233,7 @@ function AgentsView({
           );
     (button ?? document.querySelector<HTMLElement>(".orrery-agents__claims"))?.focus();
   }, [policyFor]);
-  usePaletteActions(agents, claims, canRelease, openPolicy, feed.releaseClaim);
+  usePaletteActions(agents, claims, canRelease, openPanel, feed.releaseClaim);
 
   return (
     /* The scope the two keyless commands register in: they are actions on an object on this
@@ -261,7 +264,7 @@ function AgentsView({
           onRetry={reload}
           feed={feed}
           canRelease={canRelease}
-          onEditPermissions={openPolicy}
+          onOpenPanel={openPanel}
           canTest={canTest}
           testBlocked={testBlocked}
           onConnect={openConnect}
@@ -274,7 +277,11 @@ function AgentsView({
                down a column a few words wide. Close brings Claimed work back. */
             policyFor === undefined ? undefined : (
               <div ref={policySlot} className="orrery-agents__policy">
-                <PolicyPanel agentId={policyFor} live={live} {...(onOpen ? { onOpen } : {})} onClose={closePolicy} />
+                {modelsOpen ? (
+                  <AgentModelsPanel key={policyFor} agentId={policyFor} onClose={closePolicy} />
+                ) : (
+                  <PolicyPanel agentId={policyFor} live={live} {...(onOpen ? { onOpen } : {})} onClose={closePolicy} />
+                )}
               </div>
             )
           }
@@ -306,7 +313,7 @@ interface BodyProps {
   onRetry: () => void;
   feed: AgentsFeed;
   canRelease: boolean;
-  onEditPermissions: (agentId: string) => void;
+  onOpenPanel: (agentId: string, models?: boolean) => void;
   /** The daemon lists `agents.ping` and the bridge carries it. */
   canTest: boolean;
   testBlocked: string | undefined;
@@ -325,7 +332,7 @@ function Body({
   onRetry,
   feed,
   canRelease,
-  onEditPermissions,
+  onOpenPanel,
   canTest,
   testBlocked,
   onConnect,
@@ -393,7 +400,7 @@ function Body({
           key={group.hostId}
           group={group}
           live={live}
-          onEditPermissions={onEditPermissions}
+          onOpenPanel={onOpenPanel}
           feed={feed}
           canTest={canTest}
           testBlocked={testBlocked}
@@ -410,14 +417,14 @@ function Body({
 function HostSection({
   group,
   live,
-  onEditPermissions,
+  onOpenPanel,
   feed,
   canTest,
   testBlocked,
 }: {
   group: HostGroup;
   live: boolean;
-  onEditPermissions: (agentId: string) => void;
+  onOpenPanel: (agentId: string, models?: boolean) => void;
   feed: AgentsFeed;
   canTest: boolean;
   testBlocked: string | undefined;
@@ -450,9 +457,10 @@ function HostSection({
             key={agent.id}
             agent={agent}
             live={live}
-            onEditPermissions={() => onEditPermissions(agent.id)}
+            onEditPermissions={() => onOpenPanel(agent.id)}
             {...(canTest
               ? {
+                  onModels: () => onOpenPanel(agent.id, true),
                   onTest: () => feed.testAgent(agent.id),
                   testing: feed.testing.has(agent.id),
                   ...(testBlocked === undefined ? {} : { testBlocked }),
@@ -894,7 +902,7 @@ function usePaletteActions(
   agents: readonly { id: string }[] | undefined,
   claims: readonly ClaimView[],
   canRelease: boolean,
-  onEditPermissions: (agentId: string) => void,
+  onOpenPanel: (agentId: string) => void,
   onRelease: (workItemId: string) => void,
 ): void {
   const keyboard = useKeyboard();
@@ -917,11 +925,11 @@ function usePaletteActions(
         scope: "card",
         label: `Edit permissions for ${id}`,
         detail: "Opens the agent's permission policy, with its written grants editable",
-        action: () => onEditPermissions(id),
+        action: () => onOpenPanel(id),
       }),
     );
     return () => off.forEach((unregister) => unregister());
-  }, [agentIds, keyboard, onEditPermissions]);
+  }, [agentIds, keyboard, onOpenPanel]);
 
   useEffect(() => {
     if (!canRelease) return;
