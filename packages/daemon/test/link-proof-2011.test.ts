@@ -4,7 +4,7 @@
  * this is the workspace that issued it.
  *
  * These tests hold the member's side against a real `startDaemon`: where the route is mounted
- * (only with the incubating flag on, in token mode, on the TCP listener), that it is answered
+ * (only with the experimental flag on, in token mode, on the TCP listener), that it is answered
  * only to a loopback peer and within its bound, without reading the store otherwise, that it
  * passes the listener's gate and its own guard, and that its answer says nothing to a caller who does not
  * hold the credential. The hub's side, against a scripted member that changes workspace, lacks
@@ -116,7 +116,7 @@ interface Started {
   host?: string;
 }
 async function start({ flag = "on", auth, workspaceId = WORKSPACE, ingress = false, host }: Started = {}) {
-  vi.stubEnv("ORRERY_INCUBATING", flag === "on" ? "daemon-dashboard" : "");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", flag === "on" ? "daemon-dashboard" : "");
   daemon = await startDaemon({
     orreryVersion: "0",
     capabilities: [],

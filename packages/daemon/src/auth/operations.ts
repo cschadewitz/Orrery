@@ -84,7 +84,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "operator.config": { permission: "config.read", resource: "none" },
   "operator.preflight": { permission: "runs.start", resource: "none" },
   "operator.artifact": { permission: "artifacts.read", resource: "run" },
-  // The daemon dashboard's reads (#2004, incubating flag `daemon-dashboard`): answered only with
+  // The daemon dashboard's reads (#2004, experimental flag `daemon-dashboard`): answered only with
   // the flag on. Like `operator.page`, any authenticated principal may call them and each part of
   // the answer checks its own grant in the facade (`runs.read`, `agents.read`,
   // `host.telemetry.read`): a part the caller lacks answers `forbidden`, never the call. Every

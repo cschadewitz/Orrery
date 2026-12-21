@@ -81,10 +81,12 @@ export const FEATURES: readonly FeatureFlag[] = [
   },
   {
     name: "daemon-dashboard",
-    stage: "incubating",
+    stage: "experimental",
     issue: 2002,
     summary:
       "Let a daemon serve a read-only web dashboard of its work in progress under /dashboard/, never on a public address.",
+    warning:
+      "The daemon dashboard is experimental. It is a read-only web page of this daemon's work: a signed-in browser reads status and can change nothing. It is served only when you start the daemon with `orrery serve --dashboard`: on loopback by default, and on your local network or tailnet only when you also pass --dashboard-lan or --tailnet-ingress. Every browser must sign in, with a credential or with your approval. The supported listeners do not expose it to the public internet by themselves, and you must not expose it either: no port forward, no tunnel, no Tailscale Funnel. The daemon refuses requests that carry a Funnel or relay header, but it cannot detect a plain TCP forward.",
   },
   {
     name: "docker-images",

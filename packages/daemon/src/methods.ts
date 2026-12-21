@@ -526,7 +526,7 @@ export interface MethodContext {
   /** 2.102: the delegation bridge's remote end (#376), present with `peers` and control. */
   peerBridge?: PeerBridgeModel | undefined;
   /**
-   * The daemon dashboard's read facade (#2004, #2005), present only while the incubating
+   * The daemon dashboard's read facade (#2004, #2005), present only while the experimental
    * `daemon-dashboard` flag is on: every `dashboard.*` method, each built from the caller's own
    * guarded reads. Absent means none of them is in the table or `hello.methods`.
    */

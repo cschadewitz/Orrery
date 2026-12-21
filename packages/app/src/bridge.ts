@@ -981,7 +981,7 @@ export interface OrreryBridge {
     ) => Promise<BridgeResult<RemotesEnrollResult & { advertised: { machine: string; fingerprints: string[] } }>>;
   };
   /**
-   * The daemon dashboard's owner methods (#2017, #2018; incubating flag `daemon-dashboard`):
+   * The daemon dashboard's owner methods (#2017, #2018; experimental flag `daemon-dashboard`):
    * present in an app that knows them, and offered by Settings › Dashboard only while
    * `hello.methods` lists each. The daemon decides who may: `status`, `sessions` and `pending`
    * need `config.read`, `revoke` and `deny` `config.write`, and `approve` `permissions.grant` and

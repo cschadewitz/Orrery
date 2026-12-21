@@ -971,7 +971,7 @@ handle("orrery:permissions.saveJudgedRule", (params: Parameters<DaemonClient["pe
 );
 // Protocol 2.12 (#701): where the judge's setup stands, read-only.
 handle("orrery:judge.status", () => client().judgeStatus());
-// The daemon dashboard's owner methods (#2017, #2018; incubating `daemon-dashboard`), offered by
+// The daemon dashboard's owner methods (#2017, #2018; experimental `daemon-dashboard`), offered by
 // Settings › Dashboard only while `hello.methods` lists each. Every read and act carries the
 // connection its row was drawn for and is refused, before `client()` is read, unless that is the
 // connection of the moment; the call is then made on that one client (`dashboard-binding.ts`).

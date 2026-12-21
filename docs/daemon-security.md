@@ -608,7 +608,7 @@ that moment, before it is written to the socket:
 | `ui.changed`                                                                                   | `ui.read`, and the view is the caller's own (only with the `agent-ui` flag on) |
 | anything else                                                                                  | withheld                                               |
 
-`dashboard.invalidated` (incubating `daemon-dashboard` flag, #2007) is the one notification a
+`dashboard.invalidated` (experimental `daemon-dashboard` flag, #2007) is the one notification a
 `subscribe` never sends. A connection that called `dashboard.watch` is told which dashboard
 collection to reread and nothing of what it holds: the params are a collection name, at most a
 run id and that run's event position, and a fixed word. The daemon derives each from a run,
@@ -705,9 +705,9 @@ credentials get one identical response; the reason appears only in the audit log
 
 `GET /health` is unauthenticated and always answers exactly `{ "ok": true }`.
 
-With the incubating `daemon-dashboard` flag on, a token-mode daemon answers one more request
+With the experimental `daemon-dashboard` flag on, a token-mode daemon answers one more request
 without a credential, on its TCP listener only and to a loopback peer only: the workspace
-proof, `POST /link/proof` ([a hub's credential on a member](#dashboard-incubating)). Its answer
+proof, `POST /link/proof` ([a hub's credential on a member](#dashboard-experimental)). Its answer
 is a keyed value that only the holder of one of the daemon's credentials can check. It names no
 workspace, and its response shape does not say whether a credential exists. A peer that is not
 loopback, or that is a trusted proxy, is refused with 403, and past 60 proofs a minute across
@@ -795,9 +795,9 @@ requires authenticating from scratch, and a resumed subscription (`since`) is au
 against the principal's grants at the time of reconnection. Holding an old connection, a
 subscription id or a run id grants nothing.
 
-### Dashboard `/dashboard/` (incubating)
+### Dashboard `/dashboard/` (experimental)
 
-Behind the incubating `daemon-dashboard` flag, and only on a listener the `dashboard` option
+Behind the experimental `daemon-dashboard` flag, and only on a listener the `dashboard` option
 lists (#2003), a browser signs in once: `POST /dashboard/api/session` with `{ "credential":
 "<token>" }` in a JSON body. The daemon checks it with the credential store and answers with a
 session cookie, never the token: `__Host-orrery-dash` (`Secure; HttpOnly; SameSite=Strict;
@@ -1253,16 +1253,19 @@ Pair the client with a credential the container issues,
 `docker exec <container> orrery auth issue <name> --preset client --expires-at <time>`,
 imported into a saved HTTPS connection
 ([daemon connection](daemon-connection.md#saved-https-connections-1646)).
-## Dashboard (incubating)
+## Dashboard (experimental)
 
-The daemon dashboard is a read-only web page served by the daemon itself, behind the incubating
-`daemon-dashboard` flag (docs/adr/0015-daemon-dashboard.md). Nothing serves it unless the owner
-asks: `orrery serve --dashboard` (#2010).
+The daemon dashboard is a read-only web page served by the daemon itself, behind the experimental
+`daemon-dashboard` flag (docs/adr/0015-daemon-dashboard.md; promoted from incubating in #2020).
+The owner opts in with `experimental: { daemon-dashboard: true }` in `orrery.config.yaml` or
+`ORRERY_EXPERIMENTAL=daemon-dashboard`; the flag's warning is shown in the app's Settings review
+before a change that turns it on is saved, and logged by the daemon whenever it runs with the flag
+on. Nothing serves the page unless the owner also asks: `orrery serve --dashboard` (#2010).
 
-**Turning it on.** `ORRERY_INCUBATING=daemon-dashboard orrery serve --dashboard`. It is refused,
-and the daemon does not start, when:
+**Turning it on.** `orrery serve --dashboard`, with the flag on. It is refused, and the daemon
+does not start, when:
 
-- the incubating flag is off (the message names it);
+- the flag is off (the message names the opt-in);
 - the daemon runs with `--unauthenticated-loopback`, because a browser signs in with a credential;
 - the main listener is not loopback-only: bound off loopback or behind a `--trusted-proxy`. The
   daemon applies the same rule again where it resolves the mount. The local network listener is
@@ -1282,7 +1285,7 @@ stream (`/dashboard/api/events`) and the six reads `dashboard.session`, `dashboa
 `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`
 (`/dashboard/api/rpc`). Nothing in it writes.
 `orrery serve` prints each address at start. Every rule in
-[the transport section](#dashboard-dashboard-incubating) applies; the expected origin on the
+[the transport section](#dashboard-dashboard-experimental) applies; the expected origin on the
 ingress is `https://` and the first `CertDomains` name, which `X-Forwarded-Host` and `Origin` must
 match. Funnel requests are refused whatever serve's configuration says; when
 `tailscale serve status --json` shows Funnel on for that name's port 443, `orrery serve` also
@@ -1394,7 +1397,7 @@ ssh starts otherwise. Everything else is per purpose, so:
   the old one on the member; before that it reuses the one on file. `--issue` replaces it at
   once. A credential that could not be revoked stays in that purpose's journal, with a warning,
   until the next enrollment of that purpose settles it.
-- **Refusals.** Without the incubating flag on the hub, `--dashboard` and `remotes.enroll` with
+- **Refusals.** Without the flag on the hub, `--dashboard` and `remotes.enroll` with
   `purpose: dashboard` are refused by name before anything is read. A member whose Orrery has no
   `dashboard` preset, or whose CLI runs without the flag, refuses to issue: enrollment then fails
   saying which, and saves nothing (no record, credential, journal entry or pin). On Windows,
@@ -1471,11 +1474,11 @@ on `--read-only` or with the flag off. Audit: `signin.requested` and `signin.end
 client address; never the code), the owner's `operation` record naming the issued credential id,
 and `session.opened` with reason `approved`.
 
-**Not yet qualified on a live tailnet.** The tailnet route is tested with a synthetic listener
-harness that speaks as `tailscale serve` over the Unix socket, not against a live tailnet; the
-local network listener with a synthetic interface and simulated peers, not on a real network.
-Live qualification of both is a hard promotion gate on the checklist below (#2020): not
-required to land on `main` with the flag incubating, required before the flag is promoted.
+**Live qualification.** The automated tests drive the tailnet route with a synthetic listener
+harness that speaks as `tailscale serve` over the Unix socket, not a live tailnet, and the local
+network listener with a synthetic interface and simulated peers, not a real network. Live
+qualification of both was a hard promotion gate (#2020): each was run once on test machines
+before the flag was promoted, and the results are on the checklist below.
 Orrery never runs
 `tailscale serve` or edits tailnet policy.
 
@@ -1487,7 +1490,7 @@ does not change: it still refuses a non-loopback bind without `--trusted-proxy`,
 main one:
 
 ```sh
-ORRERY_INCUBATING=daemon-dashboard orrery serve --dashboard --dashboard-lan 192.168.1.20:6723 \
+orrery serve --dashboard --dashboard-lan 192.168.1.20:6723 \
   [--dashboard-name orrery.lan] [--dashboard-tls-cert cert.pem --dashboard-tls-key key.pem] \
   [--dashboard-allow 192.168.2.0/24]
 ```
@@ -1600,22 +1603,25 @@ cookie, listener binding and asking limiter.
 - **The tailnet ingress trusts `tailscale serve`.** It relies on serve's `X-Forwarded-*` and
   `Tailscale-Funnel-Request` headers on the owner-only Unix socket; the suite drives a synthetic
   harness that speaks as serve, not a live tailnet.
-- **Not run against live networks.** Neither route has been qualified on a live tailnet or a real
-  local network with a real browser. Both are hard promotion gates on the checklist below.
+- **Live qualification is one run.** Both routes were run once on test machines (the checklist
+  below): one `tailscale serve` release, one client platform on the local network. A real Funnel
+  request was not sent, so the Funnel refusal rests on the suite's synthetic harness, and pasting
+  a credential into a real browser was not run.
 
-**Review checklist (#2020): landing on `main`, then promotion.** The owner's decision in #2020 is
+**Review checklist (#2020): landing on `main`, then promotion.** The owner's decision in #2020 was
 to land this branch on `main` with `daemon-dashboard` still incubating, and to promote the flag to
 experimental later, in a separate change. The two steps have separate gates. The live tailnet and
-local network qualifications are **not** landing gates: they are **hard promotion gates**, and the
-flag must not be promoted until both have been run on real hardware and their results recorded
-here. Neither has been run.
+local network qualifications were not landing gates: they were **hard promotion gates**, and the
+flag was not to be promoted until both had been run on real hardware and their results recorded
+here. Both were run on 2026-12-21 and are recorded below; the flag was then promoted to
+experimental.
 
 Landing on `main`, flag incubating:
 
 - [x] `dashboard-security-2016.test.ts` passes on the landing head, and no case in it is skipped on
       Linux.
-- [ ] The same suite is green in the normal and incubating CI jobs on the landing head (checked at
-      merge).
+- [x] The same suite is green in the normal and incubating CI jobs on the landing head (checked on
+      the landing commit, ecf441490).
 - [x] Every new browser-reachable method or route since this suite has a row above and a test in
       the suite: the last added are the two #2018 sign-in routes (allowlist changes are separately
       reviewed; see `dashboard/methods.ts`).
@@ -1625,17 +1631,30 @@ Landing on `main`, flag incubating:
 - [ ] This threat model is reviewed by someone other than its author (in review on the landing
       change).
 
-Hard promotion gates, before `daemon-dashboard` is promoted to experimental (not required to land):
+Hard promotion gates, before `daemon-dashboard` is promoted to experimental (not required to land).
+The two live qualifications were run on test machines on 2026-12-21, with the Desktop CI build of
+`main` at commit 106a8169 (Desktop run 50035611762). Fixes found during qualification are in
+#2306, #2318 and PR 2320.
 
-- [ ] Live tailnet qualification: through a real `tailscale serve`, the page signs in from a
-      tailnet device; a Funnel request, a wrong host name and another tailnet device without a
-      credential are refused. Not run.
-- [ ] Live local network qualification: from a second device on the subnet, the fingerprint matches
-      `orrery dashboard status`; a device outside the ranges and a request through a proxy are
-      refused. Not run.
-- [ ] The landing items above hold again on the promotion head: the suite passes with no case
-      skipped, every route added since landing has a row and a test, and the mutation checks are
-      re-run.
+- [x] Live tailnet qualification: through a real `tailscale serve` (1.104.7), the page was opened
+      over the tailnet ingress from a second tailnet device, with a credential and without one.
+      With a credential the device signed in; without one it got the sign-in page and no data.
+      Not run: a real Funnel request (Funnel was left off for the name), so that refusal rests on
+      the suite's synthetic harness.
+- [x] Live local network qualification: from a separate Windows machine on a private link-local
+      subnet, over the daemon's TLS listener, the certificate fingerprint matched
+      `orrery dashboard status`; requests carrying a relay header and requests through a reverse
+      proxy were refused, and so was a peer outside the admitted ranges.
+- [x] The landing items above hold again on the promotion head: `dashboard-security-2016.test.ts`
+      passes with no case skipped (43 cases, Linux); no browser-reachable route or dashboard
+      method was added since landing (the one addition, the `dashboard.signin.changed`
+      notification, has its row above); and the mutation checks were re-run for the origin, host,
+      clamp and revocation cases and for the sign-in routes' guard, pre-session cookie, listener
+      binding and asking limiter: each removed check made a named test fail.
+
+Also run on the same test machines, though not a gate: a hub on loopback read one member over ssh,
+and its Fleet screen showed the member current, then unreachable, then current again once it
+recovered.
 
 ## Audit
 
@@ -1661,14 +1680,14 @@ line has this shape:
 | `authz.denied`      | An operation or resource refusal, with an internal `reason`.              |
 | `authn.denied`      | A transport refusal: missing, malformed, unknown, mismatch, expired, revoked, origin, host, proxy. |
 | `connection.closed` | A socket closed because its credential lapsed.                            |
-| `session.opened`    | A dashboard browser session made from a credential (incubating, #2006).   |
-| `signin.requested`  | A browser asked to be signed in with the owner's approval (incubating, #2018). |
+| `session.opened`    | A dashboard browser session made from a credential (experimental, #2006). |
+| `signin.requested`  | A browser asked to be signed in with the owner's approval (experimental, #2018). |
 | `signin.ended`      | Such a request ended unclaimed: denied, voided, expired, replaced; `-unclaimed` when approved first. |
 | `session.closed`    | A dashboard session ended: signed out, replaced, evicted, idle, expired, revoked by the owner (#2017), or its credential lapsed. |
 | `session.tool`      | A call made with a session capability token (#1855): its toolset, subject and outcome, or why it was refused. |
 | `session.token`     | A session capability token issued, bound to its subject's generation, or ended, with the reason (#1855). |
 
-Dashboard records (incubating `daemon-dashboard` flag) use `"transport": "dashboard"` and name
+Dashboard records (experimental `daemon-dashboard` flag) use `"transport": "dashboard"` and name
 the listener in `target.listener` and the session's public id in `target.session` (#2017), the
 same id `dashboard.sessions.list` shows. They hold the credential id, never the credential or the
 session cookie.

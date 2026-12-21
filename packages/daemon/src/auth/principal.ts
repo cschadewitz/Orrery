@@ -680,7 +680,7 @@ export const PRESETS = {
     scope: UNRESTRICTED,
   },
   /**
-   * A browser signed in to the daemon dashboard (#2010, incubating flag `daemon-dashboard`): the
+   * A browser signed in to the daemon dashboard (#2010, experimental flag `daemon-dashboard`): the
    * viewer's grants plus the daemon machine's advisory host telemetry (#491), which the
    * dashboard's host panel shows. It changes nothing. Every name in it is one the releases before
    * the dashboard already know, so a record issued from it stays readable by them.

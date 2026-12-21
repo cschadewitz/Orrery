@@ -93,7 +93,7 @@ class Client {
 }
 
 const IDENTITY = "11111111-1111-4111-8111-111111111111";
-const flag = (on: boolean) => vi.stubEnv("ORRERY_INCUBATING", on ? "daemon-dashboard" : "");
+const flag = (on: boolean) => vi.stubEnv("ORRERY_EXPERIMENTAL", on ? "daemon-dashboard" : "");
 
 let h: Harness;
 const clients: Client[] = [];

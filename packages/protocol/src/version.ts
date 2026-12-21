@@ -672,7 +672,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * (state `withheld`). A cancel ends such a watch as it ends a local one, and its polls stop.
  */
 /**
- * 2.92 to 2.99 are the daemon dashboard's block (#2002), behind the incubating `daemon-dashboard`
+ * 2.92 to 2.99 are the daemon dashboard's block (#2002), behind the experimental `daemon-dashboard`
  * flag. It was numbered 2.150 to 2.158 on the held `feature/daemon-dashboard` branch and
  * renumbered when the branch landed on main (#2020): above the coordinator's block 2.83-2.90
  * (docs/adr/0014-coordinator-agent.md; 2.88 had landed, 2.89 and 2.90 were still reserved) and
@@ -687,7 +687,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  *
  * 2.92 (#2004) adds the dashboard's read contract (dashboard.ts) and its first two methods,
  * `dashboard.session` and `dashboard.overview`. A daemon answers them, and lists them in
- * `hello.methods`, only with the incubating `daemon-dashboard` flag on; with it off nothing on the
+ * `hello.methods`, only with the experimental `daemon-dashboard` flag on; with it off nothing on the
  * wire changes. Additions by this file's rule: a client that does not know the methods never calls
  * them, and a client gates on `hello.methods`, not on the minor.
  *

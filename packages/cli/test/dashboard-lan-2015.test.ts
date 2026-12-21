@@ -19,7 +19,7 @@ import { dashboardCommand, dashboardStatus } from "../src/commands/dashboard.js"
 import type { CommandContext } from "../src/commands/index.js";
 import { dashboardAddresses, NO_WEB_BUNDLE, serveDashboardOption, writeDashboardStatus } from "../src/dashboard.js";
 
-const ON = { env: { ORRERY_INCUBATING: "daemon-dashboard" } };
+const ON = { env: { ORRERY_EXPERIMENTAL: "daemon-dashboard" } };
 const load = async () => ({ assets: NO_WEB_BUNDLE });
 const platform: DashboardLanPlatform = {
   networkInterfaces: () => ({
@@ -60,10 +60,10 @@ describe("serve --dashboard-lan", () => {
       await expect(serve({ [flag]: flag.endsWith("cert") || flag.endsWith("key") ? "f" : ["x"] })).rejects.toThrow(
         new RegExp(`--${flag} refines --dashboard-lan`),
       );
-    // Without the incubating flag, or with --unauthenticated-loopback, as --dashboard is.
+    // Without the experimental flag, or with --unauthenticated-loopback, as --dashboard is.
     await expect(
       serveDashboardOption({ dashboard: true, "dashboard-lan": "192.168.1.20:6723" }, undefined, { env: {} }, load),
-    ).rejects.toThrow(/incubating 'daemon-dashboard' flag/);
+    ).rejects.toThrow(/experimental 'daemon-dashboard' flag/);
     await expect(serve({ "dashboard-lan": "192.168.1.20:6723", "unauthenticated-loopback": true })).rejects.toThrow(
       /not --unauthenticated-loopback/,
     );

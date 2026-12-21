@@ -58,7 +58,7 @@ describe("orrery dashboard sessions", () => {
 
   /** A daemon serving the dashboard on loopback, as `serve --dashboard` leaves the workspace. */
   async function serve(localPreset: "owner" | "viewer") {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     const auth = openAuthDirectory(join(dir, "auth"));
     const local = await auth.credentials.issue({ principal: "local", preset: localPreset });
     await writeFile(auth.tokenFile, `${local.token}\n`, { mode: 0o600 });
