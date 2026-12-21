@@ -1643,7 +1643,9 @@ The two live qualifications were run on test machines on 2026-12-21, with the De
       were each refused with 403. Not run: a real Funnel request. Funnel was left off, and serve
       strips a client-sent `Tailscale-Funnel-Request` header, so a spoofed one never reaches the
       daemon. The Funnel refusal was checked live only at the daemon's ingress socket (403
-      `ingress-funnel`), as in the suite's synthetic harness. SCOPE_DECISION
+      `ingress-funnel`), as in the suite's synthetic harness.
+      Scope decision: on 2026-12-21 the owner accepted this daemon-side evidence in
+      place of a real Funnel request for this gate. No public endpoint was turned on to check it.
 - [x] Live local network qualification: from a separate Windows machine on a private link-local
       subnet, over the daemon's TLS listener. The certificate fingerprint was compared with
       `orrery dashboard status` using a TLS client on that machine before the browser's
