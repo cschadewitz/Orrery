@@ -5,7 +5,7 @@
  * changing its grants ends the watch. The hub's own rules and timing are in
  * dashboard-invalidations-2007.test.ts, on a clock the test moves.
  */
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -303,7 +303,8 @@ describe("the credential behind a watch", () => {
     const stored = JSON.parse(await readFile(file, "utf8")) as { credentials: { id: string; permissions: string[] }[] };
     const record = stored.credentials.find((entry) => entry.id === issued.credential.id)!;
     record.permissions = record.permissions.filter((permission) => permission !== "runs.read");
-    await writeFile(file, JSON.stringify(stored));
+    await writeFile(`${file}.tmp`, JSON.stringify(stored));
+    await rename(`${file}.tmp`, file);
 
     await h.append(paused(h.runs.bob));
     const ended = await client.waitFor((params) => params.collection === "session");
@@ -334,7 +335,10 @@ describe("an idle watch", () => {
     const stored = JSON.parse(await readFile(file, "utf8")) as { credentials: { id: string; permissions: string[] }[] };
     const record = stored.credentials.find((entry) => entry.id === issued.credential.id)!;
     record.permissions = record.permissions.filter((permission) => permission !== "agents.read");
-    await writeFile(file, JSON.stringify(stored));
+    // Replaced whole, as the daemon writes it: an in-place rewrite can be read half-written on the
+    // 20 ms revalidation tick, which refuses the credential and closes the socket instead.
+    await writeFile(`${file}.tmp`, JSON.stringify(stored));
+    await rename(`${file}.tmp`, file);
     expect(await client.waitFor((params) => params.collection === "session")).toEqual({
       collection: "session",
       reason: "grant-changed",
