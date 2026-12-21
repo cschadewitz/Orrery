@@ -194,6 +194,7 @@ describe("orrery triggers", () => {
       "/users/reviewer-a": { id: 5001, login: "reviewer-a", type: "User" },
       "/users/reviewer-b": { id: 5002, login: "reviewer-b", type: "User" },
       "/user": { id: 6001, login: "bot", type: "User" },
+      "/repositories/7001/labels/no%20bot": { id: 3001, node_id: "LA_1", name: "no bot" },
     };
     const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : input);
@@ -214,16 +215,20 @@ describe("orrery triggers", () => {
       directory: async ({ config, sourceSecret }) =>
         githubEnrollmentDirectory({ config: config as never, sourceSecret }, { fetch }),
     };
-    expect(await run(["enroll", "github", "acme/widgets"], enrollFlags, github)).toBe(0);
+    expect(await run(["enroll", "github", "acme/widgets"], { ...enrollFlags, "opt-out-label": "no bot" }, github)).toBe(
+      0,
+    );
     const [binding] = await FileFeedbackBindingStore.forConfigDir(dir).list();
     expect(binding).toMatchObject({
       repositoryId: 7001,
       tokenAccountId: 6001,
+      optOutLabelId: 3001,
       reviewers: [
         { id: 5001, login: "reviewer-a" },
         { id: 5002, login: "reviewer-b" },
       ],
     });
+    expect(seen.map((r) => new URL(r.url).pathname)).toContain("/repositories/7001/labels/no%20bot");
     expect(seen.map((r) => r.method)).toEqual(seen.map(() => "GET"));
     expect(seen.every((r) => r.url.startsWith("https://api.github.com/"))).toBe(true);
     expect(seen.every((r) => r.auth === "Bearer read-token-value")).toBe(true);
