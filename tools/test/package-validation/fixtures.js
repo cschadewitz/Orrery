@@ -43,8 +43,22 @@ export const HOOK_BUILD_RULE = [
   "",
 ].join("\n");
 
+/** build-daemon.js's telemetry worker and module manifest steps (#2020's fix), on top of the hook. */
+export const WORKER_BUILD_RULE = [
+  HOOK_BUILD_RULE,
+  'const helpers = [["../../daemon/dist/host-resources/native-io-worker.js", "native-io-worker.js"]];',
+  "placeModuleManifest(dirname(outfile), manifest);",
+  "",
+].join("\n");
+
+/** The files the worker layout adds beside the daemon, under `prefix`. */
+export const workerFiles = (prefix = "", { manifest = '{"type":"module"}\n', worker = "// worker\n" } = {}) => [
+  ...(manifest === null ? [] : [{ name: `${prefix}resources/daemon/package.json`, body: manifest }]),
+  ...(worker === null ? [] : [{ name: `${prefix}resources/daemon/native-io-worker.js`, body: worker }]),
+];
+
 /** A git checkout shaped like the parts of the repository the inspector compares against. */
-export function makeSource(version, { hook = true } = {}) {
+export function makeSource(version, { hook = true, worker = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "orrery-package-validation-source-"));
   const write = (path, body) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -64,7 +78,7 @@ export function makeSource(version, { hook = true } = {}) {
   // The build rule that decides what sits beside the daemon: with the hook from #980 on.
   if (hook) {
     write("packages/agents/src/bin/claude-pre-tool-hook.ts", "// synthetic hook entry\n");
-    write("packages/app/scripts/build-daemon.js", HOOK_BUILD_RULE);
+    write("packages/app/scripts/build-daemon.js", worker ? WORKER_BUILD_RULE : HOOK_BUILD_RULE);
   } else write("packages/app/scripts/build-daemon.js", "await build({ outfile });\n");
   for (const [name, body] of Object.entries(FONTS)) write(`packages/design/fonts/${name}`, body);
   for (const name of WINDOWS_NATIVE_SOURCES)
