@@ -92,7 +92,6 @@ async function configuredRemote(ctx: CommandContext, id: string) {
   }
   const remote = config.remotes.find((r) => r.id === id);
   if (!remote) throw new OrreryError("CONFIG_INVALID", `no remotes[] entry has id ${id}`);
-  await enterEnrollmentStore(resolve(configDir, config.storeDir));
   return { config, configDir, remote, profile: remoteProfile(remote), files: remoteFiles(configDir, remote) };
 }
 
@@ -110,6 +109,9 @@ async function enrollCoordinator(ctx: CommandContext, id: string): Promise<numbe
   for (const flag of ["coordinator", "coordinator-remote"])
     if (!featureEnabled(flag)) throw new OrreryError("CONFIG_INVALID", `--coordinator needs ${featureTurnOn(flag)}`);
   const { config, configDir, remote, profile, files } = await configuredRemote(ctx, id);
+  // Only the issuing path passes the store gate: taking the enrollment back (`remote unenroll`)
+  // works from the auth record alone, whatever state the store is in.
+  await enterEnrollmentStore(resolve(configDir, config.storeDir));
   const file = enrollmentFile(configDir, id, "coordinator");
   const record = await enrollRemote({
     remote,
