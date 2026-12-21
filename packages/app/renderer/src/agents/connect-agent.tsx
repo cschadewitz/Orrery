@@ -19,7 +19,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { stringify } from "yaml";
-import { AGENT_DETECT_PRESETS, AGENT_DETECT_PRESET_IDS, type AgentDetectPreset } from "@orrery/protocol";
+import {
+  AGENT_DETECT_PRESETS,
+  AGENT_DETECT_PRESET_IDS,
+  type AgentDetectPreset,
+  type AgentsDetectResult,
+} from "@orrery/protocol";
 import {
   AGENT_PRESETS,
   agentChoiceProblems,
@@ -64,6 +69,11 @@ function connectionEpoch(): number | undefined {
   return window.orrery.daemonConnection?.read().epoch;
 }
 
+const COPILOT_WINDOWS_INSTALL =
+  "npm.cmd install --prefix (Join-Path (Join-Path $env:LOCALAPPDATA 'orrery-agents/copilot-cli') '1.0.114') --ignore-scripts @github/copilot-win32-x64@1.0.114";
+const COPILOT_WINDOWS_GUIDE = "https://github.com/cschadewitz/Orrery/blob/main/docs/agents/copilot-cli.md#windows-x64";
+const COPILOT_PLATFORM_GUIDE = "https://github.com/cschadewitz/Orrery/blob/main/docs/agents/copilot-cli.md";
+
 export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: ConnectAgentPanelProps): JSX.Element {
   const studio = useConfigurationStudio();
   const announce = useAnnounce();
@@ -82,6 +92,8 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const [newRole, setNewRole] = useState("");
   const [model, setModel] = useState("");
   const [lookup, setLookup] = useState<Lookup | undefined>(undefined);
+  const copilotMissing = preset.kind === "copilot" && lookup !== "checking" && lookup?.state !== "found";
+  const windowsCopilot = copilotMissing && windowsX64AgentHost(lookup);
   /* Whether the program the command adapts (Claude Code for its ACP adapter) is on this computer,
      looked for only after the adapter was not found there. */
   const [adapted, setAdapted] = useState<boolean | undefined>(undefined);
@@ -126,17 +138,45 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const blocked = writeBlocked(studio) ?? (live ? undefined : "The daemon is not connected.");
 
   const check = useCallback(async () => {
-    const where = lookupPlace(daemonPreset(command.trim()));
+    const isCopilot = preset.kind === "copilot";
+    const isDefaultCopilot = isCopilot && command.trim() === preset.command;
+    const daemonCopilot = isCopilot ? lookupPlace("copilot") : undefined;
+    const where = isDefaultCopilot
+      ? daemonCopilot
+      : (lookupPlace(daemonPreset(command.trim())) ?? (isCopilot ? daemonCopilot : undefined));
     const request = ++lookupFor.current;
     setAdapted(undefined);
-    if (!where || command.trim() === "") return setLookup(undefined);
+    if (!where || (command.trim() === "" && !isCopilot)) return setLookup(undefined);
     setLookup("checking");
     const settle = (next: Lookup) => {
       if (request === lookupFor.current) setLookup(next);
     };
     let found: Lookup;
     try {
-      found = await lookUp(where, command.trim());
+      if (isCopilot && !isDefaultCopilot) {
+        let host: AgentsDetectResult["host"] | undefined;
+        if (daemonCopilot?.on === "daemon") {
+          try {
+            const hostLookup = await lookUp(daemonCopilot, "copilot");
+            if (hostLookup !== "checking" && hostLookup.state !== "error" && "host" in hostLookup)
+              host = hostLookup.host;
+          } catch {
+            // Host details are helpful for setup guidance, but do not verify the entered path.
+          }
+        }
+        if (!daemonPathIsKnownLocal()) {
+          found = {
+            state: "unverified",
+            where: daemonCopilot?.on === "daemon" ? daemonCopilot : where,
+            ...(host ? { host } : {}),
+          };
+        } else {
+          const local = await lookUp({ on: "computer" }, command.trim());
+          found = local === "checking" || local.state === "error" ? local : { ...local, ...(host ? { host } : {}) };
+        }
+      } else {
+        found = await lookUp(where, command.trim());
+      }
     } catch {
       found = { state: "error", message: "The app could not look for the command." };
     }
@@ -145,7 +185,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
        the preset's own adapter command: the install below cannot put the adapter at a path or
        wrapper the person typed, so for those the line about the command is all that is said. */
     const program = preset.adapterFor;
-    if (!program || command.trim() !== preset.command || where.on !== "computer") return;
+    if (!program || command.trim() !== preset.command || where?.on !== "computer") return;
     if (found === "checking" || found.state !== "missing") return;
     try {
       const other = await lookUp(where, program.command);
@@ -156,7 +196,12 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
     }
   }, [command, preset]);
   useEffect(() => {
-    if (step === 1 && lookup === undefined && command.trim() !== "" && lookupPlace(daemonPreset(command.trim())))
+    if (
+      step === 1 &&
+      lookup === undefined &&
+      (command.trim() !== "" || preset.kind === "copilot") &&
+      lookupPlace(preset.kind === "copilot" ? "copilot" : daemonPreset(command.trim()))
+    )
       void check();
   }, [step, lookup, command, check]);
 
@@ -367,7 +412,12 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                   />
                 )}
               </ConfigField>
-              <LookupLine lookup={lookup} command={command.trim()} onRecheck={() => void check()} />
+              <LookupLine
+                lookup={lookup}
+                command={command.trim()}
+                copilot={preset.kind === "copilot"}
+                onRecheck={() => void check()}
+              />
               {preset.adapterFor && adapted !== undefined && (
                 <Text style="caption" as="p" className="orrery-connect__note" role="status">
                   {adapted
@@ -375,7 +425,24 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                     : `${preset.adapterFor.label} (${preset.adapterFor.command}) was not found here either. Install it as well as the adapter.`}
                 </Text>
               )}
+              {windowsCopilot && (
+                <>
+                  <CommandLine
+                    label="Install the pinned Windows build"
+                    text={COPILOT_WINDOWS_INSTALL}
+                    note="Run in PowerShell on the machine where the agent runs. Then enter its copilot.exe path and a private profile path on that machine."
+                  />
+                  <Text style="caption" as="p" className="orrery-connect__note">
+                    Follow the{" "}
+                    <a href={COPILOT_WINDOWS_GUIDE} target="_blank" rel="noreferrer">
+                      Windows x64 setup guide
+                    </a>{" "}
+                    to verify the executable and profile.
+                  </Text>
+                </>
+              )}
               {preset.install &&
+                preset.kind !== "copilot" &&
                 lookup !== "checking" &&
                 lookup?.state !== "found" &&
                 (preset.adapterFor && command.trim() !== preset.command ? (
@@ -388,7 +455,16 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                 ) : (
                   <CommandLine label="Install it yourself" text={preset.install} note={preset.installNote} />
                 ))}
-              {!preset.install && (
+              {copilotMissing && !windowsCopilot && (
+                <Text style="caption" as="p" className="orrery-connect__note">
+                  Install Copilot CLI on the machine where the agent runs. Follow the{" "}
+                  <a href={COPILOT_PLATFORM_GUIDE} target="_blank" rel="noreferrer">
+                    Copilot CLI platform guide
+                  </a>{" "}
+                  for that machine platform.
+                </Text>
+              )}
+              {preset.kind !== "copilot" && !preset.install && (
                 <Text style="caption" as="p" className="orrery-connect__note">
                   Install it by following the setup steps in {preset.docs}; it is not one command.
                 </Text>
@@ -493,9 +569,11 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                 <label className="orrery-connect__choice">
                   <input type="checkbox" checked={anyway} onChange={(event) => setAnyway(event.target.checked)} />
                   <Text style="caption">
-                    {typeof lookup === "object" && "where" in lookup && lookup.where.on === "daemon"
-                      ? "The command was not found where the daemon runs. Save it anyway (I will install it before testing)."
-                      : "The command was not found on this computer. Save it anyway (the daemon runs elsewhere, or I will install it before testing)."}
+                    {typeof lookup === "object" && lookup.state === "unverified"
+                      ? "This custom path could not be verified on the machine where the agent runs. Save it anyway and verify it there before testing."
+                      : typeof lookup === "object" && "where" in lookup && lookup.where.on === "daemon"
+                        ? "The command was not found where the daemon runs. Save it anyway (I will install it before testing)."
+                        : "The command was not found on this computer. Save it anyway (the daemon runs elsewhere, or I will install it before testing)."}
                   </Text>
                 </label>
               )}
@@ -596,8 +674,11 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
  * flight, or a failed look-up.
  */
 type Lookup =
-  | ({ state: "found"; path?: string } & { where: LookupPlace })
-  | ({ state: "missing" | "unavailable" | "architecture" } & { where: LookupPlace })
+  | ({ state: "found"; path?: string } & { where: LookupPlace; host?: AgentsDetectResult["host"] })
+  | ({ state: "missing" | "unavailable" | "architecture" | "unverified" } & {
+      where: LookupPlace;
+      host?: AgentsDetectResult["host"];
+    })
   | "checking"
   | { state: "error"; message: string };
 
@@ -622,10 +703,30 @@ async function lookUp(where: LookupPlace, command: string): Promise<Lookup> {
     if (!result.ok) return { state: "error", message: result.error.message };
     const found = result.result.commands.find((entry) => entry.preset === where.preset);
     if (!found) return { state: "error", message: "The daemon did not answer for this command." };
-    return { state: found.state === "remote" ? "unavailable" : found.state, where };
+    return { state: found.state === "remote" ? "unavailable" : found.state, where, host: result.result.host };
   }
   const result = await window.orrery.agentConnect!.detect({ command });
   return result.ok ? { ...result.result, where } : { state: "error", message: result.error.message };
+}
+
+function windowsX64AgentHost(lookup: Lookup | undefined): boolean {
+  return (
+    lookup !== undefined &&
+    lookup !== "checking" &&
+    "host" in lookup &&
+    lookup.host?.platform === "win32" &&
+    lookup.host.arch === "x64"
+  );
+}
+
+function daemonPathIsKnownLocal(): boolean {
+  const target = window.orrery.daemonConnection?.read();
+  return Boolean(
+    target &&
+    !target.profile &&
+    !target.environmentOverride &&
+    (target.source === "bundled" || target.source === "development"),
+  );
 }
 
 function labelOf(entry: Record<string, unknown>): string {
@@ -682,13 +783,15 @@ function Input({
 function LookupLine({
   lookup,
   command,
+  copilot,
   onRecheck,
 }: {
   lookup: Lookup | undefined;
   command: string;
+  copilot: boolean;
   onRecheck: () => void;
 }): JSX.Element | null {
-  const place = lookupPlace(daemonPreset(command));
+  const place = lookupPlace(copilot ? "copilot" : daemonPreset(command));
   if (!place) return null;
   const where = lookup !== undefined && lookup !== "checking" && "where" in lookup ? lookup.where : place;
   const here = where.on === "daemon" ? "where the daemon runs" : "on this computer";
@@ -706,9 +809,11 @@ function LookupLine({
               : `Found ${here}.`
             : lookup.state === "architecture"
               ? `Found ${here}, but built for another processor.`
-              : lookup.state === "unavailable"
-                ? `Found something there, but not a file ${machine} can run.`
-                : `Not found ${here}.`;
+              : lookup.state === "unverified"
+                ? "Cannot check this custom path on the daemon. Verify it on the machine where the agent runs."
+                : lookup.state === "unavailable"
+                  ? `Found something there, but not a file ${machine} can run.`
+                  : `Not found ${here}.`;
   return (
     <div className="orrery-connect__row" role="status">
       <Text

@@ -61,8 +61,27 @@ describe("daemonClient", () => {
     await client.signOut();
     expect(sent.map((s) => [s.init.method, s.url, s.init.body, s.init.headers])).toEqual([
       ["GET", "/dashboard/api/session", undefined, { "x-orrery-dashboard": "1" }],
-      ["DELETE", "/dashboard/api/session", undefined, { "x-orrery-dashboard": "1" }],
+      ["DELETE", "/dashboard/api/session", "{}", { "x-orrery-dashboard": "1", "content-type": "application/json" }],
     ]);
+  });
+
+  it("reads a sign-out as done only on the route's 204", async () => {
+    const empty = (status: number) => () => new Response(null, { status });
+    expect(await fake(empty(204)).client.signOut()).toEqual({ ok: true, value: undefined });
+    // A 200 or a bare 401 (an ingress in front of the daemon can answer one) confirms nothing.
+    expect(await fake(() => json(200, {})).client.signOut()).toEqual({ ok: false, kind: "offline" });
+    expect(await fake(empty(401)).client.signOut()).toEqual({ ok: false, kind: "offline" });
+    expect(await fake(() => json(403, {})).client.signOut()).toEqual({
+      ok: false,
+      kind: "refused",
+      code: "AUTH_FORBIDDEN",
+    });
+    expect(await fake(empty(503)).client.signOut()).toEqual({ ok: false, kind: "offline" });
+    expect(
+      await fake(() => {
+        throw new TypeError("network");
+      }).client.signOut(),
+    ).toEqual({ ok: false, kind: "offline" });
   });
 
   it("sends one request envelope per read and maps each answer", async () => {

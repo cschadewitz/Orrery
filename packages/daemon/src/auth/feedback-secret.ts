@@ -218,6 +218,47 @@ export function feedbackSecrets(opts: FeedbackSecretsOptions): FeedbackSecrets {
   });
 }
 
+/**
+ * The source token as enrollment reads it (`orrery triggers enroll`), before the binding's trigger
+ * principal exists: in the owner's own CLI process, from that process's environment, to resolve
+ * the repository, the reviewers and the token's own account. There is no principal to check a
+ * grant for, so this is the catalog half of `feedbackSecrets.read` only: the secret must be
+ * pinned, for `feedback-source`, to exactly the transport's endpoint, `provider: env` on a local
+ * host, not aliased; checked before the value is read and again, synchronously, before it is
+ * handed over. A URL off the endpoint is refused before anything is read, as in
+ * `feedbackSecretToken`. It is never given to the daemon: the daemon reads only for a principal.
+ */
+export function feedbackEnrollmentToken(
+  opts: Pick<FeedbackSecretsOptions, "secrets" | "host" | "read" | "enabled">,
+  secret: string,
+): (handoff: FeedbackTokenHandoff) => Promise<string> {
+  const read = opts.read ?? readLocalSecret;
+  const enabled = opts.enabled ?? (() => featureEnabled("feedback-triggers"));
+  const id = String(secret);
+  const decide = (destination: string) => {
+    if (!enabled()) throw new FeedbackSecretRefused("disabled");
+    const { def, spec } = pinned(opts.secrets() ?? {}, opts.host, id);
+    if (secretPurpose(def) !== "feedback-source") throw new FeedbackSecretRefused("wrong-purpose");
+    if (def.destination !== destination) throw new FeedbackSecretRefused("wrong-destination");
+    return { entry: entryOf(id, def, spec), source: secretSource(def) };
+  };
+  return async (handoff) => {
+    const endpoint = canonicalApiDestination(String(handoff.endpoint));
+    if (endpoint === undefined || !onEndpoint(endpoint, String(handoff.url)))
+      throw new FeedbackSecretRefused("wrong-destination");
+    const before = decide(endpoint);
+    let value: string;
+    try {
+      value = await read(id, before.source, before.entry.host);
+    } catch {
+      throw new FeedbackSecretRefused("missing");
+    }
+    const after = decide(endpoint);
+    if (JSON.stringify(after.entry) !== JSON.stringify(before.entry)) throw new FeedbackSecretRefused("reconfigured");
+    return value;
+  };
+}
+
 /** What a token is read for at the network hand-off: the shape `GitHubTransport` passes its reader. */
 export interface FeedbackTokenHandoff {
   /** The transport's canonical endpoint. */

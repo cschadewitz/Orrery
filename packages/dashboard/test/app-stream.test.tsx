@@ -43,6 +43,7 @@ function scripted({ stream = true } = {}) {
     },
     signOut: async () => {
       signedIn = false;
+      return { ok: true, value: undefined };
     },
     call: async (method, params) => {
       calls.push({ method, params });
@@ -286,6 +287,7 @@ function narrowing() {
     },
     signOut: async () => {
       signedIn = false;
+      return { ok: true, value: undefined };
     },
     call: async (method, params) => {
       calls.push({ method, params });

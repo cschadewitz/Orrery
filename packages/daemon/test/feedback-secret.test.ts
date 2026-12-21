@@ -11,6 +11,7 @@ import { sharesPinnedSource, validateSecretReferences, type HostSpec, type Secre
 import {
   CredentialRecordSchema,
   CredentialStore,
+  feedbackEnrollmentToken,
   feedbackSecretGrantEntry,
   feedbackSecrets,
   feedbackSecretToken,
@@ -260,6 +261,49 @@ describe("feedback trigger tokens (#1852)", () => {
     ])
       expect(await send(API, url)).toBe("refused:wrong-destination");
     expect(h.read.mock.calls.length).toBe(reads);
+  });
+
+  it("reads the source token for enrollment on the catalog's checks alone, never the publisher's", async () => {
+    let secrets = catalog();
+    let flip = false;
+    const read = vi.fn(async (id: string) => {
+      if (id === "gh-read" && flip)
+        secrets = {
+          ...catalog(),
+          "gh-read": { host: "local", provider: "env", name: "OTHER", destination: API, purpose: "feedback-source" },
+        };
+      return `value-of-${id}`;
+    });
+    const token = (secret: string, enabled = true) =>
+      feedbackEnrollmentToken({ secrets: () => secrets, host, read, enabled: () => enabled }, secret);
+    const send = (secret: string, url = `${API}/user`, endpoint = API, enabled = true) =>
+      token(
+        secret,
+        enabled,
+      )({ endpoint, url }).catch((e: unknown) => (e instanceof FeedbackSecretRefused ? `refused:${e.code}` : e));
+    expect(await send("gh-read")).toBe("value-of-gh-read");
+    expect(await send("gh-read", `${API}/repos/acme/widgets`)).toBe("value-of-gh-read");
+    const reads = read.mock.calls.length;
+    // Only feedback-source: the publish token, a judge key or a plain secret is never read here.
+    expect(await send("gh-write")).toBe("refused:wrong-purpose");
+    expect(await send("judge-key")).toBe("refused:wrong-purpose");
+    expect(await send("plain")).toBe("refused:not-pinned");
+    expect(await send("nope")).toBe("refused:undefined");
+    // Only to the pinned endpoint, and only a URL on it.
+    expect(await send("gh-read", "https://ghe.example/api/v3/user", "https://ghe.example/api/v3")).toBe(
+      "refused:wrong-destination",
+    );
+    expect(await send("gh-read", "https://evil.example/user")).toBe("refused:wrong-destination");
+    expect(await send("gh-read", undefined, undefined, false)).toBe("refused:disabled");
+    expect(read.mock.calls.length).toBe(reads);
+    // Re-pinned while the value was read: not handed over.
+    flip = true;
+    expect(await send("gh-read")).toBe("refused:reconfigured");
+    // Not set: refused as missing.
+    flip = false;
+    secrets = catalog();
+    read.mockRejectedValueOnce(new Error("unset"));
+    expect(await send("gh-read")).toBe("refused:missing");
   });
 
   it("builds the grant entry enrollment writes, refusing what a read would refuse", () => {

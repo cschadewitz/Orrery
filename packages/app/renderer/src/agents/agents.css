@@ -204,6 +204,7 @@
 
 /* The card's action row, under everything else the card says. */
 .orrery-agents__actions {
+  flex-wrap: wrap;
   grid-column: 1 / -1;
   display: flex;
   justify-content: flex-end;

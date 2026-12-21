@@ -505,6 +505,17 @@ export async function startFakeGitHub(options: FakeGitHubOptions = {}): Promise<
     ["GET", new RegExp(`^${REPO}$`), (req, m) => ({ status: 200, body: repoJson(findRepo(req, m[1]!)) })],
     [
       "GET",
+      new RegExp(`^${REPO}/labels/([^/]+)$`),
+      (req, m) => {
+        const repo = findRepo(req, m[1]!);
+        const name = decodeURIComponent(m[2]!);
+        const label = [...labels.values()].find((l) => l.repositoryId === repo.id && l.name === name);
+        if (!label) throw new HttpError(404, "Not Found");
+        return { status: 200, body: { id: label.id, node_id: label.nodeId, name: label.name } };
+      },
+    ],
+    [
+      "GET",
       new RegExp(`^${REPO}/pulls$`),
       (req, m) => {
         const repo = findRepo(req, m[1]!);
