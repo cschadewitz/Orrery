@@ -46,9 +46,10 @@ import {
   unenrollRemote,
   type NamedPurpose,
 } from "@orrery/daemon";
-import { workspaceIdentity } from "@orrery/store";
+import { enterStoreFormat, workspaceIdentity } from "@orrery/store";
 import { advertisedEnrollmentKeys, readTailnet, TAILNET_TURN_ON, tailnetEnabled } from "@orrery/protocol/tailnet";
 import { loadConfig, workspaceOptIns } from "../bootstrap.js";
+import { readOrreryVersion } from "../version.js";
 import type { CommandContext } from "./index.js";
 
 export async function remoteEnrollCommand(ctx: CommandContext): Promise<number> {
@@ -58,6 +59,24 @@ export async function remoteEnrollCommand(ctx: CommandContext): Promise<number> 
     throw new OrreryError("CONFIG_INVALID", "--coordinator and --dashboard enroll different purposes: pass one");
   if (ctx.flags.coordinator === true) return enrollCoordinator(ctx, id);
   return enrollConfiguredRemote(ctx, id);
+}
+
+/**
+ * Enrolling writes into the store (the workspace identity the credential's principal names, the
+ * delegation receipts), so it passes the store format gate first, as `serve` does. A new
+ * workspace's store is stamped with the current format here; without the stamp, the identity
+ * alone made the first `serve` read it as a store from before 0.7 (CARRYOVER_REQUIRED). A store
+ * that needs carrying forward, or that this build cannot open, is refused before anything is
+ * sent to the remote.
+ */
+async function enterEnrollmentStore(storeDir: string): Promise<void> {
+  let version: string;
+  try {
+    version = readOrreryVersion();
+  } catch {
+    version = "unknown";
+  }
+  await enterStoreFormat(storeDir, { appVersion: version, mode: "write" });
 }
 
 /** The configured remote `id` with its profile and files, refused in a workspace the desktop app set up. */
@@ -73,6 +92,7 @@ async function configuredRemote(ctx: CommandContext, id: string) {
   }
   const remote = config.remotes.find((r) => r.id === id);
   if (!remote) throw new OrreryError("CONFIG_INVALID", `no remotes[] entry has id ${id}`);
+  await enterEnrollmentStore(resolve(configDir, config.storeDir));
   return { config, configDir, remote, profile: remoteProfile(remote), files: remoteFiles(configDir, remote) };
 }
 
@@ -207,6 +227,7 @@ export async function enrollConfiguredRemote(
   }
   const remote = config.remotes.find((r) => r.id === id);
   if (!remote) throw new OrreryError("CONFIG_INVALID", `no remotes[] entry has id ${id}`);
+  await enterEnrollmentStore(resolve(configDir, config.storeDir));
   const profile = remoteProfile(remote);
   const hostKeys = confirmedKeys
     ? [...confirmedKeys]
