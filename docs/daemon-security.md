@@ -1637,14 +1637,21 @@ The two live qualifications were run on test machines on 2026-12-21, with the De
 #2306, #2318 and PR 2320.
 
 - [x] Live tailnet qualification: through a real `tailscale serve` (1.104.7), the page was opened
-      over the tailnet ingress from a second tailnet device, with a credential and without one.
-      With a credential the device signed in; without one it got the sign-in page and no data.
-      Not run: a real Funnel request (Funnel was left off for the name), so that refusal rests on
-      the suite's synthetic harness.
+      over the tailnet ingress from a second tailnet device, without a credential and then signed
+      in. Without one it got the sign-in page and no data. Sign-in used owner approval in the app
+      (`orrery dashboard approve`), not a pasted credential. A wrong `Host` and a wrong `Origin`
+      were each refused with 403. Not run: a real Funnel request. Funnel was left off, and serve
+      strips a client-sent `Tailscale-Funnel-Request` header, so a spoofed one never reaches the
+      daemon. The Funnel refusal was checked live only at the daemon's ingress socket (403
+      `ingress-funnel`), as in the suite's synthetic harness. SCOPE_DECISION
 - [x] Live local network qualification: from a separate Windows machine on a private link-local
-      subnet, over the daemon's TLS listener, the certificate fingerprint matched
-      `orrery dashboard status`; requests carrying a relay header and requests through a reverse
-      proxy were refused, and so was a peer outside the admitted ranges.
+      subnet, over the daemon's TLS listener. The certificate fingerprint was compared with
+      `orrery dashboard status` using a TLS client on that machine before the browser's
+      certificate warning was accepted (not in the browser's certificate viewer), and it matched.
+      Sign-in used owner approval, not a pasted credential. A wrong `Host` was refused (403);
+      requests carrying a relay header were refused, and so was a reverse proxy that adds relay
+      headers. The same proxy adding no headers was not detected, as the warning says: a plain
+      forward cannot be told apart. A peer outside the admitted ranges was refused.
 - [x] The landing items above hold again on the promotion head: `dashboard-security-2016.test.ts`
       passes with no case skipped (43 cases, Linux); no browser-reachable route or dashboard
       method was added since landing (the one addition, the `dashboard.signin.changed`
@@ -1652,9 +1659,9 @@ The two live qualifications were run on test machines on 2026-12-21, with the De
       clamp and revocation cases and for the sign-in routes' guard, pre-session cookie, listener
       binding and asking limiter: each removed check made a named test fail.
 
-Also run on the same test machines, though not a gate: a hub on loopback read one member over ssh,
-and its Fleet screen showed the member current, then unreachable, then current again once it
-recovered.
+Also run on the same test machines, though not a gate: a hub read one member running on the same
+machine, reached over ssh to loopback, and its Fleet screen showed the member current, then
+unreachable, then current again once it recovered. A member on another machine was not run.
 
 ## Audit
 
