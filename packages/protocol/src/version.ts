@@ -1102,8 +1102,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * agent's, the daemon's reading of the proposal under `proposed` (`CoordinatorProposedViewSchema`):
  * new or revision, the title, every data source bound with the permission its read needs, and how
  * many notes, components and addressed comments it has. The approval card draws that, never the
- * spec's rows. `get_ui_feedback` joins the operator tools over `ui.feedback.list`. An addition: a
- * client that does not know the key draws the arguments as before.
+ * spec's rows. `get_ui_feedback` joins the operator tools over `ui.feedback.list`. A revision the
+ * coordinator's gateway saves for an approved action, or one that action's approval covers, names
+ * that action in `author.via.actionId` (the field `UiViewAuthorSchema` already reads) beside the
+ * thread. An addition: a client that does not know the key draws the arguments as before.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 164 };
 

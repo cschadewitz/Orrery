@@ -1986,7 +1986,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     // through the guarded table, so every operation, scope, resource and ownership check applies and
     // a run it starts is the approver's. `via` rides on the bound actor and on every audit record.
     coordinatorExecute = async (approver, name, params, via, due, draftInstance) => {
-      const meta: RequestMeta = { transport: "coordinator", via };
+      // The thread and action ride as verified request metadata too (#1974): a view saved by the call
+      // records them as the route it arrived by (`author.via`), beside the approver as its owner.
+      const meta: RequestMeta = {
+        transport: "coordinator",
+        via,
+        coordinator: { threadId: via.coordinator, actionId: via.action },
+      };
       if (auth.mode !== "token" || !approver.credentialId)
         throw new OrreryError("NOT_SUPPORTED", "the coordinator's actions need token authentication");
       const latest = auth.credentials.current(approver.credentialId);
