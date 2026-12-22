@@ -199,7 +199,8 @@ describe("the Messages tab", () => {
       expect(within(screen.getByRole("listbox", { name: "Peer messages" })).getAllByRole("option")).toHaveLength(3),
     );
     expect(said).toContain("1\u00a0new peer message.");
-    expect(screen.getByText("First 3 messages; the rest are not shown here yet")).toBeTruthy();
+    expect(screen.getByText("First 3 messages")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show more" })).toBeTruthy();
   });
 
   it("says a read that never completed failed, and recovers on the next change", async () => {

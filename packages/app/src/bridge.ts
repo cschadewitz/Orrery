@@ -634,6 +634,13 @@ export interface OrreryBridge {
       params: import("@orrery/protocol").CoordinatorWatchesCancelParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorWatchesCancelResult>>;
     /**
+     * `coordinator.mandates.revoke` (#2348, protocol 2.88): the owner ends one of their thread's
+     * mandates. Offered only while `hello.methods` lists it; absent from an app that predates it.
+     */
+    mandatesRevoke?: (
+      params: import("@orrery/protocol").CoordinatorMandatesRevokeParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorMandatesRevokeResult>>;
+    /**
      * The caller's actions with their exact arguments (#1886, protocol 2.85), and the connection
      * they were read on. A read names the binding of the view that asks (`expected`), and is
      * refused unless that is the connection of the moment. Arguments are the agent's data: the
@@ -758,6 +765,18 @@ export interface OrreryBridge {
       resolve: (
         params: UiAct<import("@orrery/protocol").UiFeedbackResolveParams>,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>;
+    };
+    /**
+     * Ask the coordinator to revise (#1974): the person's own message to the coordinator thread a
+     * view belongs to, exactly `coordinator.send`. It carries the binding of the view it names,
+     * and the main process refuses it (`CONNECTION_STALE`) unless that is still the current
+     * connection's. Offered only while `hello.methods` lists `coordinator.send`; absent from an
+     * app that predates it.
+     */
+    coordinator?: {
+      send: (
+        params: UiAct<import("@orrery/protocol").CoordinatorSendParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorSendResult>>;
     };
   };
   /**

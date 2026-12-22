@@ -3,13 +3,15 @@
  * main prompt, gives messages that arrived during the turn one inbox turn (with the step's turn
  * context, and with fork points, so the step still forks "at end"), and records
  * `agent.peer.delivered` for what was confirmed. The step's `peers` is set the way the
- * orchestrator's seam will set it; here a wrapping executor does it.
+ * orchestrator's seam will set it; here a wrapping executor does it. A participant revoked during
+ * its turn (its owner lost `peers.use`, #1856) gets no inbox turn, and its step still completes.
  */
 import { describe, expect, it } from "vitest";
 import { AgentRegistry, LocalHost, type AgentSession, type PromptOptions } from "@orrery/agents";
 import {
   AgentSpecSchema,
   derivedPeerIdempotencyKey,
+  OrreryError,
   parseWorkflow,
   peerRunScopeId,
   resolvePeerLimits,
@@ -17,10 +19,16 @@ import {
   WorkflowRegistry,
   type PeerCaller,
 } from "@orrery/core";
-import { memoryStores } from "@orrery/store";
+import { InMemoryMailboxJournal, memoryStores } from "@orrery/store";
 import { FakePeerService } from "@orrery/testing";
-import { builtinExecutors, LocalWorkspaceProvider, Orchestrator, type SessionFactory } from "../src/index.js";
-import type { StepPeerDelivery } from "../src/peers/checkpoint.js";
+import {
+  builtinExecutors,
+  JournalPeerService,
+  LocalWorkspaceProvider,
+  Orchestrator,
+  type SessionFactory,
+} from "../src/index.js";
+import { claimCheckpoint, type StepPeerDelivery } from "../src/peers/checkpoint.js";
 
 const workflow = `
 id: peers
@@ -33,10 +41,10 @@ nodes:
 edges: [{ from: s, to: work }, { from: work, to: e }]
 `;
 
-async function setup() {
-  const service = new FakePeerService();
+async function setup(service: FakePeerService | JournalPeerService = new FakePeerService()) {
   const scope = { kind: "run" as const, scopeId: peerRunScopeId("run_ROOT"), rootRunId: "run_ROOT" };
-  const join = async (name: string): Promise<PeerCaller> => {
+  // The sender reads with tools (a checkpoint-only participant cannot send); the recipient does not.
+  const join = async (name: string, deliveryMode: "checkpoint" | "tools" = "checkpoint"): Promise<PeerCaller> => {
     const p = await service.register({
       scope,
       binding: { kind: "step", runId: "run_ROOT", delegationId: `step_${name}`, nodeId: name },
@@ -45,14 +53,14 @@ async function setup() {
       ownerPrincipalId: "owner",
       attempt: { stepRunId: `step_${name}` },
       can: ["discover", "send", "receive"],
-      deliveryMode: "checkpoint",
+      deliveryMode,
       steer: false,
       inboxTurns: 1,
     });
     return { scopeId: scope.scopeId, participantId: p.participantId, generation: p.generation };
   };
   const rx = await join("rx");
-  const tx = await join("tx");
+  const tx = await join("tx", "tools");
   let n = 0;
   const send = (body: string) =>
     service.send(tx, {
@@ -65,7 +73,40 @@ async function setup() {
     (await service.messages(scope.scopeId, { participantId: rx.participantId })).items.map(
       (m) => m.deliveries[rx.participantId]!.state,
     );
-  return { send, delivery, states };
+  return { send, delivery, states, rx };
+}
+
+/** A journal-backed service whose owner's live grant the test can take away, as revoking it does. */
+function revocable() {
+  const grant = { held: true };
+  const service = new JournalPeerService({
+    journal: new InMemoryMailboxJournal(),
+    authorize: async () => {
+      if (!grant.held) throw new OrreryError("PEER_FORBIDDEN", "the run's owner may not use peer collaboration now");
+    },
+  });
+  return { service, grant };
+}
+
+function orchestrate(factory: SessionFactory, delivery: StepPeerDelivery) {
+  const builtin = builtinExecutors();
+  const agentExecutor = builtin.get("agent")!;
+  const stores = memoryStores();
+  const orchestrator = new Orchestrator({
+    stores,
+    agents: new AgentRegistry()
+      .addHost(new LocalHost({ id: "local", type: "local" }))
+      .addAgent(AgentSpecSchema.parse({ id: "fake", command: "x", hostId: "local" })),
+    workflows: new WorkflowRegistry().register(parseWorkflow(workflow)),
+    templates: new TemplateRegistry(),
+    workspaceProvider: new LocalWorkspaceProvider("/tmp"),
+    sessionFactory: factory,
+    executors: builtin.register({
+      type: "agent",
+      execute: (ctx) => agentExecutor.execute({ ...ctx, peers: delivery }),
+    }),
+  });
+  return { orchestrator, stores };
 }
 
 /** A forkable session that records each prompt, and runs `during` inside the first turn. */
@@ -142,5 +183,37 @@ describe("checkpoint delivery in an agent step", () => {
     const completed = events.filter((e) => e.type === "agent.turn.completed").map((e) => e.payload);
     expect(started.map((p) => (p as { forkPoint?: unknown }).forkPoint)).toEqual(["fp-0", "fp-1"]);
     expect(completed.map((p) => (p as { forkPoint?: unknown }).forkPoint)).toEqual(["fp-1", "fp-2"]);
+  });
+
+  it("gives a participant revoked during its turn no inbox turn, and completes the step (#1856)", async () => {
+    const { service, grant } = revocable();
+    const { send, delivery, states } = await setup(service);
+    // A message arrives during the turn, and then the owner loses peers.use.
+    const sessions = fakeSessions(async () => {
+      await send("arrived before the grant went");
+      grant.held = false;
+    });
+    const { orchestrator } = orchestrate(sessions.factory, delivery);
+    const state = await orchestrator.startAndRun({ workflowId: "peers" });
+    expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
+    // Only the step's own prompt: the message waiting at the turn's end is never handed over.
+    expect(sessions.prompts).toHaveLength(1);
+    expect(sessions.prompts[0]!.input).not.toContain("arrived before the grant went");
+    expect(await states()).toEqual(["undeliverable"]);
+    const rx = (await service.participants(peerRunScopeId("run_ROOT"))).find((p) => p.participant.label === "rx")!;
+    expect(rx.participant).toMatchObject({ state: "closed", closeReason: "revoked" });
+  });
+
+  it("still refuses a checkpoint claim for a participant closed for any other reason", async () => {
+    const service = new FakePeerService();
+    const { delivery, rx } = await setup(service);
+    await service.close({ scopeId: rx.scopeId, participantId: rx.participantId, reason: "step-failed" });
+    await expect(claimCheckpoint(delivery)).rejects.toMatchObject({ code: "PEER_CLOSED" });
+    // Revoked: nothing to carry, and no refusal.
+    const revoked = revocable();
+    const live = await setup(revoked.service);
+    revoked.grant.held = false;
+    await expect(claimCheckpoint(live.delivery)).resolves.toBeUndefined();
+    await expect(claimCheckpoint(live.delivery)).resolves.toBeUndefined();
   });
 });

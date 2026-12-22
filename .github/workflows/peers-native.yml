@@ -1,20 +1,24 @@
-# Native qualification of peer collaboration (#1856, #1854): evidence level `native`. A real
-# `orrery serve` with ORRERY_EXPERIMENTAL=peer-collaboration runs a workflow whose five collaborating
-# steps are real Claude Code processes on the Claude Agent SDK route, each making its own peer tool
-# calls (send, inbox wait, read and acknowledge) through the daemon, with checkpoint delivery, an
-# operator's steer into a running turn, an operator's cancel, a full mailbox, an expiry and a daemon
-# restart over the journal (packages/cli/test/peers-native-1856.test.ts). A scripted local stand-in
+# Native qualification of peer collaboration (#1856, #1854, #1855): evidence level `native`. A real
+# `orrery serve` with ORRERY_EXPERIMENTAL=peer-collaboration runs a workflow whose collaborating steps
+# are real agent processes, each making its own peer tool calls (send, inbox wait, read and
+# acknowledge) through the daemon: Claude Code on the Claude Agent SDK route, locally and on a
+# loopback SSH host; Claude Code through a pinned ACP adapter without MCP over ACP, which gets the
+# stdio shim once the owner opts in; and Claude Code on a second `orrery serve` that a step is
+# delegated to over SSH, through a link the test cuts and restores. The test kills an agent after
+# its send was admitted, restarts the daemon over the journal, and revokes the run owner's
+# `peers.use` mid-delivery (packages/cli/test/peers-native-1856.test.ts). A scripted local stand-in
 # answers for the model, so the run needs no account, key or secret and costs nothing; it shows
-# what Orrery and Claude Code do, not how a real model uses the tools.
+# what Orrery and the agent programs do, not how a real model uses the tools.
 #
-# The job writes the evidence file and renders it with tools/peer-evidence-report.js. The report is
-# `incomplete` while a required case is skipped (the shim, revocation, a killed sender, the
-# delegation tunnel): that is the honest status, and the job passes on it with a notice. It fails
-# when a test or an invariant fails, when the report refuses the evidence, or when the evidence or
-# its report cannot be written to the job summary or kept as the peer-evidence-native artifact.
+# The job writes the evidence file and renders it with tools/peer-evidence-report.js. It passes only
+# on the verdict `passed`: every required case ran and every invariant held. It fails when a test or
+# an invariant fails, when a case is skipped (`incomplete`), when the report refuses the evidence, or
+# when the evidence or its report cannot be written to the job summary or kept as the
+# peer-evidence-native artifact.
 #
 # CLAUDE_CODE_VERSION is the pinned pair of claude-sdk-acceptance.yml (CLAUDE_SDK_VERIFIED_PAIRS);
-# move them together.
+# move them together. CLAUDE_ACP_NO_MCP_VERSION is the last @agentclientprotocol/claude-agent-acp
+# release that offers no MCP over ACP (0.108.0 added it), the kind of agent the shim is for.
 name: Peers native
 
 on:
@@ -37,6 +41,11 @@ on:
       - packages/testing/src/two-daemons.ts
       - packages/cli/test/peers-native-1856.test.ts
       - packages/cli/test/peers-native-stand-in.ts
+      - packages/cli/test/peers-native-fixtures.ts
+      - packages/agents/src/acp-session.ts
+      - packages/agents/src/mcp-relay.ts
+      - packages/daemon/src/delegation/**
+      - packages/cli/src/commands/mcp*.ts
       - tools/peer-evidence-report.js
       - tools/test/peer-evidence-report.test.js
       - pnpm-lock.yaml
@@ -52,6 +61,7 @@ concurrency:
 
 env:
   CLAUDE_CODE_VERSION: 2.1.346
+  CLAUDE_ACP_NO_MCP_VERSION: 0.107.3
   ORRERY_EXPERIMENTAL: peer-collaboration
 
 jobs:
@@ -86,6 +96,29 @@ jobs:
           "$bin" --version | grep -F "$CLAUDE_CODE_VERSION"
           echo "ORRERY_CLAUDE_SDK_CLAUDE=$bin" >> "$GITHUB_ENV"
 
+      # One participant's agent: ACP, with no MCP over ACP. Its own Claude Code comes with it.
+      - name: Install the pinned ACP adapter without MCP over ACP outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/claude-acp"
+          mkdir -p "$d"
+          cd "$d"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts "@agentclientprotocol/claude-agent-acp@${CLAUDE_ACP_NO_MCP_VERSION}"
+          entry="$d/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
+          test -f "$entry"
+          # The package must still offer no MCP over ACP: that is the route the shim case needs.
+          if grep -rq "acp: true" "$d/node_modules/@agentclientprotocol/claude-agent-acp/dist"; then
+            echo "::error::claude-agent-acp ${CLAUDE_ACP_NO_MCP_VERSION} offers MCP over ACP"; exit 1
+          fi
+          chmod +x "$d"/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude
+          echo "ORRERY_PEERS_ACP_AGENT=$entry" >> "$GITHUB_ENV"
+
+      # The SSH host and the delegation tunnel are loopback sshds the test starts.
+      - name: Install sshd
+        run: command -v /usr/sbin/sshd >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq openssh-server; }
+
       # The test starts the compiled CLI as the daemon.
       - run: pnpm run build
 
@@ -93,22 +126,22 @@ jobs:
         shell: bash
         env:
           ORRERY_PEER_EVIDENCE: ${{ runner.temp }}/peer-evidence/native.json
+          ORRERY_REQUIRE_SSHD: "1"
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/peer-evidence"
           pnpm exec vitest run packages/cli/test/peers-native-1856.test.ts \
             --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/native.json"
-          # The suite is skipped without a Claude Code; here every test has to have run.
+          # The suite is skipped without its agents or sshd; here every test has to have run.
           node -e '
             const r = require(process.argv[1]);
             if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
               throw new Error(`expected every native test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/native.json"
 
-      # Only the report's verdict may be non-zero, and only 3 (incomplete) is accepted. Reading the
-      # evidence, writing the report, appending it to the job summary and uploading both files are
-      # hard requirements, so a green run always carries the retained evidence; an incomplete
-      # verdict is called out with a notice annotation.
+      # Only the verdict `passed` (exit 0) is accepted. Reading the evidence, writing the report,
+      # appending it to the job summary and uploading both files are hard requirements, so a green
+      # run always carries the retained evidence.
       - name: Render the evidence report
         shell: bash
         run: |
@@ -118,23 +151,15 @@ jobs:
           test -s "$evidence" || { echo "::error::no evidence file at $evidence"; exit 1; }
           status=0
           node tools/peer-evidence-report.js "$evidence" --out "$out" || status=$?
+          if [ -s "$out" ]; then cat "$out" >> "$GITHUB_STEP_SUMMARY"; fi
           case "$status" in
-            0) verdict=passed ;;
-            3) verdict=incomplete ;;
-            *)
-              # 1 (a failed run, or evidence the report refused) or 2 (usage): keep what was
-              # written for the reader, then fail.
-              if [ -s "$out" ]; then cat "$out" >> "$GITHUB_STEP_SUMMARY"; fi
-              echo "::error::the evidence report exited $status"
-              exit 1
-              ;;
+            0) ;;
+            3) echo "::error::the native evidence is incomplete: a required case was skipped (see the job summary)"; exit 1 ;;
+            # 1 (a failed run, or evidence the report refused) or 2 (usage).
+            *) echo "::error::the evidence report exited $status"; exit 1 ;;
           esac
           test -s "$out" || { echo "::error::the evidence report wrote no $out"; exit 1; }
-          cat "$out" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$verdict" = incomplete ]; then
-            echo "::notice title=Native peer evidence incomplete::a required case is skipped (see the job summary); the evidence is kept as peer-evidence-native"
-          fi
-          echo "native peer evidence: $verdict"
+          echo "native peer evidence: passed"
 
       # Kept on failure too, for the reader; a run that kept nothing fails here.
       - name: Keep the evidence

@@ -63,14 +63,21 @@ export function MessagesPanel({ runId, participantId, onFilter }: MessagesPanelP
   const connection = useConnection();
   const live = connection.state === "live";
   const participants = usePeerParticipants(runId, true);
-  const messages = usePeerMessages(runId, participantId, true);
+  // How many pages this list asks for: one for each run and filter, until "Show more" asks for the next.
+  // Every change of run or filter starts again at one page, coming back to a list included: the
+  // count is reset in the render that sees the change, so A expanded, then B, then A shows one page.
+  const listKey = `${runId}\u0000${participantId ?? ""}`;
+  const [asked, setAsked] = useState<{ key: string; pages: number }>({ key: listKey, pages: 1 });
+  if (asked.key !== listKey) setAsked({ key: listKey, pages: 1 });
+  const pages = asked.key === listKey ? asked.pages : 1;
+  const messages = usePeerMessages(runId, participantId, true, pages);
   const [openId, setOpenId] = useState<string | undefined>(undefined);
   const name = useMemo(() => labeller(participants.participants), [participants.participants]);
 
   // A different run or filter is a different list: nothing from the last one stays open.
   useEffect(() => setOpenId(undefined), [runId, participantId]);
 
-  useNewMessageAnnouncement(messages.loading, messages.messages);
+  useNewMessageAnnouncement(messages.loading, messages.messages, messages.pages);
 
   if (participants.error ?? messages.error) {
     const { title, body } = readFailure((participants.error ?? messages.error)!);
@@ -100,6 +107,8 @@ export function MessagesPanel({ runId, participantId, onFilter }: MessagesPanelP
         <MessageList
           messages={messages.messages}
           more={messages.more}
+          readingMore={messages.pages < pages}
+          onMore={() => setAsked({ key: listKey, pages: messages.pages + 1 })}
           filtered={participantId !== undefined}
           name={name}
           live={live}
@@ -164,13 +173,19 @@ function Participants({
 function MessageList({
   messages,
   more,
+  readingMore,
+  onMore,
   filtered,
   name,
   live,
   onOpen,
 }: {
   messages: readonly PeerMessageSummaryView[];
+  /** The daemon has more than the pages read. */
   more: boolean;
+  /** The next page was asked for and is being read. */
+  readingMore: boolean;
+  onMore: () => void;
   filtered: boolean;
   name: (id: string) => string;
   live: boolean;
@@ -225,11 +240,20 @@ function MessageList({
     <div className="orrery-peers__messages">
       <div className="orrery-peers__bar">
         <Text style="caption" className="orrery-peers__count">
-          {more
-            ? `First ${counted(messages.length, "message")}; the rest are not shown here yet`
-            : counted(messages.length, "message")}
+          {more ? `First ${counted(messages.length, "message")}` : counted(messages.length, "message")}
         </Text>
         <span className="orrery-spacer" />
+        {more && (
+          <Button
+            size="sm"
+            tone="ghost"
+            disabled={readingMore}
+            disabledReason="Reading the next messages"
+            onClick={onMore}
+          >
+            {readingMore ? "Reading more…" : "Show more"}
+          </Button>
+        )}
         <Button
           size="sm"
           disabled={selectedIndex === undefined}
@@ -396,10 +420,14 @@ function MessageDetail({
 
 /* ---------- the live region ---------- */
 
-/** Say how many messages arrived since the last read, never on the first one. */
-function useNewMessageAnnouncement(loading: boolean, messages: readonly PeerMessageSummaryView[]): void {
+/**
+ * Say how many messages arrived since the last read, never on the first one. An answer that
+ * spans more pages than the last is the person's own "Show more": it says how many more are
+ * shown, not that they are new.
+ */
+function useNewMessageAnnouncement(loading: boolean, messages: readonly PeerMessageSummaryView[], pages: number): void {
   const say = useAnnounce();
-  const seen = useRef<Set<string> | undefined>(undefined);
+  const seen = useRef<{ ids: Set<string>; pages: number } | undefined>(undefined);
   useEffect(() => {
     // A new run or filter starts loading again, and its first answer is not news either.
     if (loading) {
@@ -408,11 +436,13 @@ function useNewMessageAnnouncement(loading: boolean, messages: readonly PeerMess
     }
     const ids = new Set(messages.map((message) => message.messageId));
     const before = seen.current;
-    seen.current = ids;
+    seen.current = { ids, pages };
     if (before === undefined) return;
-    const fresh = [...ids].filter((id) => !before.has(id)).length;
-    if (fresh > 0) say(`${counted(fresh, "new peer message", "new peer messages")}.`);
-  }, [loading, messages, say]);
+    const fresh = [...ids].filter((id) => !before.ids.has(id)).length;
+    if (fresh === 0) return;
+    if (pages > before.pages) say(`${counted(fresh, "more message")} shown.`);
+    else say(`${counted(fresh, "new peer message", "new peer messages")}.`);
+  }, [loading, messages, pages, say]);
 }
 
 /* ---------- an operator's cancel (2.101) ---------- */

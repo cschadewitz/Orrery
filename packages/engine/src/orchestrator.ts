@@ -3160,6 +3160,8 @@ export class Orchestrator {
         });
         return {
           ...opened,
+          // The participant's presence counts this step's turns on it while they run (#2254).
+          ...(peer ? { session: peer.tracked(opened.session) } : {}),
           release: async () => {
             // A live control begun under this step, and the put-back of what it changed, finish before
             // the session can reach another step (Cal on PR 1639).
@@ -5315,6 +5317,17 @@ export class Orchestrator {
   peerWriteFence(runId: string): void {
     const rc = this.live.get(runId);
     if (rc?.leaseLost) throw new OrreryError("RUN_LEASED", `ownership of run ${runId} was lost`, { runId });
+  }
+
+  /**
+   * Who holds run `runId`'s lease now, for a participant's presence (#2254), read from the lease
+   * store: `here` (this orchestrator), `elsewhere` (another process whose lease has not lapsed),
+   * or `none` (no lease, or a lapsed one: no live process drives the run).
+   */
+  async peerRunHolder(runId: string): Promise<"here" | "elsewhere" | "none"> {
+    const lease = await this.stores.leases.get(runLeaseResource(runId));
+    if (!lease || lapsed(lease, this.clock.now())) return "none";
+    return lease.holder === this.leaseHolder ? "here" : "elsewhere";
   }
 
   /** A run's status for peer recovery (#375): finished, cancelled, missing, or to be driven again. */

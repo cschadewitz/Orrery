@@ -523,7 +523,8 @@ export const PeersAckResultSchema = z.object({
 /**
  * `peers.changed`: a scoped invalidation, like `plan.changed`. Something about the run's peers
  * changed; a holder re-reads. Sent only to a subscriber that can read the run. Names no participant
- * or message.
+ * or message. Since 2.166 (#2254) it is also sent when only an open participant's presence may have
+ * changed, coalesced per scope, with `reason: "presence"`.
  */
 export const PeersChangedParamsSchema = z.object({
   subscriptionId: z.string(),
@@ -538,6 +539,16 @@ export const PeersChangedParamsSchema = z.object({
    * the subscribed run's `runId` (#377 review).
    */
   mailboxSeq: z.number().int().nonnegative(),
+  /**
+   * 2.166 (#2254): `presence` when nothing was written to the mailbox and only an open
+   * participant's presence may read differently (a turn or a blocking `inbox_wait` began or ended,
+   * or a step took or let go of its session). Messages and deliveries are as the last frame left
+   * them, so a client may re-read participants alone; `mailboxSeq` is then the scope's last
+   * sequence and may repeat an earlier frame's. Absent: the mailbox changed, re-read everything.
+   * The daemon sends at most one per scope per half second, and always one after a burst. Any
+   * other value is one a later minor added: re-read everything, as for none.
+   */
+  reason: z.string().max(64).optional(),
 });
 
 export type PeersParticipantsListParams = z.infer<typeof PeersParticipantsListParamsSchema>;

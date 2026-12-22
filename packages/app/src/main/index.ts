@@ -841,6 +841,11 @@ handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordi
 handle("orrery:coordinator.watches.cancel", (params: Parameters<DaemonClient["coordinatorWatchesCancel"]>[0]) =>
   client().coordinatorWatchesCancel(params),
 );
+// A person's end of one of their thread's mandates (#2348, 2.88), from the thread view: the daemon
+// checks the mandate is the caller's and journals the end as theirs.
+handle("orrery:coordinator.mandates.revoke", (params: Parameters<DaemonClient["coordinatorMandatesRevoke"]>[0]) =>
+  client().coordinatorMandatesRevoke(params),
+);
 // Linked daemons (#1901): the focused daemon's own check of each link, for this caller. A read; it
 // takes nothing from the renderer, and the renderer fences the answer by epoch like a thread.
 handle("orrery:coordinator.daemons.list", () => client().coordinatorDaemonsList());
@@ -935,6 +940,11 @@ handle("orrery:ui.feedback.list", (params: Parameters<typeof uiBound.feedbackLis
 handle("orrery:ui.feedback.add", (params: Parameters<typeof uiBound.feedbackAdd>[0]) => uiBound.feedbackAdd(params));
 handle("orrery:ui.feedback.resolve", (params: Parameters<typeof uiBound.feedbackResolve>[0]) =>
   uiBound.feedbackResolve(params),
+);
+/* Ask the coordinator to revise (#1974): the person's message to the thread a view belongs to,
+   refused before any client is touched unless the binding of the view it names is current. */
+handle("orrery:ui.coordinator.send", (params: Parameters<typeof uiBound.coordinatorSend>[0]) =>
+  uiBound.coordinatorSend(params),
 );
 handle("orrery:hooks.list", (params: Parameters<typeof hooksBound.list>[0]) => hooksBound.list(params));
 handle("orrery:hooks.trust", (params: Parameters<typeof hooksBound.trust>[0]) => hooksBound.trust(params));

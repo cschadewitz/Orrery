@@ -36,7 +36,7 @@ RUN --network=none --mount=type=bind,from=bundle,target=/bundle \
       --source-date-epoch "$SOURCE_DATE_EPOCH" --created "$ORRERY_CREATED" \
       --trust "$ORRERY_BUNDLE_TRUST" --out /out
 
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS server
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS server
 ARG SOURCE_DATE_EPOCH=""
 # Debian packages come from snapshot.debian.org at the snapshot this base image names in its own
 # debian.sources (`# http://snapshot.debian.org/archive/debian/<time>`), so the packages always
@@ -45,10 +45,6 @@ ARG SOURCE_DATE_EPOCH=""
 # or the sources cannot be pointed at it, and unless the install added or changed exactly the
 # packages and versions in debian-packages.lock (signed indexes over plain HTTP, with the
 # snapshot's expired Valid-Until accepted, could otherwise be replayed from an older snapshot).
-# Security overlay (#2270): the base's shadow 1:4.17.4-2 has CVE-2026-150246 and no base digest carries
-# Debian's fix yet, so passwd and login.defs come at exactly 1:4.17.5-0+deb13u1 from one pinned
-# debian-security snapshot, and the same lock check covers them. The step stops the build once the
-# base itself has that version: then delete it with that digest bump.
 # git and openssh-client for agents' repositories; tini as PID 1; root-owned, non-set-user-ID
 # bwrap (bubblewrap) and unshare (util-linux) in /usr/bin for agents' own sandboxes (#1862);
 # python3 for orrery-agents, which installs agents with the managed host's own program (#1861).
@@ -72,19 +68,6 @@ RUN --mount=type=bind,source=docker/server/debian-packages.lock,target=/tmp/debi
     apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=5 update; \
     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
       bubblewrap ca-certificates git openssh-client python3 tini util-linux; \
-    overlay_snapshot=20261215T210359Z; overlay_version=1:4.17.5-0+deb13u1; \
-    base_version=$(dpkg-query -W -f '${Version}' passwd); \
-    if dpkg --compare-versions "$base_version" ge "$overlay_version"; then \
-      echo "the base image already has passwd $base_version (>= $overlay_version): remove the shadow security overlay from docker/server/Dockerfile (#2270)" >&2; \
-      exit 1; \
-    fi; \
-    printf '%s\n' 'Types: deb' "URIs: http://snapshot.debian.org/archive/debian-security/$overlay_snapshot" \
-      'Suites: trixie-security' 'Components: main' 'Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp' \
-      > /etc/apt/sources.list.d/security-overlay.sources; \
-    apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=5 update; \
-    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
-      "passwd=$overlay_version" "login.defs=$overlay_version"; \
-    rm /etc/apt/sources.list.d/security-overlay.sources; \
     installed | LC_ALL=C comm -13 /tmp/packages.before - > /tmp/packages.added; \
     grep -v -e '^#' -e '^$' /tmp/debian-packages.lock | LC_ALL=C sort > /tmp/packages.locked; \
     if ! diff -u /tmp/packages.locked /tmp/packages.added; then \
@@ -92,7 +75,7 @@ RUN --mount=type=bind,source=docker/server/debian-packages.lock,target=/tmp/debi
       cat /tmp/packages.added >&2; \
       exit 1; \
     fi; \
-    echo "installed $(wc -l < /tmp/packages.added) locked packages from snapshot $snapshots and security overlay $overlay_snapshot"; \
+    echo "installed $(wc -l < /tmp/packages.added) locked packages from snapshot $snapshots"; \
     mv /tmp/debian.sources "$sources"; \
     rm -f /tmp/packages.before /tmp/packages.added /tmp/packages.locked; \
     apt-get clean; \

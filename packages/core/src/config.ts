@@ -90,8 +90,10 @@ export type WorkspaceProviderConfig = z.infer<typeof WorkspaceProviderConfigSche
  * relative path is resolved against the config file's directory.
  *
  * - `relay`: HTTPS to the push-only relay Worker (`tools/deploy/push-relay`), which holds the
- *   APNs key. The daemon holds only its relay credential.
- * - `apns`: the daemon signs and calls APNs itself, for a host that holds its own key.
+ *   APNs key and the FCM service account (#1848) and sends each device's address to its own
+ *   service. The daemon holds only its relay credential.
+ * - `apns`: the daemon signs and calls APNs itself, for a host that holds its own key. It cannot
+ *   send to an Android (FCM) address.
  */
 export const MobilePushConfigSchema = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("none") }).strict(),

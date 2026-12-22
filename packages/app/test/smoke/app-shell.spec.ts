@@ -274,7 +274,8 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // #1883's coordinator panel (experimental): the focused daemon's threads, a person's message and
     // a stop for the running turn. Offered only while the daemon lists the methods. #1895 (2.91)
     // adds `coordinator.watchesCancel` inside it: the person's cancel of one of their thread's
-    // watches, taking only the thread and watch ids; no new top-level key.
+    // watches, taking only the thread and watch ids; no new top-level key. #2348 (2.88) adds
+    // `coordinator.mandatesRevoke`, the same for one of the thread's mandates.
     "coordinator",
     "daemonConnection",
     // #1368's "Restart daemon now": read, subscribe, dismiss, and a restart that carries only an
@@ -1347,6 +1348,14 @@ test("the coordinator panel opens a thread, sends a message and follows a tool r
   const attention = page.getByRole("region", { name: "Coordinator actions" });
   await expect(attention.getByRole("alert")).toContainText("Cancel a run");
 
+  // #2348: the mandate the thread holds, in the coordinator's words, asking before it is ended. The
+  // audits below cover the question; Keep withdraws it, and the daemon ends the mandate after them.
+  const mandates = panel.getByRole("region", { name: "Mandates" });
+  await expect(mandates).toContainText(`The coordinator's words: ${seeded.mandate}`);
+  await expect(mandates).toContainText("5 of 5 actions left");
+  await mandates.getByRole("button", { name: "End", exact: true }).click();
+  await expect(mandates.getByRole("button", { name: "Keep" })).toBeFocused();
+
   const shots = process.env.ORRERY_SMOKE_COORDINATOR_SHOTS;
   for (const theme of ["light", "dark"] as const) {
     await setTheme(theme);
@@ -1362,6 +1371,15 @@ test("the coordinator panel opens a thread, sends a message and follows a tool r
       .analyze();
     expect(audit.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
   }
+
+  await mandates.getByRole("button", { name: /End mandate/ }).click();
+  await expect(panel.getByText(/^Mandate ended\./)).toBeVisible();
+  await expect(mandates).toHaveCount(0);
+  await expect(conversation).toBeFocused();
+  const left = (await daemon.rpc("coordinator.mandates.list", { threadId: seeded.seededId })) as {
+    mandates: { id: string; state: string }[];
+  };
+  expect(left.mandates.map(({ id, state }) => ({ id, state }))).toEqual([{ id: "mnd_smoke", state: "revoked" }]);
 
   const tool = conversation.locator(".orrery-coord__tool", { hasText: "get_run" });
   await tool.getByRole("button", { name: /^run / }).click();

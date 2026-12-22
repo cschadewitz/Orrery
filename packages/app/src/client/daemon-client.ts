@@ -151,6 +151,7 @@ import {
   COORDINATOR_ACTIONS_LIST_METHOD,
   COORDINATOR_DAEMONS_LIST_METHOD,
   COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_MANDATES_REVOKE_METHOD,
   COORDINATOR_WATCHES_CANCEL_METHOD,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_THREADS_CLOSE_METHOD,
@@ -161,6 +162,7 @@ import {
   CoordinatorActionsListResultSchema,
   CoordinatorDaemonsListResultSchema,
   CoordinatorCancelTurnResultSchema,
+  CoordinatorMandatesRevokeResultSchema,
   CoordinatorWatchesCancelResultSchema,
   CoordinatorSendResultSchema,
   CoordinatorThreadResultSchema,
@@ -168,6 +170,7 @@ import {
   type CoordinatorActionsDecideParams,
   type CoordinatorActionsListParams,
   type CoordinatorCancelTurnParams,
+  type CoordinatorMandatesRevokeParams,
   type CoordinatorWatchesCancelParams,
   type CoordinatorSendParams,
   type CoordinatorThreadsCloseParams,
@@ -641,6 +644,13 @@ export class DaemonClient {
    */
   coordinatorWatchesCancel(params: CoordinatorWatchesCancelParams) {
     return this.call(COORDINATOR_WATCHES_CANCEL_METHOD, params, CoordinatorWatchesCancelResultSchema);
+  }
+  /**
+   * The owner's end of one of their thread's mandates (#2348, protocol 2.88): only while
+   * `hello.methods` lists it. A person's call; the coordinator has no tool that makes it.
+   */
+  coordinatorMandatesRevoke(params: CoordinatorMandatesRevokeParams) {
+    return this.call(COORDINATOR_MANDATES_REVOKE_METHOD, params, CoordinatorMandatesRevokeResultSchema);
   }
   /**
    * The coordinator's action gate (#1886 over protocol 2.85, #1885): the caller's actions with
