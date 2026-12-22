@@ -131,6 +131,12 @@ export interface PeerStepSeamOptions {
    * Absent: such an agent gets no tools (checkpoint delivery only).
    */
   readonly shim?: (input: { readonly seat: PeerStepSeat }) => Promise<PeerShimLaunch | undefined>;
+  /**
+   * The participant's presence may read differently now (#2254): a turn the step sent began or
+   * ended, or the step took or let go of its session. `createPeerRuntime` passes the service's
+   * `presenceChanged`, which coalesces them per scope; absent, nobody is told.
+   */
+  readonly presenceChanged?: (scopeId: string) => void;
 }
 
 /** One shim launch, for one session about to open (#1855). */
@@ -356,6 +362,7 @@ export class PeerStepParticipant {
       }
       this.session = session;
       this.registry.set(this.participantId, this);
+      this.presenceChanged();
       return participant;
     } catch (error) {
       launch?.release();
@@ -378,13 +385,24 @@ export class PeerStepParticipant {
     const view: AgentSession = Object.create(session) as AgentSession;
     view.prompt = async (input, options) => {
       this.turns.set(session, (this.turns.get(session) ?? 0) + 1);
+      this.presenceChanged();
       try {
         return await session.prompt(input, options);
       } finally {
         this.turns.set(session, (this.turns.get(session) ?? 1) - 1);
+        this.presenceChanged();
       }
     };
     return view;
+  }
+
+  /** Tell whoever follows presence that this participant's may have changed (#2254). */
+  private presenceChanged(): void {
+    try {
+      this.options.presenceChanged?.(this.scopeId);
+    } catch {
+      // Presence is advisory: telling it never fails the step.
+    }
   }
 
   /** `busy` or `idle` while the step holds its session, undefined otherwise (`PeerStepSeam.heldPresence`). */
@@ -396,7 +414,10 @@ export class PeerStepParticipant {
 
   /** The step put its session back (to a pool, or closed it): no turn of it is this step's any more. */
   sessionReleased(session: AgentSession): void {
-    if (this.session === session) this.session = undefined;
+    if (this.session === session) {
+      this.session = undefined;
+      this.presenceChanged();
+    }
     // The shim's token ends with the session it was issued for, whatever the participant does next.
     if (this.bound?.session === session) this.releaseBound();
   }
@@ -495,6 +516,7 @@ export class PeerStepParticipant {
   }
 
   private letGo(): void {
+    if (this.session) this.presenceChanged();
     this.session = undefined;
     this.launch?.release();
     this.launch = undefined;

@@ -162,6 +162,135 @@ describe("the Messages tab past its first page (#2254)", () => {
   });
 });
 
+describe("one list across pages (#2254, Cal on PR 2359)", () => {
+  /**
+   * A daemon at 2.166 in miniature: the scope's messages in order, paged by the key of the last
+   * message handed out (`after:<id>`), never by a row count.
+   */
+  function keysetDaemon(initial: PeerMessageSummaryView[]) {
+    const rows = [...initial];
+    return {
+      rows,
+      list: ({ cursor, limit }: { cursor?: string; limit?: number }) => {
+        const from = cursor === undefined ? 0 : rows.findIndex((m) => m.messageId > cursor.slice("after:".length));
+        const start = from === -1 ? rows.length : from;
+        const page = rows.slice(start, start + (limit ?? 50));
+        const last = page.at(-1);
+        return {
+          ok: true as const,
+          result: {
+            messages: page,
+            ...(last && start + page.length < rows.length ? { nextCursor: `after:${last.messageId}` } : {}),
+          },
+        };
+      },
+    };
+  }
+
+  it("neither repeats nor skips a message written ahead of the cursor between two pages", async () => {
+    // Ids 0, 2, 4, …: room to write one between two of them, ahead of the next page's cursor.
+    const daemon = keysetDaemon(Array.from({ length: 205 }, (_, i) => many(i * 2, 1)[0]!));
+    let between: (() => void) | undefined;
+    mount({
+      "peers.messages.list": async (params) => {
+        const p = params as { cursor?: string; limit?: number };
+        // The update between pages: once the first page of a read is out, a message lands ahead of it.
+        if (p.cursor !== undefined && between) {
+          between();
+          between = undefined;
+        }
+        return daemon.list(p);
+      },
+    });
+    await screen.findByText("First 200 messages");
+    between = () => daemon.rows.splice(8, 0, many(15, 1)[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    // 205, none twice: the one written meanwhile ahead of the cursor is in the next read, not this one.
+    await screen.findByText("205 messages");
+    expect(screen.queryByText("206 messages")).toBeNull();
+
+    // The write's own change re-reads from the start: all 206, each once.
+    await act(async () => fake.notify(changed(3)));
+    await screen.findByText("206 messages");
+  });
+
+  it("shows a message once even from a daemon that pages by row count", async () => {
+    // A daemon before 2.166: offsets. A message written ahead of the offset between two pages of one
+    // read pushes the last row of the first page onto the second.
+    let rows = many(0, 205);
+    let firsts = 0;
+    mount({
+      "peers.messages.list": ({ cursor }) => {
+        const start = cursor === undefined ? 0 : Number(cursor);
+        const page = rows.slice(start, start + 200);
+        if (cursor === undefined && ++firsts === 2) rows = [many(900, 1)[0]!, ...rows];
+        return {
+          ok: true,
+          result: { messages: page, ...(start + 200 < rows.length ? { nextCursor: String(start + 200) } : {}) },
+        };
+      },
+    });
+    await screen.findByText("First 200 messages");
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    // The second page repeats the first page's last row; it is shown once (205, not 206).
+    await screen.findByText("205 messages");
+    expect(screen.queryByText("206 messages")).toBeNull();
+  });
+
+  it("finishes Show more while changes keep coming", async () => {
+    // Each read of the second page waits for the test; a change lands while every one is out.
+    const out: (() => void)[] = [];
+    mount({
+      "peers.messages.list": async ({ cursor }) => {
+        if (cursor === undefined) return { ok: true, result: { messages: many(0, 200), nextCursor: "p2" } };
+        await new Promise<void>((resolve) => out.push(resolve));
+        return { ok: true, result: { messages: many(200, 7) } };
+      },
+    });
+    await screen.findByText("First 200 messages");
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    for (let round = 0; round < 3; round++) {
+      await waitFor(() => expect(out.length).toBe(1));
+      await act(async () => fake.notify(changed(20 + round)));
+      await act(async () => out.shift()!());
+      // Before, a read that a change overtook was thrown away, so with a change during every read
+      // the next page never showed; now each read is shown, and the change reads again after it.
+      await screen.findByText("207 messages");
+    }
+    await waitFor(() => expect(out.length).toBe(1));
+    await act(async () => out.shift()!());
+    expect(screen.queryByRole("button", { name: "Reading more…" })).toBeNull();
+  });
+
+  it("starts every filter at one page: A expanded, then B, then A again", async () => {
+    mount({
+      "peers.messages.list": ({ cursor }) =>
+        cursor === undefined
+          ? { ok: true, result: { messages: many(0, 200), nextCursor: "p2" } }
+          : { ok: true, result: { messages: many(200, 3) } },
+    });
+    await screen.findByText("First 200 messages");
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await screen.findByText("203 messages");
+    // B: the reviewer's list.
+    fireEvent.click(screen.getByRole("button", { name: /^reviewer/ }));
+    await screen.findByText("First 200 messages");
+    // A again: one page, not the two it had.
+    const mark = fake.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: /^reviewer/ }));
+    await screen.findByText("First 200 messages");
+    await waitFor(() =>
+      expect(
+        fake.calls
+          .slice(mark)
+          .filter((c) => c.method === "peers.messages.list")
+          .map((c) => (c.params as { cursor?: string }).cursor),
+      ).toEqual([undefined]),
+    );
+    expect(screen.getByRole("button", { name: "Show more" })).toBeTruthy();
+  });
+});
+
 describe("an expired delivery (#377)", () => {
   const EXPIRED: PeerMessageView = {
     ...QUESTION_BODY,
@@ -193,7 +322,7 @@ describe("an expired delivery (#377)", () => {
     fireEvent.click(row!);
     fireEvent.click(screen.getByRole("button", { name: "Open message" }));
     await screen.findByText("reviewer: expired");
-    expect(screen.getByText("its time to live passed before it was received")).toBeTruthy();
+    expect(screen.getByText("expired before delivery was confirmed")).toBeTruthy();
     // Nothing is left to cancel: an expired delivery is settled.
     expect(screen.queryByRole("button", { name: "Cancel undelivered" })).toBeNull();
     await waitFor(() => expect(fake.calls.some((c) => c.method === "peers.messages.cancel")).toBe(false));

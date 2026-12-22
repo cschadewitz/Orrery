@@ -64,8 +64,11 @@ export function MessagesPanel({ runId, participantId, onFilter }: MessagesPanelP
   const live = connection.state === "live";
   const participants = usePeerParticipants(runId, true);
   // How many pages this list asks for: one for each run and filter, until "Show more" asks for the next.
+  // Every change of run or filter starts again at one page, coming back to a list included: the
+  // count is reset in the render that sees the change, so A expanded, then B, then A shows one page.
   const listKey = `${runId}\u0000${participantId ?? ""}`;
   const [asked, setAsked] = useState<{ key: string; pages: number }>({ key: listKey, pages: 1 });
+  if (asked.key !== listKey) setAsked({ key: listKey, pages: 1 });
   const pages = asked.key === listKey ? asked.pages : 1;
   const messages = usePeerMessages(runId, participantId, true, pages);
   const [openId, setOpenId] = useState<string | undefined>(undefined);

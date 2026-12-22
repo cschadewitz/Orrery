@@ -4,7 +4,8 @@
  * sits in a blocking `inbox_wait`, `peers.participants.list` says `listening`; while `worker`'s
  * turn runs, `busy`. Once the daemon is stopped under them and started again, nothing holds the
  * run's lease and both are `disconnected`. Before this, a live daemon answered `unknown` for
- * every open participant.
+ * every open participant. A subscribed client hears those changes with no message written: a
+ * `peers.changed` frame with `reason: "presence"` (2.166, Cal on PR 2359).
  *
  * What this does not show: `idle` (a step holding its session between turns) and `unknown` (a run
  * another process drives), both covered in packages/engine/test/peers-presence-2254.test.ts, and
@@ -16,6 +17,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { socketUrlFor } from "@orrery/protocol";
 import { startTestDaemon, type TestDaemon } from "@orrery/testing/two-daemons";
 import { repoRoot } from "@orrery/testing/child-bundle";
 
@@ -132,6 +134,23 @@ describe("live presence through orrery serve (#2254)", () => {
       throw new Error(`timed out waiting for ${what}: ${JSON.stringify([...last])}`);
     };
 
+    // A client subscribed before the run starts: every peers.changed it hears.
+    const socket = new WebSocket(socketUrlFor(daemon.url), ["orrery.v1", `orrery.bearer.${daemon.token}`]);
+    const frames: { reason?: string; runId: string }[] = [];
+    await new Promise<void>((resolve, reject) => {
+      socket.addEventListener("error", () => reject(new Error("socket error")), { once: true });
+      socket.addEventListener("message", (event: MessageEvent) => {
+        const frame = JSON.parse(String(event.data)) as { kind: string; id?: number; method?: string; params?: never };
+        if (frame.kind === "response" && frame.id === 1) resolve();
+        if (frame.method === "peers.changed") frames.push(frame.params!);
+      });
+      socket.addEventListener(
+        "open",
+        () => socket.send(JSON.stringify({ kind: "request", id: 1, method: "subscribe", params: {} })),
+        { once: true },
+      );
+    });
+
     const runId = (await call("runs.admit", { workflowId: "presence", vars: {}, idempotencyKey: "presence-2254" }))
       .runId as string;
     const live = await until(
@@ -140,6 +159,11 @@ describe("live presence through orrery serve (#2254)", () => {
       runId,
     );
     expect(Object.fromEntries(live)).toEqual({ listener: "listening", worker: "busy" });
+    // The turns and the wait wrote nothing to the mailbox; the client still heard them.
+    for (let i = 0; i < 100 && !frames.some((f) => f.reason === "presence"); i++)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(frames.filter((f) => f.reason === "presence").map((f) => f.runId)).toContain(runId);
+    socket.close();
 
     // The daemon stops under both turns and comes back: no live process holds the run's lease.
     await daemon.stop();

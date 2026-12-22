@@ -129,8 +129,10 @@ advances it. Closing makes every delivery still waiting for it `undeliverable` (
 cannot reopen it.
 
 **Presence** is computed when it is read, never stored and never guessed from history. A closed
-participant is `terminal`. For an open one, `orrery serve` on `main` has no live presence source
-wired in yet (#2254), so it reads `unknown`.
+participant is `terminal`. For an open one, `orrery serve` derives it from what the daemon itself
+holds (#2254, protocol 2.166): the run's lease, the session its step holds and a blocking
+`inbox_wait`, so it reads `listening`, `busy`, `idle` or `disconnected`, and `unknown` only where
+this daemon cannot tell (see "Inspect and cancel" for each word and what it does not cover).
 
 A participant mirrored from a run delegated to another daemon is listed with `bridgedFrom` (see
 "Delegated and remote agents"), and a coordinator thread joins as a principal participant (see "The
@@ -554,7 +556,13 @@ orrery peers cancel <messageId> --run <runId>     # cancel its deliveries not ye
   learns that a reference was withheld, never which artifact or run it named. `received` is
   receipt and `acknowledged` is the agent's `inbox_ack`; neither means the agent agreed.
 - **`peers.changed`** tells a subscribed client that a run tree's peers changed. It names no
-  participant or message; the client reads again.
+  participant or message; the client reads again. From protocol 2.166 it is also sent when only
+  presence may have changed, with nothing written: a step's turn begins or ends, a blocking
+  `inbox_wait` begins or ends, or a step takes or lets go of its session. Such a frame says
+  `reason: "presence"`, and a client may re-read only the participants. The daemon sends at most
+  one of them per run tree each half second, and always one after the last change of a burst, so
+  a busy agent does not flood a client. A lease lost to, or taken from, another process sends
+  nothing by itself; the next read says so.
 
 **Presence** is computed each time it is read, from what the daemon itself holds: the run's lease
 in the store and the session its step holds. It is never stored, never taken from history and
@@ -571,7 +579,10 @@ never taken from what an agent says. Agents see the same word in `peers_list`.
 
 What this does not cover: presence says what the daemon's session is doing, not what the model
 is thinking. `busy` means a turn runs, not that the agent will read its inbox soon. A wait or turn
-on another daemon (a delegated step) is that daemon's to report.
+on another daemon (a delegated step) is that daemon's to report. A reader follows it through
+`peers.changed` (above), so what it shows can trail the session by up to half a second; a reader
+that is not subscribed sees it as of its last read (the app shows when that was while its
+connection is not live).
 
 **Cancel** (protocol 2.101) stops every delivery of a message that has not been received yet,
 as an operator: it needs `runs.control` on the run tree's root, since a message belongs to the
@@ -591,8 +602,16 @@ its queue) and its messages in the daemon's order, each marked with its least se
 It reads 200 messages at a time. With more, the count reads "First 200 messages" and **Show
 more** reads the next 200 after them, along the daemon's cursor; the live region says how many
 more are shown. Every later re-read (a change, a reconnect) reads all the pages shown again
-from the start, so the list stays one answer in the daemon's order. The same pages are what
-`orrery peers messages <runId> --cursor <cursor>` reads.
+from the start, so the list stays one answer in the daemon's order. From protocol 2.166 the
+cursor names the last message a page handed out (by its time, then its id), not a count of rows,
+so a message written, cancelled or delivered between two pages neither shows one twice nor skips
+one; a message written ahead of the cursor meanwhile appears at the next re-read. The tab never
+shows a message id twice, whatever the daemon. Each re-read is shown when it completes, then the
+next starts, so a steady stream of changes delays **Show more** by one read at most. A change of
+run or participant filter, including a return to an earlier one, starts again at one page. A
+presence-only change re-reads the participants, not the messages. The same pages are what
+`orrery peers messages <runId> --cursor <cursor>` reads; a cursor from a daemon before 2.166 is
+refused (`PEER_INVALID`): read again from the start.
 Press a participant to see only its messages. `J`/`K` move through the list and `Enter` (or
 **Open message**) opens one in place, with its body framed as another agent's words and every
 recipient's state and reason. With cancel served and a delivery still pending, **Cancel

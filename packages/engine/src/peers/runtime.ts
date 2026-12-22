@@ -67,6 +67,8 @@ export function createPeerRuntime(options: PeerRuntimeOptions): PeerRuntime | un
   });
   const seam: PeerStepSeam = new PeerStepSeam({
     service,
+    // A turn or session of a step moved its participant's presence: the service tells it, coalesced.
+    presenceChanged: (scopeId) => service.presenceChanged(scopeId),
     collaboration,
     ...(servers ? { servers } : {}),
     ...(deliveryMode ? { deliveryMode } : {}),

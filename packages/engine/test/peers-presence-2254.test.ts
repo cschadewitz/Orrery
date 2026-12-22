@@ -17,12 +17,14 @@ import {
   TemplateRegistry,
   WorkflowRegistry,
   type PeerCaller,
+  type PeerChange,
   type PeerCollaborationConfig,
   type PeerParticipant,
 } from "@orrery/core";
-import { memoryStores } from "@orrery/store";
+import { InMemoryMailboxJournal, memoryStores } from "@orrery/store";
 import {
   createPeerRuntime,
+  JournalPeerService,
   livePeerPresence,
   LocalWorkspaceProvider,
   Orchestrator,
@@ -80,7 +82,7 @@ nodes:
 edges: [{ from: work, to: done }]
 `;
 
-function fixture(prompt?: AgentSession["prompt"]) {
+function fixture(prompt?: AgentSession["prompt"], extra: { presenceIntervalMs?: number } = {}) {
   const registry = new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" }));
   registry.addAgent(AgentSpecSchema.parse({ id: "local-a", command: "unused" }));
   const workflows = new WorkflowRegistry();
@@ -99,7 +101,13 @@ function fixture(prompt?: AgentSession["prompt"]) {
       ...({ servedLocalMcpServers: (o.localMcpServers ?? []).map((s) => s.name) } as object),
     }),
   });
-  const runtime = createPeerRuntime({ stores, orchestrator, collaboration: () => config, allowMemory: true })!;
+  const runtime = createPeerRuntime({
+    stores,
+    orchestrator,
+    collaboration: () => config,
+    allowMemory: true,
+    ...extra,
+  })!;
   return { orchestrator, runtime, stores };
 }
 
@@ -287,5 +295,132 @@ describe("livePeerPresence (#2254)", () => {
     } as PeerParticipant;
     expect(await source(bridged, { waiting: false })).toBe("unknown");
     expect(await source({ ...base, state: "closed" }, { waiting: false })).toBe("terminal");
+  });
+});
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe("presence-only changes reach a reader with nothing written (#2254, Cal on PR 2359)", () => {
+  it("tells idle → busy → listening → busy, and each reads so, with no message traffic", async () => {
+    const turn = gate();
+    const t = fixture(undefined, { presenceIntervalMs: 10 });
+    await t.runtime.start();
+    const runId = "run_LIVE";
+    await t.stores.leases.acquire({ resource: runLeaseResource(runId), holder: t.orchestrator.leaseHolder });
+    const step = t.runtime.seam.forStep(stepInput(runId));
+    step.servers();
+    const base = session("sess_1", async () => {
+      await turn.promise;
+      return { stopReason: "end_turn" as const, durationMs: 1 };
+    });
+    await step.opened(base, "local-a");
+    const view = step.tracked(base);
+    await sleep(30);
+
+    const told: PeerChange[] = [];
+    const written: PeerChange[] = [];
+    const offPresence = t.runtime.service.onPresenceChange((change) => told.push(change));
+    const offJournal = t.runtime.service.onChange((change) => written.push(change));
+    const reads = async (word: string) => {
+      const before = told.length;
+      return until(async () =>
+        told.length > before && (await presenceOf(t.runtime, step.scopeId, step.participantId)) === word
+          ? word
+          : undefined,
+      );
+    };
+    expect(await presenceOf(t.runtime, step.scopeId, step.participantId)).toBe("idle");
+
+    // busy: the step's turn began.
+    let next = reads("busy");
+    const prompted = view.prompt("go");
+    expect(await next).toBe("busy");
+    await sleep(15);
+
+    // listening: a blocking inbox_wait of the current generation began inside the turn.
+    const [snapshot] = await t.runtime.service.participants(step.scopeId);
+    const caller: PeerCaller = {
+      scopeId: step.scopeId,
+      participantId: step.participantId,
+      generation: snapshot!.participant.generation,
+    };
+    const abort = new AbortController();
+    next = reads("listening");
+    const waited = t.runtime.service.wait(caller, { timeoutMs: 60_000, signal: abort.signal });
+    expect(await next).toBe("listening");
+    await sleep(15);
+
+    // busy again: the wait ended, the turn goes on.
+    next = reads("busy");
+    abort.abort();
+    expect(await waited).toEqual({ outcome: "cancelled" });
+    expect(await next).toBe("busy");
+
+    // Nothing was written: every change told was presence alone, at the scope's last sequence.
+    expect(written).toEqual([]);
+    expect(new Set(told.map((c) => c.seq)).size).toBe(1);
+    expect(told.every((c) => c.scopeId === step.scopeId)).toBe(true);
+
+    await sleep(15);
+    next = reads("idle");
+    turn.open();
+    await prompted;
+    expect(await next).toBe("idle");
+    offPresence();
+    offJournal();
+    await t.runtime.stop();
+  });
+
+  it("coalesces a burst per scope: once at once, once at its end, and a write stands in for the one due", async () => {
+    const now = Date.parse("2026-12-10T00:00:00.000Z");
+    const clock = { now: () => now, isoNow: () => new Date(now).toISOString() };
+    const service = new JournalPeerService({
+      journal: new InMemoryMailboxJournal(clock),
+      clock: () => clock.now(),
+      presence: () => "busy",
+      presenceIntervalMs: 200,
+    });
+    const scopeId = peerRunScopeId("run_ROOT");
+    const register = (name: string) =>
+      service.register({
+        scope: { kind: "run", scopeId, rootRunId: "run_ROOT" },
+        binding: { kind: "step", runId: "run_ROOT", delegationId: `step_${name}`, nodeId: name },
+        groups: ["build-team"],
+        label: name,
+        ownerPrincipalId: "owner",
+        attempt: { stepRunId: `step_${name}` },
+        can: ["discover", "send", "receive"],
+        deliveryMode: "tools",
+        steer: false,
+        inboxTurns: 1,
+      });
+    // Nobody listens: nothing is kept for a scope.
+    service.presenceChanged(scopeId);
+    await register("api");
+    const told: PeerChange[] = [];
+    const written: PeerChange[] = [];
+    service.onPresenceChange((change) => told.push(change));
+    service.onChange((change) => written.push(change));
+
+    // A busy agent: a hundred changes at once are told once now and once when the interval ends.
+    for (let i = 0; i < 100; i++) service.presenceChanged(scopeId);
+    await sleep(20);
+    expect(told).toHaveLength(1);
+    await sleep(300);
+    expect(told).toHaveLength(2);
+    await sleep(300);
+    expect(told).toHaveLength(2);
+    // The sequence told is the scope's last: registering wrote seq 1 (the scope opened at 0).
+    expect(told.map((c) => c.seq)).toEqual([1, 1]);
+
+    // Inside an interval, a journal write's own change makes the one due unnecessary.
+    service.presenceChanged(scopeId);
+    await sleep(20);
+    expect(told).toHaveLength(3);
+    service.presenceChanged(scopeId);
+    await register("web");
+    expect(written).toHaveLength(1);
+    await sleep(300);
+    expect(told).toHaveLength(3);
   });
 });

@@ -78,6 +78,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.162 | `guidance` (`held`, then `sent` or `dropped`) on the `agent.session.controlled` run-log event, behind the `coordinator` flag: how a steer held for an ACP step's next prompt came out (#1888). Numbered while 2.161 was assigned to model discovery, so a daemon at 2.162 from before that landed does not have 2.161 |
 | 2.163 | hooks, behind the `hooks` flag: `context.hookNotes` on a permission ask (`HookAskNotesSchema`), the note each `permission.request` hook answered `continue` with, by hook reference and id, redacted of the run's secrets, at most 500 characters and 8 notes; its own key beside `context.hook`, so an older client ignores it (#2251). 2.161 is assigned to #2260 and 2.162 to #1888 |
 | 2.165 | an optional `usage` on the `operations` of a `runs.get` (`RunUsageViewSchema`): what the run's own agent sessions reported spending, per currency, with how many of them that counts; absent when the run has more reports than the daemon reads (#1820). `operations.facets.usage` stays `unavailable` for older clients. Numbered while 2.164 was assigned to #1974, so a daemon at 2.165 does not by that alone have 2.164 |
+| 2.166 | peer collaboration, behind the `peer-collaboration` flag: live presence on `peers.participants.list` (the values the schema always had, where an open participant read `unknown`); `peers.changed` also sent for presence-only changes, coalesced per scope, with the optional `reason: "presence"` and a `mailboxSeq` that may repeat; and a `peers.messages.list` cursor that names the last message handed out rather than a row count, so a write between pages neither repeats nor skips one (#2254). 2.164 is assigned to #1974 |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -1389,7 +1390,7 @@ does not know.
 ### `peers.changed` — a run's peer collaboration moved
 
 ```ts
-params: { subscriptionId; runId; mailboxSeq }
+params: { subscriptionId; runId; mailboxSeq; reason? }
 ```
 
 Added in **2.100** (#377), behind the incubating `peer-collaboration` flag. A scoped
@@ -1402,6 +1403,18 @@ run visible. A store-wide subscription hears every scope, each named by its root
 run-scoped subscription hears the scope of the tree its run is in, even when it subscribed to a
 child run, and the frame names the run it subscribed to, never the root. A client re-reads `peers.participants.list` and `peers.messages.list`. A 2.99 client drops it as
 a method it does not know.
+
+Since **2.166** (#2254) it is also sent when nothing was written and only an open participant's
+presence may read differently: a turn the step sent, or a blocking `inbox_wait`, began or ended, or
+the step took or let go of its session. Such a frame carries `reason: "presence"`, and its
+`mailboxSeq` is the scope's last sequence, which may repeat an earlier frame's. Messages and
+deliveries are as the last frame left them, so a client may re-read only
+`peers.participants.list`. The daemon coalesces them per scope: at most one each half second, and
+always one after the last change of a burst; a mailbox write inside that interval stands in for
+the one due. A frame with no `reason`, or with a value this client does not know, means re-read
+everything. A daemon whose `reason` a 2.165 client strips is read as before: re-read everything.
+What it does not cover: a run lease lost or taken by another process sends nothing by itself;
+presence read after that says so.
 
 ### Peer refusals — `PEER_WIRE_ERROR_CODES`
 
