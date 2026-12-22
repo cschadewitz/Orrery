@@ -73,7 +73,7 @@ class PairingModel(
         val payload =
             when (val parsed = PairingPayload.parse(text, clock.wallMillis())) {
                 is PairingParse.Refused -> {
-                    mutableUi.value = PairingUi.Ready(problem = problemOf(parsed.error))
+                    mutableUi.value = PairingUi.Ready(problem = parsed.error.toProblem())
                     return
                 }
                 is PairingParse.Parsed -> parsed.payload
@@ -109,12 +109,13 @@ class PairingModel(
                     PairingFailure.VAULT -> PairingUi.Ready(problem = PairingProblem.VAULT)
                 }
         }
-
-    private fun problemOf(error: PairingPayloadError): PairingProblem =
-        when (error) {
-            PairingPayloadError.NOT_A_PAIRING_CODE -> PairingProblem.NOT_A_PAIRING_CODE
-            PairingPayloadError.UNSUPPORTED_VERSION -> PairingProblem.UNSUPPORTED_VERSION
-            PairingPayloadError.ENDPOINT_NOT_HTTPS -> PairingProblem.NOT_HTTPS
-            PairingPayloadError.EXPIRED -> PairingProblem.EXPIRED
-        }
 }
+
+/** The screen's category for a pasted or scanned text that is not used. */
+fun PairingPayloadError.toProblem(): PairingProblem =
+    when (this) {
+        PairingPayloadError.NOT_A_PAIRING_CODE -> PairingProblem.NOT_A_PAIRING_CODE
+        PairingPayloadError.UNSUPPORTED_VERSION -> PairingProblem.UNSUPPORTED_VERSION
+        PairingPayloadError.ENDPOINT_NOT_HTTPS -> PairingProblem.NOT_HTTPS
+        PairingPayloadError.EXPIRED -> PairingProblem.EXPIRED
+    }

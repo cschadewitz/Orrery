@@ -82,6 +82,13 @@ dependencies {
     // StateFlow, the repository's one output. Compose already brings it; named here because the
     // state layer uses it directly.
     implementation(libs.kotlinx.coroutines.core)
+    // The pairing screen's own QR scanner: CameraX for the preview and frames, ML Kit's bundled
+    // barcode model (QR only) to decode them on the phone.
+    implementation(libs.camera.core)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+    implementation(libs.mlkit.barcode.scanning)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

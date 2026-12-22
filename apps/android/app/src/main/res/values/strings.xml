@@ -103,9 +103,17 @@
     <string name="scenario_heading">Synthetic scenario</string>
     <string name="scenario_note">Plays a shared fixture scenario. Nothing is sent anywhere.</string>
 
-    <!-- Pairing. The pasted text holds a bearer token: it is never shown back, logged or kept. -->
+    <!-- Pairing. The scanned or pasted text holds a bearer token: it is never shown back, logged or kept. -->
     <string name="pairing_title">Pair this phone</string>
-    <string name="pairing_steps">In Orrery on your desktop, pair a phone. Point your camera app at the code it shows, copy the text the camera reads, and paste it here.</string>
+    <string name="pairing_steps">In Orrery on your desktop, pair a phone, then scan the code it shows.</string>
+    <string name="pairing_scan">Scan pairing code</string>
+    <string name="pairing_scan_aim">Point the camera at the pairing code on your desktop.</string>
+    <string name="pairing_scan_preview">Camera view for scanning the pairing code</string>
+    <string name="pairing_scan_stop">Stop scanning</string>
+    <string name="pairing_no_camera">This phone has no camera. Paste the pairing text instead.</string>
+    <string name="pairing_camera_denied">Orrery may not use the camera, so it cannot scan. Allow the camera for Orrery in Settings, or paste the pairing text instead.</string>
+    <string name="pairing_camera_unavailable">The camera could not be opened. Paste the pairing text instead.</string>
+    <string name="pairing_paste_steps">Or point another camera app at the code, copy the text it reads, and paste it here.</string>
     <string name="pairing_field">Pairing text</string>
     <string name="pairing_pair">Pair</string>
     <string name="pairing_cancel">Cancel</string>

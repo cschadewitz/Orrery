@@ -1,6 +1,11 @@
-// Pairing: paste the desktop's pairing text, compare six digits, and wait for the credential.
+// Pairing: scan the desktop's QR code with the app's own scanner (or paste its text), compare six
+// digits, and wait for the credential.
 package com.schadewitz.orrery.companion.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -31,14 +37,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.schadewitz.orrery.companion.R
 import com.schadewitz.orrery.companion.client.PairingReason
+import com.schadewitz.orrery.companion.client.PairingScanGate
+import com.schadewitz.orrery.companion.client.ScanVerdict
 import com.schadewitz.orrery.companion.state.PairingProblem
 import com.schadewitz.orrery.companion.state.PairingUi
+import com.schadewitz.orrery.companion.state.toProblem
 import com.schadewitz.orrery.companion.wire.ColorToken
 
 /**
- * The one screen of an unpaired phone. The pasted text holds the pairing token, so the field never
- * shows it back (it is masked, like a password) and it is held only in this composition until
- * Pair is pressed. [onPreview] is offered only in a build that carries the synthetic fixtures.
+ * The one screen of an unpaired phone. The way in is the app's own QR scanner; pasting the text is
+ * the fallback for a phone without a camera or a person who declines camera access. The text holds
+ * the pairing token, so the field never shows it back (it is masked, like a password), and pasted
+ * or scanned it is held only in this composition until it is handed to [onSubmit]. [onPreview] is
+ * offered only in a build that carries the synthetic fixtures.
  */
 @Composable
 fun PairingScreen(ui: PairingUi, onSubmit: (String) -> Unit, onCancel: () -> Unit, onPreview: (() -> Unit)?) {
@@ -71,6 +82,8 @@ private fun Ready(ui: PairingUi.Ready, onSubmit: (String) -> Unit, onPreview: ((
     var text by remember { mutableStateOf("") }
     ui.reason?.let { Notice(reasonText(it), ColorToken.STATUS_BLOCKED) }
     Text(stringResource(R.string.pairing_steps), style = MaterialTheme.typography.bodyMedium)
+    Scan(onSubmit)
+    Text(stringResource(R.string.pairing_paste_steps), style = MaterialTheme.typography.bodyMedium)
     OutlinedTextField(
         value = text,
         onValueChange = { text = it },
@@ -93,6 +106,68 @@ private fun Ready(ui: PairingUi.Ready, onSubmit: (String) -> Unit, onPreview: ((
     }
     if (onPreview != null) {
         TextButton(onClick = onPreview) { Text(stringResource(R.string.pairing_preview)) }
+    }
+}
+
+/**
+ * The scanner, behind the camera permission, which is asked for only when Scan is pressed. A
+ * phone without a camera, a refusal, or a camera that cannot be opened leaves the paste field.
+ */
+@Composable
+private fun Scan(onScanned: (String) -> Unit) {
+    val context = LocalContext.current
+    val cameraPresent = remember { hasCamera(context) }
+    var scanning by remember { mutableStateOf(false) }
+    var denied by remember { mutableStateOf(false) }
+    var unavailable by remember { mutableStateOf(false) }
+    val askForCamera =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            denied = !granted
+            scanning = granted
+        }
+    when {
+        !cameraPresent -> Notice(stringResource(R.string.pairing_no_camera), ColorToken.STATUS_BLOCKED)
+        unavailable -> Notice(stringResource(R.string.pairing_camera_unavailable), ColorToken.STATUS_BLOCKED)
+        scanning -> {
+            // A new scan starts a new gate: one scan hands on at most one payload.
+            val gate = remember { PairingScanGate() }
+            var refusal by remember { mutableStateOf<PairingProblem?>(null) }
+            Text(stringResource(R.string.pairing_scan_aim), style = MaterialTheme.typography.bodyMedium)
+            QrScanner(
+                description = stringResource(R.string.pairing_scan_preview),
+                onTexts = { texts ->
+                    when (val verdict = gate.offer(texts)) {
+                        is ScanVerdict.Accepted -> {
+                            scanning = false
+                            onScanned(verdict.text)
+                        }
+                        is ScanVerdict.Refused -> refusal = verdict.error.toProblem()
+                        ScanVerdict.Ignored -> Unit
+                    }
+                },
+                onUnavailable = {
+                    scanning = false
+                    unavailable = true
+                },
+            )
+            refusal?.let { Notice(problemText(it), ColorToken.STATUS_FAILED) }
+            TextButton(onClick = { scanning = false }) { Text(stringResource(R.string.pairing_scan_stop)) }
+        }
+        else -> {
+            if (denied) Notice(stringResource(R.string.pairing_camera_denied), ColorToken.STATUS_BLOCKED)
+            Button(
+                onClick = {
+                    if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        denied = false
+                        scanning = true
+                    } else {
+                        askForCamera.launch(Manifest.permission.CAMERA)
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.pairing_scan))
+            }
+        }
     }
 }
 

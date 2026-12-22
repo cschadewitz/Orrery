@@ -126,9 +126,14 @@ it. It has two parts:
   attention, watch first. Its tests use the daemon's own pairing vectors
   (`apps/ios/OrreryKit/Tests/Vectors/pairing-vectors.json`) and loopback servers. It needs a JDK
   and no Android SDK: `./gradlew -p wire check` from `apps/android`.
-- `app/` is the Compose shell: Pairing (paste the text the desktop's pairing code holds, compare
-  six digits), the Android Keystore device key and credential vault, and the screens, fed by the
-  driver through the same reducer that plays the synthetic fixtures. Debug builds can still open
+- `app/` is the Compose shell: Pairing (scan the desktop's QR code with the app's own scanner, or
+  paste its text, then compare six digits), the Android Keystore device key and credential vault,
+  and the screens, fed by the driver through the same reducer that plays the synthetic fixtures.
+  The scanner is CameraX with ML Kit's bundled barcode model (`com.google.mlkit:barcode-scanning`,
+  QR only, decoded on the phone; it adds a few MB of native code to the APK). It asks for `CAMERA`
+  only when Scan is pressed; without a camera or the permission, pasting is the way in. What to
+  do with each decoded frame (first valid payload wins, repeats are quiet) is `PairingScanGate` in
+  `wire`, tested there. Debug builds can still open
   the synthetic preview from Pairing. It needs the Android SDK (`ANDROID_HOME`):
   `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`.
 

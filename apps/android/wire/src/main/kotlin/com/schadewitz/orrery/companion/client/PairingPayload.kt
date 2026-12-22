@@ -8,9 +8,10 @@ import com.schadewitz.orrery.companion.wire.WireRejected
 
 /**
  * The payload's JSON text, exactly what the desktop's QR code holds. The contract says it is never
- * a URL, so no link opens it: it is pasted by hand. Read with the strict reader and held to the
- * same rules as the schema (strict members, `v` 1, the id and length rules), plus the phone's own:
- * an `https` endpoint ([PinnedOrigin]) and an expiry still ahead.
+ * a URL, so no link opens it: it is scanned by the app's own scanner or pasted by hand. Read with
+ * the strict reader and held to the same rules as the schema (strict members, `v` 1, the id and
+ * length rules), plus the phone's own: an `https` endpoint ([PinnedOrigin]) and an expiry still
+ * ahead.
  */
 public class PairingPayload private constructor(
     public val endpoint: PinnedOrigin,
