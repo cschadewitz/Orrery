@@ -1,4 +1,4 @@
-// Where the screens get their state: fixture playback today, the mobile.* read client later.
+// Where the screens get their state: the live mobile.* client (LiveRepository) or fixture playback.
 package com.schadewitz.orrery.companion.state
 
 import com.schadewitz.orrery.companion.wire.Decoded
@@ -15,9 +15,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The one seam between the screens and a source of packets. The screens collect [state] and may
- * ask for [refresh], which is a read; there is no method that writes. The connected client for the
- * `mobile.*` methods (#472) implements this and feeds the same reducer, so nothing above it
- * changes when it lands.
+ * ask for [refresh], which is a read; there is no method that writes. [LiveRepository], fed by the
+ * connected client for the `mobile.*` methods, and [FixturePlayback] both feed the same reducer,
+ * so the screens cannot tell them apart but by the "Synthetic preview" label.
  */
 interface CompanionRepository {
     val state: StateFlow<CompanionState>

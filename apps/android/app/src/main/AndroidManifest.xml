@@ -1,10 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The companion shell. It requests no permission, not even INTERNET: until the shared mobile
-  facade exists (#472) the app opens no socket, and a build that cannot reach the network cannot
-  be mistaken for a connected one.
+  The read-only companion. The app's own code uses INTERNET only for the one https origin the
+  pairing payload pins (every request and the watch socket are checked against it). The QR
+  scanner decodes on the phone with ZXing, which makes no network calls; see "What the QR scanner
+  sends" in docs/DEVELOPMENT.md. CAMERA is asked for only when the person
+  taps Scan on the pairing screen, to read the desktop's QR code; a phone without a camera, or a
+  person who says no, pastes the pairing text instead. Cleartext is off, backups are off, and the
+  credential lives in the no-backup directory under a Keystore key.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- Not required: without a camera the pairing text is pasted. -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -14,8 +26,13 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
+        <!--
+          A rotation or a keyboard does not recreate the activity: it holds a pairing in progress
+          and the live session, which Compose lays out again without restarting.
+        -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

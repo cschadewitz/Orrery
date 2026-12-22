@@ -4,6 +4,7 @@ package com.schadewitz.orrery.companion
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -50,11 +51,12 @@ enum class Destination(@param:StringRes val label: Int, val glyph: String) {
 
 /**
  * The whole app. It renders [repository]'s state and can ask it for one thing, a read
- * ([CompanionRepository.refresh]). Navigation is local: a destination, and at most one run
+ * ([CompanionRepository.refresh]). A paired phone may also forget its pairing ([onUnpair]), which
+ * changes nothing on the daemon: the owner revokes the device there. Navigation is local: a destination, and at most one run
  * pushed on top of it, which Back pops.
  */
 @Composable
-fun CompanionApp(repository: CompanionRepository) {
+fun CompanionApp(repository: CompanionRepository, onUnpair: (() -> Unit)? = null) {
     val state by repository.state.collectAsState()
     val playback = repository as? FixturePlayback
     val scenario = playback?.scenario?.collectAsState()
@@ -95,7 +97,8 @@ fun CompanionApp(repository: CompanionRepository) {
                         AttentionScreen(state.attentionListing(), onOpenRun = { openRun = it }, onRetry = repository::refresh)
                     current == Destination.RUNS ->
                         RunsScreen(state.runsListing(), onOpenRun = { openRun = it }, onRetry = repository::refresh)
-                    else ->
+                    else -> {
+                        if (onUnpair != null) Unpair(onUnpair)
                         ConnectionScreen(
                             state.connectionView(),
                             picker =
@@ -106,8 +109,26 @@ fun CompanionApp(repository: CompanionRepository) {
                                 },
                             onRetry = repository::refresh,
                         )
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Forgetting the pairing cannot be undone from the phone, so it confirms in place: Keep first, then
+ * the act itself. It clears the credential and the device key on this phone only.
+ */
+@Composable
+private fun Unpair(onUnpair: () -> Unit) {
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    Row(modifier = Modifier.padding(horizontal = 8.dp)) {
+        if (confirming) {
+            TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.unpair_keep)) }
+            TextButton(onClick = onUnpair) { Text(stringResource(R.string.unpair_confirm)) }
+        } else {
+            TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.unpair)) }
         }
     }
 }

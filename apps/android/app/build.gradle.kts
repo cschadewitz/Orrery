@@ -82,6 +82,12 @@ dependencies {
     // StateFlow, the repository's one output. Compose already brings it; named here because the
     // state layer uses it directly.
     implementation(libs.kotlinx.coroutines.core)
+    // The pairing screen's own QR scanner: CameraX for the preview and frames. The decoding is
+    // wire's QrDecoder (ZXing core, on the phone, no network).
+    implementation(libs.camera.core)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

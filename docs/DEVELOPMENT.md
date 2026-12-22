@@ -119,14 +119,47 @@ it. It has two parts:
   (`packages/protocol/src/mobile.ts`, #472) and is tested against the one copy of its canonical
   fixtures, `packages/protocol/fixtures/mobile-v1`, refusing every shared case with the same
   reason and path as the TypeScript decoder, and against `packages/design/semantics.json`, both
-  read from the repository. It needs a JDK and no Android SDK: `./gradlew -p wire check` from
-  `apps/android`.
-- `app/` is the Compose shell. It needs the Android SDK (`ANDROID_HOME`):
+  read from the repository. Its `client` package is the connected client (#1847), also pure
+  Kotlin: the pairing payload and pinned origin, the `devices.pairClaim` / `devices.pairStatus`
+  flow, `mobile.renew`, the JSON-RPC envelope over `HttpURLConnection`, a minimal WebSocket client
+  for the `mobile.watch` feed, and the session driver that reads `mobile.session`, then runs and
+  attention, watch first. It also holds the QR scanner's decoding, `QrDecoder`, on ZXing core
+  (`com.google.zxing:core`, a plain JVM jar and wire's one dependency). Its tests use the daemon's own pairing vectors
+  (`apps/ios/OrreryKit/Tests/Vectors/pairing-vectors.json`) and loopback servers. It needs a JDK
+  and no Android SDK: `./gradlew -p wire check` from `apps/android`.
+- `app/` is the Compose shell: Pairing (scan the desktop's QR code with the app's own scanner, or
+  paste its text, then compare six digits), the Android Keystore device key and credential vault,
+  and the screens, fed by the driver through the same reducer that plays the synthetic fixtures.
+  The scanner is CameraX for the preview and frames, decoded on the phone by ZXing core
+  (`com.google.zxing:core`, QR only; `QrDecoder` in `wire`, tested there). It asks for `CAMERA`
+  only when Scan is pressed; without a camera or the permission, pasting is the way in. What to
+  do with each decoded frame (first valid payload wins, repeats are quiet) is `PairingScanGate` in
+  `wire`; which scan is current is `ScanSession`, also in `wire`. Each scan gets a ticket that Stop
+  scanning, leaving the screen and an accepted payload end at once, so a decode still in flight
+  is dropped before it reaches the gate or the pairing model. Both are tested there. Debug builds can still open
+  the synthetic preview from Pairing. It needs the Android SDK (`ANDROID_HOME`):
   `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`.
 
 The **Android** workflow (`.github/workflows/android.yml`) runs all of that on a GitHub-hosted
-runner for a pull request or a push to `main` that touches `apps/android`, `mobile.ts`, those
-fixtures or `semantics.json`, and uploads the debug APK. It is not a required check and holds no secret.
+runner for a pull request or a push to `main` that touches `apps/android`, `mobile.ts`,
+`devices.ts`, those fixtures, the pairing vectors or `semantics.json`, and uploads the debug APK.
+It is not a required check and holds no secret. After the APK build it prints the merged debug
+manifest, its diff against `app/src/main/AndroidManifest.xml` and the APK size to the job log
+and the run summary, so a review can see what the libraries add.
+
+### What the QR scanner sends
+
+Nothing. Decoding happens on the phone: the analyzer copies each camera frame's luminance and
+ZXing core (`com.google.zxing:core`, Apache-2.0, pure Java) decodes it in the app's process.
+ZXing core makes no network calls and has no analytics or logging of its own, so scanning adds no
+traffic to anyone. The pairing text read from a code goes only to the pinned daemon.
+
+The scanner used ML Kit's bundled barcode model until #1847 replaced it with ZXing: ML Kit sends
+device, app and performance data to Google for usage analytics
+([ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure)), and
+Google documents no way to turn that off. Do not add a scanning or vision SDK that phones home.
+The merged-manifest diff in the Android workflow shows what the libraries add to the manifest;
+it should list no analytics services or receivers.
 
 ## Documentation-only review
 

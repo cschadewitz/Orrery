@@ -10,6 +10,13 @@ public object WireLimits {
     /** Largest reply body or frame, in bytes, before decoding (`MOBILE_PACKET_BYTES`). */
     public const val MAX_PACKET_BYTES: Int = 256 * 1024
 
+    /**
+     * Bytes a JSON-RPC envelope (`kind`, `id`, `ok`, an error) may add around the largest packet:
+     * a response body or a socket frame is read with this much more room, and one level deeper,
+     * than the packet it carries. The packet inside is still held to the contract's own rules.
+     */
+    public const val ENVELOPE_ALLOWANCE_BYTES: Int = 4096
+
     /** Deepest value: the outermost value is depth 0, and each member or item one deeper. */
     public const val MAX_DEPTH: Int = 16
 

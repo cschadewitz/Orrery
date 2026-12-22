@@ -21,6 +21,9 @@ kotlin {
 }
 
 dependencies {
+    // QrDecoder: the pairing scanner's QR decoding. Pure Java, Apache-2.0, no network calls; its
+    // QRCodeWriter also draws the test codes.
+    implementation(libs.zxing.core)
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
 }
@@ -38,14 +41,20 @@ val contractFixtures = repositoryRoot.resolve("packages/protocol/fixtures/mobile
 val designSemantics = repositoryRoot.resolve("packages/design/semantics.json")
 val designTokens = repositoryRoot.resolve("packages/design/tokens.json")
 
+// The pairing and renewal bytes the daemon's own TypeScript computed (keys, codes, proof messages,
+// endpoints and payloads it accepts or refuses), shared with the iPhone's tests. Test keys only.
+val pairingVectors = repositoryRoot.resolve("apps/ios/OrreryKit/Tests/Vectors/pairing-vectors.json")
+
 tasks.test {
     useJUnit()
     inputs.dir(contractFixtures).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(designSemantics).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(designTokens).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(pairingVectors).withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("orrery.contract.fixtures", contractFixtures.path)
     systemProperty("orrery.design.semantics", designSemantics.path)
     systemProperty("orrery.design.tokens", designTokens.path)
+    systemProperty("orrery.pairing.vectors", pairingVectors.path)
     testLogging {
         events("failed")
         showStandardStreams = false
