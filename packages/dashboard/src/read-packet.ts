@@ -71,11 +71,22 @@ import {
   type RejectReason,
 } from "./contract.js";
 
-/** The host snapshot as the overview shows it: the readings and the snapshot's own warnings. */
+/** A reading the page does not show, kept only as whether it was read and, if not, why. */
+export interface HostGap {
+  status: DashboardHost["bootId"]["status"];
+  reason?: string;
+}
+
+/**
+ * The host snapshot as the overview shows it: the readings and the snapshot's own warnings. The
+ * readings it does not show keep only their status and reason, so a "partial data" warning can
+ * name them; their values are dropped.
+ */
 export type HostView = Pick<
   DashboardHost,
   "collectedAt" | "capabilities" | "cpu" | "memory" | "swap" | "storage" | "warnings"
->;
+> &
+  Record<"bootId" | "cpuLimit" | "memoryLimit" | "swapActivity", HostGap>;
 
 export interface OverviewData {
   daemon: DashboardDaemon;
@@ -306,6 +317,18 @@ const numbers = (...names: string[]) => shape(Object.fromEntries(names.map((n) =
 const any: R = (v) => v;
 /** A member the snapshot carries that the page does not show: it must be there, and is dropped. */
 const present: R = (v, path) => (v === undefined ? fail(path) : undefined);
+/** A reading the page does not show: its status and reason are kept, its value is dropped. */
+const gap: R = (v, path) => {
+  const status = is(
+    "available",
+    "stale",
+    "unsupported",
+    "unavailable",
+    "permission-denied",
+  )(member(obj(v, path), "status"), `${path}.status`);
+  if (status === "available") return { status };
+  return { status, reason: word(member(v, "reason"), `${path}.reason`) };
+};
 
 const host = shape(
   {
@@ -314,7 +337,7 @@ const host = shape(
     daemonInstanceId: uuid,
     hostId: present,
     hostIdentityScope: present,
-    bootId: present,
+    bootId: gap,
     sequence: present,
     collectedAt: instant,
     ageMs: present,
@@ -325,11 +348,11 @@ const host = shape(
     configuredLimits: present,
     capabilities: list(is("cpu", "memory", "swap", "swapActivity", "cpuLimit", "memoryLimit", "storage"), 7),
     cpu: metric(numbers("utilizationRatio", "intervalMs", "logicalCores")),
-    cpuLimit: present,
+    cpuLimit: gap,
     memory: metric(numbers("totalBytes", "availableBytes", "freeBytes")),
-    memoryLimit: present,
+    memoryLimit: gap,
     swap: metric(numbers("totalBytes", "usedBytes")),
-    swapActivity: present,
+    swapActivity: gap,
     storage: list(
       shape(
         {
