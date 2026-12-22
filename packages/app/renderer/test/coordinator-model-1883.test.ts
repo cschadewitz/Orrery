@@ -42,7 +42,14 @@ describe("what the daemon offers", () => {
     expect(coordinatorSupport([]).read).toBe(false);
     expect(coordinatorSupport(["coordinator.threads.list"]).read).toBe(false);
     const reads = coordinatorSupport(["coordinator.threads.list", "coordinator.threads.get"]);
-    expect(reads).toEqual({ read: true, open: false, send: false, cancel: false, cancelWatch: false });
+    expect(reads).toEqual({
+      read: true,
+      open: false,
+      send: false,
+      cancel: false,
+      cancelWatch: false,
+      endMandate: false,
+    });
     expect(unavailableReason("0.9.0", reads)).toBeUndefined();
     expect(unavailableReason("0.9.0", coordinatorSupport([]))).toMatch(/^orrery-daemon 0\.9\.0 does not list/);
     expect(sendReason(reads)).toMatch(/read-only/);

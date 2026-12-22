@@ -88,7 +88,10 @@ describe("runs.list for the operations view", () => {
       });
       // The list's counts, read from step transitions, agree with the full projection's.
       const got = await reads.runsGet({ runId: row.id, operations: true });
-      expect(row.operations).toEqual(got.run.operations);
+      // Only `runs.get` reads what the agents spent (#1820); a run with children says so.
+      const { usage, ...counts } = got.run.operations!;
+      expect(row.operations).toEqual(counts);
+      expect(usage!.childRuns).toBe(new Set(got.steps.flatMap((s) => s.children.map((c) => c.runId))).size);
       expect(got.lastSeq).toBe(row.operations!.lastSeq);
     }
     const parent = ops.runs.find((r) => r.id === "run-parent")!;

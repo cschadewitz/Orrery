@@ -314,7 +314,8 @@ export function DashboardSection(): JSX.Element | null {
           </ul>
         ) : (
           <Text style="caption" className="orrery-config__none">
-            Not served: no listener carries the dashboard. Turn it on with dashboard: in the configuration.
+            Not served. To turn it on, start the daemon with{" "}
+            <span className={textClass("mono-id")}>orrery serve --dashboard</span>.
           </Text>
         ))}
       <SignIns dashboard={dashboard} live={live} />
