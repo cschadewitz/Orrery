@@ -1,7 +1,8 @@
 // Gives the daemon this phone's push address (#475, #1848): `mobile.pushRegister` with the device
 // credential, and `mobile.pushUnregister {}` when the phone forgets its pairing. The counterpart of
 // the iPhone's PushRegistrar (apps/ios/OrreryKit/Sources/OrreryPush). An address grants nothing on
-// the daemon; it only lets alerts reach this enrollment.
+// the daemon; it only lets alerts reach this enrollment. Turning alerts off withdraws the address
+// (`mobile.pushUnregister {}`) without retiring the enrollment, so they can be turned on again.
 //
 // What was last registered is kept on the phone as a digest of the token, never the token, so an
 // unchanged address is not sent again within [PushRegistrar.REFRESH_MILLIS] and a changed one is.
@@ -26,15 +27,31 @@ public data class PushRegistration(
     val registeredAtMillis: Long,
 )
 
-/** What the phone remembers about push: the last registration, and whether it has asked for alerts. */
+/**
+ * What the phone remembers about push: the last registration, the person's choice about alerts,
+ * an unregister still owed to the daemon, and whether Firebase was started for push.
+ */
 public data class PushLocalState(
     val registration: PushRegistration? = null,
-    /** The explanation before the system's notification prompt was shown and answered (either way). */
-    val askedForAlerts: Boolean = false,
+    /** The person's choice in the app, apart from the system's permission. */
+    val consent: AlertsConsent = AlertsConsent.UNASKED,
+    /**
+     * The enrollment id whose address alerts were turned off for but whose unregister was not
+     * confirmed: tried again on the next foreground, so the daemon does not keep the address.
+     */
+    val pendingUnregister: String? = null,
+    /** Firebase was started and handed a token: an opt-out stops it, even after a relaunch. */
+    val pushStarted: Boolean = false,
 ) {
     /** JSON, read back with the strict reader. */
     public fun encode(): ByteArray {
-        val members = linkedMapOf<String, JsonValue>("v" to JsonValue.Num("1"), "askedForAlerts" to JsonValue.Bool(askedForAlerts))
+        val members =
+            linkedMapOf<String, JsonValue>(
+                "v" to JsonValue.Num(VERSION),
+                "consent" to Json.str(consent.name),
+                "pushStarted" to JsonValue.Bool(pushStarted),
+            )
+        pendingUnregister?.let { members["pendingUnregister"] = Json.str(it) }
         registration?.let {
             members["registration"] =
                 Json.obj(
@@ -49,7 +66,13 @@ public data class PushLocalState(
     }
 
     public companion object {
-        /** What [encode] wrote; anything else reads as nothing remembered (the next register is sent). */
+        private const val VERSION = "2"
+
+        /**
+         * What [encode] wrote; anything else reads as nothing remembered and nothing chosen. A
+         * version 1 record (before the choice was kept) keeps only its registration, so an address
+         * registered without a choice is unregistered at the next start rather than kept.
+         */
         public fun decode(bytes: ByteArray?): PushLocalState {
             if (bytes == null) return PushLocalState()
             val root =
@@ -58,8 +81,8 @@ public data class PushLocalState(
                 } catch (_: WireRejected) {
                     return PushLocalState()
                 }
-            if ((Json.member(root, "v") as? JsonValue.Num)?.token != "1") return PushLocalState()
-            val asked = Json.bool(Json.member(root, "askedForAlerts")) ?: false
+            val version = (Json.member(root, "v") as? JsonValue.Num)?.token
+            if (version != VERSION && version != "1") return PushLocalState()
             val saved = Json.member(root, "registration")
             fun text(name: String): String? = Json.string(Json.member(saved, name))?.takeIf { it.isNotEmpty() }
             val at = (Json.member(saved, "registeredAtMillis") as? JsonValue.Num)?.token?.toLongOrNull()
@@ -73,7 +96,12 @@ public data class PushLocalState(
                 } else {
                     null
                 }
-            return PushLocalState(registration, asked)
+            if (version == "1") return PushLocalState(registration, pushStarted = registration != null)
+            val consentName = Json.string(Json.member(root, "consent"))
+            val consent = AlertsConsent.entries.firstOrNull { it.name == consentName } ?: AlertsConsent.UNASKED
+            val pending = Json.string(Json.member(root, "pendingUnregister"))?.takeIf { it.isNotEmpty() }
+            val started = Json.bool(Json.member(root, "pushStarted")) ?: false
+            return PushLocalState(registration, consent, pending, started)
         }
     }
 }
@@ -92,6 +120,15 @@ public class InMemoryPushStateStore(private var state: PushLocalState = PushLoca
     @Synchronized override fun save(state: PushLocalState) {
         this.state = state
     }
+}
+
+/** What one unregister gave. */
+public sealed interface Withdrawal {
+    /** The daemon holds no address for the enrollment any more. */
+    public data object Done : Withdrawal
+
+    /** Not confirmed. [retryable]: a later attempt may succeed (offline, 5xx, rate limited). */
+    public data class Failed(val retryable: Boolean) : Withdrawal
 }
 
 /** What one register gave. */
@@ -163,16 +200,40 @@ public class PushRegistrar(
     }
 
     /**
-     * Remove [enrollment]'s address while its credential still works, and retire it: no register
-     * is sent for it afterwards. Best effort: the local record is cleared whatever the daemon
-     * answers. Returns whether the daemon answered.
+     * Forget: remove [enrollment]'s address while its credential still works, and retire it: no
+     * register is sent for it afterwards. Best effort: the local record is cleared whatever the
+     * daemon answers. Returns whether the daemon confirmed the address is gone.
      */
     public fun unregister(enrollment: StoredEnrollment): Boolean {
         retire(Key(enrollment))
-        val origin = PinnedOrigin.parse(enrollment.origin) ?: return false
+        return send(enrollment) == Withdrawal.Done
+    }
+
+    /**
+     * Alerts were turned off: remove [enrollment]'s address and its record, without retiring the
+     * enrollment, so turning alerts on again registers as usual. Idempotent: the daemon removes
+     * whatever address the enrollment holds, and an address already gone answers the same.
+     */
+    public fun withdraw(enrollment: StoredEnrollment): Withdrawal {
+        val outcome = send(enrollment)
+        if (outcome == Withdrawal.Done) clearRecord(Key(enrollment))
+        return outcome
+    }
+
+    /** `mobile.pushUnregister {}` with [enrollment]'s credential. */
+    private fun send(enrollment: StoredEnrollment): Withdrawal {
+        val origin = PinnedOrigin.parse(enrollment.origin) ?: return Withdrawal.Failed(retryable = false)
         return when (val answer = RpcClient(origin, http, makeId).call(UNREGISTER_METHOD, FcmRegistrationParams.unregister(), enrollment.token)) {
-            is RpcResult.Ok -> Json.bool(Json.member(answer.result, "unregistered")) != null
-            is RpcResult.Failed -> false
+            is RpcResult.Ok ->
+                if (Json.bool(Json.member(answer.result, "unregistered")) != null) Withdrawal.Done else Withdrawal.Failed(retryable = false)
+            // The credential is gone (the daemon dropped the address with it), or this daemon keeps
+            // no address: either way nothing is left to remove.
+            is RpcResult.Failed ->
+                when (outcome(answer.failure)) {
+                    PushOutcome.Revoked, PushOutcome.Unsupported -> Withdrawal.Done
+                    is PushOutcome.Failed -> Withdrawal.Failed(answer.failure.readFailure.retryable)
+                    else -> Withdrawal.Failed(retryable = true)
+                }
         }
     }
 

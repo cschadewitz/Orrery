@@ -11,16 +11,16 @@
   Attention alerts (#1848) come through Firebase Cloud Messaging, and only in a build given a
   Firebase config (docs/DEVELOPMENT.md, "Attention alerts on Android"). Firebase never starts by
   itself: its init provider is removed, auto-init and every analytics collection flag are off, and
-  the app starts it by hand once the phone is paired. POST_NOTIFICATIONS is asked for after pairing,
-  behind an explanation; without it (or without a config, or Google Play services) the app reads
-  only in the app. A notification carries fixed words and no action.
+  the app starts it by hand only once the phone is paired and the person chose Turn on alerts, on
+  every Android version. POST_NOTIFICATIONS is asked for only after that choice; without either (or
+  without a config, or Google Play services) the app reads only in the app. A notification carries fixed words and no action.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Android 13 and later: asked for after pairing. Firebase Messaging declares it too. -->
+    <!-- Android 13 and later: asked for after the person chooses Turn on alerts. Firebase Messaging declares it too. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Not required: without a camera the pairing text is pasted. -->

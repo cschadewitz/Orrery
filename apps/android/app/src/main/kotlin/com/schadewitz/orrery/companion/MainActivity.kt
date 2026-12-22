@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.schadewitz.orrery.companion.client.AlertAuthorization
 import com.schadewitz.orrery.companion.client.CompanionLifecycle
 import com.schadewitz.orrery.companion.client.CompanionPhase
 import com.schadewitz.orrery.companion.client.CredentialRenewer
@@ -92,10 +93,9 @@ class MainActivity : ComponentActivity() {
     /** Moves on with each tapped alert: the live screens open Attention. */
     private var attentionRequests by mutableIntStateOf(0)
 
-    /** The system's notification prompt (Android 13 and later), behind the app's explanation. */
+    /** The system's notification prompt (Android 13 and later), shown only after the person chose Turn on. */
     private val askForAlerts =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            push.asked()
             push.foreground()
         }
 
@@ -206,7 +206,14 @@ class MainActivity : ComponentActivity() {
                 CompanionApp(
                     current.repository,
                     onUnpair = ::unpair,
-                    alerts = AlertsUi(view, onAllow = ::allowAlerts, onNotNow = push::asked, onOpenSettings = ::openNotificationSettings),
+                    alerts =
+                        AlertsUi(
+                            view,
+                            onTurnOn = ::turnOnAlerts,
+                            onNotNow = push::decline,
+                            onTurnOff = push::decline,
+                            onOpenSettings = ::openNotificationSettings,
+                        ),
                     attentionRequest = attentionRequests,
                 )
             }
@@ -336,12 +343,17 @@ class MainActivity : ComponentActivity() {
         forgetThenPair(null, push.unpair())
     }
 
-    /** The explanation's Allow: the system prompt on Android 13 and later; before that alerts need no permission. */
-    private fun allowAlerts() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    /**
+     * Turn on alerts: the person's choice, kept apart from the system permission, so nothing
+     * registers on Android 12 and earlier (where notifications are on by default) until it is made.
+     * Then, on Android 13 and later, the system prompt if the permission is not granted yet.
+     */
+    private fun turnOnAlerts() {
+        push.optIn()
+        // UNDECIDED only on Android 13 and later, with the permission neither granted nor refused.
+        if (push.authorization() == AlertAuthorization.UNDECIDED) {
             askForAlerts.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            push.asked()
             push.foreground()
         }
     }

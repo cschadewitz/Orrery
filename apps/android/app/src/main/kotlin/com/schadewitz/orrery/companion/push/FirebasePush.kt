@@ -1,4 +1,5 @@
-// Firebase, started by hand (#1848): only in a build given a Firebase config, and only once paired.
+// Firebase, started by hand (#1848): only in a build given a Firebase config, and only once the
+// person has turned alerts on (PushController decides when).
 package com.schadewitz.orrery.companion.push
 
 import android.content.Context
@@ -50,11 +51,8 @@ object FirebasePush {
         return true
     }
 
-    @Synchronized
-    fun running(context: Context): Boolean = FirebaseApp.getApps(context).any { it.name == FirebaseApp.DEFAULT_APP_NAME }
-
     /**
-     * Paired: let Firebase keep the token current (it refreshes it and reports a new one through
+     * Alerts turned on: let Firebase keep the token current (it refreshes it and reports a new one through
      * the service), and fetch it now. [onToken] runs on a Firebase thread, or [onRefused] instead
      * when the token is not one the daemon takes.
      */
@@ -67,13 +65,15 @@ object FirebasePush {
     }
 
     /**
-     * Forget, a revocation or an expiry: stop keeping a token, delete it and this installation's
-     * Firebase installation ID at Google. Best effort: a phone offline keeps them until FCM
-     * expires them, and nothing on the daemon is addressed by them any more.
+     * Alerts turned off, Forget, a revocation or an expiry: stop keeping a token, delete it and
+     * this installation's Firebase installation ID at Google. Called only when Firebase was
+     * started for alerts, in this process or before a relaunch, so it starts Firebase if needed to
+     * reach them. Best effort: a phone offline keeps them until FCM expires them. The next Turn on
+     * starts Firebase again and fetches a new token.
      */
     @Suppress("DEPRECATION")
     fun stop(context: Context) {
-        if (!running(context)) return
+        if (!start(context)) return
         val messaging = FirebaseMessaging.getInstance()
         messaging.isAutoInitEnabled = false
         messaging.deleteToken().addOnCompleteListener { FirebaseInstallations.getInstance().delete() }

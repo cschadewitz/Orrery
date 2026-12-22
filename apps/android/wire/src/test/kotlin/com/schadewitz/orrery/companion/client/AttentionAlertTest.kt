@@ -118,11 +118,14 @@ class AttentionAlertTest {
     }
 
     @Test
-    fun `the alerts step follows the permission and whether the app asked`() {
-        assertEquals(AlertsStep.REGISTER, AlertsStep.next(AlertAuthorization.ALLOWED, askedBefore = false))
-        assertEquals(AlertsStep.REGISTER, AlertsStep.next(AlertAuthorization.ALLOWED, askedBefore = true))
-        assertEquals(AlertsStep.EXPLAIN, AlertsStep.next(AlertAuthorization.UNDECIDED, askedBefore = false))
-        assertEquals(AlertsStep.DENIED, AlertsStep.next(AlertAuthorization.UNDECIDED, askedBefore = true))
-        assertEquals(AlertsStep.DENIED, AlertsStep.next(AlertAuthorization.REFUSED, askedBefore = false))
+    fun `the alerts step follows the choice first, then the permission`() {
+        // Not chosen: the explanation, even when the system already allows notifications (Android 12 and earlier).
+        for (authorization in AlertAuthorization.entries) {
+            assertEquals(AlertsStep.EXPLAIN, AlertsStep.next(AlertsConsent.UNASKED, authorization))
+            assertEquals(AlertsStep.OFF, AlertsStep.next(AlertsConsent.DECLINED, authorization))
+        }
+        assertEquals(AlertsStep.REGISTER, AlertsStep.next(AlertsConsent.OPTED_IN, AlertAuthorization.ALLOWED))
+        assertEquals(AlertsStep.PERMISSION, AlertsStep.next(AlertsConsent.OPTED_IN, AlertAuthorization.UNDECIDED))
+        assertEquals(AlertsStep.DENIED, AlertsStep.next(AlertsConsent.OPTED_IN, AlertAuthorization.REFUSED))
     }
 }

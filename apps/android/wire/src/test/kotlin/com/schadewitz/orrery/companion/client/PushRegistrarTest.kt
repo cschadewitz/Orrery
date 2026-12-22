@@ -74,14 +74,33 @@ class PushRegistrationTest {
 
     @Test
     fun `the remembered state round-trips and holds no token`() {
-        val state = PushLocalState(PushRegistration("enr_1", "cred_1", TOKEN_A.digest, "fcm", 1234), askedForAlerts = true)
+        val state =
+            PushLocalState(
+                PushRegistration("enr_1", "cred_1", TOKEN_A.digest, "fcm", 1234),
+                consent = AlertsConsent.OPTED_IN,
+                pendingUnregister = "enr_0",
+                pushStarted = true,
+            )
         val bytes = state.encode()
         assertEquals(state, PushLocalState.decode(bytes))
         assertFalse(String(bytes).contains(TOKEN_A.value))
+        for (consent in AlertsConsent.entries) assertEquals(consent, PushLocalState.decode(PushLocalState(consent = consent).encode()).consent)
         assertEquals(PushLocalState(), PushLocalState.decode(null))
         assertEquals(PushLocalState(), PushLocalState.decode("not json".toByteArray()))
-        assertEquals(PushLocalState(), PushLocalState.decode("""{"v":2,"askedForAlerts":true}""".toByteArray()))
-        assertEquals(PushLocalState(askedForAlerts = true), PushLocalState.decode("""{"v":1,"askedForAlerts":true,"registration":{"enrollmentId":"e"}}""".toByteArray()))
+        assertEquals(PushLocalState(), PushLocalState.decode("""{"v":3,"consent":"OPTED_IN"}""".toByteArray()))
+        assertEquals(PushLocalState(), PushLocalState.decode("""{"v":2,"consent":"YES"}""".toByteArray()))
+        assertEquals(
+            PushLocalState(consent = AlertsConsent.DECLINED),
+            PushLocalState.decode("""{"v":2,"consent":"DECLINED","registration":{"enrollmentId":"e"}}""".toByteArray()),
+        )
+        // Version 1 kept no choice: it reads as not asked, keeping only a registration to withdraw.
+        assertEquals(PushLocalState(), PushLocalState.decode("""{"v":1,"askedForAlerts":true}""".toByteArray()))
+        val v1 =
+            PushLocalState.decode(
+                """{"v":1,"askedForAlerts":true,"registration":{"enrollmentId":"e","credentialId":"c","tokenDigest":"d","provider":"fcm","registeredAtMillis":5}}"""
+                    .toByteArray(),
+            )
+        assertEquals(PushLocalState(PushRegistration("e", "c", "d", "fcm", 5), pushStarted = true), v1)
     }
 }
 
@@ -173,10 +192,46 @@ class PushRegistrarTest {
     @Test
     fun `unregister is best effort, so offline still retires and clears`() {
         val registrar = registrar(StubHttp { throw IOException("offline") })
-        store.save(PushLocalState(PushRegistration("enr_1", "cred_1", TOKEN_A.digest, "fcm", 1), askedForAlerts = true))
+        store.save(PushLocalState(PushRegistration("enr_1", "cred_1", TOKEN_A.digest, "fcm", 1), consent = AlertsConsent.OPTED_IN))
         assertFalse(registrar.unregister(pushEnrollment()))
         assertTrue(registrar.isRetired(pushEnrollment()))
-        assertEquals(PushLocalState(askedForAlerts = true), store.load())
+        assertEquals(PushLocalState(consent = AlertsConsent.OPTED_IN), store.load())
+    }
+
+    @Test
+    fun `withdraw removes the address without retiring, so a later register is sent`() {
+        val http = pushDaemon()
+        val registrar = registrar(http)
+        registrar.register(TOKEN_A, pushEnrollment())
+        assertEquals(Withdrawal.Done, registrar.withdraw(pushEnrollment()))
+        assertEquals("{}", JsonWriter.write(http.calls.last().params!!))
+        assertNull(store.load().registration)
+        assertFalse(registrar.isRetired(pushEnrollment()))
+        // Idempotent: withdrawing again asks the daemon again and is still done.
+        assertEquals(Withdrawal.Done, registrar.withdraw(pushEnrollment()))
+        // The same token again is sent, not answered locally as unchanged.
+        assertEquals(PushOutcome.Registered, registrar.register(TOKEN_A, pushEnrollment()))
+        assertEquals(
+            listOf(PushRegistrar.REGISTER_METHOD, PushRegistrar.UNREGISTER_METHOD, PushRegistrar.UNREGISTER_METHOD, PushRegistrar.REGISTER_METHOD),
+            http.methods(),
+        )
+    }
+
+    @Test
+    fun `withdraw is done when nothing can be left, and keeps the record when it may be`() {
+        val cases =
+            listOf<Pair<(Call) -> HttpReply, Withdrawal>>(
+                { c: Call -> StubHttp.error(c, DaemonErrorCode.AUTH_INVALID) } to Withdrawal.Done,
+                { c: Call -> StubHttp.error(c, DaemonErrorCode.PROTOCOL_METHOD) } to Withdrawal.Done,
+                { _: Call -> throw IOException("offline") } to Withdrawal.Failed(true),
+                { c: Call -> HttpReply(503, c.request.uri, ByteArray(0)) } to Withdrawal.Failed(true),
+                { c: Call -> StubHttp.ok(c, "{}") } to Withdrawal.Failed(false),
+            )
+        for ((answer, expected) in cases) {
+            val local = InMemoryPushStateStore(PushLocalState(PushRegistration("enr_1", "cred_1", "d", "fcm", 1)))
+            assertEquals(expected, PushRegistrar(StubHttp(answer), local, APP_ID, clock).withdraw(pushEnrollment()))
+            assertEquals(expected == Withdrawal.Done, local.load().registration == null)
+        }
     }
 
     @Test

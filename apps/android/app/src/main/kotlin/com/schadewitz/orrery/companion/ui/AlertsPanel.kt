@@ -1,5 +1,6 @@
-// Alerts on this phone (#1848): the one-time explanation before the system's permission prompt, and
-// a plain statement of whether alerts are on. The app works the same either way: it reads in the app.
+// Alerts on this phone (#1848): an explicit Turn on / Not now after pairing, on every Android version
+// (the system permission alone never turns alerts on), and a plain statement of whether alerts are on
+// with the switch to turn them off or on again. The app works the same either way: it reads in the app.
 package com.schadewitz.orrery.companion.ui
 
 import androidx.compose.foundation.layout.Arrangement
@@ -21,12 +22,15 @@ import com.schadewitz.orrery.companion.push.AlertsView
 /** What the panel shows and what its buttons do. */
 class AlertsUi(
     val view: AlertsView,
-    val onAllow: () -> Unit,
+    /** The person's choice; on Android 13 and later followed by the system prompt. */
+    val onTurnOn: () -> Unit,
     val onNotNow: () -> Unit,
+    /** Withdraws this phone's address and stops Firebase; Turn on stays offered. */
+    val onTurnOff: () -> Unit,
     val onOpenSettings: () -> Unit,
 )
 
-/** The explanation, shown on Attention until it is answered once. Nothing for any other state. */
+/** The explanation after pairing, on Attention, until Turn on or Not now is chosen. Nothing for any other state. */
 @Composable
 fun AlertsExplanation(alerts: AlertsUi) {
     if (alerts.view != AlertsView.EXPLAIN) return
@@ -35,14 +39,14 @@ fun AlertsExplanation(alerts: AlertsUi) {
             Heading(stringResource(R.string.alerts_heading))
             Text(stringResource(R.string.alerts_explain), style = MaterialTheme.typography.bodyMedium)
             Row {
-                TextButton(onClick = alerts.onAllow) { Text(stringResource(R.string.alerts_allow)) }
+                TextButton(onClick = alerts.onTurnOn) { Text(stringResource(R.string.alerts_turn_on)) }
                 TextButton(onClick = alerts.onNotNow) { Text(stringResource(R.string.alerts_not_now)) }
             }
         }
     }
 }
 
-/** Whether alerts are on, on Connection, with the way to turn them on when they are off. */
+/** Whether alerts are on, on Connection, with the switch to turn them on or off. */
 @Composable
 fun AlertsStatus(alerts: AlertsUi) {
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -50,15 +54,36 @@ fun AlertsStatus(alerts: AlertsUi) {
         when (alerts.view) {
             AlertsView.EXPLAIN -> {
                 Text(stringResource(R.string.alerts_explain), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = alerts.onAllow) { Text(stringResource(R.string.alerts_allow)) }
+                TextButton(onClick = alerts.onTurnOn) { Text(stringResource(R.string.alerts_turn_on)) }
+            }
+            AlertsView.OFF -> {
+                Text(stringResource(R.string.alerts_off), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = alerts.onTurnOn) { Text(stringResource(R.string.alerts_turn_on)) }
+            }
+            AlertsView.PERMISSION -> {
+                Text(stringResource(R.string.alerts_permission), style = MaterialTheme.typography.bodyMedium)
+                Row {
+                    TextButton(onClick = alerts.onTurnOn) { Text(stringResource(R.string.alerts_turn_on)) }
+                    TextButton(onClick = alerts.onTurnOff) { Text(stringResource(R.string.alerts_turn_off)) }
+                }
             }
             AlertsView.DENIED -> {
                 Text(stringResource(R.string.alerts_denied), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = alerts.onOpenSettings) { Text(stringResource(R.string.alerts_open_settings)) }
+                Row {
+                    TextButton(onClick = alerts.onOpenSettings) { Text(stringResource(R.string.alerts_open_settings)) }
+                    TextButton(onClick = alerts.onTurnOff) { Text(stringResource(R.string.alerts_turn_off)) }
+                }
             }
-            AlertsView.ON -> Text(stringResource(R.string.alerts_on), style = MaterialTheme.typography.bodyMedium)
-            AlertsView.FAILED -> Text(stringResource(R.string.alerts_failed), style = MaterialTheme.typography.bodyMedium)
-            AlertsView.UNSUPPORTED -> Text(stringResource(R.string.alerts_unsupported), style = MaterialTheme.typography.bodyMedium)
+            AlertsView.ON, AlertsView.FAILED, AlertsView.UNSUPPORTED -> {
+                val words =
+                    when (alerts.view) {
+                        AlertsView.FAILED -> R.string.alerts_failed
+                        AlertsView.UNSUPPORTED -> R.string.alerts_unsupported
+                        else -> R.string.alerts_on
+                    }
+                Text(stringResource(words), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = alerts.onTurnOff) { Text(stringResource(R.string.alerts_turn_off)) }
+            }
             AlertsView.UNAVAILABLE -> Text(stringResource(R.string.alerts_unavailable), style = MaterialTheme.typography.bodyMedium)
         }
     }

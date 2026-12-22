@@ -147,24 +147,55 @@ public enum class AlertAuthorization {
     REFUSED,
 }
 
-/** What the app does about alerts once it is paired. The counterpart of the iPhone's AlertsStep. */
+/**
+ * Whether the person chose alerts in the app, kept apart from the system's notification permission
+ * (#1848). On Android 12 and earlier notifications are on by default, and on any version they can
+ * be on for reasons that are not a choice about Orrery's alerts, so the permission alone never
+ * registers a push address. Kept for the app installation; a Forget asks again.
+ */
+public enum class AlertsConsent {
+    /** Not asked yet: nothing registers. */
+    UNASKED,
+
+    /** The person chose Turn on alerts. */
+    OPTED_IN,
+
+    /** The person chose Not now, or turned alerts off. Turn on is still offered. */
+    DECLINED,
+}
+
+/**
+ * What the app does about alerts once it is paired. Like the iPhone's AlertsStep, but the in-app
+ * choice comes first: Android may allow notifications without ever asking.
+ */
 public enum class AlertsStep {
-    /** Show the explanation, whose Allow button asks the system. */
+    /** Explain alerts and offer Turn on and Not now. Shown on every version, whatever the permission. */
     EXPLAIN,
 
-    /** Get a token and register it. */
+    /** The person chose Not now or turned alerts off: say so, and offer Turn on. */
+    OFF,
+
+    /** Chosen, and the system can still ask (Android 13 and later): Turn on shows the system prompt. */
+    PERMISSION,
+
+    /** Chosen and allowed: get a token and register it. */
     REGISTER,
 
-    /** Say alerts are off, and how to turn them on in the system settings. */
+    /** Chosen, but notifications are off for the app: only the system settings turn them on. */
     DENIED,
     ;
 
     public companion object {
-        public fun next(authorization: AlertAuthorization, askedBefore: Boolean): AlertsStep =
-            when (authorization) {
-                AlertAuthorization.ALLOWED -> REGISTER
-                AlertAuthorization.UNDECIDED -> if (askedBefore) DENIED else EXPLAIN
-                AlertAuthorization.REFUSED -> DENIED
+        public fun next(consent: AlertsConsent, authorization: AlertAuthorization): AlertsStep =
+            when (consent) {
+                AlertsConsent.UNASKED -> EXPLAIN
+                AlertsConsent.DECLINED -> OFF
+                AlertsConsent.OPTED_IN ->
+                    when (authorization) {
+                        AlertAuthorization.ALLOWED -> REGISTER
+                        AlertAuthorization.UNDECIDED -> PERMISSION
+                        AlertAuthorization.REFUSED -> DENIED
+                    }
             }
     }
 }

@@ -8,7 +8,7 @@ import com.schadewitz.orrery.companion.client.AttentionAlert
 import com.schadewitz.orrery.companion.client.FcmToken
 
 class AlertMessagingService : FirebaseMessagingService() {
-    /** A new or rotated token. Registered for the current pairing; never without one. */
+    /** A new or rotated token. Registered for the current pairing while alerts are on; otherwise dropped. */
     @Deprecated("Firebase Messaging 25.1 deprecates the token callback; see FirebasePush")
     override fun onNewToken(token: String) {
         val runtime = PushRuntime.get(applicationContext)
@@ -17,7 +17,7 @@ class AlertMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        // Not paired, or push stopped by a Forget: a late message shows nothing.
+        // Alerts not turned on, turned off, or stopped by a Forget: a late message shows nothing.
         if (!PushRuntime.get(applicationContext).active) return
         val alert = AttentionAlert.read(message.data) ?: return
         AlertNotifier.show(applicationContext, alert)

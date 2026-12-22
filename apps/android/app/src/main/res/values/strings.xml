@@ -147,9 +147,12 @@
     <string name="channel_failed_description">A run may have failed. The alert names nothing; open the app to see it.</string>
     <string name="alerts_heading">Alerts</string>
     <string name="alerts_explain">Orrery can alert this phone when something may need you. An alert says only that, never what or where, and you answer on your desktop. Alerts pass through Google\'s Firebase Cloud Messaging.</string>
-    <string name="alerts_allow">Allow alerts</string>
+    <string name="alerts_turn_on">Turn on alerts</string>
+    <string name="alerts_turn_off">Turn off alerts</string>
     <string name="alerts_not_now">Not now</string>
-    <string name="alerts_denied">Alerts are off for Orrery. Open the app to see what needs attention, or turn notifications on in Settings.</string>
+    <string name="alerts_off">Alerts are off. Open the app to see what needs attention, or turn alerts on.</string>
+    <string name="alerts_permission">Alerts are waiting for Android to allow Orrery\'s notifications. Open the app to see what needs attention.</string>
+    <string name="alerts_denied">Notifications are off for Orrery, so alerts are off. Open the app to see what needs attention, or turn notifications on in Settings.</string>
     <string name="alerts_open_settings">Open notification settings</string>
     <string name="alerts_on">Alerts are on. They say only that something may need you; the app shows what.</string>
     <string name="alerts_unsupported">This daemon does not send alerts to Android. Open the app to see what needs attention.</string>
