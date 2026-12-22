@@ -39,7 +39,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.30–2.41 | authoring, numbered on the held configuration branch: `workflowDrafts.create` and `listNew` (2.30), starters (2.31), dry-run prompts (2.32), `templates.create` (2.33), agent card fields (2.34), settings presentation (2.35), `agents.detect` (2.36), `templates.delete` (2.37), launch inputs on `setWorkflow` (2.38), `workflowDrafts.deleteWorkflow` (2.39) and `renameWorkflow` (2.40), `templates.rename` (2.41) |
 | 2.61–2.74 | agent sessions, numbered on the held Claude Agent SDK (2.60 up) and Codex app-server (2.70 up) branches: judge `networkHosts` and advice kinds (2.61, 2.64, 2.72, 2.74), `runs.restoreFiles` and its events (2.63), step `forkedFrom` (2.66), live sessions `runs.liveSession` and `runs.controlSession` with the `agent.session.controlled` event (2.70 on main; 2.67 on the Claude branch), `AgentView.usageLimits` (2.73) |
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
-| 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
+| 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until the next major |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
 | 2.78 | `runs.admit` `expectedGitRefObject`, listed in `hello.admitFields` (#1852); from the feedback-triggers block, landing after 2.83 |
 | 2.79 | feedback triggers, behind the `feedback-triggers` flag: `triggers.list` and `triggers.get`, paged and bounded to 256 KiB an answer, and the `triggers.changed` notification, with the `triggers.read` and `triggers.manage` permissions (#1852); from the feedback-triggers block, landing after 2.83 |
@@ -505,7 +505,7 @@ the daemon, for a caller holding `config.read`; `admitFields` (2.6, #883) lists 
 **The 2.76 rename bridge.** A 2.76 daemon sends `orreryVersion` under its name from before
 the rename as well ([`legacy-wire.ts`](src/legacy-wire.ts)), and a reader takes either name.
 The daemon also accepts the socket subprotocol and bearer prefix under their names from
-before the rename. 0.10 drops the old names, which is a major.
+before the rename. Dropping the old names is a major, so they stay until the next one.
 
 `capabilities` is coarse; `methods` is the installed method set available to this
 authenticated principal. Protocol 2.0 includes conditional operator/admission/revision

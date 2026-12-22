@@ -342,7 +342,7 @@ export const HelloResultSchema = readingLegacyVersion(
     ...LEGACY_VERSION_SHAPE,
     identity: z.object({ workspaceId: z.uuid(), instanceId: z.uuid() }).optional(),
     protocol: ProtocolVersionSchema,
-    /** The release the daemon runs. Sent under its old name too until 0.10 (legacy-wire.ts). */
+    /** The release the daemon runs. Sent under its old name too (legacy-wire.ts). */
     orreryVersion: z.string(),
     /** Local supervisors bind health/admission to the process they actually own. Protocol 1.8. */
     processId: z.number().int().positive().optional(),

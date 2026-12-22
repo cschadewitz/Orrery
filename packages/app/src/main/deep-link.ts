@@ -22,16 +22,8 @@
 
 /** The scheme this app registers. `orrery://run/…`, one object per URL. */
 export const ORRERY_SCHEME = "orrery";
-/**
- * The scheme before the rename. Links already written down (notes, tickets, the docs'
- * "Renaming from Orrery" section) keep opening as an alias until v0.10.0. Never written.
- */
-export const LEGACY_SCHEME = "orca"; // rename-keep: pre-rename URL scheme, read as an alias
-/** Every scheme this app opens, the current one first. */
-export const SCHEMES: readonly string[] = [...new Set([ORRERY_SCHEME, LEGACY_SCHEME])];
 
-const PREFIXES = SCHEMES.map((scheme) => `${scheme}://`);
-const isOurs = (url: string) => PREFIXES.some((prefix) => url.toLowerCase().startsWith(prefix));
+const isOurs = (url: string) => url.toLowerCase().startsWith(`${ORRERY_SCHEME}://`);
 
 /**
  * The first `orrery://` URL in a command line, or undefined.

@@ -59,7 +59,7 @@ export type ServerOs = "linux" | "windows";
 export const SETUP_LINE = "orrery-setup: ";
 /**
  * A server set up before the rename to Orrery (0.8) keeps its own names: its launcher, and the
- * lines a setup of that release reports on. Recognised until 0.10.
+ * lines a setup of that release reports on.
  */
 // rename-keep-start: the names of a 0.8 server setup
 export const LEGACY_SETUP_LINE = "orca-setup: ";

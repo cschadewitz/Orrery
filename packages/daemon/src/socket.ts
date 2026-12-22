@@ -110,7 +110,7 @@ let nextSubscriptionId = 0;
 export function attachSocket(server: Server, opts: SocketOptions): () => Promise<void> {
   const wss = new WebSocketServer({
     noServer: true,
-    // Select `orrery.v1` when it is offered (or, until 0.10, its name from before the rename), and
+    // Select `orrery.v1` when it is offered (or, until the next protocol major, its name from before the rename), and
     // never anything else: in particular never the `orrery.bearer.*` protocol, which would echo the
     // token back in a response header.
     handleProtocols: (protocols) =>
