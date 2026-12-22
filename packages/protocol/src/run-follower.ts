@@ -20,7 +20,8 @@
  *   `maxResyncs` in a row before the run is shown as `stale` rather than retried forever.
  * - **State changes are read, not folded.** A `run.changed` repaints status at once; any
  *   lifecycle frame then asks, debounced, for a fresh snapshot, which is what progress,
- *   waits and ownership come from. Agent output only moves the cursor and the activity time.
+ *   waits and ownership come from. Agent output only moves the cursor and the activity time,
+ *   except an update that reports a cost (#1820), which asks for a snapshot the same way.
  *
  * Coverage needs both `event.appended` and `agent.update`, so the stream feeding this must
  * subscribe to both (the app's store-wide subscription takes every method).
@@ -236,7 +237,9 @@ export class RunFollower {
       if (entry.view.snapshotSeq !== undefined) this.settle(entry);
     }
 
-    if (LIFECYCLE.has(n.method) && entry.view.phase !== "terminal" && entry.view.phase !== "stale") this.refresh(entry);
+    const spent = n.method === "agent.update" && n.params.updates.some((u) => u.cost !== undefined);
+    if ((LIFECYCLE.has(n.method) || spent) && entry.view.phase !== "terminal" && entry.view.phase !== "stale")
+      this.refresh(entry);
     this.changed(entry);
   }
 

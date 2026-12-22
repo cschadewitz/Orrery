@@ -61,6 +61,7 @@ import {
 } from "@orrery/protocol";
 import { workspaceOptIns } from "../bootstrap.js";
 import { daemonCall } from "../daemon-client.js";
+import { incubatingHelp } from "../incubating-help.js";
 import { inline, quoted } from "../human-input-cli.js";
 import { ORRERY_VERSION, type CommandContext } from "./index.js";
 
@@ -88,11 +89,15 @@ export prints one of your threads as text (or writes it to a new file with --out
 you): what the daemon's thread read returns to you, nothing more. A purged thread exports with its
 content gone. --out is refused on Windows, where Orrery cannot make a file only you can read: print to
 standard output and redirect it to a folder you know is private.
-daemons lists this daemon and the linked daemons its coordinator reaches (coordinator.linkedDaemons,
-each enrolled with orrery remote enroll <id> --coordinator; linked daemons are incubating and need
-ORRERY_INCUBATING=coordinator-remote on the daemon too): whether each answered just now, when it
-was last heard, its protocol, when its credential expires and how many tools it offers.
-What the coordinator says is printed inert: control characters show as ?.
+daemons lists the daemons its coordinator reaches: whether each answered just now, when it was last
+heard, its protocol, when its credential expires and how many tools it offers.
+${incubatingHelp(
+  "coordinator-remote",
+  `Besides this daemon, those are its linked daemons (coordinator.linkedDaemons, each enrolled with
+orrery remote enroll <id> --coordinator), incubating: ORRERY_INCUBATING=coordinator-remote on the
+daemon too.
+`,
+)}What the coordinator says is printed inert: control characters show as ?.
 --endpoint <url>, --host/--port or ORRERY_DAEMON_URL choose the daemon (default 127.0.0.1:6722).
 A remote daemon needs https and a credential holding coordinator.use: ORRERY_DAEMON_TOKEN, or
 ORRERY_DAEMON_TOKEN_FILE naming a file that holds it.`;

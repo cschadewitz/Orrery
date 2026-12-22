@@ -162,6 +162,25 @@ async function effects() {
   return (await Promise.all((await box.outboxes()).map((id) => box.list(id)))).flat();
 }
 
+/**
+ * Lock directories under the store (`<file>.lock`, packages/store/src/file-lock.ts). A writer's
+ * lock is released after its record is committed, so a reader can see the record while the lock
+ * is still there. A kill between the token's unlink and the directory's rmdir leaves an empty
+ * lock directory, which no contender removes by design (no evidence of a dead owner), so the
+ * next daemon would wait out the 60-second lock timeout. A kill that is meant to land while the
+ * daemon waits, not while it writes, first waits for every lock to be released.
+ */
+async function heldLocks(dir = storeDir): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const held = entries.filter((entry) => entry.name.endsWith(".lock")).map((entry) => join(dir, entry.name));
+  const below = await Promise.all(
+    entries
+      .filter((entry) => entry.isDirectory() && !entry.name.endsWith(".lock"))
+      .map((entry) => heldLocks(join(dir, entry.name))),
+  );
+  return [...held, ...below.flat()];
+}
+
 /** Every byte under the store directory. */
 async function storeText(dir = storeDir): Promise<string> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
@@ -229,11 +248,12 @@ describe("H6 + H11: an http delivery survives a killed daemon, signed every time
     await vi.waitUntil(
       async () => {
         const [d] = await deliveries();
-        return d?.state === "pending" && d.attempts === 1;
+        return d?.state === "pending" && d.attempts === 1 && (await heldLocks()).length === 0;
       },
       { timeout: 20_000, interval: 20 },
     );
     await a.kill();
+    expect(await heldLocks()).toEqual([]);
     expect(sink.received).toHaveLength(1);
     expect(await deliveries()).toMatchObject([{ state: "pending", attempts: 1, reason: "http-status" }]);
 
@@ -310,8 +330,12 @@ describe("H6: a command delivery survives a killed daemon", () => {
     const a = daemon({ mode: "deliver", hook: definition, ...trust });
     if (!HOST.containment) {
       // Nothing to kill mid-run: the runner refuses before anything starts.
-      await vi.waitUntil(async () => (await deliveries())[0]?.state === "failed", { timeout: 20_000, interval: 20 });
+      await vi.waitUntil(async () => (await deliveries())[0]?.state === "failed" && (await heldLocks()).length === 0, {
+        timeout: 20_000,
+        interval: 20,
+      });
       await a.kill();
+      expect(await heldLocks()).toEqual([]);
       expect(existsSync(record)).toBe(false);
       expect(await deliveries()).toMatchObject([{ state: "failed", reason: "refused", attempts: 1 }]);
       const summary = await daemon({ mode: "recover", hook: definition, ...trust }).summary();

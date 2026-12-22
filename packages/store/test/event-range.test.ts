@@ -15,10 +15,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeClock, type OrreryEvent, type OrreryEventInput } from "@orrery/core";
-import { InMemoryEventStore, JsonlEventStore, type EventRange, type EventStore } from "@orrery/store";
+import {
+  InMemoryEventStore,
+  JsonlEventStore,
+  sqliteStores,
+  type EventRange,
+  type EventStore,
+  type Stores,
+} from "@orrery/store";
 
 const dirs: string[] = [];
+const opened: Stores[] = [];
 afterEach(async () => {
+  for (const stores of opened.splice(0)) stores.close?.();
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
 });
 
@@ -46,7 +55,14 @@ function script(): OrreryEventInput[] {
       out.push({
         type: "agent.update",
         runId: RUN,
-        payload: { stepRunId, sessionId: `sess-${stepRunId}`, update: { kind: "agent_message_chunk", text: `${i}` } },
+        payload: {
+          stepRunId,
+          sessionId: `sess-${stepRunId}`,
+          update:
+            i === 2
+              ? { kind: "usage_update", cost: { amount: i, currency: "USD" } }
+              : { kind: "agent_message_chunk", text: `${i} "cost":{` },
+        },
       });
     out.push({
       type: "step.completed",
@@ -70,10 +86,13 @@ function stepRunIdOf(e: OrreryEvent): string | undefined {
 /** What `readRange` must equal: filter the whole log, then cut the page off the right end. */
 function slice(all: OrreryEvent[], range: EventRange): OrreryEvent[] {
   const matching = all.filter(
-    (e) => (!range.types?.length || range.types.includes(e.type)) && (!range.match || range.match(e)),
+    (e) =>
+      (!range.types?.length || range.types.includes(e.type)) &&
+      (!range.costUpdatesOnly || e.type !== "agent.update" || e.payload.update.cost !== undefined) &&
+      (!range.match || range.match(e)),
   );
   if (range.before !== undefined) {
-    const earlier = matching.filter((e) => e.seq < range.before!);
+    const earlier = matching.filter((e) => e.seq < range.before! && e.seq > (range.since ?? -1));
     return range.limit === undefined ? earlier : earlier.slice(Math.max(0, earlier.length - range.limit));
   }
   const later = range.after === undefined ? matching : matching.filter((e) => e.seq > range.after!);
@@ -98,6 +117,14 @@ const CASES: [string, EventRange][] = [
   ["both filters", { types: ["agent.update"], match: (e) => stepRunIdOf(e) === "s3", limit: 3 }],
   ["a filter and a cursor", { types: ["agent.update"], after: 10, limit: 3 }],
   ["no limit at all", { after: 15 }],
+  ["back to a sequence number", { before: 20, since: 12 }],
+  ["back to a sequence number, from past the end", { before: 9_007_199_254_740_991, since: 12 }],
+  ["back to a sequence number, limited", { before: 20, since: 5, limit: 3 }],
+  ["back to one at or past the anchor", { before: 12, since: 12 }],
+  ["back to before the start", { before: 6, since: -1 }],
+  ["only updates with a cost", { costUpdatesOnly: true }],
+  ["only updates with a cost, limited", { types: ["agent.update"], costUpdatesOnly: true, limit: 2 }],
+  ["only updates with a cost, back to a sequence number", { costUpdatesOnly: true, before: 20, since: 6, limit: 4 }],
 ];
 
 describe("event store ranged reads", () => {
@@ -110,12 +137,20 @@ describe("event store ranged reads", () => {
         return { store: new JsonlEventStore(dir, new FakeClock()) as EventStore, dir };
       },
     ],
+    [
+      "sqlite",
+      async () => {
+        const stores = sqliteStores(await jsonlDir(), { clock: new FakeClock() });
+        opened.push(stores);
+        return { store: stores.events, dir: undefined };
+      },
+    ],
   ] as const) {
     // A torn tail on one of them and not the other would make the two stores answer
     // differently by construction, so the jsonl log grows one here and the expectation is
     // still `read()`'s: whatever `read()` skips, a page must skip too.
     for (const torn of [false, true]) {
-      if (torn && storeName === "memory") continue;
+      if (torn && storeName !== "jsonl") continue;
       const suffix = torn ? " over a torn tail" : "";
       describe(`${storeName}${suffix}`, () => {
         for (const [name, range] of CASES) {
@@ -167,6 +202,15 @@ describe("event store ranged reads", () => {
     const page = await store.readRange(RUN, { before: 21, limit: 3 });
     expect(page.map((e) => e.seq)).toEqual([18, 19, 20]);
     expect(await store.lastSeq(RUN)).toBe(23);
+  });
+
+  it("a read back to a sequence number stops there, however few events match", async () => {
+    const d = await jsonlDir();
+    const store = new JsonlEventStore(d, new FakeClock());
+    await fill(store);
+    await poison(d, "before");
+    const page = await store.readRange(RUN, { before: 24, since: 0, types: ["step.started"] });
+    expect(page.map((e) => e.seq)).toEqual([2, 9, 16]);
   });
 });
 

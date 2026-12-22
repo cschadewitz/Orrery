@@ -1097,6 +1097,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * to another change (#2260), so a daemon at 2.163 does not by that alone have it. An addition.
  */
 /**
+ * 2.165 (#1820) adds an optional `usage` to the `operations` of a `runs.get` (`RunUsageViewSchema`):
+ * what the run's agents reported spending, per currency, with how many of its sessions
+ * that counts. `operations.facets.usage` stays `unavailable`, the one value an older client's schema
+ * takes. 2.164 is assigned to another change (#1974), so a daemon at 2.165 does not by that alone
+ * have it. An addition.
+ */
+/**
  * 2.168 (#1848, mobile companion; incubating flag `mobile-companion`) adds Firebase Cloud
  * Messaging as a second push provider: `mobile.pushRegister` also takes
  * `{ provider: "fcm", token, topic }` (a register without `provider` is APNs, as before), FCM

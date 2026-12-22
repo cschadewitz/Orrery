@@ -950,7 +950,10 @@ called out on the screen that needs it so nobody implements a placeholder by acc
    described model. Elapsed time is shown instead.
 3. **Agent cost or token usage.** Not shown in the step detail. ACP does not necessarily carry
    it. Since 0.9.0 an `agent.update` records the cost an agent reports for its session, an
-   estimate and often absent (#1402). If it is shown, it belongs in the step detail header beside
+   estimate and often absent (#1402). The run board's **Usage** sums it over the run's own
+   sessions (#1820): `~$0.42 (agent estimate)`, with how many sessions are not counted and whether
+   child runs are left out, "not reported" when none did, and "unavailable" from a daemon older
+   than 2.165 or for a run with too many reports to read. Token counts are not recorded. In the step detail it would belong in the header beside
    duration, and the layout leaves room for exactly one more metric there.
 
 One thing the model *did not* supply and the daemon now derives on read: an open decision has
