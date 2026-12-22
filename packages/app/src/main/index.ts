@@ -839,6 +839,11 @@ handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordi
 handle("orrery:coordinator.watches.cancel", (params: Parameters<DaemonClient["coordinatorWatchesCancel"]>[0]) =>
   client().coordinatorWatchesCancel(params),
 );
+// A person's end of one of their thread's mandates (#2348, 2.88), from the thread view: the daemon
+// checks the mandate is the caller's and journals the end as theirs.
+handle("orrery:coordinator.mandates.revoke", (params: Parameters<DaemonClient["coordinatorMandatesRevoke"]>[0]) =>
+  client().coordinatorMandatesRevoke(params),
+);
 // Linked daemons (#1901): the focused daemon's own check of each link, for this caller. A read; it
 // takes nothing from the renderer, and the renderer fences the answer by epoch like a thread.
 handle("orrery:coordinator.daemons.list", () => client().coordinatorDaemonsList());

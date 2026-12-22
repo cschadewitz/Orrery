@@ -317,8 +317,9 @@ it("attaches only re-verified signed x64 and arm64 installers, through the re-va
   );
   expect(script).toContain('marker="<!-- orrery-signed-run: $run $want -->"');
   expect(script).toContain('arm_marker="<!-- orrery-signed-run-arm64: $run $arm_want -->"');
-  // Only `publish` (Release (publish final)) publishes; attach and reconcile never do.
-  const attachPart = script.slice(script.indexOf("\n  attach)"), script.indexOf("\n  publish)"));
+  // Only `publish` (Release (publish final)) publishes; attach and reconcile never do, and the
+  // read-only `publish-plan` just before it only says what publish would do.
+  const attachPart = script.slice(script.indexOf("\n  attach)"), script.indexOf("\n  publish-plan)"));
   expect(attachPart).not.toMatch(/draft=false|make_latest|"draft": *false/);
 });
 
