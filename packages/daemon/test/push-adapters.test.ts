@@ -186,7 +186,11 @@ describe("apns-direct", () => {
   it.each([
     [{ status: 410, reason: "Unregistered" }, { outcome: "unregistered" }],
     [{ status: 400, reason: "BadDeviceToken" }, { outcome: "unregistered" }],
-    [{ status: 400, reason: "DeviceTokenNotForTopic" }, { outcome: "unregistered" }],
+    // A wrong configured topic gives this for every token: kept, and reported (#1848).
+    [
+      { status: 400, reason: "DeviceTokenNotForTopic" },
+      { outcome: "retry", errorClass: "server", reason: "provider-rejected-config" },
+    ],
     [
       { status: 400, reason: "BadTopic" },
       { outcome: "retry", errorClass: "server" },
@@ -353,6 +357,81 @@ describe("relay", () => {
         errorClass: "server",
         retryAfterMs: undefined,
       });
+  });
+
+  it("reads the relay's typed provider-rejected answer as a kept, reported retry (#1848)", async () => {
+    answers.push(
+      {
+        status: 503,
+        body: JSON.stringify({ status: "provider-rejected", provider: "fcm", reason: "SENDER_ID_MISMATCH" }),
+      },
+      { status: 502, body: JSON.stringify({ status: "provider-rejected", provider: "fcm" }) },
+    );
+    const relay = new RelayPushProvider({ url, credential: RELAY_TOKEN });
+    expect(await relay.send(fcmRequest())).toEqual({
+      outcome: "retry",
+      errorClass: "server",
+      reason: "provider-rejected-config",
+      retryAfterMs: undefined,
+    });
+    expect(await relay.send(fcmRequest())).toEqual({ outcome: "retry", errorClass: "server", retryAfterMs: undefined });
+  });
+
+  it("reads at most 1 KiB of an answer, cancels the stream there, and retries it as a server error", async () => {
+    let pulled = 0;
+    let cancelled = false;
+    const chunk = new Uint8Array(256).fill(0x20);
+    // An endless body with no length: it can only end by being cancelled.
+    const endless = () =>
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulled += 1;
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+    const fetch = (async () => new Response(endless(), { status: 410 })) as unknown as typeof globalThis.fetch;
+    const relay = new RelayPushProvider({ url, credential: RELAY_TOKEN, fetch });
+    // A 410 whose body is not the relay's never deletes the address.
+    expect(await relay.send(request())).toEqual({ outcome: "retry", errorClass: "server", retryAfterMs: undefined });
+    expect(cancelled).toBe(true);
+    // 1024 / 256 = 4 chunks fit; the fifth passes the cap. The stream may pull ahead by its
+    // high-water mark, never by the body.
+    expect(pulled).toBeLessThanOrEqual(7);
+
+    // A declared length over the cap is cancelled before any byte is read.
+    let declaredPulled = 0;
+    let declaredCancelled = false;
+    const declared = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        declaredPulled += 1;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        declaredCancelled = true;
+      },
+    });
+    const big = (async () =>
+      new Response(declared, {
+        status: 503,
+        headers: { "content-length": "4096" },
+      })) as unknown as typeof globalThis.fetch;
+    expect(await new RelayPushProvider({ url, credential: RELAY_TOKEN, fetch: big }).send(request())).toEqual({
+      outcome: "retry",
+      errorClass: "server",
+      retryAfterMs: undefined,
+    });
+    expect(declaredCancelled).toBe(true);
+    expect(declaredPulled).toBeLessThanOrEqual(1);
+
+    // Exactly 1 KiB is still read.
+    const exact = (async () =>
+      new Response(new Uint8Array(1024).fill(0x20), { status: 200 })) as unknown as typeof globalThis.fetch;
+    expect(await new RelayPushProvider({ url, credential: RELAY_TOKEN, fetch: exact }).send(request())).toEqual({
+      outcome: "accepted",
+    });
   });
 
   it("answers retry with the class network when the relay cannot be reached", async () => {

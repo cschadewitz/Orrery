@@ -249,9 +249,13 @@ export type MobilePushErrorClass = z.infer<typeof MobilePushErrorClassSchema>;
 /**
  * More about the last error, when there is more to say (#1848): `provider-not-configured` when the
  * relay (or the daemon's direct provider) has no key for this device's push service, so nothing
- * can be sent to it until the operator sets one up. Reported with `lastErrorClass` `server`.
+ * can be sent to it until the operator sets one up; `provider-rejected-config` when the push
+ * service refused the sender's own setup (FCM: wrong project, sender id mismatch, credentials or
+ * permission refused; APNs: the device token is not for the configured topic), so the address is
+ * kept and retried on the backoff until the operator fixes it. Both are reported with
+ * `lastErrorClass` `server`; neither deletes the address.
  */
-export const MobilePushErrorReasonSchema = z.enum(["provider-not-configured"]);
+export const MobilePushErrorReasonSchema = z.enum(["provider-not-configured", "provider-rejected-config"]);
 export type MobilePushErrorReason = z.infer<typeof MobilePushErrorReasonSchema>;
 
 /**

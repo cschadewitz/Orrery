@@ -36,7 +36,15 @@ is parsed and before the rate limit, the provider token or APNs is touched.
 
 Answers: 200 accepted by APNs or FCM (not delivered), 410 the device token is dead, 413 the body
 is too large, 429 rate limited, 502 any other upstream answer (retried by the daemon), 503 the
-relay is not set up, 401 an unknown daemon. When the secrets for the request's service are not
+relay is not set up, 401 an unknown daemon. 410 is the only answer that makes the daemon delete
+an address, and it is given only when the service positively names the token as gone: APNs 410,
+or 400 `BadDeviceToken` or `Unregistered`; FCM a 404 whose `FcmError` is `UNREGISTERED`, or a 400
+`INVALID_ARGUMENT` whose field violation is `message.token`. When the service refused this
+relay's own setup instead (APNs `DeviceTokenNotForTopic`, as a wrong `APNS_TOPIC` gives for every
+device; FCM `SENDER_ID_MISMATCH`, `THIRD_PARTY_AUTH_ERROR`, any other 401 or 403, or any other 404,
+such as an unknown project), the answer is 503 `{"status":"provider-rejected","provider":...}`:
+the daemon keeps every address, retries on its backoff and shows `provider-rejected-config` in
+the device's push health, and the next send after the fix is accepted. When the secrets for the request's service are not
 set, the 503 has the body `{"status":"provider-not-configured","provider":"apns"}` (or `"fcm"`),
 and the daemon shows it in the device's push health; a relay with only the APNs key keeps
 serving iPhones, and one with only the FCM key keeps serving Android phones.

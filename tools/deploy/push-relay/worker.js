@@ -27,8 +27,10 @@
  * APNs: the provider token is ES256, signed with WebCrypto from `APNS_KEY_P8` (PKCS#8 PEM) with
  * `APNS_KEY_ID` and `APNS_TEAM_ID`, and reused for fifty minutes. The topic is `APNS_TOPIC`. The
  * answer maps to the relay's status: 200 accepted; 410 the device token is dead (APNs 410, or 400
- * BadDeviceToken / DeviceTokenNotForTopic); 429 rate limited (APNs', or this relay's); 502
- * anything else from APNs; 503 the relay is not set up. The daemon reads only the status.
+ * BadDeviceToken / Unregistered); 429 rate limited (APNs', or this relay's); 503
+ * `provider-rejected` for 400 DeviceTokenNotForTopic, which is as likely a wrong `APNS_TOPIC` as a
+ * dead token and so never deletes anything; 502 anything else from APNs; 503 the relay is not set
+ * up. The daemon reads the status, and a 503's typed body.
  *
  * FCM (#1848): a request with `provider: "fcm"` (and no `environment`) goes to Firebase Cloud
  * Messaging HTTP v1, `POST https://fcm.googleapis.com/v1/projects/{project}/messages:send`, as a
@@ -39,14 +41,20 @@
  * exchanged at Google's token endpoint, and cached until shortly before it expires. The project
  * is `FCM_PROJECT_ID`, or the service account's own `project_id`. `FCM_PACKAGE_NAME`, when set,
  * becomes `restricted_package_name`, so the message reaches only that app. FCM answers map like
- * APNs': 200 accepted; 410 for `UNREGISTERED`, a 404, `SENDER_ID_MISMATCH`, or
- * `INVALID_ARGUMENT` naming `message.token`; 429 for 429; 502 for anything else (a 401/403 also
- * drops the cached access token).
+ * APNs'. 200 accepted. 410, and so the daemon deletes the address, only when FCM positively names
+ * this token as gone: a 404 whose `google.firebase.fcm.v1.FcmError` detail is `UNREGISTERED`, or a
+ * 400 `INVALID_ARGUMENT` whose `google.rpc.BadRequest` field violation is `message.token`. 503
+ * `provider-rejected` when FCM refused this relay's own setup, which an operator can fix and which
+ * says nothing about the token: a 401 or 403 (`SENDER_ID_MISMATCH`, `THIRD_PARTY_AUTH_ERROR`,
+ * `PERMISSION_DENIED`; also drops the cached access token) or any other 404 (an unknown project,
+ * an untyped answer). 429 for 429; 502 for anything else.
  *
  * A service whose secrets are not set (APNs or FCM) is answered 503 with the typed body
  * `{"status":"provider-not-configured","provider":"apns"|"fcm"}`, before the rate limiter or any
  * upstream is touched, so a relay with only one key serves that platform and the daemon reports
- * the other in its delivery health.
+ * the other in its delivery health. A service that refused the relay's setup is answered 503
+ * `{"status":"provider-rejected","provider":"apns"|"fcm","reason"?}`: the daemon keeps the
+ * address, retries on its backoff and reports `provider-rejected-config` in its health.
  *
  * Nothing is logged: keep Workers observability off.
  */
@@ -82,6 +90,8 @@ const GRANT_LIFETIME_S = 3600;
 /** How long an upstream call (token endpoint or FCM) may take. */
 export const UPSTREAM_TIMEOUT_MS = 10_000;
 export const PROVIDER_NOT_CONFIGURED = "provider-not-configured";
+/** The typed 503 status when a push service refused this relay's own setup, not the token. */
+export const PROVIDER_REJECTED = "provider-rejected";
 
 const ORIGINS = { production: "https://api.push.apple.com", sandbox: "https://api.sandbox.push.apple.com" };
 const BEARER = /^Bearer ([A-Za-z0-9_-]{32,256})$/;
@@ -97,7 +107,7 @@ const FCM_TOKEN = /^[A-Za-z0-9_:-]{100,1024}$/;
 const PROJECT_ID = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
 /** An Android application id. */
 const PACKAGE_NAME = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
-const DEAD_TOKEN = new Set(["BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered"]);
+const DEAD_TOKEN = new Set(["BadDeviceToken", "Unregistered"]);
 const STALE_JWT = new Set(["ExpiredProviderToken", "InvalidProviderToken"]);
 
 function respond(status, extra = {}, body = null) {
@@ -377,9 +387,14 @@ async function fcmAccessToken(account, state, now, upstream) {
   return value;
 }
 
+const FCM_ERROR_TYPE = "type.googleapis.com/google.firebase.fcm.v1.FcmError";
+const BAD_REQUEST_TYPE = "type.googleapis.com/google.rpc.BadRequest";
+const ERROR_CODE = /^[A-Z_]{1,64}$/;
+
 /**
- * What FCM's error body says that the answer depends on: its `errorCode`
- * (`google.firebase.fcm.v1.FcmError`), its status, and whether a field violation names the token.
+ * What FCM's error body says that the answer depends on: the `errorCode` of its
+ * `google.firebase.fcm.v1.FcmError` detail, its status, and whether a `google.rpc.BadRequest`
+ * field violation names `message.token`. A detail of any other type counts for nothing.
  */
 async function readFcmError(response) {
   let error;
@@ -394,12 +409,18 @@ async function readFcmError(response) {
   let tokenField = false;
   for (const detail of details) {
     if (!detail || typeof detail !== "object") continue;
-    if (typeof detail.errorCode === "string" && /^[A-Z_]{1,64}$/.test(detail.errorCode)) errorCode = detail.errorCode;
-    if (Array.isArray(detail.fieldViolations))
+    if (detail["@type"] === FCM_ERROR_TYPE && typeof detail.errorCode === "string" && ERROR_CODE.test(detail.errorCode))
+      errorCode = detail.errorCode;
+    if (detail["@type"] === BAD_REQUEST_TYPE && Array.isArray(detail.fieldViolations))
       tokenField ||= detail.fieldViolations.some((v) => v && typeof v === "object" && v.field === "message.token");
   }
-  const status = typeof error.status === "string" && /^[A-Z_]{1,64}$/.test(error.status) ? error.status : undefined;
+  const status = typeof error.status === "string" && ERROR_CODE.test(error.status) ? error.status : undefined;
   return { errorCode, status, tokenField };
+}
+
+/** The typed 503 for a service that refused this relay's setup: the token is kept. */
+function providerRejected(provider, reason) {
+  return respond(503, {}, { status: PROVIDER_REJECTED, provider, ...(reason ? { reason } : {}) });
 }
 
 /** FCM's answer, as the relay's. */
@@ -407,17 +428,20 @@ async function fcmAnswer(answer, state) {
   if (answer.status === 200) return respond(200, {}, { status: "accepted" });
   const { errorCode, status, tokenField } = await readFcmError(answer);
   const code = errorCode ?? status;
-  // The token will never work again: deleted, or not this project's, or refused as a token.
+  // Only FCM positively naming this token as gone deletes it: unregistered, or refused as a token.
   if (
-    answer.status === 404 ||
-    code === "UNREGISTERED" ||
-    code === "SENDER_ID_MISMATCH" ||
+    (answer.status === 404 && errorCode === "UNREGISTERED") ||
     (answer.status === 400 && code === "INVALID_ARGUMENT" && tokenField)
   )
     return respond(410, {}, { status: "unregistered" });
   if (answer.status === 429) return respond(429, { "Retry-After": retryAfter(answer) });
-  // The access token was refused: mint a new one next time.
-  if (answer.status === 401 || answer.status === 403) state.fcm = undefined;
+  // FCM refused this relay's project or credentials (a sender id mismatch, an unknown project, a
+  // refused access token or permission): the operator can fix that, and the token may be fine.
+  if (answer.status === 401 || answer.status === 403 || answer.status === 404) {
+    // The access token may be what was refused: mint a new one next time.
+    if (answer.status !== 404) state.fcm = undefined;
+    return providerRejected("fcm", code);
+  }
   return respond(502, answer.status >= 500 ? { "Retry-After": retryAfter(answer) } : {}, {
     status: "upstream",
     ...(code ? { reason: code } : {}),
@@ -561,6 +585,8 @@ export async function handle(request, env, deps = {}) {
   if (reason && STALE_JWT.has(reason)) state.jwt = undefined;
   if (answer.status === 410 || (answer.status === 400 && reason && DEAD_TOKEN.has(reason)))
     return respond(410, {}, { status: "unregistered" });
+  // Not for this topic: as likely a wrong APNS_TOPIC here as a stale token, so nothing is deleted.
+  if (answer.status === 400 && reason === "DeviceTokenNotForTopic") return providerRejected("apns", reason);
   if (answer.status === 429) return respond(429, { "Retry-After": retryAfter(answer) });
   return respond(502, answer.status >= 500 ? { "Retry-After": retryAfter(answer) } : {}, {
     status: "upstream",

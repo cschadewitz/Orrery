@@ -808,17 +808,25 @@ mobile:
 A provider that cannot be built (a missing file, a credential that is not a relay token, a key
 that is not a P-256 key) is reported in the daemon's log at start and left out: nothing is sent.
 Both map their upstream's answers the same way: accepted, `unregistered` for APNs 410 or 400
-`BadDeviceToken`, `DeviceTokenNotForTopic` or `Unregistered`, `rate-limited` for 429, `network`
-when the upstream cannot be reached, and `server` for anything else (a 5xx, a refused provider
-token, a bad topic), which is retried until the alert expires.
+`BadDeviceToken` or `Unregistered` (and, through the relay, for FCM only a 404 `UNREGISTERED` or a
+400 `INVALID_ARGUMENT` naming `message.token`), `rate-limited` for 429, `network` when the
+upstream cannot be reached, and `server` for anything else (a 5xx, a refused provider token, a bad
+topic), which is retried until the alert expires. Only `unregistered` deletes an address. A
+refusal of the sender's own setup, never of the token (APNs `DeviceTokenNotForTopic`, which a
+wrong configured topic gives for every device; FCM `SENDER_ID_MISMATCH`, `THIRD_PARTY_AUTH_ERROR`,
+any other 401 or 403, or a 404 that is not `UNREGISTERED`, such as an unknown project), is
+`server` with the reason `provider-rejected-config`: the address is kept and retried on the
+backoff, so it works again as soon as the operator fixes the key or the project. The relay's
+answer body is read as a stream of at most 1 KiB and cancelled past it.
 
 **Health.** `devices.list` gives each device `push`: whether an address is registered, its
 `provider` (`apns` or `fcm`) and, for APNs, its environment, `lastAcceptedAt` with `acceptedBy`
 (the service that accepted an alert: "accepted by FCM" or "accepted by APNs", which is not
 delivery to the phone, display, attention, a decision or execution), and `lastErrorClass`
 (`rate-limited`, `server`, `network` or `unregistered`) with `lastErrorAt` and, when the relay
-has no key for the device's service, `lastErrorReason: provider-not-configured`. No token is
-listed.
+has no key for the device's service, `lastErrorReason: provider-not-configured`, or when the
+service refused the relay's own project, credentials or topic, `provider-rejected-config`. No
+token is listed.
 
 `mobile-outbox.test.ts` holds the outbox: a restart at each boundary of a pass, duplicates,
 saturation, expiry, retry, 429 and 5xx, unregistered, planted secrets that must not appear

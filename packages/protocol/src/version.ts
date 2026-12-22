@@ -1101,8 +1101,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * Messaging as a second push provider: `mobile.pushRegister` also takes
  * `{ provider: "fcm", token, topic }` (a register without `provider` is APNs, as before), FCM
  * data messages carry `mobilePushFcmData`, and a device's push health in `devices.list` gains
- * optional `provider`, `acceptedBy` and `lastErrorReason`. 2.164-2.167 are assigned to other
- * changes, so a daemon at 2.168 does not by that alone have them. An addition.
+ * optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured` or
+ * `provider-rejected-config`). 2.164-2.167 are assigned to other changes, so a daemon at 2.168
+ * does not by that alone have them. An addition.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 168 };
 

@@ -14,6 +14,7 @@ import { connect, constants, type ClientHttp2Session, type SecureClientSessionOp
 import type { MobilePushEnvironment } from "@orrery/protocol";
 import {
   PUSH_PROVIDER_NOT_CONFIGURED,
+  PUSH_PROVIDER_REJECTED_CONFIG,
   renderPushPayload,
   type PushProvider,
   type PushSend,
@@ -29,8 +30,11 @@ export const APNS_ORIGINS: Readonly<Record<MobilePushEnvironment, string>> = {
 export const APNS_TOKEN_TTL_MS = 50 * 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 
-/** APNs reasons that say this device token will never work for this topic again. */
-const DEAD_TOKEN_REASONS = new Set(["BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered"]);
+/**
+ * APNs reasons that say this device token will never work again. `DeviceTokenNotForTopic` is not
+ * one: a wrong configured topic gives it for every token, so it keeps the address (#1848).
+ */
+const DEAD_TOKEN_REASONS = new Set(["BadDeviceToken", "Unregistered"]);
 /** APNs reasons that say the provider token itself was refused: sign a new one. */
 const STALE_JWT_REASONS = new Set(["ExpiredProviderToken", "InvalidProviderToken"]);
 
@@ -68,6 +72,7 @@ export function apnsResult(status: number, reason: string | undefined, retryAfte
   if (status === 200) return { outcome: "accepted" };
   if (status === 410 || (status === 400 && reason !== undefined && DEAD_TOKEN_REASONS.has(reason)))
     return { outcome: "unregistered" };
+  if (status === 400 && reason === "DeviceTokenNotForTopic") return { ...PUSH_PROVIDER_REJECTED_CONFIG, retryAfterMs };
   if (status === 429) return { outcome: "retry", errorClass: "rate-limited", retryAfterMs };
   // A 5xx, a refused provider token, or anything else: held back and tried again until the
   // alert expires, and reported in health as a server error.

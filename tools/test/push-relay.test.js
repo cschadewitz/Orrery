@@ -295,13 +295,20 @@ describe("push relay Worker", () => {
   it.each([
     [{ status: 410, reason: "Unregistered" }, 410],
     [{ status: 400, reason: "BadDeviceToken" }, 410],
-    [{ status: 400, reason: "DeviceTokenNotForTopic" }, 410],
+    // As likely a wrong APNS_TOPIC as a stale token: kept, typed (#1848).
+    [{ status: 400, reason: "DeviceTokenNotForTopic" }, 503],
     [{ status: 400, reason: "BadTopic" }, 502],
     [{ status: 429, reason: "TooManyRequests" }, 429],
     [{ status: 503, reason: "ServiceUnavailable", headers: { "retry-after": "20" } }, 502],
   ])("maps APNs %j to %i", async (answer, status) => {
     const response = await handle(post(body()), env(), deps(apns(answer)));
     expect(response.status).toBe(status);
+    if (status === 503)
+      expect(await response.json()).toEqual({
+        status: "provider-rejected",
+        provider: "apns",
+        reason: "DeviceTokenNotForTopic",
+      });
     if (answer.headers) expect(response.headers.get("Retry-After")).toBe("20");
   });
 
@@ -419,7 +426,8 @@ function google(...answers) {
   return { grants, sends, fetch, tokenAnswers, calls: sends };
 }
 
-const fcmError = (status, code, { tokenField = false, errorCode = code } = {}) => ({
+/** An FCM error body; `untyped` leaves the `@type` off each detail, so none counts. */
+const fcmError = (status, code, { tokenField = false, errorCode = code, untyped = false } = {}) => ({
   status,
   body: {
     error: {
@@ -427,11 +435,11 @@ const fcmError = (status, code, { tokenField = false, errorCode = code } = {}) =
       message: "synthetic",
       status: code,
       details: [
-        { "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", errorCode },
+        { ...(untyped ? {} : { "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError" }), errorCode },
         ...(tokenField
           ? [
               {
-                "@type": "type.googleapis.com/google.rpc.BadRequest",
+                ...(untyped ? {} : { "@type": "type.googleapis.com/google.rpc.BadRequest" }),
                 fieldViolations: [{ field: "message.token", description: "not a valid FCM registration token" }],
               },
             ]
@@ -525,7 +533,9 @@ describe("push relay Worker, FCM (#1848)", () => {
     await handle(at(), fcmEnv(), d);
     clock.now += 1;
     await handle(at(), fcmEnv(), d);
-    expect((await handle(at(), fcmEnv(), d)).status).toBe(502);
+    const refused = await handle(at(), fcmEnv(), d);
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toEqual({ status: "provider-rejected", provider: "fcm", reason: "UNAUTHENTICATED" });
     await handle(at(), fcmEnv(), d);
     expect(fake.sends.map((s) => s.init.headers.authorization)).toEqual([
       "Bearer ya29.fake-1",
@@ -538,19 +548,66 @@ describe("push relay Worker, FCM (#1848)", () => {
   });
 
   it.each([
+    // Only FCM positively naming this token as gone answers 410, which deletes the address.
     [fcmError(404, "NOT_FOUND", { errorCode: "UNREGISTERED" }), 410],
     [fcmError(400, "INVALID_ARGUMENT", { tokenField: true }), 410],
-    [fcmError(403, "PERMISSION_DENIED", { errorCode: "SENDER_ID_MISMATCH" }), 410],
+    // The relay's own project or credentials were refused: the token is kept (503 provider-rejected).
+    [fcmError(404, "NOT_FOUND", { untyped: true }), 503],
+    [{ status: 404, body: undefined }, 503],
+    [fcmError(404, "NOT_FOUND", { errorCode: "UNREGISTERED", untyped: true }), 503],
+    [fcmError(404, "NOT_FOUND"), 503],
+    [fcmError(403, "PERMISSION_DENIED", { errorCode: "SENDER_ID_MISMATCH" }), 503],
+    [fcmError(403, "PERMISSION_DENIED"), 503],
+    [fcmError(401, "UNAUTHENTICATED", { errorCode: "THIRD_PARTY_AUTH_ERROR" }), 503],
+    // UNREGISTERED on anything but a 404, or a token field violation outside a typed BadRequest.
+    [fcmError(400, "INVALID_ARGUMENT", { errorCode: "UNREGISTERED" }), 502],
+    [fcmError(400, "INVALID_ARGUMENT", { tokenField: true, untyped: true }), 502],
     [fcmError(400, "INVALID_ARGUMENT"), 502],
     [fcmError(429, "RESOURCE_EXHAUSTED", { errorCode: "QUOTA_EXCEEDED" }), 429],
     [{ ...fcmError(503, "UNAVAILABLE"), headers: { "retry-after": "20" } }, 502],
     [fcmError(500, "INTERNAL"), 502],
-    [fcmError(401, "UNAUTHENTICATED", { errorCode: "THIRD_PARTY_AUTH_ERROR" }), 502],
     [{ status: 502, body: undefined }, 502],
   ])("maps FCM %j to %i", async (answer, status) => {
     const response = await handle(post(fcmBody()), fcmEnv(), deps(google(answer)));
     expect(response.status).toBe(status);
+    if (status === 503) expect((await response.json()).status).toBe("provider-rejected");
     if (answer.headers) expect(response.headers.get("Retry-After")).toBe("20");
+  });
+
+  it("keeps the address through a project mismatch, and sends to it again once the operator fixes the relay", async () => {
+    const fake = google(
+      fcmError(403, "PERMISSION_DENIED", { errorCode: "SENDER_ID_MISMATCH" }),
+      fcmError(404, "NOT_FOUND", { untyped: true }),
+      { status: 200 },
+      fcmError(404, "NOT_FOUND", { errorCode: "UNREGISTERED" }),
+    );
+    const d = deps(fake);
+    const relay = new RelayPushProvider({
+      url: "https://relay.example.test",
+      credential: DAEMON,
+      fetch: async (url, init) => handle(new Request(url, init), fcmEnv(), d),
+    });
+    const send = {
+      address: { provider: "fcm", token: FCM_DEVICE, topic: "com.example.orrery" },
+      template: { kind: "attention-waiting", waiting: 1, hint: HINT },
+      badge: 1,
+      collapseKey: MOBILE_PUSH_COLLAPSE_KEY,
+      expiresAt: new Date(T0 + 3_600_000).toISOString(),
+    };
+    const rejected = {
+      outcome: "retry",
+      errorClass: "server",
+      reason: "provider-rejected-config",
+      retryAfterMs: undefined,
+    };
+    // A sender id mismatch, then an untyped 404 (an unknown project): kept, typed, retried.
+    expect(await relay.send(send)).toEqual(rejected);
+    expect(await relay.send(send)).toEqual(rejected);
+    // Fixed: the same token is accepted.
+    expect(await relay.send(send)).toEqual({ outcome: "accepted" });
+    // Only a true UNREGISTERED deletes it.
+    expect(await relay.send(send)).toEqual({ outcome: "unregistered" });
+    expect(fake.sends.map((s) => s.message.message.token)).toEqual([FCM_DEVICE, FCM_DEVICE, FCM_DEVICE, FCM_DEVICE]);
   });
 
   it("answers a timeout or unreachable FCM, or token endpoint, with a retryable 502", async () => {

@@ -1124,6 +1124,35 @@ describe("FCM addresses (#1848), through the same outbox", () => {
     expect(health(device.enrollmentId)?.lastErrorReason).toBeUndefined();
   });
 
+  it("keeps the address when FCM refuses the relay's setup, reports it, and recovers once fixed", async () => {
+    const device = await enrollFcm();
+    set(device.enrollmentId, [ask()]);
+    // A sender id mismatch or an unknown project: the relay's fault, not the token's.
+    for (let i = 0; i < 3; i++)
+      provider.answer({ outcome: "retry", errorClass: "server", reason: "provider-rejected-config" });
+    const box = outbox();
+    await box.reconcile();
+    expect(health(device.enrollmentId)).toEqual({
+      registered: true,
+      provider: "fcm",
+      lastErrorClass: "server",
+      lastErrorReason: "provider-rejected-config",
+      lastErrorAt: iso(clock),
+    });
+    expect(addresses.read().get(device.enrollmentId)?.token).toBe(FCM_A);
+    // Retried on the backoff, bounded, and the address is never deleted.
+    for (let failures = 1; failures <= 3; failures++) {
+      clock += pushBackoffMs(failures);
+      await box.reconcile();
+      expect(addresses.read().has(device.enrollmentId)).toBe(true);
+    }
+    expect(provider.sent).toHaveLength(4);
+    // The operator fixed the relay: the same address is sent to and accepted.
+    expect(provider.sent.at(-1)?.request.address.token).toBe(FCM_A);
+    expect(health(device.enrollmentId)).toMatchObject({ registered: true, acceptedBy: "fcm" });
+    expect(box.journal().entries).toMatchObject([{ state: "sent" }]);
+  });
+
   it("expires an alert it cannot send in time, and never sends it late", async () => {
     const device = await enrollFcm();
     set(device.enrollmentId, [ask()]);

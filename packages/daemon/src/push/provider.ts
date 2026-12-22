@@ -65,7 +65,10 @@ export type PushSendResult =
       outcome: "retry";
       errorClass: Exclude<MobilePushErrorClass, "unregistered">;
       retryAfterMs?: number | undefined;
-      /** `provider-not-configured`: nothing can reach this address's service until it is set up. */
+      /**
+       * `provider-not-configured`: nothing can reach this address's service until it is set up.
+       * `provider-rejected-config`: the service refused the sender's own setup, not the address.
+       */
       reason?: MobilePushErrorReason | undefined;
     }
   | { outcome: "unregistered" };
@@ -75,6 +78,16 @@ export const PUSH_PROVIDER_NOT_CONFIGURED: Readonly<Extract<PushSendResult, { ou
   outcome: "retry",
   errorClass: "server",
   reason: "provider-not-configured",
+};
+
+/**
+ * The answer when the push service refused the sender's own project, credentials or topic: the
+ * address may be fine, so it is kept and retried on the backoff until the operator fixes it.
+ */
+export const PUSH_PROVIDER_REJECTED_CONFIG: Readonly<Extract<PushSendResult, { outcome: "retry" }>> = {
+  outcome: "retry",
+  errorClass: "server",
+  reason: "provider-rejected-config",
 };
 
 export interface PushProvider {

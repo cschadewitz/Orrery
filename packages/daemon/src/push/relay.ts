@@ -9,7 +9,10 @@
  * renders the same fixed payload the daemon would and refuses anything else. Its answer is an
  * HTTP status the provider maps as `pushResultForStatus` does: 2xx accepted, 410 unregistered,
  * 429 rate limited, anything else a server error to retry. A 503 whose body says
- * `provider-not-configured` is that retry with the reason, for health.
+ * `provider-not-configured` (no key for that service) or `provider-rejected` (the service refused
+ * the relay's own project or credentials, never the token) is that retry with the reason, for
+ * health: the address is kept either way. The answer's body is read as a stream of at most
+ * 1 KiB; a longer one is cancelled unread and retried as a server error, whatever its status.
  *
  * An FCM address (#1848) goes to the same relay, the same path and the same credential, with
  * `provider: "fcm"` and no `environment`; the Worker sends it to Firebase Cloud Messaging with
@@ -18,6 +21,7 @@
  */
 import {
   PUSH_PROVIDER_NOT_CONFIGURED,
+  PUSH_PROVIDER_REJECTED_CONFIG,
   renderPushPayload,
   pushResultForStatus,
   type PushProvider,
@@ -37,8 +41,10 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 /** The relay's typed answer, with 503, when it has no key for the request's push service. */
 export const RELAY_PROVIDER_NOT_CONFIGURED = "provider-not-configured";
-/** The most of a relay answer's body that is read. */
-const MAX_ANSWER_BYTES = 1024;
+/** The relay's typed answer, with 503, when the push service refused the relay's own setup. */
+export const RELAY_PROVIDER_REJECTED = "provider-rejected";
+/** The most of a relay answer's body that is read; a longer one is cancelled. */
+export const RELAY_MAX_ANSWER_BYTES = 1024;
 
 interface RelayTemplateFields {
   template: typeof RELAY_TEMPLATE_ATTENTION | typeof RELAY_TEMPLATE_FAILED;
@@ -87,14 +93,57 @@ export function relayPushRequest(request: PushSend): RelayPushRequest {
     : { token: address.token, environment: address.environment, ...fields };
 }
 
-/** Whether a relay answer's body is the typed `provider-not-configured`. */
-function notConfigured(body: ArrayBuffer | undefined): boolean {
-  if (!body || body.byteLength === 0 || body.byteLength > MAX_ANSWER_BYTES) return false;
+/**
+ * A relay answer's body, read as a stream and never past `limit` bytes: `tooLarge` once a declared
+ * length or the bytes read pass it, and the stream is cancelled there. `bytes` is undefined when
+ * the body could not be read.
+ */
+async function readBoundedBody(
+  response: Response,
+  limit: number,
+): Promise<{ tooLarge: true } | { tooLarge: false; bytes: Uint8Array | undefined }> {
+  const body = response.body;
+  if (!body) return { tooLarge: false, bytes: new Uint8Array(0) };
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > limit) {
+    await body.cancel().catch(() => undefined);
+    return { tooLarge: true };
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel().catch(() => undefined);
+        return { tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return { tooLarge: false, bytes: undefined };
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return { tooLarge: false, bytes };
+}
+
+/** The typed status in a relay answer's body, if it has one. */
+function typedStatus(body: Uint8Array | undefined): string | undefined {
+  if (!body || body.byteLength === 0) return undefined;
   try {
     const parsed = JSON.parse(new TextDecoder().decode(body)) as { status?: unknown };
-    return parsed.status === RELAY_PROVIDER_NOT_CONFIGURED;
+    return typeof parsed.status === "string" ? parsed.status : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -114,7 +163,7 @@ export class RelayPushProvider implements PushProvider {
   async send(request: PushSend): Promise<PushSendResult> {
     const body = JSON.stringify(relayPushRequest(request));
     let response: Response;
-    let answer: ArrayBuffer | undefined;
+    let answer: Awaited<ReturnType<typeof readBoundedBody>>;
     try {
       response = await (this.opts.fetch ?? fetch)(this.endpoint, {
         method: "POST",
@@ -123,15 +172,21 @@ export class RelayPushProvider implements PushProvider {
         redirect: "error",
         signal: AbortSignal.timeout(this.opts.timeoutMs ?? REQUEST_TIMEOUT_MS),
       });
-      // Drained so the connection is reused; read for meaning only on a 503, and only for the
-      // relay's one typed answer. Nothing in it is logged or kept.
-      answer = await response.arrayBuffer().catch(() => undefined);
+      // Drained so the connection is reused, but never past the cap; read for meaning only on a
+      // 503, and only for the relay's typed answers. Nothing in it is logged or kept.
+      answer = await readBoundedBody(response, RELAY_MAX_ANSWER_BYTES);
     } catch {
       return { outcome: "retry", errorClass: "network" };
     }
     const seconds = Number(response.headers.get("retry-after"));
     const retryAfterMs = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 3600) * 1000 : undefined;
-    if (response.status === 503 && notConfigured(answer)) return { ...PUSH_PROVIDER_NOT_CONFIGURED, retryAfterMs };
+    // Not the relay's answer, whatever its status: never read as one, and never as unregistered.
+    if (answer.tooLarge) return { outcome: "retry", errorClass: "server", retryAfterMs };
+    if (response.status === 503) {
+      const status = typedStatus(answer.bytes);
+      if (status === RELAY_PROVIDER_NOT_CONFIGURED) return { ...PUSH_PROVIDER_NOT_CONFIGURED, retryAfterMs };
+      if (status === RELAY_PROVIDER_REJECTED) return { ...PUSH_PROVIDER_REJECTED_CONFIG, retryAfterMs };
+    }
     return pushResultForStatus(response.status, retryAfterMs);
   }
 }
