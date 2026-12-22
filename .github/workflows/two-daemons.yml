@@ -30,6 +30,7 @@ on:
       - packages/cli/test/delegation-machines-885.test.ts
       - packages/cli/test/dashboard-two-daemons-2014.test.ts
       - packages/cli/test/peers-bridge-two-daemons-376.test.ts
+      - packages/cli/test/peers-ssh-host-2254.test.ts
       # The coordinator's topology matrix (#1902): its tests, the SDK stand-in that plays the
       # coordinator's agent, and the app relay's main-process side and clients.
       - packages/cli/test/coordinator-topology-1902.test.ts
@@ -119,6 +120,12 @@ jobs:
       # so the main check runs it too.
       - name: Peer collaboration across two daemons
         run: pnpm exec vitest run packages/cli/test/peers-bridge-two-daemons-376.test.ts
+      # Peer tools for an agent on an SSH host (#2254): served over the ACP connection on the step's
+      # own ssh session to the loopback sshd. The main check skips it where there is no sshd.
+      - name: Peer tools on an SSH host over loopback ssh
+        env:
+          ORRERY_REQUIRE_SSHD: "1"
+        run: pnpm exec vitest run packages/cli/test/peers-ssh-host-2254.test.ts
       # The coordinator's topology matrix (#1902): a coordinator daemon (the SDK stand-in as its agent)
       # dialling two linked daemons over the same sshd, reached itself through an ssh forward, with one
       # linked daemon taken off the network, restarted and revoked; and the app relay between two daemons.
