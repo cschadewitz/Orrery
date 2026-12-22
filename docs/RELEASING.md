@@ -126,7 +126,7 @@ the release id from the job summary, `SHA` the commit and `V` the version:
    **Release (server bundle)** (`release-server-bundle.yml`) for `SHA`, which builds, signs,
    checks and attaches the headless server bundle ([The server bundle](#the-server-bundle))
    and records it in the draft's notes. A reconcile every 6 hours re-dispatches it for any
-   release newer than Latest without that record. Step 6 refuses a final from that line without it.
+   release still ahead of Latest, or of its own older line, without that record. Step 6 refuses a final from that line without it.
 4. If either automatic step did not run (the switch is off, or the signing run was refused),
    dispatch **Windows signed (spike)** for `SHA` by hand, then **Release (attach signed
    installer)** with that run's id (`signed_run_id`); with the switch on the attach follows
@@ -165,8 +165,10 @@ the release id from the job summary, `SHA` the commit and `V` the version:
 
    The Windows upgrade part runs by itself. Once the installer is attached, step 3's
    workflow dispatches **Release (upgrade check)** (`release-upgrade-check.yml`) for the
-   draft. On a GitHub-hosted Windows runner it verifies the signatures of the current
-   Latest's installer and the draft's, writes a store with the Latest release's own
+   draft. It upgrades from the current Latest, or, for a
+   [patch of an older line](#a-patch-of-an-older-line), from that line's newest final; read
+   "the Latest" below as whichever it is. On a GitHub-hosted Windows runner it verifies the
+   signatures of the Latest's installer and the draft's, writes a store with the Latest release's own
    `orrery demo` (built from the commit its tag resolves to), installs the Latest, opens the store in its app, then
    installs the draft's installer over it. The candidate's app must open the same store in
    place: stamped with the store format and its version, no format backup, every run still
@@ -196,9 +198,9 @@ the release id from the job summary, `SHA` the commit and `V` the version:
    and, from the 0.8 line, the server bundle with its receipt ([The server bundle](#the-server-bundle)): the three
    files with exactly the digests its one record names, the signed manifest naming this
    version, commit and archive digest, and a successful receipt job of the recorded Release
-   (server bundle) run committing to this release id, version, commit and those digests. It refuses a version that is not newer than the current
-   Latest, a draft without exactly one x64 upgrade check record pointing at a successful run
-   whose receipt names exactly this draft, its x64 installer and the current Latest and its
+   (server bundle) run committing to this release id, version, commit and those digests. It refuses a version that is neither newer than the current
+   Latest nor a [patch of an older line](#a-patch-of-an-older-line), a draft without exactly one x64 upgrade check record pointing at a successful run
+   whose receipt names exactly this draft, its x64 installer and the release it upgrades from and its
    installer (step 5), and an existing tag at another commit, publishes with the tag and target stated
    explicitly, and reads back the published digests, the tag and Latest. It shares one queue
    (`release-draft-writes`, which keeps every waiting job) with every job that rewrites a
@@ -912,9 +914,36 @@ required check):
 4. Rehearse with a **Release (publish)** dry run of the release pull request's head, then
    retarget that pull request to the line, update its branch, and merge it.
 
-**Not yet covered.** Publishing a patch of
-an older line after a newer minor is Latest (publish-final and the upgrade check compare with
-Latest), are later work.
+### A patch of an older line
+
+A line can still be patched after a newer minor is Latest: `0.9.2` while `0.10.0` is Latest
+(#1817). Cut, stage, sign, accept and publish it exactly like any other patch; there is no switch
+to set. What differs follows from the versions alone (`plan_publish` in
+`tools/deploy/release-attach.sh`):
+
+| | A version newer than Latest | A patch of an older line |
+| --- | --- | --- |
+| Upgrade check (step 5) installs it over | the current Latest | the line's newest published final (`0.9.1`) |
+| Publishing | makes it Latest | leaves Latest as it is, and checks that it did |
+| Feed | internal ring offers it | stored, not offered where internal already has a newer version |
+| `CHANGELOG.md` on `main` | recorded | recorded below the newer minor's sections |
+
+- **Refused:** a version not newer than its line's newest final, a version of Latest's own line
+  that is not newer than Latest, and a line with no published final.
+- **Rehearse the decision** for any version, before or without a draft. It reads the published
+  releases and writes nothing:
+
+  ```sh
+  REPO=cschadewitz/Orrery bash tools/deploy/release-attach.sh publish-plan 0.9.2
+  # latest=0.10.0  from=0.9.1  make_latest=false (one per line)
+  ```
+
+- **Order does not matter.** If `0.10.0` is published while the `0.9.2` draft waits, its upgrade
+  check from `0.9.1` still counts.
+- **Rings.** Rings never move backwards, so a ring already on `0.10.0` never gets `0.9.2`. A ring
+  still on `0.9.1` can be given it with **Desktop feed (promote)**, servers first as always.
+- **Not checked:** upgrading from the new older-line patch to the current Latest. The check covers
+  the line's own upgrade only.
 
 **What the repository needs once.** A ruleset on `release/0.*` (and `release/1.*` when there is
 one), not on the `release/vX.Y.Z` pull request heads: pull requests only, no force pushes or

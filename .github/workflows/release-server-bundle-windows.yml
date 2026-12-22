@@ -2,8 +2,9 @@
 #
 # The Windows counterpart of Release (server bundle), release-server-bundle.yml, from the 0.9
 # release line on. Release (publish) dispatches it for every real release, final or rc, beside
-# the Linux bundle; a reconcile every 6 hours dispatches it again for any release on a version
-# line newer than Latest that has no Windows record, so an interrupted run recovers by itself.
+# the Linux bundle; a reconcile every 6 hours dispatches it again for any release still
+# ahead of Latest or of its own older line without a Windows record, so an interrupted run
+# recovers by itself.
 # It is optional on a release while Windows hosts are incubating: release-attach.sh publishes a
 # final without it, or with all of it and its receipt; an attach interrupted before its record
 # leaves files nothing vouched for, which publishing removes (and only those) before it goes on
