@@ -53,6 +53,22 @@ export const RunProgressViewSchema = z.object({
 export type RunProgressView = z.infer<typeof RunProgressViewSchema>;
 
 /**
+ * What a run's agents reported spending (2.165, #1820). Every figure is an agent's own estimate
+ * for its session, never a bill, and only the run's own sessions are in it.
+ */
+export const RunUsageViewSchema = z.object({
+  /** The reported costs summed per currency. Empty: no session reported one, which is not zero. */
+  costs: z.array(z.object({ currency: z.string(), amount: z.number().nonnegative() })),
+  /** Agent sessions of this run that took a turn. */
+  sessions: z.number().int().nonnegative(),
+  /** How many of them reported a cost. Fewer than `sessions`: `costs` is not the whole spend. */
+  reported: z.number().int().nonnegative(),
+  /** Child runs this run started. Their sessions are in their own logs, not in `costs`. */
+  childRuns: z.number().int().nonnegative(),
+});
+export type RunUsageView = z.infer<typeof RunUsageViewSchema>;
+
+/**
  * What an operations view needs on top of a row (protocol 2.3, #340). Sent only when the
  * caller asks with `operations: true`, so a plain list costs what it always has.
  */
@@ -72,7 +88,16 @@ export const RunOperationsViewSchema = z.object({
       lapsed: z.boolean(),
     })
     .optional(),
-  /** Per-run host load and token or cost usage: not measured per run, so never a zero. */
+  /**
+   * `runs.get` only: what the run's agents reported spending, current as of `lastSeq` (2.165,
+   * #1820). A row of `runs.list` leaves it out, because it is read from the agent output a list
+   * never reads. Absent from an older daemon too.
+   */
+  usage: RunUsageViewSchema.optional(),
+  /**
+   * Per-run host load and usage the daemon measures itself: none, so never a zero. `usage` here
+   * keeps its one 2.3 value, which an older client parses closed; what agents report is `usage` above.
+   */
   facets: z.object({ host: UnavailableFacetSchema, usage: UnavailableFacetSchema }),
 });
 export type RunOperationsView = z.infer<typeof RunOperationsViewSchema>;

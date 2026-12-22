@@ -3,8 +3,9 @@
  *
  * Every line is a fact the daemon sent or the absence of one said plainly: step counts and
  * never a percentage (a workflow branches and loops, so how much is left is not known), a
- * wait named by what it waits on, and the per-run host load and usage the daemon does not
- * measure said to be unavailable rather than drawn as zero (rule 12).
+ * wait named by what it waits on, a cost only where an agent reported one and always as its
+ * estimate, and the per-run host load the daemon does not measure said to be unavailable
+ * rather than drawn as zero (rule 12).
  */
 import {
   RECOVERY_BLOCKER_TEXT,
@@ -80,6 +81,31 @@ export function ownerText(run: ConsoleRun): string | undefined {
   if (!ops) return undefined;
   if (!ops.owner) return run.outcome ? undefined : "No process holds it";
   return ops.owner.lapsed ? `Lease lapsed on ${ops.owner.host}` : `Held on ${ops.owner.host}`;
+}
+
+/** `~$0.42`, or `~0.42 EUR`; an amount that would round to nothing is `<$0.01`, and zero is zero. */
+function costText({ amount, currency }: { amount: number; currency: string }): string {
+  const small = amount > 0 && amount < 0.005;
+  const value = small ? "0.01" : amount.toFixed(2);
+  return `${small ? "<" : "~"}${currency === "USD" ? `$${value}` : `${value} ${currency}`}`;
+}
+
+/**
+ * What the run's agents reported spending (#1820), always as their estimate. "Not reported" is
+ * not zero, and what the sum leaves out (silent sessions, child runs) is said beside it. A
+ * daemon older than 2.165 sends nothing: "unavailable".
+ */
+export function usageText(run: RunSummaryView): string {
+  const usage = run.operations?.usage;
+  if (!usage) return "unavailable";
+  const parts = [
+    usage.costs.length ? `${usage.costs.map(costText).join(" + ")} (agent estimate)` : "not reported",
+    ...(usage.costs.length && usage.reported < usage.sessions
+      ? [`${usage.sessions - usage.reported} of ${usage.sessions} sessions not reported`]
+      : []),
+    ...(usage.childRuns > 0 ? ["child runs not included"] : []),
+  ];
+  return parts.join(" · ");
 }
 
 /**

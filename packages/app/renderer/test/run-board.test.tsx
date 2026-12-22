@@ -18,7 +18,14 @@ import type {
   RunOperationsView,
 } from "@orrery/protocol";
 import { RunsSurface } from "../src/runs/runs-surface.js";
-import { boardRuns, ownerText, progressText, recoveryLines, waitText } from "../src/runs/board/board-model.js";
+import {
+  boardRuns,
+  ownerText,
+  progressText,
+  recoveryLines,
+  usageText,
+  waitText,
+} from "../src/runs/board/board-model.js";
 import { AS_OF, HELLO, RUN_DETAILS, RUNS } from "./fixtures.js";
 import { installBridge, harness, type Harness } from "./harness.js";
 import type { FakeBridge } from "./fake-bridge.js";
@@ -107,12 +114,52 @@ describe("the run board", () => {
     expect(gate.textContent).toContain("3 steps · 2 done · 1 waiting");
     expect(gate.textContent).toContain("Waiting for a person: hi-1");
     expect(gate.textContent).toContain("Held on build-box");
-    // Not measured per run: "unavailable", never a zero.
+    // Not measured per run, and no usage from this (older) daemon: "unavailable", never a zero.
     expect(within(gate).getAllByText("unavailable")).toHaveLength(2);
     expect(fake.calls.filter((c) => c.method === "runs.get").map((c) => c.params)).toContainEqual({
       runId: "run-gate",
       operations: true,
     });
+  });
+
+  it("shows what the run's agents reported spending, and re-reads when one reports more", async () => {
+    let amount = 0.42;
+    fake.script({
+      "runs.get": ({ runId }) => {
+        const detail = withOperations(runId)!;
+        const usage = { costs: [{ currency: "USD", amount }], sessions: 2, reported: 1, childRuns: 0 };
+        return Promise.resolve({
+          ok: true as const,
+          result: { ...detail, run: { ...detail.run, operations: { ...detail.run.operations!, usage } } },
+        });
+      },
+    });
+    renderRuns();
+    await openBoard();
+    await waitFor(() =>
+      expect(card("Add the SSO callback").textContent).toContain(
+        "Usage~$0.42 (agent estimate) · 1 of 2 sessions not reported",
+      ),
+    );
+    amount = 1.5;
+    const seq = RUN_DETAILS["run-parent"]!.lastSeq + 1;
+    act(() =>
+      fake.notify({
+        kind: "notification",
+        method: "agent.update",
+        params: {
+          subscriptionId: "sub-1",
+          runId: "run-parent",
+          stepRunId: "s1",
+          sessionId: "sess-1",
+          fromSeq: seq,
+          seq,
+          at: "2026-03-01T09:01:00.000Z",
+          updates: [{ kind: "usage_update", cost: { amount, currency: "USD" } }],
+        },
+      }),
+    );
+    await waitFor(() => expect(card("Add the SSO callback").textContent).toContain("~$1.50 (agent estimate)"));
   });
 
   it("repaints a card from run.changed before its snapshot catches up", async () => {
@@ -588,6 +635,34 @@ describe("board words", () => {
     );
     const { owner: _owner, ...unowned } = OPERATIONS;
     expect(ownerText({ ...run, operations: unowned })).toBe("No process holds it");
+  });
+
+  it("says what the agents reported, and what that leaves out (#1820)", () => {
+    const gate = RUNS.find((r) => r.id === "run-gate")!;
+    const text = (usage: Partial<NonNullable<RunOperationsView["usage"]>>) =>
+      usageText({
+        ...gate,
+        operations: { ...OPERATIONS, usage: { costs: [], sessions: 1, reported: 1, childRuns: 0, ...usage } },
+      });
+    const usd = (amount: number) => ({ costs: [{ currency: "USD", amount }] });
+    // A daemon before 2.165 sends no usage.
+    expect(usageText({ ...gate, operations: OPERATIONS })).toBe("unavailable");
+    expect(text({ reported: 0 })).toBe("not reported");
+    expect(text(usd(0))).toBe("~$0.00 (agent estimate)");
+    expect(text(usd(0.001))).toBe("<$0.01 (agent estimate)");
+    expect(text(usd(12.345))).toMatch(/^~\$12\.3[45] \(agent estimate\)$/);
+    expect(
+      text({
+        costs: [
+          { currency: "USD", amount: 1 },
+          { currency: "EUR", amount: 2 },
+        ],
+      }),
+    ).toBe("~$1.00 + ~2.00 EUR (agent estimate)");
+    expect(text({ ...usd(1), sessions: 3, reported: 1 })).toBe(
+      "~$1.00 (agent estimate) · 2 of 3 sessions not reported",
+    );
+    expect(text({ reported: 0, childRuns: 2 })).toBe("not reported · child runs not included");
   });
 
   it("keeps a followed run that finished, and starts from the active roots", () => {
