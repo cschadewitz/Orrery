@@ -28,6 +28,7 @@ import {
   windowsStart,
 } from "./first-run-windows.js";
 export {
+  windowsAvailable,
   windowsBoot,
   windowsStart,
   windowsDirectory,

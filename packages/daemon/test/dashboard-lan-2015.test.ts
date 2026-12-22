@@ -49,7 +49,9 @@ import {
   NODE_LAN_KEY_STORAGE,
   lanCertificate,
   makeLanCertificate,
+  windowsLanKeyBoundary,
   type LanKeyStorage,
+  type WindowsFirstRunFunctions,
   type WindowsLanKeyBoundary,
 } from "../src/dashboard/lan-certificate.js";
 import { harness, type Harness } from "./security-harness.js";
@@ -889,7 +891,7 @@ describe("on Windows the key is kept through the native layer, or not at all (#2
   function nativeLayer(refused: Set<string> = new Set()) {
     const calls: string[] = [];
     const refuse = (path: string) => {
-      if (refused.has(path)) throw new Error("Windows first-run unavailable");
+      if (refused.has(path)) throw new Error("refused by the verifier");
     };
     const boundary: WindowsLanKeyBoundary = {
       directory: (path) => {
@@ -967,13 +969,88 @@ describe("on Windows the key is kept through the native layer, or not at all (#2
     for (const path of [home(), join(home(), LAN_KEY_FILE), join(home(), LAN_CERT_FILE)]) {
       const { storage, calls } = nativeLayer(new Set([path]));
       expect(() => lanCertificate(dir, subject, undefined, storage), path).toThrow(DaemonSecurityError);
-      expect(() => lanCertificate(dir, subject, undefined, storage), path).toThrow(/is not private to you/);
+      expect(() => lanCertificate(dir, subject, undefined, storage), path).toThrow(
+        /is not private to you \(refused by the verifier\)/,
+      );
       expect(
         calls.some((call) => call.startsWith("replace") || call.startsWith("mkdir")),
         path,
       ).toBe(false);
     }
     expect([LAN_KEY_FILE, LAN_CERT_FILE].map((file) => readFileSync(join(home(), file), "utf8"))).toEqual(before);
+  });
+
+  it("with no addon, leaves a pair a packaged run kept untouched and unread, and starts with one in memory", () => {
+    // The real adapter over the first-run functions, as a source checkout without the built addon
+    // sees them: loading fails, and no other function may be reached.
+    const steps: string[] = [];
+    const missing = (name: string) => () => {
+      steps.push(name);
+      throw new Error("Windows first-run unavailable");
+    };
+    const fence: WindowsFirstRunFunctions = {
+      available: () => {
+        steps.push("available");
+        return false;
+      },
+      directory: missing("directory"),
+      privateChild: missing("privateChild"),
+      read: missing("read"),
+      write: missing("write"),
+    };
+    expect(windowsLanKeyBoundary(fence)).toBeUndefined();
+    expect(steps).toEqual(["available"]);
+
+    const packaged = nativeLayer();
+    const before = lanCertificate(dir, subject, undefined, packaged.storage);
+    const files = [LAN_KEY_FILE, LAN_CERT_FILE].map((file) => readFileSync(join(home(), file), "utf8"));
+    const storage: LanKeyStorage = {
+      ...NODE_LAN_KEY_STORAGE,
+      platform: "win32",
+      uid: undefined,
+      windows: () => windowsLanKeyBoundary(fence),
+    };
+    const started = lanCertificate(dir, subject, undefined, storage);
+    expect(started).toMatchObject({ made: true, kept: "memory" });
+    expect(started.fingerprint).not.toBe(before.fingerprint);
+    expect(steps).toEqual(["available", "available"]);
+    expect(readdirSync(home()).sort()).toEqual([LAN_CERT_FILE, LAN_KEY_FILE]);
+    expect([LAN_KEY_FILE, LAN_CERT_FILE].map((file) => readFileSync(join(home(), file), "utf8"))).toEqual(files);
+    // A later packaged start reuses it.
+    expect(lanCertificate(dir, subject, undefined, packaged.storage).fingerprint).toBe(before.fingerprint);
+  });
+
+  it("with the addon loaded, sends each step to it and passes its refusal through", () => {
+    const steps: string[] = [];
+    const fence: WindowsFirstRunFunctions = {
+      available: () => true,
+      directory: (path) => {
+        steps.push(`directory ${path}`);
+        throw new Error("the folder's ACL lets Everyone change it");
+      },
+      privateChild: (path) => steps.push(`privateChild ${path}`),
+      read: (path, limit) => {
+        steps.push(`read ${path} ${limit}`);
+        return "";
+      },
+      write: (path, _text, replace) => steps.push(`write ${path} ${replace}`),
+    };
+    const boundary = windowsLanKeyBoundary(fence);
+    expect(boundary).toBeDefined();
+    mkdirSync(home());
+    const storage: LanKeyStorage = {
+      ...NODE_LAN_KEY_STORAGE,
+      platform: "win32",
+      uid: undefined,
+      windows: () => boundary,
+    };
+    expect(() => lanCertificate(dir, subject, undefined, storage)).toThrow(
+      /is not private to you \(the folder's ACL lets Everyone change it\)/,
+    );
+    expect(steps).toEqual([`directory ${home()}`]);
+    boundary!.replace("k", "t");
+    boundary!.mkdirPrivate("d");
+    expect(steps.slice(1)).toEqual(["write k true", "privateChild d"]);
   });
 
   it("replaces a pair it cannot use, such as a lone certificate whose key was removed", () => {

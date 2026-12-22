@@ -2128,10 +2128,13 @@ orrery serve --dashboard --dashboard-lan 192.168.1.20:6723 \
   layer creates the directory with a protected DACL naming only this user and SYSTEM (it never
   adopts an existing one), checks it, its ownership and its whole ancestry on every start, reads
   each file only when it is a single-link regular file with such an ACL, and writes the two fixed
-  names through a flushed temporary file renamed by handle. A directory or file there that it
-  refuses stops the start, changing nothing. Where it cannot make the directory (the workspace sits
-  under a folder others can change) or is not present (a source checkout without the built
-  addon), no key is kept: each start makes one in memory only, `orrery serve` says so, and the
+  names through a flushed temporary file renamed by handle. The daemon loads the addon before any
+  of these steps, so a refusal always comes from that verifier: a directory or file there that it
+  refuses stops the start, changing nothing, and the error names its finding. Where the addon does
+  not load (a source checkout without it built), the daemon neither reads nor changes anything in
+  `auth\dashboard-lan`, a pair a packaged run left there included. There, or where the layer
+  cannot make a new directory (the workspace sits under a folder others can change), no key is
+  kept: each start makes one in memory only, `orrery serve` says so, and the
   fingerprint changes on every restart. Name your own certificate to keep one there. The
   `windows-dashboard-lan-key.yml` workflow runs this on NTFS as a standard user.
   `orrery serve` and `orrery dashboard status` print its SHA-256 fingerprint: compare it with the

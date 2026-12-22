@@ -48,7 +48,13 @@ import {
   type Stats,
 } from "node:fs";
 import { isIP } from "node:net";
-import { windowsDirectory, windowsPrivateChild, windowsRead, windowsWrite } from "@orrery/protocol/first-run-fence";
+import {
+  windowsAvailable,
+  windowsDirectory,
+  windowsPrivateChild,
+  windowsRead,
+  windowsWrite,
+} from "@orrery/protocol/first-run-fence";
 import { join } from "node:path";
 import { DaemonSecurityError } from "../auth/transport.js";
 import { addressBytes, plainAddress } from "./lan.js";
@@ -212,18 +218,43 @@ export interface WindowsLanKeyBoundary {
   readonly replace: (path: string, text: string) => void;
 }
 
+/** The first-run layer's functions, as `@orrery/protocol/first-run-fence` exports them. */
+export interface WindowsFirstRunFunctions {
+  readonly available: () => boolean;
+  readonly directory: (path: string) => unknown;
+  readonly privateChild: (path: string) => unknown;
+  readonly read: (path: string, limit: number) => string;
+  readonly write: (path: string, text: string, replace: boolean) => void;
+}
+
+/**
+ * The key's boundary over the first-run layer, or `undefined` when its addon does not load here.
+ * Availability is settled first, by loading the addon, so that every later throw is a refusal by
+ * the loaded verifier, never a missing addon.
+ */
+export function windowsLanKeyBoundary(fence: WindowsFirstRunFunctions): WindowsLanKeyBoundary | undefined {
+  if (!fence.available()) return undefined;
+  return Object.freeze({
+    directory: (path: string) => {
+      fence.directory(path);
+    },
+    mkdirPrivate: (path: string) => {
+      fence.privateChild(path);
+    },
+    read: (path: string, limit: number) => fence.read(path, limit),
+    replace: (path: string, text: string) => fence.write(path, text, true),
+  });
+}
+
 /** The real native layer, loaded only on Windows when the key is asked for there. */
 function nativeWindowsLanKeyBoundary(): WindowsLanKeyBoundary | undefined {
   if (process.platform !== "win32") return undefined;
-  return Object.freeze({
-    directory: (path: string) => {
-      windowsDirectory(path);
-    },
-    mkdirPrivate: (path: string) => {
-      windowsPrivateChild(path);
-    },
-    read: (path: string, limit: number) => windowsRead(path, limit),
-    replace: (path: string, text: string) => windowsWrite(path, text, true),
+  return windowsLanKeyBoundary({
+    available: windowsAvailable,
+    directory: windowsDirectory,
+    privateChild: windowsPrivateChild,
+    read: windowsRead,
+    write: windowsWrite,
   });
 }
 
@@ -352,7 +383,8 @@ function present(path: string, storage: LanKeyStorage): boolean {
 
 /**
  * Windows (#2330): the pair kept in `auth\dashboard-lan` through the native layer, or
- * `undefined` when that layer is absent or cannot make the directory private, so the caller
+ * `undefined` when that layer's addon does not load here (whatever is on file is then left
+ * untouched and unread) or it cannot make a new directory private, so the caller
  * keeps a pair in memory only. A directory or file already there that the layer refuses stops
  * the start: a key others could read or replace is no longer the owner's alone.
  */
@@ -365,9 +397,11 @@ function windowsPair(
   const boundary = storage.windows?.();
   if (!boundary) return undefined;
   const home = join(dir, LAN_WINDOWS_DIRECTORY);
-  const refuse = (what: string, path: string): never => {
+  // Only the loaded verifier reaches here (`windowsLanKeyBoundary` settles the addon first), so a
+  // throw is its finding about this path, named in the refusal.
+  const refuse = (what: string, path: string, error: unknown): never => {
     throw new DaemonSecurityError(
-      `the dashboard's local network ${what} '${path}' is not private to you. Remove it and a new one is made (its fingerprint changes), or name your own certificate with --dashboard-tls-cert and --dashboard-tls-key`,
+      `the dashboard's local network ${what} '${path}' is not private to you (${error instanceof Error ? error.message : String(error)}). Remove it and a new one is made (its fingerprint changes), or name your own certificate with --dashboard-tls-cert and --dashboard-tls-key`,
     );
   };
   if (!present(home, storage)) {
@@ -380,16 +414,16 @@ function windowsPair(
   }
   try {
     boundary.directory(home);
-  } catch {
-    refuse("key directory", home);
+  } catch (error) {
+    refuse("key directory", home, error);
   }
   const read = (file: string): string | undefined => {
     const path = join(home, file);
     if (!present(path, storage)) return undefined;
     try {
       return boundary.read(path, PEM_LIMIT);
-    } catch {
-      return refuse(file === LAN_KEY_FILE ? "key" : "certificate", path);
+    } catch (error) {
+      return refuse(file === LAN_KEY_FILE ? "key" : "certificate", path, error);
     }
   };
   const kept = fits(read(LAN_CERT_FILE), read(LAN_KEY_FILE), subject, now);
