@@ -81,12 +81,24 @@ public class PairingFlow(
 ) {
     private val rpc = RpcClient(payload.endpoint, http, makeId)
 
+    /** Held by [cancel] and by the credential's commit in [store]: one of the two wins, never both. */
+    private val commitLock = Any()
+
     @Volatile private var cancelled = false
 
-    /** Stops the flow at its next step. Nothing is kept from a pairing that did not finish. */
-    public fun cancel() {
-        cancelled = true
-    }
+    private var committed = false
+
+    /**
+     * Stops the flow at its next step. Nothing is kept from a pairing that did not finish: a
+     * credential delivered after this is dropped, not stored. Returns false when the credential was
+     * already stored, which a cancel cannot take back: the pairing finished.
+     */
+    public fun cancel(): Boolean =
+        synchronized(commitLock) {
+            if (committed) return false
+            cancelled = true
+            true
+        }
 
     /** Runs the pairing to its end, reporting each phase, and returns the last. Blocking. */
     public fun run(onPhase: (PairingPhase) -> Unit = {}): PairingPhase {
@@ -305,7 +317,12 @@ public class PairingFlow(
                 expiresAt = expiresAt,
                 receivedAtMillis = clock.wallMillis(),
             )
-        vault.save(enrollment)
+        // The delivery's answer may arrive after a cancel: storing it and cancelling exclude each other.
+        synchronized(commitLock) {
+            if (cancelled) return PairingPhase.Failed(PairingFailure.CANCELLED)
+            vault.save(enrollment)
+            committed = true
+        }
         return PairingPhase.Paired(enrollment)
     }
 

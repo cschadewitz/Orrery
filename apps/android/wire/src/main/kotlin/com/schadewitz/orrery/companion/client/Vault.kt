@@ -98,6 +98,9 @@ public enum class VaultFailure {
 
     /** The device has no screen lock, which the key store needs for this key. */
     LOCK_REQUIRED,
+
+    /** The session that tried to save was closed, or the credential was forgotten: nothing it holds is kept. */
+    REVOKED,
 }
 
 public class VaultException(public val reason: VaultFailure, cause: Throwable? = null) : Exception(reason.name, cause)

@@ -59,9 +59,14 @@ class PairingModel(
     private val clock: TransportClock = TransportClock.SYSTEM,
     private val launch: (Runnable) -> Unit = { Thread(it, "orrery-pairing").apply { isDaemon = true }.start() },
     reason: PairingReason? = null,
-    /** Called on the pairing thread once the credential is stored. */
+    /** Called on the pairing thread once the credential is stored, unless the model was [close]d first. */
     private val onPaired: (StoredEnrollment) -> Unit = {},
 ) {
+    /** Held while a finished pairing reports, and by [close]: nothing reports from a closed model. */
+    private val lock = Any()
+
+    private var active = true
+
     private val mutableUi = MutableStateFlow<PairingUi>(PairingUi.Ready(reason))
     val ui: StateFlow<PairingUi> = mutableUi.asStateFlow()
 
@@ -69,7 +74,7 @@ class PairingModel(
 
     /** Pair with the pasted [text]. Ignored while a pairing runs. */
     fun submit(text: String) {
-        if (flow != null) return
+        if (flow != null || !synchronized(lock) { active }) return
         val payload =
             when (val parsed = PairingPayload.parse(text, clock.wallMillis())) {
                 is PairingParse.Refused -> {
@@ -84,13 +89,28 @@ class PairingModel(
         launch {
             val outcome = started.run { phase -> phaseUi(phase)?.let { mutableUi.value = it } }
             flow = null
-            if (outcome is PairingPhase.Failed && outcome.failure == PairingFailure.CANCELLED) mutableUi.value = PairingUi.Ready()
-            if (outcome is PairingPhase.Paired) onPaired(outcome.enrollment)
+            synchronized(lock) {
+                if (!active) return@launch
+                if (outcome is PairingPhase.Failed && outcome.failure == PairingFailure.CANCELLED) mutableUi.value = PairingUi.Ready()
+                if (outcome is PairingPhase.Paired) onPaired(outcome.enrollment)
+            }
         }
     }
 
-    /** Stop a running pairing. Nothing is kept from it. */
+    /**
+     * The Cancel control: stop a running pairing. Nothing is kept from it, unless its credential was
+     * already stored, which a cancel cannot take back: then the pairing finishes as paired.
+     */
     fun cancel() {
+        flow?.cancel()
+    }
+
+    /**
+     * The screen is going away: cancel as [cancel] does, and report nothing more. A pairing that
+     * stored its credential before this is found by the next launch; [onPaired] is not called.
+     */
+    fun close() {
+        synchronized(lock) { active = false }
         flow?.cancel()
     }
 

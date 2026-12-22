@@ -22,8 +22,8 @@ import com.schadewitz.orrery.companion.wire.WireRejection
 import java.io.IOException
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
@@ -102,21 +102,44 @@ public interface DriverLoop {
 
 /** A [DriverLoop] on one daemon thread of its own. */
 public class ThreadLoop(name: String = "orrery-session") : DriverLoop {
-    private val executor: ScheduledExecutorService =
-        Executors.newSingleThreadScheduledExecutor { runnable -> Thread(runnable, name).apply { isDaemon = true } }
+    private val executor =
+        ScheduledThreadPoolExecutor(1) { runnable -> Thread(runnable, name).apply { isDaemon = true } }.apply {
+            // A timer (a tick, a retry, a reconnect) does not outlive the loop; what was posted does.
+            executeExistingDelayedTasksAfterShutdownPolicy = false
+            continueExistingPeriodicTasksAfterShutdownPolicy = false
+        }
 
     override fun post(action: () -> Unit) {
-        if (!executor.isShutdown) executor.execute(action)
+        try {
+            executor.execute(action)
+        } catch (_: RejectedExecutionException) {
+            // Closed: nothing runs on it any more.
+        }
     }
 
-    override fun schedule(delayMillis: Long, action: () -> Unit): DriverLoop.Cancellable {
-        if (executor.isShutdown) return DriverLoop.Cancellable {}
-        val future = executor.schedule(action, delayMillis, TimeUnit.MILLISECONDS)
-        return DriverLoop.Cancellable { future.cancel(false) }
-    }
+    override fun schedule(delayMillis: Long, action: () -> Unit): DriverLoop.Cancellable =
+        try {
+            val future = executor.schedule(action, delayMillis, TimeUnit.MILLISECONDS)
+            DriverLoop.Cancellable { future.cancel(false) }
+        } catch (_: RejectedExecutionException) {
+            DriverLoop.Cancellable {}
+        }
 
-    public fun shutdown() {
+    /**
+     * Ends the loop in order: what was posted before this (a [SessionDriver.stop] among it) still
+     * runs, timers are dropped, and nothing posted after it runs. Waits up to [timeoutMillis] for
+     * the work in hand to finish, then interrupts it. Blocking: call it off the main thread.
+     * Returns whether the loop ended within the time.
+     */
+    public fun close(timeoutMillis: Long): Boolean {
+        executor.shutdown()
+        try {
+            if (executor.awaitTermination(timeoutMillis, TimeUnit.MILLISECONDS)) return true
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
         executor.shutdownNow()
+        return false
     }
 }
 
@@ -178,6 +201,12 @@ public class SessionDriver(
 
     private var foregrounded = false
     private var stopped = false
+
+    /** Set by [stop] on the caller's thread: sockets are closed at once, and no callback follows. */
+    @Volatile private var halted = false
+
+    /** The sockets the socket threads opened, closed by [stop] without waiting for the loop. Guarded by itself. */
+    private val openSockets = HashSet<SocketConnection>()
     private var lastMonotonic = clock.monotonicMillis()
     private var lastSuccessAt: Instant? = null
     private var lastConnection: ConnectionData? = null
@@ -246,8 +275,19 @@ public class SessionDriver(
         loop.post { openArtifact = null }
     }
 
-    /** Stop for good without a terminal: the person unpaired, or the app is going away. */
+    /**
+     * Stop for good without a terminal: the person unpaired, or the app is going away. The watch
+     * socket is closed here, on the caller's thread, whatever the loop is doing (a blocking read
+     * included); a socket still connecting is closed as soon as it opens. No [onTerminal] or
+     * [onCredential] is called after this. The rest of the work stops on the loop.
+     */
     public fun stop() {
+        val open =
+            synchronized(openSockets) {
+                halted = true
+                openSockets.toList().also { openSockets.clear() }
+            }
+        open.forEach { it.close() }
         loop.post {
             foregrounded = false
             closeSocket(SocketPhase.IDLE)
@@ -260,7 +300,7 @@ public class SessionDriver(
     }
 
     private fun onForeground() {
-        if (terminal != null || stopped) return
+        if (terminal != null || stopped || halted) return
         foregrounded = true
         if (RenewalSchedule.isExpired(enrollment, clock.wallMillis())) return finish(SessionTerminal.EXPIRED)
         advanceClock()
@@ -288,7 +328,7 @@ public class SessionDriver(
         when (val outcome = renewer.renew(enrollment)) {
             is RenewalOutcome.Renewed -> {
                 enrollment = outcome.enrollment
-                onCredential(outcome.enrollment)
+                if (!halted) onCredential(outcome.enrollment)
                 // Sockets of the old credential close with 4401: open again with the new one.
                 closeSocket(SocketPhase.IDLE)
             }
@@ -456,7 +496,7 @@ public class SessionDriver(
         tickTask?.cancel()
         tickTask = null
         publish()
-        onTerminal(outcome)
+        if (!halted) onTerminal(outcome)
     }
 
     // ------------------------------------------------------------------ socket
@@ -482,6 +522,10 @@ public class SessionDriver(
                     loop.post { socketEnded(null, generation) }
                     return@startThread
                 }
+            if (!adopt(connection)) {
+                connection.close()
+                return@startThread
+            }
             loop.post { socketOpened(connection, generation) }
             try {
                 connection.send(Json.bytes(RpcClient.requestEnvelope(id, WATCH_METHOD, Json.obj())))
@@ -493,10 +537,20 @@ public class SessionDriver(
                 loop.post { socketEnded(closed.code, generation) }
             } catch (_: IOException) {
                 loop.post { socketEnded(null, generation) }
+            } finally {
+                synchronized(openSockets) { openSockets.remove(connection) }
             }
         }
         return true
     }
+
+    /** Keeps [connection] for [stop] to close; false once stopped, when the caller closes it. */
+    private fun adopt(connection: SocketConnection): Boolean =
+        synchronized(openSockets) {
+            if (halted) return false
+            openSockets += connection
+            true
+        }
 
     private fun socketOpened(connection: SocketConnection, generation: Int) {
         if (generation != socketGeneration || terminal != null) {

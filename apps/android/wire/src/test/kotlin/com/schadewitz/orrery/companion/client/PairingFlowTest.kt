@@ -3,6 +3,9 @@ package com.schadewitz.orrery.companion.client
 
 import com.schadewitz.orrery.companion.wire.Timestamps
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -30,6 +33,10 @@ class PairingFlowTest {
         var credentialWorkspace = payload.workspaceId
         var claimError: String? = null
         var delivered = 0
+
+        /** Signalled when the delivery proof arrives; its answer is held until [releaseDelivery] opens. */
+        val deliveryAsked = CountDownLatch(1)
+        var releaseDelivery: CountDownLatch? = null
 
         fun handle(call: Call): HttpReply {
             assertEquals("Bearer ${payload.pairingToken}", call.request.headers["Authorization"])
@@ -60,6 +67,8 @@ class PairingFlowTest {
                 val message = ProofMessage.delivery(payload.pairingId, ENROLLMENT, payload.workspaceId, nonce)!!
                 if (!Vectors.verifies(key, message, Vectors.decode64(proof))) return StubHttp.error(call, "AUTH_FORBIDDEN")
                 delivered++
+                deliveryAsked.countDown()
+                releaseDelivery?.let { assertTrue(it.await(5, TimeUnit.SECONDS), "the test releases the answer") }
                 return StubHttp.ok(
                     call,
                     """{"pairingId":"${payload.pairingId}","state":"paired","credential":{"token":"device-token","credentialId":"cred_1",""" +
@@ -111,6 +120,53 @@ class PairingFlowTest {
         assertEquals(1, daemon.delivered)
         assertEquals(listOf("devices.pairClaim", "devices.pairStatus", "devices.pairStatus", "devices.pairStatus", "devices.pairStatus"), run.http.methods())
         assertEquals(0, run.keys.deleted, "the device key stays: it renews the credential")
+    }
+
+    @Test
+    fun aCancelWhileTheCredentialIsOnItsWayStoresNothing() {
+        val daemon = Daemon().apply { releaseDelivery = CountDownLatch(1) }
+        val keys = SoftwareKeys()
+        val vault = InMemoryCredentialVault()
+        val flow = PairingFlow(payload, StubHttp(daemon::handle), keys, vault, DeviceDescription("Pixel", "0.1.0"), ManualClock(start))
+        var outcome: PairingPhase? = null
+        val runner = thread { outcome = flow.run() }
+        assertTrue(daemon.deliveryAsked.await(5, TimeUnit.SECONDS))
+        assertTrue(flow.cancel(), "nothing was stored yet: the cancel wins")
+        daemon.releaseDelivery!!.countDown()
+        runner.join(5_000)
+        assertEquals(PairingPhase.Failed(PairingFailure.CANCELLED), outcome)
+        assertEquals(1, daemon.delivered, "the daemon delivered")
+        assertNull(vault.load(), "but the phone keeps nothing")
+        assertNull(keys.key, "nor the device key")
+    }
+
+    @Test
+    fun aCancelAfterTheCredentialIsStoredCannotTakeItBack() {
+        val saving = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val stored = InMemoryCredentialVault()
+        val vault =
+            object : CredentialVault by stored {
+                override fun save(enrollment: StoredEnrollment) {
+                    saving.countDown()
+                    assertTrue(release.await(5, TimeUnit.SECONDS))
+                    stored.save(enrollment)
+                }
+            }
+        val flow = PairingFlow(payload, StubHttp(Daemon()::handle), SoftwareKeys(), vault, DeviceDescription("Pixel", "0.1.0"), ManualClock(start))
+        var outcome: PairingPhase? = null
+        val runner = thread { outcome = flow.run() }
+        assertTrue(saving.await(5, TimeUnit.SECONDS))
+        var cancelled: Boolean? = null
+        val canceller = thread { cancelled = flow.cancel() }
+        canceller.join(200)
+        assertTrue(canceller.isAlive, "the cancel waits for the commit in progress")
+        release.countDown()
+        canceller.join(5_000)
+        runner.join(5_000)
+        assertEquals(false, cancelled)
+        assertIs<PairingPhase.Paired>(outcome)
+        assertNotNull(stored.load())
     }
 
     @Test

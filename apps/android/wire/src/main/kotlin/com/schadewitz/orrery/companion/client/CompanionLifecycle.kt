@@ -53,15 +53,20 @@ public class CompanionLifecycle(private val vault: CredentialVault, private val 
      * desktop, or updates an app or daemon) and stays on the blocked screens: null.
      */
     public fun phaseAfter(terminal: SessionTerminal): CompanionPhase? =
+        reasonAfter(terminal)?.let { reason ->
+            forget()
+            CompanionPhase.NeedsPairing(reason)
+        }
+
+    /**
+     * Why [terminal] means pairing again, or null when it does not, without forgetting anything:
+     * the app shell closes the session first and then calls [forget], so the session cannot write
+     * after the credential is gone.
+     */
+    public fun reasonAfter(terminal: SessionTerminal): PairingReason? =
         when (terminal) {
-            SessionTerminal.REVOKED -> {
-                forget()
-                CompanionPhase.NeedsPairing(PairingReason.REVOKED)
-            }
-            SessionTerminal.EXPIRED -> {
-                forget()
-                CompanionPhase.NeedsPairing(PairingReason.EXPIRED)
-            }
+            SessionTerminal.REVOKED -> PairingReason.REVOKED
+            SessionTerminal.EXPIRED -> PairingReason.EXPIRED
             SessionTerminal.IDENTITY_MISMATCH, SessionTerminal.VERSION_MISMATCH -> null
         }
 
