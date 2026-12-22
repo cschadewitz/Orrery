@@ -27,8 +27,10 @@ import {
   AdmissionRetryModel,
   ContinuationAdmissionModel,
   DAEMON_OWNER_PERSON,
+  OperatorCommandModel,
   memoryPeople,
   neverAttached,
+  type PushProvider,
 } from "@orrery/daemon";
 import { admissionRetryOptions } from "./admission-retry.js";
 
@@ -80,6 +82,10 @@ import {
   daemonExecutionRuntime,
   bootstrapLocalOwner,
   openAuthDirectory,
+  DeviceRegistry,
+  DEVICES_FILE,
+  DEVICE_PUSH_FILE,
+  configuredPushProvider,
   orchestratorResolver,
   credentialCapabilityUse,
   credentialSecretUse,
@@ -184,6 +190,7 @@ import { storeCommand } from "./store.js";
 import { judgeCommand } from "./judge.js";
 import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
+import { DEVICES_HELP, DEVICES_USAGE, devicesCommand } from "./devices.js";
 import { PEERS_HELP, PEERS_USAGE, peersCommand } from "./peers.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
 import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
@@ -719,6 +726,12 @@ export const commands: Record<string, Command> = {
     help: MEMORY_HELP,
     usage: MEMORY_USAGE,
     run: (ctx) => memoryCommand(ctx, daemonAddress(ctx)),
+  },
+
+  devices: {
+    help: DEVICES_HELP,
+    usage: DEVICES_USAGE,
+    run: devicesCommand,
   },
 
   peers: {
@@ -1576,6 +1589,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           executionRuntime: liveRuntime,
         })
       : undefined;
+  // Keyed answers and cancels (#474) share the retry journal; their effects are the guarded
+  // legacy methods, so a read-only daemon, which has neither, gets none.
+  const operatorCommands =
+    !readOnly && app.retryClaims
+      ? new OperatorCommandModel({
+          claims: app.retryClaims,
+          runs: {
+            getState: (runId) => app.orchestrator.getState(runId),
+            events: (runId) => app.orchestrator.stores.events.read(runId),
+          },
+        })
+      : undefined;
   const revisionServices =
     revisionRuntime && app.retryClaims && liveRuntime
       ? createRevisionInputServices({
@@ -1587,6 +1612,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         })
       : undefined;
   if (revisionServices && app.retryClaims) revisionServices.register(app.retryClaims);
+  // The push provider attention alerts go through (#475), from `mobile.push`. One that cannot
+  // be built is reported and left out: phones still register, and nothing is sent.
+  let pushProvider: PushProvider | undefined;
+  if (authDir && featureEnabled("mobile-companion")) {
+    try {
+      pushProvider = configuredPushProvider(app.generations.effectiveConfig().mobile?.push, app.configDir);
+    } catch (err) {
+      app.logger.warn("mobile alerts are off: the push provider could not be set up", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   // Feedback triggers' reads (#1852, #2152; incubating flag `feedback-triggers`): over the stores the
   // pipeline below writes, only where it runs. Reads only; the poller and pipeline fill in health
   // and changes once they start.
@@ -1665,6 +1702,17 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             admitted: () => app.firstRunWriter?.check() ?? true,
           },
         }),
+    // Device pairing, inventory and revocation (#472), only with the `mobile-companion` flag on
+    // and only on a token daemon: a pairing is a credential.
+    ...(authDir && featureEnabled("mobile-companion")
+      ? {
+          devicesSource: {
+            registry: new DeviceRegistry({ file: resolvePath(authDir.dir, DEVICES_FILE) }),
+            pushFile: resolvePath(authDir.dir, DEVICE_PUSH_FILE),
+            ...(pushProvider ? { push: { provider: pushProvider } } : {}),
+          },
+        }
+      : {}),
     // The dashboard hub (#2012): the members this daemon reads for `dashboard.fleet`, read at
     // start. Used only where the dashboard's reads are mounted (the experimental flag on); each
     // member's route is read again at every read, so a changed route is refused, not followed.
@@ -1793,6 +1841,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
 
     admissionRetries,
     continuationAdmissions,
+    operatorCommands,
     requestSubmissions,
     submissionWorkspaceId: workspaceId,
     identity,

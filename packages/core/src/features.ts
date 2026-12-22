@@ -112,6 +112,12 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.",
   },
   {
+    name: "mobile-companion",
+    stage: "incubating",
+    issue: 472,
+    summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
+  },
+  {
     name: "peer-collaboration",
     stage: "incubating",
     issue: 1853,

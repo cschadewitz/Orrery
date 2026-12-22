@@ -971,6 +971,21 @@ handle("orrery:permissions.saveJudgedRule", (params: Parameters<DaemonClient["pe
 );
 // Protocol 2.12 (#701): where the judge's setup stands, read-only.
 handle("orrery:judge.status", () => client().judgeStatus());
+// Protocol 2.120 (#472, flag `mobile-companion`): pair, list, rename and revoke phones. The
+// daemon checks `devices.manage` on each call; a pairing payload passes through and is not kept.
+handle("orrery:devices.list", () => client().devicesList());
+handle("orrery:devices.pairBegin", (params: Parameters<DaemonClient["devicesPairBegin"]>[0]) =>
+  client().devicesPairBegin(params),
+);
+handle("orrery:devices.pairConfirm", (params: Parameters<DaemonClient["devicesPairConfirm"]>[0]) =>
+  client().devicesPairConfirm(params),
+);
+handle("orrery:devices.rename", (params: Parameters<DaemonClient["devicesRename"]>[0]) =>
+  client().devicesRename(params),
+);
+handle("orrery:devices.revoke", (params: Parameters<DaemonClient["devicesRevoke"]>[0]) =>
+  client().devicesRevoke(params),
+);
 // The daemon dashboard's owner methods (#2017, #2018; experimental `daemon-dashboard`), offered by
 // Settings › Dashboard only while `hello.methods` lists each. Every read and act carries the
 // connection its row was drawn for and is refused, before `client()` is read, unless that is the

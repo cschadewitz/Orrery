@@ -305,6 +305,8 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   // Dashboard hub members (#2012): experimental `daemon-dashboard`, not on the form yet.
   dashboard: hidden("Dashboard", "remotes"),
   "dashboard.members": hidden("Dashboard hub members", "remotes"),
+  // The mobile companion (#475): incubating `mobile-companion`, not on the form yet.
+  mobile: hidden("Mobile companion"),
   // Project memory (#1387): experimental `project-memory`, not on the form yet.
   memory: hidden("Project memory"),
   "memory.privateEntries": hidden("Private entries"),

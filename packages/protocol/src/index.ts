@@ -25,6 +25,9 @@ export * from "./secrets.js";
 export * from "./judge.js";
 export * from "./remotes.js";
 export * from "./memory.js";
+export * from "./mobile.js";
+export * from "./devices.js";
+export * from "./mobile-push.js";
 // Peer collaboration (#1853): shapes only, not yet registered; see peers.ts.
 export * from "./peers.js";
 export * from "./session-tools.js";

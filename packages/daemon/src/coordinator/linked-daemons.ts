@@ -282,10 +282,17 @@ export function linkFailure(id: string, error: unknown): unknown {
 }
 
 /**
+ * Registry reads a linked daemon never offers the coordinator: the keyed-command lookup (#474,
+ * held feature/mobile-companion). Command receipts reach a linked coordinator only once that
+ * access is reviewed for linked daemons; the operator and mobile receipt paths are unchanged.
+ */
+const LINKED_UNOFFERED_TOOLS: ReadonlySet<string> = new Set(["get_command_status"]);
+
+/**
  * The coordinator's read tools a linked daemon offers: those whose method its `hello.methods` lists
  * and this credential's discovery permits, whose collection it serves, and whose grants are within
  * the coordinator's reads as this release defines them. Never `list_daemons`: a linked daemon cannot
- * lead the coordinator to a third one.
+ * lead the coordinator to a third one, and never a tool in `LINKED_UNOFFERED_TOOLS`.
  */
 export function linkedDaemonTools(
   hello: { methods?: readonly string[] | undefined },
@@ -298,6 +305,7 @@ export function linkedDaemonTools(
       tool.effect === "read" &&
       (tool.audience === "all" || tool.audience === "coordinator") &&
       tool.operation !== "daemons" &&
+      !LINKED_UNOFFERED_TOOLS.has(tool.name) &&
       withinCoordinatorReads(tool) &&
       listed.has(tool.method) &&
       permitted.has(tool.method) &&
