@@ -46,6 +46,20 @@ function native(): Native {
   }
   return loaded;
 }
+/**
+ * Whether the packaged first-run addon loads on this host: `false` off Windows, on another
+ * architecture, or where it is not present (a source checkout without the built addon). A caller
+ * that would fall back without it asks this first, so a refusal from the loaded addon is never
+ * mistaken for its absence.
+ */
+export function windowsAvailable(): boolean {
+  try {
+    native();
+    return true;
+  } catch {
+    return false;
+  }
+}
 export function windowsDirectory(
   path: string,
   mode: "directory" | "project" | "parent" = "directory",

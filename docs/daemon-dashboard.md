@@ -323,8 +323,12 @@ The address is one this machine holds on its local network interface; the port i
   neither) the daemon serves your certificate. Otherwise it makes its own: self-signed, P-256,
   naming the address and the names, kept in `auth/dashboard-lan.cert.pem` and
   `auth/dashboard-lan.key.pem` and reused across restarts while it still names the same address
-  and names and has more than 30 days left. On Windows no key is kept: each start makes one in
-  memory, so the fingerprint changes every time; name your own certificate to keep one.
+  and names and has more than 30 days left. On Windows they are kept in `auth\dashboard-lan`, a
+  folder only you and the system can open, made and checked by the same protected-storage layer
+  the desktop app uses. Where that folder cannot be made private (the workspace sits under a
+  folder others can change, or Orrery runs from a source checkout without that layer), no key is
+  kept: each start makes one in memory and the fingerprint changes every time; name your own
+  certificate to keep one.
 
 At start, `orrery serve` prints the address (under the first `--dashboard-name`, when you gave
 one), the certificate's SHA-256 fingerprint and the peer ranges it admits:

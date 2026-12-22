@@ -91,6 +91,8 @@ static int filename(const wchar_t *name,int writing) {
     L"terminal.json",L"recovery-request.json",L"recovery.json",L"ended-after-reboot.json",
     /* The plain-rule judge's daily budget and its anchor (#701), replaced like selection.json. */
     L"budget.json",L"budget-anchor.json",
+    /* The dashboard's local network key and certificate (#2330), replaced like budget.json. */
+    L"dashboard-lan.key.pem",L"dashboard-lan.cert.pem",
     /* A workspace set up before the rename keeps its own names (#2192). */
     L"orca.config.yaml",L".orca-first-run-ownership.json", /* rename-keep: app workspaces set up before the rename */
     NULL};
@@ -239,7 +241,8 @@ static napi_value call(napi_env env,napi_callback_info cb) {
     const wchar_t *source=name;
     wchar_t temporary[256];
     if(!strcmp(op,"replace")) {
-      if(wcscmp(name,L"selection.json") && wcscmp(name,L"budget.json") && wcscmp(name,L"budget-anchor.json")) {
+      if(wcscmp(name,L"selection.json") && wcscmp(name,L"budget.json") && wcscmp(name,L"budget-anchor.json") &&
+        wcscmp(name,L"dashboard-lan.key.pem") && wcscmp(name,L"dashboard-lan.cert.pem")) {
         free(data); goto fail;
       }
       HANDLE target=relative_open(held.fd[held.count-1],name,GENERIC_READ|READ_CONTROL,NT_OPEN,0,NULL,FILE_SHARE_READ);
