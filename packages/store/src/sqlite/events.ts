@@ -26,6 +26,7 @@ import {
 } from "@orrery/core";
 import {
   BaseEventStore,
+  COST_NEEDLE,
   matchesRange,
   type DurableEventAppend,
   type EventObservation,
@@ -111,13 +112,15 @@ export class SqliteEventStore extends BaseEventStore {
    * still bounded by how far the matches are from the anchor rather than by the log.
    */
   override async readRange(runId: string, range: EventRange = {}): Promise<OrreryEvent[]> {
-    const { after, before, limit } = range;
+    const { after, before, limit, since } = range;
     const backward = before !== undefined;
     const types = range.types?.length ? range.types : undefined;
+    // `costUpdatesOnly` is pre-selected in SQL and settled on the parsed event, like `match`.
+    const filtered = range.match !== undefined || range.costUpdatesOnly === true;
     const out: OrreryEvent[] = [];
     let cursor: number | undefined = backward ? before : after;
     for (;;) {
-      const want = range.match ? CHUNK : limit;
+      const want = filtered ? CHUNK : limit;
       const clauses = ["run_id = ?"];
       const params: (string | number)[] = [runId];
       if (cursor !== undefined) {
@@ -127,6 +130,14 @@ export class SqliteEventStore extends BaseEventStore {
       if (types) {
         clauses.push(`type IN (${types.map(() => "?").join(", ")})`);
         params.push(...types);
+      }
+      if (backward && since !== undefined) {
+        clauses.push("seq > ?");
+        params.push(since);
+      }
+      if (range.costUpdatesOnly) {
+        clauses.push("(type <> 'agent.update' OR instr(body, ?) > 0)");
+        params.push(COST_NEEDLE);
       }
       let sql = `SELECT body FROM events WHERE ${clauses.join(" AND ")} ORDER BY seq ${backward ? "DESC" : "ASC"}`;
       if (want !== undefined) {
@@ -141,7 +152,7 @@ export class SqliteEventStore extends BaseEventStore {
         out.push(event);
         if (limit !== undefined && out.length >= limit) break;
       }
-      if (!range.match || want === undefined || rows.length < want) break;
+      if (!filtered || want === undefined || rows.length < want) break;
       if (limit !== undefined && out.length >= limit) break;
     }
     return backward ? out.reverse() : out;

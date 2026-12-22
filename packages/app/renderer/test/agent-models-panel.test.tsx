@@ -162,8 +162,24 @@ describe("AgentModelsPanel", () => {
     fake.script({ "agents.ping": answer(extra) });
     fireEvent.click(refresh());
     await waitFor(() => expect(pings()).toHaveLength(1));
-    await waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/model/i));
+    const message = await screen.findByText(/agent offered no models|does not report models/i, { selector: "p" });
+    expect(message.closest('[role="status"]')).toBeNull();
     expect(screen.getByRole("checkbox", { name: /my-manual-model/ })).toBeTruthy();
+    expect(sets()).toHaveLength(0);
+  });
+
+  it("moves focus when an unsaved manual model is unchecked", async () => {
+    renderPanel();
+    await screen.findByRole("checkbox", { name: /my-manual-model/ });
+    fireEvent.change(screen.getByLabelText("Model ID"), { target: { value: "local-id" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add model" }));
+    const manual = screen.getByRole("checkbox", { name: "local-id" });
+    manual.focus();
+    fireEvent.click(manual);
+
+    const neighbor = screen.getByRole("checkbox", { name: /my-manual-model/ });
+    await waitFor(() => expect(document.activeElement).toBe(neighbor));
+    expect(screen.queryByRole("checkbox", { name: "local-id" })).toBeNull();
     expect(sets()).toHaveLength(0);
   });
 

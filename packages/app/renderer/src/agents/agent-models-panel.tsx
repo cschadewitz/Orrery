@@ -1,10 +1,10 @@
 /** Explicit model discovery for one configured agent (#2260). Refresh never edits Settings. */
-import { useState, type JSX } from "react";
+import { useLayoutEffect, useRef, useState, type JSX } from "react";
 import type { AgentModelView } from "@orrery/protocol";
 import { useConfigurationStudio } from "../config/configuration-studio-context.js";
 import type { EditIntent } from "../config/structured-form/contracts.js";
 import { isObject } from "../config/structured-form/collection-model.js";
-import { Button, Text, textClass, counted } from "../ui/index.js";
+import { Button, Text, textClass, counted, focusAfterLeaving } from "../ui/index.js";
 import { commitAgentEntry, writeBlocked } from "./connect-agent-model.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 
@@ -39,6 +39,12 @@ export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClos
     : writeBlocked(studio);
   const choices = new Map(offers.map((m) => [m.id, m]));
   for (const m of [...(saved?.models ?? []), ...current.models]) if (!choices.has(m.id)) choices.set(m.id, m);
+  const choiceKeys = [...choices.keys()];
+  const section = useRef<HTMLElement>(null);
+  const choicesFieldset = useRef<HTMLFieldSetElement>(null);
+  const manualInput = useRef<HTMLInputElement>(null);
+  const drawnChoices = useRef(choiceKeys);
+  const leftHoldingFocus = useRef<string | undefined>(undefined);
   const change = (selection: Selection) => {
     setDraft({ base: draft?.base ?? signature, selection });
     setMessage("");
@@ -49,6 +55,19 @@ export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClos
       defaultModel: !enabled && model.id === current.defaultModel ? "" : current.defaultModel,
     });
   }
+  /* A manually added, unsaved choice leaves this list when unchecked. */
+  useLayoutEffect(() => {
+    const before = drawnChoices.current;
+    drawnChoices.current = choiceKeys;
+    const gone = leftHoldingFocus.current;
+    leftHoldingFocus.current = undefined;
+    if (gone === undefined || choiceKeys.includes(gone)) return;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const at = focusAfterLeaving(before, choiceKeys, gone);
+    const checkboxes = choicesFieldset.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    const neighbor = at === undefined ? null : (checkboxes?.item(at) ?? null);
+    (neighbor ?? manualInput.current ?? section.current)?.focus();
+  }, [choiceKeys]);
   function report(text: string) {
     setMessage(text);
     announce(text);
@@ -115,7 +134,12 @@ export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClos
   }
   const id = manual.trim();
   return (
-    <section tabIndex={-1} className="orrery-policy orrery-connect__section" aria-label={`Models for ${agentId}`}>
+    <section
+      ref={section}
+      tabIndex={-1}
+      className="orrery-policy orrery-connect__section"
+      aria-label={`Models for ${agentId}`}
+    >
       <div className="orrery-connect__head">
         <Text as="h2" style="heading">
           Models for {agentId}
@@ -130,7 +154,7 @@ export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClos
       </div>
       <Text style="caption">Refresh starts a session without sending a prompt. Only enabled models are saved.</Text>
       {message && (
-        <Text style="caption" as="p" role="status">
+        <Text style="caption" as="p">
           {message}
         </Text>
       )}
@@ -138,14 +162,18 @@ export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClos
         <Text style="caption">Waiting for this agent in Settings.</Text>
       ) : (
         <>
-          <fieldset disabled={busy} className="orrery-connect__section">
+          <fieldset ref={choicesFieldset} disabled={busy} className="orrery-connect__section">
             <legend className={textClass("label")}>Enabled models</legend>
             {[...choices.values()].map((m) => (
               <label key={m.id} className="orrery-connect__choice">
                 <input
                   type="checkbox"
                   checked={current.models.some((x) => x.id === m.id)}
-                  onChange={(e) => toggle(saved.models.find((x) => x.id === m.id) ?? m, e.target.checked)}
+                  onChange={(e) => {
+                    if (!e.target.checked && document.activeElement === e.currentTarget)
+                      leftHoldingFocus.current = m.id;
+                    toggle(saved.models.find((x) => x.id === m.id) ?? m, e.target.checked);
+                  }}
                 />
                 <Text style="caption">{m.name === m.id ? m.id : `${m.name} (${m.id})`}</Text>
               </label>
@@ -153,6 +181,7 @@ export function AgentModelsPanel({ agentId, onClose }: { agentId: string; onClos
             <div className="orrery-connect__row">
               <input
                 className="orrery-input orrery-text-mono-body"
+                ref={manualInput}
                 aria-label="Model ID"
                 placeholder="Model ID"
                 value={manual}

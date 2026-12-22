@@ -9,6 +9,7 @@
  */
 import {
   COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_MANDATES_REVOKE_METHOD,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_THREADS_GET_METHOD,
   COORDINATOR_THREADS_LIST_METHOD,
@@ -38,6 +39,8 @@ export interface CoordinatorSupport {
   cancel: boolean;
   /** It takes the owner's cancel of a watch (2.91, #1895). */
   cancelWatch: boolean;
+  /** It takes the owner's end of a mandate (2.88, #2348). */
+  endMandate: boolean;
 }
 
 export function coordinatorSupport(methods: readonly string[]): CoordinatorSupport {
@@ -48,6 +51,7 @@ export function coordinatorSupport(methods: readonly string[]): CoordinatorSuppo
     send: has(COORDINATOR_SEND_METHOD),
     cancel: has(COORDINATOR_CANCEL_TURN_METHOD),
     cancelWatch: has(COORDINATOR_WATCHES_CANCEL_METHOD),
+    endMandate: has(COORDINATOR_MANDATES_REVOKE_METHOD),
   };
 }
 

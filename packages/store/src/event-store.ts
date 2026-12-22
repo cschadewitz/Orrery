@@ -36,6 +36,11 @@ export interface EventRange {
   after?: number | undefined;
   /** The `limit` events *immediately* before this `seq`, still oldest first. */
   before?: number | undefined;
+  /**
+   * With `before`: how far back to go, so only events with `seq` greater than this. A store on
+   * disk stops there, which makes "what is new since `seq`" cost the new events and not the log.
+   */
+  since?: number | undefined;
   /** At most this many events, nearest the anchor. Unbounded when absent. */
   limit?: number | undefined;
   /**
@@ -43,6 +48,11 @@ export interface EventRange {
    * a type this build's engine does not emit matches nothing rather than failing.
    */
   types?: readonly string[] | undefined;
+  /**
+   * Of the `agent.update` events, only those that carry a cost (#1820). A store skips the rest,
+   * the bulk of a log, without parsing them.
+   */
+  costUpdatesOnly?: boolean | undefined;
   /**
    * A further test on the parsed event, for filters the store cannot see in a raw line -
    * `stepRunId`, say, which lives in a payload. Applied after `types`, and counted against
@@ -116,8 +126,16 @@ export interface EventStore {
 /** Whether an event passes a range's filters. The anchors and `limit` are the caller's; these are not. */
 export function matchesRange(event: OrreryEvent, range: EventRange): boolean {
   if (range.types?.length && !range.types.includes(event.type)) return false;
+  if (range.costUpdatesOnly && event.type === "agent.update" && !event.payload.update.cost) return false;
+  if (range.before !== undefined && range.since !== undefined && event.seq <= range.since) return false;
   return !range.match || range.match(event);
 }
+
+/**
+ * What the record of an `agent.update` with a cost always contains, for a store to pre-select on
+ * before it parses. Inside a string the quotes are escaped, so agent output cannot imitate it.
+ */
+export const COST_NEEDLE = '"cost":{';
 
 export abstract class BaseEventStore implements EventStore {
   private readonly listeners = new Set<{ listener: EventListener; filter?: EventFilter | undefined }>();

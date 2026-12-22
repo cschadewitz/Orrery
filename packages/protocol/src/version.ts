@@ -1107,7 +1107,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * that action in `author.via.actionId` (the field `UiViewAuthorSchema` already reads) beside the
  * thread. An addition: a client that does not know the key draws the arguments as before.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 164 };
+/**
+ * 2.165 (#1820) adds an optional `usage` to the `operations` of a `runs.get` (`RunUsageViewSchema`):
+ * what the run's agents reported spending, per currency, with how many of its sessions
+ * that counts. `operations.facets.usage` stays `unavailable`, the one value an older client's schema
+ * takes. 2.164 is assigned to another change (#1974), so a daemon at 2.165 does not by that alone
+ * have it. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 165 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
