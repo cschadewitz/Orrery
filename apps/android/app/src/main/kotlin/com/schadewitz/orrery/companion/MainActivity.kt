@@ -1,6 +1,9 @@
 // The single activity: a secure window around Pairing, the live companion, or the synthetic preview.
 package com.schadewitz.orrery.companion
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -9,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -16,9 +20,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.schadewitz.orrery.companion.client.AlertAuthorization
 import com.schadewitz.orrery.companion.client.CompanionLifecycle
 import com.schadewitz.orrery.companion.client.CompanionPhase
 import com.schadewitz.orrery.companion.client.CredentialRenewer
@@ -29,6 +35,7 @@ import com.schadewitz.orrery.companion.client.GuardedVault
 import com.schadewitz.orrery.companion.client.LiveSession
 import com.schadewitz.orrery.companion.client.PairingReason
 import com.schadewitz.orrery.companion.client.PinnedOrigin
+import com.schadewitz.orrery.companion.client.PushUnpairing
 import com.schadewitz.orrery.companion.client.ScreenOwnership
 import com.schadewitz.orrery.companion.client.SerialWork
 import com.schadewitz.orrery.companion.client.SessionDriver
@@ -40,9 +47,12 @@ import com.schadewitz.orrery.companion.client.UrlConnectionExchange
 import com.schadewitz.orrery.companion.client.WebSocketConnector
 import com.schadewitz.orrery.companion.platform.KeystoreCredentialVault
 import com.schadewitz.orrery.companion.platform.KeystoreDeviceKeys
+import com.schadewitz.orrery.companion.push.AlertNotifier
+import com.schadewitz.orrery.companion.push.PushRuntime
 import com.schadewitz.orrery.companion.state.FixturePlayback
 import com.schadewitz.orrery.companion.state.LiveRepository
 import com.schadewitz.orrery.companion.state.PairingModel
+import com.schadewitz.orrery.companion.ui.AlertsUi
 import com.schadewitz.orrery.companion.ui.CompanionTheme
 import com.schadewitz.orrery.companion.ui.ForgetScreen
 import com.schadewitz.orrery.companion.ui.PairingScreen
@@ -77,6 +87,18 @@ class MainActivity : ComponentActivity() {
     private val ownership = ScreenOwnership()
 
     private var screen by mutableStateOf<AppScreen?>(null)
+
+    /** Push registration and the alerts panel's state, for the whole process (#1848). */
+    private val push: PushRuntime by lazy { PushRuntime.get(this) }
+
+    /** Moves on with each tapped alert: the live screens open Attention. */
+    private var attentionRequests by mutableIntStateOf(0)
+
+    /** The system's notification prompt (Android 13 and later), shown only after the person chose Turn on. */
+    private val askForAlerts =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            push.foreground()
+        }
 
     /** The process-wide Forget's state, as last seen on the main thread. */
     private var forgetState by mutableStateOf<ForgetState>(ForgetState.Idle)
@@ -116,15 +138,41 @@ class MainActivity : ComponentActivity() {
         whenForgotten {
             when (val phase = lifecycleOfPairing.phase(System.currentTimeMillis())) {
                 is CompanionPhase.Paired -> live(phase.enrollment)
-                is CompanionPhase.NeedsPairing -> pairing(phase.reason)
+                is CompanionPhase.NeedsPairing -> {
+                    // No usable credential: push state from the pairing that was (an expiry while
+                    // the process lived, say) is retired; nothing of it resumes.
+                    push.ended()
+                    pairing(phase.reason)
+                }
             }
         }
         setContent { Root() }
+        opened(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        opened(intent)
     }
 
     override fun onStart() {
         super.onStart()
-        (screen as? AppScreen.Live)?.driver?.foreground()
+        val live = screen as? AppScreen.Live ?: return
+        live.driver.foreground()
+        // The permission may have changed in Settings, and the token may have rotated.
+        push.foreground()
+    }
+
+    /**
+     * A tapped alert: open Attention and read again with this phone's own credential. The intent
+     * carries nothing but its action, so nothing in it chooses what is read or shown.
+     */
+    private fun opened(intent: Intent?) {
+        if (intent?.action != AlertNotifier.ACTION_OPEN_ATTENTION) return
+        setIntent(Intent(this, MainActivity::class.java))
+        val live = screen as? AppScreen.Live ?: return
+        attentionRequests++
+        live.repository.refresh()
     }
 
     override fun onStop() {
@@ -159,7 +207,23 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            is AppScreen.Live -> CompanionApp(current.repository, onUnpair = ::unpair)
+            is AppScreen.Live -> {
+                val view by push.view.collectAsState()
+                CompanionApp(
+                    current.repository,
+                    onUnpair = ::unpair,
+                    alerts =
+                        AlertsUi(
+                            view,
+                            onTurnOn = ::turnOnAlerts,
+                            onNotNow = push::decline,
+                            onTurnOff = push::decline,
+                            onOpenSettings = ::openNotificationSettings,
+                            onRetry = push::foreground,
+                        ),
+                    attentionRequest = attentionRequests,
+                )
+            }
             is AppScreen.Preview -> {
                 BackHandler { show(pairing(null)) }
                 CompanionApp(current.playback)
@@ -198,13 +262,20 @@ class MainActivity : ComponentActivity() {
         afterForget = forgetGate.whenIdle { runOnUiThread { open(Unit) } }
     }
 
-    /** Closes the screen shown, forgets the credential and the device key after it, and pairs once that has succeeded. */
-    private fun forgetThenPair(reason: PairingReason?) {
+    /**
+     * Closes the screen shown, forgets the credential and the device key after it, and pairs once
+     * that has succeeded. A Forget first waits, for a bounded time, for [unpairing]: the push
+     * address's unregister, sent with the credential before it is cleared.
+     */
+    private fun forgetThenPair(reason: PairingReason?, unpairing: PushUnpairing? = null) {
         // Leaving the live screen queues its session's close; the Forget queues behind it on the
         // same serial thread, and the gate is Forgetting before anything asks it.
         show(AppScreen.Forgetting(ownership.claim()))
         val lifecycle = lifecycleOfPairing
-        forgetGate.forget { lifecycle.forget() }
+        forgetGate.forget {
+            unpairing?.await(PUSH_UNREGISTER_TIMEOUT_MILLIS)
+            lifecycle.forget()
+        }
         whenForgotten { pairing(reason) }
     }
 
@@ -256,22 +327,47 @@ class MainActivity : ComponentActivity() {
                 sockets = WebSocketConnector(SSLSocketFactory.getDefault(), HttpsURLConnection.getDefaultHostnameVerifier()),
                 renewer = CredentialRenewer(origin, http, keys, writer, TransportClock.SYSTEM),
                 loop = loop,
+                onCredential = push::renewed,
                 onTerminal = { outcome -> runOnUiThread { terminal(outcome) } },
             )
         repository.driver = driver
+        // Push registration follows the enrollment this session uses (a no-op without a Firebase config).
+        push.adopt(enrollment)
         return AppScreen.Live(token, repository, LiveSession(driver, loop, writer))
     }
 
     /** A revocation or an expiry forgets the credential and returns to Pairing; a mismatch stays on the blocked screens. */
     private fun ended(terminal: SessionTerminal) {
         val reason = lifecycleOfPairing.reasonAfter(terminal) ?: return
+        // The daemon already dropped the push address with the credential: forget it here only.
+        push.ended()
         forgetThenPair(reason)
     }
 
-    /** Forget: close the session, then clear the credential and the device key. */
+    /** Forget: unregister the push address, close the session, then clear the credential and the device key. */
     private fun unpair() {
         if (screen !is AppScreen.Live) return
-        forgetThenPair(null)
+        forgetThenPair(null, push.unpair())
+    }
+
+    /**
+     * Turn on alerts: the person's choice, kept apart from the system permission, so nothing
+     * registers on Android 12 and earlier (where notifications are on by default) until it is made.
+     * Then, on Android 13 and later, the system prompt if the permission is not granted yet.
+     */
+    private fun turnOnAlerts() {
+        push.optIn()
+        // UNDECIDED only on Android 13 and later, with the permission neither granted nor refused.
+        if (push.authorization() == AlertAuthorization.UNDECIDED) {
+            askForAlerts.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            push.foreground()
+        }
+    }
+
+    /** Alerts are off: the app's notification settings, where only the person can turn them on. */
+    private fun openNotificationSettings() {
+        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
     }
 
     /** The phone's own name, as the person set it, for the desktop's device list. */
@@ -282,9 +378,12 @@ class MainActivity : ComponentActivity() {
 
     private fun asset(name: String): ByteArray = assets.open(name).use { it.readBytes() }
 
-    private companion object {
+    internal companion object {
         /** How long a closing session's loop may take to finish the work in hand. */
         const val CLOSE_TIMEOUT_MILLIS = 2_000L
+
+        /** How long a Forget waits for the push address's unregister before it clears the credential regardless. */
+        const val PUSH_UNREGISTER_TIMEOUT_MILLIS = 5_000L
 
         /** Closing sessions and forgetting, in order, off the main thread. Outlives a window. */
         val teardown = SerialWork("orrery-teardown")
@@ -299,7 +398,7 @@ class MainActivity : ComponentActivity() {
         @Volatile private var processVault: GuardedVault? = null
 
         @Synchronized
-        fun sharedVault(activity: ComponentActivity): GuardedVault =
-            processVault ?: GuardedVault(KeystoreCredentialVault(activity.applicationContext)).also { processVault = it }
+        fun sharedVault(context: Context): GuardedVault =
+            processVault ?: GuardedVault(KeystoreCredentialVault(context.applicationContext)).also { processVault = it }
     }
 }

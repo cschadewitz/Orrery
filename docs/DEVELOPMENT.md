@@ -145,7 +145,8 @@ runner for a pull request or a push to `main` that touches `apps/android`, `mobi
 `devices.ts`, those fixtures, the pairing vectors or `semantics.json`, and uploads the debug APK.
 It is not a required check and holds no secret. After the APK build it prints the merged debug
 manifest, its diff against `app/src/main/AndroidManifest.xml` and the APK size to the job log
-and the run summary, so a review can see what the libraries add.
+and the run summary, so a review can see what the libraries add (Firebase Messaging's receiver,
+service and permissions among them). It has no Firebase config, so its APK never starts Firebase.
 
 ### What the QR scanner sends
 
@@ -160,6 +161,111 @@ device, app and performance data to Google for usage analytics
 Google documents no way to turn that off. Do not add a scanning or vision SDK that phones home.
 The merged-manifest diff in the Android workflow shows what the libraries add to the manifest;
 it should list no analytics services or receivers.
+
+### Attention alerts on Android
+
+The app can show that Orrery may need attention while it is closed (#1848), through Firebase
+Cloud Messaging (FCM). **Push is off unless the build is given a Firebase config.** CI, forks and
+a debug build without one never start Firebase: the app reads only in the app, and Connection says
+"This build has no alerts".
+
+The config is four values from the Firebase project's Android app (Firebase console, Project
+settings, Your apps). They identify the project to Firebase and are not credentials, but they are
+never committed: there is no `google-services.json` (it is ignored) and no google-services Gradle
+plugin. Give them as Gradle properties (in `~/.gradle/gradle.properties`, or `-P` on the command
+line) or as environment variables of the same names:
+
+```properties
+ORRERY_FCM_PROJECT_ID=<project id>
+ORRERY_FCM_APP_ID=<mobilesdk_app_id, 1:...:android:...>
+ORRERY_FCM_API_KEY=<current_key>
+ORRERY_FCM_SENDER_ID=<project number>
+```
+
+They become `BuildConfig` fields; `push/FirebasePush.kt` builds `FirebaseOptions` from them and
+starts Firebase by hand only when all four are set, the phone is paired and the person turned
+alerts on. The service-account key
+that sends messages is the relay's (#475), never the app's.
+
+How it works: alerts are an explicit, reversible choice in the app, kept apart from the system's
+notification permission, because on Android 12 and earlier notifications are on by default.
+After pairing, Attention explains alerts and offers **Turn on alerts** and **Not now**, on every
+Android version. The choice (`AlertsConsent`: unasked, opted in, declined) is kept in the app's
+private preferences, which backups exclude, and Forget (or a revocation or expiry) clears it, so the
+next pairing asks again. Only after Turn on does Android 13 and later show the `POST_NOTIFICATIONS`
+prompt. Alerts are *effectively on* only when all four hold: opted in, notifications allowed for the
+app, paired, and a build with a Firebase config. Until then Firebase is not started and no token is
+fetched. Connection shows the state with **Turn off alerts** (or Turn on again), and links to the
+app's notification settings when the system has them off.
+
+While effectively on, the app fetches an FCM registration token and registers it
+with `mobile.pushRegister` under its own device credential as `{ provider: "fcm", token, topic }`,
+where `topic` is the installed application id (a debug build's `.debug` suffix included), matching
+`MobilePushFcmRegisterParamsSchema` in `packages/protocol/src/mobile-push.ts` (`PushController` and
+`PushRegistrar` in `wire`, tested there; the params are built in one place, `PushRegistration.kt`).
+A token the daemon's schema would refuse is refused on the phone, and Connection says alerts could
+not be set up. A rotated token, a renewed credential or a new pairing registers again; failures that
+may pass are retried with backoff. Connection says **on** only once the daemon confirmed the
+address; until then it says alerts are being set up, and when they cannot be on it says why (no
+Google Play services, no token from Firebase, refused by the daemon, an earlier teardown not
+finished) with **Try again** where that can help (`AlertsDisplay` in `wire`).
+
+Lifecycles: every token fetch, teardown, change of pairing, end and Forget moves an epoch on in
+`PushController`, and a fetch's answer is bound to the epoch it was asked under, so a token
+fetched before Turn off, a Forget or a re-pairing is dropped. `onNewToken` carries no lifecycle,
+so its value is never registered: while Firebase runs for alerts that are on it only triggers a new
+epoch-bound fetch, and otherwise does nothing. Firebase is started and torn down only on
+the controller's loop, and a start asked for while the asynchronous teardown (token, then
+installation deletion) runs waits for it to finish; a failed teardown holds the start back and
+shows Try again, which tears down again first. A teardown is kept as owed in the preferences
+(`PushLocalState.cleanupPending`) before it begins and cleared only once it succeeded, so a process
+killed during it, or after it failed, finishes it at the next adopt before Firebase starts again.
+At process start (`OrreryApplication`, possibly woken by a message) Firebase is resumed only when
+alerts are chosen, the system allows them, no teardown is owed and the vault holds a usable,
+unexpired credential (`PushColdStart`, `CompanionLifecycle.usable`); push state
+left from a pairing that is gone is retired: forgotten, torn down and the choice cleared.
+
+When alerts stop being effectively on (Not now, Turn off, or notifications switched off for the app,
+which the app notices at the next foreground or relaunch), the app sends `mobile.pushUnregister`
+with its credential, then stops Firebase: auto-init off, the token and the Firebase installation ID
+deleted. The enrollment is not retired, so Turn on later starts Firebase again, fetches a fresh token
+and registers. An unregister that does not go through is kept as owed in the same preferences,
+retried a bounded number of times (`PushController.MAX_UNREGISTER_RETRIES`) and again at every
+foreground until the daemon confirms it; a Turn on in between drops it, because the new register
+replaces the address. Forget unregisters with `mobile.pushUnregister` (best effort, bounded) before
+the credential is cleared, then deletes the token and the Firebase installation ID.
+A message is data-only; the app reads it against the two fixed templates exactly as
+`mobilePushFcmData` writes them (`AttentionAlert` in `wire`), drops anything else, and draws the
+app's own fixed words on the tier's channel (waiting, failed) with no action, so nothing can be
+answered from the notification or a bridged watch. A tap opens Attention and rereads it with the
+phone's credential.
+
+#### What Firebase Messaging sends to Google
+
+FCM cannot work without talking to Google, so a build with a config does, once paired and alerts
+are turned on, and only then (Firebase's init provider is removed from the manifest and auto-init is
+off until Turn on):
+
+- **Firebase Installations** (`firebaseinstallations.googleapis.com`): creating a Firebase
+  installation ID (FID) sends the FID, the Firebase app id, the API key and project, the SDK
+  version, the app's package name and signing-certificate hash, and a `x-firebase-client`
+  heartbeat header (which Firebase SDKs and versions the app uses, and on which days).
+- **FCM registration**, through Google Play services: the sender id, the FID and its auth token,
+  the app id, the app's version code and name, the Android and Play services versions, a hash of
+  the Firebase app name and the same heartbeat. While alerts are on, Firebase also refreshes the token
+  and periodically sends data to the Firebase backend to validate it.
+- **Delivery**: each alert passes through Google's FCM servers and Play services' connection to
+  them. Google sees when it was sent, to which token, and its payload, which is only a fixed
+  template name, a count and badge (for a waiting alert), a fixed thread and category, and a
+  random hint (no run, host, repository, question or option).
+
+Turned off in the manifest: `firebase_messaging_auto_init_enabled`,
+`firebase_analytics_collection_enabled`, `google_analytics_adid_collection_enabled` and
+`delivery_metrics_exported_to_big_query_enabled` (Firelog delivery metrics, off by default). The
+app includes no Google Analytics SDK, so Firebase Messaging's analytics events are not logged.
+Turning alerts off and Forget delete the token and the FID; Google documents that data tied to a deleted FID is removed
+from Firebase services within 180 days. A phone without Google Play services gets no token and
+reads in the app as before.
 
 ## Documentation-only review
 

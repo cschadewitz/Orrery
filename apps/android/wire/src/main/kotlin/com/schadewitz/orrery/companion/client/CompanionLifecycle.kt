@@ -31,23 +31,23 @@ public class CompanionLifecycle(private val vault: CredentialVault, private val 
      * What to show at launch. An expired or unreadable credential is dropped here, before anything
      * reads, best effort ([discardAtLaunch]): this runs before the first frame and must not throw.
      */
-    public fun phase(nowMillis: Long): CompanionPhase {
-        val stored =
-            try {
-                vault.load()
-            } catch (_: VaultException) {
+    public fun phase(nowMillis: Long): CompanionPhase =
+        when (val found = check(vault, nowMillis)) {
+            is Stored.Usable -> CompanionPhase.Paired(found.enrollment)
+            Stored.None -> CompanionPhase.NeedsPairing(null)
+            is Stored.Unusable -> {
                 discardAtLaunch()
-                return CompanionPhase.NeedsPairing(PairingReason.UNREADABLE)
-            } ?: return CompanionPhase.NeedsPairing(null)
-        if (PinnedOrigin.parse(stored.origin) == null) {
-            discardAtLaunch()
-            return CompanionPhase.NeedsPairing(PairingReason.UNREADABLE)
+                CompanionPhase.NeedsPairing(found.reason)
+            }
         }
-        if (RenewalSchedule.isExpired(stored, nowMillis)) {
-            discardAtLaunch()
-            return CompanionPhase.NeedsPairing(PairingReason.EXPIRED)
-        }
-        return CompanionPhase.Paired(stored)
+
+    /** What the vault holds, read only. */
+    private sealed interface Stored {
+        data object None : Stored
+
+        class Usable(val enrollment: StoredEnrollment) : Stored
+
+        data class Unusable(val reason: PairingReason) : Stored
     }
 
     /**
@@ -99,5 +99,32 @@ public class CompanionLifecycle(private val vault: CredentialVault, private val 
     private fun discardAtLaunch() {
         discardBestEffort { vault.clear() }
         discardBestEffort { keys.delete() }
+    }
+
+    public companion object {
+        /**
+         * The vault's enrollment if it could open a session now (readable, pinned, unexpired), or
+         * null. Reads only and never throws: a cold start asks it before deciding about push
+         * ([PushColdStart]), possibly in a process an FCM message woke, and leaves discarding an
+         * unusable credential to [phase].
+         */
+        public fun usable(vault: CredentialVault, nowMillis: Long): StoredEnrollment? =
+            try {
+                (check(vault, nowMillis) as? Stored.Usable)?.enrollment
+            } catch (_: RuntimeException) {
+                null
+            }
+
+        private fun check(vault: CredentialVault, nowMillis: Long): Stored {
+            val stored =
+                try {
+                    vault.load()
+                } catch (_: VaultException) {
+                    return Stored.Unusable(PairingReason.UNREADABLE)
+                } ?: return Stored.None
+            if (PinnedOrigin.parse(stored.origin) == null) return Stored.Unusable(PairingReason.UNREADABLE)
+            if (RenewalSchedule.isExpired(stored, nowMillis)) return Stored.Unusable(PairingReason.EXPIRED)
+            return Stored.Usable(stored)
+        }
     }
 }

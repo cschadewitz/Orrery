@@ -7,11 +7,21 @@
   taps Scan on the pairing screen, to read the desktop's QR code; a phone without a camera, or a
   person who says no, pastes the pairing text instead. Cleartext is off, backups are off, and the
   credential lives in the no-backup directory under a Keystore key.
+
+  Attention alerts (#1848) come through Firebase Cloud Messaging, and only in a build given a
+  Firebase config (docs/DEVELOPMENT.md, "Attention alerts on Android"). Firebase never starts by
+  itself: its init provider is removed, auto-init and every analytics collection flag are off, and
+  the app starts it by hand only once the phone is paired and the person chose Turn on alerts, on
+  every Android version. POST_NOTIFICATIONS is asked for only after that choice; without either (or
+  without a config, or Google Play services) the app reads only in the app. A notification carries fixed words and no action.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Android 13 and later: asked for after the person chooses Turn on alerts. Firebase Messaging declares it too. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Not required: without a camera the pairing text is pasted. -->
     <uses-feature
@@ -19,6 +29,7 @@
         android:required="false" />
 
     <application
+        android:name=".OrreryApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@drawable/ic_launcher"
@@ -26,6 +37,36 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
+        <!-- Firebase starts only by hand (push/FirebasePush.kt), never at app start. -->
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="firebase_analytics_collection_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="google_analytics_adid_collection_enabled"
+            android:value="false" />
+        <!-- No delivery metrics to BigQuery (off by default; stated here so it stays off). -->
+        <meta-data
+            android:name="delivery_metrics_exported_to_big_query_enabled"
+            android:value="false" />
+
+        <!-- Firebase's own start-up hook, which would try to start Firebase in every process. -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
+
+        <!-- Data-only alert messages and token rotation. Not exported: only FCM's receiver starts it. -->
+        <service
+            android:name=".push.AlertMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <!--
           A rotation or a keyboard does not recreate the activity: it holds a pairing in progress
           and the live session, which Compose lays out again without restarting.
