@@ -638,7 +638,9 @@ export class ReadModel {
 
   constructor(opts: ReadModelOptions) {
     this.orc = opts.orchestrator;
-    this.usage = new RunUsageReader(this.orc.stores.events);
+    // Reached through the orchestrator on each read, like every other read here: a projection of
+    // events alone needs no stores.
+    this.usage = new RunUsageReader({ readRange: (runId, range) => this.orc.stores.events.readRange(runId, range) });
     this.clock = opts.clock ?? opts.orchestrator.clock;
     this.plans = opts.plan
       ? new PlanModel({
