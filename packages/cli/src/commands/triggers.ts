@@ -37,6 +37,7 @@ import {
   type FeedbackTriggerPrincipals,
 } from "@orrery/engine";
 import {
+  feedbackEnrollmentToken,
   feedbackSecretGrantEntry,
   FeedbackSecretRefused,
   issueTriggerPrincipal,
@@ -45,6 +46,7 @@ import {
   reconcileTriggerPrincipals,
   revokeTriggerPrincipalsFor,
 } from "@orrery/daemon";
+import { GITHUB_API_URL, GitHubReadClient, GitHubRequestError } from "@orrery/integrations/github";
 import { FileFeedbackBindingStore, workspaceIdentity, type FeedbackBindingStore } from "@orrery/store";
 import { join, resolve } from "node:path";
 import { loadConfig } from "../bootstrap.js";
@@ -136,12 +138,83 @@ export function workspaceTriggerPrincipals(
   };
 }
 
-/** The GitHub read client is not wired yet (a later slice of #1852); the profile check is. */
-export const DEFAULT_TRIGGERS_DEPS: TriggersCommandDeps = {
-  directory: () =>
-    Promise.reject(
-      new OrreryError("NOT_SUPPORTED", "enrollment needs the GitHub read client, which this build does not have yet"),
+/**
+ * The provider as enrollment reads it: GitHub's read client on `https://api.github.com` (GitHub
+ * Enterprise is not served yet), with the binding's source token read in this process, from its
+ * own environment, by `feedbackEnrollmentToken` (pinned for `feedback-source` to that endpoint;
+ * checked per request). Only `GET`s: the repository and reviewers by name, the token's account,
+ * and the opt-out label. Run the command with the source secret's variable set, as `serve` has it.
+ */
+export function githubEnrollmentDirectory(
+  input: { config: Pick<OrreryConfig, "secrets" | "hosts">; sourceSecret: string },
+  options: {
+    baseUrl?: string;
+    fetch?: typeof fetch;
+    read?: Parameters<typeof feedbackEnrollmentToken>[0]["read"];
+  } = {},
+): FeedbackProviderDirectory {
+  const { config, sourceSecret } = input;
+  const client = new GitHubReadClient({
+    baseUrl: options.baseUrl ?? GITHUB_API_URL,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    token: feedbackEnrollmentToken(
+      {
+        secrets: () => config.secrets,
+        host: (id) => config.hosts.find((h) => h.id === id),
+        ...(options.read ? { read: options.read } : {}),
+      },
+      sourceSecret,
     ),
+  });
+  const ask = async <T>(what: string, call: () => Promise<T>): Promise<T> => {
+    try {
+      return await call();
+    } catch (error) {
+      if (error instanceof FeedbackSecretRefused)
+        throw new OrreryError(
+          "CONFIG_INVALID",
+          error.code === "missing"
+            ? `the source token '${sourceSecret}' is not set in this process's environment`
+            : `the source token '${sourceSecret}' cannot be read for enrollment (${error.code})`,
+        );
+      if (error instanceof GitHubRequestError) {
+        const reason =
+          error.kind === "not-found"
+            ? "not found, or the source token cannot see it"
+            : error.kind === "unauthorized"
+              ? "the source token was refused"
+              : error.kind;
+        throw new OrreryError("CONFIG_INVALID", `GitHub: ${what}: ${reason}`);
+      }
+      throw error;
+    }
+  };
+  return {
+    repository: (fullName) => {
+      const [owner = "", name = ""] = fullName.split("/");
+      return ask(`repository ${fullName}`, async () => {
+        const repository = await client.repositoryByName(owner, name);
+        return { id: repository.id, fullName: repository.fullName };
+      });
+    },
+    user: (login) =>
+      ask(`user ${login}`, async () => {
+        const user = await client.user(login);
+        return { id: user.id, login: user.login };
+      }),
+    tokenAccount: () =>
+      ask("the source token's account", async () => {
+        const user = await client.authenticatedUser();
+        return { id: user.id, login: user.login };
+      }),
+    label: (repositoryId, name) => ask(`label '${name}'`, () => client.label(repositoryId, name)),
+  };
+}
+
+/** The GitHub provider and the workspace's profile check; tests inject both. */
+export const DEFAULT_TRIGGERS_DEPS: TriggersCommandDeps = {
+  directory: async ({ config, sourceSecret }) =>
+    githubEnrollmentDirectory({ config: config as Pick<OrreryConfig, "secrets" | "hosts">, sourceSecret }),
   checkProfile: ({ cwd, configPath }) => workspaceProfileCheck(cwd, configPath),
 };
 

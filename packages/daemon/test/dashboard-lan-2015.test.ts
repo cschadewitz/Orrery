@@ -28,6 +28,7 @@ import {
   parseLanBind,
   parseLanRange,
   prefixOfNetmask,
+  rangeNetwork,
   resolveLan,
   resolveLanBinding,
 } from "../src/dashboard/lan.js";
@@ -235,14 +236,27 @@ describe("the bind address, its interface and the peer ranges", () => {
   );
 
   it.each([
-    ["10.1.2.3", { cidr: "10.1.2.3/8" }, "IPv4", "10.1.2.3/8"],
-    ["172.20.1.2", { netmask: "255.240.0.0" }, "IPv4", "172.20.1.2/12"],
-    ["192.168.1.20", { netmask: "255.255.0.0" }, "IPv4", "192.168.1.20/16"],
-    ["fd00:1::20", { cidr: "fd00:1::20/48" }, "IPv6", "fd00:1::20/48"],
-    ["fe80::1%eth0", { cidr: "fe80::1/10" }, "IPv6", "fe80::1/10"],
+    ["10.1.2.3", { cidr: "10.1.2.3/8" }, "IPv4", "10.0.0.0/8"],
+    ["172.20.1.2", { netmask: "255.240.0.0" }, "IPv4", "172.16.0.0/12"],
+    ["192.168.1.20", { netmask: "255.255.0.0" }, "IPv4", "192.168.0.0/16"],
+    ["fd00:1::20", { cidr: "fd00:1::20/48" }, "IPv6", "fd00:1::/48"],
+    ["fe80::1%eth0", { cidr: "fe80::1/10" }, "IPv6", "fe80::/10"],
   ] as const)("takes an interface subnet wholly inside one private range: %s", (address, subnet, family, peers) => {
     const platform = oneInterface(address.replace(/%.*$/, ""), subnet, family);
     expect(resolveLanBinding({ address, port: 6723, platform }).peers).toEqual([peers]);
+  });
+
+  it("names each peer range by its network, never by the address that named it", () => {
+    expect(rangeNetwork({ network: "169.254.77.2", prefix: 24, family: "ipv4" })).toBe("169.254.77.0");
+    expect(rangeNetwork({ network: "10.1.2.3", prefix: 32, family: "ipv4" })).toBe("10.1.2.3");
+    expect(rangeNetwork({ network: "fd00:1:2:3::20", prefix: 48, family: "ipv6" })).toBe("fd00:1:2::");
+    const lan = resolveLanBinding({
+      address: ADDRESS,
+      port: 1,
+      allow: ["10.1.2.3/16"],
+      platform: platformOf(MACHINES.linux),
+    });
+    expect(lan.peers).toEqual(["192.168.1.0/24", "10.1.0.0/16"]);
   });
 
   it("holds ranges to one rule, whichever way they overlap the tailnet", () => {
@@ -260,15 +274,15 @@ describe("the bind address, its interface and the peer ranges", () => {
   });
 
   it.each([
-    ["linux", ADDRESS, ADDRESS, ["192.168.1.20/24"]],
-    ["linux", "fe80::a00:27ff:fe4e:66a1%eth0", "fe80::a00:27ff:fe4e:66a1%eth0", ["fe80::a00:27ff:fe4e:66a1/64"]],
-    ["linux", "fe80::a00:27ff:fe4e:66a1%2", "fe80::a00:27ff:fe4e:66a1%2", ["fe80::a00:27ff:fe4e:66a1/64"]],
-    ["linux", "fd00:1::20", "fd00:1::20", ["fd00:1::20/64"]],
-    ["darwin", ADDRESS, ADDRESS, ["192.168.1.20/24"]],
-    ["darwin", "fe80::1c2b:3a4d:5e6f:7081%en0", "fe80::1c2b:3a4d:5e6f:7081%en0", ["fe80::1c2b:3a4d:5e6f:7081/64"]],
-    ["win32", ADDRESS, ADDRESS, ["192.168.1.20/24"]],
-    ["win32", "fe80::5d3c:9a1b:2e4f:7c60%12", "fe80::5d3c:9a1b:2e4f:7c60%12", ["fe80::5d3c:9a1b:2e4f:7c60/64"]],
-    ["win32", "10.20.30.40", "10.20.30.40", ["10.20.30.40/16"]],
+    ["linux", ADDRESS, ADDRESS, ["192.168.1.0/24"]],
+    ["linux", "fe80::a00:27ff:fe4e:66a1%eth0", "fe80::a00:27ff:fe4e:66a1%eth0", ["fe80::/64"]],
+    ["linux", "fe80::a00:27ff:fe4e:66a1%2", "fe80::a00:27ff:fe4e:66a1%2", ["fe80::/64"]],
+    ["linux", "fd00:1::20", "fd00:1::20", ["fd00:1::/64"]],
+    ["darwin", ADDRESS, ADDRESS, ["192.168.1.0/24"]],
+    ["darwin", "fe80::1c2b:3a4d:5e6f:7081%en0", "fe80::1c2b:3a4d:5e6f:7081%en0", ["fe80::/64"]],
+    ["win32", ADDRESS, ADDRESS, ["192.168.1.0/24"]],
+    ["win32", "fe80::5d3c:9a1b:2e4f:7c60%12", "fe80::5d3c:9a1b:2e4f:7c60%12", ["fe80::/64"]],
+    ["win32", "10.20.30.40", "10.20.30.40", ["10.20.0.0/16"]],
   ] as const)("on %s, binds %s with the interface's subnet as its peers", (os, address, bindHost, peers) => {
     const lan = resolveLanBinding({ address, port: 6723, platform: platformOf(MACHINES[os]) });
     expect(lan.bindHost).toBe(bindHost);
@@ -282,7 +296,7 @@ describe("the bind address, its interface and the peer ranges", () => {
       allow: ["10.1.0.0/16"],
       platform: platformOf(MACHINES.linux),
     });
-    expect(lan.peers).toEqual(["192.168.1.20/24", "10.1.0.0/16"]);
+    expect(lan.peers).toEqual(["192.168.1.0/24", "10.1.0.0/16"]);
     for (const peer of [NEIGHBOUR, "::ffff:192.168.1.200", "10.1.2.3"]) expect(lan.peerAllowed(peer), peer).toBe(true);
     for (const peer of ["192.168.2.5", "127.0.0.1", "203.0.113.9", "100.101.102.1", undefined])
       expect(lan.peerAllowed(peer), String(peer)).toBe(false);
@@ -511,7 +525,7 @@ describe("the local network listener, live", () => {
     expect(h.daemon.dashboardLan).toEqual({
       url: `https://${NAME}:${port}/dashboard/`,
       fingerprint: new X509Certificate(pair.cert).fingerprint256,
-      peers: ["192.168.1.20/24", "10.1.0.0/16"],
+      peers: ["192.168.1.0/24", "10.1.0.0/16"],
     });
   });
 
