@@ -378,7 +378,7 @@ class MainActivity : ComponentActivity() {
 
     private fun asset(name: String): ByteArray = assets.open(name).use { it.readBytes() }
 
-    private companion object {
+    internal companion object {
         /** How long a closing session's loop may take to finish the work in hand. */
         const val CLOSE_TIMEOUT_MILLIS = 2_000L
 
