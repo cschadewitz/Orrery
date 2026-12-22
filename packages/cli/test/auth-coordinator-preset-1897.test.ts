@@ -5,7 +5,7 @@
  * enrollment purpose refused, naming the flag, before anything is read or sent with either flag off.
  */
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -144,5 +144,48 @@ describe("remote enroll|unenroll --coordinator", () => {
       await remoteUnenrollCommand({ ...ctx(["unenroll", "box"], { coordinator: true }), out: (l) => out.push(l) }),
     ).toBe(0);
     expect(JSON.parse(out.join("\n"))).toEqual({ removed: null, pending: [] });
+  });
+
+  it("takes an existing enrollment back even when the local store refuses to start", async () => {
+    // A store from before 0.7 (unmarked, holding data): ordinary startup and enrollment refuse it
+    // (CARRYOVER_REQUIRED). Taking authority back works from the auth record alone.
+    await mkdir(join(dir, ".orrery", "runs"), { recursive: true });
+    await writeFile(join(dir, ".orrery", "runs", "old.json"), "{}\n", "utf8");
+    const remotes = join(dir, "auth", "remotes");
+    await mkdir(remotes, { recursive: true });
+    const record = join(remotes, "box.coordinator.json");
+    await writeFile(
+      record,
+      JSON.stringify({
+        version: 1,
+        profile: "box",
+        route: {
+          destination: "me@127.0.0.1",
+          sshPort: null,
+          jump: null,
+          remotePort: 6722,
+          serverCommand: null,
+          serverConfig: null,
+        },
+        keys: "SHA256:test",
+        workspaceId: "w-remote",
+        principalId: "coordinator-w-local",
+        credentialId: "AAAAAAAAAAAA",
+        enrolledAt: new Date().toISOString(),
+        purpose: "coordinator",
+      }),
+      "utf8",
+    );
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+    vi.stubEnv("ORRERY_INCUBATING", "coordinator-remote");
+    await expect(remoteEnrollCommand(ctx(["enroll", "box"], { coordinator: true }))).rejects.toMatchObject({
+      reason: "CARRYOVER_REQUIRED",
+    });
+    const out: string[] = [];
+    expect(
+      await remoteUnenrollCommand({ ...ctx(["unenroll", "box"], { coordinator: true }), out: (l) => out.push(l) }),
+    ).toBe(0);
+    expect(JSON.parse(out.join("\n"))).toMatchObject({ removed: "AAAAAAAAAAAA", pending: [] });
+    expect(existsSync(record)).toBe(false);
   });
 });

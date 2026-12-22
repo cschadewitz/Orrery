@@ -520,6 +520,24 @@ describe("what a dashboard credential may do on the member", () => {
 });
 
 describe("enrolling a member for the dashboard", () => {
+  it.skipIf(process.platform === "win32")(
+    "creates auth/ and auth/remotes/ readable by this user alone, whatever the umask",
+    async () => {
+      const at = hub();
+      const member = await new Member().start();
+      // Ubuntu's default user umask leaves new directories group-writable (0775). The dashboard's
+      // LAN listener then refuses a key under auth/, so enrollment must not create them that way.
+      const previous = process.umask(0o002);
+      try {
+        await enroll(at, member, "dashboard");
+      } finally {
+        process.umask(previous);
+      }
+      expect(statSync(join(at.dir, "auth")).mode & 0o777).toBe(0o700);
+      expect(statSync(at.remotes).mode & 0o777).toBe(0o700);
+    },
+  );
+
   it("has the member issue a read-only, expiring credential into the purpose's own files", async () => {
     const at = hub();
     const member = await new Member().start();
