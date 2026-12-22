@@ -76,7 +76,7 @@ import type { MethodContext, MethodTable } from "../src/methods.js";
 const dirs: string[] = [];
 const members: Member[] = [];
 beforeEach(() => {
-  vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -244,7 +244,7 @@ class Member {
         return refused("CONFIG_INVALID: --preset must be one of owner, operator, viewer, client");
       if (asked === "dashboard" && this.release === "flag-off")
         return refused(
-          "CONFIG_INVALID: --preset dashboard needs the incubating 'daemon-dashboard' flag: set ORRERY_INCUBATING=daemon-dashboard",
+          "CONFIG_INVALID: --preset dashboard needs the experimental 'daemon-dashboard' flag: set experimental: { daemon-dashboard: true } in orrery.config.yaml, or ORRERY_EXPERIMENTAL=daemon-dashboard",
         );
       const preset = this.issuesAs ?? asked;
       const workflows = rest.flatMap((word, i) => (word === "--workflow-scope" ? [rest[i + 1]!] : []));
@@ -637,7 +637,7 @@ describe("enrolling a member for the dashboard", () => {
 
   it.each([
     ["has no dashboard preset", "before-dashboard", /has no `dashboard` preset\. Update Orrery/],
-    ["runs its CLI without the flag", "flag-off", /without the incubating 'daemon-dashboard' flag/],
+    ["runs its CLI without the flag", "flag-off", /without the 'daemon-dashboard' flag/],
   ] as const)("fails with a clear refusal when the member %s, and saves nothing", async (_, release, says) => {
     const at = hub();
     const member = await new Member().start();
@@ -1057,7 +1057,7 @@ describe("a link is checked before the credential is sent", () => {
     writeFileSync(lock, JSON.stringify({ pid: process.pid, host: "elsewhere", since: "", nonce: "" }));
     await refusedBeforeSending(() => read(at, member, "dashboard"), member, "enrollment-in-progress");
     rmSync(lock);
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     await refusedBeforeSending(() => read(at, member, "dashboard"), member, "not-enrolled", /daemon-dashboard/);
     // Delegation's link needs no flag.
     await expect(read(at, member, "delegation")).resolves.toBeTruthy();
@@ -1398,7 +1398,7 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.95)", () => 
   });
 
   it("with the flag off, rows are what they were and the dashboard purpose is refused by name", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const at = hub();
     const { model, asked, tunnels } = source(at, undefined);
     const listed = model.list();
@@ -1415,7 +1415,7 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.95)", () => 
     });
     await expect(model.enroll({ id: "member", purpose: "dashboard", hostKeys: ["SHA256:x"] })).rejects.toMatchObject({
       code: "CONFIG_INVALID",
-      message: expect.stringContaining("ORRERY_INCUBATING=daemon-dashboard"),
+      message: expect.stringContaining("ORRERY_EXPERIMENTAL=daemon-dashboard"),
     });
     // Before the remote is looked up, any principal asked or any host contacted.
     await expect(model.enroll({ id: "nowhere", purpose: "dashboard" })).rejects.toMatchObject({
@@ -1426,7 +1426,7 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.95)", () => 
 
   it("with the purpose left out, enrolls for delegation as before, flag on or off", async () => {
     for (const flag of ["", "daemon-dashboard"]) {
-      vi.stubEnv("ORRERY_INCUBATING", flag);
+      vi.stubEnv("ORRERY_EXPERIMENTAL", flag);
       const at = hub();
       const member = await new Member().start();
       const { model, asked } = source(at, member);

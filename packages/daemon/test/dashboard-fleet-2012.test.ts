@@ -103,7 +103,7 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
 });
-const flag = (on: boolean) => vi.stubEnv("ORRERY_INCUBATING", on ? "daemon-dashboard" : "");
+const flag = (on: boolean) => vi.stubEnv("ORRERY_EXPERIMENTAL", on ? "daemon-dashboard" : "");
 
 const tempDir = () => {
   const dir = mkdtempSync(join(tmpdir(), "orrery-fleet-2012-"));

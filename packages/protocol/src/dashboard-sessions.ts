@@ -16,7 +16,7 @@
  *
  * None of them answers a packet, so none is in `DASHBOARD_METHODS`, and none is a method a
  * browser session can call: the daemon's own allowlist for the dashboard's rpc route does not
- * name them. A daemon answers them, and lists them in `hello.methods`, only with the incubating
+ * name them. A daemon answers them, and lists them in `hello.methods`, only with the experimental
  * `daemon-dashboard` flag on and token authentication.
  */
 import { z } from "zod";

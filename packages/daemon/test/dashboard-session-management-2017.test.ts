@@ -154,7 +154,7 @@ describe("the owner's dashboard methods on a daemon that carries the dashboard",
   let dashboardToken: string;
 
   beforeAll(async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     storeDir = await mkdtemp(join(tmpdir(), "orrery-dash-2017-"));
     await chmod(storeDir, 0o700);
     h = await harness({}, undefined, {
@@ -337,7 +337,7 @@ describe("where the owner's methods exist", () => {
   });
 
   async function start(extra: { flag: boolean; dashboard?: boolean; control?: boolean }) {
-    vi.stubEnv("ORRERY_INCUBATING", extra.flag ? "daemon-dashboard" : "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", extra.flag ? "daemon-dashboard" : "");
     const credentials = new CredentialStore();
     const owner = await credentials.issue({ principal: "owner", preset: "owner" });
     daemon = await startDaemon({
@@ -457,7 +457,7 @@ describe("DashboardSessions' public ids", () => {
   });
 
   it("refuses a session limit above what one list carries", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     const bindings = { main: { host: "127.0.0.1", trustedProxies: [] }, tailnetIngress: false };
     expect(() => dashboardMount({ assets, listeners: ["main"], sessions: { maxSessions: 1025 } }, bindings)).toThrow(
       /must not exceed 1024/,

@@ -1,4 +1,4 @@
-- **daemon, core:** The daemon dashboard has a decision record (ADR 0015), an incubating flag,
+- **daemon, core:** The daemon dashboard has a decision record (ADR 0015), a flag,
   `daemon-dashboard`, and the option `startDaemon` takes for it (#2003): where the page's static
   files come from (an `AssetSource`), which listeners carry its routes, and its session limits.
   No route exists yet, so `/dashboard/` still answers the daemon's ordinary 404. Nothing is

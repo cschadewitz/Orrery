@@ -323,7 +323,7 @@ describe("the mount", () => {
   it("opens nothing with the flag off, however the option reads", () => {
     const bindings = { main: { host: "127.0.0.1", trustedProxies: [] }, tailnetIngress: false };
     expect(dashboardMount({ assets, listeners: ["lan"], lan: lanOption() }, bindings, { env: {} })).toBeUndefined();
-    const on = { env: { ORRERY_INCUBATING: "daemon-dashboard" } };
+    const on = { env: { ORRERY_EXPERIMENTAL: "daemon-dashboard" } };
     expect(dashboardMount({ assets, listeners: ["lan"], lan: lanOption() }, bindings, on)?.listeners).toEqual(
       new Set(["lan"]),
     );
@@ -351,7 +351,7 @@ describe("startDaemon refuses a bad local network listener before any port opens
       { tls: { cert: pair.cert, key: makeLanCertificate({ addresses: [ADDRESS], names: [] }).key } },
     ],
   ])("%s", async (_, over) => {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     const listen = vi.spyOn(Server.prototype, "listen");
     try {
       await expect(
@@ -364,7 +364,7 @@ describe("startDaemon refuses a bad local network listener before any port opens
   });
 
   it("with --unauthenticated-loopback", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     const listen = vi.spyOn(Server.prototype, "listen");
     try {
       await expect(
@@ -381,8 +381,8 @@ describe("startDaemon refuses a bad local network listener before any port opens
   });
 
   it("opens no listener with the flag off", async () => {
-    // Off explicitly: the incubating CI job runs every test with ORRERY_INCUBATING=all.
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    // Off explicitly, whatever the environment the tests run in names.
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const listened: string[] = [];
     const daemon = await startDaemon({
       ...base,
@@ -488,7 +488,7 @@ describe("the local network listener, live", () => {
     const credentials = new CredentialStore();
     viewer = (await credentials.issue({ principal: "watcher", preset: "viewer" })).token;
     owner = (await credentials.issue({ principal: "keeper", preset: "owner" })).token;
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     h = await harness({ credentials }, undefined, {
       dashboard: {
         assets,

@@ -288,12 +288,9 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
     case "issue": {
       if (!value) throw new OrreryError("CONFIG_INVALID", "auth issue needs a principal name");
       const preset = (ctx.flags.preset as PresetName | undefined) ?? "client";
-      // The dashboard preset (#2010) is for the incubating dashboard and is issued only with it on.
+      // The dashboard preset (#2010) is for the experimental dashboard and is issued only with it on.
       if (preset === "dashboard" && !featureEnabled(DASHBOARD_FLAG))
-        throw new OrreryError(
-          "CONFIG_INVALID",
-          `--preset dashboard needs the incubating '${DASHBOARD_FLAG}' flag: set ORRERY_INCUBATING=${DASHBOARD_FLAG}`,
-        );
+        throw new OrreryError("CONFIG_INVALID", `--preset dashboard needs ${featureTurnOn(DASHBOARD_FLAG)}`);
       // `coordinator` (#1897) is the coordinator's remote use (#1908): only with the incubating
       // `coordinator-remote` flag on, named so an enrolling daemon can say which flag is missing.
       if (preset === "coordinator" && !presetAvailable(preset))

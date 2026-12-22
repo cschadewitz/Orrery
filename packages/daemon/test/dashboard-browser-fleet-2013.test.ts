@@ -411,7 +411,7 @@ const READS: Permission[] = ["runs.read", "agents.read", "host.telemetry.read"];
 
 /** A hub carrying the dashboard on its main listener, reading `members` over loopback links. */
 async function hubWith(members: { id: string; runs?: number }[]) {
-  vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
   const configDir = tempDir();
   const clock = new ManualClock();
   const started = new Map<string, Started>();
@@ -536,7 +536,7 @@ describe("dashboard.fleet for a browser session on a hub", () => {
   });
 
   it("is refused to a session on a daemon that reads no members", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     const alone = await daemonFor(ALONE_WORKSPACE, { runs: 1, dashboard: true });
     const token = (
       await alone.credentials.issue({ principal: "viewer", permissions: READS, scope: { workflows: "*", runs: "all" } })
@@ -722,7 +722,7 @@ describe("fleet invalidations on a browser session's event stream", () => {
   });
 
   it("never names fleet on a stream from a daemon that reads no members", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     const alone = await daemonFor(ALONE_WORKSPACE, { runs: 1, dashboard: true });
     const token = (
       await alone.credentials.issue({ principal: "viewer", permissions: READS, scope: { workflows: "*", runs: "all" } })

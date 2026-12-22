@@ -13,7 +13,7 @@
  * place of `--host-key` fingerprints read off its console. Enrollment still checks the key the
  * server presents against them, and refuses on a mismatch.
  *
- * `--dashboard` (#2011, incubating `daemon-dashboard` flag) enrolls the remote for another
+ * `--dashboard` (#2011, experimental `daemon-dashboard` flag) enrolls the remote for another
  * purpose: as a member this daemon, the hub, reads for its dashboard. The hops are verified the
  * same way against the same pins, and the remote then issues a separate credential from its
  * `dashboard` preset: read-only, expiring, in its own generation file and record. The delegation

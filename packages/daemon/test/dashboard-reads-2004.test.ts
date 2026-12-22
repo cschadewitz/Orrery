@@ -111,7 +111,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
   vi.unstubAllEnvs();
 });
-const flag = (on: boolean) => vi.stubEnv("ORRERY_INCUBATING", on ? "daemon-dashboard" : "");
+const flag = (on: boolean) => vi.stubEnv("ORRERY_EXPERIMENTAL", on ? "daemon-dashboard" : "");
 
 async function harness(options: Options = {}) {
   const clock = new FakeClock();

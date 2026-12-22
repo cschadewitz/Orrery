@@ -218,7 +218,7 @@ they compile against that project; `vitest.config.ts` includes both globs.
 ## The dashboard web bundle
 
 `packages/dashboard` (`@orrery/dashboard`) is the daemon dashboard's page (#2008), behind the
-incubating `daemon-dashboard` flag. It is written as React (JSX and hooks) on `@orrery/design`
+experimental `daemon-dashboard` flag. It is written as React (JSX and hooks) on `@orrery/design`
 and runs on Preact: its Vite build and its tests resolve `react`, `react-dom` and
 `react/jsx-runtime` to `preact/compat` and Preact's JSX runtime (`REACT_TO_PREACT` in its
 `vite.config.ts`, and the `orrery-dashboard-preact` plugin in the root `vitest.config.ts`, which
@@ -246,7 +246,8 @@ by Electron. Development reloads the page on a change instead of hot-replacing c
   `http://127.0.0.1:5274/dashboard/`, reloading on a change, and proxies `/dashboard/api/` to a daemon
   (`ORRERY_DASHBOARD_DAEMON`, default `http://127.0.0.1:6722`). `dev:fixtures` plays back
   `packages/protocol/fixtures/dashboard-v1/` instead. To have `orrery serve` serve the built
-  page, set `ORRERY_INCUBATING=daemon-dashboard` and run `orrery serve --dashboard`. Add
+  page, set `ORRERY_EXPERIMENTAL=daemon-dashboard` (or `experimental: { daemon-dashboard: true }` in
+  the workspace's `orrery.config.yaml`) and run `orrery serve --dashboard`. Add
   `--dashboard-lan <address>:<port>` to serve it on the local network too, over the daemon's own
   TLS listener (docs/daemon-security.md, "The local network listener").
 
