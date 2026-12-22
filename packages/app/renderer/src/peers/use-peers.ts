@@ -15,9 +15,9 @@ import { useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 
 /**
- * One page: enough for a run, and the daemon's own ceiling. The tab reads only this first page:
- * with more, it says so (`more`) but has no next-page control yet; `orrery peers messages
- * --cursor` reads the rest until cursor navigation lands here.
+ * One page: the daemon's own ceiling. The tab reads the first page, and one more each time the
+ * person asks for it (`pages`), following the daemon's cursor; every re-read reads them all again
+ * from the start, so the list stays one consistent answer in the daemon's order.
  */
 export const PEER_MESSAGES_PAGE = 200;
 
@@ -32,8 +32,10 @@ export interface PeerParticipantsState {
 export interface PeerMessagesState {
   loading: boolean;
   messages: readonly PeerMessageSummaryView[];
-  /** There are more than one page holds. */
+  /** There are more than the pages read hold. */
   more: boolean;
+  /** How many pages `messages` was read from: fewer than asked for while the next one is read. */
+  pages: number;
   error?: ProtocolError;
 }
 
@@ -121,26 +123,42 @@ export function usePeerParticipants(runId: string | undefined, enabled: boolean)
   );
 }
 
-/** The run's messages in the daemon's order, one page, narrowed to one participant if given. */
+/**
+ * The run's messages in the daemon's order, narrowed to one participant if given: the first
+ * `pages` pages, read one after another along the daemon's cursor. Asking for more pages keeps
+ * what is held on screen until they are read.
+ */
 export function usePeerMessages(
   runId: string | undefined,
   participantId: string | undefined,
   enabled: boolean,
+  pages = 1,
 ): PeerMessagesState {
   return useFollowedRead<PeerMessagesState>(
     enabled && runId !== undefined ? `${runId}\u0000${participantId ?? ""}` : undefined,
-    { loading: true, messages: NO_MESSAGES, more: false },
+    { loading: true, messages: NO_MESSAGES, more: false, pages: 0 },
     async () => {
-      const answer = await window.orrery.peers!.messages({
-        runId: runId!,
-        ...(participantId === undefined ? {} : { participantId }),
-        limit: PEER_MESSAGES_PAGE,
-      });
-      return (current) =>
-        answer.ok
-          ? { loading: false, messages: answer.result.messages, more: answer.result.nextCursor !== undefined }
-          : { ...current, loading: false, error: answer.error };
+      const messages: PeerMessageSummaryView[] = [];
+      let cursor: string | undefined;
+      let read = 0;
+      do {
+        const answer = await window.orrery.peers!.messages({
+          runId: runId!,
+          ...(participantId === undefined ? {} : { participantId }),
+          ...(cursor === undefined ? {} : { cursor }),
+          limit: PEER_MESSAGES_PAGE,
+        });
+        if (!answer.ok) {
+          const error = answer.error;
+          return (current) => ({ ...current, loading: false, error });
+        }
+        messages.push(...answer.result.messages);
+        cursor = answer.result.nextCursor;
+        read++;
+      } while (cursor !== undefined && read < pages);
+      return () => ({ loading: false, messages, more: cursor !== undefined, pages: read });
     },
+    pages,
   );
 }
 

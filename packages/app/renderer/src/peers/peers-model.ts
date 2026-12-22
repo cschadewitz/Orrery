@@ -80,6 +80,7 @@ export function kindText(message: PeerMessageSummaryView): string {
 /** Why a delivery is where it is, in words, or nothing when its state says it all. */
 export function deliveryReason(delivery: PeerMessageSummaryView["deliveries"][number]): string | undefined {
   const parts = [
+    delivery.state === "expired" ? "its time to live passed before it was received" : undefined,
     delivery.undeliverableReason === "recipient-closed"
       ? "the recipient's step ended first"
       : delivery.undeliverableReason === "revoked"
