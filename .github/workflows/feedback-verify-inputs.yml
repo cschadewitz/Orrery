@@ -15,34 +15,11 @@
 name: Feedback verify inputs
 
 on:
+  # Every pull request into main or a feature branch: the job is a required check, so it must
+  # report on all of them. It runs the tests only when a path below changed (the first step
+  # decides, inside this job, so a failed decision fails the check and never skips it).
   pull_request:
     branches: [main, "feature/**"]
-    paths:
-      - packages/engine/src/triggers/**
-      - packages/engine/src/executors/agent-step.ts
-      - packages/engine/test/feedback-verify-inputs.test.ts
-      - packages/engine/test/address-feedback-e2e-1852.test.ts
-      # The publish token's hand-off to git (a real git against a local smart-HTTP stand-in).
-      - packages/engine/test/feedback-git-*.ts
-      - packages/daemon/src/triggers/**
-      - packages/store/src/**
-      - packages/integrations/src/github/**
-      # The composition under test (feedback-intake.ts, feedback-pipeline.ts and their kin).
-      - packages/cli/src/feedback-*.ts
-      - packages/cli/test/feedback-*.ts
-      # Sealed verify: the setting, its toolchain lists, and what `triggers status` reports of it.
-      - packages/core/src/config.ts
-      - packages/core/src/model/feedback-triggers.ts
-      - packages/cli/src/commands/triggers-status.ts
-      - packages/cli/test/triggers-status-1852.test.ts
-      - packages/testing/src/**
-      - packages/agents/src/session.ts
-      # The Codex session that calls a grant's bound runner in place of `command/exec`.
-      - packages/agents/src/codex-app-server*.ts
-      - packages/agents/src/codex-exec-isolation.ts
-      - workflows/address-feedback.yaml
-      - templates/feedback/**
-      - .github/workflows/feedback-verify-inputs.yml
   schedule:
     - cron: "17 7 * * 1"
   workflow_dispatch:
@@ -63,16 +40,83 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          # The pull request's merge commit and its first parent (the base), to see what changed.
+          fetch-depth: 2
+
+      # Whether the bound verify input tests are in play. Any failure here fails the check: the
+      # tests then neither run nor count as passed. A schedule or a dispatch always runs them.
+      - name: Decide whether the changed paths need these tests
+        id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The merge commit's first parent is the base it was merged onto.
+          test "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 3
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          patterns=(
+            '^packages/engine/src/triggers/'
+            '^packages/engine/src/executors/agent-step\.ts$'
+            '^packages/engine/test/feedback-verify-inputs\.test\.ts$'
+            '^packages/engine/test/address-feedback-e2e-1852\.test\.ts$'
+            # The publish token's hand-off to git (a real git against a local smart-HTTP stand-in).
+            '^packages/engine/test/feedback-git-[^/]*\.ts$'
+            '^packages/daemon/src/triggers/'
+            '^packages/daemon/src/auth/feedback-secret\.ts$'
+            '^packages/store/src/'
+            '^packages/integrations/src/github/'
+            # The composition under test (feedback-intake.ts, feedback-pipeline.ts and their kin).
+            '^packages/cli/src/feedback-[^/]*\.ts$'
+            '^packages/cli/test/feedback-[^/]*\.ts$'
+            # Sealed verify: the setting, its toolchain lists, and what `triggers status` reports of it.
+            '^packages/core/src/config\.ts$'
+            '^packages/core/src/model/feedback-triggers\.ts$'
+            '^packages/cli/src/commands/triggers(-status)?\.ts$'
+            '^packages/cli/test/triggers-status-1852\.test\.ts$'
+            '^packages/testing/src/'
+            '^packages/agents/src/session\.ts$'
+            # The Codex session that calls a grant's bound runner in place of `command/exec`.
+            '^packages/agents/src/codex-app-server[^/]*\.ts$'
+            '^packages/agents/src/codex-exec-isolation\.ts$'
+            '^workflows/address-feedback\.yaml$'
+            '^templates/feedback/'
+            '^\.github/workflows/feedback-verify-inputs\.yml$'
+            # The lockfile and the toolchain the tests run on.
+            '^pnpm-lock\.yaml$'
+            '^package\.json$'
+          )
+          regex=$(IFS='|'; echo "${patterns[*]}")
+          # grep answers 0 (a match), 1 (none) or 2 (an error, which fails the check).
+          status=0
+          grep -Eq -- "$regex" <<< "$changed" || status=$?
+          case "$status" in
+            0) echo "run=true" >> "$GITHUB_OUTPUT" ;;
+            1)
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "No path these tests cover changed; nothing to run." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *) exit "$status" ;;
+          esac
+
+      - if: steps.scope.outputs.run == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: steps.scope.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
       - name: Install bubblewrap and check it can make a user namespace
+        if: steps.scope.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -96,6 +140,7 @@ jobs:
       # Synthetic host-private markers where only root may write and a verify command is never
       # given: the tests show each is unreadable inside. Harmless text, removed with the runner.
       - name: Place host-private markers
+        if: steps.scope.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -108,6 +153,7 @@ jobs:
           echo "ORRERY_VERIFY_HOST_MARKERS=$(IFS=:; echo "${markers[*]}")" >> "$GITHUB_ENV"
 
       - name: Run the bound verify input tests, the run that uses them, and the C10 matrix
+        if: steps.scope.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
