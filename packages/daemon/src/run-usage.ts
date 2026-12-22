@@ -25,7 +25,10 @@ const USAGE_EVENT_TYPES = [
   "agent.update",
 ] as const satisfies readonly OrreryEvent["type"][];
 
-/** Matching events one read may bring back. A run past it has no usage view, not a partial one. */
+/**
+ * Usage events of one run that are counted, from the start of its log. A snapshot that has more
+ * has no usage view, not a partial one, however many reads its fold was built over.
+ */
 export const USAGE_READ_LIMIT = 10_000;
 /** Runs whose fold is kept, least recently read dropped first. */
 const KEPT_RUNS = 256;
@@ -136,8 +139,10 @@ interface Kept {
   fold: RunUsageFold;
   /** The last sequence number folded, `-1` before any. */
   seq: number;
-  /** A read went past the limit: this run has no usage view. */
-  over: boolean;
+  /** Usage events folded, held to the limit. */
+  count: number;
+  /** The first event past the limit, once found: a snapshot from there on has no usage view. */
+  excluded?: number;
 }
 
 export class RunUsageReader {
@@ -150,7 +155,7 @@ export class RunUsageReader {
     private readonly limit = USAGE_READ_LIMIT,
   ) {}
 
-  /** What was reported up to and including `lastSeq`, or `undefined` past the read limit. */
+  /** What was reported up to and including `lastSeq`, or `undefined` past the limit. */
   read(runId: string, lastSeq: number, childRuns: number): Promise<RunUsageView | undefined> {
     const turn = (this.turns.get(runId) ?? Promise.resolve())
       .catch(() => undefined)
@@ -167,27 +172,28 @@ export class RunUsageReader {
     let run = this.kept.get(runId);
     // A snapshot older than the fold is answered by a fold of its own, which is not kept.
     const behind = run !== undefined && lastSeq < run.seq;
-    if (!run || behind) run = { fold: new RunUsageFold(), seq: -1, over: false };
+    if (!run || behind) run = { fold: new RunUsageFold(), seq: -1, count: 0 };
     if (!behind) {
       this.kept.delete(runId);
       this.kept.set(runId, run);
       if (this.kept.size > KEPT_RUNS) this.kept.delete(this.kept.keys().next().value!);
     }
-    if (run.over) return undefined;
+    if (run.excluded !== undefined && lastSeq >= run.excluded) return undefined;
     if (lastSeq > run.seq) {
-      const events = await this.events.readRange(runId, {
-        since: run.seq,
-        before: lastSeq + 1,
-        types: USAGE_EVENT_TYPES,
-        costUpdatesOnly: true,
-        limit: this.limit + 1,
-      });
-      if (events.length > this.limit) {
-        run.over = true;
-        return undefined;
+      const query = { types: USAGE_EVENT_TYPES, costUpdatesOnly: true, limit: this.limit - run.count + 1 };
+      let events = await this.events.readRange(runId, { ...query, since: run.seq, before: lastSeq + 1 });
+      let seq = lastSeq;
+      if (events.length === query.limit) {
+        // That was the newest of them. Read the oldest instead, once per kept run: the last one
+        // is the first past the limit, and every snapshot before it still has its figure.
+        events = await this.events.readRange(runId, { ...query, after: run.seq });
+        run.excluded = events.pop()!.seq;
+        seq = run.excluded - 1;
       }
       for (const event of events) run.fold.add(event);
-      run.seq = lastSeq;
+      run.count += events.length;
+      run.seq = seq;
+      if (run.excluded !== undefined) return undefined;
     }
     return run.fold.view(childRuns);
   }

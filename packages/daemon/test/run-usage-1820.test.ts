@@ -249,17 +249,36 @@ describe.each(["memory", "file", "sqlite"] as const)("RunUsageReader on %s store
     expect(amounts).toEqual([1, 2, 1, 2]);
   });
 
-  it("has no figure, rather than a partial one, past the limit", async () => {
+  it("holds one limit for a run, whether read cold or step by step, and keeps every snapshot before it", async () => {
     const { append, events, reads } = await run();
-    const within = await append(turn("a"), cost("a", 1), cost("a", 2));
-    const reader = new RunUsageReader(events, 3);
-    expect((await reader.read(RUN, within, 0))!.costs).toEqual([{ currency: "USD", amount: 2 }]);
-    const past = await append(cost("a", 3), cost("a", 4), cost("a", 5), cost("a", 6));
-    expect(await reader.read(RUN, past, 0)).toBeUndefined();
-    // And it is not tried again on every snapshot.
-    const tried = reads.length;
-    expect(await reader.read(RUN, await append(cost("a", 7)), 0)).toBeUndefined();
-    expect(reads).toHaveLength(tried);
+    await append(turn("a"));
+    const seqs: number[] = [];
+    // Output between the reports, so a watermark is not always a usage event.
+    for (const amount of [1, 2, 3, 4, 5]) {
+      seqs.push(await append(cost("a", amount)));
+      seqs.push(await append(text("a", "output")));
+    }
+    const last = seqs.at(-1)!;
+    const figure = async (reader: RunUsageReader, seq: number) => (await reader.read(RUN, seq, 0))?.costs[0]!.amount;
+    // The turn and three reports fit; the report of 4 is the first past the limit.
+    const want = [1, 1, 2, 2, 3, 3, undefined, undefined, undefined, undefined];
+
+    const warm = new RunUsageReader(events, 4);
+    const gradual = [];
+    for (const seq of seqs) gradual.push(await figure(warm, seq));
+    expect(gradual).toEqual(want);
+    for (const [i, seq] of seqs.entries()) expect(await figure(new RunUsageReader(events, 4), seq)).toBe(want[i]);
+
+    // Overflow first, from nothing and from a kept fold; then every smaller snapshot, in any order.
+    for (const start of [[last], [seqs[0]!, last]]) {
+      const reader = new RunUsageReader(events, 4);
+      for (const seq of start) await reader.read(RUN, seq, 0);
+      for (const i of [5, 2, 4, 0, 7, 3]) expect(await figure(reader, seqs[i]!)).toBe(want[i]);
+      // Past the limit nothing is read again.
+      const tried = reads.length;
+      expect(await figure(reader, await append(cost("a", 9)))).toBeUndefined();
+      expect(reads).toHaveLength(tried);
+    }
   });
 });
 
