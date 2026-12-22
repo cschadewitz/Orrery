@@ -47,9 +47,13 @@ internal sealed interface JsonValue {
  * a rejection must stay safe to log.
  */
 internal object StrictJson {
-    /** [maxDepth] is raised only for the fixture files, which hold packets inside cases. */
-    fun parse(bytes: ByteArray, maxDepth: Int = WireLimits.MAX_DEPTH): JsonValue {
-        if (bytes.size > WireLimits.MAX_PACKET_BYTES) throw WireRejected(WireRejection.TOO_LARGE)
+    /**
+     * [maxDepth] is raised for the fixture files, which hold packets inside cases, and by one for an
+     * RPC envelope, which holds a packet one level down; [maxBytes] is raised by the envelope's own
+     * allowance ([WireLimits.ENVELOPE_ALLOWANCE_BYTES]) for the same reason.
+     */
+    fun parse(bytes: ByteArray, maxDepth: Int = WireLimits.MAX_DEPTH, maxBytes: Int = WireLimits.MAX_PACKET_BYTES): JsonValue {
+        if (bytes.size > maxBytes) throw WireRejected(WireRejection.TOO_LARGE)
         val text =
             try {
                 Charsets.UTF_8

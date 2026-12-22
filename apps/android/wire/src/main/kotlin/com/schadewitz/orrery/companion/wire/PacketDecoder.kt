@@ -40,6 +40,18 @@ public object PacketDecoder {
             Decoded.Rejected(refused.reason, refused.path)
         }
 
+    /**
+     * Decodes the `result` of a response envelope the strict reader already read (with one level
+     * and [WireLimits.ENVELOPE_ALLOWANCE_BYTES] more room, so the packet's own depth from its root
+     * is still at most [WireLimits.MAX_DEPTH]). The same checks as [decode], in the same order.
+     */
+    internal fun decodeResult(result: JsonValue, expected: PacketKind?): Decoded<Packet> =
+        try {
+            Decoded.Accepted(packet(result, expected))
+        } catch (refused: WireRejected) {
+            Decoded.Rejected(refused.reason, refused.path)
+        }
+
     /** `parseMobilePacket`: the checks that come before the schema, in its order, then the schema. */
     private fun packet(root: JsonValue, expected: PacketKind?): Packet {
         if (otherMajor(member(member(root, "schema"), "major"), WireLimits.SCHEMA_MAJOR)) reject(WireRejection.SCHEMA_MAJOR)
