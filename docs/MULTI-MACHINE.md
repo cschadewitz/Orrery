@@ -11,7 +11,7 @@ agents on another, and the app or a hub's web page can watch all of them.
 | [2. Remote agents over SSH](#2-local-daemon-remote-agents-over-ssh) | one, on this machine | other machines over `ssh` | this machine | sshd and the agent binary there |
 | [3. App watching several daemons](#3-the-app-watching-several-daemons) | one per machine, independent | each daemon's own machine | each machine | the app's SSH profiles |
 | [4. Parent delegating to remote daemons](#4-a-parent-daemon-delegating-to-remote-daemons) | a parent and one or more workers | each worker | the worker owns the work; the parent records the step | sshd on each worker, enrolled |
-| [5. A hub (incubating)](#5-a-hub-one-dashboard-for-several-daemons-incubating) | a hub and its members, each independent | each member's own machine | each member | sshd on each member, enrolled for the dashboard; a browser reaches the hub |
+| [5. A hub (experimental)](#5-a-hub-one-dashboard-for-several-daemons-experimental) | a hub and its members, each independent | each member's own machine | each member | sshd on each member, enrolled for the dashboard; a browser reaches the hub |
 
 Commands below are written as `orrery …`, the command line the Windows and Ubuntu desktop
 installs put on `PATH` (#1207): on Windows the installer adds `resources\bin` under the install
@@ -297,18 +297,19 @@ daemon whose run they belong to:
 | a whole Orrery workflow on a machine with no daemon, for the length of one session | `orrery acp` on an SSH host (setup 2) |
 | work that survives a dropped connection, a worker that enforces its own caps for every parent, and history on the worker | daemon delegation (setup 4) |
 | to see several machines' own work side by side | the app's Machines surface (setup 3) |
-| to see several machines' work in a browser, without the app | a hub's dashboard (setup 5, incubating) |
+| to see several machines' work in a browser, without the app | a hub's dashboard (setup 5, experimental) |
 
-## 5. A hub: one dashboard for several daemons (incubating)
+## 5. A hub: one dashboard for several daemons (experimental)
 
-Behind the incubating `daemon-dashboard` flag, each daemon can serve a read-only web page, the
+Behind the experimental `daemon-dashboard` flag, each daemon can serve a read-only web page, the
 [daemon dashboard](daemon-dashboard.md). One daemon can be made the **hub**: it reads the other
 daemons, its members, so a browser that signs in to the hub sees how each of them stands without
 the desktop app open. The daemons still own their own runs, as in setup 3. A hub only reads; it
 starts, answers and changes nothing on a member.
 
-On each member, run the daemon with `ORRERY_INCUBATING=daemon-dashboard` (its CLI on the ssh
-login's `PATH` needs the flag too). On the hub, add the member to `remotes:` as in setup 4, and
+On each member, run the daemon with the flag on: `experimental: { daemon-dashboard: true }` in its
+`orrery.config.yaml`, which its CLI on the ssh login's `PATH` reads too (or
+`ORRERY_EXPERIMENTAL=daemon-dashboard` for both). The hub's configuration needs the same opt-in. On the hub, add the member to `remotes:` as in setup 4, and
 list it under `dashboard.members`:
 
 ```yaml
@@ -325,7 +326,6 @@ dashboard:
 Then, on the hub:
 
 ```sh
-export ORRERY_INCUBATING=daemon-dashboard
 orrery remote enroll build-box --dashboard --host-key SHA256:...
 orrery serve --dashboard          # add --tailnet-ingress or --dashboard-lan to reach it from other devices
 orrery dashboard status           # role: hub, and each member's state
@@ -333,7 +333,7 @@ orrery dashboard status           # role: hub, and each member's state
 
 Enrolling for the dashboard has the member issue the hub a separate, read-only credential that
 expires; delegation's credential is not touched (details below, in
-[Enrolling a member for a hub's dashboard](#enrolling-a-member-for-a-hubs-dashboard-incubating)).
+[Enrolling a member for a hub's dashboard](#enrolling-a-member-for-a-hubs-dashboard-experimental)).
 The hub reads each member every 5 seconds while someone watches and every 60 seconds otherwise.
 A member that stops answering keeps its last answer, marked with when it was last heard; one not
 read yet says so. Neither counts as zero work.
@@ -341,8 +341,8 @@ read yet says so. Neither counts as zero work.
 Limits: one level only, so a hub never shows another hub's members, and a member never pushes.
 A member's change shows after the hub's next read. The hub's page shows its members on the Fleet
 screen (#2013), and `orrery dashboard status` lists them too. The two-daemon acceptance matrix
-(#2014) runs a hub and two members in CI; it has not yet been run with two daemons on real
-hardware. The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
+(#2014) runs a hub and two members in CI; on test machines a hub on loopback has been run with one
+member over ssh (2026-12-21). The [dashboard guide](daemon-dashboard.md#make-a-daemon-the-hub)
 has the full steps.
 
 ## Using your own tailnet (experimental, #1225)
@@ -810,7 +810,7 @@ Things to know:
 - Funnel (public internet) requests are refused by the daemon. Do not turn Funnel on for it.
 - Windows hosts cannot use this: `tailscale serve` does not proxy to Unix sockets on Windows.
 
-#### The dashboard over the ingress (incubating)
+#### The dashboard over the ingress (experimental)
 
 The daemon dashboard (#2010, flag `daemon-dashboard`) rides the same ingress: nothing new
 listens. Start the daemon with `--dashboard` beside `--tailnet-ingress`, then open the printed
@@ -818,7 +818,7 @@ listens. Start the daemon with `--dashboard` beside `--tailnet-ingress`, then op
 with a credential:
 
 ```sh
-export ORRERY_INCUBATING=daemon-dashboard
+# with experimental: { daemon-dashboard: true } in orrery.config.yaml
 orrery serve --tailnet-ingress ~/.orrery-ingress/daemon.sock --dashboard
 # prints the loopback and tailnet dashboard addresses, and the serve command as above
 orrery auth issue phone --preset viewer --expires-at 2027-06-01T00:00:00Z
@@ -841,13 +841,14 @@ the device no longer needs it.
 The daemon takes the tailnet HTTPS name from `tailscale status --json` and refuses requests whose
 forwarded name or `Origin` is anything else, requests not forwarded as https, and Funnel
 requests. It warns at start if serve shows Funnel on for that name. The rules are in
-[daemon security](daemon-security.md#dashboard-incubating).
+[daemon security](daemon-security.md#dashboard-experimental).
 
 The tests for this route use a synthetic listener harness that speaks as `tailscale serve` over
-the Unix socket; they are not a live tailnet. Qualification on a real tailnet is tracked
-separately in #2016.
+the Unix socket; they are not a live tailnet. The route was also run once through a real
+`tailscale serve` on test machines before the flag was promoted; the result is on the checklist in
+[daemon security](daemon-security.md#dashboard-experimental).
 
-#### Enrolling a member for a hub's dashboard (incubating)
+#### Enrolling a member for a hub's dashboard (experimental)
 
 One daemon can show other daemons' work on its dashboard: the hub reads its members (#2012). The
 first step is a credential for the hub on each member, separate from the one delegation uses
@@ -855,7 +856,6 @@ first step is a credential for the hub on each member, separate from the one del
 delegating agent. On the hub, with the flag on for both machines' Orrery:
 
 ```sh
-export ORRERY_INCUBATING=daemon-dashboard
 # the first time, with the member's host key fingerprint (or --tailnet); later, the pin on file is enough
 orrery remote enroll build-box --dashboard --host-key SHA256:...
 ```
@@ -875,7 +875,7 @@ The hub sends that credential only to the workspace it enrolled. Before each use
 daemon first proves, without being sent the credential, that it is that workspace; a member
 that serves another workspace now, or whose daemon runs without the flag and so cannot answer,
 is not sent the credential and is not read. Enroll it again if the change is intended. The
-details are in [daemon security](daemon-security.md#dashboard-incubating).
+details are in [daemon security](daemon-security.md#dashboard-experimental).
 
 ### Windows hosts
 

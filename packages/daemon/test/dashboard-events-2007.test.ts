@@ -263,7 +263,7 @@ afterAll(() => {
 
 /** A daemon carrying the dashboard on loopback and, on Linux, on the tailnet ingress socket. */
 async function start(options: { flag?: boolean; identity?: boolean; credentials?: CredentialStore } = {}) {
-  vi.stubEnv("ORRERY_INCUBATING", options.flag === false ? "" : "daemon-dashboard");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", options.flag === false ? "" : "daemon-dashboard");
   h = await harness(
     { revalidateMs: 20, ...(options.credentials ? { credentials: options.credentials } : {}) },
     undefined,

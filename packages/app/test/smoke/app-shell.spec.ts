@@ -280,11 +280,14 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // #1368's "Restart daemon now": read, subscribe, dismiss, and a restart that carries only an
     // opaque confirmation token main issued. Main alone decides whether and what it restarts.
     "daemonRestart",
-    // #2018's Settings › Dashboard (incubating `daemon-dashboard`): the daemon dashboard's status,
+    // #2018's Settings › Dashboard (experimental `daemon-dashboard`): the daemon dashboard's status,
     // browser sessions and waiting sign-ins, with approve, deny and sign-out. Offered only while the
     // daemon lists each method; no answer carries a token.
     "dashboard",
     "deepLink",
+    // #472's paired phones (incubating `mobile-companion`, #2323): pair, list, rename and revoke,
+    // offered only while the daemon lists `devices.list`; each call needs `devices.manage`.
+    "devices",
     // The seven keys below that no comment introduces — `diagnostics`, `firstRun`,
     // `guidedLaunch`, `macUpdates`, `operator`, `templates` and `workflowDrafts` — were
     // added to `src/bridge.ts` after v0.6.0 (local diagnostics; #542's operator preflight;

@@ -12,6 +12,8 @@ import { NOT_ESTABLISHED, classify, daemonLayout, daemonVersion, inspect } from 
 import {
   FONTS,
   HOOK_BUILD_RULE,
+  WORKER_BUILD_RULE,
+  workerFiles,
   appAsar,
   appImage,
   blockmap,
@@ -852,6 +854,50 @@ describe("what sits beside the daemon follows the candidate's build rule (#704, 
     expect(refusal(only(win, other), win)).toMatch(/bundled_hook_unrecognized: 0 hook entry modules/);
     const copy = linuxArchive(VERSION, "x64", { hookBody: Buffer.concat([claudeHookBody(), daemon(VERSION)]) });
     expect(refusal(only(linux, copy), linux)).toMatch(/bundled_hook_unrecognized: carries a daemon version stamp/);
+  });
+
+  it("requires the telemetry worker and its module manifest for a build that places them, and nothing else", () => {
+    const current = sourceOf({ worker: true });
+    const at = { commit: current.commit, sourceRoot: current.root };
+    const top = `Orrery-${VERSION}/`;
+    const tar = (files) => linuxArchive(VERSION, "x64", { extra: files });
+    const zip = (files) => windowsArchive(VERSION, "x64", current, { extra: files });
+    for (const [name, bytes] of [
+      [linux, tar(workerFiles(top))],
+      [win, zip(workerFiles())],
+    ]) {
+      const report = only(name, bytes, at);
+      expect(report.artifacts[0].status).toBe("consistent");
+      expect(report.artifacts[0].checks).toEqual(
+        expect.arrayContaining([
+          "bundled-hook-structure:resources/daemon/claude-pre-tool-hook.mjs",
+          "bundled-daemon-manifest:resources/daemon/package.json",
+          "bundled-worker:resources/daemon/native-io-worker.js",
+        ]),
+      );
+    }
+    // Either file missing is a layout refusal; so is an extra one.
+    expect(refusal(only(linux, tar(workerFiles(top, { worker: null })), at), linux)).toMatch(
+      /bundled_daemon_layout: daemon-hook-and-worker/,
+    );
+    expect(refusal(only(win, zip(workerFiles("", { manifest: null })), at), win)).toMatch(
+      /bundled_daemon_layout: daemon-hook-and-worker/,
+    );
+    const stray = [...workerFiles(top), { name: `${top}resources/daemon/other.js`, body: "x" }];
+    expect(refusal(only(linux, tar(stray), at), linux)).toMatch(/bundled_daemon_layout/);
+    // A manifest that would not make the worker ESM, or an empty worker, is refused.
+    expect(refusal(only(linux, tar(workerFiles(top, { manifest: '{"type":"commonjs"}\n' })), at), linux)).toMatch(
+      /bundled_daemon_manifest/,
+    );
+    expect(refusal(only(win, zip(workerFiles("", { worker: "" })), at), win)).toMatch(/native-io-worker.js is empty/);
+    // The worker files are a refusal for a build rule that does not place them.
+    expect(refusal(only(linux, tar(workerFiles(top))), linux)).toMatch(/bundled_daemon_layout: daemon-and-claude-hook/);
+    expect(daemonLayout(WORKER_BUILD_RULE, true)).toBe("daemon-hook-and-worker");
+  });
+
+  it("reads main's own build-daemon.js as the worker layout", () => {
+    const own = readFileSync(new URL("../../../packages/app/scripts/build-daemon.js", import.meta.url), "utf8");
+    expect(daemonLayout(own, true)).toBe("daemon-hook-and-worker");
   });
 });
 

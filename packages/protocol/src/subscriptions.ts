@@ -474,7 +474,7 @@ export const TriggersChangedParamsSchema = z.object({
 export type TriggersChangedParams = z.infer<typeof TriggersChangedParamsSchema>;
 
 /**
- * `dashboard.invalidated` (#2007, protocol 2.94; incubating flag `daemon-dashboard`) is the one
+ * `dashboard.invalidated` (#2007, protocol 2.94; experimental flag `daemon-dashboard`) is the one
  * method here no `subscribe` produces. A caller hears it after `dashboard.watch`, or a browser
  * session on the dashboard's event stream, and it carries no `subscriptionId`: dashboard.ts has
  * its params and its rules. Naming it in `subscribe.methods` is accepted and sends nothing.
@@ -484,7 +484,7 @@ export type TriggersChangedParams = z.infer<typeof TriggersChangedParamsSchema>;
  * (`coordinator.relay.offer`), and no store-wide or run subscription ever carries it (the guard
  * withholds it). coordinator-relay.ts has its params and its rules.
  *
- * `dashboard.signin.changed` (#2018, protocol 2.106; incubating flag `daemon-dashboard`) is an
+ * `dashboard.signin.changed` (#2018, protocol 2.106; experimental flag `daemon-dashboard`) is an
  * ordinary store-wide push: the waiting approve-in-app sign-ins changed, so re-read
  * `dashboard.signin.pending`. Only to a subscriber holding `config.read`, only by a daemon that
  * answers that read, and never a code. dashboard-signin.ts has its params.

@@ -175,7 +175,7 @@ describe("approve-in-app sign-in on a daemon that carries the dashboard and writ
 
   beforeAll(async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: START });
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     storeDir = await mkdtemp(join(tmpdir(), "orrery-dash-2018-"));
     await chmod(storeDir, 0o700);
     h = await harness({}, undefined, {
@@ -585,7 +585,7 @@ describe("where approve-in-app sign-in exists", () => {
   });
 
   async function start(extra: { flag: boolean; dashboard?: boolean; control?: boolean }) {
-    vi.stubEnv("ORRERY_INCUBATING", extra.flag ? "daemon-dashboard" : "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", extra.flag ? "daemon-dashboard" : "");
     const credentials = new CredentialStore();
     const owner = await credentials.issue({ principal: "owner", preset: "owner" });
     daemon = await startDaemon({
