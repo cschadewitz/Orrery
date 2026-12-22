@@ -8,7 +8,6 @@ import {
   expandPatterns,
   OrreryError,
   parseOrreryConfig,
-  legacyFallbackPath,
   parsePromptTemplate,
   parseWorkflow,
   releaseAssets,
@@ -17,6 +16,7 @@ import {
   renamePartial,
   renderTemplate,
   sha256,
+  TEMPLATE_HISTORY_FILENAME,
   templateReferences,
   TemplateRegistry,
   validateWorkflow,
@@ -228,7 +228,7 @@ export class TemplateAuthoringService {
   }
   /**
    * The catalog as configured. `read` (only `templates.get`, #1235) also reads a managed server's
-   * shipped assets: `${ORRERY_RELEASE}` (or 0.8's old placeholder, #1824) resolved exactly as the daemon resolved it when it loaded
+   * shipped assets: `${ORRERY_RELEASE}` resolved exactly as the daemon resolved it when it loaded
    * them (`releaseAssets`). Any other `${…}`, and every command that writes, still refuses.
    */
   private async loaded(target: TemplateSourceCandidate["target"], mode: "read" | "write" = "write"): Promise<Loaded> {
@@ -1143,13 +1143,8 @@ export class TemplateAuthoringService {
       return { written: true, candidateRevision, snapshot };
     });
   }
-  /** Until 0.10, a workspace with only the history's name from before the rename keeps using it. */
   private historyPath(): string {
-    return legacyFallbackPath(
-      this.options.baseDir,
-      ".orrery-template-history.json",
-      ".orca-template-history.json", // rename-keep: the history's name before the rename
-    );
+    return join(this.options.baseDir, TEMPLATE_HISTORY_FILENAME);
   }
   private async historyEntries(): Promise<{ key: string; revision: string; at: string; generation?: string }[]> {
     try {

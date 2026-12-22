@@ -258,24 +258,9 @@ def typed_operation(action):
     return decorate
 
 
-def environment_value(name, env=None):
-    """`name` from the environment, or the same variable under the other prefix of the rename:
-    what core's adoptLegacyEnv does for the CLI and the app, so a server whose operator set the
-    variable before the rename keeps working through 0.9. The name as written wins."""
-    env = os.environ if env is None else env
-    if name in env:
-        return env[name]
-    for prefix in ENV_PREFIXES:
-        if name.startswith(prefix):
-            for other in ENV_PREFIXES:
-                if other + name[len(prefix):] in env:
-                    return env[other + name[len(prefix):]]
-    return None
-
-
 def rpc(url, method, params, token_file=None, use_environment=True):
-    explicit = environment_value("ORRERY_DAEMON_TOKEN") if use_environment else None
-    token_file = (environment_value("ORRERY_DAEMON_TOKEN_FILE") if use_environment else None) or token_file
+    explicit = os.environ.get("ORRERY_DAEMON_TOKEN") if use_environment else None
+    token_file = (os.environ.get("ORRERY_DAEMON_TOKEN_FILE") if use_environment else None) or token_file
     opener = urllib.request.build_opener(NoRedirect())
     for attempt in range(2):
         token = explicit
@@ -434,8 +419,9 @@ def admission_keys(record):
     """Which admission variables fence the daemon a release RECORD (metadata()) runs, and how.
 
     - An `orca-daemon.mjs` bundle reads only ORCA_ADMISSION_FILE: ("any", (ORCA,)).
-    - An `orrery-daemon.mjs` bundle reads ORRERY_ADMISSION_FILE, adopting ORCA_ADMISSION_FILE
-      only when the new name is unset (core's adoptLegacyEnv): ("first", (ORRERY, ORCA)).
+    - An `orrery-daemon.mjs` bundle reads ORRERY_ADMISSION_FILE: ("any", (ORRERY,)). 0.9 also
+      took ORCA_ADMISSION_FILE when that was unset, 0.10 does not, and every launcher of either
+      sets both, so the old name alone is no proof.
     - A source stage runs packages/cli/dist/main.js on both sides of the rename, so its entry
       proves nothing. One whose recorded version is below 0.9.0 is positively the old
       generation and reads only ORCA_ADMISSION_FILE. Any other (0.9.0 on, or no readable
@@ -443,7 +429,7 @@ def admission_keys(record):
     Launchers write the same value under both names, so a correct launch passes every case."""
     if record.get("source") == "bundle":
         if Path(record["entry"]).name == "orrery-daemon.mjs":
-            return "first", ("ORRERY_ADMISSION_FILE", "ORCA_ADMISSION_FILE")
+            return "any", ("ORRERY_ADMISSION_FILE",)
         return "any", ("ORCA_ADMISSION_FILE",)
     match = re.fullmatch(r"(\d+)\.(\d+)\.\d+(?:-[0-9A-Za-z.-]+)?", str(record.get("version") or ""))
     if match and (int(match[1]), int(match[2])) < (0, 9):

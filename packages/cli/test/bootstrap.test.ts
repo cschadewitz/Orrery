@@ -11,6 +11,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, parseOrreryConfig, silentLogger, toGateOption, type OrreryConfig } from "@orrery/core";
 import { GitWorktreeProvider, LocalWorkspaceProvider, PausingHumanInput } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
+import { holdStoreWriter } from "@orrery/store";
 import {
   AgentRegistry,
   LocalHost,
@@ -23,7 +24,6 @@ import {
   bootstrap,
   CONFIG_FILENAMES,
   findConfig,
-  LEGACY_CONFIG_FILENAMES,
   loadConfig,
   makeHumanInput,
   makeSessionFactory,
@@ -64,14 +64,14 @@ describe("orreryProtectedPaths", () => {
     expect(paths.readOnly).toEqual([
       ...new Set([
         ...CONFIG_FILENAMES.map((name) => join(dir, name)),
-        // Until 0.10 the names from before the rename are read, so an agent may not write them either.
-        join(dir, "orca.config.yaml"), // rename-keep: pre-rename config name, protected until 0.10
-        join(dir, "orca.config.yml"), // rename-keep: pre-rename config name, protected until 0.10
-        join(dir, "orca.config.json"), // rename-keep: pre-rename config name, protected until 0.10
+        // The app still opens a config under these names, and the sidecar is moved from its old one.
+        join(dir, "orca.config.yaml"), // rename-keep: pre-rename config name, still protected
+        join(dir, "orca.config.yml"), // rename-keep: pre-rename config name, still protected
+        join(dir, "orca.config.json"), // rename-keep: pre-rename config name, still protected
       ]),
       ...new Set([
         join(dir, "orrery.permissions.json"),
-        join(dir, "orca.permissions.json"), // rename-keep: pre-rename sidecar, protected until 0.10
+        join(dir, "orca.permissions.json"), // rename-keep: pre-rename sidecar, still protected
       ]),
       join(dir, ".orrery"),
     ]);
@@ -135,25 +135,67 @@ describe("findConfig", () => {
     );
   });
 
-  it("finds a config under its name from before the rename, with a warning, until 0.10", async () => {
+  // rename-keep-start: workspaces from before the rename
+  it("refuses a config under its name from before the rename, unless a current one is beside it", async () => {
     const dir = await temp();
-    const legacy = join(dir, "orca.config.yaml"); // rename-keep: a workspace from before the rename
+    const legacy = join(dir, "orca.config.yaml");
     await writeFile(legacy, "version: 1\n", "utf8");
-    const warnings: string[] = [];
-    expect(await findConfig(dir, (m) => warnings.push(m))).toBe(legacy);
-    const renamed = !CONFIG_FILENAMES.includes(LEGACY_CONFIG_FILENAMES[0]!);
-    expect(warnings).toEqual(
-      renamed
-        ? [`warning: reading ${legacy}; rename it to ${CONFIG_FILENAMES[0]} (the old name is read until 0.10)`]
-        : [],
-    );
-    // The current name wins wherever both are present, and is read without a warning.
-    await writeFile(join(dir, CONFIG_FILENAMES[0]!), "version: 1\n", "utf8");
-    warnings.length = 0;
-    expect(await findConfig(dir, (m) => warnings.push(m))).toBe(join(dir, CONFIG_FILENAMES[0]!));
-    expect(warnings).toEqual([]);
+    await mkdir(join(dir, "sub"));
+    for (const from of [dir, join(dir, "sub")])
+      await expect(findConfig(from)).rejects.toMatchObject({
+        code: "CONFIG_INVALID",
+        message: expect.stringMatching(/rename it to orrery\.config\.yaml, or name it with --config$/),
+      });
+    // Named explicitly, it opens: a server set up on 0.8 starts its daemon this way.
+    expect((await loadConfig(dir, legacy)).configFile).toBe(legacy);
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\n", "utf8");
+    expect(await findConfig(dir)).toBe(join(dir, "orrery.config.yaml"));
+  });
+
+  it("finds the old config of a workspace the desktop app set up on 0.8, which keeps its names", async () => {
+    const dir = await temp();
+    await writeFile(join(dir, "orca.config.yaml"), "version: 1\n", "utf8");
+    await mkdir(join(dir, ".orca-first-run-ownership"));
+    expect(await findConfig(dir)).toBe(join(dir, "orca.config.yaml"));
   });
 });
+
+describe("the workspace files named as before the rename", () => {
+  const POLICY = '{"version":1,"agents":{}}\n';
+  async function workspace(): Promise<string> {
+    const dir = await temp();
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\n", "utf8");
+    await writeFile(join(dir, "orca.permissions.json"), POLICY, "utf8");
+    await writeFile(join(dir, ".orca-template-history.json"), "[]", "utf8");
+    return dir;
+  }
+
+  it("are moved once when Orrery starts, not by a command that only loads the config", async () => {
+    const dir = await workspace();
+    await loadConfig(dir);
+    expect(await readdir(dir)).toContain("orca.permissions.json");
+    await bootstrap({ cwd: dir, logger: silentLogger });
+    expect(await readFile(permissionPolicyPath(dir), "utf8")).toBe(POLICY);
+    expect(await readFile(join(dir, ".orrery-template-history.json"), "utf8")).toBe("[]");
+    expect((await readdir(dir)).filter((name) => name.includes("orca"))).toEqual([]);
+  });
+
+  it("are not moved from under another process, and the start is refused", async () => {
+    const dir = await workspace();
+    await mkdir(join(dir, ".orrery"));
+    const hold = holdStoreWriter(join(dir, ".orrery"), { appVersion: "0.9.1", purpose: "older" });
+    try {
+      await expect(bootstrap({ cwd: dir, logger: silentLogger })).rejects.toMatchObject({
+        code: "STORE_FORMAT",
+        details: { reason: "BUSY" },
+      });
+      expect(await readFile(join(dir, "orca.permissions.json"), "utf8")).toBe(POLICY);
+    } finally {
+      hold.release();
+    }
+  });
+});
+// rename-keep-end
 
 describe("loadConfig", () => {
   it("opens a store kept under its name from before the rename, moved to the current one when it can be", async () => {

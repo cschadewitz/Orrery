@@ -69,7 +69,6 @@ import {
   OrreryError,
   PERMISSION_POLICY_FILENAME,
   LEGACY_PERMISSION_POLICY_FILENAME,
-  legacyFallbackPath,
   PermissionPolicyFileSchema,
   permissionPathForms,
   permissionPolicyFileVersion,
@@ -901,24 +900,18 @@ function pathSegments(path: string): string[] {
 
 const EMPTY_POLICY_FILE: PermissionPolicyFile = { version: 1, agents: {} };
 
-/**
- * Where the workspace sidecar lives: beside `orrery.config.yaml`, in the config directory. A
- * workspace that has only the sidecar's name from before the rename to Orrery is read and added
- * to under that name until 0.10, with a warning, the same file the daemon's config editor uses;
- * a workspace with neither gets the current name.
- */
+/** Where the workspace sidecar lives: beside `orrery.config.yaml`, in the config directory. */
 export function permissionPolicyPath(configDir: string): string {
-  return legacyFallbackPath(configDir, PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME);
+  return join(configDir, PERMISSION_POLICY_FILENAME);
 }
 
 /**
  * Every name the workspace sidecar may have in `configDir`, current first: what an agent must
- * not write, since either one would be read.
+ * not write. The one from before the rename to Orrery is moved to the current name at the next
+ * start of a workspace that has no other, so a grant written there would take effect.
  */
-export function permissionPolicyPaths(configDir: string): [string] | [string, string] {
-  const path = join(configDir, PERMISSION_POLICY_FILENAME);
-  const legacy = join(configDir, LEGACY_PERMISSION_POLICY_FILENAME);
-  return legacy === path ? [path] : [path, legacy];
+export function permissionPolicyPaths(configDir: string): [string, string] {
+  return [permissionPolicyPath(configDir), join(configDir, LEGACY_PERMISSION_POLICY_FILENAME)];
 }
 
 /**

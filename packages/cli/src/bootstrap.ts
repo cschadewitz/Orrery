@@ -5,7 +5,12 @@
 import { inspect } from "node:util";
 import type { StoreStatus } from "@orrery/protocol";
 import { claudeSdkFallbackOfferSetting } from "./claude-sdk-fallback-offer.js";
-import { enterFirstRunWriter, type FirstRunWriterHold } from "@orrery/protocol/first-run-fence";
+import {
+  enterFirstRunWriter,
+  firstRunLayout,
+  holdsFirstRunOwnership,
+  type FirstRunWriterHold,
+} from "@orrery/protocol/first-run-fence";
 import { assertNoUnownedTypedWorkspace } from "./typed-workspace-gate.js";
 import {
   enterConfiguredUpdateBootstrap,
@@ -18,6 +23,10 @@ import {
   CONFIG_FILENAMES,
   formatValidationIssues,
   LEGACY_CONFIG_FILENAMES,
+  LEGACY_PERMISSION_POLICY_FILENAME,
+  moveLegacyFile,
+  PERMISSION_POLICY_FILENAME,
+  TEMPLATE_HISTORY_FILENAME,
   releaseAssets,
   setProcessOptIns,
 } from "@orrery/core";
@@ -40,6 +49,7 @@ import {
 
 import { createHash, randomUUID } from "node:crypto";
 
+import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -154,6 +164,7 @@ import {
   adoptLegacyStoreDir,
   fileStores,
   holdStoreWriter,
+  liveStoreWriters,
   memoryStores,
   recordedStoreBackend,
   sqliteStores,
@@ -178,11 +189,7 @@ import {
   type VerifiedPluginRelease,
 } from "./plugin-release.js";
 
-/**
- * The config names discovery looks for, and the names from before the rename to Orrery, which
- * it takes when a directory has none of the current ones, with a warning, until 0.10. Until the
- * codemod runs the two lists are equal, and `findConfig` reads each name once.
- */
+/** The config names discovery looks for, and those from before the rename to Orrery, which it refuses. */
 export { CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES };
 
 export interface BootstrapOptions {
@@ -277,13 +284,15 @@ export interface OrreryApp {
   lifecycle?: LifecycleBus | undefined;
 }
 
-export async function findConfig(
-  cwd: string,
-  warn: (message: string) => void = (message) => void process.stderr.write(`${message}\n`),
-): Promise<string | undefined> {
+/**
+ * The nearest config upwards from `cwd`. A directory whose only config has a name from before the
+ * rename to Orrery is `CONFIG_INVALID`: passing it by would start with another config, or with
+ * none, and look like an empty workspace. Only a workspace the desktop app set up keeps such a name.
+ */
+export async function findConfig(cwd: string): Promise<string | undefined> {
   let dir = resolve(cwd);
   for (;;) {
-    for (const name of new Set([...CONFIG_FILENAMES, ...LEGACY_CONFIG_FILENAMES])) {
+    for (const name of [...CONFIG_FILENAMES, ...LEGACY_CONFIG_FILENAMES]) {
       const p = join(dir, name);
       if (
         await stat(p).then(
@@ -291,8 +300,14 @@ export async function findConfig(
           () => false,
         )
       ) {
-        if (!CONFIG_FILENAMES.includes(name))
-          warn(`warning: reading ${p}; rename it to ${CONFIG_FILENAMES[0]} (the old name is read until 0.10)`);
+        // An app workspace set up on 0.8 keeps its names: its receipt and fence hold it to them.
+        const appOwned = holdsFirstRunOwnership(dir) && firstRunLayout(dir).config === p;
+        if (!CONFIG_FILENAMES.includes(name) && !appOwned)
+          throw new OrreryError(
+            "CONFIG_INVALID",
+            `${p} is named as before the rename to Orrery, which is not read since 0.10; rename it to ${name.replace(/^[^.]+/, "orrery")}, or name it with --config`,
+            { path: p },
+          );
         return p;
       }
     }
@@ -340,7 +355,7 @@ export async function loadConfig(
 /**
  * Before anything opens or fences the store: a workspace from before the rename to Orrery has
  * its store under the old default name, which `adoptLegacyStoreDir` moves to the new one once
- * (until 0.10). When it cannot, the store is opened where it is, so `storeDir` names
+ * (0.8 workspaces updating straight to this release too). When it cannot, the store is opened where it is, so `storeDir` names
  * that directory and every `resolve(configDir, config.storeDir)` after this reaches it. Not on a
  * closed update start, which only checks, and not when `adopt` is false (an ephemeral start).
  */
@@ -979,8 +994,8 @@ export interface OrreryFileLayout {
  *
  * Read-only to an agent: every config filename Orrery would load from `configDir` — not just the
  * one there now, since an agent that could create `orrery.config.yaml` beside a project with
- * none would choose the next start's policy, and until 0.10 the names from before the rename
- * too — the file actually loaded, the permission sidecar under either name, and the store — all of it but `work/` and `program/`, where the shipped `ai-sdlc`
+ * none would choose the next start's policy, and the names from before the rename too, which the
+ * app still opens in a workspace set up under them — the file actually loaded, the permission sidecar under either name, and the store — all of it but `work/` and `program/`, where the shipped `ai-sdlc`
  * and `program` workflows have agents write their deliverables (`.orrery/work/…`,
  * `.orrery/program/…` from the workspace, which is the store when the workspace is the config
  * directory). Not even readable: `auth/`, where `orrery serve` keeps the local owner token, and
@@ -1057,6 +1072,31 @@ function registeredUntilClosed(hold: StoreWriterHold | undefined, open: () => St
   };
 }
 
+/**
+ * Moves the workspace's permission sidecar and template history from their names before the rename
+ * to Orrery, once, before anything reads them: started without the sidecar, agents would lose the
+ * rules a person gave them, denials included. Not from under a process that has the store open,
+ * which may be an older Orrery still using the old names; and not from commands that only load
+ * the config, which run beside one (an update validates the new release while the old one serves).
+ */
+function moveLegacyWorkspaceFiles(configDir: string, storeDir: string): void {
+  const files = [
+    [PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME],
+    [TEMPLATE_HISTORY_FILENAME, ".orca-template-history.json"], // rename-keep: moved to the new name once
+  ] as const;
+  const pending = files.filter(
+    ([name, legacy]) => !existsSync(join(configDir, name)) && existsSync(join(configDir, legacy)),
+  );
+  if (!pending.length) return;
+  if (liveStoreWriters(storeDir).length)
+    throw new OrreryError(
+      "STORE_FORMAT",
+      `${join(configDir, pending[0]![1])} has to be moved to ${pending[0]![0]}, but another Orrery has this workspace open; stop it and start again.`,
+      { reason: "BUSY", storeDir },
+    );
+  for (const [name, legacy] of pending) moveLegacyFile(configDir, name, legacy);
+}
+
 export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp> {
   const cwd = opts.cwd ?? process.cwd();
   const { config, configDir, configFile } = opts.config
@@ -1109,6 +1149,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       backend = recordedStoreBackend(storeDir) ?? "file";
     }
     if (!isClosedUpdateBootstrap()) {
+      moveLegacyWorkspaceFiles(configDir, storeDir);
       writerHold = holdStoreWriter(storeDir, { appVersion: storeWriterVersion(), purpose: "orrery" });
       if ((recordedStoreBackend(storeDir) ?? "file") !== backend) {
         writerHold.release();
@@ -1119,7 +1160,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
         );
       }
     }
-  }
+  } else moveLegacyWorkspaceFiles(configDir, resolve(configDir, config.storeDir));
   // Only the app's own workspace (its writer fence held) may be switched in place, never on
   // Windows (#947): to SQLite while it is on files, back to files while it is on SQLite.
   const switchable = Boolean(writer) && process.platform !== "win32";

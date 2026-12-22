@@ -147,14 +147,18 @@ export type HumanInputConfig = z.infer<typeof HumanInputConfigSchema>;
 /** The names config discovery looks for in each directory, in order. */
 export const CONFIG_FILENAMES: readonly string[] = ["orrery.config.yaml", "orrery.config.yml", "orrery.config.json"];
 /**
- * The same names before the rename to Orrery, read with a warning when no current one is there
- * (until 0.10). Nothing writes them.
+ * The same names before the rename to Orrery. Discovery refuses one that has no current name
+ * beside it, rather than start without it. A config named explicitly may still have such a name:
+ * app workspaces and servers set up on 0.8 keep theirs, so agents may not write them either.
  */
 export const LEGACY_CONFIG_FILENAMES: readonly string[] = [
   "orca.config.yaml", // rename-keep: pre-rename config name
   "orca.config.yml", // rename-keep: pre-rename config name
   "orca.config.json", // rename-keep: pre-rename config name
 ];
+
+/** The daemon's record of template edits, beside the config. */
+export const TEMPLATE_HISTORY_FILENAME = ".orrery-template-history.json";
 
 /** The config version that may hold `command` permission rules (#702). */
 export const CONFIG_COMMAND_RULES_VERSION = 2;

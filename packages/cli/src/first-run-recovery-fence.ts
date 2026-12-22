@@ -2,14 +2,13 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 /**
- * The journal's names: this version's and, until 0.10, the one from before the rename to Orrery,
- * since a journal written then still holds work that must stay parked. The same name until the
- * codemod runs.
+ * The journal's names: this version's and the one from before the rename to Orrery. An app
+ * workspace set up on 0.8 keeps its names, so its journal still holds work that must stay parked.
  */
 const JOURNALS = [
   ...new Set([
     ".orrery-first-run-ownership",
-    ".orca-first-run-ownership", // rename-keep: pre-rename journal, read until 0.10
+    ".orca-first-run-ownership", // rename-keep: an app workspace set up on 0.8 keeps its journal
   ]),
 ];
 

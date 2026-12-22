@@ -375,7 +375,7 @@ export interface RemoteResult {
 /**
  * The name {@link DEFAULT_SERVER_COMMAND} had before the rename to Orrery: a profile the app
  * creates now names the new CLI, and a server installed before the rename has only this one.
- * Tried until 0.10. Never the bare {@link LEGACY_SERVER_COMMAND}: nothing falls back to that.
+ * Never the bare {@link LEGACY_SERVER_COMMAND}: nothing falls back to that.
  */
 export const RENAMED_SERVER_COMMAND = "orca-cli"; // rename-keep: the CLI's name on a server installed before the rename
 
