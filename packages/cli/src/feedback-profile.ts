@@ -8,7 +8,7 @@
  * on a grant scoped to the one trigger execution (`feedbackTrustedCommand` in @orrery/engine),
  * never on a standing rule in the agent's shared policy.
  */
-import { loadEffectivePermissionPolicy, permissionPolicyPaths } from "@orrery/agents";
+import { loadEffectivePermissionPolicy, permissionPolicyPath } from "@orrery/agents";
 import { loadWorkflows, OrreryError, type FeedbackArgv, type OrreryConfig } from "@orrery/core";
 import {
   checkFeedbackProfile,
@@ -31,7 +31,7 @@ async function profileInput(
   const workflows = await loadWorkflows(assets.workflows, configDir);
   const definition = workflows.list().find((w) => w.id === request.workflowId);
   const policy = agent
-    ? await loadEffectivePermissionPolicy(agent, permissionPolicyPaths(configDir))
+    ? await loadEffectivePermissionPolicy(agent, [permissionPolicyPath(configDir)])
     : { default: "ask" as const, rules: [] };
   return {
     platform,

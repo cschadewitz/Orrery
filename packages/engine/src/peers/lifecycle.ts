@@ -1,5 +1,5 @@
 /**
- * The orchestrator's peer seam (#373; incubating flag `peer-collaboration`): what turns an agent
+ * The orchestrator's peer seam (#373; experimental flag `peer-collaboration`): what turns an agent
  * step whose node selects `collaboration` into a peer participant, and lets it go again.
  *
  * - **Identity.** A step visit is one participant: its address is derived from the scope and the

@@ -16,42 +16,55 @@ Rules that hold everywhere:
 <!-- rename-keep-start: this section is about the names before the rename -->
 ## Renaming from ORCA
 
-From 0.9.0 the product is **Orrery**. The rename keeps your data and settings. For one release
-(0.9.x) Orrery also reads the old names; 0.10.0 stops reading them.
+From 0.9.0 the product is **Orrery**. 0.9.x also read the old names; **0.10.0 stops reading
+them**. Your data and settings still move by themselves, also when you update straight from 0.8 to
+0.10.
 
-| Old name | New name | In 0.9.x |
+**Change by hand, before or right after updating to 0.10:**
+
+| Old name | New name | In 0.10, if you still use the old one |
 | --- | --- | --- |
-| `ORCA_*` environment variables | `ORRERY_*` | Read when the new name is unset, with a warning on stderr. The new name wins when both are set. |
-| `.orca/` store directory | `.orrery/` | Moved once, automatically, the first time Orrery opens the store (below). |
-| `orca.config.yaml` (`.yml`, `.json`) | `orrery.config.yaml` | Read when no new-name file exists, with a warning. Orrery writes only the new name. |
-| `orca.permissions.json` sidecar | `orrery.permissions.json` | Read when no new-name file exists. New grants are written to the new name. |
-| `${ORCA_RELEASE}` in a config's `workflows:` and `templates:` (servers set up on 0.8) | `${ORRERY_RELEASE}` | Expanded to the same release directory, with a warning on stderr, so a 0.8 server keeps its shipped workflows and templates after it updates itself. Change the configs before 0.10.0. |
-| `type: orca-daemon` agents | `type: orrery-daemon` | Accepted and treated as the new type. |
-| `orca://` links | `orrery://` | Still open the app. |
-| `orca` command | `orrery` | **No alias.** Update scripts, wrappers, systemd units and ACP client settings (`orca acp` becomes `orrery acp`). |
+| `ORCA_*` environment variables | `ORRERY_*` | Ignored. The CLI and the daemon name the ignored ones on stderr. |
+| `orca.config.yaml` (`.yml`, `.json`) | `orrery.config.yaml` | Refused, with the new name, instead of starting with an empty workspace. A path given with `--config` opens under any name. |
+| `${ORCA_RELEASE}` in a config's `workflows:` and `templates:` (servers set up on 0.8) | `${ORRERY_RELEASE}` | Refused. A managed server's update checks the config first, so the server stays on its current release until you change it. |
+| `type: orca-daemon` agents | `type: orrery-daemon` | Refused as an unknown type. |
+| `orca://` links | `orrery://` | Do not open. |
+| `%LOCALAPPDATA%\ORCA\feed-token.txt` | `%LOCALAPPDATA%\Orrery\feed-token.txt` | Not read, so the app finds no updates. Move the file. The same goes for `ORCA_UPDATE_URL`. |
+| `orca` command | `orrery` | No alias since 0.9. Update scripts, wrappers, systemd units and ACP client settings (`orca acp` becomes `orrery acp`). |
 
-**What migrates automatically:**
+Also update bookmarks to the old documentation site.
+
+**What moves automatically, once:**
 
 1. **The store directory.** When only `.orca/` exists beside the config, Orrery moves it to
    `.orrery/` under the store's format lock, while no writer is registered. It leaves a symlink
    at `.orca` on Linux and macOS, and a small marker file on Windows, so an older binary does
    not start an empty store. If the move fails, the old directory is left as it was and opened
    in place. A `storeDir` your config names explicitly is never moved.
-2. **Environment variables**, each time a process starts. Change them to the new names before
-   0.10.0.
-3. **Desktop installs.** The Windows app updates in place: it keeps its installer identity
+2. **Desktop installs.** The Windows app updates in place: it keeps its installer identity
    (`dev.orca.desktop`), so shortcuts and the update path continue. The Linux package is now
    `orrery-desktop` and replaces `orca-desktop` on upgrade. To go back to an ORCA release,
    `sudo apt remove orrery-desktop` first, then install the old `.deb`; `--allow-downgrades`
    alone does not cross the package rename.
-4. **The Windows feed token.** The app reads `%LOCALAPPDATA%\Orrery\feed-token.txt` and, for one
-   release, still reads `%LOCALAPPDATA%\ORCA\feed-token.txt`.
+3. **Desktop settings.** The first launch copies preferences, saved remote daemons and the
+   selected workspace from the old settings folder.
+
+**What keeps its old names, and is still used:**
+
+- A workspace the desktop app set up on 0.8 (its config, store and ownership files), and a server
+  directory set up on 0.8 (its launcher, unit and config). Do not rename their files.
+- **Saved permission rules.** A workspace that has only `orca.permissions.json` keeps it, and new
+  rules are saved there too; its template history works the same way. They are not moved, because a
+  server whose update fails goes back to its previous release, and 0.8 would not find your denials
+  under the new name. Once you no longer go back to 0.8, you can stop Orrery and rename
+  `orca.permissions.json` to `orrery.permissions.json`. If both files exist with different rules,
+  Orrery refuses to start until you merge them.
+- SSH host keys that `orrery remote` pinned under `~/.config/orca/known_hosts/`, for the same reason.
+
+An app and a server on either side of the rename still connect.
 
 **Saved remote-daemon credentials on macOS and Linux** may need to be entered again after the
 update, because the keychain entry is named after the app.
-
-**What you change by hand:** config file names (optional until 0.10.0), environment variable
-names, `${ORCA_RELEASE}` in managed server configs (optional until 0.10.0), anything that runs the `orca` command, and bookmarks to the old documentation site.
 <!-- rename-keep-end -->
 
 ## Windows desktop

@@ -29,7 +29,7 @@ export const OperatorDiscoverySchema = readingLegacyVersion(
     ...LEGACY_VERSION_SHAPE,
     target: OperatorTargetSchema,
     protocol: z.object({ major: z.number().int(), minor: z.number().int() }),
-    /** The release the daemon runs. Sent under its old name too until 0.10 (legacy-wire.ts). */
+    /** The release the daemon runs. Sent under its old name too (legacy-wire.ts). */
     orreryVersion: z.string().max(100),
     principalId: OperatorIdSchema,
     authentication: z.literal("credential"),
@@ -116,7 +116,7 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "coordinator.relay.result",
   "coordinator.relay.credential",
   // A coordinator thread as a principal participant in peer collaboration (2.104, #1890;
-  // incubating flags `peer-collaboration` and `coordinator`).
+  // experimental flags `peer-collaboration` and `coordinator`).
   "peers.join",
   "peers.send",
   "peers.inbox",

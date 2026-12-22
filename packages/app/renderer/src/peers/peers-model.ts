@@ -1,5 +1,5 @@
 /**
- * The arithmetic behind the Messages tab and the step strip (#377, incubating flag
+ * The arithmetic behind the Messages tab and the step strip (#377, experimental flag
  * `peer-collaboration`): plain functions over the wire's peer views, tested on their own.
  *
  * Three rules from the design that live here rather than in markup:

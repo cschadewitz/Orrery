@@ -48,8 +48,6 @@ import type { Crumb, CrumbType } from "./ui/index.js";
 
 /** The scheme, once. */
 export const ORRERY_SCHEME = "orrery:";
-/** The scheme before the rename, still opened as an alias of the current one until v0.10.0. */
-const LEGACY_SCHEME = "orca:"; // rename-keep: pre-rename URL scheme, read as an alias
 
 /** A step is addressed by node and attempt — `build.2` — because a step run id is opaque. */
 export interface StepAddress {
@@ -127,7 +125,7 @@ export function resolveRoute(url: string): Route | undefined {
     return undefined;
   }
   const scheme = parsed.protocol.toLowerCase();
-  if (scheme !== ORRERY_SCHEME && scheme !== LEGACY_SCHEME) return undefined;
+  if (scheme !== ORRERY_SCHEME) return undefined;
 
   // The object *type* is the URL's host, which the parser has already lower-cased for us;
   // the id is the path, which it has left exactly as it was written.
@@ -268,7 +266,7 @@ export function resolveCoordinatorLink(url: string): CoordinatorLink | undefined
     return undefined;
   }
   const scheme = parsed.protocol.toLowerCase();
-  if ((scheme !== ORRERY_SCHEME && scheme !== LEGACY_SCHEME) || parsed.host !== "coordinator") return undefined;
+  if (scheme !== ORRERY_SCHEME || parsed.host !== "coordinator") return undefined;
   const segments = parsed.pathname.split("/").filter((segment) => segment !== "");
   if (segments.length > 1) return undefined;
   return segments[0] === undefined

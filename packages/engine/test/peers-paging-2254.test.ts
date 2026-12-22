@@ -1,5 +1,5 @@
 /**
- * `peers.messages.list`'s pages are one list (#2254, Cal on PR 2359; incubating flag
+ * `peers.messages.list`'s pages are one list (#2254, Cal on PR 2359; experimental flag
  * `peer-collaboration`): the cursor names the last message a page handed out, by its place in the
  * order (`createdAt`, then `messageId`), never a row count. A message that leaves a state filter, or
  * one written between two pages, neither repeats a message across the pages nor moves one past the

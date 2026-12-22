@@ -1,5 +1,5 @@
 /**
- * `peers.use` (#373, incubating flag `peer-collaboration`): given with the owner preset only while
+ * `peers.use` (#373, experimental flag `peer-collaboration`): given with the owner preset only while
  * the flag is on, stored apart in `peerPermissions` so an older reader still reads the file, and
  * held by two principals exactly as each was granted. Synthetic credential records only.
  */
@@ -24,11 +24,11 @@ describe("peers.use", () => {
     expect(PERMISSIONS).toContain("peers.use");
     // `peers.participate` is principal participation's own grant (#1890), never `peers.use`.
     expect(PERMISSIONS).toContain("peers.participate");
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     expect(ownerPresetPermissions()).not.toContain("peers.use");
     const off = await new CredentialStore().issue({ principal: "laptop", preset: "owner" });
     expect(off.credential.peerPermissions).toBeUndefined();
-    vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration");
     expect(ownerPresetPermissions()).toEqual(expect.arrayContaining([...PEER_PERMISSIONS]));
     const credentials = new CredentialStore();
     const owner = await credentials.issue({ principal: "laptop", preset: "owner" });
@@ -41,7 +41,7 @@ describe("peers.use", () => {
   });
 
   it("two principals, overlapping and disjoint grants: each holds exactly what it was given, restricted scopes included", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration");
     const credentials = new CredentialStore();
     const alice = await credentials.issue({
       principal: "alice",
@@ -66,7 +66,7 @@ describe("peers.use", () => {
   });
 
   it("issued with the flag on, stays out of what a release from before it reads", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration");
     const dir = await mkdtemp(join(tmpdir(), "orrery-peer-grants-"));
     try {
       const file = join(dir, "credentials.json");
@@ -94,7 +94,7 @@ describe("peers.use", () => {
     };
 
     it("refuses a new peer grant on every issuance path while the flag is off, and issues nothing", async () => {
-      vi.stubEnv("ORRERY_INCUBATING", "");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "");
       const credentials = new CredentialStore();
       await expect(
         credentials.issue({
@@ -110,7 +110,7 @@ describe("peers.use", () => {
     });
 
     it("keeps a stored grant dormant while the flag is off and live while it is on", async () => {
-      vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration");
       const credentials = new CredentialStore();
       const { credential } = await credentials.issue({
         principal: "bot",
@@ -118,14 +118,14 @@ describe("peers.use", () => {
         scope: { workflows: "*", runs: "owned" },
       });
       expect(holdsPeers(credentials, credential.id)).toBe(true);
-      vi.stubEnv("ORRERY_INCUBATING", "");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "");
       expect(holdsPeers(credentials, credential.id)).toBe(false);
-      vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration");
       expect(holdsPeers(credentials, credential.id)).toBe(true);
     });
 
     it("rotation copies a stored grant verbatim, dormant while the flag is off, and never adds one", async () => {
-      vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration");
       const credentials = new CredentialStore();
       const granted = await credentials.issue({
         principal: "bot",
@@ -138,21 +138,21 @@ describe("peers.use", () => {
         permissions: ["runs.read"],
         scope: { workflows: "*", runs: "owned" },
       });
-      vi.stubEnv("ORRERY_INCUBATING", "");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "");
       const rotated = await credentials.rotate(granted.credential.id);
       expect(rotated.credential.peerPermissions).toEqual(["peers.use"]);
       expect(rotated.credential.permissions).not.toContain("peers.use");
       expect(holdsPeers(credentials, rotated.credential.id)).toBe(false);
-      vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration");
       expect(holdsPeers(credentials, rotated.credential.id)).toBe(true);
       // Rotating the older record with the flag on gives it nothing new.
       const rotatedOlder = await credentials.rotate(older.credential.id);
       expect(rotatedOlder.credential.peerPermissions).toBeUndefined();
       expect(holdsPeers(credentials, rotatedOlder.credential.id)).toBe(false);
       // And the owner preset issued with the flag off holds none even after the flag is turned on.
-      vi.stubEnv("ORRERY_INCUBATING", "");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "");
       const owner = await credentials.issue({ principal: "laptop", preset: "owner" });
-      vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration");
       expect(holdsPeers(credentials, owner.credential.id)).toBe(false);
       expect((await credentials.rotate(owner.credential.id)).credential.peerPermissions).toBeUndefined();
     });

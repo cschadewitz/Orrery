@@ -1,5 +1,5 @@
 /**
- * Agents on an SSH host get the peer tools through the tunnel (#2254, from #376; incubating flag
+ * Agents on an SSH host get the peer tools through the tunnel (#2254, from #376; experimental flag
  * `peer-collaboration`). A real `orrery serve` runs a workflow with two collaborating steps: `writer`
  * on Orrery's own machine and `reader` on an SSH host (`hosts:`, a throwaway loopback sshd that lets
  * the fixture key run commands). Both agents are the scripted ACP agent offering MCP over ACP, so
@@ -105,7 +105,7 @@ beforeAll(async () => {
   const ack = { tool: "inbox_ack", arguments: { message_ids: "{received}", receipt: "{receipt}" }, stopOnError: true };
   daemon = await startTestDaemon({
     name: "ssh-peers-2254",
-    env: { ORRERY_INCUBATING: "peer-collaboration" },
+    env: { ORRERY_EXPERIMENTAL: "peer-collaboration" },
     config: JSON.stringify({
       version: 1,
       workflows: [join(work, "*.yaml")],

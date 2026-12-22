@@ -660,13 +660,6 @@ class ServerBundleTests(unittest.TestCase):
         self.assertEqual(env, {"ORCA_RELEASE": "r", "ORRERY_RELEASE": "r", "ORRERY_ADMISSION_FILE": "a",
                                "ORCA_ADMISSION_FILE": "a", "HOME": "h"})
 
-    def test_bridge_reads_a_variable_set_under_either_prefix(self):
-        for name in ("ORCA_DAEMON_TOKEN", "ORRERY_DAEMON_TOKEN"):
-            other = "ORRERY_DAEMON_TOKEN" if name == "ORCA_DAEMON_TOKEN" else "ORCA_DAEMON_TOKEN"
-            self.assertEqual(release.environment_value(name, {other: "legacy"}), "legacy")
-            self.assertEqual(release.environment_value(name, {name: "new", other: "legacy"}), "new")
-            self.assertIsNone(release.environment_value(name, {"HOME": "h"}))
-
     # rename-keep-start: the admission variables and daemon entries of either product
     def test_bridge_admission_guard_is_the_key_the_running_daemon_honors(self):
         pending = "/srv/orca/.pending-activation.json"
@@ -683,7 +676,7 @@ class ServerBundleTests(unittest.TestCase):
             # (record, environment, guarded)
             (old, env(ORCA_ADMISSION_FILE=good), True),                 # old-only on an old daemon
             (new, env(ORRERY_ADMISSION_FILE=good), True),               # new-only on a new daemon
-            (new, env(ORCA_ADMISSION_FILE=good), True),                 # adopted when the new name is unset
+            (new, env(ORCA_ADMISSION_FILE=good), False),                # the old name is not read since 0.10
             (legacy_source, env(ORCA_ADMISSION_FILE=good), True),       # positively identified old source
             *((record, both, True) for record in (old, new, legacy_source, renamed_source, unknown_source)),
             (old, env(ORRERY_ADMISSION_FILE=good), False),              # only the inactive key is right

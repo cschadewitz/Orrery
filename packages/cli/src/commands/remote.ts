@@ -132,13 +132,15 @@ export function setupScripts(): string | undefined {
 
 /**
  * Where the CLI keeps the host keys it pinned for `id`: one file per server, like the app's.
- * Until 0.10 a server pinned only under the folder from before the rename to Orrery keeps
- * that file, so a re-run still verifies against it; a new server is pinned under the new one.
+ * A server pinned only under the folder from before the rename to Orrery keeps that file, so a
+ * re-run still verifies against it, and so does an older release this computer goes back to: a
+ * pin moved away would have that one trust whatever key it is shown. A new server is pinned
+ * under the new one.
  */
 function pinFile(id: string): string {
   const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
   const file = join(base, "orrery", "known_hosts", id);
-  const legacy = join(base, "orca", "known_hosts", id); // rename-keep: pins from before the rename, read until 0.10
+  const legacy = join(base, "orca", "known_hosts", id); // rename-keep: pins from before the rename, used in place
   return existsSync(file) || !existsSync(legacy) ? file : legacy;
 }
 

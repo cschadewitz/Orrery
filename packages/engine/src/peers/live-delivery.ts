@@ -1,5 +1,5 @@
 /**
- * Live delivery into a running turn (#1854; incubating flag `peer-collaboration`): the one engine
+ * Live delivery into a running turn (#1854; experimental flag `peer-collaboration`): the one engine
  * module through which text reaches a step's turn while it runs, for a peer's steer request and for
  * an operator's guidance alike (plan §7: one module, two sources).
  *

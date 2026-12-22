@@ -24,7 +24,7 @@ import { startTestDaemon, type TestDaemon } from "@orrery/testing/two-daemons";
 import { repoRoot } from "@orrery/testing/child-bundle";
 
 const SCRIPTED = join(repoRoot, "packages", "testing", "dist", "scripted-agent", "main.js");
-const FLAG = { ORRERY_INCUBATING: "peer-collaboration" };
+const FLAG = { ORRERY_EXPERIMENTAL: "peer-collaboration" };
 const BODY = "Synthetic note from the writer: the schema is v2.";
 const TOKEN_VAR = "ORRERY_SESSION_TOKEN=";
 const linux = process.platform === "linux";

@@ -1,5 +1,5 @@
 /**
- * Peer collaboration's operator reads (#377, protocol 2.100; incubating flag `peer-collaboration`,
+ * Peer collaboration's operator reads (#377, protocol 2.100; experimental flag `peer-collaboration`,
  * ADR 0013): `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, and the change
  * seam `peers.changed` is pushed from.
  *

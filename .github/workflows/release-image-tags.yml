@@ -53,7 +53,7 @@ concurrency:
 jobs:
   move:
     name: move the floating image tags (${{ inputs.ring }} v${{ inputs.version }})
-    if: github.ref == 'refs/heads/main' && (vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET) != ''
+    if: github.ref == 'refs/heads/main' && vars.ORRERY_FEED_BUCKET != ''
     runs-on: ubuntu-24.04
     # Only for the feed's read-only key (ORRERY_FEED_READER_*), as in the feed watchdog.
     environment: feed-reader
@@ -71,7 +71,7 @@ jobs:
       # Like a promotion, a tag move offers a version to people; a paused feed offers nothing.
       - name: Refuse while the feed is paused
         env:
-          PAUSE: ${{ vars.ORRERY_FEED_PAUSE || vars.ORCA_FEED_PAUSE }}
+          PAUSE: ${{ vars.ORRERY_FEED_PAUSE }}
         run: |
           if [ "$PAUSE" = "true" ]; then
             echo "::error::the feed is paused (ORRERY_FEED_PAUSE); no floating tag moves"
@@ -136,8 +136,8 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.ORCA_FEED_READER_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.ORCA_FEED_READER_SECRET_ACCESS_KEY }}
-          FEED_ACCOUNT_ID: ${{ vars.ORRERY_FEED_ACCOUNT_ID || vars.ORCA_FEED_ACCOUNT_ID }}
-          FEED_BUCKET: ${{ vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET }}
+          FEED_ACCOUNT_ID: ${{ vars.ORRERY_FEED_ACCOUNT_ID }}
+          FEED_BUCKET: ${{ vars.ORRERY_FEED_BUCKET }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
           RING: ${{ inputs.ring }}

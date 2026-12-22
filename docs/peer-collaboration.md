@@ -1,10 +1,22 @@
-# Peer collaboration (incubating)
+# Peer collaboration (experimental)
 
 This page is for workflow authors and operators who want agents working on the same request to
 message each other, and for contributors building the feature. Peer collaboration is
-**incubating**: everything is off unless the CLI and the daemon run with
-`ORRERY_INCUBATING=peer-collaboration`. The design is [ADR 0013](adr/0013-peer-mailboxes.md);
-the work is tracked in #1853.
+**experimental**: everything here is off unless the owner opts in, on the daemon and where
+`orrery peers` and `orrery auth issue --peers` run, with this in the workspace's
+`orrery.config.yaml` (or `ORRERY_EXPERIMENTAL=peer-collaboration` in the environment):
+
+```yaml
+experimental:
+  peer-collaboration: true
+```
+
+`experimental:` waits for a restart of the daemon. The daemon logs the feature's warning when it
+starts with the flag on, and the Settings review shows it before a change that turns it on is
+saved: agent steps in one collaboration group can message each other without a person relaying
+it, and a peer message is another agent's words, which reach the recipient's model and can change
+what that agent does. It may change before it is stable. `ORRERY_INCUBATING` no longer turns it on.
+The design is [ADR 0013](adr/0013-peer-mailboxes.md); the work is tracked in #1853.
 
 ## What it does
 
@@ -366,15 +378,19 @@ made it. Orrery cannot prove which process uses the token.
 Turn the shim on only on a host where you trust every process of the account Orrery and the agent
 run as. It is off by default, and needs both:
 
-- the incubating `peer-collaboration` flag (`ORRERY_INCUBATING=peer-collaboration`), and
-- the owner's explicit opt-in to the experimental `peer-stdio-shim` flag, in `orrery.config.yaml`:
+- the experimental `peer-collaboration` flag (`experimental: { peer-collaboration: true }`, or
+  `ORRERY_EXPERIMENTAL=peer-collaboration`), and
+- the owner's explicit opt-in to the experimental `peer-stdio-shim` flag, in `orrery.config.yaml`
+  beside the first:
 
   ```yaml
   experimental:
+    peer-collaboration: true
     peer-stdio-shim: true
   ```
 
-  or `ORRERY_EXPERIMENTAL=peer-stdio-shim` in the daemon's environment.
+  or `ORRERY_EXPERIMENTAL=peer-collaboration,peer-stdio-shim` in the daemon's environment. Each flag
+  shows its own warning in the Settings review and the daemon's log.
 
 `experimental:` is read when the daemon starts, so a change waits for a restart. The daemon logs
 the flag's warning whenever a configuration with it on becomes active. Without the opt-in, such an
@@ -442,7 +458,7 @@ the model with the result of an Orrery MCP tool call, in the same turn.
 
 ## The coordinator as a participant
 
-_Incubating behind both `peer-collaboration` and `coordinator` (#1890, protocol 2.104)._ A person's
+_Experimental, behind both `peer-collaboration` and `coordinator` (#1890, protocol 2.104)._ A person's
 coordinator thread can join a run's collaboration as that person: a participant with binding kind
 `principal`, which receives by `pull`. Agents see it in `peers_list` as `Coordinator`, and message
 it like any peer.
@@ -531,7 +547,7 @@ mirrors then close.
 - **The app** reads whichever daemon it is connected to. For a delegated run, open the root run on
   the daemon that started it to see the whole conversation.
 
-See [Running Orrery across machines](MULTI-MACHINE.md#peer-collaboration-across-machines-incubating).
+See [Running Orrery across machines](MULTI-MACHINE.md#peer-collaboration-across-machines-experimental).
 
 ## Inspect and cancel
 
@@ -685,7 +701,8 @@ receives the messages again, marked as possibly delivered twice. The old attempt
 confirm or acknowledge anything. A retried turn that sends the same message again reuses its
 idempotency key, so the message is admitted once.
 
-**Turning it off.** Without `ORRERY_INCUBATING=peer-collaboration`, the daemon serves none of the
+**Turning it off.** Without the `peer-collaboration` opt-in (remove it from `experimental:` and
+restart the daemon, and take it out of `ORRERY_EXPERIMENTAL`), the daemon serves none of the
 peer methods, agents are offered no peer tools, and the app shows no Messages tab. Journals stay
 on disk untouched.
 

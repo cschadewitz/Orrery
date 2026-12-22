@@ -34,7 +34,7 @@
  *   on the agent's host, where the step collects it like any agent's output.
  * - **Gates are answered only on the delegated run** or a descendant the remote's own run
  *   records tie to it, and every remote call is bounded by the turn's signal and deadline.
- * - **Collaboration is bridged** (#376; incubating `peer-collaboration`). A step in a
+ * - **Collaboration is bridged** (#376; experimental `peer-collaboration`). A step in a
  *   collaboration group goes only to a remote whose `hello.admitFields` lists `collaboration` and
  *   that serves every `peers.bridge.*` method; its admission names the group (fixed in the receipt
  *   like `origin`), and each poll pumps the delegation bridge both ways over this connection: the
@@ -239,7 +239,7 @@ export interface OpenDaemonSessionOptions {
   /** Told the remote's daemon-wide session cap from its `hello` (#884); undefined is none. */
   onCapacity?: (maxAgentSessions: number | undefined) => void;
   /**
-   * This daemon's own peer service (#376; incubating `peer-collaboration`): with it, a turn whose
+   * This daemon's own peer service (#376; experimental `peer-collaboration`): with it, a turn whose
    * step is in a collaboration group (`TurnContext.collaboration`) bridges the delegated run's
    * participants into the step's scope on every poll. Without it such a turn is refused.
    */
