@@ -129,6 +129,7 @@ import {
   isCodexMcpToolCallAsk,
 } from "./codex-app-server-questions.js";
 import {
+  CODEX_APPS_OFF_FLAGS,
   codexForeignMcpServer,
   codexForeignMcpServers,
   codexMcpServersConfig,
@@ -1518,6 +1519,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
 
   const sessionFlags = [
     ...codexSessionFlags(opts.thread),
+    // Codex's connector server is never Orrery's, so it is never started (#2328).
+    ...CODEX_APPS_OFF_FLAGS,
     // Codex's question tool is offered only where somebody can be asked (#1170).
     ...(opts.askElicitation ? CODEX_QUESTION_FLAGS : []),
     ...(opts.nativeToolHook?.sessionFlags ?? []),

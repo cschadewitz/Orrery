@@ -779,6 +779,8 @@ describe("opening a session", () => {
         'approvals_reviewer="user"',
         "-c",
         'sandbox_mode="workspace-write"',
+        "-c",
+        "features.apps=false",
         "app-server",
       ],
     });
@@ -3290,6 +3292,23 @@ describe("MCP servers Orrery configures (#1163)", () => {
       code: "NOT_SUPPORTED",
       details: { reason: "codex-mcp-unconfigured", servers: ["plugin_srv"] },
     });
+  });
+
+  it("starts Codex with its apps feature off, and says where codex_apps comes from when it still runs (#2328)", async () => {
+    const s = scriptedHost({
+      ...BASE,
+      "mcpServerStatus/list": () => ({ data: [{ name: "m" }, { name: "codex_apps" }], nextCursor: null }),
+    });
+    const refusal = await open(s.host, { agent: withServers() }).then(
+      () => undefined,
+      (error: unknown) => error as { message: string; details: unknown },
+    );
+    expect(refusal?.details).toMatchObject({ reason: "codex-mcp-unconfigured", servers: ["codex_apps"] });
+    expect(refusal?.message).toMatch(/apps = false under \[features\]/);
+    const args = (s.spawnAgent.mock.calls[0]![0] as { args: string[] }).args;
+    const at = args.indexOf("features.apps=false");
+    expect(at).toBeGreaterThan(0);
+    expect(args[at - 1]).toBe("-c");
   });
 
   it("reads every page of the thread's servers", async () => {

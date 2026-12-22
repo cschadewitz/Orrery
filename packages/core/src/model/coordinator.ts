@@ -201,6 +201,11 @@ export const COORDINATOR_MANDATE_RUN_TOOLS = [
   "message_agent",
   "set_session_control",
 ] as const;
+/**
+ * Every tool a mandate can cover. `propose_ui_view` (#1974) is left out on purpose: a view is
+ * designed only when a person asked, and its first proposal is always that person's card (later
+ * revisions of the same view are covered by that card's approval in its thread, never by a mandate).
+ */
 export const COORDINATOR_MANDATE_TOOLS = [
   ...COORDINATOR_MANDATE_WORKFLOW_TOOLS,
   ...COORDINATOR_MANDATE_RUN_TOOLS,

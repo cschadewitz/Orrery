@@ -81,6 +81,8 @@ export interface TestDaemon {
   readonly token: string;
   /** Everything the current (or last) `orrery serve` process wrote to stdout and stderr so far. */
   readonly output: string;
+  /** The running `orrery serve` process's id; undefined while it is stopped. */
+  readonly pid: number | undefined;
   /** Call a method with this daemon's token, or with `token` (`null` sends none). */
   call(method: string, params: unknown, token?: string | null): Promise<RpcAnswer>;
   /**
@@ -88,8 +90,12 @@ export interface TestDaemon {
    * that stopped is, until `start`. Safe to call when it is already stopped.
    */
   stop(): Promise<void>;
-  /** Start it again from the same store and home, on the same port. Throws if it is running. */
-  start(): Promise<void>;
+  /**
+   * Start it again from the same store and home, on the same port. Throws if it is running.
+   * `env` is added to the environment for this start and every later one, as an owner changing
+   * the daemon's environment before a restart would (an `ORRERY_EXPERIMENTAL` opt-in, #1856).
+   */
+  start(options?: { env?: Readonly<Record<string, string>> }): Promise<void>;
   /** Stop the process and remove its directories. Safe to call twice. */
   close(): Promise<void>;
 }
@@ -117,6 +123,8 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
     throw error;
   }
 
+  /** The daemon's extra environment; a restart may add to it (`start({ env })`). */
+  let extraEnv: Readonly<Record<string, string>> = { ...options.env };
   /** One `orrery serve` of this store, on `port` (0: a free one), ready. */
   const launch = async (port: number) => {
     const child = spawn(
@@ -124,7 +132,7 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
       [entry, "serve", "--port", String(port), "--cwd", dir, ...(options.args ?? [])],
       {
         cwd: dir,
-        env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: home, ...options.env },
+        env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", HOME: home, ...extraEnv },
         stdio: ["pipe", "pipe", "pipe"],
       },
     );
@@ -179,16 +187,20 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
     get output() {
       return output.join("");
     },
+    get pid() {
+      return running?.pid;
+    },
     call: (method, params, as) => rpc(url, method, params, as === undefined ? token : as),
     stop: halt,
-    start: async () => {
+    start: async (again?: { env?: Readonly<Record<string, string>> }) => {
       if (closing) throw new Error(`daemon ${options.name} is closed`);
       if (running) throw new Error(`daemon ${options.name} is already running`);
-      const again = await launch(port);
-      running = again.child;
-      output = again.output;
-      if (again.url !== url) throw new Error(`daemon ${options.name} came back at ${again.url}, not ${url}`);
-      token = (await readFile(again.tokenFile, "utf8")).trim();
+      if (again?.env) extraEnv = { ...extraEnv, ...again.env };
+      const next = await launch(port);
+      running = next.child;
+      output = next.output;
+      if (next.url !== url) throw new Error(`daemon ${options.name} came back at ${next.url}, not ${url}`);
+      token = (await readFile(next.tokenFile, "utf8")).trim();
     },
     close,
   };

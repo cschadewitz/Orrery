@@ -51,6 +51,8 @@ interface Manifest {
   feedback: { file: string }[];
   /** Hostile specs (#1975); checked in agent-ui-hostile-1975.test.ts. */
   hostile: { file: string }[];
+  /** Recorded real-model runs (#1974); checked in the daemon's coordinator-views-recorded-1974.test.ts. */
+  recorded: { file: string }[];
 }
 const manifest = read("manifest.json") as Manifest;
 
@@ -76,6 +78,7 @@ describe("the agent-ui-v1 fixtures", () => {
       ...manifest.data,
       ...manifest.feedback,
       ...manifest.hostile,
+      ...manifest.recorded,
     ].map((entry) => entry.file);
     const onDisk = filesUnder("").filter((file) => file.endsWith(".json") && file !== "manifest.json");
     expect([...listed].sort()).toEqual(onDisk.sort());

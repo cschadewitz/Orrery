@@ -1096,7 +1096,57 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * beside `context.hook` (2.131), so a client that does not know it ignores it. 2.161 is assigned
  * to another change (#2260), so a daemon at 2.163 does not by that alone have it. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 163 };
+/**
+ * 2.164 (#1974, the agent-designed UI workstream #1963; flags `coordinator` and `agent-ui`) lets the
+ * coordinator design and revise a view. A `propose_ui_view` action's arguments carry, beside the
+ * agent's, the daemon's reading of the proposal under `proposed` (`CoordinatorProposedViewSchema`):
+ * new or revision, the title, every data source bound with the permission its read needs, and how
+ * many notes, components and addressed comments it has. The approval card draws that, never the
+ * spec's rows. `get_ui_feedback` joins the operator tools over `ui.feedback.list`. A revision the
+ * coordinator's gateway saves for an approved action, or one that action's approval covers, names
+ * that action in `author.via.actionId` (the field `UiViewAuthorSchema` already reads) beside the
+ * thread. An addition: a client that does not know the key draws the arguments as before.
+ */
+/**
+ * 2.165 (#1820) adds an optional `usage` to the `operations` of a `runs.get` (`RunUsageViewSchema`):
+ * what the run's agents reported spending, per currency, with how many of its sessions
+ * that counts. `operations.facets.usage` stays `unavailable`, the one value an older client's schema
+ * takes. 2.164 is assigned to another change (#1974), so a daemon at 2.165 does not by that alone
+ * have it. An addition.
+ */
+/**
+ * 2.166 (#2254, the peer collaboration 0.10 work; incubating flag `peer-collaboration`) makes
+ * presence live and keeps the Messages tab's pages one list:
+ *
+ * - `peers.participants.list` reports presence from the daemon's own state (the run's lease, the
+ *   session the step holds, a blocking `inbox_wait`) where every open participant read `unknown`.
+ *   The values are the ones the schema always had.
+ * - `peers.changed` is also sent when nothing was written and only an open participant's presence
+ *   may read differently (a turn or a blocking wait began or ended, a step took or let go of its
+ *   session), with the new optional `reason: "presence"`. The daemon coalesces them per scope (at
+ *   most one each half second, always one after a burst). Its `mailboxSeq` is the scope's last
+ *   sequence and may repeat an earlier frame's. Gated exactly like every `peers.changed`. A client
+ *   that does not know `reason` re-reads everything, as it did; one that does may re-read only the
+ *   participants. Any other `reason` value is a later minor's: re-read everything.
+ * - `peers.messages.list`'s `nextCursor` names the last message the page handed out, by its place
+ *   in the order (`createdAt`, then `messageId`), not a count of rows: a message written or
+ *   changed ahead of it between two pages neither repeats one across them nor moves one past the
+ *   reader. The cursor stays opaque; one from an older daemon is refused as `PEER_INVALID`.
+ *
+ * Additions: one optional field and a cursor a client never parsed. It lands after 2.168, so a
+ * daemon at 2.168 or above does not by that alone have it: a client reads `reason` and treats the
+ * cursor as opaque, never gating on the minor.
+ */
+/**
+ * 2.168 (#1848, mobile companion; incubating flag `mobile-companion`) adds Firebase Cloud
+ * Messaging as a second push provider: `mobile.pushRegister` also takes
+ * `{ provider: "fcm", token, topic }` (a register without `provider` is APNs, as before), FCM
+ * data messages carry `mobilePushFcmData`, and a device's push health in `devices.list` gains
+ * optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured` or
+ * `provider-rejected-config`). 2.164-2.167 are assigned to other changes, so a daemon at 2.168
+ * does not by that alone have them. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 168 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

@@ -131,6 +131,12 @@ export interface PeerStepSeamOptions {
    * Absent: such an agent gets no tools (checkpoint delivery only).
    */
   readonly shim?: (input: { readonly seat: PeerStepSeat }) => Promise<PeerShimLaunch | undefined>;
+  /**
+   * The participant's presence may read differently now (#2254): a turn the step sent began or
+   * ended, or the step took or let go of its session. `createPeerRuntime` passes the service's
+   * `presenceChanged`, which coalesces them per scope; absent, nobody is told.
+   */
+  readonly presenceChanged?: (scopeId: string) => void;
 }
 
 /** One shim launch, for one session about to open (#1855). */
@@ -195,6 +201,19 @@ export class PeerStepSeam {
   }
 
   /**
+   * What this process's step holds for `participant` (#2254): `busy` while a turn the step sent on
+   * its session runs, `idle` while the step holds the session between turns, undefined when no step
+   * here holds a session for the participant at its current generation (before the session opens,
+   * between attempts, once the step let go, or another process drives it). Read from the step's own
+   * calls (`PeerStepParticipant.tracked`), never from the agent's say-so.
+   */
+  heldPresence(participant: Pick<PeerParticipant, "participantId" | "generation">): "busy" | "idle" | undefined {
+    const held = this.open.get(participant.participantId);
+    if (!held || held.seat()?.generation !== participant.generation) return undefined;
+    return held.heldPresence();
+  }
+
+  /**
    * The handlers behind the step session's `orrery-peers` server, for a shim call of `binding`
    * (#1855): the same handlers the relay and the in-process routes use, so the shim's
    * `inbox_read` receipts settle at that session's turn end too, under the node's own limits.
@@ -229,6 +248,8 @@ export class PeerStepParticipant {
   private offered: { enrolled: number | undefined; servers: readonly LocalMcpServer[] } | undefined;
   /** The open session's `orrery-peers` server, once it opened with one. */
   private served: PeerSessionTools | undefined;
+  /** Turns the step sent on each session and that have not ended yet (`tracked`), by session. */
+  private readonly turns = new WeakMap<AgentSession, number>();
 
   constructor(
     private readonly options: PeerStepSeamOptions,
@@ -341,6 +362,7 @@ export class PeerStepParticipant {
       }
       this.session = session;
       this.registry.set(this.participantId, this);
+      this.presenceChanged();
       return participant;
     } catch (error) {
       launch?.release();
@@ -354,9 +376,48 @@ export class PeerStepParticipant {
     return this.session?.activeTurnId?.();
   }
 
+  /**
+   * The step's view of `session` (#2254): the same session, whose `prompt` counts the turns the
+   * step sends while they run, so presence reads `busy` from a turn the daemon itself started and
+   * has not seen end, on every route. Everything else is the session's own.
+   */
+  tracked(session: AgentSession): AgentSession {
+    const view: AgentSession = Object.create(session) as AgentSession;
+    view.prompt = async (input, options) => {
+      this.turns.set(session, (this.turns.get(session) ?? 0) + 1);
+      this.presenceChanged();
+      try {
+        return await session.prompt(input, options);
+      } finally {
+        this.turns.set(session, (this.turns.get(session) ?? 1) - 1);
+        this.presenceChanged();
+      }
+    };
+    return view;
+  }
+
+  /** Tell whoever follows presence that this participant's may have changed (#2254). */
+  private presenceChanged(): void {
+    try {
+      this.options.presenceChanged?.(this.scopeId);
+    } catch {
+      // Presence is advisory: telling it never fails the step.
+    }
+  }
+
+  /** `busy` or `idle` while the step holds its session, undefined otherwise (`PeerStepSeam.heldPresence`). */
+  heldPresence(): "busy" | "idle" | undefined {
+    const session = this.session;
+    if (!this.participant || this.closed || !session) return undefined;
+    return (this.turns.get(session) ?? 0) > 0 ? "busy" : "idle";
+  }
+
   /** The step put its session back (to a pool, or closed it): no turn of it is this step's any more. */
   sessionReleased(session: AgentSession): void {
-    if (this.session === session) this.session = undefined;
+    if (this.session === session) {
+      this.session = undefined;
+      this.presenceChanged();
+    }
     // The shim's token ends with the session it was issued for, whatever the participant does next.
     if (this.bound?.session === session) this.releaseBound();
   }
@@ -455,6 +516,7 @@ export class PeerStepParticipant {
   }
 
   private letGo(): void {
+    if (this.session) this.presenceChanged();
     this.session = undefined;
     this.launch?.release();
     this.launch = undefined;

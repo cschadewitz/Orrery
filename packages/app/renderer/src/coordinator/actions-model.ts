@@ -20,7 +20,10 @@ import {
   COORDINATOR_MANDATE_WORKFLOW_TOOLS,
   CoordinatorMandateRequestSchema,
   COORDINATOR_REVIEWED_KEY,
+  COORDINATOR_PROPOSED_VIEW_KEY,
+  CoordinatorProposedViewSchema,
   CoordinatorReviewedPublishSchema,
+  type CoordinatorProposedView,
   type CoordinatorReviewedPublish,
   type CoordinatorActionDetailView,
   type CoordinatorActionView,
@@ -87,6 +90,8 @@ const TOOL_WORDS: Readonly<Record<string, string>> = {
   // #1894: a bounded standing approval, never itself covered by one.
   request_mandate: "Grant a mandate for a series of actions",
   publish_workflow_draft: "Publish a workflow",
+  // #1974: the first proposal of a view in a thread. A draft the person keeps or not, on Views.
+  propose_ui_view: "Let the coordinator propose a view",
 };
 
 /** The tool whose card draws the reviewed diff it would publish (#1892). */
@@ -224,11 +229,14 @@ export function reviewedPublish(
 
 /**
  * The rows a card draws beside a publish's diffs: every argument but the texts the diffs show (the
- * workflow's, each new template's, and the layout sidecar's before and after). Any other action's
- * rows are all of its arguments.
+ * workflow's, each new template's, and the layout sidecar's before and after). A proposed view's
+ * rows are every argument but its spec and the daemon's reading of it, which the card draws as
+ * facts (#1974). Any other action's rows are all of its arguments.
  */
 export function cardRows(action: Pick<CoordinatorActionDetailView, "tool" | "args">): ArgRow[] {
   const rows = action.args ? argRows(action.args) : [];
+  // #1974: a proposal's spec is never rows; the card draws the daemon's reading of it instead.
+  if (action.tool === PROPOSE_VIEW_TOOL) return rows.filter((row) => !isProposalBody(row.path));
   const reviewed = reviewedPublish(action);
   if (reviewed === undefined || reviewed === "invalid") return rows;
   const key = COORDINATOR_REVIEWED_KEY;
@@ -254,6 +262,55 @@ export function publishUnshown(action: Pick<CoordinatorActionDetailView, "tool" 
   if (cardRows(action).length > ARG_ROWS_MAX)
     return "This publish writes more than this card can show. Deny it, and publish the draft in the workflow editor.";
   return undefined;
+}
+
+/** The tool whose card draws the daemon's reading of a proposed view (#1974). */
+const PROPOSE_VIEW_TOOL = "propose_ui_view";
+
+/**
+ * What a `propose_ui_view` action proposes (#1974, protocol 2.164): the daemon's reading of the
+ * spec, stored beside the agent's arguments under `COORDINATOR_PROPOSED_VIEW_KEY`, from which the
+ * card draws the title, the sources and the counts. Never the spec itself. `undefined` for any
+ * other action; `invalid` when the reading is missing, does not parse, or names another view or
+ * revision than the agent's own arguments do: such a card is not offered for approval.
+ */
+export function proposedView(
+  action: Pick<CoordinatorActionDetailView, "tool" | "args">,
+): CoordinatorProposedView | "invalid" | undefined {
+  if (action.tool !== PROPOSE_VIEW_TOOL) return undefined;
+  if (action.args === undefined) return "invalid";
+  const parsed = CoordinatorProposedViewSchema.safeParse(action.args[COORDINATOR_PROPOSED_VIEW_KEY]);
+  if (!parsed.success) return "invalid";
+  const proposed = parsed.data;
+  // The reading and the call must name the same view at the same revision, or neither.
+  const viewId = action.args["viewId"];
+  const expected = action.args["expectedRevision"];
+  if ((viewId ?? undefined) !== proposed.viewId || (expected ?? undefined) !== proposed.expectedRevision)
+    return "invalid";
+  return proposed;
+}
+
+/**
+ * Why a proposal's card cannot be approved (#1974): it has no reading of the spec this app can
+ * draw. Undefined for any other action, and for a proposal it can draw.
+ */
+export function proposalUnshown(action: Pick<CoordinatorActionDetailView, "tool" | "args">): string | undefined {
+  return proposedView(action) === "invalid"
+    ? "This proposal carries no reading of the view this app can show. Deny it, or let it expire."
+    : undefined;
+}
+
+/** The argument paths a proposal's card never draws as rows: the spec, and the reading drawn above. */
+const isProposalBody = (path: string): boolean =>
+  ["spec", COORDINATOR_PROPOSED_VIEW_KEY].some(
+    (key) => path === key || path.startsWith(`${key}.`) || path.startsWith(`${key}[`),
+  );
+
+/** A whole number of bytes in words: "812 bytes", "3.4 KB". */
+export function bytesInWords(bytes: number): string {
+  if (bytes < 1000) return bytes === 1 ? "1 byte" : `${bytes} bytes`;
+  const kb = bytes / 1000;
+  return kb < 1000 ? `${kb.toFixed(1)} KB` : `${(kb / 1000).toFixed(1)} MB`;
 }
 
 /** One argument as a card shows it. */
