@@ -22,7 +22,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync
 import { dirname } from "node:path";
 import { z } from "zod";
 import { withFileLock } from "@orrery/store";
-import { featureEnabled, PEER_COLLABORATION_FLAG } from "@orrery/core";
+import { featureEnabled, featureTurnOn, PEER_COLLABORATION_FLAG } from "@orrery/core";
 import {
   PRESETS,
   MEMORY_PERMISSIONS,
@@ -430,14 +430,14 @@ export class CredentialStore {
     const asked = permissions.filter((p) => PEER_PERMISSIONS.includes(p));
     if (asked.length && !featureEnabled(PEER_COLLABORATION_FLAG))
       throw new CredentialError(
-        `${asked.join(", ")} is incubating and off in this build (flag ${PEER_COLLABORATION_FLAG}); it cannot be granted`,
+        `${asked.join(", ")} is experimental and off here (it needs ${featureTurnOn(PEER_COLLABORATION_FLAG)}); it cannot be granted`,
       );
     const peerGrants = [...new Set([...asked, ...(carried.peerPermissions ?? [])])];
     // And principal participation's (#1890), on the same terms, under both of its flags.
     const participating = permissions.filter((p) => PEER_PARTICIPATE_PERMISSIONS.includes(p));
     if (participating.length && !peerParticipationEnabled())
       throw new CredentialError(
-        `${participating.join(", ")} is incubating and off in this build (flags peer-collaboration and coordinator); it cannot be granted`,
+        `${participating.join(", ")} is experimental and off here (it needs the experimental 'peer-collaboration' and 'coordinator' flags both on); it cannot be granted`,
       );
     const participateGrants = [...new Set([...participating, ...(carried.participatePermissions ?? [])])];
     const stored = permissions.filter(

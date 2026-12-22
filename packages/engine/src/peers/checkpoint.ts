@@ -1,5 +1,5 @@
 /**
- * Checkpoint delivery of peer messages (#376, ADR 0013 "Checkpoint delivery"; incubating flag
+ * Checkpoint delivery of peer messages (#376, ADR 0013 "Checkpoint delivery"; experimental flag
  * `peer-collaboration`): how a participant receives at prompt boundaries, on every route, and the
  * only way in `checkpoint` mode.
  *

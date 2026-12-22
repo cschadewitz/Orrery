@@ -1,6 +1,6 @@
 # ADR 0013 — Peer mailboxes: participants, a per-scope journal and one service
 
-**Status:** accepted (incubating behind the `peer-collaboration` flag on `feature/peer-collaboration`, #1853)
+**Status:** accepted (experimental behind the `peer-collaboration` flag on `main`, #1853; it landed from `feature/peer-collaboration` as incubating and was promoted)
 
 ## Context
 Agents working at the same time inside one request (parallel branches, the items a program

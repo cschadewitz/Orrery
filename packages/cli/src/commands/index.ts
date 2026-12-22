@@ -346,7 +346,7 @@ export const commands: Record<string, Command> = {
   mcp: {
     help: "mcp [--endpoint <url>] [--token-env <name>] [--toolset operator|peers]  Serve the daemon's tools to an MCP client over stdio.",
     usage:
-      "Connects to a running daemon with a credential you supply; it does not start a daemon.\n--endpoint <url> (or ORRERY_DAEMON_URL) selects the daemon; --token-env <name> names the environment variable holding the credential (default ORRERY_MCP_TOKEN).\n--toolset peers (incubating peer-collaboration) is the one Orrery starts beside an agent session itself: it takes a session token from ORRERY_SESSION_TOKEN or ORRERY_SESSION_TOKEN_FD, reaches only a loopback daemon, and serves that session's peer tools.\n",
+      "Connects to a running daemon with a credential you supply; it does not start a daemon.\n--endpoint <url> (or ORRERY_DAEMON_URL) selects the daemon; --token-env <name> names the environment variable holding the credential (default ORRERY_MCP_TOKEN).\n--toolset peers (experimental peer-collaboration) is the one Orrery starts beside an agent session itself: it takes a session token from ORRERY_SESSION_TOKEN or ORRERY_SESSION_TOKEN_FD, reaches only a loopback daemon, and serves that session's peer tools.\n",
     async run(ctx) {
       const ended = new Promise<void>((resolve) => process.stdin.once("end", resolve));
       // The operator tools follow the experimental flags this workspace turns on (`coordinator`,
@@ -366,7 +366,7 @@ export const commands: Record<string, Command> = {
   auth: {
     help: "auth [issue <principal>|list|rotate <credentialId>|revoke <credentialId>]  Manage this workspace's daemon credentials.",
     usage:
-      "issue defaults to --preset client (owner, operator, viewer also supported; coordinator with the incubating coordinator-remote flag: read runs, artifacts, workflows, plans and agents, nothing else (read-only for now: no start, control or answer), for another workspace's coordinator; --permission may only narrow it; dashboard, the viewer plus host telemetry, with the experimental daemon-dashboard flag).\n--workflow-scope id may be repeated; --runs-scope all|owned selects run scope.\n--plan-scope id-or-key (repeatable) limits the plan methods to those plans and adds plan.read and plan.write; it fits the client preset, since a plan-scoped credential holds no other workspace-wide grant.\n--secret id@host (repeatable) or --secret '*' grants use of secret references and adds secrets.use; the owner preset grants '*'.\n--mcp-server id@host and --skill id (repeatable) let the credential's runs be given those catalog MCP servers (on that host) and skills, and add capabilities.use; '*' alone grants every one; the owner preset grants '*'.\n--judge-disclosure lets the credential's runs send action evidence to the plain-rule judge configured now under review.plainRules.judge (that destination and provider only; never in a preset).\n--judge-disclosure-kind edits|mcp-calls|commands (repeatable, with --judge-disclosure) also lets the judge see that experimental kind, each its own grant.\n--peers (incubating, flag peer-collaboration) lets the credential's runs collaborate as peers and adds peers.use; the owner preset grants it while the flag is on.\n--label text names a credential; --expires-at ISO sets an expiry for issue or rotate.\n--json prints structured results. Only issue and rotate print a token, once. Restart serve to rotate its local bootstrap credential.\nLocal clients use ORRERY_DAEMON_TOKEN, ORRERY_DAEMON_TOKEN_FILE, or auth/local-client.token beside the workspace config.\n",
+      "issue defaults to --preset client (owner, operator, viewer also supported; coordinator with the incubating coordinator-remote flag: read runs, artifacts, workflows, plans and agents, nothing else (read-only for now: no start, control or answer), for another workspace's coordinator; --permission may only narrow it; dashboard, the viewer plus host telemetry, with the experimental daemon-dashboard flag).\n--workflow-scope id may be repeated; --runs-scope all|owned selects run scope.\n--plan-scope id-or-key (repeatable) limits the plan methods to those plans and adds plan.read and plan.write; it fits the client preset, since a plan-scoped credential holds no other workspace-wide grant.\n--secret id@host (repeatable) or --secret '*' grants use of secret references and adds secrets.use; the owner preset grants '*'.\n--mcp-server id@host and --skill id (repeatable) let the credential's runs be given those catalog MCP servers (on that host) and skills, and add capabilities.use; '*' alone grants every one; the owner preset grants '*'.\n--judge-disclosure lets the credential's runs send action evidence to the plain-rule judge configured now under review.plainRules.judge (that destination and provider only; never in a preset).\n--judge-disclosure-kind edits|mcp-calls|commands (repeatable, with --judge-disclosure) also lets the judge see that experimental kind, each its own grant.\n--peers (experimental, flag peer-collaboration) lets the credential's runs collaborate as peers and adds peers.use; the owner preset grants it while the flag is on.\n--label text names a credential; --expires-at ISO sets an expiry for issue or rotate.\n--json prints structured results. Only issue and rotate print a token, once. Restart serve to rotate its local bootstrap credential.\nLocal clients use ORRERY_DAEMON_TOKEN, ORRERY_DAEMON_TOKEN_FILE, or auth/local-client.token beside the workspace config.\n",
     run: authCommand,
   },
   remote: {
@@ -1414,7 +1414,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         },
       }
     : undefined;
-  // Peer collaboration (#373, #375; incubating flag `peer-collaboration`): the one peer service over
+  // Peer collaboration (#373, #375; experimental flag `peer-collaboration`): the one peer service over
   // the store's mailbox journal, under each run owner's live `peers.use`, recovered before any run
   // is driven again. Not built with the flag off or on a read-only daemon; refused on a store that
   // cannot keep a mailbox durably.
@@ -1438,7 +1438,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           tokens: sessionTokens,
           endpoint: () => shimAddress.endpoint,
           ...shimCommand(),
-          ...(process.env.ORRERY_INCUBATING ? { env: { ORRERY_INCUBATING: process.env.ORRERY_INCUBATING } } : {}),
+          // The shim checks the flag itself and reads no configuration (it starts in the agent's
+          // worktree), so it is told the one feature it serves: this runtime exists only with it on.
+          env: { ORRERY_EXPERIMENTAL: PEER_COLLABORATION_FLAG },
         }),
         // A message's artifact reference is handed over only to a run that may read it (#375).
         artifactVisible: (ref, viewer) => app.orchestrator.peerArtifactVisible(ref, viewer),
@@ -1637,7 +1639,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         })
       : undefined;
   const daemon = await startDaemon({
-    // Peer collaboration (#373, #377, #1854, #1855; incubating `peer-collaboration`): the operator
+    // Peer collaboration (#373, #377, #1854, #1855; experimental `peer-collaboration`): the operator
     // reads and cancel, `peers.steer`, and the stdio shim's toolset on /session-rpc. Only with the
     // runtime, which exists only with the flag on and a writable daemon.
     ...(peerRuntime

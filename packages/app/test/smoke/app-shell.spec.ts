@@ -320,7 +320,7 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "memory",
     "notifications",
     "operator",
-    // #377's peer collaboration (incubating `peer-collaboration`): an operator's reads of a run's
+    // #377's peer collaboration (experimental `peer-collaboration`): an operator's reads of a run's
     // participants and messages and a cancel, each offered only while the daemon lists the
     // method. Ids and the daemon's read parameters only; no session token crosses it. Added with
     // the feature branch's landing (#2207) and recorded here after it.

@@ -153,7 +153,7 @@ describe("resolveNodeCollaboration", () => {
 });
 
 describe("validateWorkflow: collaboration", () => {
-  beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration"));
+  beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration"));
   afterEach(() => vi.unstubAllEnvs());
 
   const checker = (check: CollaborationCheck) => {
@@ -165,10 +165,13 @@ describe("validateWorkflow: collaboration", () => {
   };
 
   it("is refused, naming the field, while the flag is off", () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const result = validateWorkflow(workflow("{ group: build-team, can: [send] }"));
     expect(result.errors).toEqual([
-      { path: "workflow(team).nodes.api.collaboration", message: expect.stringMatching(/flag peer-collaboration/) },
+      {
+        path: "workflow(team).nodes.api.collaboration",
+        message: expect.stringMatching(/experimental: \{ peer-collaboration: true \}/),
+      },
     ]);
   });
 

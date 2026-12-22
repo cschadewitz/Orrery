@@ -34,7 +34,7 @@ import {
   type PeerStepSeat,
 } from "../src/index.js";
 
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration"));
 afterEach(() => vi.unstubAllEnvs());
 
 const config: PeerCollaborationConfig = { groups: { "build-team": { maxParticipants: 8 } } };
@@ -426,7 +426,7 @@ edges: [{ from: work, to: done }]
   });
 
   it("does nothing with the flag off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const t = fixture();
     t.orchestrator.peers = t.peers;
     const runId = await t.orchestrator.startRun({ workflowId: "team" });
@@ -449,9 +449,9 @@ describe("createPeerRuntime", () => {
 
   it("is nothing with the flag off, and refuses a store that cannot keep a mailbox durably", () => {
     const orc = orchestrator();
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     expect(createPeerRuntime({ stores: orc.stores, orchestrator: orc, collaboration: () => config })).toBeUndefined();
-    vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration");
     expect(() => createPeerRuntime({ stores: orc.stores, orchestrator: orc, collaboration: () => config })).toThrow(
       expect.objectContaining({ code: "PEER_UNAVAILABLE" }),
     );

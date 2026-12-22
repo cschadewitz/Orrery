@@ -228,7 +228,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       coordinator: RunCoordinatorSchema.optional(),
       /**
        * The parent's collaboration group a delegated run joins (#376, `runs.admit` `collaboration`,
-       * incubating `peer-collaboration`): what the delegation bridge on this daemon serves the run
+       * experimental `peer-collaboration`): what the delegation bridge on this daemon serves the run
        * for. A record, never a grant.
        */
       collaboration: RunCollaborationSchema.optional(),
@@ -470,7 +470,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
-   * A mark an agent left on the record with `memory_mark` (#1401, protocol 2.16; incubating flag
+   * A mark an agent left on the record with `memory_mark` (#1401, protocol 2.16; experimental flag
    * `project-memory`): L0, read by consolidation and never by a brief. Agent output, so
    * untrusted: bounded, and redacted like the rest of the run log.
    */
@@ -484,7 +484,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
-   * Peer messages handed to a step's agent (#376; incubating flag `peer-collaboration`): by a
+   * Peer messages handed to a step's agent (#376; experimental flag `peer-collaboration`): by a
    * checkpoint block before a prompt, an inbox turn, or a steer into the running turn (#1854). Ids,
    * counts and the mode only, never a body: the mailbox journal holds those.
    */

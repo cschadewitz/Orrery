@@ -1,5 +1,5 @@
 # Native qualification of peer collaboration (#1856, #1854): evidence level `native`. A real
-# `orrery serve` with ORRERY_INCUBATING=peer-collaboration runs a workflow whose five collaborating
+# `orrery serve` with ORRERY_EXPERIMENTAL=peer-collaboration runs a workflow whose five collaborating
 # steps are real Claude Code processes on the Claude Agent SDK route, each making its own peer tool
 # calls (send, inbox wait, read and acknowledge) through the daemon, with checkpoint delivery, an
 # operator's steer into a running turn, an operator's cancel, a full mailbox, an expiry and a daemon
@@ -52,7 +52,7 @@ concurrency:
 
 env:
   CLAUDE_CODE_VERSION: 2.1.346
-  ORRERY_INCUBATING: peer-collaboration
+  ORRERY_EXPERIMENTAL: peer-collaboration
 
 jobs:
   native:

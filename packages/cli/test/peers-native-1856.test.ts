@@ -1,5 +1,5 @@
 /**
- * Native qualification of peer collaboration (#1856, #1854; incubating flag `peer-collaboration`):
+ * Native qualification of peer collaboration (#1856, #1854; experimental flag `peer-collaboration`):
  * the evidence level `native`. Unlike the five-agent driver (`synthetic`, `durable`), nothing here
  * calls the peer service. A real `orrery serve` runs with the flag on; a workflow puts five agent
  * steps in one collaboration group; each step is a real Claude Code process on the Claude Agent
@@ -292,7 +292,7 @@ edges:
       );
       daemon = await startTestDaemon({
         name: "peers-native",
-        env: { ORRERY_INCUBATING: "peer-collaboration" },
+        env: { ORRERY_EXPERIMENTAL: "peer-collaboration" },
         config: JSON.stringify({
           version: 1,
           workflows: [join(root, "*.yaml")],

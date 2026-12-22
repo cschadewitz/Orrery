@@ -288,7 +288,7 @@ the admission's execution policy checks the root records it. It is a record and 
 absent on every other run and on older logs.
 
 `run.created` may also carry `collaboration: { group, workspaceId, scopeId }` (#376, protocol 2.102,
-incubating flag `peer-collaboration`): on a daemon that took a delegated step in a peer
+experimental flag `peer-collaboration`): on a daemon that took a delegated step in a peer
 collaboration group, the group, the parent's workspace and the parent's peer scope its admission
 named. `Run.collaboration` and `RunSummary.collaboration` project it. It is part of the admission's
 sealed command (a replay of the key must carry the same record), and the bridge's methods serve a

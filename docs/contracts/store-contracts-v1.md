@@ -411,7 +411,7 @@ runs on memory, file and SQLite. Nothing is wired to it yet, and it is not yet i
   replays, another conflicts, and a caller's `expectedSeq` that the settled record moved past is
   `moved`.
 - **Retention:** nothing is removed.
-### 11. Mailbox journal (`MailboxJournal`, incubating flag `peer-collaboration`)
+### 11. Mailbox journal (`MailboxJournal`, experimental flag `peer-collaboration`)
 
 Peer mailboxes (#375, ADR 0013). One log per collaboration scope holds its participants and
 messages together, so one lock orders registration, admission, quota counts and fencing.

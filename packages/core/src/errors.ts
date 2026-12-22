@@ -208,7 +208,7 @@ export type OrreryErrorCode =
   /** Hooks (2.132): a `step.pre` or `prompt.pre` gate blocked the step before it did anything. Not retried. */
   | "HOOK_BLOCKED"
   | "INTERNAL"
-  /** Peer collaboration's refusals (ADR 0013, peers/errors.ts; incubating flag `peer-collaboration`). */
+  /** Peer collaboration's refusals (ADR 0013, peers/errors.ts; experimental flag `peer-collaboration`). */
   | PeerErrorCode;
 
 export class OrreryError extends Error {

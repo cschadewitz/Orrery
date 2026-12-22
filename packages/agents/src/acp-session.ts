@@ -122,7 +122,7 @@ export const STDIO_FALLBACK_CONFIRM_MS = 5_000;
 
 export interface OpenSessionOptions {
   /**
-   * The step's node opted in to in-turn steering (#1854; incubating `peer-collaboration`). Only a
+   * The step's node opted in to in-turn steering (#1854; experimental `peer-collaboration`). Only a
    * driver that must set its steer up when the agent starts reads it (the Claude Agent SDK route,
    * whose steer is a hook); Codex app-server steers natively, and ACP has no steer.
    */

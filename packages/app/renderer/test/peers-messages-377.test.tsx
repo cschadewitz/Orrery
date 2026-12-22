@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The Messages tab and the step's peer strip (#377, incubating flag `peer-collaboration`),
+ * The Messages tab and the step's peer strip (#377, experimental flag `peer-collaboration`),
  * built against the fake bridge: absent when the daemon does not serve the reads, the strip
  * opening the tab on its participant, the list by keyboard and pointer, a message opened in
  * place with its body framed as another agent's words, `peers.changed` re-reading and saying

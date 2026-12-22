@@ -689,7 +689,7 @@ export class DaemonClient {
     return this.call(UI_DATA_QUERY_METHOD, params, UiDataQueryResultSchema);
   }
 
-  /** Peer collaboration's reads (#377, incubating): only while `hello.methods` lists them. */
+  /** Peer collaboration's reads (#377, experimental): only while `hello.methods` lists them. */
   peersParticipants(params: PeersParticipantsListParams) {
     return this.call(PEERS_PARTICIPANTS_LIST_METHOD, params, PeersParticipantsListResultSchema);
   }
@@ -1060,7 +1060,7 @@ export class DaemonClient {
   }
 
   /**
-   * Paired phones and the pairings still open (protocol 2.120, #472; incubating flag
+   * Paired phones and the pairings still open (protocol 2.120, #472; experimental flag
    * `mobile-companion`). Every devices method needs `devices.manage`, which only the owner
    * preset holds; a daemon with the flag off does not list them in `hello.methods`.
    */

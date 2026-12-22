@@ -24,7 +24,7 @@ export const EVENT_TYPES_SINCE: Readonly<Record<string, ProtocolVersion>> = {
   "agent.session.controlled": { major: 2, minor: 70 },
   // A mark an agent left on the record (#1401; experimental flag `project-memory`).
   "agent.memory.marked": { major: 2, minor: 16 },
-  // Peer messages handed to an agent (#376, #377; incubating flag `peer-collaboration`, the
+  // Peer messages handed to an agent (#376, #377; experimental flag `peer-collaboration`, the
   // branch's reserved block 2.100-2.105). Ids, counts and mode, never bodies. One type for every
   // mode (`prompt` and `inbox-turn` from workstream B's checkpoint delivery, `steer` from peer
   // steering), so all three are withheld below 2.100; the version is fixed here with the reads.

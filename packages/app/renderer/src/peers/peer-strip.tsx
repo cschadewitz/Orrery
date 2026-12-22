@@ -1,5 +1,5 @@
 /**
- * The peer strip in a step's detail (#377, incubating flag `peer-collaboration`): how this
+ * The peer strip in a step's detail (#377, experimental flag `peer-collaboration`): how this
  * step's agent takes peer messages, what is queued for it, when it last received one, and
  * "Open messages", which opens the dock's Messages tab narrowed to it.
  *

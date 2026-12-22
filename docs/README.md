@@ -37,7 +37,7 @@ the [archive](archive/README.md).
 | [Plain-language rules](plain-language-rules.md) | write permission rules as sentences and set up the rule judge |
 | [Coordinator](COORDINATOR.md) | talk to a chat agent in the daemon that reads your runs and changes nothing without your approval or a mandate you granted: tools, approvals, mandates, watches, linked daemons and the app relay (experimental on one daemon; reaching other daemons is incubating) |
 | [Project memory](PROJECT-MEMORY.md) | let Orrery remember facts across runs (incubating) |
-| [Peer collaboration](peer-collaboration.md) | let agents in one request message each other (incubating, under construction) |
+| [Peer collaboration](peer-collaboration.md) | let agents in one request message each other (experimental) |
 | [Agent-designed views](AGENT-UI.md) | write, propose and keep a view an agent designed, and see its catalogs, limits and security model (incubating) |
 | [Feedback-triggered workflows](feedback-triggers.md) | see how review feedback on enrolled pull requests will be addressed unattended (incubating, not built) |
 | [Hooks](hooks.md) | configure, trust, test and debug owner-configured lifecycle hooks (experimental, flag `hooks`) |
