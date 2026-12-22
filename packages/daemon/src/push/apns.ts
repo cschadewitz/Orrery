@@ -2,7 +2,8 @@
  * The `apns-direct` push provider (#475): the daemon signs its own provider token and calls
  * APNs over HTTP/2, for a host that holds its own APNs key. Node built-ins only (`node:http2`,
  * `node:crypto`). The relay adapter (push/relay.ts) is the default path; this one keeps the
- * key on the daemon's host instead of in the relay Worker.
+ * key on the daemon's host instead of in the relay Worker. It sends to APNs only: an FCM address
+ * (#1848) is answered `provider-not-configured`, since FCM goes through the relay.
  *
  * What goes on the wire is the one fixed payload from `renderPushPayload`. The provider token is
  * an ES256 JWT (`kid` the key id, `iss` the team id, `iat` now), reused for fifty minutes:
@@ -11,7 +12,14 @@
 import { createPrivateKey, sign, type KeyObject } from "node:crypto";
 import { connect, constants, type ClientHttp2Session, type SecureClientSessionOptions } from "node:http2";
 import type { MobilePushEnvironment } from "@orrery/protocol";
-import { renderPushPayload, type PushProvider, type PushSend, type PushSendResult } from "./provider.js";
+import {
+  PUSH_PROVIDER_NOT_CONFIGURED,
+  PUSH_PROVIDER_REJECTED_CONFIG,
+  renderPushPayload,
+  type PushProvider,
+  type PushSend,
+  type PushSendResult,
+} from "./provider.js";
 
 export const APNS_ORIGINS: Readonly<Record<MobilePushEnvironment, string>> = {
   production: "https://api.push.apple.com",
@@ -22,8 +30,11 @@ export const APNS_ORIGINS: Readonly<Record<MobilePushEnvironment, string>> = {
 export const APNS_TOKEN_TTL_MS = 50 * 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 
-/** APNs reasons that say this device token will never work for this topic again. */
-const DEAD_TOKEN_REASONS = new Set(["BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered"]);
+/**
+ * APNs reasons that say this device token will never work again. `DeviceTokenNotForTopic` is not
+ * one: a wrong configured topic gives it for every token, so it keeps the address (#1848).
+ */
+const DEAD_TOKEN_REASONS = new Set(["BadDeviceToken", "Unregistered"]);
 /** APNs reasons that say the provider token itself was refused: sign a new one. */
 const STALE_JWT_REASONS = new Set(["ExpiredProviderToken", "InvalidProviderToken"]);
 
@@ -61,6 +72,7 @@ export function apnsResult(status: number, reason: string | undefined, retryAfte
   if (status === 200) return { outcome: "accepted" };
   if (status === 410 || (status === 400 && reason !== undefined && DEAD_TOKEN_REASONS.has(reason)))
     return { outcome: "unregistered" };
+  if (status === 400 && reason === "DeviceTokenNotForTopic") return { ...PUSH_PROVIDER_REJECTED_CONFIG, retryAfterMs };
   if (status === 429) return { outcome: "retry", errorClass: "rate-limited", retryAfterMs };
   // A 5xx, a refused provider token, or anything else: held back and tried again until the
   // alert expires, and reported in health as a server error.
@@ -113,12 +125,19 @@ export class ApnsDirectProvider implements PushProvider {
   }
 
   async send(request: PushSend): Promise<PushSendResult> {
+    const address = request.address;
+    // An FCM address (#1848) never goes to APNs: this provider holds no Firebase key, so the
+    // outbox hears that the device's service is not set up here and reports it in health.
+    if (address.provider === "fcm") return { ...PUSH_PROVIDER_NOT_CONFIGURED };
     const payload = JSON.stringify(renderPushPayload(request));
-    const origin = this.opts.origins?.[request.address.environment] ?? APNS_ORIGINS[request.address.environment];
-    const expiration = Math.max(0, Math.floor(Date.parse(request.expiresAt) / 1000));
+    const origin = this.opts.origins?.[address.environment] ?? APNS_ORIGINS[address.environment];
+    const expires = Date.parse(request.expiresAt);
+    // Never hand APNs an alert that has already expired.
+    if (!(expires > this.now().getTime())) return { outcome: "expired" };
+    const expiration = Math.max(0, Math.floor(expires / 1000));
     let answer: { status: number; reason: string | undefined; retryAfterMs: number | undefined };
     try {
-      answer = await this.post(origin, request.address.token, payload, {
+      answer = await this.post(origin, address.token, payload, {
         authorization: `bearer ${this.providerToken()}`,
         "apns-topic": this.opts.topic,
         "apns-push-type": "alert",

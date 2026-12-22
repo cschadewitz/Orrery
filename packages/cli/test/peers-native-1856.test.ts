@@ -43,6 +43,11 @@
  *   claimed, the test revokes the run owner's credential: `late`'s acknowledgment is refused, it
  *   closes as revoked, and that delivery becomes undeliverable (revoked). Its step completes.
  *
+ * Presence (#2254) is read along the way through `peers.participants.list`: `sleep` and `late` are
+ * `busy` in their held turns, `far`'s mirror is `unknown` (its remote daemon drives it), `answer` is
+ * `listening` inside its wait before the steer, and after the restart `sleep` and `late`, the only
+ * open participants, are `disconnected` until the run is resumed.
+ *
  * What this does not show: a real model's behaviour (the stand-in follows a script; it does not
  * decide whether or when to use the tools); the Codex app-server and ACP-with-MCP-over-ACP routes;
  * a separate machine (the SSH host and the remote daemon are on this one, over loopback sshd).
@@ -230,7 +235,6 @@ describe.runIf(CLAUDE !== undefined && ACP_AGENT !== undefined && SSHD && proces
     let lead: { token: string; credentialId: string };
     const reportAdmitted = signal();
     const goRead = signal();
-    const answererWaiting = signal();
     const senderDone = signal();
     const heirPrompted = signal();
     const lostSent = signal();
@@ -285,10 +289,7 @@ describe.runIf(CLAUDE !== undefined && ACP_AGENT !== undefined && SSHD && proces
           // Waiting again, inside the same turn: where an operator's steer lands, at the next tool boundary.
           if (view.raw.includes(STEER)) return { text: "done: answered, and steered" };
           const waits = view.steps.slice(replied + 1).filter((s) => s.name === tool("inbox_wait")).length;
-          if (waits < 6) {
-            answererWaiting.fire();
-            return { call: tool("inbox_wait"), input: { timeout_ms: 5_000 } };
-          }
+          if (waits < 6) return { call: tool("inbox_wait"), input: { timeout_ms: 5_000 } };
           return { text: "done: answered, never steered" };
         },
         scribe: (view) => {
@@ -714,6 +715,25 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
         JSON.stringify([...team.values()].map((p) => [p.label, p.deliveryMode])),
       );
       const id = (label: string) => team.get(label)!.participantId;
+      const presence = async (label: string) => (await byLabel()).get(label)?.presence;
+
+      // ---- presence (#2254), read from the daemon's own state. sleep's first turn holds until the
+      // test lets it read, and late's checkpoint-only turn holds until the restart: each is a turn
+      // its step sent and the daemon has not seen end, on the Claude Agent SDK and on ACP.
+      await lateGen1Prompted.promise;
+      check(
+        "a step whose turn is running is busy: sleep's, and late's on the ACP agent",
+        (await until("sleep and late to be busy", async () =>
+          (await presence("sleep")) === "busy" && (await presence("late")) === "busy" ? true : undefined,
+        )) === true,
+      );
+      // far's mirror is open on the parent, and the remote daemon drives it: unknown here, by design.
+      const farNow = (await byLabel()).get("far");
+      check(
+        "the delegated agent's open mirror reads unknown: its remote daemon drives it, not this one",
+        farNow?.state !== "closed" && farNow?.presence === "unknown",
+        JSON.stringify(farNow && [farNow.state, farNow.presence]),
+      );
 
       // ---- the SSH host: ask's Claude Code runs over the host's SSH connection, and its tools with it.
       const askOpened = (await eventsOf(team.get("ask")!.runId)).find((e) => e.type === "agent.session.opened");
@@ -813,8 +833,13 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
       const answer = await until("answer's reply", async () =>
         (await messages(runId)).find((m) => m.sender.participantId === id("answer") && m.inReplyTo !== undefined),
       );
-      // The stand-in says when answer's model asked for that wait; the call reaches the daemon at once.
-      await answererWaiting.promise;
+      // The daemon says when answer's turn is inside that blocking wait (#2254): listening.
+      check(
+        "a step whose turn is inside inbox_wait is listening",
+        (await until("answer to be listening", async () =>
+          (await presence("answer")) === "listening" ? true : undefined,
+        )) === true,
+      );
       const steered = await longCall(daemon, "peers.steer", {
         runId: team.get("answer")!.runId,
         stepRunId: team.get("answer")!.stepRunId,
@@ -927,6 +952,17 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
       await daemon.stop();
       await daemon.start({ env: { ORRERY_EXPERIMENTAL: "peer-stdio-shim" } });
       const afterRestart = await messages(runId);
+      // Nothing drives the interrupted steps' runs until they are resumed: no live process holds
+      // their leases, so their participants read disconnected, not unknown.
+      const openAfterRestart = [...(await byLabel()).values()].filter((p) => p.state !== "closed");
+      check(
+        "after the restart, the open participants are the two interrupted steps', sleep and late, and both are disconnected",
+        openAfterRestart
+          .map((p) => p.label)
+          .sort()
+          .join(",") === "late,sleep" && openAfterRestart.every((p) => p.presence === "disconnected"),
+        JSON.stringify(openAfterRestart.map((p) => [p.label, p.presence])),
+      );
       const states = (list: MessageView[]) =>
         JSON.stringify(list.map((m) => [m.messageId, m.deliveries.map((d) => [d.recipient, d.state, d.attempts])]));
       check(
