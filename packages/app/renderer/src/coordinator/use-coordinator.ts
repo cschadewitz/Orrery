@@ -94,6 +94,8 @@ export interface Coordinator {
   cancel: () => void;
   /** Cancel one of the thread on screen's watches (2.91): the person's own call, never the agent's. */
   cancelWatch: (watchId: string) => void;
+  /** End one of the thread on screen's mandates (2.88): the person's own call, never the agent's. */
+  endMandate: (mandateId: string) => void;
 }
 
 const LOADING_THREADS: ThreadsState = { phase: "loading" };
@@ -472,6 +474,35 @@ export function useCoordinator(
     [bridge, refused, ticket, admits],
   );
 
+  /* Ending a mandate names the mandate it was offered for, in the thread it was offered in: one that
+     stopped covering meanwhile is answered as it is (protocol 2.88's `coordinator.mandates.revoke`). */
+  const endMandate = useCallback(
+    (mandateId: string) => {
+      const threadId = selectedRef.current;
+      const started = current.current;
+      if (!bridge?.mandatesRevoke || threadId === undefined || started === undefined) return;
+      const at = ticket(started);
+      void bridge.mandatesRevoke({ threadId, mandateId }).then((answer) => {
+        if (!admits(at)) return;
+        const lost = !answer.ok && accessLost(answer.error);
+        if (lost) refused(started, answer.error);
+        setReportOf({
+          scope: started,
+          report: answer.ok
+            ? {
+                message: answer.result.revoked
+                  ? "Mandate ended. The coordinator asks you again before each action it covered."
+                  : "That mandate had already ended; nothing changed.",
+                failed: false,
+              }
+            : { message: `Mandate not ended: ${answer.error.message}.`, failed: true },
+        });
+        if (!lost) setThreadAttempt((n) => n + 1);
+      });
+    },
+    [bridge, refused, ticket, admits],
+  );
+
   // What another daemon, grant or subscription read, or what was read before access went, is never
   // shown, not even for the render before it is let go of or while this one's read runs.
   const threads = threadsOf !== undefined && threadsOf.scope === access ? threadsOf.state : LOADING_THREADS;
@@ -503,5 +534,6 @@ export function useCoordinator(
     send,
     cancel,
     cancelWatch,
+    endMandate,
   };
 }

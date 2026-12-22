@@ -588,7 +588,7 @@ export async function startStoreFixtureDaemon(fixture: string): Promise<StoreFix
 export async function seedCoordinatorThread(
   daemon: Daemon,
   runId: string,
-): Promise<{ openedId: string; seededId: string; title: string; reason: string }> {
+): Promise<{ openedId: string; seededId: string; title: string; reason: string; mandate: string }> {
   const opened = (await daemon.rpc("coordinator.threads.open", { title: "Smoke conversation" })) as {
     thread: { id: string; owner: string };
   };
@@ -614,6 +614,19 @@ export async function seedCoordinatorThread(
   const agent = { kind: "agent", sessionId: "ses_smoke" };
   const digest = `sha256:${"0".repeat(64)}`;
   const actionDigest = `sha256:${"1".repeat(64)}`;
+  // A mandate the person granted earlier (#2348), as the daemon records one: asked for, approved,
+  // started, granted.
+  const mandate = "Restart the nightly when it stalls";
+  const mandateDigest = `sha256:${"2".repeat(64)}`;
+  const soon = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const request = {
+    summary: mandate,
+    tools: ["cancel_run"],
+    workflows: [],
+    runs: [runId],
+    maxActions: 5,
+    expiresInMinutes: 120,
+  };
   const reason = "Stop it  before the <b>nightly</b> run";
   const events = [
     { type: "thread.opened", origin: person, payload: { threadId: seededId, owner: opened.thread.owner, title } },
@@ -661,6 +674,59 @@ export async function seedCoordinatorThread(
       },
     },
     {
+      type: "tool.called",
+      origin: agent,
+      payload: {
+        turnId: "turn_smoke",
+        callId: "call_mandate",
+        tool: "request_mandate",
+        argsDigest: mandateDigest,
+        refs: [],
+      },
+    },
+    {
+      type: "tool.result",
+      origin: { kind: "daemon" },
+      payload: { callId: "call_mandate", outcome: "waiting", refs: [] },
+    },
+    {
+      type: "action.proposed",
+      origin: { kind: "daemon" },
+      payload: {
+        actionId: "act_mandate",
+        callId: "call_mandate",
+        tool: "request_mandate",
+        effect: "run",
+        argsDigest: mandateDigest,
+        args: request,
+        expiresAt: soon,
+      },
+    },
+    {
+      type: "action.decided",
+      origin: person,
+      payload: { actionId: "act_mandate", decision: "approved", executeBy: soon, argsDigest: mandateDigest },
+    },
+    {
+      type: "action.started",
+      origin: { kind: "daemon" },
+      payload: { actionId: "act_mandate", idempotencyKey: "act_mandate" },
+    },
+    {
+      type: "mandate.granted",
+      origin: { kind: "daemon" },
+      payload: {
+        mandateId: "mnd_smoke",
+        actionId: "act_mandate",
+        approver: opened.thread.owner,
+        credentialId: "cred_smoke",
+        summary: mandate,
+        scope: { tools: request.tools, workflows: request.workflows, runs: request.runs },
+        maxActions: request.maxActions,
+        expiresAt: soon,
+      },
+    },
+    {
       type: "message.agent",
       origin: agent,
       payload: { turnId: "turn_smoke", text: "Its only step exited with status 1. The run is linked above." },
@@ -668,7 +734,7 @@ export async function seedCoordinatorThread(
     { type: "turn.finished", origin: { kind: "daemon" }, payload: { turnId: "turn_smoke", outcome: "completed" } },
   ];
   for (const event of events) await journal.append(seededId, event);
-  return { openedId: opened.thread.id, seededId, title, reason };
+  return { openedId: opened.thread.id, seededId, title, reason, mandate };
 }
 
 async function findFile(dir: string, name: string): Promise<string | undefined> {

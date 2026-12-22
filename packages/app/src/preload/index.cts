@@ -493,6 +493,7 @@ const bridge: OrreryBridge = {
     send: (params) => call("orrery:coordinator.send", params),
     cancelTurn: (params) => call("orrery:coordinator.cancelTurn", params),
     watchesCancel: (params) => call("orrery:coordinator.watches.cancel", params),
+    mandatesRevoke: (params) => call("orrery:coordinator.mandates.revoke", params),
     actionsList: (params = {}) => call("orrery:coordinator.actions.list", params),
     actionsDecide: (params) => call("orrery:coordinator.actions.decide", params),
     daemons: () => call("orrery:coordinator.daemons.list", {}),
