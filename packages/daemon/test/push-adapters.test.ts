@@ -6,7 +6,9 @@
  * Held here: the provider token's shape and signature, its reuse for fifty minutes and its
  * renewal; the host chosen by the registered environment; every APNs header; the payload being
  * exactly the fixed template; the mapping of each answer; and that the relay request carries
- * only the template's numbers.
+ * only the template's numbers. For an FCM address (#1848): the relay request names `fcm` and no
+ * environment, the typed `provider-not-configured` answer is read, and `apns-direct` never sends
+ * one to APNs.
  */
 import { createPublicKey, generateKeyPairSync, verify, type KeyObject } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -35,6 +37,13 @@ const KEY_ID = "ABC123DEFG";
 const TEAM_ID = "TEAM123456";
 const TOPIC = "com.schadewitz.orrery.companion";
 const RELAY_TOKEN = "r".repeat(43);
+
+const FCM_DEVICE = `fcmTok00001:APA91b${"Qw_3-".repeat(28)}`;
+const FCM_TOPIC = "com.example.orrery_android";
+
+function fcmRequest(): PushSend {
+  return { ...request(), address: { provider: "fcm", token: FCM_DEVICE, topic: FCM_TOPIC } };
+}
 
 function request(environment: "sandbox" | "production" = "production"): PushSend {
   return {
@@ -177,7 +186,11 @@ describe("apns-direct", () => {
   it.each([
     [{ status: 410, reason: "Unregistered" }, { outcome: "unregistered" }],
     [{ status: 400, reason: "BadDeviceToken" }, { outcome: "unregistered" }],
-    [{ status: 400, reason: "DeviceTokenNotForTopic" }, { outcome: "unregistered" }],
+    // A wrong configured topic gives this for every token: kept, and reported (#1848).
+    [
+      { status: 400, reason: "DeviceTokenNotForTopic" },
+      { outcome: "retry", errorClass: "server", reason: "provider-rejected-config" },
+    ],
     [
       { status: 400, reason: "BadTopic" },
       { outcome: "retry", errorClass: "server" },
@@ -201,6 +214,15 @@ describe("apns-direct", () => {
     expect({ retryAfterMs: undefined, ...result }).toEqual({ retryAfterMs: undefined, ...expected });
   });
 
+  it("hands APNs nothing once the alert has expired, and answers expired", async () => {
+    make();
+    clock = T0 + 3_600_000;
+    expect(await provider.send(request())).toEqual({ outcome: "expired" });
+    expect(production.seen).toHaveLength(0);
+    clock -= 1;
+    expect(await provider.send(request())).toEqual({ outcome: "accepted" });
+  });
+
   it("answers retry with the class network when APNs cannot be reached", async () => {
     const closed = await fakeApns(tls);
     await new Promise((r) => closed.server.close(r));
@@ -209,6 +231,7 @@ describe("apns-direct", () => {
       keyId: KEY_ID,
       teamId: TEAM_ID,
       topic: TOPIC,
+      now: () => new Date(T0),
       origins: { production: closed.origin },
       tls: { ca: tls.cert },
     });
@@ -222,12 +245,24 @@ describe("apns-direct", () => {
       keyId: KEY_ID,
       teamId: TEAM_ID,
       topic: TOPIC,
+      now: () => new Date(T0),
       origins: { production: production.origin },
     });
     production.seen.length = 0;
     expect(await untrusting.send(request())).toEqual({ outcome: "retry", errorClass: "network" });
     expect(production.seen).toHaveLength(0);
     untrusting.close();
+  });
+
+  it("never sends an FCM address to APNs, and answers provider-not-configured (#1848)", async () => {
+    make();
+    expect(await provider.send(fcmRequest())).toEqual({
+      outcome: "retry",
+      errorClass: "server",
+      reason: "provider-not-configured",
+    });
+    expect(production.seen).toHaveLength(0);
+    expect(sandbox.seen).toHaveLength(0);
   });
 
   it("refuses a key that is not P-256", () => {
@@ -241,7 +276,7 @@ describe("relay", () => {
   let server: Server;
   let url: string;
   const seen: { headers: IncomingMessage["headers"]; body: string; path: string | undefined }[] = [];
-  const answers: { status: number; headers?: Record<string, string> }[] = [];
+  const answers: { status: number; headers?: Record<string, string>; body?: string }[] = [];
 
   beforeAll(async () => {
     server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -251,7 +286,7 @@ describe("relay", () => {
         seen.push({ headers: req.headers, body: Buffer.concat(chunks).toString(), path: req.url });
         const answer = answers.shift() ?? { status: 202 };
         res.writeHead(answer.status, answer.headers ?? {});
-        res.end("{}");
+        res.end(answer.body ?? "{}");
       });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -295,6 +330,119 @@ describe("relay", () => {
     answers.push(answer);
     const result = await new RelayPushProvider({ url, credential: RELAY_TOKEN }).send(request());
     expect({ retryAfterMs: undefined, ...result }).toEqual({ retryAfterMs: undefined, ...expected });
+  });
+
+  it("sends an FCM address with its provider and no environment or topic (#1848)", async () => {
+    const relay = new RelayPushProvider({ url, credential: RELAY_TOKEN });
+    expect(await relay.send(fcmRequest())).toEqual({ outcome: "accepted" });
+    expect(JSON.parse(seen[0]!.body)).toEqual({
+      provider: "fcm",
+      token: FCM_DEVICE,
+      template: "attention-waiting",
+      count: 3,
+      badge: 3,
+      collapseKey: MOBILE_PUSH_COLLAPSE_KEY,
+      expiresAt: new Date(T0 + 3_600_000).toISOString(),
+      hint: HINT,
+    });
+    expect(seen[0]!.body).not.toContain(FCM_TOPIC);
+  });
+
+  it("reads the relay's typed provider-not-configured answer, and only that, from a 503", async () => {
+    answers.push(
+      { status: 503, body: JSON.stringify({ status: "provider-not-configured", provider: "fcm" }) },
+      { status: 503, body: "{}" },
+      { status: 502, body: JSON.stringify({ status: "provider-not-configured" }) },
+      { status: 503, body: `{"status":"provider-not-configured","pad":"${"x".repeat(2048)}"}` },
+    );
+    const relay = new RelayPushProvider({ url, credential: RELAY_TOKEN });
+    expect(await relay.send(fcmRequest())).toEqual({
+      outcome: "retry",
+      errorClass: "server",
+      reason: "provider-not-configured",
+      retryAfterMs: undefined,
+    });
+    for (let i = 0; i < 3; i++)
+      expect(await relay.send(fcmRequest())).toEqual({
+        outcome: "retry",
+        errorClass: "server",
+        retryAfterMs: undefined,
+      });
+  });
+
+  it("reads the relay's typed provider-rejected answer as a kept, reported retry (#1848)", async () => {
+    answers.push(
+      {
+        status: 503,
+        body: JSON.stringify({ status: "provider-rejected", provider: "fcm", reason: "SENDER_ID_MISMATCH" }),
+      },
+      { status: 502, body: JSON.stringify({ status: "provider-rejected", provider: "fcm" }) },
+    );
+    const relay = new RelayPushProvider({ url, credential: RELAY_TOKEN });
+    expect(await relay.send(fcmRequest())).toEqual({
+      outcome: "retry",
+      errorClass: "server",
+      reason: "provider-rejected-config",
+      retryAfterMs: undefined,
+    });
+    expect(await relay.send(fcmRequest())).toEqual({ outcome: "retry", errorClass: "server", retryAfterMs: undefined });
+  });
+
+  it("reads at most 1 KiB of an answer, cancels the stream there, and retries it as a server error", async () => {
+    let pulled = 0;
+    let cancelled = false;
+    const chunk = new Uint8Array(256).fill(0x20);
+    // An endless body with no length: it can only end by being cancelled.
+    const endless = () =>
+      new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulled += 1;
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+    const fetch = (async () => new Response(endless(), { status: 410 })) as unknown as typeof globalThis.fetch;
+    const relay = new RelayPushProvider({ url, credential: RELAY_TOKEN, fetch });
+    // A 410 whose body is not the relay's never deletes the address.
+    expect(await relay.send(request())).toEqual({ outcome: "retry", errorClass: "server", retryAfterMs: undefined });
+    expect(cancelled).toBe(true);
+    // 1024 / 256 = 4 chunks fit; the fifth passes the cap. The stream may pull ahead by its
+    // high-water mark, never by the body.
+    expect(pulled).toBeLessThanOrEqual(7);
+
+    // A declared length over the cap is cancelled before any byte is read.
+    let declaredPulled = 0;
+    let declaredCancelled = false;
+    const declared = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        declaredPulled += 1;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        declaredCancelled = true;
+      },
+    });
+    const big = (async () =>
+      new Response(declared, {
+        status: 503,
+        headers: { "content-length": "4096" },
+      })) as unknown as typeof globalThis.fetch;
+    expect(await new RelayPushProvider({ url, credential: RELAY_TOKEN, fetch: big }).send(request())).toEqual({
+      outcome: "retry",
+      errorClass: "server",
+      retryAfterMs: undefined,
+    });
+    expect(declaredCancelled).toBe(true);
+    expect(declaredPulled).toBeLessThanOrEqual(1);
+
+    // Exactly 1 KiB is still read.
+    const exact = (async () =>
+      new Response(new Uint8Array(1024).fill(0x20), { status: 200 })) as unknown as typeof globalThis.fetch;
+    expect(await new RelayPushProvider({ url, credential: RELAY_TOKEN, fetch: exact }).send(request())).toEqual({
+      outcome: "accepted",
+    });
   });
 
   it("answers retry with the class network when the relay cannot be reached", async () => {

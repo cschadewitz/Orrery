@@ -1133,9 +1133,20 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  *   changed ahead of it between two pages neither repeats one across them nor moves one past the
  *   reader. The cursor stays opaque; one from an older daemon is refused as `PEER_INVALID`.
  *
- * Additions: one optional field and a cursor a client never parsed.
+ * Additions: one optional field and a cursor a client never parsed. It lands after 2.168, so a
+ * daemon at 2.168 or above does not by that alone have it: a client reads `reason` and treats the
+ * cursor as opaque, never gating on the minor.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 166 };
+/**
+ * 2.168 (#1848, mobile companion; incubating flag `mobile-companion`) adds Firebase Cloud
+ * Messaging as a second push provider: `mobile.pushRegister` also takes
+ * `{ provider: "fcm", token, topic }` (a register without `provider` is APNs, as before), FCM
+ * data messages carry `mobilePushFcmData`, and a device's push health in `devices.list` gains
+ * optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured` or
+ * `provider-rejected-config`). 2.164-2.167 are assigned to other changes, so a daemon at 2.168
+ * does not by that alone have them. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 168 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
