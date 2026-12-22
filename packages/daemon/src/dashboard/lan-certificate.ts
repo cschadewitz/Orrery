@@ -22,11 +22,16 @@
  *   group or other bits; anything else refuses the start and names the file, because a key
  *   others could read is no longer the owner's alone. The certificate beside it must be a
  *   regular file of this user's that no one else can write.
- * - **Windows.** Mode bits are not an ACL, and the packaged protected-storage boundary
- *   (`@orrery/protocol/first-run-fence`) writes only its own fixed files under its own private
- *   roots, which the auth directory is not. So no key is kept: each start makes a certificate
- *   in memory only, and its fingerprint changes on every restart. An owner who wants one that
- *   lasts names their own with `--dashboard-tls-cert`/`--dashboard-tls-key`.
+ * - **Windows (#2330).** Mode bits are not an ACL, so Node's file steps are not used. The key
+ *   is kept through the packaged first-run native layer (`@orrery/protocol/first-run-fence`),
+ *   as the judge's budget is: in its own directory, `auth\dashboard-lan`, created by that layer
+ *   with a protected DACL naming only this user and SYSTEM (never adopted from an existing one),
+ *   checked with its whole ancestry and ownership on every start, and written through a
+ *   flushed temporary file renamed by handle. Where that layer is not present or refuses the
+ *   directory (a workspace under a folder others can write, say), nothing is written: the start
+ *   makes a certificate in memory only, as before, and its fingerprint changes on every
+ *   restart. An owner who wants one that lasts there names their own with
+ *   `--dashboard-tls-cert`/`--dashboard-tls-key`.
  */
 import { X509Certificate, createPrivateKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import {
@@ -43,13 +48,18 @@ import {
   type Stats,
 } from "node:fs";
 import { isIP } from "node:net";
+import { windowsDirectory, windowsPrivateChild, windowsRead, windowsWrite } from "@orrery/protocol/first-run-fence";
 import { join } from "node:path";
 import { DaemonSecurityError } from "../auth/transport.js";
 import { addressBytes, plainAddress } from "./lan.js";
 
-/** The files in the auth directory. */
+/** The files in the auth directory (on Windows, in its `dashboard-lan` directory). */
 export const LAN_KEY_FILE = "dashboard-lan.key.pem";
 export const LAN_CERT_FILE = "dashboard-lan.cert.pem";
+/** The Windows key's own directory under the auth directory, private by the native layer. */
+export const LAN_WINDOWS_DIRECTORY = "dashboard-lan";
+/** The most a key or certificate file is read: either is well under 4 KiB. */
+const PEM_LIMIT = 16_384;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How long a made certificate lasts, and how close to its end it is replaced. */
@@ -180,6 +190,41 @@ export interface LanKeyStorage {
   readonly lstat: (path: string) => Stats;
   /** `fs.fstatSync`: what an open handle is. */
   readonly fstat: (fd: number) => Stats;
+  /**
+   * On Windows, the first-run native layer, or `undefined` where it is not present (a source
+   * checkout without the built addon): the key is then kept in memory only.
+   */
+  readonly windows?: () => WindowsLanKeyBoundary | undefined;
+}
+
+/**
+ * The first-run native Windows layer as the key uses it (`@orrery/protocol/first-run-fence`).
+ * Each call throws on anything it cannot verify.
+ */
+export interface WindowsLanKeyBoundary {
+  /** Verifies a directory: plain, owned by this user, a protected owner-only DACL, safe ancestry. */
+  readonly directory: (path: string) => void;
+  /** Creates one directory under an existing parent with a protected owner-only DACL. Never adopts one. */
+  readonly mkdirPrivate: (path: string) => void;
+  /** Reads a regular, single-link file with a safe ACL in a verified private directory. */
+  readonly read: (path: string, limit: number) => string;
+  /** Replaces one of the two fixed files: owner-only temporary file, flushed, renamed by handle. */
+  readonly replace: (path: string, text: string) => void;
+}
+
+/** The real native layer, loaded only on Windows when the key is asked for there. */
+function nativeWindowsLanKeyBoundary(): WindowsLanKeyBoundary | undefined {
+  if (process.platform !== "win32") return undefined;
+  return Object.freeze({
+    directory: (path: string) => {
+      windowsDirectory(path);
+    },
+    mkdirPrivate: (path: string) => {
+      windowsPrivateChild(path);
+    },
+    read: (path: string, limit: number) => windowsRead(path, limit),
+    replace: (path: string, text: string) => windowsWrite(path, text, true),
+  });
 }
 
 export const NODE_LAN_KEY_STORAGE: LanKeyStorage = {
@@ -187,6 +232,7 @@ export const NODE_LAN_KEY_STORAGE: LanKeyStorage = {
   uid: process.getuid?.(),
   lstat: (path) => lstatSync(path),
   fstat: (fd) => fstatSync(fd),
+  windows: nativeWindowsLanKeyBoundary,
 };
 
 /** Whether `storage` can keep a key whose privacy it can check: POSIX owner and mode. */
@@ -269,6 +315,16 @@ function reusable(
           ? "others can write it"
           : undefined,
   );
+  return fits(cert, key, subject, now);
+}
+
+/** The pair, when it parses, matches, still names `subject` and has more than 30 days left. */
+function fits(
+  cert: string | undefined,
+  key: string | undefined,
+  subject: LanCertificateSubject,
+  now: Date,
+): { cert: string; key: string } | undefined {
   if (key === undefined || cert === undefined) return undefined;
   try {
     const parsed = new X509Certificate(cert);
@@ -279,6 +335,70 @@ function reusable(
   } catch {
     return undefined;
   }
+}
+
+/** Whether `path` has an entry of its own (a link counts; the native layer then refuses it). */
+function present(path: string, storage: LanKeyStorage): boolean {
+  try {
+    storage.lstat(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw new DaemonSecurityError(
+      `the dashboard's local network key '${path}' cannot be checked (${(error as NodeJS.ErrnoException).code ?? "error"})`,
+    );
+  }
+}
+
+/**
+ * Windows (#2330): the pair kept in `auth\dashboard-lan` through the native layer, or
+ * `undefined` when that layer is absent or cannot make the directory private, so the caller
+ * keeps a pair in memory only. A directory or file already there that the layer refuses stops
+ * the start: a key others could read or replace is no longer the owner's alone.
+ */
+function windowsPair(
+  dir: string,
+  subject: LanCertificateSubject,
+  now: Date,
+  storage: LanKeyStorage,
+): { cert: string; key: string; made: boolean } | undefined {
+  const boundary = storage.windows?.();
+  if (!boundary) return undefined;
+  const home = join(dir, LAN_WINDOWS_DIRECTORY);
+  const refuse = (what: string, path: string): never => {
+    throw new DaemonSecurityError(
+      `the dashboard's local network ${what} '${path}' is not private to you. Remove it and a new one is made (its fingerprint changes), or name your own certificate with --dashboard-tls-cert and --dashboard-tls-key`,
+    );
+  };
+  if (!present(home, storage)) {
+    try {
+      boundary.mkdirPrivate(home);
+    } catch {
+      // A parent the layer will not build on (one others can write, a network drive): no key is kept.
+      return undefined;
+    }
+  }
+  try {
+    boundary.directory(home);
+  } catch {
+    refuse("key directory", home);
+  }
+  const read = (file: string): string | undefined => {
+    const path = join(home, file);
+    if (!present(path, storage)) return undefined;
+    try {
+      return boundary.read(path, PEM_LIMIT);
+    } catch {
+      return refuse(file === LAN_KEY_FILE ? "key" : "certificate", path);
+    }
+  };
+  const kept = fits(read(LAN_CERT_FILE), read(LAN_KEY_FILE), subject, now);
+  if (kept) return { ...kept, made: false };
+  const pair = makeLanCertificate(subject, now);
+  // Key first, so a crash leaves no certificate without its key.
+  boundary.replace(join(home, LAN_KEY_FILE), pair.key);
+  boundary.replace(join(home, LAN_CERT_FILE), pair.cert);
+  return { ...pair, made: true };
 }
 
 /**
@@ -309,8 +429,8 @@ function writeOwnerOnly(file: string, text: string, storage: LanKeyStorage & { u
 /**
  * The certificate and key for the local network listener: in `dir` (the auth directory), the
  * ones on file when they are private and still fit `subject`, or a new pair written there
- * owner-only; where privacy cannot be checked (Windows), a new pair in memory only (`kept:
- * "memory"`). Throws a `DaemonSecurityError`, writing nothing, when the directory or a key on
+ * owner-only; on Windows, the same in `auth\dashboard-lan` through the native layer; where
+ * privacy cannot be established there, a new pair in memory only (`kept: "memory"`). Throws a `DaemonSecurityError`, writing nothing, when the directory or a key on
  * file is not private.
  */
 export function lanCertificate(
@@ -319,6 +439,11 @@ export function lanCertificate(
   now = new Date(),
   storage: LanKeyStorage = NODE_LAN_KEY_STORAGE,
 ): { cert: string; key: string; fingerprint: string; made: boolean; kept: "file" | "memory" } {
+  if (storage.platform === "win32") {
+    const pair = windowsPair(dir, subject, now, storage);
+    if (pair)
+      return { ...pair, fingerprint: new X509Certificate(pair.cert).fingerprint256, made: pair.made, kept: "file" };
+  }
   if (!persists(storage)) {
     const pair = makeLanCertificate(subject, now);
     return { ...pair, fingerprint: new X509Certificate(pair.cert).fingerprint256, made: true, kept: "memory" };

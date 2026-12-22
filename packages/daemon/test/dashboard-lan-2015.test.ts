@@ -8,7 +8,17 @@
 import { X509Certificate, generateKeyPairSync } from "node:crypto";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { chmodSync, linkSync, lstatSync, readFileSync, readdirSync, symlinkSync, unlinkSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { Server, type Socket } from "node:net";
 import type { NetworkInterfaceInfo } from "node:os";
@@ -35,10 +45,12 @@ import {
 import {
   LAN_CERT_FILE,
   LAN_KEY_FILE,
+  LAN_WINDOWS_DIRECTORY,
   NODE_LAN_KEY_STORAGE,
   lanCertificate,
   makeLanCertificate,
   type LanKeyStorage,
+  type WindowsLanKeyBoundary,
 } from "../src/dashboard/lan-certificate.js";
 import { harness, type Harness } from "./security-harness.js";
 
@@ -744,8 +756,8 @@ describe("the certificate the daemon makes", () => {
     expect(cert.ca).toBe(false);
     expect(cert.keyUsage).toEqual(["1.3.6.1.5.5.7.3.1"]);
     expect(made.fingerprint).toBe(cert.fingerprint256);
-    expect(made.kept).toBe(posix ? "file" : "memory");
     if (posix) {
+      expect(made.kept).toBe("file");
       expect((await stat(join(dir, LAN_KEY_FILE))).mode & 0o777).toBe(0o600);
       expect((await stat(join(dir, LAN_CERT_FILE))).mode & 0o777).toBe(0o600);
     }
@@ -843,8 +855,8 @@ describe("the daemon's own key is private, or it is not kept", () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  it("keeps no key on Windows, where mode bits are not an ACL: one in memory for each start", () => {
-    const windows: LanKeyStorage = { ...real, platform: "win32", uid: undefined };
+  it("keeps no key on Windows without the native layer, where mode bits are not an ACL: one in memory for each start", () => {
+    const windows: LanKeyStorage = { ...real, platform: "win32", uid: undefined, windows: () => undefined };
     const first = lanCertificate(dir, subject, undefined, windows);
     const second = lanCertificate(dir, subject, undefined, windows);
     expect(first).toMatchObject({ made: true, kept: "memory" });
@@ -855,5 +867,122 @@ describe("the daemon's own key is private, or it is not kept", () => {
       const onFile = lanCertificate(dir, subject);
       expect(lanCertificate(dir, subject, undefined, windows).fingerprint).not.toBe(onFile.fingerprint);
     }
+  });
+});
+
+describe("on Windows the key is kept through the native layer, or not at all (#2330)", () => {
+  let dir: string;
+  const subject = { addresses: [ADDRESS], names: [NAME] };
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "orrery-lan-key-win-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+  const home = () => join(dir, LAN_WINDOWS_DIRECTORY);
+
+  /**
+   * The native layer's steps over this file system, as the boundary is used: it creates only a new
+   * directory, and refuses each path in `refused` as one it cannot verify. The real layer's ACL and
+   * ancestry checks are the Windows workflow's (`windows-dashboard-lan-key.yml`).
+   */
+  function nativeLayer(refused: Set<string> = new Set()) {
+    const calls: string[] = [];
+    const refuse = (path: string) => {
+      if (refused.has(path)) throw new Error("Windows first-run unavailable");
+    };
+    const boundary: WindowsLanKeyBoundary = {
+      directory: (path) => {
+        calls.push(`directory ${path}`);
+        refuse(path);
+        if (!lstatSync(path).isDirectory()) throw new Error("not a directory");
+      },
+      mkdirPrivate: (path) => {
+        calls.push(`mkdir ${path}`);
+        refuse(path);
+        mkdirSync(path);
+      },
+      read: (path, limit) => {
+        calls.push(`read ${path}`);
+        refuse(path);
+        const text = readFileSync(path, "utf8");
+        if (text.length > limit) throw new Error("too large");
+        return text;
+      },
+      replace: (path, text) => {
+        calls.push(`replace ${path}`);
+        refuse(path);
+        writeFileSync(path, text);
+      },
+    };
+    const storage: LanKeyStorage = {
+      ...NODE_LAN_KEY_STORAGE,
+      platform: "win32",
+      uid: undefined,
+      windows: () => boundary,
+    };
+    return { storage, calls };
+  }
+
+  it("keeps the pair in auth\\dashboard-lan, made private by the layer, and reuses it after a restart", () => {
+    const { storage, calls } = nativeLayer();
+    const first = lanCertificate(dir, subject, undefined, storage);
+    expect(first).toMatchObject({ made: true, kept: "file" });
+    expect(readdirSync(dir)).toEqual([LAN_WINDOWS_DIRECTORY]);
+    expect(readdirSync(home()).sort()).toEqual([LAN_CERT_FILE, LAN_KEY_FILE]);
+    // Made, then checked, then the key written before its certificate.
+    expect(calls).toEqual([
+      `mkdir ${home()}`,
+      `directory ${home()}`,
+      `replace ${join(home(), LAN_KEY_FILE)}`,
+      `replace ${join(home(), LAN_CERT_FILE)}`,
+    ]);
+    calls.length = 0;
+    const again = lanCertificate(dir, subject, undefined, storage);
+    expect(again).toMatchObject({ made: false, kept: "file", fingerprint: first.fingerprint });
+    // A restart checks the directory again and only reads.
+    expect(calls).toEqual([
+      `directory ${home()}`,
+      `read ${join(home(), LAN_CERT_FILE)}`,
+      `read ${join(home(), LAN_KEY_FILE)}`,
+    ]);
+    const renamed = lanCertificate(dir, { addresses: [ADDRESS], names: ["other.lan"] }, undefined, storage);
+    expect(renamed).toMatchObject({ made: true, kept: "file" });
+    expect(renamed.fingerprint).not.toBe(first.fingerprint);
+  });
+
+  it("keeps nothing, in memory for that start, where the layer will not make the directory", () => {
+    const { storage } = nativeLayer(new Set([join(dir, LAN_WINDOWS_DIRECTORY)]));
+    const first = lanCertificate(dir, subject, undefined, storage);
+    const second = lanCertificate(dir, subject, undefined, storage);
+    expect(first).toMatchObject({ made: true, kept: "memory" });
+    expect(second.fingerprint).not.toBe(first.fingerprint);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("refuses to start, changing nothing, when the directory or a file on it is not private", () => {
+    const made = nativeLayer();
+    lanCertificate(dir, subject, undefined, made.storage);
+    const before = [LAN_KEY_FILE, LAN_CERT_FILE].map((file) => readFileSync(join(home(), file), "utf8"));
+    for (const path of [home(), join(home(), LAN_KEY_FILE), join(home(), LAN_CERT_FILE)]) {
+      const { storage, calls } = nativeLayer(new Set([path]));
+      expect(() => lanCertificate(dir, subject, undefined, storage), path).toThrow(DaemonSecurityError);
+      expect(() => lanCertificate(dir, subject, undefined, storage), path).toThrow(/is not private to you/);
+      expect(
+        calls.some((call) => call.startsWith("replace") || call.startsWith("mkdir")),
+        path,
+      ).toBe(false);
+    }
+    expect([LAN_KEY_FILE, LAN_CERT_FILE].map((file) => readFileSync(join(home(), file), "utf8"))).toEqual(before);
+  });
+
+  it("replaces a pair it cannot use, such as a lone certificate whose key was removed", () => {
+    const { storage } = nativeLayer();
+    const first = lanCertificate(dir, subject, undefined, storage);
+    unlinkSync(join(home(), LAN_KEY_FILE));
+    const next = lanCertificate(dir, subject, undefined, storage);
+    expect(next).toMatchObject({ made: true, kept: "file" });
+    expect(next.fingerprint).not.toBe(first.fingerprint);
+    expect(lanCertificate(dir, subject, undefined, storage).fingerprint).toBe(next.fingerprint);
   });
 });

@@ -2122,10 +2122,18 @@ orrery serve --dashboard --dashboard-lan 192.168.1.20:6723 \
   without following links and reused only when it is a regular file with one link, owned by this
   user, with no group or other bits; the certificate beside it must be this user's and writable by
   no one else. Anything else refuses the start with `DaemonSecurityError` naming the file, and
-  changes nothing: remove it to have a new one made. On Windows, mode bits are not an ACL and the
-  packaged protected-storage boundary writes only its own fixed files under its own private roots,
-  so no key is kept: each start makes one in memory only, `orrery serve` says so, and the
-  fingerprint changes on every restart. Name your own certificate to keep one there.
+  changes nothing: remove it to have a new one made. On Windows, mode bits are not an ACL, so
+  Node's file steps are not used (#2330): the key and certificate are kept in
+  `auth\dashboard-lan` through the packaged first-run native layer, as the judge's budget is. That
+  layer creates the directory with a protected DACL naming only this user and SYSTEM (it never
+  adopts an existing one), checks it, its ownership and its whole ancestry on every start, reads
+  each file only when it is a single-link regular file with such an ACL, and writes the two fixed
+  names through a flushed temporary file renamed by handle. A directory or file there that it
+  refuses stops the start, changing nothing. Where it cannot make the directory (the workspace sits
+  under a folder others can change) or is not present (a source checkout without the built
+  addon), no key is kept: each start makes one in memory only, `orrery serve` says so, and the
+  fingerprint changes on every restart. Name your own certificate to keep one there. The
+  `windows-dashboard-lan-key.yml` workflow runs this on NTFS as a standard user.
   `orrery serve` and `orrery dashboard status` print its SHA-256 fingerprint: compare it with the
   one the browser shows before accepting the certificate warning.
 - **The browser session** is as on the other listeners, with the `__Host-orrery-dash` cookie

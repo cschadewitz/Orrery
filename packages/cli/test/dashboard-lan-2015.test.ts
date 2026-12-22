@@ -126,13 +126,17 @@ describe("serve --dashboard-lan", () => {
     await expect(serve(flags)).rejects.toThrow(/is not private/);
   });
 
-  it("keeps the key in memory only where its privacy cannot be checked (Windows)", async () => {
+  it("keeps the key in memory only where it cannot be kept private (Windows without the native layer)", async () => {
     const served = await serveDashboardOption(
       { dashboard: true, "dashboard-lan": "192.168.1.20:6723" },
       undefined,
       ON,
       load,
-      { authDir: dir, platform, keyStorage: { ...NODE_LAN_KEY_STORAGE, platform: "win32", uid: undefined } },
+      {
+        authDir: dir,
+        platform,
+        keyStorage: { ...NODE_LAN_KEY_STORAGE, platform: "win32", uid: undefined, windows: () => undefined },
+      },
     );
     expect(served?.lan).toEqual({ generated: true, inMemory: true });
     expect(await readdir(dir)).toEqual([]);
