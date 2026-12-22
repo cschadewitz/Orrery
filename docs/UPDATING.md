@@ -43,8 +43,12 @@ Also update bookmarks to the old documentation site.
    in place. A `storeDir` your config names explicitly is never moved.
 2. **Permission rules.** `orca.permissions.json` becomes `orrery.permissions.json` when Orrery
    starts a workspace that has only the old one; the template history beside it moves the same way.
-   If the file cannot be moved, or another Orrery still has the workspace open, the start is
-   refused, so agents never run without your rules.
+   No other Orrery can have the workspace open meanwhile, and the start is refused if one does, if
+   the file cannot be moved, or if both files exist with different rules. A small closed file stays
+   at the old name. **Going back to 0.8:** 0.8 cannot read that closed file, so it asks you where it
+   would have allowed by default, instead of running without your denials. To give 0.8 your rules, copy
+   `orrery.permissions.json` over `orca.permissions.json`; before you return to 0.10, merge any new
+   rules into `orrery.permissions.json` and delete the old file. 0.9 reads the new name.
 3. **SSH host keys** that `orrery remote` pinned, from `~/.config/orca/known_hosts/` to
    `~/.config/orrery/known_hosts/`, when you next use that server.
 4. **Desktop installs.** The Windows app updates in place: it keeps its installer identity

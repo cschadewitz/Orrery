@@ -907,8 +907,9 @@ export function permissionPolicyPath(configDir: string): string {
 
 /**
  * Every name the workspace sidecar may have in `configDir`, current first: what an agent must
- * not write. The one from before the rename to Orrery is moved to the current name at the next
- * start of a workspace that has no other, so a grant written there would take effect.
+ * not write. One written under the name from before the rename to Orrery would be moved to the
+ * current name at the next start of a workspace that has no other (legacy-sidecar.ts), and the
+ * closed file left there keeps an older release from running without the saved rules.
  */
 export function permissionPolicyPaths(configDir: string): [string, string] {
   return [permissionPolicyPath(configDir), join(configDir, LEGACY_PERMISSION_POLICY_FILENAME)];

@@ -23,9 +23,7 @@ import {
   CONFIG_FILENAMES,
   formatValidationIssues,
   LEGACY_CONFIG_FILENAMES,
-  LEGACY_PERMISSION_POLICY_FILENAME,
   moveLegacyFile,
-  PERMISSION_POLICY_FILENAME,
   TEMPLATE_HISTORY_FILENAME,
   releaseAssets,
   setProcessOptIns,
@@ -91,6 +89,8 @@ import {
   openClaudeSdkSession,
   ownMemoryLaunch,
   withProviderGuards,
+  legacySidecarPending,
+  moveLegacySidecar,
   permissionPolicyPath,
   permissionPolicyPaths,
   type AgentSession,
@@ -164,10 +164,10 @@ import {
   adoptLegacyStoreDir,
   fileStores,
   holdStoreWriter,
-  liveStoreWriters,
   memoryStores,
   recordedStoreBackend,
   sqliteStores,
+  withStoreFenced,
   workspaceIdentity,
   type StoreBackend,
   type StoreWriterHold,
@@ -356,8 +356,9 @@ export async function loadConfig(
  * Before anything opens or fences the store: a workspace from before the rename to Orrery has
  * its store under the old default name, which `adoptLegacyStoreDir` moves to the new one once
  * (0.8 workspaces updating straight to this release too). When it cannot, the store is opened
- * where it is, so `storeDir` names that directory and every `resolve(configDir, config.storeDir)` after this reaches it. Not on a
- * closed update start, which only checks, and not when `adopt` is false (an ephemeral start).
+ * where it is, so `storeDir` names that directory and every `resolve(configDir, config.storeDir)`
+ * after this reaches it. Not on a closed update start, which only checks, and not when `adopt` is
+ * false (an ephemeral start).
  */
 async function withAdoptedStoreDir(config: OrreryConfig, configDir: string, adopt = true): Promise<OrreryConfig> {
   if (!adopt || isClosedUpdateBootstrap()) return config;
@@ -1074,27 +1075,20 @@ function registeredUntilClosed(hold: StoreWriterHold | undefined, open: () => St
 
 /**
  * Moves the workspace's permission sidecar and template history from their names before the rename
- * to Orrery, once, before anything reads them: started without the sidecar, agents would lose the
- * rules a person gave them, denials included. Not from under a process that has the store open,
- * which may be an older Orrery still using the old names; and not from commands that only load
- * the config, which run beside one (an update validates the new release while the old one serves).
+ * to Orrery, once, before anything reads them. Other processes are kept out of the store for all of
+ * it (`withStoreFenced`), an older Orrery still using the old names included. Not from commands
+ * that only load the config, which run beside one: an update validates the new release while the
+ * old one serves.
  */
-function moveLegacyWorkspaceFiles(configDir: string, storeDir: string): void {
-  const files = [
-    [PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME],
-    [TEMPLATE_HISTORY_FILENAME, ".orca-template-history.json"], // rename-keep: moved to the new name once
-  ] as const;
-  const pending = files.filter(
-    ([name, legacy]) => !existsSync(join(configDir, name)) && existsSync(join(configDir, legacy)),
-  );
-  if (!pending.length) return;
-  if (liveStoreWriters(storeDir).length)
-    throw new OrreryError(
-      "STORE_FORMAT",
-      `${join(configDir, pending[0]![1])} has to be moved to ${pending[0]![0]}, but another Orrery has this workspace open; stop it and start again.`,
-      { reason: "BUSY", storeDir },
-    );
-  for (const [name, legacy] of pending) moveLegacyFile(configDir, name, legacy);
+async function moveLegacyWorkspaceFiles(configDir: string, storeDir: string): Promise<void> {
+  const legacyHistory = ".orca-template-history.json"; // rename-keep: moved to the new name once
+  const historyPending = () =>
+    existsSync(join(configDir, legacyHistory)) && !existsSync(join(configDir, TEMPLATE_HISTORY_FILENAME));
+  if (!(await legacySidecarPending(configDir)) && !historyPending()) return;
+  await withStoreFenced(storeDir, storeWriterVersion(), async (stillHeld) => {
+    await moveLegacySidecar(configDir, { beforeClose: stillHeld });
+    moveLegacyFile(configDir, TEMPLATE_HISTORY_FILENAME, legacyHistory);
+  });
 }
 
 export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp> {
@@ -1149,7 +1143,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       backend = recordedStoreBackend(storeDir) ?? "file";
     }
     if (!isClosedUpdateBootstrap()) {
-      moveLegacyWorkspaceFiles(configDir, storeDir);
+      await moveLegacyWorkspaceFiles(configDir, storeDir);
       writerHold = holdStoreWriter(storeDir, { appVersion: storeWriterVersion(), purpose: "orrery" });
       if ((recordedStoreBackend(storeDir) ?? "file") !== backend) {
         writerHold.release();
@@ -1160,7 +1154,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
         );
       }
     }
-  } else moveLegacyWorkspaceFiles(configDir, resolve(configDir, config.storeDir));
+  }
   // Only the app's own workspace (its writer fence held) may be switched in place, never on
   // Windows (#947): to SQLite while it is on files, back to files while it is on SQLite.
   const switchable = Boolean(writer) && process.platform !== "win32";

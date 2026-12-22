@@ -161,11 +161,14 @@ describe("findConfig", () => {
 });
 
 describe("the workspace files named as before the rename", () => {
-  const POLICY = '{"version":1,"agents":{}}\n';
+  const DENY = JSON.stringify({
+    version: 1,
+    agents: { a: { rules: [{ match: { kind: "edit" }, decision: "deny" }] } },
+  });
   async function workspace(): Promise<string> {
     const dir = await temp();
     await writeFile(join(dir, "orrery.config.yaml"), "version: 1\n", "utf8");
-    await writeFile(join(dir, "orca.permissions.json"), POLICY, "utf8");
+    await writeFile(join(dir, "orca.permissions.json"), DENY, "utf8");
     await writeFile(join(dir, ".orca-template-history.json"), "[]", "utf8");
     return dir;
   }
@@ -173,11 +176,15 @@ describe("the workspace files named as before the rename", () => {
   it("are moved once when Orrery starts, not by a command that only loads the config", async () => {
     const dir = await workspace();
     await loadConfig(dir);
-    expect(await readdir(dir)).toContain("orca.permissions.json");
-    await bootstrap({ cwd: dir, logger: silentLogger });
-    expect(await readFile(permissionPolicyPath(dir), "utf8")).toBe(POLICY);
-    expect(await readFile(join(dir, ".orrery-template-history.json"), "utf8")).toBe("[]");
-    expect((await readdir(dir)).filter((name) => name.includes("orca"))).toEqual([]);
+    expect(await readFile(join(dir, "orca.permissions.json"), "utf8")).toBe(DENY);
+    for (let start = 0; start < 2; start++) {
+      await bootstrap({ cwd: dir, logger: silentLogger });
+      expect(await readFile(permissionPolicyPath(dir), "utf8")).toBe(DENY);
+      expect(await readFile(join(dir, ".orrery-template-history.json"), "utf8")).toBe("[]");
+      expect(await readdir(dir)).not.toContain(".orca-template-history.json");
+      // An older release reads this one, and gets no policy from it rather than an empty one.
+      expect(await readFile(join(dir, "orca.permissions.json"), "utf8")).toContain("moved to orrery.permissions.json");
+    }
   });
 
   it("are not moved from under another process, and the start is refused", async () => {
@@ -189,7 +196,8 @@ describe("the workspace files named as before the rename", () => {
         code: "STORE_FORMAT",
         details: { reason: "BUSY" },
       });
-      expect(await readFile(join(dir, "orca.permissions.json"), "utf8")).toBe(POLICY);
+      expect(await readFile(join(dir, "orca.permissions.json"), "utf8")).toBe(DENY);
+      expect(await readdir(dir)).not.toContain("orrery.permissions.json");
     } finally {
       hold.release();
     }
