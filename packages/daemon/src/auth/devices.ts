@@ -235,18 +235,27 @@ export async function removePushAddress(file: string, enrollmentId: string): Pro
       throw e;
     }
     let addresses: Record<string, unknown> | undefined;
+    // The file's generation high-water mark (push/addresses.ts) is kept, so a later registration
+    // is still newer than this removed one.
+    let generation: number | undefined;
     try {
       const parsed = z
-        .object({ version: z.literal(1), addresses: z.record(z.string(), z.unknown()) })
+        .object({
+          version: z.literal(1),
+          generation: z.number().int().nonnegative().optional(),
+          addresses: z.record(z.string(), z.unknown()),
+        })
         .parse(JSON.parse(text));
       addresses = parsed.addresses;
+      generation = parsed.generation;
     } catch {
       addresses = undefined;
     }
     const had = addresses !== undefined && Object.hasOwn(addresses, enrollmentId);
     if (addresses !== undefined && !had) return false;
     const kept = Object.fromEntries(Object.entries(addresses ?? {}).filter(([id]) => id !== enrollmentId));
-    writePrivateFile(file, `${JSON.stringify({ version: 1, addresses: kept }, null, 2)}\n`);
+    const mark = generation === undefined ? {} : { generation };
+    writePrivateFile(file, `${JSON.stringify({ version: 1, ...mark, addresses: kept }, null, 2)}\n`);
     return had;
   });
 }

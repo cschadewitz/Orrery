@@ -1114,7 +1114,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * takes. 2.164 is assigned to another change (#1974), so a daemon at 2.165 does not by that alone
  * have it. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 165 };
+/**
+ * 2.168 (#1848, mobile companion; incubating flag `mobile-companion`) adds Firebase Cloud
+ * Messaging as a second push provider: `mobile.pushRegister` also takes
+ * `{ provider: "fcm", token, topic }` (a register without `provider` is APNs, as before), FCM
+ * data messages carry `mobilePushFcmData`, and a device's push health in `devices.list` gains
+ * optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured` or
+ * `provider-rejected-config`). 2.164-2.167 are assigned to other changes, so a daemon at 2.168
+ * does not by that alone have them. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 168 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
