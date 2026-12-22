@@ -164,7 +164,9 @@ describe("a rejected bridge call", () => {
 
     fake.script({ "peers.messages.list": () => ({ ok: true, result: { messages: [QUESTION] } }) });
     await act(async () => fake.notify(changed(7)));
-    await waitFor(() => expect(seen.at(-1)!.state).toEqual({ loading: false, messages: [QUESTION], more: false }));
+    await waitFor(() =>
+      expect(seen.at(-1)!.state).toEqual({ loading: false, messages: [QUESTION], more: false, pages: 1 }),
+    );
   });
 
   it("re-reads when a change arrived while the rejected read was out", async () => {
