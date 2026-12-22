@@ -1,32 +1,55 @@
 // The two attention alerts (#475, #1848) as an FCM data-only message reaches the phone, read before
 // anything is shown. The counterpart of the iPhone's AttentionAlert.
 //
-// The daemon's templates are `ATTENTION_WAITING` (one or more things wait on an answer; the count is
-// its one argument) and `ATTENTION_FAILED` (a run failed and nothing waits; no count), each with
-// `h`, a random hint id (packages/protocol/src/mobile-push.ts). FCM data values are strings, so the
-// relay sends them flat. This file ASSUMES the data keys in [FcmAlertPayload]; if the relay's
-// mapping differs, change that object (and AttentionAlertTest) and nothing else.
+// The daemon's FCM data is `mobilePushFcmData` in packages/protocol/src/mobile-push.ts, checked
+// there against `MobilePushFcmDataSchema`: the fixed APNs payload's fields flattened to strings,
+// exactly one of
+//
+//   ATTENTION_WAITING  { locKey, count: ^[1-9][0-9]{0,5}$, badge: ^[1-9][0-9]{0,5}$, threadId, category, h }
+//   ATTENTION_FAILED   { locKey, badge: "0", threadId, category, h }
+//
+// with `threadId` "attention", `category` "ORRERY_ATTENTION" and `h` 22 base64url characters.
+// [AttentionAlert.read] accepts exactly those two shapes, as strictly as the daemon's schema: a
+// missing, unknown or malformed member, another template, a count on a failure, is dropped and
+// shows nothing. Unknown members are refused rather than ignored because RemoteMessage.getData()
+// is the sender's data payload alone: firebase-messaging keeps its own entries (`google.*`,
+// `gcm.*`, `from`, `message_type`, `collapse_key`) out of that map, so nothing but the daemon's
+// members can legitimately be in it.
 //
 // Nothing read here is ever shown. The notification's words are the app's own fixed text for the
-// alert's tier (the count is not shown either: it is the payload's claim, not something the phone
-// read), and a tap only opens the app, which reads `mobile.attention` with its own credential. The
-// hint selects nothing. Anything that is not exactly a template (an unknown key, a malformed or
-// oversized payload) is dropped and shows nothing.
+// alert's tier (the count and badge are not shown either: they are the payload's claim, not
+// something the phone read), and a tap only opens the app, which reads `mobile.attention` with its
+// own credential. The hint selects nothing.
 package com.schadewitz.orrery.companion.client
 
-/** The keys of the data-only FCM message. See the note at the top of this file. */
+/** The members of the data-only FCM message: `MobilePushFcmDataSchema` (packages/protocol/src/mobile-push.ts). */
 public object FcmAlertPayload {
     /** The template: [AttentionAlert.WAITING_KEY] or [AttentionAlert.FAILED_KEY] (`MOBILE_PUSH_LOC_KEY`, `MOBILE_PUSH_FAILED_LOC_KEY`). */
-    public const val TEMPLATE: String = "loc-key"
+    public const val TEMPLATE: String = "locKey"
 
-    /** `ATTENTION_WAITING`'s one argument, the waiting count, as the daemon writes it. Optional; never shown. */
+    /** `ATTENTION_WAITING`'s one argument, the waiting count. Only on that template; never shown. */
     public const val COUNT: String = "count"
+
+    /** The badge: the count for `ATTENTION_WAITING`, "0" for `ATTENTION_FAILED`. Never shown. */
+    public const val BADGE: String = "badge"
+
+    /** Always [THREAD_ID] (`MOBILE_PUSH_THREAD_ID`). */
+    public const val THREAD: String = "threadId"
+
+    /** Always [CATEGORY] (`MOBILE_PUSH_CATEGORY`). */
+    public const val CATEGORY_KEY: String = "category"
 
     /** The hint id. */
     public const val HINT: String = "h"
 
-    /** FCM refuses a data payload larger than this, so a larger one did not come through FCM. */
-    public const val MAX_BYTES: Int = 4096
+    public const val THREAD_ID: String = "attention"
+    public const val CATEGORY: String = "ORRERY_ATTENTION"
+
+    /** Every member of `ATTENTION_WAITING`. */
+    public val WAITING_MEMBERS: Set<String> = setOf(TEMPLATE, COUNT, BADGE, THREAD, CATEGORY_KEY, HINT)
+
+    /** Every member of `ATTENTION_FAILED`: no count. */
+    public val FAILED_MEMBERS: Set<String> = setOf(TEMPLATE, BADGE, THREAD, CATEGORY_KEY, HINT)
 }
 
 /**
@@ -69,36 +92,32 @@ public class AttentionAlert private constructor(public val tier: AlertTier, publ
         public const val WAITING_KEY: String = "ATTENTION_WAITING"
         public const val FAILED_KEY: String = "ATTENTION_FAILED"
 
-        /** The largest count the template carries. */
-        public const val MAX_COUNT: Int = 999_999
-
         /**
-         * Read a data message's members. Members the template does not name are ignored (FCM's own
-         * keys never reach the data map, and a newer daemon may add some). Anything else wrong is null.
+         * Read a data message against the two templates. Anything that is not exactly one of them
+         * is null; see the note at the top of this file.
          */
         public fun read(data: Map<String, String>?): AttentionAlert? {
             if (data == null) return null
-            var bytes = 0L
-            for ((key, value) in data) bytes += key.toByteArray(Charsets.UTF_8).size + value.toByteArray(Charsets.UTF_8).size
-            if (bytes > FcmAlertPayload.MAX_BYTES) return null
+            if (data[FcmAlertPayload.THREAD] != FcmAlertPayload.THREAD_ID) return null
+            if (data[FcmAlertPayload.CATEGORY_KEY] != FcmAlertPayload.CATEGORY) return null
             val hint = PushHint.of(data[FcmAlertPayload.HINT]) ?: return null
-            val countText = data[FcmAlertPayload.COUNT]
-            val claimed = countText?.let { count(it) ?: return null }
+            val badge = data[FcmAlertPayload.BADGE] ?: return null
             return when (data[FcmAlertPayload.TEMPLATE]) {
-                // A count, when given, is one or more.
-                WAITING_KEY -> if (claimed == null || claimed >= 1) AttentionAlert(AlertTier.WAITING, hint) else null
-                // No count, or zero: a failure never announces something waiting.
-                FAILED_KEY -> if (claimed == null || claimed == 0) AttentionAlert(AlertTier.FAILED, hint) else null
+                WAITING_KEY ->
+                    if (data.keys == FcmAlertPayload.WAITING_MEMBERS && isCount(data[FcmAlertPayload.COUNT]) && isCount(badge)) {
+                        AttentionAlert(AlertTier.WAITING, hint)
+                    } else {
+                        null
+                    }
+                // No count, and a badge of zero: a failure never announces something waiting.
+                FAILED_KEY -> if (data.keys == FcmAlertPayload.FAILED_MEMBERS && badge == "0") AttentionAlert(AlertTier.FAILED, hint) else null
                 else -> null
             }
         }
 
-        /** `^(0|[1-9][0-9]{0,5})$`, as the daemon writes the count. */
-        internal fun count(text: String): Int? {
-            if (text.length !in 1..6 || !text.all { it in '0'..'9' }) return null
-            if (text.length > 1 && text[0] == '0') return null
-            return text.toInt()
-        }
+        /** `^[1-9][0-9]{0,5}$`: the daemon's count and waiting badge, one to 999999. */
+        internal fun isCount(text: String?): Boolean =
+            text != null && text.length in 1..6 && text[0] in '1'..'9' && text.all { it in '0'..'9' }
     }
 }
 

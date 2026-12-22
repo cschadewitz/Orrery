@@ -9,8 +9,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.schadewitz.orrery.companion.BuildConfig
 import com.schadewitz.orrery.companion.client.AlertAuthorization
 import com.schadewitz.orrery.companion.client.AlertsStep
+import com.schadewitz.orrery.companion.client.AndroidApplicationId
 import com.schadewitz.orrery.companion.client.FcmToken
 import com.schadewitz.orrery.companion.client.PushBackoff
 import com.schadewitz.orrery.companion.client.PushController
@@ -43,6 +45,9 @@ enum class AlertsView {
 
     /** Allowed, but this daemon takes no FCM address. */
     UNSUPPORTED,
+
+    /** Allowed, but registering failed in a way a retry will not fix (a token the daemon would refuse, a refused register). */
+    FAILED,
 }
 
 /** [PushLocalState] in the app's private preferences (no secret: ids, a token digest and two flags). */
@@ -69,9 +74,16 @@ class PushRuntime private constructor(private val context: Context) {
     /** What the alerts panel shows. */
     val view: StateFlow<AlertsView> = mutableView.asStateFlow()
 
+    /**
+     * The installed package's id, a debug build's suffix included: the app FCM delivers to. The
+     * Android Gradle plugin refuses an application id that is not dotted Java identifiers, so the
+     * daemon's pattern always holds for a build that compiled.
+     */
+    private val applicationId = checkNotNull(AndroidApplicationId.of(BuildConfig.APPLICATION_ID)) { "application id" }
+
     val controller =
         PushController(
-            registrar = PushRegistrar(UrlConnectionExchange(), store),
+            registrar = PushRegistrar(UrlConnectionExchange(), store, applicationId),
             loop = ThreadLoop("orrery-push"),
             // Between half and all of each delay, so phones that lost the daemon together do not return together.
             backoff = PushBackoff(jitter = { max -> max / 2 + ThreadLocalRandom.current().nextLong(max / 2 + 1) }),
@@ -106,12 +118,17 @@ class PushRuntime private constructor(private val context: Context) {
         if (active) controller.token(token)
     }
 
+    /** Firebase reported a token the daemon would refuse: reported as a failure, never sent. */
+    fun tokenRefused() {
+        if (active) controller.tokenRefused()
+    }
+
     /** The app came to the front, or the permission changed: read the permission, refresh the token. */
     fun foreground() {
         if (!FcmConfig.available) return updateView()
         val allowed = authorization() == AlertAuthorization.ALLOWED
         controller.alerts(allowed)
-        if (active && allowed) FirebasePush.fetchToken(context, controller::token)
+        if (active && allowed) FirebasePush.fetchToken(context, controller::token, controller::tokenRefused)
         controller.refresh()
         updateView()
     }
@@ -153,7 +170,12 @@ class PushRuntime private constructor(private val context: Context) {
                 when (AlertsStep.next(authorization(), store.load().askedForAlerts)) {
                     AlertsStep.EXPLAIN -> AlertsView.EXPLAIN
                     AlertsStep.DENIED -> AlertsView.DENIED
-                    AlertsStep.REGISTER -> if (phase.value == PushPhase.UNSUPPORTED) AlertsView.UNSUPPORTED else AlertsView.ON
+                    AlertsStep.REGISTER ->
+                        when (phase.value) {
+                            PushPhase.UNSUPPORTED -> AlertsView.UNSUPPORTED
+                            PushPhase.FAILED -> AlertsView.FAILED
+                            else -> AlertsView.ON
+                        }
                 }
             }
     }

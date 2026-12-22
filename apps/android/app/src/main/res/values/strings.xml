@@ -153,6 +153,7 @@
     <string name="alerts_open_settings">Open notification settings</string>
     <string name="alerts_on">Alerts are on. They say only that something may need you; the app shows what.</string>
     <string name="alerts_unsupported">This daemon does not send alerts to Android. Open the app to see what needs attention.</string>
+    <string name="alerts_failed">Alerts could not be set up for this phone. Open the app to see what needs attention; Orrery tries again the next time you open it.</string>
     <string name="alerts_unavailable">This build has no alerts. Open the app to see what needs attention.</string>
 
     <!-- Forget in progress: nothing reads the credential or pairs until it has finished. -->

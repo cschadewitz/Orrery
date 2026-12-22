@@ -16,7 +16,7 @@ class PushControllerTest {
     private var revoked = 0
 
     private fun controller(http: HttpExchange): PushController =
-        PushController(PushRegistrar(http, store, clock), loop, PushBackoff(baseMillis = 1_000, capMillis = 8_000), onRevoked = { revoked++ }, onPhase = { phases += it })
+        PushController(PushRegistrar(http, store, APP_ID, clock), loop, PushBackoff(baseMillis = 1_000, capMillis = 8_000), onRevoked = { revoked++ }, onPhase = { phases += it })
 
     /** A daemon whose register answers come from [answers] in turn, then succeed. */
     private fun flaky(vararg answers: (Call) -> HttpReply): StubHttp {
@@ -36,6 +36,24 @@ class PushControllerTest {
         loop.drain()
         assertEquals(PushPhase.IDLE, push.phase)
         assertEquals(0, http.calls.size)
+    }
+
+    @Test
+    fun `a token the daemon would refuse is reported as failed and never sent`() {
+        val http = pushDaemon()
+        val push = controller(http)
+        push.adopt(pushEnrollment())
+        push.alerts(true)
+        push.tokenRefused()
+        loop.drain()
+        assertEquals(PushPhase.FAILED, push.phase)
+        assertEquals(0, http.calls.size)
+        assertEquals(0, loop.pendingTimers())
+        // A valid token afterwards registers as usual.
+        push.token(TOKEN_A)
+        loop.drain()
+        assertEquals(PushPhase.REGISTERED, push.phase)
+        assertEquals(1, http.registers())
     }
 
     @Test

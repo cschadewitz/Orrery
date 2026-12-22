@@ -186,18 +186,22 @@ They become `BuildConfig` fields; `push/FirebasePush.kt` builds `FirebaseOptions
 starts Firebase by hand only when all four are set and the phone is paired. The service-account key
 that sends messages is the relay's (#475), never the app's.
 
-How it works: after pairing, Attention explains alerts once and Allow asks for
-`POST_NOTIFICATIONS` (Android 13 and later); refused, Connection says alerts are off and links to
-the app's notification settings. With notifications allowed, the app fetches an FCM registration
-token and registers it with `mobile.pushRegister` under its own device credential
-(`PushController` and `PushRegistrar` in `wire`, tested there; the params are built in one place,
-`PushRegistration.kt`). A rotated token, a renewed credential or a new pairing registers again;
-failures that may pass are retried with backoff. Forget unregisters with `mobile.pushUnregister`
-(best effort, bounded) before the credential is cleared, then deletes the token and the Firebase
-installation ID. A message is data-only; the app reads it against the two fixed templates
-(`AttentionAlert` in `wire`), drops anything else, and draws the app's own fixed words on the
-tier's channel (waiting, failed) with no action, so nothing can be answered from the notification
-or a bridged watch. A tap opens Attention and rereads it with the phone's credential.
+How it works: after pairing, Attention explains alerts once and Allow asks for `POST_NOTIFICATIONS`
+(Android 13 and later); refused, Connection says alerts are off and links to the app's notification
+settings. With notifications allowed, the app fetches an FCM registration token and registers it
+with `mobile.pushRegister` under its own device credential as `{ provider: "fcm", token, topic }`,
+where `topic` is the installed application id (a debug build's `.debug` suffix included), matching
+`MobilePushFcmRegisterParamsSchema` in `packages/protocol/src/mobile-push.ts` (`PushController` and
+`PushRegistrar` in `wire`, tested there; the params are built in one place, `PushRegistration.kt`).
+A token the daemon's schema would refuse is refused on the phone, and Connection says alerts could
+not be set up. A rotated token, a renewed credential or a new pairing registers again; failures that
+may pass are retried with backoff. Forget unregisters with `mobile.pushUnregister` (best effort,
+bounded) before the credential is cleared, then deletes the token and the Firebase installation ID.
+A message is data-only; the app reads it against the two fixed templates exactly as
+`mobilePushFcmData` writes them (`AttentionAlert` in `wire`), drops anything else, and draws the
+app's own fixed words on the tier's channel (waiting, failed) with no action, so nothing can be
+answered from the notification or a bridged watch. A tap opens Attention and rereads it with the
+phone's credential.
 
 #### What Firebase Messaging sends to Google
 
@@ -214,7 +218,8 @@ then (Firebase's init provider is removed from the manifest and auto-init is off
   and periodically sends data to the Firebase backend to validate it.
 - **Delivery**: each alert passes through Google's FCM servers and Play services' connection to
   them. Google sees when it was sent, to which token, and its payload, which is only a fixed
-  template name, an optional count and a random hint (no run, host, repository, question or option).
+  template name, a count and badge (for a waiting alert), a fixed thread and category, and a
+  random hint (no run, host, repository, question or option).
 
 Turned off in the manifest: `firebase_messaging_auto_init_enabled`,
 `firebase_analytics_collection_enabled`, `google_analytics_adid_collection_enabled` and

@@ -57,6 +57,7 @@ fun AlertsStatus(alerts: AlertsUi) {
                 TextButton(onClick = alerts.onOpenSettings) { Text(stringResource(R.string.alerts_open_settings)) }
             }
             AlertsView.ON -> Text(stringResource(R.string.alerts_on), style = MaterialTheme.typography.bodyMedium)
+            AlertsView.FAILED -> Text(stringResource(R.string.alerts_failed), style = MaterialTheme.typography.bodyMedium)
             AlertsView.UNSUPPORTED -> Text(stringResource(R.string.alerts_unsupported), style = MaterialTheme.typography.bodyMedium)
             AlertsView.UNAVAILABLE -> Text(stringResource(R.string.alerts_unavailable), style = MaterialTheme.typography.bodyMedium)
         }

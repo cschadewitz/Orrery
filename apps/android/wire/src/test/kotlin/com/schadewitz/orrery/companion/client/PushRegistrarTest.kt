@@ -14,8 +14,14 @@ import kotlin.test.assertTrue
 internal fun pushEnrollment(credentialId: String = "cred_1", enrollmentId: String = "enr_1", bearer: String = "device-token"): StoredEnrollment =
     StoredEnrollment("https://host.example", "ws-1", "human-a", enrollmentId, credentialId, bearer, "rev-1", "2027-01-10T10:00:00.000Z", 0)
 
-internal val TOKEN_A: FcmToken = FcmToken.of("fGx1-AbC_dEf:APA91bH-token_A.0123456789")!!
-internal val TOKEN_B: FcmToken = FcmToken.of("fGx1-AbC_dEf:APA91bH-token_B.9876543210")!!
+/** Shaped like a real registration token: an instance id, `:`, a base64url body; 157 and 155 characters. */
+internal val TOKEN_A: FcmToken =
+    FcmToken.of("fGx1-AbC_dEfGhIjKlMnOp:APA91bHkq3V_r8sT-uW0xYz1A2bC3dE4fG5hI6jK7lM8nO9pQ0rS1tU2vW3xY4zA5bC6dE7fG8hI9jK0lM1nO2pQ3rS4tU5vW6xY7zA8bC9dE0fG1hI2jK3lM4nO5pQ6rS7tU8")!!
+internal val TOKEN_B: FcmToken =
+    FcmToken.of("cZ9y-XwV_uTsRqPoNmLkJi:APA91bELm7_Nk6-Oj5Pi4Qh3Rg2Sf1Te0Ud9Vc8Wb7Xa6Yz5Zy4Ax3Bw2Cv1Du0Et9Fs8Gr7Hq6Ip5Jo4Kn3Lm2Ml1Nk0Oj9Pi8Qh7Rg6Sf5Te4Ud3Vc2Wb1Xa0Yz9Zy8Ax7")!!
+
+/** The debug build's installed application id. */
+internal val APP_ID: AndroidApplicationId = AndroidApplicationId.of("com.schadewitz.orrery.companion.debug")!!
 
 /** A daemon that takes push addresses: answers per method, counting calls. */
 internal fun pushDaemon(register: (Call) -> HttpReply = { StubHttp.ok(it, """{"registered":true}""") }): StubHttp =
@@ -29,22 +35,41 @@ internal fun pushDaemon(register: (Call) -> HttpReply = { StubHttp.ok(it, """{"r
 
 class PushRegistrationTest {
     @Test
-    fun `the FCM params are the provider kind and the token, and nothing else`() {
-        val params = FcmRegistrationParams.register(TOKEN_A)
-        assertEquals("""{"provider":"fcm","token":"${TOKEN_A.value}"}""", JsonWriter.write(params))
+    fun `the FCM params are the provider kind, the token and the application id, and nothing else`() {
+        // MobilePushFcmRegisterParamsSchema (packages/protocol/src/mobile-push.ts), strict.
+        val params = FcmRegistrationParams.register(TOKEN_A, APP_ID)
+        assertEquals(
+            """{"provider":"fcm","token":"${TOKEN_A.value}","topic":"com.schadewitz.orrery.companion.debug"}""",
+            JsonWriter.write(params),
+        )
+        // MobilePushUnregisterParamsSchema: {}, strict.
         assertEquals("{}", JsonWriter.write(FcmRegistrationParams.unregister()))
     }
 
     @Test
-    fun `a token is FCM's alphabet within a bound, and never printed`() {
-        assertNotNull(FcmToken.of("a"))
-        assertNotNull(FcmToken.of("x".repeat(FcmToken.MAX_LENGTH)))
-        for (bad in listOf(null, "", "x".repeat(FcmToken.MAX_LENGTH + 1), "has space", "quote\"", "new\nline", "é")) {
-            assertNull(FcmToken.of(bad), "accepted ${bad?.take(10)}")
+    fun `a token is exactly what the daemon takes, and never printed`() {
+        // FCM_REGISTRATION_TOKEN: ^[A-Za-z0-9_:-]{100,1024}$.
+        assertEquals(157, TOKEN_A.value.length)
+        assertNotNull(FcmToken.of("a".repeat(100)))
+        assertNotNull(FcmToken.of("x".repeat(1024)))
+        assertNotNull(FcmToken.of("AZaz09_:-".repeat(12)))
+        val body = "a".repeat(99)
+        for (bad in listOf(null, "", body, "x".repeat(1025), "$body ", "$body.", "$body/", "$body+", "$body=", "${body}\"", "$body\n", "${body}é")) {
+            assertNull(FcmToken.of(bad), "accepted ${bad?.takeLast(2)}")
         }
         assertFalse(TOKEN_A.toString().contains(TOKEN_A.value))
         assertEquals(64, TOKEN_A.digest.length)
         assertTrue(TOKEN_A.digest != TOKEN_B.digest)
+    }
+
+    @Test
+    fun `an application id is the daemon's AndroidApplicationId`() {
+        // ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$, at most 255.
+        for (good in listOf("com.schadewitz.orrery.companion", "com.schadewitz.orrery.companion.debug", "a.b", "A_1.b_2", "a.b".padEnd(255, 'c'))) {
+            assertNotNull(AndroidApplicationId.of(good), "refused $good")
+        }
+        val bad = listOf(null, "", "com", "com.", ".com", "com..x", "com.1x", "_com.x", "com.x-y", "com.x y", "com/x.y", "com.é", "a.b".padEnd(256, 'c'))
+        for (id in bad) assertNull(AndroidApplicationId.of(id), "accepted $id")
     }
 
     @Test
@@ -64,7 +89,7 @@ class PushRegistrarTest {
     private val clock = ManualClock(wall = 1_000_000)
     private val store = InMemoryPushStateStore()
 
-    private fun registrar(http: HttpExchange) = PushRegistrar(http, store, clock)
+    private fun registrar(http: HttpExchange) = PushRegistrar(http, store, APP_ID, clock)
 
     @Test
     fun `registers with the device credential and remembers a digest`() {
@@ -74,6 +99,7 @@ class PushRegistrarTest {
         assertEquals("Bearer device-token", call.request.headers["Authorization"])
         assertEquals("fcm", call.param("provider"))
         assertEquals(TOKEN_A.value, call.param("token"))
+        assertEquals("com.schadewitz.orrery.companion.debug", call.param("topic"))
         assertEquals(PushRegistration("enr_1", "cred_1", TOKEN_A.digest, "fcm", 1_000_000), store.load().registration)
     }
 
@@ -123,7 +149,7 @@ class PushRegistrarTest {
             )
         for ((answer, expected) in cases) {
             val local = InMemoryPushStateStore()
-            assertEquals(expected, PushRegistrar(pushDaemon(answer), local, clock).register(TOKEN_A, pushEnrollment()))
+            assertEquals(expected, PushRegistrar(pushDaemon(answer), local, APP_ID, clock).register(TOKEN_A, pushEnrollment()))
             assertNull(local.load().registration)
         }
     }

@@ -126,6 +126,19 @@ public class PushController(
         }
     }
 
+    /**
+     * Firebase handed over a token the daemon would refuse ([FcmToken.of] gave null). Nothing is
+     * sent: the address stays unregistered and [phase] says FAILED, rather than a register that
+     * the daemon refuses again on every retry. A later valid token registers as usual.
+     */
+    public fun tokenRefused() {
+        loop.post {
+            newGeneration()
+            token = null
+            if (enrollment == null) setPhase(PushPhase.IDLE) else setPhase(PushPhase.FAILED)
+        }
+    }
+
     /** Whether this phone shows the app's notifications (the permission and the app's notification switch). */
     public fun alerts(allowed: Boolean) {
         loop.post {

@@ -55,14 +55,15 @@ object FirebasePush {
 
     /**
      * Paired: let Firebase keep the token current (it refreshes it and reports a new one through
-     * the service), and fetch it now. [onToken] runs on a Firebase thread.
+     * the service), and fetch it now. [onToken] runs on a Firebase thread, or [onRefused] instead
+     * when the token is not one the daemon takes.
      */
     @Suppress("DEPRECATION")
-    fun fetchToken(context: Context, onToken: (FcmToken) -> Unit) {
+    fun fetchToken(context: Context, onToken: (FcmToken) -> Unit, onRefused: () -> Unit) {
         if (!start(context)) return
         val messaging = FirebaseMessaging.getInstance()
         messaging.isAutoInitEnabled = true
-        messaging.token.addOnSuccessListener { value -> FcmToken.of(value)?.let(onToken) }
+        messaging.token.addOnSuccessListener { value -> FcmToken.of(value)?.let(onToken) ?: onRefused() }
     }
 
     /**

@@ -122,6 +122,8 @@ public sealed interface PushOutcome {
 public class PushRegistrar(
     private val http: HttpExchange,
     private val store: PushStateStore,
+    /** The installed app's id, the address's `topic`. */
+    private val applicationId: AndroidApplicationId,
     private val clock: TransportClock = TransportClock.SYSTEM,
     private val makeId: () -> String = { UUID.randomUUID().toString() },
 ) {
@@ -147,7 +149,7 @@ public class PushRegistrar(
         ) {
             return PushOutcome.Unchanged
         }
-        val answer = RpcClient(origin, http, makeId).call(REGISTER_METHOD, FcmRegistrationParams.register(token), enrollment.token)
+        val answer = RpcClient(origin, http, makeId).call(REGISTER_METHOD, FcmRegistrationParams.register(token, applicationId), enrollment.token)
         // Retired while on the wire: the unregister that follows removes the address.
         if (isRetired(key)) return PushOutcome.Stale
         return when (answer) {

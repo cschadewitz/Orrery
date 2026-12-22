@@ -11,8 +11,9 @@ class AlertMessagingService : FirebaseMessagingService() {
     /** A new or rotated token. Registered for the current pairing; never without one. */
     @Deprecated("Firebase Messaging 25.1 deprecates the token callback; see FirebasePush")
     override fun onNewToken(token: String) {
-        val parsed = FcmToken.of(token) ?: return
-        PushRuntime.get(applicationContext).token(parsed)
+        val runtime = PushRuntime.get(applicationContext)
+        val parsed = FcmToken.of(token) ?: return runtime.tokenRefused()
+        runtime.token(parsed)
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
