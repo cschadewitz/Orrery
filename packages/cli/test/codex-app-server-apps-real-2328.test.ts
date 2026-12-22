@@ -29,7 +29,7 @@ import { codexAppServerSessionOptions } from "../src/codex-app-server-factory.js
 import { modelStandIn, script, type ModelStandIn } from "./codex-model-stand-in.js";
 
 const CODEX = process.env["ORRERY_CODEX_BIN"];
-/** Port 9 (discard) on loopback, where nothing listens: a proxy every call through fails at. */
+/** Port 9 (discard) on loopback, where nothing listens: a proxy a call through fails at. */
 const DEAD_PROXY = "http://127.0.0.1:9";
 
 /** Every line Codex wrote on stdout, as JSON-RPC frames the harness could parse. */
@@ -60,14 +60,15 @@ describe.skipIf(CODEX === undefined)("Codex's apps feature with the pinned Codex
       [
         `model = "gpt-5"`,
         `model_provider = "standin"`,
+        // Root keys, before the first table: the sign-in's ChatGPT backend is the loopback stand-in
+        // too, and the sign-in is read from auth.json.
+        `chatgpt_base_url = "${model.url}"`,
+        `cli_auth_credentials_store = "file"`,
         `[model_providers.standin]`,
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
         `env_key = "ORRERY_2328_KEY"`,
-        // The sign-in's ChatGPT backend is the local stand-in too: nothing leaves this machine.
-        `chatgpt_base_url = "${model.url}"`,
-        `cli_auth_credentials_store = "file"`,
         `[features]`,
         `apps = true`,
       ].join("\n") + "\n",
@@ -113,9 +114,9 @@ describe.skipIf(CODEX === undefined)("Codex's apps feature with the pinned Codex
       env: {
         CODEX_HOME: codexHome,
         ORRERY_2328_KEY: "sk-orrery-2328-test",
-        // Codex also calls ChatGPT's own backend for a ChatGPT sign-in, at hosts its config does
-        // not move. A proxy nothing listens on keeps the made-up tokens on this machine: those
-        // calls fail here, and only the stand-in on loopback is reached.
+        // A precaution, not network isolation: Codex may also call ChatGPT hosts its config does
+        // not move. Clients that honour these variables send those calls to a proxy nothing
+        // listens on, so the made-up tokens are not sent out; loopback (the stand-in) is exempt.
         HTTPS_PROXY: DEAD_PROXY,
         HTTP_PROXY: DEAD_PROXY,
         ALL_PROXY: DEAD_PROXY,

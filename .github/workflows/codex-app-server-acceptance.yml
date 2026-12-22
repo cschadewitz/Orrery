@@ -103,7 +103,8 @@ jobs:
       # Codex's `apps` feature (#2328): a ChatGPT sign-in in an isolated user config turns it on,
       # and the pinned Codex starts `codex_apps` (the control, with Orrery's flag taken out, is
       # refused); Orrery's own launch keeps it off and the session opens and runs a turn. Made-up
-      # tokens, a dead proxy for every host but the loopback stand-in: nothing leaves the runner.
+      # tokens; as a precaution (not network isolation) every host but the loopback stand-in goes
+      # through a proxy nothing listens on.
       - name: Run the apps-feature cases (#2328)
         shell: bash
         run: |
