@@ -1,7 +1,16 @@
 /** release-attach.sh against a stateful fake `gh`: attach only to the exact draft it selected. */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -82,7 +91,8 @@ if (method === "DELETE" && (m = path.match(/^releases\/assets\/(\d+)$/))) {
     if (fields.draft === false) {
       r.published_at = "2026-11-21T22:00:00Z";
       state.tags[r.tag_name] = r.target_commitish;
-      state.latest = r.id;
+      // As GitHub does: only an explicit make_latest moves Latest.
+      if (fields.make_latest === "true") state.latest = r.id;
     }
     log(["patch", m[1], ...Object.keys(fields)]);
   } else {
@@ -302,6 +312,7 @@ function setup({
   };
   const x64Only = () => run(ATTACH, ["x64-only", "7", SHA, "0.8.0"]);
   return {
+    root,
     run,
     attach,
     attachBoth,
@@ -879,7 +890,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
     [
       "a check from another release",
       (f) => recordUpgrade(f, "500", f.digest, "0.7.8"),
-      "not the current latest v0.7.9",
+      "not v0.7.9, the release it upgrades from",
     ],
     ["a check whose run did not pass", (f) => recordUpgrade(f, "600"), "did not pass"],
     ["a check of the signing workflow's run", (f) => recordUpgrade(f, "100"), "did not pass"],
@@ -914,6 +925,157 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("no successful receipt");
     expect(f.state().releases.find((r) => r.id === 7).draft).toBe(true);
+  });
+
+  // Draft v0.7.10, with v0.7.9 and v0.7.2 published on its line and v0.8.1 Latest.
+  describe("a patch of an older line, after a newer minor is Latest (#1817)", () => {
+    const DEB_OLD = { name: "Orrery-0.7.10-linux-amd64.deb", digest: DEB.digest };
+    const LATEST_EXE = "sha256:" + "6".repeat(64);
+    const final = (id, version, digest) =>
+      draft({
+        id,
+        tag_name: `v${version}`,
+        name: `v${version}`,
+        draft: false,
+        published_at: "2026-11-21T22:00:00Z",
+        body: "Notes.",
+        assets: [{ id: id * 10, name: `Orrery-${version}-win-x64.exe`, digest }],
+      });
+    const receiptFor = (f, { from = "0.7.9", id = 5, sha = BASE_SHA, base = BASE_EXE } = {}) =>
+      `upgrade check receipt: release 7 v0.7.10 ${SHA} ${f.digest} from release ${id} v${from} ${sha} ${base}`;
+    const recordFor = (f, from = "0.7.9") => `<!-- orrery-upgrade-check: 500 ${f.digest} from v${from} -->`;
+    const olderLine = ({ receipts = (f) => [job(receiptFor(f))], record = "0.7.9" } = {}) => {
+      const f = setup({ runs: { 100: goodRun, 500: upgradeRun } });
+      f.edit((st) => {
+        st.releases = [
+          draft({
+            tag_name: "v0.7.10",
+            name: "v0.7.10",
+            body: ["Notes.", f.marker(), "<!-- orrery-x64-only -->", ...(record ? [recordFor(f, record)] : [])].join(
+              "\n\n",
+            ),
+            assets: [DEB_OLD, { id: 71, name: "Orrery-0.7.10-win-x64.exe", digest: f.digest }],
+          }),
+          final(6, "0.8.1", LATEST_EXE),
+          final(4, "0.7.2", "sha256:" + "4".repeat(64)),
+          final(5, "0.7.9", BASE_EXE),
+          { ...final(8, "0.7.11-rc.1", BASE_EXE), prerelease: true },
+        ];
+        st.latest = 6;
+        Object.assign(st.tags, { "v0.8.1": OTHER, "v0.7.9": BASE_SHA, "v0.7.2": OTHER });
+        st.jobs = { ...st.jobs, 500: receipts(f) };
+      });
+      return f;
+    };
+    const publishOld = (f, env) => f.run(ATTACH, ["publish", "7", "0.7.10", SHA, DEB.digest, f.digest], env);
+
+    it("checks its upgrade from its own line's newest final, not from Latest", () => {
+      const f = olderLine();
+      const result = f.run(ATTACH, ["upgrade-target", "7"]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain(`from=0.7.9\nfrom_id=5\nfrom_sha=${BASE_SHA}\nfrom_exe=${BASE_EXE}\n`);
+      expect(f.writes()).toEqual([]);
+    });
+
+    it("is published and tagged without becoming Latest", () => {
+      const f = olderLine();
+      const result = publishOld(f);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).toContain("Latest stays v0.8.1");
+      const state = f.state();
+      expect(state.releases[0]).toMatchObject({ draft: false, tag_name: "v0.7.10", make_latest: "false" });
+      expect(state.tags["v0.7.10"]).toBe(SHA);
+      expect(state.latest).toBe(6);
+    });
+
+    it.each([
+      ["no upgrade check", { record: "" }, "no single upgrade check record"],
+      ["an upgrade check from Latest", { record: "0.8.1" }, "was from v0.8.1, not v0.7.9"],
+      ["an upgrade check from an older patch of its line", { record: "0.7.2" }, "was from v0.7.2, not v0.7.9"],
+      [
+        "a receipt that installed it over Latest",
+        { receipts: (f) => [job(receiptFor(f, { from: "0.8.1", id: 6, sha: OTHER, base: LATEST_EXE }))] },
+        "no successful receipt",
+      ],
+    ])("is refused with %s", (_label, options, message) => {
+      const f = olderLine(options);
+      const result = publishOld(f);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(message);
+      expect(f.writes()).toEqual([]);
+    });
+
+    it("fails visibly if Latest did not stay where it was", () => {
+      const f = olderLine();
+      // Someone moves Latest by hand between the plan and the read-back.
+      writeFileSync(
+        join(f.root, "gh-moved"),
+        `#!/usr/bin/env bash\n"${join(f.root, "gh-real")}" "$@" || exit $?\n` +
+          `if [[ "$*" == *draft=false* ]]; then sed -i 's/"latest":6/"latest":5/' "$FAKE_STATE"; fi\n`,
+        { mode: 0o755 },
+      );
+      renameSync(join(f.root, "gh"), join(f.root, "gh-real"));
+      renameSync(join(f.root, "gh-moved"), join(f.root, "gh"));
+      const result = publishOld(f);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("not still v0.8.1");
+    });
+
+    const plan = (f, version, env) => f.run(ATTACH, ["publish-plan", version], env);
+
+    it.each([
+      ["a new minor", "0.9.0", "0.8.1", true],
+      ["a patch of Latest's line", "0.8.2", "0.8.1", true],
+      ["a patch of an older line", "0.7.10", "0.7.9", false],
+      ["a later patch of an older line, by number and not by text", "0.7.12", "0.7.9", false],
+    ])("rehearses %s without writing", (_label, version, from, makeLatest) => {
+      const f = olderLine();
+      const result = plan(f, version);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toBe(`latest=0.8.1\nfrom=${from}\nmake_latest=${makeLatest}\n`);
+      expect(f.writes()).toEqual([]);
+    });
+
+    it.each([
+      ["the line's newest final again", "0.7.9"],
+      ["a version behind its line", "0.7.3"],
+      ["Latest again", "0.8.1"],
+      ["an older version of Latest's line", "0.8.0"],
+      ["a line with no published final", "0.6.1"],
+    ])("refuses %s", (_label, version) => {
+      const f = olderLine();
+      const result = plan(f, version);
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain(`v${version} is not newer than the current latest v0.8.1`);
+      expect(f.writes()).toEqual([]);
+    });
+
+    it("plans nothing when the releases cannot be read", () => {
+      const f = olderLine();
+      const result = plan(f, "0.7.10", { FAKE_ERROR_PATH: "^releases$" });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("could not read the releases");
+      expect(publishOld(f, { FAKE_ERROR_PATH: "^releases$" }).status).not.toBe(0);
+      expect(f.writes()).toEqual([]);
+    });
+
+    it("reconciles its upgrade check against its own line's newest final", () => {
+      const done = olderLine();
+      expect(done.run(ATTACH, ["upgrade-reconcile"]).status).toBe(0);
+      expect(done.writes()).toEqual([]);
+      const stale = olderLine({ record: "0.8.1" });
+      expect(stale.run(ATTACH, ["upgrade-reconcile"]).status).toBe(0);
+      expect(stale.writes()).toHaveLength(1);
+      expect(stale.writes()[0]).toContain("release-upgrade-check.yml");
+      const behind = olderLine({ record: "" });
+      behind.edit((st) => st.releases.push(final(9, "0.7.10", BASE_EXE)));
+      const result = behind.run(ATTACH, ["upgrade-reconcile"]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).toContain("it cannot be published");
+      expect(behind.writes()).toEqual([]);
+    });
   });
 
   it("refuses to publish over a Latest with no Windows installer to upgrade from", () => {
@@ -2063,6 +2225,30 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         expect(f.run(ATTACH, ["server-reconcile"]).status).toBe(0);
         expect(f.writes()).toHaveLength(1);
       });
+    });
+
+    it("reconciles an unrecorded patch of an older line, but nothing its line has passed (#1817)", () => {
+      const published = (id, version) =>
+        draft({ id, name: `v${version}`, tag_name: `v${version}`, draft: false, body: "Notes.", assets: [] });
+      const rc = (id, version) => ({ ...published(id, version), prerelease: true });
+      const f = setup({
+        releases: [
+          bare({ name: "v0.8.2", tag_name: "v0.8.2" }),
+          rc(21, "0.8.2-rc.1"),
+          rc(22, "0.8.1-rc.1"),
+          rc(23, "0.8.0-rc.1"),
+          published(24, "0.8.1"),
+          published(25, "0.9.0"),
+          rc(26, "0.9.0-rc.1"),
+        ],
+      });
+      f.edit((st) => (st.latest = 25));
+      const result = f.run(ATTACH, ["server-reconcile"]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(f.writes().map((w) => w.find((a) => a.startsWith("version=")))).toEqual([
+        "version=0.8.2",
+        "version=0.8.2-rc.1",
+      ]);
     });
 
     it("reconciles only unrecorded releases on a version line newer than Latest", () => {
