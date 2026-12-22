@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +38,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.schadewitz.orrery.companion.R
 import com.schadewitz.orrery.companion.client.PairingReason
-import com.schadewitz.orrery.companion.client.PairingScanGate
+import com.schadewitz.orrery.companion.client.ScanSession
+import com.schadewitz.orrery.companion.client.ScanTicket
 import com.schadewitz.orrery.companion.client.ScanVerdict
 import com.schadewitz.orrery.companion.state.PairingProblem
 import com.schadewitz.orrery.companion.state.PairingUi
@@ -112,33 +114,46 @@ private fun Ready(ui: PairingUi.Ready, onSubmit: (String) -> Unit, onPreview: ((
 /**
  * The scanner, behind the camera permission, which is asked for only when Scan is pressed. A
  * phone without a camera, a refusal, or a camera that cannot be opened leaves the paste field.
+ *
+ * Each scan is a [ScanTicket] of one [ScanSession]. Stop scanning, and this leaving the
+ * composition (the screen moving on), end it at once, so a decode still in flight when that
+ * happens is dropped before it reaches the gate or [onScanned].
  */
 @Composable
 private fun Scan(onScanned: (String) -> Unit) {
     val context = LocalContext.current
     val cameraPresent = remember { hasCamera(context) }
-    var scanning by remember { mutableStateOf(false) }
+    val session = remember { ScanSession() }
+    var ticket by remember { mutableStateOf<ScanTicket?>(null) }
     var denied by remember { mutableStateOf(false) }
     var unavailable by remember { mutableStateOf(false) }
+    DisposableEffect(session) { onDispose { session.stop() } }
+    fun stopScanning() {
+        session.stop()
+        ticket = null
+    }
     val askForCamera =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             denied = !granted
-            scanning = granted
+            ticket = if (granted) session.start() else null
         }
+    val current = ticket
     when {
         !cameraPresent -> Notice(stringResource(R.string.pairing_no_camera), ColorToken.STATUS_BLOCKED)
         unavailable -> Notice(stringResource(R.string.pairing_camera_unavailable), ColorToken.STATUS_BLOCKED)
-        scanning -> {
-            // A new scan starts a new gate: one scan hands on at most one payload.
-            val gate = remember { PairingScanGate() }
-            var refusal by remember { mutableStateOf<PairingProblem?>(null) }
+        current != null -> {
+            // Keyed by the ticket: a new scan starts with no refusal shown.
+            var refusal by remember(current) { mutableStateOf<PairingProblem?>(null) }
             Text(stringResource(R.string.pairing_scan_aim), style = MaterialTheme.typography.bodyMedium)
             QrScanner(
                 description = stringResource(R.string.pairing_scan_preview),
-                onTexts = { texts ->
-                    when (val verdict = gate.offer(texts)) {
+                session = session,
+                ticket = current,
+                onVerdict = { verdict ->
+                    when (verdict) {
+                        // The session already ended this scan; one scan hands on at most one payload.
                         is ScanVerdict.Accepted -> {
-                            scanning = false
+                            ticket = null
                             onScanned(verdict.text)
                         }
                         is ScanVerdict.Refused -> refusal = verdict.error.toProblem()
@@ -146,12 +161,12 @@ private fun Scan(onScanned: (String) -> Unit) {
                     }
                 },
                 onUnavailable = {
-                    scanning = false
+                    stopScanning()
                     unavailable = true
                 },
             )
             refusal?.let { Notice(problemText(it), ColorToken.STATUS_FAILED) }
-            TextButton(onClick = { scanning = false }) { Text(stringResource(R.string.pairing_scan_stop)) }
+            TextButton(onClick = { stopScanning() }) { Text(stringResource(R.string.pairing_scan_stop)) }
         }
         else -> {
             if (denied) Notice(stringResource(R.string.pairing_camera_denied), ColorToken.STATUS_BLOCKED)
@@ -159,7 +174,7 @@ private fun Scan(onScanned: (String) -> Unit) {
                 onClick = {
                     if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                         denied = false
-                        scanning = true
+                        ticket = session.start()
                     } else {
                         askForCamera.launch(Manifest.permission.CAMERA)
                     }

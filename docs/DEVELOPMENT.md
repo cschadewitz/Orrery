@@ -133,14 +133,44 @@ it. It has two parts:
   QR only, decoded on the phone; it adds a few MB of native code to the APK). It asks for `CAMERA`
   only when Scan is pressed; without a camera or the permission, pasting is the way in. What to
   do with each decoded frame (first valid payload wins, repeats are quiet) is `PairingScanGate` in
-  `wire`, tested there. Debug builds can still open
+  `wire`; which scan is current is `ScanSession`, also in `wire`. Each scan gets a ticket that Stop
+  scanning, leaving the screen and an accepted payload end at once, so a decode still in flight
+  is dropped before it reaches the gate or the pairing model. Both are tested there. Debug builds can still open
   the synthetic preview from Pairing. It needs the Android SDK (`ANDROID_HOME`):
   `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`.
 
 The **Android** workflow (`.github/workflows/android.yml`) runs all of that on a GitHub-hosted
 runner for a pull request or a push to `main` that touches `apps/android`, `mobile.ts`,
 `devices.ts`, those fixtures, the pairing vectors or `semantics.json`, and uploads the debug APK.
-It is not a required check and holds no secret.
+It is not a required check and holds no secret. After the APK build it prints the merged debug
+manifest, its diff against `app/src/main/AndroidManifest.xml` and the APK size to the job log
+and the run summary, so a review can see what the libraries add.
+
+### What the QR scanner's SDK sends
+
+Decoding happens on the phone. The barcode model ships inside the APK (the bundled
+`com.google.mlkit:barcode-scanning`, not the Play services one), so scanning does not download
+a model, and Google states that ML Kit processes the input images on the device and does not
+send them, or what it decodes from them, to its servers
+([ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure)). The
+pairing text read from a code goes only to the pinned daemon.
+
+The SDK does send usage and diagnostics data to Google. The same page lists, for ML Kit's
+Android SDKs: device information (manufacturer, model, OS version and build, available ML
+hardware accelerators), application information (package name, app version) and performance
+metrics (such as latency), for diagnostics and usage analytics, encrypted in transit over HTTPS
+and not passed to third parties. The barcode scanner adds a scanning session ID, zoom changes
+and code bounding boxes only when its auto-zoom option is on; this app does not turn it on.
+ML Kit's [terms](https://developers.google.com/ml-kit/terms) make the app responsible for
+telling its users about this processing; that belongs in the companion's privacy text and
+Play data-safety form when the app is distributed (#1845).
+
+We have not disabled it. Google documents no switch to turn ML Kit's logging off, and the
+workarounds people describe (reflection into ML Kit internals, or removing the `datatransport`
+components from the manifest) are undocumented and untested here, so the app keeps the SDK as
+shipped. Do not describe scanning as offline or private: the decode is on-device, but the app
+with ML Kit in it does contact Google. The merged-manifest diff in the Android workflow shows
+the services and receivers the SDK adds.
 
 ## Documentation-only review
 

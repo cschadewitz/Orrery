@@ -106,6 +106,53 @@ jobs:
       - name: Debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
 
+      # Evidence for review: what the libraries (CameraX, ML Kit and what they bring) add to the
+      # app's manifest — permissions, services, providers, receivers — and how large the APK is.
+      # Printed to the log and the run's summary; it changes nothing and fails only if the merged
+      # manifest or the APK is missing.
+      - name: Merged manifest and APK size
+        run: |
+          set -euo pipefail
+          merged=$(find app/build/intermediates -path '*merged_manifest*' -path '*debug*' -name AndroidManifest.xml | sort | head -n 1)
+          test -n "$merged" || { echo "::error::no merged debug manifest under app/build/intermediates"; exit 1; }
+          source_manifest=app/src/main/AndroidManifest.xml
+          apks=$(find app/build/outputs/apk/debug -name '*.apk' | sort)
+          test -n "$apks" || { echo "::error::no debug APK"; exit 1; }
+          diff_text=$(diff -u "$source_manifest" "$merged" || true)
+          echo "::group::Merged debug manifest ($merged)"
+          cat "$merged"
+          echo "::endgroup::"
+          echo "::group::Diff: source manifest -> merged debug manifest"
+          printf '%s\n' "$diff_text"
+          echo "::endgroup::"
+          echo "APK size:"
+          ls -l $apks
+          {
+            echo "## Android debug build"
+            echo
+            echo "### APK size"
+            echo
+            echo '```'
+            for apk in $apks; do
+              printf '%s  %s bytes\n' "$(basename "$apk")" "$(stat -c %s "$apk")"
+            done
+            echo '```'
+            echo
+            echo "### Diff: \`$source_manifest\` -> merged debug manifest"
+            echo
+            echo '```diff'
+            printf '%s\n' "$diff_text"
+            echo '```'
+            echo
+            echo "<details><summary>Merged debug manifest (<code>$merged</code>)</summary>"
+            echo
+            echo '```xml'
+            cat "$merged"
+            echo '```'
+            echo
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload the debug APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

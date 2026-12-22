@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The read-only companion. INTERNET reaches the one https origin the pairing payload pins (every
-  request and the watch socket are checked against it). CAMERA is asked for only when the person
+  The read-only companion. The app's own code uses INTERNET only for the one https origin the
+  pairing payload pins (every request and the watch socket are checked against it). The ML Kit
+  barcode SDK, which decodes on the phone, also sends Google usage and diagnostics data; see
+  "What the QR scanner's SDK sends" in docs/DEVELOPMENT.md. CAMERA is asked for only when the person
   taps Scan on the pairing screen, to read the desktop's QR code; a phone without a camera, or a
   person who says no, pastes the pairing text instead. Cleartext is off, backups are off, and the
   credential lives in the no-backup directory under a Keystore key.

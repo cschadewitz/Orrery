@@ -1,5 +1,6 @@
 // The pairing screen's own QR scanner: CameraX frames, decoded on the phone by ML Kit's bundled
-// barcode model (QR only), handed to PairingScanGate. Nothing it reads is logged or kept.
+// barcode model (QR only), handed to the pairing screen's ScanSession. Nothing it reads is logged
+// or kept.
 package com.schadewitz.orrery.companion.ui
 
 import android.content.Context
@@ -30,6 +31,9 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.schadewitz.orrery.companion.client.ScanSession
+import com.schadewitz.orrery.companion.client.ScanTicket
+import com.schadewitz.orrery.companion.client.ScanVerdict
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -38,16 +42,27 @@ import java.util.concurrent.Executors
 fun hasCamera(context: Context): Boolean = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
 
 /**
- * A live camera preview that decodes QR codes and reports each frame's texts to [onTexts] on the
- * main thread. The camera is bound while this is in the composition and unbound when it leaves
- * (and, through the lifecycle owner, stopped while the app is in the background). [onUnavailable]
- * is called on the main thread if no camera can be opened.
+ * A live camera preview that decodes QR codes for the scan [ticket] of [session]. Each decoded
+ * frame goes to [ScanSession.offer] with that ticket on the main thread, and [onVerdict] hears
+ * every verdict but [ScanVerdict.Ignored]. Once the ticket is no longer current (Stop pressed, the
+ * screen left, a payload accepted) no frame is decoded and a decode already in flight is dropped
+ * before it reaches the gate. The camera is bound while this is in the composition and unbound
+ * when it leaves (and, through the lifecycle owner, stopped while the app is in the background);
+ * leaving also ends the ticket, clears the analyzer and closes the ML Kit client. [onUnavailable]
+ * is called on the main thread if no camera can be opened for a current ticket.
  */
 @Composable
-fun QrScanner(description: String, onTexts: (List<String>) -> Unit, onUnavailable: () -> Unit, modifier: Modifier = Modifier) {
+fun QrScanner(
+    description: String,
+    session: ScanSession,
+    ticket: ScanTicket,
+    onVerdict: (ScanVerdict) -> Unit,
+    onUnavailable: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val currentOnTexts by rememberUpdatedState(onTexts)
+    val currentOnVerdict by rememberUpdatedState(onVerdict)
     val currentOnUnavailable by rememberUpdatedState(onUnavailable)
     val previewView =
         remember {
@@ -58,7 +73,7 @@ fun QrScanner(description: String, onTexts: (List<String>) -> Unit, onUnavailabl
             }
         }
 
-    DisposableEffect(lifecycleOwner, previewView) {
+    DisposableEffect(lifecycleOwner, previewView, session, ticket) {
         val main: Executor = context.mainExecutor
         val analysisThread: ExecutorService = Executors.newSingleThreadExecutor()
         val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
@@ -67,14 +82,23 @@ fun QrScanner(description: String, onTexts: (List<String>) -> Unit, onUnavailabl
             ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
-                .also { it.setAnalyzer(analysisThread, QrAnalyzer(scanner, main) { texts -> currentOnTexts(texts) }) }
+                .also {
+                    it.setAnalyzer(
+                        analysisThread,
+                        QrAnalyzer(scanner, main, isCurrent = { session.isCurrent(ticket) }) { texts ->
+                            // A stale ticket is Ignored here, before any gate sees the texts.
+                            val verdict = session.offer(ticket, texts)
+                            if (verdict != ScanVerdict.Ignored) currentOnVerdict(verdict)
+                        },
+                    )
+                }
         val future = ProcessCameraProvider.getInstance(context)
         var bound: ProcessCameraProvider? = null
         var disposed = false
 
         future.addListener(
             {
-                if (disposed) return@addListener
+                if (disposed || !session.isCurrent(ticket)) return@addListener
                 try {
                     val provider = future.get()
                     val selector =
@@ -99,6 +123,8 @@ fun QrScanner(description: String, onTexts: (List<String>) -> Unit, onUnavailabl
 
         onDispose {
             disposed = true
+            // First, so a decode that finishes during the rest of this is already stale.
+            session.end(ticket)
             bound?.unbind(preview, analysis)
             analysis.clearAnalyzer()
             analysisThread.shutdown()
@@ -112,16 +138,21 @@ fun QrScanner(description: String, onTexts: (List<String>) -> Unit, onUnavailabl
     )
 }
 
-/** Decodes one frame at a time; a frame that arrives while one is decoding is dropped by CameraX. */
+/**
+ * Decodes one frame at a time; a frame that arrives while one is decoding is dropped by CameraX.
+ * A frame is not decoded at all once [isCurrent] says the scan ended; a decode that was already
+ * running still reports, and [onTexts] (through the session) drops it as stale.
+ */
 private class QrAnalyzer(
     private val scanner: BarcodeScanner,
     private val main: Executor,
+    private val isCurrent: () -> Boolean,
     private val onTexts: (List<String>) -> Unit,
 ) : ImageAnalysis.Analyzer {
     @OptIn(markerClass = [ExperimentalGetImage::class])
     override fun analyze(image: ImageProxy) {
         val media = image.image
-        if (media == null) {
+        if (media == null || !isCurrent()) {
             image.close()
             return
         }
