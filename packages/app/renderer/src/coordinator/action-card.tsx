@@ -16,6 +16,9 @@
  * - **Approve sends the digest this card drew.** `onDecide` is handed the very detail the rows
  *   came from, and the hook sends its `argsDigest`; a card whose detail is not the thread's
  *   action (`mismatch`) or that has no arguments offers Deny only.
+ * - **A proposed view is drawn from the daemon's reading of it** (#1974): new or a revision, the
+ *   title as text, each data source with the permission it reads, the counts and the size. The
+ *   spec is never rows; a proposal with no reading this app can draw offers Deny only.
  * - **It announces assertively while it is asking**, as a gate does (rule 11): `Card` with
  *   `interrupt`. A caller that already announces the same action elsewhere passes `announce`
  *   false, so one action is never said twice at once.
@@ -25,14 +28,17 @@ import { Button, Card, ObjectId, Text, Time, counted, textClass, unit } from "..
 import { MachineText } from "../ui/object-id.js";
 import { useMemo } from "react";
 import { diffText, gutterFor } from "../artifacts/diff.js";
-import type { CoordinatorReviewedPublish } from "@orrery/protocol";
+import type { CoordinatorProposedView, CoordinatorReviewedPublish } from "@orrery/protocol";
 import {
   ARG_ROWS_MAX,
   actionKindLabel,
   actionQuestion,
+  bytesInWords,
   cardRows,
   mandateScope,
   mirroredInput,
+  proposalUnshown,
+  proposedView,
   publishUnshown,
   reviewedPublish,
   type BoundCoordinatorAction,
@@ -161,6 +167,8 @@ export function ActionCard({
   const noteId = useId();
   const rows = cardRows(action);
   const reviewed = reviewedPublish(action);
+  // #1974: a proposed view is drawn from the daemon's reading of it, never from its spec.
+  const proposal = proposedView(action);
   const shown = rows.slice(0, ARG_ROWS_MAX);
   const input = mirroredInput(action);
   const question = actionQuestion(action);
@@ -174,7 +182,7 @@ export function ActionCard({
         ? "The thread and the action list disagree about this action. Read it again before approving."
         : mandate !== undefined && !mandate.ok
           ? mandate.reason
-          : publishUnshown(action));
+          : (publishUnshown(action) ?? proposalUnshown(action)));
   const decide = (decision: "approve" | "deny") => {
     focus?.deciding(id);
     onDecide(action, decision, note);
@@ -235,6 +243,7 @@ export function ActionCard({
             </div>
           )}
           {reviewed !== undefined && reviewed !== "invalid" && <ReviewedDiff reviewed={reviewed} />}
+          {proposal !== undefined && proposal !== "invalid" && <ProposedViewFacts proposal={proposal} />}
           {action.args === undefined ? (
             <Text style="caption" as="p">
               The daemon has no arguments for this action.
@@ -262,7 +271,9 @@ export function ActionCard({
             </dl>
           )}
           <p className={`orrery-coord-action__digest ${textClass("caption")}`}>
-            {"Approving binds exactly these arguments: "}
+            {proposal !== undefined
+              ? "Approving binds exactly this proposal, its whole spec included: "
+              : "Approving binds exactly these arguments: "}
             <span className={`orrery-coord-action__hash ${textClass("mono-id")}`}>{action.argsDigest}</span>
           </p>
           <label className="orrery-coord-action__note" htmlFor={noteId}>
@@ -315,6 +326,85 @@ export function ActionCard({
         </figure>
       )}
     </div>
+  );
+}
+
+/**
+ * What a proposed view is (#1974), drawn from the daemon's reading of the spec: new or a revision of
+ * which view on which revision, its title as text, every data source it reads with the permission
+ * that read needs, and its counts and size. The spec itself is never drawn here: the person sees
+ * the view itself on Views, as a draft or a proposed revision, and decides there whether to keep
+ * it. Approving covers the later revisions of the same view from the same thread.
+ */
+function ProposedViewFacts({ proposal }: { proposal: CoordinatorProposedView }): JSX.Element {
+  const value = `orrery-kv__value orrery-kv__value--line orrery-coord-action__value ${textClass("mono-body")}`;
+  const name = `orrery-kv__name ${textClass("mono-id")}`;
+  const isNew = proposal.kind === "new";
+  return (
+    <>
+      <Text style="caption" as="p" data-proposal-part="meaning">
+        {isNew
+          ? "A proposal is a draft: it appears on Views for you to look at, and is removed after a while unless you keep it. Nothing else changes."
+          : "A proposal is a draft: it appears on Views beside the revision you see, which does not change until you use the new one."}{" "}
+        Approving also lets the coordinator revise this view again from this thread without asking, each time as a new
+        draft for you to keep or not.
+      </Text>
+      <dl className="orrery-kv orrery-coord-action__args" aria-label="The view it would propose">
+        <div className="orrery-kv__item" data-proposal-part="kind">
+          <dt className={name}>proposes</dt>
+          <dd className={value}>
+            {isNew || proposal.viewId === undefined ? (
+              "a new view"
+            ) : (
+              <>
+                {"a revision of "}
+                <ObjectId id={proposal.viewId} kind="view" />
+                {`, made from revision ${proposal.expectedRevision ?? "?"}`}
+              </>
+            )}
+          </dd>
+        </div>
+        <div className="orrery-kv__item" data-proposal-part="title">
+          <dt className={name}>title (the coordinator&apos;s words)</dt>
+          {/* A text node, exactly as written. */}
+          <dd className={value}>{proposal.title}</dd>
+        </div>
+        <div className="orrery-kv__item" data-proposal-part="sources">
+          <dt className={name}>reads</dt>
+          <dd className={value}>
+            {proposal.sources.length === 0 ? (
+              <Text style="caption">no data</Text>
+            ) : (
+              <>
+                <ul className="orrery-coord-action__list" aria-label="Data it reads">
+                  {proposal.sources.map((s) => (
+                    <li key={s.source}>{`${s.source}, which needs ${s.permission}`}</li>
+                  ))}
+                </ul>
+                <Text style="caption" as="p">
+                  The view reads each as the person looking at it, with that person&apos;s own access, never as the
+                  coordinator.
+                </Text>
+              </>
+            )}
+          </dd>
+        </div>
+        <div className="orrery-kv__item" data-proposal-part="counts">
+          <dt className={name}>holds</dt>
+          <dd className={value}>
+            {[
+              counted(proposal.components, "component"),
+              `${counted(proposal.notes, "note")} in the coordinator's own words`,
+              `addresses ${counted(proposal.addresses, "open comment")}`,
+            ].join(", ")}
+          </dd>
+        </div>
+        <div className="orrery-kv__item" data-proposal-part="size">
+          <dt className={name}>size</dt>
+          <dd className={value}>{`spec of ${bytesInWords(proposal.specBytes)}`}</dd>
+        </div>
+      </dl>
+    </>
   );
 }
 

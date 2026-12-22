@@ -44,7 +44,8 @@ export function uiViewMethods(views: UiViewService): MethodTable {
     ...table,
     [UI_VIEWS_SAVE_METHOD]: {
       params: UiViewsSaveParamsSchema,
-      handle: (p: z.infer<typeof UiViewsSaveParamsSchema>, call) => views.save(p, uiCaller(call)),
+      handle: (p: z.infer<typeof UiViewsSaveParamsSchema>, call) =>
+        views.save(p, uiCaller(call), call.coordinatorWriteCheck ? { guard: call.coordinatorWriteCheck } : {}),
     },
     [UI_VIEWS_ACTIVATE_METHOD]: {
       params: UiViewsActivateParamsSchema,
