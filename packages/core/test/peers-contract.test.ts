@@ -82,12 +82,13 @@ const envelope = (overrides: Partial<PeerEnvelope> = {}): PeerEnvelope => ({
 });
 
 describe("the peer-collaboration flag", () => {
-  it("is registered as incubating under the tracking issue, and off by default", () => {
+  it("is registered as experimental under the tracking issue, and off by default", () => {
     const flag = FEATURES.find((f) => f.name === "peer-collaboration");
-    expect(flag).toMatchObject({ stage: "incubating", issue: 1853 });
+    expect(flag).toMatchObject({ stage: "experimental", issue: 1853 });
     const registry = featureRegistry(FEATURES);
     expect(registry.enabled("peer-collaboration", { env: {} })).toBe(false);
-    expect(registry.enabled("peer-collaboration", { env: { ORRERY_INCUBATING: "peer-collaboration" } })).toBe(true);
+    expect(registry.enabled("peer-collaboration", { env: { ORRERY_EXPERIMENTAL: "peer-collaboration" } })).toBe(true);
+    expect(registry.enabled("peer-collaboration", { env: { ORRERY_INCUBATING: "peer-collaboration" } })).toBe(false);
   });
 });
 

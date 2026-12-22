@@ -342,7 +342,7 @@ export interface DelegationOptions {
    */
   onRemoteChanged?: ((change: RemoteChange) => void) | undefined;
   /**
-   * This daemon's peer service (#376; incubating `peer-collaboration`), read at each open: a
+   * This daemon's peer service (#376; experimental `peer-collaboration`), read at each open: a
    * delegated step in a collaboration group bridges its remote run's participants into it.
    */
   peers?: (() => PeerService | undefined) | undefined;

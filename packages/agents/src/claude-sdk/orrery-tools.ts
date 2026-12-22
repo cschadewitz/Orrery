@@ -137,7 +137,7 @@ export interface OrreryStepToolsOptions {
 }
 
 /**
- * The peer tools on this route (#376; incubating `peer-collaboration`): the engine's `orrery-peers`
+ * The peer tools on this route (#376; experimental `peer-collaboration`): the engine's `orrery-peers`
  * server (`peerToolsMcpServer`), answered on the in-process `orrery` server under the same tool
  * names. Claude's role subagents share the session's participant, so their calls are the step's.
  */

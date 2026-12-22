@@ -45,7 +45,7 @@ const config = () =>
     collaboration,
   });
 
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration"));
 afterEach(() => vi.unstubAllEnvs());
 
 describe("workflowCollaboration", () => {
@@ -84,7 +84,7 @@ describe("workflowCollaboration", () => {
         undefined,
       ),
     ).toBeUndefined();
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     expect(() => workflowCollaboration(team(), collaboration)).toThrow(
       expect.objectContaining({ code: "PEER_UNAVAILABLE" }),
     );

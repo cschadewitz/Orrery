@@ -1,5 +1,5 @@
 /**
- * Peer collaboration's live grant (#373, #375; incubating flag `peer-collaboration`): the
+ * Peer collaboration's live grant (#373, #375; experimental flag `peer-collaboration`): the
  * `authorize` the peer service asks before every participant operation, and the audit sink for
  * its facts.
  *

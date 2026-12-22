@@ -32,7 +32,7 @@ import {
   type PeerRuntime,
 } from "../src/index.js";
 
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration"));
 afterEach(() => vi.unstubAllEnvs());
 
 const config: PeerCollaborationConfig = { groups: { "build-team": { maxParticipants: 8 } } };

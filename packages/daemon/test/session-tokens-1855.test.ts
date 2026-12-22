@@ -414,7 +414,7 @@ describe("peerShimLauncher", () => {
       endpoint: () => url,
       command: "/usr/bin/node",
       args: ["/opt/orrery/cli.js"],
-      env: { ORRERY_INCUBATING: "peer-collaboration" },
+      env: { ORRERY_EXPERIMENTAL: "peer-collaboration" },
     });
     const launch = await shim({ seat: { ...binding, generation: 0, can: ["receive"] } });
     expect(launch).toBeDefined();
@@ -422,7 +422,7 @@ describe("peerShimLauncher", () => {
     expect(launch!.command).toBe("/usr/bin/node");
     expect(launch!.args).toEqual(["/opt/orrery/cli.js", "mcp", "--toolset", "peers"]);
     expect(launch!.env[SESSION_DAEMON_URL_ENV]).toBe(url);
-    expect(launch!.env.ORRERY_INCUBATING).toBe("peer-collaboration");
+    expect(launch!.env.ORRERY_EXPERIMENTAL).toBe("peer-collaboration");
     const secret = launch!.env[SESSION_TOKEN_ENV]!;
     expect(secret).toMatch(/^orsess1\./);
     // The token is in the environment only, never on the command line.
@@ -588,7 +588,7 @@ describe("a call in flight when its authority ends", () => {
 
 describe("a shim call and the step's live turn (#1855)", () => {
   it("is tied to the turn live when it arrived: a delayed call never inherits the next turn", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration");
     try {
       const config = { groups: { "build-team": { maxParticipants: 8 } } };
       const resolved = resolveNodeCollaboration(config, { group: "build-team", can: ["receive"] });

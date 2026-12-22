@@ -777,7 +777,7 @@ export class Orchestrator {
    */
   memoryTools: MemoryToolsSource | undefined;
   /**
-   * Peer collaboration (#373; incubating flag `peer-collaboration`): turns an agent step whose
+   * Peer collaboration (#373; experimental flag `peer-collaboration`): turns an agent step whose
    * node selects `collaboration` into a peer participant for as long as the step holds it. Set by
    * `orrery serve` with the flag on; unset, a collaborating step runs as if it selected nothing
    * (a direct `orrery run` refuses such a workflow at launch instead).

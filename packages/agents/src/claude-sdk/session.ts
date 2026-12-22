@@ -190,7 +190,7 @@ import {
 
 export interface ClaudeSdkSessionOptions {
   /**
-   * In-turn steering (#1854; incubating `peer-collaboration`): `steer` hands text to the running
+   * In-turn steering (#1854; experimental `peer-collaboration`): `steer` hands text to the running
    * turn at its next main-thread tool boundary, through Orrery's own `PostToolUse` hook
    * (`additionalContext`), never as a second prompt. A turn that ends with no further tool call
    * takes none of it. Claude Code does not say whether a hook's added context reached the model,
@@ -199,7 +199,7 @@ export interface ClaudeSdkSessionOptions {
    */
   liveSteer?: boolean | undefined;
   /**
-   * Orrery's peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server,
+   * Orrery's peer tools (#376; experimental `peer-collaboration`): the engine's `orrery-peers` server,
    * served on the in-process `orrery` server (`mcp__orrery__peer_send`, …), so they work on an SSH
    * host too. A session with them never takes a prewarmed spare. Not beside role subagents, whose
    * calls Orrery cannot yet hold to their role's rules: `servedLocalMcpServers` then says it got

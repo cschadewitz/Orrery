@@ -30,7 +30,7 @@ export function codexAppServerSessionOptions(
   orreryVersion: string,
 ): OpenCodexAppServerSessionOptions {
   const agent = options.agent;
-  // The peer tools (#376; incubating `peer-collaboration`), when the step's participant was offered them.
+  // The peer tools (#376; experimental `peer-collaboration`), when the step's participant was offered them.
   const peers = featureEnabled(PEER_COLLABORATION_FLAG)
     ? options.localMcpServers?.find((server) => server.name === ORRERY_PEERS_SERVER)
     : undefined;
@@ -113,7 +113,7 @@ export function codexAppServerSessionOptions(
     // Orrery's own step tools (#1173) in an ordinary session: the step's plan and its
     // deliverables. Not Orrery's read, which is admitted explicitly only (#1638 review). A code
     // review's session gets none (#1176).
-    // The peer tools (#376; incubating `peer-collaboration`) join them in the `orrery` namespace when
+    // The peer tools (#376; experimental `peer-collaboration`) join them in the `orrery` namespace when
     // the step's participant was offered them.
     ...(options.readOnly
       ? {}

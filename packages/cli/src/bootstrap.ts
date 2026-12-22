@@ -446,8 +446,8 @@ export const PEER_STDIO_SHIM_FLAG = "peer-stdio-shim";
 
 /**
  * Whether this daemon offers the peer tools' stdio shim (#1855): only where the owner opted in to
- * `peer-stdio-shim` (`experimental:` in the config, or `ORRERY_EXPERIMENTAL`) and the incubating
- * `peer-collaboration` flag is on. Off by default, and off with either one missing.
+ * `peer-stdio-shim` (`experimental:` in the config, or `ORRERY_EXPERIMENTAL`) and the experimental
+ * `peer-collaboration` flag is on too. Off by default, and off with either one missing.
  */
 export function peerStdioShimOptedIn(
   optIns: Readonly<Record<string, boolean>> | undefined,
@@ -569,7 +569,7 @@ export function makeSessionFactory(
             daemonEnv: process.env,
           })
         : undefined;
-    // Orrery's peer tools (#376, incubating `peer-collaboration`): served over the relay to any agent
+    // Orrery's peer tools (#376, experimental `peer-collaboration`): served over the relay to any agent
     // that offers MCP over ACP, not only Claude's adapter, while the configured servers keep going to
     // `session/new` as before. An agent without MCP over ACP goes without them: its participant is
     // then checkpoint-only (`servedLocalMcpServers`). The plan's "and whose provider profile allows

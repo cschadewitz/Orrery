@@ -94,7 +94,7 @@ describe("live presence through orrery serve (#2254)", () => {
     await writeFile(workflow, WORKFLOW);
     daemon = await startTestDaemon({
       name: "peer-presence",
-      env: { ORRERY_INCUBATING: "peer-collaboration" },
+      env: { ORRERY_EXPERIMENTAL: "peer-collaboration" },
       config: JSON.stringify({
         version: 1,
         workflows: [workflow],
