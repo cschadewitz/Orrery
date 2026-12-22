@@ -215,6 +215,17 @@ coordinator and change it by talking to it (#1974). The loop:
    person compares it with the one they see, and uses it (and pins it), or not. Only the
    person's own `ui.views.activate` changes what they see.
 
+The scripted suite (`packages/daemon/test/coordinator-views-1974.test.ts`) runs this loop with a
+stand-in model in every CI run. With a real model it is the `coordinator-views` live case of
+`memory-live-acceptance.yml` (`packages/cli/test/coordinator-views-live-1974.test.ts`, opt-in,
+dispatched by hand on main, $1 at most by the shared proxy's estimate). That case uploads a
+redacted recording of the run: the specs proposed, the daemon's reading of each, the tool calls and
+the outcome. A passing recording is committed at
+`packages/protocol/fixtures/agent-ui-v1/recorded/coordinator-views-1974.json` and listed in the
+fixtures' manifest under `recorded`. From then on CI checks that every spec in it still validates
+and every `proposed` still reads as recorded
+(`packages/daemon/test/coordinator-views-recorded-1974.test.ts`).
+
 ### What is not built yet
 
 - **The coordinator only proposes.** It cannot keep, pin, use or delete a view, and a turn
