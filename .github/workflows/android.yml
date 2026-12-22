@@ -106,7 +106,7 @@ jobs:
       - name: Debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
 
-      # Evidence for review: what the libraries (CameraX, ML Kit and what they bring) add to the
+      # Evidence for review: what the libraries (CameraX, ZXing and what they bring) add to the
       # app's manifest — permissions, services, providers, receivers — and how large the APK is.
       # Printed to the log and the run's summary; it changes nothing and fails only if the merged
       # manifest or the APK is missing.

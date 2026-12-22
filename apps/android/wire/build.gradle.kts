@@ -21,6 +21,9 @@ kotlin {
 }
 
 dependencies {
+    // QrDecoder: the pairing scanner's QR decoding. Pure Java, Apache-2.0, no network calls; its
+    // QRCodeWriter also draws the test codes.
+    implementation(libs.zxing.core)
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
 }

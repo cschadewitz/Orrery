@@ -1,13 +1,12 @@
-// The pairing screen's own QR scanner: CameraX frames, decoded on the phone by ML Kit's bundled
-// barcode model (QR only), handed to the pairing screen's ScanSession. Nothing it reads is logged
-// or kept.
+// The pairing screen's own QR scanner: CameraX frames, decoded on the phone by ZXing (QR only,
+// wire's QrDecoder, no network), handed to the pairing screen's ScanSession. Nothing it reads is
+// logged or kept.
 package com.schadewitz.orrery.companion.ui
 
 import android.content.Context
 import android.content.pm.PackageManager
-import androidx.annotation.OptIn
+import android.graphics.ImageFormat
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
@@ -26,11 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.mlkit.vision.barcode.BarcodeScanner
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
+import com.schadewitz.orrery.companion.client.QrDecoder
 import com.schadewitz.orrery.companion.client.ScanSession
 import com.schadewitz.orrery.companion.client.ScanTicket
 import com.schadewitz.orrery.companion.client.ScanVerdict
@@ -48,7 +43,7 @@ fun hasCamera(context: Context): Boolean = context.packageManager.hasSystemFeatu
  * screen left, a payload accepted) no frame is decoded and a decode already in flight is dropped
  * before it reaches the gate. The camera is bound while this is in the composition and unbound
  * when it leaves (and, through the lifecycle owner, stopped while the app is in the background);
- * leaving also ends the ticket, clears the analyzer and closes the ML Kit client. [onUnavailable]
+ * leaving also ends the ticket, clears the analyzer and shuts down the decoding thread. [onUnavailable]
  * is called on the main thread if no camera can be opened for a current ticket.
  */
 @Composable
@@ -76,16 +71,16 @@ fun QrScanner(
     DisposableEffect(lifecycleOwner, previewView, session, ticket) {
         val main: Executor = context.mainExecutor
         val analysisThread: ExecutorService = Executors.newSingleThreadExecutor()
-        val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
         val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
         val analysis =
             ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                 .build()
                 .also {
                     it.setAnalyzer(
                         analysisThread,
-                        QrAnalyzer(scanner, main, isCurrent = { session.isCurrent(ticket) }) { texts ->
+                        QrAnalyzer(main, isCurrent = { session.isCurrent(ticket) }) { texts ->
                             // A stale ticket is Ignored here, before any gate sees the texts.
                             val verdict = session.offer(ticket, texts)
                             if (verdict != ScanVerdict.Ignored) currentOnVerdict(verdict)
@@ -128,7 +123,6 @@ fun QrScanner(
             bound?.unbind(preview, analysis)
             analysis.clearAnalyzer()
             analysisThread.shutdown()
-            scanner.close()
         }
     }
 
@@ -139,30 +133,27 @@ fun QrScanner(
 }
 
 /**
- * Decodes one frame at a time; a frame that arrives while one is decoding is dropped by CameraX.
- * A frame is not decoded at all once [isCurrent] says the scan ended; a decode that was already
- * running still reports, and [onTexts] (through the session) drops it as stale.
+ * Decodes one frame at a time on the analysis thread; a frame that arrives while one is decoding is
+ * dropped by CameraX. A frame is not decoded at all once [isCurrent] says the scan ended; a decode
+ * that was already running still reports, and [onTexts] (through the session) drops it as stale.
+ * Only the Y plane is read: QR decoding needs luminance alone, and any rotation reads the same.
  */
 private class QrAnalyzer(
-    private val scanner: BarcodeScanner,
     private val main: Executor,
     private val isCurrent: () -> Boolean,
     private val onTexts: (List<String>) -> Unit,
 ) : ImageAnalysis.Analyzer {
-    @OptIn(markerClass = [ExperimentalGetImage::class])
     override fun analyze(image: ImageProxy) {
-        val media = image.image
-        if (media == null || !isCurrent()) {
-            image.close()
-            return
-        }
-        scanner
-            .process(InputImage.fromMediaImage(media, image.imageInfo.rotationDegrees))
-            .addOnSuccessListener(main) { barcodes ->
-                val texts = barcodes.mapNotNull { it.rawValue }
-                if (texts.isNotEmpty()) onTexts(texts)
+        val text =
+            try {
+                if (!isCurrent() || image.format != ImageFormat.YUV_420_888) return
+                val y = image.planes[0]
+                val luma = QrDecoder.luma(y.buffer, image.width, image.height, y.rowStride, y.pixelStride)
+                QrDecoder.decodeQr(luma, image.width, image.height)
+            } finally {
+                // Done with the frame, whether it held a code or not: CameraX sends the next one.
+                image.close()
             }
-            // The frame is the decoder's until it finishes, whether it found anything or not.
-            .addOnCompleteListener(main) { image.close() }
+        if (text != null) main.execute { onTexts(listOf(text)) }
     }
 }

@@ -15,7 +15,7 @@ class ScanSessionTest {
     private val valid = Vectors.text(Vectors.list("payloads")[0], "text")
 
     /**
-     * Stands in for ML Kit: [submit] takes a frame under a ticket and holds its completion until the
+     * Stands in for the scanner's analyzer: [submit] takes a frame under a ticket and holds its completion until the
      * test calls [complete], as an in-flight decode would. A completion goes through
      * [ScanSession.offer] and, like the screen, hands an accepted payload to [delivered].
      */
