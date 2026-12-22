@@ -285,6 +285,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // daemon lists each method; no answer carries a token.
     "dashboard",
     "deepLink",
+    // #472's paired phones (incubating `mobile-companion`, #2323): pair, list, rename and revoke,
+    // offered only while the daemon lists `devices.list`; each call needs `devices.manage`.
+    "devices",
     // The seven keys below that no comment introduces — `diagnostics`, `firstRun`,
     // `guidedLaunch`, `macUpdates`, `operator`, `templates` and `workflowDrafts` — were
     // added to `src/bridge.ts` after v0.6.0 (local diagnostics; #542's operator preflight;
