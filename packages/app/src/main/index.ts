@@ -936,6 +936,11 @@ handle("orrery:ui.feedback.add", (params: Parameters<typeof uiBound.feedbackAdd>
 handle("orrery:ui.feedback.resolve", (params: Parameters<typeof uiBound.feedbackResolve>[0]) =>
   uiBound.feedbackResolve(params),
 );
+/* Ask the coordinator to revise (#1974): the person's message to the thread a view belongs to,
+   refused before any client is touched unless the binding of the view it names is current. */
+handle("orrery:ui.coordinator.send", (params: Parameters<typeof uiBound.coordinatorSend>[0]) =>
+  uiBound.coordinatorSend(params),
+);
 handle("orrery:hooks.list", (params: Parameters<typeof hooksBound.list>[0]) => hooksBound.list(params));
 handle("orrery:hooks.trust", (params: Parameters<typeof hooksBound.trust>[0]) => hooksBound.trust(params));
 handle("orrery:hooks.revoke", (params: Parameters<typeof hooksBound.revoke>[0]) => hooksBound.revoke(params));
