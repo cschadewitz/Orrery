@@ -210,10 +210,21 @@ the release id from the job summary, `SHA` the commit and `V` the version:
    [UPDATING.md](UPDATING.md)). Check that run went green.
 8. Publish the user docs for the version. The site (Orrery-Docs) deploys from its `main`, so pages
    about something new in `$V` wait in an approved pull request there, marked as held for `$V`,
-   and must not merge before step 6. For each one: check out the tag `v$V` here and run
-   `npm run reference:extract -- --orrery <that checkout>` in Orrery-Docs on Node 24, then
-   `npm run build`; commit the regenerated reference to the held pull request, work through
-   what its description leaves for the release, and merge it. With nothing held, still
+   and must not merge before step 6. For each one, on Node 24:
+
+   ```sh
+   # Here. The extractor reads the built dist files, so build the tag in a fresh worktree:
+   # an older checkout could hand it another revision's output.
+   git fetch origin tag "v$V"
+   git worktree add --detach "../orrery-v$V" "v$V"
+   (cd "../orrery-v$V" && pnpm install --frozen-lockfile && pnpm exec tsc -b packages/cli)
+   # In Orrery-Docs, on the held pull request's branch:
+   npm run reference:extract -- --orrery <path to that worktree>
+   npm run build
+   ```
+
+   Commit the regenerated reference to the held pull request, work through what its description
+   leaves for the release, and merge it. With nothing held, still
    regenerate the reference in a pull request of its own.
 
 If `publish` fails or is re-run for a final, it refuses to make a second draft while any
