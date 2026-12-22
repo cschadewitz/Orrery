@@ -1,0 +1,225 @@
+// Gives the daemon this phone's push address (#475, #1848): `mobile.pushRegister` with the device
+// credential, and `mobile.pushUnregister {}` when the phone forgets its pairing. The counterpart of
+// the iPhone's PushRegistrar (apps/ios/OrreryKit/Sources/OrreryPush). An address grants nothing on
+// the daemon; it only lets alerts reach this enrollment.
+//
+// What was last registered is kept on the phone as a digest of the token, never the token, so an
+// unchanged address is not sent again within [PushRegistrar.REFRESH_MILLIS] and a changed one is.
+//
+// Unregistering or forgetting retires the enrollment, and retiring is final: no register for it is
+// sent afterwards, and an answer that arrives for it is reported as Stale and kept nowhere.
+package com.schadewitz.orrery.companion.client
+
+import com.schadewitz.orrery.companion.wire.JsonValue
+import com.schadewitz.orrery.companion.wire.StrictJson
+import com.schadewitz.orrery.companion.wire.WireRejected
+import java.util.UUID
+
+/** The last registration the daemon confirmed. Holds no secret: ids, a token digest and a time. */
+public data class PushRegistration(
+    val enrollmentId: String,
+    val credentialId: String,
+    /** [FcmToken.digest]. */
+    val tokenDigest: String,
+    val provider: String,
+    /** Wall milliseconds since 1970. */
+    val registeredAtMillis: Long,
+)
+
+/** What the phone remembers about push: the last registration, and whether it has asked for alerts. */
+public data class PushLocalState(
+    val registration: PushRegistration? = null,
+    /** The explanation before the system's notification prompt was shown and answered (either way). */
+    val askedForAlerts: Boolean = false,
+) {
+    /** JSON, read back with the strict reader. */
+    public fun encode(): ByteArray {
+        val members = linkedMapOf<String, JsonValue>("v" to JsonValue.Num("1"), "askedForAlerts" to JsonValue.Bool(askedForAlerts))
+        registration?.let {
+            members["registration"] =
+                Json.obj(
+                    "enrollmentId" to Json.str(it.enrollmentId),
+                    "credentialId" to Json.str(it.credentialId),
+                    "tokenDigest" to Json.str(it.tokenDigest),
+                    "provider" to Json.str(it.provider),
+                    "registeredAtMillis" to JsonValue.Num(it.registeredAtMillis.toString()),
+                )
+        }
+        return Json.bytes(JsonValue.Obj(members))
+    }
+
+    public companion object {
+        /** What [encode] wrote; anything else reads as nothing remembered (the next register is sent). */
+        public fun decode(bytes: ByteArray?): PushLocalState {
+            if (bytes == null) return PushLocalState()
+            val root =
+                try {
+                    StrictJson.parse(bytes)
+                } catch (_: WireRejected) {
+                    return PushLocalState()
+                }
+            if ((Json.member(root, "v") as? JsonValue.Num)?.token != "1") return PushLocalState()
+            val asked = Json.bool(Json.member(root, "askedForAlerts")) ?: false
+            val saved = Json.member(root, "registration")
+            fun text(name: String): String? = Json.string(Json.member(saved, name))?.takeIf { it.isNotEmpty() }
+            val at = (Json.member(saved, "registeredAtMillis") as? JsonValue.Num)?.token?.toLongOrNull()
+            val enrollmentId = text("enrollmentId")
+            val credentialId = text("credentialId")
+            val digest = text("tokenDigest")
+            val provider = text("provider")
+            val registration =
+                if (enrollmentId != null && credentialId != null && digest != null && provider != null && at != null) {
+                    PushRegistration(enrollmentId, credentialId, digest, provider, at)
+                } else {
+                    null
+                }
+            return PushLocalState(registration, asked)
+        }
+    }
+}
+
+/** Where [PushLocalState] is kept. On a phone, the app's private preferences. */
+public interface PushStateStore {
+    public fun load(): PushLocalState
+
+    public fun save(state: PushLocalState)
+}
+
+/** In memory: tests and previews. */
+public class InMemoryPushStateStore(private var state: PushLocalState = PushLocalState()) : PushStateStore {
+    @Synchronized override fun load(): PushLocalState = state
+
+    @Synchronized override fun save(state: PushLocalState) {
+        this.state = state
+    }
+}
+
+/** What one register gave. */
+public sealed interface PushOutcome {
+    public data object Registered : PushOutcome
+
+    /** The same address was registered for this credential within the refresh interval: nothing was sent. */
+    public data object Unchanged : PushOutcome
+
+    /** The credential is gone: the session pairs again. */
+    public data object Revoked : PushOutcome
+
+    /** This daemon does not take push addresses (an older daemon, the flag is off, or no FCM provider). */
+    public data object Unsupported : PushOutcome
+
+    /** Not registered this time. [retryable]: a later attempt may succeed (offline, 5xx, rate limited). */
+    public data class Failed(val retryable: Boolean) : PushOutcome
+
+    /** The enrollment was retired (unregistered or forgotten) before or while this ran. Nothing was kept. */
+    public data object Stale : PushOutcome
+}
+
+/**
+ * Registers and unregisters the push address of one enrollment at a time. Blocking: the
+ * [PushController] calls it on its own loop, one call at a time, so an unregister always follows
+ * any register sent before it.
+ */
+public class PushRegistrar(
+    private val http: HttpExchange,
+    private val store: PushStateStore,
+    private val clock: TransportClock = TransportClock.SYSTEM,
+    private val makeId: () -> String = { UUID.randomUUID().toString() },
+) {
+    /** One enrollment on one daemon. */
+    private data class Key(val origin: String, val workspaceId: String, val enrollmentId: String) {
+        constructor(enrollment: StoredEnrollment) : this(enrollment.origin, enrollment.workspaceId, enrollment.enrollmentId)
+    }
+
+    /** Enrollments unregistered or forgotten here. Never registered again. */
+    private val retired = mutableSetOf<Key>()
+
+    /** Register [token] for [enrollment], unless exactly that was registered recently. */
+    public fun register(token: FcmToken, enrollment: StoredEnrollment): PushOutcome {
+        val key = Key(enrollment)
+        if (isRetired(key)) return PushOutcome.Stale
+        val origin = PinnedOrigin.parse(enrollment.origin) ?: return PushOutcome.Failed(retryable = false)
+        val now = clock.wallMillis()
+        val registration =
+            PushRegistration(enrollment.enrollmentId, enrollment.credentialId, token.digest, FcmRegistrationParams.PROVIDER, now)
+        val last = store.load().registration
+        if (last != null && last.copy(registeredAtMillis = now) == registration && now >= last.registeredAtMillis &&
+            now - last.registeredAtMillis < REFRESH_MILLIS
+        ) {
+            return PushOutcome.Unchanged
+        }
+        val answer = RpcClient(origin, http, makeId).call(REGISTER_METHOD, FcmRegistrationParams.register(token), enrollment.token)
+        // Retired while on the wire: the unregister that follows removes the address.
+        if (isRetired(key)) return PushOutcome.Stale
+        return when (answer) {
+            is RpcResult.Ok -> {
+                if (Json.bool(Json.member(answer.result, "registered")) != true) return PushOutcome.Failed(retryable = false)
+                store.save(store.load().copy(registration = registration))
+                PushOutcome.Registered
+            }
+            is RpcResult.Failed -> outcome(answer.failure)
+        }
+    }
+
+    /**
+     * Remove [enrollment]'s address while its credential still works, and retire it: no register
+     * is sent for it afterwards. Best effort: the local record is cleared whatever the daemon
+     * answers. Returns whether the daemon answered.
+     */
+    public fun unregister(enrollment: StoredEnrollment): Boolean {
+        retire(Key(enrollment))
+        val origin = PinnedOrigin.parse(enrollment.origin) ?: return false
+        return when (val answer = RpcClient(origin, http, makeId).call(UNREGISTER_METHOD, FcmRegistrationParams.unregister(), enrollment.token)) {
+            is RpcResult.Ok -> Json.bool(Json.member(answer.result, "unregistered")) != null
+            is RpcResult.Failed -> false
+        }
+    }
+
+    /**
+     * Forget the last registration without calling anything: the enrollment was revoked or has
+     * expired, and the daemon deleted its address itself. Given the enrollment, it is retired too.
+     */
+    public fun forget(enrollment: StoredEnrollment?) {
+        if (enrollment != null) retire(Key(enrollment)) else clearRecord(null)
+    }
+
+    /** Whether [enrollment] was unregistered or forgotten here. */
+    public fun isRetired(enrollment: StoredEnrollment): Boolean = isRetired(Key(enrollment))
+
+    @Synchronized private fun isRetired(key: Key): Boolean = key in retired
+
+    private fun retire(key: Key) {
+        synchronized(this) { retired += key }
+        clearRecord(key)
+    }
+
+    /** Clear the remembered registration: any, or only [key]'s, so a late retirement keeps a newer pairing's record. */
+    private fun clearRecord(key: Key?) {
+        val state = store.load()
+        val last = state.registration ?: return
+        if (key != null && last.enrollmentId != key.enrollmentId) return
+        store.save(state.copy(registration = null))
+    }
+
+    public companion object {
+        public const val REGISTER_METHOD: String = "mobile.pushRegister"
+        public const val UNREGISTER_METHOD: String = "mobile.pushUnregister"
+
+        /** An unchanged registration is repeated after this long, so an address the daemon dropped comes back. */
+        public const val REFRESH_MILLIS: Long = 24L * 60 * 60 * 1000
+
+        internal fun outcome(failure: TransportFailure): PushOutcome {
+            if (failure.isCredentialInvalid) return PushOutcome.Revoked
+            if (failure is TransportFailure.Server &&
+                (
+                    failure.code == DaemonErrorCode.PROTOCOL_METHOD || failure.code == DaemonErrorCode.AUTH_FORBIDDEN ||
+                        // The params were refused: a daemon without the FCM provider kind.
+                        failure.code == DaemonErrorCode.PROTOCOL_MESSAGE ||
+                        (failure.code == DaemonErrorCode.MOBILE_UNAVAILABLE && !failure.retryable)
+                    )
+            ) {
+                return PushOutcome.Unsupported
+            }
+            return PushOutcome.Failed(failure.readFailure.retryable)
+        }
+    }
+}
