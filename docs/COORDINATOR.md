@@ -278,6 +278,22 @@ The coordinator authors drafts on its own daemon only, as you:
 There is no workflow delete or rename tool, no configuration, template, plan or memory write, and
 no authoring on a linked daemon.
 
+## Views
+
+With the `agent-ui` flag on too, the coordinator can propose a view for you
+([Agent-designed views](AGENT-UI.md#asking-the-coordinator-for-a-view), #1974):
+
+- `propose_ui_view` asks once per view in a thread. The card shows what the daemon read from
+  the spec (new or a revision of which view, the title, each data source with the permission it
+  reads as you, and the counts and size), never the spec itself. Approving covers later
+  revisions of the same view from the same thread, which are made without a card.
+- A proposal is a draft you keep or not on the Views surface. The proposal's row in the panel
+  links to it there, and the panel stays docked beside it.
+- On the Views surface, **Ask the coordinator to revise** sends your own message to the thread
+  the view belongs to, naming the view and its open comments. `get_ui_feedback` lets the
+  coordinator read those comments itself.
+- The coordinator never keeps, pins, uses or deletes a view.
+
 ## Run tools
 
 `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, `resume_run`, `reconcile_admission`

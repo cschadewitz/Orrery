@@ -1196,6 +1196,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     uiFeedbackList: daemonRead("ui.feedback.list"),
     uiFeedbackAdd: daemonAct("ui.feedback.add"),
     uiFeedbackResolve: daemonAct("ui.feedback.resolve"),
+    coordinatorSend: daemonAct("coordinator.send"),
   } as unknown as UiClient;
   const uiBound = uiBindingHandlers({
     connection: () => {
@@ -1408,6 +1409,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         list: (params) => uiAnswer(() => uiBound.feedbackList(params)),
         add: (params) => uiAct("ui.feedback.add", params, uiBound.feedbackAdd),
         resolve: (params) => uiAct("ui.feedback.resolve", params, uiBound.feedbackResolve),
+      },
+      /* Ask the coordinator to revise (#1974): recorded as `coordinator.send`, binding and all. */
+      coordinator: {
+        send: (params) => uiAct("coordinator.send", params, uiBound.coordinatorSend),
       },
     },
     claims: {

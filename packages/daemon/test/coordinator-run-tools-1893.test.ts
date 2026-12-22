@@ -81,8 +81,10 @@ async function setup() {
     restoreLaunch: f.generations.restoreDirectLaunch,
   });
   const tasks = new Set<Promise<void>>();
+  // What an admitted run waits on before it is driven: nothing, unless a test holds it.
+  let held: Promise<void> = Promise.resolve();
   const execute = (runId: string, authority?: ExecutionResumeAuthority) => {
-    const task = runtime.withResumeAuthority(runId, authority, () => f.orc.run(runId)).then(() => {});
+    const task = runtime.withResumeAuthority(runId, authority, () => held.then(() => f.orc.run(runId))).then(() => {});
     tasks.add(task);
     void task.finally(() => tasks.delete(task)).catch(() => {});
     return task;
@@ -215,6 +217,14 @@ async function setup() {
         argsDigest: action.argsDigest,
       }),
     ).action as Record<string, unknown>;
+  /** Holds every run admitted from here on before its first step, until the returned release. */
+  const holdRuns = () => {
+    let release!: () => void;
+    held = new Promise<void>((resolve) => (release = resolve));
+    // Cleanups run last first: a failed test still releases the run before its tasks are awaited.
+    cleanups.push(async () => release());
+    return release;
+  };
   const created = async (runId: string) => {
     const first = (await stores.events.readRange(runId, { limit: 1 }))[0]!;
     expect(first.type).toBe("run.created");
@@ -239,6 +249,7 @@ async function setup() {
     turn,
     actions,
     approve,
+    holdRuns,
     created,
     roots,
     workspaceId,
@@ -430,6 +441,9 @@ describe("the coordinator's run tools (#1893)", () => {
     expect(await s.approve(request!)).toMatchObject({ status: "executed", outcome: "ok", kind: "mandate" });
     const mandateId = request!.id && ((await s.actions()).find((a) => a.id === request!.id)!.receipt as string);
 
+    // The program is start to end, so holding it back is what keeps it unfinished until the cancel:
+    // on a slow machine it would otherwise complete first, and a finished run has no `cancelledBy`.
+    const release = s.holdRuns();
     await turn([{ call: "start_workflow", arguments: { command: s.command } }]);
     const [runId] = await s.roots();
     expect(runId).toBeDefined();
@@ -449,15 +463,10 @@ describe("the coordinator's run tools (#1893)", () => {
     // The run it started is covered for its run tools; any other workflow still asks.
     await turn([{ call: "cancel_run", arguments: { runId, reason: "stalled" } }]);
     expect((await s.actions()).find((a) => a.tool === "cancel_run")).toMatchObject({ status: "executed", mandateId });
-    // `cancelledBy` comes from `run.cancelled`, which the engine writes once the run has wound
-    // down, after the tool's answer: wait for it rather than read it at once.
-    await vi.waitFor(
-      async () => {
-        const view = RunsGetResultSchema.parse(s.value(await s.call("runs.get", { runId }))).run;
-        expect(view.cancelledBy).toMatchObject({ principalId: "owner", via: { mandate: mandateId } });
-      },
-      { timeout: 5000 },
-    );
+    // Nothing was driving the run, so the cancel wrote `run.cancelled` itself before the tool answered.
+    const view = RunsGetResultSchema.parse(s.value(await s.call("runs.get", { runId }))).run;
+    expect(view.cancelledBy).toMatchObject({ principalId: "owner", via: { mandate: mandateId } });
+    release();
   });
 
   it("resume_run is an action like the others: proposed, never called on the agent's say-so", async () => {

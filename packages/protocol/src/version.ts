@@ -1097,6 +1097,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * to another change (#2260), so a daemon at 2.163 does not by that alone have it. An addition.
  */
 /**
+ * 2.164 (#1974, the agent-designed UI workstream #1963; flags `coordinator` and `agent-ui`) lets the
+ * coordinator design and revise a view. A `propose_ui_view` action's arguments carry, beside the
+ * agent's, the daemon's reading of the proposal under `proposed` (`CoordinatorProposedViewSchema`):
+ * new or revision, the title, every data source bound with the permission its read needs, and how
+ * many notes, components and addressed comments it has. The approval card draws that, never the
+ * spec's rows. `get_ui_feedback` joins the operator tools over `ui.feedback.list`. A revision the
+ * coordinator's gateway saves for an approved action, or one that action's approval covers, names
+ * that action in `author.via.actionId` (the field `UiViewAuthorSchema` already reads) beside the
+ * thread. An addition: a client that does not know the key draws the arguments as before.
+ */
+/**
  * 2.165 (#1820) adds an optional `usage` to the `operations` of a `runs.get` (`RunUsageViewSchema`):
  * what the run's agents reported spending, per currency, with how many of its sessions
  * that counts. `operations.facets.usage` stays `unavailable`, the one value an older client's schema
@@ -1122,8 +1133,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  *   changed ahead of it between two pages neither repeats one across them nor moves one past the
  *   reader. The cursor stays opaque; one from an older daemon is refused as `PEER_INVALID`.
  *
- * 2.164 is assigned to another change (#1974), so a daemon at 2.166 does not by that alone have
- * it. Additions: one optional field and a cursor a client never parsed.
+ * Additions: one optional field and a cursor a client never parsed.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 166 };
 

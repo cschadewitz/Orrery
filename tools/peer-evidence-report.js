@@ -11,7 +11,8 @@
 //
 // Usage:
 //   ORRERY_PEER_EVIDENCE=/tmp/peer-evidence.json pnpm exec vitest run packages/testing/test/five-agents-1856.test.ts
-//   ORRERY_PEER_EVIDENCE=/tmp/peer-native.json ORRERY_CLAUDE_SDK_CLAUDE=<claude> pnpm exec vitest run packages/cli/test/peers-native-1856.test.ts
+//   ORRERY_PEER_EVIDENCE=/tmp/peer-native.json ORRERY_CLAUDE_SDK_CLAUDE=<claude> ORRERY_PEERS_ACP_AGENT=<adapter> \
+//     pnpm exec vitest run packages/cli/test/peers-native-1856.test.ts   (and sshd: see peers-native.yml)
 //   node tools/peer-evidence-report.js /tmp/peer-evidence.json [--out report.md]
 // Exit status: 0 every run passed, 1 a run failed, 3 none failed but a run is incomplete, 2 usage.
 import { readFileSync, writeFileSync } from "node:fs";

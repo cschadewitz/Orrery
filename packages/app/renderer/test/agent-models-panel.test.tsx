@@ -183,6 +183,17 @@ describe("AgentModelsPanel", () => {
     expect(sets()).toHaveLength(0);
   });
 
+  it("keeps focus on a saved model when it is unchecked", async () => {
+    renderPanel();
+    const saved = await screen.findByRole<HTMLInputElement>("checkbox", { name: /my-manual-model/ });
+    saved.focus();
+    fireEvent.click(saved);
+
+    expect(saved.checked).toBe(false);
+    expect(document.activeElement).toBe(saved);
+    expect(sets()).toHaveLength(0);
+  });
+
   it("clears stale offers after a populated refresh is followed by an empty one", async () => {
     renderPanel();
     await screen.findByRole("checkbox", { name: /my-manual-model/ });
