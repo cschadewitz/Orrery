@@ -520,6 +520,9 @@ const bridge: OrreryBridge = {
       add: (params) => call("orrery:ui.feedback.add", params),
       resolve: (params) => call("orrery:ui.feedback.resolve", params),
     },
+    coordinator: {
+      send: (params) => call("orrery:ui.coordinator.send", params),
+    },
   },
   hooks: {
     list: (params = {}) => call("orrery:hooks.list", params),
