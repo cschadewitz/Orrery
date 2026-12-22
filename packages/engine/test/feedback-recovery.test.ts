@@ -309,7 +309,8 @@ describe("FeedbackRecoverySweep, runs", () => {
     t.state.run = "interrupted";
     expect(await t.sweep.sweep()).toEqual([{ key, kind: "ended", reason: "run-interrupted" }]);
     const ended = (await t.lanes.get(key))!;
-    expect(ended).toMatchObject({ state: "held", reason: "run-interrupted" });
+    // Nothing was published: the round is given back, the day's batch is not (#2327).
+    expect(ended).toMatchObject({ state: "held", reason: "run-interrupted", rounds: 0 });
     expect(ended.activeBatchId).toBeUndefined();
     // New feedback seals against the head as it is now.
     const newHead = "c".repeat(40);

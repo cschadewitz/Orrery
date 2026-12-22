@@ -19,8 +19,10 @@
  *   `blocked`) asks for a person: the lane keeps `publishing` and takes that reason
  *   (`feedbackPublicationOpen`), written only when it changes, so Attention lists it (#2152).
  * - **How a batch ends.** Settled, the lane drops its batch and keeps its pending events:
- *   - pushed, nothing to push, or a run that did not complete: free (`idle`, or `accumulating`
- *     when events are waiting);
+ *   - pushed, or nothing to push from a completed run: free (`idle`, or `accumulating` when
+ *     events are waiting);
+ *   - a run that failed or was cancelled, with nothing pushed: `held` `run-interrupted`, a hold
+ *     the batcher lifts with the next feedback, and the round is given back (#2327);
  *   - a push refused by the remote because the branch moved (`head-moved`): free as well, so the
  *     next batch seals against the new head;
  *   - a push held by a gate or refused for any other reason: `held` with that reason, which the
@@ -39,6 +41,7 @@ import {
   type FeedbackReasonCode,
 } from "@orrery/core";
 import { feedbackLaneId, type FeedbackLaneStore, type FeedbackLaneWriter } from "@orrery/store";
+import { feedbackRoundRefunded } from "../batcher.js";
 import { FEEDBACK_RECOVERY_LIMIT } from "../recovery.js";
 import type { FeedbackPublication, FeedbackPublicationResult, FeedbackRunEnd } from "./publication.js";
 
@@ -81,6 +84,17 @@ export function feedbackPublicationHold(result: FeedbackPublicationResult) {
   if (!push || push.state === "success") return undefined;
   if (push.state === "failed" && push.outcome?.reason === "head-moved") return undefined;
   return push.outcome?.reason ?? result.reason ?? "provider-refused";
+}
+
+/**
+ * The hold for a batch whose run failed or was cancelled and pushed nothing (#2327): the lane is
+ * held `run-interrupted`, as the recovery sweep holds a run that was interrupted, so the lane says
+ * why and Attention lists it, and the next accepted feedback seals a new batch from the current
+ * head (`run-interrupted` is a hold the batcher checks again). `undefined` when a push was
+ * recorded: its own outcome decides (`feedbackPublicationHold`).
+ */
+export function feedbackRunNotCompleted(result: FeedbackPublicationResult): FeedbackReasonCode | undefined {
+  return result.push ? undefined : "run-interrupted";
 }
 
 /**
@@ -161,10 +175,13 @@ export class FeedbackPublishingSweep {
     }
 
     const { activeBatchId: _batch, reason: _reason, ...rest } = lane;
-    const hold = feedbackPublicationHold(result);
-    const next: FeedbackLane = hold
-      ? { ...rest, state: "held", reason: hold, updatedAt: at }
-      : { ...rest, state: rest.pending.length ? "accumulating" : "idle", updatedAt: at };
+    const hold =
+      feedbackPublicationHold(result) ?? (status === "completed" ? undefined : feedbackRunNotCompleted(result));
+    const next: FeedbackLane = !hold
+      ? { ...rest, state: rest.pending.length ? "accumulating" : "idle", updatedAt: at }
+      : hold === "run-interrupted"
+        ? { ...rest, state: "held", reason: hold, rounds: feedbackRoundRefunded(rest.rounds), updatedAt: at }
+        : { ...rest, state: "held", reason: hold, updatedAt: at };
     await this.deps.lanes.write(
       { ...next, generation: lane.generation + 1, fence: this.deps.writer.fence },
       lane.generation,

@@ -1,10 +1,10 @@
 // `orrery triggers ...` (#449; incubating `feedback-triggers`, #1852): enrollment and the
 // binding's kill switches from the CLI, with the provider and profile check injected.
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FileFeedbackBindingStore } from "@orrery/store";
+import { enterStoreFormat, FileFeedbackBindingStore, STORE_FORMAT_EPOCH, STORE_FORMAT_FILE } from "@orrery/store";
 import { issueTriggerPrincipal, openAuthDirectory } from "@orrery/daemon";
 import {
   DEFAULT_TRIGGERS_DEPS,
@@ -232,6 +232,17 @@ describe("orrery triggers", () => {
     expect(seen.map((r) => r.method)).toEqual(seen.map(() => "GET"));
     expect(seen.every((r) => r.url.startsWith("https://api.github.com/"))).toBe(true);
     expect(seen.every((r) => r.auth === "Bearer read-token-value")).toBe(true);
+  });
+
+  it("stamps the store it creates, so a first serve after enrollment opens it in place (#2326)", async () => {
+    expect(await run(["enroll", "github", "acme/widgets"], enrollFlags)).toBe(0);
+    const { loadConfig } = await import("../src/bootstrap.js");
+    const { config, configDir } = await loadConfig(dir, undefined);
+    const storeDir = join(configDir, config.storeDir);
+    const marker = JSON.parse(await readFile(join(storeDir, STORE_FORMAT_FILE), "utf8")) as { epoch: string };
+    expect(marker.epoch).toBe(STORE_FORMAT_EPOCH);
+    // What `serve` does at start: opens in place, no carryover asked for.
+    await expect(enterStoreFormat(storeDir, { appVersion: "test", mode: "write" })).resolves.toBeDefined();
   });
 
   it("refuses enrollment, storing nothing, when the source token is not in the environment", async () => {
