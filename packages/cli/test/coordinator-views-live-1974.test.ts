@@ -93,7 +93,12 @@ const CLAUDE = process.env.ORRERY_CLAUDE_SDK_CLAUDE;
 const RECORDING_OUT = process.env.ORRERY_COORDINATOR_VIEWS_LIVE_RECORDING_FILE;
 
 const ASK = "show me a dashboard of active work";
-const COMMENT = "Show the newest runs first, and say which step each run is on.";
+/**
+ * A change the catalog can make (run 51160899460 showed why it must be one): `runs.list` is already
+ * newest first and has no current-step field, so a model that answered the earlier comment honestly
+ * ("already newest first; no step to show") proposed nothing. `durationMs` and `limit` exist.
+ */
+const COMMENT = "Add a column with how long each run has been going, and show at most 10 runs.";
 /** Where a comment goes, best first: a table, as the issue says, else any component that shows rows. */
 const COMMENT_ON = ["table", "list", "timeline", "stat"] as const;
 
