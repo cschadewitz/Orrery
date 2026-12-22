@@ -15,6 +15,7 @@ import {
   UI_EXAMPLE_SPEC,
   UI_METHODS_WITHOUT_A_TOOL,
   UiViewsGetResultSchema,
+  UiFeedbackListResultSchema,
   UiViewsListResultSchema,
   type UiViewsSaveResult,
 } from "@orrery/protocol";
@@ -33,6 +34,8 @@ import type { AuthenticatedOperatorBackend, McpInput, McpOperation, McpOutput } 
 import { createOperatorServer } from "../src/mcp/server.js";
 
 const UI_READS = ["get_ui_catalog", "validate_ui_view", "list_ui_views", "get_ui_view"];
+/** The comments on a view (#1974): a `ui.read` tool, appended after the #1973 tools. */
+const FEEDBACK = "get_ui_feedback";
 const EXAMPLE = UI_EXAMPLE_SPEC as unknown as Record<string, unknown>;
 const NOTE = {
   spec: { major: 1, minor: 0 },
@@ -135,16 +138,23 @@ describe("what tools/list publishes (#1973)", () => {
     const reader = await published(["runs.read", "workflows.read", "ui.read"]);
     const writer = await published(["runs.read", "workflows.read", ...PROPOSER]);
     expect(without.names.filter((name) => name.includes("ui_"))).toEqual([]);
-    expect(reader.names).toEqual([...without.names, ...UI_READS]);
-    expect(writer.names).toEqual([...without.names, ...UI_READS, "propose_ui_view"]);
+    expect(reader.names).toEqual([...without.names, ...UI_READS, FEEDBACK]);
+    expect(writer.names).toEqual([...without.names, ...UI_READS, "propose_ui_view", FEEDBACK]);
     // Byte for byte: the tools a credential had before are published exactly as they were.
     expect(reader.bytes.startsWith(without.bytes.slice(0, -1))).toBe(true);
-    expect(writer.bytes.startsWith(reader.bytes.slice(0, -1))).toBe(true);
+    expect(writer.bytes.startsWith(without.bytes.slice(0, -1))).toBe(true);
+    const uiToolsOf = async (permissions: Grant[]) =>
+      (await (await f.connect(await f.issue(`q-${permissions.join("-")}`, permissions))).tools()).filter((tool) =>
+        tool.name.includes("ui_"),
+      );
+    const readerTools = await uiToolsOf(["runs.read", "workflows.read", "ui.read"]);
+    const writerTools = await uiToolsOf(["runs.read", "workflows.read", ...PROPOSER]);
+    expect(writerTools.filter((tool) => tool.name !== "propose_ui_view")).toEqual(readerTools);
     // The write alone is not offered the reads' data, and each tool says what it is.
     const writeOnly = await (await f.connect(await f.issue("write-only", ["ui.propose"]))).tools();
     expect(writeOnly.map((tool) => tool.name)).toEqual(["discover_orrery", "propose_ui_view"]);
     const tools = await (await f.connect(await f.issue("annotated", PROPOSER))).tools();
-    for (const tool of tools.filter((candidate) => UI_READS.includes(candidate.name)))
+    for (const tool of tools.filter((candidate) => [...UI_READS, FEEDBACK].includes(candidate.name)))
       expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
     const propose = tools.find((tool) => tool.name === "propose_ui_view")!;
     expect(propose.annotations).toMatchObject({ readOnlyHint: false, idempotentHint: false });
@@ -162,7 +172,7 @@ describe("what tools/list publishes (#1973)", () => {
     for (const token of [owner, manager]) {
       const agent = await f.connect(token);
       const names = (await agent.tools()).map((tool) => tool.name);
-      expect(names).toEqual(expect.arrayContaining(UI_READS));
+      expect(names).toEqual(expect.arrayContaining([...UI_READS, FEEDBACK]));
       expect(names).not.toContain("propose_ui_view");
       expect((await agent.call("propose_ui_view", { spec: NOTE })).error?.code).toBe("NOT_SUPPORTED");
       expect(UiViewsListResultSchema.parse((await agent.call("list_ui_views")).ok).views).toEqual([]);
@@ -173,6 +183,7 @@ describe("what tools/list publishes (#1973)", () => {
       "discover_orrery",
       ...UI_READS,
       "propose_ui_view",
+      FEEDBACK,
     ]);
   });
 
@@ -239,6 +250,38 @@ describe("a scripted agent designs a view (#1973)", () => {
     expect((await agent.call("get_ui_view", { viewId: proposed.view.id })).ok).toMatchObject({
       revision: { number: 1, spec: EXAMPLE },
     });
+  });
+
+  it("reads the person's comments on its view and names them in a revision (#1974)", async () => {
+    const f = await setup();
+    const { owner, agent: token } = await f.casey();
+    const agent = await f.connect(token);
+    const proposed = (await agent.call("propose_ui_view", { spec: NOTE })).ok as unknown as UiViewsSaveResult;
+    // Only the person writes a comment, from their own client.
+    const added = (await f.direct(owner, "ui.feedback.add", {
+      viewId: proposed.view.id,
+      revision: 1,
+      nodeId: "root",
+      text: "Say what is running.",
+    })) as { feedback: { id: string } };
+    const read = UiFeedbackListResultSchema.parse(
+      (await agent.call("get_ui_feedback", { viewId: proposed.view.id, open: true })).ok,
+    );
+    expect(read.feedback).toEqual([
+      expect.objectContaining({ id: added.feedback.id, revision: 1, nodeId: "root", text: "Say what is running." }),
+    ]);
+    const revised = await agent.call("propose_ui_view", {
+      viewId: proposed.view.id,
+      expectedRevision: 1,
+      spec: EXAMPLE,
+      note: "Shows what is running.",
+      addresses: [added.feedback.id],
+    });
+    expect(revised.ok).toMatchObject({ created: false, revision: 2 });
+    const after = UiFeedbackListResultSchema.parse((await agent.call("get_ui_feedback", { viewId: proposed.view.id })).ok);
+    // Still open: only the person resolves a comment, and no tool does.
+    expect(after.feedback).toEqual([expect.objectContaining({ id: added.feedback.id, addressedIn: 2 })]);
+    expect(after.feedback[0]).not.toHaveProperty("resolvedAt");
   });
 
   it("proposes a revision of a kept view without moving the revision the person sees", async () => {
@@ -387,7 +430,7 @@ describe("a scripted agent designs a view (#1973)", () => {
         OPERATOR_TOOLS.filter((tool) => published.includes(tool.name)).map((tool) => tool.method),
       );
       for (const method of UI_METHODS_WITHOUT_A_TOOL) expect(methods.has(method), method).toBe(false);
-      for (const name of ["query_ui_data", "get_ui_data", "ui.data.query", "get_ui_feedback", "add_ui_feedback"])
+      for (const name of ["query_ui_data", "get_ui_data", "ui.data.query", "add_ui_feedback", "resolve_ui_feedback"])
         expect((await connected.call(name, { viewId: proposed.view.id, revision: 1 })).error?.code, name).toBe(
           "NOT_SUPPORTED",
         );

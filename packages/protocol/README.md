@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. The held `feature/mobile-companion` branch speaks protocol **2.163**, as main does, plus its own 2.120-2.125 block below it
+Everything below is exported from the package root. The held `feature/mobile-companion` branch speaks protocol **2.164**, as main does, plus its own 2.120-2.125 block below it
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -77,6 +77,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.161 | Optional `includeModels` on `agents.ping` returns the session’s advertised model IDs and names. An empty list means none were offered. Older daemons omit the field (#2260). |
 | 2.162 | `guidance` (`held`, then `sent` or `dropped`) on the `agent.session.controlled` run-log event, behind the `coordinator` flag: how a steer held for an ACP step's next prompt came out (#1888). Numbered while 2.161 was assigned to model discovery, so a daemon at 2.162 from before that landed does not have 2.161 |
 | 2.163 | hooks, behind the `hooks` flag: `context.hookNotes` on a permission ask (`HookAskNotesSchema`), the note each `permission.request` hook answered `continue` with, by hook reference and id, redacted of the run's secrets, at most 500 characters and 8 notes; its own key beside `context.hook`, so an older client ignores it (#2251). 2.161 is assigned to #2260 and 2.162 to #1888 |
+| 2.164 | coordinator-designed views, behind the `coordinator` and `agent-ui` flags: a `propose_ui_view` action's arguments carry the daemon's reading of the proposal under `proposed` (`CoordinatorProposedViewSchema`: new or revision, the title, every bound source with the permission its read needs, and how many notes, components and addressed comments it has), so the approval card draws that rather than the spec; `get_ui_feedback` joins the operator tools over `ui.feedback.list`; a revision the coordinator's gateway saves for an approved action names that action in `author.via.actionId`. Additions (#1974) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
