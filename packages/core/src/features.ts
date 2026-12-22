@@ -119,10 +119,12 @@ export const FEATURES: readonly FeatureFlag[] = [
   },
   {
     name: "peer-collaboration",
-    stage: "incubating",
+    stage: "experimental",
     issue: 1853,
     summary:
       "Let agent steps in one request find each other and exchange short, durable messages through peer tools and checkpoint delivery, with operator inspection.",
+    warning:
+      "Peer collaboration is experimental. Agent steps that a workflow puts in the same collaboration group can message each other without a person relaying it. A peer message is another agent's words, framed as data: it reaches the recipient's model, can change what that agent does, and is kept in the run's mailbox. Only groups this configuration names and runs whose owner holds peers.use take part, every message is bounded by the collaboration limits, and an operator can read each one and cancel what is not yet received. It may change before it is stable.",
   },
   {
     name: "peer-stdio-shim",

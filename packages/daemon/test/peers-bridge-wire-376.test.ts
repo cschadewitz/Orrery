@@ -32,7 +32,7 @@ const DELEGATED = "run-delegated";
 const limits = { maxBatchMessages: 16, maxBatchBytes: 65_536 };
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -223,7 +223,7 @@ describe("peers.bridge.* (2.102)", () => {
     const readOnly = await remoteDaemon({ control: false });
     const listed = await readOnly.raw(readOnly.tokens.parent, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     expect(listed.result!.methods).not.toContain(PEERS_BRIDGE_SEND_METHOD);
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const off = await remoteDaemon();
     const offHello = await off.raw(off.tokens.parent, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     expect(offHello.result!.methods).not.toContain(PEERS_BRIDGE_SEND_METHOD);

@@ -1,5 +1,5 @@
 /**
- * Live presence for `orrery serve` (#2254; incubating flag `peer-collaboration`): what an open
+ * Live presence for `orrery serve` (#2254; experimental flag `peer-collaboration`): what an open
  * participant is doing now, derived only from state this daemon owns, never guessed from history
  * or from what an agent says. The definitions are `PeerPresenceSchema`'s
  * (packages/core/src/peers/participant.ts):

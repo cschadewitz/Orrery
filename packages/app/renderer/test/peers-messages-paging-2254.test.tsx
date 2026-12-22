@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The Messages tab past its first page, and the `expired` delivery state (#2254, #377 leftovers;
- * incubating flag `peer-collaboration`): "Show more" reads the next 200 along the daemon's cursor,
+ * experimental flag `peer-collaboration`): "Show more" reads the next 200 along the daemon's cursor,
  * says how many more are shown (never that they are new), and a later change re-reads every page
  * shown from the start. An expired delivery is marked and explained, and is not cancellable.
  */

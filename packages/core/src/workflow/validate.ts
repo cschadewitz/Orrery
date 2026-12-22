@@ -10,7 +10,7 @@ import type { NodeDef, WorkflowDefinition, WorkflowGraph } from "../model/workfl
 import { checkTemplate } from "../template/render.js";
 import { outgoing, reachable } from "./graph.js";
 import { varExpression } from "./vars.js";
-import { featureEnabled } from "../features.js";
+import { featureEnabled, featureTurnOn } from "../features.js";
 import { PEER_COLLABORATION_FLAG } from "../peers/scope.js";
 import type { NodeCollaboration } from "../peers/collaboration.js";
 
@@ -267,7 +267,10 @@ function validateNode(
       if (n.collaboration) {
         // Peer collaboration (#373) is refused, never ignored, while its flag is off.
         if (!featureEnabled(PEER_COLLABORATION_FLAG))
-          err("peer collaboration is incubating and off in this build (flag peer-collaboration)", ".collaboration");
+          err(
+            `peer collaboration is experimental and off here: it needs ${featureTurnOn(PEER_COLLABORATION_FLAG)}`,
+            ".collaboration",
+          );
         else if (n.review || n.command)
           err("a code review or command step has no prompt turn, so it cannot collaborate", ".collaboration");
         else if (ctx.checkCollaboration) {

@@ -583,7 +583,7 @@ export interface OrreryBridge {
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
   };
   /**
-   * Peer collaboration's reads (#377, incubating flag `peer-collaboration`): present in an app
+   * Peer collaboration's reads (#377, experimental flag `peer-collaboration`): present in an app
    * that knows the methods, and offered only while `hello.methods` lists each.
    */
   peers?: {

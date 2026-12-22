@@ -13,7 +13,7 @@
  * The registrations themselves are `ArtifactPanel`'s — they are about an artifact, and
  * there is nothing to step when none is open.
  *
- * On Runs, with a daemon serving the peer reads (#377, incubating), it has a second tab:
+ * On Runs, with a daemon serving the peer reads (#377, experimental), it has a second tab:
  * Messages, the peer messages of the run on screen (`peers/messages-panel.tsx`). The tab and
  * the run it is about are held above every surface (`peers/peer-panel-context.tsx`) so a
  * step's "Open messages" can pick them; with no run on screen, or no such reads, the dock is

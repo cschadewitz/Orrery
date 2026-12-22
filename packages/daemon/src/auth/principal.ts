@@ -66,7 +66,7 @@ export const PERMISSIONS = [
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
   /**
-   * Pair, list, rename, revoke and set the policy of mobile devices (#472, incubating flag
+   * Pair, list, rename, revoke and set the policy of mobile devices (#472, experimental flag
    * `mobile-companion`). The owner preset's only, and only while the flag is on.
    */
   "devices.manage",
@@ -113,7 +113,7 @@ export const PERMISSIONS = [
    */
   "hooks.trust",
   /**
-   * The principal's runs may collaborate as peers (#373, incubating flag `peer-collaboration`):
+   * The principal's runs may collaborate as peers (#373, experimental flag `peer-collaboration`):
    * their agent steps may join collaboration groups and exchange messages. Issued only while the
    * flag is on, and counted only while it is on (`grantedPermissions`). Stored here; the peer
    * service is what asks for it at each operation.
@@ -121,7 +121,7 @@ export const PERMISSIONS = [
   "peers.use",
   /**
    * The principal may itself be a participant in a collaboration scope (#1890, protocol 2.104;
-   * incubating flags `peer-collaboration` and `coordinator`): its coordinator threads may join a
+   * experimental flags `peer-collaboration` and `coordinator`): its coordinator threads may join a
    * run's collaboration as it, read their inbox and send. Issued and counted only while both flags
    * are on. A different trust from `peers.use`, which covers the principal's own runs.
    */

@@ -340,7 +340,7 @@ export const OrreryConfigSchema = z
      */
     experimental: ExperimentalOptInsSchema.optional(),
     /**
-     * Peer collaboration (#373, incubating flag `peer-collaboration`; ADR 0013): the groups a
+     * Peer collaboration (#373, experimental flag `peer-collaboration`; ADR 0013): the groups a
      * workflow's agent nodes may join and the workspace's mailbox limits. Read only with the flag
      * on; absent, no node may collaborate.
      */

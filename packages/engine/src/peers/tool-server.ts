@@ -1,5 +1,5 @@
 /**
- * A step session's peer tools (#376; incubating flag `peer-collaboration`): what the engine gives an
+ * A step session's peer tools (#376; experimental flag `peer-collaboration`): what the engine gives an
  * agent step that joins a collaboration group, over `PeerService`.
  *
  * - `peerSessionTools` builds the `orrery-peers` local server for one session (served by the ACP

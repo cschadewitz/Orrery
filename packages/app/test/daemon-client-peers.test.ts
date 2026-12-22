@@ -1,5 +1,5 @@
 /**
- * Peer collaboration's reads on `DaemonClient` (#377, incubating): each sends its params as given
+ * Peer collaboration's reads on `DaemonClient` (#377, experimental): each sends its params as given
  * and parses the answer against the protocol's schema. Tested at the client's `call` seam; the
  * daemon's own methods are tested in `@orrery/daemon` (peers-reads-377.test.ts).
  */

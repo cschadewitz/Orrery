@@ -473,7 +473,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "mobile.commandSubmit": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
   "mobile.commandGet": { permission: null, resource: "none", mobile: "mobile.read" },
 
-  // Peer collaboration's operator reads (#377, incubating flag `peer-collaboration`): answered
+  // Peer collaboration's operator reads (#377, experimental flag `peer-collaboration`): answered
   // only with the flag on. `runId` names any run of the scope; access is its root run's, so a
   // hidden run answers RUN_NOT_FOUND and a message outside the scope PEER_NOT_FOUND, as missing ones.
   "peers.participants.list": { permission: "runs.read", resource: "run" },
@@ -497,7 +497,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "peers.bridge.release": { permission: "runs.control", resource: "run", audit: "mutation" },
   "peers.bridge.send": { permission: "runs.control", resource: "run", audit: "mutation" },
   "peers.bridge.counterparts": { permission: "runs.control", resource: "run" },
-  // 2.104 (#1890, incubating flags `peer-collaboration` and `coordinator`): a coordinator thread as
+  // 2.104 (#1890, experimental flags `peer-collaboration` and `coordinator`): a coordinator thread as
   // a principal participant, under its owner's `peers.participate`. Joining and sending put the
   // thread's words in front of the run's agents, so they also need `runs.control` on the run (and,
   // for a restricted principal, on its root), and are audited; reading and acknowledging its own

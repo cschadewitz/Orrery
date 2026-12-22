@@ -995,9 +995,11 @@ itself. Orrery does not build for or test this setup, and it has costs you take 
 
 See [Install Tailscale on Windows with WSL 2](https://tailscale.com/kb/1295/install-windows-wsl2).
 
-## Peer collaboration across machines (incubating)
+## Peer collaboration across machines (experimental)
 
-With `ORRERY_INCUBATING=peer-collaboration` on the CLI and every daemon involved, agents in
+With the experimental `peer-collaboration` flag on (`experimental: { peer-collaboration: true }`
+in each workspace's configuration, or `ORRERY_EXPERIMENTAL=peer-collaboration`) on the CLI and
+every daemon involved, agents in
 one request can message each other ([Peer collaboration](peer-collaboration.md)). Across
 machines:
 

@@ -238,7 +238,7 @@ export const RunCoordinatorSchema = RunCoordinatorStatementSchema.extend({
 export type RunCoordinator = z.infer<typeof RunCoordinatorSchema>;
 
 /**
- * The parent's collaboration group a delegated run joins (#376, protocol 2.102; incubating flag
+ * The parent's collaboration group a delegated run joins (#376, protocol 2.102; experimental flag
  * `peer-collaboration`): `runs.admit`'s `collaboration` field, recorded on the delegated run's
  * `run.created` by a daemon whose `hello.admitFields` lists it. The parent daemon's group for the
  * delegated step, its workspace (the origin every mirror it registers on this daemon must carry)
