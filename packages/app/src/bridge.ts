@@ -766,6 +766,18 @@ export interface OrreryBridge {
         params: UiAct<import("@orrery/protocol").UiFeedbackResolveParams>,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>;
     };
+    /**
+     * Ask the coordinator to revise (#1974): the person's own message to the coordinator thread a
+     * view belongs to, exactly `coordinator.send`. It carries the binding of the view it names,
+     * and the main process refuses it (`CONNECTION_STALE`) unless that is still the current
+     * connection's. Offered only while `hello.methods` lists `coordinator.send`; absent from an
+     * app that predates it.
+     */
+    coordinator?: {
+      send: (
+        params: UiAct<import("@orrery/protocol").CoordinatorSendParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorSendResult>>;
+    };
   };
   /**
    * Hooks (#1946, experimental flag `hooks`, protocol 2.130-2.134): present in an app that knows

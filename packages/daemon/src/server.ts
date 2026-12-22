@@ -16,6 +16,7 @@ import {
   RuntimeMaintenanceTargetSchema,
   type PendingRevisionSummary,
   type PendingRevisionTarget,
+  UI_VIEWS_SAVE_METHOD,
 } from "@orrery/protocol";
 import {
   OperatorReadModel,
@@ -1323,8 +1324,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           mandates: () => svc.config()?.mandates,
           memory,
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
-          execute: (approver, method, params, via, due, draftInstance) =>
-            coordinatorExecute(approver, method, params, via, due, draftInstance),
+          execute: (approver, method, params, via, due, draftInstance, writeCheck) =>
+            coordinatorExecute(approver, method, params, via, due, draftInstance, writeCheck),
           ownerInForce: (actor) => coordinatorOwnerInForce(actor),
           grantKey: (actor) => coordinatorGrantKey(actor),
           watches: () => svc.watches !== false && opts.source !== undefined,
@@ -1985,8 +1986,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     // as the approver's current credential (not narrowed: the approval is the approver's own call),
     // through the guarded table, so every operation, scope, resource and ownership check applies and
     // a run it starts is the approver's. `via` rides on the bound actor and on every audit record.
-    coordinatorExecute = async (approver, name, params, via, due, draftInstance) => {
-      const meta: RequestMeta = { transport: "coordinator", via };
+    coordinatorExecute = async (approver, name, params, via, due, draftInstance, writeCheck) => {
+      // The thread and action ride as verified request metadata too (#1974): a view saved by the call
+      // records them as the route it arrived by (`author.via`), beside the approver as its owner.
+      const meta: RequestMeta = {
+        transport: "coordinator",
+        via,
+        coordinator: { threadId: via.coordinator, actionId: via.action },
+      };
       if (auth.mode !== "token" || !approver.credentialId)
         throw new OrreryError("NOT_SUPPORTED", "the coordinator's actions need token authentication");
       const latest = auth.credentials.current(approver.credentialId);
@@ -2013,12 +2020,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-missing");
         throw authForbidden();
       }
+      // A covered view revision's write-boundary check is honoured by `ui.views.save` alone (#1974).
+      if (writeCheck && name !== UI_VIEWS_SAVE_METHOD) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-write-check-unbound");
+        throw authForbidden();
+      }
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
       authorizer.checkOperation(latest.principal, name, method !== undefined, meta);
       if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
       const parsed = method.params.parse(params);
       const bound = bindPrincipal(
-        draftInstance ? { ...ctx, coordinatorDraftInstance: draftInstance } : ctx,
+        {
+          ...ctx,
+          ...(draftInstance ? { coordinatorDraftInstance: draftInstance } : {}),
+          ...(writeCheck ? { coordinatorWriteCheck: writeCheck } : {}),
+        },
         latest.principal,
         meta,
       );

@@ -120,9 +120,11 @@ export interface RequestMeta {
    * For `coordinator` only: the thread whose hosted session made the call, as the coordinator's
    * own service knows it (#1973). Set by the daemon's gateway from its session binding and by
    * nothing a request carries, so a method may treat it as verified: an HTTP or socket call
-   * never has one.
+   * never has one. For an approved action's call (and a call an approval covers, #1974) the daemon's
+   * execution path sets it from `via` as well, with the action whose approval the call is made
+   * under (`actionId`), which a view's revision records in `author.via`.
    */
-  coordinator?: { threadId: string } | undefined;
+  coordinator?: { threadId: string; actionId?: string } | undefined;
   /**
    * Set only by the daemon's hook execution path (`hookOperatorExecute`, #1943), never from a
    * request: a synchronous check the guard calls as the very last step before the operation's

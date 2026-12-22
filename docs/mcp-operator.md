@@ -180,11 +180,14 @@ What a view is, the catalogs a spec is written against and the limits are in
 | `list_ui_views` | `ui.views.list` | `ui.read` | The caller's own views: id, title, whether it is a draft, the current and the latest revision, and how many comments are open. |
 | `get_ui_view` | `ui.views.get` | `ui.read` | One revision's spec with the view's history. Never the data a view shows. |
 | `propose_ui_view` | `ui.views.save` | `ui.propose`, and no `ui.manage` | The view after the save, the revision written and the validator's advice. |
+| `get_ui_feedback` | `ui.feedback.list` | `ui.read` | The comments on one of the caller's own views: where each is, which revision, its text, and whether it is still open. |
 
-The daemon's own coordinator is not offered these yet: its gateway holds no `ui.*` grant until
-the proposal loop of #1974 lands, so today they reach an outside MCP client only.
+The daemon's own coordinator is offered the same tools through its gateway when the
+`coordinator` flag is on too (#1974). There, `propose_ui_view` is an action: the first proposal
+of a view in a thread asks the person on a card, and that approval covers later revisions of the
+view from the thread. See [Agent-designed views](AGENT-UI.md#asking-the-coordinator-for-a-view).
 
-The five rows exist only on a daemon with the experimental `agent-ui` flag on (protocol
+The six rows exist only on a daemon with the experimental `agent-ui` flag on (protocol
 2.144, [ADR 0016](adr/0016-agent-designed-ui.md)); with the flag off discovery lists none of
 their methods and `tools/list` is what it was. They call the `ui.*` methods themselves, as the
 caller: a view belongs to the principal whose credential saved it, so the tools take no

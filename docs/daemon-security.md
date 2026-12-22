@@ -237,8 +237,10 @@ divide two authorities. What a view is and what it may be made of are in
   the flag is on. The view, data and feedback methods are mounted only on a token daemon,
   because a view belongs to the credential's principal.
 
-The coordinator's gateway holds no `ui.*` grant today. The proposal loop and its approval card
-are #1974 and are not built.
+The coordinator's gateway reads views with `ui.read`, narrowed to the person, and proposes one
+only as an approved action under `ui.propose` (#1974): the first proposal of a view in a thread
+is a card, which covers later revisions of that view from that thread. It never holds
+`ui.manage`, so it never keeps, pins, activates or deletes a view.
 
 A **resource scope** limits which resources those permissions apply to:
 

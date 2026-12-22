@@ -1096,7 +1096,25 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * beside `context.hook` (2.131), so a client that does not know it ignores it. 2.161 is assigned
  * to another change (#2260), so a daemon at 2.163 does not by that alone have it. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 163 };
+/**
+ * 2.164 (#1974, the agent-designed UI workstream #1963; flags `coordinator` and `agent-ui`) lets the
+ * coordinator design and revise a view. A `propose_ui_view` action's arguments carry, beside the
+ * agent's, the daemon's reading of the proposal under `proposed` (`CoordinatorProposedViewSchema`):
+ * new or revision, the title, every data source bound with the permission its read needs, and how
+ * many notes, components and addressed comments it has. The approval card draws that, never the
+ * spec's rows. `get_ui_feedback` joins the operator tools over `ui.feedback.list`. A revision the
+ * coordinator's gateway saves for an approved action, or one that action's approval covers, names
+ * that action in `author.via.actionId` (the field `UiViewAuthorSchema` already reads) beside the
+ * thread. An addition: a client that does not know the key draws the arguments as before.
+ */
+/**
+ * 2.165 (#1820) adds an optional `usage` to the `operations` of a `runs.get` (`RunUsageViewSchema`):
+ * what the run's agents reported spending, per currency, with how many of its sessions
+ * that counts. `operations.facets.usage` stays `unavailable`, the one value an older client's schema
+ * takes. 2.164 is assigned to another change (#1974), so a daemon at 2.165 does not by that alone
+ * have it. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 165 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

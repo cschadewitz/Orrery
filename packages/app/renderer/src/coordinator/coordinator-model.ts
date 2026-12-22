@@ -25,7 +25,7 @@ import {
 import type { ObjectKind } from "@orrery/design";
 import { kindOf } from "../ui/object-id-model.js";
 import { counted } from "../ui/count.js";
-import { gateUrl, itemUrl, runUrl, workflowUrl } from "../route-table.js";
+import { gateUrl, itemUrl, runUrl, viewUrl, workflowUrl } from "../route-table.js";
 
 /** What the focused daemon answers of the coordinator, from `hello.methods`. */
 export interface CoordinatorSupport {
@@ -156,14 +156,24 @@ export interface ToolRef {
   url?: string;
 }
 
+/** The receipt an executed view proposal answers with (#1974): `ui-view:<viewId>`. */
+const VIEW_RECEIPT = "ui-view:";
+
+/** A view proposal's receipt names its view: drawn, and followed, as the view itself. */
+const receiptTarget = (ref: string): string =>
+  ref.startsWith(VIEW_RECEIPT) && kindOf(ref.slice(VIEW_RECEIPT.length)) === "view"
+    ? ref.slice(VIEW_RECEIPT.length)
+    : ref;
+
 /**
  * What a call named and what its answer named, once each, in order, as links. A run, a gate and a
- * work item open themselves; a step opens the run it belongs to when the call named exactly one
+ * work item open themselves, and so does a view a proposal named (#1974: on the Views surface,
+ * beside the docked panel); a step opens the run it belongs to when the call named exactly one
  * run (a step is addressed by its node within a run, which a step run id alone does not give).
  * Anything else is drawn as machine text and opens nothing: the app does not guess what it is.
  */
 export function toolRefs(refs: readonly string[]): ToolRef[] {
-  const unique = [...new Set(refs)];
+  const unique = [...new Set(refs.map(receiptTarget))];
   const runs = unique.filter((id) => kindOf(id) === "run");
   return unique.map((id): ToolRef => {
     const kind = kindOf(id);
@@ -174,9 +184,11 @@ export function toolRefs(refs: readonly string[]): ToolRef[] {
           ? gateUrl(id)
           : kind === "workItem"
             ? itemUrl(id)
-            : kind === "step" && runs.length === 1
-              ? runUrl(runs[0]!)
-              : undefined;
+            : kind === "view"
+              ? viewUrl(id)
+              : kind === "step" && runs.length === 1
+                ? runUrl(runs[0]!)
+                : undefined;
     return { id, ...(kind !== undefined ? { kind } : {}), ...(url !== undefined ? { url } : {}) };
   });
 }
