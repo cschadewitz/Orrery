@@ -465,6 +465,12 @@ export type CoordinatorExecute = (
   due: () => boolean,
   /** For a covered draft call (#1891) alone: asked at the effect boundary; any other method refuses it. */
   draftInstance?: CoordinatorDraftCheck,
+  /**
+   * For a covered view revision (#1974) alone: asked under the view journal's write lock, with the
+   * event built and nothing written, the last point the save can still be refused. Throws to refuse,
+   * and then nothing is written. Any method but `ui.views.save` refuses a call that carries one.
+   */
+  writeCheck?: () => void,
 ) => Promise<unknown>;
 
 /** A workflow draft as the draft service has it at the effect boundary: which draft it is. */
@@ -2936,7 +2942,16 @@ export class CoordinatorGateway {
     };
     let raw: unknown;
     try {
-      raw = await execute(actor, tool.method, { ...args }, via, due);
+      // The same check again at the write boundary (#1974): `UiViewService.save` may wait behind
+      // another write of the view after the dispatch, and a turn that ended or an authority withdrawn
+      // meanwhile must leave no revision. Asked under the journal's lock, before anything is written.
+      const writeCheck = (): void => {
+        const why = scope.ended?.();
+        if (why !== undefined) refused = { kind: "ended", why };
+        else if (!this.mayCover(actor, tool)) refused = { kind: "authority" };
+        if (refused) throw new CoordinatorDispatchLapsed();
+      };
+      raw = await execute(actor, tool.method, { ...args }, via, due, undefined, writeCheck);
     } catch (error) {
       const why = refused;
       if (why?.kind === "ended")

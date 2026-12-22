@@ -85,7 +85,14 @@ const UI_READS = ["get_ui_catalog", "validate_ui_view", "list_ui_views", "get_ui
 
 async function setup(
   turns: ScriptedCoordinatorStep[][],
-  opts: { actionExpiryMinutes?: number; clock?: FakeClock } = {},
+  opts: {
+    actionExpiryMinutes?: number;
+    clock?: FakeClock;
+    /** The view journal the daemon writes to; a plain in-memory one when absent. */
+    uiJournal?: InMemoryUiViewJournal;
+    /** The `coordinator.approvals` in force, read afresh at every check, so a test can change them. */
+    approvals?: { read: "allow"; message: "ask"; mutate: "ask" | "deny"; run: "ask" };
+  } = {},
 ) {
   const f = await fixture();
   const dir = await mkdtemp(join(tmpdir(), "orrery-coordinator-views-"));
@@ -112,7 +119,7 @@ async function setup(
     source: f.orchestrator,
     control: new ControlModel({ orchestrator: f.orchestrator, reads }),
     operatorSources: { events: f.stores.events },
-    uiViewSource: { journal: new InMemoryUiViewJournal() },
+    uiViewSource: { journal: opts.uiJournal ?? new InMemoryUiViewJournal() },
     coordinatorSource: {
       service: {
         journal,
@@ -121,7 +128,7 @@ async function setup(
           agent: AGENT.id,
           maxLiveSessions: 1,
           idleCloseMinutes: 10,
-          approvals: { read: "allow", message: "ask", mutate: "ask", run: "ask" },
+          approvals: opts.approvals ?? { read: "allow", message: "ask", mutate: "ask", run: "ask" },
           // A mandate never covers a proposal (#1974), even one that is in force.
           mandates: { maxActions: 20, maxHours: 24 },
           ...(opts.actionExpiryMinutes !== undefined ? { actionExpiryMinutes: opts.actionExpiryMinutes } : {}),
@@ -357,6 +364,73 @@ describe("the coordinator designs and revises a view (#1974)", () => {
         outcome: "succeeded",
         via: { coordinator: s.threadId, action: card!.id },
       });
+  });
+
+  it("saves no covered revision when the person's authority is withdrawn while its write waits in line", async () => {
+    // A view journal whose appends can be held after the dispatch's own check passed: the covered
+    // revision's last check must be asked again under the journal's lock, where it now refuses.
+    class HeldJournal extends InMemoryUiViewJournal {
+      hold: Promise<void> | undefined;
+      reached: (() => void) | undefined;
+      override async append(...args: Parameters<InMemoryUiViewJournal["append"]>) {
+        if (this.hold) {
+          this.reached?.();
+          await this.hold;
+        }
+        return super.append(...args);
+      }
+    }
+    const uiJournal = new HeldJournal();
+    const approvals = {
+      read: "allow" as const,
+      message: "ask" as const,
+      mutate: "ask" as "ask" | "deny",
+      run: "ask" as const,
+    };
+    const s = await setup(
+      [
+        [{ call: "propose_ui_view", arguments: { spec: DASHBOARD } }, { say: "Proposed." }],
+        [
+          {
+            follow: () => [
+              { call: "propose_ui_view", arguments: { viewId: state.viewId!, expectedRevision: 1, spec: REVISED } },
+            ],
+          },
+          { say: "Tried." },
+        ],
+      ],
+      { uiJournal, approvals },
+    );
+    await s.turn("show me a dashboard of active work");
+    const [card] = await s.actions();
+    const decided = (await s.decide(card!.id, "approve")) as { action: { receipt: string } };
+    const viewId = parseViewReceipt(decided.action.receipt)!;
+    state.viewId = viewId;
+    const eventsBefore = (await uiJournal.read(viewId)).length;
+
+    let release!: () => void;
+    uiJournal.hold = new Promise<void>((resolve) => (release = resolve));
+    const reached = new Promise<void>((resolve) => (uiJournal.reached = resolve));
+    await s.ok("coordinator.send", { threadId: s.threadId, text: "make it newest first" });
+    // The covered save passed its dispatch check and now waits for the journal.
+    await reached;
+    // The person withdraws the coordinator's authority to change anything, then the write goes on.
+    approvals.mutate = "deny";
+    uiJournal.hold = undefined;
+    release();
+    await vi.waitFor(async () => expect((await s.thread()).runningTurn).toBeUndefined(), { timeout: 5000 });
+
+    // No revision was written: the journal holds exactly what it held, and the view is still at 1.
+    expect(await uiJournal.read(viewId)).toHaveLength(eventsBefore);
+    const [view] = await s.views();
+    expect(view).toMatchObject({ id: viewId, latestRevision: 1 });
+    // The model hears a denial, and the thread records the covered call as denied, not ok.
+    expect(s.answer(1)).toMatchObject({
+      error: { code: "AUTH_FORBIDDEN", message: expect.stringContaining("the revision was not saved") },
+    });
+    const after = (await s.journal.state(s.threadId)).thread!;
+    const covered = Object.values(after.toolCalls).filter((c) => c.result?.coveredBy !== undefined);
+    expect(covered.map((c) => c.result!.outcome)).toEqual(["denied"]);
   });
 
   it("refuses an invalid spec back to the model with the validator's issues, and proposes nothing", async () => {
