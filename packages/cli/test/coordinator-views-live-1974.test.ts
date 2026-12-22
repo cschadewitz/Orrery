@@ -414,6 +414,15 @@ describe.skipIf(!LIVE)("a real coordinator model designs and revises a view (#19
         const second = UiViewsGetResultSchema.parse(await ok("ui.views.get", { viewId, revision: 2 }));
         const valid2 = validateUiSpec(second.revision.spec);
         expect(valid2.ok ? [] : valid2.issues).toEqual([]);
+        // The two changes the comment asked for: a duration column and at most 10 runs.
+        const spec2 = second.revision.spec as {
+          data?: Record<string, { source?: string; limit?: number }>;
+        };
+        expect(JSON.stringify(spec2), "revision 2 shows how long each run has been going").toContain('"durationMs"');
+        const runBindings = Object.values(spec2.data ?? {}).filter((b) => b.source === "runs.list");
+        expect(runBindings.length, "revision 2 still lists runs").toBeGreaterThan(0);
+        for (const b of runBindings)
+          expect(b.limit ?? Infinity, "revision 2 shows at most 10 runs").toBeLessThanOrEqual(10);
         addressed = (second.revision.addresses ?? []).includes(comment.feedback.id);
         expect(second.revision.addresses ?? [], "revision 2 addresses the person's comment").toContain(
           comment.feedback.id,
