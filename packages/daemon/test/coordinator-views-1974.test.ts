@@ -192,6 +192,20 @@ async function setup(
   return { call, ok, threadId, thread, turn, actions, decide, answer, views, journal, records, auditRecords };
 }
 
+// A view journal whose appends can be held after the dispatch's own check passed: the covered
+// revision's last check must be asked again under the journal's lock, where it now refuses.
+class HeldJournal extends InMemoryUiViewJournal {
+  hold: Promise<void> | undefined;
+  reached: (() => void) | undefined;
+  override async append(...args: Parameters<InMemoryUiViewJournal["append"]>) {
+    if (this.hold) {
+      this.reached?.();
+      await this.hold;
+    }
+    return super.append(...args);
+  }
+}
+
 /** The view the agent's proposals revise, and the comment it addresses, as the test learns them. */
 const state: { viewId?: string; feedbackId?: string } = {};
 
@@ -366,20 +380,40 @@ describe("the coordinator designs and revises a view (#1974)", () => {
       });
   });
 
+  it("saves no first proposal when the approver's authority is withdrawn while its write waits in line", async () => {
+    const uiJournal = new HeldJournal();
+    const approvals = {
+      read: "allow" as const,
+      message: "ask" as const,
+      mutate: "ask" as "ask" | "deny",
+      run: "ask" as const,
+    };
+    const s = await setup([[{ call: "propose_ui_view", arguments: { spec: DASHBOARD } }, { say: "Proposed." }]], {
+      uiJournal,
+      approvals,
+    });
+    await s.turn("show me a dashboard of active work");
+    const [card] = await s.actions();
+
+    let release!: () => void;
+    uiJournal.hold = new Promise<void>((resolve) => (release = resolve));
+    const reached = new Promise<void>((resolve) => (uiJournal.reached = resolve));
+    // The approval passes every check up to the dispatch, then its save waits for the journal.
+    const decided = s.decide(card!.id, "approve");
+    await reached;
+    approvals.mutate = "deny";
+    uiJournal.hold = undefined;
+    release();
+    const action = ((await decided) as { action: { status: string; outcome: string; receipt: string } }).action;
+
+    // No view was written, and the action did not come out ok.
+    expect(await uiJournal.list()).toEqual([]);
+    expect(await s.views()).toEqual([]);
+    expect(action).toMatchObject({ status: "executed", outcome: "failed" });
+    expect(parseViewReceipt(action.receipt)).toBeUndefined();
+  });
+
   it("saves no covered revision when the person's authority is withdrawn while its write waits in line", async () => {
-    // A view journal whose appends can be held after the dispatch's own check passed: the covered
-    // revision's last check must be asked again under the journal's lock, where it now refuses.
-    class HeldJournal extends InMemoryUiViewJournal {
-      hold: Promise<void> | undefined;
-      reached: (() => void) | undefined;
-      override async append(...args: Parameters<InMemoryUiViewJournal["append"]>) {
-        if (this.hold) {
-          this.reached?.();
-          await this.hold;
-        }
-        return super.append(...args);
-      }
-    }
     const uiJournal = new HeldJournal();
     const approvals = {
       read: "allow" as const,

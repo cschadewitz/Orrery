@@ -3184,6 +3184,8 @@ export class CoordinatorGateway {
     // `daemon: "here"` is this daemon: the call as the tool takes it.
     if (Object.hasOwn(stored, "daemon")) args = splitDaemon(stored).rest;
     let made = false;
+    // Why a view proposal's write-boundary check refused (#1974), if it did: then nothing was saved.
+    let writeRefused: "lapsed" | "authority" | undefined;
     try {
       const discovery = await this.discover(approver);
       // A covered draft tool is never an action of its own, so never made as one.
@@ -3242,7 +3244,18 @@ export class CoordinatorGateway {
       // more inside the guarded dispatch (`due`), immediately before the handler.
       if (!due()) return refused("lapsed", "the approval lapsed before the call was dispatched");
       made = true;
-      const raw = await execute(approver, tool.method, input, via, due);
+      // A view proposal (#1974) is checked once more under the view journal's write lock, where its
+      // save may have waited behind another write: the approval still due and the approver still
+      // able to make the call (the approvals in force, their credential, `coordinator.use` and
+      // `ui.propose`). A refusal there writes nothing.
+      const writeCheck = proposesView(tool)
+        ? (): void => {
+            if (!due()) writeRefused = "lapsed";
+            else if (!this.mayCover(approver, tool)) writeRefused = "authority";
+            if (writeRefused) throw new CoordinatorDispatchLapsed();
+          }
+        : undefined;
+      const raw = await execute(approver, tool.method, input, via, due, undefined, writeCheck);
       const safe = tool.output.safeParse(raw);
       if (!safe.success)
         // The call was made and answered, but its answer is not a receipt anyone can verify: the
@@ -3264,6 +3277,10 @@ export class CoordinatorGateway {
         receipt: receiptOf(tool, raw, key, approver.principalId),
       };
     } catch (error) {
+      // Refused under the view journal's lock (#1974): nothing was written.
+      if (writeRefused === "authority")
+        return refused("AUTH_FORBIDDEN", "the approver may no longer make this call; the view was not saved");
+      if (writeRefused === "lapsed") return refused("lapsed", "the approval lapsed before the view was saved");
       // Refused inside the guarded dispatch, before the handler: nothing was attempted.
       if (error instanceof CoordinatorDispatchLapsed)
         return refused("lapsed", "the approval lapsed before the call was dispatched");
