@@ -355,8 +355,8 @@ export async function loadConfig(
 /**
  * Before anything opens or fences the store: a workspace from before the rename to Orrery has
  * its store under the old default name, which `adoptLegacyStoreDir` moves to the new one once
- * (0.8 workspaces updating straight to this release too). When it cannot, the store is opened where it is, so `storeDir` names
- * that directory and every `resolve(configDir, config.storeDir)` after this reaches it. Not on a
+ * (0.8 workspaces updating straight to this release too). When it cannot, the store is opened
+ * where it is, so `storeDir` names that directory and every `resolve(configDir, config.storeDir)` after this reaches it. Not on a
  * closed update start, which only checks, and not when `adopt` is false (an ephemeral start).
  */
 async function withAdoptedStoreDir(config: OrreryConfig, configDir: string, adopt = true): Promise<OrreryConfig> {
