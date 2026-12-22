@@ -156,7 +156,7 @@ The default daemon requires a bearer credential on `/rpc` and `/socket`. HTTP us
 `orrery.bearer.<token>`. Tokens must never be placed in URLs. `/health` remains an
 unauthenticated `{ok:true}` liveness response without resource or identity details.
 
-From 2.95, with the incubating `daemon-dashboard` flag on, a token-mode daemon also answers
+From 2.95, with the experimental `daemon-dashboard` flag on, a token-mode daemon also answers
 `POST /link/proof` (`LINK_PROOF_PATH`) without a credential, on its TCP listener: the workspace
 proof (#2011). The request names a credential's public id (`orrery-link-credential`) and a
 32-byte base64url nonce (`orrery-link-nonce`) in headers and has no body. The answer is
@@ -1417,7 +1417,7 @@ message is past, such as `peers.messages.cancel` after every delivery was receiv
 params: { subscriptionId; at }
 ```
 
-Added in **2.106** (#2018), behind the incubating `daemon-dashboard` flag: only a daemon that
+Added in **2.106** (#2018), behind the experimental `daemon-dashboard` flag: only a daemon that
 answers `dashboard.signin.pending` sends it (the flag on, token authentication, not
 `--read-only`), only on store-wide subscriptions, and only to a subscriber holding `config.read`.
 It fires when a request is made, approved, denied, voided or replaced, or ends, including by
@@ -2083,7 +2083,7 @@ Where they differ from the methods they adapt:
 
 ## The dashboard reads (2.92 to 2.99)
 
-Two reads for the daemon dashboard, behind the incubating flag `daemon-dashboard` and only
+Two reads for the daemon dashboard, behind the experimental flag `daemon-dashboard` and only
 on a token-mode daemon with a workspace identity. With the flag off neither is installed, so
 neither is in `hello.methods`. Both are read-only, take a bearer credential like every other
 method, and answer over HTTP and the socket. See [schemas](src/dashboard.ts), the fixtures in

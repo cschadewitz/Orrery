@@ -47,7 +47,7 @@ import { JsonlUiViewJournal, type EventStore, type LeaseStore } from "@orrery/st
  * before its body is read, and every method runs behind the guard. `GET /health` is the one
  * unauthenticated answer, and all it ever says is `{ "ok": true }`.
  *
- * With the incubating `daemon-dashboard` flag on, a token-mode daemon also answers the workspace
+ * With the experimental `daemon-dashboard` flag on, a token-mode daemon also answers the workspace
  * proof without a credential (`POST /link/proof`, #2011, auth/link-proof.ts), on its TCP
  * listener only, to a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute:
  * a keyed value that says nothing to a caller who does not already hold one of its credentials.
@@ -349,7 +349,7 @@ export interface DaemonOptions extends MethodContext {
   /**
    * Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md):
    * where its static files come from, which listeners carry its routes, and its session limits.
-   * Nothing is mounted unless the incubating `daemon-dashboard` flag is on, this is given and it
+   * Nothing is mounted unless the experimental `daemon-dashboard` flag is on, this is given and it
    * lists a listener: none is a default. Listing `main` refuses the start unless this daemon is
    * bound to loopback with no `trustedProxies`. With the flag off the option is not read.
    */

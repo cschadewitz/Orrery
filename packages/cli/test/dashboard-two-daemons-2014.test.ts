@@ -259,7 +259,7 @@ describe("a hub and its members, end to end (#2014)", () => {
     startTestDaemon({
       name,
       ...(port === undefined ? {} : { port }),
-      ...(flag ? { env: { ORRERY_INCUBATING: FLAG } } : {}),
+      ...(flag ? { env: { ORRERY_EXPERIMENTAL: FLAG } } : {}),
       config: JSON.stringify({ version: 1, workflows: [], templates: [] }),
     });
 
@@ -275,7 +275,7 @@ describe("a hub and its members, end to end (#2014)", () => {
     );
     writeFileSync(
       join(bin, "orrery"),
-      `#!/bin/sh\nORRERY_INCUBATING=${FLAG} exec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`,
+      `#!/bin/sh\nORRERY_EXPERIMENTAL=${FLAG} exec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`,
       {
         mode: 0o755,
       },
@@ -299,7 +299,7 @@ describe("a hub and its members, end to end (#2014)", () => {
     hub = await startTestDaemon({
       name: "hub",
       args: ["--dashboard"],
-      env: { ORRERY_INCUBATING: FLAG },
+      env: { ORRERY_EXPERIMENTAL: FLAG },
       config: JSON.stringify({
         version: 1,
         workflows: [],
@@ -334,7 +334,7 @@ describe("a hub and its members, end to end (#2014)", () => {
     spawnSync(process.execPath, [CLI_ENTRY, ...args], {
       cwd: daemon.dir,
       encoding: "utf8",
-      env: { ...process.env, ORRERY_INCUBATING: FLAG },
+      env: { ...process.env, ORRERY_EXPERIMENTAL: FLAG },
     });
   const enroll = (id: string, ...flags: string[]) => {
     const out = cli(hub, ["remote", "enroll", id, "--dashboard", "--json", ...flags]);

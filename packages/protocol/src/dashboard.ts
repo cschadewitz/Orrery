@@ -1,5 +1,5 @@
 /**
- * The daemon dashboard's read contract, v1 (#2004 and #2005, tracking #2002; incubating flag
+ * The daemon dashboard's read contract, v1 (#2004 and #2005, tracking #2002; experimental flag
  * `daemon-dashboard`; protocol 2.92 and 2.93).
  *
  * A daemon says what it is doing through `dashboard.*` methods that answer one packet each. The
@@ -590,7 +590,7 @@ export const DASHBOARD_FLEET_MAX_MEMBERS = 16;
  * | `never` | The hub has not read it since the hub started. "Not read yet", never zero work. | none | none |
  * | `refused` | Its credential was refused, has expired, is not enrolled, or now holds more than reads. The held overview is dropped at once. | none | none |
  * | `identity-changed` | The daemon behind the link is not the one enrolled (another workspace or principal). Nothing was sent to it and the held overview is dropped. | none | none |
- * | `unsupported` | It serves no dashboard: an earlier release, or the incubating flag is off there. | none | none |
+ * | `unsupported` | It serves no dashboard: an earlier release, or the flag is off there. | none | none |
  * | `forbidden` | The caller may not see members through this hub: its credential's scope is restricted. | none | none |
  *
  * Only a `current` member's numbers count toward a total, and the daemon adds up no totals: a

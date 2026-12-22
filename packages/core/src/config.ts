@@ -287,7 +287,7 @@ export const OrreryConfigSchema = z
      */
     pools: z.array(RemotePoolSpecSchema).default([]),
     /**
-     * The daemon dashboard (#2012, incubating flag `daemon-dashboard`; read only with it on).
+     * The daemon dashboard (#2012, experimental flag `daemon-dashboard`; read only with it on).
      * `members` names the `remotes` this daemon reads for its dashboard, at most 16: with any, it
      * is a hub, and its `dashboard.fleet` shows each member's last overview and how fresh it is.
      * Each member is read with the credential `orrery remote enroll <id> --dashboard` issued, and

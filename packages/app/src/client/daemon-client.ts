@@ -1088,7 +1088,7 @@ export class DaemonClient {
   }
 
   /**
-   * The daemon dashboard's owner reads and acts (#2017, #2018; incubating flag `daemon-dashboard`),
+   * The daemon dashboard's owner reads and acts (#2017, #2018; experimental flag `daemon-dashboard`),
    * each offered by the renderer only while `hello.methods` lists it: whether the dashboard is
    * served and where, its open browser sessions and their revocation, and the browsers waiting for
    * approve-in-app sign-in with approval and denial. No answer carries a token.

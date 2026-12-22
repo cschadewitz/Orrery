@@ -88,7 +88,7 @@ async function serve(
         PATH: process.env.PATH ?? "",
         HOME: workspace,
         TMPDIR: workspace,
-        ORRERY_INCUBATING: "daemon-dashboard",
+        ORRERY_EXPERIMENTAL: "daemon-dashboard",
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
@@ -131,7 +131,7 @@ async function issueViewer(workspace: string): Promise<string> {
           PATH: process.env.PATH ?? "",
           HOME: workspace,
           TMPDIR: workspace,
-          ORRERY_INCUBATING: "daemon-dashboard",
+          ORRERY_EXPERIMENTAL: "daemon-dashboard",
         },
       },
     );
@@ -271,7 +271,7 @@ test("asking the owner: the page shows a code, the CLI approves it, and the page
       [CLI, "dashboard", "approve", code, "--json", "--cwd", dir, "--config", join(dir, "orrery.config.yaml")],
       {
         cwd: dir,
-        env: { PATH: process.env.PATH ?? "", HOME: dir, TMPDIR: dir, ORRERY_INCUBATING: "daemon-dashboard" },
+        env: { PATH: process.env.PATH ?? "", HOME: dir, TMPDIR: dir, ORRERY_EXPERIMENTAL: "daemon-dashboard" },
       },
     );
     let out = "";

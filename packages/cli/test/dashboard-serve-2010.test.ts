@@ -20,7 +20,7 @@ import {
   writeDashboardStatus,
 } from "../src/dashboard.js";
 
-const ON = { env: { ORRERY_INCUBATING: "daemon-dashboard" } };
+const ON = { env: { ORRERY_EXPERIMENTAL: "daemon-dashboard" } };
 const OFF = { env: {} };
 const load = async () => ({ assets: NO_WEB_BUNDLE });
 const tailnet: TailnetIngressRequest = {
@@ -41,9 +41,9 @@ describe("serve --dashboard", () => {
     expect(loaded).toBe(false);
   });
 
-  it("is refused without the incubating flag, naming it", async () => {
+  it("is refused without the experimental flag, naming it", async () => {
     await expect(serveDashboardOption({ dashboard: true }, undefined, OFF, load)).rejects.toThrow(
-      /needs the incubating 'daemon-dashboard' flag: set ORRERY_INCUBATING=daemon-dashboard/,
+      /needs the experimental 'daemon-dashboard' flag: set experimental: \{ daemon-dashboard: true \} in orrery\.config\.yaml, or ORRERY_EXPERIMENTAL=daemon-dashboard/,
     );
   });
 
@@ -145,11 +145,11 @@ describe("the dashboard preset and dashboard status", () => {
   });
 
   it("auth issue --preset dashboard needs the flag; issued, auth list shows it as any other", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     await expect(authCommand(ctx(["issue", "phone"], { preset: "dashboard" }))).rejects.toThrow(
-      /--preset dashboard needs the incubating 'daemon-dashboard' flag/,
+      /--preset dashboard needs the experimental 'daemon-dashboard' flag/,
     );
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     expect(await authCommand(ctx(["issue", "phone"], { preset: "dashboard", json: true }))).toBe(0);
     const record = openAuthDirectory(join(dir, "auth"))
       .credentials.list()
@@ -181,7 +181,7 @@ describe("the dashboard preset and dashboard status", () => {
   });
 
   it("lists each listener's URL and the daemon's role, and never prints a token", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     await authCommand(ctx(["issue", "phone"], { preset: "dashboard", json: true }));
     const issued = lines.join("\n");
     const token = /orca1\.[A-Za-z0-9_-]{12}\.[A-Za-z0-9_-]{43}/.exec(issued)?.[0];

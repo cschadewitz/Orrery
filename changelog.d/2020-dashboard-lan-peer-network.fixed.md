@@ -1,0 +1,1 @@
+- **daemon, cli:** The dashboard's local network listener reports its peer ranges as networks (`169.254.77.0/24`), not as the address that named them (`169.254.77.2/24`), in `serve`'s start-up line and `dashboard status`. Which peers are admitted is unchanged.
