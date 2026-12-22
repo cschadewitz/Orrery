@@ -41,6 +41,7 @@ const MANDATE: CoordinatorMandateView = {
   state: "active",
   actions: [],
 };
+/** Overlaps `MANDATE`: the same tool on the same run, so it still covers those calls once that one ends. */
 const OTHER = { ...MANDATE, id: "mnd_01M4MA2C7QZ8Y5D3N0K6WXR4BB", summary: "Message the reviewers" };
 
 const VIEW: CoordinatorThreadView = {
@@ -129,7 +130,12 @@ describe("a thread's mandates (#2348)", () => {
     fireEvent.click(within(row).getByRole("button", { name: "End" }));
     const keep = within(row).getByRole("button", { name: "Keep" });
     await waitFor(() => expect(document.activeElement).toBe(keep));
-    expect(within(row).getByText(/ask you before each of these actions again/)).toBeTruthy();
+    // Mandates may overlap, so neither text promises a card for what this one covered.
+    expect(
+      within(row).getByText(
+        "Ends only this mandate. Another mandate can still cover the same actions without a card. An action this one already approved is not undone.",
+      ),
+    ).toBeTruthy();
     // Keep and Esc withdraw the question and hand focus back; nothing was sent.
     fireEvent.click(keep);
     await waitFor(() => expect(document.activeElement).toBe(within(row).getByRole("button", { name: "End" })));
@@ -142,9 +148,15 @@ describe("a thread's mandates (#2348)", () => {
     fireEvent.click(within(row).getByRole("button", { name: "End" }));
     fireEvent.click(within(row).getByRole("button", { name: /End mandate/ }));
     await waitFor(() => expect(revoke).toHaveBeenCalledWith({ threadId: THREAD, mandateId: MANDATE.id }));
-    expect(await within(await panel()).findByText(/Mandate ended\. The coordinator asks you again/)).toBeTruthy();
+    expect(
+      await within(await panel()).findByText(
+        "Mandate ended. It approves nothing more; another mandate can still cover the same actions.",
+      ),
+    ).toBeTruthy();
     await waitFor(() => expect(rowOf(region, MANDATE.id)).toBeNull());
-    expect(rowOf(region, OTHER.id)).toBeTruthy();
+    // The overlapping one stands, still said to run without a card.
+    expect(rowOf(region, OTHER.id).textContent).toContain("2 of 5 actions left");
+    expect(within(region).getByText(/1\smandate: what it covers runs without a card/)).toBeTruthy();
   });
 
   it("leaves focus in the conversation when the last one ends", async () => {

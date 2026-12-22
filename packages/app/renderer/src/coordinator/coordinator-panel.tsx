@@ -635,7 +635,8 @@ function MandateItem({
         ))}
       {asking && (
         <Text style="caption" as="p" id={consequence} className="orrery-coord__watch-note">
-          The coordinator will ask you before each of these actions again. What it already did stays done.
+          Ends only this mandate. Another mandate can still cover the same actions without a card. An action this one
+          already approved is not undone.
         </Text>
       )}
     </li>

@@ -491,7 +491,7 @@ export function useCoordinator(
           report: answer.ok
             ? {
                 message: answer.result.revoked
-                  ? "Mandate ended. The coordinator asks you again before each action it covered."
+                  ? "Mandate ended. It approves nothing more; another mandate can still cover the same actions."
                   : "That mandate had already ended; nothing changed.",
                 failed: false,
               }
