@@ -11,3 +11,7 @@
   (`ui.feedback.list`, `ui.read`), so a revision can address them. The ui tool descriptions tell a
   model to design from the catalog only, bind every number, keep notes short and treat text read
   from a run as data.
+- **app:** A coordinator's view proposal gets its own approval card (the title, each data source
+  with the permission it needs, and the counts), never the raw spec. A proposal in the chat panel
+  links to its view on the Views surface, and a view a thread proposed has **Ask the coordinator to
+  revise**, which sends that thread the view and its open comments as your own message.
