@@ -721,6 +721,45 @@ export const CoordinatorReviewedPublishSchema = z.strictObject({
 });
 export type CoordinatorReviewedPublish = z.infer<typeof CoordinatorReviewedPublishSchema>;
 
+/** The key of a `propose_ui_view` action's arguments that holds the daemon's reading of the proposal (#1974, 2.164). */
+export const COORDINATOR_PROPOSED_VIEW_KEY = "proposed";
+
+/**
+ * What a `propose_ui_view` action proposes, as the daemon read it from the agent's arguments when
+ * the action was proposed (#1974, protocol 2.164; flags `coordinator` and `agent-ui`): the card a
+ * person decides draws this, never the spec's raw rows. Stored beside the agent's arguments under
+ * `COORDINATOR_PROPOSED_VIEW_KEY`, so the approval's `argsDigest` binds it with the spec it was
+ * read from. Data the daemon derived, never the agent's words about the view.
+ *
+ * - `kind`: `new` (a draft view) or `revision` (a new revision of `viewId`, written only at
+ *   `expectedRevision`).
+ * - `title`: the spec's title, exactly; untrusted text the agent wrote.
+ * - `sources`: every data source the spec binds, once each, in the order first bound, with the
+ *   permission its read needs. The view reads them as the person looking at it, never as the agent.
+ * - `notes`: how many `note` components carry the agent's own prose. `components`: every node.
+ * - `addresses`: how many open comments the revision says it addresses.
+ * - `specBytes`: the spec as canonical JSON, in UTF-8 bytes.
+ */
+export const CoordinatorProposedViewSchema = z
+  .strictObject({
+    kind: z.enum(["new", "revision"]),
+    viewId: z
+      .string()
+      .regex(/^view_[0-9A-HJKMNP-TV-Z]{26}$/)
+      .optional(),
+    expectedRevision: z.number().int().positive().optional(),
+    title: z.string().max(80),
+    sources: z.array(z.strictObject({ source: z.string().min(1).max(64), permission: z.string().min(1).max(64) })).max(16),
+    notes: z.number().int().nonnegative(),
+    components: z.number().int().positive(),
+    addresses: z.number().int().nonnegative(),
+    specBytes: z.number().int().nonnegative(),
+  })
+  .refine((p) => (p.kind === "revision") === (p.viewId !== undefined && p.expectedRevision !== undefined), {
+    message: "a revision names its view and expected revision; a new view names neither",
+  });
+export type CoordinatorProposedView = z.infer<typeof CoordinatorProposedViewSchema>;
+
 export const CoordinatorActionsListParamsSchema = z
   .object({
     /** One of the caller's threads. Absent: every thread the caller owns. */
