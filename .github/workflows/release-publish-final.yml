@@ -7,10 +7,12 @@
 # assets with those digests, the installer's digest equal to the signing record, plus an
 # attached arm64 installer only with its signing and automatic native acceptance records,
 # from Release (accept Windows arm64)). It refuses
-# a version not newer than the current Latest and an existing tag at another commit,
+# a version that would move Latest or its own line backwards and an existing tag at another commit,
 # publishes with the tag and target stated explicitly, and reads back the published assets'
 # digests, the tag and Latest. When there is a Latest, it also refuses a draft without a passing
-# Release (upgrade check) record for that installer from that Latest (release-upgrade-check.yml).
+# Release (upgrade check) record for that installer from its baseline (release-upgrade-check.yml):
+# the Latest it replaces or, for a patch of an older line (0.9.2 while 0.10.0 is Latest, #1817),
+# that line's newest final. Such a patch is published without becoming Latest.
 # Native acceptance itself stays a required step before this. It shares its concurrency group with
 # Release (attach signed installer), so publication through this workflow never interleaves
 # with an attachment. A release published with the workflow token does not raise the `release`
