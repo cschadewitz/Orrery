@@ -22,6 +22,7 @@ import {
 } from "@orrery/core";
 import {
   BaseEventStore,
+  COST_NEEDLE,
   matchesRange,
   type EventRange,
   type DurableEventAppend,
@@ -168,17 +169,31 @@ export class JsonlEventStore extends BaseEventStore {
    * with a warning, and it is never part of a page.
    */
   override async readRange(runId: string, range: EventRange = {}): Promise<OrreryEvent[]> {
-    const { after, before, limit } = range;
+    const { after, before, limit, since } = range;
     const needles = range.types?.length ? range.types.map((t) => `"type":"${t}"`) : undefined;
     const accept = (line: string): OrreryEvent | undefined => {
       if (needles && !needles.some((n) => line.includes(n))) return undefined;
+      if (range.costUpdatesOnly && line.includes('"type":"agent.update"') && !line.includes(COST_NEEDLE))
+        return undefined;
       const event = this.logs.parseLine(runId, line, OrreryEventSchema);
       return event && matchesRange(event, range) ? event : undefined;
     };
     const out: OrreryEvent[] = [];
     const enough = () => limit !== undefined && out.length >= limit;
     if (before !== undefined) {
+      // Sequence numbers have no gaps, so the newest record says how many lines `since` is away.
+      // Only once that many have passed is a line parsed to see that it is there.
+      let left: number | undefined;
+      const reached = (line: string): boolean => {
+        if (since === undefined) return false;
+        if (left !== undefined && --left > 0) return false;
+        const seq = this.logs.parseLine(runId, line, OrreryEventSchema)?.seq;
+        if (seq === undefined) return false;
+        left = seq - since;
+        return left <= 0;
+      };
       await this.logs.scanLinesBackward(runId, (line) => {
+        if (reached(line)) return false;
         const event = accept(line);
         if (event && event.seq < before) out.push(event);
         return !enough();

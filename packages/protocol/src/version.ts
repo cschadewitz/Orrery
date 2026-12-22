@@ -1098,8 +1098,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.165 (#1820) adds an optional `usage` to the `operations` of a `runs.get` (`RunUsageViewSchema`):
- * what the run's agents reported spending, per currency, with how many of its sessions reported
- * at all. `operations.facets.usage` stays `unavailable`, the one value an older client's schema
+ * what the run's agents reported spending, per currency, with how many of its sessions
+ * that counts. `operations.facets.usage` stays `unavailable`, the one value an older client's schema
  * takes. 2.164 is assigned to another change (#1974), so a daemon at 2.165 does not by that alone
  * have it. An addition.
  */

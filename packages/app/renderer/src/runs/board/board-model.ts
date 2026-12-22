@@ -92,16 +92,16 @@ function costText({ amount, currency }: { amount: number; currency: string }): s
 
 /**
  * What the run's agents reported spending (#1820), always as their estimate. "Not reported" is
- * not zero, and what the sum leaves out (silent sessions, child runs) is said beside it. A
- * daemon older than 2.165 sends nothing: "unavailable".
+ * not zero, and what the sum leaves out (sessions, child runs) is said beside it. "Unavailable":
+ * the daemon is older than 2.165, or the run has more reports than it reads.
  */
 export function usageText(run: RunSummaryView): string {
   const usage = run.operations?.usage;
   if (!usage) return "unavailable";
   const parts = [
     usage.costs.length ? `${usage.costs.map(costText).join(" + ")} (agent estimate)` : "not reported",
-    ...(usage.costs.length && usage.reported < usage.sessions
-      ? [`${usage.sessions - usage.reported} of ${usage.sessions} sessions not reported`]
+    ...(usage.costs.length && usage.counted < usage.sessions
+      ? [`${usage.sessions - usage.counted} of ${usage.sessions} sessions not counted`]
       : []),
     ...(usage.childRuns > 0 ? ["child runs not included"] : []),
   ];

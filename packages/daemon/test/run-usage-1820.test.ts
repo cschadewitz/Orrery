@@ -1,8 +1,12 @@
 /**
  * What a run's agents reported spending (#1820): one figure per session, forks that carry their
- * source's total, sessions that said nothing, and `runs.get` sending it up to its own watermark.
+ * source's total at the fork point, sessions that said nothing, a long persisted run read once
+ * and then only from where the last read ended, and `runs.get` holding its own watermark.
  */
-import { describe, expect, it } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { AgentRegistry } from "@orrery/agents";
 import {
   FakeClock,
@@ -14,13 +18,19 @@ import {
 } from "@orrery/core";
 import { Orchestrator } from "@orrery/engine";
 import { RunOperationsViewSchema } from "@orrery/protocol";
-import { memoryStores } from "@orrery/store";
+import { fileStores, memoryStores, sqliteStores, type EventRange, type Stores } from "@orrery/store";
 import { ReadModel } from "../src/index.js";
-import { runUsage } from "../src/run-usage.js";
+import { RunUsageFold, RunUsageReader } from "../src/run-usage.js";
 import { START } from "./fixture.js";
 
 const RUN = "r";
-const opened = (sessionId: string, fork?: { from: string; empty?: true }): OrreryEventInput => ({
+interface ForkOf {
+  from: string;
+  step?: string;
+  point?: "start" | "end";
+  empty?: true;
+}
+const opened = (sessionId: string, fork?: ForkOf): OrreryEventInput => ({
   type: "agent.session.opened",
   runId: RUN,
   payload: {
@@ -30,65 +40,226 @@ const opened = (sessionId: string, fork?: { from: string; empty?: true }): Orrer
     hostId: "local",
     cwd: "/work",
     ...(fork
-      ? { fork: { fromStepRunId: "s", fromSessionId: fork.from, ...(fork.empty ? { empty: true as const } : {}) } }
+      ? {
+          fork: {
+            fromStepRunId: fork.step ?? "s",
+            fromSessionId: fork.from,
+            ...(fork.point ? { point: fork.point } : {}),
+            ...(fork.empty ? { empty: true as const } : {}),
+          },
+        }
       : {}),
   },
 });
-const turn = (sessionId: string): OrreryEventInput => ({
+const turn = (sessionId: string, stepRunId = "s"): OrreryEventInput => ({
   type: "agent.turn.started",
   runId: RUN,
-  payload: { stepRunId: "s", sessionId, promptHash: "h", promptPreview: "p", followUp: 0 },
+  payload: { stepRunId, sessionId, promptHash: "h", promptPreview: "p", followUp: 0 },
 });
-const cost = (sessionId: string, amount: number, currency = "USD"): OrreryEventInput => ({
+const cost = (sessionId: string, amount: number, stepRunId = "s", currency = "USD"): OrreryEventInput => ({
   type: "agent.update",
   runId: RUN,
-  payload: { stepRunId: "s", sessionId, update: { kind: "usage_update", cost: { amount, currency } } },
+  payload: { stepRunId, sessionId, update: { kind: "usage_update", cost: { amount, currency } } },
 });
-const fold = (...events: OrreryEventInput[]) =>
-  runUsage(
-    events.map((e, seq) => ({ ...e, seq, at: "2026-03-01T09:00:00.000Z" }) as OrreryEvent),
-    0,
-  );
+const text = (sessionId: string, body: string): OrreryEventInput => ({
+  type: "agent.update",
+  runId: RUN,
+  payload: { stepRunId: "s", sessionId, update: { kind: "agent_message_chunk", text: body } },
+});
+const fold = (...events: OrreryEventInput[]) => {
+  const all = new RunUsageFold();
+  events.forEach((e, seq) => all.add({ ...e, id: `e${seq}`, seq, at: "2026-03-01T09:00:00.000Z" }));
+  return all.view(0);
+};
 
-describe("runUsage", () => {
+describe("RunUsageFold", () => {
   it("counts a session once, at its highest running total, and sums sessions", () => {
     const usage = fold(opened("a"), turn("a"), cost("a", 0.25), cost("a", 0.5), opened("b"), turn("b"), cost("b", 1));
-    expect(usage).toEqual({ costs: [{ currency: "USD", amount: 1.5 }], sessions: 2, reported: 2, childRuns: 0 });
+    expect(usage).toEqual({ costs: [{ currency: "USD", amount: 1.5 }], sessions: 2, counted: 2, childRuns: 0 });
     // A crashed turn can end with a zeroed total; what was spent stays spent.
     expect(fold(turn("a"), cost("a", 0.5), cost("a", 0)).costs).toEqual([{ currency: "USD", amount: 0.5 }]);
   });
 
   it("keeps not reported apart from zero", () => {
-    expect(fold(opened("a"), turn("a"))).toMatchObject({ costs: [], sessions: 1, reported: 0 });
+    expect(fold(opened("a"), turn("a"))).toMatchObject({ costs: [], sessions: 1, counted: 0 });
     expect(fold(opened("a"), turn("a"), cost("a", 0))).toMatchObject({
       costs: [{ currency: "USD", amount: 0 }],
       sessions: 1,
-      reported: 1,
+      counted: 1,
     });
     // A session that never took a turn had nothing to report.
-    expect(fold(opened("a"))).toMatchObject({ costs: [], sessions: 0, reported: 0 });
+    expect(fold(opened("a"))).toMatchObject({ costs: [], sessions: 0, counted: 0 });
   });
 
   it("never adds two currencies together", () => {
-    expect(fold(turn("a"), cost("a", 1), turn("b"), cost("b", 2, "EUR")).costs).toEqual([
+    expect(fold(turn("a"), cost("a", 1), turn("b"), cost("b", 2, "s", "EUR")).costs).toEqual([
       { currency: "USD", amount: 1 },
       { currency: "EUR", amount: 2 },
     ]);
   });
 
-  it("takes the source's total off a fork that carries it, and only then", () => {
-    const source = [opened("a"), turn("a"), cost("a", 1)];
-    const spent = (...events: OrreryEventInput[]) => fold(...source, ...events).costs[0]!.amount;
-    // 1 for the source, 0.5 of the fork's own.
-    expect(spent(opened("f", { from: "a" }), turn("f"), cost("f", 1.25), cost("f", 1.5))).toBe(1.5);
-    // Two forks of one source each carry it.
-    expect(
-      spent(opened("f", { from: "a" }), cost("f", 1.5), opened("g", { from: "a" }), turn("g"), cost("g", 1.25)),
-    ).toBe(1.75);
-    // First report below the source's total: a fresh count, even once it passes it.
-    expect(spent(opened("f", { from: "a" }), turn("f"), cost("f", 0.25), cost("f", 2))).toBe(3);
-    // An empty fork started with no history.
-    expect(spent(opened("f", { from: "a", empty: true }), turn("f"), cost("f", 1.5))).toBe(2.5);
+  describe("a fork", () => {
+    // One session two steps used: planning had cost 1 when `build` began, and 2 when it ended.
+    const source = [
+      opened("a"),
+      turn("a", "plan"),
+      cost("a", 1, "plan"),
+      turn("a", "build"),
+      cost("a", 1.5, "build"),
+      cost("a", 2, "build"),
+    ];
+    const forked = (fork: Omit<ForkOf, "from">, ...events: OrreryEventInput[]) =>
+      fold(...source, opened("f", { from: "a", ...fork }), turn("f", "review"), ...events);
+    const usd = (amount: number) => [{ currency: "USD", amount }];
+
+    it("from a step's start takes off only what the session had spent by then", () => {
+      // 2 for the source, 0.5 of the fork's own.
+      expect(forked({ step: "build", point: "start" }, cost("f", 1.5, "review"))).toMatchObject({
+        costs: usd(2.5),
+        sessions: 2,
+        counted: 2,
+      });
+    });
+
+    it("from a step's end takes off what the session had spent by that step's end", () => {
+      expect(forked({ step: "build", point: "end" }, cost("f", 2.25, "review")).costs).toEqual(usd(2.25));
+      // The end of the earlier step is not the end of the session.
+      expect(forked({ step: "plan", point: "end" }, cost("f", 1.25, "review")).costs).toEqual(usd(2.25));
+    });
+
+    it("grows from its first report, and each fork of one source is its own", () => {
+      const at = { step: "build", point: "start" } as const;
+      expect(
+        forked(
+          at,
+          cost("f", 1.25, "review"),
+          cost("f", 3, "review"),
+          opened("g", { from: "a", ...at }),
+          turn("g", "test"),
+          cost("g", 1.25, "test"),
+        ).costs,
+      ).toEqual(usd(2 + 2 + 0.25));
+    });
+
+    it("counts whole when it carried nothing", () => {
+      expect(
+        forked({ step: "build", point: "start" }, cost("f", 0.25, "review"), cost("f", 3, "review")).costs,
+      ).toEqual(usd(5));
+      expect(forked({ step: "plan", point: "start", empty: true }, cost("f", 1.5, "review")).costs).toEqual(usd(3.5));
+      // A crashed first turn's zero does not say it carried nothing.
+      expect(forked({ step: "build", point: "start" }, cost("f", 0, "review"), cost("f", 1.5, "review")).costs).toEqual(
+        usd(2.5),
+      );
+    });
+
+    it("is left out, and said to be, when what it carried is not settled", () => {
+      const left = { costs: usd(2), sessions: 2, counted: 1 };
+      // Past both the total at the fork point and the source's later one.
+      expect(forked({ step: "build", point: "start" }, cost("f", 2.25, "review"))).toMatchObject(left);
+      // The log does not say which end, or which step.
+      expect(forked({ step: "build" }, cost("f", 2.25, "review"))).toMatchObject(left);
+      expect(forked({ step: "gone", point: "end" }, cost("f", 2.25, "review"))).toMatchObject(left);
+      // The source's last turn before the fork point reported nothing.
+      expect(
+        fold(
+          opened("a"),
+          turn("a", "plan"),
+          opened("f", { from: "a", step: "plan", point: "end" }),
+          turn("f", "review"),
+          cost("f", 1, "review"),
+        ),
+      ).toMatchObject({ costs: [], sessions: 2, counted: 0 });
+    });
+  });
+});
+
+const dirs: string[] = [];
+const open: Stores[] = [];
+afterEach(async () => {
+  for (const stores of open.splice(0)) stores.close?.();
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+describe.each(["memory", "file", "sqlite"] as const)("RunUsageReader on %s stores", (kind) => {
+  async function run() {
+    const clock = new FakeClock(START);
+    const dir = await mkdtemp(join(tmpdir(), "orrery-usage-"));
+    dirs.push(dir);
+    const stores =
+      kind === "memory" ? memoryStores(clock) : kind === "file" ? fileStores(dir, clock) : sqliteStores(dir, { clock });
+    open.push(stores);
+    let last = -1;
+    const append = async (...events: OrreryEventInput[]) => {
+      for (const e of events) last = (await stores.events.append(e)).seq;
+      return last;
+    };
+    await append({
+      type: "run.created",
+      runId: RUN,
+      payload: { workflowId: "wf", workflowVersion: "1", workspace: { hostId: "local", cwd: "/work" }, vars: {} },
+    });
+    // What each read asked for and what came back.
+    const reads: { range: EventRange; got: OrreryEvent[] }[] = [];
+    const events = {
+      readRange: async (runId: string, range: EventRange = {}) => {
+        const got = await stores.events.readRange(runId, range);
+        reads.push({ range, got });
+        return got;
+      },
+    };
+    return { append, events, reads };
+  }
+
+  it("never brings back output of a long run, and after the first read only what is new", async () => {
+    const { append, events, reads } = await run();
+    await append(opened("a"), turn("a"));
+    // Output that quotes a cost is still output.
+    for (let i = 0; i < 400; i++)
+      await append(text("a", `{"cost":{"amount":${i},"currency":"USD"}} ${"x".repeat(200)}`));
+    let last = await append(cost("a", 0.5));
+    const reader = new RunUsageReader(events);
+    expect((await reader.read(RUN, last, 0))!.costs).toEqual([{ currency: "USD", amount: 0.5 }]);
+    expect(reads[0]!.got.map((e) => e.type)).toEqual(["agent.session.opened", "agent.turn.started", "agent.update"]);
+
+    // Nothing new: nothing read.
+    await reader.read(RUN, last, 0);
+    expect(reads).toHaveLength(1);
+
+    const seen = last;
+    for (let i = 0; i < 50; i++) await append(text("a", "more"));
+    last = await append(cost("a", 0.75));
+    expect((await reader.read(RUN, last, 0))!.costs).toEqual([{ currency: "USD", amount: 0.75 }]);
+    expect(reads[1]!.range).toMatchObject({ since: seen, before: last + 1 });
+    expect(reads[1]!.got.map((e) => e.seq)).toEqual([last]);
+
+    // A snapshot from before is answered as of then, and does not disturb what is kept.
+    expect((await reader.read(RUN, seen, 0))!.costs).toEqual([{ currency: "USD", amount: 0.5 }]);
+    expect((await reader.read(RUN, last, 0))!.costs).toEqual([{ currency: "USD", amount: 0.75 }]);
+    expect(reads).toHaveLength(3);
+  });
+
+  it("gives concurrent reads of one run the figure of their own watermark", async () => {
+    const { append, events } = await run();
+    const first = await append(turn("a"), cost("a", 1));
+    const second = await append(cost("a", 2));
+    const reader = new RunUsageReader(events);
+    const amounts = (await Promise.all([first, second, first, second].map((seq) => reader.read(RUN, seq, 0)))).map(
+      (u) => u!.costs[0]!.amount,
+    );
+    expect(amounts).toEqual([1, 2, 1, 2]);
+  });
+
+  it("has no figure, rather than a partial one, past the limit", async () => {
+    const { append, events, reads } = await run();
+    const within = await append(turn("a"), cost("a", 1), cost("a", 2));
+    const reader = new RunUsageReader(events, 3);
+    expect((await reader.read(RUN, within, 0))!.costs).toEqual([{ currency: "USD", amount: 2 }]);
+    const past = await append(cost("a", 3), cost("a", 4), cost("a", 5), cost("a", 6));
+    expect(await reader.read(RUN, past, 0)).toBeUndefined();
+    // And it is not tried again on every snapshot.
+    const tried = reads.length;
+    expect(await reader.read(RUN, await append(cost("a", 7)), 0)).toBeUndefined();
+    expect(reads).toHaveLength(tried);
   });
 });
 
@@ -147,7 +318,7 @@ describe("runs.get operations.usage", () => {
     expect(operations.usage).toEqual({
       costs: [{ currency: "USD", amount: 0.5 }],
       sessions: 1,
-      reported: 1,
+      counted: 1,
       childRuns: 0,
     });
     // An older client's schema takes only this value here.

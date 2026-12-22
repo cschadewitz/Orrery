@@ -57,12 +57,16 @@ export type RunProgressView = z.infer<typeof RunProgressViewSchema>;
  * for its session, never a bill, and only the run's own sessions are in it.
  */
 export const RunUsageViewSchema = z.object({
-  /** The reported costs summed per currency. Empty: no session reported one, which is not zero. */
+  /** The reported costs summed per currency. Empty: none is known, which is not zero. */
   costs: z.array(z.object({ currency: z.string(), amount: z.number().nonnegative() })),
   /** Agent sessions of this run that took a turn. */
   sessions: z.number().int().nonnegative(),
-  /** How many of them reported a cost. Fewer than `sessions`: `costs` is not the whole spend. */
-  reported: z.number().int().nonnegative(),
+  /**
+   * How many of them are in `costs`. Fewer than `sessions`: `costs` is not the whole spend. A
+   * session is left out when it reported nothing, or when it is a fork and how much of its total
+   * its source had already spent is not known.
+   */
+  counted: z.number().int().nonnegative(),
   /** Child runs this run started. Their sessions are in their own logs, not in `costs`. */
   childRuns: z.number().int().nonnegative(),
 });
@@ -91,7 +95,8 @@ export const RunOperationsViewSchema = z.object({
   /**
    * `runs.get` only: what the run's agents reported spending, current as of `lastSeq` (2.165,
    * #1820). A row of `runs.list` leaves it out, because it is read from the agent output a list
-   * never reads. Absent from an older daemon too.
+   * never reads. Absent from an older daemon, and for a run with more reports than the daemon
+   * reads: never a partial figure.
    */
   usage: RunUsageViewSchema.optional(),
   /**

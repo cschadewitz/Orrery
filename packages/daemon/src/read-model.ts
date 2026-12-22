@@ -130,7 +130,7 @@ import {
 } from "@orrery/protocol";
 import { PlanModel } from "./plan-model.js";
 import { standingRulePreview } from "./standing-preview.js";
-import { runUsage, USAGE_EVENT_TYPES } from "./run-usage.js";
+import { RunUsageReader } from "./run-usage.js";
 import { searchStore, type SearchScope } from "./search-model.js";
 import { workflowSummaryView, workflowView } from "./workflow-model.js";
 
@@ -435,6 +435,7 @@ class Pass {
   constructor(
     private readonly orc: Orchestrator,
     readonly asOf: string,
+    private readonly usage: RunUsageReader,
   ) {}
 
   get now(): number {
@@ -527,8 +528,8 @@ class Pass {
   ): Promise<RunOperationsView | undefined> {
     const [last] = await this.orc.stores.events.readRange(runId, { before: lastSeq + 1, limit: 1 });
     if (last?.seq !== lastSeq) return undefined;
-    const spent = await this.orc.stores.events.readRange(runId, { types: USAGE_EVENT_TYPES, before: lastSeq + 1 });
-    return { ...(await this.operationsAt(runId, last, progress)), usage: runUsage(spent, childRuns) };
+    const spent = await this.usage.read(runId, lastSeq, childRuns);
+    return { ...(await this.operationsAt(runId, last, progress)), ...(spent ? { usage: spent } : {}) };
   }
 
   private async operationsAt(runId: string, last: OrreryEvent, progress: RunProgressView): Promise<RunOperationsView> {
@@ -630,11 +631,14 @@ export interface ReadModelOptions {
 export class ReadModel {
   private readonly orc: Orchestrator;
   private readonly clock: Clock;
+  /** Outlives a call: it holds what each run's log said up to a sequence number, which never changes. */
+  private readonly usage: RunUsageReader;
   /** The plan projection, or `undefined` when this daemon was given no plan service. */
   readonly plans: PlanModel | undefined;
 
   constructor(opts: ReadModelOptions) {
     this.orc = opts.orchestrator;
+    this.usage = new RunUsageReader(this.orc.stores.events);
     this.clock = opts.clock ?? opts.orchestrator.clock;
     this.plans = opts.plan
       ? new PlanModel({
@@ -646,7 +650,7 @@ export class ReadModel {
   }
 
   private pass(): Pass {
-    return new Pass(this.orc, this.clock.isoNow());
+    return new Pass(this.orc, this.clock.isoNow(), this.usage);
   }
 
   /** Newest first, filtered, paged. A run whose log has gone missing is skipped, not faked. */
