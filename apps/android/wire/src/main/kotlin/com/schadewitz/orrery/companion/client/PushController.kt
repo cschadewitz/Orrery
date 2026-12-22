@@ -27,9 +27,14 @@
 // Lifecycles (#1848 review): Firebase is started, asked for a token and torn down only on the loop.
 // Every token fetch, teardown, change of pairing, end and Forget moves an epoch on, and a fetch's
 // answer is bound to the epoch it was asked under, so an answer from before Turn off, a Forget or a
-// re-pairing never reaches the next registration; a rotated token is taken only while Firebase runs.
+// re-pairing never reaches the next registration. Firebase's own report of a rotated token
+// (`onNewToken`) carries no lifecycle, so its value is never taken: it only asks for an epoch-bound
+// fetch, and only while Firebase runs for alerts that are on ([PushController.tokenChanged]).
 // A teardown (auto-init off, token and installation deleted) is asynchronous, and a start asked for
 // meanwhile waits for it to finish; if it failed, alerts say so and Retry tears down again first.
+// That a teardown is owed is kept in the store ([PushLocalState.cleanupPending]) before it begins
+// and cleared only once it succeeded, so a process killed during it, or after it failed, finishes it
+// at the next adopt before anything starts, and a cold start does not resume.
 // The phase says REGISTERED only once the daemon confirmed the address; until then WAITING,
 // REGISTERING or RETRYING, and UNAVAILABLE with a reason when it cannot be on.
 //
@@ -135,8 +140,9 @@ public class PushUnpairing internal constructor() {
 }
 
 /**
- * Firebase, as the controller drives it. [start] and [stop] are only called on the loop, and only
- * as alerts turn effectively on or off; neither blocks. Each reports once, from any thread; the
+ * Firebase, as the controller drives it. [start] and [stop] are only called on the loop: [start]
+ * as alerts turn effectively on, after a failed fetch, and when Firebase says the token may have
+ * changed; [stop] as they turn off or to finish a teardown that is owed. Neither blocks. Each reports once, from any thread; the
  * controller binds every report to the lifecycle it was asked in and drops it after that.
  */
 public interface PushPlatform {
@@ -192,8 +198,6 @@ public class PushController(
     /** Alerts turned on while a teardown was still running: start once it has finished. */
     private var startAfterStop = false
 
-    /** The last teardown in this process did not complete: the next start runs it again first. */
-    private var stopFailed = false
     private var stopRound = 0L
     private var generation = 0L
     private var failures = 0
@@ -244,24 +248,17 @@ public class PushController(
     }
 
     /**
-     * Firebase reported a rotated token (`onNewToken`). Taken only while Firebase runs for the
-     * current lifecycle with alerts on: during or after a teardown it is dropped.
+     * Firebase reported that the token may have changed (`onNewToken`, with a value or one the
+     * daemon would refuse). The report carries no lifecycle and may be late, so what it carried is
+     * never used: while Firebase runs for alerts that are on, the token is fetched again under a
+     * new epoch and only that answer registers (or, refused, says UNAVAILABLE). Otherwise nothing.
      */
-    public fun token(token: FcmToken) {
-        loop.post { accept(token) }
-    }
-
-    /**
-     * Firebase handed over a token the daemon would refuse ([FcmToken.of] gave null). Nothing is
-     * sent: the address stays unregistered and [phase] says UNAVAILABLE, rather than a register
-     * that the daemon refuses again on every retry. A later valid token registers as usual.
-     */
-    public fun tokenRefused() {
+    public fun tokenChanged() {
         loop.post {
             if (platformState != Platform.RUNNING || !effective()) return@post
             newGeneration()
-            token = null
-            unavailable(PushUnavailable.TOKEN_FAILED)
+            fetch()
+            tryRegister()
         }
     }
 
@@ -381,7 +378,8 @@ public class PushController(
                 return setPhase(PushPhase.WAITING)
             }
             Platform.STOPPED -> {
-                if (stopFailed) {
+                // A teardown owed by this process or one before it (killed, or failed) comes first.
+                if (store.load().cleanupPending) {
                     beginStop()
                     startAfterStop = true
                     return setPhase(PushPhase.WAITING)
@@ -420,7 +418,7 @@ public class PushController(
         }
     }
 
-    /** A token for the running lifecycle: registered if it is new, or if the last attempt left alerts unavailable. */
+    /** A token from a fetch of the running lifecycle: registered if it is new, or if the last attempt left alerts unavailable. */
     private fun accept(token: FcmToken) {
         if (platformState != Platform.RUNNING || !effective()) return
         if (token == this.token && phase != PushPhase.UNAVAILABLE) return
@@ -433,10 +431,11 @@ public class PushController(
     private fun disengage(enrollment: StoredEnrollment) {
         newGeneration()
         val state = store.load()
-        // A teardown under way follows a withdrawal already sent; pushStarted then only means it has not finished.
+        // A teardown begun (under way, failed, or cut short by a kill) followed a withdrawal already
+        // sent; pushStarted then only means it has not finished.
         val mayHoldAddress =
             state.registration != null || state.pendingUnregister != null || platformState == Platform.RUNNING ||
-                (state.pushStarted && platformState != Platform.STOPPING)
+                (state.pushStarted && !state.cleanupPending)
         // An owed unregister with a retry already scheduled is left to that retry.
         if (mayHoldAddress && unregisterTimer == null) withdraw(enrollment)
         stopPlatform()
@@ -480,25 +479,31 @@ public class PushController(
     }
 
     /**
-     * Firebase stops if it was started, in this process or before a relaunch, or if the last
-     * teardown failed. A start waiting for a teardown is called off: alerts are off again.
+     * Firebase stops if it was started, in this process or before a relaunch, or if a teardown
+     * is owed. A start waiting for a teardown is called off: alerts are off again.
      */
     private fun stopPlatform() {
         startAfterStop = false
         when (platformState) {
             Platform.STOPPING -> return
-            Platform.STOPPED -> if (!stopFailed && !store.load().pushStarted) return
+            Platform.STOPPED -> {
+                val state = store.load()
+                if (!state.cleanupPending && !state.pushStarted) return
+            }
             Platform.RUNNING -> Unit
         }
         beginStop()
     }
 
-    /** Asks Firebase to tear down; everything after waits for [stopped]. */
+    /**
+     * Asks Firebase to tear down; everything after waits for [stopped]. The teardown is kept as
+     * owed before it begins, so a process killed during it finishes it after the relaunch.
+     */
     private fun beginStop() {
         newEpoch()
+        update { it.copy(cleanupPending = true) }
         platformState = Platform.STOPPING
         tearingDown = true
-        stopFailed = false
         val round = ++stopRound
         platform.stop { done -> loop.post { stopped(round, done) } }
     }
@@ -511,9 +516,9 @@ public class PushController(
         if (round != stopRound || platformState != Platform.STOPPING) return
         platformState = Platform.STOPPED
         tearingDown = false
-        stopFailed = !done
-        // pushStarted stays set after a failure: the next start, or the next opt-out, tears down again.
-        if (done) update { it.copy(pushStarted = false) }
+        // After a failure both stay set: the next start, or the next opt-out, tears down again, in
+        // this process or after a relaunch.
+        if (done) update { it.copy(pushStarted = false, cleanupPending = false) }
         if (!startAfterStop) return
         startAfterStop = false
         if (!effective()) return
@@ -613,10 +618,13 @@ public class PushController(
  * that are chosen, allowed by the system, and bound to a credential that can still open a session.
  */
 public enum class PushColdStart {
-    /** Start Firebase (no token fetch), so a message that woke the process is handled. */
+    /** Start Firebase (no token fetch), so a message that woke the process is handled. Never while a teardown is owed. */
     RESUME,
 
-    /** Start nothing. Whatever is owed (a withdrawal, a teardown) waits for the app's next adopt. */
+    /**
+     * Start nothing. Whatever is owed (a withdrawal, a teardown cut short or failed) waits for the
+     * app's next adopt, which finishes a teardown before it starts Firebase or registers.
+     */
     STAY,
 
     /**
@@ -641,6 +649,8 @@ public enum class PushColdStart {
             if (!configured) return STAY
             if (state == PushLocalState()) return STAY
             if (usable() == null) return RETIRE
+            // A teardown begun and not confirmed: the next adopt finishes it before anything starts.
+            if (state.cleanupPending) return STAY
             if (state.consent != AlertsConsent.OPTED_IN || !state.pushStarted) return STAY
             if (authorization != AlertAuthorization.ALLOWED) return STAY
             return RESUME

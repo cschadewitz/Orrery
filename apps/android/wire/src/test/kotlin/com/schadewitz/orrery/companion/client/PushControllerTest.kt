@@ -45,16 +45,23 @@ class PushControllerTest {
 
     private fun StubHttp.registers(): Int = methods().count { it == PushRegistrar.REGISTER_METHOD }
 
+    /** The oldest fetch still held answers with [token]: Firebase handing it over to the lifecycle that asked. */
+    private fun handOver(token: FcmToken) {
+        loop.drain()
+        platform.answer(TokenFetch.Fetched(token))
+    }
+
     @Test
     fun `never registers without an enrollment`() {
         val http = pushDaemon()
         val push = controller(http)
-        push.token(TOKEN_A)
+        push.tokenChanged()
         push.alerts(true)
         push.refresh()
         loop.drain()
         assertEquals(PushPhase.IDLE, push.phase)
         assertEquals(0, http.calls.size)
+        assertEquals(0, platform.starts)
     }
 
     @Test
@@ -62,17 +69,25 @@ class PushControllerTest {
         val http = pushDaemon()
         val push = controller(http)
         push.on()
-        push.tokenRefused()
+        handOver(TOKEN_A)
+        loop.drain()
+        // Firebase rotates to a token the daemon would refuse: the signal fetches again, and the fetch says so.
+        push.tokenChanged()
+        loop.drain()
+        assertEquals(2, platform.starts)
+        platform.answer(TokenFetch.Failed(PushUnavailable.TOKEN_FAILED))
         loop.drain()
         assertEquals(PushPhase.UNAVAILABLE, push.phase)
         assertEquals(PushUnavailable.TOKEN_FAILED, push.unavailable)
-        assertEquals(0, http.calls.size)
+        assertEquals(1, http.registers())
         assertEquals(0, loop.pendingTimers())
         // A valid token afterwards registers as usual.
-        push.token(TOKEN_A)
+        push.tokenChanged()
+        handOver(TOKEN_B)
         loop.drain()
         assertEquals(PushPhase.REGISTERED, push.phase)
-        assertEquals(1, http.registers())
+        assertEquals(2, http.registers())
+        assertEquals(TOKEN_B.value, http.calls.last().param("token"))
     }
 
     @Test
@@ -81,25 +96,27 @@ class PushControllerTest {
         val push = controller(http)
         push.adopt(pushEnrollment())
         push.alerts(true)
-        push.token(TOKEN_A)
+        push.tokenChanged()
         loop.drain()
-        // Allowed by the system but not chosen: off, and a token that arrives anyway is dropped.
+        // Allowed by the system but not chosen: off, and a rotation reported anyway fetches nothing.
         assertEquals(PushPhase.OFF, push.phase)
         assertEquals(0, platform.starts)
         push.optIn()
         loop.drain()
         assertEquals(PushPhase.WAITING, push.phase)
         assertEquals(1, platform.starts)
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         assertEquals(PushPhase.REGISTERED, push.phase)
         assertEquals(1, http.registers())
-        // The same token again and a foreground send nothing new, and Firebase starts once.
-        push.token(TOKEN_A)
+        // A rotation signal that hands over the same token, and a foreground, send nothing new.
+        push.tokenChanged()
+        handOver(TOKEN_A)
         push.refresh()
         loop.drain()
+        assertEquals(PushPhase.REGISTERED, push.phase)
         assertEquals(1, http.registers())
-        assertEquals(1, platform.starts)
+        assertEquals(2, platform.starts)
     }
 
     @Test
@@ -107,9 +124,11 @@ class PushControllerTest {
         val http = pushDaemon()
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
-        push.token(TOKEN_B)
+        // The signal carries no token that is used: the token is fetched again, and that answer registers.
+        push.tokenChanged()
+        handOver(TOKEN_B)
         loop.drain()
         assertEquals(2, http.registers())
         assertEquals(TOKEN_B.value, http.calls.last().param("token"))
@@ -120,7 +139,7 @@ class PushControllerTest {
         val http = pushDaemon()
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         push.renewed(pushEnrollment(enrollmentId = "enr_other", credentialId = "cred_x", bearer = "other"))
         loop.drain()
@@ -137,7 +156,7 @@ class PushControllerTest {
         val http = flaky(offline, offline, offline, offline, offline)
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         assertEquals(PushPhase.RETRYING, push.phase)
         for ((wait, expectedCalls) in listOf(1_000L to 2, 2_000L to 3, 4_000L to 4, 8_000L to 5, 8_000L to 6)) {
@@ -155,7 +174,7 @@ class PushControllerTest {
         val http = flaky({ c -> StubHttp.ok(c, """{"registered":false}""") })
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         assertEquals(PushPhase.UNAVAILABLE, push.phase)
         assertEquals(PushUnavailable.REGISTRATION_REFUSED, push.unavailable)
@@ -171,7 +190,7 @@ class PushControllerTest {
         val http = pushDaemon { c -> StubHttp.error(c, DaemonErrorCode.PROTOCOL_METHOD) }
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         loop.advance(60_000)
         assertEquals(PushPhase.UNAVAILABLE, push.phase)
@@ -184,7 +203,7 @@ class PushControllerTest {
         val http = pushDaemon { c -> StubHttp.error(c, DaemonErrorCode.AUTH_INVALID) }
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         loop.advance(60_000)
         assertEquals(1, revoked)
@@ -196,7 +215,7 @@ class PushControllerTest {
         val http = pushDaemon { throw IOException("offline") }
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         push.alerts(false)
         loop.drain()
@@ -210,7 +229,7 @@ class PushControllerTest {
         val http = flaky({ throw IOException("offline") })
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         assertEquals(PushPhase.RETRYING, push.phase)
         val unpairing = push.unpair()
@@ -253,7 +272,7 @@ class PushControllerTest {
         val http = pushDaemon()
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         push.ended()
         loop.drain()
@@ -267,13 +286,13 @@ class PushControllerTest {
         // The old enrollment never registers again, even if a stale adopt arrives.
         push.optIn()
         push.adopt(pushEnrollment())
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         assertEquals(PushPhase.IDLE, push.phase)
         assertEquals(1, http.calls.size)
         // Re-pairing: a new enrollment, and the app fetches a token again.
         push.adopt(pushEnrollment(enrollmentId = "enr_2", credentialId = "cred_new", bearer = "new-bearer"))
-        push.token(TOKEN_B)
+        handOver(TOKEN_B)
         loop.drain()
         assertEquals(PushPhase.REGISTERED, push.phase)
         assertEquals("Bearer new-bearer", http.calls.last().request.headers["Authorization"])
@@ -284,7 +303,7 @@ class PushControllerTest {
         val http = pushDaemon()
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         push.unpair()
         push.adopt(pushEnrollment(enrollmentId = "enr_2"))
@@ -295,7 +314,7 @@ class PushControllerTest {
         loop.drain()
         // The token was dropped with the pairing: nothing registers until a new one arrives.
         assertEquals(PushPhase.WAITING, push.phase)
-        push.token(TOKEN_B)
+        handOver(TOKEN_B)
         loop.drain()
         assertEquals(PushPhase.REGISTERED, push.phase)
         assertEquals(
@@ -320,7 +339,7 @@ class PushControllerTest {
         val http = pushDaemon()
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        handOver(TOKEN_A)
         loop.drain()
         assertEquals(listOf(PushPhase.WAITING, PushPhase.REGISTERING, PushPhase.REGISTERED), phases)
     }
@@ -461,10 +480,11 @@ class PushControllerTest {
         assertEquals(listOf(PushRegistrar.REGISTER_METHOD, PushRegistrar.UNREGISTER_METHOD), http.methods())
         assertEquals(1, platform.stops)
         assertEquals(PushPhase.OFF, push.phase)
-        // A token Firebase reports late is dropped while alerts are off.
-        push.token(TOKEN_A)
+        // A rotation Firebase reports late fetches nothing while alerts are off.
+        push.tokenChanged()
         loop.drain()
         assertEquals(2, http.calls.size)
+        assertEquals(1, platform.starts)
         // Re-enable: Firebase starts again, a fresh token is fetched and registered for the same enrollment.
         push.optIn()
         loop.drain()
@@ -616,7 +636,7 @@ class PushControllerTest {
         val http = pushDaemon()
         val push = controller(http)
         push.on()
-        push.token(TOKEN_A)
+        push.tokenChanged()
         loop.drain()
         assertEquals(0, http.calls.size)
         assertEquals(0, platform.starts)
@@ -761,9 +781,10 @@ class PushControllerTest {
         push.decline()
         loop.drain()
         assertTrue(push.tearingDown)
-        // Firebase rotates the token while it is being deleted: not taken.
-        push.token(TOKEN_A)
+        // Firebase rotates the token while it is being deleted: nothing is fetched.
+        push.tokenChanged()
         loop.drain()
+        assertEquals(1, platform.starts)
         push.optIn()
         loop.drain()
         platform.finishStop(true)
@@ -852,6 +873,204 @@ class PushControllerTest {
         loop.drain()
         assertEquals(2, platform.starts)
         assertEquals(PushPhase.REGISTERED, push.phase)
+    }
+
+    // Teardown kept across a relaunch, and rotation bound to the running lifecycle (#1848 review).
+
+    /** As the app's Application decides at process start, against a usable enrollment. */
+    private fun decideColdStart(): PushColdStart =
+        PushColdStart.decide(store.load(), platform.configured, AlertAuthorization.ALLOWED) {
+            CompanionLifecycle.usable(TestVault(pushEnrollment()), beforeExpiry)
+        }
+
+    /** Registered with TOKEN_A, then Turn off and Turn on again while the teardown is held: what a kill now leaves. */
+    private fun turnedBackOnDuringTeardown(http: HttpExchange): PushController {
+        platform.holdStops = true
+        val push = controller(http)
+        push.on()
+        handOver(TOKEN_A)
+        loop.drain()
+        assertEquals(PushPhase.REGISTERED, push.phase)
+        push.decline()
+        push.optIn()
+        loop.drain()
+        assertEquals(1, platform.stops)
+        assertEquals(PushPhase.WAITING, push.phase)
+        val left = store.load()
+        assertEquals(AlertsConsent.OPTED_IN, left.consent)
+        assertTrue(left.pushStarted)
+        assertTrue(left.cleanupPending, "kept as owed before the deletion began")
+        return push
+    }
+
+    @Test
+    fun `a process killed during a teardown finishes it after the relaunch before it starts or fetches`() {
+        val http = pushDaemon()
+        turnedBackOnDuringTeardown(http)
+        // Killed: the held teardown never reports.
+        platform.teardowns.clear()
+        // The cold start does not resume on a token the unfinished deletion may still remove.
+        assertEquals(PushColdStart.STAY, decideColdStart())
+        val relaunched = controller(http)
+        relaunched.tokenChanged()
+        relaunched.alerts(true)
+        relaunched.adopt(pushEnrollment())
+        relaunched.refresh()
+        loop.drain()
+        // The teardown runs again first: nothing started, fetched or registered meanwhile.
+        assertEquals(2, platform.stops)
+        assertEquals(1, platform.starts)
+        assertEquals(PushPhase.WAITING, relaunched.phase)
+        assertTrue(relaunched.tearingDown)
+        assertEquals(1, http.registers())
+        platform.finishStop(true)
+        loop.drain()
+        assertFalse(store.load().cleanupPending)
+        assertEquals(2, platform.starts)
+        handOver(TOKEN_B)
+        loop.drain()
+        assertEquals(PushPhase.REGISTERED, relaunched.phase)
+        assertEquals(TOKEN_B.value, http.calls.last().param("token"))
+        assertTrue(store.load().pushStarted)
+        // Finished: the next cold start resumes as usual.
+        assertEquals(PushColdStart.RESUME, decideColdStart())
+    }
+
+    @Test
+    fun `a teardown that failed before a relaunch is unavailable after it, and Retry finishes it before starting`() {
+        val http = pushDaemon()
+        val push = turnedBackOnDuringTeardown(http)
+        platform.finishStop(false)
+        loop.drain()
+        assertEquals(PushUnavailable.TEARDOWN_FAILED, push.unavailable)
+        assertTrue(store.load().cleanupPending)
+        // Killed now. The relaunch neither resumes nor fetches before the teardown succeeded.
+        assertEquals(PushColdStart.STAY, decideColdStart())
+        val relaunched = controller(http)
+        relaunched.alerts(true)
+        relaunched.adopt(pushEnrollment())
+        loop.drain()
+        assertEquals(2, platform.stops)
+        assertEquals(1, platform.starts)
+        platform.finishStop(false)
+        loop.drain()
+        assertEquals(PushPhase.UNAVAILABLE, relaunched.phase)
+        assertEquals(PushUnavailable.TEARDOWN_FAILED, relaunched.unavailable)
+        assertTrue(relaunched.unavailable!!.retryable)
+        assertEquals(1, platform.starts)
+        assertEquals(1, http.registers())
+        assertTrue(store.load().cleanupPending)
+        // Retry: the teardown again, and only once it succeeded the start, the fetch and the register.
+        relaunched.refresh()
+        loop.drain()
+        assertEquals(3, platform.stops)
+        assertEquals(1, platform.starts)
+        platform.finishStop(true)
+        loop.drain()
+        assertFalse(store.load().cleanupPending)
+        assertEquals(2, platform.starts)
+        handOver(TOKEN_B)
+        loop.drain()
+        assertEquals(PushPhase.REGISTERED, relaunched.phase)
+        assertEquals(2, http.registers())
+        assertEquals(TOKEN_B.value, http.calls.last().param("token"))
+    }
+
+    @Test
+    fun `a teardown owed at relaunch with alerts off finishes without a start`() {
+        val http = pushDaemon()
+        turnedBackOnDuringTeardown(http)
+        platform.teardowns.clear()
+        val relaunched = controller(http)
+        relaunched.alerts(false)
+        relaunched.adopt(pushEnrollment())
+        loop.drain()
+        assertEquals(2, platform.stops)
+        platform.finishStop(true)
+        loop.drain()
+        assertEquals(1, platform.starts)
+        assertEquals(PushPhase.OFF, relaunched.phase)
+        assertFalse(store.load().cleanupPending)
+        assertFalse(store.load().pushStarted)
+    }
+
+    @Test
+    fun `a rotation reported late, after a teardown and a new start, is taken only through a fetch of the new lifecycle`() {
+        val http = pushDaemon()
+        val push = controller(http)
+        push.on()
+        handOver(TOKEN_A)
+        loop.drain()
+        push.decline()
+        loop.drain()
+        push.optIn()
+        loop.drain()
+        assertEquals(2, platform.starts)
+        assertEquals(PushPhase.WAITING, push.phase)
+        // The old lifecycle's onNewToken (a value or a refusal: the controller sees neither) arrives now.
+        push.tokenChanged()
+        loop.drain()
+        // It registers nothing by itself; it asks for the token again, which supersedes the fetch still out.
+        assertEquals(3, platform.starts)
+        assertEquals(1, http.registers())
+        platform.answer(TokenFetch.Fetched(TOKEN_A))
+        loop.drain()
+        assertEquals(1, http.registers())
+        assertEquals(PushPhase.WAITING, push.phase)
+        platform.answer(TokenFetch.Fetched(TOKEN_B))
+        loop.drain()
+        assertEquals(PushPhase.REGISTERED, push.phase)
+        assertEquals(2, http.registers())
+        assertEquals(TOKEN_B.value, http.calls.last().param("token"))
+        // A late refusal once registered: fetched again for this lifecycle; the current token changes nothing.
+        push.tokenChanged()
+        handOver(TOKEN_B)
+        loop.drain()
+        assertEquals(PushPhase.REGISTERED, push.phase)
+        assertEquals(2, http.registers())
+        // And a refusal whose fetch from an earlier epoch fails late is dropped too.
+        push.tokenChanged()
+        loop.drain()
+        push.tokenChanged()
+        loop.drain()
+        platform.answer(TokenFetch.Failed(PushUnavailable.TOKEN_FAILED))
+        loop.drain()
+        assertNull(push.unavailable)
+        handOver(TOKEN_B)
+        loop.drain()
+        assertEquals(PushPhase.REGISTERED, push.phase)
+        assertEquals(2, http.registers())
+    }
+
+    @Test
+    fun `a rotation reported while stopped, or before the relaunched process adopted, does nothing`() {
+        platform.tokens += TOKEN_A
+        val http = pushDaemon()
+        val push = controller(http)
+        push.on()
+        loop.drain()
+        push.decline()
+        loop.drain()
+        push.tokenChanged()
+        loop.drain()
+        assertEquals(1, platform.starts)
+        assertEquals(PushPhase.OFF, push.phase)
+        assertEquals(2, http.calls.size)
+        // Forgotten: the same.
+        push.unpair()
+        loop.drain()
+        push.tokenChanged()
+        loop.drain()
+        assertEquals(1, platform.starts)
+        assertEquals(PushPhase.IDLE, push.phase)
+        // A process woken by a message (resumed at cold start, not adopted yet): nothing either.
+        store.save(PushLocalState(consent = AlertsConsent.OPTED_IN, pushStarted = true))
+        val woken = controller(http)
+        woken.tokenChanged()
+        loop.drain()
+        assertEquals(1, platform.starts)
+        assertEquals(3, http.calls.size)
+        assertEquals(0, loop.pendingTimers())
     }
 
     @Test

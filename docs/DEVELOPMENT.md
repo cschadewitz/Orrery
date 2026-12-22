@@ -212,13 +212,17 @@ finished) with **Try again** where that can help (`AlertsDisplay` in `wire`).
 
 Lifecycles: every token fetch, teardown, change of pairing, end and Forget moves an epoch on in
 `PushController`, and a fetch's answer is bound to the epoch it was asked under, so a token
-fetched before Turn off, a Forget or a re-pairing is dropped; a rotated token (`onNewToken`) is
-taken only while Firebase runs for alerts that are on. Firebase is started and torn down only on
+fetched before Turn off, a Forget or a re-pairing is dropped. `onNewToken` carries no lifecycle,
+so its value is never registered: while Firebase runs for alerts that are on it only triggers a new
+epoch-bound fetch, and otherwise does nothing. Firebase is started and torn down only on
 the controller's loop, and a start asked for while the asynchronous teardown (token, then
 installation deletion) runs waits for it to finish; a failed teardown holds the start back and
-shows Try again, which tears down again first. At process start (`OrreryApplication`, possibly woken
-by a message) Firebase is resumed only when alerts are chosen, the system allows them and the vault
-holds a usable, unexpired credential (`PushColdStart`, `CompanionLifecycle.usable`); push state
+shows Try again, which tears down again first. A teardown is kept as owed in the preferences
+(`PushLocalState.cleanupPending`) before it begins and cleared only once it succeeded, so a process
+killed during it, or after it failed, finishes it at the next adopt before Firebase starts again.
+At process start (`OrreryApplication`, possibly woken by a message) Firebase is resumed only when
+alerts are chosen, the system allows them, no teardown is owed and the vault holds a usable,
+unexpired credential (`PushColdStart`, `CompanionLifecycle.usable`); push state
 left from a pairing that is gone is retired: forgotten, torn down and the choice cleared.
 
 When alerts stop being effectively on (Not now, Turn off, or notifications switched off for the app,

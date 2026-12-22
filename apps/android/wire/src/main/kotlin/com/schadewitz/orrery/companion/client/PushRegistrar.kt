@@ -42,6 +42,13 @@ public data class PushLocalState(
     val pendingUnregister: String? = null,
     /** Firebase was started and handed a token: an opt-out stops it, even after a relaunch. */
     val pushStarted: Boolean = false,
+    /**
+     * A Firebase teardown (token and installation deletion) was begun and has not been confirmed:
+     * written before the deletion starts, cleared only once it succeeded. While set, nothing starts
+     * Firebase, fetches a token or registers, in this process or after a relaunch, until a teardown
+     * has finished; a cold start does not resume.
+     */
+    val cleanupPending: Boolean = false,
 ) {
     /** JSON, read back with the strict reader. */
     public fun encode(): ByteArray {
@@ -50,6 +57,7 @@ public data class PushLocalState(
                 "v" to JsonValue.Num(VERSION),
                 "consent" to Json.str(consent.name),
                 "pushStarted" to JsonValue.Bool(pushStarted),
+                "cleanupPending" to JsonValue.Bool(cleanupPending),
             )
         pendingUnregister?.let { members["pendingUnregister"] = Json.str(it) }
         registration?.let {
@@ -66,12 +74,16 @@ public data class PushLocalState(
     }
 
     public companion object {
-        private const val VERSION = "2"
+        private const val VERSION = "3"
 
         /**
          * What [encode] wrote; anything else reads as nothing remembered and nothing chosen. A
          * version 1 record (before the choice was kept) keeps only its registration, so an address
-         * registered without a choice is unregistered at the next start rather than kept.
+         * registered without a choice is unregistered at the next start rather than kept. A version
+         * 2 record (before a teardown was kept) cannot say whether one was cut short, so a started
+         * Firebase reads as owing one: the next adopt tears down before it starts again, which
+         * costs a fresh token and a register at most, rather than resuming on a token that a
+         * deletion may still remove.
          */
         public fun decode(bytes: ByteArray?): PushLocalState {
             if (bytes == null) return PushLocalState()
@@ -82,7 +94,7 @@ public data class PushLocalState(
                     return PushLocalState()
                 }
             val version = (Json.member(root, "v") as? JsonValue.Num)?.token
-            if (version != VERSION && version != "1") return PushLocalState()
+            if (version != VERSION && version != "2" && version != "1") return PushLocalState()
             val saved = Json.member(root, "registration")
             fun text(name: String): String? = Json.string(Json.member(saved, name))?.takeIf { it.isNotEmpty() }
             val at = (Json.member(saved, "registeredAtMillis") as? JsonValue.Num)?.token?.toLongOrNull()
@@ -101,7 +113,8 @@ public data class PushLocalState(
             val consent = AlertsConsent.entries.firstOrNull { it.name == consentName } ?: AlertsConsent.UNASKED
             val pending = Json.string(Json.member(root, "pendingUnregister"))?.takeIf { it.isNotEmpty() }
             val started = Json.bool(Json.member(root, "pushStarted")) ?: false
-            return PushLocalState(registration, consent, pending, started)
+            val cleanup = if (version == "2") started else Json.bool(Json.member(root, "cleanupPending")) ?: false
+            return PushLocalState(registration, consent, pending, started, cleanup)
         }
     }
 }

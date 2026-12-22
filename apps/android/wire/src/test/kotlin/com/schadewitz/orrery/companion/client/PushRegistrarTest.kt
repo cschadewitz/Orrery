@@ -80,14 +80,25 @@ class PushRegistrationTest {
                 consent = AlertsConsent.OPTED_IN,
                 pendingUnregister = "enr_0",
                 pushStarted = true,
+                cleanupPending = true,
             )
         val bytes = state.encode()
         assertEquals(state, PushLocalState.decode(bytes))
+        assertEquals(state.copy(cleanupPending = false), PushLocalState.decode(state.copy(cleanupPending = false).encode()))
+        // Version 2 kept no teardown: a started Firebase reads as owing one, so the next adopt finishes it first.
+        assertEquals(
+            PushLocalState(consent = AlertsConsent.OPTED_IN, pushStarted = true, cleanupPending = true),
+            PushLocalState.decode("""{"v":2,"consent":"OPTED_IN","pushStarted":true}""".toByteArray()),
+        )
+        assertEquals(
+            PushLocalState(consent = AlertsConsent.OPTED_IN),
+            PushLocalState.decode("""{"v":2,"consent":"OPTED_IN","pushStarted":false}""".toByteArray()),
+        )
         assertFalse(String(bytes).contains(TOKEN_A.value))
         for (consent in AlertsConsent.entries) assertEquals(consent, PushLocalState.decode(PushLocalState(consent = consent).encode()).consent)
         assertEquals(PushLocalState(), PushLocalState.decode(null))
         assertEquals(PushLocalState(), PushLocalState.decode("not json".toByteArray()))
-        assertEquals(PushLocalState(), PushLocalState.decode("""{"v":3,"consent":"OPTED_IN"}""".toByteArray()))
+        assertEquals(PushLocalState(), PushLocalState.decode("""{"v":4,"consent":"OPTED_IN"}""".toByteArray()))
         assertEquals(PushLocalState(), PushLocalState.decode("""{"v":2,"consent":"YES"}""".toByteArray()))
         assertEquals(
             PushLocalState(consent = AlertsConsent.DECLINED),

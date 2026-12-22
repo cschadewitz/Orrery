@@ -17,7 +17,6 @@ import com.schadewitz.orrery.companion.client.AlertsDisplay
 import com.schadewitz.orrery.companion.client.AndroidApplicationId
 import com.schadewitz.orrery.companion.client.CompanionLifecycle
 import com.schadewitz.orrery.companion.client.CredentialVault
-import com.schadewitz.orrery.companion.client.FcmToken
 import com.schadewitz.orrery.companion.client.PushBackoff
 import com.schadewitz.orrery.companion.client.PushColdStart
 import com.schadewitz.orrery.companion.client.PushController
@@ -38,7 +37,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ThreadLocalRandom
 
 /**
- * [PushLocalState] in the app's private preferences: ids, a token digest, the choice and two
+ * [PushLocalState] in the app's private preferences: ids, a token digest, the choice and three
  * flags; no secret. The app's backups exclude shared preferences (data_extraction_rules.xml,
  * allowBackup="false"), so the choice is never restored onto another install.
  */
@@ -116,18 +115,19 @@ class PushRuntime private constructor(private val context: Context) {
     /**
      * Whether a message that arrives now may be shown: alerts chosen and allowed, Firebase started
      * for them (resumed at process start for a usable pairing, or running for this session), and
-     * no teardown under way.
+     * no teardown under way or owed.
      */
     val active: Boolean
         get() =
-            FcmConfig.available && controller.consent == AlertsConsent.OPTED_IN && store.load().pushStarted &&
+            FcmConfig.available && controller.consent == AlertsConsent.OPTED_IN &&
+                store.load().let { it.pushStarted && !it.cleanupPending } &&
                 !controller.tearingDown && (resumed || controller.phase != PushPhase.IDLE) &&
                 authorization() == AlertAuthorization.ALLOWED
 
     /**
      * At process start, possibly woken by a message with no activity: start Firebase (no token
-     * fetch) only when alerts are chosen, the system allows them and [vault] holds a usable,
-     * unexpired credential. Push state left from a pairing that is gone (no credential, unreadable,
+     * fetch) only when alerts are chosen, the system allows them, no teardown is owed and [vault]
+     * holds a usable, unexpired credential (an owed teardown waits for the next adopt). Push state left from a pairing that is gone (no credential, unreadable,
      * expired) is retired instead: forgotten, Firebase torn down, the choice cleared. The vault is
      * read only when there is push state to decide about.
      */
@@ -156,14 +156,13 @@ class PushRuntime private constructor(private val context: Context) {
         if (FcmConfig.available) controller.renewed(enrollment)
     }
 
-    /** Firebase reported a rotated token (`onNewToken`). The controller drops it unless Firebase runs for alerts that are on. */
-    fun token(token: FcmToken) {
-        if (FcmConfig.available) controller.token(token)
-    }
-
-    /** Firebase reported a token the daemon would refuse: reported as a failure, never sent. */
-    fun tokenRefused() {
-        if (FcmConfig.available) controller.tokenRefused()
+    /**
+     * Firebase reported that the token may have changed (`onNewToken`). Its value is not passed on:
+     * the controller fetches the token again, bound to the running lifecycle, only while Firebase
+     * runs for alerts that are on, and otherwise does nothing.
+     */
+    fun tokenChanged() {
+        if (FcmConfig.available) controller.tokenChanged()
     }
 
     /**
