@@ -30,7 +30,7 @@
 #   a hard dollar cap the provider enforces: it rests on the upstream billing at those list prices
 #   and on the usage the answers report, which is all the proxy can see, and calls in flight when
 #   it stops still finish. Each consolidation is also capped at $0.25 by Claude Code itself, by
-#   its own estimate. One suite per dispatch, so one dispatch is estimated at $1 at most. Started
+#   its own estimate. One suite per dispatch, so one dispatch is estimated at $1 at most ($5 for `coordinator-views`, whose context carries the catalog and specs). Started
 #   by hand only, on main only (the environment's deployment branches say the same), with
 #   `live: true`. It spends from the key the memory benchmark uses; the step summary says what
 #   the proxy estimates it spent. `coordinator-views` also keeps its redacted recording (the specs
@@ -74,11 +74,11 @@ on:
   workflow_dispatch:
     inputs:
       live:
-        description: "Also run the live case against a real Claude (main only; about $1 at most, by the proxy's estimate)"
+        description: "Also run the live case against a real Claude (main only; about $1 at most by the proxy's estimate, $5 for coordinator-views)"
         type: boolean
         default: false
       live_case:
-        description: "Which live case runs (one per dispatch, so about $1 at most by the proxy's estimate)"
+        description: "Which live case runs (one per dispatch, so about $1 at most by the proxy's estimate, $5 for coordinator-views)"
         type: choice
         options: [memory, consolidation, coordinator-injection, coordinator-views]
         default: memory
@@ -260,6 +260,12 @@ jobs:
               suite=packages/cli/test/coordinator-views-live-1974.test.ts
               # The opt-in case's own switch and names; the memory ones are left unset for it.
               export ORRERY_COORDINATOR_VIEWS_LIVE=1
+              # The proxy reserves every request byte as an input token at Opus 5.5 rates before each
+              # call. This case carries the catalog and two specs in its context, so later calls
+              # reserve far more than the $1 the other cases use: run 51044388866 had its revision
+              # turn refused at the ceiling after $0.37 recorded (at those rates). $5 at Opus rates
+              # bounds this one run; Haiku bills a fraction of what the proxy records.
+              export ORRERY_COORDINATOR_VIEWS_LIVE_MAX_USD=5
               export ORRERY_COORDINATOR_VIEWS_LIVE_KEY_FILE="$ORRERY_MEMORY_LIVE_KEY_FILE"
               export ORRERY_COORDINATOR_VIEWS_LIVE_USAGE_FILE="$ORRERY_MEMORY_LIVE_USAGE_FILE"
               export ORRERY_COORDINATOR_VIEWS_LIVE_RECORDING_FILE="$RUNNER_TEMP/coordinator-views-recording/coordinator-views-1974.json"
