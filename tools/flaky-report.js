@@ -36,7 +36,7 @@ export function annotations(flaky) {
 }
 
 export function summaryTable(flaky) {
-  const cell = (s) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
+  const cell = (s) => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\n/g, " ");
   return [
     `### Flaky tests (${flaky.length})`,
     "",
