@@ -35,6 +35,16 @@
 // That a teardown is owed is kept in the store ([PushLocalState.cleanupPending]) before it begins
 // and cleared only once it succeeded, so a process killed during it, or after it failed, finishes it
 // at the next adopt before anything starts, and a cold start does not resume.
+//
+// Durability (#1848 review): every step that a relaunch must know about is saved, and the save
+// acknowledged by the store ([PushStateStore.save] true), before the step begins: that a teardown is
+// owed before Firebase deletes anything, that Firebase was started before it starts, a change of
+// choice before it acts, an owed unregister before it is left to a retry. A save the store refuses
+// begins nothing: alerts stay off (a Turn off holds in memory at once, a Turn on only once kept),
+// the phase is UNAVAILABLE with [PushUnavailable.STATE_NOT_SAVED], and Retry (or the next foreground,
+// pairing or permission change) writes it again before going on. A save that only clears a record
+// (an owed unregister replaced by a register, a registration withdrawn) may fail without harm: what
+// is left costs one more unregister or teardown later.
 // The phase says REGISTERED only once the daemon confirmed the address; until then WAITING,
 // REGISTERING or RETRYING, and UNAVAILABLE with a reason when it cannot be on.
 //
@@ -94,6 +104,12 @@ public enum class PushUnavailable {
 
     /** The previous Firebase teardown (token and installation deletion) did not finish, so no new start was made. */
     TEARDOWN_FAILED,
+
+    /**
+     * The phone could not save the choice, or a step a relaunch must know about (a teardown owed,
+     * Firebase started, an unregister owed), so that step was not begun and alerts stay off.
+     */
+    STATE_NOT_SAVED,
     ;
 
     /** Whether trying again can help, so the panel offers Retry. */
@@ -206,6 +222,9 @@ public class PushController(
     private var unregisterRound = 0L
     private var unregisterTimer: DriverLoop.Cancellable? = null
 
+    /** A choice the store refused to keep: written again by the next [evaluate] before anything else. */
+    private var wantedConsent: AlertsConsent? = null
+
     @Volatile public var phase: PushPhase = PushPhase.IDLE
         private set
 
@@ -275,18 +294,17 @@ public class PushController(
     /** The person chose Turn on alerts. Registers once notifications are allowed too. */
     public fun optIn() {
         loop.post {
-            setConsent(AlertsConsent.OPTED_IN)
             newGeneration()
-            evaluate()
+            if (setConsent(AlertsConsent.OPTED_IN)) evaluate() else notSaved()
         }
     }
 
     /** The person chose Not now, or turned alerts off: the address is withdrawn and Firebase stopped. */
     public fun decline() {
         loop.post {
-            setConsent(AlertsConsent.DECLINED)
             newGeneration()
-            evaluate()
+            // Not kept, Turn off still holds in this process; nothing is withdrawn or torn down until it is.
+            if (setConsent(AlertsConsent.DECLINED)) evaluate() else notSaved()
         }
     }
 
@@ -358,7 +376,14 @@ public class PushController(
 
     /** Brings Firebase and the daemon's address in line with [effective]. On the loop. */
     private fun evaluate() {
-        val enrollment = this.enrollment ?: return setPhase(PushPhase.IDLE)
+        // A choice the store refused is kept first; until it is, nothing starts, stops or registers.
+        wantedConsent?.let { if (!setConsent(it)) return notSaved() }
+        val enrollment =
+            this.enrollment ?: run {
+                // A Forget or an end whose teardown could not be marked as owed: try again.
+                if (platformState == Platform.RUNNING) stopPlatform()
+                return setPhase(PushPhase.IDLE)
+            }
         // Chosen, but whether notifications are allowed is not known yet: decide nothing either way.
         if (consent == AlertsConsent.OPTED_IN && alertsAllowed == null && platform.configured) return setPhase(PushPhase.WAITING)
         if (effective()) engage() else disengage(enrollment)
@@ -370,8 +395,9 @@ public class PushController(
      */
     private fun engage() {
         cancelUnregisterRetry()
-        // A register replaces whatever address the enrollment still holds.
-        if (store.load().pendingUnregister != null) update { it.copy(pendingUnregister = null) }
+        // A register replaces whatever address the enrollment still holds. Not kept, the owed
+        // unregister is only sent again once alerts are off.
+        update { it.copy(pendingUnregister = null) }
         when (platformState) {
             Platform.STOPPING -> {
                 startAfterStop = true
@@ -380,13 +406,14 @@ public class PushController(
             Platform.STOPPED -> {
                 // A teardown owed by this process or one before it (killed, or failed) comes first.
                 if (store.load().cleanupPending) {
-                    beginStop()
+                    if (!beginStop()) return notSaved()
                     startAfterStop = true
                     return setPhase(PushPhase.WAITING)
                 }
+                // Kept before Firebase starts, so an opt-out after a relaunch knows to stop it.
+                if (!update { it.copy(pushStarted = true) }) return notSaved()
                 platformState = Platform.RUNNING
                 token = null
-                update { it.copy(pushStarted = true) }
                 fetch()
             }
             // Running without a token and no fetch outstanding (the last one failed, or the pairing changed).
@@ -437,23 +464,28 @@ public class PushController(
             state.registration != null || state.pendingUnregister != null || platformState == Platform.RUNNING ||
                 (state.pushStarted && !state.cleanupPending)
         // An owed unregister with a retry already scheduled is left to that retry.
-        if (mayHoldAddress && unregisterTimer == null) withdraw(enrollment)
-        stopPlatform()
+        if (mayHoldAddress && unregisterTimer == null && !withdraw(enrollment)) return notSaved()
+        if (!stopPlatform()) return notSaved()
         setPhase(PushPhase.OFF)
     }
 
-    /** `mobile.pushUnregister`, kept as owed when it does not go through. */
-    private fun withdraw(enrollment: StoredEnrollment) {
+    /**
+     * `mobile.pushUnregister`, kept as owed when it does not go through. False when the owed
+     * unregister could not be saved: no retry is scheduled, and Retry withdraws again.
+     */
+    private fun withdraw(enrollment: StoredEnrollment): Boolean {
         when (val outcome = registrar.withdraw(enrollment)) {
             Withdrawal.Done -> {
                 unregisterAttempts = 0
+                // Not kept, the stale record only sends one more unregister.
                 update { it.copy(pendingUnregister = null) }
             }
             is Withdrawal.Failed -> {
-                update { it.copy(pendingUnregister = enrollment.enrollmentId) }
+                if (!update { it.copy(pendingUnregister = enrollment.enrollmentId) }) return false
                 if (outcome.retryable && unregisterAttempts < MAX_UNREGISTER_RETRIES) scheduleUnregisterRetry()
             }
         }
+        return true
     }
 
     private fun scheduleUnregisterRetry() {
@@ -467,7 +499,7 @@ public class PushController(
                     unregisterTimer = null
                     val current = enrollment ?: return@post
                     if (effective() || store.load().pendingUnregister != current.enrollmentId) return@post
-                    withdraw(current)
+                    if (!withdraw(current)) notSaved()
                 }
             }
     }
@@ -480,32 +512,35 @@ public class PushController(
 
     /**
      * Firebase stops if it was started, in this process or before a relaunch, or if a teardown
-     * is owed. A start waiting for a teardown is called off: alerts are off again.
+     * is owed. A start waiting for a teardown is called off: alerts are off again. False when the
+     * teardown could not be marked as owed, so it was not begun.
      */
-    private fun stopPlatform() {
+    private fun stopPlatform(): Boolean {
         startAfterStop = false
         when (platformState) {
-            Platform.STOPPING -> return
+            Platform.STOPPING -> return true
             Platform.STOPPED -> {
                 val state = store.load()
-                if (!state.cleanupPending && !state.pushStarted) return
+                if (!state.cleanupPending && !state.pushStarted) return true
             }
             Platform.RUNNING -> Unit
         }
-        beginStop()
+        return beginStop()
     }
 
     /**
      * Asks Firebase to tear down; everything after waits for [stopped]. The teardown is kept as
-     * owed before it begins, so a process killed during it finishes it after the relaunch.
+     * owed, and the store has acknowledged it, before it begins, so a process killed during it
+     * finishes it after the relaunch. When the store refuses, nothing is deleted and false is returned.
      */
-    private fun beginStop() {
+    private fun beginStop(): Boolean {
+        if (!update { it.copy(cleanupPending = true) }) return false
         newEpoch()
-        update { it.copy(cleanupPending = true) }
         platformState = Platform.STOPPING
         tearingDown = true
         val round = ++stopRound
         platform.stop { done -> loop.post { stopped(round, done) } }
+        return true
     }
 
     /**
@@ -518,7 +553,11 @@ public class PushController(
         tearingDown = false
         // After a failure both stay set: the next start, or the next opt-out, tears down again, in
         // this process or after a relaunch.
-        if (done) update { it.copy(pushStarted = false, cleanupPending = false) }
+        if (done && !update { it.copy(pushStarted = false, cleanupPending = false) }) {
+            // Still marked as owed: nothing starts on it (it would only tear down again); Retry clears it.
+            startAfterStop = false
+            return notSaved()
+        }
         if (!startAfterStop) return
         startAfterStop = false
         if (!effective()) return
@@ -528,23 +567,35 @@ public class PushController(
 
     /** The pairing is gone (Forget, revocation, expiry): stop Firebase, forget the choice and anything owed. */
     private fun leave() {
+        // Each not kept is tried again by the next evaluate: a teardown not begun, a choice not cleared.
         stopPlatform()
         update { it.copy(pendingUnregister = null) }
         setConsent(AlertsConsent.UNASKED)
     }
 
-    private fun setConsent(next: AlertsConsent) {
-        if (store.load().consent != next) update { it.copy(consent = next) }
-        if (consent == next) return
-        consent = next
-        onConsent(next)
+    /**
+     * Keeps [next] as the choice; true once the store acknowledged it. Not kept, it is remembered
+     * for the next [evaluate]; meanwhile a choice that ends alerts holds at once, and Turn on does not.
+     */
+    private fun setConsent(next: AlertsConsent): Boolean {
+        val saved = update { it.copy(consent = next) }
+        wantedConsent = if (saved) null else next
+        if ((saved || next != AlertsConsent.OPTED_IN) && consent != next) {
+            consent = next
+            onConsent(next)
+        }
+        return saved
     }
 
-    private fun update(change: (PushLocalState) -> PushLocalState) {
+    /** Applies [change] to the stored state; true when nothing changed or the store acknowledged the write. */
+    private fun update(change: (PushLocalState) -> PushLocalState): Boolean {
         val before = store.load()
         val after = change(before)
-        if (after != before) store.save(after)
+        return after == before || store.save(after)
     }
+
+    /** A step could not be saved, so it was not begun: alerts stay off and Retry tries again. */
+    private fun notSaved() = unavailable(PushUnavailable.STATE_NOT_SAVED)
 
     private fun newGeneration() {
         generation++

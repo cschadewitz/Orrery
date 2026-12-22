@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Looper
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.schadewitz.orrery.companion.BuildConfig
@@ -45,9 +46,16 @@ private class PreferencesPushStateStore(private val prefs: SharedPreferences) : 
     @Synchronized
     override fun load(): PushLocalState = PushLocalState.decode(prefs.getString(KEY_STATE, null)?.toByteArray(Charsets.UTF_8))
 
+    /**
+     * `commit()`, not `apply()`: `apply()` changes memory at once and writes the disk later, with
+     * no word of a failure, so a teardown could begin before the record that it is owed reached
+     * the disk. `commit()` writes synchronously and says whether it succeeded. It blocks on disk,
+     * so only the push loop calls it, never the main thread.
+     */
     @Synchronized
-    override fun save(state: PushLocalState) {
-        prefs.edit().putString(KEY_STATE, String(state.encode(), Charsets.UTF_8)).apply()
+    override fun save(state: PushLocalState): Boolean {
+        check(Looper.myLooper() != Looper.getMainLooper()) { "push state is saved on the push loop, not the main thread" }
+        return prefs.edit().putString(KEY_STATE, String(state.encode(), Charsets.UTF_8)).commit()
     }
 }
 

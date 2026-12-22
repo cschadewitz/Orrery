@@ -123,15 +123,23 @@ public data class PushLocalState(
 public interface PushStateStore {
     public fun load(): PushLocalState
 
-    public fun save(state: PushLocalState)
+    /**
+     * Keeps [state] and returns only once it is durable: true when it was written, so it survives
+     * the process being killed now; false when it was not (what [load] returns afterwards is then
+     * unspecified). May block on storage, so it is called only on the push loop, never the main
+     * thread. The controller begins no step that relies on what it saved (a teardown, a start, a
+     * change of choice) until this has returned true.
+     */
+    public fun save(state: PushLocalState): Boolean
 }
 
 /** In memory: tests and previews. */
 public class InMemoryPushStateStore(private var state: PushLocalState = PushLocalState()) : PushStateStore {
     @Synchronized override fun load(): PushLocalState = state
 
-    @Synchronized override fun save(state: PushLocalState) {
+    @Synchronized override fun save(state: PushLocalState): Boolean {
         this.state = state
+        return true
     }
 }
 
@@ -205,6 +213,7 @@ public class PushRegistrar(
         return when (answer) {
             is RpcResult.Ok -> {
                 if (Json.bool(Json.member(answer.result, "registered")) != true) return PushOutcome.Failed(retryable = false)
+                // Not kept, the record only means the next refresh sends the register again.
                 store.save(store.load().copy(registration = registration))
                 PushOutcome.Registered
             }
@@ -273,6 +282,7 @@ public class PushRegistrar(
         val state = store.load()
         val last = state.registration ?: return
         if (key != null && last.enrollmentId != key.enrollmentId) return
+        // Not kept, the record left behind only costs one more unregister when alerts are off.
         store.save(state.copy(registration = null))
     }
 

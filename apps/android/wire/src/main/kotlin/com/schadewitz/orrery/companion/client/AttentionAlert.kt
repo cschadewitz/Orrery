@@ -238,6 +238,10 @@ public sealed interface AlertsDisplay {
             unavailable: PushUnavailable?,
         ): AlertsDisplay {
             if (!configured) return Unavailable(PushUnavailable.NOT_CONFIGURED)
+            // A choice or a step the phone could not save holds alerts off whatever was chosen: say so, with Retry.
+            if (phase == PushPhase.UNAVAILABLE && unavailable == PushUnavailable.STATE_NOT_SAVED) {
+                return Unavailable(PushUnavailable.STATE_NOT_SAVED)
+            }
             return when (AlertsStep.next(consent, authorization)) {
                 AlertsStep.EXPLAIN -> Explain
                 AlertsStep.OFF -> Off

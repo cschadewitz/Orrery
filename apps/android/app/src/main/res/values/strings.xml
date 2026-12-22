@@ -160,6 +160,7 @@
     <string name="alerts_no_play_services">Alerts need Google Play services, which this phone does not have or cannot use, so alerts are not on. Open the app to see what needs attention.</string>
     <string name="alerts_token_failed">Alerts could not be set up: Firebase gave this phone no address. Alerts are not on. Open the app to see what needs attention; Orrery tries again the next time you open it.</string>
     <string name="alerts_teardown_failed">Alerts are not on: the phone\'s previous alert address could not be removed yet. Try again when the phone is online.</string>
+    <string name="alerts_state_not_saved">Alerts are not on: the phone could not save the alerts setting, so nothing was changed. Try again.</string>
     <string name="alerts_unsupported">This daemon does not send alerts to Android. Open the app to see what needs attention.</string>
     <string name="alerts_failed">Your desktop did not accept this phone for alerts, so alerts are not on. Open the app to see what needs attention; Orrery tries again the next time you open it.</string>
     <string name="alerts_unavailable">This build has no alerts. Open the app to see what needs attention.</string>

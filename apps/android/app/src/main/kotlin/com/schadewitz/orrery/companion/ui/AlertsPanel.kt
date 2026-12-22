@@ -109,4 +109,5 @@ private fun unavailableWords(reason: PushUnavailable): Int =
         PushUnavailable.REGISTRATION_REFUSED -> R.string.alerts_failed
         PushUnavailable.UNSUPPORTED -> R.string.alerts_unsupported
         PushUnavailable.TEARDOWN_FAILED -> R.string.alerts_teardown_failed
+        PushUnavailable.STATE_NOT_SAVED -> R.string.alerts_state_not_saved
     }

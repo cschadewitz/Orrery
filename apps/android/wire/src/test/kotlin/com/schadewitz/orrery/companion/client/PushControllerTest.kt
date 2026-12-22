@@ -3,12 +3,15 @@
 package com.schadewitz.orrery.companion.client
 
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.concurrent.thread
 
 class PushControllerTest {
     private val clock = ManualClock(wall = 5_000_000)
@@ -19,7 +22,7 @@ class PushControllerTest {
 
     private val platform = FakePlatform()
 
-    private fun controller(http: HttpExchange): PushController =
+    private fun controller(http: HttpExchange, store: PushStateStore = this.store): PushController =
         PushController(
             PushRegistrar(http, store, APP_ID, clock),
             store,
@@ -1123,6 +1126,226 @@ class PushControllerTest {
         assertEquals(AlertsDisplay.On, shown())
     }
 
+    // Durability (#1848 review): a step a relaunch must know about begins only once the store acknowledged it.
+
+    /** Drains the loop on another thread, as the push loop runs, so a write can be held in the middle. */
+    private inner class Elsewhere {
+        @Volatile var failure: Throwable? = null
+        val worker = thread { try { loop.drain() } catch (t: Throwable) { failure = t } }
+
+        fun finish() {
+            worker.join(5_000)
+            assertFalse(worker.isAlive)
+            failure?.let { throw it }
+        }
+    }
+
+    private fun drainElsewhere() = Elsewhere()
+
+    /** On with TOKEN_A registered, against [gated]. */
+    private fun registeredOn(http: StubHttp, gated: GatedStore): PushController {
+        platform.tokens += TOKEN_A
+        val push = controller(http, gated)
+        push.on()
+        loop.drain()
+        assertEquals(PushPhase.REGISTERED, push.phase)
+        return push
+    }
+
+    @Test
+    fun `the teardown does not begin until the store acknowledged that it is owed`() {
+        val gated = GatedStore()
+        val http = pushDaemon()
+        val push = registeredOn(http, gated)
+        gated.hold = { it.cleanupPending }
+        gated.onAck = { before, after -> if (!before.cleanupPending && after.cleanupPending) assertEquals(0, platform.stops, "Firebase deleted before the owed teardown was kept") }
+        push.decline()
+        val worker = drainElsewhere()
+        assertTrue(gated.entered.await(5, TimeUnit.SECONDS))
+        // The write is held: the withdrawal went out, but nothing was deleted.
+        assertEquals(0, platform.stops)
+        assertEquals(listOf(PushRegistrar.REGISTER_METHOD, PushRegistrar.UNREGISTER_METHOD), http.methods())
+        gated.release.countDown()
+        worker.finish()
+        assertEquals(1, platform.stops)
+        assertEquals(PushPhase.OFF, push.phase)
+        assertFalse(gated.load().cleanupPending)
+    }
+
+    @Test
+    fun `Firebase does not start until the store acknowledged that it was started`() {
+        val gated = GatedStore()
+        val push = controller(pushDaemon(), gated)
+        platform.tokens += TOKEN_A
+        gated.hold = { it.pushStarted }
+        gated.onAck = { before, after -> if (!before.pushStarted && after.pushStarted) assertEquals(0, platform.starts, "started before it was kept") }
+        push.on()
+        val worker = drainElsewhere()
+        assertTrue(gated.entered.await(5, TimeUnit.SECONDS))
+        assertEquals(0, platform.starts)
+        gated.release.countDown()
+        worker.finish()
+        assertEquals(1, platform.starts)
+        assertEquals(PushPhase.REGISTERED, push.phase)
+    }
+
+    @Test
+    fun `a teardown the store refuses to mark as owed is not begun, alerts stay off, and Retry begins it once the store recovers`() {
+        val gated = GatedStore()
+        val http = pushDaemon()
+        val push = registeredOn(http, gated)
+        gated.refuse = { it.cleanupPending }
+        push.decline()
+        loop.drain()
+        assertEquals(0, platform.stops)
+        assertEquals(1, platform.starts)
+        assertEquals(AlertsConsent.DECLINED, push.consent)
+        assertEquals(PushPhase.UNAVAILABLE, push.phase)
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        assertFalse(gated.load().cleanupPending)
+        assertEquals(
+            AlertsDisplay.Unavailable(PushUnavailable.STATE_NOT_SAVED),
+            AlertsDisplay.of(true, push.consent, AlertAuthorization.ALLOWED, push.phase, push.unavailable),
+        )
+        // Retry while the store still refuses: still nothing deleted.
+        push.refresh()
+        loop.drain()
+        assertEquals(0, platform.stops)
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        gated.refuse = { false }
+        push.refresh()
+        loop.drain()
+        assertEquals(1, platform.stops)
+        assertEquals(PushPhase.OFF, push.phase)
+        assertFalse(gated.load().pushStarted)
+        assertEquals(1, http.registers())
+    }
+
+    @Test
+    fun `a Turn off the store refuses holds in memory, and nothing is withdrawn or torn down until it is kept`() {
+        val gated = GatedStore()
+        val http = pushDaemon()
+        val push = registeredOn(http, gated)
+        gated.refuse = { true }
+        push.decline()
+        push.tokenChanged()
+        loop.drain()
+        assertEquals(AlertsConsent.DECLINED, push.consent)
+        assertEquals(AlertsConsent.OPTED_IN, gated.load().consent)
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        assertEquals(0, platform.stops)
+        assertEquals(1, platform.starts)
+        assertEquals(listOf(PushRegistrar.REGISTER_METHOD), http.methods())
+        gated.refuse = { false }
+        push.refresh()
+        loop.drain()
+        assertEquals(AlertsConsent.DECLINED, gated.load().consent)
+        assertEquals(1, platform.stops)
+        assertEquals(PushPhase.OFF, push.phase)
+        assertEquals(listOf(PushRegistrar.REGISTER_METHOD, PushRegistrar.UNREGISTER_METHOD), http.methods())
+    }
+
+    @Test
+    fun `a Turn on the store refuses starts, fetches and registers nothing, and Retry turns it on once kept`() {
+        val gated = GatedStore()
+        val http = pushDaemon()
+        platform.tokens += TOKEN_A
+        val push = controller(http, gated)
+        gated.refuse = { true }
+        push.on()
+        loop.drain()
+        assertEquals(AlertsConsent.UNASKED, push.consent)
+        assertEquals(PushPhase.UNAVAILABLE, push.phase)
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        assertEquals(0, platform.starts)
+        assertEquals(0, http.calls.size)
+        gated.refuse = { false }
+        push.refresh()
+        loop.drain()
+        assertEquals(AlertsConsent.OPTED_IN, push.consent)
+        assertEquals(AlertsConsent.OPTED_IN, gated.load().consent)
+        assertEquals(1, platform.starts)
+        assertEquals(PushPhase.REGISTERED, push.phase)
+    }
+
+    @Test
+    fun `a start the store refuses to keep is not made, and Retry makes it once kept`() {
+        val gated = GatedStore()
+        val http = pushDaemon()
+        platform.tokens += TOKEN_A
+        val push = controller(http, gated)
+        gated.refuse = { it.pushStarted }
+        push.on()
+        loop.drain()
+        assertEquals(AlertsConsent.OPTED_IN, gated.load().consent)
+        assertEquals(0, platform.starts)
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        assertEquals(0, http.calls.size)
+        gated.refuse = { false }
+        push.refresh()
+        loop.drain()
+        assertEquals(1, platform.starts)
+        assertEquals(PushPhase.REGISTERED, push.phase)
+    }
+
+    @Test
+    fun `an owed unregister the store refuses schedules no retry and begins no teardown`() {
+        val gated = GatedStore()
+        var offline = false
+        val http =
+            StubHttp { call ->
+                when (call.method) {
+                    PushRegistrar.REGISTER_METHOD -> StubHttp.ok(call, """{"registered":true}""")
+                    else -> if (offline) throw IOException("offline") else StubHttp.ok(call, """{"unregistered":true}""")
+                }
+            }
+        val push = registeredOn(http, gated)
+        offline = true
+        gated.refuse = { it.pendingUnregister != null }
+        push.decline()
+        loop.drain()
+        assertEquals(0, loop.pendingTimers())
+        assertEquals(0, platform.stops)
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        offline = false
+        gated.refuse = { false }
+        push.refresh()
+        loop.drain()
+        assertEquals(1, platform.stops)
+        assertEquals(PushPhase.OFF, push.phase)
+        assertNull(gated.load().pendingUnregister)
+    }
+
+    @Test
+    fun `a finished teardown the store refuses to clear starts nothing on it, and Retry clears it`() {
+        val gated = GatedStore()
+        platform.tokens += listOf(TOKEN_A, TOKEN_B)
+        platform.holdStops = true
+        val http = pushDaemon()
+        val push = controller(http, gated)
+        push.on()
+        loop.drain()
+        push.decline()
+        push.optIn()
+        loop.drain()
+        gated.refuse = { next -> gated.load().cleanupPending && !next.cleanupPending }
+        platform.finishStop(true)
+        loop.drain()
+        // Still marked as owed: no start on it, and no teardown loop either.
+        assertEquals(1, platform.starts)
+        assertEquals(1, platform.stops)
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        gated.refuse = { false }
+        push.refresh()
+        loop.drain()
+        // The owed teardown runs again before the start.
+        assertEquals(2, platform.stops)
+        platform.finishStop(true)
+        loop.drain()
+        assertEquals(2, platform.starts)
+        assertEquals(PushPhase.REGISTERED, push.phase)
+    }
+
     @Test
     fun `what the alerts panel says for each choice, permission and phase`() {
         fun of(
@@ -1146,6 +1369,43 @@ class PushControllerTest {
         assertFalse(AlertsDisplay.Unavailable(PushUnavailable.UNSUPPORTED).retry)
         assertTrue(AlertsDisplay.Unavailable(PushUnavailable.REGISTRATION_REFUSED).retry)
         assertTrue(AlertsDisplay.Unavailable(PushUnavailable.TEARDOWN_FAILED).retry)
+        // A step not saved says so whatever the choice held in memory, with Retry.
+        for (consent in AlertsConsent.entries) {
+            assertEquals(
+                AlertsDisplay.Unavailable(PushUnavailable.STATE_NOT_SAVED),
+                of(consent = consent, phase = PushPhase.UNAVAILABLE, reason = PushUnavailable.STATE_NOT_SAVED),
+            )
+        }
+        assertTrue(AlertsDisplay.Unavailable(PushUnavailable.STATE_NOT_SAVED).retry)
+    }
+}
+
+/**
+ * A store whose writes can be held ([hold], until [release]) or refused ([refuse]), as a disk
+ * that is slow or full. [onAck] runs as a write is acknowledged (the state before, and after), before [save] returns.
+ */
+internal class GatedStore(initial: PushLocalState = PushLocalState()) : PushStateStore {
+    private var state = initial
+
+    @Volatile var refuse: (PushLocalState) -> Boolean = { false }
+
+    @Volatile var hold: (PushLocalState) -> Boolean = { false }
+
+    @Volatile var onAck: (PushLocalState, PushLocalState) -> Unit = { _, _ -> }
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+
+    @Synchronized override fun load(): PushLocalState = state
+
+    override fun save(state: PushLocalState): Boolean {
+        if (hold(state)) {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS)) { "held write never released" }
+        }
+        if (refuse(state)) return false
+        val before = synchronized(this) { this.state.also { this.state = state } }
+        onAck(before, state)
+        return true
     }
 }
 
