@@ -380,7 +380,7 @@ beforeAll(async () => {
     vi.spyOn(console, method).mockImplementation(
       (...args: unknown[]) => void logLines.push(args.map(String).join(" ")),
     );
-  vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
   h = await harness({ credentials, revalidateMs: 50 }, undefined, {
     // An identity, so the read facade mounts and the allowlisted reads answer.
     identity: createDaemonIdentity("20162016-2016-4016-8016-201620162016"),
@@ -1254,7 +1254,7 @@ describe("streams, sessions and sign-in floods", () => {
     const saved = { lanPort: 0 };
 
     beforeAll(async () => {
-      vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
       f = await harness({}, undefined, {
         identity: createDaemonIdentity("20162016-2016-4016-8016-201620162017"),
         dashboard: {

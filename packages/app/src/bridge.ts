@@ -39,6 +39,15 @@ import type {
 import type { ConnectionState } from "@orrery/design";
 import type { HostResourceSnapshot, OperatorHostResourcesParams } from "@orrery/protocol";
 import type {
+  DevicesListResult,
+  DevicesPairBeginParams,
+  DevicesPairBeginResult,
+  DevicesPairConfirmParams,
+  DevicesPairConfirmResult,
+  DevicesRenameParams,
+  DevicesRenameResult,
+  DevicesRevokeParams,
+  DevicesRevokeResult,
   SearchParams,
   SearchResult,
   AgentsListParams,
@@ -981,7 +990,19 @@ export interface OrreryBridge {
     ) => Promise<BridgeResult<RemotesEnrollResult & { advertised: { machine: string; fingerprints: string[] } }>>;
   };
   /**
-   * The daemon dashboard's owner methods (#2017, #2018; incubating flag `daemon-dashboard`):
+   * Paired phones (protocol 2.120, #472; incubating flag `mobile-companion`): pair with a QR
+   * code and a compared six-digit code, list, rename and revoke. Offered only when the daemon
+   * lists `devices.list`; each call needs `devices.manage`, which only the owner preset holds.
+   */
+  devices?: {
+    list: () => Promise<BridgeResult<DevicesListResult>>;
+    pairBegin: (params: DevicesPairBeginParams) => Promise<BridgeResult<DevicesPairBeginResult>>;
+    pairConfirm: (params: DevicesPairConfirmParams) => Promise<BridgeResult<DevicesPairConfirmResult>>;
+    rename: (params: DevicesRenameParams) => Promise<BridgeResult<DevicesRenameResult>>;
+    revoke: (params: DevicesRevokeParams) => Promise<BridgeResult<DevicesRevokeResult>>;
+  };
+  /**
+   * The daemon dashboard's owner methods (#2017, #2018; experimental flag `daemon-dashboard`):
    * present in an app that knows them, and offered by Settings › Dashboard only while
    * `hello.methods` lists each. The daemon decides who may: `status`, `sessions` and `pending`
    * need `config.read`, `revoke` and `deny` `config.write`, and `approve` `permissions.grant` and

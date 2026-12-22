@@ -84,6 +84,27 @@ import {
   type PeersParticipantsListParams,
 } from "@orrery/protocol";
 import {
+  DEVICES_LIST_METHOD,
+  DEVICES_PAIR_BEGIN_METHOD,
+  DEVICES_PAIR_CONFIRM_METHOD,
+  DEVICES_RENAME_METHOD,
+  DEVICES_REVOKE_METHOD,
+  DeviceResultSchema,
+  DevicesListResultSchema,
+  DevicesPairBeginResultSchema,
+  DevicesPairConfirmResultSchema,
+  DevicesRevokeResultSchema,
+  type DevicesListResult,
+  type DevicesPairBeginParams,
+  type DevicesPairBeginResult,
+  type DevicesPairConfirmParams,
+  type DevicesPairConfirmResult,
+  type DevicesRenameParams,
+  type DevicesRenameResult,
+  type DevicesRevokeParams,
+  type DevicesRevokeResult,
+} from "@orrery/protocol";
+import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_DIGEST_METHOD,
   MEMORY_REJECT_METHOD,
@@ -1039,7 +1060,35 @@ export class DaemonClient {
   }
 
   /**
-   * The daemon dashboard's owner reads and acts (#2017, #2018; incubating flag `daemon-dashboard`),
+   * Paired phones and the pairings still open (protocol 2.120, #472; incubating flag
+   * `mobile-companion`). Every devices method needs `devices.manage`, which only the owner
+   * preset holds; a daemon with the flag off does not list them in `hello.methods`.
+   */
+  devicesList(): Promise<DevicesListResult> {
+    return this.call(DEVICES_LIST_METHOD, {}, DevicesListResultSchema);
+  }
+
+  /** Open a pairing. The result's payload holds a bearer token: it is shown as a QR code and never logged. */
+  devicesPairBegin(params: DevicesPairBeginParams): Promise<DevicesPairBeginResult> {
+    return this.call(DEVICES_PAIR_BEGIN_METHOD, params, DevicesPairBeginResultSchema);
+  }
+
+  /** Confirm a claimed pairing with the six-digit code the owner compared on both screens. */
+  devicesPairConfirm(params: DevicesPairConfirmParams): Promise<DevicesPairConfirmResult> {
+    return this.call(DEVICES_PAIR_CONFIRM_METHOD, params, DevicesPairConfirmResultSchema);
+  }
+
+  devicesRename(params: DevicesRenameParams): Promise<DevicesRenameResult> {
+    return this.call(DEVICES_RENAME_METHOD, params, DeviceResultSchema);
+  }
+
+  /** Revoke an enrolled device, or cancel a pairing that has not finished, by its enrollment id. */
+  devicesRevoke(params: DevicesRevokeParams): Promise<DevicesRevokeResult> {
+    return this.call(DEVICES_REVOKE_METHOD, params, DevicesRevokeResultSchema);
+  }
+
+  /**
+   * The daemon dashboard's owner reads and acts (#2017, #2018; experimental flag `daemon-dashboard`),
    * each offered by the renderer only while `hello.methods` lists it: whether the dashboard is
    * served and where, its open browser sessions and their revocation, and the browsers waiting for
    * approve-in-app sign-in with approval and denial. No answer carries a token.

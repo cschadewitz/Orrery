@@ -44,6 +44,29 @@ open, is not a draft, and has its head branch in the same repository. The review
 A person is needed only to enroll a repository, to rotate a token, and when Orrery holds a
 batch by rule.
 
+## Setting up a host
+
+Enrollment checks the workspace's execution profile, and part of that profile is the shipped
+`address-feedback` workflow with its template. The config must name both:
+
+```yaml
+workflows: ['workflows/**/*.yaml', '${ORRERY_RELEASE}/workflows/address-feedback.yaml']
+templates: ['templates/**/*.md', '${ORRERY_RELEASE}/templates/**/*.md']
+```
+
+A managed server ships them under `${ORRERY_RELEASE}`. The desktop packages ship them beside the
+starters (`resources/starters/workflows/address-feedback.yaml` and
+`resources/starters/templates/feedback/address.md`; on the Linux package that is
+`/opt/Orrery/resources/starters`); point the config at those, or copy them into the workspace.
+It is not offered as a starter in the app. Without it, enrollment refuses
+`profile-unsupported` and says where the files are (#2325).
+
+Run `orrery triggers enroll github …` with the source secret's variable set (see "Enrollment"
+under "How it is built"). Enrollment may be the first command that writes a new store; it stamps
+the store format as `serve` does, so the first `serve` after it opens the store in place (#2326).
+
+If the agent is Codex signed in with ChatGPT, see "Codex and ChatGPT sign-in" under "Limits".
+
 ## Limits
 
 These are the defaults agreed on #1852. When a limit is reached, the lane says so and keeps its
@@ -55,6 +78,12 @@ events. Nothing is dropped silently.
 | Active feedback runs per repository | 2 |
 | Batches per pull request per day | 6 |
 | Rounds without an approval or a human-authored commit | 3, then the lane holds with `round-limit` |
+
+A run that fails or is refused, or is interrupted, before anything is pushed holds the lane
+`run-interrupted`: the lane says why and Attention lists it, the run is linked from the lane's
+batch, and the next accepted review seals a new batch from the current head. It is not counted as
+a round, since nothing reached the pull request, but it still counts against the day's batches
+(#2327).
 
 Other bounds, also visible when reached. These are proposed, not among the #1852 decisions, and
 may change with the slice that implements each:
@@ -95,6 +124,14 @@ holds when the run's report or its candidate is missing (`no-candidate`): the op
 first, and the lane and its summary comment wait until it is settled. `orrery serve` runs these
 stages and gives verify a host that binds its inputs only with sealed verify set and offered
 (below); otherwise every candidate is provisional and every push is held `verify-provisional`.
+
+### Codex and ChatGPT sign-in
+
+A Codex signed in with ChatGPT turns on its `apps` feature, which starts the `codex_apps`
+connector server in every thread. Orrery refuses a server it did not configure, so in the first
+live trial the run was refused before any edit. Orrery now starts Codex with that feature off
+(#2328). A managed Codex config that turns it back on still refuses the session; set
+`apps = false` under `[features]` there.
 
 ### Sealed verify
 

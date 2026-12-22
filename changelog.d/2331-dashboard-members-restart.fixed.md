@@ -1,0 +1,1 @@
+- **cli:** `orrery dashboard status` says `restart needed` when the workspace's `dashboard.members` no longer matches the members the running daemon reads (it reads the list when it starts), and `orrery remote enroll --dashboard` says to add the member there and restart the hub.

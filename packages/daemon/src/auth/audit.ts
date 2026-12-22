@@ -98,6 +98,8 @@ const TARGET_KEYS = [
   "agentId",
   "subscriptionId",
   "action",
+  "enrollmentId",
+  "pairingId",
   "bindingId",
   // Coordinator thread, turn, tool-call and action ids: opaque ids, never text (#1880, #1885).
   "threadId",

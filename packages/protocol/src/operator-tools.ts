@@ -192,6 +192,11 @@ export const OPERATOR_OPERATIONS = {
     input: OperatorMutationContracts["operator.answer"].params,
     output: OperatorMutationContracts["operator.answer"].result,
   },
+  commandStatus: {
+    method: "operator.commandStatus",
+    input: OperatorMutationContracts["operator.commandStatus"].params,
+    output: OperatorMutationContracts["operator.commandStatus"].result,
+  },
   continueRun: {
     method: "operator.continueRun",
     input: OperatorMutationContracts["operator.continueRun"].params,
@@ -720,6 +725,13 @@ export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = Object.freeze([
     effect: "mutate",
     approval: "ask-always",
     description: `Only apply the user's explicit answer to this exact pending input. Durable answers record with resume:false. Live answers require every owner/session/turn/invocation field. An agent's question (an input with a form) is answered live with optionId set to the JSON {"action":"accept","content":{...}} fitting its form, or {"action":"decline"}; never invent its content. A question whose row is omitted as ${OPERATOR_QUESTION_IN_APP}, or an answer over ${OPERATOR_ANSWER_CHARS} characters, is answered in the Orrery app instead. No standing grants. Notes are rationale, not workflow revisions.`,
+  }),
+  tool({
+    name: "get_command_status",
+    operation: "commandStatus",
+    effect: "read",
+    description:
+      "Look up a keyed answer or cancel by the retry key it was sent with, after its reply was lost. Reads only: never applies, retries or reconciles the command.",
   }),
   tool({
     name: "continue_run",

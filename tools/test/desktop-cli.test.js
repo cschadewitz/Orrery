@@ -24,6 +24,16 @@ const config = load(read("packages/app/electron-builder.yml"));
 const workflow = load(read(".github/workflows/desktop.yml"));
 
 describe("packaging", () => {
+  it("ships the address-feedback workflow and its template beside the starters, though it is not a starter (#2325)", () => {
+    const workflows = config.extraResources.find((entry) => entry.to === "starters/workflows");
+    const templates = config.extraResources.find((entry) => entry.to === "starters/templates");
+    expect(workflows.filter).toContain("address-feedback.yaml");
+    // The workflow names `feedback/address`; every template ships.
+    expect(read("workflows/address-feedback.yaml")).toMatch(/^\s+template: feedback\/address$/m);
+    expect(read("templates/feedback/address.md").length).toBeGreaterThan(0);
+    expect(templates.filter).toEqual(["**/*.md"]);
+  });
+
   it("ships the Linux launcher in resources/bin and the .deb's /usr/bin/orrery as a package file", () => {
     expect(config.linux.extraResources).toContainEqual({ from: "build/cli/orrery", to: "bin/orrery" });
     // The rest of fpm's arguments are the rename's package relationships (linux-deb.test.js).

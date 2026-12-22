@@ -14,7 +14,11 @@ export type RetryOperationKind =
   | "revision.replace"
   | "run.continue"
   /** A checkpoint attempt of a failed run (#357). */
-  | "run.recover";
+  | "run.recover"
+  /** A durable gate answer through `operator.answer` with a retry key (#474). */
+  | "input.answer"
+  /** A run cancellation through `operator.cancel` with a retry key (#474). */
+  | "run.cancel";
 export type RetryResult<T> =
   | { state: "resolved"; operationId: string; replayed: boolean; result: T }
   | { state: "in-progress"; operationId: string; recovery: "inspect-or-retry" };

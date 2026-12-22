@@ -1,4 +1,4 @@
-# The daemon dashboard (incubating)
+# The daemon dashboard (experimental)
 
 The daemon dashboard is a read-only web page that a daemon serves itself, under `/dashboard/`.
 Open it in a browser on this computer, on a device on your tailnet or on your local network to
@@ -10,13 +10,31 @@ The listeners it supports do not expose it to the public internet by themselves 
 public forward or tunnel in front of one: see [On your local network](#on-your-local-network)),
 it always needs a sign-in with an Orrery credential, and it changes nothing. The design is in [ADR 0015](adr/0015-daemon-dashboard.md); the security rules,
 which this guide does not repeat, are in
-[daemon security](daemon-security.md#dashboard-incubating).
+[daemon security](daemon-security.md#dashboard-experimental).
 
-> **Incubating.** Everything here is on `main` behind the incubating `daemon-dashboard` flag
-> (#2002). It is off unless the process that runs Orrery is started with
-> `ORRERY_INCUBATING=daemon-dashboard`, and with the flag off a daemon behaves as it did before the
-> dashboard landed. It is not in any release yet, and names can still change before the flag is
-> promoted.
+**Status.** Experimental behind the flag `daemon-dashboard` (tracking issue #2002, promoted in
+#2020), off by default. The owner opts in with `experimental: { daemon-dashboard: true }` in
+`orrery.config.yaml` (or `ORRERY_EXPERIMENTAL=daemon-dashboard`); the incubating switch
+`ORRERY_INCUBATING` no longer reaches it. With the flag off a daemon behaves as it did before the
+dashboard landed. Names and behaviour can still change before it is stable.
+
+A change in the app's Settings that turns the flag on shows this warning in the review, and Save
+waits until the owner accepts it. Editing `orrery.config.yaml` directly or setting
+`ORRERY_EXPERIMENTAL` passes through no review. Whichever path turned it on, the daemon logs the
+warning (a `warn` with `feature: "daemon-dashboard"`) when it starts with the flag on, and when an
+applied configuration turns it on:
+
+> The daemon dashboard is experimental. It is a read-only web page of this daemon's work: a
+> signed-in browser reads status and can change nothing. It is served only when you start the
+> daemon with `orrery serve --dashboard`: on loopback by default, and on your local network or
+> tailnet only when you also pass --dashboard-lan or --tailnet-ingress. Every browser must sign
+> in, with a credential or with your approval. The supported listeners do not expose it to the
+> public internet by themselves, and you must not expose it either: no port forward, no tunnel,
+> no Tailscale Funnel. The daemon refuses requests that carry a Funnel or relay header, but it
+> cannot detect a plain TCP forward.
+
+The flag by itself serves no page: that takes `orrery serve --dashboard`. A change to
+`experimental:` waits for a restart.
 
 - [Before you start](#before-you-start)
 - [Turn it on](#turn-it-on)
@@ -38,15 +56,17 @@ which this guide does not repeat, are in
 - **Token authentication.** That is `orrery serve`'s default. A daemon started with
   `--unauthenticated-loopback` cannot serve the dashboard, because a browser signs in with a
   credential.
-- **The flag, in the environment of every Orrery process that takes part.** The daemon, the
-  `orrery` commands you run beside it, and, for a hub, the Orrery CLI on each member:
+- **The flag, in each workspace that takes part.** In the workspace's `orrery.config.yaml`:
 
-  ```sh
-  export ORRERY_INCUBATING=daemon-dashboard
+  ```yaml
+  experimental:
+    daemon-dashboard: true
   ```
 
-  `ORRERY_INCUBATING` is not a configuration key. Nothing in `orrery.config.yaml` turns the flag
-  on.
+  The daemon reads it when it starts, and `orrery auth issue --preset dashboard` and
+  `orrery remote enroll --dashboard` read it from the workspace they run in. For a hub, each
+  member's workspace needs it too. `ORRERY_EXPERIMENTAL=daemon-dashboard` in the environment of
+  each of those processes does the same without the configuration entry.
 - **From a source checkout, build the page first.** `pnpm run build` builds the web bundle
   (`packages/dashboard`) along with everything else; `pnpm --filter @orrery/dashboard run build`
   builds only the page. Without it the daemon answers 503 for the page under `/dashboard/` and
@@ -54,10 +74,9 @@ which this guide does not repeat, are in
 
 ## Turn it on
 
-In the workspace, start the daemon with `--dashboard`:
+In a workspace whose configuration opts in, start the daemon with `--dashboard`:
 
 ```sh
-export ORRERY_INCUBATING=daemon-dashboard
 orrery serve --dashboard
 ```
 
@@ -248,7 +267,6 @@ port 443 on the host.
 Then add `--dashboard`:
 
 ```sh
-export ORRERY_INCUBATING=daemon-dashboard
 mkdir -m 0700 -p ~/.orrery-ingress
 orrery serve --tailnet-ingress ~/.orrery-ingress/daemon.sock --dashboard
 ```
@@ -276,7 +294,6 @@ listener of its own. It is opt-in at start-up only, never a configuration key, s
 `config.set` from another machine cannot open it.
 
 ```sh
-export ORRERY_INCUBATING=daemon-dashboard
 orrery serve --dashboard --dashboard-lan 192.168.1.20:6723
 ```
 
@@ -306,8 +323,12 @@ The address is one this machine holds on its local network interface; the port i
   neither) the daemon serves your certificate. Otherwise it makes its own: self-signed, P-256,
   naming the address and the names, kept in `auth/dashboard-lan.cert.pem` and
   `auth/dashboard-lan.key.pem` and reused across restarts while it still names the same address
-  and names and has more than 30 days left. On Windows no key is kept: each start makes one in
-  memory, so the fingerprint changes every time; name your own certificate to keep one.
+  and names and has more than 30 days left. On Windows they are kept in `auth\dashboard-lan`, a
+  folder only you and the system can open, made and checked by the same protected-storage layer
+  the desktop app uses. Where that folder cannot be made private (the workspace sits under a
+  folder others can change, or Orrery runs from a source checkout without that layer), no key is
+  kept: each start makes one in memory and the fingerprint changes every time; name your own
+  certificate to keep one.
 
 At start, `orrery serve` prints the address (under the first `--dashboard-name`, when you gave
 one), the certificate's SHA-256 fingerprint and the peer ranges it admits:
@@ -337,9 +358,12 @@ is an entry in the hub's `remotes:`, reached the way delegation reaches a remote
 the member's loopback port, or its tailnet binding). A member needs no delegating agent.
 
 **On each member.** Run Orrery's daemon with the flag on and token authentication (`orrery serve`
-with `ORRERY_INCUBATING=daemon-dashboard`). It does not need `--dashboard` unless you also want
-its own page. Its Orrery CLI on the ssh login's `PATH` must run with the flag too, because it
-issues the hub's credential during enrollment. Get the member's host key fingerprint from a
+in a workspace whose configuration has `experimental: { daemon-dashboard: true }`). It does not
+need `--dashboard` unless you also want its own page. Its Orrery CLI on the ssh login's `PATH`
+must run with the flag too, because it issues the hub's credential during enrollment: it reads
+the same opt-in from the member's workspace configuration (the one `serverConfig` names, when the
+remote has one), or `ORRERY_EXPERIMENTAL=daemon-dashboard` from the environment of the ssh
+command. Get the member's host key fingerprint from a
 source you already trust, such as its console:
 
 ```sh
@@ -365,7 +389,6 @@ Each entry under `dashboard.members` must be the `id` of a `remotes:` entry, lis
 Then enroll the member for the dashboard:
 
 ```sh
-export ORRERY_INCUBATING=daemon-dashboard
 orrery remote enroll build-box --dashboard --host-key SHA256:...
 ```
 
@@ -383,8 +406,10 @@ orrery remote enroll build-box --dashboard --host-key SHA256:...
 - On Windows, a hub cannot enroll a member for the dashboard yet.
 
 Restart the hub's daemon (`dashboard.members` is read when it starts), with `--dashboard` so its
-own page is served. `orrery dashboard status` on the hub then says `role: hub` and lists each
-member's state:
+own page is served. Until it restarts, `orrery dashboard status` ends with a `restart needed` line
+naming the members the configuration lists and the ones the running daemon reads, and
+`orrery remote enroll --dashboard` reminds you of the same. After the restart, `orrery dashboard
+status` on the hub says `role: hub` and lists each member's state:
 
 | State | Meaning |
 | --- | --- |
@@ -406,7 +431,7 @@ member's change therefore shows after the next read, not at once.
 
 Before every read, the member proves it is the enrolled workspace, and the hub checks that the
 credential still holds nothing but reads. Only then is the credential sent. The details are in
-[daemon security](daemon-security.md#dashboard-incubating).
+[daemon security](daemon-security.md#dashboard-experimental).
 
 On a hub the page has a **Fleet** screen (#2013): a card for the hub and one for each member, in
 the configured order, each with its key counts, how it is linked and how current it is, and
@@ -462,25 +487,29 @@ off, none of them exists.
 
 ## What has been run, and what has not
 
-This guide was checked against the code as it landed on `main` (#2020). Steps were run as
-follows; none of them on real hardware.
+This guide was checked against the code as it landed on `main` (#2020), in a Linux cloud
+container. Before the flag was promoted to experimental, the tailnet route, the local network
+listener and a hub were then run on test machines, on 2026-12-21, with the Desktop CI build of
+`main` at commit 106a8169 (Desktop run 50035611762). Fixes found during that qualification are in
+#2306, #2318 and PR 2320. The results are recorded in
+[daemon security](daemon-security.md#dashboard-experimental).
 
 | Step | Run? |
 | --- | --- |
-| Turning it on over loopback, `orrery dashboard status`, signing in with a `dashboard` credential, a read through the page's API, a mutation refused, `orrery dashboard sessions` and `sessions revoke`, `orrery auth revoke` ending the session, `hello.methods`, the page served after `pnpm --filter @orrery/dashboard run build` | Run once, in a Linux cloud container from a source checkout, with `curl` in place of a browser. Not on real hardware. |
+| Turning it on over loopback, `orrery dashboard status`, signing in with a `dashboard` credential, a read through the page's API, a mutation refused, `orrery dashboard sessions` and `sessions revoke`, `orrery auth revoke` ending the session, `hello.methods`, the page served after `pnpm --filter @orrery/dashboard run build` | Run once, in a Linux cloud container from a source checkout, with `curl` in place of a browser. |
 | The refusals without the flag, with `--unauthenticated-loopback`, `--dashboard-name` without `--dashboard-lan`, and `--dashboard-lan 0.0.0.0:…` | Run in the same container. |
-| Over a tailnet | **Not run.** The tests use a synthetic listener that speaks as `tailscale serve`; live tailnet qualification is tracked in #2016. |
-| The local network listener | **Not run.** The container had no interface in a private range. The address and interface rules are unit-tested against what Linux, macOS and Windows report. |
-| Making a second daemon a member and reading it from a hub | **Not run by hand.** The two-daemon acceptance matrix (#2014, `two-daemons.yml`) runs a hub and two members over loopback SSH in CI; that is fixture evidence, not a live tailnet or local network link. |
-| The Fleet screen and the daemon switcher | **Not run by hand.** Covered by component tests and the browser policy suite (`pnpm run dashboard:policy`) against fixtures. |
-| Approve-in-app sign-in (`orrery dashboard pending`, `approve`, `deny`) | **Not run by hand.** Covered by tests against a real daemon in-process over 127.0.0.1 and by the browser policy suite. Not on real hardware. |
-| Sign-in in a real browser, and the certificate warning | **Not run.** |
+| Over a tailnet | Run on test machines, 2026-12-21, through `tailscale serve` 1.104.7: the page was opened from a second tailnet device. Without a credential the device got the sign-in page and no data; it then signed in by the owner's approval, not a pasted credential. A wrong `Host` and a wrong `Origin` were refused. **Not run:** a real Funnel request (Funnel was left off). The Funnel refusal was checked at the daemon's ingress socket and is covered by the tests' synthetic listener, which speaks as `tailscale serve`. |
+| The local network listener | Run on test machines, 2026-12-21, from a separate Windows machine on a private link-local subnet: the certificate fingerprint matched `orrery dashboard status`. It was read with a TLS client on that machine before the browser's warning was accepted, not in the browser's certificate viewer. A wrong `Host`, requests with a relay header, a reverse proxy that adds relay headers, and a peer outside the admitted ranges were refused. The same proxy adding no headers was not detected: a plain forward cannot be told apart. |
+| Making a second daemon a member and reading it from a hub | Run on test machines, 2026-12-21: a hub with one member, both on the same machine, the member reached over ssh to loopback. The hub showed the member `current`, then unreachable, then `current` again once it recovered. **Not run:** a member on another machine, or more than one member. Separately, the two-daemon acceptance matrix (#2014, `two-daemons.yml`) runs a hub and two members over loopback SSH in CI. |
+| The Fleet screen and the daemon switcher | The Fleet screen was read in the hub run above. The daemon switcher is covered by component tests and the browser policy suite (`pnpm run dashboard:policy`) against fixtures. |
+| Approve-in-app sign-in (`orrery dashboard pending`, `approve`, `deny`) | A browser was signed in by the owner's approval in the local network run above. `deny` and the limits are covered by tests against a real daemon in-process over 127.0.0.1 and by the browser policy suite. |
+| Sign-in in a real browser, and the certificate warning | Run on the local network listener, in a browser on the Windows machine: the certificate warning, sign-in by the owner's approval, and sign-out. **Not run:** pasting a credential into a real browser. |
 
 ## When a start is refused
 
 | `orrery serve` says | Do this |
 | --- | --- |
-| `--dashboard needs the incubating 'daemon-dashboard' flag` | Set `ORRERY_INCUBATING=daemon-dashboard` for the daemon. |
+| `--dashboard needs the experimental 'daemon-dashboard' flag` | Add `experimental: { daemon-dashboard: true }` to the workspace's `orrery.config.yaml`, or set `ORRERY_EXPERIMENTAL=daemon-dashboard` for the daemon. |
 | `--dashboard signs browsers in with a credential, so it needs token authentication` | Drop `--unauthenticated-loopback`. |
 | `--dashboard is served on the loopback listener and the tailnet ingress only` | Drop a `--host` off loopback and `--trusted-proxy`, or use `--tailnet-ingress` or `--dashboard-lan`. |
 | `--dashboard with --tailnet-ingress needs the tailnet's HTTPS name` | Turn on MagicDNS and HTTPS certificates for the tailnet, then start again. |

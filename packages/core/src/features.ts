@@ -81,10 +81,12 @@ export const FEATURES: readonly FeatureFlag[] = [
   },
   {
     name: "daemon-dashboard",
-    stage: "incubating",
+    stage: "experimental",
     issue: 2002,
     summary:
       "Let a daemon serve a read-only web dashboard of its work in progress under /dashboard/, never on a public address.",
+    warning:
+      "The daemon dashboard is experimental. It is a read-only web page of this daemon's work: a signed-in browser reads status and can change nothing. It is served only when you start the daemon with `orrery serve --dashboard`: on loopback by default, and on your local network or tailnet only when you also pass --dashboard-lan or --tailnet-ingress. Every browser must sign in, with a credential or with your approval. The supported listeners do not expose it to the public internet by themselves, and you must not expose it either: no port forward, no tunnel, no Tailscale Funnel. The daemon refuses requests that carry a Funnel or relay header, but it cannot detect a plain TCP forward.",
   },
   {
     name: "docker-images",
@@ -108,6 +110,12 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
     warning:
       "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.",
+  },
+  {
+    name: "mobile-companion",
+    stage: "incubating",
+    issue: 472,
+    summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
   },
   {
     name: "peer-collaboration",

@@ -19,7 +19,7 @@ import { dashboardCommand, dashboardStatus } from "../src/commands/dashboard.js"
 import type { CommandContext } from "../src/commands/index.js";
 import { dashboardAddresses, NO_WEB_BUNDLE, serveDashboardOption, writeDashboardStatus } from "../src/dashboard.js";
 
-const ON = { env: { ORRERY_INCUBATING: "daemon-dashboard" } };
+const ON = { env: { ORRERY_EXPERIMENTAL: "daemon-dashboard" } };
 const load = async () => ({ assets: NO_WEB_BUNDLE });
 const platform: DashboardLanPlatform = {
   networkInterfaces: () => ({
@@ -60,10 +60,10 @@ describe("serve --dashboard-lan", () => {
       await expect(serve({ [flag]: flag.endsWith("cert") || flag.endsWith("key") ? "f" : ["x"] })).rejects.toThrow(
         new RegExp(`--${flag} refines --dashboard-lan`),
       );
-    // Without the incubating flag, or with --unauthenticated-loopback, as --dashboard is.
+    // Without the experimental flag, or with --unauthenticated-loopback, as --dashboard is.
     await expect(
       serveDashboardOption({ dashboard: true, "dashboard-lan": "192.168.1.20:6723" }, undefined, { env: {} }, load),
-    ).rejects.toThrow(/incubating 'daemon-dashboard' flag/);
+    ).rejects.toThrow(/experimental 'daemon-dashboard' flag/);
     await expect(serve({ "dashboard-lan": "192.168.1.20:6723", "unauthenticated-loopback": true })).rejects.toThrow(
       /not --unauthenticated-loopback/,
     );
@@ -126,13 +126,17 @@ describe("serve --dashboard-lan", () => {
     await expect(serve(flags)).rejects.toThrow(/is not private/);
   });
 
-  it("keeps the key in memory only where its privacy cannot be checked (Windows)", async () => {
+  it("keeps the key in memory only where it cannot be kept private (Windows without the native layer)", async () => {
     const served = await serveDashboardOption(
       { dashboard: true, "dashboard-lan": "192.168.1.20:6723" },
       undefined,
       ON,
       load,
-      { authDir: dir, platform, keyStorage: { ...NODE_LAN_KEY_STORAGE, platform: "win32", uid: undefined } },
+      {
+        authDir: dir,
+        platform,
+        keyStorage: { ...NODE_LAN_KEY_STORAGE, platform: "win32", uid: undefined, windows: () => undefined },
+      },
     );
     expect(served?.lan).toEqual({ generated: true, inMemory: true });
     expect(await readdir(dir)).toEqual([]);

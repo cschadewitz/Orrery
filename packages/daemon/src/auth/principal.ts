@@ -66,6 +66,11 @@ export const PERMISSIONS = [
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
   /**
+   * Pair, list, rename, revoke and set the policy of mobile devices (#472, incubating flag
+   * `mobile-companion`). The owner preset's only, and only while the flag is on.
+   */
+  "devices.manage",
+  /**
    * The coordinator (#1880, incubating flag `coordinator`): open, read, talk in and close one's own
    * threads, cancel a turn, stop the coordinator; never in the bounded client preset.
    */
@@ -132,6 +137,14 @@ export const PermissionSchema = z.enum(PERMISSIONS);
  * flag off must not hold them. Promoting the flag needs that downgrade answered first.
  */
 export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"];
+
+/**
+ * Device administration's grant (#472). Issued with the owner preset only while the
+ * `mobile-companion` flag is on, and stored apart from `permissions` (`devicePermissions` in
+ * credentials.ts), for the reason the memory grants are: a release from before it refuses a
+ * credentials file that names a permission it does not know.
+ */
+export const DEVICE_ADMIN_PERMISSIONS: readonly Permission[] = ["devices.manage"];
 
 /**
  * The coordinator's grant (#1880), held back from the owner preset like the memory grants: only
@@ -206,6 +219,7 @@ export function peerParticipationEnabled(): boolean {
 /** Grants a flag adds to the owner preset, which `PRESETS.owner` itself therefore leaves out. */
 const FLAGGED_PERMISSIONS: readonly Permission[] = [
   ...MEMORY_PERMISSIONS,
+  ...DEVICE_ADMIN_PERMISSIONS,
   ...COORDINATOR_PERMISSIONS,
   ...TRIGGER_PERMISSIONS,
   ...UI_PERMISSIONS,
@@ -216,15 +230,17 @@ const FLAGGED_PERMISSIONS: readonly Permission[] = [
 
 /**
  * The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
- * the coordinator's only with `coordinator` on, the trigger grants only with `feedback-triggers`
- * on, the view grants only with `agent-ui` on, the hooks grant only with `hooks` on, the peer grant
- * only with `peer-collaboration` on, and `peers.participate` only with both `peer-collaboration`
- * and `coordinator` on (#1890).
+ * device administration only with `mobile-companion` on, the coordinator's only with
+ * `coordinator` on, the trigger grants only with `feedback-triggers` on, the view grants only
+ * with `agent-ui` on, the hooks grant only with `hooks` on, the peer grant only with
+ * `peer-collaboration` on, and `peers.participate` only with both `peer-collaboration` and
+ * `coordinator` on (#1890).
  */
 export function ownerPresetPermissions(): Permission[] {
   return [
     ...PRESETS.owner.permissions,
     ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
+    ...(featureEnabled("mobile-companion") ? DEVICE_ADMIN_PERMISSIONS : []),
     ...(featureEnabled("coordinator") ? COORDINATOR_PERMISSIONS : []),
     ...(featureEnabled("feedback-triggers") ? TRIGGER_PERMISSIONS : []),
     ...(featureEnabled("agent-ui") ? UI_PERMISSIONS : []),
@@ -233,6 +249,31 @@ export function ownerPresetPermissions(): Permission[] {
     ...(peerParticipationEnabled() ? PEER_PARTICIPATE_PERMISSIONS : []),
   ];
 }
+
+/**
+ * What a device credential may hold (#472). These are not `Permission`s on purpose: no preset,
+ * no `--permission` flag and no operation outside `MOBILE_OPERATIONS` (operations.ts) can name
+ * one, and a principal that is not a device never holds one.
+ *
+ * - `mobile.pair`: the single-use pairing credential's only grant.
+ * - `mobile.read`: the mobile read contract, once the read facade serves it.
+ * - `mobile.command`: the device credential's own command grant (#476). Only the owner's
+ *   `devices.setPolicy` with `commands` adds it to the enrollment's credential, and `read-only`
+ *   takes it away. With the enrollment's policy, it lets that credential act, by itself, with
+ *   exactly the permission a served kind needs (`inputs.answer` or `runs.control`), within its
+ *   own scope (mobile-commands.ts `deviceCommandPrincipal`). It is never a `Permission`, and
+ *   never reaches another credential of the person.
+ */
+export const MOBILE_PERMISSIONS = ["mobile.read", "mobile.command", "mobile.pair"] as const;
+export type MobilePermission = (typeof MOBILE_PERMISSIONS)[number];
+export const MobilePermissionSchema = z.enum(MOBILE_PERMISSIONS);
+
+/** The enrollment a device credential is bound to. `audience` is what fences it (guard.ts). */
+export const DeviceBindingSchema = z.object({
+  enrollmentId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/),
+  audience: z.literal("mobile"),
+});
+export type DeviceBinding = z.infer<typeof DeviceBindingSchema>;
 
 /**
  * The coordinator preset's permissions as issued now (#1890): its reads, and `peers.participate`
@@ -264,6 +305,7 @@ export const WORKSPACE_PERMISSIONS: readonly Permission[] = [
   "secrets.read",
   "memory.read",
   "memory.write",
+  "devices.manage",
   "coordinator.use",
   "triggers.read",
   "triggers.manage",
@@ -610,6 +652,13 @@ export interface Principal {
   readonly feedbackSecrets?: FeedbackSecretGrant | undefined;
   /** When the credential behind this principal expires, if it does (ISO). */
   readonly expiresAt?: string | undefined;
+  /**
+   * Set when the credential is a device's (#472). Such a principal holds no `Permission` at all
+   * and may call only the methods in `MOBILE_OPERATIONS`, each under one of `mobilePermissions`.
+   */
+  readonly device?: DeviceBinding | undefined;
+  /** A device principal's grants; absent on every other principal. */
+  readonly mobilePermissions?: ReadonlySet<MobilePermission> | undefined;
 }
 
 /**
@@ -617,6 +666,8 @@ export interface Principal {
  * principal never holds a workspace-wide permission, whatever its record says.
  */
 export function holds(principal: Principal, permission: Permission): boolean {
+  // A device holds none, whatever its record says: its audience is the mobile table alone.
+  if (principal.device) return false;
   if (!principal.permissions.has(permission)) return false;
   return !WORKSPACE_PERMISSIONS.includes(permission) || isUnrestricted(principal.scope);
 }
@@ -628,9 +679,15 @@ export function holds(principal: Principal, permission: Permission): boolean {
  */
 export function holdsPlan(principal: Principal, permission: Permission): boolean {
   if (holds(principal, permission)) return true;
+  if (principal.device) return false;
   return (
     PLAN_PERMISSIONS.includes(permission) && principal.permissions.has(permission) && plansRestricted(principal.scope)
   );
+}
+
+/** Whether a device principal holds a mobile grant. Never true for any other principal. */
+export function holdsMobile(principal: Principal, permission: MobilePermission): boolean {
+  return principal.device !== undefined && principal.mobilePermissions?.has(permission) === true;
 }
 
 /** The root of an inline graph id (`parent::node`) - what a workflow allowlist names. */
@@ -680,7 +737,7 @@ export const PRESETS = {
     scope: UNRESTRICTED,
   },
   /**
-   * A browser signed in to the daemon dashboard (#2010, incubating flag `daemon-dashboard`): the
+   * A browser signed in to the daemon dashboard (#2010, experimental flag `daemon-dashboard`): the
    * viewer's grants plus the daemon machine's advisory host telemetry (#491), which the
    * dashboard's host panel shows. It changes nothing. Every name in it is one the releases before
    * the dashboard already know, so a record issued from it stays readable by them.

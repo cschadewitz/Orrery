@@ -301,7 +301,8 @@ export function readEnrollment(file: string, purpose: EnrollmentPurpose = DEFAUL
  * flushed throws: the caller's ordering depends on it. Without, it is best effort.
  */
 function writeAtomic(file: string, text: string, durable = false): void {
-  mkdirSync(dirname(file), { recursive: true });
+  // Credential and enrollment records live under auth/: private to this user, whatever the umask.
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
   const fd = openSync(temp, "wx", 0o600);
   try {
@@ -325,7 +326,7 @@ function ensureDir(dir: string, durable: boolean): void {
     missing.unshift(at);
     if (dirname(at) === at) break;
   }
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const created of missing) {
     syncDir(created, durable);
     syncDir(dirname(created), durable);
@@ -1545,8 +1546,8 @@ function issueRefusal(purpose: EnrollmentPurpose, cli: string, code: number, ser
   if (said(/--preset must be one of/))
     return `${ran}: its Orrery release has no \`${spec.preset}\` preset. Update Orrery on that machine, then enroll again. Nothing was saved here`;
   if (spec.flag !== undefined && said(new RegExp(`'${spec.flag}' flag`)))
-    return `${ran}: its CLI runs without the incubating '${spec.flag}' flag, so it does not issue the \`${spec.preset}\` preset. Set ORRERY_INCUBATING=${spec.flag} for Orrery on that machine, then enroll again. Nothing was saved here`;
-  return `${ran}. Its Orrery may predate the \`${spec.preset}\` preset${spec.flag !== undefined ? `, or run without the incubating '${spec.flag}' flag` : ""} (or serverConfig is wrong). Nothing was saved here`;
+    return `${ran}: its CLI runs without the '${spec.flag}' flag, so it does not issue the \`${spec.preset}\` preset. Orrery on that machine needs ${featureTurnOn(spec.flag)}. Then enroll again. Nothing was saved here`;
+  return `${ran}. Its Orrery may predate the \`${spec.preset}\` preset${spec.flag !== undefined ? `, or run without the '${spec.flag}' flag` : ""} (or serverConfig is wrong). Nothing was saved here`;
 }
 
 async function revokeOver(tunnel: SshTunnel, remote: RemoteDaemonSpec, credentialId: string): Promise<void> {

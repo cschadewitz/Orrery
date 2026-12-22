@@ -68,19 +68,30 @@ describe("the feature flag registry", () => {
     for (const flag of product.atStage("incubating")) expect(product.enabled(flag.name, { env: {} })).toBe(false);
   });
 
-  it("registers the daemon dashboard as incubating: off by default, on when ORRERY_INCUBATING names it (#2003)", () => {
-    expect(FEATURES.find((flag) => flag.name === "daemon-dashboard")).toMatchObject({
-      stage: "incubating",
-      issue: 2002,
-    });
+  it("registers the daemon dashboard as experimental (#2020): off by default, on only by an owner opt-in, with a warning", () => {
+    const flag = FEATURES.find((entry) => entry.name === "daemon-dashboard");
+    expect(flag).toMatchObject({ stage: "experimental", issue: 2002 });
     expect(featureEnabled("daemon-dashboard", { env: {} })).toBe(false);
-    expect(featureEnabled("daemon-dashboard", { env: { ORRERY_INCUBATING: "daemon-dashboard" } })).toBe(true);
-    expect(featureEnabled("daemon-dashboard", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
-    // Neither configuration nor the experimental switch reaches an incubating flag.
-    expect(featureEnabled("daemon-dashboard", { env: {}, optIns: { "daemon-dashboard": true } })).toBe(false);
-    expect(featureEnabled("daemon-dashboard", { env: { ORRERY_EXPERIMENTAL: "daemon-dashboard" } })).toBe(false);
-    // What the incubating CI job reads to decide there is something to run (incubating.yml).
-    expect(featuresAt("incubating").map((flag) => flag.name)).toContain("daemon-dashboard");
+    expect(featureEnabled("daemon-dashboard", { env: {}, optIns: { "daemon-dashboard": true } })).toBe(true);
+    expect(featureEnabled("daemon-dashboard", { env: { ORRERY_EXPERIMENTAL: "daemon-dashboard" } })).toBe(true);
+    // The incubating switch no longer reaches it, `all` included.
+    expect(featureEnabled("daemon-dashboard", { env: { ORRERY_INCUBATING: "daemon-dashboard" } })).toBe(false);
+    expect(featureEnabled("daemon-dashboard", { env: { ORRERY_INCUBATING: "all" } })).toBe(false);
+    expect(featuresAt("incubating").map((entry) => entry.name)).not.toContain("daemon-dashboard");
+    expect(() => parseOrreryConfig({ experimental: { "daemon-dashboard": true } })).not.toThrow();
+    expect(featureTurnOn("daemon-dashboard")).toBe(
+      "the experimental 'daemon-dashboard' flag: set experimental: { daemon-dashboard: true } in orrery.config.yaml, or ORRERY_EXPERIMENTAL=daemon-dashboard",
+    );
+    // What the owner accepts: read-only, where it is served, sign-in, and what the daemon cannot see.
+    const warning = featureWarning("daemon-dashboard");
+    expect(warning).toMatch(/^The daemon dashboard is experimental\./);
+    expect(warning).toMatch(/read-only/);
+    expect(warning).toMatch(/on loopback by default/);
+    expect(warning).toMatch(/--dashboard-lan or --tailnet-ingress/);
+    expect(warning).toMatch(/must sign in, with a credential or with your approval/);
+    expect(warning).toMatch(/do not expose it to the public internet by themselves/);
+    expect(warning).toMatch(/no port forward, no tunnel, no Tailscale Funnel/);
+    expect(warning).toMatch(/cannot detect a plain TCP forward/);
   });
 
   it("keeps the Claude Agent SDK and Codex app-server routes experimental and off by default (#1132, #1168)", () => {

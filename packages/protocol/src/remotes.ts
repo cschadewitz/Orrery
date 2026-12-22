@@ -18,7 +18,7 @@
  *
  * Enrollment purposes (#2011, protocol 2.95): an enrollment is for a purpose, `delegation` (all
  * of the above, and the default), `dashboard` (a hub's read-only credential on a member, behind
- * the incubating `daemon-dashboard` flag) or, from 2.89 (#1898), `coordinator` (the coordinator's
+ * the experimental `daemon-dashboard` flag) or, from 2.89 (#1898), `coordinator` (the coordinator's
  * read-only credential on a linked daemon, behind the incubating `coordinator` flag). `remotes.enroll` takes `purpose`, and with the flag on
  * each `remotes.list` row carries `purposes`: the enrollment state of every purpose but
  * delegation, by name. Each purpose has its own credential on the remote, so one is renewed or
@@ -145,7 +145,7 @@ export type RemotePurposeEnrollmentView = z.infer<typeof RemotePurposeEnrollment
  * The request carries no credential and the answer says nothing readable: not the workspace id,
  * and not whether the credential exists (an id the daemon does not hold is answered with a
  * value under a key drawn at start-up, which looks the same). A daemon answers it only with the
- * incubating `daemon-dashboard` flag on, in token mode, on its TCP listener; anywhere else the
+ * experimental `daemon-dashboard` flag on, in token mode, on its TCP listener; anywhere else the
  * path is not found, as on every daemon before 2.95. Where it is answered, a peer that is not
  * loopback is refused with 403, and past a per-minute bound across every asker the answer is 429
  * (`RATE_LIMITED`, with `Retry-After`); neither reads the daemon's credentials. It is not a method and is in no
@@ -182,7 +182,7 @@ export const RemoteViewSchema = z
     enrollment: RemoteEnrollmentViewSchema,
     /**
      * The remote's enrollment for each purpose other than delegation that this daemon can enroll
-     * (#2011, protocol 2.95), by purpose name: `dashboard` with the incubating `daemon-dashboard`
+     * (#2011, protocol 2.95), by purpose name: `dashboard` with the experimental `daemon-dashboard`
      * flag on, and `coordinator` (#1898, protocol 2.89) with the incubating `coordinator` flag on.
      * Absent when the daemon offers none, which is every daemon with both flags off, so such a row
      * is what it was before 2.95. A client offers coordinator enrollment only for a row that
@@ -233,7 +233,7 @@ export const RemotesEnrollParamsSchema = z
     /**
      * What the credential is for (#2011, protocol 2.95). Left out: `delegation`. A daemon from
      * before 2.95 refuses the key (these params are strict), so it never enrolls for delegation
-     * what was asked for another purpose. `dashboard` needs the daemon's incubating
+     * what was asked for another purpose. `dashboard` needs the daemon's experimental
      * `daemon-dashboard` flag, and its credential is always issued by the remote (the `dashboard`
      * preset, read-only, with an expiry): `credential` is refused with it. Enrolling again
      * before the expiry renews it; `rotate` replaces it at once. `coordinator` (#1898, 2.89) is

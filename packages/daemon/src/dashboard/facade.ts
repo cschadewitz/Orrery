@@ -40,7 +40,7 @@
  *   states and nothing else: a row holds statuses and instants, never an age, so a status the
  *   clock alone changes (`stale`, `expired`) moves it and the clock otherwise does not.
  *
- * The methods are mounted only while the incubating `daemon-dashboard` flag is on (`server.ts`
+ * The methods are mounted only while the experimental `daemon-dashboard` flag is on (`server.ts`
  * installs {@link DashboardFacadeSource} then, and `methodsFor` mounts what it finds), and only
  * on a daemon that authenticates callers by credential and knows its own identity.
  */

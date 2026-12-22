@@ -14,6 +14,9 @@ import {
   OperatorMutationContracts,
   OPERATOR_SESSION_METHODS,
   AGENT_METHODS,
+  DEVICE_METHODS,
+  MOBILE_METHODS,
+  MOBILE_PUSH_METHODS,
   SECRET_METHODS,
   CONTROL_METHODS,
   DASHBOARD_METHODS,
@@ -77,6 +80,8 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
+    devices: present,
+    mobile: present,
     peers: present,
     peerSteer: present,
     peerBridge: present,
@@ -137,6 +142,9 @@ describe("the operation inventory", () => {
       ...CONTROL_METHODS,
       ...AGENT_METHODS,
       ...SECRET_METHODS,
+      ...DEVICE_METHODS,
+      ...MOBILE_METHODS,
+      ...MOBILE_PUSH_METHODS,
       ...SUBSCRIPTION_METHODS,
       ...Object.keys(TEMPLATE_METHOD_CONTRACTS),
       ...Object.keys(WORKFLOW_DRAFT_METHOD_CONTRACTS),
@@ -160,7 +168,8 @@ describe("the operation inventory", () => {
     expect(Object.fromEntries([...rows].sort())).toEqual(
       Object.fromEntries(
         Object.entries(OPERATIONS)
-          .map(([name, spec]) => [name, spec.permission ?? ""] as const)
+          // A device-audience method is documented with its mobile grant (#472).
+          .map(([name, spec]) => [name, spec.permission ?? spec.mobile ?? ""] as const)
           .sort(),
       ),
     );

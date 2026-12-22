@@ -185,10 +185,19 @@ export function supersedeFeedbackBatch(lane: FeedbackLane, batch: FeedbackBatch,
     pendingFirstAt: lane.pendingFirstAt ?? at,
     pendingLastAt: lane.pendingLastAt ?? at,
     // It never ran: it is not a round, and it does not count against the day.
-    rounds: Math.max(0, lane.rounds - 1),
+    rounds: feedbackRoundRefunded(lane.rounds),
     quota: sameDay ? { ...lane.quota, batches: Math.max(0, lane.quota.batches - 1) } : lane.quota,
     updatedAt: at,
   };
+}
+
+/**
+ * A round given back (#2327): a batch whose run ended without publishing anything did not push to
+ * the pull request, so it is not a round of the loop the round limit bounds. It still counts
+ * against the day's batches, which bound how often a failing run is tried.
+ */
+export function feedbackRoundRefunded(rounds: number): number {
+  return Math.max(0, rounds - 1);
 }
 
 function held(lane: FeedbackLane, reason: FeedbackReasonCode, at: string): FeedbackLane {
