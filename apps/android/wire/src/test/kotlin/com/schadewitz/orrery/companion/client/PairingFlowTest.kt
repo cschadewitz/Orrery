@@ -238,6 +238,32 @@ class PairingFlowTest {
         assertNotNull(keys.key)
     }
 
+    @Test
+    fun lifecycleChoosesPairingOrReadingAndForgets() {
+        val keys = SoftwareKeys().apply { create() }
+        val vault = InMemoryCredentialVault(enrollment)
+        val lifecycle = CompanionLifecycle(vault, keys)
+        assertIs<CompanionPhase.Paired>(lifecycle.phase(start))
+        assertEquals(null, lifecycle.phaseAfter(SessionTerminal.IDENTITY_MISMATCH))
+        assertNotNull(vault.load(), "a mismatch keeps the credential for review on the desktop")
+        assertEquals(CompanionPhase.NeedsPairing(PairingReason.REVOKED), lifecycle.phaseAfter(SessionTerminal.REVOKED))
+        assertNull(vault.load())
+        assertNull(keys.key)
+        assertEquals(CompanionPhase.NeedsPairing(null), lifecycle.phase(start))
+        vault.save(enrollment)
+        assertEquals(CompanionPhase.NeedsPairing(PairingReason.EXPIRED), lifecycle.phase(enrollment.expiresAtMillis!!))
+        assertNull(vault.load())
+        val broken =
+            object : CredentialVault {
+                override fun load(): StoredEnrollment = throw VaultException(VaultFailure.CORRUPT)
+
+                override fun save(enrollment: StoredEnrollment) = Unit
+
+                override fun clear() = Unit
+            }
+        assertEquals(CompanionPhase.NeedsPairing(PairingReason.UNREADABLE), CompanionLifecycle(broken, keys).phase(start))
+    }
+
     private companion object {
         const val ENROLLMENT = "enr_0123456789abcdef"
     }

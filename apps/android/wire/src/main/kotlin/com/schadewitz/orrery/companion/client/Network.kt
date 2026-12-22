@@ -115,13 +115,14 @@ public fun interface SocketConnector {
 }
 
 /**
- * A minimal RFC 6455 client to `wss://<origin>/socket`, over a plain [SocketFactory] so it needs no
- * library: the bearer goes in the `Authorization` header (never in the URL or a subprotocol),
+ * A minimal RFC 6455 client to `wss://<origin>/socket`, over a plain socket so it needs no library: the bearer goes in the `Authorization` header (never in the URL or a subprotocol),
  * `orrery.v1` is offered and must be selected, no `Origin` is sent (the daemon refuses a browser
  * origin), a redirect is refused, and a message over the envelope limit closes the socket.
  *
- * The default factory is TLS. Its host name is checked by the platform (`HTTPS` endpoint
- * identification), and again by [hostnameVerifier] when one is given (Android passes its default).
+ * With the default [factory], TLS is layered over the TCP connection. Its host name is checked by
+ * the platform (`HTTPS` endpoint identification), and again by [hostnameVerifier] when one is given
+ * (Android passes its default). A factory that is not an [SSLSocketFactory] is used only by the
+ * tests, over loopback.
  */
 public class WebSocketConnector(
     private val factory: SocketFactory = SSLSocketFactory.getDefault(),
@@ -130,11 +131,15 @@ public class WebSocketConnector(
     private val random: SecureRandom = SecureRandom(),
 ) : SocketConnector {
     override fun connect(origin: PinnedOrigin, bearer: String): SocketConnection {
-        val socket = factory.createSocket()
+        // TCP first, with a timeout; TLS is then layered over it with the host name given
+        // explicitly, so SNI and the certificate check both name the pinned host.
+        val plain = SocketFactory.getDefault().createSocket()
+        var socket: Socket = plain
         try {
-            socket.connect(InetSocketAddress(origin.host, origin.effectivePort), timeoutMillis)
-            socket.soTimeout = timeoutMillis
-            socket.keepAlive = true
+            plain.connect(InetSocketAddress(origin.host, origin.effectivePort), timeoutMillis)
+            plain.soTimeout = timeoutMillis
+            plain.keepAlive = true
+            socket = if (factory is SSLSocketFactory) factory.createSocket(plain, origin.host, origin.effectivePort, true) else plain
             if (socket is SSLSocket) {
                 socket.sslParameters = socket.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
                 socket.startHandshake()
@@ -165,6 +170,7 @@ public class WebSocketConnector(
             return WebSocket(socket, input, output, random)
         } catch (failure: IOException) {
             socket.close()
+            plain.close()
             throw failure
         }
     }

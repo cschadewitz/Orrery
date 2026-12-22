@@ -12,7 +12,7 @@
 
     <!-- States every list shares (screens.md, "Shared state vocabulary"). -->
     <string name="not_paired_title">Not paired</string>
-    <string name="not_paired_body">This build cannot connect to a daemon yet. There is nothing to show.</string>
+    <string name="not_paired_body">Pair this phone from Orrery on your desktop. There is nothing to show until then.</string>
     <string name="loading_attention">Reading what needs attention…</string>
     <string name="loading_runs">Reading runs…</string>
     <string name="empty_attention">Nothing needs attention.</string>
@@ -102,4 +102,29 @@
     <string name="capability_watch">Change hints</string>
     <string name="scenario_heading">Synthetic scenario</string>
     <string name="scenario_note">Plays a shared fixture scenario. Nothing is sent anywhere.</string>
+
+    <!-- Pairing. The pasted text holds a bearer token: it is never shown back, logged or kept. -->
+    <string name="pairing_title">Pair this phone</string>
+    <string name="pairing_steps">In Orrery on your desktop, pair a phone. Point your camera app at the code it shows, copy the text the camera reads, and paste it here.</string>
+    <string name="pairing_field">Pairing text</string>
+    <string name="pairing_pair">Pair</string>
+    <string name="pairing_cancel">Cancel</string>
+    <string name="pairing_working">Pairing…</string>
+    <string name="pairing_confirm_title">Compare these digits</string>
+    <string name="pairing_confirm_body">Confirm on your desktop that it shows the same six digits. If they differ, cancel pairing there.</string>
+    <string name="pairing_preview">Open synthetic preview</string>
+    <string name="pairing_problem_not_code">This is not an Orrery pairing code.</string>
+    <string name="pairing_problem_version">This pairing code is from a newer Orrery. Update the app.</string>
+    <string name="pairing_problem_https">This pairing code does not name a secure (https) address.</string>
+    <string name="pairing_problem_expired">This pairing code has expired. Start pairing again on your desktop.</string>
+    <string name="pairing_problem_refused">The desktop refused this pairing. Start pairing again on your desktop.</string>
+    <string name="pairing_problem_offline">Orrery could not be reached. Check that this phone can reach your desktop\'s address, then try again.</string>
+    <string name="pairing_problem_mismatch">The answer did not match this pairing, so nothing was kept. Start pairing again.</string>
+    <string name="pairing_problem_vault">This phone could not store the credential securely. Try again.</string>
+    <string name="pairing_reason_revoked">This phone\'s access was revoked or replaced. Pair it again from Orrery on your desktop.</string>
+    <string name="pairing_reason_expired">This phone\'s access expired. Pair it again from Orrery on your desktop.</string>
+    <string name="pairing_reason_unreadable">This phone\'s saved access could not be read. Pair it again from Orrery on your desktop.</string>
+    <string name="unpair">Forget this pairing…</string>
+    <string name="unpair_keep">Keep pairing</string>
+    <string name="unpair_confirm">✕ Forget pairing on this phone</string>
 </resources>

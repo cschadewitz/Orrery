@@ -119,14 +119,23 @@ it. It has two parts:
   (`packages/protocol/src/mobile.ts`, #472) and is tested against the one copy of its canonical
   fixtures, `packages/protocol/fixtures/mobile-v1`, refusing every shared case with the same
   reason and path as the TypeScript decoder, and against `packages/design/semantics.json`, both
-  read from the repository. It needs a JDK and no Android SDK: `./gradlew -p wire check` from
-  `apps/android`.
-- `app/` is the Compose shell. It needs the Android SDK (`ANDROID_HOME`):
+  read from the repository. Its `client` package is the connected client (#1847), also pure
+  Kotlin: the pairing payload and pinned origin, the `devices.pairClaim` / `devices.pairStatus`
+  flow, `mobile.renew`, the JSON-RPC envelope over `HttpURLConnection`, a minimal WebSocket client
+  for the `mobile.watch` feed, and the session driver that reads `mobile.session`, then runs and
+  attention, watch first. Its tests use the daemon's own pairing vectors
+  (`apps/ios/OrreryKit/Tests/Vectors/pairing-vectors.json`) and loopback servers. It needs a JDK
+  and no Android SDK: `./gradlew -p wire check` from `apps/android`.
+- `app/` is the Compose shell: Pairing (paste the text the desktop's pairing code holds, compare
+  six digits), the Android Keystore device key and credential vault, and the screens, fed by the
+  driver through the same reducer that plays the synthetic fixtures. Debug builds can still open
+  the synthetic preview from Pairing. It needs the Android SDK (`ANDROID_HOME`):
   `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`.
 
 The **Android** workflow (`.github/workflows/android.yml`) runs all of that on a GitHub-hosted
-runner for a pull request or a push to `main` that touches `apps/android`, `mobile.ts`, those
-fixtures or `semantics.json`, and uploads the debug APK. It is not a required check and holds no secret.
+runner for a pull request or a push to `main` that touches `apps/android`, `mobile.ts`,
+`devices.ts`, those fixtures, the pairing vectors or `semantics.json`, and uploads the debug APK.
+It is not a required check and holds no secret.
 
 ## Documentation-only review
 

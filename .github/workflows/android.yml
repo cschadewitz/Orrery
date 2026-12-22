@@ -1,8 +1,8 @@
 # The Android companion (apps/android, tracking #1844): tests, lint and a debug APK.
 #
 # Runs only for changes that can alter what it builds: the app itself, the canonical mobile read
-# contract (packages/protocol/src/mobile.ts) and the fixtures its conformance tests read from the
-# repository, the design vocabulary and colour tokens those tests compare against, and this file.
+# contract (packages/protocol/src/mobile.ts), the pairing contract (devices.ts) and the fixtures
+# and pairing vectors its tests read from the repository, the design vocabulary and colour tokens those tests compare against, and this file.
 # GitHub-hosted on purpose: the hosted image carries the Android SDK and a JDK, and this never
 # takes a self-hosted runner from the required `check`.
 #
@@ -19,6 +19,8 @@ on:
       - "apps/android/**"
       - "packages/protocol/fixtures/mobile-v1/**"
       - "packages/protocol/src/mobile.ts"
+      - "packages/protocol/src/devices.ts"
+      - "apps/ios/OrreryKit/Tests/Vectors/**"
       - "packages/design/semantics.json"
       - "packages/design/tokens.json"
       - ".github/workflows/android.yml"
@@ -28,6 +30,8 @@ on:
       - "apps/android/**"
       - "packages/protocol/fixtures/mobile-v1/**"
       - "packages/protocol/src/mobile.ts"
+      - "packages/protocol/src/devices.ts"
+      - "apps/ios/OrreryKit/Tests/Vectors/**"
       - "packages/design/semantics.json"
       - "packages/design/tokens.json"
       - ".github/workflows/android.yml"
@@ -88,9 +92,9 @@ jobs:
           restore-keys: |
             android-gradle-${{ runner.os }}-
 
-      # The contract decoder alone, on a plain JVM: the shared-fixture conformance tests. First,
-      # so a contract failure is reported even if the Android build cannot start.
-      - name: Wire conformance tests
+      # The contract decoder and the connected client (pairing, RPC, watch, session driver) alone,
+      # on a plain JVM. First, so a contract failure is reported even if the Android build cannot start.
+      - name: Wire conformance and client tests
         run: ./gradlew --no-daemon -p wire check
 
       - name: App unit tests
