@@ -402,8 +402,10 @@ orrery remote enroll build-box --dashboard --host-key SHA256:...
 - On Windows, a hub cannot enroll a member for the dashboard yet.
 
 Restart the hub's daemon (`dashboard.members` is read when it starts), with `--dashboard` so its
-own page is served. `orrery dashboard status` on the hub then says `role: hub` and lists each
-member's state:
+own page is served. Until it restarts, `orrery dashboard status` ends with a `restart needed` line
+naming the members the configuration lists and the ones the running daemon reads, and
+`orrery remote enroll --dashboard` reminds you of the same. After the restart, `orrery dashboard
+status` on the hub says `role: hub` and lists each member's state:
 
 | State | Meaning |
 | --- | --- |
