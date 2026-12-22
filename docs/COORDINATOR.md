@@ -238,8 +238,9 @@ an ordinary card.
 
 A mandate never covers: answering or revising an input (a permission ask least of all),
 `continue_run`, publishing a workflow, any draft tool, the first use of a linked daemon, or any call
-that names a linked daemon. Revoke one with `coordinator.mandates.revoke` (the thread header in the
-app). `coordinator.stop` and closing the thread end them too.
+that names a linked daemon. A daemon client revokes one with `coordinator.mandates.revoke`; neither
+the app nor the CLI has a control for it yet. `coordinator.stop` (`orrery coordinator stop`) and
+closing the thread end them too.
 
 ## Inputs and permission asks
 

@@ -208,6 +208,13 @@ the release id from the job summary, `SHA` the commit and `V` the version:
 7. Where the desktop feed is enabled, publishing feeds that signing run automatically
    (step 6 dispatches **Desktop feed (automatic)**, which dispatches **Desktop feed (publish signed)**; see
    [UPDATING.md](UPDATING.md)). Check that run went green.
+8. Publish the user docs for the version. The site (Orrery-Docs) deploys from its `main`, so pages
+   about something new in `$V` wait in an approved pull request there, marked as held for `$V`,
+   and must not merge before step 6. For each one: check out the tag `v$V` here and run
+   `npm run reference:extract -- --orrery <that checkout>` in Orrery-Docs on Node 24, then
+   `npm run build`; commit the regenerated reference to the held pull request, work through
+   what its description leaves for the release, and merge it. With nothing held, still
+   regenerate the reference in a pull request of its own.
 
 If `publish` fails or is re-run for a final, it refuses to make a second draft while any
 draft named or tagged `v$V` exists, and prints their ids. Reuse such a draft when step 3's
