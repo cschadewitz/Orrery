@@ -130,8 +130,10 @@ it `undeliverable` (reason `recipient-closed`, or `revoked`). A closed participa
 cannot reopen it.
 
 **Presence** is computed when it is read, never stored and never guessed from history. A closed
-participant is `terminal`. For an open one, `orrery serve` on `main` has no live presence source
-wired in yet (#2254), so it reads `unknown`.
+participant is `terminal`. For an open one, `orrery serve` derives it from what the daemon itself
+holds (#2254, protocol 2.166): the run's lease, the session its step holds and a blocking
+`inbox_wait`, so it reads `listening`, `busy`, `idle` or `disconnected`, and `unknown` only where
+this daemon cannot tell (see "Inspect and cancel" for each word and what it does not cover).
 
 A participant mirrored from a run delegated to another daemon is listed with `bridgedFrom` (see
 "Delegated and remote agents"), and a coordinator thread joins as a principal participant (see "The
@@ -557,7 +559,33 @@ orrery peers cancel <messageId> --run <runId>     # cancel its deliveries not ye
   learns that a reference was withheld, never which artifact or run it named. `received` is
   receipt and `acknowledged` is the agent's `inbox_ack`; neither means the agent agreed.
 - **`peers.changed`** tells a subscribed client that a run tree's peers changed. It names no
-  participant or message; the client reads again.
+  participant or message; the client reads again. From protocol 2.166 it is also sent when only
+  presence may have changed, with nothing written: a step's turn begins or ends, a blocking
+  `inbox_wait` begins or ends, or a step takes or lets go of its session. Such a frame says
+  `reason: "presence"`, and a client may re-read only the participants. The daemon sends at most
+  one of them per run tree each half second, and always one after the last change of a burst, so
+  a busy agent does not flood a client. A lease lost to, or taken from, another process sends
+  nothing by itself; the next read says so.
+
+**Presence** is computed each time it is read, from what the daemon itself holds: the run's lease
+in the store and the session its step holds. It is never stored, never taken from history and
+never taken from what an agent says. Agents see the same word in `peers_list`.
+
+| Presence | When |
+| --- | --- |
+| `listening` | This daemon drives the run, and the participant's turn is inside a blocking `inbox_wait` of its current generation. |
+| `busy` | This daemon drives the run, and a turn the step sent on its session has not ended. Inbox turns count. |
+| `idle` | This daemon drives the run, and the step holds its session between turns. |
+| `disconnected` | No live process holds the run's lease (the daemon stopped, or the run waits to be resumed), or this daemon holds it but no session answers for the participant yet (before its session opens, between attempts). |
+| `terminal` | The participant is closed. |
+| `unknown` | Another live process holds the run's lease, the participant is a bridged one (its remote daemon drives it), or it is a coordinator thread's participant, which reads by pull. Also when the lease cannot be read. |
+
+What this does not cover: presence says what the daemon's session is doing, not what the model
+is thinking. `busy` means a turn runs, not that the agent will read its inbox soon. A wait or turn
+on another daemon (a delegated step) is that daemon's to report. A reader follows it through
+`peers.changed` (above), so what it shows can trail the session by up to half a second; a reader
+that is not subscribed sees it as of its last read (the app shows when that was while its
+connection is not live).
 
 **Cancel** (protocol 2.101) stops every delivery of a message that has not been received yet,
 as an operator: it needs `runs.control` on the run tree's root, since a message belongs to the
@@ -573,10 +601,20 @@ code, never on the message. A run the credential cannot read stays `RUN_NOT_FOUN
 
 In the app, a run whose daemon serves these reads has a **Messages** tab in the docked panel on
 Runs, beside the artifact. It lists the run's participants (presence, how each takes messages,
-its queue) and its messages in the daemon's order, up to 200, each marked with its least settled
-delivery. The tab shows only that first page: with more, its count reads "First 200 messages"
-and there is no next-page control yet. Until there is, read the rest with
-`orrery peers messages <runId> --cursor <cursor>`, or narrow the tab to one participant.
+its queue) and its messages in the daemon's order, each marked with its least settled delivery.
+It reads 200 messages at a time. With more, the count reads "First 200 messages" and **Show
+more** reads the next 200 after them, along the daemon's cursor; the live region says how many
+more are shown. Every later re-read (a change, a reconnect) reads all the pages shown again
+from the start, so the list stays one answer in the daemon's order. From protocol 2.166 the
+cursor names the last message a page handed out (by its time, then its id), not a count of rows,
+so a message written, cancelled or delivered between two pages neither shows one twice nor skips
+one; a message written ahead of the cursor meanwhile appears at the next re-read. The tab never
+shows a message id twice, whatever the daemon. Each re-read is shown when it completes, then the
+next starts, so a steady stream of changes delays **Show more** by one read at most. A change of
+run or participant filter, including a return to an earlier one, starts again at one page. A
+presence-only change re-reads the participants, not the messages. The same pages are what
+`orrery peers messages <runId> --cursor <cursor>` reads; a cursor from a daemon before 2.166 is
+refused (`PEER_INVALID`): read again from the start.
 Press a participant to see only its messages. `J`/`K` move through the list and `Enter` (or
 **Open message**) opens one in place, with its body framed as another agent's words and every
 recipient's state and reason. With cancel served and a delivery still pending, **Cancel
@@ -630,7 +668,7 @@ What to look at when a conversation goes wrong, and what to do. Start with
 
 | You see | It means | Do |
 | --- | --- | --- |
-| A delivery stays `pending` | The recipient has not taken it. Check its presence: `busy` and `idle` agents take messages at their next prompt (checkpoint) or the next time they read their inbox, `disconnected` has no live process, and `unknown` means another process drives the run. A node with `inboxTurns: 0` never gets an extra turn for it. | Wait, or let it expire at `ttlMs`. Cancel it if it is no longer wanted. |
+| A delivery stays `pending` | The recipient has not taken it. Check its presence: `busy` and `idle` agents take messages at their next prompt (checkpoint) or the next time they read their inbox, `disconnected` has no session that could take it now (see Presence above), and `unknown` means another process drives the run. A node with `inboxTurns: 0` never gets an extra turn for it. | Wait, or let it expire at `ttlMs`. Cancel it if it is no longer wanted. |
 | `claimed` for a long time | The recipient's session took it and has not confirmed it. After `claimTtlMs` the claim lapses back to `pending` and the next delivery is marked as a possible duplicate ("possibly twice"). | Nothing; this is the at-least-once window. |
 | `undeliverable` (`recipient-closed`) | The recipient's step ended before it took the message. | Re-send to a participant that is still open, if it matters. |
 | `undeliverable` (`revoked`) | The run owner lost `peers.use`. Each of its participants closes as `revoked` at its next peer operation (a tool call, or its step's next checkpoint), and what was waiting for it, or held by it unacknowledged, ends here. Its step goes on without peer messages. | Restore the permission for new runs; closed participants do not reopen. |
@@ -727,7 +765,13 @@ for every model, so the run needs no account or key. In that run:
   and acknowledges a message with tools;
 - while the ACP agent holds a second message it has read and not acknowledged, the run owner's
   credential is revoked (`orrery auth revoke`): its acknowledgment is refused, it closes as
-  `revoked`, the delivery becomes `undeliverable` (`revoked`), and its step still completes.
+  `revoked`, the delivery becomes `undeliverable` (`revoked`), and its step still completes;
+- presence, as the daemon reports it: the agent that later holds the claim and the ACP agent read
+  `busy` while their held first turns run, the delegated agent's mirror reads `unknown` (its
+  remote daemon drives it, not this one), the replying agent reads `listening` while it waits
+  inside its turn (the operator's steer waits for that), and after the restart the two
+  interrupted agents, the only open participants then, read `disconnected` until the run is
+  resumed.
 
 That covers all eleven required cases, so the run can reach `passed`, and the workflow fails on
 anything else. It is one run on one Linux runner: the SSH host and the second daemon are on the
@@ -747,6 +791,7 @@ Codex app-server agent and no ACP agent on the MCP relay.
 | A killed sender | `synthetic` / `durable`: the participant is closed | Yes: the agent's process is killed after its send was admitted; the message reaches its recipient |
 | Checkpoint delivery in an inbox turn | No: the driver claims with `via: checkpoint` | Yes: the message reached the model in the prompt Orrery composed |
 | Steering into a live turn | No: the driver changes the delivery path, not a real session | Yes: the `peers.steer` text reached Claude Code's model beside the result of its next tool call, in the same turn (Orrery's `PostToolUse` hook, after an MCP tool) |
+| Presence from the daemon's own state | No: the driver calls the service directly, with no sessions or run leases | Yes, read through `peers.participants.list`: `busy` (a Claude Agent SDK turn and an ACP turn), `listening`, `disconnected` after the restart, and `unknown` for the delegated agent's mirror. Not `idle`, nor `unknown` for a run another process drives: those are covered by `packages/engine/test/peers-presence-2254.test.ts`, and `listening`, `busy` and `disconnected` also with scripted ACP agents by `packages/cli/test/peers-presence-2254.test.ts` |
 | A daemon restart over the durable journal | `durable` only: the service is rebuilt from the file | Yes: `orrery serve` stopped and started over the same store; recovery and resume by an operator |
 | The stdio shim (`orrery mcp --toolset peers`) | No: only the participant's registration changes | Yes: a checkpoint-only ACP agent's next generation, after the owner's opt-in and a restart, reads and acknowledges through the shim |
 | Revoking `peers.use` mid-delivery | `synthetic` / `durable`: the participant is closed as revoked | Yes: the run owner's credential is revoked while an agent holds a message; the delivery becomes `undeliverable` (`revoked`) |
@@ -808,6 +853,7 @@ no latency promise.
 | The operator read model over `PeerService` | `packages/daemon/src/peers-model.ts` |
 | `orrery peers` | `packages/cli/src/commands/peers.ts` |
 | The five-agent proof and its seeded faults | `packages/testing/src/five-agents.ts` |
+| Live presence: the lease and the step's session (`livePeerPresence`) | `packages/engine/src/peers/presence.ts` |
 | The native proof (real daemon, real Claude Code, stand-in model) | `packages/cli/test/peers-native-1856.test.ts`, `.github/workflows/peers-native.yml` |
 | The evidence report | `tools/peer-evidence-report.js` |
 | The app's Messages tab, step strip, their model and hooks | `packages/app/renderer/src/peers/` |

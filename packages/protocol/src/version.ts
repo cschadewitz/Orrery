@@ -1115,6 +1115,29 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * have it. An addition.
  */
 /**
+ * 2.166 (#2254, the peer collaboration 0.10 work; incubating flag `peer-collaboration`) makes
+ * presence live and keeps the Messages tab's pages one list:
+ *
+ * - `peers.participants.list` reports presence from the daemon's own state (the run's lease, the
+ *   session the step holds, a blocking `inbox_wait`) where every open participant read `unknown`.
+ *   The values are the ones the schema always had.
+ * - `peers.changed` is also sent when nothing was written and only an open participant's presence
+ *   may read differently (a turn or a blocking wait began or ended, a step took or let go of its
+ *   session), with the new optional `reason: "presence"`. The daemon coalesces them per scope (at
+ *   most one each half second, always one after a burst). Its `mailboxSeq` is the scope's last
+ *   sequence and may repeat an earlier frame's. Gated exactly like every `peers.changed`. A client
+ *   that does not know `reason` re-reads everything, as it did; one that does may re-read only the
+ *   participants. Any other `reason` value is a later minor's: re-read everything.
+ * - `peers.messages.list`'s `nextCursor` names the last message the page handed out, by its place
+ *   in the order (`createdAt`, then `messageId`), not a count of rows: a message written or
+ *   changed ahead of it between two pages neither repeats one across them nor moves one past the
+ *   reader. The cursor stays opaque; one from an older daemon is refused as `PEER_INVALID`.
+ *
+ * Additions: one optional field and a cursor a client never parsed. It lands after 2.168, so a
+ * daemon at 2.168 or above does not by that alone have it: a client reads `reason` and treats the
+ * cursor as opaque, never gating on the minor.
+ */
+/**
  * 2.168 (#1848, mobile companion; incubating flag `mobile-companion`) adds Firebase Cloud
  * Messaging as a second push provider: `mobile.pushRegister` also takes
  * `{ provider: "fcm", token, topic }` (a register without `provider` is APNs, as before), FCM
