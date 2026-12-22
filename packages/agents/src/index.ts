@@ -3,7 +3,6 @@ export * from "./host.js";
 export * from "./hosts/local-host.js";
 export * from "./hosts/ssh-host.js";
 export * from "./hosts/registry.js";
-export * from "./legacy-sidecar.js";
 export * from "./permissions.js";
 export * from "./tool-hooks.js";
 export * from "./policy-call.js";

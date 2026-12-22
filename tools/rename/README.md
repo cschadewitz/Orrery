@@ -9,8 +9,8 @@ still in use:
 - `audit.mjs`, to check that no ORCA name is left outside the `rename-keep` markers, the keep
   list and the allowlist.
 
-v0.10.0 removed the old-name reads (#1813). The `rename-keep` lines left are one-time moves of 0.8
-data, names that 0.8 workspaces and servers keep, the wire names (until the next protocol major),
+v0.10.0 removed the old-name reads (#1813). The `rename-keep` lines left are the one-time move of 0.8's
+store and settings, names that 0.8 workspaces and servers keep (permission rules and SSH pins included), the wire names (until the next protocol major),
 the `vars.ORCA_*` fallbacks in the workflows, and refusals that point at the new name. The cutover and rollback scripts below
 (`preflight.sh`, `github.sh`, `cloudflare.sh`, `verify.sh`, `rollback.sh`) and the two-layer
 plan are kept as the record of how the cutover ran. The rest of this page is as written before

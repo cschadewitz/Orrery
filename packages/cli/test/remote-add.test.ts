@@ -4,7 +4,7 @@
  * and runs the setup, pinned-only and as the confirmed account. The transport is a fake that
  * behaves like the real one about pins; the setup script itself is tested in tools/deploy.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -200,28 +200,6 @@ describe("orrery remote add (#881)", () => {
     ]);
     // It issues no credential and prints none.
     expect([...lines, ...errs].join("\n")).not.toMatch(/orca1\./);
-  });
-
-  it("moves the pin from the folder before the rename, and still verifies the server against it (#1813)", async () => {
-    const { make } = fakeServer();
-    const first = ctx(["add", "lab"]);
-    await remoteCommand(first.context, { tunnel: make, scripts: scripts(), version: "0.8.0" });
-    const { context } = ctx(["add", "lab"], { confirm: codeOf(first.errs) });
-    expect(await remoteCommand(context, { tunnel: make, scripts: scripts(), version: "0.8.0" })).toBe(0);
-    const pinned = readFileSync(pinFile(), "utf8");
-    const legacy = join(config, "orca", "known_hosts", "lab"); // rename-keep: pins from before the rename
-    mkdirSync(dirname(legacy), { recursive: true });
-    for (const suffix of ["", ".enrolled"]) renameSync(pinFile() + suffix, legacy + suffix);
-
-    const again = ctx(["add", "lab"]);
-    await remoteCommand(again.context, { tunnel: make, scripts: scripts(), version: "0.8.0" });
-    expect(readFileSync(pinFile(), "utf8")).toBe(pinned);
-    expect([pinFile() + ".enrolled", legacy, legacy + ".enrolled"].map((f) => existsSync(f))).toEqual([
-      true,
-      false,
-      false,
-    ]);
-    expect(again.lines.join("\n")).not.toContain("not pinned yet");
   });
 
   it("runs a Windows setup with the Windows budget, and says when its daemon starts at logon (#1238)", async () => {

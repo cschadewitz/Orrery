@@ -29,9 +29,9 @@
  * installs a pinned agent there from this computer and signs it in with the agent's own device
  * code, approved in this computer's browser (#1236).
  */
-import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { OrreryError, setProcessOptIns } from "@orrery/core";
 import { workspaceOptIns } from "../bootstrap.js";
@@ -132,22 +132,16 @@ export function setupScripts(): string | undefined {
 
 /**
  * Where the CLI keeps the host keys it pinned for `id`: one file per server, like the app's.
- * A server pinned only under the folder from before the rename to Orrery has its pin moved here
- * once: without it the next connection would trust whatever key it is shown. The marks that a pin
- * was enrolled go first and the pin itself last, so an interrupted move is resumed, and refused
- * by {@link pinState} until then.
+ * A server pinned only under the folder from before the rename to Orrery keeps that file, so a
+ * re-run still verifies against it, and so does an older release this computer goes back to: a
+ * pin moved away would have that one trust whatever key it is shown. A new server is pinned
+ * under the new one.
  */
 function pinFile(id: string): string {
   const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
   const file = join(base, "orrery", "known_hosts", id);
-  const legacy = join(base, "orca", "known_hosts", id); // rename-keep: pins from before the rename, moved once
-  if (!existsSync(file))
-    for (const suffix of [".enrolled", ".jump.enrolled", ".jump", ""]) {
-      if (!existsSync(legacy + suffix) || existsSync(file + suffix)) continue;
-      mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-      renameSync(legacy + suffix, file + suffix);
-    }
-  return file;
+  const legacy = join(base, "orca", "known_hosts", id); // rename-keep: pins from before the rename, used in place
+  return existsSync(file) || !existsSync(legacy) ? file : legacy;
 }
 
 function port(value: unknown, flag: string): number | undefined {

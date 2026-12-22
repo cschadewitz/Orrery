@@ -23,8 +23,6 @@ import {
   CONFIG_FILENAMES,
   formatValidationIssues,
   LEGACY_CONFIG_FILENAMES,
-  moveLegacyFile,
-  TEMPLATE_HISTORY_FILENAME,
   releaseAssets,
   setProcessOptIns,
 } from "@orrery/core";
@@ -47,7 +45,6 @@ import {
 
 import { createHash, randomUUID } from "node:crypto";
 
-import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -89,8 +86,7 @@ import {
   openClaudeSdkSession,
   ownMemoryLaunch,
   withProviderGuards,
-  legacySidecarPending,
-  moveLegacySidecar,
+  assertOneSidecar,
   permissionPolicyPath,
   permissionPolicyPaths,
   type AgentSession,
@@ -167,7 +163,6 @@ import {
   memoryStores,
   recordedStoreBackend,
   sqliteStores,
-  withStoreFenced,
   workspaceIdentity,
   type StoreBackend,
   type StoreWriterHold,
@@ -1073,24 +1068,6 @@ function registeredUntilClosed(hold: StoreWriterHold | undefined, open: () => St
   };
 }
 
-/**
- * Moves the workspace's permission sidecar and template history from their names before the rename
- * to Orrery, once, before anything reads them. Other processes are kept out of the store for all of
- * it (`withStoreFenced`), an older Orrery still using the old names included. Not from commands
- * that only load the config, which run beside one: an update validates the new release while the
- * old one serves.
- */
-async function moveLegacyWorkspaceFiles(configDir: string, storeDir: string): Promise<void> {
-  const legacyHistory = ".orca-template-history.json"; // rename-keep: moved to the new name once
-  const historyPending = () =>
-    existsSync(join(configDir, legacyHistory)) && !existsSync(join(configDir, TEMPLATE_HISTORY_FILENAME));
-  if (!(await legacySidecarPending(configDir)) && !historyPending()) return;
-  await withStoreFenced(storeDir, storeWriterVersion(), async (stillHeld) => {
-    await moveLegacySidecar(configDir, { beforeClose: stillHeld });
-    moveLegacyFile(configDir, TEMPLATE_HISTORY_FILENAME, legacyHistory);
-  });
-}
-
 export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp> {
   const cwd = opts.cwd ?? process.cwd();
   const { config, configDir, configFile } = opts.config
@@ -1107,6 +1084,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   // The desktop app asks for its store's switch to SQLite on one launch (#339); never inherited.
   const storeSwitch = parseStoreSwitchRequest(process.env[STORE_SWITCH_ENV]);
   delete process.env[STORE_SWITCH_ENV];
+  await assertOneSidecar(resolve(configDir));
   await enterConfiguredUpdateBootstrap(resolve(configDir), resolve(configDir, config.storeDir));
   if (isClosedUpdateBootstrap() && config.plugins.length)
     throw new OrreryError("CONFIG_INVALID", "Closed replacement cannot execute uncertified plugin initialization");
@@ -1143,7 +1121,6 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       backend = recordedStoreBackend(storeDir) ?? "file";
     }
     if (!isClosedUpdateBootstrap()) {
-      await moveLegacyWorkspaceFiles(configDir, storeDir);
       writerHold = holdStoreWriter(storeDir, { appVersion: storeWriterVersion(), purpose: "orrery" });
       if ((recordedStoreBackend(storeDir) ?? "file") !== backend) {
         writerHold.release();

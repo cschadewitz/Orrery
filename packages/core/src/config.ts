@@ -157,9 +157,6 @@ export const LEGACY_CONFIG_FILENAMES: readonly string[] = [
   "orca.config.json", // rename-keep: pre-rename config name
 ];
 
-/** The daemon's record of template edits, beside the config. */
-export const TEMPLATE_HISTORY_FILENAME = ".orrery-template-history.json";
-
 /** The config version that may hold `command` permission rules (#702). */
 export const CONFIG_COMMAND_RULES_VERSION = 2;
 

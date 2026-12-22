@@ -16,7 +16,7 @@ import {
   renamePartial,
   renderTemplate,
   sha256,
-  TEMPLATE_HISTORY_FILENAME,
+  pathInPlace,
   templateReferences,
   TemplateRegistry,
   validateWorkflow,
@@ -1143,8 +1143,13 @@ export class TemplateAuthoringService {
       return { written: true, candidateRevision, snapshot };
     });
   }
+  /** A workspace with only the history's name from before the rename keeps using it. */
   private historyPath(): string {
-    return join(this.options.baseDir, TEMPLATE_HISTORY_FILENAME);
+    return pathInPlace(
+      this.options.baseDir,
+      ".orrery-template-history.json",
+      ".orca-template-history.json", // rename-keep: the history's name before the rename
+    );
   }
   private async historyEntries(): Promise<{ key: string; revision: string; at: string; generation?: string }[]> {
     try {

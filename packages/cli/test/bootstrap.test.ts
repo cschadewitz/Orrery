@@ -11,9 +11,11 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, parseOrreryConfig, silentLogger, toGateOption, type OrreryConfig } from "@orrery/core";
 import { GitWorktreeProvider, LocalWorkspaceProvider, PausingHumanInput } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
-import { holdStoreWriter } from "@orrery/store";
 import {
   AgentRegistry,
+  decidePermission,
+  loadEffectivePermissionPolicy,
+  recordAlwaysDecision,
   LocalHost,
   openAcpSession,
   permissionPolicyPath,
@@ -64,7 +66,7 @@ describe("orreryProtectedPaths", () => {
     expect(paths.readOnly).toEqual([
       ...new Set([
         ...CONFIG_FILENAMES.map((name) => join(dir, name)),
-        // The app still opens a config under these names, and the sidecar is moved from its old one.
+        // The app still opens a config under these names, and a workspace's old sidecar is used in place.
         join(dir, "orca.config.yaml"), // rename-keep: pre-rename config name, still protected
         join(dir, "orca.config.yml"), // rename-keep: pre-rename config name, still protected
         join(dir, "orca.config.json"), // rename-keep: pre-rename config name, still protected
@@ -160,47 +162,49 @@ describe("findConfig", () => {
   });
 });
 
-describe("the workspace files named as before the rename", () => {
-  const DENY = JSON.stringify({
-    version: 1,
-    agents: { a: { rules: [{ match: { kind: "edit" }, decision: "deny" }] } },
+describe("a workspace's permission rules from before the rename (#1813)", () => {
+  /** What a session reading `file` decides on an in-workspace edit, which the defaults allow. */
+  async function edit(dir: string, file: string, name: string): Promise<string> {
+    const agent = AgentSpecSchema.parse({ id: "a", command: "x" });
+    return decidePermission(await loadEffectivePermissionPolicy(agent, [file]), request(dir, name), {
+      workspaceCwd: dir,
+    });
+  }
+  const request = (dir: string, name: string) => ({
+    sessionId: "s",
+    toolCall: { toolCallId: "t", kind: "edit" as const, title: `Edit ${name}`, locations: [{ path: join(dir, name) }] },
+    options: [],
   });
-  async function workspace(): Promise<string> {
+
+  // A managed update that fails starts the previous release again: 0.8 knows only the old name.
+  it("are still all enforced by the previous release after this one started, saved a denial and failed", async () => {
+    const dir = await temp();
+    const legacy = join(dir, "orca.permissions.json");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nplugins: [./fails.mjs]\n", "utf8");
+    await writeFile(
+      join(dir, "fails.mjs"),
+      "export default { name: 'fails', register() { throw new Error('candidate failed'); } };\n",
+      "utf8",
+    );
+    const deny = (file: string, name: string) =>
+      recordAlwaysDecision({ file, agentId: "a", request: request(dir, name), decision: "deny", workspaceCwd: dir });
+    await deny(legacy, "one.ts");
+
+    expect(await edit(dir, permissionPolicyPath(dir), "one.ts")).toBe("deny");
+    await deny(permissionPolicyPath(dir), "two.ts");
+    await expect(bootstrap({ cwd: dir, logger: silentLogger })).rejects.toThrow("candidate failed");
+
+    expect([await edit(dir, legacy, "one.ts"), await edit(dir, legacy, "two.ts")]).toEqual(["deny", "deny"]);
+    expect(await edit(dir, legacy, "three.ts")).toBe("allow");
+    expect(await readdir(dir)).not.toContain("orrery.permissions.json");
+  });
+
+  it("stop the start when the two names hold different rules", async () => {
     const dir = await temp();
     await writeFile(join(dir, "orrery.config.yaml"), "version: 1\n", "utf8");
-    await writeFile(join(dir, "orca.permissions.json"), DENY, "utf8");
-    await writeFile(join(dir, ".orca-template-history.json"), "[]", "utf8");
-    return dir;
-  }
-
-  it("are moved once when Orrery starts, not by a command that only loads the config", async () => {
-    const dir = await workspace();
-    await loadConfig(dir);
-    expect(await readFile(join(dir, "orca.permissions.json"), "utf8")).toBe(DENY);
-    for (let start = 0; start < 2; start++) {
-      await bootstrap({ cwd: dir, logger: silentLogger });
-      expect(await readFile(permissionPolicyPath(dir), "utf8")).toBe(DENY);
-      expect(await readFile(join(dir, ".orrery-template-history.json"), "utf8")).toBe("[]");
-      expect(await readdir(dir)).not.toContain(".orca-template-history.json");
-      // An older release reads this one, and gets no policy from it rather than an empty one.
-      expect(await readFile(join(dir, "orca.permissions.json"), "utf8")).toContain("moved to orrery.permissions.json");
-    }
-  });
-
-  it("are not moved from under another process, and the start is refused", async () => {
-    const dir = await workspace();
-    await mkdir(join(dir, ".orrery"));
-    const hold = holdStoreWriter(join(dir, ".orrery"), { appVersion: "0.9.1", purpose: "older" });
-    try {
-      await expect(bootstrap({ cwd: dir, logger: silentLogger })).rejects.toMatchObject({
-        code: "STORE_FORMAT",
-        details: { reason: "BUSY" },
-      });
-      expect(await readFile(join(dir, "orca.permissions.json"), "utf8")).toBe(DENY);
-      expect(await readdir(dir)).not.toContain("orrery.permissions.json");
-    } finally {
-      hold.release();
-    }
+    await writeFile(join(dir, "orrery.permissions.json"), '{"version":1,"agents":{}}', "utf8");
+    await writeFile(join(dir, "orca.permissions.json"), '{"version":1,"agents":{"a":{"rules":[]}}}', "utf8");
+    await expect(bootstrap({ cwd: dir, logger: silentLogger })).rejects.toMatchObject({ code: "CONFIG_INVALID" });
   });
 });
 // rename-keep-end

@@ -32,7 +32,6 @@ export * from "./store-backend.js";
 export * from "./store-writers.js";
 export * from "./store-convert.js";
 export * from "./store-dir-migration.js";
-export * from "./store-fence.js";
 export {
   LEGACY_FENCES,
   LEGACY_FENCE_MARKER,

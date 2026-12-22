@@ -41,27 +41,27 @@ Also update bookmarks to the old documentation site.
    at `.orca` on Linux and macOS, and a small marker file on Windows, so an older binary does
    not start an empty store. If the move fails, the old directory is left as it was and opened
    in place. A `storeDir` your config names explicitly is never moved.
-2. **Permission rules.** `orca.permissions.json` becomes `orrery.permissions.json` when Orrery
-   starts a workspace that has only the old one; the template history beside it moves the same way.
-   No other Orrery can have the workspace open meanwhile, and the start is refused if one does, if
-   the file cannot be moved, or if both files exist with different rules. A small closed file stays
-   at the old name. **Going back to 0.8:** 0.8 cannot read that closed file, so it asks you where it
-   would have allowed by default, instead of running without your denials. To give 0.8 your rules, copy
-   `orrery.permissions.json` over `orca.permissions.json`; before you return to 0.10, merge any new
-   rules into `orrery.permissions.json` and delete the old file. 0.9 reads the new name.
-3. **SSH host keys** that `orrery remote` pinned, from `~/.config/orca/known_hosts/` to
-   `~/.config/orrery/known_hosts/`, when you next use that server.
-4. **Desktop installs.** The Windows app updates in place: it keeps its installer identity
+2. **Desktop installs.** The Windows app updates in place: it keeps its installer identity
    (`dev.orca.desktop`), so shortcuts and the update path continue. The Linux package is now
    `orrery-desktop` and replaces `orca-desktop` on upgrade. To go back to an ORCA release,
    `sudo apt remove orrery-desktop` first, then install the old `.deb`; `--allow-downgrades`
    alone does not cross the package rename.
-5. **Desktop settings.** The first launch copies preferences, saved remote daemons and the
+3. **Desktop settings.** The first launch copies preferences, saved remote daemons and the
    selected workspace from the old settings folder.
 
-**What keeps its old names:** a workspace the desktop app set up on 0.8 (its config, store and
-ownership files), and a server directory set up on 0.8 (its launcher, unit and config). Both keep
-working; do not rename their files. An app and a server on either side of the rename still connect.
+**What keeps its old names, and is still used:**
+
+- A workspace the desktop app set up on 0.8 (its config, store and ownership files), and a server
+  directory set up on 0.8 (its launcher, unit and config). Do not rename their files.
+- **Saved permission rules.** A workspace that has only `orca.permissions.json` keeps it, and new
+  rules are saved there too; its template history works the same way. They are not moved, because a
+  server whose update fails goes back to its previous release, and 0.8 would not find your denials
+  under the new name. Once you no longer go back to 0.8, you can stop Orrery and rename
+  `orca.permissions.json` to `orrery.permissions.json`. If both files exist with different rules,
+  Orrery refuses to start until you merge them.
+- SSH host keys that `orrery remote` pinned under `~/.config/orca/known_hosts/`, for the same reason.
+
+An app and a server on either side of the rename still connect.
 
 **Saved remote-daemon credentials on macOS and Linux** may need to be entered again after the
 update, because the keychain entry is named after the app.
