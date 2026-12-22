@@ -58,6 +58,9 @@ export interface PushSend {
 /**
  * A provider's answer. `retry` carries the error class and, for a provider that said when, how
  * long to wait. `unregistered` means the address will never work again: the outbox deletes it.
+ * `expired` means the alert's `expiresAt` passed before it could be handed to the push service,
+ * so nothing was sent: the address is kept, nothing counts as a failure, and the entries whose
+ * expiry the alert carried end as expired.
  */
 export type PushSendResult =
   | { outcome: "accepted" }
@@ -71,7 +74,8 @@ export type PushSendResult =
        */
       reason?: MobilePushErrorReason | undefined;
     }
-  | { outcome: "unregistered" };
+  | { outcome: "unregistered" }
+  | { outcome: "expired" };
 
 /** The answer for an address whose push service this provider has no key for. */
 export const PUSH_PROVIDER_NOT_CONFIGURED: Readonly<Extract<PushSendResult, { outcome: "retry" }>> = {

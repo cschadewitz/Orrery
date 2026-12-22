@@ -756,3 +756,82 @@ describe("push relay Worker, FCM (#1848)", () => {
     }
   });
 });
+
+describe("push relay Worker, the clock read again before the provider call", () => {
+  /** A token endpoint answer that takes `ms` on the fake clock, as a cold exchange may. */
+  const slowGrant = (clock, ms) => () => {
+    clock.now += ms;
+    return new Response(JSON.stringify({ access_token: "ya29.slow", expires_in: 3599, token_type: "Bearer" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  it("sends nothing to FCM when the alert expires during the token exchange", async () => {
+    const clock = { now: T0 };
+    const fake = google();
+    fake.tokenAnswers.push(slowGrant(clock, 61_000));
+    const response = await handle(
+      post(fcmBody({ expiresAt: new Date(T0 + 60_000).toISOString() })),
+      fcmEnv(),
+      deps(fake, clock),
+    );
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ status: "expired" });
+    expect(fake.grants).toHaveLength(1);
+    expect(fake.sends).toEqual([]);
+  });
+
+  it("sends nothing when under a second is left, and otherwise a TTL from the time of the send", async () => {
+    const clock = { now: T0 };
+    const fake = google();
+    fake.tokenAnswers.push(slowGrant(clock, 59_500));
+    const at = () => post(fcmBody({ expiresAt: new Date(T0 + 60_000).toISOString() }));
+    const d = deps(fake, clock);
+    expect((await handle(at(), fcmEnv(), d)).status).toBe(422);
+    expect(fake.sends).toEqual([]);
+
+    // A cold exchange that takes ten minutes of an hour: the TTL is the fifty left, not the hour.
+    const later = { now: T0 };
+    const slow = google();
+    slow.tokenAnswers.push(slowGrant(later, 600_000));
+    const response = await handle(post(fcmBody()), fcmEnv(), deps(slow, later));
+    expect(response.status).toBe(200);
+    expect(slow.sends[0].message.message.android.ttl).toBe("3000s");
+  });
+
+  it("sends nothing to APNs when the alert expires while the rate limiter answers", async () => {
+    const clock = { now: T0 };
+    const DEVICE_LIMIT = { limit: async () => ((clock.now += 61_000), { success: true }) };
+    const fake = apns();
+    const response = await handle(
+      post(body({ expiresAt: new Date(T0 + 60_000).toISOString() })),
+      env({ DEVICE_LIMIT }),
+      deps(fake, clock),
+    );
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ status: "expired" });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("is `expired` to the daemon's relay provider: nothing deleted, nothing retried", async () => {
+    const clock = { now: T0 };
+    const fake = google();
+    fake.tokenAnswers.push(slowGrant(clock, 61_000));
+    const d = deps(fake, clock);
+    const relay = new RelayPushProvider({
+      url: "https://relay.example.test",
+      credential: DAEMON,
+      fetch: async (url, init) => handle(new Request(url, init), fcmEnv(), d),
+    });
+    const result = await relay.send({
+      address: { provider: "fcm", token: FCM_DEVICE, topic: "com.example.orrery" },
+      template: { kind: "attention-waiting", waiting: 1, hint: HINT },
+      badge: 1,
+      collapseKey: MOBILE_PUSH_COLLAPSE_KEY,
+      expiresAt: new Date(T0 + 60_000).toISOString(),
+    });
+    expect(result).toEqual({ outcome: "expired" });
+    expect(fake.sends).toEqual([]);
+  });
+});

@@ -9,6 +9,13 @@
  * both still call live. Every change runs under the same cross-process lock as
  * `removePushAddress` and re-reads the file first. An entry that does not parse is read as no
  * address; a file that does not parse is read as no addresses, and the next write replaces it.
+ *
+ * Every `register` gives the address a new `generation`, one more than any the file has held (the
+ * file keeps its high-water mark, so a removed and re-registered token is a new generation too).
+ * A provider's `unregistered` answer removes the address only if it is still exactly the one the
+ * alert went to, generation included ({@link PushAddressBook.removeIfCurrent}), so a delayed
+ * answer can never remove a newer registration of the same token. A record or file written
+ * before generations reads as generation 0.
  */
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -28,6 +35,8 @@ const ApnsRecordSchema = z.object({
   environment: MobilePushEnvironmentSchema,
   topic: z.string().min(1).max(255),
   registeredAt: z.string(),
+  /** Which `register` wrote this record; 0 for one written before generations. */
+  generation: z.number().int().nonnegative().default(0),
 });
 /** An FCM address (#1848). An older daemon reads it as no address: its token is not hex. */
 const FcmRecordSchema = z.object({
@@ -35,24 +44,51 @@ const FcmRecordSchema = z.object({
   token: z.string().regex(FCM_REGISTRATION_TOKEN),
   topic: z.string().min(1).max(255),
   registeredAt: z.string(),
+  generation: z.number().int().nonnegative().default(0),
 });
 export const PushAddressRecordSchema = z.union([FcmRecordSchema, ApnsRecordSchema]);
 export type PushAddressRecord = z.infer<typeof PushAddressRecordSchema>;
 
 /** The record `register` writes for `address`: its provider named, and nothing else kept. */
-function recordOf(address: PushAddress, at: Date): PushAddressRecord {
+function recordOf(address: PushAddress, at: Date, generation: number): PushAddressRecord {
   return address.provider === "fcm"
-    ? { provider: "fcm", token: address.token, topic: address.topic, registeredAt: at.toISOString() }
+    ? { provider: "fcm", token: address.token, topic: address.topic, registeredAt: at.toISOString(), generation }
     : {
         provider: "apns",
         token: address.token,
         environment: address.environment,
         topic: address.topic,
         registeredAt: at.toISOString(),
+        generation,
       };
 }
 
-const FileSchema = z.object({ version: z.literal(1), addresses: z.record(z.string(), z.unknown()) });
+/**
+ * Whether two records are the same registration: the same service, token, environment, topic,
+ * time and generation. What the outbox sent to is compared this way before anything is removed.
+ */
+export function samePushRegistration(a: PushAddressRecord, b: PushAddressRecord): boolean {
+  return (
+    a.provider === b.provider &&
+    a.token === b.token &&
+    (a.provider === "apns" ? a.environment : undefined) === (b.provider === "apns" ? b.environment : undefined) &&
+    a.topic === b.topic &&
+    a.registeredAt === b.registeredAt &&
+    a.generation === b.generation
+  );
+}
+
+/**
+ * The file: `generation` is the highest generation any `register` has written, kept so that a
+ * new registration is newer than every one before it, even one since removed. A file without it
+ * (or rewritten by an older daemon) falls back to the highest generation among its records.
+ */
+const FileSchema = z.object({
+  version: z.literal(1),
+  generation: z.number().int().nonnegative().optional(),
+  addresses: z.record(z.string(), z.unknown()),
+});
+type AddressFile = z.infer<typeof FileSchema>;
 
 export class PushAddressBook {
   constructor(readonly file: string) {}
@@ -73,9 +109,15 @@ export class PushAddressBook {
    * that lands first is seen, and one that lands after waits for this lock and deletes the entry.
    */
   async register(enrollmentId: string, address: PushAddress, at: Date, check: () => void): Promise<void> {
-    await this.change((addresses) => {
+    await this.change((addresses, file) => {
       check();
-      addresses[enrollmentId] = PushAddressRecordSchema.parse(recordOf(address, at));
+      let highest = file.generation ?? 0;
+      for (const value of Object.values(addresses)) {
+        const parsed = PushAddressRecordSchema.safeParse(value);
+        if (parsed.success) highest = Math.max(highest, parsed.data.generation);
+      }
+      file.generation = highest + 1;
+      addresses[enrollmentId] = PushAddressRecordSchema.parse(recordOf(address, at, file.generation));
     });
   }
 
@@ -90,39 +132,47 @@ export class PushAddressBook {
   }
 
   /**
-   * Remove `enrollmentId`'s address only if it is still `token`: a provider's `unregistered`
-   * answer is about the address it was sent to, never one registered since.
+   * Remove `enrollmentId`'s address only if it is still exactly `sent`, the registration the
+   * alert went to (service, token, environment, topic, time and generation): a provider's
+   * `unregistered` answer is about that registration, never one written since, even of the same
+   * token.
    */
-  async removeIfToken(enrollmentId: string, token: string): Promise<boolean> {
+  async removeIfCurrent(enrollmentId: string, sent: PushAddressRecord): Promise<boolean> {
     return this.change((addresses) => {
       const current = PushAddressRecordSchema.safeParse(addresses[enrollmentId]);
-      if (!current.success || current.data.token !== token) return false;
+      if (!current.success || !samePushRegistration(current.data, sent)) return false;
       delete addresses[enrollmentId];
       return true;
     });
   }
 
   private raw(): Record<string, unknown> {
+    return this.readFileState().addresses;
+  }
+
+  private readFileState(): AddressFile {
     let text: string;
     try {
       text = readFileSync(this.file, "utf8");
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, addresses: {} };
       throw e;
     }
     try {
-      return FileSchema.parse(JSON.parse(text)).addresses;
+      return FileSchema.parse(JSON.parse(text));
     } catch {
-      return {};
+      return { version: 1, addresses: {} };
     }
   }
 
-  private async change<T>(edit: (addresses: Record<string, unknown>) => T): Promise<T> {
+  private async change<T>(edit: (addresses: Record<string, unknown>, file: AddressFile) => T): Promise<T> {
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     return withFileLock(`${this.file}.lock`, async () => {
-      const addresses = { ...this.raw() };
-      const result = edit(addresses);
-      writePrivateFile(this.file, `${JSON.stringify({ version: 1, addresses }, null, 2)}\n`);
+      const file = this.readFileState();
+      const addresses = { ...file.addresses };
+      const result = edit(addresses, file);
+      const generation = file.generation === undefined ? {} : { generation: file.generation };
+      writePrivateFile(this.file, `${JSON.stringify({ version: 1, ...generation, addresses }, null, 2)}\n`);
       return result;
     });
   }

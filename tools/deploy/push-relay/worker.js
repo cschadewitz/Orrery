@@ -49,6 +49,12 @@
  * `PERMISSION_DENIED`; also drops the cached access token) or any other 404 (an unknown project,
  * an untyped answer). 429 for 429; 502 for anything else.
  *
+ * The clock is read once more right before the provider call, after the rate limiter and the
+ * provider token (an FCM OAuth exchange may take seconds): an alert that has expired by then is
+ * never sent, and is answered 422 `{"status":"expired"}`, which the daemon reads as expired (no
+ * address is deleted, nothing is retried for it). FCM's TTL is the whole seconds left from that
+ * read; none left is expired too.
+ *
  * A service whose secrets are not set (APNs or FCM) is answered 503 with the typed body
  * `{"status":"provider-not-configured","provider":"apns"|"fcm"}`, before the rate limiter or any
  * upstream is touched, so a relay with only one key serves that platform and the daemon reports
@@ -92,6 +98,8 @@ export const UPSTREAM_TIMEOUT_MS = 10_000;
 export const PROVIDER_NOT_CONFIGURED = "provider-not-configured";
 /** The typed 503 status when a push service refused this relay's own setup, not the token. */
 export const PROVIDER_REJECTED = "provider-rejected";
+/** The typed 422 status for an alert that expired before it could be handed to the provider. */
+export const EXPIRED = "expired";
 
 const ORIGINS = { production: "https://api.push.apple.com", sandbox: "https://api.sandbox.push.apple.com" };
 const BEARER = /^Bearer ([A-Za-z0-9_-]{32,256})$/;
@@ -448,13 +456,28 @@ async function fcmAnswer(answer, state) {
   });
 }
 
+/** The typed answer for an alert that expired before the provider call: nothing was sent. */
+function expired() {
+  return respond(422, {}, { status: EXPIRED });
+}
+
+/**
+ * The clock read right before the provider call, or undefined when `push` has expired by then:
+ * the rate limiter and the provider token are awaited before it, and may have taken long.
+ */
+function sendTime(push, clock) {
+  const at = clock();
+  return push.expires > at ? at : undefined;
+}
+
 /** The typed answer for a service whose secrets are not set. */
 function notConfigured(provider) {
   return respond(503, {}, { status: PROVIDER_NOT_CONFIGURED, provider });
 }
 
 /** Send one parsed FCM request. */
-async function sendFcm(push, env, state, now, upstream) {
+async function sendFcm(push, env, state, clock, upstream) {
+  const now = clock();
   const account = parseServiceAccount(env.FCM_SERVICE_ACCOUNT_JSON, env.FCM_PROJECT_ID);
   if (!account) return notConfigured("fcm");
   const packageName =
@@ -473,12 +496,18 @@ async function sendFcm(push, env, state, now, upstream) {
     if (error instanceof AccessTokenError && !error.configured) return notConfigured("fcm");
     return respond(502, { "Retry-After": "30" });
   }
+  // The clock again, after the rate limiter and the token exchange: never send an expired alert,
+  // and the TTL is what is left now, not what was left when the request arrived.
+  const sendAt = sendTime(push, clock);
+  if (sendAt === undefined) return expired();
+  const message = renderFcmMessage(push, sendAt, packageName);
+  if (message.message.android.ttl === "0s") return expired();
   let answer;
   try {
     answer = await upstream(`${FCM_ORIGIN}/v1/projects/${account.projectId}/messages:send`, {
       method: "POST",
       headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
-      body: JSON.stringify(renderFcmMessage(push, now, packageName)),
+      body: JSON.stringify(message),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
   } catch {
@@ -516,11 +545,12 @@ async function readReason(response) {
 }
 
 /**
- * Handle one request. `deps` is a test seam: `fetch` for APNs, `now` for the clock, `state` for
- * the per-isolate cache.
+ * Handle one request. `deps` is a test seam: `fetch` for APNs, `now` for the clock (read again
+ * before each provider call), `state` for the per-isolate cache.
  */
 export async function handle(request, env, deps = {}) {
-  const now = deps.now ? deps.now() : Date.now();
+  const clock = deps.now ?? Date.now;
+  const now = clock();
   const state = deps.state ?? defaultState;
   const upstream = deps.fetch ?? fetch;
 
@@ -549,7 +579,7 @@ export async function handle(request, env, deps = {}) {
   const push = parsePushRequest(body, now);
   if (!push) return respond(400, {}, { error: "not-a-template" });
 
-  if (push.provider === "fcm") return sendFcm(push, env, state, now, upstream);
+  if (push.provider === "fcm") return sendFcm(push, env, state, clock, upstream);
 
   if (!env.APNS_KEY_ID || !env.APNS_TEAM_ID || !env.APNS_KEY_P8) return notConfigured("apns");
   const tokenHash = await sha256Hex(push.token.toLowerCase());
@@ -562,6 +592,8 @@ export async function handle(request, env, deps = {}) {
     // The key is there but cannot sign: as good as none.
     return notConfigured("apns");
   }
+  // The clock again, after the rate limiter and the signing: an expired alert is never sent.
+  if (sendTime(push, clock) === undefined) return expired();
   let answer;
   try {
     answer = await upstream(`${ORIGINS[push.environment]}/3/device/${push.token}`, {

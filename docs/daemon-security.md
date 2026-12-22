@@ -763,10 +763,16 @@ thousand entries in all. A journal
 that cannot be read is treated as empty: the worst outcome is a repeated alert.
 
 **Provider answers.** A provider (`PushProvider` in `packages/daemon/src/push/`) answers
-`accepted`, `retry` or `unregistered`. `retry` (a 429, a 5xx or a network failure) keeps the
-alert queued and holds that device back, from five seconds doubling to ten minutes, never less
-than the provider's `Retry-After`. `unregistered` ends the alert and deletes the address, but
-only if it is still the address that was sent to.
+`accepted`, `retry`, `expired` or `unregistered`. `retry` (a 429, a 5xx or a network failure)
+keeps the alert queued and holds that device back, from five seconds doubling to ten minutes,
+never less than the provider's `Retry-After`. `expired` (the alert's expiry passed before the
+provider could hand it to APNs or FCM, so nothing was sent) ends the entries whose expiry it
+carried as expired, decides any later one again next pass, and touches neither the address nor
+the backoff. `unregistered` ends the alert and deletes the address, but only if it is still
+exactly the registration that was sent to: the same service, token, environment, topic and
+registration generation. Every `mobile.pushRegister` writes a new generation, higher than any the
+address file has held (the file keeps its high-water mark through removals), so a delayed
+`unregistered` for an earlier registration never removes a newer one, even of the same token.
 
 **Providers.** `mobile.push` in the config picks one when `orrery serve` starts (restart it
 after a change). Secrets are named by file, never written in the config; a relative path is

@@ -35,8 +35,13 @@ stream that passes 2048 bytes with no `Content-Length`, is cancelled and answere
 is parsed and before the rate limit, the provider token or APNs is touched.
 
 Answers: 200 accepted by APNs or FCM (not delivered), 410 the device token is dead, 413 the body
-is too large, 429 rate limited, 502 any other upstream answer (retried by the daemon), 503 the
-relay is not set up, 401 an unknown daemon. 410 is the only answer that makes the daemon delete
+is too large, 422 `{"status":"expired"}` the alert expired before it could be handed on, 429
+rate limited, 502 any other upstream answer (retried by the daemon), 503 the relay is not set up,
+401 an unknown daemon. The clock is read again right before the call to APNs or FCM, after the
+rate limit and the provider token (a cold FCM token exchange can take seconds): an alert that
+has expired by then is not sent and is answered 422, which the daemon records as expired, with
+no address deleted and no retry for it. FCM's `ttl` is the whole seconds left at that read, and
+none left is expired too. 410 is the only answer that makes the daemon delete
 an address, and it is given only when the service positively names the token as gone: APNs 410,
 or 400 `BadDeviceToken` or `Unregistered`; FCM a 404 whose `FcmError` is `UNREGISTERED`, or a 400
 `INVALID_ARGUMENT` whose field violation is `message.token`. When the service refused this
@@ -51,7 +56,7 @@ serving iPhones, and one with only the FCM key keeps serving Android phones.
 
 **FCM.** The message goes to `https://fcm.googleapis.com/v1/projects/<project>/messages:send` as
 a data-only message: no `notification` block, `android.priority` `HIGH`, a `ttl` that ends when
-the alert expires, the shared collapse key, and the fixed fields as strings (`locKey`, `count`
+the alert expires (counted from just before the send), the shared collapse key, and the fixed fields as strings (`locKey`, `count`
 for the waiting template only, `badge`, `threadId`, `category`, `h`; `MobilePushFcmDataSchema`
 in `packages/protocol/src/mobile-push.ts`). The bearer is an OAuth2 access token: the Worker signs
 an RS256 JWT with the service account's key (WebCrypto), exchanges it at

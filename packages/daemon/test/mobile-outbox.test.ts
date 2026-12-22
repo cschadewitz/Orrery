@@ -43,6 +43,7 @@ import {
   type OutboxBoundary,
 } from "@orrery/daemon";
 import { CredentialStore, DeviceRegistry, type DeviceRecord, type Principal } from "../src/auth/index.js";
+import { removePushAddress } from "../src/auth/devices.js";
 
 const TOKEN_A = "a".repeat(64);
 const TOKEN_B = "b".repeat(64);
@@ -1281,4 +1282,114 @@ describe("FCM addresses (#1848), through the same outbox", () => {
     // The journal is the daemon's private state, not a log; what is logged names nothing.
     for (const secret of [...CANARY, FCM_A]) expect(JSON.stringify(logs)).not.toContain(secret);
   });
+});
+
+describe("a delayed unregistered answer removes only the registration it was about", () => {
+  /** A token both APNs and FCM accept as text: 128 hex characters. */
+  const SHARED = "c".repeat(128);
+  const apnsAt = (token: string, over: Partial<{ environment: "sandbox" | "production"; topic: string }> = {}) =>
+    ({ token, environment: "sandbox", topic: "com.example.orrery", ...over }) as PushAddress;
+
+  /** Enroll with `first`, answer the send `unregistered`, and register `second` while it is in flight. */
+  async function raced(first: PushAddress, second: PushAddress | undefined) {
+    const device = await enroll(first.token, first);
+    set(device.enrollmentId, [ask()]);
+    provider.answer({ outcome: "unregistered" });
+    await outbox(async (point) => {
+      // The alert is with the provider; the clock has not moved, so `registeredAt` is the same.
+      if (point === "sent" && second)
+        await addresses.register(device.enrollmentId, second, new Date(clock), () => undefined);
+    }).reconcile();
+    expect(provider.sent).toHaveLength(1);
+    return { device, stored: addresses.read().get(device.enrollmentId) };
+  }
+
+  for (const [name, first, second] of [
+    ["APNs, a new token", apnsAt(TOKEN_A), apnsAt(TOKEN_B)],
+    ["APNs, the same token registered again", apnsAt(TOKEN_A), apnsAt(TOKEN_A)],
+    ["APNs, the same token for another topic", apnsAt(TOKEN_A), apnsAt(TOKEN_A, { topic: "com.example.other" })],
+    ["APNs, the same token in another environment", apnsAt(TOKEN_A), apnsAt(TOKEN_A, { environment: "production" })],
+    ["APNs to FCM, the same token text", apnsAt(SHARED), fcm(SHARED)],
+    ["FCM to APNs, the same token text", fcm(SHARED), apnsAt(SHARED)],
+    ["FCM, a new token", fcm(FCM_A), fcm(FCM_B)],
+    ["FCM, the same token registered again", fcm(FCM_A), fcm(FCM_A)],
+    ["FCM, the same token for another topic", fcm(FCM_A), { ...fcm(FCM_A), topic: "com.example.other" }],
+  ] as const)
+    it(`keeps the newer registration: ${name}`, async () => {
+      const { stored } = await raced(first, second);
+      expect(stored).toMatchObject({ ...second, provider: second.provider ?? "apns", generation: 2 });
+    });
+
+  for (const [name, address] of [
+    ["APNs", apnsAt(TOKEN_A)],
+    ["FCM", fcm(FCM_A)],
+  ] as const)
+    it(`removes the ${name} registration the answer was about`, async () => {
+      const { stored } = await raced(address, undefined);
+      expect(stored).toBeUndefined();
+    });
+
+  it("keeps a token removed and registered again while the answer was in flight", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    provider.answer({ outcome: "unregistered" });
+    await outbox(async (point) => {
+      if (point !== "sent") return;
+      await removePushAddress(join(dir, "device-push.json"), device.enrollmentId);
+      await addresses.register(device.enrollmentId, apnsAt(TOKEN_A), new Date(clock), () => undefined);
+    }).reconcile();
+    // The removal kept the file's high-water mark, so the same token is a newer generation.
+    expect(addresses.read().get(device.enrollmentId)).toMatchObject({ token: TOKEN_A, generation: 2 });
+  });
+
+  it("reads a record written before generations as generation 0, and still removes it", async () => {
+    const file = join(dir, "device-push.json");
+    const legacy = { token: TOKEN_A, environment: "sandbox", topic: "com.example.orrery", registeredAt: iso(T0) };
+    await writeFile(file, JSON.stringify({ version: 1, addresses: { "enrollment-legacy": legacy } }));
+    const [record] = [...addresses.read().values()];
+    expect(record).toEqual({ provider: "apns", ...legacy, generation: 0 });
+    // A stale view of it (another generation) removes nothing; the exact one removes it.
+    expect(await addresses.removeIfCurrent("enrollment-legacy", { ...record!, generation: 1 })).toBe(false);
+    expect(await addresses.removeIfCurrent("enrollment-legacy", record!)).toBe(true);
+    // The next registration is newer than anything the file held.
+    await addresses.register("enrollment-legacy", apnsAt(TOKEN_A), new Date(T0), () => undefined);
+    expect(addresses.read().get("enrollment-legacy")?.generation).toBe(1);
+  });
+});
+
+describe("an alert that expired before the provider could send it", () => {
+  const health = (id: string): DevicePushHealth | undefined =>
+    readPushHealth(join(dir, "device-push.json"), journalFile()).get(id);
+
+  for (const [name, address] of [
+    ["APNs", undefined],
+    ["FCM", fcm(FCM_A)],
+  ] as const)
+    it(`ends the entries it covered as expired, and keeps the ${name} address with no backoff`, async () => {
+      const device = await enroll(address?.token ?? TOKEN_A, address);
+      const first = ask();
+      set(device.enrollmentId, [first]);
+      // A first answer that backs off, so a second item queues before the next send.
+      provider.answer({ outcome: "retry", errorClass: "server" }, { outcome: "expired" });
+      const box = outbox();
+      await box.reconcile();
+      clock += 1_000;
+      set(device.enrollmentId, [first, ask({ requestId: "ask-0002" })]);
+      await box.reconcile();
+      expect(provider.sent).toHaveLength(1);
+      clock += PUSH_BACKOFF_BASE_MS;
+      await box.reconcile();
+      expect(provider.sent).toHaveLength(2);
+      // The second send carried the earlier entry's expiry and came back expired: that entry ends,
+      // the later one is sent again on the next pass, under a new hint, with no backoff.
+      await box.reconcile();
+      expect(provider.sent).toHaveLength(3);
+      expect(provider.sent[1]!.request.expiresAt).toBe(iso(T0 + OUTBOX_ENTRY_TTL_MS));
+      expect(provider.sent[2]!.request.expiresAt).toBe(iso(T0 + 1_000 + OUTBOX_ENTRY_TTL_MS));
+      expect(provider.sent[2]!.request.template).not.toEqual(provider.sent[1]!.request.template);
+      const states = Object.fromEntries(box.journal().entries.map((e) => [e.subject, e.state]));
+      expect(states).toEqual({ "ask-0001": "expired", "ask-0002": "sent" });
+      expect(addresses.read().has(device.enrollmentId)).toBe(true);
+      expect(health(device.enrollmentId)).toMatchObject({ registered: true, lastAcceptedAt: iso(clock) });
+    });
 });

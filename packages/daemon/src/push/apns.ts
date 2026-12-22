@@ -131,7 +131,10 @@ export class ApnsDirectProvider implements PushProvider {
     if (address.provider === "fcm") return { ...PUSH_PROVIDER_NOT_CONFIGURED };
     const payload = JSON.stringify(renderPushPayload(request));
     const origin = this.opts.origins?.[address.environment] ?? APNS_ORIGINS[address.environment];
-    const expiration = Math.max(0, Math.floor(Date.parse(request.expiresAt) / 1000));
+    const expires = Date.parse(request.expiresAt);
+    // Never hand APNs an alert that has already expired.
+    if (!(expires > this.now().getTime())) return { outcome: "expired" };
+    const expiration = Math.max(0, Math.floor(expires / 1000));
     let answer: { status: number; reason: string | undefined; retryAfterMs: number | undefined };
     try {
       answer = await this.post(origin, address.token, payload, {

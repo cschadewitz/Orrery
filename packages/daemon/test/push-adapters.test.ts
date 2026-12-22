@@ -214,6 +214,15 @@ describe("apns-direct", () => {
     expect({ retryAfterMs: undefined, ...result }).toEqual({ retryAfterMs: undefined, ...expected });
   });
 
+  it("hands APNs nothing once the alert has expired, and answers expired", async () => {
+    make();
+    clock = T0 + 3_600_000;
+    expect(await provider.send(request())).toEqual({ outcome: "expired" });
+    expect(production.seen).toHaveLength(0);
+    clock -= 1;
+    expect(await provider.send(request())).toEqual({ outcome: "accepted" });
+  });
+
   it("answers retry with the class network when APNs cannot be reached", async () => {
     const closed = await fakeApns(tls);
     await new Promise((r) => closed.server.close(r));
@@ -222,6 +231,7 @@ describe("apns-direct", () => {
       keyId: KEY_ID,
       teamId: TEAM_ID,
       topic: TOPIC,
+      now: () => new Date(T0),
       origins: { production: closed.origin },
       tls: { ca: tls.cert },
     });
@@ -235,6 +245,7 @@ describe("apns-direct", () => {
       keyId: KEY_ID,
       teamId: TEAM_ID,
       topic: TOPIC,
+      now: () => new Date(T0),
       origins: { production: production.origin },
     });
     production.seen.length = 0;

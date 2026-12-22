@@ -99,7 +99,10 @@ describe("mobile.pushRegister and mobile.pushUnregister", () => {
     expect(JSON.stringify(registered.body)).not.toContain(TOKEN);
     expect(await pushFile()).toEqual({
       version: 1,
-      addresses: { [device.enrollmentId]: { provider: "apns", ...REGISTER, registeredAt: now().toISOString() } },
+      generation: 1,
+      addresses: {
+        [device.enrollmentId]: { provider: "apns", ...REGISTER, registeredAt: now().toISOString(), generation: 1 },
+      },
     });
     expect(JSON.stringify(registry.read())).toBe(registryBefore);
     expect(JSON.stringify(h.credentials.list())).toBe(credentialsBefore);
@@ -116,7 +119,8 @@ describe("mobile.pushRegister and mobile.pushUnregister", () => {
       ok: true,
       result: { unregistered: false },
     });
-    expect(await pushFile()).toEqual({ version: 1, addresses: {} });
+    // The generation high-water mark outlives the address, so a later registration is newer.
+    expect(await pushFile()).toEqual({ version: 1, generation: 1, addresses: {} });
   });
 
   it("refuses bad parameters with the fixed error and never echoes them", async () => {
@@ -151,7 +155,8 @@ describe("mobile.pushRegister and mobile.pushUnregister", () => {
     expect(JSON.stringify(registered.body)).not.toContain(FCM_TOKEN);
     expect(await pushFile()).toEqual({
       version: 1,
-      addresses: { [device.enrollmentId]: { ...FCM_REGISTER, registeredAt: now().toISOString() } },
+      generation: 1,
+      addresses: { [device.enrollmentId]: { ...FCM_REGISTER, registeredAt: now().toISOString(), generation: 1 } },
     });
     // Rotation: a new token replaces the old one, for this enrollment only, and nothing else moves.
     const rotated = `${FCM_TOKEN.slice(0, -4)}ZZZZ`;
@@ -161,7 +166,10 @@ describe("mobile.pushRegister and mobile.pushUnregister", () => {
     expect((await h.rpc(device.token, "mobile.pushRegister", { ...FCM_REGISTER, token: rotated })).body.ok).toBe(true);
     expect(await pushFile()).toEqual({
       version: 1,
-      addresses: { [device.enrollmentId]: { ...FCM_REGISTER, token: rotated, registeredAt: now().toISOString() } },
+      generation: 4,
+      addresses: {
+        [device.enrollmentId]: { ...FCM_REGISTER, token: rotated, registeredAt: now().toISOString(), generation: 4 },
+      },
     });
     expect(JSON.stringify(registry.read())).toBe(registryBefore);
     expect(JSON.stringify(h.credentials.list())).toBe(credentialsBefore);
@@ -177,10 +185,10 @@ describe("mobile.pushRegister and mobile.pushUnregister", () => {
       })
     ).token;
     expect((await h.rpc(admin, "devices.revoke", { enrollmentId: device.enrollmentId })).body.ok).toBe(true);
-    expect(await pushFile()).toEqual({ version: 1, addresses: {} });
+    expect(await pushFile()).toEqual({ version: 1, generation: 4, addresses: {} });
     for (const token of [FCM_TOKEN, rotated])
       expect((await h.rpc(device.token, "mobile.pushRegister", { ...FCM_REGISTER, token })).body.ok).toBe(false);
-    expect(await pushFile()).toEqual({ version: 1, addresses: {} });
+    expect(await pushFile()).toEqual({ version: 1, generation: 4, addresses: {} });
     expect(registry.read().devices.find((d) => d.enrollmentId === device.enrollmentId)?.revokedAt).toBeDefined();
   });
 
@@ -349,7 +357,7 @@ describe("the outbox in the daemon", () => {
 
       // Revoked: the address goes with it, and nothing more is sent.
       expect((await h.rpc(admin, "devices.revoke", { enrollmentId: device.enrollmentId })).body.ok).toBe(true);
-      expect(await pushFile()).toEqual({ version: 1, addresses: {} });
+      expect(await pushFile()).toEqual({ version: 1, generation: 1, addresses: {} });
       await h.append({
         type: "run.failed",
         runId: (await h.orchestrator.startAndRun({ workflowId: "other" })).run.id,

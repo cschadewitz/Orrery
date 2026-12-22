@@ -11,7 +11,9 @@
  * 429 rate limited, anything else a server error to retry. A 503 whose body says
  * `provider-not-configured` (no key for that service) or `provider-rejected` (the service refused
  * the relay's own project or credentials, never the token) is that retry with the reason, for
- * health: the address is kept either way. The answer's body is read as a stream of at most
+ * health: the address is kept either way. A 422 whose body says `expired` (the alert expired
+ * while the relay was rate limiting or minting its provider token, and was not sent) is
+ * `expired`. The answer's body is read as a stream of at most
  * 1 KiB; a longer one is cancelled unread and retried as a server error, whatever its status.
  *
  * An FCM address (#1848) goes to the same relay, the same path and the same credential, with
@@ -43,6 +45,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
 export const RELAY_PROVIDER_NOT_CONFIGURED = "provider-not-configured";
 /** The relay's typed answer, with 503, when the push service refused the relay's own setup. */
 export const RELAY_PROVIDER_REJECTED = "provider-rejected";
+/** The relay's typed answer, with 422, when the alert expired before the provider call. */
+export const RELAY_EXPIRED = "expired";
 /** The most of a relay answer's body that is read; a longer one is cancelled. */
 export const RELAY_MAX_ANSWER_BYTES = 1024;
 
@@ -187,6 +191,7 @@ export class RelayPushProvider implements PushProvider {
       if (status === RELAY_PROVIDER_NOT_CONFIGURED) return { ...PUSH_PROVIDER_NOT_CONFIGURED, retryAfterMs };
       if (status === RELAY_PROVIDER_REJECTED) return { ...PUSH_PROVIDER_REJECTED_CONFIG, retryAfterMs };
     }
+    if (response.status === 422 && typedStatus(answer.bytes) === RELAY_EXPIRED) return { outcome: "expired" };
     return pushResultForStatus(response.status, retryAfterMs);
   }
 }

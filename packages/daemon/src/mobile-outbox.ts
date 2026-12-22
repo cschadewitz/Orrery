@@ -53,8 +53,10 @@
  *
  * **Provider answers.** `accepted` ends the entries and records the time, and which service
  * accepted, as the device's last accepted send. `retry` (a 429, a 5xx, a network failure) keeps
- * them queued and holds the whole enrollment back by {@link pushBackoffMs}. `unregistered` ends them and deletes the address,
- * only if it is still the one that was sent to. The device's push health (`devices.list`) is
+ * them queued and holds the whole enrollment back by {@link pushBackoffMs}. `expired` (the alert
+ * expired before the provider could hand it on) ends the entries it covered as expired and
+ * changes nothing else. `unregistered` ends them and deletes the address, only if it is still
+ * exactly the registration that was sent to (service, topic, token and registration generation). The device's push health (`devices.list`) is
  * read from this journal.
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -72,7 +74,7 @@ import { writePrivateFile } from "./auth/credentials.js";
 import type { DeviceRecord, DeviceRegistry } from "./auth/devices.js";
 import { holdsMobile, type Principal } from "./auth/principal.js";
 import type { MobileAttentionProjection, MobileSourceAttention } from "./mobile-facade.js";
-import { PushAddressBook, type PushAddressRecord } from "./push/addresses.js";
+import { PushAddressBook, samePushRegistration, type PushAddressRecord } from "./push/addresses.js";
 import { pushBackoffMs } from "./push/backoff.js";
 import {
   pushProviderOf,
@@ -429,6 +431,14 @@ export class MobileOutbox {
         health.acceptedBy = pushProviderOf(target.address);
         health.failures = 0;
         delete health.backoffUntil;
+      } else if (result.outcome === "expired") {
+        // The alert expired before it reached the push service: nothing was sent and nothing
+        // failed. The entries whose expiry it carried end as expired; any later one is decided
+        // again next pass, under a new hint. The address and the backoff are left as they are.
+        for (const entry of sending) {
+          if (entry.expiresAt <= expiresAt) end(entry, "expired");
+          else entry.state = "queued";
+        }
       } else if (result.outcome === "retry") {
         for (const entry of sending) entry.state = "queued";
         health.failures += 1;
@@ -447,7 +457,8 @@ export class MobileOutbox {
         delete health.lastErrorReason;
         health.lastErrorAt = answeredAt.toISOString();
         this.write(journal);
-        await this.opts.addresses.removeIfToken(target.enrollmentId, target.address.token);
+        // Only the registration this alert went to (service, topic, generation), never a newer one.
+        await this.opts.addresses.removeIfCurrent(target.enrollmentId, target.address);
       }
       this.write(journal);
     }
@@ -579,15 +590,7 @@ function authorityOf(device: DeviceRecord, principal: Principal): string {
   ]);
 }
 
-function sameAddress(a: PushAddressRecord, b: PushAddressRecord): boolean {
-  return (
-    a.provider === b.provider &&
-    a.token === b.token &&
-    (a.provider === "apns" ? a.environment : undefined) === (b.provider === "apns" ? b.environment : undefined) &&
-    a.topic === b.topic &&
-    a.registeredAt === b.registeredAt
-  );
-}
+const sameAddress = samePushRegistration;
 
 /** The address a provider is handed: the record's service, token and topic, nothing else of it. */
 function addressOf(record: PushAddressRecord): PushAddress {
