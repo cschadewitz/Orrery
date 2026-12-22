@@ -43,8 +43,9 @@ jobs:
           # The pull request's merge commit and its first parent (the base), to see what changed.
           fetch-depth: 2
 
-      # Whether the bound verify input tests are in play. Any failure here fails the check: the
-      # tests then neither run nor count as passed. A schedule or a dispatch always runs them.
+      # Whether the bound verify input tests are in play (tools/feedback-verify/scope.js: changed
+      # paths NUL-delimited, renames as a deletion plus an addition). Any failure here fails the
+      # check: the tests then neither run nor count as passed. A schedule or dispatch always runs them.
       - name: Decide whether the changed paths need these tests
         id: scope
         shell: bash
@@ -58,50 +59,13 @@ jobs:
           fi
           # The merge commit's first parent is the base it was merged onto.
           test "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 3
-          changed=$(git diff --name-only HEAD^1 HEAD)
-          patterns=(
-            '^packages/engine/src/triggers/'
-            '^packages/engine/src/executors/agent-step\.ts$'
-            '^packages/engine/test/feedback-verify-inputs\.test\.ts$'
-            '^packages/engine/test/address-feedback-e2e-1852\.test\.ts$'
-            # The publish token's hand-off to git (a real git against a local smart-HTTP stand-in).
-            '^packages/engine/test/feedback-git-[^/]*\.ts$'
-            '^packages/daemon/src/triggers/'
-            '^packages/daemon/src/auth/feedback-secret\.ts$'
-            '^packages/store/src/'
-            '^packages/integrations/src/github/'
-            # The composition under test (feedback-intake.ts, feedback-pipeline.ts and their kin).
-            '^packages/cli/src/feedback-[^/]*\.ts$'
-            '^packages/cli/test/feedback-[^/]*\.ts$'
-            # Sealed verify: the setting, its toolchain lists, and what `triggers status` reports of it.
-            '^packages/core/src/config\.ts$'
-            '^packages/core/src/model/feedback-triggers\.ts$'
-            '^packages/cli/src/commands/triggers(-status)?\.ts$'
-            '^packages/cli/test/triggers-status-1852\.test\.ts$'
-            '^packages/testing/src/'
-            '^packages/agents/src/session\.ts$'
-            # The Codex session that calls a grant's bound runner in place of `command/exec`.
-            '^packages/agents/src/codex-app-server[^/]*\.ts$'
-            '^packages/agents/src/codex-exec-isolation\.ts$'
-            '^workflows/address-feedback\.yaml$'
-            '^templates/feedback/'
-            '^\.github/workflows/feedback-verify-inputs\.yml$'
-            # The lockfile and the toolchain the tests run on.
-            '^pnpm-lock\.yaml$'
-            '^package\.json$'
-          )
-          regex=$(IFS='|'; echo "${patterns[*]}")
-          # grep answers 0 (a match), 1 (none) or 2 (an error, which fails the check).
-          status=0
-          grep -Eq -- "$regex" <<< "$changed" || status=$?
-          case "$status" in
-            0) echo "run=true" >> "$GITHUB_OUTPUT" ;;
-            1)
-              echo "run=false" >> "$GITHUB_OUTPUT"
-              echo "No path these tests cover changed; nothing to run." >> "$GITHUB_STEP_SUMMARY"
-              ;;
-            *) exit "$status" ;;
+          decision=$(node tools/feedback-verify/scope.js HEAD^1 HEAD)
+          case "$decision" in
+            run=true) ;;
+            run=false) echo "No path these tests cover changed; nothing to run." >> "$GITHUB_STEP_SUMMARY" ;;
+            *) echo "unexpected decision: $decision" >&2; exit 1 ;;
           esac
+          echo "$decision" >> "$GITHUB_OUTPUT"
 
       - if: steps.scope.outputs.run == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
