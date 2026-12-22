@@ -749,7 +749,9 @@ export const CoordinatorProposedViewSchema = z
       .optional(),
     expectedRevision: z.number().int().positive().optional(),
     title: z.string().max(80),
-    sources: z.array(z.strictObject({ source: z.string().min(1).max(64), permission: z.string().min(1).max(64) })).max(16),
+    sources: z
+      .array(z.strictObject({ source: z.string().min(1).max(64), permission: z.string().min(1).max(64) }))
+      .max(16),
     notes: z.number().int().nonnegative(),
     components: z.number().int().positive(),
     addresses: z.number().int().nonnegative(),

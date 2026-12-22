@@ -278,7 +278,9 @@ describe("a scripted agent designs a view (#1973)", () => {
       addresses: [added.feedback.id],
     });
     expect(revised.ok).toMatchObject({ created: false, revision: 2 });
-    const after = UiFeedbackListResultSchema.parse((await agent.call("get_ui_feedback", { viewId: proposed.view.id })).ok);
+    const after = UiFeedbackListResultSchema.parse(
+      (await agent.call("get_ui_feedback", { viewId: proposed.view.id })).ok,
+    );
     // Still open: only the person resolves a comment, and no tool does.
     expect(after.feedback).toEqual([expect.objectContaining({ id: added.feedback.id, addressedIn: 2 })]);
     expect(after.feedback[0]).not.toHaveProperty("resolvedAt");
