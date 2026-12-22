@@ -368,6 +368,14 @@ export function useCoordinator(
     };
   }, [access, stream]);
 
+  /**
+   * Say what a call came to beside the thread it was made in (undefined: the list). The person may
+   * have gone to another thread while it ran: its answer is not that thread's, so it is not said there.
+   */
+  const tell = useCallback((threadId: string | undefined, said: { scope: string; report: SendReport } | undefined) => {
+    if (selectedRef.current === threadId) setReportOf(said);
+  }, []);
+
   const open = useCallback(async (): Promise<string | undefined> => {
     const started = current.current;
     if (!bridge || started === undefined) return undefined;
@@ -378,13 +386,16 @@ export function useCoordinator(
     if (!admits(at)) return undefined;
     if (!answer.ok) {
       if (accessLost(answer.error)) refused(started, answer.error);
-      setReportOf({ scope: started, report: { message: `No thread opened: ${answer.error.message}.`, failed: true } });
+      tell(undefined, {
+        scope: started,
+        report: { message: `No thread opened: ${answer.error.message}.`, failed: true },
+      });
       return undefined;
     }
-    setReportOf(undefined);
+    tell(undefined, undefined);
     setListAttempt((n) => n + 1);
     return answer.result.thread.id;
-  }, [bridge, refused, ticket, admits]);
+  }, [bridge, refused, ticket, admits, tell]);
 
   const send = useCallback(
     async (text: string): Promise<boolean> => {
@@ -398,10 +409,11 @@ export function useCoordinator(
       if (!admits(at)) return false;
       if (!answer.ok) {
         if (accessLost(answer.error)) refused(started, answer.error);
-        setReportOf({ scope: started, report: { message: `Not sent: ${answer.error.message}.`, failed: true } });
+        tell(threadId, { scope: started, report: { message: `Not sent: ${answer.error.message}.`, failed: true } });
         return false;
       }
-      setReportOf(
+      tell(
+        threadId,
         answer.result.turnId === undefined
           ? {
               scope: started,
@@ -415,7 +427,7 @@ export function useCoordinator(
       setThreadAttempt((n) => n + 1);
       return true;
     },
-    [bridge, refused, ticket, admits],
+    [bridge, refused, ticket, admits, tell],
   );
 
   /* Stop names the turn it was offered for: a turn that ended meanwhile, or another that started
@@ -431,7 +443,7 @@ export function useCoordinator(
       if (!admits(at)) return;
       const lost = !answer.ok && accessLost(answer.error);
       if (lost) refused(started, answer.error);
-      setReportOf({
+      tell(threadId, {
         scope: started,
         report: answer.ok
           ? {
@@ -443,7 +455,7 @@ export function useCoordinator(
       // Refused: nothing is read again on its account; a refusal is not a reason to re-admit.
       if (!lost) setThreadAttempt((n) => n + 1);
     });
-  }, [bridge, refused, ticket, admits]);
+  }, [bridge, refused, ticket, admits, tell]);
 
   /* A watch's cancel names the watch it was offered for, in the thread it was offered in: one that
      ended meanwhile is answered as it is (protocol 2.91's `coordinator.watches.cancel`). */
@@ -457,7 +469,7 @@ export function useCoordinator(
         if (!admits(at)) return;
         const lost = !answer.ok && accessLost(answer.error);
         if (lost) refused(started, answer.error);
-        setReportOf({
+        tell(threadId, {
           scope: started,
           report: answer.ok
             ? {
@@ -471,7 +483,7 @@ export function useCoordinator(
         if (!lost) setThreadAttempt((n) => n + 1);
       });
     },
-    [bridge, refused, ticket, admits],
+    [bridge, refused, ticket, admits, tell],
   );
 
   /* Ending a mandate names the mandate it was offered for, in the thread it was offered in: one that
@@ -486,7 +498,7 @@ export function useCoordinator(
         if (!admits(at)) return;
         const lost = !answer.ok && accessLost(answer.error);
         if (lost) refused(started, answer.error);
-        setReportOf({
+        tell(threadId, {
           scope: started,
           report: answer.ok
             ? {
@@ -500,7 +512,7 @@ export function useCoordinator(
         if (!lost) setThreadAttempt((n) => n + 1);
       });
     },
-    [bridge, refused, ticket, admits],
+    [bridge, refused, ticket, admits, tell],
   );
 
   // What another daemon, grant or subscription read, or what was read before access went, is never

@@ -176,6 +176,42 @@ describe("a thread's mandates (#2348)", () => {
     expect(document.activeElement).toBe(inPanel.getByRole("region", { name: "Conversation" }));
   });
 
+  it.each([
+    ["an end", () => answered(true), /Mandate ended/],
+    ["a refusal", () => ({ ok: false as const, error: { code: "COORDINATOR_INVALID", message: "no" } }), /not ended/],
+  ])("does not say %s that arrives once another thread is on screen", async (_what, answer, words) => {
+    mount();
+    const elsewhere: CoordinatorThreadView = {
+      ...VIEW,
+      id: "thr_01M4MA2C7QZ8Y5D3N0K6WXR4ZZ",
+      title: "Another thread",
+      messages: [{ seq: 1, at: NOW, role: "user", text: "Something else" }],
+    };
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const reads = vi.fn();
+    fake.script({
+      "coordinator.threads.get": ({ threadId }) => {
+        reads(threadId);
+        const thread = threadId === elsewhere.id ? elsewhere : shown;
+        return { ok: true, result: { thread, nextCursor: "9", complete: true, asOf: NOW } };
+      },
+    });
+    const revoke = vi.fn((_params: { threadId: string; mandateId: string }) => held.then((): unknown => answer()));
+    fake.bridge.coordinator!.mandatesRevoke = revoke as never;
+    const row = rowOf(await mandates(), MANDATE.id);
+    fireEvent.click(within(row).getByRole("button", { name: "End" }));
+    fireEvent.click(within(row).getByRole("button", { name: /End mandate/ }));
+    act(() => fake.link(coordinatorUrl(elsewhere.id)));
+    await screen.findByText("Something else");
+    const before = reads.mock.calls.length;
+    await act(async () => release());
+    // The answer landed (it asks for a fresh read), and nothing of it is said in this thread.
+    await waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(before));
+    expect(revoke).toHaveBeenCalledWith({ threadId: THREAD, mandateId: MANDATE.id });
+    expect(screen.queryByText(words)).toBeNull();
+  });
+
   it("says a refusal, and one that had already ended", async () => {
     mount();
     fake.script({
