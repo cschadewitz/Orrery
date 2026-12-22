@@ -110,6 +110,10 @@ dependencies {
     // paired; the manifest turns off its auto-init and analytics collection.
     implementation(libs.androidx.core)
     implementation(libs.firebase.messaging)
+    // firebase-messaging brings in androidx.fragment 1.0.x, which predates the Activity Result API
+    // the notification-permission prompt uses (lint: InvalidFragmentVersionForActivityResult).
+    // Pin a current fragment so the resolved version is 1.3.0 or newer.
+    implementation(libs.androidx.fragment)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
