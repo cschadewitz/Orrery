@@ -32,7 +32,7 @@ page (only one on `github.com`, or `auth.openai.com` for Codex) in your browser,
 in. **Cancel sign-in**, leaving the step, closing the panel or a 15-minute timeout stops the
 sign-in's whole process group, and nothing it prints from then on is shown. The agent keeps its
 credential where it always does; the app stores and sends none, and keeps none of what the agent
-prints. This is not offered on Windows.
+prints. On Windows x64, [sign in to Copilot in PowerShell](copilot-cli.md#windows-x64) instead.
 
 Codex is signed in the same way, with `codex login --device-auth`, on Linux x64 only. Its
 adapter, `codex-acp`, is not what signs in: the Codex it runs is. So the in-app sign-in needs the

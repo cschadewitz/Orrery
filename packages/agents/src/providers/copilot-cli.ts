@@ -42,6 +42,7 @@ import type { OpenSessionOptions } from "../acp-session.js";
 import type { AgentHost, SpawnAgentOptions } from "../host.js";
 import { planSessionSecrets, withoutWithheld } from "../secrets.js";
 import type { AgentSession } from "../session.js";
+import { windowsProfileProblems } from "./copilot-windows.js";
 import type { ProviderGuard } from "./guard.js";
 
 /**
@@ -61,6 +62,11 @@ export const COPILOT_CLI_VERIFIED_BUILDS: readonly { version: string; platform: 
     version: "1.0.114",
     platform: "darwin-arm64",
     sha256: "be83aa2f10d85e76063c33995382a33c5fa6893d48343a8a6c897a9e825f15c6",
+  },
+  {
+    version: "1.0.114",
+    platform: "win32-x64",
+    sha256: "3a6bd0d2ec3db07d36009f732aa21afdfa0437003c59484198a794ea5a1a061d",
   },
 ];
 /** The versions in `COPILOT_CLI_VERIFIED_BUILDS`. */
@@ -166,6 +172,19 @@ export function copilotCliProfileProblems(
   // known here. A variable a secret fills is opaque whatever was written before it.
   const configured: Record<string, string> = { ...literalEnv(agent.env), ...sessionEnv };
   const effective: Record<string, string | undefined> = { ...ambient, ...configured };
+  if (process.platform === "win32") {
+    // Windows folds case when spawning. A second spelling can override the value checked here.
+    const controls = new Set([
+      "COPILOT_HOME",
+      "COPILOT_AUTO_UPDATE",
+      ...GRANTING_VARIABLES,
+      ...COPILOT_TOKEN_VARIABLES,
+    ]);
+    for (const key of new Set([...Object.keys(effective), ...fromSecrets])) {
+      if (key !== key.toUpperCase() && controls.has(key.toUpperCase()))
+        problems.push(`env: use only the uppercase spelling ${key.toUpperCase()} on Windows`);
+    }
+  }
   const hidden = (variable: string) => fromSecrets.has(variable);
   for (const variable of ["COPILOT_HOME", "COPILOT_AUTO_UPDATE", ...GRANTING_VARIABLES])
     if (hidden(variable))
@@ -231,6 +250,8 @@ async function checkExecutable(agent: AgentSpec, digest: FileDigest, platform: s
       `Copilot CLI is verified on ${[...new Set(COPILOT_CLI_VERIFIED_BUILDS.map((b) => b.platform))].join(", ")}, not on ${platform}; agent '${agent.id}' was not started.`,
       { agentId: agent.id, platform },
     );
+  if (platform === "win32-x64" && !/^[a-z]:[\\/].*[\\/]copilot\.exe$/i.test(agent.command))
+    throw new OrreryError("CONFIG_INVALID", "Give the full Windows drive path to copilot.exe", { agentId: agent.id });
   let path: string;
   let key: string;
   try {
@@ -325,6 +346,15 @@ export async function copilotHomeProblems(home: string): Promise<string[]> {
   // already be canonical: resolving it here would inspect one path and launch another.
   if (home !== resolvePath(home))
     return [`COPILOT_HOME ${home} is not a canonical path; write it as ${resolvePath(home)}`];
+  if (
+    process.platform === "win32" &&
+    (!/^[a-z]:\\/i.test(home) ||
+      home
+        .slice(3)
+        .split("\\")
+        .some((part) => /[. ]$|:/.test(part)))
+  )
+    return ["COPILOT_HOME must be a local drive path without alternate streams or trailing dots or spaces"];
   let info;
   try {
     info = await lstat(home);
@@ -400,7 +430,7 @@ const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "
  * must exist.
  */
 async function pathCustodyProblems(dir: string, home: string): Promise<string[]> {
-  if (process.platform === "win32") return [];
+  if (process.platform === "win32") return windowsProfileProblems(home, true);
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
   const on = `on the path to COPILOT_HOME ${home}`;
   for (let path = dir; ; path = dirname(path)) {
@@ -442,7 +472,9 @@ async function enclosingCustodyProblems(home: string): Promise<string[]> {
     }
   }
   const problems = ownership(`${parent}, where COPILOT_HOME ${home} would be created,`, info, "directory");
-  return problems.length ? problems : pathCustodyProblems(parent, home);
+  if (problems.length) return problems;
+  if (process.platform === "win32") return windowsProfileProblems(parent, false);
+  return pathCustodyProblems(parent, home);
 }
 
 /** A Copilot JSON file whose top level is an object; anything else is refused as unreadable. */

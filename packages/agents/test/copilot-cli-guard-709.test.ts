@@ -3,11 +3,12 @@
  * prompts, allow-all/autopilot options and bounded "always" answers. No Copilot runs here; the
  * same checks against the real Copilot CLI are in copilot-cli-acceptance-709.test.ts.
  */
+import { execFileSync } from "node:child_process";
 import { chmod, chown, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
 import { AgentSpecSchema, type AgentSpec, type SessionConfigOption } from "@orrery/core";
 import {
@@ -31,14 +32,18 @@ import {
 } from "@orrery/agents";
 
 /** The temporary directory without links (macOS reaches it through /var -> /private/var). */
-const TMP = realpathSync(tmpdir());
+// Windows TEMP can be shared with other accounts, which the profile check refuses.
+const TMP = await mkdtemp(
+  join(realpathSync(process.platform === "win32" ? homedir() : tmpdir()), "orrery-copilot-test-"),
+);
+afterAll(() => rm(TMP, { recursive: true, force: true }));
 
 const good = (over: Partial<Record<string, unknown>> = {}): AgentSpec =>
   AgentSpecSchema.parse({
     id: "copilot",
     command: "/opt/copilot/1.0.114/copilot",
     args: ["--acp", "--stdio", "--no-auto-update", "--disable-builtin-mcps", "--no-ask-user"],
-    env: { COPILOT_HOME: "/opt/copilot/profile", COPILOT_AUTO_UPDATE: "false", COPILOT_ALLOW_ALL: "false" },
+    env: { COPILOT_HOME: join(TMP, "copilot-profile"), COPILOT_AUTO_UPDATE: "false", COPILOT_ALLOW_ALL: "false" },
     ...over,
   });
 
@@ -180,8 +185,8 @@ describe("executable identity and Copilot's profile", () => {
       message: expect.stringContaining("not a verified Copilot CLI build"),
     });
     await expect(
-      withProviderGuards(open, [guard({ platform: "win32-x64" })])(await options(await executable())),
-    ).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringContaining("not on win32-x64") });
+      withProviderGuards(open, [guard({ platform: "win32-arm64" })])(await options(await executable())),
+    ).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringContaining("not on win32-arm64") });
     await expect(withProviderGuards(open, [guard()])(await options("/nonexistent/copilot"))).rejects.toMatchObject({
       code: "AGENT_TRANSPORT",
     });
@@ -475,7 +480,7 @@ describe("the environment Copilot actually receives (#709 review)", () => {
     for (const variable of ["COPILOT_HOME", "COPILOT_ALLOW_ALL", "COPILOT_AUTO_UPDATE"])
       expect(
         copilotCliProfileProblems(good({ env: { ...good().env, [variable]: { secret: "s" } } }), {}, "local", {
-          [variable]: variable === "COPILOT_HOME" ? "/opt/copilot/profile" : "false",
+          [variable]: variable === "COPILOT_HOME" ? join(TMP, "copilot-profile") : "false",
         }).join(),
       ).toContain(`${variable} comes from a secret`);
     const open = vi.fn(async () => fakeSession());
@@ -581,11 +586,46 @@ describe("profile entries are checked for type, ownership and permissions (#709 
     return root;
   }
 
+  it.runIf(process.platform === "win32")(
+    "refuses case variants of Windows launch controls and ambiguous profile names",
+    async () => {
+      for (const key of ["Copilot_Home", "copilot_allow_all", "gh_token"]) {
+        expect(copilotCliProfileProblems(good(), { [key]: "x" }, "local")[0]).toContain(key.toUpperCase());
+      }
+      for (const name of ["profile.", "profile ", "profile:stream"]) {
+        expect((await copilotHomeProblems(join(TMP, name)))[0]).toContain("local drive path");
+      }
+    },
+  );
+
+  it.runIf(process.platform === "win32")(
+    "refuses writable Windows profiles, entries and parents until repaired",
+    async () => {
+      const root = await profile();
+      const home = join(root, "profile");
+      const file = join(home, "settings.json");
+      await mkdir(home);
+      await writeFile(file, "{}");
+      for (const path of [root, home, file]) {
+        execFileSync("icacls.exe", [path, "/grant", "*S-1-1-0:M"]);
+        try {
+          expect((await copilotHomeProblems(home))[0]).toContain("can be changed by other users");
+          if (path === root)
+            expect((await copilotHomeProblems(join(root, "missing")))[0]).toContain("can be changed by other users");
+        } finally {
+          execFileSync("icacls.exe", [path, "/remove:g", "*S-1-1-0"]);
+        }
+      }
+      expect(await copilotHomeProblems(home)).toEqual([]);
+    },
+  );
   it("treats only a confirmed absence as empty", async () => {
     const root = await profile();
     await writeFile(join(root, "file"), "x");
     expect(await copilotHomeProblems(join(root, "missing"))).toEqual([]);
-    expect((await copilotHomeProblems(join(root, "file", "below")))[0]).toMatch(/cannot be inspected \(ENOTDIR\)/);
+    expect((await copilotHomeProblems(join(root, "file", "below")))[0]).toMatch(
+      process.platform === "win32" ? /is not a directory/ : /cannot be inspected \(ENOTDIR\)/,
+    );
     expect(await copilotHomeProblems(join(root, "file"))).toEqual([
       `COPILOT_HOME ${join(root, "file")} is not a directory`,
     ]);
@@ -659,13 +699,18 @@ describe("profile entries are checked for type, ownership and permissions (#709 
     await writeFile(join(root, "logs"), "x");
     const elsewhere = join(await profile(), "settings.json");
     await writeFile(elsewhere, "{}");
-    await symlink(elsewhere, join(root, "settings.json"));
-    await symlink(await profile(), join(root, "session-state"));
+    if (process.platform !== "win32") await symlink(elsewhere, join(root, "settings.json"));
+    await symlink(await profile(), join(root, "session-state"), process.platform === "win32" ? "junction" : "dir");
+    if (process.platform === "win32") {
+      expect((await copilotHomeProblems(root))[0]).toMatch(/session-state is a reparse point/);
+      await rm(join(root, "session-state"));
+    }
     expect(await copilotHomeProblems(root)).toEqual([
       "COPILOT_HOME config.json is not a file",
       "COPILOT_HOME logs is not a directory",
-      "COPILOT_HOME session-state is a symbolic link",
-      "COPILOT_HOME settings.json is a symbolic link",
+      ...(process.platform === "win32"
+        ? []
+        : ["COPILOT_HOME session-state is a symbolic link", "COPILOT_HOME settings.json is a symbolic link"]),
     ]);
   });
 
