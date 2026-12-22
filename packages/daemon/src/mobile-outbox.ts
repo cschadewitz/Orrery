@@ -55,9 +55,12 @@
  * accepted, as the device's last accepted send. `retry` (a 429, a 5xx, a network failure) keeps
  * them queued and holds the whole enrollment back by {@link pushBackoffMs}. `expired` (the alert
  * expired before the provider could hand it on) ends the entries it covered as expired and
- * changes nothing else. `unregistered` ends them and deletes the address, only if it is still
- * exactly the registration that was sent to (service, topic, token and registration generation). The device's push health (`devices.list`) is
- * read from this journal.
+ * changes nothing else. `unregistered` deletes the address, only if it is still exactly the
+ * registration that was sent to (service, topic, token and registration generation), and ends
+ * the entries. When a newer registration of a still-live enrollment replaced that one while the
+ * alert was in flight, the entries still unexpired are queued again for the newer address instead,
+ * and health is left as it was. The device's push health (`devices.list`) is read from this
+ * journal.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -450,15 +453,29 @@ export class MobileOutbox {
           answeredAt.getTime() + pushBackoffMs(health.failures, result.retryAfterMs),
         ).toISOString();
       } else {
-        for (const entry of sending) end(entry, "unregistered");
-        health.failures = 0;
-        delete health.backoffUntil;
-        health.lastErrorClass = "unregistered";
-        delete health.lastErrorReason;
-        health.lastErrorAt = answeredAt.toISOString();
-        this.write(journal);
-        // Only the registration this alert went to (service, topic, generation), never a newer one.
-        await this.opts.addresses.removeIfCurrent(target.enrollmentId, target.address);
+        // Only the registration this alert went to (service, topic, generation), never a newer
+        // one. The address goes first and the journal after: a restart between the two finds the
+        // entries `sending`, and the next pass withdraws them (no address) or sends them to the
+        // newer registration, never to the one the service rejected.
+        const removed = await this.opts.addresses.removeIfCurrent(target.enrollmentId, target.address);
+        const at = answeredAt.getTime();
+        if (!removed && this.replaced(target, at)) {
+          // A newer registration of a still-live enrollment replaced the rejected one while the
+          // alert was in flight. The rejection says nothing about it, so the alert is not lost
+          // and health is not marked: what is still unexpired is decided again next pass, for the
+          // newer address, under a new hint. The backoff is left as it is.
+          for (const entry of sending) {
+            if (Date.parse(entry.expiresAt) <= at) end(entry, "expired");
+            else entry.state = "queued";
+          }
+        } else {
+          for (const entry of sending) end(entry, "unregistered");
+          health.failures = 0;
+          delete health.backoffUntil;
+          health.lastErrorClass = "unregistered";
+          delete health.lastErrorReason;
+          health.lastErrorAt = answeredAt.toISOString();
+        }
       }
       this.write(journal);
     }
@@ -545,6 +562,17 @@ export class MobileOutbox {
     if (!principal || authorityOf(device, principal) !== planned.authority) return false;
     const address = this.opts.addresses.read().get(planned.enrollmentId);
     return address !== undefined && sameAddress(address, planned.address);
+  }
+
+  /**
+   * Whether `sent`'s enrollment is still live and now has another push registration than the one
+   * the alert went to: a newer one that a rejection of the older one says nothing about.
+   */
+  private replaced(sent: Target, at: number): boolean {
+    const device = this.opts.registry.read().devices.find((d) => d.enrollmentId === sent.enrollmentId);
+    if (!device || !this.live(device, at)) return false;
+    const address = this.opts.addresses.read().get(sent.enrollmentId);
+    return address !== undefined && !sameAddress(address, sent.address);
   }
 
   /** Keep the journal to what dedupes, and to its caps. */

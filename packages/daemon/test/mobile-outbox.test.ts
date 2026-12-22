@@ -1329,6 +1329,101 @@ describe("a delayed unregistered answer removes only the registration it was abo
       expect(stored).toBeUndefined();
     });
 
+  const health = (id: string): DevicePushHealth | undefined =>
+    readPushHealth(join(dir, "device-push.json"), journalFile()).get(id);
+
+  for (const [name, first, second] of [
+    ["APNs", apnsAt(TOKEN_A), apnsAt(TOKEN_B)],
+    ["APNs, the same token registered again", apnsAt(TOKEN_A), apnsAt(TOKEN_A)],
+    ["FCM", fcm(FCM_A), fcm(FCM_B)],
+    ["APNs to FCM", apnsAt(TOKEN_A), fcm(FCM_B)],
+  ] as const)
+    it(`queues the alert again for the newer registration, and sends it there next pass: ${name}`, async () => {
+      const { device } = await raced(first, second);
+      const entries = () => outbox().journal().entries;
+      // Not lost, not marked: the rejection was about the older registration only.
+      expect(entries()).toMatchObject([{ subject: "ask-0001", state: "queued", attempts: 1 }]);
+      expect(health(device.enrollmentId)).toEqual({
+        registered: true,
+        provider: second.provider ?? "apns",
+        ...(second.provider === "fcm" ? {} : { environment: "sandbox" }),
+      });
+      provider.answer({ outcome: "accepted" });
+      await outbox().reconcile();
+      expect(provider.sent).toHaveLength(2);
+      expect(provider.sent[1]!.request.address).toEqual({ ...second, provider: second.provider ?? "apns" });
+      expect(provider.sent[1]!.request.template.hint).not.toBe(provider.sent[0]!.request.template.hint);
+      expect(entries()).toMatchObject([{ subject: "ask-0001", state: "sent", attempts: 2 }]);
+      expect(health(device.enrollmentId)).toMatchObject({ registered: true, lastAcceptedAt: iso(clock) });
+      expect(health(device.enrollmentId)?.lastErrorClass).toBeUndefined();
+    });
+
+  it("queues only what is unexpired; what expired in flight ends expired and is never sent", async () => {
+    const device = await enroll(TOKEN_A, apnsAt(TOKEN_A));
+    const older = ask();
+    // The older ask was queued an hour before, under a backoff, so it expires while in flight.
+    provider.answer({ outcome: "retry", errorClass: "server" }, { outcome: "unregistered" }, { outcome: "accepted" });
+    set(device.enrollmentId, [older]);
+    await outbox().reconcile();
+    clock += OUTBOX_ENTRY_TTL_MS - 1_000;
+    const newer = ask({ requestId: "ask-0002", openedAt: iso(clock) });
+    set(device.enrollmentId, [older, newer]);
+    await outbox(async (point) => {
+      if (point !== "sent") return;
+      // In flight: the older entry's expiry passes, and a newer registration replaces the address.
+      clock += 1_000;
+      await addresses.register(device.enrollmentId, apnsAt(TOKEN_B), new Date(clock), () => undefined);
+    }).reconcile();
+    expect(provider.sent).toHaveLength(2);
+    const states = () =>
+      Object.fromEntries(
+        outbox()
+          .journal()
+          .entries.map((e) => [e.subject, e.state]),
+      );
+    expect(states()).toEqual({ "ask-0001": "expired", "ask-0002": "queued" });
+    await outbox().reconcile();
+    expect(provider.sent).toHaveLength(3);
+    expect(provider.sent[2]!.request.address.token).toBe(TOKEN_B);
+    expect(provider.sent[2]!.request.expiresAt).toBe(iso(Date.parse(newer.openedAt) + OUTBOX_ENTRY_TTL_MS));
+    expect(states()).toEqual({ "ask-0001": "expired", "ask-0002": "sent" });
+  });
+
+  it("ends the alert as unregistered when the enrollment was revoked while it was in flight", async () => {
+    const device = await enroll(TOKEN_A, apnsAt(TOKEN_A));
+    set(device.enrollmentId, [ask()]);
+    provider.answer({ outcome: "unregistered" });
+    await outbox(async (point) => {
+      if (point !== "sent") return;
+      await addresses.register(device.enrollmentId, apnsAt(TOKEN_B), new Date(clock), () => undefined);
+      await registry.transaction((draft) => {
+        draft.devices.find((d) => d.enrollmentId === device.enrollmentId)!.revokedAt = iso(clock);
+      });
+    }).reconcile();
+    expect(outbox().journal().entries).toMatchObject([{ subject: "ask-0001", state: "unregistered" }]);
+    expect(outbox().journal().health[device.enrollmentId]).toMatchObject({ lastErrorClass: "unregistered" });
+    await outbox().reconcile();
+    expect(provider.sent).toHaveLength(1);
+  });
+
+  it("withdraws, never resends, after a restart between the removal and the journal write", async () => {
+    const device = await enroll(TOKEN_A, apnsAt(TOKEN_A));
+    set(device.enrollmentId, [ask()]);
+    provider.answer({ outcome: "unregistered" });
+    const remove = addresses.removeIfCurrent.bind(addresses);
+    addresses.removeIfCurrent = async (...args) => {
+      await remove(...args);
+      throw new Error("crash");
+    };
+    await expect(outbox().reconcile()).rejects.toThrow("crash");
+    addresses.removeIfCurrent = remove;
+    expect(outbox().journal().entries).toMatchObject([{ state: "sending" }]);
+    await outbox().reconcile();
+    // With no address the entry is withdrawn, and with nothing left to dedupe it is dropped.
+    expect(provider.sent).toHaveLength(1);
+    expect(outbox().journal().entries).toEqual([]);
+  });
+
   it("keeps a token removed and registered again while the answer was in flight", async () => {
     const device = await enroll();
     set(device.enrollmentId, [ask()]);
