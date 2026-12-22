@@ -135,4 +135,10 @@
     <string name="unpair">Forget this pairing…</string>
     <string name="unpair_keep">Keep pairing</string>
     <string name="unpair_confirm">✕ Forget pairing on this phone</string>
+
+    <!-- Forget in progress: nothing reads the credential or pairs until it has finished. -->
+    <string name="forget_title">Forgetting this pairing</string>
+    <string name="forget_waiting">Removing this phone\'s saved access and device key…</string>
+    <string name="forget_failed">This phone\'s saved access could not be removed, so it may still be on this phone. Try again.</string>
+    <string name="forget_retry">Try again</string>
 </resources>

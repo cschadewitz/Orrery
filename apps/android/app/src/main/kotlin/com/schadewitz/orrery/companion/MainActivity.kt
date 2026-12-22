@@ -23,6 +23,8 @@ import com.schadewitz.orrery.companion.client.CompanionLifecycle
 import com.schadewitz.orrery.companion.client.CompanionPhase
 import com.schadewitz.orrery.companion.client.CredentialRenewer
 import com.schadewitz.orrery.companion.client.DeviceDescription
+import com.schadewitz.orrery.companion.client.ForgetGate
+import com.schadewitz.orrery.companion.client.ForgetState
 import com.schadewitz.orrery.companion.client.GuardedVault
 import com.schadewitz.orrery.companion.client.LiveSession
 import com.schadewitz.orrery.companion.client.PairingReason
@@ -42,10 +44,10 @@ import com.schadewitz.orrery.companion.state.FixturePlayback
 import com.schadewitz.orrery.companion.state.LiveRepository
 import com.schadewitz.orrery.companion.state.PairingModel
 import com.schadewitz.orrery.companion.ui.CompanionTheme
+import com.schadewitz.orrery.companion.ui.ForgetScreen
 import com.schadewitz.orrery.companion.ui.PairingScreen
 import com.schadewitz.orrery.companion.wire.FixtureCatalog
 import java.io.IOException
-import java.util.concurrent.Future
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocketFactory
 
@@ -60,6 +62,9 @@ private sealed interface AppScreen {
     }
 
     class Preview(override val token: Long, val playback: FixturePlayback) : AppScreen
+
+    /** A Forget has not succeeded yet: nothing reads the credential or pairs until it has. */
+    class Forgetting(override val token: Long) : AppScreen
 }
 
 class MainActivity : ComponentActivity() {
@@ -72,6 +77,13 @@ class MainActivity : ComponentActivity() {
     private val ownership = ScreenOwnership()
 
     private var screen by mutableStateOf<AppScreen?>(null)
+
+    /** The process-wide Forget's state, as last seen on the main thread. */
+    private var forgetState by mutableStateOf<ForgetState>(ForgetState.Idle)
+    private var forgetWatch: ForgetGate.Pending? = null
+
+    /** The screen to open once the pending Forget succeeds, if one is waited for. */
+    private var afterForget: ForgetGate.Pending? = null
 
     /** Debug builds package the shared synthetic fixtures; release builds carry none. */
     private val fixtures: FixtureCatalog? by lazy {
@@ -97,15 +109,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         vault = sharedVault(this)
         lifecycleOfPairing = CompanionLifecycle(vault, keys)
-        // A Forget from an earlier window ends before this one reads the vault. Bounded, and only
-        // ever waits when a Forget was just made.
-        SerialWork.await(forgetting, FORGET_WAIT_MILLIS)
-        // Reads the vault (a small file and a Keystore key) once, before the first frame.
-        screen =
+        forgetWatch = forgetGate.observe { runOnUiThread { forgetState = forgetGate.state } }
+        // A Forget from an earlier window must succeed before this one reads the vault: until then
+        // the window waits (or offers Retry after a failure). With none pending, this reads the
+        // vault (a small file and a Keystore key) once, here, before the first frame.
+        whenForgotten {
             when (val phase = lifecycleOfPairing.phase(System.currentTimeMillis())) {
                 is CompanionPhase.Paired -> live(phase.enrollment)
                 is CompanionPhase.NeedsPairing -> pairing(phase.reason)
             }
+        }
         setContent { Root() }
     }
 
@@ -120,6 +133,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        afterForget?.cancel()
+        forgetWatch?.cancel()
         leave(screen)
         // Whatever is still on its way back (a pairing's end, a session's terminal) finds no owner.
         ownership.claim()
@@ -149,36 +164,60 @@ class MainActivity : ComponentActivity() {
                 BackHandler { show(pairing(null)) }
                 CompanionApp(current.playback)
             }
+            is AppScreen.Forgetting ->
+                CompanionTheme {
+                    Scaffold { padding ->
+                        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                            ForgetScreen(forgetState, onRetry = forgetGate::retry)
+                        }
+                    }
+                }
             null -> Unit
         }
     }
 
-    /** Shows [next]. With [forget], the credential and device key are forgotten once the screen left has closed. */
-    private fun show(next: AppScreen, forget: Boolean = false) {
+    /** Shows [next]. */
+    private fun show(next: AppScreen) {
         val previous = screen
         if (previous === next) return
-        leave(previous, forget)
+        leave(previous)
         screen = next
         if (next is AppScreen.Live) next.driver.foreground()
     }
 
     /**
-     * Closes [previous] off the main thread, in order: the session stops (its watch socket closes
-     * at once), its loop ends within [CLOSE_TIMEOUT_MILLIS], its credential writes are revoked, and
-     * only then, with [forget], the vault and the device key are cleared. A pairing screen is
-     * closed: cancelled, and it reports nothing more.
+     * Opens the screen [next] makes once the gate is idle: at once when no Forget is pending,
+     * otherwise the window shows [AppScreen.Forgetting] (waiting, or Retry after a failure) until a
+     * Forget succeeds. [next] runs on the main thread, and only while that screen still owns the window.
      */
-    private fun leave(previous: AppScreen?, forget: Boolean = false) {
-        val session = (previous as? AppScreen.Live)?.session
-        (previous as? AppScreen.Pairing)?.model?.close()
-        if (session == null && !forget) return
+    private fun whenForgotten(next: () -> AppScreen) {
+        afterForget?.cancel()
+        val waiting = AppScreen.Forgetting(ownership.claim())
+        show(waiting)
+        val open = ownership.guard(waiting.token) { _: Unit -> show(next()) }
+        afterForget = forgetGate.whenIdle { runOnUiThread { open(Unit) } }
+    }
+
+    /** Closes the screen shown, forgets the credential and the device key after it, and pairs once that has succeeded. */
+    private fun forgetThenPair(reason: PairingReason?) {
+        // Leaving the live screen queues its session's close; the Forget queues behind it on the
+        // same serial thread, and the gate is Forgetting before anything asks it.
+        show(AppScreen.Forgetting(ownership.claim()))
         val lifecycle = lifecycleOfPairing
-        val work =
-            teardown.submit {
-                session?.close(CLOSE_TIMEOUT_MILLIS)
-                if (forget) lifecycle.forget()
-            }
-        if (forget) forgetting = work
+        forgetGate.forget { lifecycle.forget() }
+        whenForgotten { pairing(reason) }
+    }
+
+    /**
+     * Closes [previous] off the main thread, in order: the session stops (its watch socket closes
+     * at once), its loop ends within [CLOSE_TIMEOUT_MILLIS] and its credential writes are revoked.
+     * A Forget queued after this ([forgetThenPair]) runs only then. A pairing screen is closed:
+     * cancelled, and it reports nothing more.
+     */
+    private fun leave(previous: AppScreen?) {
+        (previous as? AppScreen.Pairing)?.model?.close()
+        val session = (previous as? AppScreen.Live)?.session ?: return
+        teardown.submit { session.close(CLOSE_TIMEOUT_MILLIS) }
     }
 
     private fun pairing(reason: PairingReason?): AppScreen.Pairing {
@@ -191,14 +230,10 @@ class MainActivity : ComponentActivity() {
                 keys = keys,
                 vault = vault,
                 device = DeviceDescription(deviceName(), appVersion()),
-                // One pairing at a time, and never before a Forget has finished: a key made for the
-                // new pairing is not the one the Forget deletes.
-                launch = { work ->
-                    pairingRuns.submit {
-                        teardown.awaitIdle(FORGET_WAIT_MILLIS)
-                        work.run()
-                    }
-                },
+                // One pairing at a time, and never before a Forget has succeeded: a key made for the
+                // new pairing is not the one the Forget deletes. A Forget still running (or failed)
+                // holds the pairing back; no timeout lets it through.
+                launch = { work -> forgetGate.whenIdle { pairingRuns.submit(work::run) } },
                 reason = reason,
                 onPaired = { enrollment -> runOnUiThread { paired(enrollment) } },
             ),
@@ -230,13 +265,13 @@ class MainActivity : ComponentActivity() {
     /** A revocation or an expiry forgets the credential and returns to Pairing; a mismatch stays on the blocked screens. */
     private fun ended(terminal: SessionTerminal) {
         val reason = lifecycleOfPairing.reasonAfter(terminal) ?: return
-        show(pairing(reason), forget = true)
+        forgetThenPair(reason)
     }
 
     /** Forget: close the session, then clear the credential and the device key. */
     private fun unpair() {
         if (screen !is AppScreen.Live) return
-        show(pairing(null), forget = true)
+        forgetThenPair(null)
     }
 
     /** The phone's own name, as the person set it, for the desktop's device list. */
@@ -250,7 +285,6 @@ class MainActivity : ComponentActivity() {
     private companion object {
         /** How long a closing session's loop may take to finish the work in hand. */
         const val CLOSE_TIMEOUT_MILLIS = 2_000L
-        const val FORGET_WAIT_MILLIS = CLOSE_TIMEOUT_MILLIS + 1_000L
 
         /** Closing sessions and forgetting, in order, off the main thread. Outlives a window. */
         val teardown = SerialWork("orrery-teardown")
@@ -258,8 +292,8 @@ class MainActivity : ComponentActivity() {
         /** Pairings, one at a time: a cancelled one ends (and deletes its key) before the next begins. */
         val pairingRuns = SerialWork("orrery-pairing")
 
-        /** The last Forget submitted, for a new window to wait on. */
-        @Volatile var forgetting: Future<*>? = null
+        /** Forget, on the teardown thread after the sessions closed before it. Outlives a window. */
+        val forgetGate = ForgetGate { work -> teardown.submit(work::run) }
 
         /** One vault for the process, so a Forget revokes every session's writes. */
         @Volatile private var processVault: GuardedVault? = null
