@@ -1,7 +1,8 @@
 /**
- * Cloudflare Worker: the push-only relay for Orrery's mobile companion alerts (#475).
+ * Cloudflare Worker: the push-only relay for Orrery's mobile companion alerts (#475), to APNs for
+ * an iPhone and, from #1848, to Firebase Cloud Messaging for an Android phone.
  *
- * A daemon cannot hold the APNs key everywhere it runs, so the key lives here, as Worker
+ * A daemon cannot hold the provider keys everywhere it runs, so the keys live here, as Worker
  * secrets, and a daemon holds only a relay credential. The relay accepts one request,
  * `POST /v1/push`, naming a fixed template by id and its numbers:
  *
@@ -29,6 +30,24 @@
  * BadDeviceToken / DeviceTokenNotForTopic); 429 rate limited (APNs', or this relay's); 502
  * anything else from APNs; 503 the relay is not set up. The daemon reads only the status.
  *
+ * FCM (#1848): a request with `provider: "fcm"` (and no `environment`) goes to Firebase Cloud
+ * Messaging HTTP v1, `POST https://fcm.googleapis.com/v1/projects/{project}/messages:send`, as a
+ * data-only message (no `notification` block) with `android.priority` HIGH, a TTL that ends when
+ * the alert expires, the shared collapse key, and the same fixed fields as the APNs payload,
+ * flattened to strings (`mobilePushFcmData` in mobile-push.ts). The bearer is an OAuth2 access
+ * token minted from the `FCM_SERVICE_ACCOUNT_JSON` secret: an RS256 JWT signed with WebCrypto,
+ * exchanged at Google's token endpoint, and cached until shortly before it expires. The project
+ * is `FCM_PROJECT_ID`, or the service account's own `project_id`. `FCM_PACKAGE_NAME`, when set,
+ * becomes `restricted_package_name`, so the message reaches only that app. FCM answers map like
+ * APNs': 200 accepted; 410 for `UNREGISTERED`, a 404, `SENDER_ID_MISMATCH`, or
+ * `INVALID_ARGUMENT` naming `message.token`; 429 for 429; 502 for anything else (a 401/403 also
+ * drops the cached access token).
+ *
+ * A service whose secrets are not set (APNs or FCM) is answered 503 with the typed body
+ * `{"status":"provider-not-configured","provider":"apns"|"fcm"}`, before the rate limiter or any
+ * upstream is touched, so a relay with only one key serves that platform and the daemon reports
+ * the other in its delivery health.
+ *
  * Nothing is logged: keep Workers observability off.
  */
 
@@ -52,12 +71,32 @@ export const MAX_BODY_BYTES = 2048;
 /** An alert may not ask to live longer than this. */
 const MAX_EXPIRY_MS = 24 * 60 * 60_000;
 
+/** FCM: the OAuth2 scope, Google's token endpoint, and the HTTP v1 origin. */
+export const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
+export const OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
+export const FCM_ORIGIN = "https://fcm.googleapis.com";
+/** An access token is used until this long before Google says it expires. */
+export const ACCESS_TOKEN_MARGIN_MS = 5 * 60_000;
+/** The lifetime asked for in the JWT grant: Google's most, one hour. */
+const GRANT_LIFETIME_S = 3600;
+/** How long an upstream call (token endpoint or FCM) may take. */
+export const UPSTREAM_TIMEOUT_MS = 10_000;
+export const PROVIDER_NOT_CONFIGURED = "provider-not-configured";
+
 const ORIGINS = { production: "https://api.push.apple.com", sandbox: "https://api.sandbox.push.apple.com" };
 const BEARER = /^Bearer ([A-Za-z0-9_-]{32,256})$/;
 const DEVICE_TOKEN = /^[0-9a-fA-F]{64,200}$/;
 const HINT = /^[A-Za-z0-9_-]{22}$/;
 const COUNT = (n) => Number.isInteger(n) && n >= 1 && n <= 999_999;
 const KEYS = ["badge", "collapseKey", "count", "environment", "expiresAt", "hint", "template", "token"];
+/** An FCM request: `provider` in place of `environment`. */
+const FCM_KEYS = ["badge", "collapseKey", "count", "expiresAt", "hint", "provider", "template", "token"];
+/** An FCM registration token, as packages/protocol/src/mobile-push.ts takes it. */
+const FCM_TOKEN = /^[A-Za-z0-9_:-]{100,1024}$/;
+/** A Google Cloud project id. */
+const PROJECT_ID = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+/** An Android application id. */
+const PACKAGE_NAME = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
 const DEAD_TOKEN = new Set(["BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered"]);
 const STALE_JWT = new Set(["ExpiredProviderToken", "InvalidProviderToken"]);
 
@@ -93,11 +132,19 @@ export async function authenticate(request, tokens) {
  */
 export function parsePushRequest(value, now) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  // No `provider` is APNs, as every request before FCM was; `"fcm"` is FCM; nothing else.
+  const provider = Object.hasOwn(value, "provider") ? value.provider : "apns";
+  if (provider !== "apns" && provider !== "fcm") return undefined;
+  const expected = provider === "fcm" ? FCM_KEYS : KEYS;
   const keys = Object.keys(value).sort();
-  if (keys.length !== KEYS.length || keys.some((key, i) => key !== KEYS[i])) return undefined;
+  if (keys.length !== expected.length || keys.some((key, i) => key !== expected[i])) return undefined;
   const { token, environment, template, count, badge, collapseKey, expiresAt, hint } = value;
-  if (typeof token !== "string" || !DEVICE_TOKEN.test(token)) return undefined;
-  if (environment !== "sandbox" && environment !== "production") return undefined;
+  if (provider === "fcm") {
+    if (typeof token !== "string" || !FCM_TOKEN.test(token)) return undefined;
+  } else {
+    if (typeof token !== "string" || !DEVICE_TOKEN.test(token)) return undefined;
+    if (environment !== "sandbox" && environment !== "production") return undefined;
+  }
   if (template === TEMPLATE_ATTENTION) {
     // Something waits: a count of one or more, and the badge is that count.
     if (!COUNT(count) || badge !== count) return undefined;
@@ -110,7 +157,7 @@ export function parsePushRequest(value, now) {
   if (typeof expiresAt !== "string") return undefined;
   const expires = Date.parse(expiresAt);
   if (!Number.isFinite(expires) || expires <= now || expires > now + MAX_EXPIRY_MS) return undefined;
-  return { token, environment, template, count, badge, hint, expires };
+  return { provider, token, environment, template, count, badge, hint, expires };
 }
 
 /** The payload: the same as `mobilePushPayload` renders for the template. */
@@ -118,6 +165,85 @@ export function renderPayload({ template, count, badge, hint }) {
   const alert =
     template === TEMPLATE_FAILED ? { "loc-key": LOC_KEY_FAILED } : { "loc-key": LOC_KEY, "loc-args": [String(count)] };
   return { aps: { alert, badge, "thread-id": THREAD_ID, category: CATEGORY }, h: hint };
+}
+
+/**
+ * The FCM data for a request: the same fields as `renderPayload`, as the string map FCM data
+ * messages carry (`mobilePushFcmData`). `count` only for the waiting template.
+ */
+export function renderFcmData({ template, count, badge, hint }) {
+  const common = { badge: String(badge), threadId: THREAD_ID, category: CATEGORY, h: hint };
+  return template === TEMPLATE_FAILED
+    ? { locKey: LOC_KEY_FAILED, ...common }
+    : { locKey: LOC_KEY, count: String(count), ...common };
+}
+
+/** The FCM HTTP v1 message for a request: data only, high priority, expiring with the alert. */
+export function renderFcmMessage(push, now, packageName) {
+  const ttl = Math.max(0, Math.floor((push.expires - now) / 1000));
+  return {
+    message: {
+      token: push.token,
+      data: renderFcmData(push),
+      android: {
+        // The canonical enum name of AndroidMessagePriority.
+        priority: "HIGH",
+        ttl: `${ttl}s`,
+        collapse_key: COLLAPSE_KEY,
+        ...(packageName ? { restricted_package_name: packageName } : {}),
+      },
+    },
+  };
+}
+
+/**
+ * The service account from `FCM_SERVICE_ACCOUNT_JSON`, or undefined when it is absent or not one:
+ * `{ clientEmail, privateKey, keyId?, projectId }`. `FCM_PROJECT_ID` overrides the project.
+ */
+export function parseServiceAccount(text, projectOverride) {
+  if (typeof text !== "string" || text.length === 0) return undefined;
+  let account;
+  try {
+    account = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!account || typeof account !== "object" || Array.isArray(account)) return undefined;
+  if (account.type !== "service_account") return undefined;
+  const { client_email: clientEmail, private_key: privateKey, private_key_id: keyId, project_id: ownProject } = account;
+  if (typeof clientEmail !== "string" || !/^[^\s@]{1,128}@[A-Za-z0-9.-]{1,253}$/.test(clientEmail)) return undefined;
+  if (typeof privateKey !== "string" || !privateKey.includes("-----BEGIN PRIVATE KEY-----")) return undefined;
+  const projectId = projectOverride || ownProject;
+  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) return undefined;
+  return {
+    clientEmail,
+    privateKey,
+    keyId: typeof keyId === "string" && /^[A-Za-z0-9]{1,128}$/.test(keyId) ? keyId : undefined,
+    projectId,
+  };
+}
+
+/**
+ * The RS256 JWT a service account exchanges for an access token: header `{ alg, typ, kid? }`,
+ * claims `{ iss, scope, aud, iat, exp }`, an RSASSA-PKCS1-v1_5 SHA-256 signature by WebCrypto.
+ */
+export async function signServiceAccountJwt({ privateKey, clientEmail, keyId, at }) {
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToDer(privateKey),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const iat = Math.floor(at / 1000);
+  const encode = (object) => base64url(new TextEncoder().encode(JSON.stringify(object)));
+  const header = { alg: "RS256", typ: "JWT", ...(keyId ? { kid: keyId } : {}) };
+  const claims = { iss: clientEmail, scope: FCM_SCOPE, aud: OAUTH_TOKEN_URL, iat, exp: iat + GRANT_LIFETIME_S };
+  const input = `${encode(header)}.${encode(claims)}`;
+  const signature = new Uint8Array(
+    await crypto.subtle.sign({ name: "RSASSA-PKCS1-v1_5" }, key, new TextEncoder().encode(input)),
+  );
+  return `${input}.${base64url(signature)}`;
 }
 
 /**
@@ -186,9 +312,9 @@ export async function signProviderToken({ keyP8, keyId, teamId, at }) {
   return `${input}.${base64url(signature)}`;
 }
 
-/** Per-isolate state: the cached provider token and the fallback rate counts. */
+/** Per-isolate state: the cached APNs provider token, FCM access token and fallback rate counts. */
 export function createRelayState() {
-  return { jwt: undefined, counts: new Map() };
+  return { jwt: undefined, fcm: undefined, counts: new Map() };
 }
 const defaultState = createRelayState();
 
@@ -204,6 +330,137 @@ async function providerToken(env, state, now) {
     state.jwt = { id, at: now, value };
   }
   return state.jwt.value;
+}
+
+/** A failure to mint an FCM access token: `configured` false when the key itself is unusable. */
+class AccessTokenError extends Error {
+  constructor(configured) {
+    super("no FCM access token");
+    this.configured = configured;
+  }
+}
+
+/** A cached FCM access token, or a new one from Google's token endpoint. */
+async function fcmAccessToken(account, state, now, upstream) {
+  const id = `${account.clientEmail}:${account.keyId ?? ""}:${account.projectId}`;
+  const cached = state.fcm;
+  if (cached && cached.id === id && now >= cached.at && now < cached.until) return cached.value;
+  let assertion;
+  try {
+    assertion = await signServiceAccountJwt({ ...account, at: now });
+  } catch {
+    throw new AccessTokenError(false);
+  }
+  let answer;
+  try {
+    answer = await upstream(OAUTH_TOKEN_URL, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString(),
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+  } catch {
+    throw new AccessTokenError(true);
+  }
+  let parsed;
+  try {
+    parsed = await answer.json();
+  } catch {
+    parsed = undefined;
+  }
+  const value = parsed?.access_token;
+  const lifetime = Number(parsed?.expires_in);
+  if (!answer.ok || typeof value !== "string" || !/^[\x21-\x7e]{1,4096}$/.test(value) || !(lifetime > 0))
+    throw new AccessTokenError(true);
+  const until = now + Math.min(lifetime, GRANT_LIFETIME_S) * 1000 - ACCESS_TOKEN_MARGIN_MS;
+  state.fcm = { id, at: now, until, value };
+  return value;
+}
+
+/**
+ * What FCM's error body says that the answer depends on: its `errorCode`
+ * (`google.firebase.fcm.v1.FcmError`), its status, and whether a field violation names the token.
+ */
+async function readFcmError(response) {
+  let error;
+  try {
+    ({ error } = await response.json());
+  } catch {
+    return {};
+  }
+  if (!error || typeof error !== "object") return {};
+  const details = Array.isArray(error.details) ? error.details : [];
+  let errorCode;
+  let tokenField = false;
+  for (const detail of details) {
+    if (!detail || typeof detail !== "object") continue;
+    if (typeof detail.errorCode === "string" && /^[A-Z_]{1,64}$/.test(detail.errorCode)) errorCode = detail.errorCode;
+    if (Array.isArray(detail.fieldViolations))
+      tokenField ||= detail.fieldViolations.some((v) => v && typeof v === "object" && v.field === "message.token");
+  }
+  const status = typeof error.status === "string" && /^[A-Z_]{1,64}$/.test(error.status) ? error.status : undefined;
+  return { errorCode, status, tokenField };
+}
+
+/** FCM's answer, as the relay's. */
+async function fcmAnswer(answer, state) {
+  if (answer.status === 200) return respond(200, {}, { status: "accepted" });
+  const { errorCode, status, tokenField } = await readFcmError(answer);
+  const code = errorCode ?? status;
+  // The token will never work again: deleted, or not this project's, or refused as a token.
+  if (
+    answer.status === 404 ||
+    code === "UNREGISTERED" ||
+    code === "SENDER_ID_MISMATCH" ||
+    (answer.status === 400 && code === "INVALID_ARGUMENT" && tokenField)
+  )
+    return respond(410, {}, { status: "unregistered" });
+  if (answer.status === 429) return respond(429, { "Retry-After": retryAfter(answer) });
+  // The access token was refused: mint a new one next time.
+  if (answer.status === 401 || answer.status === 403) state.fcm = undefined;
+  return respond(502, answer.status >= 500 ? { "Retry-After": retryAfter(answer) } : {}, {
+    status: "upstream",
+    ...(code ? { reason: code } : {}),
+  });
+}
+
+/** The typed answer for a service whose secrets are not set. */
+function notConfigured(provider) {
+  return respond(503, {}, { status: PROVIDER_NOT_CONFIGURED, provider });
+}
+
+/** Send one parsed FCM request. */
+async function sendFcm(push, env, state, now, upstream) {
+  const account = parseServiceAccount(env.FCM_SERVICE_ACCOUNT_JSON, env.FCM_PROJECT_ID);
+  if (!account) return notConfigured("fcm");
+  const packageName =
+    typeof env.FCM_PACKAGE_NAME === "string" && PACKAGE_NAME.test(env.FCM_PACKAGE_NAME)
+      ? env.FCM_PACKAGE_NAME
+      : undefined;
+  if (env.FCM_PACKAGE_NAME && !packageName) return notConfigured("fcm");
+  // FCM tokens are case-sensitive; the prefix keeps them apart from any APNs token's count.
+  const tokenHash = await sha256Hex(`fcm:${push.token}`);
+  if (!(await allowed(env, state, tokenHash, now))) return respond(429, { "Retry-After": "60" });
+
+  let bearer;
+  try {
+    bearer = await fcmAccessToken(account, state, now, upstream);
+  } catch (error) {
+    if (error instanceof AccessTokenError && !error.configured) return notConfigured("fcm");
+    return respond(502, { "Retry-After": "30" });
+  }
+  let answer;
+  try {
+    answer = await upstream(`${FCM_ORIGIN}/v1/projects/${account.projectId}/messages:send`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+      body: JSON.stringify(renderFcmMessage(push, now, packageName)),
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+  } catch {
+    return respond(502, { "Retry-After": "30" });
+  }
+  return fcmAnswer(answer, state);
 }
 
 /** Whether this device token may be sent to now. */
@@ -268,7 +525,9 @@ export async function handle(request, env, deps = {}) {
   const push = parsePushRequest(body, now);
   if (!push) return respond(400, {}, { error: "not-a-template" });
 
-  if (!env.APNS_KEY_ID || !env.APNS_TEAM_ID || !env.APNS_KEY_P8) return respond(503);
+  if (push.provider === "fcm") return sendFcm(push, env, state, now, upstream);
+
+  if (!env.APNS_KEY_ID || !env.APNS_TEAM_ID || !env.APNS_KEY_P8) return notConfigured("apns");
   const tokenHash = await sha256Hex(push.token.toLowerCase());
   if (!(await allowed(env, state, tokenHash, now))) return respond(429, { "Retry-After": "60" });
 
@@ -276,7 +535,8 @@ export async function handle(request, env, deps = {}) {
   try {
     jwt = await providerToken(env, state, now);
   } catch {
-    return respond(503);
+    // The key is there but cannot sign: as good as none.
+    return notConfigured("apns");
   }
   let answer;
   try {

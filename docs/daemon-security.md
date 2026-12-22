@@ -690,6 +690,14 @@ methods write `auth/device-push.json` and nothing else, never the credential sto
 registry. A push token therefore never creates, restores or widens authority. Both are audited
 as mutations; the audit target holds no token, and a refusal never repeats one.
 
+An Android phone registers `{ provider: "fcm", token, topic }` instead (#1848): a Firebase Cloud
+Messaging registration token (base64url and `:`, 100 to 1024 characters) and its application id,
+with no `environment`. A register without `provider` is APNs, as before, and an address stored
+before FCM reads as APNs. One enrollment holds one address of either kind; a rotated or
+reinstalled app's new token replaces the old one under the same rules, so token rotation cannot
+create or restore authority, and a token registered by two enrollments is two addresses, each
+alerted only within its own enrollment's live authority.
+
 **What is alerted.** The outbox reconciles after run changes and every five seconds. For each
 enrollment that is live (not revoked or expired, its credential live and holding `mobile.read`)
 and has an address, it reads what waits within that device's scope from the same projections
@@ -733,6 +741,10 @@ so a failure never announces "0 waiting", and its badge of zero clears the app i
   "thread-id": "attention", "category": "ORRERY_ATTENTION" }, "h": "<random hint id>" }
 ```
 
+An FCM message carries the same fields as a data-only message (no `notification` block),
+flattened to strings (`MobilePushFcmDataSchema`): `locKey`, `count` (waiting only), `badge`,
+`threadId`, `category` and `h`. The Android app renders the fixed text itself.
+
 The number is the device's waiting count, the same one `mobile.attention` reports, and is
 never zero. With nothing waiting and no failure to announce, no alert is sent. `h` is 128
 random bits with no meaning outside the daemon. No run, workflow, host, question, option,
@@ -769,7 +781,11 @@ mobile:
 ```
 
 - `relay` (the default path) posts to the push-only relay Worker
-  ([`tools/deploy/push-relay`](../tools/deploy/push-relay/README.md)), which holds the APNs key.
+  ([`tools/deploy/push-relay`](../tools/deploy/push-relay/README.md)), which holds the APNs key
+  and the FCM service account, and sends each address to its own service (#1848). An FCM
+  address's request has `provider: "fcm"` in place of `environment`. A relay with no key for a
+  service answers a typed `provider-not-configured`, which the outbox retries on its backoff and
+  reports in health.
   The daemon holds only its relay credential, a bearer token; the Worker keeps only its SHA-256.
   The request names the fixed template and carries its numbers (`token`, `environment`,
   `template`, `count`, `badge`, `collapseKey`, `expiresAt`, `hint`) and never text, and the
@@ -786,7 +802,8 @@ mobile:
   an ES256 provider token, which is reused for fifty minutes and signed again at once if APNs
   refuses it. The alert goes to the sandbox or production host the device registered with, with
   `apns-push-type: alert`, the alert's expiry as `apns-expiration` and the one collapse key as
-  `apns-collapse-id`.
+  `apns-collapse-id`. It never sends an FCM address to APNs: it answers
+  `provider-not-configured`, since FCM goes only through the relay.
 
 A provider that cannot be built (a missing file, a credential that is not a relay token, a key
 that is not a P-256 key) is reported in the daemon's log at start and left out: nothing is sent.
@@ -796,20 +813,25 @@ when the upstream cannot be reached, and `server` for anything else (a 5xx, a re
 token, a bad topic), which is retried until the alert expires.
 
 **Health.** `devices.list` gives each device `push`: whether an address is registered, its
-environment, `lastAcceptedAt` (the provider accepted an alert, which is not delivery to the
-phone), and `lastErrorClass` (`rate-limited`, `server`, `network` or `unregistered`) with
-`lastErrorAt`. No token is listed.
+`provider` (`apns` or `fcm`) and, for APNs, its environment, `lastAcceptedAt` with `acceptedBy`
+(the service that accepted an alert: "accepted by FCM" or "accepted by APNs", which is not
+delivery to the phone, display, attention, a decision or execution), and `lastErrorClass`
+(`rate-limited`, `server`, `network` or `unregistered`) with `lastErrorAt` and, when the relay
+has no key for the device's service, `lastErrorReason: provider-not-configured`. No token is
+listed.
 
 `mobile-outbox.test.ts` holds the outbox: a restart at each boundary of a pass, duplicates,
 saturation, expiry, retry, 429 and 5xx, unregistered, planted secrets that must not appear
 in any payload, items resolved, hidden or expired between the durable enqueue and the provider
 handoff (including during another device's send), authority and address changes at handoff
 (including a revocation, expiry or new address while the projection read or run authorization
-is in flight), and the two templates. `mobile-push.test.ts` holds the methods over a real daemon.
+is in flight), and the two templates, and the same again through an FCM address (#1848).
+`mobile-push.test.ts` holds the methods over a real daemon, for both kinds of address.
 `push-adapters.test.ts` holds both providers, `apns` against a local HTTP/2 server with a
 certificate made in the test and `relay` against a local relay, and the `mobile.push` config;
 `tools/test/push-relay.test.js` holds the Worker: template refusal, auth, the body limit,
-rate limit and the provider token's shape and signature.
+rate limit and the provider token's shape and signature, and for FCM a fake FCM and a fake
+Google token endpoint that verifies the RS256 grant against a key made in the test.
 
 ## Mobile commands
 

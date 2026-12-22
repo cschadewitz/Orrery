@@ -6,22 +6,35 @@
  *
  * Adapters: `fake` (tests, push/fake.ts), `relay` (push/relay.ts) and `apns-direct` (push/apns.ts),
  * picked by the config's `mobile.push` (push/configured.ts). They all implement
- * this same interface. The interface is also the seam another platform would arrive through.
+ * this same interface. The interface is also the seam another platform arrives through: an
+ * address names its push service (`apns` or `fcm`, #1848), and a provider sends each address
+ * to its own service or answers that it cannot (`provider-not-configured`).
  */
 import {
   MobilePushPayloadSchema,
+  mobilePushFcmData,
   mobilePushPayload,
   type MobilePushEnvironment,
   type MobilePushErrorClass,
+  type MobilePushErrorReason,
+  type MobilePushFcmData,
   type MobilePushPayload,
+  type MobilePushProvider,
   type MobilePushTemplate,
 } from "@orrery/protocol";
 
-/** Where an alert goes: an enrollment's registered address, as `device-push.json` holds it. */
-export interface PushAddress {
-  token: string;
-  environment: MobilePushEnvironment;
-  topic: string;
+/**
+ * Where an alert goes: an enrollment's registered address, as `device-push.json` holds it. An
+ * APNs address may leave `provider` out (every address before #1848 did); an FCM address names it
+ * and has no environment.
+ */
+export type PushAddress =
+  | { provider?: "apns" | undefined; token: string; environment: MobilePushEnvironment; topic: string }
+  | { provider: "fcm"; token: string; topic: string };
+
+/** The push service `address` belongs to. */
+export function pushProviderOf(address: PushAddress): MobilePushProvider {
+  return address.provider === "fcm" ? "fcm" : "apns";
 }
 
 /**
@@ -48,8 +61,21 @@ export interface PushSend {
  */
 export type PushSendResult =
   | { outcome: "accepted" }
-  | { outcome: "retry"; errorClass: Exclude<MobilePushErrorClass, "unregistered">; retryAfterMs?: number | undefined }
+  | {
+      outcome: "retry";
+      errorClass: Exclude<MobilePushErrorClass, "unregistered">;
+      retryAfterMs?: number | undefined;
+      /** `provider-not-configured`: nothing can reach this address's service until it is set up. */
+      reason?: MobilePushErrorReason | undefined;
+    }
   | { outcome: "unregistered" };
+
+/** The answer for an address whose push service this provider has no key for. */
+export const PUSH_PROVIDER_NOT_CONFIGURED: Readonly<Extract<PushSendResult, { outcome: "retry" }>> = {
+  outcome: "retry",
+  errorClass: "server",
+  reason: "provider-not-configured",
+};
 
 export interface PushProvider {
   /** A short name for logs and health: `fake`, `relay`, `apns-direct`. */
@@ -67,6 +93,14 @@ export function renderPushPayload(request: Pick<PushSend, "template" | "badge">)
   const payload = MobilePushPayloadSchema.parse(mobilePushPayload(request.template));
   if (payload.aps.badge !== request.badge) throw new Error("push badge does not match the alert template");
   return payload;
+}
+
+/**
+ * What an FCM message carries for `request` (#1848): the same fixed payload, checked the same
+ * way, flattened to FCM's string map and checked again against its own strict schema.
+ */
+export function renderFcmData(request: Pick<PushSend, "template" | "badge">): MobilePushFcmData {
+  return mobilePushFcmData(renderPushPayload(request));
 }
 
 /** The answer a provider should give for an HTTP status from its upstream. */

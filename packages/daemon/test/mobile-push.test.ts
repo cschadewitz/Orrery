@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  MobilePushFcmDataSchema,
   MobilePushPayloadSchema,
   mobileRenewProofMessage,
   type DevicesListResult,
@@ -23,6 +24,9 @@ import { harness, type Harness } from "./security-harness.js";
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
 const TOKEN = "c0ffee".repeat(11) + "00";
 const REGISTER = { token: TOKEN, environment: "sandbox", topic: "com.example.orrery" };
+/** A synthetic FCM registration token (#1848): an instance id, a colon, a base64url body. */
+const FCM_TOKEN = `cAnArYfCm01:APA91b${"Fx_9-".repeat(28)}`;
+const FCM_REGISTER = { provider: "fcm", token: FCM_TOKEN, topic: "com.example.orrery_android" };
 const UNPARSEABLE = { __fence: ["not", "a", "valid", "param"], runId: 7 };
 
 let dir: string;
@@ -95,7 +99,7 @@ describe("mobile.pushRegister and mobile.pushUnregister", () => {
     expect(JSON.stringify(registered.body)).not.toContain(TOKEN);
     expect(await pushFile()).toEqual({
       version: 1,
-      addresses: { [device.enrollmentId]: { ...REGISTER, registeredAt: now().toISOString() } },
+      addresses: { [device.enrollmentId]: { provider: "apns", ...REGISTER, registeredAt: now().toISOString() } },
     });
     expect(JSON.stringify(registry.read())).toBe(registryBefore);
     expect(JSON.stringify(h.credentials.list())).toBe(credentialsBefore);
@@ -136,6 +140,75 @@ describe("mobile.pushRegister and mobile.pushUnregister", () => {
     expect((await h.rpc(device.token, "mobile.pushUnregister", UNPARSEABLE)).body.error).toMatchObject({
       code: "PROTOCOL_MESSAGE",
     });
+  });
+
+  it("store an FCM address the same way, and rotate it without touching any authority (#1848)", async () => {
+    const device = await enroll();
+    const registryBefore = JSON.stringify(registry.read());
+    const credentialsBefore = JSON.stringify(h.credentials.list());
+    const registered = await h.rpc(device.token, "mobile.pushRegister", FCM_REGISTER);
+    expect(registered.body).toMatchObject({ ok: true, result: { registered: true } });
+    expect(JSON.stringify(registered.body)).not.toContain(FCM_TOKEN);
+    expect(await pushFile()).toEqual({
+      version: 1,
+      addresses: { [device.enrollmentId]: { ...FCM_REGISTER, registeredAt: now().toISOString() } },
+    });
+    // Rotation: a new token replaces the old one, for this enrollment only, and nothing else moves.
+    const rotated = `${FCM_TOKEN.slice(0, -4)}ZZZZ`;
+    expect((await h.rpc(device.token, "mobile.pushRegister", { ...FCM_REGISTER, token: rotated })).body.ok).toBe(true);
+    // Switching to APNs replaces it as well: one address per enrollment, of either kind.
+    expect((await h.rpc(device.token, "mobile.pushRegister", REGISTER)).body.ok).toBe(true);
+    expect((await h.rpc(device.token, "mobile.pushRegister", { ...FCM_REGISTER, token: rotated })).body.ok).toBe(true);
+    expect(await pushFile()).toEqual({
+      version: 1,
+      addresses: { [device.enrollmentId]: { ...FCM_REGISTER, token: rotated, registeredAt: now().toISOString() } },
+    });
+    expect(JSON.stringify(registry.read())).toBe(registryBefore);
+    expect(JSON.stringify(h.credentials.list())).toBe(credentialsBefore);
+    expect(JSON.stringify(h.audit.records)).not.toContain(FCM_TOKEN);
+    expect(JSON.stringify(h.audit.records)).not.toContain(rotated);
+
+    // Revoked: the address goes, and no token, old or new, registers it again.
+    const admin = (
+      await h.credentials.issue({
+        principal: "owner",
+        permissions: [...PRESETS.owner.permissions, "devices.manage"],
+        scope: PRESETS.owner.scope,
+      })
+    ).token;
+    expect((await h.rpc(admin, "devices.revoke", { enrollmentId: device.enrollmentId })).body.ok).toBe(true);
+    expect(await pushFile()).toEqual({ version: 1, addresses: {} });
+    for (const token of [FCM_TOKEN, rotated])
+      expect((await h.rpc(device.token, "mobile.pushRegister", { ...FCM_REGISTER, token })).body.ok).toBe(false);
+    expect(await pushFile()).toEqual({ version: 1, addresses: {} });
+    expect(registry.read().devices.find((d) => d.enrollmentId === device.enrollmentId)?.revokedAt).toBeDefined();
+  });
+
+  it("refuse an FCM address that is not exactly one (#1848)", async () => {
+    const device = await enroll();
+    for (const params of [
+      { ...FCM_REGISTER, token: "short:APA91b" },
+      { ...FCM_REGISTER, token: `${FCM_TOKEN}/../x` },
+      { ...FCM_REGISTER, token: `${FCM_TOKEN} ` },
+      { ...FCM_REGISTER, token: `${FCM_TOKEN}"` },
+      { ...FCM_REGISTER, token: "a".repeat(1025) },
+      { ...FCM_REGISTER, environment: "production" },
+      { ...FCM_REGISTER, topic: "com.example-orrery.app" },
+      { ...FCM_REGISTER, topic: "single" },
+      { ...FCM_REGISTER, provider: "unifiedpush" },
+      { provider: "fcm", token: FCM_TOKEN },
+      { ...REGISTER, provider: "fcm" },
+      { ...FCM_REGISTER, provider: "apns" },
+    ]) {
+      const reply = await h.rpc(device.token, "mobile.pushRegister", params);
+      expect(reply.body.error).toEqual({
+        code: "PROTOCOL_MESSAGE",
+        message: expect.any(String) as string,
+        details: { retryable: false },
+      });
+      expect(JSON.stringify(reply.body)).not.toContain(FCM_TOKEN);
+    }
+    await expect(readFile(join(dir, "device-push.json"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("refuses a revoked device, and a credential that is not a device's", async () => {
@@ -189,95 +262,104 @@ describe("mobile.pushRegister and mobile.pushUnregister", () => {
 });
 
 describe("the outbox in the daemon", () => {
-  it("alerts from what really waits, reports health, and sends no planted secret", async () => {
-    const CANARY = {
-      variable: "CANARY-VAR-91bc",
-      prompt: "CANARY-PROMPT-7f3a",
-      option: "CANARY-OPTION-d9e0",
-      path: "/home/CANARY-PATH-c4d2/project",
-      host: "CANARY-HOST-88e1.internal.invalid",
-      error: "CANARY-ERROR-6b7c",
-    };
-    const device = await enroll();
-    expect((await h.rpc(device.token, "mobile.pushRegister", REGISTER)).body.ok).toBe(true);
-    h.clock.advance(1_000);
-    const started = await h.orchestrator.startAndRun({
-      workflowId: "secret",
-      vars: { apiKey: CANARY.variable, prompt: CANARY.prompt },
-    });
-    const aliceGate = (await h.orchestrator.pendingInputs(h.runs.alice))[0]!;
-    await h.append({
-      type: "human.requested",
-      runId: h.runs.alice,
-      payload: {
-        stepRunId: aliceGate.stepRunId,
-        requestId: "ask-canary-open",
-        kind: "decision",
-        question: CANARY.prompt,
-        options: [{ id: CANARY.option, label: CANARY.option }],
-        context: { path: CANARY.path, host: CANARY.host },
-      },
-    });
-    const failed = (await h.orchestrator.startAndRun({ workflowId: "other", vars: { secret: CANARY.variable } })).run
-      .id;
-    await h.append({
-      type: "run.failed",
-      runId: failed,
-      payload: { error: { code: "INTERNAL", message: CANARY.error } },
-    });
-    const logs = JSON.stringify([await h.stores.events.read(started.run.id), await h.stores.events.read(h.runs.alice)]);
-    expect(logs).toContain(CANARY.prompt);
+  for (const [name, register, token, health] of [
+    ["APNs", REGISTER, TOKEN, { provider: "apns", environment: "sandbox", acceptedBy: "apns" }],
+    ["FCM", FCM_REGISTER, FCM_TOKEN, { provider: "fcm", acceptedBy: "fcm" }],
+  ] as const)
+    it(`alerts an ${name} address from what really waits, reports health, and sends no planted secret`, async () => {
+      const CANARY = {
+        variable: "CANARY-VAR-91bc",
+        prompt: "CANARY-PROMPT-7f3a",
+        option: "CANARY-OPTION-d9e0",
+        path: "/home/CANARY-PATH-c4d2/project",
+        host: "CANARY-HOST-88e1.internal.invalid",
+        error: "CANARY-ERROR-6b7c",
+      };
+      const device = await enroll();
+      expect((await h.rpc(device.token, "mobile.pushRegister", register)).body.ok).toBe(true);
+      h.clock.advance(1_000);
+      const started = await h.orchestrator.startAndRun({
+        workflowId: "secret",
+        vars: { apiKey: CANARY.variable, prompt: CANARY.prompt },
+      });
+      const aliceGate = (await h.orchestrator.pendingInputs(h.runs.alice))[0]!;
+      await h.append({
+        type: "human.requested",
+        runId: h.runs.alice,
+        payload: {
+          stepRunId: aliceGate.stepRunId,
+          requestId: "ask-canary-open",
+          kind: "decision",
+          question: CANARY.prompt,
+          options: [{ id: CANARY.option, label: CANARY.option }],
+          context: { path: CANARY.path, host: CANARY.host },
+        },
+      });
+      const failed = (await h.orchestrator.startAndRun({ workflowId: "other", vars: { secret: CANARY.variable } })).run
+        .id;
+      await h.append({
+        type: "run.failed",
+        runId: failed,
+        payload: { error: { code: "INTERNAL", message: CANARY.error } },
+      });
+      const logs = JSON.stringify([
+        await h.stores.events.read(started.run.id),
+        await h.stores.events.read(h.runs.alice),
+      ]);
+      expect(logs).toContain(CANARY.prompt);
 
-    const outbox = h.daemon.mobileOutbox!;
-    expect(outbox).toBeDefined();
-    // The failure is alerted at once; the gates only after a minute.
-    await outbox.reconcile();
-    expect(provider.sent).toHaveLength(1);
-    expect(outbox.journal().entries.map((e) => [e.tier, e.state])).toEqual([["failure", "sent"]]);
-    h.clock.advance(GATE_ALERT_DELAY_MS);
-    await outbox.reconcile();
-    await outbox.reconcile();
-    expect(provider.sent).toHaveLength(2);
-    const waiting = ((await h.rpc(device.token, "mobile.attention", {})).body.result as { data: { waiting: number } })
-      .data.waiting;
-    expect(waiting).toBeGreaterThan(0);
-    expect(provider.sent[1]!.request.badge).toBe(waiting);
-    for (const sent of provider.sent) {
-      expect(MobilePushPayloadSchema.parse(sent.payload)).toEqual(sent.payload);
-      const wire = JSON.stringify(sent);
-      for (const secret of Object.values(CANARY)) expect(wire).not.toContain(secret);
-      for (const id of [started.run.id, failed, h.runs.alice, "ask-canary-open", "secret", "gated", "other"])
-        expect(wire).not.toContain(id);
-    }
+      const outbox = h.daemon.mobileOutbox!;
+      expect(outbox).toBeDefined();
+      // The failure is alerted at once; the gates only after a minute.
+      await outbox.reconcile();
+      expect(provider.sent).toHaveLength(1);
+      expect(outbox.journal().entries.map((e) => [e.tier, e.state])).toEqual([["failure", "sent"]]);
+      h.clock.advance(GATE_ALERT_DELAY_MS);
+      await outbox.reconcile();
+      await outbox.reconcile();
+      expect(provider.sent).toHaveLength(2);
+      const waiting = ((await h.rpc(device.token, "mobile.attention", {})).body.result as { data: { waiting: number } })
+        .data.waiting;
+      expect(waiting).toBeGreaterThan(0);
+      expect(provider.sent[1]!.request.badge).toBe(waiting);
+      for (const sent of provider.sent) {
+        expect(MobilePushPayloadSchema.parse(sent.payload)).toEqual(sent.payload);
+        expect(sent.request.address.provider).toBe(register === FCM_REGISTER ? "fcm" : "apns");
+        if (register === FCM_REGISTER) expect(MobilePushFcmDataSchema.parse(sent.fcmData)).toEqual(sent.fcmData);
+        const wire = JSON.stringify(sent);
+        for (const secret of Object.values(CANARY)) expect(wire).not.toContain(secret);
+        for (const id of [started.run.id, failed, h.runs.alice, "ask-canary-open", "secret", "gated", "other"])
+          expect(wire).not.toContain(id);
+      }
 
-    const admin = (
-      await h.credentials.issue({
-        principal: "owner",
-        permissions: [...PRESETS.owner.permissions, "devices.manage"],
-        scope: PRESETS.owner.scope,
-      })
-    ).token;
-    const listed = (await h.rpc(admin, "devices.list", {})).body.result as DevicesListResult;
-    expect(listed.devices.find((d) => d.enrollmentId === device.enrollmentId)?.push).toEqual({
-      registered: true,
-      environment: "sandbox",
-      lastAcceptedAt: now().toISOString(),
-    });
-    expect(JSON.stringify(listed)).not.toContain(TOKEN);
+      const admin = (
+        await h.credentials.issue({
+          principal: "owner",
+          permissions: [...PRESETS.owner.permissions, "devices.manage"],
+          scope: PRESETS.owner.scope,
+        })
+      ).token;
+      const listed = (await h.rpc(admin, "devices.list", {})).body.result as DevicesListResult;
+      expect(listed.devices.find((d) => d.enrollmentId === device.enrollmentId)?.push).toEqual({
+        registered: true,
+        ...health,
+        lastAcceptedAt: now().toISOString(),
+      });
+      expect(JSON.stringify(listed)).not.toContain(token);
 
-    // Revoked: the address goes with it, and nothing more is sent.
-    expect((await h.rpc(admin, "devices.revoke", { enrollmentId: device.enrollmentId })).body.ok).toBe(true);
-    expect(await pushFile()).toEqual({ version: 1, addresses: {} });
-    await h.append({
-      type: "run.failed",
-      runId: (await h.orchestrator.startAndRun({ workflowId: "other" })).run.id,
-      payload: { error: { code: "INTERNAL", message: "x" } },
+      // Revoked: the address goes with it, and nothing more is sent.
+      expect((await h.rpc(admin, "devices.revoke", { enrollmentId: device.enrollmentId })).body.ok).toBe(true);
+      expect(await pushFile()).toEqual({ version: 1, addresses: {} });
+      await h.append({
+        type: "run.failed",
+        runId: (await h.orchestrator.startAndRun({ workflowId: "other" })).run.id,
+        payload: { error: { code: "INTERNAL", message: "x" } },
+      });
+      await outbox.reconcile();
+      expect(provider.sent).toHaveLength(2);
+      const after = (await h.rpc(admin, "devices.list", {})).body.result as DevicesListResult;
+      expect(after.devices.find((d) => d.enrollmentId === device.enrollmentId)?.push).toMatchObject({
+        registered: false,
+      });
     });
-    await outbox.reconcile();
-    expect(provider.sent).toHaveLength(2);
-    const after = (await h.rpc(admin, "devices.list", {})).body.result as DevicesListResult;
-    expect(after.devices.find((d) => d.enrollmentId === device.enrollmentId)?.push).toMatchObject({
-      registered: false,
-    });
-  });
 });

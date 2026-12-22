@@ -46,16 +46,27 @@
  * still due (that is what dedupes it), at most {@link OUTBOX_MAX_TRACKED_PER_ENROLLMENT} due items
  * are tracked per enrollment, and the file holds at most {@link OUTBOX_MAX_ENTRIES} entries.
  *
- * **Provider answers.** `accepted` ends the entries and records the time as the device's last
- * accepted send. `retry` (a 429, a 5xx, a network failure) keeps them queued and holds the whole
- * enrollment back by {@link pushBackoffMs}. `unregistered` ends them and deletes the address,
+ * **Providers.** Each address names its push service, APNs or FCM (#1848), and the one
+ * configured provider is handed both kinds: the relay sends each to its own service, and a
+ * provider that cannot (no key for that service) answers `retry` with `provider-not-configured`,
+ * which health reports. There is one journal, one dedupe and one backoff for both.
+ *
+ * **Provider answers.** `accepted` ends the entries and records the time, and which service
+ * accepted, as the device's last accepted send. `retry` (a 429, a 5xx, a network failure) keeps
+ * them queued and holds the whole enrollment back by {@link pushBackoffMs}. `unregistered` ends them and deletes the address,
  * only if it is still the one that was sent to. The device's push health (`devices.list`) is
  * read from this journal.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { MOBILE_PUSH_COLLAPSE_KEY, MobilePushErrorClassSchema, type DevicePushHealth } from "@orrery/protocol";
+import {
+  MOBILE_PUSH_COLLAPSE_KEY,
+  MobilePushErrorClassSchema,
+  MobilePushErrorReasonSchema,
+  MobilePushProviderSchema,
+  type DevicePushHealth,
+} from "@orrery/protocol";
 import type { CredentialStore } from "./auth/credentials.js";
 import { writePrivateFile } from "./auth/credentials.js";
 import type { DeviceRecord, DeviceRegistry } from "./auth/devices.js";
@@ -63,7 +74,13 @@ import { holdsMobile, type Principal } from "./auth/principal.js";
 import type { MobileAttentionProjection, MobileSourceAttention } from "./mobile-facade.js";
 import { PushAddressBook, type PushAddressRecord } from "./push/addresses.js";
 import { pushBackoffMs } from "./push/backoff.js";
-import type { AttentionTemplate, PushProvider, PushSendResult } from "./push/provider.js";
+import {
+  pushProviderOf,
+  type AttentionTemplate,
+  type PushAddress,
+  type PushProvider,
+  type PushSendResult,
+} from "./push/provider.js";
 
 export const MOBILE_OUTBOX_FILE = "mobile-outbox.json";
 /** A gate is alerted once it has waited this long. */
@@ -105,7 +122,14 @@ export type OutboxEntry = z.infer<typeof EntrySchema>;
 
 const HealthSchema = z.object({
   lastAcceptedAt: z.string().optional(),
+  /**
+   * The push service that accepted at `lastAcceptedAt` (#1848). A journal written before FCM has
+   * none, and only APNs could have accepted then.
+   */
+  acceptedBy: MobilePushProviderSchema.optional(),
   lastErrorClass: MobilePushErrorClassSchema.optional(),
+  /** More about `lastErrorClass`, such as `provider-not-configured`; cleared with it. */
+  lastErrorReason: MobilePushErrorReasonSchema.optional(),
   lastErrorAt: z.string().optional(),
   /** Consecutive `retry` answers since the last accepted send. */
   failures: z.number().int().nonnegative(),
@@ -145,9 +169,13 @@ export function readPushHealth(addressFile: string, journalFile: string): Map<st
     const health = journal.health[id];
     out.set(id, {
       registered: address !== undefined,
-      ...(address ? { environment: address.environment } : {}),
-      ...(health?.lastAcceptedAt ? { lastAcceptedAt: health.lastAcceptedAt } : {}),
+      ...(address ? { provider: address.provider } : {}),
+      ...(address && address.provider === "apns" ? { environment: address.environment } : {}),
+      ...(health?.lastAcceptedAt
+        ? { lastAcceptedAt: health.lastAcceptedAt, acceptedBy: health.acceptedBy ?? "apns" }
+        : {}),
       ...(health?.lastErrorClass ? { lastErrorClass: health.lastErrorClass } : {}),
+      ...(health?.lastErrorClass && health.lastErrorReason ? { lastErrorReason: health.lastErrorReason } : {}),
       ...(health?.lastErrorAt ? { lastErrorAt: health.lastErrorAt } : {}),
     });
   }
@@ -381,11 +409,7 @@ export class MobileOutbox {
       let result: PushSendResult;
       try {
         result = await this.opts.provider.send({
-          address: {
-            token: target.address.token,
-            environment: target.address.environment,
-            topic: target.address.topic,
-          },
+          address: addressOf(target.address),
           template,
           badge: template.kind === "attention-waiting" ? template.waiting : 0,
           collapseKey: MOBILE_PUSH_COLLAPSE_KEY,
@@ -401,12 +425,16 @@ export class MobileOutbox {
         for (const entry of sending) end(entry, "sent");
         // The last error stays: health says what last went wrong, and when it last went right.
         health.lastAcceptedAt = answeredAt.toISOString();
+        // Accepted by this service, which is all it means: not delivered, displayed or seen.
+        health.acceptedBy = pushProviderOf(target.address);
         health.failures = 0;
         delete health.backoffUntil;
       } else if (result.outcome === "retry") {
         for (const entry of sending) entry.state = "queued";
         health.failures += 1;
         health.lastErrorClass = result.errorClass;
+        if (result.reason) health.lastErrorReason = result.reason;
+        else delete health.lastErrorReason;
         health.lastErrorAt = answeredAt.toISOString();
         health.backoffUntil = new Date(
           answeredAt.getTime() + pushBackoffMs(health.failures, result.retryAfterMs),
@@ -416,6 +444,7 @@ export class MobileOutbox {
         health.failures = 0;
         delete health.backoffUntil;
         health.lastErrorClass = "unregistered";
+        delete health.lastErrorReason;
         health.lastErrorAt = answeredAt.toISOString();
         this.write(journal);
         await this.opts.addresses.removeIfToken(target.enrollmentId, target.address.token);
@@ -552,8 +581,19 @@ function authorityOf(device: DeviceRecord, principal: Principal): string {
 
 function sameAddress(a: PushAddressRecord, b: PushAddressRecord): boolean {
   return (
-    a.token === b.token && a.environment === b.environment && a.topic === b.topic && a.registeredAt === b.registeredAt
+    a.provider === b.provider &&
+    a.token === b.token &&
+    (a.provider === "apns" ? a.environment : undefined) === (b.provider === "apns" ? b.environment : undefined) &&
+    a.topic === b.topic &&
+    a.registeredAt === b.registeredAt
   );
+}
+
+/** The address a provider is handed: the record's service, token and topic, nothing else of it. */
+function addressOf(record: PushAddressRecord): PushAddress {
+  return record.provider === "fcm"
+    ? { provider: "fcm", token: record.token, topic: record.topic }
+    : { provider: "apns", token: record.token, environment: record.environment, topic: record.topic };
 }
 
 function isOpen(entry: OutboxEntry): boolean {

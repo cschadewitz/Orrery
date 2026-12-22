@@ -13,18 +13,44 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { MobilePushEnvironmentSchema } from "@orrery/protocol";
+import { APNS_DEVICE_TOKEN, FCM_REGISTRATION_TOKEN, MobilePushEnvironmentSchema } from "@orrery/protocol";
 import { withFileLock } from "@orrery/store";
 import { writePrivateFile } from "../auth/credentials.js";
 import type { PushAddress } from "./provider.js";
 
-export const PushAddressRecordSchema = z.object({
-  token: z.string().regex(/^[0-9a-fA-F]{64,200}$/),
+/**
+ * An APNs address. One written before #1848 has no `provider`; it reads as `apns`, so an
+ * existing iPhone's address keeps working with no migration.
+ */
+const ApnsRecordSchema = z.object({
+  provider: z.literal("apns").default("apns"),
+  token: z.string().regex(APNS_DEVICE_TOKEN),
   environment: MobilePushEnvironmentSchema,
   topic: z.string().min(1).max(255),
   registeredAt: z.string(),
 });
+/** An FCM address (#1848). An older daemon reads it as no address: its token is not hex. */
+const FcmRecordSchema = z.object({
+  provider: z.literal("fcm"),
+  token: z.string().regex(FCM_REGISTRATION_TOKEN),
+  topic: z.string().min(1).max(255),
+  registeredAt: z.string(),
+});
+export const PushAddressRecordSchema = z.union([FcmRecordSchema, ApnsRecordSchema]);
 export type PushAddressRecord = z.infer<typeof PushAddressRecordSchema>;
+
+/** The record `register` writes for `address`: its provider named, and nothing else kept. */
+function recordOf(address: PushAddress, at: Date): PushAddressRecord {
+  return address.provider === "fcm"
+    ? { provider: "fcm", token: address.token, topic: address.topic, registeredAt: at.toISOString() }
+    : {
+        provider: "apns",
+        token: address.token,
+        environment: address.environment,
+        topic: address.topic,
+        registeredAt: at.toISOString(),
+      };
+}
 
 const FileSchema = z.object({ version: z.literal(1), addresses: z.record(z.string(), z.unknown()) });
 
@@ -49,7 +75,7 @@ export class PushAddressBook {
   async register(enrollmentId: string, address: PushAddress, at: Date, check: () => void): Promise<void> {
     await this.change((addresses) => {
       check();
-      addresses[enrollmentId] = { ...address, registeredAt: at.toISOString() } satisfies PushAddressRecord;
+      addresses[enrollmentId] = PushAddressRecordSchema.parse(recordOf(address, at));
     });
   }
 

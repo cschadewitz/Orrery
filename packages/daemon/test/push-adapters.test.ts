@@ -6,7 +6,9 @@
  * Held here: the provider token's shape and signature, its reuse for fifty minutes and its
  * renewal; the host chosen by the registered environment; every APNs header; the payload being
  * exactly the fixed template; the mapping of each answer; and that the relay request carries
- * only the template's numbers.
+ * only the template's numbers. For an FCM address (#1848): the relay request names `fcm` and no
+ * environment, the typed `provider-not-configured` answer is read, and `apns-direct` never sends
+ * one to APNs.
  */
 import { createPublicKey, generateKeyPairSync, verify, type KeyObject } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -35,6 +37,13 @@ const KEY_ID = "ABC123DEFG";
 const TEAM_ID = "TEAM123456";
 const TOPIC = "com.schadewitz.orrery.companion";
 const RELAY_TOKEN = "r".repeat(43);
+
+const FCM_DEVICE = `fcmTok00001:APA91b${"Qw_3-".repeat(28)}`;
+const FCM_TOPIC = "com.example.orrery_android";
+
+function fcmRequest(): PushSend {
+  return { ...request(), address: { provider: "fcm", token: FCM_DEVICE, topic: FCM_TOPIC } };
+}
 
 function request(environment: "sandbox" | "production" = "production"): PushSend {
   return {
@@ -230,6 +239,17 @@ describe("apns-direct", () => {
     untrusting.close();
   });
 
+  it("never sends an FCM address to APNs, and answers provider-not-configured (#1848)", async () => {
+    make();
+    expect(await provider.send(fcmRequest())).toEqual({
+      outcome: "retry",
+      errorClass: "server",
+      reason: "provider-not-configured",
+    });
+    expect(production.seen).toHaveLength(0);
+    expect(sandbox.seen).toHaveLength(0);
+  });
+
   it("refuses a key that is not P-256", () => {
     const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
     expect(() => new ApnsDirectProvider({ key: rsa, keyId: KEY_ID, teamId: TEAM_ID, topic: TOPIC })).toThrow(/P-256/);
@@ -241,7 +261,7 @@ describe("relay", () => {
   let server: Server;
   let url: string;
   const seen: { headers: IncomingMessage["headers"]; body: string; path: string | undefined }[] = [];
-  const answers: { status: number; headers?: Record<string, string> }[] = [];
+  const answers: { status: number; headers?: Record<string, string>; body?: string }[] = [];
 
   beforeAll(async () => {
     server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -251,7 +271,7 @@ describe("relay", () => {
         seen.push({ headers: req.headers, body: Buffer.concat(chunks).toString(), path: req.url });
         const answer = answers.shift() ?? { status: 202 };
         res.writeHead(answer.status, answer.headers ?? {});
-        res.end("{}");
+        res.end(answer.body ?? "{}");
       });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -295,6 +315,44 @@ describe("relay", () => {
     answers.push(answer);
     const result = await new RelayPushProvider({ url, credential: RELAY_TOKEN }).send(request());
     expect({ retryAfterMs: undefined, ...result }).toEqual({ retryAfterMs: undefined, ...expected });
+  });
+
+  it("sends an FCM address with its provider and no environment or topic (#1848)", async () => {
+    const relay = new RelayPushProvider({ url, credential: RELAY_TOKEN });
+    expect(await relay.send(fcmRequest())).toEqual({ outcome: "accepted" });
+    expect(JSON.parse(seen[0]!.body)).toEqual({
+      provider: "fcm",
+      token: FCM_DEVICE,
+      template: "attention-waiting",
+      count: 3,
+      badge: 3,
+      collapseKey: MOBILE_PUSH_COLLAPSE_KEY,
+      expiresAt: new Date(T0 + 3_600_000).toISOString(),
+      hint: HINT,
+    });
+    expect(seen[0]!.body).not.toContain(FCM_TOPIC);
+  });
+
+  it("reads the relay's typed provider-not-configured answer, and only that, from a 503", async () => {
+    answers.push(
+      { status: 503, body: JSON.stringify({ status: "provider-not-configured", provider: "fcm" }) },
+      { status: 503, body: "{}" },
+      { status: 502, body: JSON.stringify({ status: "provider-not-configured" }) },
+      { status: 503, body: `{"status":"provider-not-configured","pad":"${"x".repeat(2048)}"}` },
+    );
+    const relay = new RelayPushProvider({ url, credential: RELAY_TOKEN });
+    expect(await relay.send(fcmRequest())).toEqual({
+      outcome: "retry",
+      errorClass: "server",
+      reason: "provider-not-configured",
+      retryAfterMs: undefined,
+    });
+    for (let i = 0; i < 3; i++)
+      expect(await relay.send(fcmRequest())).toEqual({
+        outcome: "retry",
+        errorClass: "server",
+        retryAfterMs: undefined,
+      });
   });
 
   it("answers retry with the class network when the relay cannot be reached", async () => {
