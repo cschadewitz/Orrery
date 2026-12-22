@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { uiNodes, type UiTableNode, type UiViewSpec } from "@orrery/protocol";
 
 /**
@@ -9,6 +10,8 @@ import { uiNodes, type UiTableNode, type UiViewSpec } from "@orrery/protocol";
 export interface RevisionPlan {
   nodeId: string;
   source: string;
+  /** The binding's filters, which must stay as they are: only the row cap is asked to change. */
+  params: unknown;
   removeField: string;
   removeLabel: string;
   cap: number;
@@ -35,6 +38,7 @@ export function planRevision(draft: UiViewSpec): RevisionPlan | undefined {
     return {
       nodeId: node.id,
       source: binding.source,
+      params: binding.params,
       removeField: column.field,
       removeLabel: label,
       cap,
@@ -42,6 +46,18 @@ export function planRevision(draft: UiViewSpec): RevisionPlan | undefined {
     };
   }
   return undefined;
+}
+
+/** Filters as they act: a list of plain values is a set, so reordering one changes nothing. */
+function filters(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    const items = value.map(filters);
+    return items.every((v) => typeof v !== "object" || v === null) ? [...items].map(String).sort() : items;
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, filters(v)]));
+  }
+  return value;
 }
 
 /** What revision 2 still lacks on the commented table; empty when both asked changes are made there. */
@@ -55,8 +71,12 @@ export function revisionMisses(plan: RevisionPlan, revised: UiViewSpec): string[
   const binding = (revised.data ?? {})[table.data];
   if (binding?.source !== plan.source) {
     misses.push(`table "${plan.nodeId}" is no longer bound to ${plan.source}`);
-  } else if (binding.limit === undefined || binding.limit > plan.cap) {
-    misses.push(`table "${plan.nodeId}" can show more than ${plan.cap} rows`);
+  } else {
+    if (!isDeepStrictEqual(filters(binding.params), filters(plan.params)))
+      misses.push(`table "${plan.nodeId}" changed its filters`);
+    if (binding.limit === undefined || binding.limit > plan.cap) {
+      misses.push(`table "${plan.nodeId}" can show more than ${plan.cap} rows`);
+    }
   }
   return misses;
 }

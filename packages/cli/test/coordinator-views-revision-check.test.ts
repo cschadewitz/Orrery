@@ -35,6 +35,7 @@ describe("the live #1974 case's revision ask", () => {
     expect(plan).toEqual({
       nodeId: "active-table",
       source: "runs.list",
+      params: { status: ["running", "waiting", "blocked", "held"], roots: true },
       removeField: "workflowId",
       removeLabel: "Workflow",
       cap: 10,
@@ -68,6 +69,31 @@ describe("the live #1974 case's revision ask", () => {
       t.columns = t.columns.filter((c) => c.field !== "workflowId");
     });
     expect(revisionMisses(plan, dropped)).toEqual(['table "active-table" can show more than 10 rows']);
+  });
+
+  it("fails when the commented table's filters change, even with both asked changes made", () => {
+    const succeeded = edit((s) => {
+      const t = table(s, "active-table");
+      t.columns = t.columns.filter((c) => c.field !== "workflowId");
+      s.data.active = { source: "runs.list", params: { status: ["succeeded"], roots: true }, limit: 10 };
+    });
+    expect(revisionMisses(plan, succeeded)).toEqual(['table "active-table" changed its filters']);
+    const unfiltered = edit((s) => {
+      const t = table(s, "active-table");
+      t.columns = t.columns.filter((c) => c.field !== "workflowId");
+      s.data.active = { source: "runs.list", limit: 10 };
+    });
+    expect(revisionMisses(plan, unfiltered)).toEqual(['table "active-table" changed its filters']);
+    const reordered = edit((s) => {
+      const t = table(s, "active-table");
+      t.columns = t.columns.filter((c) => c.field !== "workflowId");
+      s.data.active = {
+        source: "runs.list",
+        params: { roots: true, status: ["held", "blocked", "waiting", "running"] },
+        limit: 10,
+      };
+    });
+    expect(revisionMisses(plan, reordered), "the same filters in another order").toEqual([]);
   });
 
   it("fails when another table makes the change instead of the commented one", () => {
