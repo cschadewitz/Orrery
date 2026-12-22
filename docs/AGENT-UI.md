@@ -560,8 +560,11 @@ test holds each row.
   daemon directly with it.
 - **How often a real model is steered.** The injection tests use a scripted agent that obeys
   everything. That bounds the outcome and says nothing about a model's rate.
-- **The approval card.** It is not built (#1974). Nothing reads a `threadId` or any other
-  field as proof that somebody approved a proposal.
+- **The approval card is the coordinator's only gate.** Through the coordinator, the first
+  proposal of a view in a thread is a card the person approves (#1974), and that approval covers
+  later revisions of the same view from the same thread. Nothing reads a `threadId` or any other
+  field as proof that somebody approved a proposal: the daemon finds the approval in the thread's
+  own journal.
 - **Look-alike letters and stacked combining marks.** They are visible, normal text and the
   validator accepts them. The defence is the frame, the note style, and a renderer that clips
   a note to its own box.

@@ -162,17 +162,14 @@ here:
 - **A pass with a real model.** The injection pass is scripted: the agent is one that obeys
   everything. That bounds the outcome whatever a model does, and it says nothing about how often
   a real model is steered. A recorded pass needs a model and is not run in CI.
-- **The approval card.** Through the coordinator, proposing a view is an approved action (#1974),
-  and that gate is not on this branch. What is held here is the part the daemon owns: every view
-  a caller without `ui.manage` makes is a draft recorded as an agent's, and only a call with the
-  person's own grant keeps one or moves the revision they see. Nothing here reads a `threadId`
-  or any other field as proof that somebody approved a proposal.
-- **The coordinator's route, end to end.** The coordinator's gateway offers no `ui.*` tool on
-  this branch: its calls are narrowed to reads that include no view grant, so the guard refuses
-  it `ui.views.save`. That it would be a proposer, and that a thread is bound only from the
-  gateway's own session metadata, is held where the daemon decides it (`uiCaller` and the view
-  service), not by a live coordinator session. The session-to-thread path gets its own test
-  with #1974.
+- **The approval card.** Through the coordinator, proposing a view is an approved action
+  (#1974): the first proposal of a view in a thread is a card drawn from what the daemon read of
+  the spec, and its approval covers later revisions of that view from that thread. A turn a
+  watch started never proposes. The suite here holds the part the daemon owns whoever calls it:
+  every view a caller without `ui.manage` makes is a draft recorded as an agent's, and only a
+  call with the person's own grant keeps one or moves the revision they see. The coordinator
+  route end to end (card, covered revision, journal and `audit.jsonl`) is tested in
+  `packages/daemon/test/coordinator-views-1974.test.ts`, with a scripted agent.
 - **Who is on the other end of a credential.** The daemon tells a person from an agent by the
   grants of the credential a call came through, and by nothing the call says. That is as good
   as the issuing: a person who hands an agent their own credential, one that holds
