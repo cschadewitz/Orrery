@@ -312,7 +312,16 @@ export class UiViewService {
 
   // Writes. Each is the caller's own, over a view the caller owns.
 
-  async save(params: UiViewsSaveParams, caller: UiCaller | undefined): Promise<UiViewsSaveResult> {
+  /**
+   * `options.guard`, when given, is asked under the view journal's write lock with nothing written
+   * yet (a covered coordinator revision's last check, #1974): it throws to refuse, and the view is
+   * left as it was.
+   */
+  async save(
+    params: UiViewsSaveParams,
+    caller: UiCaller | undefined,
+    options: { readonly guard?: () => void } = {},
+  ): Promise<UiViewsSaveResult> {
     const who = requiredCaller(caller);
     const owner = who.actor.principalId;
     // Before anything is read or queued: a spec that does not validate changes nothing.
@@ -354,7 +363,7 @@ export class UiViewService {
           payload: { number: expected + 1, spec, digest, ...note, ...addresses },
         };
       }
-      const state = await this.append(viewId, input);
+      const state = await this.append(viewId, input, options.guard);
       // Past the quota the journal still carries what the view dropped: empty those events.
       if (input.type === "view.revised" && state.view.revisions.length >= UI_VIEW_QUOTAS.revisions)
         await this.journal.compact(viewId).catch((error: unknown) => this.warn("compact", viewId, error));
@@ -562,15 +571,19 @@ export class UiViewService {
   }
 
   /** Append one event, fold it into what this service holds, and tell the listeners. */
-  private async append(viewId: string, input: UiViewEventInput): Promise<Live> {
-    return (await this.appendEvent(viewId, input)).state;
+  private async append(viewId: string, input: UiViewEventInput, guard?: () => void): Promise<Live> {
+    return (await this.appendEvent(viewId, input, guard)).state;
   }
 
   /** `append`, answering the event as well: a comment's id is its event's. */
-  private async appendEvent(viewId: string, input: UiViewEventInput): Promise<{ state: Live; event: UiViewEvent }> {
+  private async appendEvent(
+    viewId: string,
+    input: UiViewEventInput,
+    guard?: () => void,
+  ): Promise<{ state: Live; event: UiViewEvent }> {
     let event: UiViewEvent;
     try {
-      event = await this.journal.append(viewId, input);
+      event = await this.journal.append(viewId, input, guard ? { guard } : {});
     } catch (error) {
       throw refusal(error, viewId);
     }

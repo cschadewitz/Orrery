@@ -511,6 +511,12 @@ export interface MethodContext {
    */
   coordinatorDraftInstance?: ((draft: DraftInstance | undefined) => void) | undefined;
   /**
+   * Set only by the daemon's coordinator execution path (`startDaemon`), never from a request: for a
+   * view revision covered by the view's approval in a thread (#1974), the check `ui.views.save` asks
+   * under the view journal's write lock before anything is written. It throws to refuse.
+   */
+  coordinatorWriteCheck?: (() => void) | undefined;
+  /**
    * Set only by the daemon's coordinator read path (`startDaemon`), never from a request: the
    * coordinator thread a read is made for (#1890), which a principal participant's inbox and
    * acknowledge act as. The thread's owner must be the caller, checked again by the model.

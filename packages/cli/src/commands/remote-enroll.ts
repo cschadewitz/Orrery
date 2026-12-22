@@ -271,6 +271,12 @@ export async function enrollConfiguredRemote(
         `read-only credential ${record.credentialId} issued there${record.expiresAt ? `, expires ${record.expiresAt}` : ""}, saved to ${resolvePath(dirname(file), record.tokenFile!)}`,
       );
       ctx.out(`host keys pinned in ${files.knownHostsFile}`);
+      // A hub reads `dashboard.members` once, when it starts (#2331).
+      ctx.out(
+        config.dashboard?.members.includes(id)
+          ? `a hub reads dashboard.members when it starts: 'orrery dashboard status' says whether the running one reads ${id}`
+          : `${id} is not in dashboard.members yet: add it there, then restart 'orrery serve --dashboard', which reads the list when it starts`,
+      );
     }
     return 0;
   }

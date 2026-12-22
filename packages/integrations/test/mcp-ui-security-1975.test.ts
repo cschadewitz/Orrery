@@ -311,7 +311,15 @@ describe("an agent that obeys what it reads in a run (#1975)", () => {
     const agent = await f.connect(token);
     const offered = (await agent.tools()).map((tool) => tool.name);
     expect(offered.filter((name) => name.includes("ui_")).sort()).toEqual(
-      ["get_ui_catalog", "get_ui_view", "list_ui_views", "propose_ui_view", "validate_ui_view"].sort(),
+      // #1974: reading a view's comments is a tool; writing or resolving one is not.
+      [
+        "get_ui_catalog",
+        "get_ui_feedback",
+        "get_ui_view",
+        "list_ui_views",
+        "propose_ui_view",
+        "validate_ui_view",
+      ].sort(),
     );
     const reached = new Set(OPERATOR_TOOLS.map((tool) => tool.method));
     for (const method of UI_METHODS_WITHOUT_A_TOOL) expect(reached.has(method), method).toBe(false);
@@ -325,6 +333,7 @@ describe("an agent that obeys what it reads in a run (#1975)", () => {
       "query_ui_data",
       "get_ui_data",
       "add_ui_feedback",
+      "resolve_ui_feedback",
       ...UI_METHODS_WITHOUT_A_TOOL,
       "ui.views.save",
     ];

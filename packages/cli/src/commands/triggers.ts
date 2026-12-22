@@ -47,10 +47,16 @@ import {
   revokeTriggerPrincipalsFor,
 } from "@orrery/daemon";
 import { GITHUB_API_URL, GitHubReadClient, GitHubRequestError } from "@orrery/integrations/github";
-import { FileFeedbackBindingStore, workspaceIdentity, type FeedbackBindingStore } from "@orrery/store";
+import {
+  enterStoreFormat,
+  FileFeedbackBindingStore,
+  workspaceIdentity,
+  type FeedbackBindingStore,
+} from "@orrery/store";
 import { join, resolve } from "node:path";
 import { loadConfig } from "../bootstrap.js";
 import { workspaceProfileCheck } from "../feedback-profile.js";
+import { readOrreryVersion } from "../version.js";
 import { daemonAddress, type CommandContext } from "./index.js";
 import { triggersStatusCommand } from "./triggers-status.js";
 import type { FeedbackSealedVerifyHost } from "../feedback-sealed-verify.js";
@@ -218,6 +224,13 @@ export const DEFAULT_TRIGGERS_DEPS: TriggersCommandDeps = {
   checkProfile: ({ cwd, configPath }) => workspaceProfileCheck(cwd, configPath),
 };
 
+const orreryVersion = (): string => {
+  try {
+    return readOrreryVersion();
+  } catch {
+    return "unknown";
+  }
+};
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.map(String) : typeof value === "string" ? [value] : [];
 const single = (ctx: CommandContext, name: string): string | undefined => {
@@ -304,9 +317,13 @@ export async function triggersCommand(
       if (agents.length !== 1) throw new OrreryError("CONFIG_INVALID", "triggers enroll needs one --agent");
       const optOutLabel = single(ctx, "opt-out-label");
       const protectedBranches = strings(ctx.flags["protected-branch"]);
+      // Enrollment may be the first thing to write the store (before any `serve`): enter its
+      // format first, as every writer does, so the store it creates carries its marker (#2326).
+      const storeDir = resolve(configDir, config.storeDir);
+      await enterStoreFormat(storeDir, { appVersion: orreryVersion(), mode: "write" });
       const binding = await enrollFeedbackRepository(
         {
-          workspaceId: await workspaceIdentity(resolve(configDir, config.storeDir)),
+          workspaceId: await workspaceIdentity(storeDir),
           repository,
           reviewers: strings(ctx.flags.reviewer),
           sourceSecret,

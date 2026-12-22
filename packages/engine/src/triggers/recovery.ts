@@ -41,7 +41,7 @@ import {
   type FeedbackReasonCode,
 } from "@orrery/core";
 import type { FeedbackLaneStore, FeedbackLaneWriter } from "@orrery/store";
-import { supersedeFeedbackBatch } from "./batcher.js";
+import { feedbackRoundRefunded, supersedeFeedbackBatch } from "./batcher.js";
 import type { FeedbackAdmissionAnswer } from "./dispatcher.js";
 
 /** Lanes per sweep, unless the composition says otherwise. */
@@ -151,7 +151,14 @@ export class FeedbackRecoverySweep {
       }
       if (run === "interrupted") {
         const { activeBatchId: _batch, ...rest } = lane;
-        await this.write(lane, { ...rest, state: "held", reason: "run-interrupted", updatedAt: at });
+        // Nothing was published, so it is not a round (#2327); it still counts against the day.
+        await this.write(lane, {
+          ...rest,
+          state: "held",
+          reason: "run-interrupted",
+          rounds: feedbackRoundRefunded(rest.rounds),
+          updatedAt: at,
+        });
         return { key, kind: "ended", reason: "run-interrupted" };
       }
       return unchanged;

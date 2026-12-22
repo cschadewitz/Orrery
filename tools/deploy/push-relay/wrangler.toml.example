@@ -8,6 +8,10 @@ workers_dev = true
 
 [vars]
 APNS_TOPIC = "com.schadewitz.orrery.companion"
+# The Android app's application id (#1848): FCM messages carry it as restricted_package_name.
+# Leave it out to send without that restriction. FCM itself is on only once the
+# FCM_SERVICE_ACCOUNT_JSON secret is set (README.md).
+# FCM_PACKAGE_NAME = "<android application id>"
 
 # Sends per device token per minute; worker.js RATE_LIMIT is the same number.
 [[ratelimits]]

@@ -243,7 +243,18 @@ try {
     return probe.out.split("\n").at(-1);
   });
 
-  const help = run("docker", ["run", "--rm", "--entrypoint", "/usr/local/bin/orrery", image, "serve", "--help"]).out;
+  // With the flag compose.yaml sets: help leaves an incubating option out without it (#2349).
+  const help = run("docker", [
+    "run",
+    "--rm",
+    "--env",
+    "ORRERY_INCUBATING=docker-images",
+    "--entrypoint",
+    "/usr/local/bin/orrery",
+    image,
+    "serve",
+    "--help",
+  ]).out;
   if (values.caddy === "skip") {
     skip("caddy", "pre-integration smoke: the Caddy sidecar route is not exercised (--caddy skip)");
   } else {

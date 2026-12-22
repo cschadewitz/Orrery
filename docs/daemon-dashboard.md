@@ -323,8 +323,12 @@ The address is one this machine holds on its local network interface; the port i
   neither) the daemon serves your certificate. Otherwise it makes its own: self-signed, P-256,
   naming the address and the names, kept in `auth/dashboard-lan.cert.pem` and
   `auth/dashboard-lan.key.pem` and reused across restarts while it still names the same address
-  and names and has more than 30 days left. On Windows no key is kept: each start makes one in
-  memory, so the fingerprint changes every time; name your own certificate to keep one.
+  and names and has more than 30 days left. On Windows they are kept in `auth\dashboard-lan`, a
+  folder only you and the system can open, made and checked by the same protected-storage layer
+  the desktop app uses. Where that folder cannot be made private (the workspace sits under a
+  folder others can change, or Orrery runs from a source checkout without that layer), no key is
+  kept: each start makes one in memory and the fingerprint changes every time; name your own
+  certificate to keep one.
 
 At start, `orrery serve` prints the address (under the first `--dashboard-name`, when you gave
 one), the certificate's SHA-256 fingerprint and the peer ranges it admits:
@@ -402,8 +406,10 @@ orrery remote enroll build-box --dashboard --host-key SHA256:...
 - On Windows, a hub cannot enroll a member for the dashboard yet.
 
 Restart the hub's daemon (`dashboard.members` is read when it starts), with `--dashboard` so its
-own page is served. `orrery dashboard status` on the hub then says `role: hub` and lists each
-member's state:
+own page is served. Until it restarts, `orrery dashboard status` ends with a `restart needed` line
+naming the members the configuration lists and the ones the running daemon reads, and
+`orrery remote enroll --dashboard` reminds you of the same. After the restart, `orrery dashboard
+status` on the hub says `role: hub` and lists each member's state:
 
 | State | Meaning |
 | --- | --- |

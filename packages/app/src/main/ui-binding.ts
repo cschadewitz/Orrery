@@ -29,10 +29,18 @@
  * comment carries the binding its draft was begun under, a resolve the binding of the read that
  * showed the comment.
  *
+ * **Ask the coordinator to revise** (#1974) is the same kind of act: a person's own message to the
+ * coordinator thread a view belongs to, naming the view and its open comments as they were read
+ * on this connection. It carries the binding of the revision on screen and is refused here unless
+ * that is still the current connection, so a message composed from one daemon's view never lands
+ * in a thread on another. It is `coordinator.send`, exactly as the panel's composer sends it.
+ *
  * The renderer also drops late replies and hides what another scope read; this is so that a
  * stale answer or a stale act is refused even if a renderer would have drawn or sent it.
  */
 import type {
+  CoordinatorSendParams,
+  CoordinatorSendResult,
   UiDataQueryParams,
   UiDataQueryResult,
   UiFeedbackAddParams,
@@ -80,6 +88,7 @@ export type UiClient = Pick<
   | "uiFeedbackList"
   | "uiFeedbackAdd"
   | "uiFeedbackResolve"
+  | "coordinatorSend"
 >;
 
 export interface UiBindingDeps {
@@ -157,6 +166,10 @@ export function uiBindingHandlers(deps: UiBindingDeps) {
     feedbackAdd: act<UiFeedbackAddParams, UiFeedbackResult>((client, params) => client.uiFeedbackAdd(params)),
     feedbackResolve: act<UiFeedbackResolveParams, UiFeedbackResult>((client, params) =>
       client.uiFeedbackResolve(params),
+    ),
+    /** The person's message to a view's coordinator thread (#1974), under the binding of the view it names. */
+    coordinatorSend: act<CoordinatorSendParams, CoordinatorSendResult>((client, params) =>
+      client.coordinatorSend(params),
     ),
   };
 }
