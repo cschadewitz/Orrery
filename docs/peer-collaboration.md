@@ -350,6 +350,23 @@ orrery peers cancel <messageId> --run <runId>     # cancel its deliveries not ye
 - **`peers.changed`** tells a subscribed client that a run tree's peers changed. It names no
   participant or message; the client reads again.
 
+**Presence** is computed each time it is read, from what the daemon itself holds: the run's lease
+in the store and the session its step holds. It is never stored, never taken from history and
+never taken from what an agent says. Agents see the same word in `peers_list`.
+
+| Presence | When |
+| --- | --- |
+| `listening` | This daemon drives the run, and the participant's turn is inside a blocking `inbox_wait` of its current generation. |
+| `busy` | This daemon drives the run, and a turn the step sent on its session has not ended. Inbox turns count. |
+| `idle` | This daemon drives the run, and the step holds its session between turns. |
+| `disconnected` | No live process holds the run's lease (the daemon stopped, or the run waits to be resumed), or this daemon holds it but no session answers for the participant yet (before its session opens, between attempts). |
+| `terminal` | The participant is closed. |
+| `unknown` | Another live process holds the run's lease, the participant is a bridged one (its remote daemon drives it), or it is a coordinator thread's participant, which reads by pull. Also when the lease cannot be read. |
+
+What this does not cover: presence says what the daemon's session is doing, not what the model
+is thinking. `busy` means a turn runs, not that the agent will read its inbox soon. A wait or turn
+on another daemon (a delegated step) is that daemon's to report.
+
 **Cancel** (protocol 2.101) stops every delivery of a message that has not been received yet,
 as an operator: it needs `runs.control` on the run tree's root, since a message belongs to the
 whole tree's mailbox (naming a child run reaches the same messages and needs the same grant). It is not offered by a `--read-only` daemon, and
@@ -421,7 +438,7 @@ What to look at when a conversation goes wrong, and what to do. Start with
 
 | You see | It means | Do |
 | --- | --- | --- |
-| A delivery stays `pending` | The recipient has not taken it. Check its presence: `busy` and `idle` agents take messages at their next prompt (checkpoint) or the next time they read their inbox, `disconnected` has no live process, and `unknown` means another process drives the run. A node with `inboxTurns: 0` never gets an extra turn for it. | Wait, or let it expire at `ttlMs`. Cancel it if it is no longer wanted. |
+| A delivery stays `pending` | The recipient has not taken it. Check its presence: `busy` and `idle` agents take messages at their next prompt (checkpoint) or the next time they read their inbox, `disconnected` has no session that could take it now (see Presence above), and `unknown` means another process drives the run. A node with `inboxTurns: 0` never gets an extra turn for it. | Wait, or let it expire at `ttlMs`. Cancel it if it is no longer wanted. |
 | `claimed` for a long time | The recipient's session took it and has not confirmed it. After `claimTtlMs` the claim lapses back to `pending` and the next delivery is marked as a possible duplicate ("possibly twice"). | Nothing; this is the at-least-once window. |
 | `undeliverable` (`recipient-closed`) | The recipient's step ended before it took the message. | Re-send to a participant that is still open, if it matters. |
 | `undeliverable` (`revoked`) | The run owner lost `peers.use`; every one of its participants closed. | Restore the permission for new runs; closed participants do not reopen. |
@@ -493,7 +510,10 @@ In that run:
 - an operator cancels a message before it is read;
 - the daemon is stopped while an agent holds a claim, then started over the same store, and after
   an effect review and `runs.resume` the agent's next generation receives the message again as a
-  possible redelivery.
+  possible redelivery;
+- presence, as the daemon reports it: an agent whose turn is running reads `busy`, the replying
+  agent reads `listening` while it waits inside its turn (the operator's steer waits for that),
+  and the interrupted agent reads `disconnected` after the restart, until the run is resumed.
 
 That covers seven of the eleven required cases. The other four are recorded as skipped, with
 why, so the run is `incomplete`:
@@ -514,6 +534,7 @@ says nothing about whether a model reads, answers or ignores its peers. It cover
 | Real agent processes calling `peers_list`, `peer_send`, `inbox_wait`, `inbox_read` and `inbox_ack` | No | Yes: Claude Code on the Claude Agent SDK route. No ACP agent and no Codex app-server |
 | Checkpoint delivery in an inbox turn | No: the driver claims with `via: checkpoint` | Yes: the message reached the model in the prompt Orrery composed |
 | Steering into a live turn | No: the driver changes the delivery path, not a real session | Yes: the `peers.steer` text reached Claude Code's model beside the result of its next tool call, in the same turn (Orrery's `PostToolUse` hook, after an MCP tool) |
+| Presence (`busy`, `listening`, `disconnected`) from the daemon's own state | No: the driver calls the service directly, with no sessions or run leases | Yes, read through `peers.participants.list`. `idle` and `unknown` are covered by `packages/engine/test/peers-presence-2254.test.ts`, and `listening`, `busy` and `disconnected` with scripted ACP agents by `packages/cli/test/peers-presence-2254.test.ts` |
 | A daemon restart over the durable journal | `durable` only: the service is rebuilt from the file | Yes: `orrery serve` stopped and started over the same store; recovery and resume by an operator |
 | The stdio shim (`orrery mcp --toolset peers`) | No: only the participant's registration changes | No: the shim is an owner opt-in, off by default, and this run does not turn it on |
 | The SSH tunnel to a host agent | No: the SSH worker is registered like a local agent | No |
@@ -566,6 +587,7 @@ no latency promise.
 | The operator read model over `PeerService` | `packages/daemon/src/peers-model.ts` |
 | `orrery peers` | `packages/cli/src/commands/peers.ts` |
 | The five-agent proof and its seeded faults | `packages/testing/src/five-agents.ts` |
+| Live presence: the lease and the step's session (`livePeerPresence`) | `packages/engine/src/peers/presence.ts` |
 | The native proof (real daemon, real Claude Code, stand-in model) | `packages/cli/test/peers-native-1856.test.ts`, `.github/workflows/peers-native.yml` |
 | The evidence report | `tools/peer-evidence-report.js` |
 | The app's Messages tab, step strip, their model and hooks | `packages/app/renderer/src/peers/` |

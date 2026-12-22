@@ -121,6 +121,12 @@ export interface PeerLifecycleEvent {
   readonly generation: number;
 }
 
+/** What the service itself knows of an open participant's presence (#2254). */
+export interface PeerPresenceFacts {
+  /** A blocking `inbox_wait` of the participant's current generation is waiting in this process. */
+  readonly waiting: boolean;
+}
+
 export interface JournalPeerServiceOptions {
   readonly journal: MailboxJournal;
   /** Milliseconds since the epoch. Default `Date.now`. */
@@ -134,8 +140,13 @@ export interface JournalPeerServiceOptions {
   readonly authorize?: (check: PeerAuthorityCheck) => Promise<void>;
   /** The run-lease fence, called under the journal's lock with the run the write is for. Throws to refuse. */
   readonly guard?: (runId: string) => void;
-  /** Presence, computed now from the live process. Absent: `unknown` for an open participant. */
-  readonly presence?: (participant: PeerParticipant) => PeerPresence;
+  /**
+   * An open participant's presence, computed now from what the live process holds (#2254):
+   * `createPeerRuntime` wires `livePeerPresence`. `facts` is what only this service knows: whether
+   * a blocking `inbox_wait` of the participant's current generation is waiting here. A source that
+   * throws answers `unknown`. Absent: `unknown` for every open participant (tests).
+   */
+  readonly presence?: (participant: PeerParticipant, facts: PeerPresenceFacts) => PeerPresence | Promise<PeerPresence>;
   /** Bounded facts for the daemon's audit log. */
   readonly audit?: (fact: PeerAuditFact) => void;
   /** Redact a body with the run's secret values before it is stored. Default: as given. */
@@ -172,6 +183,8 @@ const MAX_MESSAGES_PAGE = 200;
 interface Waiter {
   readonly scopeId: string;
   readonly participantId: string;
+  /** The generation that waits: a later generation's presence is not this wait's. */
+  readonly generation: number;
   readonly wake: () => void;
 }
 
@@ -365,21 +378,23 @@ export class JournalPeerService implements PeerService {
   ): Promise<PeerPage<PeerDirectoryEntry>> {
     const { state, participant } = await this.caller(caller, "discover");
     if (!participant.can.includes("discover")) refuse("PEER_FORBIDDEN", "this participant may not discover peers");
-    const entries = Object.values(state.participants)
+    const others = Object.values(state.participants)
       .filter((other) => other.participantId !== participant.participantId)
       .filter((other) => sharedPeerGroups(participant, other).length > 0)
-      .sort((a, b) => compare(a.registeredAt, b.registeredAt) || compare(a.participantId, b.participantId))
-      .map((other): PeerDirectoryEntry => ({
+      .sort((a, b) => compare(a.registeredAt, b.registeredAt) || compare(a.participantId, b.participantId));
+    const entries = await Promise.all(
+      others.map(async (other): Promise<PeerDirectoryEntry> => ({
         participantId: other.participantId,
         label: other.label,
         ...(other.role ? { role: other.role } : {}),
         ...(other.binding.kind === "step" ? { nodeId: other.binding.nodeId } : {}),
         groups: sharedPeerGroups(participant, other),
         deliveryMode: other.deliveryMode,
-        presence: this.presenceOf(other),
+        presence: await this.presenceOf(other),
         steer: other.steer,
         receives: other.state === "registered" && other.can.includes("receive") && other.deliveryMode !== "none",
-      }));
+      })),
+    );
     return paged(entries, page.cursor, Math.min(page.limit ?? 50, MAX_DIRECTORY_PAGE));
   }
 
@@ -750,6 +765,7 @@ export class JournalPeerService implements PeerService {
       const waiter: Waiter = {
         scopeId: caller.scopeId,
         participantId: caller.participantId,
+        generation: caller.generation,
         wake: () => {
           ready().then(
             (outcome) => outcome && finish(outcome),
@@ -767,25 +783,27 @@ export class JournalPeerService implements PeerService {
   async participants(scopeId: string): Promise<readonly PeerParticipantSnapshot[]> {
     const state = await this.options.journal.state(scopeId);
     const now = this.clock();
-    return Object.values(state.participants).map((participant) => {
-      const live = livePeerDeliveries(state, participant.participantId).filter(
-        ({ message }) => Date.parse(message.envelope.expiresAt) > now,
-      );
-      let lastReceivedAt: string | undefined;
-      for (const message of Object.values(state.messages)) {
-        const delivery = message.deliveries[participant.participantId];
-        if (delivery?.receivedVia && (!lastReceivedAt || delivery.updatedAt > lastReceivedAt))
-          lastReceivedAt = delivery.updatedAt;
-      }
-      const oldest = live.map(({ message }) => message.envelope.createdAt).sort()[0];
-      return {
-        participant,
-        presence: this.presenceOf(participant),
-        queueDepth: live.length,
-        ...(oldest ? { oldestPendingAt: oldest } : {}),
-        ...(lastReceivedAt ? { lastReceivedAt } : {}),
-      };
-    });
+    return Promise.all(
+      Object.values(state.participants).map(async (participant) => {
+        const live = livePeerDeliveries(state, participant.participantId).filter(
+          ({ message }) => Date.parse(message.envelope.expiresAt) > now,
+        );
+        let lastReceivedAt: string | undefined;
+        for (const message of Object.values(state.messages)) {
+          const delivery = message.deliveries[participant.participantId];
+          if (delivery?.receivedVia && (!lastReceivedAt || delivery.updatedAt > lastReceivedAt))
+            lastReceivedAt = delivery.updatedAt;
+        }
+        const oldest = live.map(({ message }) => message.envelope.createdAt).sort()[0];
+        return {
+          participant,
+          presence: await this.presenceOf(participant),
+          queueDepth: live.length,
+          ...(oldest ? { oldestPendingAt: oldest } : {}),
+          ...(lastReceivedAt ? { lastReceivedAt } : {}),
+        };
+      }),
+    );
   }
 
   async messages(scopeId: string, filter: PeerMessageFilter = {}): Promise<PeerPage<PeerMessageRecord>> {
@@ -942,9 +960,26 @@ export class JournalPeerService implements PeerService {
     return this.seats.get(participant.participantId)?.limits ?? this.limits;
   }
 
-  private presenceOf(participant: PeerParticipant): PeerPresence {
+  /**
+   * Presence now (#2254): `terminal` for a closed participant, otherwise the live source's answer,
+   * given whether a wait of the participant's current generation is in this process. With no
+   * source, or one that fails, `unknown`: never a guess.
+   */
+  private async presenceOf(participant: PeerParticipant): Promise<PeerPresence> {
     if (participant.state === "closed") return "terminal";
-    return this.options.presence?.(participant) ?? "unknown";
+    const source = this.options.presence;
+    if (!source) return "unknown";
+    const waiting = [...this.waiters].some(
+      (w) =>
+        w.scopeId === participant.scopeId &&
+        w.participantId === participant.participantId &&
+        w.generation === participant.generation,
+    );
+    try {
+      return await source(participant, { waiting });
+    } catch {
+      return "unknown";
+    }
   }
 
   private audit(fact: PeerAuditFact): void {

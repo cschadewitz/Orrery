@@ -175,7 +175,6 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")(
     let claudeVersion = "unknown";
     const reportAdmitted = signal();
     const goRead = signal();
-    const answererWaiting = signal();
     const senderDone = signal();
     let sleeperSessions = 0;
 
@@ -215,10 +214,7 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")(
           // Waiting again, inside the same turn: where an operator's steer lands, at the next tool boundary.
           if (view.raw.includes(STEER)) return { text: "done: answered, and steered" };
           const waits = view.steps.slice(replied + 1).filter((s) => s.name === tool("inbox_wait")).length;
-          if (waits < 6) {
-            answererWaiting.fire();
-            return { call: tool("inbox_wait"), input: { timeout_ms: 5_000 } };
-          }
+          if (waits < 6) return { call: tool("inbox_wait"), input: { timeout_ms: 5_000 } };
           return { text: "done: answered, never steered" };
         },
         scribe: (view) => {
@@ -372,6 +368,15 @@ edges:
         JSON.stringify([...five.values()].map((p) => [p.label, p.deliveryMode])),
       );
       const id = (label: string) => five.get(label)!.participantId;
+      const presence = async (label: string) => (await byLabel()).get(label)?.presence;
+
+      // ---- presence (#2254), read from the daemon's own state: sleep's first turn holds until the
+      // test lets it read, so its step is in a turn the daemon sent and has not seen end.
+      check(
+        "a step whose turn is running is busy",
+        (await until("sleep to be busy", async () => ((await presence("sleep")) === "busy" ? true : undefined))) ===
+          true,
+      );
 
       // ---- a full mailbox, then cancel: send's third message is refused; the operator cancels the
       // second before sleep reads.
@@ -413,8 +418,13 @@ edges:
       const answer = await until("answer's reply", async () =>
         (await messages(runId)).find((m) => m.sender.participantId === id("answer") && m.inReplyTo !== undefined),
       );
-      // The stand-in says when answer's model asked for that wait; the call reaches the daemon at once.
-      await answererWaiting.promise;
+      // The daemon says when answer's turn is inside that blocking wait (#2254): listening.
+      check(
+        "a step whose turn is inside inbox_wait is listening",
+        (await until("answer to be listening", async () =>
+          (await presence("answer")) === "listening" ? true : undefined,
+        )) === true,
+      );
       const steered = await longCall(daemon, "peers.steer", {
         runId: five.get("answer")!.runId,
         stepRunId: five.get("answer")!.stepRunId,
@@ -456,6 +466,12 @@ edges:
       await daemon.stop();
       await daemon.start();
       const after = await messages(runId);
+      // Nothing drives the run until it is resumed: no live process holds its lease.
+      check(
+        "after the restart, the interrupted step's participant is disconnected, not unknown",
+        (await presence("sleep")) === "disconnected",
+        await presence("sleep"),
+      );
       const states = (list: MessageView[]) =>
         JSON.stringify(list.map((m) => [m.messageId, m.deliveries.map((d) => [d.recipient, d.state, d.attempts])]));
       check(

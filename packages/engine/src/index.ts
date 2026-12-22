@@ -7,6 +7,7 @@ export * from "./peers/service.js";
 export * from "./peers/lifecycle.js";
 export * from "./peers/sweeper.js";
 export * from "./peers/runtime.js";
+export * from "./peers/presence.js";
 export { directRunPeerRefusal, peerSelectionKey, peerSessionRefusal, type PeerSelection } from "./peers/refusals.js";
 export {
   peerDeliveryMode,
