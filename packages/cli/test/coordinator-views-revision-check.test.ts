@@ -1,49 +1,107 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { validateUiSpec, type UiViewSpec } from "@orrery/protocol";
-import { revisionTwoMisses } from "./coordinator-views-revision-check.js";
+import { planRevision, revisionMisses } from "./coordinator-views-revision-check.js";
 
-function view(opts: { columns: string[]; limit?: number; title?: string; source?: string }): UiViewSpec {
-  const spec = {
-    spec: { major: 1, minor: 0 },
-    title: opts.title ?? "Runs",
-    data: { runs: { source: opts.source ?? "runs.list", ...(opts.limit !== undefined ? { limit: opts.limit } : {}) } },
-    root: {
-      id: "root",
-      kind: "stack",
-      children: [
-        {
-          id: "runs-table",
-          kind: "table",
-          data: "runs",
-          columns: opts.columns.map((field) => ({ field, label: field })),
-        },
-      ],
-    },
-  };
+/** Revision 1 as claude-haiku-5-5 drew it in run 51160899460 (from the redacted recording). */
+const DRAFT = JSON.parse(
+  readFileSync(new URL("./fixtures/coordinator-views-1974-draft.json", import.meta.url), "utf8"),
+) as UiViewSpec;
+
+type Mutable = {
+  data: Record<string, { source: string; limit?: number; params?: unknown }>;
+  root: unknown;
+};
+
+function edit(change: (spec: Mutable) => void): UiViewSpec {
+  const spec = structuredClone(DRAFT) as unknown as Mutable;
+  change(spec);
   const checked = validateUiSpec(spec);
   expect(checked.ok ? [] : checked.issues).toEqual([]);
   return spec as unknown as UiViewSpec;
 }
 
-describe("revision 2 of the live #1974 case", () => {
-  it("passes with a durationMs column on a runs.list table limited to 10", () => {
-    expect(revisionTwoMisses(view({ columns: ["run", "status", "durationMs"], limit: 10 }))).toEqual([]);
+function table(spec: Mutable, id: string): { data: string; columns: { field: string }[] } {
+  const walk = (node: any): any =>
+    node.id === id ? node : (node.children ?? []).map(walk).find((n: unknown) => n !== undefined);
+  return walk(spec.root);
+}
+
+describe("the live #1974 case's revision ask", () => {
+  const plan = planRevision(DRAFT)!;
+
+  it("asks the recorded draft for a change it can make", () => {
+    expect(validateUiSpec(DRAFT).ok).toBe(true);
+    expect(plan).toEqual({
+      nodeId: "active-table",
+      source: "runs.list",
+      removeField: "workflowId",
+      removeLabel: "Workflow",
+      cap: 10,
+      text: 'Remove the "Workflow" column from this table, and show at most 10 rows in it.',
+    });
   });
 
-  it("fails when durationMs appears only as text, not as a column", () => {
-    expect(revisionTwoMisses(view({ columns: ["run", "status"], limit: 10, title: '"durationMs" runs' }))).toHaveLength(
-      1,
-    );
+  it("passes when the commented table drops the column and shows at most 10 rows", () => {
+    const revised = edit((s) => {
+      const t = table(s, "active-table");
+      t.columns = t.columns.filter((c) => c.field !== "workflowId");
+      s.data.active!.limit = 10;
+    });
+    expect(revisionMisses(plan, revised)).toEqual([]);
   });
 
-  it("fails when the duration table shows more than 10 runs, or has no limit", () => {
-    expect(revisionTwoMisses(view({ columns: ["durationMs"], limit: 20 }))).toHaveLength(1);
-    expect(revisionTwoMisses(view({ columns: ["durationMs"] }))).toHaveLength(1);
-  });
-
-  it("fails when no table is bound to runs.list", () => {
-    expect(revisionTwoMisses(view({ columns: ["run", "openedAt"], limit: 10, source: "inputs.list" }))).toEqual([
-      "no table is bound to runs.list",
+  it("fails an unchanged draft", () => {
+    expect(revisionMisses(plan, DRAFT)).toEqual([
+      'table "active-table" still shows "workflowId"',
+      'table "active-table" can show more than 10 rows',
     ]);
+  });
+
+  it("fails when only one of the two changes is made", () => {
+    const capped = edit((s) => {
+      s.data.active!.limit = 10;
+    });
+    expect(revisionMisses(plan, capped)).toEqual(['table "active-table" still shows "workflowId"']);
+    const dropped = edit((s) => {
+      const t = table(s, "active-table");
+      t.columns = t.columns.filter((c) => c.field !== "workflowId");
+    });
+    expect(revisionMisses(plan, dropped)).toEqual(['table "active-table" can show more than 10 rows']);
+  });
+
+  it("fails when another table makes the change instead of the commented one", () => {
+    const elsewhere = edit((s) => {
+      s.data.waiting!.limit = 10;
+      const t = table(s, "waiting-table");
+      t.columns = t.columns.filter((c) => c.field !== "kind");
+    });
+    expect(revisionMisses(plan, elsewhere)).toHaveLength(2);
+  });
+
+  it("fails when the commented table is rebound to another source or removed", () => {
+    const rebound = edit((s) => {
+      const t = table(s, "active-table");
+      t.data = "waiting";
+      t.columns = [{ field: "run", label: "Run", as: "object" } as never];
+      s.data.waiting!.limit = 5;
+      delete s.data.active;
+    });
+    expect(revisionMisses(plan, rebound)).toEqual(['table "active-table" is no longer bound to runs.list']);
+    const removed = edit((s) => {
+      const root = s.root as { children: { id: string }[] };
+      root.children = root.children.filter((c) => c.id !== "in-flight");
+      delete s.data.active;
+    });
+    expect(revisionMisses(plan, removed)).toEqual(['table "active-table" is gone']);
+  });
+
+  it("halves a limit already at 10 or less, and asks nothing of a draft without a table", () => {
+    const small = edit((s) => {
+      s.data.active!.limit = 8;
+    });
+    expect(planRevision(small)).toMatchObject({ nodeId: "active-table", cap: 4 });
+    const noTable = { ...DRAFT, root: { id: "root", kind: "stack", children: [] } } as unknown as UiViewSpec;
+    expect(planRevision(noTable)).toBeUndefined();
   });
 });

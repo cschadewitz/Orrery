@@ -1,23 +1,62 @@
-import { uiNodes, type UiViewSpec } from "@orrery/protocol";
+import { uiNodes, type UiTableNode, type UiViewSpec } from "@orrery/protocol";
 
 /**
- * What the live #1974 case's comment asks of revision 2: a displayed table bound to `runs.list`
- * with a `durationMs` column, its binding limited to at most 10 rows. Text elsewhere (a title, a
- * label, another component) never counts. Returns what is missing; empty when both changes are made.
+ * The live #1974 case's comment, made from the model's own first draft so it is always a change the
+ * view can make (run 51160899460 asked for things the catalog cannot show, and a later fixed ask
+ * named a column the draft already had). The comment targets the first table: drop one of its
+ * columns and show fewer rows than it does now.
  */
-export function revisionTwoMisses(spec: UiViewSpec): string[] {
-  const data = spec.data ?? {};
-  let table = false;
-  for (const { node } of uiNodes(spec)) {
-    if (node.kind !== "table") continue;
+export interface RevisionPlan {
+  nodeId: string;
+  source: string;
+  removeField: string;
+  removeLabel: string;
+  cap: number;
+  text: string;
+}
+
+function tableOf(spec: UiViewSpec, nodeId: string): UiTableNode | undefined {
+  for (const { node } of uiNodes(spec)) if (node.kind === "table" && node.id === nodeId) return node;
+  return undefined;
+}
+
+/** Undefined when the draft has no table with two or more columns: then there is nothing to ask. */
+export function planRevision(draft: UiViewSpec): RevisionPlan | undefined {
+  const data = draft.data ?? {};
+  for (const { node } of uiNodes(draft)) {
+    if (node.kind !== "table" || node.columns.length < 2) continue;
     const binding = data[node.data];
-    if (binding?.source !== "runs.list") continue;
-    table = true;
-    const duration = node.columns.some((c) => c.field === "durationMs");
-    const limited = binding.limit !== undefined && binding.limit <= 10;
-    if (duration && limited) return [];
+    if (binding === undefined) continue;
+    const rest = node.columns.slice(1);
+    const column = rest.find((c) => c.field === "workflowId") ?? rest[rest.length - 1]!;
+    const cap = binding.limit === undefined || binding.limit > 10 ? 10 : Math.max(1, Math.floor(binding.limit / 2));
+    if (binding.limit !== undefined && cap >= binding.limit) continue;
+    const label = column.label ?? column.field;
+    return {
+      nodeId: node.id,
+      source: binding.source,
+      removeField: column.field,
+      removeLabel: label,
+      cap,
+      text: `Remove the "${label}" column from this table, and show at most ${cap} rows in it.`,
+    };
   }
-  return table
-    ? ["no runs.list table shows a durationMs column on a binding limited to 10 or fewer rows"]
-    : ["no table is bound to runs.list"];
+  return undefined;
+}
+
+/** What revision 2 still lacks on the commented table; empty when both asked changes are made there. */
+export function revisionMisses(plan: RevisionPlan, revised: UiViewSpec): string[] {
+  const table = tableOf(revised, plan.nodeId);
+  if (table === undefined) return [`table "${plan.nodeId}" is gone`];
+  const misses: string[] = [];
+  if (table.columns.some((c) => c.field === plan.removeField)) {
+    misses.push(`table "${plan.nodeId}" still shows "${plan.removeField}"`);
+  }
+  const binding = (revised.data ?? {})[table.data];
+  if (binding?.source !== plan.source) {
+    misses.push(`table "${plan.nodeId}" is no longer bound to ${plan.source}`);
+  } else if (binding.limit === undefined || binding.limit > plan.cap) {
+    misses.push(`table "${plan.nodeId}" can show more than ${plan.cap} rows`);
+  }
+  return misses;
 }
