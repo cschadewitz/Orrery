@@ -128,7 +128,8 @@ public interface PushStateStore {
      * the process being killed now; false when it was not (what [load] returns afterwards is then
      * unspecified). May block on storage, so it is called only on the push loop, never the main
      * thread. The controller begins no step that relies on what it saved (a teardown, a start, a
-     * change of choice) until this has returned true.
+     * change of choice) until this has returned true. The push loop never reads back after a
+     * refusal: it goes by [AcknowledgedPushStateStore], the last state acknowledged here.
      */
     public fun save(state: PushLocalState): Boolean
 }
@@ -140,6 +141,44 @@ public class InMemoryPushStateStore(private var state: PushLocalState = PushLoca
     @Synchronized override fun save(state: PushLocalState): Boolean {
         this.state = state
         return true
+    }
+}
+
+/**
+ * What the push loop knows the store holds: the last state [PushStateStore.save] acknowledged
+ * (#1848 review). A refused save leaves [PushStateStore.load] unspecified, and Android's
+ * SharedPreferences changes its memory before the disk write that then fails, so reading back
+ * after a refusal could see a state that never reached the disk. This view never does: [load]
+ * answers the last acknowledged state, and a refused save leaves it as it was and marks the view
+ * [unacknowledged] until a save goes through, so the next change is written even when it equals
+ * what was acknowledged.
+ *
+ * A fresh process trusts the disk: the view starts from the inner store's [PushStateStore.load],
+ * which then holds only what an earlier process got acknowledged (or less).
+ *
+ * The registrar and the controller share one view, so neither reads back a write the other had refused.
+ */
+internal class AcknowledgedPushStateStore(private val inner: PushStateStore) : PushStateStore {
+    private var acknowledged: PushLocalState = inner.load()
+
+    /** A save was refused since the last acknowledged one: what the store holds is not known. */
+    @get:Synchronized var unacknowledged: Boolean = false
+        private set
+
+    @Synchronized override fun load(): PushLocalState = acknowledged
+
+    @Synchronized override fun save(state: PushLocalState): Boolean {
+        if (!inner.save(state)) {
+            unacknowledged = true
+            return false
+        }
+        acknowledged = state
+        unacknowledged = false
+        return true
+    }
+
+    companion object {
+        fun of(store: PushStateStore): AcknowledgedPushStateStore = store as? AcknowledgedPushStateStore ?: AcknowledgedPushStateStore(store)
     }
 }
 
@@ -179,12 +218,18 @@ public sealed interface PushOutcome {
  */
 public class PushRegistrar(
     private val http: HttpExchange,
-    private val store: PushStateStore,
+    store: PushStateStore,
     /** The installed app's id, the address's `topic`. */
     private val applicationId: AndroidApplicationId,
     private val clock: TransportClock = TransportClock.SYSTEM,
     private val makeId: () -> String = { UUID.randomUUID().toString() },
 ) {
+    /**
+     * The store as acknowledged: the [PushController] driving this registrar reads and writes
+     * through it too, so neither reads back a write the store refused.
+     */
+    internal val store: AcknowledgedPushStateStore = AcknowledgedPushStateStore.of(store)
+
     /** One enrollment on one daemon. */
     private data class Key(val origin: String, val workspaceId: String, val enrollmentId: String) {
         constructor(enrollment: StoredEnrollment) : this(enrollment.origin, enrollment.workspaceId, enrollment.enrollmentId)

@@ -202,8 +202,9 @@ class PushRegistrarTest {
 
     @Test
     fun `unregister is best effort, so offline still retires and clears`() {
-        val registrar = registrar(StubHttp { throw IOException("offline") })
+        // On disk before the registrar starts: it goes by what the store acknowledged from then on.
         store.save(PushLocalState(PushRegistration("enr_1", "cred_1", TOKEN_A.digest, "fcm", 1), consent = AlertsConsent.OPTED_IN))
+        val registrar = registrar(StubHttp { throw IOException("offline") })
         assertFalse(registrar.unregister(pushEnrollment()))
         assertTrue(registrar.isRetired(pushEnrollment()))
         assertEquals(PushLocalState(consent = AlertsConsent.OPTED_IN), store.load())

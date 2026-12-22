@@ -25,7 +25,6 @@ class PushControllerTest {
     private fun controller(http: HttpExchange, store: PushStateStore = this.store): PushController =
         PushController(
             PushRegistrar(http, store, APP_ID, clock),
-            store,
             platform,
             loop,
             PushBackoff(baseMillis = 1_000, capMillis = 8_000),
@@ -1346,6 +1345,153 @@ class PushControllerTest {
         assertEquals(PushPhase.REGISTERED, push.phase)
     }
 
+    // A refused save that still shows in the store's own reads (SharedPreferences changes memory
+    // before the disk write fails) never counts as kept: Retry writes it again, and the step waits.
+
+    @Test
+    fun `a teardown marker refused but visible in memory is written again by Retry, and nothing is deleted until it is kept`() {
+        val gated = GatedStore()
+        val http = pushDaemon()
+        val push = registeredOn(http, gated)
+        gated.leak = true
+        gated.refuse = { it.cleanupPending }
+        push.decline()
+        loop.drain()
+        assertTrue(gated.load().cleanupPending, "the fixture shows the refused write")
+        assertFalse(gated.durable.cleanupPending)
+        assertEquals(0, platform.stops)
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        val tried = gated.attempts.count { it.cleanupPending }
+        push.refresh()
+        loop.drain()
+        assertTrue(gated.attempts.count { it.cleanupPending } > tried, "Retry did not write the marker again")
+        assertEquals(0, platform.stops)
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        gated.refuse = { false }
+        push.refresh()
+        loop.drain()
+        assertEquals(1, platform.stops)
+        assertEquals(PushPhase.OFF, push.phase)
+        assertFalse(gated.durable.pushStarted)
+        assertFalse(gated.durable.cleanupPending)
+    }
+
+    @Test
+    fun `a start mark refused but visible in memory is written again by Retry, and nothing is fetched or registered until it is kept`() {
+        val gated = GatedStore()
+        val http = pushDaemon()
+        platform.tokens += TOKEN_A
+        val push = controller(http, gated)
+        gated.leak = true
+        gated.refuse = { it.pushStarted }
+        push.on()
+        loop.drain()
+        assertTrue(gated.load().pushStarted, "the fixture shows the refused write")
+        assertEquals(0, platform.starts)
+        val tried = gated.attempts.count { it.pushStarted }
+        push.refresh()
+        loop.drain()
+        assertTrue(gated.attempts.count { it.pushStarted } > tried, "Retry did not write the start again")
+        assertEquals(0, platform.starts)
+        assertEquals(0, http.calls.size)
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        gated.refuse = { false }
+        push.refresh()
+        loop.drain()
+        assertTrue(gated.durable.pushStarted)
+        assertEquals(1, platform.starts)
+        assertEquals(PushPhase.REGISTERED, push.phase)
+    }
+
+    @Test
+    fun `a Turn on refused but visible in memory is written again by Retry, and nothing starts until it is kept`() {
+        val gated = GatedStore()
+        val http = pushDaemon()
+        platform.tokens += TOKEN_A
+        val push = controller(http, gated)
+        gated.leak = true
+        gated.refuse = { it.consent == AlertsConsent.OPTED_IN }
+        push.on()
+        loop.drain()
+        assertEquals(AlertsConsent.OPTED_IN, gated.load().consent, "the fixture shows the refused write")
+        assertEquals(AlertsConsent.UNASKED, push.consent)
+        val tried = gated.attempts.count { it.consent == AlertsConsent.OPTED_IN }
+        push.refresh()
+        loop.drain()
+        assertTrue(gated.attempts.count { it.consent == AlertsConsent.OPTED_IN } > tried, "Retry did not write the choice again")
+        assertEquals(AlertsConsent.UNASKED, push.consent)
+        assertEquals(AlertsConsent.UNASKED, push.storedState().consent)
+        assertEquals(0, platform.starts)
+        assertEquals(0, http.calls.size)
+        gated.refuse = { false }
+        push.refresh()
+        loop.drain()
+        assertEquals(AlertsConsent.OPTED_IN, gated.durable.consent)
+        assertEquals(1, platform.starts)
+        assertEquals(PushPhase.REGISTERED, push.phase)
+    }
+
+    @Test
+    fun `an owed unregister refused but visible in memory is written again by Retry, with no retry timer or teardown until it is kept`() {
+        val gated = GatedStore()
+        var offline = false
+        val http =
+            StubHttp { call ->
+                when (call.method) {
+                    PushRegistrar.REGISTER_METHOD -> StubHttp.ok(call, """{"registered":true}""")
+                    else -> if (offline) throw IOException("offline") else StubHttp.ok(call, """{"unregistered":true}""")
+                }
+            }
+        val push = registeredOn(http, gated)
+        offline = true
+        gated.leak = true
+        gated.refuse = { it.pendingUnregister != null }
+        push.decline()
+        loop.drain()
+        assertEquals("enr_1", gated.load().pendingUnregister, "the fixture shows the refused write")
+        assertNull(gated.durable.pendingUnregister)
+        val tried = gated.attempts.count { it.pendingUnregister != null }
+        push.refresh()
+        loop.drain()
+        assertTrue(gated.attempts.count { it.pendingUnregister != null } > tried, "Retry did not write the owed unregister again")
+        assertEquals(0, loop.pendingTimers())
+        assertEquals(0, platform.stops)
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        // Kept now, though the daemon is still out of reach: the retry is scheduled and the teardown begins.
+        gated.refuse = { false }
+        push.refresh()
+        loop.drain()
+        assertEquals("enr_1", gated.durable.pendingUnregister)
+        assertEquals(1, platform.stops)
+        assertEquals(PushPhase.OFF, push.phase)
+    }
+
+    @Test
+    fun `after a refused save a change back to the acknowledged state is still written`() {
+        val gated = GatedStore()
+        val http = pushDaemon()
+        val push = registeredOn(http, gated)
+        gated.leak = true
+        gated.refuse = { true }
+        // Turn off is refused, but shows in the store's memory.
+        push.decline()
+        loop.drain()
+        assertEquals(AlertsConsent.DECLINED, gated.load().consent)
+        // Turn on again equals what was acknowledged; the store may hold anything, so it is written.
+        val before = gated.attempts.size
+        push.optIn()
+        loop.drain()
+        assertTrue(gated.attempts.drop(before).any { it.consent == AlertsConsent.OPTED_IN }, "Turn on was not written")
+        assertEquals(PushUnavailable.STATE_NOT_SAVED, push.unavailable)
+        gated.refuse = { false }
+        push.refresh()
+        loop.drain()
+        assertEquals(AlertsConsent.OPTED_IN, gated.load().consent)
+        assertEquals(AlertsConsent.OPTED_IN, gated.durable.consent)
+        assertEquals(PushPhase.REGISTERED, push.phase)
+        assertEquals(0, platform.stops)
+    }
+
     @Test
     fun `what the alerts panel says for each choice, permission and phase`() {
         fun of(
@@ -1383,9 +1529,20 @@ class PushControllerTest {
 /**
  * A store whose writes can be held ([hold], until [release]) or refused ([refuse]), as a disk
  * that is slow or full. [onAck] runs as a write is acknowledged (the state before, and after), before [save] returns.
+ * With [leak], a refused write still shows in [load], as Android's SharedPreferences does when its
+ * memory changed and the disk write behind it failed; [durable] is what reached the disk.
  */
 internal class GatedStore(initial: PushLocalState = PushLocalState()) : PushStateStore {
     private var state = initial
+
+    /** The last state acknowledged: what a relaunch would read. */
+    @Volatile var durable: PushLocalState = initial
+        private set
+
+    /** Every state [save] was asked to keep, refused or not, in order. */
+    val attempts: MutableList<PushLocalState> = java.util.Collections.synchronizedList(mutableListOf())
+
+    @Volatile var leak = false
 
     @Volatile var refuse: (PushLocalState) -> Boolean = { false }
 
@@ -1402,8 +1559,13 @@ internal class GatedStore(initial: PushLocalState = PushLocalState()) : PushStat
             entered.countDown()
             check(release.await(5, TimeUnit.SECONDS)) { "held write never released" }
         }
-        if (refuse(state)) return false
+        attempts += state
+        if (refuse(state)) {
+            if (leak) synchronized(this) { this.state = state }
+            return false
+        }
         val before = synchronized(this) { this.state.also { this.state = state } }
+        durable = state
         onAck(before, state)
         return true
     }

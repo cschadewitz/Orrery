@@ -110,7 +110,6 @@ class PushRuntime private constructor(private val context: Context) {
         controller =
             PushController(
                 registrar = PushRegistrar(UrlConnectionExchange(), store, applicationId),
-                store = store,
                 platform = FirebasePlatform(),
                 loop = ThreadLoop("orrery-push"),
                 // Between half and all of each delay, so phones that lost the daemon together do not return together.
@@ -128,7 +127,7 @@ class PushRuntime private constructor(private val context: Context) {
     val active: Boolean
         get() =
             FcmConfig.available && controller.consent == AlertsConsent.OPTED_IN &&
-                store.load().let { it.pushStarted && !it.cleanupPending } &&
+                controller.storedState().let { it.pushStarted && !it.cleanupPending } &&
                 !controller.tearingDown && (resumed || controller.phase != PushPhase.IDLE) &&
                 authorization() == AlertAuthorization.ALLOWED
 
@@ -141,7 +140,7 @@ class PushRuntime private constructor(private val context: Context) {
      */
     fun resume(vault: CredentialVault) {
         val decision =
-            PushColdStart.decide(store.load(), FcmConfig.available, authorization()) {
+            PushColdStart.decide(controller.storedState(), FcmConfig.available, authorization()) {
                 CompanionLifecycle.usable(vault, System.currentTimeMillis())
             }
         when (decision) {

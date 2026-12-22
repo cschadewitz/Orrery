@@ -45,6 +45,10 @@
 // pairing or permission change) writes it again before going on. A save that only clears a record
 // (an owed unregister replaced by a register, a registration withdrawn) may fail without harm: what
 // is left costs one more unregister or teardown later.
+// What was saved is judged only by the store's acknowledgement, never by reading the store back: a
+// refused save may still show in its reads (SharedPreferences changes memory before the disk write
+// that fails), so the loop goes by the last acknowledged state ([AcknowledgedPushStateStore]), and
+// after a refusal writes the next change even when it equals that state.
 // The phase says REGISTERED only once the daemon confirmed the address; until then WAITING,
 // REGISTERING or RETRYING, and UNAVAILABLE with a reason when it cannot be on.
 //
@@ -177,8 +181,6 @@ public interface PushPlatform {
 
 public class PushController(
     private val registrar: PushRegistrar,
-    /** The same store the registrar keeps its record in: the choice and an owed unregister live there too. */
-    private val store: PushStateStore,
     private val platform: PushPlatform,
     private val loop: DriverLoop,
     private val backoff: PushBackoff = PushBackoff(),
@@ -189,6 +191,14 @@ public class PushController(
     /** Called on the loop with every change of [consent]. */
     private val onConsent: (AlertsConsent) -> Unit = {},
 ) {
+    /**
+     * The registrar's store, as acknowledged ([AcknowledgedPushStateStore]): the choice, an owed
+     * unregister and the teardown and start marks live there next to the registration. Every read
+     * here is of the last state the store acknowledged, never one read back after a refused save;
+     * a fresh process starts from what the disk holds.
+     */
+    private val store: AcknowledgedPushStateStore = registrar.store
+
     /** Firebase in this process, as the controller has driven it. */
     private enum class Platform { STOPPED, RUNNING, STOPPING }
 
@@ -235,6 +245,12 @@ public class PushController(
     /** A Firebase teardown is running: a message that arrives now shows nothing. */
     @Volatile public var tearingDown: Boolean = false
         private set
+
+    /**
+     * What the store last acknowledged (a fresh process: what the disk holds). Never a state the
+     * store refused, which a read of the store itself may show.
+     */
+    public fun storedState(): PushLocalState = store.load()
 
     /** The person's choice about alerts, as kept in the store. */
     @Volatile public var consent: AlertsConsent = store.load().consent
@@ -587,11 +603,16 @@ public class PushController(
         return saved
     }
 
-    /** Applies [change] to the stored state; true when nothing changed or the store acknowledged the write. */
+    /**
+     * Applies [change] to the last acknowledged state; true when the store acknowledged the result.
+     * A change that leaves it as acknowledged writes nothing, unless a save was refused since: the
+     * store may then hold anything, so the state is written again whatever it equals.
+     */
     private fun update(change: (PushLocalState) -> PushLocalState): Boolean {
         val before = store.load()
         val after = change(before)
-        return after == before || store.save(after)
+        if (after == before && !store.unacknowledged) return true
+        return store.save(after)
     }
 
     /** A step could not be saved, so it was not begun: alerts stay off and Retry tries again. */
