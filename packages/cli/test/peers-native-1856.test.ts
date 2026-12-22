@@ -50,6 +50,7 @@
  * Set ORRERY_PEER_EVIDENCE to a path to keep the evidence (`tools/peer-evidence-report.js`).
  */
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir, userInfo } from "node:os";
@@ -81,8 +82,12 @@ const ACP_AGENT = process.env["ORRERY_PEERS_ACP_AGENT"];
 const EVIDENCE = process.env["ORRERY_PEER_EVIDENCE"];
 const SSHD = existsSync("/usr/sbin/sshd") || process.env["ORRERY_REQUIRE_SSHD"] === "1";
 const FLAG = { ORRERY_INCUBATING: "peer-collaboration" };
-/** In the environment of `lost`'s Claude Code only, so the test can find the process to kill. */
-const DOOMED = "ORRERY_1856_DOOMED=1";
+/**
+ * In the environment of `lost`'s Claude Code only, so the test can find the process to kill. Unique
+ * to this invocation: another one on the same machine marks its own process with its own value.
+ */
+const DOOMED_MARK = randomUUID();
+const DOOMED = `ORRERY_1856_DOOMED=${DOOMED_MARK}`;
 
 /** A tool as Claude Code names it: Orrery's in-process server, or the stdio shim's `orrery-peers`. */
 const tool = (name: string, server = "orrery") => `mcp__${server}__${name}`;
@@ -291,8 +296,14 @@ describe.runIf(CLAUDE !== undefined && ACP_AGENT !== undefined && SSHD && proces
             // In the inbox turn: a note to sleep, under scribe's short time to live, that nobody takes in time.
             const ids = directory(view.steps, ["sleep"]);
             if (!(ids instanceof Map)) return ids;
+            // Held until send has made its three sends: sleep's mailbox depth counts every live message
+            // waiting for sleep, whoever sent it, so a note in it before then would take one of the two
+            // places send's limit leaves, and send's second message would be refused instead of its third.
             if (!view.steps.some((s) => s.name === tool("peer_send")))
-              return { call: tool("peer_send"), input: { to: [ids.get("sleep")], body: LATE } };
+              return {
+                hold: senderDone.promise,
+                then: { call: tool("peer_send"), input: { to: [ids.get("sleep")], body: LATE } },
+              };
             return { text: "done: the scribe has the report" };
           }
           // Never reads its inbox: its turn stays open until the report is in the mailbox.
@@ -537,7 +548,7 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
           agents: [
             claude("claude"),
             claude("claude-ssh", { hostId: "loopback" }),
-            claude("claude-doomed", {}, { ORRERY_1856_DOOMED: "1" }),
+            claude("claude-doomed", {}, { ORRERY_1856_DOOMED: DOOMED_MARK }),
             {
               id: "acp-no-mcp",
               command: process.execPath,
@@ -579,6 +590,7 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
     afterAll(async () => {
       for (const s of [
         goRead,
+        senderDone,
         reportAdmitted,
         heirPrompted,
         lostKilled,
@@ -717,11 +729,13 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
         (await messages(runId)).find((m) => m.sender.participantId === id("lost")),
       );
       check("lost's message was admitted from its real tool call", (await body(runId, lost.messageId)) === LOST);
-      const doomed = processesWith(DOOMED);
+      // Found by this invocation's marker, and signalled only if it descends from this fixture's daemon.
+      const marked = processesWith(DOOMED, daemon.pid);
+      const doomed = marked.filter((p) => p.ours);
       check(
-        "lost's Claude Code is running, found by the marker only its agent's environment carries",
-        doomed.length > 0 && doomed.some((p) => p.command.startsWith(CLAUDE!)),
-        JSON.stringify(doomed.map((p) => p.command.slice(0, 80))),
+        "lost's Claude Code is running under this fixture's daemon, found by the marker only its agent's environment carries",
+        doomed.some((p) => p.command.startsWith(CLAUDE!)) && marked.every((p) => p.ours),
+        JSON.stringify(marked.map((p) => [p.pid, p.ours, p.command.slice(0, 80)])),
       );
       for (const { pid } of doomed) process.kill(pid, "SIGKILL");
       const lostClosed = await until("lost's participant to close", async () => {
@@ -995,19 +1009,39 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
         return m?.deliveries[0]?.state === "undeliverable" ? m : undefined;
       });
       const lateAfter = (await byLabel()).get("late")!;
-      const ackRefused = model.requests
-        .filter((r) => r.role === "late")
-        .flatMap((r) => r.view.steps)
-        .find(
-          (s) => s.name === tool("inbox_ack", SHIM) && JSON.stringify(s.input).includes(held.messageId) && s.isError,
-        );
       check(
         "revoking peers.use mid-delivery made it undeliverable, by revocation, and closed the participant as revoked",
         gone.deliveries[0]!.undeliverableReason === "revoked" &&
           lateAfter.state === "closed" &&
-          lateAfter.closeReason === "revoked" &&
-          ackRefused !== undefined,
-        `${JSON.stringify(gone.deliveries)} ${lateAfter.closeReason} ${ackRefused?.result}`,
+          lateAfter.closeReason === "revoked",
+        `${JSON.stringify(gone.deliveries)} ${lateAfter.closeReason}`,
+      );
+      // The daemon records the refusal before the shim's answer gets back to Claude Code and on to the
+      // model's next request: wait for that request on its own.
+      const ackRefused = await until("late's model to see its acknowledgment refused", async () =>
+        model.requests
+          .filter((r) => r.role === "late")
+          .flatMap((r) => r.view.steps)
+          .find(
+            (s) => s.name === tool("inbox_ack", SHIM) && JSON.stringify(s.input).includes(held.messageId) && s.isError,
+          ),
+      );
+      // Its step goes on without peer messages and completes: the step's own completion, not the participant's.
+      const lateRun = team.get("late")!.runId;
+      const lateCompleted = await until(
+        "late's step to complete",
+        async () => {
+          const events = await eventsOf(lateRun);
+          const failed = events.find((e) => e.type === "step.failed" && e.payload.stepRunId === lateAfter.stepRunId);
+          if (failed) throw new Error(`late's step failed after the revocation: ${JSON.stringify(failed.payload)}`);
+          return events.find((e) => e.type === "step.completed" && e.payload.stepRunId === lateAfter.stepRunId);
+        },
+        180_000,
+      );
+      check(
+        "late's model saw its acknowledgment refused, and its step still completed",
+        ackRefused.isError === true && lateCompleted.payload.stepRunId === lateAfter.stepRunId,
+        `${ackRefused.result} ${JSON.stringify(lateCompleted.payload)}`,
       );
       record(
         "revoke-mid-delivery",

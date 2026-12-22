@@ -2,7 +2,8 @@
  * The machinery around the native peer qualification (#1856, `peers-native-1856.test.ts`) that is not
  * about peers: a TCP link the test can cut and restore (the delegation tunnel's SSH connection runs
  * through it), the CLI run without blocking this process (the link lives in it), and the agent
- * processes that carry a marker in their environment, found as a same-user process would find them.
+ * processes that carry a marker in their environment, found as a same-user process would find them
+ * and matched to the fixture's own daemon by the process tree.
  */
 import { spawn } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
@@ -83,13 +84,45 @@ export function cli(
   });
 }
 
-/** The processes whose environment holds `entry` (`NAME=value`), as another process of this user sees them (Linux). */
-export function processesWith(entry: string): { pid: number; command: string }[] {
-  const found: { pid: number; command: string }[] = [];
+/** The parent of `pid` (Linux, from `/proc/<pid>/stat`), or undefined when it is gone. */
+function parentOf(pid: number): number | undefined {
+  try {
+    // `pid (comm) state ppid ...`: comm may hold spaces and parentheses, so read after the last `)`.
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+    return Number.isInteger(ppid) && ppid > 0 ? ppid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether `ancestor` is `pid` or one of its parents, by the process tree as it is now (Linux). */
+export function descendsFrom(pid: number, ancestor: number): boolean {
+  for (let at: number | undefined = pid, hops = 0; at !== undefined && hops < 64; at = parentOf(at), hops++)
+    if (at === ancestor) return true;
+  return false;
+}
+
+/**
+ * The processes whose environment holds `entry` (`NAME=value`), as another process of this user sees
+ * them (Linux), each with whether it descends from `ancestor`. Give `entry` a value unique to the
+ * fixture (another invocation on the same machine has its own), and signal only what descends from
+ * the fixture's own daemon.
+ */
+export function processesWith(
+  entry: string,
+  ancestor: number | undefined,
+): { pid: number; command: string; ours: boolean }[] {
+  const found: { pid: number; command: string; ours: boolean }[] = [];
   for (const name of readdirSync("/proc").filter((n) => /^\d+$/.test(n))) {
     try {
       if (!readFileSync(`/proc/${name}/environ`, "utf8").split("\0").includes(entry)) continue;
-      found.push({ pid: Number(name), command: readFileSync(`/proc/${name}/cmdline`, "utf8").replace(/\0/g, " ") });
+      const pid = Number(name);
+      found.push({
+        pid,
+        command: readFileSync(`/proc/${name}/cmdline`, "utf8").replace(/\0/g, " "),
+        ours: ancestor !== undefined && descendsFrom(pid, ancestor),
+      });
     } catch {
       // Gone, or not ours to read.
     }

@@ -81,6 +81,8 @@ export interface TestDaemon {
   readonly token: string;
   /** Everything the current (or last) `orrery serve` process wrote to stdout and stderr so far. */
   readonly output: string;
+  /** The running `orrery serve` process's id; undefined while it is stopped. */
+  readonly pid: number | undefined;
   /** Call a method with this daemon's token, or with `token` (`null` sends none). */
   call(method: string, params: unknown, token?: string | null): Promise<RpcAnswer>;
   /**
@@ -184,6 +186,9 @@ export async function startTestDaemon(options: TestDaemonOptions): Promise<TestD
     },
     get output() {
       return output.join("");
+    },
+    get pid() {
+      return running?.pid;
     },
     call: (method, params, as) => rpc(url, method, params, as === undefined ? token : as),
     stop: halt,

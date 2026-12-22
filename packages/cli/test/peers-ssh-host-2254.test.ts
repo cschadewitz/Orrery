@@ -8,7 +8,9 @@
  *
  * Checked: `reader`'s session opened on the SSH host; it listed its peers, waited for, read and
  * acknowledged the writer's message, and replied, all through its tools; the writer read the reply;
- * no session token was handed to it (the shim is not offered to an SSH host).
+ * and the daemon's audit log, which recorded both admissions, records no session token: this relay
+ * path issued none. The daemon runs without the owner's `peer-stdio-shim` opt-in, so this is not a
+ * test that the shim, when enabled, is withheld from an SSH host.
  *
  * The native proof (`peers-native-1856.test.ts`) does the same with Claude Code on the Claude Agent
  * SDK route. Skipped without `/usr/sbin/sshd`, unless ORRERY_REQUIRE_SSHD=1 (the Two daemons
@@ -214,10 +216,32 @@ describe("peer tools for an agent on an SSH host (#2254)", () => {
     const answered = calls("writer").find((c) => c.tool === "inbox_read")!.json as { messages: { body: string }[] };
     expect(answered.messages.map((m) => m.body)).toEqual([REPLY]);
 
-    // No session token for it: the stdio shim is never offered to an SSH host.
-    const audit = existsSync(join(daemon.dir, "auth", "audit.jsonl"))
-      ? readFileSync(join(daemon.dir, "auth", "audit.jsonl"), "utf8")
-      : "";
-    expect(audit).not.toContain('"session.token"');
+    // This relay path issued no session token. The shim is not enabled here (no `peer-stdio-shim`
+    // opt-in), so this says nothing about it being withheld from an SSH host when it is. The audit
+    // log must be there and hold this run's two admissions before its silence on tokens counts.
+    const auditFile = join(daemon.dir, "auth", "audit.jsonl");
+    const admittedIds = messages.map((m) => m.messageId).sort();
+    let audit: { event: string; operation?: string; target?: Record<string, string> }[] = [];
+    for (const end = Date.now() + 10_000; ;) {
+      audit = existsSync(auditFile)
+        ? readFileSync(auditFile, "utf8")
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => JSON.parse(line) as (typeof audit)[number])
+        : [];
+      const admitted = audit
+        .filter((r) => r.event === "peer.mailbox" && r.operation === "peers.admitted")
+        .map((r) => r.target?.messageId);
+      if (admittedIds.every((id) => admitted.includes(id)) || Date.now() > end) break;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    expect(existsSync(auditFile), `${auditFile} is missing`).toBe(true);
+    expect(
+      audit
+        .filter((r) => r.event === "peer.mailbox" && r.operation === "peers.admitted")
+        .map((r) => r.target?.messageId)
+        .sort(),
+    ).toEqual(admittedIds);
+    expect(audit.filter((r) => r.event === "session.token")).toEqual([]);
   }, 180_000);
 });

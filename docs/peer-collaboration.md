@@ -123,9 +123,10 @@ generation can send, claim, confirm or acknowledge.
 
 **Closing.** A participant closes when its step completes (`step-completed`), fails for good
 (`step-failed`), is cancelled (`cancelled`), when its run ends with it still open (`run-ended`), and
-when the run owner's `peers.use` is revoked (`revoked`). A retry does not close it: the next attempt
-advances it. Closing makes every delivery still waiting for it `undeliverable` (reason
-`recipient-closed`, or `revoked`). A closed participant never reopens, and a replayed registration
+when the run owner's `peers.use` is revoked (`revoked`, at the participant's next peer operation: a
+tool call, or its step's next checkpoint; its step goes on without peer messages). A retry does not
+close it: the next attempt advances it. Closing makes every delivery still `pending` or `claimed` for
+it `undeliverable` (reason `recipient-closed`, or `revoked`). A closed participant never reopens, and a replayed registration
 cannot reopen it.
 
 **Presence** is computed when it is read, never stored and never guessed from history. A closed
@@ -767,7 +768,11 @@ agent on the remote and drives the parent's lead through its own peer tools; it 
 five-agent run and records no evidence level.
 
 The widened **Two daemons** workflow does not run the five-agent proofs; it runs the SSH host test
-(`packages/cli/test/peers-ssh-host-2254.test.ts`, below). **Peers native** runs the native proof on
+(`packages/cli/test/peers-ssh-host-2254.test.ts`): a scripted ACP agent offering MCP over ACP, on a
+loopback SSH host, gets the peer tools over the SSH session its step runs on, and waits, reads,
+acknowledges and replies with them. Its audit log, which records both admissions, records no session
+token, so that relay path issued none. The shim is not enabled in that test, so it does not show that
+an enabled shim is withheld from an SSH host. **Peers native** runs the native proof on
 pull requests into `main` that touch peer code, and on demand, and passes only when the report says
 `passed`. It keeps the evidence and the rendered report as an artifact and in the job summary. To
 produce the reports:
