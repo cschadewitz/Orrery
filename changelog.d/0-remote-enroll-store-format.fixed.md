@@ -1,0 +1,2 @@
+- **cli:** `orrery remote enroll` in a new workspace stamps the store's format before it writes the workspace identity, so the first `orrery serve` afterwards opens the store instead of refusing it as one "written by an Orrery release before 0.7" (CARRYOVER_REQUIRED). A store that needs carrying forward is refused before anything is sent to the remote.
+- **daemon:** Enrollment creates `auth/` and `auth/remotes/` readable by the workspace's user alone (0700) whatever the umask; on Ubuntu they were group-writable, which the dashboard's local network listener rightly refuses.

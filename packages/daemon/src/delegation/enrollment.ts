@@ -301,7 +301,8 @@ export function readEnrollment(file: string, purpose: EnrollmentPurpose = DEFAUL
  * flushed throws: the caller's ordering depends on it. Without, it is best effort.
  */
 function writeAtomic(file: string, text: string, durable = false): void {
-  mkdirSync(dirname(file), { recursive: true });
+  // Credential and enrollment records live under auth/: private to this user, whatever the umask.
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
   const fd = openSync(temp, "wx", 0o600);
   try {
@@ -325,7 +326,7 @@ function ensureDir(dir: string, durable: boolean): void {
     missing.unshift(at);
     if (dirname(at) === at) break;
   }
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const created of missing) {
     syncDir(created, durable);
     syncDir(dirname(created), durable);

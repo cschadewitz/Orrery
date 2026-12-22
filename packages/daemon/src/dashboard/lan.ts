@@ -153,6 +153,16 @@ function masked(bytes: Uint8Array, prefix: number): Uint8Array {
   });
 }
 
+/** The network a range names, host bits cleared: `169.254.77.2/24` reads `169.254.77.0`. */
+export function rangeNetwork(range: Range): string {
+  const bytes = masked(addressBytes(range.network), range.prefix);
+  if (range.family === "ipv4") return [...bytes].join(".");
+  const groups: string[] = [];
+  for (let i = 0; i < 16; i += 2) groups.push(((bytes[i]! << 8) | bytes[i + 1]!).toString(16));
+  // The canonical text form (RFC 5952): what the URL parser writes for an IPv6 host.
+  return new URL(`http://[${groups.join(":")}]/`).hostname.replace(/^\[|\]$/g, "");
+}
+
 /** Whether `outer` holds every address of `inner` (same family). */
 function holds(outer: Range, inner: Range): boolean {
   if (outer.family !== inner.family || outer.prefix > inner.prefix) return false;
@@ -359,7 +369,8 @@ export function resolveLanBinding(option: Omit<DashboardLanOptions, "tls">): Das
     family,
     port: option.port,
     names,
-    peers: ranges.map((r) => `${r.network}/${r.prefix}`),
+    // As networks, not as the address that named them: the interface's own range is its subnet.
+    peers: ranges.map((r) => `${rangeNetwork(r)}/${r.prefix}`),
     platform,
     peerAllowed: (peer) => {
       if (peer === undefined) return false;
