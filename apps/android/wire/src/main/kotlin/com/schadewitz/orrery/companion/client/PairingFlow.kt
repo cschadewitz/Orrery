@@ -111,7 +111,9 @@ public class PairingFlow(
             } catch (_: VaultException) {
                 PairingPhase.Failed(PairingFailure.VAULT)
             }
-        if (outcome is PairingPhase.Failed) keys.delete()
+        // Best effort: a failed or cancelled pairing drops the key it made; the next pairing
+        // replaces it under the same alias, and a Forget deletes it strictly.
+        if (outcome is PairingPhase.Failed) discardBestEffort { keys.delete() }
         onPhase(outcome)
         return outcome
     }

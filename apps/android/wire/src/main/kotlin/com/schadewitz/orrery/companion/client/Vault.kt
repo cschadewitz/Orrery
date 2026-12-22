@@ -101,6 +101,9 @@ public enum class VaultFailure {
 
     /** The session that tried to save was closed, or the credential was forgotten: nothing it holds is kept. */
     REVOKED,
+
+    /** A Forget could not confirm that the credential file or a key store entry is gone. The screen offers Retry. */
+    NOT_ERASED,
 }
 
 public class VaultException(public val reason: VaultFailure, cause: Throwable? = null) : Exception(reason.name, cause)
@@ -113,7 +116,13 @@ public interface CredentialVault {
     @Throws(VaultException::class)
     public fun save(enrollment: StoredEnrollment)
 
-    /** Forget the credential: it was revoked, expired or replaced by a new pairing. */
+    /**
+     * Forget the credential: it was revoked, expired, or the person chose Forget. Strict: returns
+     * only once no credential remains (none to begin with counts), and otherwise throws
+     * [VaultException] ([VaultFailure.NOT_ERASED]), so the [ForgetGate] shows Retry rather than
+     * Pairing. Best-effort callers wrap it in [discardBestEffort].
+     */
+    @Throws(VaultException::class)
     public fun clear()
 }
 
@@ -153,6 +162,12 @@ public interface DeviceKeyStore {
     @Throws(VaultException::class)
     public fun create(): DeviceKey
 
+    /**
+     * Delete the key. Strict, like [CredentialVault.clear]: returns only once no key remains (none to
+     * begin with counts), otherwise throws [VaultException] ([VaultFailure.NOT_ERASED]). Best-effort
+     * callers (a failed pairing, replacing a key) wrap it in [discardBestEffort].
+     */
+    @Throws(VaultException::class)
     public fun delete()
 }
 

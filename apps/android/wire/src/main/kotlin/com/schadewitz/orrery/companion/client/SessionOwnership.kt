@@ -30,7 +30,10 @@ public class GuardedVault(private val inner: CredentialVault) : CredentialVault 
         synchronized(lock) { inner.save(enrollment) }
     }
 
-    /** Forgets the credential and refuses every writer handed out so far. Waits for a save in progress. */
+    /**
+     * Forgets the credential and refuses every writer handed out so far. Waits for a save in
+     * progress. The writers are refused even when the clear itself throws ([CredentialVault.clear]).
+     */
     override fun clear() {
         synchronized(lock) {
             epoch++

@@ -9,9 +9,13 @@ import com.schadewitz.orrery.companion.client.CredentialVault
 import com.schadewitz.orrery.companion.client.DeviceKey
 import com.schadewitz.orrery.companion.client.DeviceKeyStore
 import com.schadewitz.orrery.companion.client.JcaDeviceKey
+import com.schadewitz.orrery.companion.client.KeyAliases
+import com.schadewitz.orrery.companion.client.LocalFile
 import com.schadewitz.orrery.companion.client.StoredEnrollment
 import com.schadewitz.orrery.companion.client.VaultException
 import com.schadewitz.orrery.companion.client.VaultFailure
+import com.schadewitz.orrery.companion.client.VerifiedEraser
+import com.schadewitz.orrery.companion.client.discardBestEffort
 import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -28,11 +32,30 @@ private const val ANDROID_KEYSTORE = "AndroidKeyStore"
 private fun keyStore(): KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
 
 /**
+ * The Android Keystore's aliases, for [VerifiedEraser]: `containsAlias` and `deleteEntry` on a
+ * freshly loaded key store each time, so a check after a delete reads the key store, not a cache.
+ * Either may throw (`KeyStoreException`, or an IOException loading the key store); the eraser
+ * counts that as not erased.
+ */
+object AndroidKeyAliases : KeyAliases {
+    override fun contains(alias: String): Boolean = keyStore().containsAlias(alias)
+
+    override fun delete(alias: String) {
+        keyStore().deleteEntry(alias)
+    }
+}
+
+/**
  * The device key: P-256, signing only, made inside the Android Keystore (StrongBox when the phone
  * has one) and never exported. Its signatures go through the same JCA calls the tests make with a
  * software key ([JcaDeviceKey]).
  */
-class KeystoreDeviceKeys(private val alias: String = "orrery-device-key") : DeviceKeyStore {
+class KeystoreDeviceKeys(
+    private val alias: String = "orrery-device-key",
+    aliases: KeyAliases = AndroidKeyAliases,
+) : DeviceKeyStore {
+    private val eraser = VerifiedEraser(files = emptyList(), keyStore = aliases, aliases = listOf(alias))
+
     override fun load(): DeviceKey? =
         try {
             val entry = keyStore().getEntry(alias, null) as? KeyStore.PrivateKeyEntry
@@ -44,7 +67,8 @@ class KeystoreDeviceKeys(private val alias: String = "orrery-device-key") : Devi
         }
 
     override fun create(): DeviceKey {
-        delete()
+        // Best effort: generating under the same alias replaces any key left behind.
+        discardBestEffort { delete() }
         return try {
             generate(strongBox = true)
         } catch (_: StrongBoxUnavailableException) {
@@ -71,15 +95,8 @@ class KeystoreDeviceKeys(private val alias: String = "orrery-device-key") : Devi
         return JcaDeviceKey(pair.private, pair.public)
     }
 
-    override fun delete() {
-        try {
-            keyStore().deleteEntry(alias)
-        } catch (_: GeneralSecurityException) {
-            // Nothing to delete, or no key store: either way no key remains usable.
-        } catch (_: IOException) {
-            // As above.
-        }
-    }
+    /** Strict: returns only once the key store confirms the alias is gone (or never was); otherwise throws [VaultException]. */
+    override fun delete() = eraser.erase()
 }
 
 /**
@@ -88,8 +105,18 @@ class KeystoreDeviceKeys(private val alias: String = "orrery-device-key") : Devi
  * What is encrypted is [StoredEnrollment.encode]; a file that does not decrypt or decode is
  * [VaultFailure.CORRUPT], and the app pairs again.
  */
-class KeystoreCredentialVault(context: Context, private val alias: String = "orrery-credential-key") : CredentialVault {
+class KeystoreCredentialVault(
+    context: Context,
+    private val alias: String = "orrery-credential-key",
+    aliases: KeyAliases = AndroidKeyAliases,
+) : CredentialVault {
     private val file = File(context.noBackupFilesDir, "enrollment.bin")
+
+    /** Where [save] writes before it renames over [file]: a crash between the two can leave it, sealed, so Forget removes it too. */
+    private val pending = File(file.parentFile, file.name + ".next")
+
+    /** The credential file, the half-written one, and the key that opens them: all confirmed gone, or [clear] throws. */
+    private val eraser = VerifiedEraser(listOf(LocalFile(file), LocalFile(pending)), aliases, listOf(alias))
 
     @Synchronized
     override fun load(): StoredEnrollment? {
@@ -117,9 +144,8 @@ class KeystoreCredentialVault(context: Context, private val alias: String = "orr
             cipher.init(Cipher.ENCRYPT_MODE, existingKey() ?: newKey())
             val iv = cipher.iv
             val sealed = cipher.doFinal(enrollment.encode())
-            val next = File(file.parentFile, file.name + ".next")
-            next.writeBytes(byteArrayOf(iv.size.toByte()) + iv + sealed)
-            if (!next.renameTo(file)) throw IOException("could not replace the credential file")
+            pending.writeBytes(byteArrayOf(iv.size.toByte()) + iv + sealed)
+            if (!pending.renameTo(file)) throw IOException("could not replace the credential file")
         } catch (failure: GeneralSecurityException) {
             throw VaultException(VaultFailure.KEYSTORE_UNAVAILABLE, failure)
         } catch (failure: IOException) {
@@ -127,17 +153,13 @@ class KeystoreCredentialVault(context: Context, private val alias: String = "orr
         }
     }
 
+    /**
+     * Strict: deletes the credential file (and a half-written one) and the encryption key, and
+     * returns only once each is confirmed absent; already absent counts. Otherwise throws
+     * [VaultException] with [VaultFailure.NOT_ERASED], and the Forget screen offers Retry.
+     */
     @Synchronized
-    override fun clear() {
-        file.delete()
-        try {
-            keyStore().deleteEntry(alias)
-        } catch (_: GeneralSecurityException) {
-            // The file is gone; a key with nothing to open is harmless.
-        } catch (_: IOException) {
-            // As above.
-        }
-    }
+    override fun clear() = eraser.erase()
 
     private fun existingKey(): SecretKey? = (keyStore().getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.secretKey
 

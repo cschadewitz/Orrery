@@ -27,21 +27,24 @@ public enum class PairingReason {
  * unlike the iPhone's.
  */
 public class CompanionLifecycle(private val vault: CredentialVault, private val keys: DeviceKeyStore) {
-    /** What to show at launch. An expired or unreadable credential is forgotten here, before anything reads. */
+    /**
+     * What to show at launch. An expired or unreadable credential is dropped here, before anything
+     * reads, best effort ([discardAtLaunch]): this runs before the first frame and must not throw.
+     */
     public fun phase(nowMillis: Long): CompanionPhase {
         val stored =
             try {
                 vault.load()
             } catch (_: VaultException) {
-                forget()
+                discardAtLaunch()
                 return CompanionPhase.NeedsPairing(PairingReason.UNREADABLE)
             } ?: return CompanionPhase.NeedsPairing(null)
         if (PinnedOrigin.parse(stored.origin) == null) {
-            forget()
+            discardAtLaunch()
             return CompanionPhase.NeedsPairing(PairingReason.UNREADABLE)
         }
         if (RenewalSchedule.isExpired(stored, nowMillis)) {
-            forget()
+            discardAtLaunch()
             return CompanionPhase.NeedsPairing(PairingReason.EXPIRED)
         }
         return CompanionPhase.Paired(stored)
@@ -50,8 +53,10 @@ public class CompanionLifecycle(private val vault: CredentialVault, private val 
     /**
      * What a session's end means for the app: pair again after a revocation or an expiry. An
      * identity or version mismatch keeps the credential (the owner reviews the enrollment on the
-     * desktop, or updates an app or daemon) and stays on the blocked screens: null.
+     * desktop, or updates an app or daemon) and stays on the blocked screens: null. Forgets strictly:
+     * throws, as [forget] does, when the credential or the key could not be confirmed gone.
      */
+    @Throws(VaultException::class)
     public fun phaseAfter(terminal: SessionTerminal): CompanionPhase? =
         reasonAfter(terminal)?.let { reason ->
             forget()
@@ -70,9 +75,29 @@ public class CompanionLifecycle(private val vault: CredentialVault, private val 
             SessionTerminal.IDENTITY_MISMATCH, SessionTerminal.VERSION_MISMATCH -> null
         }
 
-    /** Clears the credential and the device key. */
+    /**
+     * Forget, unpair, a revocation or an expiry: clears the credential and the device key, strictly.
+     * Returns only once the vault and the key store confirm both are gone (already gone counts);
+     * otherwise throws [VaultException] after trying both, so the [ForgetGate] goes to
+     * [ForgetState.Failed] and offers Retry, never Idle.
+     */
+    @Throws(VaultException::class)
     public fun forget() {
-        vault.clear()
-        keys.delete()
+        val credential = runCatching { vault.clear() }.exceptionOrNull()
+        val key = runCatching { keys.delete() }.exceptionOrNull()
+        val first = credential ?: key ?: return
+        if (credential != null && key != null) first.addSuppressed(key)
+        throw first
+    }
+
+    /**
+     * Best effort, at launch only: the credential found was expired, unreadable or pinned nowhere,
+     * so it cannot open a session, and the pairing that follows overwrites the file and replaces both
+     * keys. A failure here leaves the same unusable credential to be dropped again at the next
+     * launch. Not Forget: that is [forget], through the [ForgetGate].
+     */
+    private fun discardAtLaunch() {
+        discardBestEffort { vault.clear() }
+        discardBestEffort { keys.delete() }
     }
 }
