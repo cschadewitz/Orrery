@@ -145,7 +145,8 @@ runner for a pull request or a push to `main` that touches `apps/android`, `mobi
 `devices.ts`, those fixtures, the pairing vectors or `semantics.json`, and uploads the debug APK.
 It is not a required check and holds no secret. After the APK build it prints the merged debug
 manifest, its diff against `app/src/main/AndroidManifest.xml` and the APK size to the job log
-and the run summary, so a review can see what the libraries add.
+and the run summary, so a review can see what the libraries add (Firebase Messaging's receiver,
+service and permissions among them). It has no Firebase config, so its APK never starts Firebase.
 
 ### What the QR scanner sends
 
@@ -160,6 +161,68 @@ device, app and performance data to Google for usage analytics
 Google documents no way to turn that off. Do not add a scanning or vision SDK that phones home.
 The merged-manifest diff in the Android workflow shows what the libraries add to the manifest;
 it should list no analytics services or receivers.
+
+### Attention alerts on Android
+
+The app can show that Orrery may need attention while it is closed (#1848), through Firebase
+Cloud Messaging (FCM). **Push is off unless the build is given a Firebase config.** CI, forks and
+a debug build without one never start Firebase: the app reads only in the app, and Connection says
+"This build has no alerts".
+
+The config is four values from the Firebase project's Android app (Firebase console, Project
+settings, Your apps). They identify the project to Firebase and are not credentials, but they are
+never committed: there is no `google-services.json` (it is ignored) and no google-services Gradle
+plugin. Give them as Gradle properties (in `~/.gradle/gradle.properties`, or `-P` on the command
+line) or as environment variables of the same names:
+
+```properties
+ORRERY_FCM_PROJECT_ID=<project id>
+ORRERY_FCM_APP_ID=<mobilesdk_app_id, 1:...:android:...>
+ORRERY_FCM_API_KEY=<current_key>
+ORRERY_FCM_SENDER_ID=<project number>
+```
+
+They become `BuildConfig` fields; `push/FirebasePush.kt` builds `FirebaseOptions` from them and
+starts Firebase by hand only when all four are set and the phone is paired. The service-account key
+that sends messages is the relay's (#475), never the app's.
+
+How it works: after pairing, Attention explains alerts once and Allow asks for
+`POST_NOTIFICATIONS` (Android 13 and later); refused, Connection says alerts are off and links to
+the app's notification settings. With notifications allowed, the app fetches an FCM registration
+token and registers it with `mobile.pushRegister` under its own device credential
+(`PushController` and `PushRegistrar` in `wire`, tested there; the params are built in one place,
+`PushRegistration.kt`). A rotated token, a renewed credential or a new pairing registers again;
+failures that may pass are retried with backoff. Forget unregisters with `mobile.pushUnregister`
+(best effort, bounded) before the credential is cleared, then deletes the token and the Firebase
+installation ID. A message is data-only; the app reads it against the two fixed templates
+(`AttentionAlert` in `wire`), drops anything else, and draws the app's own fixed words on the
+tier's channel (waiting, failed) with no action, so nothing can be answered from the notification
+or a bridged watch. A tap opens Attention and rereads it with the phone's credential.
+
+#### What Firebase Messaging sends to Google
+
+FCM cannot work without talking to Google, so a build with a config does, once paired and only
+then (Firebase's init provider is removed from the manifest and auto-init is off until pairing):
+
+- **Firebase Installations** (`firebaseinstallations.googleapis.com`): creating a Firebase
+  installation ID (FID) sends the FID, the Firebase app id, the API key and project, the SDK
+  version, the app's package name and signing-certificate hash, and a `x-firebase-client`
+  heartbeat header (which Firebase SDKs and versions the app uses, and on which days).
+- **FCM registration**, through Google Play services: the sender id, the FID and its auth token,
+  the app id, the app's version code and name, the Android and Play services versions, a hash of
+  the Firebase app name and the same heartbeat. While paired, Firebase also refreshes the token
+  and periodically sends data to the Firebase backend to validate it.
+- **Delivery**: each alert passes through Google's FCM servers and Play services' connection to
+  them. Google sees when it was sent, to which token, and its payload, which is only a fixed
+  template name, an optional count and a random hint (no run, host, repository, question or option).
+
+Turned off in the manifest: `firebase_messaging_auto_init_enabled`,
+`firebase_analytics_collection_enabled`, `google_analytics_adid_collection_enabled` and
+`delivery_metrics_exported_to_big_query_enabled` (Firelog delivery metrics, off by default). The
+app includes no Google Analytics SDK, so Firebase Messaging's analytics events are not logged.
+Forget deletes the token and the FID; Google documents that data tied to a deleted FID is removed
+from Firebase services within 180 days. A phone without Google Play services gets no token and
+reads in the app as before.
 
 ## Documentation-only review
 

@@ -106,8 +106,10 @@ jobs:
       - name: Debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
 
-      # Evidence for review: what the libraries (CameraX, ZXing and what they bring) add to the
-      # app's manifest — permissions, services, providers, receivers — and how large the APK is.
+      # Evidence for review: what the libraries (CameraX, ZXing, Firebase Messaging and what they
+      # bring) add to the app's manifest — permissions, services, providers, receivers, and the
+      # Firebase meta-data flags and removed init provider — and how large the APK is. This build
+      # has no Firebase config, so its APK never starts Firebase.
       # Printed to the log and the run's summary; it changes nothing and fails only if the merged
       # manifest or the APK is missing.
       - name: Merged manifest and APK size

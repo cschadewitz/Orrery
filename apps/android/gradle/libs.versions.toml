@@ -10,6 +10,15 @@ coroutines = "1.10.2"
 camerax = "1.7.0"
 # The QR decoder (wire's QrDecoder): pure Java, Apache-2.0, makes no network calls.
 zxing = "3.6.0"
+# NotificationCompat and the permission checks for attention alerts (#1848).
+androidx-core = "1.17.0"
+# Attention alerts over FCM (#1848). Pinned on its own, without the Firebase BoM, so the one Firebase
+# library this app uses is named here. Held on the 25.x line (Firebase BoM 34.x): BoM 35 (messaging
+# 26.x) is reported to need Kotlin 2.3, newer than this build's. Since 25.1.0 the registration-token
+# calls (getToken, deleteToken, onNewToken) are deprecated in favour of registering by Firebase
+# installation ID; the app still uses the token, which is what an HTTP v1 send addresses (see
+# push/FirebasePush.kt).
+firebase-messaging = "25.1.3"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
@@ -24,6 +33,8 @@ camera-core = { module = "androidx.camera:camera-core", version.ref = "camerax" 
 camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
 camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
+androidx-core = { module = "androidx.core:core", version.ref = "androidx-core" }
+firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebase-messaging" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 

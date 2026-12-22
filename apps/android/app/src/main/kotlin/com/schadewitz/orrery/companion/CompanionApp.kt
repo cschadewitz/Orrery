@@ -17,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,9 @@ import com.schadewitz.orrery.companion.state.attentionListing
 import com.schadewitz.orrery.companion.state.connectionView
 import com.schadewitz.orrery.companion.state.runDetail
 import com.schadewitz.orrery.companion.state.runsListing
+import com.schadewitz.orrery.companion.ui.AlertsExplanation
+import com.schadewitz.orrery.companion.ui.AlertsStatus
+import com.schadewitz.orrery.companion.ui.AlertsUi
 import com.schadewitz.orrery.companion.ui.AttentionScreen
 import com.schadewitz.orrery.companion.ui.CompanionTheme
 import com.schadewitz.orrery.companion.ui.ConnectionScreen
@@ -52,11 +56,19 @@ enum class Destination(@param:StringRes val label: Int, val glyph: String) {
 /**
  * The whole app. It renders [repository]'s state and can ask it for one thing, a read
  * ([CompanionRepository.refresh]). A paired phone may also forget its pairing ([onUnpair]), which
- * changes nothing on the daemon: the owner revokes the device there. Navigation is local: a destination, and at most one run
+ * changes nothing on the daemon but removing this phone's alert address: the owner revokes the device there. Navigation is local: a destination, and at most one run
  * pushed on top of it, which Back pops.
+ *
+ * A paired phone also shows [alerts] (#1848). Each new [attentionRequest] (a tapped alert) opens
+ * Attention; the read it needs is the activity's, with the phone's own credential.
  */
 @Composable
-fun CompanionApp(repository: CompanionRepository, onUnpair: (() -> Unit)? = null) {
+fun CompanionApp(
+    repository: CompanionRepository,
+    onUnpair: (() -> Unit)? = null,
+    alerts: AlertsUi? = null,
+    attentionRequest: Int = 0,
+) {
     val state by repository.state.collectAsState()
     val playback = repository as? FixturePlayback
     val scenario = playback?.scenario?.collectAsState()
@@ -64,6 +76,12 @@ fun CompanionApp(repository: CompanionRepository, onUnpair: (() -> Unit)? = null
         var current by rememberSaveable { mutableStateOf(Destination.ATTENTION) }
         var openRun by rememberSaveable { mutableStateOf<String?>(null) }
         BackHandler(enabled = openRun != null) { openRun = null }
+        LaunchedEffect(attentionRequest) {
+            if (attentionRequest > 0) {
+                current = Destination.ATTENTION
+                openRun = null
+            }
+        }
         Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -93,12 +111,15 @@ fun CompanionApp(repository: CompanionRepository, onUnpair: (() -> Unit)? = null
                         }
                         RunDetailScreen(state.runDetail(run), onRetry = repository::refresh)
                     }
-                    current == Destination.ATTENTION ->
+                    current == Destination.ATTENTION -> {
+                        if (alerts != null) AlertsExplanation(alerts)
                         AttentionScreen(state.attentionListing(), onOpenRun = { openRun = it }, onRetry = repository::refresh)
+                    }
                     current == Destination.RUNS ->
                         RunsScreen(state.runsListing(), onOpenRun = { openRun = it }, onRetry = repository::refresh)
                     else -> {
                         if (onUnpair != null) Unpair(onUnpair)
+                        if (alerts != null) AlertsStatus(alerts)
                         ConnectionScreen(
                             state.connectionView(),
                             picker =
