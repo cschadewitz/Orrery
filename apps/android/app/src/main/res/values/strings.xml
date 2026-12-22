@@ -154,9 +154,14 @@
     <string name="alerts_permission">Alerts are waiting for Android to allow Orrery\'s notifications. Open the app to see what needs attention.</string>
     <string name="alerts_denied">Notifications are off for Orrery, so alerts are off. Open the app to see what needs attention, or turn notifications on in Settings.</string>
     <string name="alerts_open_settings">Open notification settings</string>
+    <string name="alerts_pending">Setting up alerts for this phone… They are not on until your desktop confirms this phone. Open the app to see what needs attention.</string>
     <string name="alerts_on">Alerts are on. They say only that something may need you; the app shows what.</string>
+    <string name="alerts_retry">Try again</string>
+    <string name="alerts_no_play_services">Alerts need Google Play services, which this phone does not have or cannot use, so alerts are not on. Open the app to see what needs attention.</string>
+    <string name="alerts_token_failed">Alerts could not be set up: Firebase gave this phone no address. Alerts are not on. Open the app to see what needs attention; Orrery tries again the next time you open it.</string>
+    <string name="alerts_teardown_failed">Alerts are not on: the phone\'s previous alert address could not be removed yet. Try again when the phone is online.</string>
     <string name="alerts_unsupported">This daemon does not send alerts to Android. Open the app to see what needs attention.</string>
-    <string name="alerts_failed">Alerts could not be set up for this phone. Open the app to see what needs attention; Orrery tries again the next time you open it.</string>
+    <string name="alerts_failed">Your desktop did not accept this phone for alerts, so alerts are not on. Open the app to see what needs attention; Orrery tries again the next time you open it.</string>
     <string name="alerts_unavailable">This build has no alerts. Open the app to see what needs attention.</string>
 
     <!-- Forget in progress: nothing reads the credential or pairs until it has finished. -->

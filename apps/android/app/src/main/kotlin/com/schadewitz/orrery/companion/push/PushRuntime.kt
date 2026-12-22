@@ -1,5 +1,6 @@
 // The process's push registration (#1848): one PushController for the app, its remembered state
-// (the person's choice about alerts included), and what the alerts panel shows.
+// (the person's choice about alerts included), what the process does about push at start, and what
+// the alerts panel shows ([AlertsDisplay]: on only once the daemon confirmed the address).
 package com.schadewitz.orrery.companion.push
 
 import android.Manifest
@@ -12,51 +13,29 @@ import androidx.core.content.ContextCompat
 import com.schadewitz.orrery.companion.BuildConfig
 import com.schadewitz.orrery.companion.client.AlertAuthorization
 import com.schadewitz.orrery.companion.client.AlertsConsent
-import com.schadewitz.orrery.companion.client.AlertsStep
+import com.schadewitz.orrery.companion.client.AlertsDisplay
 import com.schadewitz.orrery.companion.client.AndroidApplicationId
+import com.schadewitz.orrery.companion.client.CompanionLifecycle
+import com.schadewitz.orrery.companion.client.CredentialVault
 import com.schadewitz.orrery.companion.client.FcmToken
 import com.schadewitz.orrery.companion.client.PushBackoff
+import com.schadewitz.orrery.companion.client.PushColdStart
 import com.schadewitz.orrery.companion.client.PushController
 import com.schadewitz.orrery.companion.client.PushLocalState
 import com.schadewitz.orrery.companion.client.PushPhase
 import com.schadewitz.orrery.companion.client.PushPlatform
 import com.schadewitz.orrery.companion.client.PushRegistrar
 import com.schadewitz.orrery.companion.client.PushStateStore
+import com.schadewitz.orrery.companion.client.PushUnavailable
 import com.schadewitz.orrery.companion.client.PushUnpairing
 import com.schadewitz.orrery.companion.client.StoredEnrollment
 import com.schadewitz.orrery.companion.client.ThreadLoop
+import com.schadewitz.orrery.companion.client.TokenFetch
 import com.schadewitz.orrery.companion.client.UrlConnectionExchange
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ThreadLocalRandom
-
-/** What the alerts panel shows. */
-enum class AlertsView {
-    /** This build has no Firebase config: alerts are off; everything is read in the app. */
-    UNAVAILABLE,
-
-    /** Not chosen yet: explain alerts and offer Turn on and Not now, on every Android version. */
-    EXPLAIN,
-
-    /** The person chose Not now or turned alerts off: say so, and offer Turn on. */
-    OFF,
-
-    /** Turned on, and Android 13 or later can still ask: Turn on shows the system prompt. */
-    PERMISSION,
-
-    /** Turned on, but notifications are off for Orrery: say so, and offer the system settings. */
-    DENIED,
-
-    /** On; registration is under way or done. */
-    ON,
-
-    /** On, but this daemon takes no FCM address. */
-    UNSUPPORTED,
-
-    /** On, but registering failed in a way a retry will not fix (a token the daemon would refuse, a refused register). */
-    FAILED,
-}
 
 /**
  * [PushLocalState] in the app's private preferences: ids, a token digest, the choice and two
@@ -82,11 +61,16 @@ private const val KEY_ACTIVE = "active"
 class PushRuntime private constructor(private val context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val store: PushStateStore = PreferencesPushStateStore(prefs)
-    private val phase = MutableStateFlow(PushPhase.IDLE)
-    private val mutableView = MutableStateFlow(if (FcmConfig.available) AlertsView.EXPLAIN else AlertsView.UNAVAILABLE)
+    private val mutableView =
+        MutableStateFlow<AlertsDisplay>(
+            if (FcmConfig.available) AlertsDisplay.Explain else AlertsDisplay.Unavailable(PushUnavailable.NOT_CONFIGURED),
+        )
 
     /** What the alerts panel shows. */
-    val view: StateFlow<AlertsView> = mutableView.asStateFlow()
+    val view: StateFlow<AlertsDisplay> = mutableView.asStateFlow()
+
+    /** Firebase was resumed at process start ([resume]) for alerts that were on and bound to a usable pairing. */
+    @Volatile private var resumed = false
 
     /**
      * The installed package's id, a debug build's suffix included: the app FCM delivers to. The
@@ -95,16 +79,20 @@ class PushRuntime private constructor(private val context: Context) {
      */
     private val applicationId = checkNotNull(AndroidApplicationId.of(BuildConfig.APPLICATION_ID)) { "application id" }
 
-    /** Firebase, started and stopped only by the controller, as alerts turn effectively on and off. */
+    /**
+     * Firebase, started and stopped only by the controller, as alerts turn effectively on and off.
+     * Each answer goes back to the controller, which drops one from an earlier lifecycle.
+     */
     private inner class FirebasePlatform : PushPlatform {
         override val configured: Boolean get() = FcmConfig.available
 
-        override fun start() {
-            FirebasePush.fetchToken(context, { controller.token(it) }, { controller.tokenRefused() })
+        override fun start(report: (TokenFetch) -> Unit) {
+            FirebasePush.fetchToken(context, report)
         }
 
-        override fun stop() {
-            FirebasePush.stop(context)
+        override fun stop(done: (Boolean) -> Unit) {
+            resumed = false
+            FirebasePush.stop(context, done)
         }
     }
 
@@ -120,21 +108,39 @@ class PushRuntime private constructor(private val context: Context) {
                 loop = ThreadLoop("orrery-push"),
                 // Between half and all of each delay, so phones that lost the daemon together do not return together.
                 backoff = PushBackoff(jitter = { max -> max / 2 + ThreadLocalRandom.current().nextLong(max / 2 + 1) }),
-                onPhase = { next ->
-                    phase.value = next
-                    updateView()
-                },
+                onPhase = { updateView() },
                 onConsent = { updateView() },
             )
     }
 
-    /** Alerts were chosen and Firebase was started for them: a message is shown only then. */
+    /**
+     * Whether a message that arrives now may be shown: alerts chosen and allowed, Firebase started
+     * for them (resumed at process start for a usable pairing, or running for this session), and
+     * no teardown under way.
+     */
     val active: Boolean
-        get() = FcmConfig.available && controller.consent == AlertsConsent.OPTED_IN && store.load().pushStarted
+        get() =
+            FcmConfig.available && controller.consent == AlertsConsent.OPTED_IN && store.load().pushStarted &&
+                !controller.tearingDown && (resumed || controller.phase != PushPhase.IDLE) &&
+                authorization() == AlertAuthorization.ALLOWED
 
-    /** At process start: with alerts on, start Firebase (no token fetch) so a message that woke the process is handled. */
-    fun resume() {
-        if (active) FirebasePush.start(context)
+    /**
+     * At process start, possibly woken by a message with no activity: start Firebase (no token
+     * fetch) only when alerts are chosen, the system allows them and [vault] holds a usable,
+     * unexpired credential. Push state left from a pairing that is gone (no credential, unreadable,
+     * expired) is retired instead: forgotten, Firebase torn down, the choice cleared. The vault is
+     * read only when there is push state to decide about.
+     */
+    fun resume(vault: CredentialVault) {
+        val decision =
+            PushColdStart.decide(store.load(), FcmConfig.available, authorization()) {
+                CompanionLifecycle.usable(vault, System.currentTimeMillis())
+            }
+        when (decision) {
+            PushColdStart.RESUME -> resumed = FirebasePush.start(context)
+            PushColdStart.RETIRE -> controller.ended()
+            PushColdStart.STAY -> Unit
+        }
     }
 
     /** A live session started with [enrollment] (a pairing, or the app opened while paired). */
@@ -150,7 +156,7 @@ class PushRuntime private constructor(private val context: Context) {
         if (FcmConfig.available) controller.renewed(enrollment)
     }
 
-    /** Firebase reported a token (first or rotated). The controller drops it unless alerts are on. */
+    /** Firebase reported a rotated token (`onNewToken`). The controller drops it unless Firebase runs for alerts that are on. */
     fun token(token: FcmToken) {
         if (FcmConfig.available) controller.token(token)
     }
@@ -161,9 +167,10 @@ class PushRuntime private constructor(private val context: Context) {
     }
 
     /**
-     * The app came to the front, or the permission prompt was answered: read the permission (a
-     * switch turned off in Settings while away turns alerts off and withdraws the address), and
-     * retry an owed unregister or register again.
+     * The app came to the front, the permission prompt was answered, or the person chose Retry:
+     * read the permission (a switch turned off in Settings while away turns alerts off and
+     * withdraws the address), and retry an owed unregister, a failed teardown or a failed token
+     * fetch, or register again.
      */
     fun foreground() {
         if (!FcmConfig.available) return updateView()
@@ -200,22 +207,7 @@ class PushRuntime private constructor(private val context: Context) {
 
     private fun updateView() {
         mutableView.value =
-            if (!FcmConfig.available) {
-                AlertsView.UNAVAILABLE
-            } else {
-                when (AlertsStep.next(controller.consent, authorization())) {
-                    AlertsStep.EXPLAIN -> AlertsView.EXPLAIN
-                    AlertsStep.OFF -> AlertsView.OFF
-                    AlertsStep.PERMISSION -> AlertsView.PERMISSION
-                    AlertsStep.DENIED -> AlertsView.DENIED
-                    AlertsStep.REGISTER ->
-                        when (phase.value) {
-                            PushPhase.UNSUPPORTED -> AlertsView.UNSUPPORTED
-                            PushPhase.FAILED -> AlertsView.FAILED
-                            else -> AlertsView.ON
-                        }
-                }
-            }
+            AlertsDisplay.of(FcmConfig.available, controller.consent, authorization(), controller.phase, controller.unavailable)
     }
 
     companion object {

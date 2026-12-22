@@ -205,7 +205,21 @@ where `topic` is the installed application id (a debug build's `.debug` suffix i
 `PushRegistrar` in `wire`, tested there; the params are built in one place, `PushRegistration.kt`).
 A token the daemon's schema would refuse is refused on the phone, and Connection says alerts could
 not be set up. A rotated token, a renewed credential or a new pairing registers again; failures that
-may pass are retried with backoff.
+may pass are retried with backoff. Connection says **on** only once the daemon confirmed the
+address; until then it says alerts are being set up, and when they cannot be on it says why (no
+Google Play services, no token from Firebase, refused by the daemon, an earlier teardown not
+finished) with **Try again** where that can help (`AlertsDisplay` in `wire`).
+
+Lifecycles: every token fetch, teardown, change of pairing, end and Forget moves an epoch on in
+`PushController`, and a fetch's answer is bound to the epoch it was asked under, so a token
+fetched before Turn off, a Forget or a re-pairing is dropped; a rotated token (`onNewToken`) is
+taken only while Firebase runs for alerts that are on. Firebase is started and torn down only on
+the controller's loop, and a start asked for while the asynchronous teardown (token, then
+installation deletion) runs waits for it to finish; a failed teardown holds the start back and
+shows Try again, which tears down again first. At process start (`OrreryApplication`, possibly woken
+by a message) Firebase is resumed only when alerts are chosen, the system allows them and the vault
+holds a usable, unexpired credential (`PushColdStart`, `CompanionLifecycle.usable`); push state
+left from a pairing that is gone is retired: forgotten, torn down and the choice cleared.
 
 When alerts stop being effectively on (Not now, Turn off, or notifications switched off for the app,
 which the app notices at the next foreground or relaunch), the app sends `mobile.pushUnregister`

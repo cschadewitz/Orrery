@@ -24,6 +24,19 @@
 // unregisters while the credential still works, best effort, and stops: nothing registers again
 // until a new pairing is adopted. Both stop Firebase and clear the choice, so a new pairing asks.
 //
+// Lifecycles (#1848 review): Firebase is started, asked for a token and torn down only on the loop.
+// Every token fetch, teardown, change of pairing, end and Forget moves an epoch on, and a fetch's
+// answer is bound to the epoch it was asked under, so an answer from before Turn off, a Forget or a
+// re-pairing never reaches the next registration; a rotated token is taken only while Firebase runs.
+// A teardown (auto-init off, token and installation deleted) is asynchronous, and a start asked for
+// meanwhile waits for it to finish; if it failed, alerts say so and Retry tears down again first.
+// The phase says REGISTERED only once the daemon confirmed the address; until then WAITING,
+// REGISTERING or RETRYING, and UNAVAILABLE with a reason when it cannot be on.
+//
+// At process start ([PushColdStart]) Firebase is resumed only when alerts are chosen, the system
+// allows them and the vault holds a usable, unexpired credential; push state left from a pairing
+// that is gone is retired ([PushController.ended]) instead.
+//
 // Every public method may be called from any thread. The work runs on [DriverLoop], one piece at a
 // time, so an unregister always follows any register sent before it. Each adopt, renewal, end and
 // Forget starts a new generation; a retry timer from an older generation does nothing.
@@ -40,21 +53,55 @@ public enum class PushPhase {
     /** Paired, but alerts are off: not chosen in the app, or notifications are off for it. Nothing is registered. */
     OFF,
 
-    /** Alerts are on and there is no token yet, or whether notifications are allowed is not known yet. */
+    /**
+     * Alerts are on and there is no token yet: Firebase is starting, a token is being fetched, an
+     * earlier teardown is still finishing, or whether notifications are allowed is not known yet.
+     */
     WAITING,
     REGISTERING,
 
-    /** The daemon holds this phone's current address. */
+    /** The daemon confirmed it holds this phone's current address. The only phase shown as "on". */
     REGISTERED,
 
     /** A failure that may pass; a retry is scheduled. */
     RETRYING,
 
-    /** A failure a retry will not fix; the next token, renewal, pairing or foreground tries again. */
-    FAILED,
+    /** Alerts cannot be on, for [PushController.unavailable]; the next foreground or Retry tries again where that can help. */
+    UNAVAILABLE,
+}
+
+/** Why alerts are chosen and allowed but cannot be on. */
+public enum class PushUnavailable {
+    /** This build has no Firebase config. */
+    NOT_CONFIGURED,
+
+    /** Google Play services is missing or unusable, so Firebase cannot hand over a token. */
+    NO_PLAY_SERVICES,
+
+    /** Firebase could not fetch a token, or handed over one the daemon would refuse. */
+    TOKEN_FAILED,
+
+    /** The daemon refused the register in a way a retry by itself will not fix (the credential included). */
+    REGISTRATION_REFUSED,
 
     /** This daemon takes no FCM address. In-app reads still work. */
     UNSUPPORTED,
+
+    /** The previous Firebase teardown (token and installation deletion) did not finish, so no new start was made. */
+    TEARDOWN_FAILED,
+    ;
+
+    /** Whether trying again can help, so the panel offers Retry. */
+    public val retryable: Boolean get() = this != NOT_CONFIGURED && this != UNSUPPORTED
+}
+
+/** What one token fetch gave. */
+public sealed interface TokenFetch {
+    public class Fetched(public val token: FcmToken) : TokenFetch {
+        override fun toString(): String = "Fetched"
+    }
+
+    public data class Failed(val reason: PushUnavailable) : TokenFetch
 }
 
 /** Delay before retry [attempt] (0 first): [baseMillis] doubling up to [capMillis], then [jitter]. */
@@ -89,20 +136,21 @@ public class PushUnpairing internal constructor() {
 
 /**
  * Firebase, as the controller drives it. [start] and [stop] are only called on the loop, and only
- * as alerts turn effectively on or off; neither blocks.
+ * as alerts turn effectively on or off; neither blocks. Each reports once, from any thread; the
+ * controller binds every report to the lifecycle it was asked in and drops it after that.
  */
 public interface PushPlatform {
     /** Whether this build can receive alerts at all (it was given a Firebase config). */
     public val configured: Boolean
 
-    /**
-     * Start Firebase, let it keep the token current, and fetch the token: reported through
-     * [PushController.token] or [PushController.tokenRefused].
-     */
-    public fun start()
+    /** Start Firebase, let it keep the token current, and fetch the token: the answer, or why there is none, goes to [report]. */
+    public fun start(report: (TokenFetch) -> Unit)
 
-    /** Stop Firebase: auto-init off, the token (and the installation) deleted. Best effort. */
-    public fun stop()
+    /**
+     * Stop Firebase: auto-init off, the token and the installation deleted. [done] says whether
+     * both deletions completed. No [start] is made until it has been called.
+     */
+    public fun stop(done: (Boolean) -> Unit)
 }
 
 public class PushController(
@@ -114,11 +162,14 @@ public class PushController(
     private val backoff: PushBackoff = PushBackoff(),
     /** Called on the loop when a register was refused because the credential is gone. */
     private val onRevoked: () -> Unit = {},
-    /** Called on the loop with every change of [phase]. */
+    /** Called on the loop with every change of [phase] or [unavailable]. */
     private val onPhase: (PushPhase) -> Unit = {},
     /** Called on the loop with every change of [consent]. */
     private val onConsent: (AlertsConsent) -> Unit = {},
 ) {
+    /** Firebase in this process, as the controller has driven it. */
+    private enum class Platform { STOPPED, RUNNING, STOPPING }
+
     // Touched only on the loop.
     private var enrollment: StoredEnrollment? = null
     private var token: FcmToken? = null
@@ -126,8 +177,24 @@ public class PushController(
     /** Whether the system shows the app's notifications; null until the app has said. */
     private var alertsAllowed: Boolean? = null
 
-    /** [PushPlatform.start] was called in this process and not stopped since. */
-    private var started = false
+    private var platformState = Platform.STOPPED
+
+    /**
+     * Moves on at every token fetch, teardown, change of pairing, end and Forget. A fetch's answer
+     * carries the value it was asked under and is dropped once it moved on, so a token fetched for
+     * an earlier lifecycle never reaches a later registration.
+     */
+    private var epoch = 0L
+
+    /** A fetch asked under the current [epoch] has not answered yet. */
+    private var fetching = false
+
+    /** Alerts turned on while a teardown was still running: start once it has finished. */
+    private var startAfterStop = false
+
+    /** The last teardown in this process did not complete: the next start runs it again first. */
+    private var stopFailed = false
+    private var stopRound = 0L
     private var generation = 0L
     private var failures = 0
     private var retryTimer: DriverLoop.Cancellable? = null
@@ -138,6 +205,14 @@ public class PushController(
     @Volatile public var phase: PushPhase = PushPhase.IDLE
         private set
 
+    /** Why alerts cannot be on, while [phase] is [PushPhase.UNAVAILABLE]; otherwise null. */
+    @Volatile public var unavailable: PushUnavailable? = null
+        private set
+
+    /** A Firebase teardown is running: a message that arrives now shows nothing. */
+    @Volatile public var tearingDown: Boolean = false
+        private set
+
     /** The person's choice about alerts, as kept in the store. */
     @Volatile public var consent: AlertsConsent = store.load().consent
         private set
@@ -146,7 +221,10 @@ public class PushController(
     public fun adopt(enrollment: StoredEnrollment) {
         loop.post {
             newGeneration()
+            val previous = this.enrollment
             this.enrollment = enrollment
+            // Another pairing: a token fetched for the one before is not this one's.
+            if (previous != null && !sameEnrollment(previous, enrollment)) newEpoch()
             // An unregister owed for another enrollment cannot be sent any more: its credential is gone.
             val owed = store.load().pendingUnregister
             if (owed != null && owed != enrollment.enrollmentId) update { it.copy(pendingUnregister = null) }
@@ -158,39 +236,32 @@ public class PushController(
     public fun renewed(enrollment: StoredEnrollment) {
         loop.post {
             val current = this.enrollment ?: return@post
-            if (current.origin != enrollment.origin || current.workspaceId != enrollment.workspaceId ||
-                current.enrollmentId != enrollment.enrollmentId
-            ) {
-                return@post
-            }
+            if (!sameEnrollment(current, enrollment)) return@post
             newGeneration()
             this.enrollment = enrollment
             evaluate()
         }
     }
 
-    /** Firebase handed over a token: the first one, or a rotated one. Dropped unless alerts are on. */
+    /**
+     * Firebase reported a rotated token (`onNewToken`). Taken only while Firebase runs for the
+     * current lifecycle with alerts on: during or after a teardown it is dropped.
+     */
     public fun token(token: FcmToken) {
-        loop.post {
-            if (!effective()) return@post
-            if (token == this.token && phase != PushPhase.FAILED) return@post
-            this.token = token
-            newGeneration()
-            tryRegister()
-        }
+        loop.post { accept(token) }
     }
 
     /**
      * Firebase handed over a token the daemon would refuse ([FcmToken.of] gave null). Nothing is
-     * sent: the address stays unregistered and [phase] says FAILED, rather than a register that
-     * the daemon refuses again on every retry. A later valid token registers as usual.
+     * sent: the address stays unregistered and [phase] says UNAVAILABLE, rather than a register
+     * that the daemon refuses again on every retry. A later valid token registers as usual.
      */
     public fun tokenRefused() {
         loop.post {
-            if (!effective()) return@post
+            if (platformState != Platform.RUNNING || !effective()) return@post
             newGeneration()
             token = null
-            setPhase(PushPhase.FAILED)
+            unavailable(PushUnavailable.TOKEN_FAILED)
         }
     }
 
@@ -223,8 +294,9 @@ public class PushController(
     }
 
     /**
-     * The app came to the front: notice a change that happened while it was away, try an owed
-     * unregister again, and register again unless a retry is already scheduled.
+     * The app came to the front, or the person chose Retry: notice a change that happened while it
+     * was away, try an owed unregister or a failed teardown again, fetch a token again after a
+     * failed fetch, and register again unless a retry is already scheduled.
      */
     public fun refresh() {
         loop.post {
@@ -237,17 +309,18 @@ public class PushController(
     }
 
     /**
-     * The session ended because the credential was revoked or expired: the daemon dropped the
-     * address itself, so it is only forgotten here, and the enrollment is retired. Firebase stops
-     * and the choice is cleared: a new pairing asks again.
+     * The session ended because the credential was revoked or expired, or a cold start found no
+     * usable credential ([PushColdStart.RETIRE]): the daemon dropped the address itself, so it is
+     * only forgotten here, and the enrollment is retired. Firebase stops and the choice is
+     * cleared: a new pairing asks again.
      */
     public fun ended() {
         loop.post {
             val gone = enrollment
             newGeneration()
+            newEpoch()
             cancelUnregisterRetry()
             enrollment = null
-            token = null
             registrar.forget(gone)
             leave()
             setPhase(PushPhase.IDLE)
@@ -266,9 +339,9 @@ public class PushController(
             try {
                 val leaving = enrollment
                 newGeneration()
+                newEpoch()
                 cancelUnregisterRetry()
                 enrollment = null
-                token = null
                 setPhase(PushPhase.IDLE)
                 if (leaving != null) registrar.unregister(leaving)
                 leave()
@@ -278,6 +351,9 @@ public class PushController(
         }
         return handle
     }
+
+    private fun sameEnrollment(a: StoredEnrollment, b: StoredEnrollment): Boolean =
+        a.origin == b.origin && a.workspaceId == b.workspaceId && a.enrollmentId == b.enrollmentId
 
     /** Alerts are effectively on: chosen, allowed, paired and possible in this build. On the loop. */
     private fun effective(): Boolean =
@@ -291,26 +367,76 @@ public class PushController(
         if (effective()) engage() else disengage(enrollment)
     }
 
-    /** Alerts are on: start Firebase (once per process) for a fresh token, and register. */
+    /**
+     * Alerts are on: start Firebase (once per lifecycle) for a fresh token, and register. A
+     * teardown still running, or one that failed, comes first: nothing starts until it is done.
+     */
     private fun engage() {
         cancelUnregisterRetry()
         // A register replaces whatever address the enrollment still holds.
         if (store.load().pendingUnregister != null) update { it.copy(pendingUnregister = null) }
-        if (!started) {
-            started = true
-            token = null
-            update { it.copy(pushStarted = true) }
-            platform.start()
+        when (platformState) {
+            Platform.STOPPING -> {
+                startAfterStop = true
+                return setPhase(PushPhase.WAITING)
+            }
+            Platform.STOPPED -> {
+                if (stopFailed) {
+                    beginStop()
+                    startAfterStop = true
+                    return setPhase(PushPhase.WAITING)
+                }
+                platformState = Platform.RUNNING
+                token = null
+                update { it.copy(pushStarted = true) }
+                fetch()
+            }
+            // Running without a token and no fetch outstanding (the last one failed, or the pairing changed).
+            Platform.RUNNING -> if (token == null && !fetching) fetch()
         }
+        tryRegister()
+    }
+
+    /** Ask Firebase for the token, bound to a new [epoch]. */
+    private fun fetch() {
+        newEpoch()
+        val asked = epoch
+        fetching = true
+        platform.start { result -> loop.post { fetched(asked, result) } }
+    }
+
+    /** A fetch answered: dropped unless it belongs to the current lifecycle and alerts are still on. */
+    private fun fetched(asked: Long, result: TokenFetch) {
+        if (asked != epoch || platformState != Platform.RUNNING) return
+        fetching = false
+        when (result) {
+            is TokenFetch.Fetched -> accept(result.token)
+            is TokenFetch.Failed -> {
+                if (!effective()) return
+                newGeneration()
+                token = null
+                unavailable(result.reason)
+            }
+        }
+    }
+
+    /** A token for the running lifecycle: registered if it is new, or if the last attempt left alerts unavailable. */
+    private fun accept(token: FcmToken) {
+        if (platformState != Platform.RUNNING || !effective()) return
+        if (token == this.token && phase != PushPhase.UNAVAILABLE) return
+        this.token = token
+        newGeneration()
         tryRegister()
     }
 
     /** Alerts are off: withdraw the address if one may be held, then stop Firebase if it was started. */
     private fun disengage(enrollment: StoredEnrollment) {
         newGeneration()
-        token = null
         val state = store.load()
-        val mayHoldAddress = state.registration != null || state.pendingUnregister != null || state.pushStarted || started
+        // A teardown under way follows a withdrawal already sent; pushStarted then only means it has not finished.
+        val mayHoldAddress =
+            state.registration != null || state.pendingUnregister != null || platformState == Platform.RUNNING ||
+                (state.pushStarted && platformState != Platform.STOPPING)
         // An owed unregister with a retry already scheduled is left to that retry.
         if (mayHoldAddress && unregisterTimer == null) withdraw(enrollment)
         stopPlatform()
@@ -353,12 +479,46 @@ public class PushController(
         unregisterTimer = null
     }
 
-    /** Firebase stops if it was started, in this process or before a relaunch. */
+    /**
+     * Firebase stops if it was started, in this process or before a relaunch, or if the last
+     * teardown failed. A start waiting for a teardown is called off: alerts are off again.
+     */
     private fun stopPlatform() {
-        if (!started && !store.load().pushStarted) return
-        started = false
-        update { it.copy(pushStarted = false) }
-        platform.stop()
+        startAfterStop = false
+        when (platformState) {
+            Platform.STOPPING -> return
+            Platform.STOPPED -> if (!stopFailed && !store.load().pushStarted) return
+            Platform.RUNNING -> Unit
+        }
+        beginStop()
+    }
+
+    /** Asks Firebase to tear down; everything after waits for [stopped]. */
+    private fun beginStop() {
+        newEpoch()
+        platformState = Platform.STOPPING
+        tearingDown = true
+        stopFailed = false
+        val round = ++stopRound
+        platform.stop { done -> loop.post { stopped(round, done) } }
+    }
+
+    /**
+     * The teardown finished. Only now may Firebase start again: a start asked for meanwhile goes
+     * ahead, or, when the teardown failed, alerts say so and Retry runs it again first.
+     */
+    private fun stopped(round: Long, done: Boolean) {
+        if (round != stopRound || platformState != Platform.STOPPING) return
+        platformState = Platform.STOPPED
+        tearingDown = false
+        stopFailed = !done
+        // pushStarted stays set after a failure: the next start, or the next opt-out, tears down again.
+        if (done) update { it.copy(pushStarted = false) }
+        if (!startAfterStop) return
+        startAfterStop = false
+        if (!effective()) return
+        if (!done) return unavailable(PushUnavailable.TEARDOWN_FAILED)
+        engage()
     }
 
     /** The pairing is gone (Forget, revocation, expiry): stop Firebase, forget the choice and anything owed. */
@@ -388,6 +548,13 @@ public class PushController(
         retryTimer = null
     }
 
+    /** A new lifecycle: whatever Firebase answers for an earlier one is dropped, and its token forgotten. */
+    private fun newEpoch() {
+        epoch++
+        fetching = false
+        token = null
+    }
+
     /** Registers if alerts are effectively on and there is a token. On the loop. */
     private fun tryRegister() {
         val enrollment = this.enrollment ?: return setPhase(PushPhase.IDLE)
@@ -400,13 +567,13 @@ public class PushController(
                 setPhase(PushPhase.REGISTERED)
             }
             PushOutcome.Revoked -> {
-                setPhase(PushPhase.FAILED)
+                unavailable(PushUnavailable.REGISTRATION_REFUSED)
                 onRevoked()
             }
-            PushOutcome.Unsupported -> setPhase(PushPhase.UNSUPPORTED)
+            PushOutcome.Unsupported -> unavailable(PushUnavailable.UNSUPPORTED)
             PushOutcome.Stale -> setPhase(PushPhase.IDLE)
             is PushOutcome.Failed ->
-                if (outcome.retryable) scheduleRetry() else setPhase(PushPhase.FAILED)
+                if (outcome.retryable) scheduleRetry() else unavailable(PushUnavailable.REGISTRATION_REFUSED)
         }
     }
 
@@ -425,8 +592,11 @@ public class PushController(
             }
     }
 
-    private fun setPhase(next: PushPhase) {
-        if (phase == next) return
+    private fun unavailable(reason: PushUnavailable) = setPhase(PushPhase.UNAVAILABLE, reason)
+
+    private fun setPhase(next: PushPhase, reason: PushUnavailable? = null) {
+        if (phase == next && unavailable == reason) return
+        unavailable = reason
         phase = next
         onPhase(next)
     }
@@ -434,5 +604,46 @@ public class PushController(
     public companion object {
         /** Scheduled retries of an unregister that did not go through, before waiting for the next foreground. */
         public const val MAX_UNREGISTER_RETRIES: Int = 3
+    }
+}
+
+/**
+ * What the process does about push when it starts (`Application.onCreate`), before any screen or
+ * session: possibly woken by an FCM message, with no activity. Firebase is resumed only for alerts
+ * that are chosen, allowed by the system, and bound to a credential that can still open a session.
+ */
+public enum class PushColdStart {
+    /** Start Firebase (no token fetch), so a message that woke the process is handled. */
+    RESUME,
+
+    /** Start nothing. Whatever is owed (a withdrawal, a teardown) waits for the app's next adopt. */
+    STAY,
+
+    /**
+     * Push state is left from a pairing that is gone (no credential, unreadable, expired): forget
+     * it, tear Firebase down and clear the choice ([PushController.ended]). Nothing starts.
+     */
+    RETIRE,
+    ;
+
+    public companion object {
+        /**
+         * Decide from the remembered [state], the build, the system's [authorization] and the vault's
+         * [usable] enrollment ([CompanionLifecycle.usable]), read only when there is push state to
+         * decide about.
+         */
+        public fun decide(
+            state: PushLocalState,
+            configured: Boolean,
+            authorization: AlertAuthorization,
+            usable: () -> StoredEnrollment?,
+        ): PushColdStart {
+            if (!configured) return STAY
+            if (state == PushLocalState()) return STAY
+            if (usable() == null) return RETIRE
+            if (state.consent != AlertsConsent.OPTED_IN || !state.pushStarted) return STAY
+            if (authorization != AlertAuthorization.ALLOWED) return STAY
+            return RESUME
+        }
     }
 }

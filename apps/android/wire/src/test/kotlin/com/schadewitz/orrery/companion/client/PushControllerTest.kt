@@ -28,7 +28,7 @@ class PushControllerTest {
             PushBackoff(baseMillis = 1_000, capMillis = 8_000),
             onRevoked = { revoked++ },
             onPhase = { phases += it },
-        ).also { platform.controller = it }
+        )
 
     /** Paired, notifications allowed and alerts chosen: what every register needs. */
     private fun PushController.on(enrollment: StoredEnrollment = pushEnrollment()) {
@@ -64,7 +64,8 @@ class PushControllerTest {
         push.on()
         push.tokenRefused()
         loop.drain()
-        assertEquals(PushPhase.FAILED, push.phase)
+        assertEquals(PushPhase.UNAVAILABLE, push.phase)
+        assertEquals(PushUnavailable.TOKEN_FAILED, push.unavailable)
         assertEquals(0, http.calls.size)
         assertEquals(0, loop.pendingTimers())
         // A valid token afterwards registers as usual.
@@ -156,7 +157,8 @@ class PushControllerTest {
         push.on()
         push.token(TOKEN_A)
         loop.drain()
-        assertEquals(PushPhase.FAILED, push.phase)
+        assertEquals(PushPhase.UNAVAILABLE, push.phase)
+        assertEquals(PushUnavailable.REGISTRATION_REFUSED, push.unavailable)
         loop.advance(60_000)
         assertEquals(1, http.registers())
         push.refresh()
@@ -172,7 +174,8 @@ class PushControllerTest {
         push.token(TOKEN_A)
         loop.drain()
         loop.advance(60_000)
-        assertEquals(PushPhase.UNSUPPORTED, push.phase)
+        assertEquals(PushPhase.UNAVAILABLE, push.phase)
+        assertEquals(PushUnavailable.UNSUPPORTED, push.unavailable)
         assertEquals(1, http.registers())
     }
 
@@ -618,24 +621,347 @@ class PushControllerTest {
         assertEquals(0, http.calls.size)
         assertEquals(0, platform.starts)
     }
+
+    // Lifecycles (#1848 review): cold start, callbacks from an earlier lifecycle, serialized teardown.
+
+    /** A vault that holds [stored], or fails to read when [unreadable]; counts reads. */
+    private class TestVault(private val stored: StoredEnrollment?, private val unreadable: Boolean = false) : CredentialVault {
+        var reads = 0
+
+        override fun load(): StoredEnrollment? {
+            reads++
+            if (unreadable) throw VaultException(VaultFailure.CORRUPT)
+            return stored
+        }
+
+        override fun save(enrollment: StoredEnrollment) = error("read only")
+
+        override fun clear() = error("read only")
+    }
+
+    /** Before the test enrollment's expiry (2027-01-10). */
+    private val beforeExpiry = 1_700_000_000_000L
+
+    /** After it. */
+    private val afterExpiry = 1_900_000_000_000L
+
+    /** What a process that ran with alerts on leaves behind. */
+    private fun leftOn(): PushLocalState {
+        platform.tokens += TOKEN_A
+        controller(pushDaemon()).on()
+        loop.drain()
+        val left = store.load()
+        assertEquals(AlertsConsent.OPTED_IN, left.consent)
+        assertTrue(left.pushStarted)
+        return left
+    }
+
+    /** As the app's Application does: decide, then retire through the controller when told to. */
+    private fun coldStart(
+        http: HttpExchange,
+        vault: CredentialVault,
+        now: Long,
+        authorization: AlertAuthorization = AlertAuthorization.ALLOWED,
+    ): Pair<PushColdStart, PushController> {
+        val push = controller(http)
+        val decision = PushColdStart.decide(store.load(), platform.configured, authorization) { CompanionLifecycle.usable(vault, now) }
+        if (decision == PushColdStart.RETIRE) push.ended()
+        loop.drain()
+        return decision to push
+    }
+
+    @Test
+    fun `a cold start with an unreadable vault resumes nothing, registers nothing, and retires the push state`() {
+        leftOn()
+        val startsBefore = platform.starts
+        val http = pushDaemon()
+        val (decision, push) = coldStart(http, TestVault(pushEnrollment(), unreadable = true), beforeExpiry)
+        assertEquals(PushColdStart.RETIRE, decision)
+        assertEquals(startsBefore, platform.starts)
+        assertEquals(0, http.calls.size)
+        // The daemon dropped nothing it can be asked about without a credential: Firebase is torn down, the choice cleared.
+        assertEquals(1, platform.stops)
+        assertEquals(PushLocalState(), store.load())
+        assertEquals(AlertsConsent.UNASKED, push.consent)
+        assertEquals(PushPhase.IDLE, push.phase)
+    }
+
+    @Test
+    fun `a cold start with an expired or missing enrollment resumes nothing and registers nothing`() {
+        leftOn()
+        val startsBefore = platform.starts
+        val http = pushDaemon()
+        val (expired, _) = coldStart(http, TestVault(pushEnrollment()), afterExpiry)
+        assertEquals(PushColdStart.RETIRE, expired)
+        assertEquals(startsBefore, platform.starts)
+        assertEquals(0, http.calls.size)
+        assertEquals(PushLocalState(), store.load())
+        // Missing: the same.
+        store.save(PushLocalState(consent = AlertsConsent.OPTED_IN, pushStarted = true))
+        val (missing, _) = coldStart(http, TestVault(null), beforeExpiry)
+        assertEquals(PushColdStart.RETIRE, missing)
+        assertEquals(startsBefore, platform.starts)
+        assertEquals(0, http.calls.size)
+    }
+
+    @Test
+    fun `a cold start resumes only with the choice, the permission and a usable enrollment`() {
+        val left = leftOn()
+        val vault = TestVault(pushEnrollment())
+        fun decide(state: PushLocalState, authorization: AlertAuthorization, configured: Boolean = true) =
+            PushColdStart.decide(state, configured, authorization) { CompanionLifecycle.usable(vault, beforeExpiry) }
+        assertEquals(PushColdStart.RESUME, decide(left, AlertAuthorization.ALLOWED))
+        // Notifications switched off while away, or not yet answered: nothing starts; the next adopt withdraws.
+        assertEquals(PushColdStart.STAY, decide(left, AlertAuthorization.REFUSED))
+        assertEquals(PushColdStart.STAY, decide(left, AlertAuthorization.UNDECIDED))
+        assertEquals(PushColdStart.STAY, decide(left.copy(consent = AlertsConsent.DECLINED), AlertAuthorization.ALLOWED))
+        assertEquals(PushColdStart.STAY, decide(left.copy(pushStarted = false), AlertAuthorization.ALLOWED))
+        assertEquals(PushColdStart.STAY, decide(left, AlertAuthorization.ALLOWED, configured = false))
+        // Nothing remembered: the vault is not even read.
+        val reads = vault.reads
+        assertEquals(PushColdStart.STAY, decide(PushLocalState(), AlertAuthorization.ALLOWED))
+        assertEquals(reads, vault.reads)
+    }
+
+    @Test
+    fun `a token fetched for a pairing that was forgotten is dropped, and the new pairing registers only its own`() {
+        val http = pushDaemon()
+        val push = controller(http)
+        push.on()
+        loop.drain()
+        // The first pairing's fetch is still out when the person forgets and pairs again.
+        assertEquals(1, platform.fetches.size)
+        push.unpair()
+        loop.drain()
+        push.optIn()
+        push.adopt(pushEnrollment(enrollmentId = "enr_2", credentialId = "cred_2", bearer = "new-bearer"))
+        loop.drain()
+        assertEquals(2, platform.starts)
+        assertEquals(PushPhase.WAITING, push.phase)
+        // The old lifecycle's answer arrives late, then the new one's.
+        platform.answer(TokenFetch.Fetched(TOKEN_A))
+        loop.drain()
+        assertEquals(listOf(PushRegistrar.UNREGISTER_METHOD), http.methods())
+        assertEquals(PushPhase.WAITING, push.phase)
+        platform.answer(TokenFetch.Fetched(TOKEN_B))
+        loop.drain()
+        assertEquals(listOf(PushRegistrar.UNREGISTER_METHOD, PushRegistrar.REGISTER_METHOD), http.methods())
+        assertEquals(TOKEN_B.value, http.calls.last().param("token"))
+        assertEquals("Bearer new-bearer", http.calls.last().request.headers["Authorization"])
+        assertEquals(PushPhase.REGISTERED, push.phase)
+    }
+
+    @Test
+    fun `a token from before Turn off is dropped after Turn on, and a rotation during the teardown too`() {
+        platform.holdStops = true
+        val http = pushDaemon()
+        val push = controller(http)
+        push.on()
+        loop.drain()
+        push.decline()
+        loop.drain()
+        assertTrue(push.tearingDown)
+        // Firebase rotates the token while it is being deleted: not taken.
+        push.token(TOKEN_A)
+        loop.drain()
+        push.optIn()
+        loop.drain()
+        platform.finishStop(true)
+        loop.drain()
+        assertEquals(2, platform.starts)
+        platform.answer(TokenFetch.Fetched(TOKEN_A))
+        loop.drain()
+        assertEquals(0, http.registers())
+        platform.answer(TokenFetch.Fetched(TOKEN_B))
+        loop.drain()
+        assertEquals(1, http.registers())
+        assertEquals(TOKEN_B.value, http.calls.last().param("token"))
+    }
+
+    @Test
+    fun `Turn on while the teardown is still running waits for it before starting`() {
+        platform.tokens += listOf(TOKEN_A, TOKEN_B)
+        platform.holdStops = true
+        val http = pushDaemon()
+        val push = controller(http)
+        push.on()
+        loop.drain()
+        push.decline()
+        loop.drain()
+        assertEquals(1, platform.stops)
+        push.optIn()
+        push.refresh()
+        loop.drain()
+        // Nothing starts while the token and the installation are still being deleted.
+        assertEquals(1, platform.starts)
+        assertEquals(PushPhase.WAITING, push.phase)
+        assertEquals(1, http.registers())
+        assertTrue(store.load().pushStarted)
+        platform.finishStop(true)
+        loop.drain()
+        assertEquals(2, platform.starts)
+        assertEquals(PushPhase.REGISTERED, push.phase)
+        assertEquals(TOKEN_B.value, http.calls.last().param("token"))
+        assertTrue(store.load().pushStarted)
+        assertFalse(push.tearingDown)
+    }
+
+    @Test
+    fun `off, on and off again during a teardown starts nothing`() {
+        platform.tokens += listOf(TOKEN_A, TOKEN_B)
+        platform.holdStops = true
+        val http = pushDaemon()
+        val push = controller(http)
+        push.on()
+        loop.drain()
+        push.decline()
+        push.optIn()
+        push.decline()
+        loop.drain()
+        platform.finishStop(true)
+        loop.drain()
+        assertEquals(1, platform.starts)
+        assertEquals(1, platform.stops)
+        assertEquals(PushPhase.OFF, push.phase)
+        assertFalse(store.load().pushStarted)
+    }
+
+    @Test
+    fun `a teardown that fails holds the next start back, says so, and Retry tears down again first`() {
+        platform.tokens += listOf(TOKEN_A, TOKEN_B)
+        platform.holdStops = true
+        val http = pushDaemon()
+        val push = controller(http)
+        push.on()
+        loop.drain()
+        push.decline()
+        push.optIn()
+        loop.drain()
+        platform.finishStop(false)
+        loop.drain()
+        assertEquals(1, platform.starts)
+        assertEquals(PushPhase.UNAVAILABLE, push.phase)
+        assertEquals(PushUnavailable.TEARDOWN_FAILED, push.unavailable)
+        assertTrue(store.load().pushStarted)
+        // Retry: the teardown runs again, and only once it finished does Firebase start.
+        push.refresh()
+        loop.drain()
+        assertEquals(2, platform.stops)
+        assertEquals(1, platform.starts)
+        platform.finishStop(true)
+        loop.drain()
+        assertEquals(2, platform.starts)
+        assertEquals(PushPhase.REGISTERED, push.phase)
+    }
+
+    @Test
+    fun `a token fetch that fails is unavailable, registers nothing, and a foreground fetches again`() {
+        val http = pushDaemon()
+        val push = controller(http)
+        push.on()
+        loop.drain()
+        platform.answer(TokenFetch.Failed(PushUnavailable.NO_PLAY_SERVICES))
+        loop.drain()
+        assertEquals(PushPhase.UNAVAILABLE, push.phase)
+        assertEquals(PushUnavailable.NO_PLAY_SERVICES, push.unavailable)
+        assertEquals(0, http.calls.size)
+        assertEquals(0, loop.pendingTimers())
+        val shown = AlertsDisplay.of(true, push.consent, AlertAuthorization.ALLOWED, push.phase, push.unavailable)
+        assertEquals(AlertsDisplay.Unavailable(PushUnavailable.NO_PLAY_SERVICES), shown)
+        assertTrue((shown as AlertsDisplay.Unavailable).retry)
+        push.refresh()
+        loop.drain()
+        assertEquals(2, platform.starts)
+        assertEquals(PushPhase.WAITING, push.phase)
+        platform.answer(TokenFetch.Failed(PushUnavailable.TOKEN_FAILED))
+        loop.drain()
+        assertEquals(PushUnavailable.TOKEN_FAILED, push.unavailable)
+        push.refresh()
+        loop.drain()
+        platform.answer(TokenFetch.Fetched(TOKEN_A))
+        loop.drain()
+        assertEquals(PushPhase.REGISTERED, push.phase)
+        assertEquals(1, http.registers())
+    }
+
+    @Test
+    fun `alerts show pending until the daemon confirms the address, then on`() {
+        val offline: (Call) -> HttpReply = { throw IOException("offline") }
+        val http = flaky(offline)
+        val push = controller(http)
+        fun shown() = AlertsDisplay.of(true, push.consent, AlertAuthorization.ALLOWED, push.phase, push.unavailable)
+        push.on()
+        loop.drain()
+        // Started, no token yet.
+        assertEquals(AlertsDisplay.Pending, shown())
+        platform.answer(TokenFetch.Fetched(TOKEN_A))
+        loop.drain()
+        // The register did not go through: retrying, still not on.
+        assertEquals(PushPhase.RETRYING, push.phase)
+        assertEquals(AlertsDisplay.Pending, shown())
+        loop.advance(1_000)
+        assertEquals(PushPhase.REGISTERED, push.phase)
+        assertEquals(AlertsDisplay.On, shown())
+    }
+
+    @Test
+    fun `what the alerts panel says for each choice, permission and phase`() {
+        fun of(
+            consent: AlertsConsent = AlertsConsent.OPTED_IN,
+            authorization: AlertAuthorization = AlertAuthorization.ALLOWED,
+            phase: PushPhase = PushPhase.REGISTERED,
+            reason: PushUnavailable? = null,
+            configured: Boolean = true,
+        ) = AlertsDisplay.of(configured, consent, authorization, phase, reason)
+        assertEquals(AlertsDisplay.Unavailable(PushUnavailable.NOT_CONFIGURED), of(configured = false))
+        assertFalse(AlertsDisplay.Unavailable(PushUnavailable.NOT_CONFIGURED).retry)
+        assertEquals(AlertsDisplay.Explain, of(consent = AlertsConsent.UNASKED))
+        assertEquals(AlertsDisplay.Off, of(consent = AlertsConsent.DECLINED))
+        assertEquals(AlertsDisplay.Permission, of(authorization = AlertAuthorization.UNDECIDED))
+        assertEquals(AlertsDisplay.Denied, of(authorization = AlertAuthorization.REFUSED))
+        assertEquals(AlertsDisplay.On, of())
+        for (pending in listOf(PushPhase.IDLE, PushPhase.OFF, PushPhase.WAITING, PushPhase.REGISTERING, PushPhase.RETRYING)) {
+            assertEquals(AlertsDisplay.Pending, of(phase = pending), "$pending")
+        }
+        assertEquals(AlertsDisplay.Unavailable(PushUnavailable.UNSUPPORTED), of(phase = PushPhase.UNAVAILABLE, reason = PushUnavailable.UNSUPPORTED))
+        assertFalse(AlertsDisplay.Unavailable(PushUnavailable.UNSUPPORTED).retry)
+        assertTrue(AlertsDisplay.Unavailable(PushUnavailable.REGISTRATION_REFUSED).retry)
+        assertTrue(AlertsDisplay.Unavailable(PushUnavailable.TEARDOWN_FAILED).retry)
+    }
 }
 
-/** Firebase as the controller sees it: counts starts and stops; each start hands over the next token. */
+/**
+ * Firebase as the controller sees it: counts starts and stops. Each start hands over the next
+ * queued token at once; with none queued its answer is held, to be given later with [answer]. A
+ * stop finishes at once unless [holdStops], when [finishStop] completes it.
+ */
 internal class FakePlatform : PushPlatform {
-    lateinit var controller: PushController
     override var configured: Boolean = true
     var starts = 0
     var stops = 0
 
-    /** The tokens successive starts fetch: a fresh one after each stop. None left: no token arrives. */
+    /** The tokens successive starts fetch: a fresh one after each stop. None left: the fetch waits. */
     val tokens = ArrayDeque<FcmToken>()
 
-    override fun start() {
+    /** Fetches not answered yet, oldest first. */
+    val fetches = ArrayDeque<(TokenFetch) -> Unit>()
+
+    var holdStops = false
+    val teardowns = ArrayDeque<(Boolean) -> Unit>()
+
+    override fun start(report: (TokenFetch) -> Unit) {
         starts++
-        tokens.removeFirstOrNull()?.let(controller::token)
+        val next = tokens.removeFirstOrNull()
+        if (next != null) report(TokenFetch.Fetched(next)) else fetches.addLast(report)
     }
 
-    override fun stop() {
+    override fun stop(done: (Boolean) -> Unit) {
         stops++
+        if (holdStops) teardowns.addLast(done) else done(true)
     }
+
+    /** Answers the oldest held fetch. */
+    fun answer(result: TokenFetch) = fetches.removeFirst()(result)
+
+    fun finishStop(done: Boolean) = teardowns.removeFirst()(done)
 }

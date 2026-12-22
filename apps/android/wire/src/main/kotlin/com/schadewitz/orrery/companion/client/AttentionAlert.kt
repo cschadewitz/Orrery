@@ -199,3 +199,57 @@ public enum class AlertsStep {
             }
     }
 }
+
+/**
+ * What the alerts panel says (#1848 review). "On" only once the daemon confirmed the address;
+ * Pending while Firebase starts, a token is fetched or a register is under way or retried; and
+ * Unavailable, with why, when alerts are chosen and allowed but cannot be on.
+ */
+public sealed interface AlertsDisplay {
+    /** Explain alerts and offer Turn on and Not now. */
+    public data object Explain : AlertsDisplay
+
+    /** Not now, or turned off: offer Turn on. */
+    public data object Off : AlertsDisplay
+
+    /** Chosen; Android 13 and later can still ask. */
+    public data object Permission : AlertsDisplay
+
+    /** Chosen, but notifications are off for the app: only the system settings turn them on. */
+    public data object Denied : AlertsDisplay
+
+    /** Chosen and allowed; starting, fetching a token, or registering. Not on yet. */
+    public data object Pending : AlertsDisplay
+
+    /** The daemon holds this phone's current address. */
+    public data object On : AlertsDisplay
+
+    /** Chosen and allowed, but alerts cannot be on. [retry]: offer Retry. */
+    public data class Unavailable(val reason: PushUnavailable) : AlertsDisplay {
+        val retry: Boolean get() = reason.retryable
+    }
+
+    public companion object {
+        public fun of(
+            configured: Boolean,
+            consent: AlertsConsent,
+            authorization: AlertAuthorization,
+            phase: PushPhase,
+            unavailable: PushUnavailable?,
+        ): AlertsDisplay {
+            if (!configured) return Unavailable(PushUnavailable.NOT_CONFIGURED)
+            return when (AlertsStep.next(consent, authorization)) {
+                AlertsStep.EXPLAIN -> Explain
+                AlertsStep.OFF -> Off
+                AlertsStep.PERMISSION -> Permission
+                AlertsStep.DENIED -> Denied
+                AlertsStep.REGISTER ->
+                    when (phase) {
+                        PushPhase.REGISTERED -> On
+                        PushPhase.UNAVAILABLE -> Unavailable(unavailable ?: PushUnavailable.TOKEN_FAILED)
+                        else -> Pending
+                    }
+            }
+        }
+    }
+}

@@ -2,6 +2,7 @@
 package com.schadewitz.orrery.companion
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -137,7 +138,12 @@ class MainActivity : ComponentActivity() {
         whenForgotten {
             when (val phase = lifecycleOfPairing.phase(System.currentTimeMillis())) {
                 is CompanionPhase.Paired -> live(phase.enrollment)
-                is CompanionPhase.NeedsPairing -> pairing(phase.reason)
+                is CompanionPhase.NeedsPairing -> {
+                    // No usable credential: push state from the pairing that was (an expiry while
+                    // the process lived, say) is retired; nothing of it resumes.
+                    push.ended()
+                    pairing(phase.reason)
+                }
             }
         }
         setContent { Root() }
@@ -213,6 +219,7 @@ class MainActivity : ComponentActivity() {
                             onNotNow = push::decline,
                             onTurnOff = push::decline,
                             onOpenSettings = ::openNotificationSettings,
+                            onRetry = push::foreground,
                         ),
                     attentionRequest = attentionRequests,
                 )
@@ -391,7 +398,7 @@ class MainActivity : ComponentActivity() {
         @Volatile private var processVault: GuardedVault? = null
 
         @Synchronized
-        fun sharedVault(activity: ComponentActivity): GuardedVault =
-            processVault ?: GuardedVault(KeystoreCredentialVault(activity.applicationContext)).also { processVault = it }
+        fun sharedVault(context: Context): GuardedVault =
+            processVault ?: GuardedVault(KeystoreCredentialVault(context.applicationContext)).also { processVault = it }
     }
 }

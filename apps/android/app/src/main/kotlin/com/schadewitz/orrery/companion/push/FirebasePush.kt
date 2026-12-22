@@ -9,6 +9,8 @@ import com.google.firebase.installations.FirebaseInstallations
 import com.google.firebase.messaging.FirebaseMessaging
 import com.schadewitz.orrery.companion.BuildConfig
 import com.schadewitz.orrery.companion.client.FcmToken
+import com.schadewitz.orrery.companion.client.PushUnavailable
+import com.schadewitz.orrery.companion.client.TokenFetch
 
 /**
  * The Firebase project's client config, from the build (`ORRERY_FCM_*`, see app/build.gradle.kts).
@@ -52,30 +54,63 @@ object FirebasePush {
     }
 
     /**
-     * Alerts turned on: let Firebase keep the token current (it refreshes it and reports a new one through
-     * the service), and fetch it now. [onToken] runs on a Firebase thread, or [onRefused] instead
-     * when the token is not one the daemon takes.
+     * Alerts turned on: let Firebase keep the token current (it refreshes it and reports a new one
+     * through the service), and fetch it now. [report] gets exactly one answer, on a Firebase or
+     * the calling thread: the token, or why there is none (no Google Play services, the fetch
+     * failed, or a token the daemon would not take).
      */
     @Suppress("DEPRECATION")
-    fun fetchToken(context: Context, onToken: (FcmToken) -> Unit, onRefused: () -> Unit) {
-        if (!start(context)) return
-        val messaging = FirebaseMessaging.getInstance()
-        messaging.isAutoInitEnabled = true
-        messaging.token.addOnSuccessListener { value -> FcmToken.of(value)?.let(onToken) ?: onRefused() }
+    fun fetchToken(context: Context, report: (TokenFetch) -> Unit) {
+        val messaging =
+            try {
+                if (!start(context)) return report(TokenFetch.Failed(PushUnavailable.NOT_CONFIGURED))
+                FirebaseMessaging.getInstance().also { it.isAutoInitEnabled = true }
+            } catch (error: RuntimeException) {
+                return report(TokenFetch.Failed(reasonFor(error)))
+            }
+        messaging.token.addOnCompleteListener { task ->
+            val answer =
+                if (task.isSuccessful) {
+                    FcmToken.of(task.result)?.let { TokenFetch.Fetched(it) } ?: TokenFetch.Failed(PushUnavailable.TOKEN_FAILED)
+                } else {
+                    TokenFetch.Failed(reasonFor(task.exception))
+                }
+            report(answer)
+        }
+    }
+
+    /**
+     * Why a fetch failed. Firebase reports a phone without Google Play services (or with one too
+     * old to serve it) as `MISSING_INSTANCEID_SERVICE`; anything else is a failed fetch, which
+     * Retry or the next foreground tries again.
+     */
+    private fun reasonFor(error: Throwable?): PushUnavailable {
+        val text = generateSequence(error) { it.cause }.mapNotNull { it.message }.joinToString(" ")
+        return if ("MISSING_INSTANCEID_SERVICE" in text) PushUnavailable.NO_PLAY_SERVICES else PushUnavailable.TOKEN_FAILED
     }
 
     /**
      * Alerts turned off, Forget, a revocation or an expiry: stop keeping a token, delete it and
      * this installation's Firebase installation ID at Google. Called only when Firebase was
      * started for alerts, in this process or before a relaunch, so it starts Firebase if needed to
-     * reach them. Best effort: a phone offline keeps them until FCM expires them. The next Turn on
-     * starts Firebase again and fetches a new token.
+     * reach them. [done] gets one answer once both deletions finished: whether both succeeded.
+     * The controller starts nothing until then, so a deletion never lands on a token fetched
+     * after it. A phone offline fails here; the next start (or opt-out) tears down again.
      */
     @Suppress("DEPRECATION")
-    fun stop(context: Context) {
-        if (!start(context)) return
-        val messaging = FirebaseMessaging.getInstance()
-        messaging.isAutoInitEnabled = false
-        messaging.deleteToken().addOnCompleteListener { FirebaseInstallations.getInstance().delete() }
+    fun stop(context: Context, done: (Boolean) -> Unit) {
+        val messaging =
+            try {
+                if (!start(context)) return done(true)
+                FirebaseMessaging.getInstance().also { it.isAutoInitEnabled = false }
+            } catch (_: RuntimeException) {
+                return done(false)
+            }
+        messaging.deleteToken()
+            .continueWithTask<Boolean> { deleted ->
+                FirebaseInstallations.getInstance().delete().continueWith<Boolean> { installation ->
+                    deleted.isSuccessful && installation.isSuccessful
+                }
+            }.addOnCompleteListener { task -> done(task.isSuccessful && task.result == true) }
     }
 }

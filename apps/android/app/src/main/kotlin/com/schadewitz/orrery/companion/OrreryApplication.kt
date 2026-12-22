@@ -10,8 +10,9 @@ class OrreryApplication : Application() {
         super.onCreate()
         // Created at startup, before any alert, so each tier can be tuned in the system settings.
         AlertNotifier.createChannels(this)
-        // Starts Firebase only when this build has a config and the phone is paired with push
-        // started; otherwise nothing of Firebase runs in this process.
-        PushRuntime.get(this).resume()
+        // Starts Firebase only when this build has a config, alerts are chosen and allowed, and the
+        // vault holds a usable credential; push state left from a pairing that is gone is retired.
+        // Otherwise nothing of Firebase runs in this process.
+        PushRuntime.get(this).resume(MainActivity.sharedVault(this))
     }
 }
