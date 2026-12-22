@@ -2,13 +2,9 @@
 
 This page is for workflow authors and operators who want agents working on the same request to
 message each other, and for contributors building the feature. Peer collaboration is
-**incubating** and under construction on the `feature/peer-collaboration` branch: nothing here
-works yet in a release, and everything is off unless the CLI and the daemon run with
+**incubating**: everything is off unless the CLI and the daemon run with
 `ORRERY_INCUBATING=peer-collaboration`. The design is [ADR 0013](adr/0013-peer-mailboxes.md);
 the work is tracked in #1853.
-
-> **Skeleton.** Pull request 0 adds the contract only. Each section below names the workstream
-> pull request that fills it in.
 
 ## What it does
 
@@ -73,19 +69,188 @@ counts only while the flag is on, and rotation copies it without making it live.
 
 ## Participants and groups
 
-_Filled in by pull request A4 (#373)._ Scope (one root run and every run under it), groups,
-participant addresses and generations, presence.
+**Scope.** A collaboration scope is one root run and every run under it, a subworkflow's child
+run included (`packages/core/src/peers/scope.ts`). It matches the rule that a run's access is its
+root run's. A scope's id is derived from its root run (`peerRunScopeId`,
+`packages/core/src/peers/address.ts`), and the scope has one mailbox journal on the daemon that
+drives the root run: `<store>/peers/<scope id>.jsonl`, on the file and SQLite backends alike
+(`packages/store/src/mailbox-store.ts`). A store that cannot keep it durably (the in-memory
+backend) is refused with `PEER_UNAVAILABLE`. The journal holds the scope's participants and
+messages together, so one lock orders registration, admission and every quota count. The
+`workspace` scope kind is reserved and refused.
+
+**Groups.** A participant is in one to eight of the groups its node names, and finds and messages
+only participants it shares a group with. A participant outside every group the caller is in, or a
+message the caller neither sent nor receives, answers `PEER_NOT_FOUND` exactly as one that does not
+exist. `peers_list` shows another participant with only the groups the two share. A message goes to
+named participants, never to a group: every recipient must share one group with the sender, and that
+group is recorded in the message's provenance with the run's pinned workflow version and
+configuration generation. A group's `maxParticipants` bounds how many open participants one scope
+may hold in it; a registration over it is refused with `PEER_LIMIT` (`details.limit:
+maxParticipants`).
+
+**Participants and addresses.** Each visit of an agent step whose node selects `collaboration`
+becomes one participant when its session opens (`packages/engine/src/peers/lifecycle.ts`). Its
+address is `ppt_` and a digest of the scope and the step's delegation id
+(`TurnContext.delegationId`, the visit's first attempt's step run), so it is the same address for
+every retry, a replaced session and a resumed run. A new visit of the node (a loop going round
+again) is a new participant. The participant records its binding (run, node, delegation id), groups,
+role and label, the run owner whose grant it runs under, what its node grants (`can`), its
+delivery mode, its steer opt-in and inbox turns (`packages/core/src/peers/participant.ts`). Its
+current attempt (step run, session, agent) is an attribute for people to read, never authority.
+
+**Delivery mode** is read back from what the open session actually serves, never from the agent's
+name or configuration (`packages/engine/src/peers/tool-server.ts`):
+
+| Mode | What it means |
+| --- | --- |
+| `tools` | The session was served the peer tools. It also gets checkpoint delivery. |
+| `checkpoint` | Messages reach it only at prompt boundaries. It cannot send. |
+| `none` | Its node does not grant `receive`. |
+| `pull` | A coordinator thread's participant (see below), which reads through daemon calls. Only it has this mode. |
+
+A session that cannot do what its node grants is refused when it opens, before any prompt, naming
+the node and the agent (`PEER_UNSUPPORTED`, `packages/engine/src/peers/refusals.ts`): a node that may
+`send` or `discover` needs the `tools` mode. A receive-only node on such a session goes ahead as a
+`checkpoint` participant. `orrery run` without a daemon refuses a workflow that selects
+`collaboration` at launch, since nothing would serve the mailbox.
+
+**Generations.** A participant starts at generation 1. When the same visit opens another session (a
+retry, a replaced session, a resumed run), the participant advances to the next generation. Any
+claim the old generation still held goes back to `pending`, marked as a possible duplicate, and every
+call the old session makes from then on is refused as stale (`PEER_STALE`). Only the current
+generation can send, claim, confirm or acknowledge.
+
+**Closing.** A participant closes when its step completes (`step-completed`), fails for good
+(`step-failed`), is cancelled (`cancelled`), when its run ends with it still open (`run-ended`), and
+when the run owner's `peers.use` is revoked (`revoked`). A retry does not close it: the next attempt
+advances it. Closing makes every delivery still waiting for it `undeliverable` (reason
+`recipient-closed`, or `revoked`). A closed participant never reopens, and a replayed registration
+cannot reopen it.
+
+**Presence** is computed when it is read, never stored and never guessed from history. A closed
+participant is `terminal`. For an open one, `orrery serve` on `main` has no live presence source
+wired in yet (#2254), so it reads `unknown`.
+
+A participant mirrored from a run delegated to another daemon is listed with `bridgedFrom` (see
+"Delegated and remote agents"), and a coordinator thread joins as a principal participant (see "The
+coordinator as a participant").
 
 ## Messages and delivery states
 
-_Filled in by pull request A5 (#375)._ The eight delivery states, idempotency, ordering, expiry,
-cancel, the at-least-once window, and every limit with its default (`packages/core/src/peers/limits.ts`).
+**A message** (envelope version 1, `packages/core/src/peers/envelope.ts`) goes to one or more named
+participants, at most `maxFanOut`, never to the sender itself. The sender is the participant and
+generation the engine bound the calling session to; nothing in a tool call names it. A message has a
+`kind` (`note`, `question`, `answer` or `status`), a `priority` (`normal` or `high`), may reply to
+one message (`inReplyTo`) or join a thread (`threadId`) that the sender sent or was sent, and may
+name artifacts. None of these grants anything. The body is redacted with the run's secret values
+before it is stored, and is handed over framed with its verified sender under a fixed notice that
+it is another agent's words and grants nothing. An artifact reference must be readable by the
+sender's run when it is sent, and is checked again for the recipient's run at every hand-over;
+one the recipient may not read is dropped and counted (`droppedRefs`). References do not cross
+daemons.
+
+**Admission.** `peer_send` returns only once the message is written to the scope's journal: the
+answer means the message is durable, not that anyone has it. Every recipient then has its own
+delivery. A send is refused, with nothing written, when a recipient is unknown or shares no group
+(`PEER_NOT_FOUND`), is closed (`PEER_CLOSED`) or does not receive (`PEER_FORBIDDEN`), and when it
+would pass a limit (`PEER_LIMIT`, naming `maxFanOut`, `maxBodyBytes`, `maxArtifactRefs`,
+`sendsPerMinute`, `mailboxDepth` or `maxMessagesPerScope`). A refused send is not a delivery state.
+
+**Idempotency.** Every send carries a key: the agent's `idempotency_key`, or one Orrery derives from
+the participant, its generation, the turn and the tool call's id. The same key with the same content
+returns the first message again (`replayed: true`) and writes nothing; the same key with other
+content is refused (`PEER_IDEMPOTENCY_CONFLICT`). A key is held while any delivery of its message
+is `pending` or `claimed`, then for `idempotencyRetentionMs`. Where a route gives one tool call a
+stable id, a repeated transport call of it cannot send twice. Where a route has no id for the call,
+Orrery mints one per call, so only the agent's own key deduplicates a retried send
+(`packages/agents/src/peer-tools-handlers.ts`).
+
+**The eight delivery states** say what Orrery observed, never what an agent understood
+(`packages/core/src/peers/delivery.ts`):
+
+| State | Meaning | Ends there? |
+| --- | --- | --- |
+| `pending` | Admitted and queued for the recipient. | No |
+| `claimed` | Leased to the recipient's current generation, with a claim id and a deadline (`claimTtlMs`). | No |
+| `received` | The hand-over is confirmed (see below). Receipt, not understanding. | No: it may still be acknowledged |
+| `acknowledged` | The agent called `inbox_ack`. Still not agreement. | Yes |
+| `expired` | Its time to live (`ttlMs`, from admission) passed before receipt. | Yes |
+| `cancelled` | An operator cancelled it before receipt (`cancelledBy: operator`). | Yes |
+| `undeliverable` | The recipient closed (`recipient-closed`), the owner's grant was revoked (`revoked`), or the other daemon refused it (`bridge-refused`). | Yes |
+| `failed` | It was claimed `maxDeliveryAttempts` times without being confirmed. | Yes |
+
+`pending` and `claimed` are live: they count against the recipient's `mailboxDepth`, and only they
+can expire, be cancelled or become undeliverable. The reducer refuses any other move
+(`PEER_DELIVERY_TRANSITIONS`, `packages/core/src/peers/apply.ts`), so a stored journal always
+replays to the same states. A reply is a new message with `inReplyTo`, never a state.
+
+**When a delivery counts as received** depends on how it went:
+
+- **Tools.** `inbox_read` claims a batch and answers with it and a fresh `receipt`. The batch is
+  `received` only when the agent passes that receipt to `inbox_ack`, because a tool's answer can be
+  lost on its way to the agent. `inbox_ack` also acknowledges the ids it names.
+- **Checkpoint.** The claim is recorded, the prompt that carries the batch is sent, and the batch is
+  `received` when that prompt's turn completes as the agent's answer to it.
+- **Steer.** The batch is `received` when the session says the running turn took it (see
+  "Steering"). Claude Code's hook never says so, so on the Claude Agent SDK route a steered batch
+  goes back as a possible duplicate (`packages/engine/src/peers/live-delivery.ts`).
+
+**Ordering.** Each recipient's deliveries take a sequence number at admission. A claim hands them
+out `high` priority first, then in that order, up to `maxBatchMessages` and `maxBatchBytes` per
+claim (always at least one, so a message larger than the batch bound is never stranded). Within
+one priority, a recipient gets its messages in the order the journal admitted them, whoever sent
+them. There is no order across recipients.
+
+**The at-least-once window** is the time between a claim and its confirmation. A batch goes back to
+`pending`, marked as a possible duplicate, when its claim passes its deadline, when the turn that
+read it ends without a receipt, when the prompt or steer that carried it may have reached the agent
+but did not complete, and when the recipient moves to a new generation. It is handed over again
+under the same message id with `redelivery: true` ("possibly twice"); a batch the session released
+itself waits a backoff that grows with each attempt. A claim that surely never left Orrery goes back
+unmarked. So a message may reach an agent twice, always under its one id: an agent should treat a
+repeated message id as the same message. Each claim spends one of `maxDeliveryAttempts`; when they
+are spent the delivery is `failed`.
+
+**Expiry.** A message lives `ttlMs` from admission. Deliveries still `pending` or `claimed` then
+become `expired`; one already `received` stays. The daemon's sweeper writes expiries and lapsed
+claims on time, and again before each claim, so a waiting agent is never handed an expired message.
+
+**Cancel.** An operator cancels a message (`orrery peers cancel`, the app's **Cancel undelivered**;
+see "Inspect and cancel"): every live delivery becomes `cancelled`, and one already received stays
+received. No peer tool cancels, so an agent cannot take back what it sent.
+
+**Every limit** has a default and a ceiling (`packages/core/src/peers/limits.ts`); the table is
+under "Limits".
 
 ## How agents send and receive
 
-_Filled in by pull requests B2 to B5 (#376), A6 and A7 (#1855)._ The five tools (`peers_list`,
-`peer_send`, `inbox_read`, `inbox_wait`, `inbox_ack`), which agents get them and how, checkpoint
-delivery and inbox turns, and what an agent that cannot take Orrery's tools gets.
+An agent gets the tools its node's `collaboration.can` allows, in one server named `orrery-peers`
+(`packages/agents/src/peer-tools-mcp.ts`; the definitions are `packages/core/src/peers/tools.ts`):
+
+| Tool | Needs | What it does |
+| --- | --- | --- |
+| `peers_list` | `discover` | One page (at most 100) of the participants it shares a group with: id, label, role, node, shared groups, delivery mode, presence, whether each takes steer messages and can be sent to. |
+| `peer_send` | `send` | Sends one message to named participants. Answers with the admission (message id, `replayed`, expiry), not with receipt. `steer: true` asks for delivery into the recipient's running turn. |
+| `inbox_read` | `receive` | Claims waiting messages (`high` priority first, then oldest), bounded by count and bytes, and answers with them and a `receipt`. |
+| `inbox_wait` | `receive` | Waits until a message is waiting or the time passes (`inboxWaitDefaultMs`, at most `inboxWaitMaxMs`). A timeout is an answer, not an error. |
+| `inbox_ack` | `receive` | Acknowledges message ids; with the `receipt` of the `inbox_read` answer that handed them over, it first confirms that batch as received. |
+
+No argument names the sender: every call is bound to the participant and generation the engine
+gave the calling session, and only inside that session's live turn. A refusal is one of a fixed set
+of texts chosen by its code, never the service's own message (`packages/agents/src/peer-tools.ts`).
+
+**Checkpoint delivery** works on every route, and is the only way in for a `checkpoint` participant.
+Before each prompt of the step (its first and every follow-up), Orrery claims the participant's
+waiting messages and appends them to the prompt as one framed block. Nothing is sent into a running
+turn this way: a message that arrives during a turn waits for the next prompt. When a turn ends with
+messages waiting, Orrery may give the step an **inbox turn**, an extra prompt that carries those
+messages, up to the node's `inboxTurns` per attempt (`packages/engine/src/peers/checkpoint.ts`).
+There are no inbox turns for a step with a typed result, after a turn that stopped other than at its
+own end, or for a delegated step, whose session sends the task to another daemon rather than a
+prompt.
+
+Which routes carry the tools:
 
 | Route | How the tools arrive |
 | --- | --- |
@@ -212,11 +377,52 @@ run as. It is off by default, and needs both:
 the flag's warning whenever a configuration with it on becomes active. Without the opt-in, such an
 agent gets checkpoint delivery only, and a node that may `send` or `discover` on it is refused.
 
+## Peer tools and the MCP operator interface
+
+Orrery speaks MCP in two directions, and the two do not share authority.
+
+- **Inbound: the MCP operator interface** ([#327](mcp-operator.md)). An MCP client outside Orrery
+  drives a daemon: `orrery mcp` (the default `operator` toolset, over stdio) or the Streamable HTTP
+  reference handler. The client presents an Orrery credential of its own (`ORRERY_MCP_TOKEN` by
+  default), and every call runs as that principal, checked against its permissions (`runs.read`,
+  `runs.control` and the rest) like any other daemon caller.
+- **Outbound: the peer tools.** Orrery serves tools to an agent it is running in a workflow step.
+  The agent holds no Orrery credential and is never a principal. Each call is answered as the
+  participant the engine bound to the session, under the run owner's live `peers.use`, the node's
+  `collaboration.can`, the participant's current generation, the step's live turn and the node's
+  limits.
+
+| | MCP operator interface (#327) | Peer tools |
+| --- | --- | --- |
+| Who calls | A person's MCP client, or a service, outside any run | An agent inside a step of a run |
+| Who starts the connection | The client, against a daemon that is already running | Orrery, when it opens the step's session |
+| Identity | The client's Orrery credential (a principal) | The participant the session is bound to; no credential, except the stdio shim's session token, which names one participant and carries no permission |
+| What it reaches | Runs, requests, inputs, artifacts, workflows and the other operator tools published to the `all` audience (`packages/protocol/src/operator-tools.ts`) | The five peer tools, for the participant's own groups and inbox |
+| How long | As long as the credential is valid | While the step holds the session, and each call only in a live turn |
+| Behind `peer-collaboration` | No | Yes |
+
+Three consequences:
+
+- **No peer tool is published over the operator interface.** The four peer tools in the operator
+  registry (`join_peer_collaboration`, `send_peer_message`, `read_peer_inbox`, `ack_peer_messages`)
+  have the `coordinator` audience, and only `all` tools are published over MCP. From outside a run,
+  peer collaboration is read and cancelled through the daemon methods behind `orrery peers` (see
+  "Inspect and cancel"), as an operator with `runs.read` or `runs.control`, never as a participant.
+- **`orrery mcp --toolset peers` is not the operator interface.** It is the stdio shim Orrery starts
+  beside an agent (see "The stdio shim's credential boundary"). It shares the command name and
+  nothing else: it takes a session token (`ORRERY_SESSION_TOKEN` or `ORRERY_SESSION_TOKEN_FD`),
+  never a credential, reaches only a loopback daemon on `/session-rpc`, and serves one participant's
+  peer tools.
+- **The coordinator is neither.** A coordinator thread reaches peer collaboration through its own
+  gateway, as its owner, with each join and send approved by a person (see "The coordinator as a
+  participant"). The registry's `agent-peer` audience is reserved: no operator tool is offered to a
+  step's agent as a participant.
+
 ## Steering
 
-_Filled in by pull request B7 (#1854)._ A message marked `steer` reaches a running turn only where
-the recipient node set `collaboration.steer: true` and its session has a native steer; otherwise it
-is delivered at the next checkpoint.
+A message marked `steer` reaches a running turn only where the recipient node set
+`collaboration.steer: true` and its session has a native steer; otherwise it is delivered at the
+next checkpoint.
 
 An operator can steer such a step too: `peers.steer` (`{ runId, stepRunId, text }`, protocol
 2.103) needs `runs.control` on the run, is audited as a mutation (never with its text), and goes
@@ -596,5 +802,5 @@ no latency promise.
 | Delivery and presence words and glyphs, `peer` and `message` id kinds | `packages/design/semantics.json` |
 | An in-memory `PeerService` for tests | `FakePeerService` in `packages/testing/src/peers/` |
 
-Protocol minors for this work are reserved on the branch as 2.100 to 2.105 and renumbered above
-`main` when the branch lands.
+The protocol minors that added peer collaboration, and what each added, are recorded in
+`packages/protocol/src/version.ts`.
