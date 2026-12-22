@@ -10,7 +10,7 @@
 import type { JSX, ReactNode } from "react";
 import type { FollowedRun, RunSummaryView } from "@orrery/protocol";
 import { Button, ObjectId, StateView, StatusChip, Text, Time, textClass } from "../../ui/index.js";
-import { PHASE_WORDS, ownerText, progressText, recoveryLines, waitText } from "./board-model.js";
+import { PHASE_WORDS, ownerText, progressText, recoveryLines, usageText, waitText } from "./board-model.js";
 import type { BoardRecovery } from "./use-board-recovery.js";
 
 export interface RunBoardProps {
@@ -115,7 +115,7 @@ function BoardCard({ followed, run, live, onOpen, onRetry, recovery }: BoardCard
           {owner && <Fact term="Owner">{owner}</Fact>}
           {/* Not measured per run: said, never drawn as zero (rule 12). */}
           <Fact term="Host load">unavailable</Fact>
-          <Fact term="Usage">unavailable</Fact>
+          <Fact term="Usage">{run ? usageText(run) : "—"}</Fact>
         </dl>
       )}
       {phase !== "gone" && recovery && (
