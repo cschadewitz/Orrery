@@ -38,7 +38,8 @@ function pool(options: { idleMs?: number; perSetup?: number; total?: number; fai
       ownTools: "present",
       identity: { account: "unknown" },
       ready: async () => {},
-      ask: () => new Promise((resolve) => (one.answer = () => resolve({ text: "yes", warm: true }))),
+      ask: () =>
+        new Promise((resolve) => (one.answer = () => resolve({ text: "yes", ownTools: "present", warm: true }))),
       close: async () => void (one.closed = true),
     };
   };
@@ -66,10 +67,7 @@ describe("the judge's running agents", () => {
     expect(started).toHaveLength(2);
     expect(await code(agents.ask(setup(), "3", { signal, beforeSend }))).toBe("busy");
     started.forEach((s) => s.answer());
-    expect(await Promise.all([first, second])).toEqual([
-      { text: "yes", ownTools: "present" },
-      { text: "yes", ownTools: "present" },
-    ]);
+    expect(await Promise.all([first, second])).toEqual(["yes", "yes"]);
     void agents.ask(setup(), "4", { signal, beforeSend }).catch(() => {});
     await tick();
     expect(started).toHaveLength(2);
@@ -151,7 +149,7 @@ describe("a judge on an ACP agent, end to end", () => {
         args: [join(dir, "agent.mjs")],
         env: { ASK_LOG: log },
       });
-      const judge = { provider: { kind: "acp", agent: "other" }, limits: { timeoutMs: 20_000 } };
+      const judge = { provider: { kind: "acp", agent: "other", billing: "unverified" }, limits: { timeoutMs: 20_000 } };
       const config = { review: { plainRules: { enabled: true, judge } }, agents: [agent] };
       const credentials = new CredentialStore();
       const ownership = new OwnershipStore();

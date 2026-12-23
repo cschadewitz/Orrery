@@ -184,7 +184,7 @@ export type PreparedPlainRuleJudge =
 
 /** Why one call failed before or at the send. The judge reports each as `unavailable`. */
 export class PlainRuleSendRefused extends Error {
-  constructor(readonly code: "daily-budget" | "disclosure-revoked" | "agent-has-tools") {
+  constructor(readonly code: "daily-budget" | "disclosure-revoked" | "agent-has-tools" | "agent-not-on-a-plan") {
     super(`plain-rule send refused: ${code}`);
     this.name = "PlainRuleSendRefused";
   }

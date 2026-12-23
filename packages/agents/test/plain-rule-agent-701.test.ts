@@ -13,6 +13,7 @@ import {
   type PlainRuleDisclosureQuery,
 } from "../src/review-judge/index.js";
 import type { PlainRuleActionClass, PlainRuleJudgeInput } from "../src/review-judge/plain-rule.js";
+import type { AskedSession } from "../src/ask-agent/index.js";
 import { judgedLane, judgedNetworkLane } from "../src/judged-lane.js";
 
 const claude = AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: "" });
@@ -21,7 +22,7 @@ const other = AgentSpecSchema.parse({ id: "other", command: "agent", args: ["--a
 const agents = [claude, codex, other];
 const onClaude = { provider: { kind: "claude-agent-sdk", agent: "claude", model: "claude-haiku-5-5" } };
 const onCodex = { provider: { kind: "codex-app-server", agent: "codex", model: "gpt-6-luna" } };
-const onAcp = { provider: { kind: "acp", agent: "other" } };
+const onAcp = { provider: { kind: "acp", agent: "other", billing: "unverified" } };
 const signal = new AbortController().signal;
 
 beforeEach(() => {
@@ -69,7 +70,8 @@ async function prepare(
   over: {
     actionClass?: PlainRuleActionClass;
     grant?: PlainRuleDisclosureQuery | null;
-    ownTools?: "none" | "present";
+    /** The session the question goes to. */
+    session?: Partial<AskedSession>;
     reserve?: () => Promise<boolean>;
     /** Runs while the agent is starting, between the awaited check and the send. */
     whileStarting?: () => void;
@@ -86,9 +88,9 @@ async function prepare(
     warm: (setup) => void warmed.push(setup),
     ask: async (_setup, text, { beforeSend }) => {
       over.whileStarting?.();
-      beforeSend();
+      beforeSend({ ownTools: "none", account: "plan", ...over.session });
       sent.push(text);
-      return { text: (over.answer ?? covered)(text), ownTools: over.ownTools ?? "none" };
+      return (over.answer ?? covered)(text);
     },
   };
   const budgetKeys: string[] = [];
@@ -139,6 +141,8 @@ describe("a judge on the person's own agent: config", () => {
     ["an agent the config does not have", { provider: { ...onClaude.provider, agent: "nobody" } }],
     ["another agent's driver", { provider: { ...onClaude.provider, agent: "codex" } }],
     ["no model where the agent has a choice", { provider: { kind: "claude-agent-sdk", agent: "claude" } }],
+    ["an ACP agent whose billing the person has not accepted", { provider: { kind: "acp", agent: "other" } }],
+    ["unverified billing where Orrery can tell", { provider: { ...onClaude.provider, billing: "unverified" } }],
     ["an address", { ...onClaude, destination: "https://api.anthropic.com/v1/messages" }],
     ["a key", { ...onClaude, credential: "judge-key" }],
     ["an unknown setting", { provider: { ...onClaude.provider, tools: true } }],
@@ -204,9 +208,21 @@ describe("a judge on the person's own agent: answers", () => {
     expect(await judgeOf(prepared)(read, signal)).toMatchObject({ outcome: "allow", verdict: "covered" });
   });
 
-  it("gives no verdict when Claude's session has tools after all", async () => {
-    const { prepared } = await prepare(onClaude, { ownTools: "present" });
+  it("sends Claude nothing when the session it would go to has tools after all", async () => {
+    const { prepared, sent } = await prepare(onClaude, { session: { ownTools: "present" } });
     expect(await judgeOf(prepared)(read, signal)).toMatchObject({ outcome: "no-match", verdict: "unavailable" });
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    [onClaude, "api-key"],
+    [onClaude, "unknown"],
+    [onCodex, "api-key"],
+    [onCodex, "unknown"],
+  ] as const)("sends nothing to a Claude or Codex session that is not on a plan", async (config, account) => {
+    const { prepared, sent } = await prepare(config, { session: { account } });
+    expect(await judgeOf(prepared)(read, signal)).toMatchObject({ outcome: "no-match", verdict: "unavailable" });
+    expect(sent).toEqual([]);
   });
 
   it.each([
@@ -214,7 +230,8 @@ describe("a judge on the person's own agent: answers", () => {
     ["an ACP agent", onAcp],
   ])("never lets %s allow, whatever it reports", async (_name, config) => {
     for (const ownTools of ["none", "present"] as const) {
-      const { prepared } = await prepare(config, { ownTools });
+      const account = config === onAcp ? "unknown" : "plan";
+      const { prepared } = await prepare(config, { session: { ownTools, account } });
       expect(await judgeOf(prepared)(read, signal)).toMatchObject({
         outcome: "advise",
         verdict: "covered",

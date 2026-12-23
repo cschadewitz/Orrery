@@ -199,6 +199,9 @@ function agentSteps(config: AgentConfig): JudgeStep[] {
       state: "done",
       detail:
         `Your agent ${config.agent} (${name})${config.model === undefined ? "" : `, model ${config.model}`}, on the sign-in it already has. ` +
+        (config.route === "acp"
+          ? "Orrery cannot tell whether that is a plan or an API key that you pay for by use. "
+          : "It is asked only while it is signed in with a plan, never on an API key. ") +
         (config.mayAllowReads
           ? "It may allow reads and searches; on every other kind of call it only advises you."
           : "It only advises: every call still goes to you."),

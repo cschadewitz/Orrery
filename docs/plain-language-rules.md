@@ -93,16 +93,20 @@ review:
 | --- | --- | --- |
 | `claude-agent-sdk` | the experimental `claude-agent-sdk` feature | allows a read, as a hosted judge's does; advice on every other kind |
 | `codex-app-server` | the experimental `codex-app-server` feature | advice only |
-| `acp` | nothing more | advice only |
+| `acp` | `billing: unverified` in `provider` | advice only |
 
 - `kind` must be the agent's own `driver` (`acp` when it has none). `model` and `effort` are ids the agent
   itself offers. `model` is required except for `acp`, where leaving it out means the agent's own choice.
 - The Claude integration is not officially approved by Anthropic; use it at your own risk.
 - **Advice only** means the judge's view is shown with the ask and you answer it. Codex and ACP agents keep their
   own tools while they judge, so Orrery does not let them decide.
+- **Whose bill.** A Claude or Codex agent is asked only while it reports that it is signed in with a plan. On an API
+  key, or when it does not say, it is sent nothing and the call goes to you; to pay by key, configure a hosted judge.
+  An ACP agent cannot say which it uses, so Orrery cannot check: its questions may be billed to an API key. You accept
+  that with `billing: unverified`, and an ACP judge without it is refused.
 - Skip step 2: there is no key. Sign in with the agent's own command, on the daemon's machine and as the
   user the daemon runs as. Orrery offers no login and never reads the sign-in. Questions count against that
-  account's limits.
+  plan's limits.
 - Steps 3 to 5 are the same. The grant names the agent, and also covers the model, effort and how the agent is
   started: change its `command`, `args` or `env` and you need a new grant.
 - The agent must be on the daemon's own machine, with no secret references in its `env`.

@@ -115,8 +115,7 @@ export function judgeAgents(options: JudgeAgentsOptions = {}): JudgeAgents {
       try {
         // A caller that stops waiting leaves the starting agent to the next question.
         const asker = await Promise.race([entry.asker, aborted]);
-        const answer = await asker.ask(text, { signal, beforeSend });
-        return { text: answer.text, ownTools: asker.ownTools };
+        return (await asker.ask(text, { signal, beforeSend })).text;
       } finally {
         signal.removeEventListener("abort", onAbort);
         if (entries.has(entry)) rest(entry);

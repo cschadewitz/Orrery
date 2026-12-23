@@ -9,9 +9,12 @@
  * `kind` must be the named agent's `driver`, and the Claude and Codex kinds need their experimental feature on: it is
  * checked at preparation and again in the turn the question is handed to the agent.
  *
+ * Whose bill: a Claude or Codex question goes only to a session that says it is on the person's plan. ACP cannot say,
+ * so an ACP judge must accept that in its config (`billing: unverified`).
+ *
  * What an answer can do:
- * - Claude, for reads and searches: what the hosted judge may. That session has no tools of its own, and one that
- *   reports otherwise gives no verdict.
+ * - Claude, for reads and searches: what the hosted judge may. The session a question goes to must say it has no tools
+ *   of its own, or it is sent nothing.
  * - Everything else is advice, and the person answers: Codex and ACP agents keep their tools, so a poisoned question
  *   might have made one act before Orrery dropped the answer, and the other classes on Claude are not proven.
  *
@@ -23,6 +26,7 @@
 import { createHash } from "node:crypto";
 import { featureEnabled, type AgentSpec } from "@orrery/core";
 import { askableAgent, askRoute, type AgentAskRoute } from "../ask-agent/agent.js";
+import type { AskedSession } from "../ask-agent/asker.js";
 import { JUDGE_DISCLOSURE_PURPOSE } from "./connection.js";
 import { judgeBudgetKey, type JudgeBudget } from "./judge-budget.js";
 import {
@@ -65,6 +69,11 @@ export interface PlainRuleAgentProviderConfig {
   readonly model?: string;
   /** By the id the agent offers it under. Default: the agent's own. */
   readonly effort?: string;
+  /**
+   * `acp` only, and required there: the person accepts that Orrery cannot tell whether a question goes on a plan or on
+   * an API key. The other kinds are asked only on a plan.
+   */
+  readonly billing?: "unverified";
 }
 
 export interface ResolvedPlainRuleAgent extends PlainRuleAgentProviderConfig {
@@ -84,12 +93,12 @@ export interface PlainRuleAgentSetup {
 export interface PlainRuleAgentService {
   /** Starts the agent ahead of a first question. Never throws. */
   readonly warm: (setup: PlainRuleAgentSetup) => void;
-  /** `beforeSend` runs in the turn the question is handed over; a throw there sends nothing. */
+  /** `beforeSend` gets the very session the question is handed to, in that turn; a throw there sends nothing. */
   readonly ask: (
     setup: PlainRuleAgentSetup,
     text: string,
-    options: { readonly signal: AbortSignal; readonly beforeSend: () => void },
-  ) => Promise<{ readonly text: string; readonly ownTools: "none" | "present" }>;
+    options: { readonly signal: AbortSignal; readonly beforeSend: (session: AskedSession) => void },
+  ) => Promise<string>;
 }
 
 export type PlainRuleAgentRefusal =
@@ -140,14 +149,15 @@ function select(
   const maxCallsPerDay = limits.maxCallsPerDay ?? DEFAULT_PLAIN_RULE_LIMITS.maxCalls;
   if (!positiveInt(timeoutMs, 60_000) || !positiveInt(maxCallsPerDay, 100_000)) return "incomplete-config";
 
-  const { kind, agent, model, effort } = c.provider;
+  const { kind, agent, model, effort, billing } = c.provider;
   const name = (value: unknown): value is string => typeof value === "string" && NAME.test(value);
-  if (!only(c.provider, ["kind", "agent", "model", "effort"]) || !KINDS.has(kind)) return "provider-invalid";
+  if (!only(c.provider, ["kind", "agent", "model", "effort", "billing"]) || !KINDS.has(kind)) return "provider-invalid";
   if (typeof agent !== "string" || agent === "") return "provider-invalid";
   // Left to the agent, the model could change to any other without a new grant.
   if (model === undefined && kind !== "acp") return "provider-invalid";
   if (model !== undefined && !name(model)) return "provider-invalid";
   if (effort !== undefined && !name(effort)) return "provider-invalid";
+  if (billing !== (kind === "acp" ? "unverified" : undefined)) return "provider-invalid";
 
   const named = agents.find((a) => a.id === agent);
   if (named === undefined || askRoute(named) !== kind) return "agent-unusable";
@@ -163,6 +173,7 @@ function select(
       agent,
       ...(model !== undefined ? { model } : {}),
       ...(effort !== undefined ? { effort } : {}),
+      ...(kind === "acp" ? { billing: "unverified" as const } : {}),
       spec,
     }),
     timeoutMs,
@@ -181,7 +192,7 @@ function providerVersion(p: ResolvedPlainRuleAgent, actionClass: PlainRuleAction
     systemFor(actionClass),
     PLAIN_RULE_OUTPUT_SCHEMA,
     plainRuleAgentMayAllow(p.kind, actionClass) ? "may-allow" : "advice",
-    [p.kind, p.agent, p.model ?? null, p.effort ?? null],
+    [p.kind, p.agent, p.model ?? null, p.effort ?? null, p.billing ?? "plan"],
     // The program the question goes to, and what points it at an account or an endpoint.
     [p.spec.command, p.spec.args, env],
   ])}`;
@@ -256,11 +267,15 @@ export async function preparePlainRuleAgentJudge(
     check(await current(grant.ref, callSignal));
     const answer = await service.ask(setup, frame, {
       signal: callSignal,
-      // An agent may still have been starting since the check above.
-      beforeSend: () => check(currentNow(grant.ref)),
+      beforeSend: (session) => {
+        if (provider.billing !== "unverified" && session.account !== "plan")
+          throw new PlainRuleSendRefused("agent-not-on-a-plan");
+        if (mayAllow && session.ownTools !== "none") throw new PlainRuleSendRefused("agent-has-tools");
+        // Again: the agent may still have been starting since the check above.
+        check(currentNow(grant.ref));
+      },
     });
-    if (mayAllow && answer.ownTools !== "none") throw new PlainRuleSendRefused("agent-has-tools");
-    return plainRuleVerdictText(answer.text.trim());
+    return plainRuleVerdictText(answer.trim());
   };
 
   const durable = budget.durable === true;

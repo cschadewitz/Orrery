@@ -136,7 +136,7 @@ function disclosureGrant(ctx: CommandContext, config: OrreryConfig): DisclosureG
   if (queries.some((query) => query === undefined))
     throw new OrreryError(
       "CONFIG_INVALID",
-      "--judge-disclosure needs a complete, valid review.plainRules.judge in the config (provider, credential, and an https destination the judge sender accepts; or, for a judge on your own agent, a provider whose kind is that agent's driver, its agent id and a model)",
+      "--judge-disclosure needs a complete, valid review.plainRules.judge in the config (provider, credential, and an https destination the judge sender accepts; or, for a judge on your own agent, a provider whose kind is that agent's driver, its agent id, and a model or, for acp, billing: unverified)",
     );
   return DisclosureGrantSchema.parse(queries.map((query) => ({ ...query })));
 }

@@ -59,6 +59,8 @@ export interface AgentAskerIdentity {
 export interface AgentAnswer {
   /** The model's text, unchecked. */
   text: string;
+  /** Of the session that answered; `AgentAsker.ownTools` is that of the one started last. */
+  ownTools: "none" | "present";
   /** The session was already running when the question came. */
   warm: boolean;
   model?: string | undefined;
@@ -68,10 +70,16 @@ export interface AgentAnswer {
 export interface AskOptions {
   signal?: AbortSignal | undefined;
   /**
-   * Called once a session is running, in the same turn the question is handed to it. A throw stops
-   * the question there: nothing is sent.
+   * Called with the running session the question is about to be handed to, in the same turn. A throw
+   * stops the question there: nothing is sent.
    */
-  beforeSend?: (() => void) | undefined;
+  beforeSend?: ((session: AskedSession) => void) | undefined;
+}
+
+/** The one session a question goes to, as it stands. */
+export interface AskedSession {
+  readonly ownTools: "none" | "present";
+  readonly account: AgentAskAccount;
 }
 
 export interface AgentAsker {
@@ -242,7 +250,8 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
         if (raw.sessionUpdate === "agent_message_chunk" && raw.content.type === "text") said.push(raw.content.text);
       });
       const question = started.prompt(text);
-      beforeSend?.();
+      const own = started.session.ownTools ?? "present";
+      beforeSend?.({ ownTools: own, account: started.account });
       const turn = started.session.prompt(question.text, question.options);
       turn.catch(() => undefined);
       prepare().opened.catch(() => undefined);
@@ -251,7 +260,7 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
       const answer = answerText(result, said, question.options.outputSchema !== undefined);
       if (typeof answer !== "string") throw fail(answer.failed);
       const { model = identityModel(started), usage } = started.answered();
-      return { text: answer, warm, ...(model ? { model } : {}), ...(usage ? { usage } : {}) };
+      return { text: answer, ownTools: own, warm, ...(model ? { model } : {}), ...(usage ? { usage } : {}) };
     } catch (error) {
       throw askFailure(agentId, error, "agent-failed");
     } finally {

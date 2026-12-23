@@ -6,6 +6,7 @@ export {
   type AgentAsker,
   type AgentAskerIdentity,
   type AgentAskerOptions,
+  type AskedSession,
 } from "./asker.js";
 export { AgentAskFailed, type AgentAskFailureCode } from "./errors.js";
 export type { AgentAskAccount, AgentAskUsage } from "./routes.js";

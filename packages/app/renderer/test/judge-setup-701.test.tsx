@@ -112,6 +112,8 @@ describe("#701 judge setup steps", () => {
     const steps = byId(status({ config: acp, grants: [{ kind: "reads", enabled: true, granted: false }] }));
     expect(steps.route).toBeUndefined();
     expect(steps.config!.detail).toContain("It only advises");
+    expect(steps.config!.detail).toContain("cannot tell whether that is a plan or an API key");
+    expect(off.config!.detail).toContain("never on an API key");
     expect(steps.grant!.detail).toContain("this judge's agent, model and start command only");
   });
 

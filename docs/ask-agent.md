@@ -41,8 +41,10 @@ On every route:
   Agents on another machine, on another daemon or with secret references in `env` are refused.
 - **Fixed failure codes** (`AgentAskFailed.code`), never the agent's text.
 
-The asker checks no feature flag, grant or budget. Its caller must: `beforeSend` runs in the turn the
-question is handed to the agent, and a throw there sends nothing.
+The asker checks no feature flag, grant or budget. Its caller must: `beforeSend` gets
+the very session the question is handed to (its `ownTools` and `account`), in that turn, and a throw
+there sends nothing. The asker's own `ownTools` and `identity` are of the session started last, which may
+be the next question's.
 
 ### How far it is tested
 
@@ -65,8 +67,10 @@ The setup is in the [user guide](plain-language-rules.md#a-judge-on-your-own-age
 
 - **What a verdict can do.** Codex and ACP give advice only: they keep their tools, and dropping an
   answer that came with one is not isolation. Claude may allow the same single reads as a hosted
-  judge, because it has no tools of its own; if its session does not report `ownTools: none`, there
-  is no verdict. On every other kind of call Claude advises too.
+  judge, because it has no tools of its own; the session a question is about to go to must report
+  `ownTools: none`, or it is sent nothing. On every other kind of call Claude advises too.
+- **Whose bill.** A Claude or Codex question goes only to a session that reports a plan. ACP cannot report
+  one, so its config must say `billing: unverified`.
 - **The feature flag** of the Claude and Codex routes is checked when a session's judge is prepared,
   before each question and as it is handed over.
 - **The grant** names `agent:<kind>:<agent id>` as its destination. Its provider version covers the

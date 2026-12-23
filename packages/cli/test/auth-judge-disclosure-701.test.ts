@@ -77,7 +77,7 @@ describe("auth issue --judge-disclosure", () => {
         "review:",
         "  plainRules:",
         "    judge:",
-        "      provider: { kind: acp, agent: other }",
+        "      provider: { kind: acp, agent: other, billing: unverified }",
         "",
       ].join("\n"),
       "utf8",
