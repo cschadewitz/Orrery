@@ -108,6 +108,25 @@ describe("docker-image.yml", () => {
     expect(workflow.jobs.image["runs-on"]).toBe("${{ matrix.runner }}");
   });
 
+  // v0.10.0-rc.1's image build failed on an output build-image.sh refuses, which only a release
+  // asked for: both builds ask for the same outputs, each one the script passes.
+  it("asks for the release's outputs on a pull request too, and build-image.sh passes them", () => {
+    const steps = workflow.jobs.image.steps;
+    const builds = steps.filter((s) => s.name?.startsWith("Build the image from"));
+    expect(builds.map((s) => s.if)).toEqual(["env.SIGNED != 'true'", "env.SIGNED == 'true'"]);
+    const outputs = builds.map((s) => [...s.run.matchAll(/--output "([^"]+)"/g)].map((m) => m[1]));
+    expect(outputs[0]).toEqual(outputs[1]);
+    expect(outputs[1]).toEqual([
+      "type=docker,name=$TAG,rewrite-timestamp=true",
+      "type=docker,dest=$RUNNER_TEMP/oci/image-${{ matrix.arch }}.tar,rewrite-timestamp=true",
+    ]);
+    // The archive the release pushes is read and compared with the tested image on every run.
+    const check = steps.findIndex((s) => s.name === "The archive holds the image tested here");
+    expect(steps[check].if).toBeUndefined();
+    expect(check).toBeGreaterThan(steps.indexOf(builds[1]));
+    expect(check).toBeLessThan(steps.findIndex((s) => s.name === "Smoke test"));
+  });
+
   it("uses the docker CLI, never a docker/* action", () => {
     const actions = [...text.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]);
     expect(actions.filter((a) => a.startsWith("docker/"))).toEqual([]);
