@@ -1,11 +1,12 @@
 # Asking an agent one question on its own sign-in
 
 This page is for people working on Orrery. It covers how Orrery can put one question to an agent
-that is already installed and signed in (Claude Code, Codex, any ACP agent), and the plan for
-letting the [plain-language rule judge](plain-language-rules.md) use that instead of an API key.
+that is already installed and signed in (Claude Code, Codex, any ACP agent), and how the
+[plain-language rule judge](plain-language-rules.md#a-judge-on-your-own-agent) uses that instead of an
+API key.
 
-**Status.** The question part is built: `@orrery/agents/ask-agent`. No feature uses it yet, and
-nothing in a config turns it on. The judge part, below, is a design.
+**Status.** The question part is `@orrery/agents/ask-agent`. The judge is its only user, and only when a
+config names an agent as the judge.
 
 ## What it does
 
@@ -42,7 +43,10 @@ On every route:
   Agents on another machine, on another daemon or with secret references in `env` are refused.
 - **Fixed failure codes** (`AgentAskFailed.code`), never the agent's text.
 
-The asker checks no feature flag, grant or budget. Its caller must.
+The asker checks no feature flag, grant or budget. Its caller must: `beforeSend` gets
+the very session the question is handed to (its `ownTools` and `account`), in that turn, and a throw
+there sends nothing. The asker's own `ownTools` and `identity` are of the session started last, which may
+be the next question's.
 
 ### How far it is tested
 
@@ -57,35 +61,28 @@ Claude Code loads some plugins of its own whatever its settings say. Orrery swit
 knows and refuses a session that reports any other, so **a new Claude Code release can stop this
 route until Orrery knows its new plugins**. The question then fails as `unsupported`.
 
-## The plan for the judge
+## How the judge uses it
 
-```yaml
-review:
-  plainRules:
-    enabled: true
-    judge:
-      provider: { kind: claude-agent-sdk, agent: claude, model: haiku }   # or codex-app-server, acp
-```
+The setup is in the [user guide](plain-language-rules.md#a-judge-on-your-own-agent). The code is
+`packages/agents/src/review-judge/plain-rule-agent.ts` (config, grant, what a verdict may do) and
+`packages/daemon/src/judge-agents.ts` (the running agents).
 
-- **Off by default, per route.** `kind` must be the named agent's driver. The Claude and Codex kinds
-  also need their experimental feature on (`claude-agent-sdk`, `codex-app-server`), checked when a
-  session opens and again before every question. Claude's carries the warning that feature already
-  has: the integration is not officially approved; use it at your own risk.
-- **What a verdict can do.** Codex and ACP give advice only, and a person always answers: they keep
-  their tools, and dropping an answer that came with one is not isolation. Claude may
-  allow the same single reads as today's judge, because it has no tools of its own. A session that
-  does not report `ownTools: none` gives advice only.
-- **The same consent.** There is no address or key to name, so the disclosure grant names the route
-  and the agent, and its provider version covers the model, effort, prompt and schema. Changing any
-  of them needs a new grant.
-- **The same limits.** The daily budget is reserved before each question, and the 5-second limit
-  stands. A question that meets a cold agent may miss it, and the call then goes to the person.
-- **The same input.** The judge sees what it sees today: the rule's sentence and Orrery's own
-  description of the call.
-- **Warm agents are shared.** Starting one for every session would be slow, so the daemon keeps an
-  asker per agent, model and effort, stops it when idle and closes it on shutdown.
-- **Setup shows it.** `judge.status`, the app's checklist and `orrery auth issue --judge-disclosure`
-  name the agent and its sign-in in place of the address and key.
-
-Which routes are finished depends on how accurate and how fast each is on the judge's evaluation
-set.
+- **What a verdict can do.** Codex and ACP give advice only: they keep their tools, and dropping an
+  answer that came with one is not isolation. Claude may allow the same single reads as a hosted
+  judge, because it has no tools of its own; the session a question is about to go to must report
+  `ownTools: none`, or it is sent nothing. On every other kind of call Claude advises too.
+- **Whose bill.** A Claude or Codex question goes only to a session that reports a plan. ACP cannot report
+  one, so its config must say `billing: unverified`.
+- **The feature flag** of the Claude and Codex routes is checked when a session's judge is prepared,
+  before each question and as it is handed over.
+- **The grant** names `agent:<kind>:<agent id>` as its destination. Its provider version covers the
+  prompt, the schema, the model, the effort, and the agent's command, arguments and `env`. It is checked
+  before each question and again, synchronously, as it is handed over, because an agent may take
+  seconds to start in between.
+- **The budget** is per agent: another model or effort does not get a new one.
+- **Running agents are shared** by every session's judge: at most two with the same setup and four in
+  all, each with one more process started for its next question. A kind of call has its own prompt, so
+  its own agent. One nobody asks for ten minutes is stopped. A call that finds none free goes to the
+  person.
+- **Not measured yet:** how accurate and how fast each route is on the judge's evaluation set. That
+  decides which routes stay.

@@ -11,6 +11,9 @@
  */
 import {
   judgeSecretRef,
+  plainRuleAgentMayAllow,
+  plainRuleAgentOf,
+  plainRuleAgentRouteOn,
   plainRuleDisclosureQuery,
   secretJudgeCredentials,
   type PlainRuleActionClass,
@@ -46,7 +49,7 @@ const KINDS: readonly {
 
 export interface JudgeStatusInputs {
   /** The active generation's configuration. */
-  readonly config: Pick<OrreryConfig, "review"> | undefined;
+  readonly config: (Pick<OrreryConfig, "review"> & Partial<Pick<OrreryConfig, "agents">>) | undefined;
   /**
    * Whether the configured key could be used and is there now (`judgeKeyStatus`), or `withheld`
    * when the caller may not see that secret reference (`secrets.read` and its grant).
@@ -70,27 +73,46 @@ export function judgeStatus(inputs: JudgeStatusInputs): JudgeStatusResult {
     budget: budgetStatus(inputs.budget),
   };
   if (judge === undefined) return { ...base, config: { state: "none" }, grants: [] };
-  const read = plainRuleDisclosureQuery(judge, "read");
+  const agents = inputs.config?.agents ?? [];
+  const agent = plainRuleAgentOf(judge, agents);
+  const read = plainRuleDisclosureQuery(judge, "read", agents);
   const fields = judge as { provider?: { kind?: unknown }; credential?: unknown };
-  if (read === undefined || typeof fields.provider?.kind !== "string" || typeof fields.credential !== "string")
+  if (
+    read === undefined ||
+    typeof fields.provider?.kind !== "string" ||
+    (agent === undefined && typeof fields.credential !== "string")
+  )
     return { ...base, config: { state: "invalid" }, grants: [] };
   const held = inputs.auth.mode === "token" ? inputs.auth.principals.filter((p) => p.kind === "credential") : [];
   const switches = plainRules?.experimental?.kinds ?? {};
   const grants: JudgeGrantStatus[] = KINDS.map(({ kind, actionClass, flag }) => {
-    const query = plainRuleDisclosureQuery(judge, actionClass);
+    const query = plainRuleDisclosureQuery(judge, actionClass, agents);
     return {
       kind,
       enabled: flag === undefined || switches[flag] === true,
       granted: query !== undefined && held.some((p) => disclosureGrantEntry(p.disclosures, query) !== undefined),
     };
   });
+  if (agent !== undefined)
+    return {
+      ...base,
+      config: {
+        state: "agent",
+        route: agent.kind,
+        agent: agent.agent,
+        ...(agent.model !== undefined ? { model: agent.model } : {}),
+        routeOn: plainRuleAgentRouteOn(agent.kind),
+        mayAllowReads: plainRuleAgentMayAllow(agent.kind, "read"),
+      },
+      grants,
+    };
   return {
     ...base,
     config: {
       state: "configured",
       provider: fields.provider.kind,
       destination: read.destination,
-      credential: fields.credential,
+      credential: fields.credential as string,
       key: inputs.key,
     },
     grants,

@@ -2,7 +2,7 @@
   "storeEpoch": "operator-journals-v4",
   "protocol": {
     "major": 2,
-    "minor": 168
+    "minor": 169
   },
   "capabilities": [
     "runs.read",

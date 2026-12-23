@@ -7,7 +7,7 @@
  *
  * A plain module with a plain test, like `config-model.ts`.
  */
-import type { JudgeKeyState, JudgeKind, JudgeStatusResult } from "@orrery/protocol";
+import type { JudgeConfigStatus, JudgeKeyState, JudgeKind, JudgeStatusResult } from "@orrery/protocol";
 
 export type JudgeStepState = "done" | "todo" | "blocked";
 
@@ -44,6 +44,21 @@ const KIND_WORDS: Record<JudgeKind, string> = {
   incomingPrompts: "incoming prompts (advice only)",
 };
 
+type AgentConfig = Extract<JudgeConfigStatus, { state: "agent" }>;
+/** Each route's name, and how to turn on the feature it needs. */
+const ROUTES: Record<AgentConfig["route"], { name: string; turnOn?: string }> = {
+  "claude-agent-sdk": {
+    name: "Claude Agent SDK",
+    turnOn:
+      "Turn on the experimental claude-agent-sdk feature, then restart Orrery. This integration is not officially approved by Anthropic; use it at your own risk.",
+  },
+  "codex-app-server": {
+    name: "Codex app-server",
+    turnOn: "Turn on the experimental codex-app-server feature, then restart Orrery.",
+  },
+  acp: { name: "ACP" },
+};
+
 const BUDGET_UNSUPPORTED: Record<string, string> = {
   platform: "This platform cannot keep the judge's daily budget durably. Linux and macOS are supported.",
   workspace: "This store has no valid workspace identity, so the budget has nowhere to keep its anchor.",
@@ -55,13 +70,14 @@ const BUDGET_UNSUPPORTED: Record<string, string> = {
 export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[] {
   const steps: JudgeStep[] = [];
   const config = status.config;
+  const configured = config.state === "configured" || config.state === "agent";
   if (config.state === "none")
     steps.push({
       id: "config",
       title: "Judge settings",
       state: "todo",
       detail:
-        "Name a judge under review.plainRules.judge in orrery.config.yaml: its provider, its https destination, and the secret reference that holds its key.",
+        "Name a judge under review.plainRules.judge in orrery.config.yaml: its provider, its https destination, and the secret reference that holds its key; or one of your own agents and a model.",
     });
   else if (config.state === "invalid")
     steps.push({
@@ -69,8 +85,9 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
       title: "Judge settings",
       state: "todo",
       detail:
-        "review.plainRules.judge is incomplete or invalid. It needs a provider, an https destination the judge may send to, and a secret reference for the key.",
+        "review.plainRules.judge is incomplete or invalid. It needs a provider, an https destination the judge may send to, and a secret reference for the key; or a provider that names one of your agents on this machine, its route and a model.",
     });
+  else if (config.state === "agent") steps.push(...agentSteps(config));
   else {
     steps.push({
       id: "config",
@@ -89,7 +106,7 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
       detail:
         "Orrery is running without credentials, which keep no grants, so no judge is used. Run it with token authentication.",
     });
-  else if (config.state === "configured") {
+  else if (configured) {
     const enabled = status.grants.filter((g) => g.enabled);
     const missing = enabled.filter((g) => !g.granted);
     const flags = missing
@@ -113,7 +130,7 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
               `Your runs may not yet show the judge ${missing.map((g) => KIND_WORDS[g.kind]).join(", ")}. ` +
               `An owner grants that when issuing you a credential, with --judge-disclosure` +
               (flags.length > 0 ? ` and --judge-disclosure-kind for ${flags.join(", ")}` : "") +
-              `; see orrery auth issue --help. The grant names this judge's destination and provider only.`,
+              `; see orrery auth issue --help. The grant covers this judge's ${config.state === "agent" ? "agent, model and start command" : "destination and provider"} only.`,
           },
     );
   }
@@ -152,7 +169,7 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
               detail: BUDGET_UNSUPPORTED[budget.reason] ?? "This machine cannot keep the judge's budget.",
             },
   );
-  if (config.state === "configured")
+  if (configured)
     steps.push(
       status.enabled
         ? {
@@ -171,6 +188,35 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
           },
     );
   return steps;
+}
+
+function agentSteps(config: AgentConfig): JudgeStep[] {
+  const { name, turnOn } = ROUTES[config.route];
+  return [
+    {
+      id: "config",
+      title: "Judge settings",
+      state: "done",
+      detail:
+        `Your agent ${config.agent} (${name})${config.model === undefined ? "" : `, model ${config.model}`}, on the sign-in it already has. ` +
+        (config.route === "acp"
+          ? "Orrery cannot tell whether that is a plan or an API key that you pay for by use. "
+          : "It is asked only while it is signed in with a plan, never on an API key. ") +
+        (config.mayAllowReads
+          ? "It may allow reads and searches; on every other kind of call it only advises you."
+          : "It only advises: every call still goes to you."),
+    },
+    ...(turnOn === undefined
+      ? []
+      : [
+          {
+            id: "route",
+            title: `${name} feature`,
+            state: config.routeOn ? ("done" as const) : ("todo" as const),
+            detail: config.routeOn ? "On." : turnOn,
+          },
+        ]),
+  ];
 }
 
 function keyStep(credential: string, key: JudgeKeyState): JudgeStep {

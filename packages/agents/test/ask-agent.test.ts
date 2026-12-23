@@ -88,7 +88,7 @@ describe("asking over ACP", () => {
       effort: undefined,
       account: "unknown",
     });
-    expect(await asker.ask("first")).toEqual({ text: '{"ok":true}', warm: true, model: "large" });
+    expect(await asker.ask("first")).toEqual({ text: '{"ok":true}', ownTools: "present", warm: true, model: "large" });
     await asker.ready();
     expect(await asker.ask("second")).toMatchObject({ text: '{"ok":true}', warm: true });
 
@@ -107,6 +107,16 @@ describe("asking over ACP", () => {
     const asker = await open(acpAgent());
     await asker.ask("first");
     expect(await asker.ask("at once")).toMatchObject({ warm: false });
+  });
+
+  it("sends nothing when the caller's last check throws", async () => {
+    const asker = await open(acpAgent());
+    const beforeSend = () => {
+      throw new Error("no longer allowed");
+    };
+    expect(await codeOf(asker.ask("held back", { beforeSend }))).toBe("agent-failed");
+    expect(lines().filter((l) => l.method === "session/prompt")).toEqual([]);
+    expect(await asker.ask("again")).toMatchObject({ text: '{"ok":true}' });
   });
 
   it.each(["tool", "permission", "read"])("drops the answer of a turn that used a tool (%s)", async (script) => {
@@ -248,7 +258,12 @@ exec "${process.execPath}" "${fixture("claude-sdk-stand-in.mjs")}" "$@"
     expect(asker.route).toBe("claude-agent-sdk");
     expect(asker.ownTools).toBe("none");
     expect(asker.identity).toMatchObject({ version: "2.1.346", account: "plan" });
-    expect(await asker.ask("hello there")).toEqual({ text: "you said: hello there", warm: true, model: "stand-in" });
+    expect(await asker.ask("hello there")).toEqual({
+      text: "you said: hello there",
+      ownTools: "none",
+      warm: true,
+      model: "stand-in",
+    });
 
     const argv = lines().find((l) => l.argv)!.argv as string[];
     expect(argv).toEqual(expect.arrayContaining(["--tools=", "--setting-sources=", "--no-session-persistence"]));
@@ -425,6 +440,7 @@ describe("asking through Codex app-server", () => {
     expect(asker.identity).toEqual({ version: "0.171.0", model: "gpt-5.5", effort: "low", account: "plan" });
     expect(await asker.ask("is it?")).toEqual({
       text: '{"ok":true}',
+      ownTools: "present",
       warm: true,
       model: "gpt-5.5",
       usage: { inputTokens: 40, outputTokens: 7 },

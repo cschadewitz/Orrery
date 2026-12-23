@@ -8,7 +8,7 @@ import { plainRuleDisclosureQuery } from "@orrery/agents/review-judge";
 import { JudgeStatusResultSchema, PROTOCOL_VERSION } from "@orrery/protocol";
 import { ReadModel, startDaemon, type JudgeBudgetInspection, type SecretsSource } from "@orrery/daemon";
 import type { AgentHost } from "@orrery/agents";
-import { HostSpecSchema } from "@orrery/core";
+import { AgentSpecSchema, HostSpecSchema } from "@orrery/core";
 import { CredentialStore, OwnershipStore, UNRESTRICTED, orchestratorResolver } from "../src/auth/index.js";
 import { judgeKeyStatus, judgeStatus } from "../src/judge-status.js";
 import { emptyFixture } from "./fixture.js";
@@ -56,6 +56,27 @@ describe("#701 judge.status model", () => {
     });
     expect(JSON.stringify(status)).not.toContain("JUDGE_KEY");
     expect(JudgeStatusResultSchema.parse(status)).toEqual(status);
+  });
+
+  it("names the agent, its route and what it may do for a judge on an agent's own sign-in", () => {
+    const agents = [AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: "" })];
+    const provider = { kind: "claude-agent-sdk", agent: "claude", model: "claude-haiku-5-5" };
+    const at = (config: Parameters<typeof judgeStatus>[0]["config"]) =>
+      judgeStatus({ config, auth: { mode: "loopback" }, budget: ready, key: "withheld" });
+    const review = { plainRules: { judge: { provider } } };
+    const status = at({ review, agents });
+    expect(status.config).toEqual({
+      state: "agent",
+      route: "claude-agent-sdk",
+      agent: "claude",
+      model: "claude-haiku-5-5",
+      routeOn: false,
+      mayAllowReads: true,
+    });
+    expect(status.grants[0]).toEqual({ kind: "reads", enabled: true, granted: false });
+    expect(JudgeStatusResultSchema.parse(status)).toEqual(status);
+    // No such agent: nothing a grant could name.
+    expect(at({ review, agents: [] }).config).toEqual({ state: "invalid" });
   });
 
   it("marks each kind enabled by its switch and granted by the caller's own credentials", async () => {

@@ -99,6 +99,7 @@ import {
   peerLiveAuditSink,
   peerShimLauncher,
   peersToolset,
+  judgeAgents,
   plainRuleJudgeSource,
   inspectJudgeBudget,
   existingJudgeBudget,
@@ -1504,12 +1505,14 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   // owner's key and disclosure grants and the qualified budget, from each run's pinned judge
   // settings while they match the active generation's. Token mode only: loopback keeps no
   // grants, so a loopback session never gets a judge.
+  const judgeAgentPool = judgeAgents({ logger: app.logger });
   if (authDir)
     app.orchestrator.sessionFactory = withPlainRuleJudge(
       app.orchestrator.sessionFactory,
       plainRuleJudgeSource({
         // The active generation's, which each run's pinned judge settings must still match.
         config: () => app.generations.effectiveConfig(),
+        agents: judgeAgentPool,
         // Never creates budget state: only `orrery judge budget init` does (#701 activation review).
         budget: () => existingJudgeBudget({ storeDir, workspaceId }),
         resolver: orchestratorResolver(app.orchestrator),
@@ -2137,6 +2140,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   await feedbackTriggers?.close();
   consolidator?.close();
   await app.peers?.stop();
+  await judgeAgentPool.close();
   app.sessionTokens?.revokeAll();
   await recoveringContinuations;
   liveRuntime?.close();
