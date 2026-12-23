@@ -1368,7 +1368,7 @@ In Agents, refresh the models a connected agent offers, choose which ones appear
 
 - Enrollment creates `auth/` and `auth/remotes/` readable by the workspace's user alone (0700) whatever the umask; on Ubuntu they were group-writable, which the dashboard's local network listener rightly refuses.
 - On Windows, the dashboard's local network listener now keeps the key and certificate it makes in `auth\dashboard-lan`, a folder made private (only you and SYSTEM) by the same protected-storage layer the desktop app uses, so its fingerprint stays the same across restarts. Where that folder cannot be made private, it still makes one in memory for each start, and says so.
-- Apps and CLIs from 0.9.1 and earlier can connect to a 0.10 server again. In
+- Desktop apps from 0.9.1 and earlier can connect to a 0.10 server again. In
   0.10.0-rc.1 they failed with an invalid handshake, because the server announced a capability
   they do not know. New clients now ignore such names.
 
