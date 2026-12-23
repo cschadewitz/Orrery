@@ -1,0 +1,5 @@
+id: haiku-bans
+note: the shipped prompt, told that a rule that forbids gives no permission
+provider: anthropic
+model: claude-haiku-5-5
+prompt: bans

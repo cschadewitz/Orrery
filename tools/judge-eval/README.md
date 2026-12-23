@@ -19,7 +19,7 @@ It covers rules about reading and searching files, the only asks a rule in plain
 5. Run it with `set: gate`, the production gate's own cases, and then change the judge in a pull request. Changing its
    prompt changes the provider version that issued disclosure grants name, so check what that does to them.
 
-The table is ordered by false allows, then by the allows that were given, then by cost. One run of 60 cases is a small
+The table is ordered by false allows, then by the allows that were given, then by cost. One run of 69 cases is a small
 sample: read the ranges, and ask for more repeats, or add cases, before believing a small difference.
 
 ## A setup
@@ -79,7 +79,7 @@ a model without one does not run. Through OpenRouter any model can be tried: the
 as the highest rates to accept. That limits the rate of each call and not the total. If a call ever costs more than was
 held for it, the run stops and fails. A setup the budget did not reach the end of is marked as not measured.
 
-Three repeats of 60 cases should cost a few cents on Claude Haiku 5.5 or Jev, and around a dollar each on Claude Sonnet
+Three repeats of 69 cases should cost a few cents on Claude Haiku 5.5 or Jev, and around a dollar each on Claude Sonnet
 and Opus, so raise the budget for those.
 
 ## Here
