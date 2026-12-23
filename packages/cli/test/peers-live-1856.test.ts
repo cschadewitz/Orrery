@@ -33,8 +33,10 @@
  *   and a short system prompt), which keeps each request near 10 KB instead of 97 KB. The
  *   proxy caps each call's output at 512 tokens, refuses calls past `ORRERY_PEERS_LIVE_MAX_CALLS`
  *   (30) and keeps its conservative estimate under `ORRERY_PEERS_LIVE_MAX_USD` ($1). What it spent
- *   goes to `ORRERY_PEERS_LIVE_USAGE_FILE`. A refused call or a breach fails the case. Without a key
- *   file, the signed-in Claude Code's own account is used and nothing is capped by the proxy.
+ *   goes to `ORRERY_PEERS_LIVE_USAGE_FILE`. A refused call or a breach fails the case. The live case
+ *   runs only behind that proxy: without a usable key file (unset, missing, unreadable or empty) it
+ *   fails before it creates anything or starts any daemon or agent, and never falls back to a
+ *   signed-in Claude Code (peers-live-guard-1856.test.ts checks this with no key and no spend).
  *
  *     ORRERY_CLAUDE_SDK_CLAUDE=$(command -v claude) pnpm vitest run packages/cli/test/peers-live-1856.test.ts
  *     ORRERY_PEERS_LIVE=1 ORRERY_CLAUDE_SDK_CLAUDE=... pnpm vitest run packages/cli/test/peers-live-1856.test.ts
@@ -79,8 +81,24 @@ import {
 
 const CLAUDE = process.env["ORRERY_CLAUDE_SDK_CLAUDE"];
 const LIVE = process.env["ORRERY_PEERS_LIVE"] === "1";
-/** The unattended run's key, read once and the file removed at once; unset with a signed-in Claude Code. */
-const LIVE_KEY = readLiveKeyFile(process.env["ORRERY_PEERS_LIVE_KEY_FILE"]);
+/**
+ * The live run's key, read once and the file removed at once. The live case runs only behind its
+ * capped proxy, so a missing or unusable key is a refusal, kept to fail the case before it starts
+ * anything; there is no uncapped path.
+ */
+const LIVE_KEY_OR_REFUSAL: { key: string } | { refusal: string } | undefined = (() => {
+  if (!LIVE) return undefined;
+  try {
+    const key = readLiveKeyFile(process.env["ORRERY_PEERS_LIVE_KEY_FILE"]);
+    if (key !== undefined) return { key };
+  } catch (e) {
+    return { refusal: `the live key file is unusable (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})` };
+  }
+  return { refusal: "ORRERY_PEERS_LIVE_KEY_FILE names no key file" };
+})();
+/** Refused before any agent starts: the live case needs its capped proxy (#1856, Cal on PR 2366). */
+const LIVE_REFUSED = "the live case runs only behind its capped proxy";
+const LIVE_KEY = LIVE_KEY_OR_REFUSAL && "key" in LIVE_KEY_OR_REFUSAL ? LIVE_KEY_OR_REFUSAL.key : undefined;
 const LIVE_MODEL = process.env["ORRERY_PEERS_LIVE_MODEL"] ?? "claude-haiku-5-5";
 const LIVE_MAX_CALLS = Number(process.env["ORRERY_PEERS_LIVE_MAX_CALLS"] ?? "30");
 const LIVE_MAX_USD = Number(process.env["ORRERY_PEERS_LIVE_MAX_USD"] ?? "1");
@@ -195,6 +213,9 @@ describe.runIf(CLAUDE !== undefined && process.platform === "linux")(
     const latest = new Map<string, MessagesRequest>();
 
     beforeAll(async () => {
+      // First, before anything is created or started: no capped proxy, no live case.
+      if (LIVE_KEY_OR_REFUSAL && "refusal" in LIVE_KEY_OR_REFUSAL)
+        throw new Error(`${LIVE_REFUSED}: ${LIVE_KEY_OR_REFUSAL.refusal}`);
       root = await mkdtemp(join(tmpdir(), "orrery-peers-live-"));
       if (!LIVE)
         model = await modelStandIn({
@@ -245,37 +266,34 @@ describe.runIf(CLAUDE !== undefined && process.platform === "linux")(
         if (tools) latest.set(role, exchange.request);
       };
       const key = LIVE ? LIVE_KEY : "sk-orrery-1856-stand-in";
-      if (key !== undefined)
-        proxy = await liveProxy<Forwarded>(
-          key,
-          {
-            maxCalls: LIVE_MAX_CALLS,
-            maxUsd: LIVE_MAX_USD,
-            maxTokens: LIVE_MAX_TOKENS,
-            upstream: model?.url ?? LIVE_UPSTREAM,
-          },
-          () => false,
-          observe,
-        );
-      // With the proxy, Claude Code talks only to it, with a placeholder key; a live run without a
-      // key file uses the signed-in Claude Code's own account and settings.
-      const claudeEnv = proxy
-        ? {
-            ANTHROPIC_BASE_URL: proxy.url,
-            ANTHROPIC_API_KEY: "sk-orrery-1856-live",
-            CLAUDE_CONFIG_DIR: join(root, "claude-config"),
-            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-            ANTHROPIC_MODEL: LIVE_MODEL,
-            ANTHROPIC_SMALL_FAST_MODEL: LIVE_MODEL,
-            // As in the native test: the peer tools are offered by name, not behind tool search.
-            ENABLE_TOOL_SEARCH: "false",
-            // Claude Code's minimal mode: three built-in tools beside Orrery's, and a short system
-            // prompt. Its full set makes each request about 97 KB, which the proxy reserves at about
-            // $0.53 a call, so two agents' calls in flight at once pass the $1 ceiling; minimal, about
-            // 10 KB and $0.08. Orrery's side of the session is the same (the same events on the run).
-            CLAUDE_CODE_SIMPLE: "1",
-          }
-        : { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", ENABLE_TOOL_SEARCH: "false" };
+      if (key === undefined) throw new Error(LIVE_REFUSED);
+      proxy = await liveProxy<Forwarded>(
+        key,
+        {
+          maxCalls: LIVE_MAX_CALLS,
+          maxUsd: LIVE_MAX_USD,
+          maxTokens: LIVE_MAX_TOKENS,
+          upstream: model?.url ?? LIVE_UPSTREAM,
+        },
+        () => false,
+        observe,
+      );
+      // Claude Code talks only to the proxy, with a placeholder key and its own empty config.
+      const claudeEnv = {
+        ANTHROPIC_BASE_URL: proxy.url,
+        ANTHROPIC_API_KEY: "sk-orrery-1856-live",
+        CLAUDE_CONFIG_DIR: join(root, "claude-config"),
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+        ANTHROPIC_MODEL: LIVE_MODEL,
+        ANTHROPIC_SMALL_FAST_MODEL: LIVE_MODEL,
+        // As in the native test: the peer tools are offered by name, not behind tool search.
+        ENABLE_TOOL_SEARCH: "false",
+        // Claude Code's minimal mode: three built-in tools beside Orrery's, and a short system
+        // prompt. Its full set makes each request about 97 KB, which the proxy reserves at about
+        // $0.53 a call, so two agents' calls in flight at once pass the $1 ceiling; minimal, about
+        // 10 KB and $0.08. Orrery's side of the session is the same (the same events on the run).
+        CLAUDE_CODE_SIMPLE: "1",
+      };
       const branch = (node: string) => `
       ${node}:
         graph:
@@ -393,11 +411,7 @@ edges:
             format: 1,
             recordedAt: new Date().toISOString(),
             mode: LIVE ? "live" : "stand-in",
-            model: LIVE
-              ? LIVE_KEY === undefined
-                ? `${LIVE_MODEL} (or the signed-in Claude Code's own)`
-                : LIVE_MODEL
-              : "scripted stand-in",
+            model: LIVE ? LIVE_MODEL : "scripted stand-in",
             participants: [...team.values()].map((p) => ({
               label: p.label,
               deliveryMode: p.deliveryMode,

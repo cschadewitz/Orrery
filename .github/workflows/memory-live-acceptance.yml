@@ -58,6 +58,7 @@ on:
       - packages/cli/test/coordinator-injection-live-1896.test.ts
       - packages/cli/test/coordinator-views-live-1974.test.ts
       - packages/cli/test/peers-live-1856.test.ts
+      - packages/cli/test/peers-live-guard-1856.test.ts
       - packages/cli/test/peers-native-stand-in.ts
       - packages/cli/test/live-model-proxy.ts
       - workflows/memory-consolidate.yaml
@@ -187,6 +188,8 @@ jobs:
             if (r.numTotalTests !== 1 || r.numPendingTests !== 0 || r.numPassedTests !== 1)
               throw new Error(`expected the stand-in case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/peers.json"
+          # And the live case refuses to start any agent without its capped proxy (no key, no spend).
+          pnpm exec vitest run packages/cli/test/peers-live-guard-1856.test.ts
 
   live:
     name: memory acceptance, real Claude (linux)
