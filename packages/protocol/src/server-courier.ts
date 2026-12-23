@@ -472,8 +472,8 @@ if([IO.Directory]::GetFileSystemEntries($dir).Length -ne 0){throw 'not empty'}
 [Console]::Out.WriteLine('${WINDOWS_LINE}'+$dir)`;
 
 /**
- * Write exactly `size` bytes of `$stdin`, as they come, to a new file. Fewer is an error, and it
- * never waits for the end of the input.
+ * Write exactly `size` bytes of `$stdin`, as they come, to a new file. It never waits for the end of
+ * the input; `runWindowsProgram` cuts the session when it has fewer to send.
  */
 const windowsReceive = (
   name: string,
@@ -532,7 +532,7 @@ async function pushToWindows(transport: CourierTransport, files: readonly Courie
     for (const file of files) {
       const sent = await runWindowsProgram(transport, windowsStep(id, windowsReceive(file.name, file.size)), {
         timeoutMs: PUSH_TIMEOUT_MS,
-        file: file.path,
+        file: { path: file.path, size: file.size },
       });
       if (sent.code !== 0) throw new CourierRefused(`${file.name} could not be copied to the server`);
       const sum = await step(windowsSum(file.name));

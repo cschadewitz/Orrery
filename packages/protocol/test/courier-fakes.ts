@@ -108,7 +108,12 @@ export function windowsCourierHost(options: { corrupt?: boolean; fail?: string; 
   const exec = async (command: readonly string[], _timeoutMs?: number, input?: string | Readable) => {
     commands.push([...command]);
     const chunks: Buffer[] = [];
-    for await (const chunk of input as Readable) chunks.push(Buffer.from(chunk as Buffer));
+    try {
+      for await (const chunk of input as Readable) chunks.push(Buffer.from(chunk as Buffer));
+    } catch {
+      // As `SshTunnel.exec`: input that fails stops ssh.
+      return { code: 255, stdout: "", serverLines: [] };
+    }
     const sent = Buffer.concat(chunks);
     const bootstrap = Buffer.from(command.at(-1)!, "base64").toString("utf16le");
     const length = Number(/byte\[\] (\d+)/.exec(bootstrap)![1]);

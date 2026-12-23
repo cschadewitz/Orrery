@@ -107,32 +107,41 @@ describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup
     expect(existsSync(inspected.root)).toBe(false);
   }, 120_000);
 
-  it("carries files there byte for byte, private to the account, and removes them (#1812)", async () => {
-    // Every byte value, line ends, an end-of-file character and a byte order mark; an empty file;
-    // and more than any pipe holds.
+  /** `files` as a package to carry, written to this test's own directory. */
+  const carried = (files: Record<string, Buffer>) => ({
+    version: "0.0.1",
+    files: Object.entries(files).map(([name, data]) => {
+      const path = join(dir, name);
+      writeFileSync(path, data);
+      return { name, path, size: data.length, sha256: createHash("sha256").update(data).digest("hex") };
+    }),
+  });
+  /** One open tunnel to the sshd for `run`, with a pin file of its own. */
+  const overTunnel = async (name: string, run: (tunnel: SshTunnel) => Promise<void>) => {
+    const tunnel = new SshTunnel({ ...base(), knownHostsFile: join(dir, name) });
+    try {
+      await tunnel.open();
+      await run(tunnel);
+    } finally {
+      await tunnel.close();
+    }
+  };
+
+  it("carries every byte value and an empty file as they are, private to the account, and removes them (#1812)", async () => {
+    // Line ends, an end-of-file character and a byte order mark too.
     const every = Buffer.concat([
       Buffer.from("\uFEFF\r\n\x1a\x04\n"),
       Buffer.from(Uint8Array.from({ length: 256 }, (_, i) => i)),
     ]);
-    const files = Object.entries({
-      "every.bin": every,
-      "empty.bin": Buffer.alloc(0),
-      "large.bin": randomBytes(40 << 20),
-    });
-    const pkg = {
-      version: "0.0.1",
-      files: files.map(([name, data]) => {
-        const path = join(dir, name);
-        writeFileSync(path, data);
-        return { name, path, size: data.length, sha256: createHash("sha256").update(data).digest("hex") };
-      }),
-    };
-    const tunnel = new SshTunnel({ ...base(), knownHostsFile: join(dir, "winlive-courier") });
-    try {
-      await tunnel.open();
-      const scratch = await pushCourier(tunnel, pkg, "windows");
+    await overTunnel("winlive-courier", async (tunnel) => {
+      const scratch = await pushCourier(
+        tunnel,
+        carried({ "every.bin": every, "empty.bin": Buffer.alloc(0) }),
+        "windows",
+      );
       expect(scratch.path.toLowerCase()).toBe(join(process.env.LOCALAPPDATA!, scratch.relative).toLowerCase());
-      for (const [name, data] of files) expect(readFileSync(join(scratch.path, name)).equals(data), name).toBe(true);
+      expect(readFileSync(join(scratch.path, "every.bin")).equals(every)).toBe(true);
+      expect(readFileSync(join(scratch.path, "empty.bin"))).toHaveLength(0);
       // The account itself may use it, not only the administrators group an elevated session's
       // files belong to, and no other user may.
       const access = acl(join(scratch.path, "every.bin"));
@@ -140,14 +149,27 @@ describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup
       expect(access).not.toMatch(/Everyone|BUILTIN\\Users|Authenticated Users/);
       await dropCourier(tunnel, scratch);
       expect(existsSync(scratch.path)).toBe(false);
-      // A file that does not arrive whole is refused, and nothing is left there.
-      const short = { ...pkg, files: [{ ...pkg.files[0]!, size: pkg.files[0]!.size + 1 }] };
-      await expect(pushCourier(tunnel, short, "windows")).rejects.toThrow(/could not be copied/);
+    });
+  }, 120_000);
+
+  it("carries a file larger than any pipe holds (#1812)", async () => {
+    const large = randomBytes(40 << 20);
+    await overTunnel("winlive-courier-large", async (tunnel) => {
+      const scratch = await pushCourier(tunnel, carried({ "large.bin": large }), "windows");
+      expect(readFileSync(join(scratch.path, "large.bin")).equals(large)).toBe(true);
+      await dropCourier(tunnel, scratch);
+      expect(existsSync(scratch.path)).toBe(false);
+    });
+  }, 240_000);
+
+  it("refuses a file cut short, without waiting for the rest, and leaves nothing (#1812)", async () => {
+    await overTunnel("winlive-courier-short", async (tunnel) => {
+      const pkg = carried({ "short.bin": Buffer.from("short") });
+      pkg.files[0]!.size += 1;
+      await expect(pushCourier(tunnel, pkg, "windows")).rejects.toThrow(/could not be copied/);
       expect(readdirSync(join(process.env.LOCALAPPDATA!, "orrery-courier"))).toEqual([]);
-    } finally {
-      await tunnel.close();
-    }
-  }, 300_000);
+    });
+  }, 60_000);
 
   it("closes a directory others were given access to before it carries anything, or refuses it (#1812)", async () => {
     const parent = join(process.env.LOCALAPPDATA!, "orrery-courier");
