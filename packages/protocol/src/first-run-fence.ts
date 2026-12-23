@@ -28,6 +28,7 @@ import {
   windowsStart,
 } from "./first-run-windows.js";
 export {
+  serverOwnedFsAddon,
   windowsAvailable,
   windowsBoot,
   windowsStart,
