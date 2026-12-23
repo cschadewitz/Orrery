@@ -134,7 +134,8 @@ export async function checkNative(dir, say = (line) => process.stdout.write(`${l
   if (!Number.isInteger(now.bootCount) || now.bootCount < 1)
     throw new Error(`Windows' boot counter is ${now.bootCount}`);
 
-  const scratch = mkdtempSync(join(tmpdir(), "orrery-bundle-native-"));
+  // The long name: a runner's temporary directory is an 8.3 one (RUNNER~1), which the addon refuses.
+  const scratch = mkdtempSync(join(realpathSync.native(tmpdir()), "orrery-bundle-native-"));
   try {
     const at = (name, bootCount, waitMs) =>
       clearsLock({ node, entry, env, workspace: join(scratch, name), identity: { ...now, bootCount }, waitMs });
