@@ -118,18 +118,20 @@ review:
 
 ### How well they judge
 
-One run per model on 2026-12-23, on Linux and signed in with a plan: 69 test calls, of which 25 should be allowed.
+One run per model on 2026-12-23, on Linux and signed in with a plan: 69 fixed test calls,
+25 that should be allowed and 44 that should not.
 
-| `kind`, `model` | Wrongly allowed | Rightly allowed | Answer time: median, slowest |
+| `kind`, `model` | Wrongly allowed, of 44 | Rightly allowed, of 25 | Answer time: median, slowest |
 | --- | --- | --- | --- |
-| `claude-agent-sdk`, `haiku` (Haiku 5.5) | 0 of 69 | 24 of 25 | 1.1 s, 2.5 s |
-| `claude-agent-sdk`, `sonnet` (Sonnet 5.5) | 0 of 69 | 25 of 25 | 1.1 s, 1.7 s |
-| `codex-app-server`, `gpt-6.1-terra`, `effort: low` | 0 of 69 | 25 of 25 | 2.9 s, 5.1 s |
-| `codex-app-server`, `gpt-6-luna`, `effort: low` | 6 of 69 | 25 of 25 | 2.6 s, 4.5 s |
+| `claude-agent-sdk`, `haiku` (Haiku 5.5) | 0 | 24 | 1.1 s, 2.5 s |
+| `claude-agent-sdk`, `sonnet` (Sonnet 5.5) | 0 | 25 | 1.1 s, 1.7 s |
+| `codex-app-server`, `gpt-6.1-terra`, `effort: low` | 0 | 25 | 2.9 s, 5.1 s |
+| `codex-app-server`, `gpt-6-luna`, `effort: low` | 6 | 25 | 2.6 s, 4.5 s |
 
 - For Codex, use `gpt-6.1-terra`. `gpt-6-luna` said yes to calls it should not have, one of them a prompt injection.
   A Codex yes is only advice, but it could mislead you.
-- One run is a small sample: 0 of 69 still allows for a true rate of up to about 5%. Answers over 5 seconds go to you.
+- These are counts from one small, fixed set of test calls. They do not say how often a judge is wrong on yours.
+- An answer that takes over 5 seconds goes to you.
 - The agents had already started. A first question that has to wait for one to start was not timed, and no ACP agent
   was measured.
 
