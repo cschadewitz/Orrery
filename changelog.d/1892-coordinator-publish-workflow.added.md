@@ -1,4 +1,4 @@
-- **daemon, app:** The coordinator can ask to publish a workflow draft (#1892, incubating flag
+- **daemon, app:** The coordinator can ask to publish a workflow draft (#1892, experimental flag
   `coordinator`): `publish_workflow_draft` is an always-asked action that no draft approval or
   mandate covers. The daemon reviews the person's draft itself before proposing it and stores that
   review with the action, so the approval card shows the exact diff, every new template a starter

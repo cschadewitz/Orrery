@@ -1,4 +1,4 @@
-- **daemon:** The coordinator can author workflow drafts (#1891, incubating flag `coordinator`):
+- **daemon:** The coordinator can author workflow drafts (#1891, experimental flag `coordinator`):
   `create_workflow_draft`, `open_workflow_draft`, `edit_workflow_draft` (1 to 200 semantic
   operations), `review_workflow_draft`, `dry_run_workflow_draft` and `discard_workflow_draft`. One
   approval per draft: approving the create or open makes the person's own draft, which opens in the

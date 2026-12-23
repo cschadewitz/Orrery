@@ -1,4 +1,4 @@
-- **daemon:** The coordinator's action gate (#1885, protocol 2.85, incubating flag `coordinator`): a
+- **daemon:** The coordinator's action gate (#1885, protocol 2.85, experimental flag `coordinator`): a
   coordinator tool that changes anything now proposes an action and answers "waiting"; the thread's
   owner reads it with its exact arguments (`coordinator.actions.list`) and approves or denies it
   (`coordinator.actions.decide`, which also needs the permission of the method it calls). The daemon
