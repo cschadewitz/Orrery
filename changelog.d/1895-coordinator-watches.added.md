@@ -1,4 +1,4 @@
-- **daemon:** Coordinator watches and notifications (#1895, incubating flag `coordinator`). The
+- **daemon:** Coordinator watches and notifications (#1895, experimental flag `coordinator`). The
   agent may watch a run the person can read with `watch_run` (until it finishes, needs attention or
   changes step) and tell the person something with `notify_user`. Both are coordinator-only tools,
   never offered over MCP. A watch is a daemon-side subscription on the run's log, never model

@@ -1,5 +1,5 @@
 - **engine, daemon (protocol 2.162):** a `message_agent` answered `next-prompt` is no longer dropped
-  without telling the coordinator (behind the incubating `coordinator` flag). For each message a
+  without telling the coordinator (behind the experimental `coordinator` flag). For each message a
   person sent that an ACP step held for its next prompt, the run log now records one outcome
   (`agent.session.controlled` `guidance`), with the person who approved it and never the words:
   - `sent`: the prompt that carried it was answered.

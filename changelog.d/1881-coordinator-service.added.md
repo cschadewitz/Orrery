@@ -1,4 +1,4 @@
-- **daemon, agents, engine, core:** The coordinator answers. Behind the incubating `coordinator`
+- **daemon, agents, engine, core:** The coordinator answers. Behind the experimental `coordinator`
   flag, `coordinator.send` starts a turn on a host session opened for the thread through the
   engine's session factory, with no tools of its own, a deny-all profile, an empty scratch
   directory under the store and a session slot reserved for it outside `limits.maxAgentSessions`.
