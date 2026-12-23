@@ -348,7 +348,7 @@ An agent's `driver` picks how Orrery talks to it. ACP is the default. Two driver
 agent's own interface instead, each behind an experimental flag that is off by default:
 
 - `driver: claude-agent-sdk` runs Claude Code through the Claude Agent SDK
-  (`packages/agents/src/claude-sdk/`), on a local or SSH host, Linux and macOS only. Turning the
+  (`packages/agents/src/claude-sdk/`), on a local or SSH host (local only on Windows). Turning the
   flag on shows a warning that Anthropic has not officially approved the integration.
   [Claude Agent SDK](agents/claude-agent-sdk.md).
 - `driver: codex-app-server` runs Codex through its app-server

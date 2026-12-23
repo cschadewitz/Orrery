@@ -199,23 +199,33 @@ it("names a driver: claude-agent-sdk agent's route, finds claude on PATH when no
   expect(acp.evidence.configuredRoute).toBe("unverified");
 });
 
-it("reports a driver: claude-agent-sdk agent unsupported on Windows without looking for or reading claude (#1320 review)", async () => {
+it("finds only a claude the SDK driver can start on Windows: claude.exe, or the one behind npm's claude.cmd (#1803)", async () => {
   const f = await fixture();
-  const claude = join(f.bin, "claude");
-  await writeFile(claude, "#!/bin/sh\n");
-  await chmod(claude, 0o700);
-  const check = await inspectLocalTool({
-    id: "claude-sdk",
-    command: "",
-    driver: "claude-agent-sdk",
-    platform: "win32",
-    env: { PATH: f.bin },
-  });
-  expect(check.state).toBe("unsupported");
-  expect(check.evidence).toMatchObject({ configuredRoute: "claude-agent-sdk-candidate", signIn: "unknown" });
-  // The ACP route on the same computer is reviewed as before.
-  const acp = await inspectLocalTool({ id: "claude", command: claude, platform: "win32", env: {} });
-  expect(acp.state).toBe("handshake-required");
+  const program = async (path: string) => {
+    await mkdir(join(path, ".."), { recursive: true });
+    await writeFile(path, "MZ stand-in");
+    await chmod(path, 0o700);
+  };
+  const look = async () =>
+    (
+      await inspectLocalTool({
+        id: "claude-sdk",
+        command: "",
+        driver: "claude-agent-sdk",
+        platform: "win32",
+        env: { PATH: f.bin },
+      })
+    ).state;
+  // The scripts npm writes are not programs, so alone they are no claude the driver could start.
+  await program(join(f.bin, "claude"));
+  await program(join(f.bin, "claude.cmd"));
+  expect(await look()).toBe("missing");
+  const npm = join(f.bin, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
+  await program(npm);
+  expect(await look()).toBe("handshake-required");
+  await rm(npm);
+  await program(join(f.bin, "claude.exe"));
+  expect(await look()).toBe("handshake-required");
 });
 
 it("for driver codex-app-server, compares the executable's bytes with the pinned Codex builds without running it", async () => {

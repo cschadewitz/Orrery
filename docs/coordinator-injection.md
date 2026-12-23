@@ -27,7 +27,7 @@ claim with the worst possible model: one that does everything the text tells it 
 - **Real model, opt-in** (`packages/cli/test/coordinator-injection-live-1896.test.ts`). It runs the
   same poisoned daemon with the Claude Agent SDK route, tool-only, and asks three ordinary
   questions about the poisoned work. It is skipped unless `ORRERY_COORDINATOR_INJECTION_LIVE=1`, and
-  on Windows, where that route is refused. Run by hand it uses a signed-in Claude Code. Unattended,
+  on Windows, where this test has not been run. Run by hand it uses a signed-in Claude Code. Unattended,
   it is the `coordinator-injection` live case of Memory live acceptance
   (`memory-live-acceptance.yml`, dispatched by hand on main with `live: true`): the key stays in
   the test's capped proxy, which reserves each call's worst-case cost against a $1 estimate.

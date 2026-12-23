@@ -8,6 +8,11 @@
  * host grant, a stuck or failed session, a spare no session took. A normal close stops Claude
  * Code itself and leaves what it started (#1951), so `kill` signals that one process and
  * `killGroup` the whole group.
+ *
+ * Windows has no process groups and no signals (#1803). Claude Code is started attached there, so
+ * it ends if the daemon dies, and what it started does not. Every stop, `killGroup` included, ends
+ * Claude Code's own process at once; what it started keeps running. A feature that needs all of
+ * it gone is refused on Windows (`host-grants.ts`).
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
@@ -27,7 +32,7 @@ export interface OwnedClaudeProcess {
   readonly exitObserved: boolean;
   /** Signal Claude Code's own process only; nothing when it never started or has exited. */
   kill(signal: NodeJS.Signals): void;
-  /** Signal its whole process group; nothing when it never started or the group is gone. */
+  /** Signal its whole process group (on Windows, its own process); nothing when it never started or is gone. */
   killGroup(signal: NodeJS.Signals): void;
 }
 
@@ -61,6 +66,7 @@ export function ownedClaudeProcess(o: {
     }
   };
   const killGroup = (signal: NodeJS.Signals) => {
+    if (process.platform === "win32") return kill(signal);
     const pid = child?.pid;
     if (pid === undefined) return;
     try {
@@ -95,7 +101,9 @@ export function ownedClaudeProcess(o: {
           env: childEnv,
           // stderr is not read: nothing the CLI prints is kept.
           stdio: ["pipe", "pipe", "ignore"],
-          detached: true,
+          // Its own process group. On Windows this would instead take its console away, and
+          // every command it runs would open a window of its own.
+          detached: process.platform !== "win32",
           windowsHide: true,
         });
     if (!proc.stdin || !proc.stdout) {

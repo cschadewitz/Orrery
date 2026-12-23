@@ -487,16 +487,22 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
     }
   });
 
-  it("refuses Windows before starting anything", async () => {
-    const logFile = join(dir, "log.jsonl");
+  it("refuses an SSH host from a Windows computer before starting anything (#1803)", async () => {
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    let started = 0;
+    const count = () => {
+      started++;
+      throw new Error("started");
+    };
     Object.defineProperty(process, "platform", { value: "win32" });
     try {
-      await expect(open({ STAND_IN_LOG: logFile })).rejects.toThrow(/only on Linux and macOS for now/);
+      await expect(open({}, { remote: { hostId: "build-box", spawn: count, stop: count } })).rejects.toThrow(
+        /ssh host build-box, which Orrery does not support yet from a Windows computer/,
+      );
     } finally {
       Object.defineProperty(process, "platform", platform);
     }
-    await expect(readFile(logFile, "utf8")).rejects.toThrow(/ENOENT/);
+    expect(started).toBe(0);
   });
 
   it("fails the open, with nothing left running, when claude does not start a session", async () => {

@@ -4,8 +4,7 @@ import type { BridgeResult } from "./bridge.js";
 /** Observations only. Neither a command name nor readable bytes attest installed provider compatibility. */
 export interface FirstRunAgentCheck {
   readonly agentId: string;
-  /** `unsupported`: the configured driver does not run on this computer at all (#1131). */
-  readonly state: "missing" | "unavailable" | "architecture" | "handshake-required" | "unsupported";
+  readonly state: "missing" | "unavailable" | "architecture" | "handshake-required";
   readonly evidence: {
     readonly configuredRoute:
       | "claude-code-acp-candidate"

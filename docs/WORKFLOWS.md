@@ -730,8 +730,8 @@ limits: [docs/agents/claude-agent-sdk.md](agents/claude-agent-sdk.md).
 
 Orrery checks the executable and the login, then runs the session through the SDK (#1120): one
 Claude Code process per session, with no settings files unless `claudeCode.settingSources`
-lists some (`claudeCode.sandbox` applies here too, see above). Linux and macOS only; Windows is
-refused. Leave `driver` out to run Claude over ACP as before.
+lists some (`claudeCode.sandbox` applies here too, see above; the sandbox is not
+available on Windows). Leave `driver` out to run Claude over ACP as before.
 
 #### The agent's own memory (`ownMemory`, experimental)
 

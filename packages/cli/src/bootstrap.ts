@@ -81,7 +81,7 @@ import {
   claudeSdkSshLaunch,
   SshHost,
   redactError,
-  claudeSdkPlatformUnsupported,
+  claudeSdkSshFromWindowsUnsupported,
   ClaudeSdkSparePool,
   openClaudeSdkSession,
   ownMemoryLaunch,
@@ -640,8 +640,9 @@ export function makeSessionFactory(
             `it runs on ssh host ${sshHost.id}. Remove nativeToolHook to run it there.`,
           { agentId: options.agent.id, host: sshHost.id },
         );
-      // Refused before anything runs: no tested process-tree ownership on Windows yet.
-      if (process.platform === "win32") throw claudeSdkPlatformUnsupported(options.agent.id);
+      // Refused before anything runs: an SSH host from a Windows daemon is not tested yet (#1803).
+      if (sshHost && process.platform === "win32")
+        throw claudeSdkSshFromWindowsUnsupported(options.agent.id, sshHost.id);
       // Orrery's hook runs in process on this route (#1123); `on` waits for a qualified hook here too.
       const unqualifiedHook = nativeToolHookNotQualified(options.agent);
       if (unqualifiedHook) throw unqualifiedHook;
