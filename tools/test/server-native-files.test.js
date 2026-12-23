@@ -32,5 +32,5 @@ it("plants a lock token of the shape the store recognises", () => {
 
 it("runs the check on the pull request's bundle and on the signed one", () => {
   for (const workflow of ["windows-server-bundle.yml", "release-server-bundle-windows.yml"])
-    expect(read(`.github/workflows/${workflow}`)).toContain("node tools/deploy/server-bundle-native-check.mjs");
+    expect(read(`.github/workflows/${workflow}`)).toContain("tools/deploy/server-bundle-native-check.ps1 -Bundle ");
 });

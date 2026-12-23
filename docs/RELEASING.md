@@ -385,8 +385,8 @@ retries a release without its record. Its clean-host job runs on a fresh GitHub-
 machine: the pinned cosign for Windows (`cosign-windows-amd64.exe`, checked against its digest)
 verifies the signature, the archive must match the signed manifest, Windows' `Expand-Archive`
 unpacks it, and `tools/deploy/server-bundle-smoke.mjs` runs it with its own `node.exe` (version,
-demo, `validate` and a temporary daemon's hello), then `tools/deploy/server-bundle-native-check.mjs`
-shows that the daemon uses its native addons. Its record is
+demo, `validate` and a temporary daemon's hello), then `tools/deploy/server-bundle-native-check.ps1`
+shows, as a standard user, that the daemon uses its native addons. Its record is
 `<!-- orrery-server-win-x64-run: RUN archive manifest signature -->`, and its receipt job is named
 `windows server bundle receipt: release ID vX.Y.Z SHA sha256:R`, where `R` is the SHA-256 of
 `orrery-server-receipt/1 platform=win-x64 release=ID version=X.Y.Z sha=SHA files=A M S`. The

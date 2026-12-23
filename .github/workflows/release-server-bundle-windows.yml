@@ -29,7 +29,7 @@
 #            Expand-Archive unpacks it, the unpacked bundle must agree with the manifest, and
 #            tools/deploy/server-bundle-smoke.mjs runs it with its own node.exe: version, demo,
 #            validate and a temporary daemon's hello. When `native` built addons,
-#            tools/deploy/server-bundle-native-check.mjs shows that the daemon uses them.
+#            tools/deploy/server-bundle-native-check.ps1 shows that the daemon uses them.
 #   attach   uploads the three files to the release by id and then records their digests in its
 #            notes (release-attach.sh server-attach, SERVER_PLATFORM=win-x64), re-reading the
 #            release before every write.
@@ -376,8 +376,7 @@ jobs:
           node tools/deploy/server-bundle-smoke.mjs $root
           if ($LASTEXITCODE -ne 0) { throw "the bundle does not run" }
           if ($env:NATIVE -eq "true") {
-            node tools/deploy/server-bundle-native-check.mjs $root
-            if ($LASTEXITCODE -ne 0) { throw "the bundle's daemon does not use its native files" }
+            tools/deploy/server-bundle-native-check.ps1 -Bundle $root
           }
           "Verified and ran $stem on a clean Windows host with its own node.exe." >> $env:GITHUB_STEP_SUMMARY
 

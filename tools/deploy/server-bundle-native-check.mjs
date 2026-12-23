@@ -15,6 +15,9 @@
  * - `owned_fs.node`: the CLI starts without its "did not load" line, and prints it when the
  *   file is taken away, so the quiet start means the addon loaded.
  *
+ * Run it as a standard user (server-bundle-native-check.ps1 does): files an elevated account makes
+ * belong to Administrators, which the private-copy check refuses.
+ *
  * DIR is the bundle's top-level directory, left as it was found. Exits 0 when every check passes.
  */
 import { spawn, spawnSync } from "node:child_process";

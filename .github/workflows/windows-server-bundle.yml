@@ -6,7 +6,7 @@
 # Expand-Archive, as a host's setup will, and runs it with tools/deploy/server-bundle-smoke.mjs:
 # the bundle's own node.exe runs the CLI's version, the scripted demo, `validate` of the shipped
 # workflows and a temporary daemon whose hello must carry the release's version, protocol and
-# capabilities. tools/deploy/server-bundle-native-check.mjs then shows that the daemon uses the
+# capabilities. tools/deploy/server-bundle-native-check.ps1 then shows that the daemon uses the
 # native addons the bundle carries (#2413), built here with the runner's MSVC. Then tools/deploy/orrery-server-setup.ps1 sets the same bundle up as a host's
 # setup will (tools/deploy/tests/windows-setup/run.ps1): staged, receipted, run by its scheduled
 # task and checked by its hello, every failure put back, a re-run changing nothing. Nothing is
@@ -19,7 +19,7 @@ on:
     paths:
       - tools/deploy/server-bundle.py
       - tools/deploy/server-bundle-smoke.mjs
-      - tools/deploy/server-bundle-native-check.mjs
+      - tools/deploy/server-bundle-native-check.*
       - tools/packaged-windows/server-native-files.js
       - tools/deploy/orrery-server-setup.ps1
       - tools/deploy/orrery-windows-ssh.ps1
@@ -104,8 +104,7 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
           node tools/deploy/server-bundle-smoke.mjs (Join-Path $unpacked $manifest.root)
           if ($LASTEXITCODE -ne 0) { throw "the bundle does not run" }
-          node tools/deploy/server-bundle-native-check.mjs (Join-Path $unpacked $manifest.root)
-          if ($LASTEXITCODE -ne 0) { throw "the bundle's daemon does not use its native files" }
+          tools/deploy/server-bundle-native-check.ps1 -Bundle (Join-Path $unpacked $manifest.root)
 
       - name: Set it up as a host would, and put back every failure
         shell: powershell
