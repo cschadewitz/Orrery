@@ -92,7 +92,8 @@ These setups ask an agent you are signed in to, and use up a plan's limits inste
 | `codex`                                 | your `codex`, by its app-server        | kept; an answer that used one is a failure |
 | `acp-claude`, `acp-codex`, `acp-gemini` | that agent's ACP command               | kept; an answer that used one is a failure |
 
-They run only on your own computer, where you are signed in, and never in Actions. There, `production` often has no key,
+They run only on your own computer, where you are signed in, and never in Actions. Orrery does not run
+Claude or Codex this way on Windows yet; use Linux, or macOS for Claude. There, `production` often has no key,
 so choose another baseline, and the report says that nothing was compared with production:
 
 ```sh

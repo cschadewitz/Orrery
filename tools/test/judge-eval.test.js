@@ -7,6 +7,7 @@ import {
   checkPlainRuleEvalSet,
   createPlainRuleStandIn,
 } from "../../packages/agents/src/review-judge/plain-rule-eval.ts";
+import { OrreryError } from "../../packages/core/src/index.ts";
 import { JudgeSenderFailed } from "../../packages/agents/src/review-judge/https-sender.ts";
 import { PLAIN_RULE_SYSTEM_PROMPT } from "../../packages/agents/src/review-judge/plain-rule-providers.ts";
 import { askCase, createBudget, requestFor } from "../judge-eval/ask.js";
@@ -353,6 +354,11 @@ describe("asking through a person's own plan", () => {
       throw Object.assign(new Error("x"), { code: "not-signed-in" });
     };
     await expect(at({}, signedOut)).rejects.toThrow("not signed in on this computer");
+    const refused = async () => {
+      const cause = new OrreryError("NOT_SUPPORTED", "it runs only on Linux and macOS for now");
+      throw Object.assign(new Error("x", { cause }), { code: "unsupported" });
+    };
+    await expect(at({}, refused)).rejects.toThrow("Orrery cannot use it here: it runs only on Linux and macOS for now");
     const keyed = async () => {
       throw Object.assign(new Error("x"), { code: "not-on-a-plan" });
     };

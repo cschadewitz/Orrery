@@ -6,7 +6,7 @@
  *
  * It runs only on the person's own computer. An Actions runner has nobody signed in, so it is refused there.
  */
-import { AgentSpecSchema } from "../../packages/core/src/index.ts";
+import { AgentSpecSchema, OrreryError } from "../../packages/core/src/index.ts";
 
 /**
  * The agents a setup may name: how each starts, whose `subscription` it uses up, and whether it says if a session is on
@@ -32,8 +32,14 @@ const WHY = {
   "not-on-a-plan": "not known to be signed in with a plan (an API key would be billed)",
   "usage-limit": "your plan's usage limit was reached",
   "start-failed": "could not be started on this computer",
-  unsupported: "its version, or the chosen model, is not one Orrery can use here",
+  unsupported: "Orrery cannot use it here",
 };
+
+/** Orrery's own sentence for refusing an agent, such as an operating system it does not run it on. Never the agent's. */
+function refusal(error) {
+  if (error?.code !== "unsupported") return undefined;
+  for (let e = error.cause; e; e = e.cause) if (e instanceof OrreryError) return e.message;
+}
 
 const orreryAsker = async (options) =>
   (await import("../../packages/agents/src/ask-agent/index.ts")).openAgentAsker(options);
@@ -71,7 +77,8 @@ export async function openPlan(setup, { env, schema, anyBilling = false, open = 
     }
   } catch (error) {
     await close();
-    throw new Error(WHY[error?.code] ?? error?.message ?? "could not be opened", { cause: error });
+    const why = WHY[error?.code] ?? error?.message ?? "could not be opened";
+    throw new Error([why, refusal(error)].filter(Boolean).join(": "), { cause: error });
   }
 
   const free = [...askers];
