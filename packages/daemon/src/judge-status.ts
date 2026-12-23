@@ -10,6 +10,7 @@
  * workflow scope: a run whose workflow a grant does not cover still gets no judge.
  */
 import {
+  askRouteRunsOn,
   judgeSecretRef,
   plainRuleAgentMayAllow,
   plainRuleAgentOf,
@@ -60,6 +61,8 @@ export interface JudgeStatusInputs {
     | { readonly mode: "token"; readonly principal: string; readonly principals: readonly Principal[] }
     | { readonly mode: "loopback" };
   readonly budget: JudgeBudgetInspection;
+  /** The daemon's own machine, unless a test names another. */
+  readonly machine?: { readonly platform: string; readonly arch: string } | undefined;
 }
 
 export function judgeStatus(inputs: JudgeStatusInputs): JudgeStatusResult {
@@ -102,6 +105,9 @@ export function judgeStatus(inputs: JudgeStatusInputs): JudgeStatusResult {
         agent: agent.agent,
         ...(agent.model !== undefined ? { model: agent.model } : {}),
         routeOn: plainRuleAgentRouteOn(agent.kind),
+        ...(askRouteRunsOn(agent.kind, inputs.machine?.platform, inputs.machine?.arch)
+          ? {}
+          : { platformUnsupported: true as const }),
         mayAllowReads: plainRuleAgentMayAllow(agent.kind, "read"),
       },
       grants,

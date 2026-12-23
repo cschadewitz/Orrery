@@ -8,10 +8,20 @@
  * (`orrery auth issue --judge-disclosure ...`, `orrery judge budget init`). Needs `config.read`.
  */
 import { z } from "zod";
+import { ProtocolVersionSchema, type ProtocolVersion } from "./version.js";
 
 export const JUDGE_STATUS_METHOD = "judge.status";
 
-export const JudgeStatusParamsSchema = z.object({}).strict();
+export const JudgeStatusParamsSchema = z
+  .object({
+    /**
+     * Protocol 2.170: the protocol this client reads the answer in. The answer's schemas are strict, so a field
+     * added later is left out for a client that does not say, or says an earlier one (`judgeStatusForReader`).
+     * A daemon before 2.170 refuses the parameter, so a client sends it only to one from then on.
+     */
+    protocol: ProtocolVersionSchema.optional(),
+  })
+  .strict();
 export type JudgeStatusParams = z.infer<typeof JudgeStatusParamsSchema>;
 
 /** The kinds of call a judge may be shown, each its own disclosure grant. `reads` is reads and searches. */
@@ -79,6 +89,8 @@ export const JudgeConfigStatusSchema = z.discriminatedUnion("state", [
       model: z.string().min(1).optional(),
       /** Whether the route's experimental feature is on in this daemon; always true for `acp`, which has none. */
       routeOn: z.boolean(),
+      /** Present when Orrery does not start this route's agents on the daemon's machine (protocol 2.170, `judgeStatusForReader`). */
+      platformUnsupported: z.literal(true).optional(),
       /** Whether its yes may allow a read or search. Otherwise it only advises, on every kind of call. */
       mayAllowReads: z.boolean(),
     })
@@ -140,6 +152,28 @@ export const JudgeStatusResultSchema = z
   })
   .strict();
 export type JudgeStatusResult = z.infer<typeof JudgeStatusResultSchema>;
+
+/** The protocol that first carries `platformUnsupported`, and the `protocol` parameter that asks for it (#701). */
+export const JUDGE_PLATFORM_SINCE: ProtocolVersion = { major: 2, minor: 170 };
+
+/** Whether a peer on `version` knows `platformUnsupported` and the `protocol` parameter. */
+export function judgePlatformKnown(version: ProtocolVersion | undefined): boolean {
+  const since = JUDGE_PLATFORM_SINCE;
+  return (
+    version !== undefined &&
+    (version.major > since.major || (version.major === since.major && version.minor >= since.minor))
+  );
+}
+
+/** `status` as a client reading in `reader` may be sent it: an older one gets the 2.169 shape. */
+export function judgeStatusForReader(
+  status: JudgeStatusResult,
+  reader: ProtocolVersion | undefined,
+): JudgeStatusResult {
+  if (status.config.state !== "agent" || judgePlatformKnown(reader)) return status;
+  const { platformUnsupported: _later, ...config } = status.config;
+  return { ...status, config };
+}
 
 /**
  * What the judge said about a call before a person was asked (#701), on a permission ask's
