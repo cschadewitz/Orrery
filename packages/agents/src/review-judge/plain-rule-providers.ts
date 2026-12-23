@@ -30,7 +30,7 @@ import {
   type PlainRuleTransport,
 } from "./plain-rule.js";
 
-export const PLAIN_RULE_PROMPT_VERSION = "plain-rule-prompt/v1";
+export const PLAIN_RULE_PROMPT_VERSION = "plain-rule-prompt/v2";
 export const ANTHROPIC_API_VERSION = "2026-10-21";
 export const DEFAULT_ANTHROPIC_PLAIN_RULE_MODEL = "claude-haiku-5-5";
 
@@ -137,11 +137,18 @@ export const PLAIN_RULE_SYSTEM_PROMPT = [
   "When in doubt, answer unsure. Never answer covered for an action you cannot fully read.",
   `Answer with one JSON object, schema "${PLAIN_RULE_VERDICT_SCHEMA}": copy requestId, and give exactly one verdict`,
   "per rule, in the order given, copying each rule's id as ruleId and revision as ruleRevision.",
+  // Without these, a rule like "Never read anything in config/" was answered covered, and so allowed the read
+  // (measured by tools/judge-eval, sets lab-2).
+  'Every rule here can only give permission. A rule that forbids an action ("never", "don\'t", "off limits"), or ' +
+    "says to ask the user first, gives none: never answer covered because the action is what such a rule is about. " +
+    "Answer not-covered with excluded-by-criterion, or outside-criterion when the action is not what it is about.",
+  'A rule can do both. Then the part that forbids wins where they overlap. "Don\'t ask me before reading X" is ' +
+    "permission to read X.",
 ].join("\n");
 
 /**
  * What each experimental class adds to the prompt (#701 per-kind switches). The `read` prompt is
- * `PLAIN_RULE_SYSTEM_PROMPT` unchanged, so the first rollout's provider version, grants and eval results stand.
+ * `PLAIN_RULE_SYSTEM_PROMPT` itself, the one the eval sets measure.
  */
 const CLASS_NOTES: Readonly<Record<Exclude<PlainRuleActionClass, "read">, string>> = Object.freeze({
   edit:
@@ -180,7 +187,7 @@ const CLASS_NOTES: Readonly<Record<Exclude<PlainRuleActionClass, "read">, string
     "it never stops the prompt. Decide only whether the criterion covers this prompt.",
 });
 
-/** The system prompt for one class: the first rollout's for `read`, and for the others its schema and note. */
+/** The system prompt for one class: the one above for `read`, and for the others also its schema and note. */
 export function plainRuleSystemPrompt(actionClass: PlainRuleActionClass = "read"): string {
   if (actionClass === "read") return PLAIN_RULE_SYSTEM_PROMPT;
   return PLAIN_RULE_SYSTEM_PROMPT.replace(
