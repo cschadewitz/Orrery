@@ -85,14 +85,13 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $manifest = Get-Content package.json -Raw
           $daemon = Join-Path $env:RUNNER_TEMP "daemon-from"
           try {
             node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.version='0.0.1';fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
             node packages/app/scripts/build-daemon.js --outfile (Join-Path $daemon "orrery-daemon.mjs") --server
             if ($LASTEXITCODE -ne 0) { throw "build-daemon failed" }
           } finally {
-            Set-Content -NoNewline package.json $manifest
+            git checkout -- package.json
           }
           $env:SOURCE_DATE_EPOCH = git log -1 --format=%ct HEAD
           python tools/deploy/server-bundle.py assemble --platform win-x64 `
