@@ -60,7 +60,7 @@ jobs:
         shell: bash
         env:
           # Only whether the secret is set, never its value.
-          HAS_KEY: ${{ secrets.ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY != '' }}
+          HAS_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY != '' }}
         run: |
           echo "present=$HAS_KEY" >> "$GITHUB_OUTPUT"
           if [ "$HAS_KEY" != "true" ]; then
@@ -96,8 +96,8 @@ jobs:
       - name: Run the eval set against the real providers
         shell: bash
         env:
-          ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY }}
-          ORRERY_JUDGE_EVAL_OPENAI_API_KEY: ${{ secrets.ORCA_JUDGE_EVAL_OPENAI_API_KEY }}
+          ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY }}
+          ORRERY_JUDGE_EVAL_OPENAI_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_OPENAI_API_KEY }}
           ORRERY_JUDGE_EVAL_OPENAI_MODEL: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_MODEL }}
           ORRERY_JUDGE_EVAL_OPENAI_URL: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_URL }}
           ORRERY_JUDGE_EVAL_OPENAI_PRICE: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_PRICE }}
