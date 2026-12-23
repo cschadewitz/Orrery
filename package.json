@@ -34,6 +34,7 @@
     "design:build": "node packages/design/build-tokens.js",
     "design:check": "node packages/design/build-tokens.js --check",
     "design:fonts": "node tools/font-build/build-fonts.js",
+    "judge:lab": "tsx tools/judge-eval/run.js",
     "orrery": "tsx packages/cli/src/main.ts",
     "demo": "tsx packages/cli/src/main.ts demo",
     "demo:seed": "node tools/demo-seed/build.mjs && node tools/demo-seed/dist/orrery-demo-seed/seed.mjs",
