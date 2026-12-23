@@ -23,6 +23,8 @@ import { PROVIDERS, loadSetup, parseSetups, savedSetups } from "./setup.js";
 export const MAX_USD = 10;
 const MAX_REPEATS = 10;
 const AT_ONCE = 6;
+/** About what the request's output schema and framing add, for the estimate a plan prints. */
+const SCHEMA = " ".repeat(1_500);
 const GATE = new URL("../../packages/agents/test/fixtures/plain-rule-eval/plain-rule-eval-v1.json", import.meta.url);
 
 /** The set a name means. `gate` is the one the production judge has to pass (plain-rule-judge-eval.yml). */
@@ -95,16 +97,25 @@ export async function runLab(plan, { sender, log = () => {}, wait }) {
   const budget = createBudget(plan.limitUsd);
   const rows = [];
   const skipped = [];
+  let stopped;
   for (const setup of plan.setups) {
+    if (stopped) {
+      skipped.push({ id: setup.id, why: stopped });
+      continue;
+    }
     const send = sender(setup);
     if (!send) {
       skipped.push({ id: setup.id, why: `no ${PROVIDERS[setup.provider].key}` });
+      // Without the baseline there is nothing to compare with, so nothing more is paid for.
+      if (setup.id === "production") stopped = "production was not measured";
       continue;
     }
     const asks = Array.from({ length: plan.repeats }, () => plan.set.cases).flat();
     const results = await pool(asks, (evalCase) => askCase({ setup, evalCase, send, budget, wait }));
     const metrics = measure(setup, results, asks.length);
     rows.push({ setup, results, metrics, thresholds: thresholds(results) });
+    if (setup.id === "production" && !metrics.measured) stopped = "production was not measured";
+    if (budget.overrun) stopped = "a request cost more than was held for it";
     log(`${setup.id}: asked ${results.length} of ${asks.length}, $${budget.spent.toFixed(4)} so far`);
   }
   const baseline = rows.find((r) => r.setup.id === "production");
@@ -115,6 +126,12 @@ export async function runLab(plan, { sender, log = () => {}, wait }) {
     holdout: plan.setName === "holdout",
     repeats: plan.repeats,
     limitUsd: plan.limitUsd,
+    overrun: budget.overrun,
+    // Production was measured, and so was something to set beside it (or production was all that was asked for).
+    compared:
+      baseline?.metrics.measured === true &&
+      !budget.overrun &&
+      (plan.setups.length === 1 || rows.some((r) => r !== baseline && r.metrics.measured)),
     spentUsd: budget.spent,
     rows,
     skipped,
@@ -140,10 +157,9 @@ export function runJson(run) {
 
 /** The most a plan could cost: every answer as long as its setup lets it be. Real runs cost a small part of this. */
 function ceiling(plan, setup) {
-  const bytes = plan.set.cases.reduce((n, c) => n + Buffer.byteLength(JSON.stringify([c.rules, c.action])), 0);
-  const input = (bytes + plan.set.cases.length * (setup.prompt.length + 1_500)) / 2;
-  const output = plan.set.cases.length * (setup.maxTokens ?? 1_024);
-  return (plan.repeats * (input * setup.price.inputPerMTok + output * setup.price.outputPerMTok)) / 1e6;
+  const budget = createBudget(Infinity);
+  for (const c of plan.set.cases) budget.hold(setup, setup.prompt + JSON.stringify([c.rules, c.action]) + SCHEMA);
+  return budget.spent * plan.repeats;
 }
 
 async function main() {
@@ -180,8 +196,8 @@ async function main() {
   }
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
   console.log(`\n${report}`);
-  // A setup that did badly is a result. A run that measured nothing is a failure.
-  if (!run.rows.some((r) => r.metrics.measured)) process.exitCode = 1;
+  // A setup that did badly is a result. A run that compared nothing, or broke its spend limit's bound, is a failure.
+  if (!run.compared) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

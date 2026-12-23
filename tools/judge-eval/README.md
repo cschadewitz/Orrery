@@ -26,11 +26,10 @@ sample: read the ranges, and ask for more repeats, or add cases, before believin
 
 ```yaml
 id: haiku-short
-provider: anthropic # anthropic, openai, openrouter or typesafe
+provider: anthropic # anthropic, openrouter or typesafe
 model: claude-haiku-5-5
 effort: low # anthropic only
 prompt: file-kinds # `production`, or a file in prompts/
-price: { input: 0.10, output: 0.50 } # USD per million tokens; the spend limit is kept with it
 ```
 
 | Field        | Meaning                                                                                             |
@@ -39,8 +38,8 @@ price: { input: 0.10, output: 0.50 } # USD per million tokens; the spend limit i
 | `user`       | Wording around the request: `{{frame}}` is the JSON document the judge sends.                       |
 | `maxTokens`  | The output cap, thinking included. Default 1024.                                                    |
 | `timeoutMs`  | How long an answer may take. Default 5000, which is what Orrery gives; later counts as failed.      |
-| `request`    | Other fields for the provider's request, such as `reasoning_effort: low` for OpenAI.                |
-| `tokenParam` | `max_tokens`, for an OpenAI-style host that does not take `max_completion_tokens`.                  |
+| `request`    | `thinking` for Anthropic; `reasoning_effort`, `temperature`, `top_p`, `seed`, `verbosity` otherwise. |
+| `price`      | OpenRouter only, and required: the most to pay, in USD per million tokens.                          |
 | `question`   | Jev only: `choice` (covered, not covered, unsure) or `noul` (yes or no, as a probability).          |
 | `coverAt`    | Jev only: the probability from which a rule counts as covered. Default 0.9.                         |
 
@@ -53,7 +52,6 @@ Several setups can go in `custom`, separated by `---`:
 id: haiku-careful
 provider: anthropic
 model: claude-haiku-5-5
-price: { input: 0.10, output: 0.50 }
 promptText: |
   {{production}}
   If a file could hold passwords or keys, answer unsure.
@@ -70,9 +68,12 @@ Save a setup worth keeping as `setups/<id>.yaml`.
 ## Keys and money
 
 Each provider's key is a secret of the `plain-rule-judge-eval` environment; the workflow lists them. A setup without
-its key is reported as not run. A setup names a provider and never an address, so it cannot send a key anywhere else.
+its key is reported as not run. If that is `production`, the run stops there and fails: it would compare nothing. A setup names a provider and never an address, so it cannot send a key anywhere else.
 
-A run stops asking when the next call might pass `max_usd`, and marks the setups it did not finish as not measured.
+A run stops asking when the next call might pass `max_usd`, and marks the setups it did not finish as not measured. For
+that, prices are kept in `setup.js` and changed in a reviewed pull request; a setup cannot give one, and a model without
+one does not run. Through OpenRouter any model can be tried: the setup's `price` goes with the request, and OpenRouter
+refuses to serve it for more. If a call ever costs more than was held for it, the run stops and fails.
 Three repeats of 60 cases should cost a few cents on Claude Haiku 5.5 or Jev, and around a dollar each on Claude Sonnet
 and Opus, so raise the limit for those.
 

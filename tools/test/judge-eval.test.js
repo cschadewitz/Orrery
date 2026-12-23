@@ -18,7 +18,6 @@ import { PROVIDERS, checkSetup, loadSetup, parseSetups, savedSetups } from "../j
 const { parse } = createRequire(new URL("../../packages/cli/package.json", import.meta.url))("yaml");
 const production = loadSetup("production").setup;
 const jev = loadSetup("jev-choice").setup;
-const price = { input: 1, output: 1 };
 const unlimited = () => createBudget(1_000);
 const caseOf = (id) => SETS.tune.cases.find((c) => c.id === id);
 const caseIn = (body) => {
@@ -126,7 +125,7 @@ describe("a setup", () => {
   });
 
   it("cannot choose an address, a key, or the parts of a request the lab relies on", () => {
-    const base = { id: "x", provider: "anthropic", model: "claude-haiku-5-5", price };
+    const base = { id: "x", provider: "anthropic", model: "claude-haiku-5-5" };
     const problems = (over) => checkSetup({ ...base, ...over }).problems;
     expect(problems({})).toEqual([]);
     for (const over of [
@@ -135,12 +134,16 @@ describe("a setup", () => {
       { provider: "https://example.com" },
       { provider: "constructor" },
       { prompt: "../README" },
-      { price: undefined },
+      { price: { input: 0, output: 0 } },
+      { model: "claude-unlisted" },
+      { model: "toString" },
       { promptText: "a", prompt: "production" },
       { user: "no frame" },
       { coverAt: 0.9 },
       { maxTokens: 100_000 },
-      ...["model", "messages", "system", "stream", "tools", "max_tokens"].map((k) => ({ request: { [k]: 1 } })),
+      ...["model", "messages", "system", "stream", "tools", "max_tokens", "speed", "service_tier", "provider"].map(
+        (k) => ({ request: { [k]: 1 } }),
+      ),
       { request: { output_config: { format: {} } } },
     ])
       expect(problems(over), JSON.stringify(over)).not.toEqual([]);
@@ -150,10 +153,10 @@ describe("a setup", () => {
   it("puts its own prompt, wording and settings in the request", () => {
     const { setups, problems } = parseSetups(
       [
-        "id: a\nprovider: anthropic\nmodel: claude-opus-5-6\neffort: xhigh\nprice: { input: 4, output: 20 }",
+        "id: a\nprovider: anthropic\nmodel: claude-opus-5-6\neffort: xhigh",
         "promptText: |\n  {{production}}\n  And $& more.\nuser: 'Look: {{frame}}'",
         "---",
-        "id: b\nprovider: openai\nmodel: some-model\nrequest: { reasoning_effort: low }\nprice: { input: 1, output: 1 }",
+        "id: b\nprovider: openrouter\nmodel: some/model\nrequest: { reasoning_effort: low }\nprice: { input: 1, output: 2 }",
       ].join("\n"),
     );
     expect(problems).toEqual([]);
@@ -174,6 +177,7 @@ describe("a setup", () => {
     };
     expect(requestFor(setups[1], JSON.stringify(chat))).toMatchObject({
       reasoning_effort: "low",
+      provider: { require_parameters: true, max_price: { prompt: 1, completion: 2, request: 0 } },
       messages: [{ content: PLAIN_RULE_SYSTEM_PROMPT }, { content: "F" }],
     });
   });
@@ -181,7 +185,7 @@ describe("a setup", () => {
   it("is not run without its key, and is only ever sent to its provider's own address", () => {
     expect(senderFor(production, {})).toBeNull();
     for (const { url, key } of Object.values(PROVIDERS)) {
-      expect(url).toMatch(/^https:\/\/(api\.anthropic\.com|api\.openai\.com|openrouter\.ai|api\.typesafe\.ai)\//);
+      expect(url).toMatch(/^https:\/\/(api\.anthropic\.com|openrouter\.ai|api\.typesafe\.ai)\//);
       expect(key).toMatch(/^ORRERY_JUDGE_EVAL_[A-Z]+_API_KEY$/);
     }
   });
@@ -259,9 +263,18 @@ describe("spending", () => {
     expect(budget.hold(setup, "")).toBeNull();
     budget.settle(held[0], setup, { inputTokens: 0, outputTokens: 100 });
     expect(budget.spent).toBeCloseTo(1.1);
+    // Not known to be free: a missed deadline, a server error after the work was done.
     budget.settle(held[1], setup, { failure: "unsettled" });
+    budget.settle(held[1], setup, { failure: "http-status", httpStatus: 500 });
     expect(budget.spent).toBeCloseTo(1.1);
-    expect(budget.hold(setup, "")).not.toBeNull();
+    budget.settle(held[1], setup, { failure: "http-status", httpStatus: 429 });
+    expect(budget.spent).toBeCloseTo(0.1);
+  });
+
+  it("holds a token for every byte, at the reviewed price", () => {
+    const budget = createBudget(1);
+    const [bytes, cap] = [Buffer.byteLength("é".repeat(5_000)), production.maxTokens];
+    expect(budget.hold(production, "é".repeat(5_000))).toBeCloseTo(((bytes + 2_000) * 0.1 + cap * 0.5) / 1e6);
   });
 
   it("stops the run at the limit and says the setup was not measured", async () => {
@@ -273,6 +286,21 @@ describe("spending", () => {
     expect(run.rows[0].metrics.measured).toBe(false);
     expect(markdown(run)).toMatch(/`production` \*\*not measured\*\*/);
     expect(markdown(run)).toMatch(/the spend limit was reached/);
+  });
+
+  it("closes, and fails the run, when a call costs more than was held for it", async () => {
+    let calls = 0;
+    const greedy = async (body, signal) => {
+      calls++;
+      const reply = JSON.parse(await model("reference")(body, signal));
+      return JSON.stringify({ ...reply, usage: { input_tokens: 1e6, output_tokens: 1 } });
+    };
+    const run = await runLab(plan({ setups: "haiku-each-file" }), { sender: () => greedy });
+    // Only what was already on its way when the first count came in.
+    expect(calls).toBeLessThanOrEqual(6);
+    expect([run.overrun, run.compared]).toEqual([true, false]);
+    expect(run.skipped).toEqual([{ id: "haiku-each-file", why: "a request cost more than was held for it" }]);
+    expect(markdown(run)).toMatch(/NO COMPARISON[^]*cost more than was held/);
   });
 });
 
@@ -369,6 +397,29 @@ describe("a run", () => {
     expect(Object.keys(runJson(run).rows[1]).sort()).toEqual(["comparison", "metrics", "setup"]);
   });
 
+  it("is a comparison only with production measured, and pays for nothing else without it", async () => {
+    const asked = [];
+    const without = (production) => (setup) =>
+      setup.id === "production" ? production : (...a) => (asked.push(setup.id), model("reference")(...a));
+    const down = async () => {
+      throw new JudgeSenderFailed("http-status", 400);
+    };
+    for (const send of [null, down]) {
+      const run = await runLab(plan({ setups: "haiku-each-file" }), { sender: without(send) });
+      expect(run.compared).toBe(false);
+      expect(run.skipped.at(-1)).toEqual({ id: "haiku-each-file", why: "production was not measured" });
+      expect(markdown(run)).toContain("NO COMPARISON");
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it("is not one when nothing beside production was measured, unless production was all it asked for", async () => {
+    const only = (setup) => (setup.id === "production" ? model("reference") : null);
+    expect((await runLab(plan({ setups }), { sender: only })).compared).toBe(false);
+    expect((await runLab(plan(), { sender: only })).compared).toBe(true);
+    expect((await runLab(plan({ setups }), { sender })).compared).toBe(true);
+  });
+
   it("can be the production gate's own cases", () => {
     expect(checkPlainRuleEvalSet(setNamed("gate")).problems).toEqual([]);
   });
@@ -380,7 +431,7 @@ describe("a run", () => {
       { repeats: "0" },
       { maxUsd: "11" },
       { maxUsd: "free" },
-      { custom: "id: production\nprovider: anthropic\nmodel: m\nprice: { input: 1, output: 1 }" },
+      { custom: "id: production\nprovider: anthropic\nmodel: claude-haiku-5-5" },
       { custom: "id: [" },
     ])
       expect(planRun(over).problems, JSON.stringify(over)).not.toEqual([]);

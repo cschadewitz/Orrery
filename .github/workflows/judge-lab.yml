@@ -5,13 +5,13 @@
 # Only by hand and only from main, because it spends money and reads keys. The keys are secrets of the
 # `plain-rule-judge-eval` environment, whose deployment branches are limited to main, and only the run step gets
 # them. A setup typed into `custom` is data: it can choose a provider, a model and a prompt, and never an address or
-# a key (tools/judge-eval/setup.js). A setup whose key is not there is listed as not run.
+# a key (tools/judge-eval/setup.js). A setup whose key is not there is listed as not run, and the run fails when
+# production was not measured, because then it compared nothing.
 #
 # Secrets, each needed only for its own provider:
 #   ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY    claude-* models, and `production`, which every run includes
 #   ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY     Jev
-#   ORRERY_JUDGE_EVAL_OPENAI_API_KEY       OpenAI
-#   ORRERY_JUDGE_EVAL_OPENROUTER_API_KEY   OpenRouter
+#   ORRERY_JUDGE_EVAL_OPENROUTER_API_KEY   other models, through OpenRouter
 name: Judge lab
 
 on:
@@ -78,7 +78,6 @@ jobs:
           OUT: ${{ runner.temp }}/judge-lab
           ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY }}
           ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY }}
-          ORRERY_JUDGE_EVAL_OPENAI_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_OPENAI_API_KEY }}
           ORRERY_JUDGE_EVAL_OPENROUTER_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_OPENROUTER_API_KEY }}
         run: |
           set -euo pipefail

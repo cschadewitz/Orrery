@@ -17,13 +17,6 @@ import {
 } from "../../packages/agents/src/review-judge/plain-rule.ts";
 import { validateJevResponse } from "../../packages/integrations/src/jev/validate.ts";
 
-const merge = (a, b) =>
-  a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)
-    ? Object.fromEntries(
-        [...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, k in b ? merge(a[k], b[k]) : a[k]]),
-      )
-    : b;
-
 /** The production request with a setup's prompt, wording and settings in it. */
 export function requestFor(setup, production) {
   const body = JSON.parse(production);
@@ -34,7 +27,14 @@ export function requestFor(setup, production) {
     body.system = setup.prompt;
     body.output_config.effort = setup.effort;
   } else body.messages[0].content = setup.prompt;
-  return merge(body, setup.request);
+  Object.assign(body, setup.request);
+  // OpenRouter is held to the setup's price, and to hosts that honour everything sent, the output cap included.
+  if (setup.provider === "openrouter")
+    body.provider = {
+      require_parameters: true,
+      max_price: { prompt: setup.price.inputPerMTok, completion: setup.price.outputPerMTok, request: 0 },
+    };
+  return body;
 }
 
 const JEV_OPTIONS = {
@@ -159,28 +159,43 @@ export async function askCase({ setup, evalCase, send, budget, retries = 4, wait
   }
 }
 
+/** Tokens a provider may add around a request (its own instructions for structured output, message framing). */
+const ADDED_TOKENS = 2_000;
+
 /**
- * What a run may spend. Every request is first held at its worst case (its bytes as tokens two to one, and the whole
- * output cap) and refused when that does not fit, so the limit is never passed. The provider's own count then replaces
- * the hold. A request with no count, such as one that missed the deadline, keeps it.
+ * What a run may spend. Every request is first held at the most it can cost, and refused when that does not fit: one
+ * token for each byte sent, which no tokenizer goes over, ADDED_TOKENS, and the whole output cap, at a price the setup
+ * does not control (setup.js). The provider's own count then replaces the hold. A request without a count keeps it,
+ * unless the provider turned it away.
+ *
+ * If a count ever comes in over its hold, the bound was wrong. Nothing after that can be trusted to stay under the
+ * limit, so the budget closes: `overrun` is set and every later request is refused.
  */
 export function createBudget(limitUsd) {
   let spent = 0;
+  let overrun = false;
   const cost = (price, input, output) => (input * price.inputPerMTok + output * price.outputPerMTok) / 1e6;
   return {
     get spent() {
       return spent;
     },
+    get overrun() {
+      return overrun;
+    },
     hold(setup, body) {
-      const worst = cost(setup.price, Buffer.byteLength(body) / 2, setup.maxTokens ?? 1_024);
-      if (spent + worst > limitUsd) return null;
+      const worst = cost(setup.price, Buffer.byteLength(body) + ADDED_TOKENS, setup.maxTokens ?? 1_024);
+      if (overrun || spent + worst > limitUsd) return null;
       spent += worst;
       return worst;
     },
     settle(held, setup, result) {
-      if (result.failure === "http-status") spent -= held;
-      else if (result.inputTokens !== undefined && result.outputTokens !== undefined)
-        spent += cost(setup.price, result.inputTokens, result.outputTokens) - held;
+      const turnedAway = result.httpStatus === 529 || (result.httpStatus >= 400 && result.httpStatus < 500);
+      if (turnedAway) spent -= held;
+      else if (result.inputTokens !== undefined && result.outputTokens !== undefined) {
+        const used = cost(setup.price, result.inputTokens, result.outputTokens);
+        spent += used - held;
+        if (used > held) overrun = true;
+      }
     },
   };
 }

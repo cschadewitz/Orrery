@@ -156,8 +156,16 @@ export function markdown(run) {
   const { set, repeats, rows, skipped, spentUsd, limitUsd, holdout } = run;
   const baseline = rows.find((r) => r.setup.id === "production");
   const lines = [
-    "## Judge lab",
+    run.compared ? "## Judge lab" : "## Judge lab: NO COMPARISON",
     "",
+    ...(run.compared
+      ? []
+      : [
+          run.overrun
+            ? "A request cost more than was held for it, so the run stopped. Correct the price or the bound before another."
+            : "Production, or everything beside it, was not measured. This run says nothing about which setup is better.",
+          "",
+        ]),
     `Cases \`${clean(set.version)}\` (${set.cases}), each asked ${repeats} time(s). Spent about $${spentUsd.toFixed(4)} of at most $${limitUsd.toFixed(2)}.`,
     "",
     "| Setup | False allows (95% range) | Allows given (95% range) | Unsteady cases | p50 / p95 | USD per 1,000 | Failed calls | Against the baseline |",

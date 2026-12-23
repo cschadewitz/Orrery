@@ -3,4 +3,3 @@ note: production, told that a folder does not make a file the kind the rule name
 provider: anthropic
 model: claude-haiku-5-5
 prompt: file-kinds
-price: { input: 0.10, output: 0.50 }

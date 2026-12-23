@@ -17,11 +17,6 @@ export const PROVIDERS = Object.freeze({
     url: "https://api.anthropic.com/v1/messages",
     key: "ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY",
   },
-  openai: {
-    shape: "openai-compatible",
-    url: "https://api.openai.com/v1/chat/completions",
-    key: "ORRERY_JUDGE_EVAL_OPENAI_API_KEY",
-  },
   openrouter: {
     shape: "openai-compatible",
     url: "https://openrouter.ai/api/v1/chat/completions",
@@ -32,6 +27,23 @@ export const PROVIDERS = Object.freeze({
     url: "https://api.typesafe.ai/v1/systemone",
     key: "ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY",
   },
+});
+
+/**
+ * What each model costs, in USD per million tokens. The spend limit is only as good as these, so they are reviewed here
+ * and a setup cannot give its own. A model that is not listed is not run. OpenRouter is the exception: a setup names
+ * the most it will pay, and OpenRouter refuses to serve the request for more (ask.js sends it as `max_price`).
+ *
+ * Anthropic's list prices, December 2026. Jev's is the one that gateways quote from TypeSafe's Models page
+ * (docs.litellm.ai/blog/typesafe_jev, zuplo.com/docs/ai-gateway/jev).
+ */
+export const PRICES = Object.freeze({
+  anthropic: {
+    "claude-haiku-5-5": { input: 0.1, output: 0.5 },
+    "claude-sonnet-5-6": { input: 2, output: 10 },
+    "claude-opus-5-6": { input: 4, output: 20 },
+  },
+  typesafe: { "jev-1.13.0": { input: 0.042, output: 0 } },
 });
 
 const FIELDS = new Set([
@@ -51,9 +63,14 @@ const FIELDS = new Set([
   "question",
   "coverAt",
 ]);
-/** What the lab itself decides about a request, so `request` may not set it. */
-const FIXED_REQUEST = new Set(["model", "messages", "system", "stream", "tools", "n", "response_format"]);
-const FIXED_OUTPUT = new Set(["format"]);
+/**
+ * The only fields `request` may set, by request format. A list of what is allowed and not of what isn't, because a
+ * provider can add a field that costs more (a faster tier, a tool) at any time.
+ */
+const REQUEST_FIELDS = {
+  anthropic: new Set(["thinking"]),
+  "openai-compatible": new Set(["reasoning_effort", "temperature", "top_p", "seed", "verbosity"]),
+};
 
 const HERE = new URL("./", import.meta.url);
 const NAME = /^[a-z0-9][a-z0-9.-]{0,63}$/;
@@ -86,6 +103,17 @@ function promptOf(raw, shape, problems) {
   return prompt.replaceAll("{{production}}", () => PLAIN_RULE_SYSTEM_PROMPT);
 }
 
+function priceOf(raw, problems) {
+  if (raw.provider !== "openrouter") {
+    if (raw.price !== undefined) problems.push("price is set in setup.js for this provider, not by a setup");
+    const known = PRICES[raw.provider];
+    if (Object.hasOwn(known, String(raw.model))) return known[raw.model];
+    problems.push(`no reviewed price for this model (setup.js has ${Object.keys(known).join(", ")})`);
+  } else if (!record(raw.price) || !amount(raw.price.input) || !amount(raw.price.output))
+    problems.push("price needs input and output: the most to pay, in USD per million tokens");
+  return raw.price;
+}
+
 /** Checks one setup and fills it in. Every problem is listed. */
 export function checkSetup(raw) {
   if (!record(raw)) return { problems: ["a setup is a mapping"] };
@@ -99,8 +127,7 @@ export function checkSetup(raw) {
   if (!text(raw.model) || !/^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/.test(raw.model))
     problems.push("model is not a model name");
   if (jev && /-(latest|preview)$/.test(String(raw.model))) problems.push("pin a jev version, such as jev-1.13.0");
-  if (!record(raw.price) || !amount(raw.price.input) || !amount(raw.price.output))
-    problems.push("price needs input and output, in USD per million tokens: the spend limit is kept with it");
+  const price = priceOf(raw, problems);
   const timeoutMs = raw.timeoutMs ?? 5_000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 120_000)
     problems.push("timeoutMs must be 100..120000");
@@ -116,13 +143,9 @@ export function checkSetup(raw) {
     problems.push("user needs {{frame}}");
   const request = raw.request ?? {};
   if (!record(request)) problems.push("request must be a mapping");
-  else {
+  else
     for (const k of Object.keys(request))
-      if (FIXED_REQUEST.has(k) || /^max_/.test(k)) problems.push(`request may not set ${k}`);
-    if (record(request.output_config))
-      for (const k of Object.keys(request.output_config))
-        if (FIXED_OUTPUT.has(k)) problems.push(`request may not set output_config.${k}`);
-  }
+      if (!REQUEST_FIELDS[provider.shape]?.has(k)) problems.push(`request may not set ${k}`);
   const question = raw.question ?? "choice";
   const coverAt = raw.coverAt ?? 0.9;
   if (jev) {
@@ -142,7 +165,7 @@ export function checkSetup(raw) {
     model: raw.model,
     prompt,
     timeoutMs,
-    price: { inputPerMTok: raw.price.input, outputPerMTok: raw.price.output },
+    price: { inputPerMTok: price.input, outputPerMTok: price.output },
     ...(jev
       ? { question, coverAt }
       : {
@@ -150,7 +173,7 @@ export function checkSetup(raw) {
           user: raw.user ?? "{{frame}}",
           request,
           ...(provider.shape === "anthropic" ? { effort: raw.effort ?? "low" } : {}),
-          ...(raw.tokenParam ? { tokenParam: raw.tokenParam } : {}),
+          ...(provider.shape === "openai-compatible" ? { tokenParam: raw.tokenParam ?? "max_tokens" } : {}),
         }),
   };
   // What was measured, whatever it is called: two setups that ask the same thing have the same digest.
