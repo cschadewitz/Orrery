@@ -219,11 +219,12 @@ function hookEntries(storeDir: string): string[] {
   );
 }
 
-/** Every line of every hook journal file, as written. */
+/** Every line of every hook journal file, as written. Not a writer's lock, which comes and goes beside them. */
 function journalText(storeDir: string): string {
   const dir = join(storeDir, "hook-journal");
   if (!existsSync(dir)) return "";
   return readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((name) => !name.includes(".lock"))
     .sort()
     .map((name) => {
       try {
