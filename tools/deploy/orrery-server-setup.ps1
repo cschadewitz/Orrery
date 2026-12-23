@@ -1595,19 +1595,22 @@ function Open-OrreryAdmission($s, [string]$token) {
   }
 }
 
-function Wait-OrreryStopped($s) {
+function Stop-OrreryCompletely($s) {
   # The task and every process of a release gone: the task starts only once it is not running.
+  # Stopped again until it is so, since a task stopped just after it started may still get to
+  # start its daemon.
   $deadline = [DateTime]::UtcNow.AddSeconds($StopSeconds)
-  while ([string](Get-OurTask).State -eq "Running" -or @(Get-OrreryOthers $s -1).Count) {
+  while ($true) {
+    Stop-OrreryDaemon $s
+    Start-Sleep -Milliseconds 500
+    if ([string](Get-OurTask).State -ne "Running" -and -not @(Get-OrreryOthers $s -1).Count) { return }
     if ([DateTime]::UtcNow -ge $deadline) { throw "the daemon did not stop within $StopSeconds s" }
-    Start-Sleep -Milliseconds 250
   }
 }
 
 function Switch-OrreryRelease($s) {
   Set-OrreryPhase $s "switching"
-  Stop-OrreryDaemon $s
-  Wait-OrreryStopped $s
+  Stop-OrreryCompletely $s
   $null = Write-TextFile (Get-RootPath $s "current.txt") ("v" + $s.Version + "`r`n")
   $s.CreatedCurrent = $true
   Send-Step "select" "changed" "current -> v$($s.Version)"
@@ -1634,8 +1637,7 @@ function Restore-OrreryUpdate($s, $journal) {
     }
     if ($phase -eq "switching") {
       # The daemon was idle and closed when this was written, and every one started since is closed.
-      Stop-OrreryDaemon $s
-      Wait-OrreryStopped $s
+      Stop-OrreryCompletely $s
     }
     foreach ($problem in (Restore-OrreryState $s $before (Get-Property $journal "staging"))) { $problems.Add($problem) }
     if ($problems.Count) { return , $problems }
