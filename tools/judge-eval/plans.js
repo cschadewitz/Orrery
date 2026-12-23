@@ -43,8 +43,8 @@ const orreryAsker = async (options) =>
  * to ask it its question, with how long starting took; so a question's time is the question's alone. Throws, saying
  * what to do, when the agent cannot be used.
  *
- * Every question gets a session of its own, and a person can sign in differently between two of them. So each session
- * has to say that it is on a plan before it is sent anything (`not-on-a-plan`). An ACP agent cannot say, and is used
+ * Every question gets a session of its own, and a person can sign in differently between two of them. So the asker is
+ * told to send a question only to a session that says it is on a plan (`not-on-a-plan`). An ACP agent cannot say, and is used
  * only when the person has accepted that with `anyBilling`.
  */
 export async function openPlan(setup, { env, schema, anyBilling = false, open = orreryAsker }) {
@@ -53,18 +53,21 @@ export async function openPlan(setup, { env, schema, anyBilling = false, open = 
   if (!tellsBilling && !anyBilling)
     throw new Error("cannot say whose bill it runs on, so it needs --allow-unverified-billing");
   const agent = AgentSpecSchema.parse({ id: setup.provider, ...start });
-  const ready = async (asker) => {
-    await asker.ready();
-    if (tellsBilling && asker.identity.account !== "plan")
-      throw Object.assign(new Error("the agent is not known to be on a plan"), { code: "not-on-a-plan" });
-  };
   const askers = [];
   const close = async () => void (await Promise.allSettled(askers.map((a) => a.close())));
   const { model, effort, prompt: system } = setup;
   try {
     for (let i = 0; i < PLAN_AT_ONCE; i++) {
-      askers.push(await open({ agent, system, schema, ...(model === "default" ? {} : { model }), effort }));
-      await ready(askers[i]);
+      askers.push(
+        await open({
+          agent,
+          system,
+          schema,
+          effort,
+          ...(tellsBilling ? { account: "plan" } : {}),
+          ...(model === "default" ? {} : { model }),
+        }),
+      );
     }
   } catch (error) {
     await close();
@@ -78,7 +81,7 @@ export async function openPlan(setup, { env, schema, anyBilling = false, open = 
     const asker = free.pop() ?? (await new Promise((resolve) => waiting.push(resolve)));
     const started = performance.now();
     try {
-      await ready(asker);
+      await asker.ready();
     } catch (error) {
       give(asker);
       throw error;
@@ -89,8 +92,6 @@ export async function openPlan(setup, { env, schema, anyBilling = false, open = 
       send: async (body, signal) => {
         asked = true;
         try {
-          // Again, in case that session ended while it waited and another one is starting.
-          await ready(asker);
           return asMessage(await asker.ask(JSON.parse(body).user, { signal }));
         } finally {
           give(asker);

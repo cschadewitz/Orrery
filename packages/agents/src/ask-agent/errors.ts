@@ -3,6 +3,7 @@ import { OrreryError } from "@orrery/core";
 
 const MEANINGS = {
   "not-signed-in": "the agent is not signed in on this machine",
+  "not-on-a-plan": "the agent did not say that it is signed in with a plan",
   unsupported: "the agent cannot be asked a question as configured",
   "start-failed": "the agent did not start",
   cancelled: "the question was cancelled",

@@ -353,10 +353,10 @@ describe("asking through a person's own plan", () => {
       throw Object.assign(new Error("x"), { code: "not-signed-in" });
     };
     await expect(at({}, signedOut)).rejects.toThrow("not signed in on this computer");
-    const keyed = standIn({ identity: { account: "api-key" } });
-    await expect(at({}, keyed.open)).rejects.toThrow("not known to be signed in with a plan");
-    expect(keyed.seen.closed).toBe(1);
-    await expect(at({}, standIn({ identity: { account: "unknown" } }).open)).rejects.toThrow("not known to be");
+    const keyed = async () => {
+      throw Object.assign(new Error("x"), { code: "not-on-a-plan" });
+    };
+    await expect(at({}, keyed)).rejects.toThrow("not known to be signed in with a plan");
   });
 
   it("counts an agent that used a tool as failed, and names it", async () => {
@@ -411,29 +411,22 @@ describe("asking through a person's own plan", () => {
     expect(s.seen.opened.map((o) => o.model)).not.toContain("claude-opus-5-6");
   });
 
-  it.each(["api-key", "unknown"])("sends nothing to a later session whose sign-in is %s", async (account) => {
+  it("ends the subscription when a later session is not on the plan", async () => {
     const s = standIn();
-    const accounts = [];
+    // The asker refuses such a session itself (packages/agents/test/ask-agent.test.ts).
     const open = async (options) => {
+      expect(options.account).toBe("plan");
       const asker = await s.open(options);
-      let sessions = 0;
-      // Each question uses up its session, and the next one reports its own sign-in.
-      return {
-        ...asker,
-        get identity() {
-          return { account: sessions < 4 ? "plan" : account };
-        },
-        ask: (text) => {
-          accounts.push(sessions++ < 4 ? "plan" : account);
-          return asker.ask(text);
-        },
+      let left = 4;
+      const ready = async () => {
+        if (left-- === 0) throw Object.assign(new Error("x"), { code: "not-on-a-plan" });
       };
+      return { ...asker, ready };
     };
     const run = await lab({ open }, { setups: "plan-claude-sonnet" });
-    expect(accounts.length).toBeGreaterThan(0);
-    expect(new Set(accounts)).toEqual(new Set(["plan"]));
     expect(run.rows[0].stop).toBe("the agent stopped saying that it is on a plan");
     expect(run.rows).toHaveLength(1);
+    expect(s.seen.asked).toBeLessThan(10);
     expect(run.compared).toBe(false);
   });
 
@@ -449,6 +442,7 @@ describe("asking through a person's own plan", () => {
     expect(report).toContain("not known");
     expect(report).toContain("does not say whether a plan or an API key paid");
     expect(report).not.toContain("your plan");
+    expect(s.seen.opened[0].account).toBeUndefined();
   });
 
   it("frees an agent for a case the judge answers without asking", async () => {

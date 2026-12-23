@@ -35,7 +35,9 @@ On every route:
   something before Orrery heard of it, which is why `ownTools` says `present` there.
 - **The agent's own sign-in.** Orrery offers no login and reads no credential file. API keys in the
   daemon's environment are not passed on, so a question does not quietly go on a key's bill. A key
-  in the agent's own `env` is used, and `identity.account` says so.
+  in the agent's own `env` is used, and `identity.account` says so. With `account: "plan"`, a question goes only
+  to a session that says it is on a plan: each one is checked when it starts, and the one chosen is
+  checked again just before the question is sent (`not-on-a-plan`). ACP cannot say, so it is refused.
 - **Little of the agent's config.** Only its command, arguments, literal `env` and driver are used.
   Agents on another machine, on another daemon or with secret references in `env` are refused.
 - **Fixed failure codes** (`AgentAskFailed.code`), never the agent's text.
