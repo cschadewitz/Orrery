@@ -1153,7 +1153,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * such a judge; every other answer is unchanged. A client that does not know a `state` shows that it
  * could not read the judge's setup. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 169 };
+/**
+ * 2.170 (#701) adds an optional `platformUnsupported: true` to that `state: "agent"`: Orrery does not
+ * start such an agent on the daemon's machine, whatever `routeOn` says. It is absent otherwise, and
+ * from a 2.169 daemon, which does not say. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 170 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

@@ -107,6 +107,9 @@ describe("#701 judge setup steps", () => {
     expect(off.route!.detail).toContain("not officially approved by Anthropic; use it at your own risk");
     expect(off.enabled).toMatchObject({ state: "done" });
     expect(byId(status({ config: { ...agent, routeOn: true } })).route).toMatchObject({ state: "done" });
+    const elsewhere = byId(status({ config: { ...agent, routeOn: true, platformUnsupported: true } })).route;
+    expect(elsewhere).toMatchObject({ state: "blocked" });
+    expect(elsewhere!.detail).toContain("It needs a daemon on Linux or macOS.");
 
     const acp = { state: "agent", route: "acp", agent: "other", routeOn: true, mayAllowReads: false } as const;
     const steps = byId(status({ config: acp, grants: [{ kind: "reads", enabled: true, granted: false }] }));

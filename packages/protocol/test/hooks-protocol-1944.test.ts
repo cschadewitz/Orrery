@@ -18,7 +18,7 @@ const fixture = { event: { version: 1, name: "daemon.started", at: "2026-12-11T0
 
 describe("hooks acts (#1944, 2.132-2.134)", () => {
   it("is at 2.135 or later with the acts and codes named", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 169 });
+    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 170 });
     expect(HOOK_ACT_METHODS).toEqual(["hooks.trust", "hooks.revoke", "hooks.test", "hooks.deliveries.retry"]);
     expect(HOOK_ERROR_CODES).toEqual(["HOOK_UNTRUSTED", "HOOK_REFUSED", "HOOK_BLOCKED"]);
   });

@@ -79,6 +79,8 @@ export const JudgeConfigStatusSchema = z.discriminatedUnion("state", [
       model: z.string().min(1).optional(),
       /** Whether the route's experimental feature is on in this daemon; always true for `acp`, which has none. */
       routeOn: z.boolean(),
+      /** Present when Orrery does not start this route's agents on the daemon's machine (protocol 2.170). */
+      platformUnsupported: z.literal(true).optional(),
       /** Whether its yes may allow a read or search. Otherwise it only advises, on every kind of call. */
       mayAllowReads: z.boolean(),
     })

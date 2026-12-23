@@ -61,8 +61,9 @@ describe("#701 judge.status model", () => {
   it("names the agent, its route and what it may do for a judge on an agent's own sign-in", () => {
     const agents = [AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: "" })];
     const provider = { kind: "claude-agent-sdk", agent: "claude", model: "claude-haiku-5-5" };
-    const at = (config: Parameters<typeof judgeStatus>[0]["config"]) =>
-      judgeStatus({ config, auth: { mode: "loopback" }, budget: ready, key: "withheld" });
+    const linux = { platform: "linux", arch: "x64" };
+    const at = (config: Parameters<typeof judgeStatus>[0]["config"], machine = linux) =>
+      judgeStatus({ config, auth: { mode: "loopback" }, budget: ready, key: "withheld", machine });
     const review = { plainRules: { judge: { provider } } };
     const status = at({ review, agents });
     expect(status.config).toEqual({
@@ -75,6 +76,24 @@ describe("#701 judge.status model", () => {
     });
     expect(status.grants[0]).toEqual({ kind: "reads", enabled: true, granted: false });
     expect(JudgeStatusResultSchema.parse(status)).toEqual(status);
+    // Where Orrery starts each route's agents, whether or not its feature is on.
+    const windows = at({ review, agents }, { platform: "win32", arch: "x64" });
+    expect(windows.config).toEqual({ ...status.config, platformUnsupported: true });
+    expect(JudgeStatusResultSchema.parse(windows)).toEqual(windows);
+    expect(at({ review, agents }, { platform: "darwin", arch: "arm64" }).config).toEqual(status.config);
+    const codex = {
+      agents: [AgentSpecSchema.parse({ id: "codex", driver: "codex-app-server", command: "codex" })],
+      review: {
+        plainRules: { judge: { provider: { kind: "codex-app-server", agent: "codex", model: "gpt-6-luna" } } },
+      },
+    };
+    expect(at(codex).config).not.toHaveProperty("platformUnsupported");
+    for (const [platform, arch] of [
+      ["linux", "arm64"],
+      ["darwin", "arm64"],
+      ["win32", "x64"],
+    ] as const)
+      expect(at(codex, { platform, arch }).config).toMatchObject({ state: "agent", platformUnsupported: true });
     // No such agent: nothing a grant could name.
     expect(at({ review, agents: [] }).config).toEqual({ state: "invalid" });
   });

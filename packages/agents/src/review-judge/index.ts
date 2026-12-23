@@ -3,6 +3,7 @@
  * general `@orrery/agents` barrel so that importing agents never pulls the inactive judge in. Nothing exported here
  * turns a judge on.
  */
+export { askRouteRunsOn } from "../ask-agent/agent.js";
 export {
   preparePlainRuleJudge,
   plainRuleDisclosureQuery,

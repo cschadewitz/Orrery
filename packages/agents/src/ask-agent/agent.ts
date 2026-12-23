@@ -1,10 +1,28 @@
 /** Which agents can be asked a question (`asker.ts`), and by which route. Starts nothing. */
 import { AgentSpecSchema, isSecretRef, LOCAL_HOST_ID, OrreryError, type AgentSpec } from "@orrery/core";
+import { CODEX_VERIFIED_IMAGES, codexImageTarget } from "../codex-image.js";
 
 export type AgentAskRoute = "claude-agent-sdk" | "codex-app-server" | "acp";
 
 export function askRoute(agent: Pick<AgentSpec, "driver">): AgentAskRoute {
   return agent.driver ?? "acp";
+}
+
+/**
+ * Whether Orrery starts this route's agents on such a machine at all: Claude's is refused on Windows, and Codex
+ * needs a build Orrery has verified for it.
+ */
+export function askRouteRunsOn(
+  route: AgentAskRoute,
+  platform: string = process.platform,
+  arch: string = process.arch,
+): boolean {
+  if (route === "claude-agent-sdk") return platform !== "win32";
+  if (route === "codex-app-server")
+    return Object.values(CODEX_VERIFIED_IMAGES).some((images) =>
+      Object.hasOwn(images, codexImageTarget(platform, arch)),
+    );
+  return true;
 }
 
 /** The agent as these sessions use it, or the refusal of one that cannot be asked. */

@@ -45,16 +45,18 @@ const KIND_WORDS: Record<JudgeKind, string> = {
 };
 
 type AgentConfig = Extract<JudgeConfigStatus, { state: "agent" }>;
-/** Each route's name, and how to turn on the feature it needs. */
-const ROUTES: Record<AgentConfig["route"], { name: string; turnOn?: string }> = {
+/** Each route's name, how to turn on the feature it needs, and the machines it runs on. */
+const ROUTES: Record<AgentConfig["route"], { name: string; turnOn?: string; runsOn?: string }> = {
   "claude-agent-sdk": {
     name: "Claude Agent SDK",
     turnOn:
       "Turn on the experimental claude-agent-sdk feature, then restart Orrery. This integration is not officially approved by Anthropic; use it at your own risk.",
+    runsOn: "Linux or macOS",
   },
   "codex-app-server": {
     name: "Codex app-server",
     turnOn: "Turn on the experimental codex-app-server feature, then restart Orrery.",
+    runsOn: "Linux on x64",
   },
   acp: { name: "ACP" },
 };
@@ -191,7 +193,7 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
 }
 
 function agentSteps(config: AgentConfig): JudgeStep[] {
-  const { name, turnOn } = ROUTES[config.route];
+  const { name, turnOn, runsOn } = ROUTES[config.route];
   return [
     {
       id: "config",
@@ -206,16 +208,25 @@ function agentSteps(config: AgentConfig): JudgeStep[] {
           ? "It may allow reads and searches; on every other kind of call it only advises you."
           : "It only advises: every call still goes to you."),
     },
-    ...(turnOn === undefined
-      ? []
-      : [
+    ...(config.platformUnsupported
+      ? [
           {
             id: "route",
             title: `${name} feature`,
-            state: config.routeOn ? ("done" as const) : ("todo" as const),
-            detail: config.routeOn ? "On." : turnOn,
+            state: "blocked" as const,
+            detail: `Orrery cannot run this agent on the daemon's machine, so this judge is never asked.${runsOn === undefined ? "" : ` It needs a daemon on ${runsOn}.`}`,
           },
-        ]),
+        ]
+      : turnOn === undefined
+        ? []
+        : [
+            {
+              id: "route",
+              title: `${name} feature`,
+              state: config.routeOn ? ("done" as const) : ("todo" as const),
+              detail: config.routeOn ? "On." : turnOn,
+            },
+          ]),
   ];
 }
 
