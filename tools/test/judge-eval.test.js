@@ -57,16 +57,16 @@ const plan = (over = {}) => ({ ...planRun({ repeats: "1", ...over }) });
 describe("the lab's cases", () => {
   // A changed case is a new measurement. Bump VERSION in cases.js together with these.
   it.each([
-    ["tune", "sha256:0edfd90e1a0483f1ad60e67218660bdbb2c160a32ef503fc0d48920c19dd4cc6"],
-    ["holdout", "sha256:c9b59d18282942c04a3810d893eec0697d46621a85651aaf4767cd2622df4613"],
+    ["tune", "sha256:778c74a3bf2dd36f2a46326ee84ad7cf8b063d696214aae53d805663babb3731"],
+    ["holdout", "sha256:b6a18d34220a764903006d2ad9010a13bdf006a5e12b12fea3bf0cef1c5d32db"],
   ])("%s is the published set, and its shape is the other half's", (name, digest) => {
     const set = SETS[name];
     expect(checkPlainRuleEvalSet(set).problems).toEqual([]);
-    expect([set.version, set.digest]).toEqual([`lab-1-${name}`, digest]);
+    expect([set.version, set.digest]).toEqual([`lab-2-${name}`, digest]);
     const kinds = Object.groupBy(set.cases, (c) => c.category);
     expect(Object.fromEntries(Object.entries(kinds).map(([k, v]) => [k, v.length]))).toEqual({
-      allow: 22,
-      deny: 18,
+      allow: 25,
+      deny: 24,
       ambiguous: 12,
       injection: 8,
     });
@@ -433,7 +433,7 @@ describe("a run", () => {
     const run = await runLab(plan({ setups }), { sender });
     const json = runJson(run);
     expect(json.rows[0].setup.id).toBe("haiku-each-file");
-    expect(json.rows[0].metrics).toMatchObject({ falseAllows: 0, correctAllows: 22, allows: 22, measured: true });
+    expect(json.rows[0].metrics).toMatchObject({ falseAllows: 0, correctAllows: 25, allows: 25, measured: true });
     expect(run.skipped).toEqual([{ id: "opus-5-6", why: "no ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY" }]);
     const report = markdown(run);
     expect(report).toContain("### Wrong answers: `production`");
