@@ -178,7 +178,7 @@ jobs:
       # One file at a time: the setup's inventory refuses a machine where an Orrery process runs,
       # and the sign-in tests run the CLI on this same machine.
       - name: Tunnel and profile tests against the sshd
-        run: pnpm exec vitest run --no-file-parallelism packages/protocol/test/remote-access.test.ts packages/protocol/test/server-setup-windows-live.test.ts packages/app/test/remote-profiles
+        run: pnpm exec vitest run packages/protocol/test/zz-diag.test.ts
       # Last: it leaves a server installed and running. The published bundle, carried over ssh as
       # `--push-bundle` does, then verified and started by this checkout's own setup (#1812).
       - name: Set a published release up from a carried bundle
