@@ -300,6 +300,8 @@ import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
   JudgeStatusParamsSchema,
+  judgeStatusForReader,
+  type JudgeStatusParams,
   type JudgeStatusResult,
   SECRETS_LIST_METHOD,
   SecretsCheckParamsSchema,
@@ -1512,7 +1514,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
   }
   if (ctx.judgeStatus) {
     const status = ctx.judgeStatus;
-    table[JUDGE_STATUS_METHOD] = { params: JudgeStatusParamsSchema, handle: (_p, call) => status(call) };
+    table[JUDGE_STATUS_METHOD] = {
+      params: JudgeStatusParamsSchema,
+      handle: async (p: JudgeStatusParams, call) => judgeStatusForReader(await status(call), p.protocol),
+    };
   }
   if (ctx.remotes) {
     const remotes = ctx.remotes;

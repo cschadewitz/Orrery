@@ -91,9 +91,9 @@ review:
 
 | `kind` | Needs | What a yes does |
 | --- | --- | --- |
-| `claude-agent-sdk` | the experimental `claude-agent-sdk` feature | allows a read, as a hosted judge's does; advice on every other kind |
-| `codex-app-server` | the experimental `codex-app-server` feature | advice only |
-| `acp` | `billing: unverified` in `provider` | advice only |
+| `claude-agent-sdk` | the experimental `claude-agent-sdk` feature, and a daemon on Linux or macOS | allows a read, as a hosted judge's does; advice on every other kind |
+| `codex-app-server` | the experimental `codex-app-server` feature, and a daemon on Linux x64 | advice only |
+| `acp` | `billing: unverified` in `provider`, and a daemon on Linux or macOS | advice only |
 
 - `kind` must be the agent's own `driver` (`acp` when it has none). `model` and `effort` are ids the agent
   itself offers. `model` is required except for `acp`, where leaving it out means the agent's own choice.
@@ -109,6 +109,9 @@ review:
   plan's limits.
 - Steps 3 to 5 are the same. The grant names the agent, and also covers the model, effort and how the agent is
   started: change its `command`, `args` or `env` and you need a new grant.
+- No judge runs on a Windows daemon yet, because the daily budget needs Linux or macOS. Codex is also limited to
+  the builds Orrery has verified, today only for Linux x64. The setup checklist says when the daemon's machine
+  cannot run the agent.
 - The agent must be on the daemon's own machine, with no secret references in its `env`.
 - An agent takes seconds to start. Orrery starts it when a session opens and keeps it for ten minutes, but a
   question that meets one still starting can pass the 5-second limit, and then the call goes to you.

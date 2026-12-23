@@ -94,7 +94,7 @@ import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
 import { directAdmissionAuthority } from "./admission-retry.js";
 import { holds, holdsMobile, peerParticipationEnabled, type Permission, type Principal } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
-import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
+import { judgeKeyStatus, judgeStatus, type JudgeStatusInputs } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { DevicesModel } from "./devices-model.js";
@@ -198,6 +198,8 @@ export interface DaemonOptions extends MethodContext {
    * the judge's budget. The caller's grants are read from its own current credentials.
    */
   judgeStatusSource?: {
+    /** The machine `judge.status` speaks for, named only by a test. */
+    machine?: JudgeStatusInputs["machine"];
     config: () =>
       (Pick<OrreryConfig, "review" | "secrets" | "hosts"> & Partial<Pick<OrreryConfig, "agents">>) | undefined;
     budget: () => Promise<JudgeBudgetInspection>;
@@ -1076,6 +1078,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             ? { mode: "token", principal: after.id, principals: auth.credentials.currentForPrincipal(after.id) }
             : { mode: "loopback" },
         budget,
+        machine: source.machine,
       });
     };
   }
