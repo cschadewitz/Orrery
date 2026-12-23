@@ -8,10 +8,11 @@
   recovery after a restart.
 - **hooks:** At seven gates a hook may make Orrery's decision stricter, never looser: `run.admit`,
   `step.pre`, `prompt.pre`, `tool.pre`, `permission.request`, `step.completing` and
-  `memory.admitting`. No answer means "allow". A gate hook that is untrusted, fails or times out
-  counts as a refusal unless it sets `onFailure: continue`; `tool.pre` always counts it as a deny,
-  and `permission.request` leaves the ask for the person. Which tool calls a hook sees depends on
-  the agent's route.
+  `memory.admitting`. No decision can allow anything: a hook that succeeds without one adds no
+  restriction, and an ask or a deny Orrery already reached stays. A hook that is untrusted, fails or
+  times out takes its gate's failure outcome instead: `tool.pre` always denies,
+  `permission.request` leaves the ask for the person, and the other gates block, fail or hold unless
+  the hook sets `onFailure: continue`. Which tool calls a hook sees depends on the agent's route.
 - **hooks:** A hook runs only after the owner trusts exactly the definition and program they
   reviewed, by digest, and Orrery runs its own pinned copy. An edit to either ends that trust.
   Trusting is a separate act: saving or applying a configuration never does it. The new
