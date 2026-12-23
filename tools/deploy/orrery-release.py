@@ -1253,6 +1253,13 @@ class Deployment(BundleSource):
         # Otherwise every candidate/previous service started closed under this journal.
         self.systemctl("stop", self.config["service"])
         self.typed_dispatch(select, self.root, previous)
+        # A candidate that kept crashing has used up the unit's start limit, and systemd would
+        # refuse the previous release's start too ("Start request repeated too quickly", #2377).
+        # Best effort: systemd refuses it for a unit it has unloaded, which has no limit to clear.
+        try:
+            self.systemctl("reset-failed", self.config["service"])
+        except subprocess.CalledProcessError:
+            pass
         self.systemctl("start", self.config["service"])
         self.health(previous)
         record["opened"] = True

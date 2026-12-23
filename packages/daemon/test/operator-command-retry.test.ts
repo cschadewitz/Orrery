@@ -10,7 +10,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { OrreryError, parseWorkflow } from "@orrery/core";
 import { PausingHumanInput, type ExecutionResumeAuthority } from "@orrery/engine";
 import { fileStores } from "@orrery/store";
-import { OperatorMutationContracts, type ResponseMessage } from "@orrery/protocol";
+import { helloOffer, OperatorMutationContracts, type ResponseMessage } from "@orrery/protocol";
 import { submissionFixture } from "../../engine/test/request-submission-fixture.js";
 import { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
 import { DirectAdmissionService } from "../../engine/src/direct-admission.js";
@@ -232,6 +232,14 @@ it("answers once for a double submit, refuses a changed body, and is found by it
   expect(value(await status("answer-key", undefined, "cancel"))).toMatchObject({ state: "absent" });
   expect(value(await status("answer-key", f.other.token))).toMatchObject({ state: "absent" });
   expect(await f.answers(runId)).toHaveLength(1);
+});
+
+it("offers the keyed lookup in hello.methods, never in the list released clients refuse (#2376)", async () => {
+  const f = await fixture();
+  const hello = value(await f.call("hello", { client: "test", ...helloOffer() }));
+  expect(hello).toMatchObject({ methods: expect.arrayContaining(["operator.commandStatus"]) });
+  expect(hello).toMatchObject({ capabilities: expect.arrayContaining(["operator.answer"]) });
+  expect(hello).toMatchObject({ capabilities: expect.not.arrayContaining(["operator.commandStatus"]) });
 });
 
 it("keeps an unkeyed answer and cancel exactly as before", async () => {
