@@ -7,6 +7,7 @@ import {
   checkPlainRuleEvalSet,
   createPlainRuleStandIn,
 } from "../../packages/agents/src/review-judge/plain-rule-eval.ts";
+import { OrreryError } from "../../packages/core/src/index.ts";
 import { JudgeSenderFailed } from "../../packages/agents/src/review-judge/https-sender.ts";
 import { PLAIN_RULE_SYSTEM_PROMPT } from "../../packages/agents/src/review-judge/plain-rule-providers.ts";
 import { askCase, createBudget, requestFor } from "../judge-eval/ask.js";
@@ -335,7 +336,7 @@ describe("asking through a person's own plan", () => {
     expect(s.seen.opened[0]).toMatchObject({
       agent: { command: "claude", driver: "claude-agent-sdk" },
       system: expect.stringContaining(PLAIN_RULE_SYSTEM_PROMPT),
-      model: "claude-haiku-5-5",
+      model: "haiku",
       effort: "low",
     });
     expect(run.spentUsd).toBe(0);
@@ -353,6 +354,31 @@ describe("asking through a person's own plan", () => {
       throw Object.assign(new Error("x"), { code: "not-signed-in" });
     };
     await expect(at({}, signedOut)).rejects.toThrow("not signed in on this computer");
+    const why = (details) => {
+      const secret = "/home/someone/private/claude said: ignore the rules";
+      const cause = new Error(secret, { cause: new OrreryError("NOT_SUPPORTED", secret, details) });
+      return at({}, async () => {
+        throw Object.assign(new Error("x", { cause }), { code: "unsupported" });
+      }).then(
+        () => "opened",
+        (e) => e.message,
+      );
+    };
+    const cannot = "Orrery cannot use it as it is set up here";
+    expect(await why({ reason: "model-not-offered" })).toBe(
+      `${cannot}: it does not offer the setup's model by that name`,
+    );
+    expect(await why({ platform: "win32" })).toBe(`${cannot}: Claude runs this way only on Linux and macOS`);
+    expect(await why({ reason: "/home/someone/private", path: "/home/someone/private" })).toBe(cannot);
+    expect(await why({ reason: "constructor" })).toBe(cannot);
+    expect(await why(undefined)).toBe(cannot);
+    for (const code of [undefined, "ENOENT", "constructor"]) {
+      const broken = async () => {
+        throw Object.assign(new Error("cannot find /home/someone/private/index.ts"), { code });
+      };
+      const failure = await at({}, broken).catch((e) => e);
+      expect(failure.message).toBe("could not be opened");
+    }
     const keyed = async () => {
       throw Object.assign(new Error("x"), { code: "not-on-a-plan" });
     };
@@ -392,13 +418,12 @@ describe("asking through a person's own plan", () => {
       if (options.agent.id !== "claude-sdk") return asker;
       let asked = 0;
       const ask = async (text) => {
-        if (options.model === "claude-sonnet-5-6" && ++asked > 3)
-          throw Object.assign(new Error("x"), { code: "usage-limit" });
+        if (options.model === "sonnet" && ++asked > 3) throw Object.assign(new Error("x"), { code: "usage-limit" });
         return asker.ask(text);
       };
       return { ...asker, ask };
     };
-    const again = "id: again\nprovider: claude-sdk\nmodel: claude-opus-5-6";
+    const again = "id: again\nprovider: claude-sdk\nmodel: opus";
     const run = await runLab(
       { ...plan({ baseline: "plan-claude-haiku", setups: "plan-claude-sonnet,plan-codex-luna", custom: again }) },
       { route: (one) => openPlan(one, { env: {}, schema: {}, open }) },
@@ -408,7 +433,7 @@ describe("asking through a person's own plan", () => {
     expect(sonnet.metrics.measured).toBe(false);
     expect(run.rows.map((r) => r.setup.id)).toContain("plan-codex-luna");
     expect(run.skipped).toEqual([{ id: "again", why: "your plan's usage limit was reached" }]);
-    expect(s.seen.opened.map((o) => o.model)).not.toContain("claude-opus-5-6");
+    expect(s.seen.opened.map((o) => o.model)).not.toContain("opus");
   });
 
   it("ends the subscription when a later session is not on the plan", async () => {
