@@ -283,8 +283,18 @@ describe("pushCourier to a Windows server (#1812)", () => {
     expect(host.directories.size).toBe(0);
   });
 
+  it("refuses a local file that is no longer the size it was, instead of waiting for the rest", async () => {
+    for (const by of [1, -1]) {
+      const host = windowsCourierHost();
+      const changed = pkg();
+      changed.files[0]!.size += by;
+      await expect(pushCourier(host.transport, changed, "windows")).rejects.toThrow(/could not be copied/);
+      expect(host.directories.size).toBe(0);
+    }
+  });
+
   it("refuses when the directory cannot be made, and a name PowerShell could read, before anything is copied", async () => {
-    const unmade = windowsCourierHost({ fail: "New-Item" });
+    const unmade = windowsCourierHost({ fail: "CreateDirectory($dir," });
     await expect(pushCourier(unmade.transport, pkg(), "windows")).rejects.toThrow(/scratch directory/);
     expect(unmade.programs).toHaveLength(1);
     const host = windowsCourierHost();

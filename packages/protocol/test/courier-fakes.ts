@@ -108,7 +108,12 @@ export function windowsCourierHost(options: { corrupt?: boolean; fail?: string; 
   const exec = async (command: readonly string[], _timeoutMs?: number, input?: string | Readable) => {
     commands.push([...command]);
     const chunks: Buffer[] = [];
-    for await (const chunk of input as Readable) chunks.push(Buffer.from(chunk as Buffer));
+    try {
+      for await (const chunk of input as Readable) chunks.push(Buffer.from(chunk as Buffer));
+    } catch {
+      // As `SshTunnel.exec`: input that fails stops ssh.
+      return { code: 255, stdout: "", serverLines: [] };
+    }
     const sent = Buffer.concat(chunks);
     const bootstrap = Buffer.from(command.at(-1)!, "base64").toString("utf16le");
     const length = Number(/byte\[\] (\d+)/.exec(bootstrap)![1]);
@@ -117,7 +122,7 @@ export function windowsCourierHost(options: { corrupt?: boolean; fail?: string; 
     const answer = (code: number, line = "") => ({ code, stdout: line && `${line}\r\n`, serverLines: [] });
     if (options.fail && program.includes(options.fail)) return answer(1);
     const dir = `${home}\\orrery-courier\\${/\$parent '([0-9a-f]{32})'/.exec(program)![1]}`;
-    if (program.includes("New-Item")) {
+    if (program.includes("CreateDirectory($dir,")) {
       directories.add(dir);
       return answer(0, `orrery-courier: ${options.path ?? dir}`);
     }

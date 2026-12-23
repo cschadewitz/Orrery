@@ -52,8 +52,12 @@ export function windowsInvocation(program: string): { command: string[]; input: 
 
 export interface WindowsProgramOptions {
   timeoutMs?: number;
-  /** A local file whose bytes the program reads from `$stdin`. It must know how many to expect. */
-  file?: string;
+  /**
+   * A local file whose `size` bytes the program reads from `$stdin`. The program must know how many
+   * to expect: Windows OpenSSH does not tell it that the input has ended, so reading on would wait
+   * until the session is cut. A file that turns out to be any other size ends the session here.
+   */
+  file?: { path: string; size: number };
 }
 
 /**
@@ -71,7 +75,15 @@ export async function runWindowsProgram<Result extends { code: number; stdout: s
   const input = Readable.from(
     (async function* () {
       yield Buffer.from(body, "utf8");
-      if (file !== undefined) yield* createReadStream(file, { highWaterMark: 1 << 20 }) as AsyncIterable<Buffer>;
+      if (file === undefined) return;
+      let sent = 0;
+      for await (const chunk of createReadStream(file.path, { highWaterMark: 1 << 20 }) as AsyncIterable<Buffer>) {
+        sent += chunk.length;
+        if (sent > file.size) break;
+        yield chunk;
+      }
+      // An error on the input makes `SshTunnel.exec` stop ssh, and the program with it.
+      if (sent !== file.size) throw new Error(`${file.path} is not ${file.size} bytes`);
     })(),
     { objectMode: false },
   );
