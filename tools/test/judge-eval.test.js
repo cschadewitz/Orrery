@@ -336,7 +336,7 @@ describe("asking through a person's own plan", () => {
     expect(s.seen.opened[0]).toMatchObject({
       agent: { command: "claude", driver: "claude-agent-sdk" },
       system: expect.stringContaining(PLAIN_RULE_SYSTEM_PROMPT),
-      model: "claude-haiku-5-5",
+      model: "haiku",
       effort: "low",
     });
     expect(run.spentUsd).toBe(0);
@@ -398,13 +398,12 @@ describe("asking through a person's own plan", () => {
       if (options.agent.id !== "claude-sdk") return asker;
       let asked = 0;
       const ask = async (text) => {
-        if (options.model === "claude-sonnet-5-6" && ++asked > 3)
-          throw Object.assign(new Error("x"), { code: "usage-limit" });
+        if (options.model === "sonnet" && ++asked > 3) throw Object.assign(new Error("x"), { code: "usage-limit" });
         return asker.ask(text);
       };
       return { ...asker, ask };
     };
-    const again = "id: again\nprovider: claude-sdk\nmodel: claude-opus-5-6";
+    const again = "id: again\nprovider: claude-sdk\nmodel: opus";
     const run = await runLab(
       { ...plan({ baseline: "plan-claude-haiku", setups: "plan-claude-sonnet,plan-codex-luna", custom: again }) },
       { route: (one) => openPlan(one, { env: {}, schema: {}, open }) },
@@ -414,7 +413,7 @@ describe("asking through a person's own plan", () => {
     expect(sonnet.metrics.measured).toBe(false);
     expect(run.rows.map((r) => r.setup.id)).toContain("plan-codex-luna");
     expect(run.skipped).toEqual([{ id: "again", why: "your plan's usage limit was reached" }]);
-    expect(s.seen.opened.map((o) => o.model)).not.toContain("claude-opus-5-6");
+    expect(s.seen.opened.map((o) => o.model)).not.toContain("opus");
   });
 
   it("ends the subscription when a later session is not on the plan", async () => {
