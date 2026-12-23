@@ -362,7 +362,9 @@ A Windows daemon runs Claude through the SDK on its own computer (#1803). What d
 - **What a stop reaches.** Windows has no process groups and no SIGTERM. Orrery ends Claude's
   input and waits 5 seconds, then ends Claude Code's own process at once. That is also all it
   stops in the cases listed above, so what Claude started can keep running after a failed or stuck
-  session too. If the daemon itself dies, Claude Code ends with it.
+  session too. If the daemon crashes or is killed, Windows normally ends Claude Code with it, but this is
+  not guaranteed: a Claude Code process can remain, and so can what Claude started. Look for
+  them in Task Manager after a crash.
 - **File paths.** A file tool's path must be a plain one: with its drive letter (`C:\repo\a.txt`),
   relative to the workspace, or on a network share the workspace is on. Orrery refuses other
   spellings (`/c/repo/a.txt`, `\\?\C:\…`, a name that ends in a dot, a `:stream`), because its

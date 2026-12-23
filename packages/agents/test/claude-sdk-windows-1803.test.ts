@@ -4,20 +4,24 @@
  * three run anywhere; the last needs a real Windows, and `claude-sdk-acceptance.yml` runs it there,
  * with a real Claude Code beside it (`packages/cli/test/claude-sdk-windows-1803.test.ts`).
  */
+import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { claudeSdkEnvironment, resolveClaudeExecutable } from "../src/claude-sdk/launch.js";
 import { probeProcessGroup } from "../src/claude-sdk/host-grants.js";
 import { ownedClaudeProcess } from "../src/claude-sdk/process.js";
 import { windowsPathCheckable, windowsSessionShares } from "../src/claude-sdk/windows-paths.js";
+import { CLAUDE_STARTER_STAND_IN } from "./claude-sdk-starter-stand-in.js";
 import { alive } from "./process-alive.js";
 
 let dir: string;
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-windows-")));
+  dir = realpathSync.native(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-windows-")));
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -113,18 +117,24 @@ describe("which file paths it decides on Windows (#1803)", () => {
   });
 });
 
+/** Ends what a test left behind; one already gone is fine. */
+function end(...pids: number[]): void {
+  for (const pid of pids)
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // Already gone.
+    }
+}
+
 describe.runIf(process.platform === "win32")("what a stop ends on Windows (#1803)", () => {
   it.each(["kill", "killGroup"] as const)(
-    "%s ends Claude Code's own process, and what it started keeps running",
+    "%s ends Claude Code's own process, and what it started can keep running",
     async (how) => {
       const proc = ownedClaudeProcess({ agentId: "claude", executable: process.execPath, cwd: dir });
-      // Stands in for claude: starts a child of its own, says its pid, and ignores its input's end.
-      const script =
-        `const c = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });` +
-        `console.log(c.pid); setInterval(() => {}, 1000);`;
       const child = proc.spawn({
         command: process.execPath,
-        args: ["-e", script],
+        args: ["-e", CLAUDE_STARTER_STAND_IN],
         env: { ...process.env },
         signal: new AbortController().signal,
       });
@@ -142,8 +152,33 @@ describe.runIf(process.platform === "win32")("what a stop ends on Windows (#1803
         // Which is why nothing here may be taken for proof that all of it is gone.
         expect(probeProcessGroup(pid)).toBe("unknown");
       } finally {
-        process.kill(started, "SIGKILL");
+        end(pid, started);
       }
     },
   );
+
+  it("a daemon that dies without closing takes Claude Code with it, and what Claude started can remain", async () => {
+    const { owner } = childBundle("claude-sdk-owner-1803", {
+      entries: { owner: fileURLToPath(new URL("./claude-sdk-owner-child.ts", import.meta.url)) },
+    })!;
+    const daemon = spawn(process.execPath, [owner!], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+    const line = await new Promise<string>((resolve, reject) => {
+      daemon.stdout.once("data", (d: Buffer) => resolve(d.toString()));
+      daemon.once("exit", (code) => reject(new Error(`the daemon stand-in exited with ${code}`)));
+    });
+    const { claude, started } = JSON.parse(line) as { claude: number; started: number };
+    try {
+      expect([alive(claude), alive(started)]).toEqual([true, true]);
+      // TerminateProcess: no handler, exit hook or cleanup of the daemon's runs.
+      const gone = new Promise((resolve) => daemon.once("exit", resolve));
+      daemon.kill("SIGKILL");
+      await gone;
+      const until = Date.now() + 5_000;
+      while (alive(claude) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+      expect(alive(claude)).toBe(false);
+      expect(alive(started)).toBe(true);
+    } finally {
+      end(claude, started);
+    }
+  });
 });

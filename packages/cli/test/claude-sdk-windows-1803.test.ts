@@ -15,7 +15,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema } from "@orrery/core";
+import { AgentSpecSchema, silentLogger, type Logger } from "@orrery/core";
 import {
   LocalHost,
   permissionPolicyPath,
@@ -49,19 +49,28 @@ describe.runIf(NPM_PREFIX !== undefined || CLAUDE !== undefined)("Claude Agent S
   });
   afterAll(async () => {
     model.server.close();
+    // The spare a prewarming factory keeps for its process's life; its working directory is in here.
+    if (WINDOWS)
+      for (const pid of claudePids(NPM_PREFIX!))
+        try {
+          process.kill(pid);
+        } catch {
+          // Ended by itself since it was listed.
+        }
     // Claude Code can still be writing its own config as a closed session exits.
     await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   });
 
+  const newFactory = () =>
+    makeSessionFactory({ configDir, storeDir: ".orrery", experimental: () => ({ "claude-agent-sdk": true }) }, () =>
+      Promise.reject(new Error("ACP opened")),
+    );
   const open = (
     extra: Partial<Parameters<ReturnType<typeof makeSessionFactory>>[0]> = {},
     permissions?: unknown,
     agentExtra: Record<string, unknown> = {},
+    factory = newFactory(),
   ): Promise<AgentSession> => {
-    const factory = makeSessionFactory(
-      { configDir, storeDir: ".orrery", experimental: () => ({ "claude-agent-sdk": true }) },
-      () => Promise.reject(new Error("ACP opened")),
-    );
     const agent = AgentSpecSchema.parse({
       id: "claude",
       driver: "claude-agent-sdk",
@@ -215,14 +224,28 @@ describe.runIf(NPM_PREFIX !== undefined || CLAUDE !== undefined)("Claude Agent S
     }
   });
 
-  it("serves a second session from a prewarmed Claude Code", async () => {
+  it("serves a session from a prewarmed Claude Code", async () => {
     const agent = { claudeCode: { prewarm: 1 } };
-    for (let i = 0; i < 2; i++) {
-      const session = await open({}, undefined, agent);
+    // One factory, as in a daemon: it keeps the spares.
+    const factory = newFactory();
+    const prewarmed: unknown[] = [];
+    const logger: Logger = {
+      ...silentLogger,
+      info: (message, fields) => {
+        if (message === "Claude Code session ready") prewarmed.push(fields?.["prewarmed"]);
+      },
+    };
+    // The first starts cold; a later one takes the spare as soon as it is ready.
+    const end = Date.now() + 60_000;
+    while (!prewarmed.includes(true) && Date.now() < end) {
+      const session = await open({ logger }, undefined, agent, factory);
       expect((await session.prompt("hello")).stopReason).toBe("end_turn");
       await session.close();
       await session.terminated;
+      await new Promise((r) => setTimeout(r, 1_000));
     }
+    expect(prewarmed[0]).toBe(false);
+    expect(prewarmed.at(-1)).toBe(true);
   });
 
   it("cancels a turn, and close ends Claude Code", async () => {
@@ -233,7 +256,7 @@ describe.runIf(NPM_PREFIX !== undefined || CLAUDE !== undefined)("Claude Agent S
     while (model.requests.length === before && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
     await session.cancel();
     expect((await turn).stopReason).toBe("cancelled");
-    if (WINDOWS) expect(claudeCount(NPM_PREFIX!)).toBeGreaterThan(0);
+    if (WINDOWS) expect(claudePids(NPM_PREFIX!)).not.toEqual([]);
     await session.close();
     await session.terminated;
   });
@@ -249,16 +272,20 @@ describe.runIf(NPM_PREFIX !== undefined || CLAUDE !== undefined)("Claude Agent S
   });
 });
 
-/** How many Claude Code processes run from the npm install under `prefix`. */
-function claudeCount(prefix: string): number {
+/** The Claude Code processes that run from the npm install under `prefix`. */
+function claudePids(prefix: string): number[] {
   const out = execFileSync(
     "powershell.exe",
     [
       "-NoProfile",
       "-Command",
-      "@(Get-CimInstance Win32_Process -Filter \"Name='claude.exe'\" | ForEach-Object ExecutablePath) -join [char]10",
+      '@(Get-CimInstance Win32_Process -Filter "Name=\'claude.exe\'" | ForEach-Object { "$($_.ProcessId) $($_.ExecutablePath)" }) -join [char]10',
     ],
     { encoding: "utf8" },
   );
-  return out.split("\n").filter((p) => p.trim().toLowerCase().startsWith(prefix.toLowerCase())).length;
+  return out
+    .split("\n")
+    .map((line) => /^(\d+) (.*)$/.exec(line.trim()))
+    .filter((m) => m !== null && m[2]!.toLowerCase().startsWith(prefix.toLowerCase()))
+    .map((m) => Number(m![1]));
 }

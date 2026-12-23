@@ -9,10 +9,14 @@
  * Code itself and leaves what it started (#1951), so `kill` signals that one process and
  * `killGroup` the whole group.
  *
- * Windows has no process groups and no signals (#1803). Claude Code is started attached there, so
- * it ends if the daemon dies, and what it started does not. Every stop, `killGroup` included, ends
- * Claude Code's own process at once; what it started keeps running. A feature that needs all of
+ * Windows has no process groups and no signals (#1803). Every stop, `killGroup` included, ends
+ * Claude Code's own process at once; what it started can keep running. A feature that needs all of
  * it gone is refused on Windows (`host-grants.ts`).
+ *
+ * Windows does not end a process's children with it. When the daemon dies there, Claude Code
+ * normally ends because Node (libuv) puts a child that is not `detached` in a job object, which
+ * ends it when the daemon's process goes. Node goes on without the job if Windows refuses it, so
+ * this is not a guarantee: nothing may rely on Claude Code being gone after the daemon crashed.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";

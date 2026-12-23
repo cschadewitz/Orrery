@@ -38,6 +38,8 @@ on:
       - packages/cli/test/claude-sdk-windows-1803.test.ts
       - packages/cli/test/claude-model-stand-in.ts
       - packages/agents/test/claude-sdk-windows-1803.test.ts
+      - packages/agents/test/claude-sdk-owner-child.ts
+      - packages/agents/test/claude-sdk-starter-stand-in.ts
       - packages/agents/src/hosts/ssh-host.ts
       - packages/agents/test/claude-sdk-ssh-native-1130.test.ts
       - tools/guard-qualification/**
