@@ -32,13 +32,27 @@ const WHY = {
   "not-on-a-plan": "not known to be signed in with a plan (an API key would be billed)",
   "usage-limit": "your plan's usage limit was reached",
   "start-failed": "could not be started on this computer",
-  unsupported: "Orrery cannot use it here",
+  unsupported: "Orrery cannot use it as it is set up here",
 };
 
-/** Orrery's own sentence for refusing an agent, such as an operating system it does not run it on. Never the agent's. */
-function refusal(error) {
+/** What `details.reason` of Orrery's own refusal means. Its message is never shown: it can hold a path or an agent's text. */
+const REFUSED = {
+  "model-not-offered": "it does not offer the setup's model by that name",
+  "effort-not-offered": "it does not offer the setup's effort for that model",
+  "codex-image-unverified": "this Codex version is not one Orrery has verified on this system",
+};
+
+/** Why Orrery cannot use the agent, in the lab's own words. Undefined for a refusal the lab does not know. */
+function refusal(provider, error) {
   if (error?.code !== "unsupported") return undefined;
-  for (let e = error.cause; e; e = e.cause) if (e instanceof OrreryError) return e.message;
+  const seen = new Set();
+  for (let e = error.cause; e && !seen.has(e); e = e.cause) {
+    seen.add(e);
+    if (!(e instanceof OrreryError)) continue;
+    const { reason, platform } = e.details ?? {};
+    if (typeof reason === "string" && Object.hasOwn(REFUSED, reason)) return REFUSED[reason];
+    if (provider === "claude-sdk" && platform === "win32") return "Claude runs this way only on Linux and macOS";
+  }
 }
 
 const orreryAsker = async (options) =>
@@ -78,7 +92,7 @@ export async function openPlan(setup, { env, schema, anyBilling = false, open = 
   } catch (error) {
     await close();
     const why = WHY[error?.code] ?? error?.message ?? "could not be opened";
-    throw new Error([why, refusal(error)].filter(Boolean).join(": "), { cause: error });
+    throw new Error([why, refusal(setup.provider, error)].filter(Boolean).join(": "), { cause: error });
   }
 
   const free = [...askers];

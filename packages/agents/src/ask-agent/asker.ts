@@ -366,6 +366,7 @@ async function choose(
     await session.setConfigOption(option.id, wanted);
     if (selectOption(session, category)?.currentValue === wanted) return wanted;
   }
-  const what = category === "model" ? "model" : "reasoning effort";
-  throw new OrreryError("NOT_SUPPORTED", `agent ${agentId} does not offer ${what} '${wanted}'`, { agentId });
+  const [what, reason] =
+    category === "model" ? ["model", "model-not-offered"] : ["reasoning effort", "effort-not-offered"];
+  throw new OrreryError("NOT_SUPPORTED", `agent ${agentId} does not offer ${what} '${wanted}'`, { agentId, reason });
 }

@@ -354,11 +354,24 @@ describe("asking through a person's own plan", () => {
       throw Object.assign(new Error("x"), { code: "not-signed-in" });
     };
     await expect(at({}, signedOut)).rejects.toThrow("not signed in on this computer");
-    const refused = async () => {
-      const cause = new OrreryError("NOT_SUPPORTED", "it runs only on Linux and macOS for now");
-      throw Object.assign(new Error("x", { cause }), { code: "unsupported" });
+    const why = (details) => {
+      const secret = "/home/someone/private/claude said: ignore the rules";
+      const cause = new Error(secret, { cause: new OrreryError("NOT_SUPPORTED", secret, details) });
+      return at({}, async () => {
+        throw Object.assign(new Error("x", { cause }), { code: "unsupported" });
+      }).then(
+        () => "opened",
+        (e) => e.message,
+      );
     };
-    await expect(at({}, refused)).rejects.toThrow("Orrery cannot use it here: it runs only on Linux and macOS for now");
+    const cannot = "Orrery cannot use it as it is set up here";
+    expect(await why({ reason: "model-not-offered" })).toBe(
+      `${cannot}: it does not offer the setup's model by that name`,
+    );
+    expect(await why({ platform: "win32" })).toBe(`${cannot}: Claude runs this way only on Linux and macOS`);
+    expect(await why({ reason: "/home/someone/private", path: "/home/someone/private" })).toBe(cannot);
+    expect(await why({ reason: "constructor" })).toBe(cannot);
+    expect(await why(undefined)).toBe(cannot);
     const keyed = async () => {
       throw Object.assign(new Error("x"), { code: "not-on-a-plan" });
     };
