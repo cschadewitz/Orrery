@@ -529,7 +529,10 @@ describe("a relayed start (#1903, part 2: the app starts it with its own key)", 
     const r = remoteSide();
     const l = localSide();
     let aborted = false;
+    // The relay's clock stands still, so a slow runner cannot use up the 50 ms before it asks.
+    const now = Date.now();
     await live(r, l, {
+      now: () => now,
       confirm: (_p: RelayStartPrompt, signal: AbortSignal) =>
         new Promise<boolean>((resolve) =>
           signal.addEventListener("abort", () => {
@@ -538,13 +541,14 @@ describe("a relayed start (#1903, part 2: the app starts it with its own key)", 
           }),
         ),
     });
-    r.push(startCall({ expiresAt: new Date(Date.now() + 50).toISOString() }));
+    r.push(startCall({ expiresAt: new Date(now + 50).toISOString() }));
     await vi.waitFor(() => expect(r.results()).toHaveLength(1));
-    expect(aborted).toBe(true);
+    // The answer and the prompt's close have a timer each, due together.
+    await vi.waitFor(() => expect(aborted).toBe(true));
     expect(r.results()[0]!.result).toEqual({ decision: "expired" });
     expect(l.calls.map((c) => c.method)).not.toContain("runs.admit");
     // Already past: never asked.
-    r.push(startCall({ expiresAt: new Date(Date.now() - 1).toISOString() }));
+    r.push(startCall({ expiresAt: new Date(now - 1).toISOString() }));
     await vi.waitFor(() => expect(r.results()).toHaveLength(2));
     expect(r.results()[1]!.result).toEqual({ decision: "expired" });
   });
