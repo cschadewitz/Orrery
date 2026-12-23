@@ -117,6 +117,15 @@ Rerun that shard by hand after one `pnpm run lint` has written its tsconfig:
 and take the largest size after a `Mark-Compact`. A package that outgrows the budget can be
 split further (its tests apart from its sources) before the heap or `SHARD_BYTES` is raised.
 
+## Flaky tests
+
+A runner that sets `VITEST_RETRY` retries a failing test, so a flaky test passes and the job stays
+green. The `Report flaky tests` step of the `check` job reads the full-suite JSON report
+(`tools/flaky-report.js`) and lists every test that passed only after a failed attempt: one
+`::warning` annotation per test on the run and its pull request, and a table in the job summary.
+It never fails the job. Without retries there is nothing to list, because a flaky test fails the
+job outright.
+
 ## Vitest file-order cache
 
 Vitest starts the longest test files first, from the per-file durations it cached on
