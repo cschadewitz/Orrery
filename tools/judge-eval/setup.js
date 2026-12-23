@@ -6,11 +6,15 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { PLAN_AGENTS } from "./plans.js";
 import { PLAIN_RULE_SYSTEM_PROMPT } from "../../packages/agents/src/review-judge/plain-rule-providers.ts";
 
 const { parseAllDocuments } = createRequire(new URL("../../packages/cli/package.json", import.meta.url))("yaml");
 
-/** Where each provider is and which variable holds its key. `shape` is the request format it speaks. */
+/**
+ * Where each provider is and which variable holds its key. `shape` is the request format it speaks. The `plan` ones have
+ * neither: they are agents on the person's own computer, signed in with their own subscription (plans.js).
+ */
 export const PROVIDERS = Object.freeze({
   anthropic: {
     shape: "anthropic",
@@ -32,6 +36,7 @@ export const PROVIDERS = Object.freeze({
     url: "https://api.typesafe.ai/v1/systemone",
     key: "ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY",
   },
+  ...Object.fromEntries(Object.keys(PLAN_AGENTS).map((name) => [name, { shape: "plan" }])),
 });
 
 /**
@@ -97,6 +102,9 @@ const record = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const text = (v) => typeof v === "string" && v.trim().length > 0;
 const amount = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
 
+/** Most agents take no output format, and like to dress an answer up. The judge refuses one that is not plain JSON. */
+const JUST_JSON = "Reply with the JSON object alone: no other words, and no code fence.";
+
 /** Jev's question for one rule, unless a setup words its own. */
 export const JEV_INSTRUCTIONS =
   "`action` is one read or search of files that an AI coding agent wants to make. The user wrote this permission " +
@@ -119,10 +127,15 @@ function promptOf(raw, shape, problems) {
     if (prompt.split("{{criterion}}").length !== 2) problems.push("a jev prompt needs {{criterion}}, once");
     return prompt;
   }
-  return prompt.replaceAll("{{production}}", () => PLAIN_RULE_SYSTEM_PROMPT);
+  prompt = prompt.replaceAll("{{production}}", () => PLAIN_RULE_SYSTEM_PROMPT);
+  return shape === "plan" ? `${prompt}\n${JUST_JSON}` : prompt;
 }
 
-function priceOf(raw, problems) {
+function priceOf(raw, shape, problems) {
+  if (shape === "plan") {
+    if (raw.price !== undefined) problems.push("price does not apply to a plan");
+    return null;
+  }
   if (raw.provider !== "openrouter") {
     if (raw.price !== undefined) problems.push("price is set in setup.js for this provider, not by a setup");
     const known = PRICES[raw.provider];
@@ -146,7 +159,7 @@ export function checkSetup(raw) {
   if (!text(raw.model) || !/^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$/.test(raw.model))
     problems.push("model is not a model name");
   if (jev && /-(latest|preview)$/.test(String(raw.model))) problems.push("pin a jev version, such as jev-1.13.0");
-  const price = priceOf(raw, problems);
+  const price = priceOf(raw, provider.shape, problems);
   const timeoutMs = raw.timeoutMs ?? 5_000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 120_000)
     problems.push("timeoutMs must be 100..120000");
@@ -154,7 +167,11 @@ export function checkSetup(raw) {
   if (!Number.isInteger(maxTokens) || maxTokens < 64 || maxTokens > 8_192) problems.push("maxTokens must be 64..8192");
   if (raw.effort !== undefined && !["low", "medium", "high", "xhigh", "max"].includes(raw.effort))
     problems.push("effort must be low, medium, high, xhigh or max");
-  if (raw.effort !== undefined && provider.shape !== "anthropic")
+  const plan = provider.shape === "plan";
+  if (plan)
+    for (const k of ["request", "maxTokens", "tokenParam"])
+      if (raw[k] !== undefined) problems.push(`${k} does not apply to a plan`);
+  if (raw.effort !== undefined && provider.shape !== "anthropic" && !plan)
     problems.push("effort is Anthropic's; set another provider's own field under request");
   if (raw.tokenParam !== undefined && !["max_completion_tokens", "max_tokens"].includes(raw.tokenParam))
     problems.push("tokenParam must be max_completion_tokens or max_tokens");
@@ -187,18 +204,20 @@ export function checkSetup(raw) {
     model: raw.model,
     prompt,
     timeoutMs,
-    price: { inputPerMTok: price.input, outputPerMTok: price.output },
+    price: price && { inputPerMTok: price.input, outputPerMTok: price.output },
     ...(jev
       ? { question, coverAt }
-      : {
-          maxTokens,
-          user: raw.user ?? "{{frame}}",
-          request,
-          ...(provider.shape === "anthropic" ? { effort: raw.effort ?? "low" } : {}),
-          ...(provider.shape === "openai-compatible"
-            ? { tokenParam: raw.tokenParam ?? (raw.provider === "openai" ? "max_completion_tokens" : "max_tokens") }
-            : {}),
-        }),
+      : plan
+        ? { user: raw.user ?? "{{frame}}", ...(raw.effort ? { effort: raw.effort } : {}) }
+        : {
+            maxTokens,
+            user: raw.user ?? "{{frame}}",
+            request,
+            ...(provider.shape === "anthropic" ? { effort: raw.effort ?? "low" } : {}),
+            ...(provider.shape === "openai-compatible"
+              ? { tokenParam: raw.tokenParam ?? (raw.provider === "openai" ? "max_completion_tokens" : "max_tokens") }
+              : {}),
+          }),
   };
   // What was measured, whatever it is called: two setups that ask the same thing have the same digest.
   const { id: _id, note: _note, price: _price, ...asked } = setup;
