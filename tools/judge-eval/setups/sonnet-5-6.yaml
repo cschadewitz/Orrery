@@ -1,0 +1,8 @@
+id: sonnet-5-6
+note: production's prompt on a larger model, with time to answer
+provider: anthropic
+model: claude-sonnet-5-6
+effort: low
+maxTokens: 2048
+timeoutMs: 15000
+price: { input: 2, output: 10 }

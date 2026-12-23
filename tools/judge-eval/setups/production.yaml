@@ -1,0 +1,7 @@
+# What Orrery ships. Every run includes it, and every other setup is compared with it.
+id: production
+provider: anthropic
+model: claude-haiku-5-5
+effort: low
+prompt: production
+price: { input: 0.10, output: 0.50 }

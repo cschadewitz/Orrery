@@ -1,0 +1,8 @@
+# One yes-or-no question per rule, answered with a probability.
+id: jev-noul
+provider: typesafe
+model: jev-1.13.0
+question: noul
+coverAt: 0.9
+# From third-party reviews (September 2026), not TypeSafe's own price list. Check it before trusting the cost column.
+price: { input: 0.042, output: 0 }
