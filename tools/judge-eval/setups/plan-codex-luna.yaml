@@ -1,6 +1,0 @@
-id: plan-codex-luna
-note: on your own plan, on your own computer
-provider: codex
-model: gpt-6-luna
-effort: low
-timeoutMs: 30000

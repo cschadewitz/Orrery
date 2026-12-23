@@ -1,6 +1,0 @@
-id: plan-claude-haiku
-note: on your own plan, on your own computer
-provider: claude-sdk
-model: claude-haiku-5-5
-effort: low
-timeoutMs: 30000

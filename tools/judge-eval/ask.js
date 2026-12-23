@@ -22,8 +22,6 @@ export function requestFor(setup, production) {
   const body = JSON.parse(production);
   const frame = body.messages.at(-1).content;
   if (setup.shape === "jev") return jevRequest(setup, JSON.parse(frame));
-  // The agent has the prompt since it started (plans.js).
-  if (setup.shape === "plan") return { user: setup.user.replaceAll("{{frame}}", () => frame) };
   body.messages.at(-1).content = setup.user.replaceAll("{{frame}}", () => frame);
   if (setup.shape === "anthropic") {
     body.system = setup.prompt;
@@ -120,10 +118,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * One case, asked once and scored. `send(body, signal)` delivers one request to the setup's provider; `budget` is what
  * the run may still spend. A busy provider is asked again, a few times, and only the last attempt is scored and timed.
- * `take` stands in for `send` where an agent has to be started first (plans.js). Returns `{ stop }`, saying why, when
- * nothing more can be asked: the budget has no room, or the person's plan has reached its limit.
+ * Returns null when the budget has no room for the request.
  */
-export async function askCase({ setup, evalCase, send, take, budget, retries = 4, wait = sleep }) {
+export async function askCase({ setup, evalCase, send, budget, retries = 4, wait = sleep }) {
   const cases = [evalCase];
   const one = { schema: "orrery-plain-rule-eval/v1", version: "one", digest: plainRuleEvalDigest(cases), cases };
   for (let attempt = 1; ; attempt++) {
@@ -131,11 +128,6 @@ export async function askCase({ setup, evalCase, send, take, budget, retries = 4
     let held;
     let scores;
     let model;
-    let agentFailure;
-    // An agent that cannot start again fails this question, not the run.
-    const turn = take
-      ? await take().catch((error) => ({ send: () => Promise.reject(error), release: () => {} }))
-      : { send, release: () => {} };
     const report = await runPlainRuleEval({
       set: one,
       provider: adapterFor(setup),
@@ -148,10 +140,7 @@ export async function askCase({ setup, evalCase, send, take, budget, retries = 4
           refused = true;
           throw new Error("no budget");
         }
-        const raw = await turn.send(body, signal).catch((error) => {
-          if (take && typeof error?.code === "string") agentFailure = error.code;
-          throw error;
-        });
+        const raw = await send(body, signal);
         model = servedBy(raw);
         if (setup.shape !== "jev") return raw;
         const read = jevReply(setup, request, production, raw);
@@ -159,23 +148,14 @@ export async function askCase({ setup, evalCase, send, take, budget, retries = 4
         return read.reply;
       },
     });
-    turn.release();
-    if (refused) return { stop: "the estimated budget was used up" };
-    if (agentFailure === "usage-limit") return { stop: "your plan's usage limit was reached" };
+    if (refused) return null;
     const [result] = report.results;
     if (held !== undefined) budget.settle(held, setup, result);
     if (transient(result) && attempt < retries) {
       await wait(500 * 2 ** attempt * (0.5 + Math.random()));
       continue;
     }
-    return {
-      ...result,
-      attempts: attempt,
-      ...(scores ? { scores } : {}),
-      ...(model ? { model } : {}),
-      ...(agentFailure ? { agentFailure } : {}),
-      ...(turn.startMs === undefined ? {} : { startMs: turn.startMs }),
-    };
+    return { ...result, attempts: attempt, ...(scores ? { scores } : {}), ...(model ? { model } : {}) };
   }
 }
 
@@ -204,15 +184,12 @@ export function createBudget(budgetUsd) {
       return overrun;
     },
     hold(setup, body) {
-      // A plan is not billed by the call.
-      if (setup.price === null) return overrun ? null : 0;
       const worst = cost(setup.price, Buffer.byteLength(body) + ADDED_TOKENS, setup.maxTokens ?? 1_024);
       if (overrun || spent + worst > budgetUsd) return null;
       spent += worst;
       return worst;
     },
     settle(held, setup, result) {
-      if (setup.price === null) return;
       const turnedAway = result.httpStatus === 529 || (result.httpStatus >= 400 && result.httpStatus < 500);
       if (turnedAway) spent -= held;
       else if (result.inputTokens !== undefined && result.outputTokens !== undefined) {
