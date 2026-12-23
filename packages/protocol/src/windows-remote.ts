@@ -20,10 +20,18 @@ export interface WindowsTransport<Result extends { code: number; stdout: string 
 /**
  * The bootstrap for a program of `length` bytes. ASCII with no `>` or `~`, and a multiple of
  * three characters long: its UTF-16 base64 then never holds `+` or `=`, which are not remote words.
+ *
+ * Windows OpenSSH's sshd gives the program a pipe opened for overlapped (asynchronous) reads. The
+ * stream `[Console]::OpenStandardInput()` returns reads it synchronously, and over a real sshd that
+ * stalled for good after about 100 KB with megabytes waiting. So `$stdin` is an asynchronous
+ * `FileStream` on that stream's own handle, which only a private field gives without compiling
+ * code there (the .NET Framework under Windows PowerShell 5.1 no longer changes).
  */
 function bootstrap(length: number): string {
   const text =
-    `$ErrorActionPreference='Stop';$stdin=[Console]::OpenStandardInput();$b=New-Object byte[] ${length};$n=0;` +
+    "$ErrorActionPreference='Stop';$s=[Console]::OpenStandardInput();" +
+    "$h=$s.GetType().GetField('_handle','NonPublic,Instance').GetValue($s);" +
+    `$stdin=New-Object IO.FileStream($h,'Read',4096,$true);$b=New-Object byte[] ${length};$n=0;` +
     `while($n -lt ${length}){$r=$stdin.Read($b,$n,${length}-$n);if($r -lt 1){exit 9};$n+=$r};` +
     "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($b)))";
   return Buffer.from(text.padEnd(Math.ceil(text.length / 3) * 3), "utf16le").toString("base64");
@@ -72,6 +80,7 @@ export async function runWindowsProgram<Result extends { code: number; stdout: s
 ): Promise<Result> {
   const { command, input: body } = windowsInvocation(program);
   const { file } = options;
+  let wrongSize: Error | undefined;
   const input = Readable.from(
     (async function* () {
       yield Buffer.from(body, "utf8");
@@ -83,12 +92,17 @@ export async function runWindowsProgram<Result extends { code: number; stdout: s
         yield chunk;
       }
       // An error on the input makes `SshTunnel.exec` stop ssh, and the program with it.
-      if (sent !== file.size) throw new Error(`${file.path} is not ${file.size} bytes`);
+      if (sent !== file.size) throw (wrongSize = new Error(`${file.path} is not ${file.size} bytes`));
     })(),
     { objectMode: false },
   );
   try {
-    return await transport.exec(command, options.timeoutMs, input);
+    const result = await transport.exec(command, options.timeoutMs, input);
+    if (wrongSize) throw wrongSize;
+    return result;
+  } catch (error) {
+    // Stopped for the file, not for whatever stopping ssh looks like from the outside.
+    throw wrongSize ?? error;
   } finally {
     input.destroy();
   }

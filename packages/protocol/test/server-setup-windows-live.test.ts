@@ -66,7 +66,8 @@ describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        `(Get-Acl -LiteralPath '${path}').Access | ForEach-Object { "$($_.IdentityReference) $($_.AccessControlType) $($_.FileSystemRights)" }`,
+        // Not Get-Acl: run from pwsh, Windows PowerShell inherits a module path it cannot load it from.
+        `$p='${path}'; $acl=if([IO.Directory]::Exists($p)){[IO.Directory]::GetAccessControl($p)}else{[IO.File]::GetAccessControl($p)}; $acl.GetAccessRules($true,$true,[Security.Principal.NTAccount]) | ForEach-Object { "$($_.IdentityReference) $($_.AccessControlType) $($_.FileSystemRights)" }`,
       ],
       { encoding: "utf8" },
     );
@@ -166,7 +167,7 @@ describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup
     await overTunnel("winlive-courier-short", async (tunnel) => {
       const pkg = carried({ "short.bin": Buffer.from("short") });
       pkg.files[0]!.size += 1;
-      await expect(pushCourier(tunnel, pkg, "windows")).rejects.toThrow(/could not be copied/);
+      await expect(pushCourier(tunnel, pkg, "windows")).rejects.toThrow(/short\.bin is not 6 bytes/);
       expect(readdirSync(join(process.env.LOCALAPPDATA!, "orrery-courier"))).toEqual([]);
     });
   }, 60_000);

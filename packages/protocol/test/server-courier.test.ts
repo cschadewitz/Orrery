@@ -288,7 +288,7 @@ describe("pushCourier to a Windows server (#1812)", () => {
       const host = windowsCourierHost();
       const changed = pkg();
       changed.files[0]!.size += by;
-      await expect(pushCourier(host.transport, changed, "windows")).rejects.toThrow(/could not be copied/);
+      await expect(pushCourier(host.transport, changed, "windows")).rejects.toThrow(/a\.zip is not \d+ bytes/);
       expect(host.directories.size).toBe(0);
     }
   });
