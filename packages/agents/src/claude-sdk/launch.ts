@@ -199,7 +199,7 @@ export interface ClaudeSdkPreflight {
   executable: string;
   /** `claude --version`, as printed (first line). */
   version: string;
-  /** `authMethod` from `claude auth status --json` (`oauth_token`, `api_key`, …). */
+  /** `authMethod` from `claude auth status --json` (`claude.ai`, `oauth_token`, `api_key`, …). */
   authMethod: string;
   /** `apiProvider` from the same answer (`firstParty`, `bedrock`, …). */
   apiProvider: string;
@@ -396,7 +396,7 @@ const CLI_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,6}(?:-[0-9A-Za-z.]{1,32})?(?=\s|$)/
 
 /** A short identifier the CLI reported, or `unknown`: no other CLI text is kept. */
 function token(value: unknown): string {
-  return typeof value === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(value) ? value : "unknown";
+  return typeof value === "string" && /^[A-Za-z0-9_][A-Za-z0-9._-]{0,39}$/.test(value) ? value : "unknown";
 }
 
 /** The process ran to its own exit: not timed out, cancelled, signalled, over the cap or unstarted. */
