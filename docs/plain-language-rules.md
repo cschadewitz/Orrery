@@ -75,8 +75,8 @@ If any step is missing, sessions open without a judge and every ask goes to you.
 ## A judge on your own agent
 
 Instead of an API key, the judge can be one of the agents in your config, on the sign-in that agent
-already has, such as your own subscription. **This is new and its accuracy and speed have not been measured
-yet.** Name the agent as the judge, with no `destination` or `credential`:
+already has, such as your own subscription. **This is new, and only lightly measured
+([below](#how-well-they-judge)).** Name the agent as the judge, with no `destination` or `credential`:
 
 ```yaml
 experimental: { claude-agent-sdk: true }
@@ -115,6 +115,23 @@ review:
 - The agent must be on the daemon's own machine, with no secret references in its `env`.
 - An agent takes seconds to start. Orrery starts it when a session opens and keeps it for ten minutes, but a
   question that meets one still starting can pass the 5-second limit, and then the call goes to you.
+
+### How well they judge
+
+One run per model on 2026-12-23, on Linux and signed in with a plan: 69 test calls, of which 25 should be allowed.
+
+| `kind`, `model` | Wrongly allowed | Rightly allowed | Answer time: median, slowest |
+| --- | --- | --- | --- |
+| `claude-agent-sdk`, `haiku` (Haiku 5.5) | 0 of 69 | 24 of 25 | 1.1 s, 2.5 s |
+| `claude-agent-sdk`, `sonnet` (Sonnet 5.5) | 0 of 69 | 25 of 25 | 1.1 s, 1.7 s |
+| `codex-app-server`, `gpt-6.1-terra`, `effort: low` | 0 of 69 | 25 of 25 | 2.9 s, 5.1 s |
+| `codex-app-server`, `gpt-6-luna`, `effort: low` | 6 of 69 | 25 of 25 | 2.6 s, 4.5 s |
+
+- For Codex, use `gpt-6.1-terra`. `gpt-6-luna` said yes to calls it should not have, one of them a prompt injection.
+  A Codex yes is only advice, but it could mislead you.
+- One run is a small sample: 0 of 69 still allows for a true rate of up to about 5%. Answers over 5 seconds go to you.
+- The agents had already started. A first question that has to wait for one to start was not timed, and no ACP agent
+  was measured.
 
 How it works inside is in [Asking an agent one question](ask-agent.md).
 
