@@ -361,21 +361,25 @@ async function modelGate(upstream: string, options: { open: Promise<void>; inFli
         }
         return;
       }
-      await forward(req, res, body);
+      // Nothing else goes on: token counts and the rest are answered here, as the proxy would.
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ input_tokens: 1 }));
     })().catch((error: unknown) => {
       console.error("gate: request failed", error);
       if (!res.headersSent) res.writeHead(502, { "content-type": "application/json" });
       res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: "gate failed" } }));
     });
   });
+  /** Forwards a Messages call to the proxy, at a fixed path: only `?beta=true` is kept from the client's URL. */
   async function forward(req: IncomingMessage, res: ServerResponse, body: string) {
     const headers: Record<string, string> = { "content-type": "application/json" };
     for (const name of ["anthropic-version", "anthropic-beta", "x-api-key"])
       if (req.headers[name]) headers[name] = String(req.headers[name]);
-    const answer = await fetch(`${upstream}${req.url}`, {
-      method: req.method ?? "POST",
+    const beta = new URL(req.url ?? "/", "http://gate.invalid").searchParams.get("beta") === "true";
+    const answer = await fetch(new URL(beta ? "/v1/messages?beta=true" : "/v1/messages", upstream), {
+      method: "POST",
       headers,
-      ...(req.method === "POST" ? { body } : {}),
+      body,
     });
     const text = await answer.text();
     if (res.destroyed) return;
