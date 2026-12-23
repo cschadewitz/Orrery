@@ -130,7 +130,7 @@ describe.skipIf(!live || process.platform !== "win32")("files on a Windows serve
         [
           "-NoProfile",
           "-Command",
-          `(Get-Acl -LiteralPath '${path}').GetOwner([Security.Principal.SecurityIdentifier]).Value`,
+          `[IO.Directory]::GetAccessControl('${path}').GetOwner([Security.Principal.SecurityIdentifier]).Value`,
         ],
         { encoding: "utf8" },
       ).trim();
