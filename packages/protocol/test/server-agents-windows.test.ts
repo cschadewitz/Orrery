@@ -46,9 +46,17 @@ import { httpsFetch } from "../src/server-courier.js";
 
 const scripts = fileURLToPath(new URL("../../../tools/deploy/", import.meta.url));
 const windows = process.platform === "win32";
+/**
+ * This environment as an ssh session's: without the module path a PowerShell 7 above this process
+ * (a runner's own shell) leaves in it, from which Windows PowerShell loads modules it cannot run.
+ */
+const inherited = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"),
+);
 const powershell = (script: string) =>
   execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop';${script}`], {
     encoding: "utf8",
+    env: inherited,
   });
 /** Who owns `path`, and each account its access list names. */
 const access = (path: string) => {
@@ -156,7 +164,7 @@ describe.skipIf(!windows)("agents on a Windows server, in Windows PowerShell", (
       writeFileSync(join(root, "current.txt"), "v0.10.0\r\n");
       writeFileSync(join(runtime, "node.exe"), "the release's own node");
     }
-    const env = { ...process.env, USERPROFILE: home, LOCALAPPDATA: local };
+    const env = { ...inherited, USERPROFILE: home, LOCALAPPDATA: local };
     const start = (command: readonly string[], input?: string | Readable) => {
       const child = spawn(command[0]!, command.slice(1), { cwd: home, env, stdio: ["pipe", "pipe", "pipe"] });
       child.stdin.on("error", () => undefined);
