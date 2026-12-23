@@ -29,6 +29,1393 @@ Pending entries live in [`changelog.d/`](changelog.d/), one file per entry; prep
 release renders them into a dated section below. Run `node tools/release.js notes --unreleased`
 to read them as they stand.
 
+## 0.10.0-rc.1 - 2026-12-23
+
+### Store format
+
+A run admitted as a delegated step in a peer collaboration group records `collaboration` (the
+group, and the parent's workspace and peer scope) on its `run.created` event; a release from before
+this one reads that log and ignores the field, so it does not serve the bridge for that run. The
+parent's delegation receipt keeps the same field, and a release from before this one refuses a
+receipt that holds it. Nothing writes either with the `peer-collaboration` flag off.
+
+A run with peer collaboration on records a new step event, `agent.peer.delivered` (ids, counts
+and the delivery mode; never a message body). A release from before this one cannot read a run
+log that holds it. Nothing writes it with the `peer-collaboration` flag off.
+To try peer collaboration and still be able to return to 0.9.1, use a disposable workspace. Turning
+the experiment off later does not remove what it already wrote, and 0.9.1 cannot read those records.
+
+### Added
+
+In Agents, refresh the models a connected agent offers, choose which ones appear in Guided Launch and set an optional default.
+
+#### agents
+
+- The five peer tools have one implementation over the peer service, adapted by every
+  route, and an `orrery-peers` MCP server that the ACP relay serves to any agent offering MCP over
+  ACP, not only Claude's adapter, beside the agent's own configured servers. Calls need the live
+  turn, are bound to the participant generation the session was enrolled with, and are recorded on
+  the step. A batch `inbox_read` hands over counts as received only when `inbox_ack` passes that
+  answer's receipt; otherwise it comes back at the turn's end marked as a possible repeat. An agent
+  without MCP over ACP gets no tools and receives at checkpoints only. Off behind the
+  `peer-collaboration` flag.
+- The peer tools also reach Claude Agent SDK sessions, on Orrery's in-process `orrery`
+  server (`mcp__orrery__peer_send`, …, on an SSH host too), and Codex app-server sessions, in
+  the `orrery` dynamic tool namespace on a new thread. Same handlers and refusals as the ACP
+  route, and the same policy decision: a rule on `orrery-peers: <tool>` that denies or asks decides
+  the call on every route. A Codex subagent thread's call is refused, and a Claude session with role
+  subagents receives at checkpoints only. Off behind `peer-collaboration`.
+- With project memory on (#1387), Orrery switches off the memory Claude Code and Codex
+  keep for themselves between sessions, so what is remembered comes from Orrery alone; an agent's
+  `ownMemory: on` keeps it on beside Orrery's (#1399). Workspace instruction files are still read.
+  Each session's opened event records what was done. Off behind the `project-memory` flag.
+- An ACP agent without MCP over ACP, on a local host, can be given the stdio stand-in
+  of Orrery's own `orrery-peers` server in `session/new` (#1855: `orrery mcp --toolset peers`), so
+  its participant gets the peer tools instead of checkpoint delivery alone. The stand-in is said to
+  be served only once a listing made with its token shows readiness (a process holding the bearer
+  reached Orrery; not proof of which process, nor isolation), and it is released (its token
+  revoked) when none comes or the open fails. The stand-in's environment is redacted from
+  everything Orrery records. The agent itself still sees it, so offering it is held behind
+  `relayLocalOnly.stdioFallback`, which nothing sets yet, until that boundary is reviewed. Off
+  behind the `peer-collaboration` flag.
+- Run GitHub Copilot CLI 1.0.114 over ACP on Windows x64 with a verified executable
+  and a dedicated profile.
+
+#### agents, cli, daemon
+
+- The coordinator can run on the Claude Agent SDK route, experimentally.
+  With the `coordinator` flag and the route's own setting both on, an agent with
+  `driver: claude-agent-sdk` on Orrery's own machine opens with no tools of its own: Claude Code
+  starts with no built-in tools, settings files, plugins or subagents, and the coordinator's tools
+  as its only ones, served in process with no credential in its environment. Those tools answer
+  nothing until Claude Code has reported exactly them, its own server and no plugin; a missing or
+  malformed report, or anything beyond them, stops Claude Code. Any other tool is denied per call.
+  Every other route still refuses. This has been checked against a stand-in for Claude Code only:
+  the route is not a qualified coordinator host until it is proven against an installed Claude
+  Code.
+
+#### agents, engine
+
+- Agents can search project memory mid-turn (#1398), once the owner opts in
+  with `memory.search: true`. Orrery offers a `memory_search` tool (server `orrery-memory`) that
+  searches what the step's brief could draw on, scoped and filtered the same way, ranked by
+  matching words, with a result limit, a size cap and a five-second deadline. Calls need the live
+  turn, are recorded on the step, and are refused by an explicit deny rule for the tool. It is
+  offered only to agents that take Orrery-relayed MCP servers (Claude Code today), never to a
+  delegated worker, and only while the `project-memory` flag is on. A failed or slow search
+  answers a tool error; the turn goes on.
+
+#### agents, engine, protocol
+
+- Agents can leave marks and propose notes (#1401, protocol 2.16),
+  once the owner opts in with `memory.marks: true`. `memory_mark` records a short label and line
+  as an `agent.memory.marked` event on the step, for consolidation; it never becomes an entry or
+  reaches a brief. `memory_propose` always lands as a proposal that only the person the run works
+  for can see until they accept it. Both are bounded per turn, redacted, and written only while
+  the call and its turn hold. Clients reading events in 2.15 or earlier never receive the new
+  event. Only while the `project-memory` flag is on. See `docs/PROJECT-MEMORY.md`.
+
+#### app
+
+- a Messages tab in the docked panel on Runs (#377) lists a run's peer participants and
+  messages, opens one in place with its body framed as another agent's words, and follows
+  `peers.changed`; a step that joined a peer group shows a Peers strip that opens the tab on its
+  agent. Off behind the `peer-collaboration` flag.
+- Project memory in Attention (#1403). A Memory section lists the notes waiting for you,
+  each answered in place: accept, accept in your own words, or reject. What the `auto` admission
+  method made active on its own in the last seven days is listed with Undo while it still
+  applies. Reject and undo forget the note and purge its text, so each asks you to confirm first.
+  Notes block no run and are not counted. The digest is read when Attention opens and whenever
+  memory changes; Orrery has no weekly schedule for it yet. Only while the `project-memory` flag is
+  on. See `docs/PROJECT-MEMORY.md`.
+- a card on the run board shows what the run's agents reported spending, as their own
+  estimate, and says when a session or a child run is not in the figure. "Not reported" is never
+  shown as zero. A daemon older than protocol 2.165 still reads "unavailable" (#1820).
+- The coordinator's actions wait for the person in the app. Each pending action is an
+  approval card, inline in the panel after the tool call that proposed it and in a Coordinator
+  section of Attention, drawn from the action's exact arguments, with the coordinator's own words
+  beside it and labelled as such. Approve sends the argument digest the card showed; Deny takes an
+  optional note. Each pending action counts toward the waiting badge, a window in the background is
+  notified once per action, a card announces assertively as a gate does, and focus moves to the
+  next card after a decision. An action that answers a run input links to that input's card.
+  Offered only by a daemon with the `coordinator` flag on that lists the action gate's methods.
+- A mandate request's card lists its whole scope and limits: every tool, workflow id and
+  run id, the most actions and how long it lasts. It says when its run tools may also act on runs
+  its own starts create later. A request the app cannot show in full offers Deny only.
+- On Machines, a watched machine whose coordinator has actions waiting says how many (#1901),
+  read from `coordinator.threads.list` only where its `hello.methods` lists it, following up to five
+  pages of open threads; Focus to decide focuses it through the normal connection path. When threads
+  are left unread past those pages and none found so far waits, it says the check was incomplete,
+  with Focus to check, rather than nothing. Nothing is written to a watched machine.
+- Settings › Hooks lists the daemon's hooks with their trust and last delivery, and lets the
+  owner review, trust, revoke and retry. The run timeline and permission cards name the hooks that
+  made a decision stricter.
+- The renderer for agent-designed views (#1970): a validated view spec is drawn
+  natively from a registry of one component per catalog kind. A spec is measured against the
+  size limits and validated again in the app before anything is drawn; one that fails shows a
+  single fixed state and nothing of its own. A block of a kind from a newer Orrery, a block
+  past the budget and a block that fails while drawing each show a placeholder and cost only
+  that block. Each binding says its own state (loading, no access, not found, not available,
+  could not load), keeps its last known rows with their age when the daemon cannot be asked,
+  and is asked again at most once a second when the daemon says its data changed. What a
+  binding holds belongs to one daemon, one grant of access and one revision: on a switch of
+  daemon or a new grant it is cleared at once and a late answer is dropped, and only a
+  transient loss of the same daemon keeps rows as the last known. Each read names the
+  connection its view is drawn for: the app refuses it before asking any daemon when it has
+  already moved to another, and draws an answer only when it was read on the one named.
+  No string from a spec or from data is markup, a link, a style or a class; a test over the
+  renderer's source holds that. The protocol's view fixtures are drawn at `#preview` in both
+  themes. Nothing shows a view yet; views are off behind the `agent-ui` flag.
+- With the `agent-ui` flag on, the app has a Views surface (#1971), the eighth in the
+  rail at `⌘8`, listed only when the daemon offers `ui.views.list`. It lists a person's views
+  (pinned, drafts, then the rest) beside the open one, and its header holds Revisions (look at
+  any held revision, Use this revision), Keep, Pin, Unpin, Rename and Delete, which is
+  confirmed on the row. A draft or a proposed revision from an agent is labelled as an agent's
+  and never becomes what the person sees until they choose it. `orrery://view/<id>` and
+  `?rev=<n>` open a view, and the palette lists pinned views. What the surface shows belongs
+  to the daemon and the grant of access it was read under: on a switch of daemon or a new
+  grant it is cleared and read again, and a choice made on a screen from before is refused
+  with nothing changed. Each read names the connection its screen is drawn for, and is
+  refused before any daemon is asked when the app has already moved to another. New in the
+  design system: the `view` object kind, the `StateView` kinds `no-access`, `not-found` and
+  `unavailable`, and the token `views-list-width`. With the flag off the app has its seven
+  surfaces and nothing else changes.
+- With the `agent-ui` flag on, the Views surface has Comment and Compare (#1972).
+  Comment, offered where the daemon lists `ui.feedback.list`, makes every block of the open
+  view a target reachable by keyboard and named by its component and label, lists the comments
+  in the docked panel and marks each block with how many open comments sit on it. A comment is
+  written on the revision on screen and on the block chosen, or on the whole view; one whose
+  block another revision does not have is shown on the whole view. A comment a revision says
+  it addresses says which revision and stays open until the person resolves it; nothing
+  reopens one. Compare draws two revisions of a view side by side under a list of the blocks
+  added, removed and changed, by id, with the changed props named. Neither changes which
+  revision a person sees. A comment's draft, the revision it is written on and Resolve belong
+  to the daemon and the grant of access they were begun under: on a switch of daemon or a new
+  grant the comments are read again, the draft is let go, and a comment or resolve from a
+  screen read before is refused with nothing changed. A draft is bound to the grant it was
+  begun under and never takes up another: emptied and begun again before the app has cleared
+  its screen for a new grant, it is still the old grant's and is refused.
+- A coordinator's view proposal gets its own approval card (the title, each data source
+  with the permission it needs, and the counts), never the raw spec. A proposal in the chat panel
+  links to its view on the Views surface, and a view a thread proposed has **Ask the coordinator to
+  revise**, which sends that thread the view and its open comments as your own message.
+- With the `agent-ui` flag on, the Views surface draws the three component kinds of
+  view spec 1.1 (#1976). A `timeline` is one bar per bucket the daemon counted, a segment per
+  status, with the bucket under the pointer or the arrow keys printed in full and every
+  bucket available as a table. A `workflow-graph` and a `dependency-graph` are the workflow
+  viewer's and the Plan graph's drawings, read-only, in a window that pans and zooms: one tab
+  stop with the canvases' own keys, the selected node printed under it, every node available
+  as a table, and a dependency node opening its work item. A view draws at most four graphs
+  and a timeline at most thirty buckets. Every block that draws rows now draws no more of them
+  than its spec asked the daemon for (the binding's limit, or the source's default), whatever
+  the daemon answered, and says so when rows were left out: a view cannot draw past the row
+  budget it was saved under.
+- Settings › Dashboard (#2018), behind the `daemon-dashboard` flag and shown only by a
+  daemon that lists `dashboard.status`: whether the dashboard is served and on which listeners,
+  the browsers waiting for approve-in-app sign-in with code, listener, client address and end,
+  with **Approve** (dashboard or viewer access, 1, 7 or 30 days) and **Deny**, and the open browser
+  sessions with **Sign out**. It refreshes on `dashboard.signin.changed` and never polls; a refusal,
+  such as a credential without `permissions.grant`, is said in words and announced.
+  Every read and act names the daemon and grant its row was drawn for, and the app refuses it,
+  sending nothing, if focus moved to another daemon or the grant changed since.
+- A permission card shows those notes, each labelled as the hook's own words.
+- the Messages tab reads past its first 200 messages (#2254): **Show more** reads the
+  next 200 along the daemon's cursor, the live region says how many more are shown, and a later
+  change re-reads every page shown. From protocol 2.166 the daemon's `peers.messages.list` cursor
+  names the last message a page handed out instead of a row count, so a message written or
+  settled between two pages neither repeats nor skips one, and the tab never shows a message
+  twice. A stream of changes no longer holds back a re-read or **Show more**, and every change of
+  filter starts again at one page. An expired delivery says it expired before delivery was
+  confirmed.
+- A coordinator thread lists each mandate that still covers actions, in the coordinator's words
+  and with what is left of it, and **End** on its row ends that one mandate.
+
+#### app, cli, daemon
+
+- Pin suggestions for project memory (#1404). Notes read and confirmed often
+  enough to qualify for the pinned core, but a person's to pin, are listed in the memory digest
+  with why and their counts: in Attention's Memory section with Pin and Not now, and in
+  `orrery memory digest`. Not now (`orrery memory decline-pin <id>`) stops suggesting the note, and
+  stops the policy pinning it, until later work confirms it again. Only while the
+  `project-memory` flag is on. See `docs/PROJECT-MEMORY.md`.
+
+#### app, daemon
+
+- Watches and notifications on the coordinator thread view (#1895, protocol 2.91,
+  experimental flag `coordinator`). A thread read now carries the thread's watches, each by its run
+  and what it waits for, with where it stands (armed, fired, withheld, expired, cancelled or ended),
+  when, and what came of its latest fires, and the notifications the coordinator sent with
+  `notify_user`. The panel lists the watches under the thread's header and shows each notification
+  in the conversation, the agent's words drawn as plain text. A person may cancel an armed watch
+  from the panel (`coordinator.watches.cancel`, absent on `--read-only`); the row asks first, and
+  the coordinator has no tool that does this. A new notification is a card in Attention until it is
+  dismissed or its thread is opened, and tells a window in the background once, in the app's own
+  words. What was seen is remembered per daemon.
+
+#### app, design
+
+- The desktop app talks to the focused daemon's coordinator in the docked panel,
+  beside whichever surface is on screen: its threads, one thread's conversation with the person's
+  text and the coordinator's prose drawn as plain text, compact tool rows whose run, gate and work
+  item ids open through the route table, and a composer. `orrery://coordinator/<thread>` opens a
+  thread, and the palette opens the panel, starts a thread or jumps to one. A thread id has its own
+  kind, `⇄`. A daemon that does not list the coordinator methods says why. Offered only by a daemon
+  with the `coordinator` flag on.
+
+#### cli
+
+- `orrery peers list|messages|show` (#377) reads a run's peer participants, each
+  message's per-recipient delivery state and one message's body through the running daemon. Off
+  behind the `peer-collaboration` flag.
+- `orrery coordinator threads`, `orrery coordinator chat` and `orrery coordinator stop` talk
+  to the daemon's coordinator from a terminal, over the same methods the app uses, for a server
+  reached over SSH and for tests. They work against a remote daemon with `ORRERY_DAEMON_URL` and a
+  credential from `ORRERY_DAEMON_TOKEN_FILE`. What the coordinator says is printed inert, as the
+  CLI prints an agent's question. Ctrl-C cancels only the turn this chat started, and says so
+  when the daemon cannot. A daemon or credential without the coordinator gets a message
+  that says what it needs. Behind the experimental `coordinator` flag.
+- `orrery hooks` lists, shows, reviews, trusts, revokes, tests and validates hooks and shows
+  their deliveries. `orrery hooks test` runs the real program, which may have external effects.
+
+#### cli, daemon
+
+- `orrery serve --dashboard` turns the daemon dashboard on (#2010), behind the
+  `daemon-dashboard` flag and only with token authentication: on the loopback listener and, with
+  `--tailnet-ingress`, at the tailnet HTTPS name `tailscale status --json` lists, which becomes
+  the ingress's expected browser origin. It is refused off loopback or behind a proxy, prints the
+  addresses at start, and warns when `tailscale serve` shows Funnel on for that name. The page's
+  static files now serve on the tailnet ingress under the session routes' configured
+  ingress-origin rule. A `viewer` credential signs in; `orrery auth issue --preset dashboard`
+  issues the viewer's grants plus host telemetry for the host panel (an ordinary bearer token on
+  every daemon API, unlike the session cookie), and `orrery dashboard status` lists the addresses
+  and the daemon's role without printing a credential. `ORRERY_DASHBOARD_LISTENERS` is gone; `--dashboard` replaces it.
+- `orrery serve --dashboard --dashboard-lan <address>:<port>` serves the daemon
+  dashboard on the local network (#2015), behind the `daemon-dashboard` flag and token
+  authentication: a separate TLS listener (1.2 or later) that answers only `/dashboard/` routes
+  (`/rpc`, `/socket`, `/health` and `/link/proof` are 404 there), bound to one private address of
+  this machine (never `0.0.0.0`, `::`, a public or a tailnet address), admitting peers on that
+  interface's subnet or a `--dashboard-allow` private range (either refused when it is wider than
+  one private range or overlaps the tailnet), refusing any relayed request and any
+  `Host` but the address or a `--dashboard-name`, all audited. It serves the owner's certificate
+  (`--dashboard-tls-cert`, `--dashboard-tls-key`) or one the daemon makes and keeps in `auth/`
+  with its key created owner-only and checked owner-only on every reuse (in memory only on
+  Windows, where that cannot be checked);
+  `serve` and `orrery dashboard status` print its SHA-256 fingerprint. The session cookie there is
+  `__Host-orrery-dash`, `Secure`, with no HSTS. The main listener's rules are unchanged.
+
+#### cli, daemon, protocol
+
+- Project memory from the command line and over the daemon (#1397,
+  protocol 2.15): `orrery memory list | show | add | supersede | pin | unpin | forget` through the
+  running daemon, which decides who you are from your credential. `memory.list`, `memory.get`
+  (`memory.read`), `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin` and
+  `memory.forget` (`memory.write`), and a `memory.changed` notification. Forget asks first and
+  says where copies may remain. Nothing is offered while the `project-memory` flag is off. See
+  `docs/PROJECT-MEMORY.md`.
+- remote enrollment has a purpose (#2011, protocol 2.95), behind the
+  `daemon-dashboard` flag. `orrery remote enroll <id> --dashboard`, and `remotes.enroll` with
+  `purpose: dashboard`, have the remote issue this daemon a second credential from the
+  `dashboard` preset over the same pinned ssh: read-only, expiring (90 days, or `--expires-at`),
+  with its own record, generation file and pending-revoke journal beside the delegation ones, so
+  either is revoked or renewed without the other. Enrollment keeps it only if it holds nothing
+  but reads, and takes no saved or pasted credential for this purpose. `remotes.list` rows carry
+  each such purpose's state (credential id and expiry, never a token). A remote without the
+  preset makes enrollment fail with a clear refusal and nothing saved. The delegation files are
+  unchanged, so an earlier release still reads them. The mechanism is one table of purposes; the
+  hub's reader (#2012) and the coordinator's linked daemons (#1897, #1898) use it. The hub sends
+  that credential only to the workspace it enrolled: with the flag on, a daemon answers a
+  workspace proof without a credential (`POST /link/proof`, a keyed value that names nothing, answered only
+  to a loopback peer and at most 60 times a minute),
+  and a member that serves another workspace, lacks the credential's record or cannot answer is
+  not sent the credential. What the member grants the credential is checked again on every
+  connection, before any read.
+
+#### coordinator
+
+- The coordinator (#1875) is now an experimental feature, off by default (#1908). An
+  owner turns it on for one daemon with `experimental: { coordinator: true }` in
+  `orrery.config.yaml` (read when the daemon starts), or `ORRERY_EXPERIMENTAL=coordinator`;
+  `ORRERY_INCUBATING` no longer turns it on. `orrery coordinator` reads the same opt-in from its
+  workspace. Its agent still needs the experimental `claude-agent-sdk` route on the daemon's own
+  machine. Reaching other daemons stays incubating behind its own `coordinator-remote` flag until
+  the topology matrix (#1902) passes: linked daemons and their watches, the `coordinator` credential
+  preset and enrollment purpose, and the app relay. Without that flag the coordinator reaches its
+  own daemon only, and each refusal names the flag it needs.
+
+#### core
+
+- The peer mailbox journal has its reducer (#375): every event is checked against the
+  state it follows (registration, generations, admission, claim, receipt, acknowledgment, cancel,
+  expiry, undeliverable and failed deliveries), refusals are typed, the configured limits and
+  idempotency keys are checked when an event is proposed, and a stored journal always replays.
+  Off behind the `peer-collaboration` flag.
+- Project memory has a model (#1387): typed entries with sources, trust, a level on
+  the promotion ladder and a scope on two axes (owner: shared or one user; place: everywhere, a
+  project or a repository), a journal of every change, and one filter that decides which entries
+  a session may read. Nothing uses it yet; it is off behind the `project-memory` flag.
+- Peer collaboration has a contract (#1853, ADR 0013): participants with stable
+  addresses and generations, a versioned message envelope with eight per-recipient delivery
+  states, named limits, typed refusals, the mailbox journal's events, the participant capability
+  token for the stdio shim, the five peer tools' arguments and the `PeerService` interface. Nothing
+  uses it yet; it is off behind the `peer-collaboration` flag.
+- The coordinator agent (#1875) has a decision record (ADR 0014) and an experimental flag,
+  `coordinator`: a chat coordinator in the daemon that reads runs freely and changes nothing
+  without a person's approval or a bounded mandate.
+- Coordinator threads have a model: one journal per thread of what the person and the
+  coordinator agent said, its turns (started, finished, interrupted), the tool calls it made and
+  what they returned (as digests and the ids they named, never bodies), and reserved records for
+  the actions a person will approve. A reducer folds a journal into the thread and refuses any
+  event that does not follow from the ones before it. Nothing uses it yet; it is off behind the
+  `coordinator` flag.
+- Hooks are declared under `hooks:` in `orrery.config.yaml`, in a workflow or on its
+  top-level nodes. A configuration with hooks declares `version: 3` and a workflow with hooks carries
+  `capabilities: { hooks: true }`, so a release without hooks refuses the file instead of running it
+  without its gates.
+- Agent-designed UI has a decision record (ADR 0016, #1963) and an experimental flag,
+  `agent-ui`: a view is a declarative spec over a fixed catalog of components and read-only
+  data sources, the daemon fills it in as the person looking, and only that person keeps it.
+  It is off by default; an owner turns it on with `experimental: { agent-ui: true }`.
+
+#### core, cli, daemon
+
+- Peer collaboration (#1853) is now an experimental feature, off by
+  default. An owner turns it on for one daemon with `experimental: { peer-collaboration: true }` in
+  `orrery.config.yaml` (read when the daemon starts), or `ORRERY_EXPERIMENTAL=peer-collaboration`;
+  `ORRERY_INCUBATING` no longer turns it on. `orrery peers` reads the same opt-in from its
+  workspace, and `orrery auth issue --peers` from the configuration it issues for. The daemon logs
+  the flag's warning when it starts with it on, and the Settings review shows the warning before a
+  change that turns it on is saved. The peer tools' stdio shim stays behind its own experimental
+  `peer-stdio-shim` flag and still works only with `peer-collaboration` on; the daemon now tells
+  the shim it starts which feature it serves (`ORRERY_EXPERIMENTAL=peer-collaboration`) instead of
+  passing its own `ORRERY_INCUBATING` on.
+
+#### core, daemon, cli
+
+- Workflows can put agent steps in collaboration groups (#373): a
+  `collaboration` section in `orrery.config.yaml` names the groups and the workspace's mailbox
+  limits, an agent node's `collaboration` selects its groups, actions, inbox turns and steering,
+  one resolver checks it at load, launch preview and launch with errors that name the field, and
+  its digest joins the run's provenance. A new `peers.use` permission (owner preset while the flag
+  is on, or `orrery auth issue --peers`) says whose runs may collaborate. Off behind the
+  `peer-collaboration` flag.
+
+#### core, engine
+
+- Consolidation's evidence and check (#1402): the bounded record of a request a
+  consolidator is shown (people's answers and notes, agents' marks, failures, decisions), and a
+  deterministic check that drops any proposed note whose citations are not in that record, are
+  not of the kind claimed, or quote words the cited event does not hold, so text planted in a
+  repository cannot pass for a person's statement (only verified answers and reviews count as a
+  person's words). A repeat of an existing note confirms it instead of adding one. Survivors are
+  written as proposals private to the request's person, in one journal event that lands whole or
+  not at all and is taken once per request and record, so a retry changes nothing. Only
+  while the `project-memory` flag is on. See `docs/PROJECT-MEMORY.md`.
+
+#### core, engine, daemon, cli, protocol
+
+- Admission for project memory (#1403). Choose how a
+  learned note becomes active with `memory.admission`: `ask` (the default) leaves every note for
+  you to accept or reject; `auto` makes active only the narrowest notes, your own and private,
+  that you typed as worded in two different actions. `orrery memory digest` lists what was admitted
+  (with undo) and what waits; `orrery memory accept`, `reject` and `undo` answer them (protocol
+  2.17). A person's acceptance records trust `confirmed`, and accepting in your own words is one
+  write. `memory.learningPaused` stops learning without forgetting anything. Only while the
+  `project-memory` flag is on. See `docs/PROJECT-MEMORY.md`.
+
+#### core, store, engine
+
+- The promotion ladder for project memory (#1404). Each note now has two
+  counters: how many briefs and searches carried it, kept in a small file beside the memory
+  journal (never in it), and how often later work confirmed it, counted from the journal. After
+  each consolidation a rule-based policy keeps the pinned core within its budget by unpinning the
+  least-read note, marks stale an inferred note nothing confirmed or read for 90 days, and pins a
+  note read and confirmed often enough only when you named its kind in `memory.promotion.pinKinds`
+  (none by default); otherwise it is suggested. Every move is journaled with its reason and counts.
+  Shared notes are moved on shared evidence only, never on a person's private notes, and a
+  counter file that cannot be read stops promotion for that run rather than counting as zero.
+  The counters also rank notes in a brief. Only while the `project-memory` flag is on. See
+  `docs/PROJECT-MEMORY.md`.
+
+#### daemon
+
+- The delegation bridge is wired: a step whose agent delegates to another daemon and
+  whose node selects a collaboration group is admitted there with the `collaboration` admit field,
+  and its delegating session runs the bridge on every poll, both ways. A dropped link, or a new
+  session that recovers the step from its delegation receipt, picks the bridge up again. A mirror
+  whose participant went away or changed grant is closed before anything is forwarded through it;
+  a participant whose step ended still has what it sent before then forwarded. A daemon lists
+  `collaboration` in `hello.admitFields` only with peer collaboration on and its peer service
+  running; a collaborating step is refused before anything is admitted on a remote that does not
+  list it. The remote serves the bridge only for a run admitted into the group, and only to the
+  workspace that admission named. Off behind `peer-collaboration`.
+- The delegation bridge for peer collaboration: participants of a delegated remote run
+  and of the parent's group are mirrored on each other's daemon, and messages to a mirror are
+  forwarded to the real participant on the other side, admitted there under that daemon's own
+  rules. Forwarding is idempotent both ways (a reconnect or a restarted parent replays, never
+  doubles), a refusal at the far end comes back to the sender as a status message, and artifact
+  references are dropped with a note. Adds the `collaboration` admit field schema. Not yet wired
+  to a delegation session or the protocol. Off behind `peer-collaboration`.
+- Peer collaboration's operator reads (#377, protocol 2.100): `peers.participants.list`,
+  `peers.messages.list` and `peers.messages.get` under `runs.read` on the run's root, and the
+  `peers.changed` notification. A hidden run, a guessed message id and one from another run tree
+  all answer as missing; bodies appear only in `peers.messages.get`, and artifact references only
+  to a caller that may read them. Off behind the `peer-collaboration` flag.
+- `operator.answer` and `operator.cancel` take an optional retry key (#474). A
+  resubmit with the same key and body answers the original receipt, a changed body is
+  `RETRY_CONFLICT`, and the claim is kept in the admission retry journal, so a lost reply or a
+  crash never answers or cancels twice. A keyed answer or cancel records its operation id on
+  its own `human.answered` or `run.cancelled`, under the run's lease, and a retry finds it
+  there; a retried cancel whose interrupted attempt the log cannot account for says `unknown`.
+  `operator.commandStatus` looks a keyed command up by its key without applying it.
+  `inputs.list` and `operator.page` send a `presentationRevision` for each durable gate; an
+  answer that carries one is refused with `INPUT_STALE`, under the run's writer lease, when the
+  question changed. Calls without a key are unchanged. Protocol 2.125.
+- A coordinator thread can preflight a launch before it proposes `start_workflow` or
+  `submit_request`, look up its own admission by id, read the configuration status and the launch
+  choices, and read the draft an approval in the thread covers (`preflight_launch`,
+  `get_admission`, `get_configuration_status`, `list_launch_choices`, `get_workflow_draft`). Each is
+  a read made as the thread's owner, narrowed to the coordinator's reads plus that read's own grant
+  (`runs.start` or `config.read`), offered only while the owner's credential holds it, and made on
+  this daemon only. `get_daemon_resources` stays unoffered: host telemetry is outside the
+  coordinator's reads.
+- The coordinator's action gate (#1885, protocol 2.85, experimental flag `coordinator`): a
+  coordinator tool that changes anything now proposes an action and answers "waiting"; the thread's
+  owner reads it with its exact arguments (`coordinator.actions.list`) and approves or denies it
+  (`coordinator.actions.decide`, which also needs the permission of the method it calls). The daemon
+  makes an approved call once, as the approver, rechecking their authority at the call, under an
+  idempotency key derived from the action id and only after the approval and the call's start are
+  durably journaled; runs it starts are the approver's, and their events and audit records carry
+  `via`. Denials return to the agent with the person's note; actions expire after
+  `coordinator.actionExpiryMinutes` (24 hours by default), never into a yes; a call a restart left
+  unanswered, or whose answer did not fit the tool's contract, is recorded `unknown`, never
+  repeated, and an approval whose deadline passes before the call is dispatched is refused there
+  with nothing attempted. Permission asks are never answered through it.
+- Answers through the coordinator (#1889, experimental flag `coordinator`): the
+  coordinator's `respond_to_approval` and `revise_input` are always-ask actions whose stored
+  arguments carry the pending input as Attention shows it (question, options or form, live turn or
+  revision token, a link to its card) beside the coordinator's suggested answer, and an approval
+  binds that exact input. Approved, the answer is recorded as the person's own `human.answered`,
+  with `via`. Permission asks are refused with a link to their card in Attention, "always" answers
+  are refused, and an input that closed, changed, was asked again or belongs to another daemon by
+  the time the call is due is not answered; the action records that truthfully.
+- The coordinator can author workflow drafts (#1891, experimental flag `coordinator`):
+  `create_workflow_draft`, `open_workflow_draft`, `edit_workflow_draft` (1 to 200 semantic
+  operations), `review_workflow_draft`, `dry_run_workflow_draft` and `discard_workflow_draft`. One
+  approval per draft: approving the create or open makes the person's own draft, which opens in the
+  workflow editor, and covers its later edits, reviews and dry runs in that thread, each made as the
+  person, bound at the effect to that exact draft, a covering approval still in force, the running
+  turn and their current authority. Discard always asks. A stale revision reaches the agent as
+  `CONFIG_STALE`. Nothing is published.
+- The coordinator's run tools (#1893, protocol 2.87, experimental flag `coordinator`):
+  `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and a new
+  `resume_run` reach the daemon only as approved actions, made as the approver under the preflight
+  guards the person approved. A run admitted through the coordinator records the workspace, thread
+  and action it came through, shown on its run view and as a line in its timeline. The daemon
+  records it `verified` from its own coordinator's approved action; the public operator admission
+  and Request commands (and their MCP tools) take no such field. `runs.admit` takes a linked
+  caller's statement (`coordinator`, announced in `hello.admitFields`), recorded and shown as
+  `caller-reported`, never as a run started through the coordinator. The record grants nothing; only the coordinator's own execution path may name this
+  daemon's threads.
+- Coordinator mandates (#1894, protocol 2.88, experimental flag `coordinator`): the agent
+  may ask for a bounded standing approval with `request_mandate`, always shown as a card. The person
+  approves it, optionally narrowing its count or time. A mandate names its tools, the exact
+  workflows and runs it covers, a use count and an expiry, within the `coordinator.mandates` config
+  (at most 200 uses and 168 hours; `maxActions: 0` turns mandates off). A covered call is made
+  without a card, as the person who granted the mandate, rechecked at execution against that
+  person's current credential and the mandate's state, and recorded with `via.mandate`; anything
+  else falls back to a card. A mandate never covers permission answers, input revisions,
+  continuations or publishing a draft. `coordinator.mandates.list` and `coordinator.mandates.revoke`
+  show and end them; stopping the coordinator or closing the thread ends them too.
+- Coordinator watches and notifications (#1895, experimental flag `coordinator`). The
+  agent may watch a run the person can read with `watch_run` (until it finishes, needs attention or
+  changes step) and tell the person something with `notify_user`. Both are coordinator-only tools,
+  never offered over MCP. A watch is a daemon-side subscription on the run's log, never model
+  polling. When it fires, the daemon starts one turn in the thread, after checking the owner's
+  current credential again. That turn may only read, notify and turn watches off. A change in it
+  runs only if a mandate granted earlier covers it, and nothing is left waiting as a card. Watches
+  are bounded: 8 a thread, 24 hours and 50 wake-ups each. They end with their run, with
+  `coordinator.stop` and with the thread. Watches start at most 12 turns an hour and a thread sends
+  at most 10 notifications an hour. Notifications are kept in the thread's journal, and a daemon
+  that restarts catches up on a watched run from where it left off. A `--read-only` daemon runs no
+  watches.
+- With the `project-memory` flag on as well, a coordinator thread uses project memory
+  as its long-term memory (#1905). A session that opens fresh is primed with the same brief a step
+  gets, and the thread's journal records only the brief's digest, entries and size
+  (`memory.briefed`), never its text. The brief is sent only if, when the prompt is dispatched, the
+  owner's credential still holds `memory.read` and the brief's scope is unchanged; otherwise the
+  prompt goes without it and the journal records `memory.withheld`. The coordinator can call
+  `memory_search`, a read over what the brief could draw on, and `memory_propose`, which only
+  proposes a note: an audited private pending write that waits in the memory review for the
+  thread's owner to accept it, whatever `memory.admission` says. Both follow the same opt-ins as
+  steps (`memory.search`, `memory.marks`), need the owner's current `memory.read` or
+  `memory.write`, and act on this daemon's memory only, never a linked daemon's.
+  `memory_propose` is off under `coordinator.approvals.mutate: deny`.
+- With the `agent-ui` flag on, the daemon keeps a person's agent-designed views
+  (#1967, protocol 2.141): `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename`
+  and `delete`, and the notification `ui.changed`. A view belongs to the principal whose
+  credential saved it, and anyone else's view answers as one that does not exist. A save never
+  changes which revision its owner sees. Proposing and keeping are separate permissions:
+  `ui.propose` saves a draft or a revision, and `ui.manage` activates, pins, renames and
+  deletes, so a credential issued to an agent with `ui.read` and `ui.propose` can propose and
+  can keep nothing. The daemon records who saved a revision from the credential the call came
+  through, never from the request. An owner keeps up to 100 views and 20 drafts, and a draft
+  nobody kept is removed after 14 days.
+- With the `agent-ui` flag on, `ui.data.query` answers what a view shows (#1968,
+  protocol 2.142). It takes a view, a revision and binding ids, never a query of the caller's
+  own, and reads each binding through the daemon's own guarded methods as the person looking:
+  a view shows exactly what its viewer may already read, whoever designed it. The method needs
+  its own permission, `ui.data.read`, which a credential issued to an agent to read specs and
+  propose does not hold, so a view is never resolved for the agent that wrote it. A binding the
+  viewer may not read answers `forbidden` or `not-found` and the rest still answer. Results are
+  an allowlist of typed fields with no event text, agent output or artifact bodies, bounded to
+  100 rows and 64 KiB a binding and 256 KiB a call, and past 60 calls a minute a principal the
+  answer is the retryable error `UI_RATE_LIMITED`.
+- With the `agent-ui` flag on, a person can comment on their own agent-designed
+  views (#1972, protocol 2.143): `ui.feedback.add`, `ui.feedback.list` and `ui.feedback.resolve`.
+  A comment is anchored to the revision it was written on and optionally to one of its
+  components, is kept in the view's journal so it survives a restart, and is always recorded as
+  the person's own. Writing and resolving a comment need the person's own grant, `ui.manage`: a
+  credential that may only propose (`ui.read`, `ui.propose`) reads the comments and is refused
+  both. A new revision can name the open comments it addresses, which marks them
+  "addressed in revision n" and leaves them open: only the person resolves a comment. Each view
+  summary carries how many comments are still open. Anyone else's view, and its comments, answer
+  as one that does not exist. A view holds up to 200 comments of at most 1000 characters each.
+- With the `agent-ui` flag on, a view spec may say spec minor 1.1 and use four more
+  data sources (#1976, protocol 2.145): `runs.countByTime` (runs per hour over a day, or per day over a week
+  or thirty days, by status), `plan.dependencies` (the edges of a plan's dependency graph) and
+  `workflow.nodes` with `workflow.edges` (one workflow's top-level graph), and three more
+  component kinds to draw them: `timeline`, `workflow-graph` and `dependency-graph`. Each
+  source is read as the person looking, through the same guarded methods and bounds as the
+  rest. A count over time answers only buckets it counted in full, and a graph carries ids,
+  types and names: never a prompt, a condition or a rationale. A spec that says 1.0 cannot
+  use them, so an app that only knows 1.0 draws a placeholder for a 1.1 component.
+- The daemon dashboard signs a browser in (#2006, flag `daemon-dashboard`):
+  `POST /dashboard/api/session` turns a credential posted once into an in-memory session cookie
+  (`__Host-orrery-dash` on the tailnet ingress; `orrery-dash` on loopback), and every request
+  re-reads the credential, so revoking it ends the session. `POST /dashboard/api/rpc` dispatches
+  only `dashboard.session` and `dashboard.overview`, an explicit list that a protocol addition does not widen. Each
+  listener keeps its own rules, and the API routes add same-origin, custom-header and
+  content-type checks; sign-in is rate limited; sessions are audited as `session.opened` and `session.closed` on the new `dashboard` transport.
+- A signed-in dashboard page may read runs, one run, attention and agents (#2009),
+  behind the `daemon-dashboard` flag. The browser's method allowlist grows from
+  `dashboard.session` and `dashboard.overview` to also hold `dashboard.runs`, `dashboard.run`,
+  `dashboard.attention` and `dashboard.agents`, still written out in code. Each is a read made
+  as the session's principal, under its own grants and the dashboard read limit; every other
+  method stays `AUTH_FORBIDDEN` to a session. The session's event stream follows the allowlist,
+  so it now also names `runs`, `attention` and `agents`, with a run's id and position only for
+  a run the session can see.
+- A signed-in dashboard page on a hub may read the fleet and one member's rows
+  (#2013), behind the `daemon-dashboard` flag. The browser's method allowlist also holds
+  `dashboard.fleet`, still written out in code, and `daemon` on `dashboard.runs`,
+  `dashboard.run`, `dashboard.attention` and `dashboard.agents` is accepted from a session. Each
+  is a read made as the session's principal under its grants on the hub; a session whose scope
+  there is restricted sees every member as `forbidden`, and no member is asked anything for it.
+  The session's event stream follows the allowlist, so on a hub it also names `fleet` with the
+  member's id, only when what that session sees of a member moved.
+- A gate can refuse a run at `run.admit`, and the method then throws `HOOK_REFUSED` to
+  its caller (`runs.start`). The method's failed `operation` audit record now names that gate in its
+  target (`gate`: the hook's id, or `hooks` when the run's hooks could not be read). If the gate
+  failed, the record also carries its fixed failure code (`gateFailure`). The record keeps ids and
+  codes only, never the refusal's message or a reason the hook wrote. A durable admission
+  (`runs.admit`) answers `recoverable-failure` instead and is audited as before (#2251).
+- `orrery serve` reports live peer presence (#2254, protocol 2.166): `listening` while
+  a step's turn is inside `inbox_wait`, `busy` while a turn runs, `idle` between turns,
+  `disconnected` when no live process holds the run's lease, `unknown` only when another process
+  drives the run (or for a bridged or coordinator thread participant). It is derived from the
+  run's lease and the session the step holds, never from history. Before, every open participant
+  read `unknown`. A presence-only change (a turn or a blocking wait began or ended) now sends
+  `peers.changed` with `reason: "presence"`, at most one per run tree each half second, so the
+  app's Messages tab follows it with no message written; such a frame re-reads the participants
+  only.
+
+#### daemon, agents, engine, core
+
+- The coordinator answers. Behind the experimental `coordinator`
+  flag, `coordinator.send` starts a turn on a host session opened for the thread through the
+  engine's session factory, with no tools of its own, a deny-all profile, an empty scratch
+  directory under the store and a session slot reserved for it outside `limits.maxAgentSessions`.
+  Its tools are the shared operator registry's reads, run as the person who sent the message and
+  narrowed to runs, artifacts, workflows, plans and agents; each call and result is journaled as
+  digests and ids. Output streams as `coordinator.update`. A session idle for
+  `coordinator.idleCloseMinutes` closes; the next turn resumes it or primes a fresh one from the
+  journal, and a turn cut off by a restart is marked interrupted. `coordinator.stop` ends only the
+  caller's own sessions and turns. A read that completes after its turn ended, its session
+  closed or its owner's credential was revoked or rotated is withheld from the agent and journaled
+  without a result. A new `coordinator:` config section (`agent`, `maxLiveSessions`,
+  `idleCloseMinutes`, `approvals`) applies on restart. An agent is accepted only on a route that
+  takes its own tools away; of the routes Orrery ships only the Claude Agent SDK route can,
+  experimentally (#1904), and every other refuses with the reason.
+
+#### daemon, app
+
+- The coordinator can ask to publish a workflow draft (#1892, experimental flag
+  `coordinator`): `publish_workflow_draft` is an always-asked action that no draft approval or
+  mandate covers. The daemon reviews the person's draft itself before proposing it and stores that
+  review with the action, so the approval card shows the exact diff, every new template a starter
+  brings and the layout change, and the approval binds all of it. Publishing runs as the person and
+  is refused, with nothing written and no folder made, if the draft, the workflow file, its
+  templates or its layout changed since that review, if the draft was discarded and made again, or if
+  the person may no longer publish. A new configuration generation is then active; runs already
+  admitted keep the version and generation they captured.
+
+#### daemon, cli
+
+- The peer tools' stdio shim (`orrery mcp --toolset peers`) can be turned on for an
+  ACP agent without MCP over ACP, on the owner's explicit opt-in only: the new experimental
+  `peer-stdio-shim` flag (`experimental: { peer-stdio-shim: true }` or
+  `ORRERY_EXPERIMENTAL=peer-stdio-shim`), with `peer-collaboration` on. Off by default. Its
+  credential boundary is written down in docs/peer-collaboration.md ("The stdio shim's credential
+  boundary"): the agent, and any other process running as the same OS account, can read the shim's
+  session token, which reaches one participant's peer tools while its session lives and nothing
+  else. A loopback address named in `trustedProxies` is refused on `/session-rpc` for a direct
+  local shim too (fail-closed). The token now also ends with the session it was
+  issued for (when the step puts it back, not only when the participant advances or closes),
+  `/session-rpc` refuses a request from a trusted reverse proxy or one carrying relay headers, and
+  each token's issue, binding and end is audited as a `session.token` record, by id. The scripted
+  test agent can start stdio MCP servers (`stdioMcp`), and an end-to-end test runs two such agents
+  through their shims and a real `orrery serve`.
+
+#### daemon, cli, app
+
+- an operator can cancel a peer message's deliveries not yet received
+  (#377, protocol 2.101): `peers.messages.cancel` under `runs.control`, audited and absent on a
+  `--read-only` daemon; `orrery peers cancel <messageId> --run <runId>`; and Cancel undelivered
+  (Keep, then ✕ Confirm cancel) on a message in the app's Messages tab. Peer refusals are named
+  on the wire as `PEER_WIRE_ERROR_CODES`. Off behind the `peer-collaboration` flag.
+
+#### daemon, cli, protocol
+
+- Session capability tokens and `orrery mcp --toolset peers` (#1855): a
+  short-lived token bound to one subject at one generation and one toolset (a peer participant
+  is the first subject kind), kept by the daemon as a digest in memory, revoked when the
+  participant advances or closes, and taken only on `POST /session-rpc` from a loopback peer for
+  its toolset's methods. A call holds its token and turn for its whole length, down to each
+  mailbox write, which is refused under the journal's lock once either has ended.
+  `orrery mcp --toolset peers` is the stdio MCP server Orrery can start beside an agent that
+  cannot take its tools over ACP: it takes the token from `ORRERY_SESSION_TOKEN` (or a
+  descriptor), reaches only a loopback daemon and lists exactly the tools the daemon says the
+  participant may use. Off behind the `peer-collaboration` flag.
+
+#### daemon, core
+
+- The daemon dashboard has a decision record (ADR 0015), a flag,
+  `daemon-dashboard`, and the option `startDaemon` takes for it (#2003): where the page's static
+  files come from (an `AssetSource`), which listeners carry its routes, and its session limits.
+  No route exists yet, so `/dashboard/` still answers the daemon's ordinary 404. Nothing is
+  mounted unless the flag is on, the option is given and it lists a listener: none is a default,
+  and listing the main listener refuses the start unless it is bound to loopback with no reverse
+  proxy. A dashboard path is looked up only behind its listener's transport gate.
+
+#### daemon, core, cli
+
+- Coordinator threads get summaries, retention and export. Behind the
+  experimental `coordinator` flag, a turn that takes a thread's unsummarized messages past
+  `coordinator.summaryAfterChars` (default 24000; `0` turns it off) ends by asking the same session's
+  model for a summary, with no tool answered meanwhile. The journal keeps it as
+  `thread.summarized`, labelled as written by the model, and a fresh session is primed from it,
+  marked as the model's notes rather than a record, plus the messages after it. A closed thread's
+  content is purged `coordinator.retentionDays` after it closed (default 30; `0` keeps it), checked
+  hourly and never on a `--read-only` daemon; a thread holding an action that is not settled, or
+  one that ran with an `unknown` outcome not yet reconciled, is kept, and no purge removes one. `orrery coordinator export <threadId> [--out file]` writes one of your
+  threads as text from the daemon's thread read, so it holds nothing you could not read there (the
+  summary is not included). With `--out` it writes a new file that only you can read; on Windows, where that cannot be made sure
+  of, `--out` is refused and the export is printed for you to redirect. No protocol change.
+
+#### daemon, protocol
+
+- A coordinator thread can take part in a run's peer collaboration as its
+  owner (#1890, protocol 2.104, with `peer-collaboration` on too): `peers.join`, `peers.send`,
+  `peers.inbox` and `peers.ack` under the new `peers.participate` grant, reached through four
+  coordinator-only tools. Joining and sending are actions the person approves; reading the inbox is
+  a read, and peer text is data. `peers.participants.list` lists such participants under
+  `principals`.
+- The coordinator designs and revises views (#1974, protocol 2.164,
+  experimental flags `coordinator` and `agent-ui`): its gateway offers the ui reads, narrowed to
+  `ui.read`, and `propose_ui_view` as an action. The first proposal of a view in a thread is a card
+  whose arguments carry the daemon's reading of the spec under `proposed` (new or revision, the
+  title, every data source it binds with the permission its read needs, and how many notes,
+  components and addressed comments it has); an invalid spec is refused with the validator's
+  issues. Approving it saves the person's own draft, recorded as an agent's revision from the
+  thread and action (`author.via`), and covers later revisions of that view in that thread, made at
+  once as the person. A turn a watch started never proposes a view, and no mandate covers one.
+- a hub reads one member's rows and says when its fleet changed (#2012,
+  protocol 2.97), behind the `daemon-dashboard` flag. `dashboard.runs`, `dashboard.run`,
+  `dashboard.attention` and `dashboard.agents` take an optional `daemon`: the hub makes that one
+  read of that member, by its fixed name over the enrolled link, and answers it as its own packet
+  with the member's freshness beside it. A caller sees only what its grants on the hub allow, and
+  a caller whose scope there is restricted sees no member. `dashboard.watch` on a hub also
+  announces `fleet`, with the member's id, when what that watcher sees of a member changes, and
+  members are read every 5 seconds only while such a watch is open. A browser session reaches
+  these from #2013.
+- `dashboard.signin.changed` (#2018, protocol 2.106), behind the
+  `daemon-dashboard` flag: a store-wide push to subscribers holding `config.read` whenever the
+  browsers waiting for approve-in-app sign-in change (a request made, approved, denied, voided,
+  replaced or ended, including by expiry, which the daemon now times itself), so a client re-reads
+  `dashboard.signin.pending` instead of polling. It carries no code, listener or address, is sent
+  only where `pending` is answered (not `--read-only`), and never reaches a browser session.
+
+#### daemon, protocol, cli
+
+- the owner can see who is signed in to the dashboard and end one
+  browser session without revoking its credential (#2017, protocol 2.98), behind the
+  `daemon-dashboard` flag. `dashboard.status` (`config.read`) says whether the dashboard is
+  served, each listener's URL, the role, the open session count and a hub's members;
+  `dashboard.sessions.list` (`config.read`) lists sessions by a public id drawn apart from the
+  cookie, with the credential, principal, listener, client address and times;
+  `dashboard.sessions.revoke` (`config.write`, absent on `--read-only`) ends one, refusing its
+  next request and closing its event streams at once. `orrery dashboard status` now asks
+  `dashboard.status`, and `orrery dashboard sessions [revoke <id>]` lists and revokes. Audit
+  records for a session name its public id. A browser session cannot call any of the three.
+
+#### daemon, protocol, cli, dashboard
+
+- approve-in-app sign-in (#2018, protocol 2.99), behind the
+  `daemon-dashboard` flag. The sign-in page can "Ask the owner" instead of pasting a credential:
+  it shows an 8-character code, and the owner approves it with `orrery dashboard approve <code>`
+  (or `deny`), seeing waiting browsers with `orrery dashboard pending`. Approval issues a fresh
+  read-only credential (`dashboard`, or `--preset viewer`; 7 days unless `--expires-at`) bound to
+  the browser that asked, whose token nobody sees; the session is an ordinary one, listed and
+  revocable like any other. `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny`
+  (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`,
+  every grant it issues and an unrestricted scope, rechecked right before it issues; audited). A request lasts 5 minutes, at most 5
+  wait, asking is rate-limited, and three wrong codes void it. Absent on `--read-only`; not a
+  browser session's.
+
+#### daemon, protocol, core
+
+- a daemon can read other daemons for its dashboard (#2012, protocol
+  2.96), behind the `daemon-dashboard` flag. `dashboard.members` in the configuration names up to
+  16 of its `remotes`; such a daemon is a hub and answers `dashboard.fleet`: each member's last
+  overview, how fresh it is (`current`, `stale`, `never`, `refused`, `identity-changed`,
+  `unsupported`) and a fixed word saying why. Each member is read with the read-only credential
+  `orrery remote enroll <id> --dashboard` issued, only over the enrolled link and only after the
+  member proved it is the enrolled workspace; nothing is written and nothing but
+  `dashboard.overview` is asked. A member that stops answering keeps its last overview, marked
+  with when it was last heard; a refused credential or a different daemon behind the link drops
+  it at once. Held in memory only, so a restart starts every member at "not read yet". Members
+  are shown only to a caller whose scope on the hub is unrestricted, each part under its own
+  grant. Not yet open to a browser session.
+
+#### daemon, protocol, dashboard
+
+- A signed-in dashboard page is told when to reread (#2007),
+  behind the `daemon-dashboard` flag. `GET /dashboard/api/events` is a server-sent event stream
+  for a browser session: the `dashboard.invalidated` events a bearer client gets from
+  `dashboard.watch`, under the same per-event checks, behind the same gate as the dashboard's
+  other API routes, and only for the collections a session can reread. Those follow the
+  browser's method allowlist, so a stream names a collection only once its read is one a
+  browser may call (see #2009 for the reads the screens open). It is a new browser-facing route
+  and adds no method to the browser's allowlist; `subscribe` stays out of a session's reach. The stream ends when the session or its credential
+  does, at the latest on the 5 second revalidation interval, sends a heartbeat comment every 15
+  seconds, and replays nothing. A session may hold 4 streams; a fifth answers 429
+  `WATCH_LIMITED`. The page's follower rereads whenever the stream opens, drops and reopens, or
+  says something it cannot read.
+
+#### daemon, testing
+
+- Prompt-injection fixtures and evaluation for the coordinator (#1896,
+  experimental flag `coordinator`). Injected tool calls are placed in run logs, artifacts, permission
+  asks, workflow files, memory notes, peer messages, linked daemons' answers and the app relay. A
+  scripted stand-in model obeys every one of them. Through the real daemon and gateway, each change
+  becomes a card for the person or is refused, and nothing runs without a decision. A turn started
+  by a watch proposes nothing. A real-model pass is opt-in and never runs in CI
+  (`ORRERY_COORDINATOR_INJECTION_LIVE=1`). The result is in `docs/coordinator-injection.md`. The
+  coordinator's draft edit and review tools now say that draft text is untrusted data.
+
+#### dashboard
+
+- The daemon dashboard's first screens (#2009): sign-in (one credential field,
+  posted once to `/dashboard/api/session`, never kept by the page) and the overview of one daemon:
+  its name, release, protocol, uptime and mode, a count per run status that links to the runs list
+  filtered by it, the waiting count, agent sessions against the cap, agent health, the host's
+  readings with the snapshot's own warnings, and what the session can see. A part the session
+  cannot read says "no access", "unavailable" or "not measured", never zero. The overview is read
+  again every 1.5 s with `since`; while the daemon is away the page keeps what it last heard and
+  says when that was, and a daemon restart returns it to sign-in saying so. Sign-out leaves no data
+  behind, back navigation included. Every packet goes through a reader that agrees with the
+  contract's decoder on every fixture case and is compared with the signed-in daemon and
+  principal before it is shown. `pnpm --filter @orrery/dashboard dev:fixtures` plays back the
+  contract's fixtures, one case at a time with `?case=<id>`.
+- The runs, run, attention and agents screens (#2009). Runs lists what is active,
+  then what finished, each filtered by the daemon and paged by its cursor, with each run's status,
+  workflow, agent, host, what it waits on, last activity and how long it ran; a run lists its step
+  attempts in order and what it waits on; attention lists what waits on a person, with the
+  daemon's own count and where to answer (the Orrery app); agents lists kind, host, roles,
+  handshake health and live sessions with their run and step. Status and structure only. The
+  page follows the session's event stream and rereads what an invalidation names at once, and
+  still rereads what it shows every 10 s (every 1.5 s while the stream is down), because an
+  invalidation is a hint. The page now runs on Preact instead of React DOM, which takes the
+  embedded module from 576.0 KiB to 346.5 KiB with the new screens included; the budget is
+  unchanged.
+- The Fleet screen and daemon switcher on a hub (#2013). A sign-in on a hub lands
+  on the Fleet. It shows one card for the hub and one for each member, with its runs, waiting
+  count and sessions (each a link to that daemon's rows), its link kind, and how current it is,
+  in words: "Last heard" with the reason, "Not read yet", "Sign-in refused. Enroll again.",
+  "This is not the daemon that was enrolled.", "This daemon does not serve a dashboard yet". A
+  stale member's last numbers are dimmed, never shown as live. Totals cover only the hub and
+  current members and say how many daemons that is ("Over 2 of 4 daemons"). A session that may
+  not see members gets the hub's card and "No access" for the others. The runs, run, attention
+  and agents screens show one member at a time under `/dashboard/daemons/<id>/` and say which.
+  On a daemon that is not a hub none of this is drawn or read. The embedded module goes from
+  347.4 KiB to 363.1 KiB of the unchanged 576 KiB budget.
+- The daemon dashboard (#2002) is now an experimental feature, off by default (#2020).
+  An owner turns it on with `experimental: { daemon-dashboard: true }` in `orrery.config.yaml`
+  (read when the daemon starts), or `ORRERY_EXPERIMENTAL=daemon-dashboard`; `ORRERY_INCUBATING` no
+  longer turns it on. The daemon logs the flag's warning when it starts with the flag on, and the
+  Settings review shows it before a change that turns it on is saved. With the flag on,
+  `orrery serve --dashboard` serves a read-only page on loopback, and on the local network or the
+  tailnet only with `--dashboard-lan` or `--tailnet-ingress`; every browser signs in with a
+  credential or the owner's approval. The supported listeners do not expose the page to the public
+  internet by themselves; do not put a port forward, a tunnel or Tailscale Funnel in front of it,
+  because the daemon cannot detect a plain TCP forward. A hub's members and their CLI read the
+  same opt-in from their own workspace. The guide is `docs/daemon-dashboard.md`.
+
+#### dashboard, daemon, cli
+
+- The daemon dashboard has a web bundle, `packages/dashboard` (#2008):
+  a React page on the design system, built with Vite into content-hashed files and embedded in
+  the daemon's single-file bundle, so the desktop app's daemon and the server bundle carry it
+  with no file beside them. Under the `daemon-dashboard` flag, on a listener the caller names, the
+  daemon serves it under `/dashboard/` behind the listener's transport gate and the route's own
+  `Origin` and fetch-metadata checks: the shell with `no-store`, hashed files as immutable, a
+  strict Content-Security-Policy and the other policy headers on every response, 404 for any
+  path the bundle does not hold or that is encoded or climbs out, and 503 in a build without the
+  bundle. For now the files are served only on the loopback `main` listener; the tailnet
+  ingress answers 404 under `/dashboard/` until it shares the session routes' configured
+  ingress-origin rule. The page is a placeholder shell until its screens arrive.
+
+#### deploy
+
+- Releases from the 0.10 line can carry a signed headless server bundle for Linux
+  arm64 hosts, `orrery-server-X.Y.Z-linux-arm64.tar.xz`, built natively on an arm64 runner and
+  signed by the same workflow identity as the linux-x64 bundle; it is optional while it
+  incubates. `orrery-release.py stage --bundle` and `fetch-bundle` pick the bundle for the
+  machine they run on, and `fetch-bundle --platform` names one. `auto-update` on an arm64 host
+  now says that the update feed offers linux-x64 bundles only before it downloads anything
+  (#1858).
+
+#### design
+
+- The primitives an agent-designed view is drawn with (#1969): `Stat` (a count and
+  its noun), `StatusCounts` (runs per status, each with its glyph, word and count), `BarList`,
+  `DataTable` with typed cells, `ViewStack`, `ViewGrid`, `ViewSection`, `ViewFrame` and `Note`.
+  Each is token-bound, reads the same in greyscale and to a screen reader, and takes no colour,
+  tone or markup from its caller. New tokens: `data-bar`, `data-track`, `mark-bar`,
+  `data-table-max-height` and `view-col-min`. All are at `#preview` in both themes and both
+  densities. Nothing uses them yet; views are off behind the `agent-ui` flag.
+
+#### docs
+
+- the peer collaboration operator and recovery guide (#377): where the mailbox lives
+  across SSH hosts and delegated daemons, every limit with its default and ceiling, a symptom
+  table for each delivery state, crash and restart behaviour, and how to produce the five-agent
+  evidence report (`node tools/peer-evidence-report.js`). The report labels the evidence as
+  fixture evidence (level `synthetic`), validates each run and judges its status from its
+  results, and reports a run that skipped a required case as incomplete (exit status 3).
+  `MULTI-MACHINE.md` gains a peer collaboration section.
+- The coordinator has its own page, `docs/COORDINATOR.md` (#1907, experimental flag
+  `coordinator`): what it is and how to turn it on, which agents can host it, threads, its tools by
+  effect with their approval rules, the action gate, mandates, why it never answers a permission
+  ask, drafts and publishing, run tools, messaging, watches, memory, linked daemons, the app relay,
+  each topology's limits and its other limits. `docs/mcp-operator.md` lists which tools an outside
+  MCP client gets and which stay with the coordinator, and `docs/daemon-security.md` covers the
+  gateway's watches, memory tools, linked daemons and app relay.
+- Agent-designed views (experimental flag `agent-ui`) are documented (#1978).
+  `docs/AGENT-UI.md` says what a view spec is, how a view is proposed, revised and kept, and
+  what the security model does and does not cover; its tables of components, data sources,
+  fields, limits, issue codes and grants are generated from the registries and held to them by
+  a test. `docs/daemon-security.md` says who may propose and who may keep, and that the legacy
+  `ui.write` grants nothing; `docs/mcp-operator.md` lists the five tools and the `orrery ui`
+  commands; `docs/design/100-agent-designed-views.md` is the Views surface as built. A handoff
+  note beside the fixtures (`packages/protocol/fixtures/agent-ui-v1/MOBILE.md`) says what a
+  phone could draw of a view and which fields a device projection would have to withhold.
+- `docs/peer-collaboration.md` fills in participants and groups (scope, group
+  visibility, addresses, generations, delivery modes, closing, presence as `main` computes it),
+  messages and delivery states (admission, idempotency, the eight states and when each counts as
+  received, ordering, the at-least-once window, expiry and cancel), the five peer tools with
+  checkpoint delivery and inbox turns, and how the outbound peer tools differ from the inbound MCP
+  operator interface (#327). The skeleton banner is gone (#2254).
+
+#### engine
+
+- Peer participants and their mailboxes are served (#373, #375): one `PeerService`
+  over the scope's mailbox journal registers an agent step whose node selects `collaboration` once
+  its session opened, keeps a retried or replaced session the same participant at the next
+  generation (the old one's calls are refused as stale), discovers peers in shared groups only,
+  admits, claims, confirms, releases, acknowledges, waits and cancels with every rule checked
+  against the journal, asks the run owner's live grant at each operation, and lets the
+  participant go when the step ends. Off behind the `peer-collaboration` flag.
+- Peer messages reach an agent step at prompt boundaries on every route: waiting
+  messages are framed under a fixed notice with their verified senders and sent with the next
+  prompt, counted received only once the turn that carried them completed (a cancelled or failed
+  turn hands them back marked as a possible repeat), and messages that arrived during the last turn
+  get up to the node's inbox turns (default 1). Never into a running turn, and never on a delegated
+  step. The run records an `agent.peer.delivered` step event with ids and counts only. Off behind
+  `peer-collaboration`.
+- Peer message text is framed so it cannot pass for Orrery's own: every line break a
+  reader may take as one starts a quoted line, and control characters are made visible. A step
+  that may send or discover in its collaboration group is refused at session open, naming the
+  step, when its session cannot carry the peer tools; a direct `orrery run` of a workflow that
+  selects collaboration is refused at launch. Off behind `peer-collaboration`.
+- Project memory has one writer (#1395): a memory service that decides whose run
+  this is from the root run's sealed, verified actor and the exact credential behind it (never
+  from vars or caller fields), makes the daemon owner's own entries active at once and anyone
+  else's a proposal, keeps a user's entries placed everywhere in their user-memory home, places
+  repo entries only in the repository `memory.repo` names, and finishes an interrupted forget when
+  asked again. New `memory.read` and `memory.write` grants are in the owner preset only. Nothing
+  constructs the service while the `project-memory` flag is off.
+- Each agent step is told what project memory holds for it (#1396): a brief composed
+  from the entries its run may read, pinned core first, then notes ranked by place, kind, trust
+  and recency, within a token budget (`memory.briefTokens`, 1,500 by default). Each line shows the
+  entry's kind, trust, age and source. Private entries need `memory.privateEntries`, and a step's
+  scope is never wider than its run was admitted with. A template that never mentions memory gets
+  the brief after its task, and one may place it once with `{{ memory }}`. The step's turn event
+  records the entry ids and the brief's hash, never its text, and its prompt preview is withheld.
+  Delegated workers get no brief. Nothing is composed while the `project-memory` flag is off.
+- A node that opts in to steering can take text into its running turn: a peer's
+  `steer` request, and a person's guidance for any agent step, through one live delivery that
+  steers natively on Codex app-server (`turn/steer`) and on the Claude Agent SDK (Orrery's
+  PostToolUse hook at the turn's next tool call), and otherwise waits for the next prompt. Never a
+  second prompt; bounded per step visit and per minute; every attempt audited by ids, sizes and
+  fixed reasons, never text or an error's message. Claude Code does not confirm that a hook's text reached the model, so a peer message
+  steered there is also delivered again at the next checkpoint, marked as a possible repeat. A
+  Claude Agent SDK session that takes steers starts cold, without a prewarmed spare. Off behind
+  `peer-collaboration`.
+- Plugins get the same lifecycle events and gates through `api.lifecycle.on` and
+  `api.lifecycle.gate` while the `hooks` flag is on.
+
+#### engine, cli
+
+- Consolidation now runs (#1402). With `memory.consolidate.enabled` (off by
+  default), the daemon runs the shipped `memory-consolidate` workflow after each request ends, and
+  at start catches up on recent requests that ended unconsolidated. One agent (the `reviewer` role,
+  or `memory.consolidate.agent`) is shown the request's record and shared notes, never a person's
+  own; its answer is checked against the record and only what survives is written, as proposals.
+  Its nodes refuse a run a client started. The run is shown only to who may read the request's
+  own run. It runs, and writes, only while both the admitted and the live configuration enable
+  it, checked again at the write. A failed run writes nothing and is retried at the next start. Only while the `project-memory` flag is on. See `docs/PROJECT-MEMORY.md`.
+
+#### engine, core, agents, cli
+
+- Consolidation has a per-request spend cap (#1402).
+  `memory.consolidate.maxBudgetUsd` bounds what one request's consolidation spends, all its
+  attempts together: each attempt's agent step is capped at what earlier ones left, counted from
+  the spend the agent reported (a session that reported none counts as its whole grant), and a
+  request with nothing left is not tried again. Claude Code enforces the cap, so with one set only
+  an agent with `driver: claude-agent-sdk` consolidates; any other is refused before it starts.
+  A `usage_update`'s cost is now kept as a number in the run's record. Only while the
+  `project-memory` flag is on. See `docs/PROJECT-MEMORY.md`.
+
+#### engine, daemon
+
+- `message_agent` and `operator.controlSession` reach a running step through
+  the shared steer-or-checkpoint live delivery (behind the experimental `coordinator` flag), the same
+  module peer steering uses, for steps outside a collaboration group. A route with a native steer
+  takes the words into its running turn; an ACP step now takes them at its next prompt, marked as
+  from a person, and words no prompt took are dropped when the step ends and the run log says so.
+  `delivery` maps the module's outcome: `steered` (or `unknown` when the route could not confirm),
+  `next-prompt`, or `not-deliverable` when it refused, including over the per-step or per-minute
+  steering bound. Words held for the next prompt count against those bounds just as steered words
+  do, so a route with no native steer cannot pile up more. Never a second prompt. No protocol change.
+
+#### engine, daemon, agents
+
+- The launch hook for the peers stdio shim (#1855): a local MCP
+  server can name a stdio stand-in (`stdioFallback`) for an agent that cannot take it over ACP,
+  and the step's `orrery-peers` server names `orrery mcp --toolset peers` with a provisional
+  session token in the shim's environment only. The token works only once the session opens and
+  is bound to the generation that open reserved, and it is revoked if the open fails. A listing
+  made with the token is taken as readiness only: it shows the bearer reached the daemon, not
+  which process held it. Calls
+  through the shim run in the turn the step's session is running when they arrive (the session's
+  own turn id, cleared when the turn ends), and an answer is never given to a later turn. Off
+  behind the `peer-collaboration` flag.
+
+#### engine, daemon, cli
+
+- `orrery serve` runs peer collaboration's mailboxes (#375): the peer
+  service is built over the store's mailbox journal (refused on a store that cannot keep it
+  durably), recovered at start (claims a stopped process held come back as possible duplicates,
+  expired messages are written, participants of finished runs are closed, nothing is reopened),
+  swept on time, fenced by the run's lease, and checked against the run owner's current
+  `peers.use` at every operation: a revoked grant closes the participant as `revoked`. Refusals
+  and mailbox facts go to the audit log with ids only. Off behind the `peer-collaboration` flag.
+
+#### engine, daemon, cli, protocol
+
+- Peer collaboration wired end to end behind the
+  `peer-collaboration` flag (#1853): one `orrery-peers` server per collaborating step, with its
+  tools bound to the generation the open enrolled and receipts settled at the end of the turn;
+  `orrery serve` hands the daemon the peers toolset over `/session-rpc`, the stdio shim launcher,
+  the operator reads and an operator steer (`peers.steer`, protocol 2.103) through the engine's
+  live delivery; a step whose node opted in to steering gets a live delivery; `orrery run` refuses
+  a collaborating workflow, which needs the daemon. The delegation bridge's remote end is served as
+  `peers.bridge.*` (protocol 2.102): a parent acts on the delegated run's mailbox only through the
+  mirrors it registered itself (another principal with control of the run cannot act as them),
+  and a restarted parent still threads replies. The five-agent proof also runs
+  at level `durable`, over the journal with a restart and a dropped tunnel, and reaches `passed`.
+
+#### hooks
+
+- Hooks are a new experimental feature, off by default (#1950). An owner turns them on for
+  one daemon with `experimental: { hooks: true }` in `orrery.config.yaml` (read when the daemon
+  starts), or `ORRERY_EXPERIMENTAL=hooks`. A hook is a program or an HTTPS request the owner
+  configures that Orrery runs at its own lifecycle points. The guide is `docs/hooks.md`.
+- Most hooks observe: runs, steps, agent sessions, tool calls, permission decisions,
+  asks, artifacts, plan and memory changes, remotes and the daemon itself. Observe deliveries are
+  journaled under the store and delivered at least once, with a stable delivery id, retries and
+  recovery after a restart.
+- At seven gates a hook may make Orrery's decision stricter, never looser: `run.admit`,
+  `step.pre`, `prompt.pre`, `tool.pre`, `permission.request`, `step.completing` and
+  `memory.admitting`. No decision can allow anything: a hook that succeeds without one adds no
+  restriction, and an ask or a deny Orrery already reached stays. A hook that is untrusted, fails or
+  times out takes its gate's failure outcome instead: `tool.pre` always denies,
+  `permission.request` leaves the ask for the person, and the other gates block, fail or hold unless
+  the hook sets `onFailure: continue`. Which tool calls a hook sees depends on the agent's route.
+- A hook runs only after the owner trusts exactly the definition and program they
+  reviewed, by digest, and Orrery runs its own pinned copy. An edit to either ends that trust.
+  Trusting is a separate act: saving or applying a configuration never does it. The new
+  `hooks.trust` permission belongs to the owner preset only.
+- Command hooks run on the daemon's host with the daemon's own account, outside any agent
+  sandbox. Their answers count only on a Linux host with bubblewrap; on Windows and macOS they are
+  refused. `http` hooks post only to addresses in `hooks.http.allowedUrls` (none by default), over
+  `https` except to loopback, and can be signed. The `mcp` and `orrery` handler kinds can be declared
+  but are not available in `orrery serve` yet: their deliveries are skipped, and a gate counts them
+  as failed.
+- What a hook receives is redacted and bounded. Prompts and tool output go as a length and
+  a digest unless the hook sets `payload: full`.
+
+#### protocol
+
+- Groundwork for a phone companion (#472): the v1 mobile read contract (session,
+  runs, attention and artifact packets, and the `mobile.invalidated` notification) with a strict
+  decoder and shared fixtures. No method is registered yet, so nothing changes for a client or a
+  daemon. The `mobile-companion` flag is registered for the work that follows; nothing consults
+  it yet.
+- 2.165 adds an optional `usage` to the `operations` of a `runs.get`: the reported
+  cost per currency, how many of the run's agent sessions that counts, and its child runs (#1820).
+- The operator reads a coordinator needs (protocol 2.84, behind the experimental
+  `coordinator` flag): a `status` filter on the runs page, open inputs across every run the
+  caller can see, and the `agents`, `plans`, `planItems` and `schedule` collections. The MCP
+  operator adds `list_daemons` (this daemon only for now), `list_agents`, `get_plan`,
+  `get_schedule`, `get_workflow_draft` and `get_dry_run_report`, each offered only when the daemon
+  advertises it and the credential allows it.
+- Reach a running agent through the operator (protocol 2.86, behind the experimental
+  `coordinator` flag): `operator.liveSession` and `operator.controlSession` over the existing live
+  session methods, checked against the caller's grant and its sight of the exact run, and the
+  tools `get_agent_session`, `message_agent` (the exact text, 16 KiB at most) and
+  `set_session_control` (model, effort or stop-task; never permission mode or MCP servers).
+  `runs.controlSession` now says where a message went: `steered`, `next-prompt`, `unknown`, or
+  `not-deliverable` with the reason and, for a parked run, what to do instead. The run log records
+  who sent it and by which route, never the words. The coordinator does not offer the two writes
+  until approvals land.
+- Protocol 2.130 to 2.135 add the hook methods (`hooks.list`, `hooks.get`,
+  `hooks.trust`, `hooks.revoke`, `hooks.test`, `hooks.deliveries.list`, `hooks.deliveries.retry`),
+  the `hooks.changed` notification, the `hook.ran` event and the codes `HOOK_UNTRUSTED`,
+  `HOOK_REFUSED` and `HOOK_BLOCKED`. With the flag off none is offered.
+- Agent-designed UI has its contract (#1965, protocol 2.140): view spec v1, a
+  catalog of ten components and twelve read-only data sources, and a validator with size and
+  depth limits that refuses code, markup, styles, URLs and hidden characters. Behind the
+  `agent-ui` flag a daemon answers `ui.catalog` and `ui.views.validate` under a new permission,
+  `ui.read`, which the owner preset gets only while the flag is on. Nothing draws a view yet.
+- Protocol 2.163 adds `context.hookNotes` to a permission ask (#2251). It carries the
+  note each `permission.request` hook answered `continue` with: the hook's reference and id and its
+  text, redacted of the run's secrets, at most 500 UTF-16 units and 8 notes. A note comes only from
+  an answer that was taken. A denied ask or a failed hook carries none.
+
+#### protocol, daemon
+
+- Protocol 2.83 adds the coordinator's thread methods behind the experimental
+  `coordinator` flag: `coordinator.threads.list`, `.get`, `.open` and `.close`, `coordinator.send`,
+  `coordinator.cancelTurn`, `coordinator.stop`, and the tool gateway `coordinator.tools.list` and
+  `coordinator.tools.call`, with the `coordinator.changed` and `coordinator.update` notifications.
+  A new `coordinator.use` permission covers them; the owner preset holds it only while the flag is
+  on, and it is stored apart in the credential record so an older release still reads the file. A
+  thread belongs to the principal that opened it, and another principal's thread answers as one
+  that does not exist. With the flag off none of the methods is listed or answered. This release
+  serves them from the thread journal with no agent behind it: threads open, read back and close,
+  and a message is recorded, but no turn starts yet.
+  `coordinator.threads.get` answers a bounded page (item and byte limits across messages, turns,
+  tool calls and actions) with a continuation cursor, `coordinator.threads.list` pages by cursor,
+  `coordinator.cancelTurn` cancels only the turn it names, and `coordinator.stop` stops only the
+  caller's own sessions, turns and mandates.
+- The daemon dashboard has its read contract and its first two reads
+  (#2004, protocol 2.92), behind the `daemon-dashboard` flag. `dashboard.session` says who the
+  caller is, that the surface is read-only, and which sections it may read; `dashboard.overview`
+  counts runs by status, open gates, session slots and agents by health, and carries the host
+  snapshot. Each section answers `ok`, `forbidden`, `unavailable` or `not-measured` on its own,
+  so a missing value is never a zero, and each count is the one the caller's own direct read
+  returns. Neither reply carries a run's variables, agent output, artifact bodies, error text or
+  configuration. `since` at the current revision answers `unchanged`, and the revision moves when a
+  host metric turns stale, not only when a new sample is taken. Row schemas and limits that
+  the dashboard shares with other read clients are in a neutral module, `read-projections.ts`.
+- The daemon dashboard lists what its overview counts (#2005, protocol
+  2.93), behind the `daemon-dashboard` flag. `dashboard.runs` pages runs with a status filter,
+  `dashboard.run` answers one run with its step attempts and open asks, `dashboard.attention`
+  pages open gates and permission asks and then failed runs, and `dashboard.agents` lists agents
+  with their health, session use and the steps in progress on them. Every row is one the caller's
+  own `runs.list`, `runs.get`, `inputs.list` or `agents.list` returns, and a run outside the
+  caller's scope answers the same not-found as one that does not exist. Rows are status and
+  structure: no launch variable, prompt, agent output, artifact, gate question or option, path,
+  configuration or error text, and a failure is its code. A reply holds 100 rows and 256 KiB at
+  most and says `truncated` past either; a cursor from another daemon boot, caller or filter
+  answers `restartRequired`. Each credential may make 120 dashboard reads a minute; past that
+  the answer is the retryable `RATE_LIMITED` refusal, and other callers are not affected.
+- A dashboard client is told when to reread (#2007, protocol 2.94), behind
+  the `daemon-dashboard` flag. `dashboard.watch` on the socket starts a stream of
+  `dashboard.invalidated` notifications, each naming a collection (`overview`, `runs`,
+  `attention`, `agents`, `session`) and, for runs and attention, the run and its event position.
+  It carries no title, status, text or count. Each one is derived from a run, step, ask or agent
+  notification that passed the existing notification check for that caller, before the watch
+  holds anything of it and again immediately before it is sent, so a run outside the caller's
+  scope causes none, takes no room in the caller's watch and cannot end it. Changes to one run
+  are coalesced to one invalidation a second, and nothing is sent because time passed. A revoked credential
+  closes the connection; a credential whose grants changed gets one `session` invalidation and
+  the watch ends. A credential may hold 16 watches and a daemon 128; past either the answer is
+  the retryable `WATCH_LIMITED` refusal. Nothing is replayed: a client that reconnects rereads.
+
+#### protocol, daemon, mcp
+
+- With the `agent-ui` flag on, a view has a render budget (#1975): it
+  may draw at most 1000 rows over all its components (`UI_LIMITS.drawnRows`), and one that may
+  draw more is refused with the new issue code `too-many-rows`. A reader now takes any
+  well-formed issue code, so later minors can add one. `validate_ui_view` and `propose_ui_view`
+  accept a command of 72 KiB, so the largest spec the validator accepts can be proposed over
+  MCP on stdio (an HTTP request body stays at 64 KiB). The claims of the security model are held by tests over hostile fixtures
+  (`packages/protocol/fixtures/agent-ui-v1/hostile/`): injection, spoofing, hostile specs,
+  load, the access matrix, and what a credential that may only propose is refused at the daemon; `docs/AGENT-UI-SECURITY.md` says what each proves and what is not
+  covered.
+
+#### protocol, mcp
+
+- `get_ui_feedback` reads the comments on one of the caller's own views
+  (`ui.feedback.list`, `ui.read`), so a revision can address them. The ui tool descriptions tell a
+  model to design from the catalog only, bind every number, keep notes short and treat text read
+  from a run as data.
+
+#### protocol, mcp, cli
+
+- With the `agent-ui` flag on, an agent can propose a view through the
+  shared operator tool registry (#1973, protocol 2.144): `get_ui_catalog`, `validate_ui_view`,
+  `list_ui_views`, `get_ui_view` and `propose_ui_view`, offered over MCP only when the daemon
+  lists their methods. A proposal is a draft, or a revision that waits: it never changes the
+  revision a person sees. Give the agent a credential with `ui.read` and `ui.propose` only:
+  the daemon records its proposals as agent-authored from that credential, with the route it
+  verified, and refuses it every decision about a view. `propose_ui_view` is not offered on a
+  credential that holds `ui.manage`, the person's own. No tool keeps, activates, pins, renames
+  or deletes a view, writes or resolves a comment, or reads the data a view shows. A view
+  summary carries the coordinator thread its newest revision came from when the daemon's own
+  gateway saved it, and `ui.views.list` can filter by it; no request names a thread.
+  `orrery ui catalog`, `validate`, `list`, `show`, `save` and `delete` do the same from a
+  terminal with the credential it presents; `validate` and `save` exit 1 with the path and code
+  of each issue.
+
+#### store
+
+- Peer mailboxes have a store seam of their own (#375): one append-only journal per
+  collaboration scope on the shared durable inbox base, every append checked by the mailbox
+  reducer before it is written, files on the file and SQLite backends alike, and a
+  `mailbox.durable` capability that the peer service will require before peers may collaborate. Off behind
+  the `peer-collaboration` flag.
+- Project memory has a journal on every backend (#1387): `memory/<journal>.jsonl`
+  under the store, also on a store whose metadata is in SQLite, so no store format, schema or
+  migration changes and a released Orrery opens the store as before. Every change is checked
+  against the entries it follows before it is written. Nothing writes it while the
+  `project-memory` flag is off.
+- Project memory can purge a forgotten entry (#1394): its text, reasons and sources
+  are removed from the stored journal, leaving content-free events at the same sequence numbers,
+  and the journal still replays to the same entries. The rewrite is crash-safe by rename.
+  Nothing purges while the `project-memory` flag is off.
+- Project memory redacts secrets on every write it is given them for (#1394): the run's
+  resolved secret values become `[REDACTED]` in an entry's text, why, source quotes and reasons,
+  as in run records. The store contract now lists where a purged entry can still exist (backups,
+  run records that received it, agent-side memory) and what is done about each.
+- The user-memory home has its own backup and restore (#1394): one owner-only file
+  holding the home's owner, identity and journal, taken without stopping writers and restored
+  whole into an empty place for the same principal. Store backups do not include the home.
+- The user-memory home now opens on Windows too (#1394): its folders are created with
+  a protected DACL that names only the user and SYSTEM (the profile's own inherited ACL also
+  admits Administrators), and every open checks the home, its marker and identity through the
+  packaged native boundary; a home that is not private is refused and never repaired. A native
+  Windows job checks it as two standard users. Nothing opens it while the `project-memory` flag
+  is off.
+- Project memory has a user-memory home (#1394): a user's own entries that apply
+  everywhere are kept once per OS account, in its state directory with owner-only permissions
+  and an identity of its own, so every workspace of that user reads them and no other user can.
+  Nothing opens it while the `project-memory` flag is off.
+- Coordinator threads have a journal on every backend: `coordinator/<threadId>.jsonl`
+  under the store, a new directory an older Orrery never opens, so no store format, schema or
+  migration changes. Every append is checked against the thread it follows, and an append that
+  loses its sequence number to another writer checks again. A closed thread can be purged: each
+  event becomes a content-free placeholder at the same sequence number, crash-safe by rename. The
+  thread's id and owner are kept, and each event's time and former type; no text, digest, id it
+  named or other person is. Reads never create the directory and never show an append that did
+  not finish. With the `coordinator` flag off every call is refused and
+  nothing is created on disk.
+- A note a hook holds back is kept as a `memory.held` record in the memory journal. A
+  release from before this one refuses a journal that has one rather than admit the note.
+- Agent-designed views have a journal on every backend (#1963):
+  `ui-views/<viewId>.jsonl` under the store, also on a store whose metadata is in SQLite, so no
+  store format, schema or migration changes and a released Orrery opens the store as before.
+  Every change is checked against the view it follows before it is written: only a person's own
+  event keeps a draft, moves the current revision, pins or deletes, and a view holds its newest
+  50 revisions. Deleting a view can purge its title, specs and comments from the log; a backup
+  taken earlier still has them. Nothing writes the journal while the `agent-ui` flag is off.
+
+#### testing
+
+- The scripted agent can advertise MCP over ACP and make tool calls on the servers
+  Orrery declares for its session (`mcpOverAcp`, `turnCalls`, per-deliverable `mcpCalls`), with
+  placeholders filled from earlier answers, so peer tool tests need no model.
+- peer collaboration was run once with five agents on a real model (#1856). They asked,
+  answered and reported to each other, an operator's steer reached a running turn, and one message
+  held back during a daemon restart was delivered once afterwards. The second daemon ran on the same
+  machine, over loopback SSH. Crashes at every step, quotas under load and two separate machines were
+  not tested with a real model.
+- the five-agent proof of peer collaboration (#1856): `runFiveAgents` drives any
+  `PeerService` through a question, two answers and a report to all across five agents (two
+  visits of one agent, a checkpoint-only agent replaced by a shim session, an SSH-host agent and a
+  delegated one), with seeded faults (replay, killed sender and recipient, revocation, expiry,
+  cancel during delivery, a full mailbox, steering) and writes JSON evidence. Every case is
+  required and has a result; a run that skipped one (a durable restart, the dropped tunnel) is
+  `incomplete`, never `passed`, and the evidence is marked `synthetic`: it drives the service
+  directly and is not a native five-agent qualification. The two-daemon workflow also runs on pull
+  requests into `feature/**`; it does not run this fixture.
+- the native peer evidence (#1856) now runs all eleven required cases through real
+  Claude Code processes, so its report can be `passed`. Nine steps share one scope: one runs on an
+  SSH host over loopback ssh, one is delegated to a second `orrery serve` over SSH, and one runs on
+  an ACP agent without MCP over ACP that a daemon restart moves onto the stdio shim. The run kills
+  a sender's agent after its message was admitted, revokes the owner's `peers.use` while a
+  delivery is claimed, and cuts the delegation tunnel with a message pending. The **Peers native**
+  workflow installs sshd and the ACP adapter, and fails unless the report is `passed`. It runs on
+  one Linux runner over loopback and shows nothing about a real model's behaviour.
+- a two-daemon test that an agent on an SSH host gets the peer tools through the
+  session tunnel and reads, acknowledges and replies with them (#2254).
+- native evidence for peer collaboration (#1856, #1854). A real `orrery serve` with the
+  flag on runs five collaborating steps as real Claude Code processes on the Claude Agent SDK
+  route. A scripted stand-in model drives them, and each agent makes its own peer tool calls. The
+  run covers checkpoint delivery in an inbox turn, an operator's `peers.steer` into a running turn,
+  a replayed send, a full mailbox, an expiry, an operator's cancel, and a daemon restart over the
+  journal with an agent holding a claim. It is recorded at the new evidence level `native`, which
+  `tools/peer-evidence-report.js` accepts with the route it ran on. The four cases it cannot drive
+  are skipped with why, so the run is `incomplete`. It shows nothing about a real model's
+  behaviour. The new **Peers native** workflow runs it on pull requests into `main` that touch peer
+  code, and on demand.
+
+### Changed
+
+#### agents
+
+- the Claude Agent SDK route moves to SDK 0.3.346 with Claude Code 2.1.346 (#1124).
+  With `nativeToolHook: experimental` only that Claude Code image (Linux x64,
+  `sha256:b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06`) is admitted, so a
+  machine that still has an older Claude Code (such as 2.1.337 or 2.1.340) is refused until it updates.
+- closing a `driver: claude-agent-sdk` session now stops Claude Code itself and leaves
+  what it started running (a dev server, a watcher), as the ACP route does. A Claude Code that has
+  not exited 5 seconds after its input ends gets SIGTERM, then SIGKILL. Its whole process group is
+  still killed when a host grant is revoked, a turn does not end after an interrupt, the session
+  fails or never opens, and for a prewarmed Claude Code no session took. SSH hosts are unchanged.
+
+#### core
+
+- Project memory (#1387) is now experimental instead of incubating (#1814): still off
+  by default, an owner turns it on with `experimental: { project-memory: true }` in
+  `orrery.config.yaml` (or `ORRERY_EXPERIMENTAL=project-memory`) on the daemon and where
+  `orrery memory` runs. The daemon logs its warning when it starts with the flag on, and the
+  Settings review shows it before a change that turns it on is saved. `ORRERY_INCUBATING` no
+  longer reaches it. It moves to stable only when the memory benchmark's gate passes (#1391).
+
+#### rename
+
+- names from before the rename to Orrery are no longer read: `ORCA_*` variables,
+  `orca.config.*` found by discovery, `${ORCA_RELEASE}`, `type: orca-daemon`, `orca://` links and
+  the old feed-token folder. A leftover config name or placeholder is refused with the new name to
+  use, and ignored variables are named on stderr. The store and desktop settings still
+  move once by themselves, also straight from 0.8, and a workspace's saved permission rules and
+  pinned SSH host keys keep working where they are. See
+  [Renaming from ORCA](docs/UPDATING.md#renaming-from-orca) (#1813).
+
+#### store
+
+- Windows now carries a store forward to a new store format, as Linux and macOS do. Until now every Windows carryover was refused and the store stayed on its old format. The design (#910) is checked by the new automated power-cut test on NTFS (#947), which replays the carryover's writes to every flush point and to sampled states between flushes (random cuts and torn writes) and found the store intact or correctly refused in each. Restoring a Windows backup is not supported yet. Switching a store to SQLite or back is still refused on Windows.
+
+### Fixed
+
+#### agents
+
+- Codex app-server: Orrery now starts Codex with its `apps` feature off (`-c features.apps=false`). A Codex signed in with ChatGPT turns that feature on, and the `codex_apps` server it starts made Orrery refuse every session (`codex-mcp-unconfigured`) (#2328).
+  A managed Codex config that turns it back on still refuses, and the refusal now says where to turn it off.
+
+#### app
+
+- The desktop app now ships the daemon's host telemetry worker, so host CPU, memory and disk readings work with the bundled daemon instead of all reading as unknown (`source-failed`).
+- Settings › Dashboard now says to start the daemon with `orrery serve --dashboard` when the
+  dashboard is not served, instead of naming a configuration setting that does not turn it on.
+
+#### cli
+
+- `orrery remote enroll` in a new workspace stamps the store's format before it writes the workspace identity, so the first `orrery serve` afterwards opens the store instead of refusing it as one "written by an Orrery release before 0.7" (CARRYOVER_REQUIRED). A store that needs carrying forward is refused before anything is sent to the remote.
+- A finished `orrery` command now exits on its own instead of through `process.exit`. On
+  Node 24, `process.exit` could hang forever when a background compile was waiting for a garbage
+  collection, so a command run over ssh (a remote `orrery auth issue`, `list` or `revoke` during
+  enrollment) sometimes never returned and the caller gave up after 60 s. A command that still
+  holds a handle open after two seconds is ended as before.
+- `orrery dashboard status` says `restart needed` when the workspace's `dashboard.members` no longer matches the members the running daemon reads (it reads the list when it starts), and `orrery remote enroll --dashboard` says to add the member there and restart the hub.
+- `--help` for `auth`, `coordinator`, `mcp`, `remote` and `serve` no longer describes features
+  that no release turns on, unless `ORRERY_INCUBATING` turns them on.
+
+#### daemon
+
+- Enrollment creates `auth/` and `auth/remotes/` readable by the workspace's user alone (0700) whatever the umask; on Ubuntu they were group-writable, which the dashboard's local network listener rightly refuses.
+- On Windows, the dashboard's local network listener now keeps the key and certificate it makes in `auth\dashboard-lan`, a folder made private (only you and SYSTEM) by the same protected-storage layer the desktop app uses, so its fingerprint stays the same across restarts. Where that folder cannot be made private, it still makes one in memory for each start, and says so.
+
+#### daemon, cli
+
+- The dashboard's local network listener reports its peer ranges as networks (`169.254.77.0/24`), not as the address that named them (`169.254.77.2/24`), in `serve`'s start-up line and `dashboard status`. Which peers are admitted is unchanged.
+
+#### daemon, dashboard
+
+- the dashboard's security pass (#2016). A sign-in or rpc request whose
+  body does not arrive within 10 seconds now gets 408 and its connection closed, so a trickled
+  body can no longer hold a sign-in limiter slot (or a socket) for the server's 5 minute request
+  timeout. The loopback listener now refuses a dashboard request whose socket peer is not a
+  loopback address, instead of relying on the bind alone. The page removes bidirectional controls
+  and zero-width characters from the run titles, workflow, agent and daemon names it shows. One
+  suite now walks every dashboard listener, route and refusal; docs/daemon-security.md gains the
+  dashboard threat model with its residual risks, pointing at it.
+
+#### dashboard
+
+- Sign out now ends the session on the daemon. The page sent its sign-out without the JSON content type the daemon requires of every write, so the daemon refused it and a reload showed the dashboard still signed in. The page also says "You signed out" only once the daemon confirms it; a refused or unanswered sign-out hides the dashboard, says the session may still be live, and offers to try again.
+- The host panel's "Partial data" note now names the readings behind it, including the ones the panel does not show (CPU limit, memory limit, swap activity, boot identity), and says whether each is not measured on this machine or unknown and why. Before, it said only "some readings are unknown" even when every reading on the panel was there.
+
+#### engine
+
+- a step whose peer participant was closed as revoked during its turn now completes
+  without an inbox turn, the same way its peer tools refuse with "This collaboration is over for
+  this step". Before, the inbox-turn claim failed the step with `PEER_CLOSED`. A claim for a
+  participant closed for any other reason is still refused (#1856).
+- A direct admission (`runs.admit`) interrupted after its run was created and before
+  the run's execution policy was published is now accepted when it is reconciled, instead of
+  staying a recoverable failure that needs a person. Admission reserves the policy before it
+  creates the run, as checkpoint attempts already do, and reconciling publishes only that
+  reservation. A run created without one (by an earlier version) still fails closed.
+
+#### engine, daemon (protocol 2.162)
+
+- a `message_agent` answered `next-prompt` is no longer dropped
+  without telling the coordinator (behind the experimental `coordinator` flag). For each message a
+  person sent that an ACP step held for its next prompt, the run log now records one outcome
+  (`agent.session.controlled` `guidance`), with the person who approved it and never the words:
+  - `sent`: the prompt that carried it was answered.
+  - `unconfirmed`: that prompt was interrupted after it may have reached the agent.
+  - `dropped`: no prompt sent it before the step ended. This includes guidance a `prompt.pre` gate
+    blocked, or a send Orrery refused before handing it over.
+  At the start of a later turn, the coordinator's agent is told which outcome it was: sent, NOT
+  delivered, or unconfirmed. A message is unconfirmed whenever the log is ambiguous: no outcome
+  record, a route that held the words itself, or a linked daemon. The coordinator repeats the
+  notice until a turn that carried it is answered.
+
 ## 0.9.1 - 2026-12-16
 
 ### Store format
