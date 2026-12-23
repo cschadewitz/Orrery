@@ -92,8 +92,9 @@ These setups ask an agent you are signed in to, and use up a plan's limits inste
 | `codex`                                 | your `codex`, by its app-server        | kept; an answer that used one is a failure |
 | `acp-claude`, `acp-codex`, `acp-gemini` | that agent's ACP command               | kept; an answer that used one is a failure |
 
-They run only on your own computer, where you are signed in, and never in Actions. There, `production` often has no key,
-so choose another baseline, and the report says that nothing was compared with production:
+They run only on your own computer, where you are signed in, and never in Actions. Orrery does not run Claude or Codex
+this way on Windows yet; use Linux, or macOS for Claude. `production` often has no key on your own computer, so choose
+another baseline, and the report says that nothing was compared with production:
 
 ```sh
 pnpm run judge:lab --baseline plan-claude-haiku --setups plan-claude-sonnet,plan-codex-luna --repeats 1
@@ -106,9 +107,11 @@ the same subscription.
 
 Asking Claude this way is not officially approved by Anthropic; use it at your own risk.
 
-For an ACP agent, `model: default` leaves its model as it is. An agent is started before its question is timed, and the
-report gives the time that took on its own. The saved setups allow 30 seconds, so that slow answers can be measured;
-Orrery allows 5.
+`model` is the agent's own name for a model. Claude Code's are short, `haiku` and `sonnet`, and its version decides which
+Haiku or Sonnet that is. For an ACP agent, `model: default` leaves its model as it is.
+
+An agent is started before its question is timed, and the report gives the time that took on its own. The saved setups
+allow 30 seconds, so that slow answers can be measured; Orrery allows 5.
 
 ## Here
 

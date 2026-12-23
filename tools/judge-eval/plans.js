@@ -6,7 +6,7 @@
  *
  * It runs only on the person's own computer. An Actions runner has nobody signed in, so it is refused there.
  */
-import { AgentSpecSchema } from "../../packages/core/src/index.ts";
+import { AgentSpecSchema, OrreryError } from "../../packages/core/src/index.ts";
 
 /**
  * The agents a setup may name: how each starts, whose `subscription` it uses up, and whether it says if a session is on
@@ -32,8 +32,28 @@ const WHY = {
   "not-on-a-plan": "not known to be signed in with a plan (an API key would be billed)",
   "usage-limit": "your plan's usage limit was reached",
   "start-failed": "could not be started on this computer",
-  unsupported: "its version, or the chosen model, is not one Orrery can use here",
+  unsupported: "Orrery cannot use it as it is set up here",
 };
+
+/** What `details.reason` of Orrery's own refusal means. Its message is never shown: it can hold a path or an agent's text. */
+const REFUSED = {
+  "model-not-offered": "it does not offer the setup's model by that name",
+  "effort-not-offered": "it does not offer the setup's effort for that model",
+  "codex-image-unverified": "this Codex version is not one Orrery has verified on this system",
+};
+
+/** Why Orrery cannot use the agent, in the lab's own words. Undefined for a refusal the lab does not know. */
+function refusal(provider, error) {
+  if (error?.code !== "unsupported") return undefined;
+  const seen = new Set();
+  for (let e = error.cause; e && !seen.has(e); e = e.cause) {
+    seen.add(e);
+    if (!(e instanceof OrreryError)) continue;
+    const { reason, platform } = e.details ?? {};
+    if (typeof reason === "string" && Object.hasOwn(REFUSED, reason)) return REFUSED[reason];
+    if (provider === "claude-sdk" && platform === "win32") return "Claude runs this way only on Linux and macOS";
+  }
+}
 
 const orreryAsker = async (options) =>
   (await import("../../packages/agents/src/ask-agent/index.ts")).openAgentAsker(options);
@@ -71,7 +91,9 @@ export async function openPlan(setup, { env, schema, anyBilling = false, open = 
     }
   } catch (error) {
     await close();
-    throw new Error(WHY[error?.code] ?? error?.message ?? "could not be opened", { cause: error });
+    // An error the lab does not know is named only in general: its message can hold a path.
+    const why = Object.hasOwn(WHY, String(error?.code)) ? WHY[error.code] : "could not be opened";
+    throw new Error([why, refusal(setup.provider, error)].filter(Boolean).join(": "), { cause: error });
   }
 
   const free = [...askers];
