@@ -52,7 +52,9 @@
  * What this does not show: Claude Code with its full built-in tool set and system prompt (the
  * stand-in mode measures both, but the live model only sees the minimal one); anything of the native test's recovery cases (restart, kill, revocation,
  * SSH host, delegation, the shim, steer, checkpoint delivery); more than two participants; another
- * agent product; that a model asked less explicitly would choose to use the tools.
+ * agent product; that a model asked less explicitly would choose to use the tools. The five-agent
+ * case (`peers-live-five-1856.test.ts`) adds five participants, a remote daemon, a steer and a
+ * daemon restart.
  */
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
