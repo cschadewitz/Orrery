@@ -5015,14 +5015,17 @@ function configOptionsFrom(
       })),
     },
   ];
-  const efforts = visible.find((m) => m.model === model)?.efforts ?? [];
-  if (efforts.length && effort)
+  const current = visible.find((m) => m.model === model);
+  const efforts = current?.efforts ?? [];
+  // A Codex config that names no effort leaves the thread without one: it then runs on the model's default.
+  const running = effort ?? current?.defaultEffort;
+  if (efforts.length && running)
     options.push({
       type: "select",
       id: EFFORT_OPTION,
       name: "Reasoning effort",
       category: "thought_level",
-      currentValue: effort,
+      currentValue: running,
       options: efforts.map((e) => ({ value: e, name: e })),
     });
   return options;
