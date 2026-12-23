@@ -68,6 +68,7 @@ import {
   type HostAgentPackage,
 } from "@orrery/protocol/server-agents";
 import { hostRepositories, RepositoryRefused, type HostRepository } from "@orrery/protocol/server-repository";
+import { serverTransport } from "@orrery/protocol/server-host";
 import {
   copyWorkflowFiles,
   serverRoot,
@@ -1259,9 +1260,11 @@ export class RemoteProfiles {
   async hostRepositories(id: string): Promise<HostRepository[]> {
     return this.agentWork(id, (target) =>
       this.withAgentTunnel(target, (tunnel) =>
-        hostRepositories(tunnel).catch((error: unknown) => {
-          throw error instanceof RepositoryRefused ? new ConnectionRefusal(error.message) : error;
-        }),
+        serverTransport(tunnel)
+          .then(hostRepositories)
+          .catch((error: unknown) => {
+            throw error instanceof RepositoryRefused ? new ConnectionRefusal(error.message) : error;
+          }),
       ),
     );
   }
@@ -1272,7 +1275,7 @@ export class RemoteProfiles {
    */
   async workflowServerRoot(id: string): Promise<string> {
     return this.agentWork(id, (target) =>
-      this.withAgentTunnel(target, (tunnel) => serverRoot(tunnel).catch(workflowRefusal)),
+      this.withAgentTunnel(target, (tunnel) => serverTransport(tunnel).then(serverRoot).catch(workflowRefusal)),
     );
   }
 
@@ -1282,7 +1285,11 @@ export class RemoteProfiles {
    */
   async copyWorkflowFiles(id: string, files: WorkflowFileCopy[]): Promise<WorkflowCopyResult> {
     return this.agentWork(id, (target) =>
-      this.withAgentTunnel(target, (tunnel) => copyWorkflowFiles(tunnel, files).catch(workflowRefusal)),
+      this.withAgentTunnel(target, (tunnel) =>
+        serverTransport(tunnel)
+          .then((transport) => copyWorkflowFiles(transport, files))
+          .catch(workflowRefusal),
+      ),
     );
   }
 

@@ -8,7 +8,8 @@
  * working checkout beside it, `checkouts/<name>`, has that bare repository as `origin`, so a
  * daemon whose `workspace.repo` is the checkout fetches delegated `gitRef`s from what was pushed
  * (docs/WORKFLOWS.md, "Working from a named git ref"). Every remote command is a list of words
- * that mean themselves (`commandArgs`): nothing is read by a shell.
+ * that mean themselves (`commandArgs`): nothing is read by a shell. On a Windows server the same
+ * commands run in its PowerShell (`serverTransport`).
  *
  * A push only moves a branch forward: a ref the host has at a commit the pushed one does not
  * descend from is refused, never overwritten. Fetching runs no hook on the host.
@@ -19,16 +20,13 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CourierRefused, dropCourier, fileSha256, pushCourier, type CourierTransport } from "./server-courier.js";
+import { CourierRefused, dropCourier, fileSha256, pushCourier } from "./server-courier.js";
+import { isServerPath, SERVER_ROOTS, slashPath, type ServerTransport } from "./server-host.js";
 
-/** Where the setup puts the server, relative to the account's home (`orrery-server-setup.py`). */
-export const SERVER_ROOT_FROM_HOME = ".local/share/orrery-server";
 /** A repository's name on the host: one path segment, never `.git`-suffixed. */
 const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 /** A branch or tag, named in full, in characters that are one remote word. */
 const REF = /^refs\/(?:heads|tags)\/[A-Za-z0-9._/-]{1,200}$/;
-/** An absolute path with nothing a remote word cannot hold. */
-const ROOT = /^\/[A-Za-z0-9._/-]{1,400}$/;
 const GIT_TIMEOUT_MS = 10 * 60_000;
 const BUNDLE_LIMIT = 4 * 1024 ** 3;
 /** Each command of a listing: reading, never fetching. */
@@ -86,7 +84,7 @@ export function repositoryName(name: string): string {
 
 /** The bare repository and the checkout for `name` under the server root. */
 export function hostRepositoryPaths(root: string, name: string): { hub: string; checkout: string } {
-  if (!ROOT.test(root) || root.split("/").includes("..")) throw new RepositoryRefused("Unusable server root");
+  if (!isServerPath(root)) throw new RepositoryRefused("Unusable server root");
   if (!NAME.test(name) || name.includes("..")) throw new RepositoryRefused("Unusable repository name");
   return { hub: `${root}/repos/${name}.git`, checkout: `${root}/checkouts/${name}` };
 }
@@ -144,7 +142,7 @@ export interface RepositoryPushed {
   checkoutState: { kind: "created" | "updated" } | { kind: "kept"; reason: string; usable: boolean };
 }
 
-const run = async (transport: CourierTransport, command: readonly string[], timeoutMs = GIT_TIMEOUT_MS) =>
+const run = async (transport: ServerTransport, command: readonly string[], timeoutMs = GIT_TIMEOUT_MS) =>
   transport.exec(command, timeoutMs);
 
 /**
@@ -152,13 +150,13 @@ const run = async (transport: CourierTransport, command: readonly string[], time
  * forward `checkouts/<name>`. The server must be one this setup made (its root exists).
  */
 export async function pushRepository(
-  transport: CourierTransport,
+  transport: ServerTransport,
   bundle: { path: string; sha256: string; size: number },
   options: { name: string; refs: readonly string[] },
 ): Promise<RepositoryPushed> {
-  const located = await run(transport, ["realpath", "-e", "--", SERVER_ROOT_FROM_HOME]);
+  const located = await run(transport, ["realpath", "-e", "--", SERVER_ROOTS[transport.os ?? "linux"]]);
   const root = located.stdout.trim();
-  if (located.code !== 0 || !ROOT.test(root))
+  if (located.code !== 0 || !isServerPath(root))
     throw new RepositoryRefused("This machine is not an Orrery server yet: set it up first.");
   const { hub, checkout } = hostRepositoryPaths(root, options.name);
   if ((await run(transport, ["git", "--version"])).code !== 0)
@@ -180,14 +178,18 @@ export async function pushRepository(
     await assertHub(transport, hub);
   }
 
-  const scratch = await pushCourier(transport, {
-    version: "repository",
-    files: [{ name: "repository.bundle", path: bundle.path, sha256: bundle.sha256, size: bundle.size }],
-  }).catch((error: unknown) => {
+  const scratch = await pushCourier(
+    transport,
+    {
+      version: "repository",
+      files: [{ name: "repository.bundle", path: bundle.path, sha256: bundle.sha256, size: bundle.size }],
+    },
+    transport.os,
+  ).catch((error: unknown) => {
     throw error instanceof CourierRefused ? new RepositoryRefused(error.message) : error;
   });
   try {
-    const file = `${scratch.path}/repository.bundle`;
+    const file = `${slashPath(scratch.path)}/repository.bundle`;
     if ((await run(transport, ["git", "-C", hub, "bundle", "verify", "-q", file])).code !== 0)
       throw new RepositoryRefused("The server's repository is missing history the bundle builds on.");
     // No `+`: a ref that would not move forward is refused, never overwritten.
@@ -219,7 +221,7 @@ export async function pushRepository(
 }
 
 /** Whether `hub` is itself a bare repository, where it was made, with nothing redirecting Git. */
-async function isHub(transport: CourierTransport, hub: string): Promise<boolean> {
+async function isHub(transport: ServerTransport, hub: string): Promise<boolean> {
   const resolved = await run(transport, ["realpath", "-e", "--", hub]);
   const gitDir = await run(transport, ["git", "-C", hub, "rev-parse", "--absolute-git-dir"]);
   const bare = await run(transport, ["git", "-C", hub, "rev-parse", "--is-bare-repository"]);
@@ -229,7 +231,7 @@ async function isHub(transport: CourierTransport, hub: string): Promise<boolean>
 }
 
 /** Refuse unless `hub` is itself a bare repository, where it was made, with nothing redirecting Git. */
-async function assertHub(transport: CourierTransport, hub: string): Promise<void> {
+async function assertHub(transport: ServerTransport, hub: string): Promise<void> {
   if (!(await isHub(transport, hub)))
     throw new RepositoryRefused(
       `${hub} on the server is not the bare repository a push made there. Nothing was changed.`,
@@ -242,7 +244,7 @@ async function assertHub(transport: CourierTransport, hub: string): Promise<void
  * at that path is someone else's and is left alone, and is not a workspace this push made.
  */
 async function updateCheckout(
-  transport: CourierTransport,
+  transport: ServerTransport,
   hub: string,
   checkout: string,
   branch: string | undefined,
@@ -276,7 +278,7 @@ async function updateCheckout(
  * link would lead out of the server root), `other` when its `origin` is not the hub.
  */
 async function checkoutOf(
-  transport: CourierTransport,
+  transport: ServerTransport,
   checkout: string,
   hub: string,
 ): Promise<"yes" | "elsewhere" | "other"> {
@@ -328,10 +330,14 @@ const LIST_LIMIT = 50;
  * own beside them (`checkouts/<name>`), as `pushRepository` leaves them. Anything else under the
  * server root, or a directory that is a link out of it, is not listed. Nothing is changed.
  */
-export async function hostRepositories(transport: CourierTransport): Promise<HostRepository[]> {
-  const located = await run(transport, ["realpath", "-e", "--", SERVER_ROOT_FROM_HOME], LIST_TIMEOUT_MS);
+export async function hostRepositories(transport: ServerTransport): Promise<HostRepository[]> {
+  const located = await run(
+    transport,
+    ["realpath", "-e", "--", SERVER_ROOTS[transport.os ?? "linux"]],
+    LIST_TIMEOUT_MS,
+  );
   const root = located.stdout.trim();
-  if (located.code !== 0 || !ROOT.test(root) || root.split("/").includes(".."))
+  if (located.code !== 0 || !isServerPath(root))
     throw new RepositoryRefused("This machine is not an Orrery server yet: set it up first.");
   for (const parent of [`${root}/repos`, `${root}/checkouts`]) {
     const resolved = await run(transport, ["realpath", "-e", "--", parent], LIST_TIMEOUT_MS);

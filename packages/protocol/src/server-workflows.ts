@@ -36,8 +36,8 @@ import {
 } from "@orrery/core";
 import type { WorkflowDefinition } from "@orrery/core";
 import type { HostWorkflowsView, HostWorkflowTemplateView } from "./host-config-plans.js";
-import { CourierRefused, dropCourier, pushCourier, type CourierTransport } from "./server-courier.js";
-import { SERVER_ROOT_FROM_HOME } from "./server-repository.js";
+import { CourierRefused, dropCourier, pushCourier } from "./server-courier.js";
+import { isServerPath, SERVER_ROOTS, slashPath, type ServerTransport } from "./server-host.js";
 
 /**
  * The fixed code a workflow is refused with when its bytes are not shown to be a valid, hook-free
@@ -59,7 +59,6 @@ export class WorkflowCopyRefused extends Error {
 
 /** The most bytes one workflow or template file may have to be offered. */
 const FILE_LIMIT = 1 << 20;
-const ROOT = /^\/[A-Za-z0-9._/-]{1,400}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const WORKFLOW_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
 /** Where copies go under the server root. */
@@ -246,14 +245,14 @@ const fileWord = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 96)
 
 /** Where a copy of a workflow goes on the server: by its id and the start of its sha256. */
 export function copiedWorkflowPath(root: string, id: string, digest: string): string {
-  if (!ROOT.test(root) || root.split("/").includes("..")) throw new WorkflowCopyRefused("Unusable server root");
+  if (!isServerPath(root)) throw new WorkflowCopyRefused("Unusable server root");
   if (!WORKFLOW_ID.test(id) || !SHA256.test(digest)) throw new WorkflowCopyRefused("Unusable workflow");
   return `${root}/${COPIED_WORKFLOWS}/${id}.${digest.slice(0, 16)}.yaml`;
 }
 
 /** Where a copy of a template goes on the server: by its id and the start of its sha256. */
 export function copiedTemplatePath(root: string, id: string, digest: string): string {
-  if (!ROOT.test(root) || root.split("/").includes("..")) throw new WorkflowCopyRefused("Unusable server root");
+  if (!isServerPath(root)) throw new WorkflowCopyRefused("Unusable server root");
   if (!id || !SHA256.test(digest)) throw new WorkflowCopyRefused("Unusable template");
   return `${root}/${COPIED_TEMPLATES}/${fileWord(id)}.${digest.slice(0, 16)}.md`;
 }
@@ -319,10 +318,13 @@ export function workflowOffers(
 }
 
 /** The server root this setup made, or a refusal. Changes nothing. */
-export async function serverRoot(transport: CourierTransport): Promise<string> {
-  const located = await transport.exec(["realpath", "-e", "--", SERVER_ROOT_FROM_HOME], COMMAND_TIMEOUT_MS);
+export async function serverRoot(transport: ServerTransport): Promise<string> {
+  const located = await transport.exec(
+    ["realpath", "-e", "--", SERVER_ROOTS[transport.os ?? "linux"]],
+    COMMAND_TIMEOUT_MS,
+  );
   const root = located.stdout.trim();
-  if (located.code !== 0 || !ROOT.test(root) || root.split("/").includes(".."))
+  if (located.code !== 0 || !isServerPath(root))
     throw new WorkflowCopyRefused("This machine is not an Orrery server yet: set it up first.");
   return root;
 }
@@ -384,7 +386,7 @@ async function readSource(file: string): Promise<Buffer | undefined> {
  * says which `dest`s were installed and which were not, and why.
  */
 export async function copyWorkflowFiles(
-  transport: CourierTransport,
+  transport: ServerTransport,
   files: readonly WorkflowFileCopy[],
 ): Promise<WorkflowCopyResult> {
   // Everything here, before any command reaches the server.
@@ -468,9 +470,11 @@ export async function copyWorkflowFiles(
         await writeFile(path, entry.bytes, { mode: 0o600, flag: "wx" });
         staged.push({ name: entry.name, path, sha256: entry.file.sha256, size: entry.bytes.length });
       }
-      const scratch = await pushCourier(transport, { version: "workflows", files: staged }).catch((error: unknown) => {
-        throw error instanceof CourierRefused ? new WorkflowCopyRefused(error.message) : error;
-      });
+      const scratch = await pushCourier(transport, { version: "workflows", files: staged }, transport.os).catch(
+        (error: unknown) => {
+          throw error instanceof CourierRefused ? new WorkflowCopyRefused(error.message) : error;
+        },
+      );
       try {
         for (const entry of missing) {
           const dest = entry.file.dest;
@@ -483,7 +487,7 @@ export async function copyWorkflowFiles(
           try {
             // Published only once the incoming file is exactly these bytes: a failed or short
             // copy never reaches `dest`.
-            const copied = await exec(["cp", "--", `${scratch.path}/${entry.name}`, incoming]);
+            const copied = await exec(["cp", "--", `${slashPath(scratch.path)}/${entry.name}`, incoming]);
             if (copied.code !== 0) {
               notInstalled.push({ dest, reason: "the server could not copy it into place" });
               continue;

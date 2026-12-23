@@ -100,6 +100,7 @@ import { readOrreryVersion } from "../version.js";
 import type { CommandContext } from "./index.js";
 import { remoteEnrollCommand, remoteUnenrollCommand } from "./remote-enroll.js";
 import { ConfigModel } from "@orrery/daemon";
+import { sameServerRoot, serverRootCommand, serverTransport } from "@orrery/protocol/server-host";
 import { copyWorkflowFiles, serverRoot, workflowCatalog, WorkflowCopyRefused } from "@orrery/protocol/server-workflows";
 import { loadConfig } from "../bootstrap.js";
 import { applyServerConfig, type ServerWorkflowWants } from "./remote-server-config.js";
@@ -238,12 +239,16 @@ export async function remoteCommand(
 
   // The zero-touch setup (#1233): a journal per tailnet node, bound to what was confirmed.
   const plan = hostSetupPlan(ctx);
-  if (hostSetupRequested(plan) && (!peer || os === "windows")) {
+  const refused = !hostSetupRequested(plan)
+    ? undefined
+    : !peer
+      ? "--join, --pool, --remote-id, --repo, --agent and --workflow continue the setup of a machine named with --tailnet."
+      : os === "windows" && plan.agents.length
+        ? "--agent is not available for a Windows server yet: install and sign in its agents there."
+        : undefined;
+  if (refused !== undefined) {
     dropDiscovery(discovery);
-    throw new OrreryError(
-      "CONFIG_INVALID",
-      "--join, --pool, --remote-id, --repo, --agent and --workflow continue the setup of a Linux machine named with --tailnet.",
-    );
+    throw new OrreryError("CONFIG_INVALID", refused);
   }
   const binding: HostSetupBinding | undefined = peer
     ? hostSetupBinding({ node: peer.nodeId, account, root, fingerprints: keyFingerprints(discovery.keys).server })
@@ -379,6 +384,17 @@ export async function remoteCommand(
   return continueHostSetup(ctx, { profile, journal, journalFile, plan, steps });
 }
 
+/** An open tunnel, as the code that puts files on a server uses it. */
+function hostTransport(tunnel: SetupTunnel): Parameters<typeof serverTransport>[0] {
+  return {
+    exec: (command, timeoutMs, input) => tunnel.exec(command, timeoutMs, input),
+    upload: (path, remotePath, timeoutMs) => {
+      if (!tunnel.upload) throw new OrreryError("CONFIG_INVALID", "This connection cannot copy files to the server.");
+      return tunnel.upload(path, remotePath, timeoutMs);
+    },
+  };
+}
+
 type RemoteDeps = NonNullable<Parameters<typeof remoteCommand>[1]>;
 
 /**
@@ -464,18 +480,7 @@ export async function pushRepoCommand(ctx: CommandContext, destination: string, 
     try {
       await tunnel.open();
       ctx.err(`Copying it to ${destination}.`);
-      const pushed = await pushRepository(
-        {
-          exec: (command, timeoutMs) => tunnel.exec(command, timeoutMs),
-          upload: (path, remotePath, timeoutMs) => {
-            if (!tunnel.upload)
-              throw new OrreryError("CONFIG_INVALID", "This connection cannot copy files to the server.");
-            return tunnel.upload(path, remotePath, timeoutMs);
-          },
-        },
-        bundle,
-        { name, refs },
-      );
+      const pushed = await pushRepository(await serverTransport(hostTransport(tunnel)), bundle, { name, refs });
       if (ctx.flags.json) ctx.out(JSON.stringify(pushed));
       else {
         ctx.out(`Pushed ${refs.join(", ")} to ${pushed.hub}.`);
@@ -673,7 +678,7 @@ async function serverConfigCommand(
 ): Promise<number> {
   const confirmedRoot = target.root;
   // The directory `remote add` confirmed must name the server's CLI before anything is opened.
-  if (confirmedRoot !== undefined && !launcherCommand(confirmedRoot))
+  if (confirmedRoot !== undefined && !serverRootCommand(confirmedRoot))
     throw new OrreryError("CONFIG_INVALID", `No command can name the Orrery CLI in ${confirmedRoot}.`);
   let repositoryName_: string | undefined;
   if (plan.repo !== undefined) {
@@ -692,13 +697,7 @@ async function serverConfigCommand(
   });
   try {
     const url = await tunnel.open();
-    const transport = {
-      exec: (command: readonly string[], timeoutMs?: number) => tunnel.exec(command, timeoutMs),
-      upload: (path: string, remotePath: string, timeoutMs?: number) => {
-        if (!tunnel.upload) throw new OrreryError("CONFIG_INVALID", "This connection cannot copy files to the server.");
-        return tunnel.upload(path, remotePath, timeoutMs);
-      },
-    };
+    const transport = await serverTransport(hostTransport(tunnel));
     let root: string;
     try {
       // The root as the server resolves it now, which is where `copyWorkflowFiles` puts copies.
@@ -707,7 +706,7 @@ async function serverConfigCommand(
       if (error instanceof WorkflowCopyRefused) throw new OrreryError("CONFIG_INVALID", error.message);
       throw error;
     }
-    if (confirmedRoot !== undefined && root !== confirmedRoot) {
+    if (confirmedRoot !== undefined && !sameServerRoot(root, confirmedRoot)) {
       ctx.err(
         `${destination}'s Orrery server is now at ${root}, not at ${confirmedRoot} as confirmed. Nothing was copied or changed there. Check the machine, then run this again with --restart to set it up from the start.`,
       );
@@ -716,7 +715,7 @@ async function serverConfigCommand(
     const workflows: ServerWorkflowWants | undefined = catalog
       ? { catalog, ids: plan.workflows, root, copy: (files) => copyWorkflowFiles(transport, files) }
       : undefined;
-    const serverCommand = launcherCommand(root);
+    const serverCommand = serverRootCommand(root);
     if (!serverCommand) throw new OrreryError("CONFIG_INVALID", `No command can name the Orrery CLI in ${root}.`);
     const repository =
       repositoryName_ === undefined
@@ -730,7 +729,7 @@ async function serverConfigCommand(
       `Setting ${destination}'s own configuration: ${[repository ? "its workspace" : undefined, plan.agents.length ? "its agents" : undefined, plan.workflows.length ? `the workflows ${plan.workflows.join(", ")} from this workspace` : undefined].filter(Boolean).join(" and ")}.`,
     );
     const outcome = await applyServerConfig({
-      exec: transport.exec,
+      exec: (command, timeoutMs) => tunnel.exec(command, timeoutMs),
       url,
       serverCommand,
       wants: { repository, agents: plan.agents.map((id) => hostAgentEntry(id, root)), workflows },
@@ -757,7 +756,7 @@ async function serverConfigCommand(
       case "pending":
         ctx.err(
           outcome.state === "restart-required"
-            ? `${destination}'s configuration is saved, and its daemon runs it only after a restart. Restart it there (systemctl --user restart orrery.service), then run this again to check.`
+            ? `${destination}'s configuration is saved, and its daemon runs it only after a restart. ${transport.os === "windows" ? "Restart that computer" : "Restart it there (systemctl --user restart orrery.service)"}, then run this again to check.`
             : `${destination}'s saved configuration is not the one its daemon runs (${outcome.state}), so nothing was written: applying now would also apply whatever else is saved there. Review and apply it from the app's Config surface for that machine, then run this again.`,
         );
         return 1;
