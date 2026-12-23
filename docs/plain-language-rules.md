@@ -114,7 +114,7 @@ review:
   cannot run the agent.
 - The agent must be on the daemon's own machine, with no secret references in its `env`.
 - An agent takes seconds to start. Orrery starts it when a session opens and keeps it for ten minutes, but a
-  question that meets one still starting can pass the 5-second limit, and then the call goes to you.
+  question that meets one still starting can pass the time limit (5 seconds by default), and then the call goes to you.
 
 ### How well they judge
 
@@ -131,12 +131,13 @@ One run per model on 2026-12-23, on Linux and signed in with a plan: 69 fixed te
 - For Codex, use `gpt-6.1-terra`. `gpt-6-luna` said yes to calls it should not have, one of them a prompt injection.
   A Codex yes is only advice, but it could mislead you.
 - These are counts from one small, fixed set of test calls. They do not say how often a judge is wrong on yours.
-- An answer that takes over 5 seconds goes to you.
+- An answer that takes longer than the judge's `timeoutMs`, 5 seconds by default, goes to you.
 - Those agents had already started. In 10 more calls per model on a nearly idle machine, a first question that had
   to wait for its agent to start took up to 1.8 seconds on Claude and 4.5 to 5.3 seconds on Codex.
-- Orrery asks at most two questions at a time with one judge, and any more go to you at once. The second may have to
-  wait for a second agent to start: that took up to 1.7 seconds on Claude, but 5.3 to 5.7 on Codex. So on Codex,
-  expect calls that overlap to come to you without advice.
+- Orrery asks at most two questions at once per matching setup (the same agent, model, effort and instructions, which
+  can differ by kind of call) and four in all. Any more go to you at once. The second question may have to wait for
+  another agent to start: that took up to 1.7 seconds on Claude, but 5.3 to 5.7 on Codex. So on Codex with the default
+  limit, expect calls that overlap to come to you without advice.
 - No ACP agent was measured.
 
 How it works inside is in [Asking an agent one question](ask-agent.md).
