@@ -203,22 +203,37 @@ function Test-PrivateProfile([string]$path) {
   return $true
 }
 
-function Set-ProfileOwner([string]$path) {
+function Set-AccountOwner {
   # An administrator's ssh session is elevated, and what it makes belongs to Administrators. The
   # daemon runs without that, and Orrery opens Copilot only on a profile that is the account's own.
-  $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
-  $pending = New-Object System.Collections.Generic.Stack[IO.FileSystemInfo]
-  $pending.Push((New-Object IO.DirectoryInfo($path)))
-  while ($pending.Count) {
-    $item = $pending.Pop()
-    if (Test-Reparse $item) { continue }
-    $security = $item.GetAccessControl([Security.AccessControl.AccessControlSections]::Owner)
-    if ($security.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $user.Value) {
-      $security.SetOwner($user)
-      $item.SetAccessControl($security)
-    }
-    if ($item -is [IO.DirectoryInfo]) { foreach ($child in $item.GetFileSystemInfos()) { $pending.Push($child) } }
+  # So this process, and the agent it starts, make files as the account's from the start. No owner
+  # of an existing file is ever changed: one in the profile can be a hard link to a file elsewhere.
+  if (-not ("OrreryAgents.Token" -as [type])) {
+    Add-Type -Namespace OrreryAgents -Name Token -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern IntPtr GetCurrentProcess();
+[DllImport("kernel32.dll", SetLastError = true)] public static extern bool CloseHandle(IntPtr handle);
+[DllImport("advapi32.dll", SetLastError = true)] public static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+[DllImport("advapi32.dll", SetLastError = true)] public static extern bool SetTokenInformation(IntPtr token, int kind, ref IntPtr value, int length);
+public static int SetOwner(byte[] sid) {
+  IntPtr token;
+  // TOKEN_QUERY and TOKEN_ADJUST_DEFAULT; then TokenOwner, which is one pointer to a SID.
+  if (!OpenProcessToken(GetCurrentProcess(), 0x88, out token)) return Marshal.GetLastWin32Error();
+  GCHandle held = GCHandle.Alloc(sid, GCHandleType.Pinned);
+  try {
+    IntPtr owner = held.AddrOfPinnedObject();
+    return SetTokenInformation(token, 4, ref owner, IntPtr.Size) ? 0 : Marshal.GetLastWin32Error();
+  } finally {
+    held.Free();
+    CloseHandle(token);
   }
+}
+'@
+  }
+  $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+  $sid = New-Object byte[] $user.BinaryLength
+  $user.GetBinaryForm($sid, 0)
+  $code = [OrreryAgents.Token]::SetOwner($sid)
+  if ($code) { throw "Windows did not let this session make files as the account's own (error $code)." }
 }
 
 # -- the lock and what was carried --------------------------------------------------------------
@@ -603,6 +618,7 @@ function Install-OrreryAgent([string]$carriedIn) {
 
 function New-AgentStart([string]$root, [string]$id, [string]$binary, [string[]]$arguments) {
   # The agent on its own profile, with only what Windows programs need of this session's environment.
+  Set-AccountOwner
   $info = New-Object System.Diagnostics.ProcessStartInfo
   $info.FileName = $binary
   $info.Arguments = $arguments -join " "
@@ -715,7 +731,6 @@ function Invoke-OrreryAgentLogin([string]$id) {
     return $process.ExitCode
   } finally {
     if (-not $process.HasExited) { try { $process.Kill() } catch { $null = $_ } }
-    Set-ProfileOwner $agentHome
   }
 }
 

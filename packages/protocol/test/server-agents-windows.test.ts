@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -278,6 +279,11 @@ describe.skipIf(!windows)("agents on a Windows server, in Windows PowerShell", (
       signedIn: "no",
       entry: hostAgentEntry("copilot", host.root),
     });
+    // A file elsewhere, Administrators' own, that the profile also names: signing in leaves its owner alone.
+    const elsewhere = join(host.home, "elsewhere.txt");
+    writeFileSync(elsewhere, "not the profile's");
+    execFileSync("icacls", [elsewhere, "/setowner", "*S-1-5-32-544"]);
+    linkSync(elsewhere, join(home, "linked.txt"));
     const prompts: HostAgentLoginPrompt[] = [];
     await signInHostAgent(host.stream, "copilot", made.program, (prompt) => prompts.push(prompt));
     expect(prompts.at(-1)).toEqual({ url: "https://github.com/login/device", code: "ABCD-1234" });
@@ -286,6 +292,7 @@ describe.skipIf(!windows)("agents on a Windows server, in Windows PowerShell", (
     expect(JSON.stringify(signedIn)).not.toContain("someone");
     // What the agent wrote is the account's own too: Copilot is opened on no other profile.
     expect(access(join(home, "config.json")).owner).toBe(user);
+    expect(access(elsewhere).owner).toBe("S-1-5-32-544");
   }, 180_000);
 
   it("gives an agent that runs on Node the release's node.exe, at a path an update does not change", async () => {
