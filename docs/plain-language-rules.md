@@ -23,7 +23,7 @@ You can also write and edit these rules in the app, on the Agents surface's perm
 ## What the judge can and cannot do
 
 - **It only adds allows, and only one call at a time.** A judge never denies anything and never saves a standing grant. Every call it does not allow goes to you.
-- **Your written rules decide first.** If any deny or ask rule matches the call anywhere in the policy, the judge is not asked. Orrery's own protected files are never opened.
+- **Your written rules decide first.** If any deny or ask rule matches the call anywhere in the policy, the judge is not asked. Write a "never" as a deny or ask rule: that is certain. A plain-language rule that forbids gives no permission, but it blocks nothing that another plain-language rule allows. Orrery's own protected files are never opened.
 - **Only reads Orrery performs itself.** The judge may allow a read that the agent asks Orrery to do (`fs/read_text_file`), of a single regular file Orrery resolved inside the workspace and then reads, bound to that file. A read or search the agent does itself and only asks permission for goes to you, because Orrery cannot show the agent reads the file the judge was shown. Commands, writes, fetches, links and anything on a remote host go to you too.
 - **It is checked again before the call proceeds.** If the rule or the file changed while the judge was deciding, the yes no longer applies and you are asked. The ask says so.
 - **The judge sees only what it needs.** It sees your rule's sentence and Orrery's own description of the call: its kind, a label Orrery writes (such as `Read docs/a.md`) and the workspace-relative path. It never sees file contents, absolute paths, the agent's own wording or the agent's conversation. If any part of that description would contain one of the session's secret values, nothing is sent and the call goes to you. Its answers are fixed verdicts and reason codes, never free text.
@@ -59,7 +59,7 @@ The judge is off for a session until all five of these are in place. The Setting
    orrery auth issue <principal> --workflow-scope <workflow> --runs-scope owned --judge-disclosure
    ```
 
-   See `orrery auth issue --help` for the other flags. The grant names the configured destination and provider exactly. If you change either, issue a new one. The daemon must run in token mode, because the loopback mode keeps no grants.
+   See `orrery auth issue --help` for the other flags. The grant names the configured destination and provider exactly. If you change either, issue a new one. An Orrery update that changes the judge's instructions also needs a new one. The daemon must run in token mode, because the loopback mode keeps no grants.
 4. **Create the daily budget** on the daemon's machine:
 
    ```sh
