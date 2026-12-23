@@ -215,16 +215,20 @@ describe("asking over ACP", () => {
 });
 
 describe.runIf(process.platform !== "win32")("asking through the Claude Agent SDK", () => {
-  const status = (method: string) =>
-    `{"loggedIn":${method !== "none"},"authMethod":"${method}","apiProvider":"firstParty"}`;
-  async function claude(env: Record<string, string> = {}, auth = "claude.ai") {
+  /** What `claude auth status` answers for each way of being signed in, or for not being. */
+  const STATUS = {
+    plan: `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}`,
+    key: `{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty"}`,
+    none: `{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}`,
+  };
+  async function claude(env: Record<string, string> = {}, signedIn: keyof typeof STATUS = "plan") {
     const command = join(dir, "claude");
     await writeFile(
       command,
       `#!/bin/sh
 case "$1" in
   --version) echo "2.1.346 (Claude Code)"; exit 0;;
-  auth) echo '${status(auth)}'; exit ${auth === "none" ? 1 : 0};;
+  auth) echo '${STATUS[signedIn]}'; exit ${signedIn === "none" ? 1 : 0};;
 esac
 exec "${process.execPath}" "${fixture("claude-sdk-stand-in.mjs")}" "$@"
 `,
@@ -285,7 +289,7 @@ exec "${process.execPath}" "${fixture("claude-sdk-stand-in.mjs")}" "$@"
   });
 
   it("knows an API key from a plan, and a Claude nobody signed in to", async () => {
-    expect((await open(await claude({}, "api_key"))).identity.account).toBe("api-key");
+    expect((await open(await claude({}, "key"))).identity.account).toBe("api-key");
     expect(await codeOf(open(await claude({}, "none")))).toBe("not-signed-in");
   });
 });
