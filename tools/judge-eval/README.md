@@ -84,7 +84,7 @@ and Opus, so raise the budget for those.
 
 ## On your own plan
 
-These setups ask an agent you are signed in to, and use up your plan's limits instead of billing an API key:
+These setups ask an agent you are signed in to, and use up a plan's limits instead of billing an API key, as far as the agent can tell:
 
 | Provider                                | Runs                                   | Its own tools                             |
 | --------------------------------------- | -------------------------------------- | ----------------------------------------- |
@@ -99,7 +99,11 @@ so choose another baseline, and the report says that nothing was compared with p
 pnpm run judge:lab --baseline plan-claude-haiku --setups plan-claude-sonnet,plan-codex-luna --repeats 1
 ```
 
-The lab refuses Claude Code or Codex when it is signed in with an API key. An ACP agent does not say, so look first.
+Claude Code and Codex say how each session is signed in, and a session that does not say "a plan" is sent nothing. An ACP
+agent cannot say, so it may be running on an API key: its setups (`acp-*`) run only with `--allow-unverified-billing`,
+and the report gives their cost as "not known". When a plan reaches its limit, the lab asks nothing more of any setup on
+the same subscription.
+
 Asking Claude this way is not officially approved by Anthropic; use it at your own risk.
 
 For an ACP agent, `model: default` leaves its model as it is. An agent is started before its question is timed, and the

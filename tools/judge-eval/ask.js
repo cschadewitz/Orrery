@@ -117,6 +117,12 @@ const transient = (r) =>
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** What an agent says that ends its setup, and any other on the same subscription (run.js). */
+const STOPS = {
+  "usage-limit": "your plan's usage limit was reached",
+  "not-on-a-plan": "the agent stopped saying that it is on a plan",
+};
+
 /**
  * One case, asked once and scored. `send(body, signal)` delivers one request to the setup's provider; `budget` is what
  * the run may still spend. A busy provider is asked again, a few times, and only the last attempt is scored and timed.
@@ -161,7 +167,7 @@ export async function askCase({ setup, evalCase, send, take, budget, retries = 4
     });
     turn.release();
     if (refused) return { stop: "the estimated budget was used up" };
-    if (agentFailure === "usage-limit") return { stop: "your plan's usage limit was reached" };
+    if (STOPS[agentFailure]) return { stop: STOPS[agentFailure] };
     const [result] = report.results;
     if (held !== undefined) budget.settle(held, setup, result);
     if (transient(result) && attempt < retries) {

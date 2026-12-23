@@ -80,9 +80,9 @@ export function planRun({
  * How to ask a setup: `send` delivers one request body to its provider through the reviewed HTTPS sender; for a plan,
  * `take` waits for an agent (plans.js). Throws, saying why, when it cannot be asked here.
  */
-export async function routeFor(setup, env) {
+export async function routeFor(setup, env, { anyBilling = false } = {}) {
   const { url, key, shape } = PROVIDERS[setup.provider];
-  if (shape === "plan") return openPlan(setup, { env, schema: PLAIN_RULE_OUTPUT_SCHEMA });
+  if (shape === "plan") return openPlan(setup, { env, anyBilling, schema: PLAIN_RULE_OUTPUT_SCHEMA });
   if (!env[key]) throw new Error(`no ${key}`);
   const options = plainRuleProviderSenderOptions(shape === "anthropic" ? "anthropic" : "openai-compatible");
   const built = createHttpsJudgeSender({ destination: url, ...options });
@@ -115,9 +115,14 @@ export async function runLab(plan, { route, log = () => {}, wait }) {
   const rows = [];
   const skipped = [];
   let stopped;
+  /** Subscriptions to ask nothing more of in this run, and why. Two setups can use the same one. */
+  const ended = new Map();
   for (const setup of plan.setups) {
-    if (stopped) {
-      skipped.push({ id: setup.id, why: stopped });
+    const { subscription } = PROVIDERS[setup.provider];
+    const why = stopped ?? ended.get(subscription);
+    if (why) {
+      skipped.push({ id: setup.id, why });
+      if (setup.id === plan.baseline) stopped = `${plan.baseline} was not measured`;
       continue;
     }
     let open;
@@ -125,17 +130,19 @@ export async function runLab(plan, { route, log = () => {}, wait }) {
       open = await route(setup);
     } catch (error) {
       skipped.push({ id: setup.id, why: error.message });
+      if (["usage-limit", "not-on-a-plan"].includes(error.cause?.code)) ended.set(subscription, error.message);
       // Without the baseline there is nothing to compare with, so nothing more is paid for.
       if (setup.id === plan.baseline) stopped = `${plan.baseline} was not measured`;
       continue;
     }
     const asks = Array.from({ length: plan.repeats }, () => plan.set.cases).flat();
-    const { send, take, ownTools } = open;
+    const { send, take, ownTools, billing } = open;
     const { results, stop } = await pool(asks, take ? PLAN_AT_ONCE : AT_ONCE, (evalCase) =>
       askCase({ setup, evalCase, send, take, budget, wait }),
     ).finally(() => open.close?.());
     const metrics = measure(setup, results, asks.length);
-    rows.push({ setup, results, stop, ownTools, metrics, thresholds: thresholds(results) });
+    if (take && stop) ended.set(subscription, stop);
+    rows.push({ setup, results, stop, ownTools, billing, metrics, thresholds: thresholds(results) });
     if (setup.id === plan.baseline && !metrics.measured) stopped = `${plan.baseline} was not measured`;
     if (budget.overrun) stopped = "a request cost more than was held for it";
     log(`${setup.id}: asked ${results.length} of ${asks.length}, $${budget.spent.toFixed(4)} so far`);
@@ -168,9 +175,9 @@ export function runJson(run) {
   return {
     schema: "orrery-judge-lab/v1",
     ...rest,
-    rows: rank(rows).map(({ setup, ownTools, metrics, comparison, results, thresholds: at }) => ({
+    rows: rank(rows).map(({ setup, ownTools, billing, metrics, comparison, results, thresholds: at }) => ({
       setup,
-      ...(ownTools ? { ownTools } : {}),
+      ...(ownTools ? { ownTools, billing } : {}),
       metrics,
       ...(run.holdout
         ? { comparison: comparison && { better: comparison.better.length, worse: comparison.worse.length } }
@@ -195,6 +202,7 @@ async function main() {
       repeats: { type: "string" },
       "budget-usd": { type: "string" },
       out: { type: "string" },
+      "allow-unverified-billing": { type: "boolean" },
       "dry-run": { type: "boolean" },
     },
   });
@@ -204,16 +212,26 @@ async function main() {
     process.exitCode = 2;
     return;
   }
+  const anyBilling = values["allow-unverified-billing"] ?? false;
   const calls = plan.set.cases.length * plan.repeats;
   for (const setup of plan.setups) {
-    const { key } = PROVIDERS[setup.provider];
-    const cost = key ? `estimated at most $${ceiling(plan, setup).toFixed(2)}` : "from your own plan's usage";
-    const ready = !key || process.env[key] ? "" : `, will not run: no ${key}`;
+    const { key, tellsBilling } = PROVIDERS[setup.provider];
+    const cost = key
+      ? `estimated at most $${ceiling(plan, setup).toFixed(2)}`
+      : tellsBilling
+        ? "from your own plan's usage"
+        : "on whatever the agent is signed in with, plan or API key";
+    const ready =
+      key && !process.env[key]
+        ? `, will not run: no ${key}`
+        : !key && !tellsBilling && !anyBilling
+          ? ", will not run without --allow-unverified-billing"
+          : "";
     console.log(`${setup.id}: ${setup.model}, ${calls} calls, ${cost}${ready}`);
   }
   if (values["dry-run"]) return;
 
-  const run = await runLab(plan, { route: (setup) => routeFor(setup, process.env), log: console.log });
+  const run = await runLab(plan, { route: (setup) => routeFor(setup, process.env, { anyBilling }), log: console.log });
   const report = markdown(run);
   if (values.out) {
     mkdirSync(values.out, { recursive: true });

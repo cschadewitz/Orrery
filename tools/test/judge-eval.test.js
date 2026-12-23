@@ -354,8 +354,9 @@ describe("asking through a person's own plan", () => {
     };
     await expect(at({}, signedOut)).rejects.toThrow("not signed in on this computer");
     const keyed = standIn({ identity: { account: "api-key" } });
-    await expect(at({}, keyed.open)).rejects.toThrow("signed in with an API key");
+    await expect(at({}, keyed.open)).rejects.toThrow("not known to be signed in with a plan");
     expect(keyed.seen.closed).toBe(1);
+    await expect(at({}, standIn({ identity: { account: "unknown" } }).open)).rejects.toThrow("not known to be");
   });
 
   it("counts an agent that used a tool as failed, and names it", async () => {
@@ -382,6 +383,72 @@ describe("asking through a person's own plan", () => {
     const run = await lab(standIn({ ask }));
     expect(run.compared).toBe(false);
     expect(markdown(run)).toContain("your plan's usage limit was reached");
+  });
+
+  it("asks nothing more of a subscription at its limit, and still asks another one", async () => {
+    const s = standIn();
+    const open = async (options) => {
+      const asker = await s.open(options);
+      if (options.agent.id !== "claude-sdk") return asker;
+      let asked = 0;
+      const ask = async (text) => {
+        if (options.model === "claude-sonnet-5-6" && ++asked > 3)
+          throw Object.assign(new Error("x"), { code: "usage-limit" });
+        return asker.ask(text);
+      };
+      return { ...asker, ask };
+    };
+    const again = "id: again\nprovider: claude-sdk\nmodel: claude-opus-5-6";
+    const run = await runLab(
+      { ...plan({ baseline: "plan-claude-haiku", setups: "plan-claude-sonnet,plan-codex-luna", custom: again }) },
+      { route: (one) => openPlan(one, { env: {}, schema: {}, open }) },
+    );
+    const sonnet = run.rows.find((r) => r.setup.id === "plan-claude-sonnet");
+    expect(sonnet.metrics.done).toBeLessThan(69);
+    expect(sonnet.metrics.measured).toBe(false);
+    expect(run.rows.map((r) => r.setup.id)).toContain("plan-codex-luna");
+    expect(run.skipped).toEqual([{ id: "again", why: "your plan's usage limit was reached" }]);
+    expect(s.seen.opened.map((o) => o.model)).not.toContain("claude-opus-5-6");
+  });
+
+  it.each(["api-key", "unknown"])("sends nothing to a later session whose sign-in is %s", async (account) => {
+    const s = standIn();
+    const accounts = [];
+    const open = async (options) => {
+      const asker = await s.open(options);
+      let sessions = 0;
+      // Each question uses up its session, and the next one reports its own sign-in.
+      return {
+        ...asker,
+        get identity() {
+          return { account: sessions < 4 ? "plan" : account };
+        },
+        ask: (text) => {
+          accounts.push(sessions++ < 4 ? "plan" : account);
+          return asker.ask(text);
+        },
+      };
+    };
+    const run = await lab({ open }, { setups: "plan-claude-sonnet" });
+    expect(accounts.length).toBeGreaterThan(0);
+    expect(new Set(accounts)).toEqual(new Set(["plan"]));
+    expect(run.rows[0].stop).toBe("the agent stopped saying that it is on a plan");
+    expect(run.rows).toHaveLength(1);
+    expect(run.compared).toBe(false);
+  });
+
+  it("uses an ACP agent only when its unknown billing is accepted, and never calls it a plan", async () => {
+    const s = standIn({ identity: { account: "unknown" }, ownTools: "present" });
+    const run = (anyBilling) =>
+      runLab(plan({ baseline: "acp-codex", setups: "" }), {
+        route: (one) => openPlan(one, { env: {}, schema: {}, anyBilling, open: s.open }),
+      });
+    expect((await run(false)).skipped[0].why).toContain("--allow-unverified-billing");
+    expect(s.seen.opened).toEqual([]);
+    const report = markdown(await run(true));
+    expect(report).toContain("not known");
+    expect(report).toContain("does not say whether a plan or an API key paid");
+    expect(report).not.toContain("your plan");
   });
 
   it("frees an agent for a case the judge answers without asking", async () => {

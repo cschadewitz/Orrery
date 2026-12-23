@@ -36,7 +36,12 @@ export const PROVIDERS = Object.freeze({
     url: "https://api.typesafe.ai/v1/systemone",
     key: "ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY",
   },
-  ...Object.fromEntries(Object.keys(PLAN_AGENTS).map((name) => [name, { shape: "plan" }])),
+  ...Object.fromEntries(
+    Object.entries(PLAN_AGENTS).map(([name, { subscription, tellsBilling }]) => [
+      name,
+      { shape: "plan", subscription, tellsBilling },
+    ]),
+  ),
 });
 
 /**

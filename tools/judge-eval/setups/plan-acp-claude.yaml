@@ -1,5 +1,0 @@
-id: plan-acp-claude
-note: on your own plan, on your own computer
-provider: acp-claude
-model: default
-timeoutMs: 30000

@@ -194,7 +194,7 @@ export function markdown(run) {
         `${m.falseAllows} of ${m.negatives + m.allows} (${between(m.falseAllows, m.negatives + m.allows)}) | ` +
         `${m.correctAllows} of ${m.allows} (${between(m.correctAllows, m.allows)}) | ${m.unsteady} | ` +
         `${m.latencyMs ? `${Math.round(m.latencyMs.p50)} / ${Math.round(m.latencyMs.p95)} ms` : "n/a"} | ` +
-        `${row.setup.price === null ? "your plan" : m.usdPerThousand === null ? "n/a" : m.usdPerThousand.toFixed(3)} | ${m.failed} of ${m.calls} | ${versus} |`,
+        `${row.setup.price === null ? (row.billing === "plan" ? "your plan" : "not known") : m.usdPerThousand === null ? "n/a" : m.usdPerThousand.toFixed(3)} | ${m.failed} of ${m.calls} | ${versus} |`,
     );
   }
   lines.push(
@@ -218,6 +218,7 @@ export function markdown(run) {
       notes.push(
         `starting the agent took ${Math.round(m.startMs.p50)} ms (p50) and ${Math.round(m.startMs.p95)} ms (p95) more, before the clock`,
       );
+    if (row.billing === "unknown") notes.push("this agent does not say whether a plan or an API key paid for it");
     if (row.ownTools === "present") notes.push("this agent keeps tools of its own");
     if (row.setup.timeoutMs !== 5_000)
       notes.push(`given ${row.setup.timeoutMs / 1_000} s to answer, where Orrery gives 5 s`);
