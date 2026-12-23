@@ -151,6 +151,13 @@ describe("asking over ACP", () => {
     expect(await asker.ask("q")).toMatchObject({ model: "small" });
     expect(await codeOf(open(acpAgent(), { model: "huge" }))).toBe("unsupported");
     expect(await codeOf(open(acpAgent(), { effort: "high" }))).toBe("unsupported");
+    // The judge lab tells these two apart by their reason.
+    await expect(open(acpAgent(), { model: "huge" })).rejects.toMatchObject({
+      cause: { details: { reason: "model-not-offered" } },
+    });
+    await expect(open(acpAgent(), { effort: "high" })).rejects.toMatchObject({
+      cause: { details: { reason: "effort-not-offered" } },
+    });
   });
 
   it("does not hand the agent Orrery's API keys, but does hand it the agent's own", async () => {
