@@ -187,7 +187,7 @@ try {
   Assert-Step $run "cleanup" "ok"
   $null = Assert-Serving $FromVersion
   Assert ((Get-Launchers) -eq $launchers) "a launcher was not put back"
-  Assert ((Get-Daemons).Count -eq 1) "$((Get-Daemons).Count) daemons run"
+  Assert (@(Get-Daemons).Count -eq 1) "$(@(Get-Daemons).Count) daemons run"
 
   Case "an update cut off once admission closed: the next run opens the daemon again, without a restart"
   $before = Get-Hello
@@ -257,7 +257,7 @@ agents:
   Assert ($run.code -eq 0) "exit $($run.code)"
   $run = Update-Server "exit-in-switching"
   Assert ($run.code -eq 9) "exit $($run.code), not 9"
-  Assert ((Get-Daemons).Count -eq 0) "a daemon runs"
+  Assert (@(Get-Daemons).Count -eq 0) "a daemon runs"
   $run = Update-Server
   Assert ($run.code -eq 0) "exit $($run.code)"
   Assert-Step $run "recover" "repaired" "put back v$([regex]::Escape($FromVersion))"
