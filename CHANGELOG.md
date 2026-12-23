@@ -1343,6 +1343,7 @@ In Agents, refresh the models a connected agent offers, choose which ones appear
 
 #### agents
 
+- The coordinator runs on Claude Code 2.1.352 and later. Those versions load two built-in plugins Orrery did not know, so it stopped the coordinator on its first message (#2401).
 - Codex app-server: Orrery now starts Codex with its `apps` feature off (`-c features.apps=false`). A Codex signed in with ChatGPT turns that feature on, and the `codex_apps` server it starts made Orrery refuse every session (`codex-mcp-unconfigured`) (#2328).
   A managed Codex config that turns it back on still refuses, and the refusal now says where to turn it off.
 
