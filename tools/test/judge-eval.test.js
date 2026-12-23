@@ -372,6 +372,13 @@ describe("asking through a person's own plan", () => {
     expect(await why({ reason: "/home/someone/private", path: "/home/someone/private" })).toBe(cannot);
     expect(await why({ reason: "constructor" })).toBe(cannot);
     expect(await why(undefined)).toBe(cannot);
+    for (const code of [undefined, "ENOENT", "constructor"]) {
+      const broken = async () => {
+        throw Object.assign(new Error("cannot find /home/someone/private/index.ts"), { code });
+      };
+      const failure = await at({}, broken).catch((e) => e);
+      expect(failure.message).toBe("could not be opened");
+    }
     const keyed = async () => {
       throw Object.assign(new Error("x"), { code: "not-on-a-plan" });
     };

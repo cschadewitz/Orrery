@@ -91,7 +91,8 @@ export async function openPlan(setup, { env, schema, anyBilling = false, open = 
     }
   } catch (error) {
     await close();
-    const why = WHY[error?.code] ?? error?.message ?? "could not be opened";
+    // An error the lab does not know is named only in general: its message can hold a path.
+    const why = Object.hasOwn(WHY, String(error?.code)) ? WHY[error.code] : "could not be opened";
     throw new Error([why, refusal(setup.provider, error)].filter(Boolean).join(": "), { cause: error });
   }
 
