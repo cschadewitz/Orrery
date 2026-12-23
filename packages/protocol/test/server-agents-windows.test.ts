@@ -166,7 +166,12 @@ describe.skipIf(!windows)("agents on a Windows server, in Windows PowerShell", (
     }
     const env = { ...inherited, USERPROFILE: home, LOCALAPPDATA: local };
     const start = (command: readonly string[], input?: string | Readable) => {
-      const child = spawn(command[0]!, command.slice(1), { cwd: home, env, stdio: ["pipe", "pipe", "pipe"] });
+      // Standard input as Windows OpenSSH's sshd makes it: a pipe opened for overlapped reads.
+      const child = spawn(command[0]!, command.slice(1), {
+        cwd: home,
+        env,
+        stdio: ["overlapped", "pipe", "pipe"],
+      });
       child.stdin.on("error", () => undefined);
       if (typeof input === "object") input.pipe(child.stdin);
       else child.stdin.end(input);
