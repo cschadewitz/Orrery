@@ -110,9 +110,9 @@ export function claudeSdkToolOnlyProblem(
  * The plugins Claude Code ships built in (`<name>@builtin`, as `claude plugin list` names them).
  * They load with no settings file at all (`settingSources: []`, `--bare` and `--safe-mode` leave
  * them on too): Claude Code 2.1.337 and 2.1.340 report `cc-plugin-agents-md`, `-telemetry`,
- * `-privacy`, `-plugin-authoring` and `-verbs` on every start, 2.1.357 adds `-flag` and
- * `-flag-gate`, and the rest are ones those
- * releases carry for other conditions (an organization's managed settings, a mode). The only
+ * `-privacy`, `-plugin-authoring` and `-verbs` on every start, 2.1.352 and later add `-flag` and
+ * `-flag-gate` (#2401), and the rest are ones those releases carry for other conditions (an
+ * organization's managed settings, a mode). The only
  * switch Claude Code offers is per plugin, `enabledPlugins` with the full id set to `false`; an id
  * a release does not carry is ignored. A built-in plugin not named here still shows in the turn's
  * `system/init`, and `claudeSdkToolOnlyBreach` refuses it.
