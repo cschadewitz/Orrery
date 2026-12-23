@@ -82,6 +82,27 @@ held for it, the run stops and fails. A setup the budget did not reach the end o
 Three repeats of 60 cases should cost a few cents on Claude Haiku 5.5 or Jev, and around a dollar each on Claude Sonnet
 and Opus, so raise the budget for those.
 
+## On your own plan
+
+These setups ask an agent you are signed in to, and use up your plan's limits instead of billing an API key:
+
+| Provider                                | Runs                                   | Its own tools                             |
+| --------------------------------------- | -------------------------------------- | ----------------------------------------- |
+| `claude-sdk`                            | your `claude`, by the Claude Agent SDK | none                                      |
+| `codex`                                 | your `codex`, by its app-server        | kept; an answer that used one is a failure |
+| `acp-claude`, `acp-codex`, `acp-gemini` | that agent's ACP command               | kept; an answer that used one is a failure |
+
+They run only on your own computer, where you are signed in, and never in Actions. There, `production` often has no key,
+so choose another baseline, and the report says that nothing was compared with production:
+
+```sh
+pnpm run judge:lab --baseline plan-claude-haiku --setups plan-claude-sonnet,plan-codex-luna --repeats 1
+```
+
+For an ACP agent, `model: default` leaves its model as it is. An agent is started before its question is timed, and the
+report gives the time that took on its own. The saved setups allow 30 seconds, so that slow answers can be measured;
+Orrery allows 5.
+
 ## Here
 
 `pnpm run judge:lab --setups all --dry-run` checks setups and sends nothing. With a key in the environment and without
