@@ -12,7 +12,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  rmdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -39,6 +39,7 @@ const live = process.env.ORRERY_SSH_TUNNEL_TEST
 describe.skipIf(!live || process.platform !== "win32")("files on a Windows server over a real sshd", () => {
   const dir = mkdtempSync(join(tmpdir(), "orrery-windows-host-live-"));
   const root = join(process.env.LOCALAPPDATA ?? dir, "orrery-server");
+  const aside = `${root}.aside-${process.pid}`;
   const local = join(dir, "local");
   let tunnel: SshTunnel;
   let host: ServerTransport;
@@ -64,8 +65,8 @@ describe.skipIf(!live || process.platform !== "win32")("files on a Windows serve
   };
 
   beforeAll(async () => {
-    // The setup's own test may leave an empty one; anything in it is someone's server.
-    if (existsSync(root)) rmdirSync(root);
+    // What the setup's own test left there, or someone's server: put back afterwards.
+    if (existsSync(root)) renameSync(root, aside);
     mkdirSync(local);
     git(local, "init", "-q", "-b", "main");
     commit("one");
@@ -87,6 +88,7 @@ describe.skipIf(!live || process.platform !== "win32")("files on a Windows serve
   afterAll(async () => {
     await tunnel?.close();
     rmSync(root, { recursive: true, force: true });
+    if (existsSync(aside)) renameSync(aside, root);
     rmSync(dir, { recursive: true, force: true });
   });
 
