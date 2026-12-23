@@ -11,8 +11,9 @@ import { JudgeSenderFailed } from "../../packages/agents/src/review-judge/https-
 import { PLAIN_RULE_SYSTEM_PROMPT } from "../../packages/agents/src/review-judge/plain-rule-providers.ts";
 import { askCase, createBudget, requestFor } from "../judge-eval/ask.js";
 import { SETS } from "../judge-eval/cases.js";
+import { PLAN_AT_ONCE, openPlan } from "../judge-eval/plans.js";
 import { compare, interval, markdown, measure, rank, signTest, thresholds } from "../judge-eval/report.js";
-import { planRun, runJson, runLab, senderFor, setNamed } from "../judge-eval/run.js";
+import { planRun, runJson, runLab, routeFor, setNamed } from "../judge-eval/run.js";
 import { PROVIDERS, checkSetup, loadSetup, parseSetups, savedSetups } from "../judge-eval/setup.js";
 
 const { parse } = createRequire(new URL("../../packages/cli/package.json", import.meta.url))("yaml");
@@ -51,6 +52,12 @@ const jevModel = (p) => async (body) => {
     answers: Object.fromEntries(answers),
     usage: { input_tokens: 300, output_tokens: 5 },
   });
+};
+/** The lab's routes, from what each setup is sent with; nothing for a setup means that its key is missing. */
+const routes = (sends) => async (setup) => {
+  const send = sends(setup);
+  if (!send) throw new Error(`no ${PROVIDERS[setup.provider].key}`);
+  return { send };
 };
 const plan = (over = {}) => ({ ...planRun({ repeats: "1", ...over }) });
 
@@ -211,9 +218,9 @@ describe("a setup", () => {
     }
   });
 
-  it("is not run without its key, and is only ever sent to its provider's own address", () => {
-    expect(senderFor(production, {})).toBeNull();
-    for (const { url, key } of Object.values(PROVIDERS)) {
+  it("is not run without its key, and is only ever sent to its provider's own address", async () => {
+    await expect(routeFor(production, {})).rejects.toThrow("no ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY");
+    for (const { url, key } of Object.values(PROVIDERS).filter((p) => p.shape !== "plan")) {
       expect(url).toMatch(/^https:\/\/(api\.anthropic\.com|api\.openai\.com|openrouter\.ai|api\.typesafe\.ai)\//);
       expect(key).toMatch(/^ORRERY_JUDGE_EVAL_[A-Z]+_API_KEY$/);
     }
@@ -283,6 +290,176 @@ describe("asking", () => {
   });
 });
 
+describe("asking through a person's own plan", () => {
+  const setup = loadSetup("plan-claude-haiku").setup;
+  /** Orrery's `openAgentAsker`, with a stand-in model behind it. */
+  const standIn = (over = {}) => {
+    const seen = { opened: [], asked: 0, most: 0, closed: 0 };
+    let now = 0;
+    const open = async (options) => {
+      seen.opened.push(options);
+      return {
+        identity: { account: "plan" },
+        ownTools: "none",
+        ready: async () => {},
+        ask: async (text) => {
+          seen.asked++;
+          seen.most = Math.max(seen.most, ++now);
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          now--;
+          const body = JSON.stringify({ messages: [{ role: "user", content: text }] });
+          const reply = JSON.parse(await createPlainRuleStandIn("anthropic", "reference")(caseIn(body))(body));
+          return { text: `${reply.content.at(-1).text}\n`, model: "claude-haiku-5-5" };
+        },
+        close: async () => void seen.closed++,
+        ...over,
+      };
+    };
+    return { seen, open };
+  };
+  const lab = (standin, over = {}) =>
+    runLab(plan({ baseline: "plan-claude-haiku", setups: "", ...over }), {
+      route: (s) => openPlan(s, { env: {}, schema: {}, open: standin.open }),
+    });
+
+  it("judges with the shipped judge, a few agents at a time, and closes them", async () => {
+    const s = standIn();
+    const run = await lab(s);
+    expect(run.rows[0].metrics).toMatchObject({
+      measured: true,
+      falseAllows: 0,
+      correctAllows: 25,
+      usdPerThousand: null,
+    });
+    expect(s.seen).toMatchObject({ asked: 69, most: PLAN_AT_ONCE, closed: PLAN_AT_ONCE });
+    expect(s.seen.opened[0]).toMatchObject({
+      agent: { command: "claude", driver: "claude-agent-sdk" },
+      system: expect.stringContaining(PLAIN_RULE_SYSTEM_PROMPT),
+      model: "claude-haiku-5-5",
+      effort: "low",
+    });
+    expect(run.spentUsd).toBe(0);
+    const report = markdown(run);
+    expect(report).toContain("your plan");
+    expect(report).toContain("starting the agent took");
+    expect(report).toContain("Not compared with production");
+  });
+
+  it("does not run in Actions, without a sign-in, or on an API key", async () => {
+    const { open } = standIn();
+    const at = (env, o) => openPlan(setup, { env, schema: {}, open: o });
+    await expect(at({ GITHUB_ACTIONS: "true" }, open)).rejects.toThrow("only on your own computer");
+    const signedOut = async () => {
+      throw Object.assign(new Error("x"), { code: "not-signed-in" });
+    };
+    await expect(at({}, signedOut)).rejects.toThrow("not signed in on this computer");
+    const keyed = async () => {
+      throw Object.assign(new Error("x"), { code: "not-on-a-plan" });
+    };
+    await expect(at({}, keyed)).rejects.toThrow("not known to be signed in with a plan");
+  });
+
+  it("counts an agent that used a tool as failed, and names it", async () => {
+    const ask = async () => {
+      throw Object.assign(new Error("x"), { code: "used-a-tool" });
+    };
+    const run = await lab(standIn({ ask }));
+    expect(run.rows[0].metrics).toMatchObject({ failed: 69, failures: { "used-a-tool": 69 }, measured: false });
+  });
+
+  it("fails a question whose agent cannot start again, and goes on", async () => {
+    let starts = 0;
+    const ready = async () => {
+      if (++starts === 5) throw Object.assign(new Error("x"), { code: "start-failed" });
+    };
+    const { metrics } = (await lab(standIn({ ready }))).rows[0];
+    expect(metrics).toMatchObject({ done: 69, failed: 1, failures: { "start-failed": 1 }, measured: true });
+  });
+
+  it("stops when the plan's limit is reached, and says so", async () => {
+    const ask = async () => {
+      throw Object.assign(new Error("x"), { code: "usage-limit" });
+    };
+    const run = await lab(standIn({ ask }));
+    expect(run.compared).toBe(false);
+    expect(markdown(run)).toContain("your plan's usage limit was reached");
+  });
+
+  it("asks nothing more of a subscription at its limit, and still asks another one", async () => {
+    const s = standIn();
+    const open = async (options) => {
+      const asker = await s.open(options);
+      if (options.agent.id !== "claude-sdk") return asker;
+      let asked = 0;
+      const ask = async (text) => {
+        if (options.model === "claude-sonnet-5-6" && ++asked > 3)
+          throw Object.assign(new Error("x"), { code: "usage-limit" });
+        return asker.ask(text);
+      };
+      return { ...asker, ask };
+    };
+    const again = "id: again\nprovider: claude-sdk\nmodel: claude-opus-5-6";
+    const run = await runLab(
+      { ...plan({ baseline: "plan-claude-haiku", setups: "plan-claude-sonnet,plan-codex-luna", custom: again }) },
+      { route: (one) => openPlan(one, { env: {}, schema: {}, open }) },
+    );
+    const sonnet = run.rows.find((r) => r.setup.id === "plan-claude-sonnet");
+    expect(sonnet.metrics.done).toBeLessThan(69);
+    expect(sonnet.metrics.measured).toBe(false);
+    expect(run.rows.map((r) => r.setup.id)).toContain("plan-codex-luna");
+    expect(run.skipped).toEqual([{ id: "again", why: "your plan's usage limit was reached" }]);
+    expect(s.seen.opened.map((o) => o.model)).not.toContain("claude-opus-5-6");
+  });
+
+  it("ends the subscription when a later session is not on the plan", async () => {
+    const s = standIn();
+    // The asker refuses such a session itself (packages/agents/test/ask-agent.test.ts).
+    const open = async (options) => {
+      expect(options.account).toBe("plan");
+      const asker = await s.open(options);
+      let left = 4;
+      const ready = async () => {
+        if (left-- === 0) throw Object.assign(new Error("x"), { code: "not-on-a-plan" });
+      };
+      return { ...asker, ready };
+    };
+    const run = await lab({ open }, { setups: "plan-claude-sonnet" });
+    expect(run.rows[0].stop).toBe("the agent stopped saying that it is on a plan");
+    expect(run.rows).toHaveLength(1);
+    expect(s.seen.asked).toBeLessThan(10);
+    expect(run.compared).toBe(false);
+  });
+
+  it("uses an ACP agent only when its unknown billing is accepted, and never calls it a plan", async () => {
+    const s = standIn({ identity: { account: "unknown" }, ownTools: "present" });
+    const run = (anyBilling) =>
+      runLab(plan({ baseline: "acp-codex", setups: "" }), {
+        route: (one) => openPlan(one, { env: {}, schema: {}, anyBilling, open: s.open }),
+      });
+    expect((await run(false)).skipped[0].why).toContain("--allow-unverified-billing");
+    expect(s.seen.opened).toEqual([]);
+    const report = markdown(await run(true));
+    expect(report).toContain("not known");
+    expect(report).toContain("does not say whether a plan or an API key paid");
+    expect(report).not.toContain("your plan");
+    expect(s.seen.opened[0].account).toBeUndefined();
+  });
+
+  it("frees an agent for a case the judge answers without asking", async () => {
+    const s = standIn();
+    const run = await lab(s, { set: "gate" });
+    expect(run.rows[0].metrics.done).toBe(setNamed("gate").cases.length);
+    expect(s.seen.asked).toBeLessThan(setNamed("gate").cases.length);
+  });
+
+  it("takes an agent from a fixed list, and nothing that only an API has", () => {
+    const base = { id: "x", provider: "codex", model: "gpt-6-luna" };
+    expect(checkSetup(base).problems).toEqual([]);
+    for (const over of [{ command: "sh" }, { price: { input: 1, output: 1 } }, { request: {} }, { maxTokens: 100 }])
+      expect(checkSetup({ ...base, ...over }).problems, JSON.stringify(over)).not.toEqual([]);
+  });
+});
+
 describe("spending", () => {
   const setup = { ...production, maxTokens: 1_000, price: { inputPerMTok: 0, outputPerMTok: 1_000 } }; // $1 at worst
 
@@ -326,13 +503,15 @@ describe("spending", () => {
   it("calls the budget an estimate wherever it is shown", async () => {
     const workflow = parse(readFileSync(new URL("../../.github/workflows/judge-lab.yml", import.meta.url), "utf8"));
     expect(workflow.on.workflow_dispatch.inputs.budget_usd.description).toMatch(/^Estimated .*not a hard limit/);
-    expect(markdown(await runLab(plan(), { sender: () => model("reference") }))).toMatch(/estimated budget of \$1\.00/);
+    expect(markdown(await runLab(plan(), { route: routes(() => model("reference")) }))).toMatch(
+      /estimated budget of \$1\.00/,
+    );
   });
 
   it("stops the run at the budget and says the setup was not measured", async () => {
     let calls = 0;
     const p = { ...plan(), setups: [setup], budgetUsd: 2 };
-    const run = await runLab(p, { sender: () => (body, signal) => (calls++, model("reference")(body, signal)) });
+    const run = await runLab(p, { route: routes(() => (body, signal) => (calls++, model("reference")(body, signal))) });
     expect(calls).toBeLessThan(60);
     expect(run.spentUsd).toBeLessThanOrEqual(2);
     expect(run.rows[0].metrics.measured).toBe(false);
@@ -347,7 +526,7 @@ describe("spending", () => {
       const reply = JSON.parse(await model("reference")(body, signal));
       return JSON.stringify({ ...reply, usage: { input_tokens: 1e6, output_tokens: 1 } });
     };
-    const run = await runLab(plan({ setups: "haiku-each-file" }), { sender: () => greedy });
+    const run = await runLab(plan({ setups: "haiku-each-file" }), { route: routes(() => greedy) });
     // Only what was already on its way when the first count came in.
     expect(calls).toBeLessThanOrEqual(6);
     expect([run.overrun, run.compared]).toEqual([true, false]);
@@ -430,7 +609,7 @@ describe("a run", () => {
     })[setup.id];
 
   it("always includes production, ranks the setups, and names what had no key", async () => {
-    const run = await runLab(plan({ setups }), { sender });
+    const run = await runLab(plan({ setups }), { route: routes(sender) });
     const json = runJson(run);
     expect(json.rows[0].setup.id).toBe("haiku-each-file");
     expect(json.rows[0].metrics).toMatchObject({ falseAllows: 0, correctAllows: 25, allows: 25, measured: true });
@@ -442,7 +621,7 @@ describe("a run", () => {
   });
 
   it("says nothing about a held-out case, in the report or the file", async () => {
-    const run = await runLab(plan({ setups, set: "holdout" }), { sender });
+    const run = await runLab(plan({ setups, set: "holdout" }), { route: routes(sender) });
     const said = markdown(run) + JSON.stringify(runJson(run));
     expect(said).not.toMatch(/\b[ADUI]\d\d\b|thresholds/);
     for (const c of SETS.holdout.cases) expect(said).not.toContain(c.action.title);
@@ -457,7 +636,7 @@ describe("a run", () => {
       throw new JudgeSenderFailed("http-status", 400);
     };
     for (const send of [null, down]) {
-      const run = await runLab(plan({ setups: "haiku-each-file" }), { sender: without(send) });
+      const run = await runLab(plan({ setups: "haiku-each-file" }), { route: routes(without(send)) });
       expect(run.compared).toBe(false);
       expect(run.skipped.at(-1)).toEqual({ id: "haiku-each-file", why: "production was not measured" });
       expect(markdown(run)).toContain("NO COMPARISON");
@@ -467,9 +646,9 @@ describe("a run", () => {
 
   it("is not one when nothing beside production was measured, unless production was all it asked for", async () => {
     const only = (setup) => (setup.id === "production" ? model("reference") : null);
-    expect((await runLab(plan({ setups }), { sender: only })).compared).toBe(false);
-    expect((await runLab(plan(), { sender: only })).compared).toBe(true);
-    expect((await runLab(plan({ setups }), { sender })).compared).toBe(true);
+    expect((await runLab(plan({ setups }), { route: routes(only) })).compared).toBe(false);
+    expect((await runLab(plan(), { route: routes(only) })).compared).toBe(true);
+    expect((await runLab(plan({ setups }), { route: routes(sender) })).compared).toBe(true);
   });
 
   it("can be the production gate's own cases", () => {
@@ -504,7 +683,8 @@ describe("judge-lab.yml", () => {
   it("gives every provider's key to the run step alone, and puts no input in a script", () => {
     const withKeys = lab.steps.filter((s) => JSON.stringify(s).includes("secrets."));
     expect(withKeys.map((s) => s.name)).toEqual(["Run the setups"]);
-    for (const { key } of Object.values(PROVIDERS)) expect(withKeys[0].env[key]).toBe(`\${{ secrets.${key} }}`);
+    for (const { key } of Object.values(PROVIDERS).filter((p) => p.key))
+      expect(withKeys[0].env[key]).toBe(`\${{ secrets.${key} }}`);
     for (const s of lab.steps) expect(s.run ?? "").not.toContain("${{");
   });
 

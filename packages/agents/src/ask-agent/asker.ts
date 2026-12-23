@@ -42,6 +42,12 @@ export interface AgentAskerOptions {
   system: string;
   /** The JSON Schema the answer is asked to match. */
   schema: Record<string, unknown>;
+  /**
+   * `plan`: ask only a session that says it is on the person's plan, and never one on an API key or one that cannot
+   * tell, as over ACP (`not-on-a-plan`). A person can sign in differently between two questions, so every session is
+   * held to it, and the one a question goes to is looked at again just before. Default: any sign-in.
+   */
+  account?: "plan" | undefined;
   /** Cancels the first start. After that, `close()` ends the asker. */
   signal?: AbortSignal | undefined;
   logger?: Logger | undefined;
@@ -120,6 +126,10 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
   const logger = options.logger ?? silentLogger;
   const agentId = options.agent.id;
   const fail = (code: AgentAskFailed["code"]) => new AgentAskFailed(code, agentId);
+  /** Throws unless the session is signed in as the caller requires. */
+  const checkAccount = (session: AskSession) => {
+    if (options.account === "plan" && session.account !== "plan") throw fail("not-on-a-plan");
+  };
   if (options.signal?.aborted) throw fail("cancelled");
 
   let agent: AgentSpec;
@@ -181,6 +191,7 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
       }
     };
     try {
+      checkAccount(opened);
       session.onUpdate(({ raw }) => {
         if (raw.sessionUpdate === "tool_call" || raw.sessionUpdate === "tool_call_update") onToolUse();
       });
@@ -250,6 +261,7 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
         if (raw.sessionUpdate === "agent_message_chunk" && raw.content.type === "text") said.push(raw.content.text);
       });
       const question = started.prompt(text);
+      checkAccount(started);
       const own = started.session.ownTools ?? "present";
       beforeSend?.({ ownTools: own, account: started.account });
       const turn = started.session.prompt(question.text, question.options);

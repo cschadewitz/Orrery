@@ -197,7 +197,7 @@ describe("a judge on the person's own agent: preparation", () => {
   it("looks up no key, and starts the agent ahead of the first question", async () => {
     const { prepared, warmed, sent } = await prepare(onClaude);
     expect(prepared).toMatchObject({ status: "prepared", durableBudget: true });
-    expect(warmed).toMatchObject([{ model: "claude-haiku-5-5", spec: { id: "claude" } }]);
+    expect(warmed).toMatchObject([{ model: "claude-haiku-5-5", account: "plan", spec: { id: "claude" } }]);
     expect(sent).toEqual([]);
   });
 });

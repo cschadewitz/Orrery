@@ -87,6 +87,8 @@ export interface PlainRuleAgentSetup {
   readonly effort?: string | undefined;
   readonly system: string;
   readonly schema: Record<string, unknown>;
+  /** The agent must be on the person's plan: one that is not is stopped as it starts. */
+  readonly account?: "plan" | undefined;
 }
 
 /** How the agents are asked: the daemon's pool of running ones. */
@@ -256,6 +258,7 @@ export async function preparePlainRuleAgentJudge(
     effort: provider.effort,
     system: systemFor(actionClass),
     schema: PLAIN_RULE_OUTPUT_SCHEMA,
+    account: provider.billing === "unverified" ? undefined : "plan",
   });
 
   const send = async (frame: string, callSignal: AbortSignal): Promise<string> => {

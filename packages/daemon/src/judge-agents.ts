@@ -61,8 +61,8 @@ export function judgeAgents(options: JudgeAgentsOptions = {}): JudgeAgents {
   };
   const start = (key: string, setup: PlainRuleAgentSetup): Entry => {
     const stop = new AbortController();
-    const { spec, model, effort, system, schema } = setup;
-    const asker = open({ agent: spec, model, effort, system, schema, signal: stop.signal, logger });
+    const { spec, model, effort, system, schema, account } = setup;
+    const asker = open({ agent: spec, model, effort, system, schema, account, signal: stop.signal, logger });
     const entry: Entry = { key, asker, stop, busy: false, usedAt: 0 };
     entries.add(entry);
     rest(entry);
@@ -90,7 +90,7 @@ export function judgeAgents(options: JudgeAgentsOptions = {}): JudgeAgents {
     }
     return start(key, setup);
   };
-  const keyOf = (s: PlainRuleAgentSetup) => JSON.stringify([s.spec, s.model, s.effort, s.system, s.schema]);
+  const keyOf = (s: PlainRuleAgentSetup) => JSON.stringify([s.spec, s.model, s.effort, s.system, s.schema, s.account]);
 
   return Object.freeze({
     warm: (setup: PlainRuleAgentSetup) => {

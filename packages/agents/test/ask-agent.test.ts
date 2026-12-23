@@ -170,6 +170,7 @@ describe("asking over ACP", () => {
     expect(await codeOf(open(acpAgent({}, { hostId: "elsewhere" })))).toBe("unsupported");
     expect(await codeOf(open(acpAgent({}, { env: { KEY: { secret: "k" } } })))).toBe("unsupported");
     expect(await codeOf(open(acpAgent(), { signal: AbortSignal.abort() }))).toBe("cancelled");
+    expect(await codeOf(open(acpAgent(), { account: "plan" }))).toBe("not-on-a-plan");
   });
 
   it("gives each question its own directory, so nothing written in one reaches the next", async () => {
@@ -306,6 +307,7 @@ exec "${process.execPath}" "${fixture("claude-sdk-stand-in.mjs")}" "$@"
   it("knows an API key from a plan, and a Claude nobody signed in to", async () => {
     expect((await open(await claude({}, "key"))).identity.account).toBe("api-key");
     expect(await codeOf(open(await claude({}, "none")))).toBe("not-signed-in");
+    expect(await codeOf(open(await claude({}, "key"), { account: "plan" }))).toBe("not-on-a-plan");
   });
 });
 
@@ -317,6 +319,7 @@ describe("asking through Codex app-server", () => {
     answers: Record<string, unknown> = {},
   ) {
     const received: Msg[] = [];
+    const ends: (() => void)[] = [];
     const host = (): AgentHost => {
       const stdin = new PassThrough();
       const stdout = new PassThrough();
@@ -389,7 +392,10 @@ describe("asking through Codex app-server", () => {
         },
         stdio: () => ({ stdin, stdout }),
         pid: 4242,
-        exited: new Promise((r) => (exit = r)),
+        exited: new Promise((r) => {
+          exit = r;
+          ends.push(() => (stdout.end(), r({ code: 1, signal: null })));
+        }),
         stderrTail: () => "",
         kill: () => exit({ code: null, signal: "SIGTERM" }),
       };
@@ -401,7 +407,7 @@ describe("asking through Codex app-server", () => {
       return local;
     };
     const sent = (method: string) => received.filter((m) => m.method === method).map((m) => m.params!);
-    return { sent, seams: { host, codex: VERIFIED_IMAGE } satisfies AskRouteSeams };
+    return { sent, ends, seams: { host, codex: VERIFIED_IMAGE } satisfies AskRouteSeams };
   }
   const agent = AgentSpecSchema.parse({ id: "codex", driver: "codex-app-server", command: process.execPath });
   const message = (text: string, more: Line = {}) => ({
@@ -465,6 +471,43 @@ describe("asking through Codex app-server", () => {
     });
     const asker = await open(agent, {}, c.seams);
     expect(await codeOf(asker.ask("is it?"))).toBe("used-a-tool");
+  });
+
+  const key = { account: { type: "apiKey" }, requiresOpenaiAuth: true, userId: "u" };
+  const elsewhere = { account: { type: "amazonBedrock" }, requiresOpenaiAuth: false, userId: "u" };
+
+  it.each([
+    ["an API key", key],
+    ["something it cannot name", elsewhere],
+  ])("sends a plan-only question to no replacement session on %s", async (_, account) => {
+    const answers: Record<string, unknown> = {};
+    const c = codex((notify) => {
+      notify("item/completed", message('{"ok":true}'));
+      notify("turn/completed", completed);
+    }, answers);
+    const asker = await open(agent, { account: "plan" }, c.seams);
+    await asker.ready();
+    // The person signs in differently, and the waiting session ends after it was found ready.
+    answers["account/read"] = account;
+    c.ends[0]!();
+    await vi.waitFor(async () => expect(await codeOf(asker.ready())).toBe("not-on-a-plan"));
+    expect(await codeOf(asker.ask("is it?"))).toBe("not-on-a-plan");
+    expect(c.ends.length).toBeGreaterThan(1);
+    expect(c.sent("turn/start")).toEqual([]);
+  });
+
+  it("sends a plan-only question to no session started after the sign-in changed", async () => {
+    const answers: Record<string, unknown> = {};
+    const c = codex((notify) => {
+      notify("item/completed", message('{"ok":true}'));
+      notify("turn/completed", completed);
+    }, answers);
+    const asker = await open(agent, { account: "plan" }, c.seams);
+    answers["account/read"] = key;
+    // Asked of the session that was already on the plan; the one started behind it is not.
+    expect(await asker.ask("is it?")).toMatchObject({ warm: true });
+    expect(await codeOf(asker.ask("and this?"))).toBe("not-on-a-plan");
+    expect(c.sent("turn/start")).toHaveLength(1);
   });
 
   it("says when the plan's limit is reached, and when nobody is signed in", async () => {
