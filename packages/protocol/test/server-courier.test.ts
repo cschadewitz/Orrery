@@ -21,6 +21,7 @@ import {
   type CourierTransport,
 } from "../src/server-courier.js";
 import { setupCommand } from "../src/server-setup.js";
+import { windowsInvocation } from "../src/windows-remote.js";
 import { fakeRelease, windowsCourierHost } from "./courier-fakes.js";
 
 const sha = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
@@ -293,6 +294,16 @@ describe("pushCourier to a Windows server (#1812)", () => {
       await expect(pushCourier(host.transport, bad, "windows")).rejects.toThrow(/cannot be carried/);
     }
     expect(host.programs).toEqual([]);
+  });
+
+  it("keeps the command to remote words whatever the program's length, counted in bytes", () => {
+    const hop = { knownHostsFile: join(tmp(), "pins"), hostKeyAlias: "lab", target: "lab" };
+    for (const length of [0, 1, 2, 98, 99, 9_999, 100_000]) {
+      const { command, input } = windowsInvocation("é".repeat(length));
+      expect(() => commandArgs(hop, command)).not.toThrow();
+      const bootstrap = Buffer.from(command.at(-1)!, "base64").toString("utf16le");
+      expect(bootstrap).toContain(`byte[] ${Buffer.byteLength(input)};`);
+    }
   });
 
   it("removes nothing but a directory of its own shape", async () => {

@@ -29,6 +29,27 @@ function bootstrap(length: number): string {
   return Buffer.from(text.padEnd(Math.ceil(text.length / 3) * 3), "utf16le").toString("base64");
 }
 
+/**
+ * The command words and standard input that run `program`, for a caller that follows its output
+ * itself (`SshTunnel.execStreaming`). Bytes sent after `input` are what the program reads from
+ * `$stdin`.
+ */
+export function windowsInvocation(program: string): { command: string[]; input: string } {
+  const input = `$ProgressPreference='SilentlyContinue'\n${program}`;
+  return {
+    command: [
+      "powershell",
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-EncodedCommand",
+      bootstrap(Buffer.byteLength(input, "utf8")),
+    ],
+    input,
+  };
+}
+
 export interface WindowsProgramOptions {
   timeoutMs?: number;
   /** A local file whose bytes the program reads from `$stdin`. It must know how many to expect. */
@@ -45,20 +66,11 @@ export async function runWindowsProgram<Result extends { code: number; stdout: s
   program: string,
   options: WindowsProgramOptions = {},
 ): Promise<Result> {
-  const body = Buffer.from(`$ProgressPreference='SilentlyContinue'\n${program}`, "utf8");
-  const command = [
-    "powershell",
-    "-NoProfile",
-    "-NonInteractive",
-    "-ExecutionPolicy",
-    "Bypass",
-    "-EncodedCommand",
-    bootstrap(body.length),
-  ];
+  const { command, input: body } = windowsInvocation(program);
   const { file } = options;
   const input = Readable.from(
     (async function* () {
-      yield body;
+      yield Buffer.from(body, "utf8");
       if (file !== undefined) yield* createReadStream(file, { highWaterMark: 1 << 20 }) as AsyncIterable<Buffer>;
     })(),
     { objectMode: false },
