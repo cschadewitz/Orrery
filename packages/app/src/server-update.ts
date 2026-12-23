@@ -27,7 +27,6 @@
  * become a refusal code (`SshTunnel.exec`).
  */
 import type { ContainerDeployment, ServerRing } from "@orrery/protocol";
-import type { SetupOutcome } from "@orrery/protocol/server-setup";
 
 /** The versions the app offers to put on a server: a release tag's numbers. */
 export const SERVER_UPDATE_VERSION = /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/;
@@ -228,44 +227,6 @@ export function classifyServerUpdate(
   )
     return { status: "work-running", detail };
   return { status: "failed", detail, restored: /previous release restored and healthy/.test(detail) };
-}
-
-/** What a Windows server's setup prints before each step it reports. */
-const SETUP_STEP = /^orrery-setup: (\{.*\})$/;
-
-/** One step of a Windows update as the dialog shows it; `undefined` for any other line, which is not shown. */
-export function windowsUpdateLine(line: string): string | undefined {
-  const json = SETUP_STEP.exec(line.trimEnd())?.[1];
-  if (json === undefined) return undefined;
-  try {
-    const { step, detail } = JSON.parse(json) as { step?: unknown; detail?: unknown };
-    if (typeof step !== "string") return undefined;
-    return typeof detail === "string" && detail ? `${step}: ${detail}` : step;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Read how a Windows update ended (`readSetup`), in the outcomes a Linux one has. */
-export function classifyWindowsUpdate(outcome: SetupOutcome, version: string): ServerUpdateOutcome {
-  if (outcome.kind === "ready")
-    return outcome.version === version
-      ? { status: "updated", version }
-      : { status: "failed", detail: `The server reported ${outcome.version}, not ${version}.`, restored: false };
-  if (outcome.kind === "refused") {
-    const { detail } = outcome;
-    if (/^Server moved:/.test(detail)) return { status: "moved", detail };
-    if (/^Daemon busy:/.test(detail)) return { status: "work-running", detail };
-    if (/^Another setup, an update or an Orrery command is running/.test(detail))
-      return { status: "another-update", detail };
-    return { status: "failed", detail, restored: false };
-  }
-  // The setup reports a failure as such only once it has checked that everything is back.
-  if (outcome.kind === "failed") return { status: "failed", detail: outcome.detail, restored: true };
-  if (outcome.kind === "unknown" && outcome.detail === undefined)
-    return { status: "unknown", reason: "connection-lost" };
-  const detail = "detail" in outcome ? outcome.detail : undefined;
-  return { status: "failed", detail: detail ?? "The update did not say how it ended.", restored: false };
 }
 
 /** Whether `server` is older than `app`, by release numbers; an rc is older than its release. */

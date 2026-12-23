@@ -32,10 +32,9 @@ import {
   type RemoteCommand,
   type TunnelRefusalCode,
 } from "@orrery/protocol/remote-access";
-import { readSetup, SETUP_LINE, type SetupInvocation } from "@orrery/protocol/server-setup";
+import { readSetup, SETUP_LINE, type SetupInvocation, type SetupOutcome } from "@orrery/protocol/server-setup";
 import {
   classifyServerUpdate,
-  classifyWindowsUpdate,
   samePaths,
   SERVER_UPDATE_MAX_LINES,
   SERVER_RUNNING_VERSION,
@@ -43,7 +42,6 @@ import {
   SERVER_UPDATER_NAME,
   serverBehind,
   serverUpdateCommand,
-  windowsUpdateLine,
   type ServerUpdatePreview,
   type ServerUpdaterApproval,
   type ServerUpdaterPaths,
@@ -310,4 +308,42 @@ function pathProblem(paths: ServerUpdaterPaths): string | undefined {
 /** The app's own words for an ssh refusal, never ssh's. */
 function explainRefusal(refusal: string): string {
   return new TunnelRefusal(refusal as TunnelRefusalCode).message;
+}
+
+/** What a Windows server's setup prints before each step it reports. */
+const SETUP_STEP = /^orrery-setup: (\{.*\})$/;
+
+/** One step of a Windows update as the dialog shows it; `undefined` for any other line, which is not shown. */
+export function windowsUpdateLine(line: string): string | undefined {
+  const json = SETUP_STEP.exec(line.trimEnd())?.[1];
+  if (json === undefined) return undefined;
+  try {
+    const { step, detail } = JSON.parse(json) as { step?: unknown; detail?: unknown };
+    if (typeof step !== "string") return undefined;
+    return typeof detail === "string" && detail ? `${step}: ${detail}` : step;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read how a Windows update ended (`readSetup`), in the outcomes a Linux one has. */
+export function classifyWindowsUpdate(outcome: SetupOutcome, version: string): ServerUpdateOutcome {
+  if (outcome.kind === "ready")
+    return outcome.version === version
+      ? { status: "updated", version }
+      : { status: "failed", detail: `The server reported ${outcome.version}, not ${version}.`, restored: false };
+  if (outcome.kind === "refused") {
+    const { detail } = outcome;
+    if (/^Server moved:/.test(detail)) return { status: "moved", detail };
+    if (/^Daemon busy:/.test(detail)) return { status: "work-running", detail };
+    if (/^Another setup, an update or an Orrery command is running/.test(detail))
+      return { status: "another-update", detail };
+    return { status: "failed", detail, restored: false };
+  }
+  // The setup reports a failure as such only once it has checked that everything is back.
+  if (outcome.kind === "failed") return { status: "failed", detail: outcome.detail, restored: true };
+  if (outcome.kind === "unknown" && outcome.detail === undefined)
+    return { status: "unknown", reason: "connection-lost" };
+  const detail = "detail" in outcome ? outcome.detail : undefined;
+  return { status: "failed", detail: detail ?? "The update did not say how it ended.", restored: false };
 }

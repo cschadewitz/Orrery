@@ -13,15 +13,19 @@ import {
 } from "@orrery/protocol/remote-access";
 import {
   classifyServerUpdate,
-  classifyWindowsUpdate,
   SERVER_UPDATE_MAX_LINES,
   serverBehind,
   serverUpdateCommand,
   updaterError,
-  windowsUpdateLine,
   type ServerUpdateProgress,
 } from "../src/server-update.js";
-import { ServerUpdater, type SavedApproval, type ServerConnection } from "../src/main/server-update.js";
+import {
+  classifyWindowsUpdate,
+  ServerUpdater,
+  type SavedApproval,
+  type ServerConnection,
+  windowsUpdateLine,
+} from "../src/main/server-update.js";
 
 const deployment: ManagedDeployment = {
   kind: "managed",
