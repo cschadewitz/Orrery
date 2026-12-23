@@ -522,7 +522,7 @@ describe("the host resources method", () => {
   });
 });
 
-/** `judge.status` (#701): a read with no parameters, parsed against the protocol's schema. */
+/** `judge.status` (#701): a read that names the protocol the app reads, to a daemon that takes it. */
 describe("the judge status method", () => {
   let seen: unknown;
   const answer = {
@@ -557,9 +557,25 @@ describe("the judge status method", () => {
     await d.close();
   });
 
-  it("sends no parameters and returns the parsed status", async () => {
+  it("says which protocol it reads and returns the parsed status", async () => {
     expect(await new DaemonClient(d.url).judgeStatus()).toEqual(answer);
-    expect(seen).toEqual({});
+    expect(seen).toEqual({ protocol: PROTOCOL_VERSION });
+  });
+
+  it("sends no parameters to a 2.169 daemon, which would refuse them", async () => {
+    const asked: { method: string; params: unknown }[] = [];
+    const older = async (_url: unknown, init?: RequestInit) => {
+      const request = JSON.parse(init?.body as string) as { id: number; method: string; params: unknown };
+      asked.push({ method: request.method, params: request.params });
+      const result =
+        request.method === HELLO_METHOD
+          ? { orreryVersion: "0.1.0-test", protocol: { major: 2, minor: 169 }, capabilities: ["runs.read"] }
+          : answer;
+      return Response.json({ kind: "response", id: request.id, ok: true, result });
+    };
+    const client = new DaemonClient("http://127.0.0.1:6722", older);
+    expect(await client.judgeStatus()).toEqual(answer);
+    expect(asked.at(-1)).toEqual({ method: JUDGE_STATUS_METHOD, params: {} });
   });
 });
 

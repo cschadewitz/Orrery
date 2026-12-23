@@ -231,6 +231,7 @@ import {
   PERMISSIONS_SAVE_JUDGED_RULE_METHOD,
   PermissionsSaveJudgedRuleResultSchema,
   JUDGE_STATUS_METHOD,
+  judgePlatformKnown,
   JudgeStatusResultSchema,
   type JudgeStatusResult,
   DECISIONS_DECIDE_METHOD,
@@ -1064,9 +1065,14 @@ export class DaemonClient {
     return this.call(PERMISSIONS_SAVE_JUDGED_RULE_METHOD, params, PermissionsSaveJudgedRuleResultSchema);
   }
 
-  /** Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. */
-  judgeStatus(): Promise<JudgeStatusResult> {
-    return this.call(JUDGE_STATUS_METHOD, {}, JudgeStatusResultSchema);
+  /**
+   * Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. A daemon
+   * from 2.170 on is told which protocol this app reads; an earlier one refuses that parameter.
+   */
+  async judgeStatus(): Promise<JudgeStatusResult> {
+    const { protocol } = await this.hello("orrery-app/judge-status");
+    const params = judgePlatformKnown(protocol) ? { protocol: PROTOCOL_VERSION } : {};
+    return this.call(JUDGE_STATUS_METHOD, params, JudgeStatusResultSchema);
   }
 
   /**
