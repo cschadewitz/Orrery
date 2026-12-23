@@ -3,6 +3,7 @@
  * checklist. Read-only: no key, no value, no budget created. Grants are the caller's own,
  * re-read at each call.
  */
+import { z } from "zod";
 import { afterEach, describe, expect, it } from "vitest";
 import { plainRuleDisclosureQuery } from "@orrery/agents/review-judge";
 import { JudgeStatusResultSchema, PROTOCOL_VERSION } from "@orrery/protocol";
@@ -201,7 +202,10 @@ describe("#701 judge.status over RPC", () => {
     "judge-key": { host: "local", provider: "env" as const, name: "JUDGE_STATUS_TEST_KEY", destination },
   };
   const hosts = [HostSpecSchema.parse({ id: "local", type: "local" })];
-  async function setup(onBudget: () => Promise<void> | void = () => undefined) {
+  async function setup(
+    onBudget: () => Promise<void> | void = () => undefined,
+    more: Partial<NonNullable<Parameters<typeof startDaemon>[0]["judgeStatusSource"]>> = {},
+  ) {
     const { orchestrator: orc } = emptyFixture();
     const credentials = new CredentialStore();
     const owner = await credentials.issue({
@@ -239,6 +243,7 @@ describe("#701 judge.status over RPC", () => {
           probes++;
           return judgeKeyStatus(config);
         },
+        ...more,
       },
       auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orc) },
     });
@@ -273,6 +278,35 @@ describe("#701 judge.status over RPC", () => {
     expect(probes()).toBe(1);
     expect(await call(viewer.token, "judge.status")).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
     expect(await call(owner.token, "judge.status", { extra: 1 })).toMatchObject({ ok: false });
+  });
+
+  it("sends an older client the 2.169 answer, and says where the agent cannot run to one that reads it", async () => {
+    const agents = [AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: "" })];
+    const provider = { kind: "claude-agent-sdk", agent: "claude", model: "claude-haiku-5-5" };
+    const { owner, call } = await setup(undefined, {
+      config: () => ({ review: { plainRules: { judge: { provider } } }, agents, secrets, hosts }),
+      machine: { platform: "win32", arch: "x64" },
+    });
+    // The agent shape as the 2.169 desktop parses it: strict, so any other field fails the whole answer.
+    const config169 = z
+      .object({
+        state: z.literal("agent"),
+        route: z.enum(["claude-agent-sdk", "codex-app-server", "acp"]),
+        agent: z.string().min(1),
+        model: z.string().min(1).optional(),
+        routeOn: z.boolean(),
+        mayAllowReads: z.boolean(),
+      })
+      .strict();
+    const read = async (params: unknown) =>
+      ((await call(owner.token, "judge.status", params)).result as { config: unknown }).config;
+    // It sends no parameters; one that names an earlier protocol gets the same.
+    const old = config169.parse(await read({}));
+    expect(old).toMatchObject({ state: "agent", agent: "claude" });
+    expect(await read({ protocol: { major: 2, minor: 169 } })).toEqual(old);
+    const now = await read({ protocol: PROTOCOL_VERSION });
+    expect(now).toEqual({ ...old, platformUnsupported: true });
+    expect(config169.safeParse(now).success).toBe(false);
   });
 
   it("withholds the key from a config reader whose secrets grant does not name it, without probing", async () => {
