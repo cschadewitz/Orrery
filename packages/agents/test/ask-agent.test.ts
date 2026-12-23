@@ -3,7 +3,7 @@
  * stand-in for its agent: no account, no model and no network.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -160,6 +160,43 @@ describe("asking over ACP", () => {
     expect(await codeOf(open(acpAgent({}, { hostId: "elsewhere" })))).toBe("unsupported");
     expect(await codeOf(open(acpAgent({}, { env: { KEY: { secret: "k" } } })))).toBe("unsupported");
     expect(await codeOf(open(acpAgent(), { signal: AbortSignal.abort() }))).toBe("cancelled");
+  });
+
+  it("gives each question its own directory, so nothing written in one reaches the next", async () => {
+    const asker = await open(acpAgent());
+    expect(await codeOf(asker.ask("mark"))).toBe("used-a-tool");
+    await asker.ask("again");
+    const starts = () => lines().filter((l) => l.env);
+    // The next one was started while the marker's session was still there, the third after it.
+    await vi.waitFor(() => expect(starts()).toHaveLength(3));
+    expect(new Set(starts().map((l) => l.cwd)).size).toBe(3);
+    expect(starts().map((l) => l.files)).toEqual([[], [], []]);
+    // Each directory goes with its session, not only when the asker closes.
+    await vi.waitFor(() => expect(existsSync(starts()[0]!.cwd as string)).toBe(false), { timeout: 5_000 });
+  });
+
+  it("stops a start cancelled while it is being set up, before the agent runs", async () => {
+    const scratch = join(dir, "scratch");
+    await mkdir(scratch);
+    vi.stubEnv("TMPDIR", scratch);
+    const stop = new AbortController();
+    const opening = codeOf(open(acpAgent(), { signal: stop.signal }));
+    // Not aborted when it was called; its directory is still being made.
+    stop.abort();
+    expect(await opening).toBe("cancelled");
+    await vi.waitFor(async () => expect(await readdir(scratch)).toEqual([]));
+    expect(lines()).toEqual([]);
+  });
+
+  it("stops a start cancelled while the agent is starting", async () => {
+    const stop = new AbortController();
+    const opening = codeOf(open(acpAgent({ ASK_AUTH: "silent" }), { signal: stop.signal }));
+    await vi.waitFor(() => expect(lines().some((l) => l.method === "session/new")).toBe(true));
+    stop.abort();
+    expect(await opening).toBe("cancelled");
+    const { pid, cwd } = lines().find((l) => l.pid)! as { pid: number; cwd: string };
+    await vi.waitFor(() => expect(running(pid)).toBe(false), { timeout: 5_000 });
+    await vi.waitFor(() => expect(existsSync(cwd)).toBe(false));
   });
 
   it("leaves no process and no directory behind", async () => {

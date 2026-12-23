@@ -18,7 +18,7 @@ import { openAcpSession } from "../acp-session.js";
 import { claudeSdkPreflight, isClaudeCredentialVariable } from "../claude-sdk/launch.js";
 import { openClaudeSdkSession } from "../claude-sdk/session.js";
 import { openCodexAppServerSession, type OpenCodexAppServerSessionOptions } from "../codex-app-server-session.js";
-import type { AgentHost } from "../host.js";
+import type { AgentHost, AgentProcessHandle } from "../host.js";
 import { LocalHost } from "../hosts/local-host.js";
 import type { AgentSession, PromptOptions } from "../session.js";
 
@@ -96,16 +96,33 @@ export function withheldFromAsk(name: string): boolean {
 const schemaText = (schema: Record<string, unknown>) =>
   `Answer with one JSON value that matches this JSON Schema, and nothing before or after it:\n${JSON.stringify(schema)}`;
 
-/** A local host whose agents do not inherit the withheld variables. */
-function askHost(seams: AskRouteSeams): AgentHost {
+/**
+ * Opens a session on a local host whose agents do not inherit the withheld variables. The Codex and
+ * ACP openers take no signal, so a cancelled start stops the process they started instead.
+ */
+async function onAskHost(
+  o: AskRouteOptions,
+  seams: AskRouteSeams,
+  open: (host: AgentHost) => Promise<AgentSession>,
+): Promise<AgentSession> {
   const host = seams.host?.() ?? new LocalHost({ id: LOCAL_HOST_ID, type: "local" });
   const spawnAgent = host.spawnAgent.bind(host);
-  host.spawnAgent = (agent, options) =>
-    spawnAgent(agent, {
+  let started: AgentProcessHandle | undefined;
+  const stop = () => started?.kill();
+  host.spawnAgent = async (agent, options) => {
+    started = await spawnAgent(agent, {
       ...options,
       withheldEnv: [...(options.withheldEnv ?? []), ...Object.keys(process.env).filter(withheldFromAsk)],
     });
-  return host;
+    if (o.signal.aborted) stop();
+    return started;
+  };
+  o.signal.addEventListener("abort", stop, { once: true });
+  try {
+    return await open(host);
+  } finally {
+    o.signal.removeEventListener("abort", stop);
+  }
 }
 
 export function openAskSession(o: AskRouteOptions, seams: AskRouteSeams = {}): Promise<AskSession> {
@@ -175,21 +192,23 @@ async function openCodex(o: AskRouteOptions, seams: AskRouteSeams): Promise<AskS
   let account: AgentAskAccount = "unknown";
   let version: string | undefined;
   let usage: AgentAskUsage | undefined;
-  const session = await openCodexAppServerSession({
-    ...seams.codex,
-    host: askHost(seams),
-    agent: o.agent,
-    cwd: o.cwd,
-    thread: { approvalPolicy: "on-request", sandbox: "read-only" },
-    oneQuestion: { instructions: o.system },
-    ...denied(o),
-    onAccount: ({ kind }) => (account = kind === "chatgpt" ? "plan" : kind === "apiKey" ? "api-key" : "unknown"),
-    onCodexVersion: (v) => (version = v),
-    onTokenUsage: ({ total }) => (usage = { inputTokens: total.inputTokens, outputTokens: total.outputTokens }),
-    // One question never outlives its app-server.
-    recovery: { crashLimit: 0 },
-    logger: o.logger,
-  });
+  const session = await onAskHost(o, seams, (host) =>
+    openCodexAppServerSession({
+      ...seams.codex,
+      host,
+      agent: o.agent,
+      cwd: o.cwd,
+      thread: { approvalPolicy: "on-request", sandbox: "read-only" },
+      oneQuestion: { instructions: o.system },
+      ...denied(o),
+      onAccount: ({ kind }) => (account = kind === "chatgpt" ? "plan" : kind === "apiKey" ? "api-key" : "unknown"),
+      onCodexVersion: (v) => (version = v),
+      onTokenUsage: ({ total }) => (usage = { inputTokens: total.inputTokens, outputTokens: total.outputTokens }),
+      // One question never outlives its app-server.
+      recovery: { crashLimit: 0 },
+      logger: o.logger,
+    }),
+  );
   return {
     session,
     get account() {
@@ -203,17 +222,19 @@ async function openCodex(o: AskRouteOptions, seams: AskRouteSeams): Promise<AskS
 
 async function openAcp(o: AskRouteOptions, seams: AskRouteSeams): Promise<AskSession> {
   let version: string | undefined;
-  const session = await openAcpSession({
-    host: askHost(seams),
-    agent: o.agent,
-    cwd: o.cwd,
-    ...denied(o),
-    sessionMeta: async (info) => {
-      version = info ? `${info.name} ${info.version}` : undefined;
-      return undefined;
-    },
-    logger: o.logger,
-  });
+  const session = await onAskHost(o, seams, (host) =>
+    openAcpSession({
+      host,
+      agent: o.agent,
+      cwd: o.cwd,
+      ...denied(o),
+      sessionMeta: async (info) => {
+        version = info ? `${info.name} ${info.version}` : undefined;
+        return undefined;
+      },
+      logger: o.logger,
+    }),
+  );
   return {
     session,
     // ACP does not say whose account an agent runs on.

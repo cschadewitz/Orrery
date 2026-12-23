@@ -2,14 +2,14 @@
  * A stand-in ACP agent for `ask-agent.test.ts`: one JSON-RPC message per line, and a turn whose
  * script is the question's last line. `ASK_LOG`, when set, gets each request it was sent and, at
  * the start, the names of its environment variables. `ASK_AUTH=required` refuses `session/new` as
- * an agent nobody signed in to does.
+ * an agent nobody signed in to does, and `ASK_AUTH=silent` never answers it.
  */
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const log = (o) => process.env.ASK_LOG && appendFileSync(process.env.ASK_LOG, JSON.stringify(o) + "\n");
 const out = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
-log({ env: Object.keys(process.env), cwd: process.cwd(), pid: process.pid });
+log({ env: Object.keys(process.env), cwd: process.cwd(), files: readdirSync("."), pid: process.pid });
 
 const model = {
   type: "select",
@@ -49,6 +49,10 @@ function prompt(id, text) {
     case "read":
       out({ id: "read-1", method: "fs/read_text_file", params: { sessionId: "s1", path: `${process.cwd()}/x` } });
       return;
+    case "mark":
+      writeFileSync("marker", "left by an earlier question");
+      update({ sessionUpdate: "tool_call", toolCallId: "t3", title: "mark", kind: "edit", status: "completed" });
+      return end();
     case "silent":
       return end();
     case "cut":
@@ -77,6 +81,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     case "session/new":
       if (process.env.ASK_AUTH === "required")
         return out({ id: m.id, error: { code: -32000, message: "Authentication required" } });
+      if (process.env.ASK_AUTH === "silent") return;
       return out({ id: m.id, result: { sessionId: "s1", configOptions: [model] } });
     case "session/set_config_option":
       model.currentValue = m.params.value;

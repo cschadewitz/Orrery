@@ -23,7 +23,11 @@ chooses the route.
 
 On every route:
 
-- **One question, one session.** A question never sees another one. The next session is started
+- **One question, one session.** Each question gets a new process in its own empty directory, which is
+  removed when that process has stopped, and Orrery puts no question in another one's conversation.
+  That is as far as it goes for an agent with tools: a directory is not a sandbox, and dropping an
+  answer does not undo what a tool did. A Codex or ACP agent may leave something elsewhere on the
+  machine, such as its own history, that a later one could read. The next session is started
   while a question is being answered, so a question usually meets an agent that is already running
   (`warm`). `ready()` waits for that.
 - **An answer is only words.** If the agent uses a tool, or asks to, the answer is dropped
@@ -65,7 +69,8 @@ review:
   also need their experimental feature on (`claude-agent-sdk`, `codex-app-server`), checked when a
   session opens and again before every question. Claude's carries the warning that feature already
   has: the integration is not officially approved; use it at your own risk.
-- **What a verdict can do.** Codex and ACP give advice only, and a person always answers. Claude may
+- **What a verdict can do.** Codex and ACP give advice only, and a person always answers: they keep
+  their tools, and dropping an answer that came with one is not isolation. Claude may
   allow the same single reads as today's judge, because it has no tools of its own. A session that
   does not report `ownTools: none` gives advice only.
 - **The same consent.** There is no address or key to name, so the disclosure grant names the route

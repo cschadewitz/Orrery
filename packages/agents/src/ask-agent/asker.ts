@@ -2,7 +2,9 @@
  * Asking an installed agent one question on its own sign-in: a model call through Claude Code,
  * Codex or an ACP agent instead of an HTTPS endpoint and a key.
  *
- * - **One question, one session.** No question sees another's text. Because an agent takes
+ * - **One question, one session.** Each has its own process and its own empty directory, removed
+ *   once that process has been stopped. That is all this keeps apart: an agent with tools, or one that keeps
+ *   history, can still leave something elsewhere on the machine. Because an agent takes
  *   seconds to start, the next session is started as soon as a question has been sent, so a
  *   question normally meets one that is already running (`AgentAnswer.warm`).
  * - **An answer is only words.** A turn that called a tool, or asked to, ends as `used-a-tool` and
@@ -73,7 +75,7 @@ export interface AgentAsker {
   ready(): Promise<void>;
   /** Rejects with `AgentAskFailed` only. One question at a time. */
   ask(text: string, options?: { signal?: AbortSignal | undefined }): Promise<AgentAnswer>;
-  /** Ends a question still running, stops every process and removes the working directory. */
+  /** Ends a question still running, stops every process and removes their directories. */
   close(): Promise<void>;
 }
 
@@ -88,6 +90,8 @@ interface Started extends AskSession {
   /** Rejects with `used-a-tool` once the agent does anything but answer. */
   toolUse: Promise<never>;
   toolUsed(): boolean;
+  /** Stops the process, then removes its directory. */
+  stop(): Promise<void>;
 }
 
 /** Throws `AgentAskFailed` only. */
@@ -104,11 +108,8 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
   if (options.signal?.aborted) throw fail("cancelled");
 
   let agent: AgentSpec;
-  let cwd: string;
   try {
     agent = askableAgent(options.agent);
-    // Empty and private: there is nothing of the person's in it for an agent to read.
-    cwd = await realpath(await mkdtemp(join(tmpdir(), "orrery-ask-")));
   } catch (error) {
     throw askFailure(agentId, error, "start-failed");
   }
@@ -132,6 +133,21 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
   let busy = false;
 
   const start = async (): Promise<Started> => {
+    // Empty and this session's alone: nothing of the person's, or of an earlier question, is in it.
+    const cwd = await realpath(await mkdtemp(join(tmpdir(), "orrery-ask-")));
+    const removeCwd = () => rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    try {
+      return await startIn(cwd, removeCwd);
+    } catch (error) {
+      await removeCwd().catch((e: unknown) =>
+        logger.debug("asking an agent: a directory was left", { agentId, error: e }),
+      );
+      throw error;
+    }
+  };
+
+  const startIn = async (cwd: string, removeCwd: () => Promise<void>): Promise<Started> => {
+    if (life.signal.aborted) throw fail("cancelled");
     let used = false;
     let onUse!: (error: AgentAskFailed) => void;
     const toolUse = new Promise<never>((_, reject) => (onUse = reject));
@@ -142,6 +158,13 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
     };
     const opened = await openAskSession({ agent, system, schema, cwd, signal: life.signal, logger, onToolUse }, seams);
     const { session } = opened;
+    const stop = async () => {
+      try {
+        await session.close();
+      } finally {
+        await removeCwd();
+      }
+    };
     try {
       session.onUpdate(({ raw }) => {
         if (raw.sessionUpdate === "tool_call" || raw.sessionUpdate === "tool_call_update") onToolUse();
@@ -152,10 +175,11 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
       identity = { version: opened.version, model, effort, account: opened.account };
       ownTools = session.ownTools ?? "present";
     } catch (error) {
-      track(session.close());
+      // Before the directory goes: the process may still write in it.
+      await session.close().catch(() => undefined);
       throw error;
     }
-    return Object.assign(opened, { toolUse, toolUsed: () => used });
+    return Object.assign(opened, { toolUse, toolUsed: () => used, stop });
   };
 
   /** The session the next question gets, started now if there is none. */
@@ -170,7 +194,12 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
         (started) => {
           slot.running = true;
           // One that ends while it waits is not handed to a question.
-          void started.session.closed.then(drop, drop);
+          const ended = () => {
+            if (next !== slot) return;
+            drop();
+            track(started.stop());
+          };
+          void started.session.closed.then(ended, ended);
           return started;
         },
         (error: unknown) => {
@@ -219,7 +248,7 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
       throw askFailure(agentId, error, "agent-failed");
     } finally {
       if (onAbort) signal?.removeEventListener("abort", onAbort);
-      if (started) track(started.session.close());
+      if (started) track(started.stop());
       busy = false;
     }
   };
@@ -237,13 +266,14 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
       life.abort();
       const waiting = next;
       next = undefined;
-      if (waiting) track(waiting.opened.then((s) => s.session.close()).catch(() => undefined));
+      if (waiting) track(waiting.opened.then((s) => s.stop()).catch(() => undefined));
       while (pending.size > 0) await Promise.all(pending);
-      await rm(cwd, { recursive: true, force: true });
     })());
 
   const cancelStart = () => void close();
   options.signal?.addEventListener("abort", cancelStart, { once: true });
+  // An abort that came before the listener fires no event.
+  if (options.signal?.aborted) cancelStart();
   try {
     await Promise.race([prepare().opened, closed]);
   } catch (error) {
