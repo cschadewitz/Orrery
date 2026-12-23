@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { OperatorReadModel } from "./operator-read-model.js";
 import type { ContinuationAdmissionModel, ContinuationAccess } from "./continuation-admission.js";
 import {
+  announcedCapabilities,
   RunsContinueParamsSchema,
   legacyVersionField,
   ContinuationsGetParamsSchema,
@@ -889,7 +890,7 @@ export const hello: Method<HelloParams, HelloResult> = {
       ...(deployment ? { deployment } : {}),
       ...(ctx.store ? { store: ctx.store } : {}),
       ...(ctx.agents ? { sessionSlots: ctx.agents.sessionSlotsSummary() } : {}),
-      capabilities: [
+      capabilities: announcedCapabilities([
         ...(Object.keys(createOperatorMutationMethods(ctx)) as DaemonCapability[]),
         ...(ctx.hostResourceRead ? ["operator.hostResources" as const] : []),
         ...OPERATOR_METHODS.filter(
@@ -921,7 +922,7 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.revisionInputs && ctx.control ? ["inputs.revise" as const, "inputs.replaceRevision" as const] : []),
         ...(ctx.control?.supportsLiveInputs ? ["inputs.live" as const] : []),
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
-      ],
+      ]),
       methods: Object.keys(methodsFor(ctx)),
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }

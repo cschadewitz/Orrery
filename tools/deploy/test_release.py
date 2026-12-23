@@ -107,6 +107,42 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(sum(c == ("health", self.old.name) for c in self.calls), 2)
         self.assertFalse(self.deployment.pending.exists())
 
+    def test_rollback_clears_the_start_limit_a_crashing_candidate_used_up(self):
+        # #2377: systemd refuses every start of a unit past its limit until reset-failed.
+        limited = False
+        def systemctl(*args):
+            nonlocal limited
+            self.calls.append(args)
+            if args[0] == "reset-failed":
+                limited = False
+            if args[0] == "start" and limited:
+                raise subprocess.CalledProcessError(1, "systemctl", "Start request repeated too quickly.")
+        def health(path):
+            nonlocal limited
+            if path == self.new:
+                limited = True
+                raise RuntimeError("the service keeps crashing")
+        self.deployment.systemctl = systemctl
+        self.deployment.health = health
+        with self.assertRaisesRegex(RuntimeError, "restored and healthy"):
+            self.deployment.activate(self.new)
+        self.assertEqual((self.root / "current").resolve(), self.old)
+        self.assertFalse(self.deployment.pending.exists())
+
+    def test_rollback_goes_on_when_there_is_no_start_limit_to_clear(self):
+        def systemctl(*args):
+            self.calls.append(args)
+            if args[0] == "reset-failed":
+                raise subprocess.CalledProcessError(1, "systemctl", "Unit test-orrery.service not loaded.")
+        def health(path):
+            if path == self.new:
+                raise RuntimeError("protocol mismatch")
+        self.deployment.systemctl = systemctl
+        self.deployment.health = health
+        with self.assertRaisesRegex(RuntimeError, "restored and healthy"):
+            self.deployment.activate(self.new)
+        self.assertEqual((self.root / "current").resolve(), self.old)
+
     def test_failed_recovery_keeps_admission_closed_and_journal(self):
         count = 0
         def health(path):

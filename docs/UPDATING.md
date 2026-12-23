@@ -26,7 +26,7 @@ them**. Your data and settings still move by themselves, also when you update st
 | --- | --- | --- |
 | `ORCA_*` environment variables | `ORRERY_*` | Ignored. The CLI and the daemon name the ignored ones on stderr. |
 | `orca.config.yaml` (`.yml`, `.json`) | `orrery.config.yaml` | Refused, with the new name, instead of starting with an empty workspace. A path given with `--config` opens under any name. |
-| `${ORCA_RELEASE}` in a config's `workflows:` and `templates:` (servers set up on 0.8) | `${ORRERY_RELEASE}` | Refused. A managed server's update checks the config first, so the server stays on its current release until you change it. |
+| `${ORCA_RELEASE}` in a config's `workflows:` and `templates:` (servers set up on 0.8) | `${ORRERY_RELEASE}` | Refused. A managed server's update checks the config first, so the server stays on its current release until you change it. Change it just before the update: 0.8 starts with the new name but finds none of its bundled workflows, so change it back if the server returns to 0.8. |
 | `type: orca-daemon` agents | `type: orrery-daemon` | Refused as an unknown type. |
 | `orca://` links | `orrery://` | Do not open. |
 | `%LOCALAPPDATA%\ORCA\feed-token.txt` | `%LOCALAPPDATA%\Orrery\feed-token.txt` | Not read, so the app finds no updates. Move the file. The same goes for `ORCA_UPDATE_URL`. |
@@ -61,10 +61,13 @@ Also update bookmarks to the old documentation site.
   Orrery refuses to start until you merge them.
 - SSH host keys that `orrery remote` pinned under `~/.config/orca/known_hosts/`, for the same reason.
 
-An app and a server on either side of the rename still connect.
+An app and a server on either side of the rename still connect. The exception is a 0.10.0-rc.1
+server, which apps up to 0.9.1 cannot connect to (#2376); update the app or the server past it.
 
-**Saved remote-daemon credentials on macOS and Linux** may need to be entered again after the
-update, because the keychain entry is named after the app.
+**Saved remote-daemon credentials** may need to be entered again after the update from 0.8, on
+Windows, macOS and Linux: they were sealed for the old app, and Orrery cannot open them. The app
+still shows such a profile as signed in, and connecting fails with a handshake error. Remove the
+profile and add it again.
 <!-- rename-keep-end -->
 
 ## Windows desktop
@@ -1001,6 +1004,16 @@ python3 /srv/dev/orrery-live/orrery-release.py --deployment /srv/dev/orrery-live
 - If admission may have reopened, recovery first needs a successful prepare. If the service is
   offline, repair and start the selected service (it reads the persistent closed-admission file),
   then retry.
+- An update is run by the updater already on the server. Before 0.10, if the new release kept
+  crashing at startup, that updater could not start the previous one (`Start request repeated too
+  quickly`) and left the server down. `recover` starts the previous release, but it meets the same
+  limit if you run it at once. Clear the limit first with `systemctl --user reset-failed SERVICE`
+  (the `service` in your deployment manifest; no `--user` for a system unit), then run `recover`.
+  Afterwards check that the service is active and that the app shows its bundled workflows and
+  templates. If they are missing, see `${ORCA_RELEASE}` in
+  [Renaming from ORCA](#renaming-from-orca).
+- After a failed update the new release stays staged. Update to it again by version
+  (`update v0.10.0`), because staging the same bundle again is refused.
 - Never delete the journal by hand to unblock launches.
 - Keep the old checkout and its Node until recovery is no longer needed.
 - The daemon checks the durable admission file before every operation, so a supervisor restart

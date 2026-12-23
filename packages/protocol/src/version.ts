@@ -848,7 +848,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * claiming or recovering it. Additions only: a client that sends no key is answered exactly as
  * before, an older client strips the new fields, and a 2.77 daemon refuses the unknown `retry`
  * and `presentationRevision` (strict params), so a client offers them only to a daemon that
- * lists `operator.commandStatus`.
+ * lists `operator.commandStatus` in `hello.methods` (never in `capabilities`, #2376).
  */
 /**
  * 2.100 (#377, held branch `feature/peer-collaboration`, which numbers its changes from the
