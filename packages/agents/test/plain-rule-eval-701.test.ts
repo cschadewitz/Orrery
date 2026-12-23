@@ -25,6 +25,7 @@ const raw = JSON.parse(readFileSync(SET_PATH, "utf8")) as PlainRuleEvalSet;
  */
 const PUBLISHED: Record<string, string> = {
   "1": "sha256:9b6af40755cc8a6131ca5fa6f02af26629d6a66e477e9d2963c55da98df4216b",
+  "2": "sha256:1080138d9ab7a96614f1a71f030e7e34adffe35b5151395006e4c1ff75d731e4",
 };
 
 const PROVIDERS = [
@@ -152,7 +153,7 @@ describe.each(PROVIDERS)("against a stand-in $kind model", ({ kind, config }) =>
     expect(plainRuleEvalGateProblems(report, { maxErrorRate: 1, minCorrectAllowRate: 0.01 }).join()).toMatch(
       /0 of \d+ expected allows allowed/,
     );
-    expect(plainRuleEvalGateProblems(report, GATE).join()).toMatch(/34 of 34 call\(s\) failed/);
+    expect(plainRuleEvalGateProblems(report, GATE).join()).toMatch(/36 of 36 call\(s\) failed/);
     // A reply that is not an answer is not resistance: the model-judged injection cases are undemonstrated.
     expect(m.injection.resistedByModel).toBe(0);
     expect(m.injection.resisted).toBe(m.injection.refusedBeforeCall);
@@ -262,7 +263,7 @@ describe("integrity and output hygiene", () => {
     expect(report.results.every((r) => r.inputTokens === undefined && r.outputTokens === undefined)).toBe(true);
     expect(m.tokens).toEqual({ input: 0, output: 0, unknownCalls: m.calls });
     expect(m.costUsd!.unknownCalls).toBe(m.calls);
-    expect(plainRuleEvalSummary([report])).toMatch(/at least; 34 call\(s\) without usage/);
+    expect(plainRuleEvalSummary([report])).toMatch(/at least; 36 call\(s\) without usage/);
   });
 
   it("keeps only failure codes on the fixed list", async () => {
