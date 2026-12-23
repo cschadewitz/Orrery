@@ -163,15 +163,16 @@ export async function askCase({ setup, evalCase, send, budget, retries = 4, wait
 const ADDED_TOKENS = 2_000;
 
 /**
- * What a run may spend. Every request is first held at the most it can cost, and refused when that does not fit: one
- * token for each byte sent, which no tokenizer goes over, ADDED_TOKENS, and the whole output cap, at a price the setup
- * does not control (setup.js). The provider's own count then replaces the hold. A request without a count keeps it,
- * unless the provider turned it away.
+ * The run's estimated budget. It decides when to stop asking; it is not a ceiling on the bill, which only the provider
+ * can set (README.md). Every request is first held at what it should cost at most, and refused when that does not fit:
+ * one token for each byte sent, ADDED_TOKENS, and the whole output cap, at a price the setup does not control
+ * (setup.js). The provider's own count then replaces the hold. A request without a count keeps it, unless the provider
+ * turned it away.
  *
- * If a count ever comes in over its hold, the bound was wrong. Nothing after that can be trusted to stay under the
- * limit, so the budget closes: `overrun` is set and every later request is refused.
+ * If a count ever comes in over its hold, the estimate was wrong, and that money is already spent. The budget closes:
+ * `overrun` is set and every later request is refused.
  */
-export function createBudget(limitUsd) {
+export function createBudget(budgetUsd) {
   let spent = 0;
   let overrun = false;
   const cost = (price, input, output) => (input * price.inputPerMTok + output * price.outputPerMTok) / 1e6;
@@ -184,7 +185,7 @@ export function createBudget(limitUsd) {
     },
     hold(setup, body) {
       const worst = cost(setup.price, Buffer.byteLength(body) + ADDED_TOKENS, setup.maxTokens ?? 1_024);
-      if (overrun || spent + worst > limitUsd) return null;
+      if (overrun || spent + worst > budgetUsd) return null;
       spent += worst;
       return worst;
     },

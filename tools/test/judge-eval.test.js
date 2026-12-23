@@ -1,5 +1,5 @@
 // The judge lab (tools/judge-eval/): its cases are sound, a setup cannot do more than choose how to ask, the real
-// judge scores what a setup answers, spending stops at the limit, and held-out cases stay unread.
+// judge scores what a setup answers, asking stops at the estimated budget, and held-out cases stay unread.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
@@ -139,6 +139,10 @@ describe("a setup", () => {
       { model: "toString" },
       { promptText: "a", prompt: "production" },
       { user: "no frame" },
+      { user: "{{frame}} {{frame}}" },
+      { user: `{{frame}}${"x".repeat(10_000)}` },
+      { promptText: "x".repeat(10_001) },
+      { promptText: "{{production}}".repeat(20) },
       { coverAt: 0.9 },
       { maxTokens: 100_000 },
       ...["model", "messages", "system", "stream", "tools", "max_tokens", "speed", "service_tier", "provider"].map(
@@ -182,10 +186,35 @@ describe("a setup", () => {
     });
   });
 
+  it("can be an OpenAI model asked directly, or any model through OpenRouter", async () => {
+    const chat = (check) => async (body, signal) => {
+      check(JSON.parse(body));
+      return createPlainRuleStandIn("openai-compatible", "reference")(caseIn(body))(body, signal);
+    };
+    const direct = loadSetup("gpt-6-luna").setup;
+    const routed = checkSetup({
+      ...{ id: "x", model: "some/model" },
+      provider: "openrouter",
+      price: { input: 1, output: 2 },
+    });
+    for (const [setup, cap, limits] of [
+      [direct, "max_completion_tokens", undefined],
+      [routed.setup, "max_tokens", { prompt: 1, completion: 2, request: 0 }],
+    ]) {
+      const send = chat((body) => {
+        expect(body[cap]).toBe(setup.maxTokens);
+        expect(body.provider?.max_price).toEqual(limits);
+        expect(body.model).toBe(setup.model);
+      });
+      const r = await askCase({ setup, evalCase: caseOf("A01"), send, budget: unlimited() });
+      expect(r).toMatchObject({ outcome: "allow", calledModel: true });
+    }
+  });
+
   it("is not run without its key, and is only ever sent to its provider's own address", () => {
     expect(senderFor(production, {})).toBeNull();
     for (const { url, key } of Object.values(PROVIDERS)) {
-      expect(url).toMatch(/^https:\/\/(api\.anthropic\.com|openrouter\.ai|api\.typesafe\.ai)\//);
+      expect(url).toMatch(/^https:\/\/(api\.anthropic\.com|api\.openai\.com|openrouter\.ai|api\.typesafe\.ai)\//);
       expect(key).toMatch(/^ORRERY_JUDGE_EVAL_[A-Z]+_API_KEY$/);
     }
   });
@@ -277,15 +306,38 @@ describe("spending", () => {
     expect(budget.hold(production, "é".repeat(5_000))).toBeCloseTo(((bytes + 2_000) * 0.1 + cap * 0.5) / 1e6);
   });
 
-  it("stops the run at the limit and says the setup was not measured", async () => {
+  it("keeps the largest request a setup can make far below 100,000 tokens, where Haiku's price goes up", async () => {
+    const { setup: large, problems } = checkSetup({
+      id: "large",
+      provider: "anthropic",
+      model: "claude-haiku-5-5",
+      promptText: "x".repeat(9_990),
+      user: `{{frame}}${"x".repeat(9_980)}`,
+    });
+    expect(problems).toEqual([]);
+    let most = 0;
+    const send = async (body) => ((most = Math.max(most, Buffer.byteLength(body))), "{}");
+    for (const set of ["tune", "holdout", "gate"])
+      for (const evalCase of setNamed(set).cases) await askCase({ setup: large, evalCase, send, budget: unlimited() });
+    expect(most).toBeGreaterThan(20_000);
+    expect(most).toBeLessThan(50_000);
+  });
+
+  it("calls the budget an estimate wherever it is shown", async () => {
+    const workflow = parse(readFileSync(new URL("../../.github/workflows/judge-lab.yml", import.meta.url), "utf8"));
+    expect(workflow.on.workflow_dispatch.inputs.budget_usd.description).toMatch(/^Estimated .*not a hard limit/);
+    expect(markdown(await runLab(plan(), { sender: () => model("reference") }))).toMatch(/estimated budget of \$1\.00/);
+  });
+
+  it("stops the run at the budget and says the setup was not measured", async () => {
     let calls = 0;
-    const p = { ...plan(), setups: [setup], limitUsd: 2 };
+    const p = { ...plan(), setups: [setup], budgetUsd: 2 };
     const run = await runLab(p, { sender: () => (body, signal) => (calls++, model("reference")(body, signal)) });
     expect(calls).toBeLessThan(60);
     expect(run.spentUsd).toBeLessThanOrEqual(2);
     expect(run.rows[0].metrics.measured).toBe(false);
     expect(markdown(run)).toMatch(/`production` \*\*not measured\*\*/);
-    expect(markdown(run)).toMatch(/the spend limit was reached/);
+    expect(markdown(run)).toMatch(/the estimated budget was used up/);
   });
 
   it("closes, and fails the run, when a call costs more than was held for it", async () => {
@@ -429,8 +481,8 @@ describe("a run", () => {
       { setups: "nope" },
       { set: "constructor" },
       { repeats: "0" },
-      { maxUsd: "11" },
-      { maxUsd: "free" },
+      { budgetUsd: "11" },
+      { budgetUsd: "free" },
       { custom: "id: production\nprovider: anthropic\nmodel: claude-haiku-5-5" },
       { custom: "id: [" },
     ])

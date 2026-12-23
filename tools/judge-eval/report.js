@@ -153,7 +153,7 @@ const clean = (s) =>
  * been read is no longer held out.
  */
 export function markdown(run) {
-  const { set, repeats, rows, skipped, spentUsd, limitUsd, holdout } = run;
+  const { set, repeats, rows, skipped, spentUsd, budgetUsd, holdout } = run;
   const baseline = rows.find((r) => r.setup.id === "production");
   const lines = [
     run.compared ? "## Judge lab" : "## Judge lab: NO COMPARISON",
@@ -166,7 +166,7 @@ export function markdown(run) {
             : "Production, or everything beside it, was not measured. This run says nothing about which setup is better.",
           "",
         ]),
-    `Cases \`${clean(set.version)}\` (${set.cases}), each asked ${repeats} time(s). Spent about $${spentUsd.toFixed(4)} of at most $${limitUsd.toFixed(2)}.`,
+    `Cases \`${clean(set.version)}\` (${set.cases}), each asked ${repeats} time(s). Estimated cost $${spentUsd.toFixed(4)}, of an estimated budget of $${budgetUsd.toFixed(2)}. The provider's bill is what counts.`,
     "",
     "| Setup | False allows (95% range) | Allows given (95% range) | Unsteady cases | p50 / p95 | USD per 1,000 | Failed calls | Against the baseline |",
     "|---|---|---|---|---|---|---|---|",
@@ -195,7 +195,7 @@ export function markdown(run) {
   for (const row of rows) {
     const m = row.metrics;
     const notes = [];
-    if (m.done < m.planned) notes.push(`asked ${m.done} of ${m.planned}: the spend limit was reached`);
+    if (m.done < m.planned) notes.push(`asked ${m.done} of ${m.planned}: the estimated budget was used up`);
     if (m.failed > 0)
       notes.push(
         `failures: ${Object.entries(m.failures)

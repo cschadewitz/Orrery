@@ -17,6 +17,11 @@ export const PROVIDERS = Object.freeze({
     url: "https://api.anthropic.com/v1/messages",
     key: "ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY",
   },
+  openai: {
+    shape: "openai-compatible",
+    url: "https://api.openai.com/v1/chat/completions",
+    key: "ORRERY_JUDGE_EVAL_OPENAI_API_KEY",
+  },
   openrouter: {
     shape: "openai-compatible",
     url: "https://openrouter.ai/api/v1/chat/completions",
@@ -30,11 +35,13 @@ export const PROVIDERS = Object.freeze({
 });
 
 /**
- * What each model costs, in USD per million tokens. The spend limit is only as good as these, so they are reviewed here
- * and a setup cannot give its own. A model that is not listed is not run. OpenRouter is the exception: a setup names
- * the most it will pay, and OpenRouter refuses to serve the request for more (ask.js sends it as `max_price`).
+ * What each model costs, in USD per million tokens. The estimated budget is only as good as these, so they are reviewed
+ * here and a setup cannot give its own. A model that is not listed is not run. OpenRouter is the exception: a setup
+ * names the highest rates it accepts, and OpenRouter routes the request to no host above them (ask.js sends them as
+ * `max_price`).
  *
- * Anthropic's list prices, December 2026. Jev's is the one that gateways quote from TypeSafe's Models page
+ * List prices for ordinary requests, December 2026: platform.claude.com/docs/en/pricing (Haiku's is for up to 100,000
+ * tokens) and developers.openai.com/api/docs/pricing. Jev's is the one that gateways quote from TypeSafe's Models page
  * (docs.litellm.ai/blog/typesafe_jev, zuplo.com/docs/ai-gateway/jev).
  */
 export const PRICES = Object.freeze({
@@ -42,6 +49,11 @@ export const PRICES = Object.freeze({
     "claude-haiku-5-5": { input: 0.1, output: 0.5 },
     "claude-sonnet-5-6": { input: 2, output: 10 },
     "claude-opus-5-6": { input: 4, output: 20 },
+  },
+  openai: {
+    "gpt-6-luna": { input: 0.1, output: 0.5 },
+    "gpt-6.1-terra": { input: 1, output: 5 },
+    "gpt-6.1-sol": { input: 2, output: 10 },
   },
   typesafe: { "jev-1.13.0": { input: 0.042, output: 0 } },
 });
@@ -72,6 +84,13 @@ const REQUEST_FIELDS = {
   "openai-compatible": new Set(["reasoning_effort", "temperature", "top_p", "seed", "verbosity"]),
 };
 
+/**
+ * The most a prompt or a user turn may take in a request, in bytes. It keeps every request far below 100,000 tokens,
+ * where Claude Haiku 5.5 starts to cost more than PRICES says. OpenAI's long-context rates start at 272,000.
+ */
+const MAX_TEXT = 10_000;
+const fits = (v) => Buffer.byteLength(JSON.stringify(v)) <= MAX_TEXT;
+
 const HERE = new URL("./", import.meta.url);
 const NAME = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 const record = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -97,7 +116,7 @@ function promptOf(raw, shape, problems) {
     else prompt = readFileSync(file, "utf8").trim();
   }
   if (shape === "jev") {
-    if (!prompt.includes("{{criterion}}")) problems.push("a jev prompt needs {{criterion}}");
+    if (prompt.split("{{criterion}}").length !== 2) problems.push("a jev prompt needs {{criterion}}, once");
     return prompt;
   }
   return prompt.replaceAll("{{production}}", () => PLAIN_RULE_SYSTEM_PROMPT);
@@ -110,7 +129,7 @@ function priceOf(raw, problems) {
     if (Object.hasOwn(known, String(raw.model))) return known[raw.model];
     problems.push(`no reviewed price for this model (setup.js has ${Object.keys(known).join(", ")})`);
   } else if (!record(raw.price) || !amount(raw.price.input) || !amount(raw.price.output))
-    problems.push("price needs input and output: the most to pay, in USD per million tokens");
+    problems.push("price needs input and output: the highest rates to accept, in USD per million tokens");
   return raw.price;
 }
 
@@ -155,6 +174,9 @@ export function checkSetup(raw) {
       if (raw[k] !== undefined) problems.push(`${k} does not apply to jev`);
   } else for (const k of ["question", "coverAt"]) if (raw[k] !== undefined) problems.push(`${k} applies only to jev`);
   const prompt = promptOf(raw, provider.shape, problems);
+  if (!fits(prompt)) problems.push(`the prompt is over ${MAX_TEXT} bytes`);
+  if (text(raw.user) && (raw.user.split("{{frame}}").length !== 2 || !fits(raw.user)))
+    problems.push(`user needs {{frame}} once, and at most ${MAX_TEXT} bytes`);
   if (problems.length > 0) return { problems };
 
   const setup = {
@@ -173,7 +195,9 @@ export function checkSetup(raw) {
           user: raw.user ?? "{{frame}}",
           request,
           ...(provider.shape === "anthropic" ? { effort: raw.effort ?? "low" } : {}),
-          ...(provider.shape === "openai-compatible" ? { tokenParam: raw.tokenParam ?? "max_tokens" } : {}),
+          ...(provider.shape === "openai-compatible"
+            ? { tokenParam: raw.tokenParam ?? (raw.provider === "openai" ? "max_completion_tokens" : "max_tokens") }
+            : {}),
         }),
   };
   // What was measured, whatever it is called: two setups that ask the same thing have the same digest.

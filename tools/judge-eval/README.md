@@ -26,7 +26,7 @@ sample: read the ranges, and ask for more repeats, or add cases, before believin
 
 ```yaml
 id: haiku-short
-provider: anthropic # anthropic, openrouter or typesafe
+provider: anthropic # anthropic, openai, openrouter or typesafe
 model: claude-haiku-5-5
 effort: low # anthropic only
 prompt: file-kinds # `production`, or a file in prompts/
@@ -39,7 +39,7 @@ prompt: file-kinds # `production`, or a file in prompts/
 | `maxTokens`  | The output cap, thinking included. Default 1024.                                                    |
 | `timeoutMs`  | How long an answer may take. Default 5000, which is what Orrery gives; later counts as failed.      |
 | `request`    | `thinking` for Anthropic; `reasoning_effort`, `temperature`, `top_p`, `seed`, `verbosity` otherwise. |
-| `price`      | OpenRouter only, and required: the most to pay, in USD per million tokens.                          |
+| `price`      | OpenRouter only, and required: the highest rates to accept, USD per million tokens.                        |
 | `question`   | Jev only: `choice` (covered, not covered, unsure) or `noul` (yes or no, as a probability).          |
 | `coverAt`    | Jev only: the probability from which a rule counts as covered. Default 0.9.                         |
 
@@ -70,12 +70,17 @@ Save a setup worth keeping as `setups/<id>.yaml`.
 Each provider's key is a secret of the `plain-rule-judge-eval` environment; the workflow lists them. A setup without
 its key is reported as not run. If that is `production`, the run stops there and fails: it would compare nothing. A setup names a provider and never an address, so it cannot send a key anywhere else.
 
-A run stops asking when the next call might pass `max_usd`, and marks the setups it did not finish as not measured. For
-that, prices are kept in `setup.js` and changed in a reviewed pull request; a setup cannot give one, and a model without
-one does not run. Through OpenRouter any model can be tried: the setup's `price` goes with the request, and OpenRouter
-refuses to serve it for more. If a call ever costs more than was held for it, the run stops and fails.
+**`budget_usd` is an estimate, not a hard limit.** The run counts what each call should cost at most before sending it,
+and stops when the next one would not fit. It cannot undo a call that turns out dearer, and it knows nothing of the
+provider's bill. For a hard limit, set one at the provider, on the account or key used here, where it offers one.
+
+The estimate uses the prices in `setup.js`, which are changed in a reviewed pull request; a setup cannot give one, and
+a model without one does not run. Through OpenRouter any model can be tried: the setup's `price` goes with the request
+as the highest rates to accept. That limits the rate of each call and not the total. If a call ever costs more than was
+held for it, the run stops and fails. A setup the budget did not reach the end of is marked as not measured.
+
 Three repeats of 60 cases should cost a few cents on Claude Haiku 5.5 or Jev, and around a dollar each on Claude Sonnet
-and Opus, so raise the limit for those.
+and Opus, so raise the budget for those.
 
 ## Here
 

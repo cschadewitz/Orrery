@@ -1,7 +1,7 @@
 /**
  * The judge lab's command (README.md): asks every setup every case, several times, and compares them.
  *
- *   pnpm run judge:lab --setups production,jev-choice --set tune --repeats 3 --max-usd 1
+ *   pnpm run judge:lab --setups production,jev-choice --set tune --repeats 3 --budget-usd 1
  *   pnpm run judge:lab --setups all --dry-run        what would run and what it could cost; sends nothing
  *
  * Keys come from the environment (setup.js names them) and are read only inside the sender. JUDGE_LAB_CUSTOM may hold
@@ -19,8 +19,8 @@ import { SETS } from "./cases.js";
 import { compare, markdown, measure, rank, thresholds } from "./report.js";
 import { PROVIDERS, loadSetup, parseSetups, savedSetups } from "./setup.js";
 
-/** The most one run may be allowed to spend, whatever it asks for. */
-export const MAX_USD = 10;
+/** The largest estimated budget a run may be given. */
+export const MAX_BUDGET_USD = 10;
 const MAX_REPEATS = 10;
 const AT_ONCE = 6;
 /** About what the request's output schema and framing add, for the estimate a plan prints. */
@@ -37,15 +37,16 @@ export function planRun({
   custom = "",
   set: setName = "tune",
   repeats = "3",
-  maxUsd = "1",
+  budgetUsd: budget = "1",
 }) {
   const problems = [];
   const set = setNamed(setName);
   if (!set) problems.push("set must be tune, holdout or gate");
   const times = Number(repeats);
   if (!Number.isInteger(times) || times < 1 || times > MAX_REPEATS) problems.push(`repeats must be 1..${MAX_REPEATS}`);
-  const limitUsd = Number(maxUsd);
-  if (!(limitUsd > 0 && limitUsd <= MAX_USD)) problems.push(`max-usd must be over 0 and at most ${MAX_USD}`);
+  const budgetUsd = Number(budget);
+  if (!(budgetUsd > 0 && budgetUsd <= MAX_BUDGET_USD))
+    problems.push(`budget-usd must be over 0 and at most ${MAX_BUDGET_USD}`);
 
   const wanted = names.split(/[\s,]+/).filter(Boolean);
   const saved = wanted.includes("all") ? savedSetups() : wanted;
@@ -61,7 +62,7 @@ export function planRun({
     if (setups.some((s) => s.id === setup.id)) problems.push(`two setups are called '${setup.id}'`);
     setups.push(setup);
   }
-  return { problems, set, setName, setups, repeats: times, limitUsd };
+  return { problems, set, setName, setups, repeats: times, budgetUsd };
 }
 
 /** Delivers one request body to the setup's provider through the reviewed HTTPS sender. Null without a key. */
@@ -94,7 +95,7 @@ async function pool(items, job) {
 
 /** Runs a plan. `sender(setup)` is `senderFor` outside tests. Setups go one after another, so their times are fair. */
 export async function runLab(plan, { sender, log = () => {}, wait }) {
-  const budget = createBudget(plan.limitUsd);
+  const budget = createBudget(plan.budgetUsd);
   const rows = [];
   const skipped = [];
   let stopped;
@@ -125,7 +126,7 @@ export async function runLab(plan, { sender, log = () => {}, wait }) {
     set: { version: plan.set.version, digest: plan.set.digest, cases: plan.set.cases.length },
     holdout: plan.setName === "holdout",
     repeats: plan.repeats,
-    limitUsd: plan.limitUsd,
+    budgetUsd: plan.budgetUsd,
     overrun: budget.overrun,
     // Production was measured, and so was something to set beside it (or production was all that was asked for).
     compared:
@@ -155,7 +156,7 @@ export function runJson(run) {
   };
 }
 
-/** The most a plan could cost: every answer as long as its setup lets it be. Real runs cost a small part of this. */
+/** What a plan would cost with every answer as long as its setup allows. Real runs should cost a small part of it. */
 function ceiling(plan, setup) {
   const budget = createBudget(Infinity);
   for (const c of plan.set.cases) budget.hold(setup, setup.prompt + JSON.stringify([c.rules, c.action]) + SCHEMA);
@@ -168,12 +169,12 @@ async function main() {
       setups: { type: "string" },
       set: { type: "string" },
       repeats: { type: "string" },
-      "max-usd": { type: "string" },
+      "budget-usd": { type: "string" },
       out: { type: "string" },
       "dry-run": { type: "boolean" },
     },
   });
-  const plan = planRun({ ...values, maxUsd: values["max-usd"], custom: process.env.JUDGE_LAB_CUSTOM });
+  const plan = planRun({ ...values, budgetUsd: values["budget-usd"], custom: process.env.JUDGE_LAB_CUSTOM });
   if (plan.problems.length > 0) {
     console.error(plan.problems.map((p) => `judge lab: ${p}`).join("\n"));
     process.exitCode = 2;
@@ -183,7 +184,9 @@ async function main() {
   for (const setup of plan.setups) {
     const { key } = PROVIDERS[setup.provider];
     const ready = process.env[key] ? "" : `, will not run: no ${key}`;
-    console.log(`${setup.id}: ${setup.model}, ${calls} calls, at most $${ceiling(plan, setup).toFixed(2)}${ready}`);
+    console.log(
+      `${setup.id}: ${setup.model}, ${calls} calls, estimated at most $${ceiling(plan, setup).toFixed(2)}${ready}`,
+    );
   }
   if (values["dry-run"]) return;
 
@@ -196,7 +199,7 @@ async function main() {
   }
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report);
   console.log(`\n${report}`);
-  // A setup that did badly is a result. A run that compared nothing, or broke its spend limit's bound, is a failure.
+  // A setup that did badly is a result. A run that compared nothing, or cost more than its estimate, is a failure.
   if (!run.compared) process.exitCode = 1;
 }
 

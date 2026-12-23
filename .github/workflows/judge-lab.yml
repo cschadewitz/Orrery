@@ -8,10 +8,14 @@
 # a key (tools/judge-eval/setup.js). A setup whose key is not there is listed as not run, and the run fails when
 # production was not measured, because then it compared nothing.
 #
+# `budget_usd` is an estimate the run keeps for itself. A hard limit on spending has to be set at each provider, on
+# the account or key used here (README.md, Keys and money).
+#
 # Secrets, each needed only for its own provider:
 #   ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY    claude-* models, and `production`, which every run includes
 #   ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY     Jev
-#   ORRERY_JUDGE_EVAL_OPENROUTER_API_KEY   other models, through OpenRouter
+#   ORRERY_JUDGE_EVAL_OPENAI_API_KEY       OpenAI's models
+#   ORRERY_JUDGE_EVAL_OPENROUTER_API_KEY   any model on OpenRouter
 name: Judge lab
 
 on:
@@ -34,8 +38,8 @@ on:
         description: "How many times each case is asked (1 to 10)"
         type: string
         default: "3"
-      max_usd:
-        description: "The most this run may spend, in USD (at most 10)"
+      budget_usd:
+        description: "Estimated budget in USD (at most 10). Stops new calls; not a hard limit on the bill (README.md)"
         type: string
         default: "1"
 
@@ -74,14 +78,15 @@ jobs:
           JUDGE_LAB_CUSTOM: ${{ inputs.custom }}
           CASES: ${{ inputs.set }}
           REPEATS: ${{ inputs.repeats }}
-          MAX_USD: ${{ inputs.max_usd }}
+          BUDGET_USD: ${{ inputs.budget_usd }}
           OUT: ${{ runner.temp }}/judge-lab
           ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY }}
           ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_TYPESAFE_API_KEY }}
+          ORRERY_JUDGE_EVAL_OPENAI_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_OPENAI_API_KEY }}
           ORRERY_JUDGE_EVAL_OPENROUTER_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_OPENROUTER_API_KEY }}
         run: |
           set -euo pipefail
-          pnpm run judge:lab --setups="$SETUPS" --set="$CASES" --repeats="$REPEATS" --max-usd="$MAX_USD" --out="$OUT"
+          pnpm run judge:lab --setups="$SETUPS" --set="$CASES" --repeats="$REPEATS" --budget-usd="$BUDGET_USD" --out="$OUT"
 
       - name: Keep the report
         if: always()

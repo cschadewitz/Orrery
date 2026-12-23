@@ -1,0 +1,6 @@
+id: gpt-6-luna
+note: production's prompt on an OpenAI model
+provider: openai
+model: gpt-6-luna
+maxTokens: 2048
+request: { reasoning_effort: low }
