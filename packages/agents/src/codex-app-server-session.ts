@@ -312,7 +312,7 @@ export interface OpenCodexAppServerSessionOptions {
   orreryTools?: {
     read?: boolean;
     /**
-     * The peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server, its
+     * The peer tools (#376; experimental `peer-collaboration`): the engine's `orrery-peers` server, its
      * tools declared in the `orrery` namespace on a new thread. `servedLocalMcpServers` says
      * whether this session declared them.
      */

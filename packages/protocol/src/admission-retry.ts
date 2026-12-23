@@ -43,7 +43,7 @@ export const RunsAdmitParamsSchema = RunsStartParamsSchema.extend({
    */
   coordinator: RunCoordinatorParamsSchema.optional(),
   /**
-   * Protocol 2.102 (#376, incubating flag `peer-collaboration`): the parent daemon's collaboration
+   * Protocol 2.102 (#376, experimental flag `peer-collaboration`): the parent daemon's collaboration
    * group for the delegated step, its workspace and its scope. Listed in `hello.admitFields` as
    * `collaboration` only by a daemon that bridges it (the flag on, a peer service and control); a
    * parent sends it only to a daemon that lists it, never by protocol minor. Recorded on the run:

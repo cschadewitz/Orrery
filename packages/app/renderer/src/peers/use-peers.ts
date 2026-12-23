@@ -1,6 +1,6 @@
 /**
  * The Messages tab's data: `peers.participants.list` and `peers.messages.list` for a run, and
- * `peers.messages.get` for the one message open (#377, incubating flag `peer-collaboration`).
+ * `peers.messages.get` for the one message open (#377, experimental flag `peer-collaboration`).
  *
  * Neither list polls. Both follow `peers.changed`, which carries the scope's root run rather
  * than the run on screen, so a change anywhere wakes the read and the daemon decides what this

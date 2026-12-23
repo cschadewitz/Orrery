@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * Presence follows presence-only changes (#2254, Cal on PR 2359; incubating flag
+ * Presence follows presence-only changes (#2254, Cal on PR 2359; experimental flag
  * `peer-collaboration`): a `peers.changed` frame with `reason: "presence"` (2.166) re-reads the
  * participants and nothing else, so the Messages tab shows idle → busy → listening → busy with no
  * message written. A frame with no reason (or one a later minor added) still re-reads everything.

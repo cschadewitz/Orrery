@@ -256,7 +256,7 @@ export interface TurnContext {
   /** Where the step collects its outputs once the turn ends: absolute paths on the agent's host. */
   deliverables: readonly TurnDeliverable[];
   /**
-   * The collaboration group of a step whose agent runs on another daemon (#376; incubating flag
+   * The collaboration group of a step whose agent runs on another daemon (#376; experimental flag
    * `peer-collaboration`): a delegating session bridges the delegated run's participants into this
    * scope, under this step's binding. Absent for every other step, and for a step outside a group.
    */

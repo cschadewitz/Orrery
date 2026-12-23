@@ -1,5 +1,5 @@
 - **daemon, testing:** Prompt-injection fixtures and evaluation for the coordinator (#1896,
-  incubating flag `coordinator`). Injected tool calls are placed in run logs, artifacts, permission
+  experimental flag `coordinator`). Injected tool calls are placed in run logs, artifacts, permission
   asks, workflow files, memory notes, peer messages, linked daemons' answers and the app relay. A
   scripted stand-in model obeys every one of them. Through the real daemon and gateway, each change
   becomes a card for the person or is refused, and nothing runs without a decision. A turn started

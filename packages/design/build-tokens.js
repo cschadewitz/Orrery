@@ -334,7 +334,7 @@ ${presentation(S.hostAgentState, true)}
 export type PeerDeliveryState = ${union(Object.keys(S.peerDelivery))};
 export const PEER_DELIVERY_STATES: readonly PeerDeliveryState[] = [${Object.keys(S.peerDelivery).map(quote).join(", ")}] as const;
 /**
- * One peer message's delivery to one recipient (#377, incubating \`peer-collaboration\`): what
+ * One peer message's delivery to one recipient (#377, experimental \`peer-collaboration\`): what
  * Orrery observed, never what an agent understood. \`received\` is receipt and \`acknowledged\` is
  * the agent's \`inbox_ack\`; neither is agreement. Word and glyph, no \`fg\`: not a run status, so
  * drawn as a plain \`Chip\`, with glyphs reused from the states that mean the same.

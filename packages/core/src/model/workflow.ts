@@ -111,7 +111,7 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
    */
   capabilities: CapabilityScopeSchema.optional(),
   /**
-   * Peer collaboration (#373, incubating flag `peer-collaboration`; ADR 0013): the groups this
+   * Peer collaboration (#373, experimental flag `peer-collaboration`; ADR 0013): the groups this
    * step's participant joins and what it may do there. Each group must be one the configuration
    * names (`collaboration.groups`). Refused while the flag is off.
    */

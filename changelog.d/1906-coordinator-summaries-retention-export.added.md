@@ -1,5 +1,5 @@
 - **daemon, core, cli:** Coordinator threads get summaries, retention and export. Behind the
-  incubating `coordinator` flag, a turn that takes a thread's unsummarized messages past
+  experimental `coordinator` flag, a turn that takes a thread's unsummarized messages past
   `coordinator.summaryAfterChars` (default 24000; `0` turns it off) ends by asking the same session's
   model for a summary, with no tool answered meanwhile. The journal keeps it as
   `thread.summarized`, labelled as written by the model, and a fresh session is primed from it,

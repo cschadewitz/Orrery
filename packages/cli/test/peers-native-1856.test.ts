@@ -1,5 +1,5 @@
 /**
- * Native qualification of peer collaboration (#1856, #1854, #1855; incubating flag
+ * Native qualification of peer collaboration (#1856, #1854, #1855; experimental flag
  * `peer-collaboration`): the evidence level `native`. Unlike the five-agent driver (`synthetic`,
  * `durable`), nothing here calls the peer service. A real `orrery serve` runs with the flag on; a
  * workflow puts its collaborating agent steps in one collaboration group of one run (one scope);
@@ -86,7 +86,7 @@ const CLAUDE = process.env["ORRERY_CLAUDE_SDK_CLAUDE"];
 const ACP_AGENT = process.env["ORRERY_PEERS_ACP_AGENT"];
 const EVIDENCE = process.env["ORRERY_PEER_EVIDENCE"];
 const SSHD = existsSync("/usr/sbin/sshd") || process.env["ORRERY_REQUIRE_SSHD"] === "1";
-const FLAG = { ORRERY_INCUBATING: "peer-collaboration" };
+const FLAG = { ORRERY_EXPERIMENTAL: "peer-collaboration" };
 /**
  * In the environment of `lost`'s Claude Code only, so the test can find the process to kill. Unique
  * to this invocation: another one on the same machine marks its own process with its own value.
@@ -950,7 +950,7 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
       const beforeRestart = await messages(runId);
       const journal = join(daemon.dir, ".orrery");
       await daemon.stop();
-      await daemon.start({ env: { ORRERY_EXPERIMENTAL: "peer-stdio-shim" } });
+      await daemon.start({ env: { ORRERY_EXPERIMENTAL: "peer-collaboration,peer-stdio-shim" } });
       const afterRestart = await messages(runId);
       // Nothing drives the interrupted steps' runs until they are resumed: no live process holds
       // their leases, so their participants read disconnected, not unknown.

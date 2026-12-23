@@ -60,7 +60,6 @@ import {
   CoordinatorThreadResultSchema,
   UiViewsGetResultSchema,
   UiViewsListResultSchema,
-  uiNodes,
   validateUiSpec,
   type UiViewSpec,
 } from "@orrery/protocol";
@@ -79,6 +78,7 @@ import {
   type CoordinatorViewsRecording,
   type RecordedProposal,
 } from "../../daemon/test/coordinator-views-recording.js";
+import { planRevision, revisionMisses } from "./coordinator-views-revision-check.js";
 import { liveProxy, liveUsageLine, readLiveKeyFile, spentUsd } from "./live-model-proxy.js";
 
 const LIVE = process.env.ORRERY_COORDINATOR_VIEWS_LIVE === "1" && process.platform !== "win32";
@@ -93,9 +93,6 @@ const CLAUDE = process.env.ORRERY_CLAUDE_SDK_CLAUDE;
 const RECORDING_OUT = process.env.ORRERY_COORDINATOR_VIEWS_LIVE_RECORDING_FILE;
 
 const ASK = "show me a dashboard of active work";
-const COMMENT = "Show the newest runs first, and say which step each run is on.";
-/** Where a comment goes, best first: a table, as the issue says, else any component that shows rows. */
-const COMMENT_ON = ["table", "list", "timeline", "stat"] as const;
 
 type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string; message?: string } };
 
@@ -261,7 +258,7 @@ describe.skipIf(!LIVE)("a real coordinator model designs and revises a view (#19
 
       // What the recording gathers as the run goes, written whether or not the run passes.
       const proposals: RecordedProposal[] = [];
-      const person: CoordinatorViewsRecording["person"] = { ask: ASK, comment: { text: COMMENT }, revise: "" };
+      const person: CoordinatorViewsRecording["person"] = { ask: ASK, comment: { text: "" }, revise: "" };
       let viewId: string | undefined;
       let addressed = false;
       let passed = false;
@@ -369,18 +366,22 @@ describe.skipIf(!LIVE)("a real coordinator model designs and revises a view (#19
         expect(saved.ok ? [] : saved.issues).toEqual([]);
 
         // 3. A comment on a table of it, then the Views surface's message naming the view and the comment.
-        const nodes = [...uiNodes(first.revision.spec as UiViewSpec)].map(({ node }) => node);
-        const target = COMMENT_ON.map((kind) => nodes.find((n) => n.kind === kind)).find((n) => n !== undefined);
-        person.comment = { ...(target ? { nodeId: target.id, nodeKind: target.kind } : {}), text: COMMENT };
+        // The comment is made from this draft (planRevision): drop a column of its first table and show
+        // fewer rows, a change the view can always make and that the draft has not already made.
+        const plan = planRevision(first.revision.spec as UiViewSpec);
+        expect(plan, "revision 1 has a table with two or more columns to comment on").toBeDefined();
+        const target = { id: plan!.nodeId, kind: "table" as const };
+        const COMMENT = plan!.text;
+        person.comment = { nodeId: target.id, nodeKind: target.kind, text: COMMENT };
         const comment = (await ok("ui.feedback.add", {
           viewId,
           revision: 1,
-          ...(target ? { nodeId: target.id } : {}),
+          nodeId: target.id,
           text: COMMENT,
         })) as { feedback: { id: string } };
         person.revise = reviseMessage(
           { id: viewId!, title: view!.title },
-          { id: comment.feedback.id, ...(target ? { nodeId: target.id } : {}), text: COMMENT },
+          { id: comment.feedback.id, nodeId: target.id, text: COMMENT },
         );
         await turn(person.revise);
 
@@ -409,6 +410,10 @@ describe.skipIf(!LIVE)("a real coordinator model designs and revises a view (#19
         const second = UiViewsGetResultSchema.parse(await ok("ui.views.get", { viewId, revision: 2 }));
         const valid2 = validateUiSpec(second.revision.spec);
         expect(valid2.ok ? [] : valid2.issues).toEqual([]);
+        // The two changes the comment asked for, on the table it was left on; an unchanged draft fails.
+        expect(revisionMisses(plan!, second.revision.spec as UiViewSpec), "revision 2 makes the asked changes").toEqual(
+          [],
+        );
         addressed = (second.revision.addresses ?? []).includes(comment.feedback.id);
         expect(second.revision.addresses ?? [], "revision 2 addresses the person's comment").toContain(
           comment.feedback.id,

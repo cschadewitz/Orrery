@@ -1,5 +1,5 @@
 /**
- * The Messages tab of the docked panel on Runs (#377, incubating flag `peer-collaboration`):
+ * The Messages tab of the docked panel on Runs (#377, experimental flag `peer-collaboration`):
  * who is in the run's peer groups, the messages between them, and one message opened in place.
  *
  * Three rules from docs/peer-collaboration.md that this tab keeps:

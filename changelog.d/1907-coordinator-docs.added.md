@@ -1,4 +1,4 @@
-- **docs:** The coordinator has its own page, `docs/COORDINATOR.md` (#1907, incubating flag
+- **docs:** The coordinator has its own page, `docs/COORDINATOR.md` (#1907, experimental flag
   `coordinator`): what it is and how to turn it on, which agents can host it, threads, its tools by
   effect with their approval rules, the action gate, mandates, why it never answers a permission
   ask, drafts and publishing, run tools, messaging, watches, memory, linked daemons, the app relay,

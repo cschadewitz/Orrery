@@ -1,4 +1,4 @@
-- **daemon:** Answers through the coordinator (#1889, incubating flag `coordinator`): the
+- **daemon:** Answers through the coordinator (#1889, experimental flag `coordinator`): the
   coordinator's `respond_to_approval` and `revise_input` are always-ask actions whose stored
   arguments carry the pending input as Attention shows it (question, options or form, live turn or
   revision token, a link to its card) beside the coordinator's suggested answer, and an approval

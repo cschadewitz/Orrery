@@ -1,6 +1,6 @@
 /**
  * Presence-only changes reach a subscribed client (#2254, Cal on PR 2359; protocol 2.166;
- * incubating flag `peer-collaboration`). The daemon's real peer runtime (`createPeerRuntime`: the
+ * experimental flag `peer-collaboration`). The daemon's real peer runtime (`createPeerRuntime`: the
  * journal service, the step seam and live presence over the run's lease) behind the real transport
  * and guard: a step's turn begins, a blocking `inbox_wait` begins and ends, the turn ends, and
  * with nothing written to the mailbox each one sends `peers.changed` with `reason: "presence"`, gated
@@ -19,7 +19,7 @@ import { emptyFixture } from "./fixture.js";
 
 const workspace = { hostId: "local", cwd: "/work/peers", repo: "peers", branch: "main" };
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();

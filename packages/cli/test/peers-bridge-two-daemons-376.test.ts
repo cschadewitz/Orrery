@@ -1,6 +1,6 @@
 /**
  * The delegation bridge end to end, through the normal admission and polling route (#376, plan
- * §2.7; incubating flag `peer-collaboration`). Two daemons, one loopback stream between them:
+ * §2.7; experimental flag `peer-collaboration`). Two daemons, one loopback stream between them:
  *
  * - **The remote** is a real `orrery serve` from the two-daemon fixture, with the flag on and a
  *   collaboration group in its own configuration. Its workflow's agent step is a scripted agent
@@ -121,7 +121,7 @@ edges:
   };
   return startTestDaemon({
     name: "remote-376",
-    env: { ORRERY_INCUBATING: flag },
+    env: { ORRERY_EXPERIMENTAL: flag },
     config: JSON.stringify({
       version: 1,
       workflows: [join(wf, "*.yaml")],
@@ -143,7 +143,7 @@ function issueCredential(remote: TestDaemon, principal: string): string {
     {
       cwd: remote.dir,
       encoding: "utf8",
-      env: { PATH: process.env.PATH ?? "", HOME: join(remote.dir, "..", "home"), ORRERY_INCUBATING: FLAG },
+      env: { PATH: process.env.PATH ?? "", HOME: join(remote.dir, "..", "home"), ORRERY_EXPERIMENTAL: FLAG },
     },
   );
   if (out.status !== 0) throw new Error(`auth issue failed: ${out.stderr}`);
@@ -294,7 +294,7 @@ describe("the delegation bridge across two daemons, through admission and pollin
   let binding: OpenDaemonSessionOptions["binding"];
 
   beforeAll(async () => {
-    vi.stubEnv("ORRERY_INCUBATING", FLAG);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", FLAG);
     base = await mkdtemp(join(tmpdir(), "orrery-376-"));
     dirs.push(base);
     promptLog = join(base, "worker-prompts.jsonl");

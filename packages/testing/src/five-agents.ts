@@ -1,5 +1,5 @@
 /**
- * The five-agent proof of peer collaboration (#1856, #377 C5; incubating flag `peer-collaboration`):
+ * The five-agent proof of peer collaboration (#1856, #377 C5; experimental flag `peer-collaboration`):
  * five participants in one group, a question, two answers, a report to all, and a seeded driver
  * that injects faults while the conversation runs. It drives any `PeerService`: `FakePeerService`
  * here, workstream A's `JournalPeerService` over a JSONL journal when it is wired in (see
