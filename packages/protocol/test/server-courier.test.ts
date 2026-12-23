@@ -284,7 +284,7 @@ describe("pushCourier to a Windows server (#1812)", () => {
   });
 
   it("refuses when the directory cannot be made, and a name PowerShell could read, before anything is copied", async () => {
-    const unmade = windowsCourierHost({ fail: "New-Item" });
+    const unmade = windowsCourierHost({ fail: "CreateDirectory($dir," });
     await expect(pushCourier(unmade.transport, pkg(), "windows")).rejects.toThrow(/scratch directory/);
     expect(unmade.programs).toHaveLength(1);
     const host = windowsCourierHost();

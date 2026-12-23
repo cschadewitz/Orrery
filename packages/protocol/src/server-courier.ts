@@ -434,10 +434,41 @@ $dir=Join-Path $parent '${id}'
 function Test-Plain($p){[IO.Directory]::Exists($p) -and (([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) -eq 0)}
 ${body}`;
 
-/** Make the directory: `New-Item` fails when it exists, so the push that made it owns it. */
-const WINDOWS_MAKE = `$null=[IO.Directory]::CreateDirectory($parent)
-if(-not(Test-Plain $parent)){throw 'not a plain directory'}
-$null=New-Item -ItemType Directory -Path $dir
+/**
+ * Make the directory, for the account, SYSTEM and Administrators only, whatever was there before:
+ * - the parent may be from an earlier push or anyone's making. One owned by any other account is
+ *   refused (its owner could always open it up again); otherwise its access list is replaced, so
+ *   no one else can swap a directory inside it, and read back.
+ * - the push's own directory is made with that access list from the start, never opened first and
+ *   closed later, and is read back too: new, empty and private before a byte is sent.
+ * Files made in it inherit the list, the account's own entry included, so a daemon without the
+ * administrator rights of the session that carried them can still read them.
+ */
+const WINDOWS_MAKE = `$sid=[Security.Principal.SecurityIdentifier]
+$trusted=@([Security.Principal.WindowsIdentity]::GetCurrent().User.Value,'S-1-5-18','S-1-5-32-544')
+$private=New-Object Security.AccessControl.DirectorySecurity
+$private.SetAccessRuleProtection($true,$false)
+foreach($id in $trusted){$private.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($id)),'FullControl','ContainerInherit,ObjectInherit','None','Allow')))}
+function Assert-Owned($p){
+if(-not(Test-Plain $p)){throw 'not a plain directory'}
+if($trusted -notcontains [IO.Directory]::GetAccessControl($p).GetOwner($sid).Value){throw 'owned by another account'}
+}
+function Assert-Private($p){
+Assert-Owned $p
+$acl=[IO.Directory]::GetAccessControl($p)
+if(-not $acl.AreAccessRulesProtected){throw 'inherits access'}
+foreach($rule in $acl.GetAccessRules($true,$true,$sid)){
+if($rule.AccessControlType -eq 'Allow' -and $trusted -notcontains $rule.IdentityReference.Value){throw 'open to another account'}
+}
+}
+if(-not [IO.Directory]::Exists($parent)){$null=[IO.Directory]::CreateDirectory($parent,$private)}
+Assert-Owned $parent
+[IO.Directory]::SetAccessControl($parent,$private)
+Assert-Private $parent
+if([IO.Directory]::Exists($dir) -or [IO.File]::Exists($dir)){throw 'already there'}
+$null=[IO.Directory]::CreateDirectory($dir,$private)
+Assert-Private $dir
+if([IO.Directory]::GetFileSystemEntries($dir).Length -ne 0){throw 'not empty'}
 [Console]::Out.WriteLine('${WINDOWS_LINE}'+$dir)`;
 
 /**

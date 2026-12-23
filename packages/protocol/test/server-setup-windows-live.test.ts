@@ -9,7 +9,16 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -137,6 +146,47 @@ describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup
       expect(readdirSync(join(process.env.LOCALAPPDATA!, "orrery-courier"))).toEqual([]);
     } finally {
       await tunnel.close();
+    }
+  }, 300_000);
+
+  it("closes a directory others were given access to before it carries anything, or refuses it (#1812)", async () => {
+    const parent = join(process.env.LOCALAPPDATA!, "orrery-courier");
+    const others = /Everyone|BUILTIN\\Users|Authenticated Users/;
+    const path = join(dir, "private.bin");
+    writeFileSync(path, "private");
+    const sha256 = createHash("sha256").update("private").digest("hex");
+    const pkg = { version: "0.0.1", files: [{ name: "private.bin", path, size: 7, sha256 }] };
+    const tunnel = new SshTunnel({ ...base(), knownHostsFile: join(dir, "winlive-courier-acl") });
+    const fresh = () => {
+      rmSync(parent, { recursive: true, force: true });
+      mkdirSync(parent);
+    };
+    try {
+      await tunnel.open();
+      // Left open to everyone, for everything made in it too.
+      fresh();
+      execFileSync("icacls", [parent, "/grant", "*S-1-1-0:(OI)(CI)F"]);
+      expect(acl(parent)).toMatch(others);
+      const scratch = await pushCourier(tunnel, pkg, "windows");
+      for (const closed of [parent, scratch.path, join(scratch.path, "private.bin")])
+        expect(acl(closed), closed).not.toMatch(others);
+      expect(readFileSync(join(scratch.path, "private.bin"), "utf8")).toBe("private");
+      await dropCourier(tunnel, scratch);
+      // Another account's: it could open it up again, so nothing is made there.
+      fresh();
+      execFileSync("icacls", [parent, "/setowner", "*S-1-5-32-545"]);
+      await expect(pushCourier(tunnel, pkg, "windows")).rejects.toThrow(/scratch directory/);
+      expect(readdirSync(parent)).toEqual([]);
+      // A junction to somewhere else.
+      rmSync(parent, { recursive: true, force: true });
+      const elsewhere = join(dir, "elsewhere");
+      mkdirSync(elsewhere);
+      symlinkSync(elsewhere, parent, "junction");
+      await expect(pushCourier(tunnel, pkg, "windows")).rejects.toThrow(/scratch directory/);
+      expect(readdirSync(elsewhere)).toEqual([]);
+    } finally {
+      await tunnel.close();
+      rmSync(parent, { recursive: true, force: true });
     }
   }, 300_000);
 

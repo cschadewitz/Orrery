@@ -117,7 +117,7 @@ export function windowsCourierHost(options: { corrupt?: boolean; fail?: string; 
     const answer = (code: number, line = "") => ({ code, stdout: line && `${line}\r\n`, serverLines: [] });
     if (options.fail && program.includes(options.fail)) return answer(1);
     const dir = `${home}\\orrery-courier\\${/\$parent '([0-9a-f]{32})'/.exec(program)![1]}`;
-    if (program.includes("New-Item")) {
+    if (program.includes("CreateDirectory($dir,")) {
       directories.add(dir);
       return answer(0, `orrery-courier: ${options.path ?? dir}`);
     }
