@@ -18,11 +18,16 @@
  * versions, the update lock shared with the server's timer (#878), and the admission barrier
  * that refuses while work is running and never cancels it.
  *
+ * A Windows server (#2412) has no updater of its own to name or approve: the app sends the setup
+ * script it ships, which set the server up, over the same connection, asking it for an update.
+ * Its steps are shown one per line, and its outcome is read as a setup's is.
+ *
  * The updater's outcome is read from its exit and its `orrery-release: ` error line, which is
  * the server's own text and is shown as it is. ssh's own failure lines are never shown; they
  * become a refusal code (`SshTunnel.exec`).
  */
 import type { ContainerDeployment, ServerRing } from "@orrery/protocol";
+import type { SetupOutcome } from "@orrery/protocol/server-setup";
 
 /** The versions the app offers to put on a server: a release tag's numbers. */
 export const SERVER_UPDATE_VERSION = /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/;
@@ -56,6 +61,11 @@ export interface ServerUpdatePreview {
   declared?: ServerUpdaterPaths;
   /** What the person entered and approved for this profile, host key and workspace. */
   approved?: ServerUpdaterPaths;
+  /**
+   * The setup directory of a Windows server, from the profile's own launcher: the app updates it
+   * with the setup it ships, so `declared` and `approved` say nothing about it.
+   */
+  windowsRoot?: string;
   /** Why "Update now" is not offered, or `undefined` when it is. */
   blocked?: string;
 }
@@ -218,6 +228,44 @@ export function classifyServerUpdate(
   )
     return { status: "work-running", detail };
   return { status: "failed", detail, restored: /previous release restored and healthy/.test(detail) };
+}
+
+/** What a Windows server's setup prints before each step it reports. */
+const SETUP_STEP = /^orrery-setup: (\{.*\})$/;
+
+/** One step of a Windows update as the dialog shows it; `undefined` for any other line, which is not shown. */
+export function windowsUpdateLine(line: string): string | undefined {
+  const json = SETUP_STEP.exec(line.trimEnd())?.[1];
+  if (json === undefined) return undefined;
+  try {
+    const { step, detail } = JSON.parse(json) as { step?: unknown; detail?: unknown };
+    if (typeof step !== "string") return undefined;
+    return typeof detail === "string" && detail ? `${step}: ${detail}` : step;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read how a Windows update ended (`readSetup`), in the outcomes a Linux one has. */
+export function classifyWindowsUpdate(outcome: SetupOutcome, version: string): ServerUpdateOutcome {
+  if (outcome.kind === "ready")
+    return outcome.version === version
+      ? { status: "updated", version }
+      : { status: "failed", detail: `The server reported ${outcome.version}, not ${version}.`, restored: false };
+  if (outcome.kind === "refused") {
+    const { detail } = outcome;
+    if (/^Server moved:/.test(detail)) return { status: "moved", detail };
+    if (/^Daemon busy:/.test(detail)) return { status: "work-running", detail };
+    if (/^Another setup, an update or an Orrery command is running/.test(detail))
+      return { status: "another-update", detail };
+    return { status: "failed", detail, restored: false };
+  }
+  // The setup reports a failure as such only once it has checked that everything is back.
+  if (outcome.kind === "failed") return { status: "failed", detail: outcome.detail, restored: true };
+  if (outcome.kind === "unknown" && outcome.detail === undefined)
+    return { status: "unknown", reason: "connection-lost" };
+  const detail = "detail" in outcome ? outcome.detail : undefined;
+  return { status: "failed", detail: detail ?? "The update did not say how it ended.", restored: false };
 }
 
 /** Whether `server` is older than `app`, by release numbers; an rc is older than its release. */

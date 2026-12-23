@@ -260,6 +260,33 @@ export function setupInvocation(
 }
 
 /**
+ * The update (#2412) of the Windows server set up in `root` from release `current` to `version`:
+ * the setup's own `-Update`, sent like the setup, so nothing on the server chooses what runs. The
+ * script checks `current` again under its locks and refuses with `Server moved:` when another
+ * update got there first. Its lines read as a setup's (`readSetup`).
+ */
+export function windowsUpdateInvocation(
+  dir: string,
+  version: string,
+  confirmed: { root: string; current: string },
+): SetupInvocation {
+  for (const release of [version, confirmed.current])
+    if (!VERSION.test(release)) throw new Error(`Not a release version: ${release}`);
+  if (!isRoot("windows", confirmed.root)) throw new Error(`Not a setup directory: ${confirmed.root}`);
+  return {
+    command: WINDOWS_COMMAND,
+    input: windowsProgram(dir, {
+      Version: version,
+      Root: confirmed.root,
+      Update: true,
+      ExpectRoot: confirmed.root,
+      ExpectCurrent: confirmed.current,
+    }),
+    timeoutMs: WINDOWS_SETUP_TIMEOUT_MS,
+  };
+}
+
+/**
  * Which setup a server takes: Windows answers `ver` (a cmd.exe command, run by Windows OpenSSH's
  * default shell) with its version; anything else is Linux. Not `cmd /c ver`: the nested cmd.exe
  * gets the command line's closing quote as part of its own.
@@ -455,6 +482,17 @@ export function launcherCommand(root: string, os: ServerOs = "linux"): string | 
   const launcher = managedLauncher(root, os);
   if (os === "linux") return launcher;
   return /^[A-Za-z]:\\[A-Za-z0-9._\\-]*$/.test(launcher) ? launcher.replace(/\\/g, "/") : undefined;
+}
+
+/**
+ * The setup directory of the Windows server a profile's server command names, when that is the
+ * managed launcher `launcherCommand` writes; `undefined` for any other command.
+ */
+export function windowsServerRoot(serverCommand: string | undefined): string | undefined {
+  const root = /^([A-Za-z]:\/.+)\/orrery\.cmd$/.exec(serverCommand ?? "")?.[1]?.replace(/\//g, "\\");
+  return root !== undefined && isRoot("windows", root) && launcherCommand(root, "windows") === serverCommand
+    ? root
+    : undefined;
 }
 
 /**

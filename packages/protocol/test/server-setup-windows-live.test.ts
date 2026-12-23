@@ -21,6 +21,7 @@ import {
   readSetup,
   serverOs,
   setupInvocation,
+  windowsUpdateInvocation,
   type Inspected,
   WINDOWS_SSH_SCRIPT,
   windowsSshBootstrap,
@@ -83,6 +84,22 @@ describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup
     // Read only: nothing was made there.
     expect(existsSync(inspected.root)).toBe(false);
   }, 120_000);
+
+  it("asks for an update over the same session, refused where nothing is installed", async () => {
+    expect(inspected).toBeDefined();
+    const { root } = inspected!;
+    const run = windowsUpdateInvocation(DEPLOY, "0.0.2", { root, current: "0.0.1" });
+    const tunnel = new SshTunnel({ ...base(), knownHostsFile: join(dir, "winlive-update") });
+    let outcome;
+    try {
+      await tunnel.open();
+      outcome = readSetup(await tunnel.exec(run.command, 120_000, run.input));
+    } finally {
+      await tunnel.close();
+    }
+    expect(outcome).toMatchObject({ kind: "refused", detail: expect.stringContaining("no Orrery server") });
+    expect(existsSync(root)).toBe(false);
+  }, 180_000);
 
   it("runs the confirmed setup as exactly that account and directory, and puts back a failed one", async () => {
     expect(inspected).toBeDefined();

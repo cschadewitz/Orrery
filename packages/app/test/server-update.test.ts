@@ -13,10 +13,12 @@ import {
 } from "@orrery/protocol/remote-access";
 import {
   classifyServerUpdate,
+  classifyWindowsUpdate,
   SERVER_UPDATE_MAX_LINES,
   serverBehind,
   serverUpdateCommand,
   updaterError,
+  windowsUpdateLine,
   type ServerUpdateProgress,
 } from "../src/server-update.js";
 import { ServerUpdater, type SavedApproval, type ServerConnection } from "../src/main/server-update.js";
@@ -113,6 +115,44 @@ describe("reading the updater's exit", () => {
   });
 });
 
+describe("a Windows update's outcome", () => {
+  const steps: never[] = [];
+  it.each<[Parameters<typeof classifyWindowsUpdate>[0], object]>([
+    [
+      { kind: "ready", steps, command: "", version: "0.7.0", port: 1, account: "", root: "" },
+      { status: "failed", restored: false },
+    ],
+    [{ kind: "refused", steps, step: "fence", detail: "Server moved: it runs 0.7.2" }, { status: "moved" }],
+    [
+      { kind: "refused", steps, step: "fence", detail: "Another setup, an update or an Orrery command is running" },
+      { status: "another-update" },
+    ],
+    [
+      { kind: "refused", steps, step: "idle", detail: "another format" },
+      { status: "failed", restored: false },
+    ],
+    [
+      { kind: "failed", steps, step: "start", detail: "unhealthy" },
+      { status: "failed", restored: true },
+    ],
+    [
+      { kind: "unknown", steps, detail: "not put back" },
+      { status: "failed", restored: false },
+    ],
+    [
+      { kind: "unknown", steps },
+      { status: "unknown", reason: "connection-lost" },
+    ],
+  ])("reads %j", (outcome, expected) => {
+    expect(classifyWindowsUpdate(outcome, "0.8.0")).toMatchObject(expected);
+  });
+  it("shows only the setup's own steps", () => {
+    expect(windowsUpdateLine('orrery-setup: {"step":"open","result":"changed","detail":""}\r')).toBe("open");
+    for (const line of ["orrery-setup: {broken}", 'orrery-setup: {"done":true}', "step"])
+      expect(windowsUpdateLine(line)).toBeUndefined();
+  });
+});
+
 describe("serverBehind", () => {
   it.each([
     ["0.7.1", "0.8.0", true],
@@ -141,6 +181,7 @@ describe("ServerUpdater", () => {
       declared?: ManagedDeployment | undefined;
       approved?: SavedApproval | undefined;
       profile?: boolean;
+      windowsRoot?: string;
       hellos?: (() => Promise<{ orreryVersion: string; workspaceId?: string }>)[];
     } = {},
   ) {
@@ -157,13 +198,14 @@ describe("ServerUpdater", () => {
     };
     if (options.profile === false) state.connection = { epoch: 4 };
     const hellos = [...(options.hellos ?? [async () => ({ orreryVersion: "0.8.0", workspaceId: WORKSPACE })])];
-    const run = vi.fn<(command: readonly string[], onLine: typeof printer) => { command: RemoteCommand } | undefined>(
-      (_command, onLine) => {
-        printer = onLine;
-        const command: RemoteCommand = { exit: new Promise((resolve) => (finish = resolve)), kill };
-        return { command };
-      },
-    );
+    const run = vi.fn<
+      (command: readonly string[], onLine: typeof printer, input?: string) => { command: RemoteCommand } | undefined
+    >((_command, onLine) => {
+      printer = onLine;
+      const command: RemoteCommand = { exit: new Promise((resolve) => (finish = resolve)), kill };
+      return { command };
+    });
+    const windowsUpdate = vi.fn(() => ({ command: ["powershell"], input: "the setup", timeoutMs: 1 }));
     const hello = vi.fn(() => (hellos.length > 1 ? hellos.shift()! : hellos[0]!)());
     const approve = vi.fn((_profile: string, approved: SavedApproval) => {
       state.approved = approved;
@@ -176,6 +218,8 @@ describe("ServerUpdater", () => {
       approved: () => state.approved,
       approve,
       run,
+      windowsRoot: () => options.windowsRoot,
+      windowsUpdate,
       hello,
       onProgress: (line) => progress.push(line),
       confirm: { attempts: 3, delayMs: 1 },
@@ -187,6 +231,7 @@ describe("ServerUpdater", () => {
       updater,
       state,
       run,
+      windowsUpdate,
       hello,
       approve,
       kill,
@@ -305,6 +350,50 @@ describe("ServerUpdater", () => {
     expect(await first).toEqual({ status: "updated", version: "0.8.0" });
     expect(r.hello).toHaveBeenCalledOnce();
     expect(r.progress).toEqual([{ stream: "stdout", line: "/opt/orrery/releases/0.8.0" }]);
+  });
+
+  it("updates a Windows server with the app's own setup, with nothing on the server to approve", async () => {
+    const root = "C:\\Users\\me\\AppData\\Local\\orrery-server";
+    const r = rig({ windowsRoot: root, declared: undefined, approved: undefined });
+    const preview = r.updater.read()!;
+    expect(preview).toMatchObject({ windowsRoot: root });
+    expect(preview.blocked).toBeUndefined();
+    const pending = r.updater.update({ preview: preview.id });
+    expect(r.windowsUpdate).toHaveBeenCalledExactlyOnceWith(root, "0.8.0", "0.7.1");
+    expect(r.run).toHaveBeenCalledExactlyOnceWith(["powershell"], expect.any(Function), "the setup");
+    r.print("stdout", 'orrery-setup: {"detail":"current -> v0.8.0","result":"changed","step":"select"}');
+    r.print("stdout", "anything else");
+    r.print("stderr", "#< CLIXML");
+    r.print(
+      "stdout",
+      `orrery-setup: ${JSON.stringify({ done: true, root, command: `${root}\\orrery.cmd`, account: "PC\\me", version: "0.8.0", port: 6722 })}`,
+    );
+    r.finish({ kind: "exited", code: 0 });
+    expect(await pending).toEqual({ status: "updated", version: "0.8.0" });
+    expect(r.hello).toHaveBeenCalledOnce();
+    expect(r.progress).toEqual([{ stream: "stdout", line: "select: current -> v0.8.0" }]);
+  });
+
+  it("holds a Windows server to the other rules, and reads a refusal and a lost session", async () => {
+    const root = "C:\\orrery-server";
+    expect(rig({ windowsRoot: root, serverVersion: "0.8.0" }).updater.read()!.blocked).toMatch(/already runs/);
+    const busy = rig({ windowsRoot: root });
+    const refused = busy.updater.update({ preview: busy.preview() });
+    busy.print(
+      "stdout",
+      'orrery-setup: {"detail":"Daemon busy: execution. Nothing was cancelled","result":"refused","step":"admission"}',
+    );
+    busy.print("stdout", 'orrery-setup: {"detail":"as it was","result":"ok","step":"cleanup"}');
+    busy.finish({ kind: "exited", code: 2 });
+    expect(await refused).toMatchObject({ status: "work-running" });
+
+    const lost = rig({
+      windowsRoot: root,
+      hellos: [async () => ({ orreryVersion: "0.7.1", workspaceId: WORKSPACE })],
+    });
+    const cut = lost.updater.update({ preview: lost.preview() });
+    lost.finish({ kind: "refused", refusal: "unreachable" });
+    expect(await cut).toMatchObject({ status: "unknown", reason: "connection-lost" });
   });
 
   it("waits out a restart, but never reports an update the server has not confirmed", async () => {

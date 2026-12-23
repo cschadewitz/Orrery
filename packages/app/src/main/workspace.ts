@@ -614,15 +614,16 @@ export class Workspace {
 
   /**
    * Run one command on the server the current SSH profile reaches (#879), over that
-   * profile's own pinned ssh. `undefined` when the current connection is not a profile.
+   * profile's own pinned ssh, with `input` on its standard input. `undefined` when the current connection is not a profile.
    */
   runOnServer(
     command: readonly string[],
     onLine: (stream: "stdout" | "stderr", line: string) => void,
+    input?: string,
   ): { profile: string; command: RemoteCommand } | undefined {
     const lease = this.lease;
     if (!lease) return undefined;
-    return { profile: lease.profile.id, command: lease.exec(command, onLine) };
+    return { profile: lease.profile.id, command: lease.exec(command, onLine, input) };
   }
 
   /**

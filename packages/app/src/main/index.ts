@@ -121,7 +121,7 @@ import {
 import { httpsConnectionsEnabled, setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
 import { connectionOffers, whileHttpsConnectionsOffered } from "./https-gate.js";
 import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
-import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
+import { windowsServerRoot, windowsSshBootstrap, windowsUpdateInvocation } from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
 import type { Preferences, ThemePreference } from "../preferences/schema.js";
@@ -1814,7 +1814,9 @@ const serverUpdater = new ServerUpdater({
   declared: () => connection.managedDeployment(),
   approved: (profile) => remoteProfiles.serverUpdater(profile),
   approve: (profile, approval) => remoteProfiles.approveServerUpdater(profile, approval),
-  run: (command, onLine) => workspace.runOnServer(command, onLine),
+  run: (command, onLine, input) => workspace.runOnServer(command, onLine, input),
+  windowsRoot: (profile) => windowsServerRoot(remoteProfiles.get(profile)?.serverCommand),
+  windowsUpdate: (root, version, current) => windowsUpdateInvocation(serverSetupScripts(), version, { root, current }),
   hello: async () => {
     const hello = await workspace.client.hello(`orrery-app/${app.getVersion()}`);
     return {

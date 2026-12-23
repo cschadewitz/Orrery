@@ -1741,6 +1741,11 @@ function Invoke-OrreryServerSetup($options) {
   if ($options.Root -and -not [IO.Path]::IsPathRooted([string]$options.Root)) { return (& $usage "-Root must be absolute") }
   $port = if ($options.ContainsKey("Port")) { [int]$options.Port } else { 6722 }
   if ($port -lt 1024 -or $port -gt 65535) { return (& $usage "-Port must be 1024-65535") }
+  if ($options.Update -and -not $options.ContainsKey("Port")) {
+    # An update keeps the port the server has. One that cannot be read is refused as such later.
+    $installed = if ($options.Root) { [string]$options.Root } else { Join-Path $env:LOCALAPPDATA "orrery-server" }
+    try { if ([string](Read-Json (Join-Path $installed "deployment.json")).url -match '^http://127\.0\.0\.1:(\d{4,5})$') { $port = [int]$Matches[1] } } catch { $null = $_ }
+  }
   if ($options.OfflineBundle -and -not $options.Bundle) { return (& $usage "-OfflineBundle needs -Bundle") }
   $bundle = if ($options.Bundle) { [IO.Path]::GetFullPath([string]$options.Bundle) } else { $null }
   $s = New-OrrerySetup $version ([string]$options.Root) $port $bundle ([bool]$options.OfflineBundle) `

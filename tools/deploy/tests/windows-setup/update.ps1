@@ -19,7 +19,8 @@ $ErrorActionPreference = "Stop"
 $wrapper = Join-Path $PSScriptRoot "wrapper.ps1"
 $base = Join-Path ([IO.Path]::GetTempPath()) ("orrery-update-test-" + [guid]::NewGuid().ToString("n").Substring(0, 8))
 $root = Join-Path $base "orrery-server"
-$port = 6722
+# Not the default: an update keeps the port the server was set up with.
+$port = 6733
 $activation = Join-Path $root "activation.json"
 $journal = Join-Path $root ".setup-journal.json"
 
@@ -33,6 +34,7 @@ foreach ($pair in @(@($Bundle, $Version), @($FromBundle, $FromVersion))) {
 }
 
 function Invoke-Setup([string]$mode, [string]$version, [string[]]$more = @()) {
+  if ($more -notcontains "-Update") { $more += @("-Port", "$port") }
   $previous = $ErrorActionPreference
   $ErrorActionPreference = "Continue"
   try {

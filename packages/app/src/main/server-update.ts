@@ -9,6 +9,9 @@
  * - **The person's paths.** The updater's paths are what the person typed, saved with the
  *   host key and workspace they were approved on, and apply to that server only. The file
  *   must be `orrery-release.py`. The daemon's `hello.deployment` is a hint that must match them.
+ * - **A Windows server's update is the app's own (#2412).** Its setup directory comes from the
+ *   profile's launcher, which the confirmed setup saved, and the app sends the setup script it
+ *   ships. There are no paths on the server to approve; every other rule here holds.
  * - **Only forward, only this app's release.** Main checks that the target is a release, is
  *   this app's own version, and is newer than what the server runs; the command carries the
  *   release the preview saw (`--expect-current`), which the updater checks again under its
@@ -29,8 +32,10 @@ import {
   type RemoteCommand,
   type TunnelRefusalCode,
 } from "@orrery/protocol/remote-access";
+import { readSetup, SETUP_LINE, type SetupInvocation } from "@orrery/protocol/server-setup";
 import {
   classifyServerUpdate,
+  classifyWindowsUpdate,
   samePaths,
   SERVER_UPDATE_MAX_LINES,
   SERVER_RUNNING_VERSION,
@@ -38,6 +43,7 @@ import {
   SERVER_UPDATER_NAME,
   serverBehind,
   serverUpdateCommand,
+  windowsUpdateLine,
   type ServerUpdatePreview,
   type ServerUpdaterApproval,
   type ServerUpdaterPaths,
@@ -74,7 +80,12 @@ export interface ServerUpdaterDeps {
   run(
     command: readonly string[],
     onLine: (stream: "stdout" | "stderr", line: string) => void,
+    input?: string,
   ): { command: RemoteCommand } | undefined;
+  /** The setup directory of the Windows server this profile reaches, or `undefined` for any other. */
+  windowsRoot(profile: string): string | undefined;
+  /** The Windows update of the server in `root`, from `current` to `version`. */
+  windowsUpdate(root: string, version: string, current: string): SetupInvocation;
   /** A fresh authenticated hello on the current connection. */
   hello(): Promise<{ orreryVersion: string; workspaceId?: string }>;
   onProgress(progress: ServerUpdateProgress): void;
@@ -154,6 +165,7 @@ export class ServerUpdater {
         ? { adapter: saved.adapter, manifest: saved.manifest }
         : undefined;
     const serverVersion = this.deps.serverVersion();
+    const windowsRoot = this.deps.windowsRoot(now.profile);
     const look: Look = {
       profile: now.profile,
       epoch: now.epoch,
@@ -163,6 +175,7 @@ export class ServerUpdater {
       targetVersion: this.deps.version,
       ...(declared ? { declared: { adapter: declared.adapter, manifest: declared.manifest } } : {}),
       ...(approved ? { approved } : {}),
+      ...(windowsRoot !== undefined ? { windowsRoot } : {}),
     };
     const blocked = this.blocked(look);
     return blocked ? { ...look, blocked } : look;
@@ -178,6 +191,7 @@ export class ServerUpdater {
       return `The server runs ${look.serverVersion}, which is not a release the updater recorded.`;
     if (!serverBehind(look.serverVersion, look.targetVersion))
       return `The server already runs ${look.serverVersion}; the app only updates a server that is older than it.`;
+    if (look.windowsRoot !== undefined) return undefined;
     if (!look.declared) return "This server was not installed by the managed server updater.";
     if (!look.approved) return "Approve this server's updater first.";
     if (!samePaths(look.approved, look.declared))
@@ -197,10 +211,20 @@ export class ServerUpdater {
   private async attempt(request: ServerUpdateRequest): Promise<ServerUpdateOutcome> {
     const look = this.confirmed(request.preview);
     if (typeof look === "string") return { status: "unavailable", reason: look };
-    if (look.blocked || !look.approved || !look.hostKey || !look.workspaceId)
+    if (look.blocked || !(look.approved || look.windowsRoot) || !look.hostKey || !look.workspaceId)
       return { status: "unavailable", reason: look.blocked ?? "This server cannot be updated." };
+    const windows = look.windowsRoot;
     const lines: ServerUpdateProgress[] = [];
+    const output: string[] = [];
     const onLine = (stream: "stdout" | "stderr", line: string) => {
+      if (windows !== undefined) {
+        // Only the setup's own steps are read or shown; anything else PowerShell prints is not.
+        const step = stream === "stdout" ? windowsUpdateLine(line) : undefined;
+        if (stream === "stdout" && line.startsWith(SETUP_LINE) && output.length < SERVER_UPDATE_MAX_LINES)
+          output.push(line);
+        if (step !== undefined) this.deps.onProgress({ stream, line: step });
+        return;
+      }
       const progress = { stream, line };
       lines.push(progress);
       if (lines.length > SERVER_UPDATE_MAX_LINES) lines.shift();
@@ -208,7 +232,12 @@ export class ServerUpdater {
     };
     let started: { command: RemoteCommand } | undefined;
     try {
-      started = this.deps.run(serverUpdateCommand(look.approved, look.targetVersion, look.serverVersion!), onLine);
+      if (windows !== undefined) {
+        const update = this.deps.windowsUpdate(windows, look.targetVersion, look.serverVersion!);
+        started = this.deps.run(update.command, onLine, update.input);
+      } else {
+        started = this.deps.run(serverUpdateCommand(look.approved!, look.targetVersion, look.serverVersion!), onLine);
+      }
     } catch (error) {
       // Refused before ssh started: nothing ran on the server.
       if (error instanceof RemoteCommandRefused)
@@ -222,7 +251,14 @@ export class ServerUpdater {
     if (!started)
       return { status: "unavailable", reason: "Only a server reached through an SSH profile can be updated." };
     this.current = started.command;
-    const ended = classifyServerUpdate(await started.command.exit, lines, look.targetVersion, explainRefusal);
+    const exit = await started.command.exit;
+    const ended =
+      windows !== undefined && exit.kind === "exited"
+        ? classifyWindowsUpdate(
+            readSetup({ code: exit.code, stdout: output.join("\n"), serverLines: [] }),
+            look.targetVersion,
+          )
+        : classifyServerUpdate(exit, lines, look.targetVersion, explainRefusal);
     if (ended.status !== "updated" && ended.status !== "unknown") return ended;
     const server = { profile: look.profile, hostKey: look.hostKey, workspaceId: look.workspaceId };
     return this.confirm(server, look.targetVersion, ended.status === "updated" ? "not-confirmed" : "connection-lost");
