@@ -130,6 +130,8 @@ describe.runIf(process.platform !== "win32")("a tool-only Claude Agent SDK sessi
       "cc-plugin-privacy@builtin",
       "cc-plugin-plugin-authoring@builtin",
       "cc-plugin-verbs@builtin",
+      "cc-plugin-flag@builtin",
+      "cc-plugin-flag-gate@builtin",
     ])
       expect(settings.enabledPlugins?.[id]).toBe(false);
     expect(Object.values(settings.enabledPlugins ?? {}).every((on) => on === false)).toBe(true);
