@@ -1,0 +1,71 @@
+/**
+ * Run a Windows PowerShell program on a Windows server over the pinned ssh (#1812), Node-only like
+ * `server-courier`, optionally with a local file's bytes for it to read.
+ *
+ * Windows OpenSSH hands the remote command to cmd.exe, and `commandArgs` carries only words that
+ * mean the same in every shell (at most 1024 characters of `[A-Za-z0-9._:/-]`). So the command is
+ * always a short `-EncodedCommand` bootstrap in those characters. It reads the program from
+ * standard input by its exact length, and runs it with the rest of that input still unread in
+ * `$stdin`, a raw byte stream: nothing in between decodes or splits a file carried there. (The
+ * setup's own `-Command -` reads standard input as lines of text, so it cannot carry one.)
+ */
+import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
+
+/** What a program needs from an open, pinned tunnel (`SshTunnel.exec`). */
+export interface WindowsTransport<Result extends { code: number; stdout: string }> {
+  exec(command: readonly string[], timeoutMs?: number, input?: string | Readable): Promise<Result>;
+}
+
+/**
+ * The bootstrap for a program of `length` bytes. ASCII with no `>` or `~`, and a multiple of
+ * three characters long: its UTF-16 base64 then never holds `+` or `=`, which are not remote words.
+ */
+function bootstrap(length: number): string {
+  const text =
+    `$ErrorActionPreference='Stop';$stdin=[Console]::OpenStandardInput();$b=New-Object byte[] ${length};$n=0;` +
+    `while($n -lt ${length}){$r=$stdin.Read($b,$n,${length}-$n);if($r -lt 1){exit 9};$n+=$r};` +
+    "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($b)))";
+  return Buffer.from(text.padEnd(Math.ceil(text.length / 3) * 3), "utf16le").toString("base64");
+}
+
+export interface WindowsProgramOptions {
+  timeoutMs?: number;
+  /** A local file whose bytes the program reads from `$stdin`. It must know how many to expect. */
+  file?: string;
+}
+
+/**
+ * Run `program` in the server's own Windows PowerShell 5.1. An error it does not catch ends it with
+ * a code other than 0. Anything put into the program's text must already be a safe literal there.
+ * The program should answer with `[Console]::Out.WriteLine`, on lines of its own prefix.
+ */
+export async function runWindowsProgram<Result extends { code: number; stdout: string }>(
+  transport: WindowsTransport<Result>,
+  program: string,
+  options: WindowsProgramOptions = {},
+): Promise<Result> {
+  const body = Buffer.from(`$ProgressPreference='SilentlyContinue'\n${program}`, "utf8");
+  const command = [
+    "powershell",
+    "-NoProfile",
+    "-NonInteractive",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-EncodedCommand",
+    bootstrap(body.length),
+  ];
+  const { file } = options;
+  const input = Readable.from(
+    (async function* () {
+      yield body;
+      if (file !== undefined) yield* createReadStream(file, { highWaterMark: 1 << 20 }) as AsyncIterable<Buffer>;
+    })(),
+    { objectMode: false },
+  );
+  try {
+    return await transport.exec(command, options.timeoutMs, input);
+  } finally {
+    input.destroy();
+  }
+}

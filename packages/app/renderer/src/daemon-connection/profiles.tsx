@@ -609,7 +609,7 @@ export function ConnectionProfiles({
         <ServerConfirmation
           inspection={confirming.inspection}
           name={confirming.profile.name}
-          carries={confirming.profile.tailnet !== undefined && confirming.inspection.os !== "windows"}
+          carries={confirming.profile.tailnet !== undefined}
           disabled={disabled}
           confirm={confirmSetUp}
           cancel={() => setConfirming(undefined)}

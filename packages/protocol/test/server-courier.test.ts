@@ -2,27 +2,26 @@
  * The client as courier for a host with no internet access (#1234): fetching exactly what the
  * host would have, checking every digest it can, caching, and pushing into a scratch directory.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { commandArgs } from "../src/remote-access.js";
 import {
   BUNDLE_REPOSITORY,
-  bundleFileNames,
   COSIGN_PINS,
   COSIGN_VERSION,
-  CourierRefused,
   dropCourier,
   prepareCourier,
   pushCourier,
-  SIGSTORE_TUF,
   TRUSTED_ROOT_FILE,
   TRUSTED_ROOT_PINS,
-  type CourierFetch,
+  WINDOWS_COSIGN_PIN,
   type CourierTransport,
 } from "../src/server-courier.js";
 import { setupCommand } from "../src/server-setup.js";
+import { fakeRelease, windowsCourierHost } from "./courier-fakes.js";
 
 const sha = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 const dirs: string[] = [];
@@ -36,76 +35,8 @@ const tmp = () => {
 };
 
 const VERSION = "0.9.0";
-const [archive, manifest, signature] = bundleFileNames(VERSION);
-const files: Record<string, Buffer> = {
-  [archive]: Buffer.from("archive bytes"),
-  [manifest]: Buffer.from('{"manifest":true}'),
-  [signature]: Buffer.from('{"signature":true}'),
-};
-const trustedRoot = Buffer.from(
-  JSON.stringify({ mediaType: "application/vnd.dev.sigstore.trustedroot+json;version=0.1" }),
-);
-const cosign = Buffer.from("cosign binary");
-
-/** A fake internet: the release record, its assets, cosign and Sigstore's TUF, with counts. */
-function internet(overrides: { record?: Record<string, unknown>; cosign?: Buffer; root?: Buffer } = {}) {
-  const calls: string[] = [];
-  const digests = [archive, manifest, signature].map((name) => sha(files[name]!));
-  const record = {
-    draft: false,
-    prerelease: false,
-    tag_name: `v${VERSION}`,
-    body: `notes\n<!-- orrery-server-run: 42 sha256:${digests[0]} sha256:${digests[1]} sha256:${digests[2]} -->`,
-    assets: Object.entries(files).map(([name, data]) => ({
-      name,
-      digest: `sha256:${sha(data)}`,
-      browser_download_url: `https://github.com/${BUNDLE_REPOSITORY}/releases/download/v${VERSION}/${name}`,
-    })),
-    ...overrides.record,
-  };
-  const root = overrides.root ?? trustedRoot;
-  const routes = new Map<string, Buffer>([
-    [
-      `https://api.github.com/repos/${BUNDLE_REPOSITORY}/releases/tags/v${VERSION}`,
-      Buffer.from(JSON.stringify(record)),
-    ],
-    ...Object.entries(files).map(
-      ([name, data]) =>
-        [`https://github.com/${BUNDLE_REPOSITORY}/releases/download/v${VERSION}/${name}`, data] as [string, Buffer],
-    ),
-    [
-      `https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-amd64`,
-      overrides.cosign ?? cosign,
-    ],
-    [
-      `${SIGSTORE_TUF}/timestamp.json`,
-      Buffer.from(JSON.stringify({ signed: { meta: { "snapshot.json": { version: 7 } } } })),
-    ],
-    [
-      `${SIGSTORE_TUF}/7.snapshot.json`,
-      Buffer.from(JSON.stringify({ signed: { meta: { "targets.json": { version: 3 } } } })),
-    ],
-    [
-      `${SIGSTORE_TUF}/3.targets.json`,
-      Buffer.from(
-        JSON.stringify({
-          signed: {
-            targets: { [TRUSTED_ROOT_FILE]: { length: trustedRoot.length, hashes: { sha256: sha(trustedRoot) } } },
-          },
-        }),
-      ),
-    ],
-    [`${SIGSTORE_TUF}/targets/${sha(trustedRoot)}.${TRUSTED_ROOT_FILE}`, root],
-  ]);
-  const get: CourierFetch = (url, limit) => {
-    calls.push(url);
-    const data = routes.get(url);
-    if (!data) return Promise.reject(new Error(`404 ${url}`));
-    if (data.length > limit) return Promise.reject(new CourierRefused("too big"));
-    return Promise.resolve(data);
-  };
-  return { get, calls };
-}
+const linux = fakeRelease(VERSION);
+const [archive, manifest, signature] = linux.names;
 
 describe("the courier's pins", () => {
   it("match the host's adapter exactly", () => {
@@ -118,28 +49,25 @@ describe("the courier's pins", () => {
     const pinned = /TRUSTED_ROOT_SHA256 = \(([^)]*)\)/.exec(adapter)![1]!;
     expect([...pinned.matchAll(/"([0-9a-f]{64})"/g)].map((match) => match[1])).toEqual([...TRUSTED_ROOT_PINS]);
   });
+
+  it("match the Windows setup exactly (#1812)", () => {
+    const setup = readFileSync(new URL("../../../tools/deploy/orrery-server-setup.ps1", import.meta.url), "utf8");
+    expect(setup).toContain(`$CosignVersion = "${COSIGN_VERSION}"`);
+    expect(setup).toContain(`$CosignName = "${WINDOWS_COSIGN_PIN.name}"`);
+    expect(setup).toContain(`$CosignSha256 = "${WINDOWS_COSIGN_PIN.sha256}"`);
+    expect(setup).toContain(`$PushedTrustedRoot = "${TRUSTED_ROOT_FILE}"`);
+    const pinned = /\$TrustedRootSha256 = @\(([^)]*)\)/.exec(setup)![1]!;
+    expect([...pinned.matchAll(/"([0-9a-f]{64})"/g)].map((match) => match[1])).toEqual([...TRUSTED_ROOT_PINS]);
+  });
 });
 
 describe("prepareCourier", () => {
-  // The fake cosign and trusted root cannot match the real pins, so each pin is checked on its own below.
-  const withPin = async <T>(run: () => Promise<T>, root = trustedRoot): Promise<T> => {
-    const real = { ...COSIGN_PINS.x86_64! };
-    const roots = TRUSTED_ROOT_PINS as string[];
-    const realRoots = [...roots];
-    (COSIGN_PINS as Record<string, { name: string; sha256: string }>).x86_64 = { name: real.name, sha256: sha(cosign) };
-    roots.splice(0, roots.length, sha(root));
-    try {
-      return await run();
-    } finally {
-      (COSIGN_PINS as Record<string, { name: string; sha256: string }>).x86_64 = real;
-      roots.splice(0, roots.length, ...realRoots);
-    }
-  };
+  const { internet, withPins } = linux;
 
   it("gathers the bundle, cosign and the trusted root, and reuses the cache", async () => {
     const cacheDir = tmp();
     const net = internet();
-    const pkg = await withPin(() => prepareCourier({ version: VERSION, cacheDir, fetch: net.get }));
+    const pkg = await withPins(() => prepareCourier({ version: VERSION, cacheDir, fetch: net.get }));
     expect(pkg.files.map((file) => file.name)).toEqual([
       archive,
       manifest,
@@ -149,7 +77,7 @@ describe("prepareCourier", () => {
     ]);
     for (const file of pkg.files) expect(sha(readFileSync(file.path))).toBe(file.sha256);
     const first = net.calls.length;
-    await withPin(() => prepareCourier({ version: VERSION, cacheDir, fetch: net.get }));
+    await withPins(() => prepareCourier({ version: VERSION, cacheDir, fetch: net.get }));
     // Only the record and Sigstore's metadata again: every file came from the cache.
     expect(net.calls.slice(first).filter((url) => url.includes("/releases/download/"))).toEqual([]);
   });
@@ -161,13 +89,35 @@ describe("prepareCourier", () => {
     );
   });
 
+  it("gathers a Windows server's own bundle and cosign, by its own release record (#1812)", async () => {
+    const windows = fakeRelease(VERSION, "windows");
+    const pkg = await windows.withPins(() =>
+      prepareCourier({ version: VERSION, os: "windows", cacheDir: tmp(), fetch: windows.internet().get }),
+    );
+    expect(pkg.files.map((file) => file.name)).toEqual([
+      `orrery-server-${VERSION}-win-x64.zip`,
+      `orrery-server-${VERSION}-win-x64.manifest.json`,
+      `orrery-server-${VERSION}-win-x64.manifest.json.sigstore.json`,
+      "cosign-windows-amd64.exe",
+      TRUSTED_ROOT_FILE,
+    ]);
+    for (const file of pkg.files) expect(sha(readFileSync(file.path))).toBe(file.sha256);
+    // A release with only the Linux record has no Windows bundle, and the other way round.
+    await expect(
+      prepareCourier({ version: VERSION, os: "windows", cacheDir: tmp(), fetch: linux.internet().get }),
+    ).rejects.toThrow(/no complete Windows server bundle/);
+    await expect(prepareCourier({ version: VERSION, cacheDir: tmp(), fetch: windows.internet().get })).rejects.toThrow(
+      /no complete server bundle/,
+    );
+  });
+
   it("replaces a cached file that no longer matches", async () => {
     const cacheDir = tmp();
     const net = internet();
-    const pkg = await withPin(() => prepareCourier({ version: VERSION, cacheDir, fetch: net.get }));
+    const pkg = await withPins(() => prepareCourier({ version: VERSION, cacheDir, fetch: net.get }));
     writeFileSync(pkg.files[0]!.path, "tampered");
-    const again = await withPin(() => prepareCourier({ version: VERSION, cacheDir, fetch: net.get }));
-    expect(readFileSync(again.files[0]!.path)).toEqual(files[archive]);
+    const again = await withPins(() => prepareCourier({ version: VERSION, cacheDir, fetch: net.get }));
+    expect(readFileSync(again.files[0]!.path)).toEqual(linux.files[archive]);
   });
 
   it.each([
@@ -178,21 +128,24 @@ describe("prepareCourier", () => {
     ["an asset that is not the recorded one", { assets: [] }, /missing or not the recorded one/],
   ])("refuses %s", async (_, record, message) => {
     await expect(
-      withPin(() => prepareCourier({ version: VERSION, cacheDir: tmp(), fetch: internet({ record }).get })),
+      withPins(() => prepareCourier({ version: VERSION, cacheDir: tmp(), fetch: internet({ record }).get })),
     ).rejects.toThrow(message);
   });
 
   it("refuses to carry a trusted root this version does not pin, before fetching it", async () => {
     const net = internet();
     await expect(
-      withPin(() => prepareCourier({ version: VERSION, cacheDir: tmp(), fetch: net.get }), Buffer.from("another root")),
+      withPins(
+        () => prepareCourier({ version: VERSION, cacheDir: tmp(), fetch: net.get }),
+        Buffer.from("another root"),
+      ),
     ).rejects.toThrow(/does not pin yet/);
     expect(net.calls.some((url) => url.includes("/targets/"))).toBe(false);
   });
 
   it("refuses a trusted root that is not the one Sigstore's targets list", async () => {
     await expect(
-      withPin(() =>
+      withPins(() =>
         prepareCourier({ version: VERSION, cacheDir: tmp(), fetch: internet({ root: Buffer.from("{}") }).get }),
       ),
     ).rejects.toThrow(/not the listed length|trusted_root.json is not the recorded file/);
@@ -291,6 +244,62 @@ describe("pushCourier", () => {
     await dropCourier(transport, { relative: "/", path: "/" });
     await dropCourier(transport, { relative: ".cache/orrery-courier/../..", path: "/" });
     expect(commands).toEqual([]);
+  });
+});
+
+describe("pushCourier to a Windows server (#1812)", () => {
+  const pkg = (data = randomBytes(3_000_000)) => {
+    const path = join(tmp(), "a.zip");
+    writeFileSync(path, data);
+    return { version: VERSION, files: [{ name: "a.zip", path, sha256: sha(data), size: data.length }] };
+  };
+
+  it("carries each file's exact bytes into a directory it made, with words no remote shell reads", async () => {
+    const host = windowsCourierHost();
+    const carried = pkg();
+    const scratch = await pushCourier(host.transport, carried, "windows");
+    expect(scratch.relative).toMatch(/^orrery-courier\\[0-9a-f]{32}$/);
+    expect(scratch.path).toBe(`${host.home}\\${scratch.relative}`);
+    expect(sha(host.files.get(`${scratch.path}\\a.zip`)!)).toBe(carried.files[0]!.sha256);
+    const hop = { knownHostsFile: join(tmp(), "pins"), hostKeyAlias: "lab", target: "lab" };
+    for (const command of host.commands) expect(() => commandArgs(hop, command)).not.toThrow();
+    await dropCourier(host.transport, scratch);
+    expect(host.files.size).toBe(0);
+    expect(host.directories.size).toBe(0);
+  });
+
+  it.each([
+    ["arrives changed", { corrupt: true }, /did not arrive intact/],
+    ["cannot be written", { fail: "FileStream" }, /could not be copied/],
+    ["cannot be checked", { fail: "Get-FileHash" }, /could not check/],
+    ["would go to another directory", { path: "C:\\Windows" }, /not where it was made/],
+    ["would go up from its directory", { path: "C:\\Users\\.." }, /not where it was made/],
+  ])("refuses, and removes only its own directory, when a file %s", async (_, options, message) => {
+    const host = windowsCourierHost(options);
+    await expect(pushCourier(host.transport, pkg(), "windows")).rejects.toThrow(message);
+    expect(host.programs.at(-1)).toMatch(/\[IO\.Directory\]::Delete\(\$dir/);
+    expect(host.programs.join("\n")).not.toContain("C:\\Windows");
+    expect(host.directories.size).toBe(0);
+  });
+
+  it("refuses when the directory cannot be made, and a name PowerShell could read, before anything is copied", async () => {
+    const unmade = windowsCourierHost({ fail: "New-Item" });
+    await expect(pushCourier(unmade.transport, pkg(), "windows")).rejects.toThrow(/scratch directory/);
+    expect(unmade.programs).toHaveLength(1);
+    const host = windowsCourierHost();
+    for (const name of ["a'b.zip", "..\\a.zip", "$(x)", ""]) {
+      const bad = pkg();
+      bad.files[0]!.name = name;
+      await expect(pushCourier(host.transport, bad, "windows")).rejects.toThrow(/cannot be carried/);
+    }
+    expect(host.programs).toEqual([]);
+  });
+
+  it("removes nothing but a directory of its own shape", async () => {
+    const host = windowsCourierHost();
+    for (const relative of ["orrery-courier", "orrery-courier\\..", `orrery-courier\\${"a".repeat(32)}\\..`])
+      await dropCourier(host.transport, { relative, path: "C:\\" });
+    expect(host.programs).toEqual([]);
   });
 });
 

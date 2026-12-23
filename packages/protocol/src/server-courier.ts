@@ -15,6 +15,11 @@
  * same client could do with the ssh login it pushes through, which already runs anything as that
  * account; it is still recorded in the setup's steps as pushed.
  *
+ * A Windows server (#1812) gets its own release's three files and cosign for Windows, sent the
+ * same way into a directory under its account's `%LOCALAPPDATA%`; `orrery-server-setup.ps1 -Bundle
+ * <dir> -OfflineBundle` verifies them there. Windows OpenSSH has no `cp` or `sha256sum`, so each
+ * step is a short Windows PowerShell program, and a file is that program's standard input.
+ *
  * Behind the experimental `tailnet-hosts` flag: nothing calls it while the flag is off.
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -29,6 +34,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
+import type { ServerOs } from "./server-setup.js";
+import { runWindowsProgram } from "./windows-remote.js";
 
 /** Must match `BUNDLE_REPOSITORY` in tools/deploy/orrery-release.py (a test reads it). */
 export const BUNDLE_REPOSITORY = "cschadewitz/Orrery";
@@ -37,6 +45,11 @@ export const COSIGN_VERSION = "v3.1.4";
 export const COSIGN_PINS: Readonly<Record<string, { name: string; sha256: string }>> = {
   x86_64: { name: "cosign-linux-amd64", sha256: "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa" },
   aarch64: { name: "cosign-linux-arm64", sha256: "ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2" },
+};
+/** Must match `$CosignName` and `$CosignSha256` in tools/deploy/orrery-server-setup.ps1. */
+export const WINDOWS_COSIGN_PIN: Readonly<{ name: string; sha256: string }> = {
+  name: "cosign-windows-amd64.exe",
+  sha256: "cbe953787074611f1334cbf37dc1cf953995bb8c45398eb4fc7bb781d29c1f2a",
 };
 /** Must match `PUSHED_TRUSTED_ROOT` in tools/deploy/orrery-release.py. */
 export const TRUSTED_ROOT_FILE = "trusted_root.json";
@@ -53,7 +66,19 @@ export const SIGSTORE_TUF = "https://tuf-repo-cdn.sigstore.dev";
 
 const VERSION = /^\d+\.\d+\.\d+(?:-(?:rc|beta|alpha)\.\d+)?$/;
 const SHA256 = /^[0-9a-f]{64}$/;
-const RECORD = /<!-- orrery-server-run: [0-9]+ sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) -->/g;
+/**
+ * The token of the record each platform's release workflow writes in the release's notes once its
+ * three files are attached (`server_token` in tools/deploy/release-attach.sh).
+ */
+const RECORD_TOKEN: Readonly<Record<ServerOs, string>> = {
+  linux: "orrery-server-run",
+  windows: "orrery-server-win-x64-run",
+};
+const recordPattern = (os: ServerOs) =>
+  new RegExp(
+    `<!-- ${RECORD_TOKEN[os]}: [0-9]+ sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) -->`,
+    "g",
+  );
 
 const LIMITS = {
   json: 4 << 20,
@@ -86,10 +111,20 @@ export class CourierRefused extends Error {
   override readonly name = "CourierRefused";
 }
 
-/** The release's three server bundle file names (`bundle_names` in orrery-release.py). */
-export function bundleFileNames(version: string): [archive: string, manifest: string, signature: string] {
-  const stem = `orrery-server-${version}-linux-x64`;
-  return [`${stem}.tar.xz`, `${stem}.manifest.json`, `${stem}.manifest.json.sigstore.json`];
+/**
+ * The release's three server bundle file names (`bundle_names` in orrery-release.py,
+ * `Get-BundleNames` in orrery-server-setup.ps1).
+ */
+export function bundleFileNames(
+  version: string,
+  os: ServerOs = "linux",
+): [archive: string, manifest: string, signature: string] {
+  const stem = `orrery-server-${version}-${os === "windows" ? "win-x64" : "linux-x64"}`;
+  return [
+    `${stem}.${os === "windows" ? "zip" : "tar.xz"}`,
+    `${stem}.manifest.json`,
+    `${stem}.manifest.json.sigstore.json`,
+  ];
 }
 
 export const httpsFetch: CourierFetch = async (url, limit, accept) => {
@@ -170,8 +205,8 @@ async function cached(
  * `fetch_bundle` (a published release of exactly that version, one complete bundle record, every
  * asset matching its recorded digest).
  */
-async function bundleFiles(version: string, cacheDir: string, get: CourierFetch): Promise<CourierFile[]> {
-  const names = bundleFileNames(version);
+async function bundleFiles(version: string, os: ServerOs, cacheDir: string, get: CourierFetch): Promise<CourierFile[]> {
+  const names = bundleFileNames(version, os);
   const record = json(
     await get(
       `https://api.github.com/repos/${BUNDLE_REPOSITORY}/releases/tags/v${version}`,
@@ -183,9 +218,11 @@ async function bundleFiles(version: string, cacheDir: string, get: CourierFetch)
   if (record.draft === true || record.prerelease !== version.includes("-") || record.tag_name !== `v${version}`)
     throw new CourierRefused("Target is not a published release of that version");
   const body = typeof record.body === "string" ? record.body : "";
-  const records = [...body.matchAll(RECORD)];
-  if (records.length !== 1 || body.split("orrery-server-run").length !== 2)
-    throw new CourierRefused(`Release v${version} has no complete server bundle yet; retry later`);
+  const records = [...body.matchAll(recordPattern(os))];
+  if (records.length !== 1 || body.split(RECORD_TOKEN[os]).length !== 2)
+    throw new CourierRefused(
+      `Release v${version} has no complete ${os === "windows" ? "Windows " : ""}server bundle yet; retry later`,
+    );
   const recorded = records[0]!.slice(1, 4);
   const assets = new Map(
     (Array.isArray(record.assets) ? record.assets : [])
@@ -204,9 +241,9 @@ async function bundleFiles(version: string, cacheDir: string, get: CourierFetch)
   return files;
 }
 
-/** The pinned cosign for the host's machine type (`uname -m`). */
-async function cosignFile(machine: string, cacheDir: string, get: CourierFetch): Promise<CourierFile> {
-  const pin = COSIGN_PINS[machine];
+/** The pinned cosign for the host's system and machine type (`uname -m`). */
+async function cosignFile(os: ServerOs, machine: string, cacheDir: string, get: CourierFetch): Promise<CourierFile> {
+  const pin = os === "windows" ? WINDOWS_COSIGN_PIN : COSIGN_PINS[machine];
   if (!pin) throw new CourierRefused(`No pinned cosign for ${machine}`);
   return cached(join(cacheDir, `cosign-${COSIGN_VERSION}`), pin.name, pin.sha256, () =>
     get(`https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/${pin.name}`, LIMITS.cosign),
@@ -255,7 +292,9 @@ async function trustedRootFile(cacheDir: string, get: CourierFetch): Promise<Cou
 
 export interface PrepareCourierOptions {
   version: string;
-  /** The host's `uname -m`. The server bundle is linux-x64 only, so `x86_64`. */
+  /** The host's system, as `serverOs` found it. Default: Linux. */
+  os?: ServerOs;
+  /** The host's `uname -m`. The carried server bundles are x64 only, so `x86_64`. */
   machine?: string;
   /** Where the files are cached on this computer, e.g. the app's data folder. */
   cacheDir: string;
@@ -266,10 +305,11 @@ export interface PrepareCourierOptions {
 export async function prepareCourier(options: PrepareCourierOptions): Promise<CourierPackage> {
   if (!VERSION.test(options.version)) throw new CourierRefused(`Not a release version: ${options.version}`);
   const machine = options.machine ?? "x86_64";
-  if (machine !== "x86_64") throw new CourierRefused("The server bundle is linux-x64 only");
+  if (machine !== "x86_64") throw new CourierRefused("The server bundle is linux-x64 or win-x64 only");
+  const os = options.os ?? "linux";
   const get = options.fetch ?? httpsFetch;
-  const bundle = await bundleFiles(options.version, options.cacheDir, get);
-  const cosign = await cosignFile(machine, options.cacheDir, get);
+  const bundle = await bundleFiles(options.version, os, options.cacheDir, get);
+  const cosign = await cosignFile(os, machine, options.cacheDir, get);
   const root = await trustedRootFile(options.cacheDir, get);
   return { version: options.version, files: [...bundle, cosign, root] };
 }
@@ -282,18 +322,35 @@ export async function prepareCourier(options: PrepareCourierOptions): Promise<Co
 export const COURIER_PARENT = ".cache/orrery-courier";
 /** An absolute path on the host, as `realpath` prints one, in characters that are one remote word. */
 const ABSOLUTE = /^\/[A-Za-z0-9._/-]{1,400}$/;
+/** The same parent on a Windows server, relative to the account's `%LOCALAPPDATA%`. */
+export const WINDOWS_COURIER_PARENT = "orrery-courier";
+/** An absolute path on a Windows server: a local drive, and nothing PowerShell would expand. */
+const WINDOWS_ABSOLUTE = /^[A-Za-z]:\\[A-Za-z0-9._ \\-]{1,400}$/;
+/** What a pushed file may be called there: one path segment, safe inside a PowerShell literal. */
+const WINDOWS_FILE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,199}$/;
+/** The prefix of each line a courier program on Windows answers with. */
+const WINDOWS_LINE = "orrery-courier: ";
 
 /** A directory a push made on the host: its path from the home, and the same path resolved. */
 export interface CourierScratch {
-  /** `.cache/orrery-courier/<random>`: chosen here, never read back from the host. */
+  /**
+   * `.cache/orrery-courier/<random>` (from the home), or on Windows `orrery-courier\\<random>`
+   * (from `%LOCALAPPDATA%`): chosen here, never read back from the host.
+   */
   relative: string;
-  /** Its absolute path, for `orrery-server-setup.py --bundle`, checked to end with `relative`. */
+  /** Its absolute path, for the setup's `--bundle` or `-Bundle`, checked to end with `relative`. */
   path: string;
 }
 
 /** What `push` needs from an open, pinned tunnel (`SshTunnel.exec` and `SshTunnel.upload`). */
 export interface CourierTransport {
-  exec(command: readonly string[], timeoutMs?: number): Promise<{ code: number; stdout: string }>;
+  /** `input` is the command's standard input: how a file reaches a Windows server. */
+  exec(
+    command: readonly string[],
+    timeoutMs?: number,
+    input?: string | Readable,
+  ): Promise<{ code: number; stdout: string }>;
+  /** Used for a Linux server only. */
   upload(path: string, remotePath: string, timeoutMs?: number): Promise<void>;
 }
 
@@ -306,7 +363,12 @@ export const PUSH_TIMEOUT_MS = 30 * 60_000;
  * so this push owns it. The checksum must run successfully and list every file at its digest.
  * The host's own signature check comes after, in the setup.
  */
-export async function pushCourier(transport: CourierTransport, pkg: CourierPackage): Promise<CourierScratch> {
+export async function pushCourier(
+  transport: CourierTransport,
+  pkg: CourierPackage,
+  os: ServerOs = "linux",
+): Promise<CourierScratch> {
+  if (os === "windows") return pushToWindows(transport, pkg.files);
   const relative = `${COURIER_PARENT}/${randomBytes(16).toString("hex")}`;
   if ((await transport.exec(["mkdir", "-p", "-m", "700", "--", COURIER_PARENT])).code !== 0)
     throw new CourierRefused("Could not make a scratch directory on the server");
@@ -341,10 +403,115 @@ export async function pushCourier(transport: CourierTransport, pkg: CourierPacka
 
 /** Remove a directory `pushCourier` made, by the path this computer chose. Best effort. */
 export async function dropCourier(transport: CourierTransport, scratch: CourierScratch): Promise<void> {
+  const windows = /^orrery-courier\\([0-9a-f]{32})$/.exec(scratch.relative);
+  if (windows) {
+    try {
+      await runWindowsProgram(transport, windowsStep(windows[1]!, WINDOWS_DROP), {
+        timeoutMs: WINDOWS_STEP_TIMEOUT_MS,
+      });
+    } catch {
+      // Left on the host; a later push makes another.
+    }
+    return;
+  }
   if (!/^\.cache\/orrery-courier\/[0-9a-f]{32}$/.test(scratch.relative)) return;
   try {
     await transport.exec(["rm", "-r", "-f", "--", scratch.relative]);
   } catch {
     // Left on the host; a later push makes another.
+  }
+}
+
+/** Starting Windows PowerShell, and hashing or removing a large archive, on a slow machine. */
+const WINDOWS_STEP_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * One courier step on Windows. `$parent` and `$dir` are the courier's directories; `Test-Plain` is
+ * whether a path is a directory that is not a link or junction.
+ */
+const windowsStep = (id: string, body: string) => `$parent=Join-Path $env:LOCALAPPDATA '${WINDOWS_COURIER_PARENT}'
+$dir=Join-Path $parent '${id}'
+function Test-Plain($p){[IO.Directory]::Exists($p) -and (([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) -eq 0)}
+${body}`;
+
+/** Make the directory: `New-Item` fails when it exists, so the push that made it owns it. */
+const WINDOWS_MAKE = `$null=[IO.Directory]::CreateDirectory($parent)
+if(-not(Test-Plain $parent)){throw 'not a plain directory'}
+$null=New-Item -ItemType Directory -Path $dir
+[Console]::Out.WriteLine('${WINDOWS_LINE}'+$dir)`;
+
+/**
+ * Write exactly `size` bytes of `$stdin`, as they come, to a new file. Fewer is an error, and it
+ * never waits for the end of the input.
+ */
+const windowsReceive = (
+  name: string,
+  size: number,
+) => `if(-not((Test-Plain $parent) -and (Test-Plain $dir))){throw 'not a plain directory'}
+$out=New-Object IO.FileStream((Join-Path $dir '${name}'),[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+try{
+$left=[long]${size}
+$b=New-Object byte[] 1048576
+while($left -gt 0){
+$n=$stdin.Read($b,0,[int][Math]::Min($b.Length,$left))
+if($n -le 0){throw 'the file was cut short'}
+$out.Write($b,0,$n)
+$left-=$n
+}
+}finally{$out.Dispose()}`;
+
+/** The digest of one file as it is on the server's disk. */
+const windowsSum = (name: string) =>
+  `[Console]::Out.WriteLine('${WINDOWS_LINE}'+(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dir '${name}')).Hash.ToLowerInvariant())`;
+
+/** Remove the directory; tried again while a virus scanner still holds a file in it. */
+const WINDOWS_DROP = `if((Test-Plain $parent) -and (Test-Plain $dir)){
+for($i=0;$i -lt 10 -and [IO.Directory]::Exists($dir);$i++){
+try{[IO.Directory]::Delete($dir,$true)}catch{Start-Sleep -Milliseconds 500}
+}
+}`;
+
+/** The one line a courier program answered with, or `undefined`. */
+function windowsAnswer(result: { code: number; stdout: string }): string | undefined {
+  const lines = result.stdout.split(/\r?\n/).filter((line) => line.startsWith(WINDOWS_LINE));
+  return result.code === 0 && lines.length === 1 ? lines[0]!.slice(WINDOWS_LINE.length) : undefined;
+}
+
+/** `pushCourier` to a Windows server: the same directory ownership and digest checks. */
+async function pushToWindows(transport: CourierTransport, files: readonly CourierFile[]): Promise<CourierScratch> {
+  for (const file of files)
+    if (!WINDOWS_FILE.test(file.name) || !Number.isSafeInteger(file.size) || file.size < 0)
+      throw new CourierRefused(`${file.name} cannot be carried to a Windows server`);
+  const id = randomBytes(16).toString("hex");
+  const scratch = { relative: `${WINDOWS_COURIER_PARENT}\\${id}`, path: "" };
+  const step = (body: string) =>
+    runWindowsProgram(transport, windowsStep(id, body), { timeoutMs: WINDOWS_STEP_TIMEOUT_MS });
+  const made = await step(WINDOWS_MAKE);
+  if (made.code !== 0) throw new CourierRefused("Could not make a scratch directory on the server");
+  try {
+    const path = windowsAnswer(made);
+    if (
+      path === undefined ||
+      !WINDOWS_ABSOLUTE.test(path) ||
+      path.split("\\").includes("..") ||
+      !path.endsWith(`\\${scratch.relative}`)
+    )
+      throw new CourierRefused("The server's scratch directory is not where it was made");
+    scratch.path = path;
+    for (const file of files) {
+      const sent = await runWindowsProgram(transport, windowsStep(id, windowsReceive(file.name, file.size)), {
+        timeoutMs: PUSH_TIMEOUT_MS,
+        file: file.path,
+      });
+      if (sent.code !== 0) throw new CourierRefused(`${file.name} could not be copied to the server`);
+      const sum = await step(windowsSum(file.name));
+      if (sum.code !== 0) throw new CourierRefused("The server could not check what arrived");
+      if (windowsAnswer(sum) !== file.sha256)
+        throw new CourierRefused(`${file.name} did not arrive intact on the server`);
+    }
+    return scratch;
+  } catch (error) {
+    await dropCourier(transport, scratch);
+    throw error;
   }
 }

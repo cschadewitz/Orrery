@@ -8,12 +8,14 @@
  * that turns a Windows machine's OpenSSH Server on: it runs exactly the bytes it checked, or none.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { ConnectionProfileSchema, SshTunnel } from "../src/remote-access.js";
+import { dropCourier, prepareCourier, pushCourier } from "../src/server-courier.js";
 import {
   discoverServer,
   dropDiscovery,
@@ -47,6 +49,18 @@ describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup
     knownHostsFile: join(dir, "winlive"),
   });
   let inspected: Inspected | undefined;
+  /** As the sshd session's account sees it: who may do what with a carried file. */
+  const acl = (path: string) =>
+    execFileSync(
+      "powershell",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `(Get-Acl -LiteralPath '${path}').Access | ForEach-Object { "$($_.IdentityReference) $($_.AccessControlType) $($_.FileSystemRights)" }`,
+      ],
+      { encoding: "utf8" },
+    );
 
   it("answers the probe that tells it is Windows", async () => {
     const tunnel = new SshTunnel({ ...base(), knownHostsFile: join(dir, "winlive-probe") });
@@ -84,6 +98,48 @@ describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup
     expect(existsSync(inspected.root)).toBe(false);
   }, 120_000);
 
+  it("carries files there byte for byte, private to the account, and removes them (#1812)", async () => {
+    // Every byte value, line ends, an end-of-file character and a byte order mark; an empty file;
+    // and more than any pipe holds.
+    const every = Buffer.concat([
+      Buffer.from("\uFEFF\r\n\x1a\x04\n"),
+      Buffer.from(Uint8Array.from({ length: 256 }, (_, i) => i)),
+    ]);
+    const files = Object.entries({
+      "every.bin": every,
+      "empty.bin": Buffer.alloc(0),
+      "large.bin": randomBytes(40 << 20),
+    });
+    const pkg = {
+      version: "0.0.1",
+      files: files.map(([name, data]) => {
+        const path = join(dir, name);
+        writeFileSync(path, data);
+        return { name, path, size: data.length, sha256: createHash("sha256").update(data).digest("hex") };
+      }),
+    };
+    const tunnel = new SshTunnel({ ...base(), knownHostsFile: join(dir, "winlive-courier") });
+    try {
+      await tunnel.open();
+      const scratch = await pushCourier(tunnel, pkg, "windows");
+      expect(scratch.path.toLowerCase()).toBe(join(process.env.LOCALAPPDATA!, scratch.relative).toLowerCase());
+      for (const [name, data] of files) expect(readFileSync(join(scratch.path, name)).equals(data), name).toBe(true);
+      // The account itself may use it, not only the administrators group an elevated session's
+      // files belong to, and no other user may.
+      const access = acl(join(scratch.path, "every.bin"));
+      expect(access.toLowerCase()).toContain(`\\${live!.destination.split("@")[0]!.toLowerCase()} allow fullcontrol`);
+      expect(access).not.toMatch(/Everyone|BUILTIN\\Users|Authenticated Users/);
+      await dropCourier(tunnel, scratch);
+      expect(existsSync(scratch.path)).toBe(false);
+      // A file that does not arrive whole is refused, and nothing is left there.
+      const short = { ...pkg, files: [{ ...pkg.files[0]!, size: pkg.files[0]!.size + 1 }] };
+      await expect(pushCourier(tunnel, short, "windows")).rejects.toThrow(/could not be copied/);
+      expect(readdirSync(join(process.env.LOCALAPPDATA!, "orrery-courier"))).toEqual([]);
+    } finally {
+      await tunnel.close();
+    }
+  }, 300_000);
+
   it("runs the confirmed setup as exactly that account and directory, and puts back a failed one", async () => {
     expect(inspected).toBeDefined();
     const { account, root, current } = inspected!;
@@ -110,6 +166,41 @@ describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup
     expect(outcome).toMatchObject({ kind: "failed", step: "stage" });
     expect(outcome.kind === "failed" && outcome.detail).toMatch(/0\.0\.1/);
   }, 600_000);
+
+  // A published release, set up from the bundle this computer carries (#1812). It installs and
+  // starts a server on this machine, so only the workflow's last step asks for it, by version.
+  it.skipIf(!process.env.ORRERY_PUSHED_SETUP_VERSION)(
+    "sets a published release up from a carried bundle: signature checked there, daemon started",
+    async () => {
+      const version = process.env.ORRERY_PUSHED_SETUP_VERSION!;
+      const discovery = await discoverServer({
+        base: { ...base(), knownHostsFile: join(dir, "winlive-pushed") },
+        tunnel: (o) => new SshTunnel(o),
+        version,
+        scripts: DEPLOY,
+      });
+      dropDiscovery(discovery);
+      if (discovery.outcome.kind !== "inspected") throw new Error(JSON.stringify(discovery.outcome));
+      const { account, root, current } = discovery.outcome.inspected;
+      const pkg = await prepareCourier({ version, os: "windows", cacheDir: join(dir, "cache") });
+      const tunnel = new SshTunnel({ ...base(), knownHostsFile: join(dir, "winlive-pushed-setup") });
+      try {
+        await tunnel.open();
+        const scratch = await pushCourier(tunnel, pkg, "windows");
+        const run = setupInvocation("windows", DEPLOY, version, 6722, { account, root, current }, scratch.path);
+        const outcome = readSetup(await tunnel.exec(run.command, run.timeoutMs, run.input));
+        await dropCourier(tunnel, scratch);
+        expect(outcome, JSON.stringify(outcome)).toMatchObject({ kind: "ready", version });
+        expect(existsSync(scratch.path)).toBe(false);
+        // The receipt names the archive that was carried.
+        const release = readFileSync(join(root, "releases", `v${version}`, ".orrery-release.json"), "utf8");
+        expect(release).toContain(pkg.files[0]!.sha256);
+      } finally {
+        await tunnel.close();
+      }
+    },
+    900_000,
+  );
 });
 
 describe.skipIf(process.platform !== "win32")("the Windows OpenSSH bootstrap line, in Windows PowerShell", () => {
