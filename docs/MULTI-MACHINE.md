@@ -580,8 +580,8 @@ same account on several machines is between you and its provider. Codex (`codex 
 Claude Code is installed the same way (the `claude-agent-acp` adapter, with the unmodified
 Claude Code binary its SDK ships), but Orrery never signs it in: `login` refuses it. You sign it
 in yourself, with your own account, on the host: `install` and `status` print the one command to
-run there (over `tailscale ssh`, say), which runs its own `auth login` with its profile. Orrery
-never reads what it writes, so `status` reports its sign-in as unknown. The host needs `python3`
+run there (over `tailscale ssh`, or your own SSH session on Windows, say), which runs its own `auth login` with its profile. Orrery
+never reads what it writes, so `status` reports its sign-in as unknown. A Linux host needs `python3`
 3.8.17, 3.9.17, 3.10.12, 3.11.4 or later, for safe unpacking.
 
 In the app, the same is under **Agents** on the machine's profile in the connection dialog. It
@@ -982,8 +982,15 @@ machine carries it there and the host only verifies it), and registers the sched
   directories, and the config names them with `/` (`C:/Users/you/AppData/Local/…`). Pushing a
   repository needs [Git for Windows](https://git-scm.com/downloads/win) on the host, on the
   `PATH`. Each check on the host starts its own PowerShell, so a push or a copy takes longer than
-  on Linux. A directory there that is a link or junction is refused. `--agent` is not available
-  for a Windows host yet.
+  on Linux. A directory there that is a link or junction is refused.
+- **Agents (#2414).** `--agent`, `orrery remote agent` and **Agents** in the app install and sign in
+  Codex, GitHub Copilot CLI and Claude Code as
+  [on Linux](#installing-and-signing-in-agents), at the same versions, in their Windows x64 builds
+  and against their own shipped lock (`tools/deploy/host-agents.win-x64.lock.json`). The host needs
+  neither Python nor npm: Windows' own PowerShell does the work. They go under
+  `%LOCALAPPDATA%\orrery-server\agents`. Codex and Claude Code run through adapters that need
+  Node, so their installs hold a copy of the server's own `node.exe`, which the next server update
+  does not move. A package path Windows would change, or one too long for it, is refused.
 
 #### Alternative: WSL 2 with Tailscale SSH
 

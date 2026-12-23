@@ -148,13 +148,15 @@ function managedBy(
   existing: Record<string, unknown> & { env: Record<string, unknown> },
   entry: HostAgentEntry,
 ): boolean {
-  const suffix = `/agents/${entry.id}/home`;
+  // A Windows server's paths (#2414) are written with its own separator.
+  const sep = Object.values(entry.env).some((value) => /^[A-Za-z]:\\/.test(value)) ? "\\" : "/";
+  const suffix = ["", "agents", entry.id, "home"].join(sep);
   const homeKey = Object.keys(entry.env).find((name) => entry.env[name]!.endsWith(suffix));
   if (!homeKey || existing.env[homeKey] !== entry.env[homeKey]) return false;
-  const prefix = `${entry.env[homeKey]!.slice(0, -suffix.length)}/agents/${entry.id}/`;
+  const prefix = [entry.env[homeKey]!.slice(0, -suffix.length), "agents", entry.id, ""].join(sep);
   const unversioned = (value: unknown) =>
     typeof value === "string" && value.startsWith(prefix)
-      ? prefix + value.slice(prefix.length).replace(/^\d+\.\d+\.\d+\//, "*/")
+      ? prefix + value.slice(prefix.length).replace(/^\d+\.\d+\.\d+(?=[\\/])/, "*")
       : value;
   return (
     unversioned(existing.command) === unversioned(entry.command) &&

@@ -21,6 +21,11 @@ on:
       - packages/protocol/src/server-repository.ts
       - packages/protocol/src/server-workflows.ts
       - packages/protocol/test/server-host-windows-live.test.ts
+      - packages/protocol/src/server-agents.ts
+      - packages/protocol/src/host-agents-lock-windows.ts
+      - packages/protocol/test/server-agents-windows.test.ts
+      - tools/deploy/orrery-host-agents.ps1
+      - tools/deploy/host-agents.win-x64.lock.json
       - tools/deploy/orrery-server-setup.ps1
       - packages/app/src/main/remote-profiles.ts
       - packages/app/src/main/remote-credentials.ts
@@ -107,7 +112,7 @@ jobs:
   windows:
     name: ssh tunnel (windows)
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -189,3 +194,28 @@ jobs:
         env:
           ORRERY_PUSHED_SETUP_VERSION: "0.10.0"
         run: pnpm exec vitest run packages/protocol/test/server-setup-windows-live.test.ts -t "from a carried bundle"
+      # The real pinned agents, on that server (#2414): installed, started, and asked for a sign-in code.
+      - name: Install the pinned agents on that server
+        env:
+          ORRERY_PUSHED_SETUP_VERSION: "0.10.0"
+        run: pnpm exec vitest run packages/protocol/test/server-agents-windows.test.ts -t "on a published Windows server"
+
+  # The Windows agents program (#2414) in Windows PowerShell, on a temporary profile: no sshd.
+  windows-agents:
+    name: host agents (windows)
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Install, tamper with, refuse and sign in stand-in agents
+        run: pnpm exec vitest run packages/protocol/test/server-agents-windows.test.ts

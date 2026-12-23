@@ -450,6 +450,16 @@ describe("host agent words", () => {
       false,
     );
     expect(managedServer(profile("a", { serverCommand: "/home/a/.local/share/orrery-server/orrery --x" }))).toBe(false);
+    // A Windows server's, as its server command is written (#2414).
+    const windows = "C:/Users/casey/AppData/Local/orrery-server/orrery.cmd";
+    expect(managedServer(profile("a", { serverCommand: windows }))).toBe(true);
+    for (const other of [
+      windows.replace("casey", ".."),
+      windows.replace(".cmd", ""),
+      windows.slice(2),
+      `${windows} --x`,
+    ])
+      expect(managedServer(profile("a", { serverCommand: other })), other).toBe(false);
   });
 
   it("binds a report to its epoch and every part of the profile's binding", () => {

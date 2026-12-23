@@ -98,6 +98,7 @@ import {
   keyFingerprints,
   launcherCommand,
   readSetup,
+  serverOs,
   setupInvocation,
   type Discovery,
   type InspectOutcome,
@@ -1234,7 +1235,9 @@ export class RemoteProfiles {
    */
   async hostAgents(id: string, scripts: string): Promise<HostAgentView[]> {
     return this.agentWork(id, async (target) => {
-      const found = await this.withAgentTunnel(target, (tunnel) => hostAgentStatus(tunnel, hostAgentsProgram(scripts)));
+      const found = await this.withAgentTunnel(target, async (tunnel) =>
+        hostAgentStatus(tunnel, hostAgentsProgram(scripts, await serverOs(tunnel))),
+      );
       return Object.values(HOST_AGENTS).map((agent): HostAgentView => {
         const status = found.find((item) => item.agent === agent.id);
         return {
@@ -1302,8 +1305,11 @@ export class RemoteProfiles {
   async installHostAgent(id: string, agentId: string, scripts: string): Promise<{ settings: string }> {
     const agent = this.knownAgent(agentId);
     return this.agentWork(id, async (target) => {
-      const program = hostAgentsProgram(scripts);
+      // Which build it takes, asked of the machine before anything is fetched.
+      const os = await this.withAgentTunnel(target, (tunnel) => serverOs(tunnel));
+      const program = hostAgentsProgram(scripts, os);
       const prepared = await prepareHostAgent(agent.id, {
+        os,
         cacheDir: join(this.deps.dir, "courier", "agents"),
         fetch: this.deps.courierFetch ?? httpsFetch,
         ...(this.deps.hostAgentPackages?.[agent.id] ? { packages: this.deps.hostAgentPackages[agent.id] } : {}),
@@ -1334,11 +1340,11 @@ export class RemoteProfiles {
   ): Promise<void> {
     const agent = this.signInOffered(agentId);
     await this.agentWork(id, (target) =>
-      this.withAgentTunnel(target, (tunnel) =>
+      this.withAgentTunnel(target, async (tunnel) =>
         signInHostAgent(
           (command, onLine, input) => tunnel.execStreaming(command, onLine, input),
           agent.id,
-          hostAgentsProgram(scripts),
+          hostAgentsProgram(scripts, await serverOs(tunnel)),
           onPrompt,
           undefined,
           signal,

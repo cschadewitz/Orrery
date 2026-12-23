@@ -13,6 +13,11 @@
  * hands to the caller to show. The person approves in their own browser; the credential is
  * written by the agent, on the server. No key or token goes from this computer to the server.
  *
+ * A Windows server (#2414) gets the Windows builds (`WINDOWS_HOST_AGENT_LOCK`) and
+ * `tools/deploy/orrery-host-agents.ps1`, run in its own Windows PowerShell: the same commands, lines
+ * and checks. Which of the two a server takes is asked of the server (`serverOs`), and travels
+ * with the program (`hostAgentsProgram`).
+ *
  * Behind the experimental `tailnet-hosts` flag: nothing calls it while the flag is off.
  */
 import { createHash } from "node:crypto";
@@ -29,7 +34,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HOST_AGENT_LOCK, type HostAgentPackage } from "./host-agents-lock.js";
+import { HOST_AGENT_LOCK, type HostAgentLock, type HostAgentPackage } from "./host-agents-lock.js";
+import { WINDOWS_HOST_AGENT_LOCK } from "./host-agents-lock-windows.js";
 export type { HostAgentPackage } from "./host-agents-lock.js";
 import type { RemoteCommand } from "./remote-access.js";
 import {
@@ -42,11 +48,20 @@ import {
   type CourierPackage,
   type CourierTransport,
 } from "./server-courier.js";
+import type { ServerOs } from "./server-setup.js";
+import { runWindowsProgram, windowsInvocation } from "./windows-remote.js";
 
 /** The program the server runs, as shipped: `server-setup/` in a packaged app, `tools/deploy/` in a checkout. */
 export const HOST_AGENTS_SCRIPT = "orrery-host-agents.py";
 /** The reviewed lock it checks every carried package against, shipped beside it. */
 export const HOST_AGENTS_LOCK_FILE = "host-agents.lock.json";
+/** The same two for a Windows server (#2414). */
+export const WINDOWS_HOST_AGENTS_SCRIPT = "orrery-host-agents.ps1";
+export const WINDOWS_HOST_AGENTS_LOCK_FILE = "host-agents.win-x64.lock.json";
+
+/** The packages pinned for a server's system. The versions are the same on both (a test holds them). */
+const lockFor = (os: ServerOs): Readonly<Record<string, HostAgentLock>> =>
+  os === "windows" ? WINDOWS_HOST_AGENT_LOCK : HOST_AGENT_LOCK;
 
 /** What this Orrery can put on a server, by agent id. */
 export interface HostAgent {
@@ -61,10 +76,8 @@ export interface HostAgent {
    * part (Claude Code: the unmodified binary, the person's own account).
    */
   signIn: "device-code" | "yourself";
-  /** The executable inside the install (`files/…`), as the server program records it. */
-  binary: string;
-  /** For `yourself`: the executable inside the install (`files/…`) whose own sign-in the person runs. */
-  executable?: string;
+  /** The executable inside the install (`files/…`), as the server program records it, for each system. */
+  binary: Readonly<Record<ServerOs, string>>;
 }
 
 export const HOST_AGENTS: Readonly<Record<string, HostAgent>> = {
@@ -74,7 +87,10 @@ export const HOST_AGENTS: Readonly<Record<string, HostAgent>> = {
     version: HOST_AGENT_LOCK.codex!.version,
     loginOrigins: ["https://auth.openai.com"],
     signIn: "device-code",
-    binary: "node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
+    binary: {
+      linux: "node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex",
+      windows: "node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
+    },
   },
   copilot: {
     id: "copilot",
@@ -82,7 +98,10 @@ export const HOST_AGENTS: Readonly<Record<string, HostAgent>> = {
     version: HOST_AGENT_LOCK.copilot!.version,
     loginOrigins: ["https://github.com"],
     signIn: "device-code",
-    binary: "node_modules/@github/copilot-linux-x64/copilot",
+    binary: {
+      linux: "node_modules/@github/copilot-linux-x64/copilot",
+      windows: "node_modules/@github/copilot-win32-x64/copilot.exe",
+    },
   },
   claude: {
     id: "claude",
@@ -90,8 +109,10 @@ export const HOST_AGENTS: Readonly<Record<string, HostAgent>> = {
     version: HOST_AGENT_LOCK.claude!.version,
     loginOrigins: [],
     signIn: "yourself",
-    binary: "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
-    executable: "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+    binary: {
+      linux: "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+      windows: "node_modules/@anthropic-ai/claude-agent-sdk-win32-x64/claude.exe",
+    },
   },
 };
 
@@ -107,15 +128,57 @@ export function hostAgent(id: string): HostAgent {
   return agent;
 }
 
+/** The program a server runs, with its lock embedded, and the system it is for. */
+export interface HostAgentsProgram {
+  os: ServerOs;
+  /** Python on Linux, Windows PowerShell on Windows. */
+  text: string;
+}
+
+/** Where the Windows program takes its lock: this line, empty as shipped. */
+const WINDOWS_LOCK_LINE = '$EmbeddedLock = ""';
+
 /**
- * `orrery-host-agents.py`, from the directory the setup's scripts are in, with the lock shipped
- * beside it embedded ahead of it: the server checks what was carried against this lock, never
+ * The program for a server running `os`, from the directory the setup's scripts are in, with the
+ * lock shipped beside it embedded: the server checks what was carried against this lock, never
  * against the carried list alone. `testing` replaces the lock and lowers the entry limit.
  */
-export function hostAgentsProgram(dir: string, testing?: { lock?: string; entryLimit?: number }): string {
-  const lock = testing?.lock ?? readFileSync(join(dir, HOST_AGENTS_LOCK_FILE), "utf8");
-  const limit = testing?.entryLimit === undefined ? "" : `ENTRY_LIMIT = ${Math.trunc(testing.entryLimit)}\n`;
-  return `EMBEDDED_LOCK = "${Buffer.from(lock).toString("base64")}"\n${limit}${readFileSync(join(dir, HOST_AGENTS_SCRIPT), "utf8")}`;
+export function hostAgentsProgram(
+  dir: string,
+  os: ServerOs = "linux",
+  testing?: { lock?: string; entryLimit?: number },
+): HostAgentsProgram {
+  const windows = os === "windows";
+  const lock =
+    testing?.lock ?? readFileSync(join(dir, windows ? WINDOWS_HOST_AGENTS_LOCK_FILE : HOST_AGENTS_LOCK_FILE), "utf8");
+  const embedded = Buffer.from(lock).toString("base64");
+  const entries = testing?.entryLimit === undefined ? undefined : Math.trunc(testing.entryLimit);
+  if (!windows) {
+    const limit = entries === undefined ? "" : `ENTRY_LIMIT = ${entries}\n`;
+    return {
+      os,
+      text: `EMBEDDED_LOCK = "${embedded}"\n${limit}${readFileSync(join(dir, HOST_AGENTS_SCRIPT), "utf8")}`,
+    };
+  }
+  let text = readFileSync(join(dir, WINDOWS_HOST_AGENTS_SCRIPT), "utf8");
+  if (text.split(WINDOWS_LOCK_LINE).length !== 2)
+    throw new Error(`${WINDOWS_HOST_AGENTS_SCRIPT} has no single place for its lock`);
+  text = text.replace(WINDOWS_LOCK_LINE, () => `$EmbeddedLock = "${embedded}"`);
+  if (entries !== undefined) text = text.replace(/^\$EntryLimit = \d+/m, () => `$EntryLimit = ${entries}`);
+  return { os, text };
+}
+
+/** One command of the Windows program. `options` are fixed words or checked paths; none holds a quote. */
+function windowsRun(program: HostAgentsProgram, command: string, options: Record<string, string> = {}): string {
+  const words = Object.entries({ Command: command, ...options }).map(([name, value]) => {
+    if (!/^[A-Za-z0-9._:\\ -]+$/.test(value)) throw new HostAgentRefused(`Not a value the server can take: ${name}`);
+    return `-${name} '${value}'`;
+  });
+  const script = Buffer.from(program.text, "utf8").toString("base64");
+  return (
+    `$script=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${script}'))\n` +
+    `& ([scriptblock]::Create($script)) ${words.join(" ")}\nexit $LASTEXITCODE`
+  );
 }
 
 const TARBALL_LIMIT = 1024 ** 3;
@@ -133,6 +196,8 @@ function integrityOf(path: string): Promise<string> {
 /** An agent ready to carry: the courier package, and a directory the caller removes. */
 export interface PreparedHostAgent {
   agent: HostAgent;
+  /** The system its packages are for. */
+  os: ServerOs;
   dir: string;
   pkg: CourierPackage;
 }
@@ -141,6 +206,8 @@ export interface PrepareHostAgentOptions {
   fetch: CourierFetch;
   /** Where downloaded tarballs are kept, by integrity, for the next server. */
   cacheDir: string;
+  /** The server's system. Default: Linux. */
+  os?: ServerOs;
   /** Test seam: the packages instead of the pinned ones. */
   packages?: readonly HostAgentPackage[];
 }
@@ -151,7 +218,8 @@ export interface PrepareHostAgentOptions {
  */
 export async function prepareHostAgent(id: string, options: PrepareHostAgentOptions): Promise<PreparedHostAgent> {
   const agent = hostAgent(id);
-  const packages = options.packages ?? HOST_AGENT_LOCK[agent.id]?.packages ?? [];
+  const os = options.os ?? "linux";
+  const packages = options.packages ?? lockFor(os)[agent.id]?.packages ?? [];
   if (!packages.length) throw new HostAgentRefused(`No packages are pinned for ${agent.name}.`);
   mkdirSync(options.cacheDir, { recursive: true, mode: 0o700 });
   const dir = mkdtempSync(join(tmpdir(), "orrery-host-agent-"));
@@ -185,22 +253,21 @@ export async function prepareHostAgent(id: string, options: PrepareHostAgentOpti
       sha256: await fileSha256(manifest),
       size: statSync(manifest).size,
     });
-    return { agent, dir, pkg: { version: agent.version, files } };
+    return { agent, os, dir, pkg: { version: agent.version, files } };
   } catch (error) {
     rmSync(dir, { recursive: true, force: true });
     throw error;
   }
 }
 
-/** What the server's program needs: the courier's commands, and one run with `python3 -` on stdin. */
-export interface HostAgentTransport extends CourierTransport {
-  exec(command: readonly string[], timeoutMs?: number, input?: string): Promise<{ code: number; stdout: string }>;
-}
+/** What the server's program needs: the courier's commands, and one run with the program on stdin. */
+export type HostAgentTransport = CourierTransport;
 
 /** Unpacking a large agent on a small host. */
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const STATUS_TIMEOUT_MS = 3 * 60_000;
-const LINE = /^orrery-agents: (\{.*\})$/;
+// A Windows server ends its lines with a carriage return as well.
+const LINE = /^orrery-agents: (\{.*\})\r?$/;
 
 function records(stdout: string): Record<string, unknown>[] {
   const found: Record<string, unknown>[] = [];
@@ -224,6 +291,21 @@ function refusal(found: readonly Record<string, unknown>[]): string | undefined 
     : undefined;
 }
 
+/** Run one of the program's commands to its end. */
+function runProgram(
+  transport: HostAgentTransport,
+  program: HostAgentsProgram,
+  timeoutMs: number,
+  command: "install" | "status",
+  scratch?: string,
+): Promise<{ code: number; stdout: string }> {
+  if (program.os === "windows")
+    return runWindowsProgram(transport, windowsRun(program, command, scratch ? { Scratch: scratch } : {}), {
+      timeoutMs,
+    });
+  return transport.exec(["python3", "-", command, ...(scratch ? ["--scratch", scratch] : [])], timeoutMs, program.text);
+}
+
 /** Where an agent is on the server once installed. */
 export interface HostAgentInstalled {
   agent: string;
@@ -236,40 +318,42 @@ export interface HostAgentInstalled {
   binary: string;
 }
 
-const SERVER_PATH = /^\/[A-Za-z0-9._/@-]{1,1000}$/;
+const SERVER_PATH: Readonly<Record<ServerOs, RegExp>> = {
+  linux: /^\/[A-Za-z0-9._/@-]{1,1000}$/,
+  windows: /^[A-Za-z]:\\[A-Za-z0-9._\\@-]{1,1000}$/,
+};
 
 /** Carry a prepared agent to the server and install it there. */
 export async function installHostAgent(
   transport: HostAgentTransport,
   prepared: PreparedHostAgent,
-  program: string,
+  program: HostAgentsProgram,
 ): Promise<HostAgentInstalled> {
+  if (prepared.os !== program.os) throw new HostAgentRefused(`${prepared.agent.name} was prepared for another system.`);
   let scratch;
   try {
-    scratch = await pushCourier(transport, prepared.pkg);
+    scratch = await pushCourier(transport, prepared.pkg, program.os);
   } catch (error) {
     if (error instanceof CourierRefused) throw new HostAgentRefused(`${error.message}. Nothing was installed.`);
     throw error;
   }
   try {
-    const ran = await transport.exec(
-      ["python3", "-", "install", "--scratch", scratch.path],
-      INSTALL_TIMEOUT_MS,
-      program,
-    );
+    const ran = await runProgram(transport, program, INSTALL_TIMEOUT_MS, "install", scratch.path);
     const found = records(ran.stdout);
     const refused = refusal(found);
     if (refused) throw new HostAgentRefused(refused);
     const done = found.find((record) => record.step === "install");
     if (ran.code !== 0 || !done || (done.result !== "changed" && done.result !== "ok"))
       throw new HostAgentRefused(
-        ran.code === 127 ? "The server has no python3." : `The server could not install ${prepared.agent.name}.`,
+        ran.code === 127 && program.os === "linux"
+          ? "The server has no python3."
+          : `The server could not install ${prepared.agent.name}.`,
       );
     const { dir, home, binary } = done;
     if (
       done.agent !== prepared.agent.id ||
       done.version !== prepared.agent.version ||
-      ![dir, home, binary].every((path) => typeof path === "string" && SERVER_PATH.test(path))
+      ![dir, home, binary].every((path) => typeof path === "string" && SERVER_PATH[program.os].test(path))
     )
       throw new HostAgentRefused("The server reported an install this computer did not ask for.");
     return {
@@ -308,33 +392,45 @@ export interface HostAgentStatus {
   signInCommand?: string;
 }
 
+/** Which system a managed root is on: only a Windows path starts with a drive. */
+const rootOs = (root: string): ServerOs => (/^[A-Za-z]:/.test(root) ? "windows" : "linux");
+
 /**
  * The server root as the server reports it, when it is one a setup makes:
- * `<absolute home>/.local/share/orrery-server`, in plain path characters, with no `.` or `..`
- * component. Anything else is not used to build a command.
+ * `<absolute home>/.local/share/orrery-server`, or `<profile>\AppData\Local\orrery-server` on
+ * Windows, in plain path characters, with no `.` or `..` component. Anything else is not used to
+ * build a command. A Windows root written with `/` (`serverTransport`) is given back as Windows
+ * writes it: Copilot is opened on no other form of its profile's path.
  */
-function managedRoot(value: unknown): string | undefined {
-  if (typeof value !== "string" || value.length > 512) return undefined;
-  if (!/^(?:\/[A-Za-z0-9._-]+)+$/.test(value)) return undefined;
-  if (!value.endsWith("/.local/share/orrery-server")) return undefined;
-  if (value.split("/").some((part) => part === "." || part === "..")) return undefined;
+function managedRoot(root: unknown): string | undefined {
+  if (typeof root !== "string" || root.length > 512) return undefined;
+  const windows = rootOs(root) === "windows";
+  const value = windows && !root.includes("\\") ? root.replace(/\//g, "\\") : root;
+  if (!(windows ? /^[A-Za-z]:(?:\\[A-Za-z0-9._-]+)+$/ : /^(?:\/[A-Za-z0-9._-]+)+$/).test(value)) return undefined;
+  if (!value.endsWith(windows ? "\\AppData\\Local\\orrery-server" : "/.local/share/orrery-server")) return undefined;
+  if (value.split(windows ? "\\" : "/").some((part) => part === "." || part === "..")) return undefined;
   return value;
 }
 
 /**
  * What the person runs on the server to sign an agent in themselves: the agent's own sign-in, on
- * its profile, from the install this Orrery pins under `root`. Every part is fixed here.
+ * its profile, from the install this Orrery pins under `root`. Every part is fixed here. On Windows
+ * the one line means the same in cmd.exe and in PowerShell: a managed root has no space in it.
  */
 function signInCommandFor(agent: HostAgent, root: string): string | undefined {
-  if (agent.signIn !== "yourself" || !agent.executable) return undefined;
-  const { dir, home } = managedLayout(agent, root);
-  return `CLAUDE_CONFIG_DIR=${home} ${dir}/files/${agent.executable} auth login`;
+  if (agent.signIn !== "yourself") return undefined;
+  const { home, binary } = managedLayout(agent, root);
+  return rootOs(root) === "windows"
+    ? `cmd /d /c "set CLAUDE_CONFIG_DIR=${home}&& ${binary} auth login"`
+    : `CLAUDE_CONFIG_DIR=${home} ${binary} auth login`;
 }
 
 /** Where the pinned version of `agent` lives under the managed `root`: one layout for status, install and config. */
 function managedLayout(agent: HostAgent, root: string): { dir: string; home: string; binary: string } {
-  const dir = `${root}/agents/${agent.id}/${agent.version}`;
-  return { dir, home: `${root}/agents/${agent.id}/home`, binary: `${dir}/files/${agent.binary}` };
+  const os = rootOs(root);
+  const at = (...parts: string[]) => (os === "windows" ? parts.join("\\").replace(/\//g, "\\") : parts.join("/"));
+  const dir = at(root, "agents", agent.id, agent.version);
+  return { dir, home: at(root, "agents", agent.id, "home"), binary: at(dir, "files", agent.binary[os]) };
 }
 
 /**
@@ -345,7 +441,7 @@ function managedLayout(agent: HostAgent, root: string): { dir: string; home: str
 function installedRoot(installed: HostAgentInstalled): string | undefined {
   const agent = hostAgent(installed.agent);
   if (installed.version !== agent.version) return undefined;
-  const suffix = `/agents/${agent.id}/${agent.version}`;
+  const suffix = ["", "agents", agent.id, agent.version].join(rootOs(installed.dir) === "windows" ? "\\" : "/");
   if (!installed.dir.endsWith(suffix)) return undefined;
   const root = managedRoot(installed.dir.slice(0, -suffix.length));
   if (!root) return undefined;
@@ -356,8 +452,11 @@ function installedRoot(installed: HostAgentInstalled): string | undefined {
 }
 
 /** Every known agent's state on the server, from one run of the program there. */
-export async function hostAgentStatus(transport: HostAgentTransport, program: string): Promise<HostAgentStatus[]> {
-  const ran = await transport.exec(["python3", "-", "status"], STATUS_TIMEOUT_MS, program);
+export async function hostAgentStatus(
+  transport: HostAgentTransport,
+  program: HostAgentsProgram,
+): Promise<HostAgentStatus[]> {
+  const ran = await runProgram(transport, program, STATUS_TIMEOUT_MS, "status");
   const found = records(ran.stdout);
   const refused = refusal(found);
   if (refused) throw new HostAgentRefused(refused);
@@ -381,14 +480,18 @@ export async function hostAgentStatus(transport: HostAgentTransport, program: st
       },
     ];
   });
+  function reportedRoot(): string | undefined {
+    const root = managedRoot(found.find((record) => Array.isArray(record.status))?.root);
+    return root && rootOs(root) === program.os ? root : undefined;
+  }
   function configEntry(id: string, versions: readonly string[]): { entry: HostAgentConfigEntry } | undefined {
     const agent = HOST_AGENTS[id]!;
-    const root = managedRoot(found.find((record) => Array.isArray(record.status))?.root);
+    const root = reportedRoot();
     return root && versions.includes(agent.version) ? { entry: hostAgentEntry(agent.id, root) } : undefined;
   }
   function command(id: string, versions: readonly string[]): { signInCommand: string } | undefined {
     const agent = HOST_AGENTS[id]!;
-    const root = managedRoot(found.find((record) => Array.isArray(record.status))?.root);
+    const root = reportedRoot();
     if (!root || !versions.includes(agent.version)) return undefined;
     const made = signInCommandFor(agent, root);
     return made ? { signInCommand: made } : undefined;
@@ -451,7 +554,7 @@ export const LOGIN_TIMEOUT_MS = 15 * 60_000;
 export async function signInHostAgent(
   stream: HostAgentStream,
   id: string,
-  program: string,
+  program: HostAgentsProgram,
   onPrompt: (prompt: HostAgentLoginPrompt) => void,
   timeoutMs = LOGIN_TIMEOUT_MS,
   /** Ends the sign-in on the server: the person went away (its window closed, say). */
@@ -467,8 +570,12 @@ export async function signInHostAgent(
   let shown = "";
   let refused: string | undefined;
   let started = false;
+  const run =
+    program.os === "windows"
+      ? windowsInvocation(windowsRun(program, "login", { Agent: agent.id }))
+      : { command: ["python3", "-", "login", "--agent", agent.id], input: program.text };
   const command = stream(
-    ["python3", "-", "login", "--agent", agent.id],
+    run.command,
     (_, line) => {
       const ours = LINE.exec(line);
       if (ours) {
@@ -487,7 +594,7 @@ export async function signInHostAgent(
         onPrompt({ ...seen });
       }
     },
-    program,
+    run.input,
   );
   const timer = setTimeout(() => command.kill(), timeoutMs);
   const cancel = () => command.kill();
@@ -497,7 +604,8 @@ export async function signInHostAgent(
     if (signal?.aborted) throw new HostAgentRefused(`${agent.name}'s sign-in was cancelled.`);
     if (refused) throw new HostAgentRefused(refused);
     if (exit.kind === "exited" && exit.code === 0 && started) return;
-    if (exit.kind === "exited" && exit.code === 127) throw new HostAgentRefused("The server has no python3.");
+    if (exit.kind === "exited" && exit.code === 127 && program.os === "linux")
+      throw new HostAgentRefused("The server has no python3.");
     if (exit.kind === "signalled" || exit.kind === "refused")
       throw new HostAgentRefused(`${agent.name} was not signed in: the sign-in was stopped or the connection ended.`);
     throw new HostAgentRefused(`${agent.name} was not signed in on the server.`);
@@ -529,17 +637,24 @@ export interface HostAgentConfigEntry {
  * `managedRoot`; any other root is refused), as `hostAgentSettings` writes it for an install
  * there. Every part is fixed here.
  */
-export function hostAgentEntry(id: string, root: string): HostAgentConfigEntry {
+export function hostAgentEntry(id: string, serverRoot: string): HostAgentConfigEntry {
   const agent = hostAgent(id);
-  if (managedRoot(root) !== root) throw new HostAgentRefused("That is not a managed server root.");
+  const root = managedRoot(serverRoot);
+  if (!root) throw new HostAgentRefused("That is not a managed server root.");
   const { dir, home, binary } = managedLayout(agent, root);
-  const node = `${root}/current/runtime/bin/node`;
+  const windows = rootOs(root) === "windows";
+  // A Windows server has no `current` link: the install holds its own copy of the server's Node.
+  const node = windows ? `${dir}\\runtime\\node.exe` : `${root}/current/runtime/bin/node`;
+  const adapter = (name: string) => {
+    const path = `${dir}/files/node_modules/@agentclientprotocol/${name}/dist/index.js`;
+    return windows ? path.replace(/\//g, "\\") : path;
+  };
   if (agent.id === "claude")
     return {
       id: "claude",
       name: agent.name,
       command: node,
-      args: [`${dir}/files/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js`],
+      args: [adapter("claude-agent-acp")],
       env: { CLAUDE_CONFIG_DIR: home },
     };
   if (agent.id === "codex")
@@ -547,7 +662,7 @@ export function hostAgentEntry(id: string, root: string): HostAgentConfigEntry {
       id: "codex",
       name: agent.name,
       command: node,
-      args: [`${dir}/files/node_modules/@agentclientprotocol/codex-acp/dist/index.js`],
+      args: [adapter("codex-acp")],
       env: { CODEX_HOME: home },
     };
   return {
