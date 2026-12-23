@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { createReadStream, mkdtempSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdtempSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "vitest";
@@ -24,24 +24,35 @@ async function run(name: string, words: string[], head: string, file: string, ou
   const iv = setInterval(() => marks.push(`${((Date.now() - t) / 1000).toFixed(0)}s:${size(out)}`), 2000);
   const code = await new Promise((r) => { const k = setTimeout(() => { r("TIMEOUT"); child.kill(); }, ms); child.once("exit", (c) => { clearTimeout(k); r(c); }); });
   clearInterval(iv);
-  console.log(`DIAG ${name} size=${size(file)} code=${String(code)} ms=${Date.now() - t} auth=${authed} out=${size(out)} pushed=${pushed} marks=${marks.slice(0, 12).join(" ")} so=${so.slice(0, 200)} err=${code === 0 ? "" : err.slice(-300).replace(/\r?\n/g, "|")}`);
+  console.log(`DIAG ${name} size=${size(file)} code=${String(code)} ms=${Date.now() - t} auth=${authed} out=${size(out)} pushed=${pushed} marks=${marks.slice(0, 12).join(" ")} so=${so.slice(0, 200)} err=${code === 0 ? "" : err.slice(-900).replace(/\r?\n/g, "|")}`);
 }
 it("diag", async () => {
-  writeFileSync(join(dir, "recv.js"), "const fs=require('fs');const o=fs.openSync(process.argv[2],'w');let n=0;process.stdin.on('data',c=>{fs.writeSync(o,c);n+=c.length;if(n>=+process.argv[3])process.exit(0)})");
   const fwd = (p: string) => p.replaceAll("\\", "/");
-  for (const mb of [1, 3, 12]) {
+  const enc = (length: number, open: string) => {
+    const text = `$ErrorActionPreference='Stop';${open};$b=New-Object byte[] ${length};$n=0;while($n -lt ${length}){$r=$stdin.Read($b,$n,${length}-$n);if($r -lt 1){exit 9};$n+=$r};& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($b)))`;
+    console.log(`DIAG chars ${text.length}`);
+    return Buffer.from(text.padEnd(Math.ceil(text.length / 3) * 3), "utf16le").toString("base64");
+  };
+  const plain = "$stdin=[Console]::OpenStandardInput()";
+  const handle = "$s=[Console]::OpenStandardInput();$h=$s.GetType().GetField('_handle','NonPublic,Instance').GetValue($s)";
+  const opens = {
+    plainNoInput: [plain, ["-InputFormat", "None"]],
+    fsAsync: [`${handle};$stdin=New-Object IO.FileStream($h,'Read',4096,$true)`, []],
+    fsAsyncNoInput: [`${handle};$stdin=New-Object IO.FileStream($h,'Read',4096,$true)`, ["-InputFormat", "None"]],
+    fsSync: [`${handle};$stdin=New-Object IO.FileStream($h,'Read',4096,$false)`, []],
+  } as const;
+  for (const mb of [3, 40]) {
     const file = join(dir, `${mb}.bin`); writeFileSync(file, randomBytes(mb * MB));
-    const ps = (out: string, buf: number) => windowsInvocation(`$out=New-Object IO.FileStream('${out}',[IO.FileMode]::Create,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite,1)
-$left=[long]${mb * MB};$b=New-Object byte[] ${buf};$c=0
-while($left -gt 0){$n=$stdin.Read($b,0,[int][Math]::Min($b.Length,$left));if($n -le 0){throw 'short'};$out.Write($b,0,$n);$out.Flush();$left-=$n;$c++}
-$out.Dispose();[Console]::Out.WriteLine("reads $c")`);
-    for (const [name, buf, how] of [["ps1m", MB, "pipe"], ["ps64k", 65536, "pipe"], ["ps4k", 4096, "pipe"], ["psfd", 65536, "fd"]] as const) {
-      const out = join(dir, `${name}${mb}`); const { command, input } = ps(out, buf);
-      await run(`${name}-${mb}`, command, input, file, out, how);
-    }
-    const out = join(dir, `node${mb}`);
-    await run(`node-${mb}`, ["node", fwd(join(dir, "recv.js")), fwd(out), String(mb * MB)], "", file, out, "pipe");
-    const out2 = join(dir, `nodefd${mb}`);
-    await run(`nodefd-${mb}`, ["node", fwd(join(dir, "recv.js")), fwd(out2), String(mb * MB)], "", file, out2, "fd");
+    for (const again of [1, 2, 3])
+      for (const [name, [open, extra]] of Object.entries(opens)) {
+        const out = join(dir, `${name}${mb}-${again}`);
+        const program = `$ProgressPreference='SilentlyContinue'
+$out=New-Object IO.FileStream('${out}',[IO.FileMode]::Create,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite)
+$left=[long]${mb * MB};$b=New-Object byte[] 1048576;$c=0
+while($left -gt 0){$n=$stdin.Read($b,0,[int][Math]::Min($b.Length,$left));if($n -le 0){throw 'short'};$out.Write($b,0,$n);$left-=$n;$c++}
+$out.Dispose();[Console]::Out.WriteLine("reads $c")`;
+        await run(`${name}-${mb}-${again}`, ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", ...extra, "-EncodedCommand", enc(Buffer.byteLength(program), open)], program, file, out, "pipe", mb === 3 ? 8000 : 15_000);
+        if (existsSync(out)) console.log(`DIAG same=${readFileSync(out).equals(readFileSync(file))}`);
+      }
   }
 }, 900_000);

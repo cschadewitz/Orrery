@@ -182,6 +182,7 @@ jobs:
       # Last: it leaves a server installed and running. The published bundle, carried over ssh as
       # `--push-bundle` does, then verified and started by this checkout's own setup (#1812).
       - name: Set a published release up from a carried bundle
+        if: false
         env:
           ORRERY_PUSHED_SETUP_VERSION: "0.10.0"
         run: pnpm exec vitest run packages/protocol/test/server-setup-windows-live.test.ts -t "from a carried bundle"

@@ -72,6 +72,7 @@ export async function runWindowsProgram<Result extends { code: number; stdout: s
 ): Promise<Result> {
   const { command, input: body } = windowsInvocation(program);
   const { file } = options;
+  let wrongSize: Error | undefined;
   const input = Readable.from(
     (async function* () {
       yield Buffer.from(body, "utf8");
@@ -83,12 +84,17 @@ export async function runWindowsProgram<Result extends { code: number; stdout: s
         yield chunk;
       }
       // An error on the input makes `SshTunnel.exec` stop ssh, and the program with it.
-      if (sent !== file.size) throw new Error(`${file.path} is not ${file.size} bytes`);
+      if (sent !== file.size) throw (wrongSize = new Error(`${file.path} is not ${file.size} bytes`));
     })(),
     { objectMode: false },
   );
   try {
-    return await transport.exec(command, options.timeoutMs, input);
+    const result = await transport.exec(command, options.timeoutMs, input);
+    if (wrongSize) throw wrongSize;
+    return result;
+  } catch (error) {
+    // Stopped for the file, not for whatever stopping ssh looks like from the outside.
+    throw wrongSize ?? error;
   } finally {
     input.destroy();
   }
