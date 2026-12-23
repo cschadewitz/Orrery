@@ -435,7 +435,7 @@ export const PlanChangedParamsSchema = z.object({
 export type PlanChangedParams = z.infer<typeof PlanChangedParamsSchema>;
 
 /**
- * `memory.changed` - project memory changed (#1397, protocol 2.15; incubating flag
+ * `memory.changed` - project memory changed (#1397, protocol 2.15; experimental flag
  * `project-memory`). Store-wide subscriptions only, sent only to a subscriber holding
  * `memory.read`, and only by a daemon with the flag on. It names no entry, and is sent only for
  * a change that can alter what that subscriber sees: one touching a shared entry or their own
@@ -450,7 +450,7 @@ export const MemoryChangedParamsSchema = z.object({
 export type MemoryChangedParams = z.infer<typeof MemoryChangedParamsSchema>;
 
 /**
- * `triggers.changed` - a feedback trigger changed (#1852, protocol 2.79; incubating flag
+ * `triggers.changed` - a feedback trigger changed (#1852, protocol 2.79; experimental flag
  * `feedback-triggers`). Store-wide subscriptions only, sent only to a subscriber holding
  * `triggers.read`, and only by a daemon with the flag on and the trigger stores wired. `kind` says
  * what changed: the binding itself, its source's health, one pull request's lane, or one effect.

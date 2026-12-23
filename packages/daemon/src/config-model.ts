@@ -52,7 +52,7 @@ import {
   OrreryError,
   OrreryConfigSchema,
   LEGACY_PERMISSION_POLICY_FILENAME,
-  legacyFallbackPath,
+  pathInPlace,
   PERMISSION_POLICY_FILENAME,
   PermissionPolicyFileSchema,
   systemClock,
@@ -122,9 +122,8 @@ export interface ConfigModelOptions {
    */
   configFile?: string | undefined;
   /**
-   * The sidecar. Defaults to `orrery.permissions.json` in `configDir`, which is where it is; until
-   * 0.10, a workspace that has only the sidecar's name from before the rename is read and edited
-   * under that name, and one that has neither gets the current name.
+   * The sidecar. Defaults to `orrery.permissions.json` in `configDir`, or the one from before the
+   * rename when that is the only one there (`permissionPolicyPath` in @orrery/agents says why).
    */
   permissionsFile?: string | undefined;
   /** Injectable so a test can pin `asOf` and the notification's `at`. */
@@ -163,7 +162,7 @@ export class ConfigModel {
     this.configFile = opts.configFile ?? join(opts.configDir, DEFAULT_CONFIG_FILENAME);
     this.permissionsFile =
       opts.permissionsFile ??
-      legacyFallbackPath(opts.configDir, PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME);
+      pathInPlace(opts.configDir, PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME);
     this.clock = opts.clock ?? systemClock;
     this.generations = opts.generations;
     this.templates = new TemplateAuthoringService({

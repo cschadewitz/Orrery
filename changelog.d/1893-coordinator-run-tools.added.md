@@ -1,4 +1,4 @@
-- **daemon:** The coordinator's run tools (#1893, protocol 2.87, incubating flag `coordinator`):
+- **daemon:** The coordinator's run tools (#1893, protocol 2.87, experimental flag `coordinator`):
   `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and a new
   `resume_run` reach the daemon only as approved actions, made as the approver under the preflight
   guards the person approved. A run admitted through the coordinator records the workspace, thread

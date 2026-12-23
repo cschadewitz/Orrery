@@ -1,5 +1,5 @@
 /**
- * The mailbox journal (#375, incubating flag `peer-collaboration`, ADR 0013): the ninth store seam,
+ * The mailbox journal (#375, experimental flag `peer-collaboration`, ADR 0013): the ninth store seam,
  * one append-only log per collaboration scope holding its participants and messages together, so
  * that one lock gives one order for registration, admission, quota counts and fencing.
  *

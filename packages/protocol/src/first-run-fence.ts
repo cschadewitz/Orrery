@@ -447,7 +447,7 @@ function exists(path: string): boolean {
 
 // A first-run workspace's own names. One the app set up before the rename to Orrery holds them
 // under the old names and keeps them: it is recognised under either name, and read under the
-// names it was set up with, until 0.10.
+// names it was set up with. Nothing moves them: its receipt and native checks name these files.
 const OWNERSHIP = ".orrery-first-run-ownership";
 const LEGACY_OWNERSHIP = ".orca-first-run-ownership"; // rename-keep: app workspaces set up before the rename
 const FIRST_RUN_STORE = ".orrery";

@@ -241,7 +241,12 @@ describe("HookGates (#1940)", () => {
     ["a failed hook", { runner: runner(() => verified({ outcome: "failed", failure: "exit-code" })).run }, "exit-code"],
     ["a timed out hook", { runner: runner(() => verified({ outcome: "timeout", failure: "timeout" })).run }, "timeout"],
     ["a runner that throws", { runner: runner(() => Promise.reject(new Error(CANARY))).run }, "handler-error"],
-    ["a runner that never returns", { runner: runner(() => new Promise<Result>(() => {})).run }, "timeout"],
+    // The two timers race here (see `graceMs` above), and 250 ms was once too little on Windows.
+    [
+      "a runner that never returns",
+      { runner: runner(() => new Promise<Result>(() => {})).run, graceMs: 1_000 },
+      "timeout",
+    ],
   ];
 
   for (const [what, options, reason] of failures)

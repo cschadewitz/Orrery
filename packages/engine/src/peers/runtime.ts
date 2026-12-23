@@ -1,5 +1,5 @@
 /**
- * Peer collaboration's runtime for one daemon (#373, #375; incubating flag `peer-collaboration`):
+ * Peer collaboration's runtime for one daemon (#373, #375; experimental flag `peer-collaboration`):
  * the one `JournalPeerService` over the store's mailbox journal, the orchestrator's step seam and
  * the sweeper, wired together, with live presence (`livePeerPresence`, #2254) unless a test passes
  * its own. `orrery serve` builds it only with the flag on and a store that keeps a mailbox durably;

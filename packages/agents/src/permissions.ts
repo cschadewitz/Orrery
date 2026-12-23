@@ -69,7 +69,7 @@ import {
   OrreryError,
   PERMISSION_POLICY_FILENAME,
   LEGACY_PERMISSION_POLICY_FILENAME,
-  legacyFallbackPath,
+  pathInPlace,
   PermissionPolicyFileSchema,
   permissionPathForms,
   permissionPolicyFileVersion,
@@ -903,22 +903,36 @@ const EMPTY_POLICY_FILE: PermissionPolicyFile = { version: 1, agents: {} };
 
 /**
  * Where the workspace sidecar lives: beside `orrery.config.yaml`, in the config directory. A
- * workspace that has only the sidecar's name from before the rename to Orrery is read and added
- * to under that name until 0.10, with a warning, the same file the daemon's config editor uses;
- * a workspace with neither gets the current name.
+ * workspace that has only the one from before the rename to Orrery keeps it, read and added to
+ * where it is. It is not moved: a server whose update fails goes back to the release it had, and
+ * one from before the rename knows only that name, so it would run without the saved denials.
  */
 export function permissionPolicyPath(configDir: string): string {
-  return legacyFallbackPath(configDir, PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME);
+  return pathInPlace(configDir, PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME);
 }
 
 /**
  * Every name the workspace sidecar may have in `configDir`, current first: what an agent must
  * not write, since either one would be read.
  */
-export function permissionPolicyPaths(configDir: string): [string] | [string, string] {
-  const path = join(configDir, PERMISSION_POLICY_FILENAME);
-  const legacy = join(configDir, LEGACY_PERMISSION_POLICY_FILENAME);
-  return legacy === path ? [path] : [path, legacy];
+export function permissionPolicyPaths(configDir: string): [string, string] {
+  return [join(configDir, PERMISSION_POLICY_FILENAME), join(configDir, LEGACY_PERMISSION_POLICY_FILENAME)];
+}
+
+/**
+ * Refuse a workspace with a sidecar under both names whose contents differ (`CONFIG_INVALID`):
+ * an older release saved rules after this one did, and only the current name would be read, so
+ * a denial in the other would be dropped without a word.
+ */
+export async function assertOneSidecar(configDir: string): Promise<void> {
+  const [path, legacy] = permissionPolicyPaths(configDir);
+  const old = await revisionOf(legacy);
+  if (old === "" || (await revisionOf(path)) === "" || old === (await revisionOf(path))) return;
+  throw new OrreryError(
+    "CONFIG_INVALID",
+    `${legacy} and ${path} hold different permission rules, and only the second is read. Copy the rules you want to keep into it and delete ${legacy}, then start again.`,
+    { path: legacy },
+  );
 }
 
 /**

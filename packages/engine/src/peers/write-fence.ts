@@ -1,5 +1,5 @@
 /**
- * A call's write fence (#1855; incubating flag `peer-collaboration`): authority that must still hold
+ * A call's write fence (#1855; experimental flag `peer-collaboration`): authority that must still hold
  * at the durable write itself, not only when the call started or when its answer is released.
  *
  * A route that runs a peer tool call on someone's authority (the stdio shim's session token, and

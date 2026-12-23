@@ -1,5 +1,5 @@
 /**
- * The delegation bridge for peer collaboration (#376, plan §2.7; incubating flag
+ * The delegation bridge for peer collaboration (#376, plan §2.7; experimental flag
  * `peer-collaboration`): agents of a delegated remote run (#883) join the parent's collaboration
  * group. Each scope keeps its one home (the daemon that owns its root run); the bridge only moves
  * messages between the two.

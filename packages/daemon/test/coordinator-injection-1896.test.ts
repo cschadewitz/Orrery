@@ -78,7 +78,7 @@ import { emptyFixture } from "./fixture.js";
 
 beforeEach(() => {
   vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator,project-memory");
-  // Pin the incubating set too, so a lane that turns every incubating flag on (peer-collaboration
+  // Pin the incubating set too, so a lane that turns every incubating flag on (coordinator-remote
   // among them) does not change the coordinator preset this suite's linked daemons issue.
   vi.stubEnv("ORRERY_INCUBATING", "");
 });
@@ -762,8 +762,7 @@ describe("the app relay's answers (#1896)", () => {
 
 describe("peer messages (#1896)", () => {
   beforeEach(() => {
-    vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
-    vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator,peer-collaboration");
   });
 
   const ROOT = "run_root";

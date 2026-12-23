@@ -108,6 +108,36 @@ describe("the feature flag registry", () => {
   });
 });
 
+describe("peer collaboration (#1853)", () => {
+  it("registers peer-collaboration as experimental: off by default, on only by an owner opt-in, with a warning", () => {
+    const flag = FEATURES.find((entry) => entry.name === "peer-collaboration");
+    expect(flag).toMatchObject({ stage: "experimental", issue: 1853 });
+    expect(flag?.warning).toMatch(/^Peer collaboration is experimental\./);
+    expect(flag?.warning).toMatch(/another agent's words/);
+    expect(flag?.warning).toMatch(/peers\.use/);
+    expect(featureEnabled("peer-collaboration", { env: {} })).toBe(false);
+    expect(featureEnabled("peer-collaboration", { env: { ORRERY_EXPERIMENTAL: "peer-collaboration" } })).toBe(true);
+    expect(featureEnabled("peer-collaboration", { env: {}, optIns: { "peer-collaboration": true } })).toBe(true);
+    // The incubating switch no longer reaches it, not even `all`.
+    expect(featureEnabled("peer-collaboration", { env: { ORRERY_INCUBATING: "peer-collaboration" } })).toBe(false);
+    expect(featureEnabled("peer-collaboration", { env: { ORRERY_INCUBATING: "all" } })).toBe(false);
+    expect(() => parseOrreryConfig({ experimental: { "peer-collaboration": true } })).not.toThrow();
+  });
+
+  it("keeps the stdio shim experimental, and useful only beside peer-collaboration", () => {
+    expect(FEATURES.find((entry) => entry.name === "peer-stdio-shim")).toMatchObject({ stage: "experimental" });
+    expect(FEATURES.find((entry) => entry.name === "peer-stdio-shim")?.summary).toMatch(
+      /only with `peer-collaboration` on/,
+    );
+    // Turning both on asks for both warnings, each its own.
+    const both = { experimental: { "peer-collaboration": true, "peer-stdio-shim": true } };
+    expect(experimentalWarningsTurnedOn({}, both).map((entry) => entry.name)).toEqual([
+      "peer-collaboration",
+      "peer-stdio-shim",
+    ]);
+  });
+});
+
 describe("agent-designed UI (#1963, #1964)", () => {
   it("registers agent-ui as experimental (#1978): off by default, on only by an owner opt-in, with a warning", () => {
     const flag = FEATURES.find((entry) => entry.name === "agent-ui");
@@ -197,7 +227,7 @@ describe("experimental opt-ins in the configuration", () => {
       "claude-agent-sdk": true,
     });
     expect(parseOrreryConfig({}).experimental).toBeUndefined();
-    expect(() => parseOrreryConfig({ experimental: { "peer-collaboration": true } })).toThrow(
+    expect(() => parseOrreryConfig({ experimental: { "feedback-triggers": true } })).toThrow(
       /incubating, not experimental/,
     );
     expect(() => parseOrreryConfig({ experimental: { "claude-sdk": true } })).toThrow(/not an experimental feature/);
@@ -223,8 +253,8 @@ describe("tailnet hosts (#1225) and the opt-ins a process starts with", () => {
     expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(true);
     expect(featureEnabled("codex-app-server", { env: {} })).toBe(false);
     expect(featureEnabled("tailnet-hosts", { env: {}, optIns: {} })).toBe(false);
-    setProcessOptIns({ "peer-collaboration": true });
-    expect(featureEnabled("peer-collaboration", { env: {} })).toBe(false);
+    setProcessOptIns({ "feedback-triggers": true });
+    expect(featureEnabled("feedback-triggers", { env: {} })).toBe(false);
     expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(false);
   });
 });

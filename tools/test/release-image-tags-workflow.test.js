@@ -14,9 +14,7 @@ describe("release-image-tags.yml", () => {
   it("runs only on dispatch, from main, one move at a time", () => {
     expect(Object.keys(wf.on)).toEqual(["workflow_dispatch"]);
     expect(wf.on.workflow_dispatch.inputs.ring.options).toEqual(["stable", "preview"]);
-    expect(wf.jobs.move.if).toBe(
-      "github.ref == 'refs/heads/main' && (vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET) != ''",
-    );
+    expect(wf.jobs.move.if).toBe("github.ref == 'refs/heads/main' && vars.ORRERY_FEED_BUCKET != ''");
     expect(wf.concurrency).toEqual({ group: "release-image-tags", "cancel-in-progress": false });
     // Never while GHCR retention deletes (#1867).
     expect(wf.jobs.move.concurrency).toEqual({

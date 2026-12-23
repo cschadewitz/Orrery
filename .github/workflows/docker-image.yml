@@ -432,10 +432,19 @@ jobs:
         if: env.SIGNED != 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
-        run: tools/docker/build-image.sh --unsigned-dev --from-checkout --tag "$TAG" -- --builder orrery
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/oci"
+          tools/docker/build-image.sh --unsigned-dev --from-checkout --tag "$TAG" -- \
+            --builder orrery --provenance=false \
+            --output "type=docker,name=$TAG,rewrite-timestamp=true" \
+            --output "type=docker,dest=$RUNNER_TEMP/oci/image-${{ matrix.arch }}.tar,rewrite-timestamp=true"
 
-      # Loaded for the checks and, in the same build, an OCI archive with the exact bytes the
-      # release's push job publishes.
+      # Loaded for the checks and, in the same build, an archive with the exact bytes the
+      # release's push job publishes. BuildKit's `type=docker` archive is also an OCI layout, with
+      # the same manifest and blobs as `type=oci`; build-image.sh, which runs from the release's
+      # commit, does not pass `type=oci`. The step above asks for the same outputs, so a pull
+      # request proves them before a release needs them.
       - name: Build the image from the release's signed bundle
         if: env.SIGNED == 'true'
         run: |
@@ -444,7 +453,27 @@ jobs:
           tools/docker/build-image.sh --signed "$RUNNER_TEMP/signed" --platform "linux/${{ matrix.arch }}" --tag "$TAG" -- \
             --builder orrery --provenance=false \
             --output "type=docker,name=$TAG,rewrite-timestamp=true" \
-            --output "type=oci,dest=$RUNNER_TEMP/oci/image-${{ matrix.arch }}.tar,rewrite-timestamp=true"
+            --output "type=docker,dest=$RUNNER_TEMP/oci/image-${{ matrix.arch }}.tar,rewrite-timestamp=true"
+
+      # Read as the push job reads it: one image, every blob matching its digest, and the same
+      # configuration as the image the steps below test (its id in Docker's classic image store,
+      # which these runners use; the containerd store's id is the manifest digest).
+      - name: The archive holds the image tested here
+        env:
+          ARCHIVE: ${{ runner.temp }}/oci/image-${{ matrix.arch }}.tar
+        run: |
+          set -euo pipefail
+          TESTED=$(docker image inspect --format '{{.Id}}' "$TAG") node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { imageFromArchive } from "./tools/docker/registry.mjs";
+            const { ARCHIVE, TESTED } = process.env;
+            const image = imageFromArchive(readFileSync(ARCHIVE));
+            const config = image.manifest.config.digest;
+            console.log(`archive: manifest ${image.digest}, configuration ${config}; tested image: ${TESTED}`);
+            if (![config, image.digest].includes(TESTED)) {
+              console.log("::error::the archive the release would push is not the image tested here");
+              process.exit(1);
+            }'
 
       - name: Smoke test
         run: node tools/docker/smoke.mjs --image "$TAG" --logs "$RUNNER_TEMP/logs/smoke"

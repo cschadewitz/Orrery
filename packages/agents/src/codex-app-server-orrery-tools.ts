@@ -304,7 +304,7 @@ export interface CodexOrreryToolsOptions {
   /** The session's updates: a plan, a reported deliverable. */
   emit: (update: acp.SessionUpdate) => void;
   /**
-   * The peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server, its
+   * The peer tools (#376; experimental `peer-collaboration`): the engine's `orrery-peers` server, its
    * tools answered in this namespace. Only for the session's own thread, as every tool here: a
    * subagent thread's call is refused, and it shares no participant of its own.
    */

@@ -1,5 +1,5 @@
 /**
- * Peer collaboration on the wire (#1853, ADR 0013; incubating flag `peer-collaboration`): the views,
+ * Peer collaboration on the wire (#1853, ADR 0013; experimental flag `peer-collaboration`): the views,
  * method params and results, and the `peers.changed` notification the daemon serves.
  *
  * Pull request 0 fixed the shapes so the daemon (#377), the CLI and the app could be built against
@@ -16,7 +16,7 @@
  *   on `/session-rpc` only (#1855).
  * - 2.103 (B7, registered): `peers.steer`, an operator's guidance into a step's running turn
  *   through the step's live delivery, under `runs.control` and audited (#1854).
- * - 2.104 (#1890, registered; also behind the incubating `coordinator` flag): principal
+ * - 2.104 (#1890, registered; also behind the experimental `coordinator` flag): principal
  *   participants. `peers.join`, `peers.send`, `peers.inbox` and `peers.ack`
  *   (`PEER_PRINCIPAL_METHODS`), under `peers.participate`, for a daemon's coordinator thread
  *   participating as its owner; and `principals` beside `participants` in

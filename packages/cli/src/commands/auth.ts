@@ -311,12 +311,12 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
       const capabilities = capabilityGrant(ctx, config, configDir);
       const disclosures = disclosureGrant(ctx, config);
       // `--peers` (#373): this credential's runs may collaborate as peers. Refused, never
-      // ignored, while the incubating flag is off.
+      // ignored, while the experimental flag is off.
       const peers = ctx.flags.peers === true;
       if (peers && !featureEnabled(PEER_COLLABORATION_FLAG))
         throw new OrreryError(
           "CONFIG_INVALID",
-          "--peers grants peers.use, which is incubating and off in this build (flag peer-collaboration)",
+          `--peers grants peers.use, which needs ${featureTurnOn(PEER_COLLABORATION_FLAG)}`,
         );
       // A grant is only usable with `secrets.use` or `capabilities.use`, so naming one adds
       // that permission to the preset's.
@@ -338,7 +338,7 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
         if (PEER_PERMISSIONS.includes(parsed.data) && !featureEnabled(PEER_COLLABORATION_FLAG))
           throw new OrreryError(
             "CONFIG_INVALID",
-            `--permission ${name} is incubating and off in this build (flag peer-collaboration)`,
+            `--permission ${name} needs ${featureTurnOn(PEER_COLLABORATION_FLAG)}`,
           );
         return parsed.data;
       });

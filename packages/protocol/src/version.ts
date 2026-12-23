@@ -474,7 +474,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * rename (legacy-wire.ts); readers take either, so a 2.75 peer still finds the field it requires.
  * The daemon also selects the socket subprotocol and reads the bearer prefix under their names
  * from before the rename. Additions by this file's rule; nothing sent before stops being sent.
- * 0.10 drops the old names, which is a major.
+ * Dropping the old names is a major, so they stay until the next one.
  */
 /**
  * 2.77 adds the error code `RETRY_EXPIRED` (#399): an idempotency key whose claim an operator
@@ -848,7 +848,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * claiming or recovering it. Additions only: a client that sends no key is answered exactly as
  * before, an older client strips the new fields, and a 2.77 daemon refuses the unknown `retry`
  * and `presentationRevision` (strict params), so a client offers them only to a daemon that
- * lists `operator.commandStatus`.
+ * lists `operator.commandStatus` in `hello.methods` (never in `capabilities`, #2376).
  */
 /**
  * 2.100 (#377, held branch `feature/peer-collaboration`, which numbers its changes from the

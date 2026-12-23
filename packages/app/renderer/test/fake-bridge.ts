@@ -1015,7 +1015,7 @@ const defaults: Handlers = {
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.pin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
-  // Peer collaboration (#377, incubating): nobody collaborates. Not in `HELLO.methods`, so no
+  // Peer collaboration (#377, experimental): nobody collaborates. Not in `HELLO.methods`, so no
   // Messages tab or step strip shows unless a test lists the methods.
   "peers.participants.list": () => ok({ participants: [], observedAt: AS_OF }),
   "peers.messages.list": () => ok({ messages: [] }),

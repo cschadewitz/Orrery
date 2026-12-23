@@ -18,8 +18,6 @@
  * set, which is what `pnpm --filter @orrery/app dev` does to point it at the Vite dev
  * server for hot reload (scripts/dev.js).
  */
-// First, before any module that reads the environment: adopt the pre-rename variable names.
-import "./legacy-env.js";
 import { callScopedPermission } from "../client/scoped-permission-client.js";
 import type { ScopedPermissionMethod } from "@orrery/protocol";
 import { z } from "zod";
@@ -136,7 +134,7 @@ import { hasTitleBarOverlay, MIN_WINDOW_SIZE, titleBarOverlay, windowChrome } fr
 import { gtkThemeFor } from "./linux-gtk-theme.js";
 import { createAlerts, type AlertTier } from "./alerts.js";
 import { ConnectionMachine } from "./connection-state.js";
-import { DeepLinkQueue, SCHEMES, protocolClientArgs, urlFromArgv } from "./deep-link.js";
+import { DeepLinkQueue, ORRERY_SCHEME, protocolClientArgs, urlFromArgv } from "./deep-link.js";
 import { findBundledDaemon, startBundledDaemon } from "./daemon-process.js";
 import { DaemonRestart, readRestartWork } from "./daemon-restart.js";
 import { locateLocalCommand } from "./first-run/agent-preflight.js";
@@ -805,7 +803,7 @@ handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) =
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
-// Peer collaboration's reads (#377, incubating `peer-collaboration`): offered by the renderer
+// Peer collaboration's reads (#377, experimental `peer-collaboration`): offered by the renderer
 // only while `hello.methods` lists them; the daemon decides what the credential may read.
 handle("orrery:peers.participants", (params: Parameters<DaemonClient["peersParticipants"]>[0]) =>
   client().peersParticipants(params),
@@ -2996,13 +2994,12 @@ if (!primary) {
     powerMonitor.on("resume", observeResume);
     powerObservationMounted = true;
     applyTheme(preferences.read().theme);
-    /* Registering the scheme (and, until v0.10.0, its pre-rename alias) is what makes these URLs reach this app at all. In development
-       the executable is Electron itself and the app is an argument to it, which is what
+    /* Registering the scheme is what makes these URLs reach this app at all. In development the
+       executable is Electron itself and the app is an argument to it, which is what
        `protocolClientArgs` supplies; a packaged app is its own executable and needs none. */
-    for (const scheme of SCHEMES)
-      app.setAsDefaultProtocolClient(scheme, process.execPath, [
-        ...(protocolClientArgs(app.isPackaged, process.argv) ?? []),
-      ]);
+    app.setAsDefaultProtocolClient(ORRERY_SCHEME, process.execPath, [
+      ...(protocolClientArgs(app.isPackaged, process.argv) ?? []),
+    ]);
     /* The app had no menu at all until there was something to put in one. Replacing the
        default menu also replaces the Edit menu, which on macOS is where ⌘C lives — so
        `appMenuTemplate` restates the standard roles rather than dropping them. */

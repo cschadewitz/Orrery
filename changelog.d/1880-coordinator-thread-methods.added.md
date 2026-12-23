@@ -1,4 +1,4 @@
-- **protocol, daemon:** Protocol 2.83 adds the coordinator's thread methods behind the incubating
+- **protocol, daemon:** Protocol 2.83 adds the coordinator's thread methods behind the experimental
   `coordinator` flag: `coordinator.threads.list`, `.get`, `.open` and `.close`, `coordinator.send`,
   `coordinator.cancelTurn`, `coordinator.stop`, and the tool gateway `coordinator.tools.list` and
   `coordinator.tools.call`, with the `coordinator.changed` and `coordinator.update` notifications.

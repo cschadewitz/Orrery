@@ -1,4 +1,4 @@
-- **docs:** Agent-designed views (incubating flag `agent-ui`) are documented (#1978).
+- **docs:** Agent-designed views (experimental flag `agent-ui`) are documented (#1978).
   `docs/AGENT-UI.md` says what a view spec is, how a view is proposed, revised and kept, and
   what the security model does and does not cover; its tables of components, data sources,
   fields, limits, issue codes and grants are generated from the registries and held to them by

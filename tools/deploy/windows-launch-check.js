@@ -68,8 +68,8 @@ async function main(executable) {
   const workspace = join(root, "workspace");
   mkdirSync(workspace, { recursive: true });
   const env = { ...process.env, ORRERY_WORKSPACE: workspace };
-  // The app adopts a variable set under the name from before the rename (core's adoptLegacyEnv),
-  // so the update settings are cleared under both names.
+  // 0.9 also reads a variable under its name from before the rename, so the update settings are
+  // cleared under both names.
   for (const setting of ["UPDATE_URL", "UPDATE_TOKEN_FILE", "UPDATE_PRERELEASE"])
     for (const prefix of ["ORCA_", "ORRERY_"]) delete env[prefix + setting]; // rename-keep: both prefixes
   delete env.ELECTRON_RUN_AS_NODE;

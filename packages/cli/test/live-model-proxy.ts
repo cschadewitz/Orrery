@@ -1,6 +1,6 @@
 /**
  * The capped live-model proxy the opt-in real-Claude cases share (#1396 memory, #1402
- * consolidation, #1896 coordinator injection, #1974 coordinator views): the key is read once from a file and the file
+ * consolidation, #1896 coordinator injection, #1974 coordinator views, #1856 peers): the key is read once from a file and the file
  * removed, then held only by this process's proxy (Claude Code gets a placeholder). The proxy
  * forwards `POST /v1/messages` with the real key and nothing else, and keeps spend under a dollar
  * ceiling by its own estimate. That estimate is conservative, not a cap the provider enforces: it

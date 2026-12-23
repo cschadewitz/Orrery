@@ -5,7 +5,12 @@
 import { inspect } from "node:util";
 import type { StoreStatus } from "@orrery/protocol";
 import { claudeSdkFallbackOfferSetting } from "./claude-sdk-fallback-offer.js";
-import { enterFirstRunWriter, type FirstRunWriterHold } from "@orrery/protocol/first-run-fence";
+import {
+  enterFirstRunWriter,
+  firstRunLayout,
+  holdsFirstRunOwnership,
+  type FirstRunWriterHold,
+} from "@orrery/protocol/first-run-fence";
 import { assertNoUnownedTypedWorkspace } from "./typed-workspace-gate.js";
 import {
   enterConfiguredUpdateBootstrap,
@@ -81,6 +86,7 @@ import {
   openClaudeSdkSession,
   ownMemoryLaunch,
   withProviderGuards,
+  assertOneSidecar,
   permissionPolicyPath,
   permissionPolicyPaths,
   type AgentSession,
@@ -178,11 +184,7 @@ import {
   type VerifiedPluginRelease,
 } from "./plugin-release.js";
 
-/**
- * The config names discovery looks for, and the names from before the rename to Orrery, which
- * it takes when a directory has none of the current ones, with a warning, until 0.10. Until the
- * codemod runs the two lists are equal, and `findConfig` reads each name once.
- */
+/** The config names discovery looks for, and those from before the rename to Orrery, which it refuses. */
 export { CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES };
 
 export interface BootstrapOptions {
@@ -277,13 +279,15 @@ export interface OrreryApp {
   lifecycle?: LifecycleBus | undefined;
 }
 
-export async function findConfig(
-  cwd: string,
-  warn: (message: string) => void = (message) => void process.stderr.write(`${message}\n`),
-): Promise<string | undefined> {
+/**
+ * The nearest config upwards from `cwd`. A directory whose only config has a name from before the
+ * rename to Orrery is `CONFIG_INVALID`: passing it by would start with another config, or with
+ * none, and look like an empty workspace. Only a workspace the desktop app set up keeps such a name.
+ */
+export async function findConfig(cwd: string): Promise<string | undefined> {
   let dir = resolve(cwd);
   for (;;) {
-    for (const name of new Set([...CONFIG_FILENAMES, ...LEGACY_CONFIG_FILENAMES])) {
+    for (const name of [...CONFIG_FILENAMES, ...LEGACY_CONFIG_FILENAMES]) {
       const p = join(dir, name);
       if (
         await stat(p).then(
@@ -291,8 +295,14 @@ export async function findConfig(
           () => false,
         )
       ) {
-        if (!CONFIG_FILENAMES.includes(name))
-          warn(`warning: reading ${p}; rename it to ${CONFIG_FILENAMES[0]} (the old name is read until 0.10)`);
+        // An app workspace set up on 0.8 keeps its names: its receipt and fence hold it to them.
+        const appOwned = holdsFirstRunOwnership(dir) && firstRunLayout(dir).config === p;
+        if (!CONFIG_FILENAMES.includes(name) && !appOwned)
+          throw new OrreryError(
+            "CONFIG_INVALID",
+            `${p} is named as before the rename to Orrery, which is not read since 0.10; rename it to ${name.replace(/^[^.]+/, "orrery")}, or name it with --config`,
+            { path: p },
+          );
         return p;
       }
     }
@@ -340,9 +350,10 @@ export async function loadConfig(
 /**
  * Before anything opens or fences the store: a workspace from before the rename to Orrery has
  * its store under the old default name, which `adoptLegacyStoreDir` moves to the new one once
- * (until 0.10). When it cannot, the store is opened where it is, so `storeDir` names
- * that directory and every `resolve(configDir, config.storeDir)` after this reaches it. Not on a
- * closed update start, which only checks, and not when `adopt` is false (an ephemeral start).
+ * (0.8 workspaces updating straight to this release too). When it cannot, the store is opened
+ * where it is, so `storeDir` names that directory and every `resolve(configDir, config.storeDir)`
+ * after this reaches it. Not on a closed update start, which only checks, and not when `adopt` is
+ * false (an ephemeral start).
  */
 async function withAdoptedStoreDir(config: OrreryConfig, configDir: string, adopt = true): Promise<OrreryConfig> {
   if (!adopt || isClosedUpdateBootstrap()) return config;
@@ -435,8 +446,8 @@ export const PEER_STDIO_SHIM_FLAG = "peer-stdio-shim";
 
 /**
  * Whether this daemon offers the peer tools' stdio shim (#1855): only where the owner opted in to
- * `peer-stdio-shim` (`experimental:` in the config, or `ORRERY_EXPERIMENTAL`) and the incubating
- * `peer-collaboration` flag is on. Off by default, and off with either one missing.
+ * `peer-stdio-shim` (`experimental:` in the config, or `ORRERY_EXPERIMENTAL`) and the experimental
+ * `peer-collaboration` flag is on too. Off by default, and off with either one missing.
  */
 export function peerStdioShimOptedIn(
   optIns: Readonly<Record<string, boolean>> | undefined,
@@ -558,7 +569,7 @@ export function makeSessionFactory(
             daemonEnv: process.env,
           })
         : undefined;
-    // Orrery's peer tools (#376, incubating `peer-collaboration`): served over the relay to any agent
+    // Orrery's peer tools (#376, experimental `peer-collaboration`): served over the relay to any agent
     // that offers MCP over ACP, not only Claude's adapter, while the configured servers keep going to
     // `session/new` as before. An agent without MCP over ACP goes without them: its participant is
     // then checkpoint-only (`servedLocalMcpServers`). The plan's "and whose provider profile allows
@@ -979,8 +990,8 @@ export interface OrreryFileLayout {
  *
  * Read-only to an agent: every config filename Orrery would load from `configDir` — not just the
  * one there now, since an agent that could create `orrery.config.yaml` beside a project with
- * none would choose the next start's policy, and until 0.10 the names from before the rename
- * too — the file actually loaded, the permission sidecar under either name, and the store — all of it but `work/` and `program/`, where the shipped `ai-sdlc`
+ * none would choose the next start's policy, and the names from before the rename too, which the
+ * app still opens in a workspace set up under them — the file actually loaded, the permission sidecar under either name, and the store — all of it but `work/` and `program/`, where the shipped `ai-sdlc`
  * and `program` workflows have agents write their deliverables (`.orrery/work/…`,
  * `.orrery/program/…` from the workspace, which is the store when the workspace is the config
  * directory). Not even readable: `auth/`, where `orrery serve` keeps the local owner token, and
@@ -1073,6 +1084,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
   // The desktop app asks for its store's switch to SQLite on one launch (#339); never inherited.
   const storeSwitch = parseStoreSwitchRequest(process.env[STORE_SWITCH_ENV]);
   delete process.env[STORE_SWITCH_ENV];
+  await assertOneSidecar(resolve(configDir));
   await enterConfiguredUpdateBootstrap(resolve(configDir), resolve(configDir, config.storeDir));
   if (isClosedUpdateBootstrap() && config.plugins.length)
     throw new OrreryError("CONFIG_INVALID", "Closed replacement cannot execute uncertified plugin initialization");
