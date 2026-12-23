@@ -218,9 +218,11 @@ coordinator and change it by talking to it (#1974). The loop:
 The scripted suite (`packages/daemon/test/coordinator-views-1974.test.ts`) runs this loop with a
 stand-in model in every CI run. With a real model it is the `coordinator-views` live case of
 `memory-live-acceptance.yml` (`packages/cli/test/coordinator-views-live-1974.test.ts`, opt-in,
-dispatched by hand on main, $1 at most by the shared proxy's estimate). That case uploads a
+dispatched by hand on main, $5 at most by the shared proxy's estimate). Its comment is made from the
+model's own first draft: drop one column of the first table and show fewer rows. Revision 2 must make
+both changes on that table and keep its source and filters. That case uploads a
 redacted recording of the run: the specs proposed, the daemon's reading of each, the tool calls and
-the outcome. A passing recording is committed at
+the outcome. The passing recording of run 51193099683 (`claude-haiku-5-5`, about $0.38) is committed at
 `packages/protocol/fixtures/agent-ui-v1/recorded/coordinator-views-1974.json` and listed in the
 fixtures' manifest under `recorded`. From then on CI checks that every spec in it still validates
 and every `proposed` still reads as recorded
