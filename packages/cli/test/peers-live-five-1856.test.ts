@@ -231,7 +231,10 @@ const PROMPTS: Record<Label, string> = {
 
 /** A request as the proxy forwards it: the stand-in's view of it, with its output cap. */
 type Forwarded = MessagesRequest & { max_tokens?: number };
-type Read = { messages: { message_id: string; from: { id: string; label: string } }[]; receipt?: string };
+type Read = {
+  messages: { message_id: string; from: { id: string; label: string }; body?: string }[];
+  receipt?: string;
+};
 type Step = TurnView["steps"][number];
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -316,6 +319,8 @@ interface Measured {
  */
 async function modelGate(upstream: string, options: { open: Promise<void>; inFlight: number }) {
   const seen: { role: string; request: MessagesRequest }[] = [];
+  /** late's requests the gate held for good: its first generation's, never forwarded. */
+  const heldForLate: MessagesRequest[] = [];
   const lateHeld = signal();
   let lateHolds = 0;
   let running = 0;
@@ -343,6 +348,7 @@ async function modelGate(upstream: string, options: { open: Promise<void>; inFli
         // late's first generation: held for good. Only a request that carries the report goes on.
         if (role === "late" && !body.includes(REPORT)) {
           lateHolds++;
+          heldForLate.push(request);
           lateHeld.fire();
           await gone;
           return;
@@ -386,7 +392,14 @@ async function modelGate(upstream: string, options: { open: Promise<void>; inFli
     res.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "application/json" });
     res.end(text);
   }
-  return { server, url: await listen(server), seen, lateHeld: lateHeld.promise, lateHolds: () => lateHolds };
+  return {
+    server,
+    url: await listen(server),
+    seen,
+    heldForLate,
+    lateHeld: lateHeld.promise,
+    lateHolds: () => lateHolds,
+  };
 }
 
 /** A JSON-RPC call with a longer bound than the fixture's 10 s, for `runs.resume` and `peers.steer`. */
@@ -414,6 +427,8 @@ describe.runIf(CLAUDE !== undefined && process.platform === "linux" && (LIVE || 
     let root: string | undefined;
     let claudeVersion = "unknown";
     const measured: Measured[] = [];
+    /** Every request the proxy forwarded with tools, in the order it answered them, with its part. */
+    const proxied: { role: string; request: Forwarded }[] = [];
     const teamOpen = signal();
 
     beforeAll(async () => {
@@ -480,6 +495,7 @@ describe.runIf(CLAUDE !== undefined && process.platform === "linux" && (LIVE || 
         const bytes = Buffer.byteLength(forwarded, "utf8");
         const reservation = reservationFor(exchange.request as unknown as Record<string, unknown>, bytes);
         const tools = (exchange.request.tools?.length ?? 0) > 0;
+        if (tools) proxied.push({ role: viewOf(exchange.request).role, request: exchange.request });
         measured.push({
           role: tools ? viewOf(exchange.request).role : "side",
           tools,
@@ -1013,10 +1029,32 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
             expect(m.deliveries.map((d) => d.recipient)).toEqual([there("far")]);
             expect(m.deliveries[0]).toMatchObject(tools);
           }
+          // Which of the two is the question's copy is taken from what the remote daemon handed far,
+          // not from the reply: the first inbox_read that gave far anything, as the proxy forwarded it
+          // to the model, must hold exactly the question, from lead; its message_id is the copy's.
+          const farFinal = proxied.filter((p) => p.role === "far").at(-1);
+          expect(farFinal, "far's Claude Code reached the model").toBeDefined();
+          const farReads = viewOf(farFinal!.request)
+            .steps.filter((s) => s.name === tool("inbox_read") && !s.isError)
+            .map((s) => json<Read>(s.result)?.messages ?? [])
+            .filter((batch) => batch.length > 0);
           expect(
-            fromLead.some((m) => m.messageId === farOwn[0]!.inReplyTo),
-            "far's reply names the question's copy on the remote",
-          ).toBe(true);
+            farReads[0]?.map((m) => [m.from.label, m.body]),
+            "far's first inbox receipt is the question from lead, alone",
+          ).toEqual([["lead", QUESTION]]);
+          const questionThere = farReads[0]![0]!.message_id;
+          const questionCopy = fromLead.find((m) => m.messageId === questionThere);
+          expect(questionCopy, "the id far was handed is one of lead's two messages on the remote").toBeDefined();
+          const reportCopy = fromLead.filter((m) => m.messageId !== questionThere);
+          expect(reportCopy.length, "the other is the report's copy").toBe(1);
+          expect(
+            farReads
+              .slice(1)
+              .flat()
+              .map((m) => [m.message_id, m.body]),
+            "far was handed the report's copy later, and only it",
+          ).toEqual([[reportCopy[0]!.messageId, REPORT]]);
+          expect(farOwn[0]!.inReplyTo, "far's reply names the question's copy on the remote").toBe(questionThere);
           expect(farOwn[0]!.deliveries.map((d) => d.recipient)).toEqual([there("lead")]);
           // lead's mirror on the remote: the bridge took the reply home once.
           expect(farOwn[0]!.deliveries[0]).toMatchObject({ state: "received", attempts: 1 });
@@ -1040,17 +1078,33 @@ edges: [{ from: s, to: far }, { from: far, to: done }]
             scribeViews.every((v) => v.prompts.length === 1 && !v.prompt.includes(STEER)),
             "never as a prompt, and never a second prompt",
           ).toBe(true);
-          // late: its first generation's request was held and never forwarded; the next generation's
-          // first prompt carried the report once.
-          const lateForwarded = measured.filter((m) => m.role === "late");
-          const lateCarried = sent("late").filter((v) => v.prompts.some((p) => p.includes(REPORT)));
-          expect(gate!.lateHolds(), "late's first generation reached the gate and was held").toBeGreaterThanOrEqual(1);
-          expect(lateForwarded.length, "only late's next generation reached the model").toBeGreaterThanOrEqual(1);
+          // late, as the proxy forwarded it: its first generation's request reached the gate and was
+          // held, and nothing of that generation was forwarded; the first request forwarded for late
+          // carries the report exactly once, in its prompt. Later requests of the same generation
+          // repeat its history, so they are not counted as deliveries.
+          const held = gate!.heldForLate;
+          expect(held.length, "late's first generation reached the gate and was held").toBeGreaterThanOrEqual(1);
+          expect(gate!.lateHolds()).toBe(held.length);
           expect(
-            lateCarried.every((v) => v.prompts.join("\n").split(REPORT).length === 2),
-            "the report appears once in late's prompts",
-          ).toBe(true);
-          expect(lateCarried.length).toBeGreaterThanOrEqual(1);
+            held.map((r) => JSON.stringify(r.messages).includes(REPORT)),
+            "the interrupted generation's requests never carried the report",
+          ).toEqual(held.map(() => false));
+          const lateProxied = proxied.filter((p) => p.role === "late").map((p) => p.request);
+          expect(lateProxied.length, "late's next generation reached the model").toBeGreaterThanOrEqual(1);
+          const heldPrompts = new Set(held.map((r) => JSON.stringify(viewOf(r).prompts[0])));
+          expect(
+            lateProxied.filter((r) => heldPrompts.has(JSON.stringify(viewOf(r).prompts[0]))).length,
+            "no request of the interrupted generation was forwarded",
+          ).toBe(0);
+          const firstLate = lateProxied[0]!;
+          expect(
+            JSON.stringify(firstLate.messages).split(REPORT).length - 1,
+            "the first request forwarded for late carries the report once",
+          ).toBe(1);
+          expect(
+            viewOf(firstLate).prompts.join("\n").split(REPORT).length - 1,
+            "and carries it in its prompt (checkpoint delivery)",
+          ).toBe(1);
 
           // ---- cost: every call reached the model, none refused, no estimate breached.
           expect(proxy!.usage.calls).toBeGreaterThan(0);
