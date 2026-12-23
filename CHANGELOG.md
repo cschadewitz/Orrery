@@ -42,6 +42,8 @@ receipt that holds it. Nothing writes either with the `peer-collaboration` flag 
 A run with peer collaboration on records a new step event, `agent.peer.delivered` (ids, counts
 and the delivery mode; never a message body). A release from before this one cannot read a run
 log that holds it. Nothing writes it with the `peer-collaboration` flag off.
+To try peer collaboration and still be able to return to 0.9.1, use a disposable workspace. Turning
+the experiment off later does not remove what it already wrote, and 0.9.1 cannot read those records.
 
 ### Added
 
@@ -1265,6 +1267,11 @@ In Agents, refresh the models a connected agent offers, choose which ones appear
 - The scripted agent can advertise MCP over ACP and make tool calls on the servers
   Orrery declares for its session (`mcpOverAcp`, `turnCalls`, per-deliverable `mcpCalls`), with
   placeholders filled from earlier answers, so peer tool tests need no model.
+- peer collaboration was run once with five agents on a real model (#1856). They asked,
+  answered and reported to each other, an operator's steer reached a running turn, and one message
+  held back during a daemon restart was delivered once afterwards. The second daemon ran on the same
+  machine, over loopback SSH. Crashes at every step, quotas under load and two separate machines were
+  not tested with a real model.
 - the five-agent proof of peer collaboration (#1856): `runFiveAgents` drives any
   `PeerService` through a question, two answers and a report to all across five agents (two
   visits of one agent, a checkpoint-only agent replaced by a shim session, an SSH-host agent and a
