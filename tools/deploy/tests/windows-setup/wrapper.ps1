@@ -39,6 +39,7 @@ foreach ($key in $PSBoundParameters.Keys) { if ($key -notin @("Mode", "Feed", "S
 $mode = $Mode
 $script:feed = $Feed
 $setup = if ($Script) { $Script } else { Join-Path $PSScriptRoot "..\..\orrery-server-setup.ps1" }
+# Its own parameters start out empty here, so what this run was given is read from $options below.
 . $setup
 if ($mode -ne "real") {
   function Test-OrrerySignature { param($s, $manifest, $signature, $trustedRoot) }
@@ -50,7 +51,7 @@ if ($mode -eq "exit-at-task") {
   function Install-OrreryTask { param($s) [Environment]::Exit(9) }
 }
 if ($mode -eq "fail-target") {
-  $script:target = $Version
+  $script:target = $options.Version
   $script:health = ${function:Test-OrreryHealth}
   function Test-OrreryHealth { param($s) if ($s.Version -eq $script:target) { throw "the test says the new daemon is unhealthy" } & $script:health $s }
 }
@@ -64,7 +65,7 @@ if ($mode -eq "exit-in-opened") {
   function Open-OrreryRelease { param($s) Set-OrreryPhase $s "opened"; [Environment]::Exit(9) }
 }
 if ($mode -eq "other-epoch") {
-  $script:record = Join-Path "v$Version" ".orrery-release.json"
+  $script:record = Join-Path "v$($options.Version)" ".orrery-release.json"
   $script:readJson = ${function:Read-Json}
   function Read-Json {
     param([string]$path)
