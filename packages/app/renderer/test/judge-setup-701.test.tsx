@@ -90,6 +90,31 @@ describe("#701 judge setup steps", () => {
     expect(steps.grant!.detail).not.toContain("casey");
   });
 
+  it("names your agent in place of an address and key, and the feature its route needs", () => {
+    const agent = {
+      state: "agent",
+      route: "claude-agent-sdk",
+      agent: "claude",
+      model: "claude-haiku-5-5",
+      routeOn: false,
+      mayAllowReads: true,
+    } as const;
+    const off = byId(status({ config: agent }));
+    expect(off.config).toMatchObject({ state: "done" });
+    expect(off.config!.detail).toContain("Your agent claude (Claude Agent SDK), model claude-haiku-5-5");
+    expect(off.key).toBeUndefined();
+    expect(off.route).toMatchObject({ state: "todo" });
+    expect(off.route!.detail).toContain("not officially approved by Anthropic; use it at your own risk");
+    expect(off.enabled).toMatchObject({ state: "done" });
+    expect(byId(status({ config: { ...agent, routeOn: true } })).route).toMatchObject({ state: "done" });
+
+    const acp = { state: "agent", route: "acp", agent: "other", routeOn: true, mayAllowReads: false } as const;
+    const steps = byId(status({ config: acp, grants: [{ kind: "reads", enabled: true, granted: false }] }));
+    expect(steps.route).toBeUndefined();
+    expect(steps.config!.detail).toContain("It only advises");
+    expect(steps.grant!.detail).toContain("this judge's agent, model and start command only");
+  });
+
   it("says loopback mode keeps no grants", () => {
     expect(byId(status({ auth: "loopback", principal: undefined })).grant).toMatchObject({ state: "blocked" });
   });

@@ -198,7 +198,8 @@ export interface DaemonOptions extends MethodContext {
    * the judge's budget. The caller's grants are read from its own current credentials.
    */
   judgeStatusSource?: {
-    config: () => Pick<OrreryConfig, "review" | "secrets" | "hosts"> | undefined;
+    config: () =>
+      (Pick<OrreryConfig, "review" | "secrets" | "hosts"> & Partial<Pick<OrreryConfig, "agents">>) | undefined;
     budget: () => Promise<JudgeBudgetInspection>;
     /** The key check (`judgeKeyStatus` by default); tests inject one to count probes. */
     key?: (config: Pick<OrreryConfig, "review" | "secrets" | "hosts"> | undefined) => Promise<JudgeKeyState>;

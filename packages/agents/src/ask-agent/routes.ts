@@ -13,7 +13,7 @@
  * Only `command`, `args`, literal `env` and the driver of the agent's config are used: none of its
  * permissions, MCP servers, hooks or Claude Code settings reach these sessions.
  */
-import { AgentSpecSchema, isSecretRef, LOCAL_HOST_ID, OrreryError, type AgentSpec, type Logger } from "@orrery/core";
+import { LOCAL_HOST_ID, type AgentSpec, type Logger } from "@orrery/core";
 import { openAcpSession } from "../acp-session.js";
 import { claudeSdkPreflight, isClaudeCredentialVariable } from "../claude-sdk/launch.js";
 import { openClaudeSdkSession } from "../claude-sdk/session.js";
@@ -21,8 +21,8 @@ import { openCodexAppServerSession, type OpenCodexAppServerSessionOptions } from
 import type { AgentHost, AgentProcessHandle } from "../host.js";
 import { LocalHost } from "../hosts/local-host.js";
 import type { AgentSession, PromptOptions } from "../session.js";
+import { askRoute } from "./agent.js";
 
-export type AgentAskRoute = "claude-agent-sdk" | "codex-app-server" | "acp";
 /** Whose bill a question goes on: the person's plan, an API key, or not known. */
 export type AgentAskAccount = "plan" | "api-key" | "unknown";
 
@@ -59,29 +59,6 @@ export interface AskSession {
 export interface AskRouteSeams {
   host?: (() => AgentHost) | undefined;
   codex?: Partial<OpenCodexAppServerSessionOptions> | undefined;
-}
-
-export function askRoute(agent: Pick<AgentSpec, "driver">): AgentAskRoute {
-  return agent.driver ?? "acp";
-}
-
-/** The agent as these sessions use it, or the refusal of one that cannot be asked. */
-export function askableAgent(agent: AgentSpec): AgentSpec {
-  const refuse = (why: string) =>
-    new OrreryError("NOT_SUPPORTED", `agent ${agent.id} cannot be asked a question: ${why}`, { agentId: agent.id });
-  if (agent.type !== "acp") throw refuse("its steps run on another daemon");
-  if (agent.hostId !== LOCAL_HOST_ID) throw refuse("it runs on another machine");
-  if (Object.values(agent.env).some((v) => isSecretRef(v))) throw refuse("its env uses secret references");
-  return AgentSpecSchema.parse({
-    id: agent.id,
-    type: agent.type,
-    command: agent.command,
-    args: agent.args,
-    env: agent.env,
-    ...(agent.driver ? { driver: agent.driver } : {}),
-    permissions: { default: "deny", rules: [] },
-    cancelGraceMs: 1_000,
-  });
 }
 
 /**

@@ -108,7 +108,8 @@ function secretGrant(ctx: CommandContext, config: OrreryConfig): SecretGrant | u
  * to the plain-rule review judge configured now (#701). The grant is exactly the disclosure the
  * judge asks for: `review.plainRules.judge`'s destination (which must pass the sender's endpoint
  * rules), provider version (kind, model, the provider's request settings, prompt, output schema and
- * API version) and wire format. Changing any of those needs a new grant; the judge's own `limits`
+ * API version) and wire format. For a judge on one of the config's own agents, the destination is
+ * that agent and the version covers how it is started. Changing any of those needs a new grant; the judge's own `limits`
  * (timeout, calls per day) change neither what is sent nor where, so they do not. No preset
  * includes it.
  */
@@ -129,11 +130,13 @@ function disclosureGrant(ctx: CommandContext, config: OrreryConfig): DisclosureG
       );
     if (!classes.includes(actionClass)) classes.push(actionClass);
   }
-  const queries = classes.map((actionClass) => plainRuleDisclosureQuery(config.review?.plainRules?.judge, actionClass));
+  const queries = classes.map((actionClass) =>
+    plainRuleDisclosureQuery(config.review?.plainRules?.judge, actionClass, config.agents),
+  );
   if (queries.some((query) => query === undefined))
     throw new OrreryError(
       "CONFIG_INVALID",
-      "--judge-disclosure needs a complete, valid review.plainRules.judge in the config (provider, credential, and an https destination the judge sender accepts)",
+      "--judge-disclosure needs a complete, valid review.plainRules.judge in the config (provider, credential, and an https destination the judge sender accepts; or, for a judge on your own agent, a provider whose kind is that agent's driver, its agent id and a model)",
     );
   return DisclosureGrantSchema.parse(queries.map((query) => ({ ...query })));
 }

@@ -13,6 +13,14 @@ export {
   type PlainRuleDisclosureQuery,
   type PlainRuleDisclosureService,
 } from "./plain-rule-connection.js";
+export {
+  plainRuleAgentMayAllow,
+  plainRuleAgentOf,
+  plainRuleAgentRouteOn,
+  type PlainRuleAgentProviderConfig,
+  type PlainRuleAgentService,
+  type PlainRuleAgentSetup,
+} from "./plain-rule-agent.js";
 export { JUDGE_DISCLOSURE_PURPOSE } from "./connection.js";
 export {
   PLAIN_RULE_ACTION_CLASSES,

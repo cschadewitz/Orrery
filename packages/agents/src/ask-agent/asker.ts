@@ -22,13 +22,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configOptionValues, OrreryError, silentLogger, type AgentSpec, type Logger } from "@orrery/core";
 import type { AgentSession, TurnResult } from "../session.js";
+import { askableAgent, askRoute, type AgentAskRoute } from "./agent.js";
 import { AgentAskFailed, askFailure } from "./errors.js";
 import {
-  askableAgent,
-  askRoute,
   openAskSession,
   type AgentAskAccount,
-  type AgentAskRoute,
   type AgentAskUsage,
   type AskRouteSeams,
   type AskSession,
@@ -67,6 +65,15 @@ export interface AgentAnswer {
   usage?: AgentAskUsage | undefined;
 }
 
+export interface AskOptions {
+  signal?: AbortSignal | undefined;
+  /**
+   * Called once a session is running, in the same turn the question is handed to it. A throw stops
+   * the question there: nothing is sent.
+   */
+  beforeSend?: (() => void) | undefined;
+}
+
 export interface AgentAsker {
   readonly route: AgentAskRoute;
   readonly ownTools: "none" | "present";
@@ -74,7 +81,7 @@ export interface AgentAsker {
   /** Resolves once the next question would meet a running session; rejects as `ask` would. */
   ready(): Promise<void>;
   /** Rejects with `AgentAskFailed` only. One question at a time. */
-  ask(text: string, options?: { signal?: AbortSignal | undefined }): Promise<AgentAnswer>;
+  ask(text: string, options?: AskOptions): Promise<AgentAnswer>;
   /** Ends a question still running, stops every process and removes their directories. */
   close(): Promise<void>;
 }
@@ -213,7 +220,7 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
     return slot;
   };
 
-  const askOne: AgentAsker["ask"] = async (text, { signal } = {}) => {
+  const askOne: AgentAsker["ask"] = async (text, { signal, beforeSend } = {}) => {
     if (life.signal.aborted || signal?.aborted) throw fail("cancelled");
     if (busy) throw fail("busy");
     busy = true;
@@ -235,6 +242,7 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
         if (raw.sessionUpdate === "agent_message_chunk" && raw.content.type === "text") said.push(raw.content.text);
       });
       const question = started.prompt(text);
+      beforeSend?.();
       const turn = started.session.prompt(question.text, question.options);
       turn.catch(() => undefined);
       prepare().opened.catch(() => undefined);

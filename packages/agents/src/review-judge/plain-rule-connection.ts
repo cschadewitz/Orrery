@@ -22,11 +22,14 @@
  *   itself (`currentNow`), with the call's cancellation, in the turn that calls the sender. The send happens only
  *   after both pass; a revoked, expired or changed grant, or a cancelled call, stops it.
  *
+ * A judge whose provider names one of the person's own agents instead has no destination or key: plain-rule-agent.ts.
+ *
  * The provider is resolved once into one frozen object. The disclosure query names its version, and the sender's
  * key placement and headers and every request body come from that same object.
  * Every refusal is a fixed code, never a value or provider text.
  */
 import { createHash } from "node:crypto";
+import type { AgentSpec } from "@orrery/core";
 import {
   JUDGE_DISCLOSURE_PURPOSE,
   REQUIRED_SENDER_CAPABILITIES,
@@ -54,11 +57,20 @@ import {
   type ResolvedPlainRuleProvider,
 } from "./plain-rule-providers.js";
 import { judgeBudgetKey, type JudgeBudget } from "./judge-budget.js";
+import {
+  isPlainRuleAgentConfig,
+  plainRuleAgentDisclosureQuery,
+  preparePlainRuleAgentJudge,
+  type PlainRuleAgentRefusal,
+  type PlainRuleAgentService,
+  type ResolvedPlainRuleAgent,
+} from "./plain-rule-agent.js";
+import { approvedGrant, grantUnchanged } from "./plain-rule-grant.js";
 import { judgeSecretRef } from "./secret-credentials.js";
 
 export const PLAIN_RULE_CONNECTION_SCHEMA = "orrery-701-plain-rule-connection/v1";
 
-/** `review.plainRules.judge`, as the person writes it. */
+/** `review.plainRules.judge` for a hosted provider, as the person writes it. */
 export interface PlainRuleJudgeConfig {
   readonly provider: PlainRuleProviderConfig;
   /** The exact URL the key is pinned to (the secret's `destination`). */
@@ -103,9 +115,13 @@ export interface PlainRuleDisclosureGrant extends PlainRuleDisclosureQuery {
 export function plainRuleDisclosureQuery(
   config: unknown,
   actionClass: PlainRuleActionClass = "read",
+  /** The configuration's agents, which a judge on an agent's own sign-in (plain-rule-agent.ts) names one of. */
+  agents: readonly AgentSpec[] = [],
 ): PlainRuleDisclosureQuery | undefined {
   if (!Object.hasOwn(PLAIN_RULE_REQUEST_SCHEMAS, actionClass)) return undefined;
-  const selected = selectConfig(config);
+  const written = snapshotOf(config);
+  if (isPlainRuleAgentConfig(written)) return plainRuleAgentDisclosureQuery(written, actionClass, agents);
+  const selected = selectConfig(written);
   if (selected === undefined) return undefined;
   const provider = resolvePlainRuleProvider(selected.provider);
   if (provider === null) return undefined;
@@ -151,7 +167,8 @@ export type PlainRuleConnectionRefusal =
   | "disclosure-unavailable"
   | "disclosure-grant-missing"
   | "disclosure-grant-mismatch"
-  | "disclosure-grant-expired";
+  | "disclosure-grant-expired"
+  | PlainRuleAgentRefusal;
 
 export type PreparedPlainRuleJudge =
   | {
@@ -159,7 +176,7 @@ export type PreparedPlainRuleJudge =
       readonly judge: JudgePermission;
       /** The ref every decision records: changes with the provider, sender, key binding, grant and limits. */
       readonly judgeConfigRef: string;
-      readonly provider: ResolvedPlainRuleProvider;
+      readonly provider: ResolvedPlainRuleProvider | ResolvedPlainRuleAgent;
       /** Whether the daily budget is shared and survives restarts. Activation requires `true`. */
       readonly durableBudget: boolean;
     }
@@ -167,7 +184,7 @@ export type PreparedPlainRuleJudge =
 
 /** Why one call failed before or at the send. The judge reports each as `unavailable`. */
 export class PlainRuleSendRefused extends Error {
-  constructor(readonly code: "daily-budget" | "disclosure-revoked") {
+  constructor(readonly code: "daily-budget" | "disclosure-revoked" | "agent-has-tools") {
     super(`plain-rule send refused: ${code}`);
     this.name = "PlainRuleSendRefused";
   }
@@ -175,17 +192,23 @@ export class PlainRuleSendRefused extends Error {
 
 /** A provider envelope around a verdict is larger than the verdict; still bounded. */
 const MAX_PROVIDER_RESPONSE_BYTES = 65_536;
-const QUERY_KEYS = ["purpose", "destination", "providerVersion", "requestSchema"] as const;
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
-const live = (expiresAt: unknown, now: number) =>
-  text(expiresAt) && Number.isFinite(Date.parse(expiresAt)) && Date.parse(expiresAt) > now;
 const positiveInt = (value: unknown, max: number) =>
   Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= max;
 
-function selectConfig(config: unknown):
+/** One snapshot of what the caller passed: later mutation, or a getter answering twice, cannot change it. */
+function snapshotOf(config: unknown): unknown {
+  try {
+    return structuredClone(config);
+  } catch {
+    return undefined;
+  }
+}
+
+function selectConfig(snapshot: unknown):
   | {
       readonly provider: unknown;
       readonly destination: string;
@@ -194,13 +217,6 @@ function selectConfig(config: unknown):
       readonly maxCallsPerDay: number;
     }
   | undefined {
-  // One snapshot of what the caller passed: later mutation, or a getter answering twice, cannot change it.
-  let snapshot: unknown;
-  try {
-    snapshot = structuredClone(config);
-  } catch {
-    return undefined;
-  }
   if (!record(snapshot)) return undefined;
   const { provider, destination, credential, limits } = snapshot;
   if (!text(destination) || !text(credential) || !/^[A-Za-z0-9_.-]{1,128}$/.test(credential)) return undefined;
@@ -234,6 +250,8 @@ export async function preparePlainRuleJudge(
      * provides; `daemonJudgeBudget` alone is shared and committed but reports `durable: false`.
      */
     readonly budget: JudgeBudget;
+    /** Needed only by a judge on an agent's own sign-in: the configuration's agents, and how one is asked. */
+    readonly agents?: { readonly specs: readonly AgentSpec[]; readonly service: PlainRuleAgentService };
     /** Tests inject the HTTPS request function and the clock. */
     readonly request?: HttpsRequestFn;
     readonly now?: () => number;
@@ -249,7 +267,17 @@ export async function preparePlainRuleJudge(
     Object.freeze({ status: "unavailable" as const, reason });
   if (signal.aborted) return refuse("cancelled");
   if (!Object.hasOwn(PLAIN_RULE_REQUEST_SCHEMAS, actionClass)) return refuse("incomplete-config");
-  const selected = selectConfig(config);
+  const written = snapshotOf(config);
+  if (isPlainRuleAgentConfig(written)) {
+    const { agents, disclosure: grants, budget: calls, now: clock } = services ?? {};
+    return preparePlainRuleAgentJudge(
+      written,
+      { agents, disclosure: grants, budget: calls, now: clock ?? Date.now },
+      signal,
+      actionClass,
+    );
+  }
+  const selected = selectConfig(written);
   if (selected === undefined) return refuse("incomplete-config");
   // Capture each injected function once; later caller mutation cannot redirect delivery.
   const { credentials, disclosure } = services ?? {};
@@ -316,19 +344,9 @@ export async function preparePlainRuleJudge(
     providerVersion: providerTransport.version,
     requestSchema: PLAIN_RULE_REQUEST_SCHEMAS[actionClass],
   });
-  let found: unknown;
-  try {
-    found = await find(query, signal);
-  } catch {
-    return refuse(signal.aborted ? "cancelled" : "disclosure-unavailable");
-  }
-  if (signal.aborted) return refuse("cancelled");
-  if (found === null) return refuse("disclosure-grant-missing");
-  if (!record(found) || !QUERY_KEYS.every((key) => found[key] === query[key]))
-    return refuse("disclosure-grant-mismatch");
-  if (!text(found.grantRef) || !text(found.revision)) return refuse("disclosure-grant-mismatch");
-  if (!live(found.expiresAt, now())) return refuse("disclosure-grant-expired");
-  const grant = Object.freeze({ ref: found.grantRef, revision: found.revision });
+  const approved = await approvedGrant(find, query, now, signal);
+  if (typeof approved === "string") return refuse(approved);
+  const grant = approved;
 
   // The call budget, per UTC day, reserved before the key is leased and never refunded. Shared by every judge using
   // this key for this destination when the budget is durable (`daemonJudgeBudget`).
@@ -337,8 +355,7 @@ export async function preparePlainRuleJudge(
   async function post(body: string, callSignal: AbortSignal): Promise<string> {
     // Only ever called after preparation finished, so the approved grant below is set.
     const use = grant;
-    const unchanged = (state: unknown) =>
-      record(state) && state.revision === use.revision && live(state.expiresAt, now());
+    const unchanged = (state: unknown) => grantUnchanged(use, state, now());
     if (!(await reserve(budgetKey, maxCallsPerDay))) throw new PlainRuleSendRefused("daily-budget");
     let handedOff = false;
     return withCredential(

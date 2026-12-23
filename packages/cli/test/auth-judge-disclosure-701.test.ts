@@ -65,6 +65,27 @@ describe("auth issue --judge-disclosure", () => {
     expect(stored("casey")!.disclosures).toEqual([plainRuleDisclosureQuery(judge)]);
   });
 
+  it("grants a judge on one of the config's own agents by that agent", async () => {
+    await writeFile(
+      join(dir, "orrery.config.yaml"),
+      [
+        "version: 1",
+        "workflows: []",
+        "templates: []",
+        "agents:",
+        "  - { id: other, command: some-agent }",
+        "review:",
+        "  plainRules:",
+        "    judge:",
+        "      provider: { kind: acp, agent: other }",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    expect(await issue("casey", { preset: "owner", "judge-disclosure": true })).toBe(0);
+    expect(stored("casey")!.disclosures).toMatchObject([{ destination: "agent:acp:other" }]);
+  });
+
   it("is never granted without the flag, including by the owner preset", async () => {
     await writeConfig(true);
     expect(await issue("casey", { preset: "owner" })).toBe(0);

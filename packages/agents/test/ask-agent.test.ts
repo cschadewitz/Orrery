@@ -109,6 +109,16 @@ describe("asking over ACP", () => {
     expect(await asker.ask("at once")).toMatchObject({ warm: false });
   });
 
+  it("sends nothing when the caller's last check throws", async () => {
+    const asker = await open(acpAgent());
+    const beforeSend = () => {
+      throw new Error("no longer allowed");
+    };
+    expect(await codeOf(asker.ask("held back", { beforeSend }))).toBe("agent-failed");
+    expect(lines().filter((l) => l.method === "session/prompt")).toEqual([]);
+    expect(await asker.ask("again")).toMatchObject({ text: '{"ok":true}' });
+  });
+
   it.each(["tool", "permission", "read"])("drops the answer of a turn that used a tool (%s)", async (script) => {
     const asker = await open(acpAgent());
     expect(await codeOf(asker.ask(script))).toBe("used-a-tool");

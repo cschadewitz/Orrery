@@ -1146,7 +1146,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `provider-rejected-config`). 2.164-2.167 are assigned to other changes, so a daemon at 2.168
  * does not by that alone have them. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 168 };
+/**
+ * 2.169 (#701) adds a third shape to `judge.status`'s `config`: `state: "agent"`, for a plain-language
+ * rule judge that is one of the configuration's own agents on its own sign-in, with its `route`,
+ * `agent`, optional `model`, `routeOn` and `mayAllowReads`. It is sent only when the owner configures
+ * such a judge; every other answer is unchanged. A client that does not know a `state` shows that it
+ * could not read the judge's setup. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 169 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

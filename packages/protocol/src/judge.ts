@@ -65,6 +65,24 @@ export const JudgeConfigStatusSchema = z.discriminatedUnion("state", [
       key: z.enum(JUDGE_KEY_STATES),
     })
     .strict(),
+  /**
+   * The judge is one of the configuration's own agents, on the sign-in that agent already has (protocol 2.169): there
+   * is no address or key to name.
+   */
+  z
+    .object({
+      state: z.literal("agent"),
+      route: z.enum(["claude-agent-sdk", "codex-app-server", "acp"]),
+      /** The agent's id. */
+      agent: z.string().min(1),
+      /** Absent when the agent chooses it. */
+      model: z.string().min(1).optional(),
+      /** Whether the route's experimental feature is on in this daemon; always true for `acp`, which has none. */
+      routeOn: z.boolean(),
+      /** Whether its yes may allow a read or search. Otherwise it only advises, on every kind of call. */
+      mayAllowReads: z.boolean(),
+    })
+    .strict(),
 ]);
 export type JudgeConfigStatus = z.infer<typeof JudgeConfigStatusSchema>;
 
@@ -116,7 +134,7 @@ export const JudgeStatusResultSchema = z
      * issued to it (`orrery auth issue <principal> --judge-disclosure ...`).
      */
     principal: z.string().min(1).optional(),
-    /** One row per kind, `reads` first; empty unless `config.state` is `configured`. */
+    /** One row per kind, `reads` first; empty unless `config.state` is `configured` or `agent`. */
     grants: z.array(JudgeGrantStatusSchema),
     budget: JudgeBudgetStatusSchema,
   })
