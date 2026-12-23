@@ -61,7 +61,8 @@ Also update bookmarks to the old documentation site.
   Orrery refuses to start until you merge them.
 - SSH host keys that `orrery remote` pinned under `~/.config/orca/known_hosts/`, for the same reason.
 
-An app and a server on either side of the rename still connect.
+An app and a server on either side of the rename still connect. The exception is a 0.10.0-rc.1
+server, which apps up to 0.9.1 cannot connect to (#2376); update the app or the server past it.
 
 **Saved remote-daemon credentials** may need to be entered again after the update from 0.8, on
 Windows, macOS and Linux: they were sealed for the old app, and Orrery cannot open them. The app
@@ -1005,7 +1006,12 @@ python3 /srv/dev/orrery-live/orrery-release.py --deployment /srv/dev/orrery-live
   then retry.
 - An update is run by the updater already on the server. Before 0.10, if the new release kept
   crashing at startup, that updater could not start the previous one (`Start request repeated too
-  quickly`) and left the server down. Run `recover`: it starts the previous release.
+  quickly`) and left the server down. `recover` starts the previous release, but it meets the same
+  limit if you run it at once. Clear the limit first with `systemctl --user reset-failed SERVICE`
+  (the `service` in your deployment manifest; no `--user` for a system unit), then run `recover`.
+  Afterwards check that the service is active and that the app shows its bundled workflows and
+  templates. If they are missing, see `${ORCA_RELEASE}` in
+  [Renaming from ORCA](#renaming-from-orca).
 - After a failed update the new release stays staged. Update to it again by version
   (`update v0.10.0`), because staging the same bundle again is refused.
 - Never delete the journal by hand to unblock launches.
