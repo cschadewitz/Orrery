@@ -1564,7 +1564,7 @@ function Close-OrreryAdmission($s) {
       $reply = Invoke-OrreryAdmission $s $hello "prepare" $s.Token
       if (-not $reply.ok) { throw "Daemon refused to close admission: $(ConvertTo-JsonText $reply.error)" }
       if ($reply.result.outcome -eq "held") { break }
-      if ([DateTime]::UtcNow -ge $deadline) { Refuse "Daemon busy: $(@($reply.result.active) -join ', '). Nothing was cancelled; update once it is idle." }
+      if ([DateTime]::UtcNow -ge $deadline) { Refuse "Daemon busy: it is working ($(@($reply.result.active) -join ', ')). Nothing was cancelled; update once it is idle." }
       Start-Sleep -Milliseconds 500
     }
   }

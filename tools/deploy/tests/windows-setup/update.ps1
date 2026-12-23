@@ -240,7 +240,7 @@ agents:
   Assert ($said -eq "") "the run ended at once: $said"
   $run = Update-Server
   Assert ($run.code -eq 2) "exit $($run.code), not 2"
-  Assert-Step $run "admission" "refused" "^Daemon busy: .*execution"
+  Assert-Step $run "admission" "refused" "^Daemon busy: it is working \("
   Assert-Step $run "cleanup" "ok"
   Assert ((Assert-Serving $FromVersion).processId -eq $before.processId) "the daemon was restarted"
   $runs = ConvertTo-Json -Compress -Depth 8 (Invoke-Rpc "runs.list" @{}).result
