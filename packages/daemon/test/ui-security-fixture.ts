@@ -224,7 +224,8 @@ export async function securityDaemon(closers: (() => Promise<void> | void)[], op
     agents: f.ctx.agents,
     source: f.orchestrator,
     auth: { mode: "token", credentials, ownership: f.ownership, resolver: f.authorizer.resolver, audit: f.audit },
-    uiViewSource: { journal, readOnly: false },
+    // On the fixture's clock, as its journal is: by the real one, a draft stored here expires 14 days on.
+    uiViewSource: { journal, readOnly: false, now: () => new Date(f.clock.now()) },
   });
   closers.push(() => daemon.close());
 
