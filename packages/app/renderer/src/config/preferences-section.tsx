@@ -187,7 +187,7 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
         path="experimental.tailnet-https"
         help={
           httpsInherited
-            ? "On because Tailnet hosts is on. Saves HTTPS connections to a daemon behind tailscale serve in the connection dialog. Turn it off here to keep only Tailnet hosts. Takes effect when the app restarts."
+            ? "On because Tailnet hosts is on. Saves HTTPS connections to a daemon behind tailscale serve in the connection dialog. Turn it off here to keep only Tailnet hosts. Takes effect when the app restarts. ORRERY_EXPERIMENTAL can still turn it on for one launch."
             : "Saves HTTPS connections to a daemon behind tailscale serve in the connection dialog. Takes effect when the app restarts."
         }
       >
