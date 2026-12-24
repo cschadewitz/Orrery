@@ -57,7 +57,7 @@ INFO_REQUIRED = {
     "UIDeviceFamily": [1],
 }
 # Privacy prompts the app may show. A new NS*UsageDescription key fails until it is added here.
-# NSFaceIDUsageDescription (#476): the confirmation key asks for Face ID before each command.
+# NSFaceIDUsageDescription (#476): the confirmation key asks for Face ID or the passcode before each command.
 USAGE_DESCRIPTIONS = {"NSCameraUsageDescription", "NSFaceIDUsageDescription"}
 # Keys that would widen what the app does without a review of this list.
 INFO_FORBIDDEN = {"UIBackgroundModes", "UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace"}

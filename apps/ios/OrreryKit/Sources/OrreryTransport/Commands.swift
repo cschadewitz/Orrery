@@ -18,6 +18,12 @@
 // 4. After a relaunch the pending command is only looked up. It is sent again only when the
 //    person asks, and only under its own id and signature while its nonce lives; past that it is
 //    reported as not sent, and a new answer needs a new confirmation.
+//
+// The pending slot is the phone's only recovery record, so one confirmation holds it at a time:
+// the runner reserves it before the first await and lets the reservation go on every exit. A slot
+// that cannot be read is never taken for an empty one. A receipt writes or clears the slot only
+// while it still holds the same enrollment's same command id, so a late answer cannot touch a
+// command that took the slot since.
 
 import Foundation
 import OrreryVault
@@ -77,8 +83,11 @@ public enum CommandFailure: Error, Sendable, Hashable {
     case notConfirmed
     /// The signed command could not be stored, so it was not sent.
     case notStored
-    /// Another confirmed command has not settled yet.
+    /// Another confirmed command has not settled yet, or another confirmation is under way.
     case busy
+    /// The record of an earlier command could not be read (a locked or failing Keychain). Nothing
+    /// was started: an unreadable record is never taken for an empty one.
+    case recordUnreadable
 
     init(_ failure: TransportFailure) {
         switch failure {
@@ -186,6 +195,17 @@ public actor CommandRunner {
     private let makeCommandId: @Sendable () -> String
     /// How many times a lost submission is looked up before the outcome is left unknown.
     private let lookups: Int
+    /// Set, before anything is awaited, while one confirmation signs, stores and sends. Only one
+    /// confirmation may hold the single pending slot at a time.
+    private var confirming = false
+
+    /// What the pending slot holds, read for this enrollment.
+    private enum Slot {
+        case empty
+        case held(PendingCommand)
+        /// The read failed: not the same as empty.
+        case unreadable
+    }
 
     public init(
         enrollment: StoredEnrollment, http: any HTTPExchanging, confirmKeys: any DeviceKeyStore,
@@ -228,20 +248,41 @@ public actor CommandRunner {
     }
 
     /// The pending command for this enrollment, if any. One stored for another enrollment is
-    /// forgotten: it can never be looked up with this credential.
+    /// forgotten: it can never be looked up with this credential. Nil also when the record cannot
+    /// be read; `confirm` and `sendAgain` tell that apart and start nothing.
     public func pending() -> PendingCommand? {
-        guard let stored = try? store.load() else { return nil }
+        if case .held(let command) = slot() { return command }
+        return nil
+    }
+
+    private func slot() -> Slot {
+        let stored: PendingCommand?
+        do {
+            stored = try store.load()
+        } catch {
+            return .unreadable
+        }
+        guard let stored else { return .empty }
         guard stored.enrollmentId == enrollment.enrollmentId else {
             try? store.clear()
-            return nil
+            return .empty
         }
-        return stored
+        return .held(stored)
     }
 
     /// The person confirmed `presentation` for `intent`: sign (Face ID or the passcode), store,
     /// then send. Nothing is sent unless the signature was made and stored.
     public func confirm(_ presentation: MobileCommandPresentation, intent: CommandIntent) async -> CommandProgress {
-        if let open = pending(), open.phase != .resolved { return .failed(.busy) }
+        // Reserve the one confirmation before anything is awaited: a second confirmation while
+        // this one waits for the person is busy, and cannot overwrite the record this one keeps.
+        guard !confirming else { return .failed(.busy) }
+        confirming = true
+        defer { confirming = false }
+        switch slot() {
+        case .unreadable: return .failed(.recordUnreadable)
+        case .held(let open) where open.phase != .resolved: return .failed(.busy)
+        case .held, .empty: break
+        }
         guard enrollment.hasConfirmationKey == true else { return .failed(.noConfirmationKey) }
         guard intent.kind != .launch, intent.matches(presentation), presentation.actionable,
             let nonce = presentation.nonce
@@ -271,6 +312,12 @@ public actor CommandRunner {
             enrollmentId: enrollment.enrollmentId, commandId: commandId, kind: intent.kind.rawValue, target: intent.target,
             payload: intent.payload, presentationRevision: presentation.presentationRevision, nonce: nonce,
             signature: Data(signature).base64EncodedString(), expiresAt: presentation.expiresAt, signedAt: clock.wall())
+        // Read the slot again before taking it: an unsettled command that arrived meanwhile keeps it.
+        switch slot() {
+        case .unreadable: return .failed(.recordUnreadable)
+        case .held(let open) where open.phase != .resolved: return .failed(.busy)
+        case .held, .empty: break
+        }
         do {
             try store.save(command)
         } catch {
@@ -299,7 +346,13 @@ public actor CommandRunner {
     /// The person asked to send the pending command again: the same id and the same signature.
     /// Only while its nonce can still be answered, and only when the daemon has no record of it.
     public func sendAgain() async -> CommandProgress {
-        guard let command = pending(), command.phase == .sent else { return .failed(.busy) }
+        guard !confirming else { return .failed(.busy) }
+        let command: PendingCommand
+        switch slot() {
+        case .unreadable: return .failed(.recordUnreadable)
+        case .held(let held) where held.phase == .sent: command = held
+        case .held, .empty: return .failed(.busy)
+        }
         switch await client.get(commandId: command.commandId, bearer: enrollment.token) {
         case .success(let receipt):
             if let settled = settle(command, receipt) { return settled }
@@ -314,13 +367,33 @@ public actor CommandRunner {
     public func dismiss() {
         guard let command = pending() else { return }
         // An unsettled command is kept: its outcome is still owed.
-        if command.phase == .resolved { try? store.clear() }
+        if command.phase == .resolved { clear(command) }
+    }
+
+    /// Whether the slot still holds `command`: the same enrollment and the same command id. A
+    /// receipt that arrives late writes or clears only its own command, never one that took the
+    /// slot since.
+    private func owns(_ command: PendingCommand) -> Bool {
+        guard command.enrollmentId == enrollment.enrollmentId, let stored = try? store.load() else { return false }
+        return stored.enrollmentId == command.enrollmentId && stored.commandId == command.commandId
+    }
+
+    /// Record `command`'s new phase, only while it still owns the slot.
+    private func record(_ command: PendingCommand) {
+        guard owns(command) else { return }
+        try? store.save(command)
+    }
+
+    /// Let `command` go, only while it still owns the slot.
+    private func clear(_ command: PendingCommand) {
+        guard owns(command) else { return }
+        try? store.clear()
     }
 
     /// Forget an unsettled command after the daemon said it has none and its nonce has lapsed.
     private func absent(_ command: PendingCommand) -> CommandProgress {
         if nonceLives(command) { return .unknown(command, canSendAgain: command.phase == .sent) }
-        try? store.clear()
+        clear(command)
         return .notSent(command)
     }
 
@@ -338,11 +411,11 @@ public actor CommandRunner {
             case .refused(let reason) where first || reason != .nonce:
                 // Refused: before any effect on a first submission (its id is let go), or the same
                 // id with another command or signature. Either way nothing of this command stands.
-                try? store.clear()
+                clear(command)
                 return .failed(.refused(reason))
             case .rateLimited where first:
                 // Refused at the door, before anything was read or recorded.
-                try? store.clear()
+                clear(command)
                 return .failed(failure)
             case .forbidden:
                 // Commands were turned off for this phone. A lookup needs only reading: if the
@@ -350,7 +423,7 @@ public actor CommandRunner {
                 switch await client.get(commandId: command.commandId, bearer: enrollment.token) {
                 case .success(let receipt):
                     if let settled = settle(command, receipt) { return settled }
-                    try? store.clear()
+                    clear(command)
                     return .failed(.forbidden)
                 case .failure(.revoked):
                     return .failed(.revoked)
@@ -380,7 +453,7 @@ public actor CommandRunner {
                 case .success(let again):
                     if let settled = settle(command, again) { return settled }
                 case .failure(.refused(let reason)) where reason != .nonce:
-                    try? store.clear()
+                    clear(command)
                     return .failed(.refused(reason))
                 case .failure(.revoked):
                     return .failed(.revoked)
@@ -404,13 +477,13 @@ public actor CommandRunner {
             return nil
         case .inProgress:
             next.phase = .inProgress
-            try? store.save(next)
+            record(next)
             return .unknown(next, canSendAgain: false)
         case .resolved(let resolution):
             next.phase = .resolved
             next.outcome = resolution.outcome.rawValue
             next.status = resolution.status
-            try? store.save(next)
+            record(next)
             return .resolved(next, resolution)
         }
     }

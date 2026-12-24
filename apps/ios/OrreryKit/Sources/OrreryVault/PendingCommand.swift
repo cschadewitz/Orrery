@@ -75,13 +75,21 @@ public final class InMemoryPendingCommandStore: PendingCommandStore, @unchecked 
         get { lock.withLock { failing } }
         set { lock.withLock { failing = newValue } }
     }
+    /// Make reads fail, as a locked Keychain would: not the same as an empty store.
+    private var failingLoads = false
+    public var failLoads: Bool {
+        get { lock.withLock { failingLoads } }
+        set { lock.withLock { failingLoads = newValue } }
+    }
 
     public init(_ stored: PendingCommand? = nil) {
         self.stored = stored
     }
 
     public func load() throws -> PendingCommand? {
-        lock.withLock { stored }
+        let (fail, command) = lock.withLock { (failingLoads, stored) }
+        if fail { throw VaultError.keychain(-25308) }
+        return command
     }
 
     public func save(_ command: PendingCommand) throws {

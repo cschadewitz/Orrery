@@ -205,6 +205,8 @@ public enum CommandWords {
         case .notConfirmed: "Not confirmed. Nothing was sent."
         case .notStored: "This phone could not keep a record of the command, so it was not sent."
         case .busy: "An earlier command has not settled yet. Check it before sending another."
+        case .recordUnreadable:
+            "This phone could not read its record of an earlier command, so nothing was sent. Unlock the phone and try again."
         }
     }
 

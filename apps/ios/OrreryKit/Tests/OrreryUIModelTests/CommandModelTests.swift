@@ -131,6 +131,7 @@ final class CommandModelTests: XCTestCase {
         }
         let failures: [CommandFailure] = [
             .forbidden, .revoked, .rateLimited, .unavailable, .unreadable, .noConfirmationKey, .notConfirmed, .notStored, .busy,
+            .recordUnreadable,
         ]
         for failure in failures { XCTAssertFalse(CommandWords.failure(failure).isEmpty) }
         XCTAssertTrue(CommandWords.failure(.forbidden).contains("Allow commands"))
