@@ -207,7 +207,11 @@ Nothing writes it while the flag is off.
   binding, when the scan completed, and the pull requests it read in full with the head seen on
   each. A writer names the generation it read; another checkpoint written since is
   `RETRY_CONFLICT` (`checkpoint-moved`, or `key-conflict` for a race on the same generation), and
-  a replay of the stored one returns it. The writer writes one only after a complete scan.
+  a replay of the stored one returns it. The writer writes one only after a complete scan. When
+  the last checkpoint is the same binding's with the same pull requests at the same heads, nothing
+  is appended (the fence and the guard are still checked) and the last one is returned, its
+  `completedAt` unchanged: a quiet source polled every minute does not grow its log. So
+  `completedAt` is when that state was first read in full, not when the source was last scanned.
 - **Baseline:** one write-once record per binding (stream `baseline`, `writeBaseline`): the open
   pull requests whose feedback was journaled as `baseline` in full, and the highest pull request
   number of any state at enrollment. The writer writes it after those observations. The same

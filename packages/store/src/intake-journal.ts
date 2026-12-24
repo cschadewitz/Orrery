@@ -17,7 +17,9 @@
  * - **Checkpoint after records.** A checkpoint is a record of the same log (`checkpoint` stream),
  *   numbered by `generation` from 1, so it is ordered after every observation it covers by
  *   construction. A writer names the generation it read; another writer that got there first is
- *   `RETRY_CONFLICT` and nothing is written.
+ *   `RETRY_CONFLICT` and nothing is written. A scan that read the same pull requests at the same
+ *   heads as the last checkpoint appends nothing and gets that checkpoint back, so a quiet source,
+ *   polled every minute, does not grow its log toward the inbox's bound.
  * - **Baseline.** Enrollment records what already existed as `baseline` observations, then one
  *   write-once baseline record per binding (`baseline` stream): the open pull requests it read in
  *   full and the highest pull request number at enrollment. A pull request at or below that number
@@ -91,7 +93,10 @@ export const IntakeCheckpointSchema = z.strictObject({
   generation: z.number().int().positive(),
   repositoryId: GitHubNumericIdSchema,
   bindingId: z.string().min(1).max(200),
-  /** When the scan this checkpoint closes finished, by the writer's clock. */
+  /**
+   * When the scan this checkpoint closes finished, by the writer's clock. Later scans that read the
+   * same write no checkpoint of their own, so this is not when the source was last scanned.
+   */
   completedAt: z.string().datetime({ offset: true }),
   /** The open pull requests the scan read in full, with the head it saw on each. */
   prs: z
@@ -217,7 +222,9 @@ export interface IntakeJournal {
   checkpoint(repositoryId: number): Promise<IntakeCheckpoint | undefined>;
   /**
    * Write the next checkpoint. `expectedGeneration` is the generation the writer read (0 for
-   * none); the new one is the next. Another checkpoint written since is `RETRY_CONFLICT`.
+   * none); the new one is the next. Another checkpoint written since is `RETRY_CONFLICT`. When the
+   * last one is the same binding's with the same pull requests and heads, nothing is appended and
+   * it is returned as it is, `completedAt` included, once the fence and the guard passed.
    */
   writeCheckpoint(
     checkpoint: Omit<IntakeCheckpoint, "v" | "generation">,
@@ -320,6 +327,12 @@ function eventOf(item: InboxItem<IntakeRecord>): FeedbackEvent {
       seq: item.seq,
     });
   return event.data;
+}
+
+/** Whether two checkpoints say the same of the source: the binding, and each pull request's head. */
+function sameScan(a: IntakeCheckpoint, b: IntakeCheckpoint): boolean {
+  const heads = ({ prs }: IntakeCheckpoint) => prs.map((pr) => `${pr.number}:${pr.headSha}`).sort();
+  return a.bindingId === b.bindingId && inboxDigest(heads(a)) === inboxDigest(heads(b));
 }
 
 /** How many times a write that depends on what it read re-reads after another writer moved the log. */
@@ -500,7 +513,8 @@ export class InboxIntakeJournal implements IntakeJournal {
     for (let attempt = 0; attempt < (callerSeq === undefined ? WRITE_ATTEMPTS : 1); attempt++) {
       const records = await this.inbox.read(inboxId);
       const stored = records.some((r) => r.type === "inbox.item" && r.key === key);
-      const current = records.filter((r) => r.type === "inbox.item" && r.stream === CHECKPOINT).length;
+      const checkpoints = records.filter((r) => r.type === "inbox.item" && r.stream === CHECKPOINT);
+      const current = checkpoints.length;
       // A replay of the stored checkpoint returns it; anything else must extend exactly the last one.
       if (!stored && current !== expectedGeneration)
         throw new OrreryError("RETRY_CONFLICT", `intake ${repositoryId}: the checkpoint moved since it was read`, {
@@ -509,11 +523,20 @@ export class InboxIntakeJournal implements IntakeJournal {
           expectedGeneration,
           generation: current,
         });
+      // Nothing new to say: replay the last checkpoint instead, which the inbox authorizes (fence,
+      // then guard) like any write and appends nothing for.
+      const last = checkpoints.at(-1);
+      const unchanged =
+        !stored &&
+        last?.type === "inbox.item" &&
+        last.body.type === CHECKPOINT &&
+        sameScan(last.body.checkpoint, parsed.data);
+      const input = unchanged ? { key: last.key, body: last.body } : { key, body };
       try {
         const { item } = await this.settlingTail(inboxId, options, () =>
           this.inbox.append(
             inboxId,
-            { key, body, stream: CHECKPOINT },
+            { ...input, stream: CHECKPOINT },
             { ...options, expectedSeq: callerSeq ?? records.length },
           ),
         );
