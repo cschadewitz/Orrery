@@ -11,6 +11,14 @@
 #   no-boot       trust, and registering a task that starts at boot fails, as it does for an
 #                 account that may not; the task is not started (a logon task runs only in a
 #                 logged-on session, which a CI runner has none of)
+#   fail-target   trust, and the daemon's health check fails for -Version only: an update's new
+#                 release, never the one it goes back to
+#   exit-in-STEP  trust, and an update's process ends as a cut ssh session ends it: once the
+#                 daemon's admission is closed (`closing`), once the new release is selected
+#                 (`switching`), or once the update is recorded as done (`opened`)
+#   other-epoch   trust, and -Version keeps its store in another format
+#
+# -Script runs another release's setup script in place of this checkout's.
 #
 # With -Feed DIR, downloads are served from DIR instead of the network: the release's API record
 # from DIR\release.json, any other URL from the DIR file its last segment names.
@@ -21,14 +29,18 @@ param(
   [int]$Port = 6722,
   [string]$Bundle,
   [switch]$Inspect,
+  [switch]$Update,
   [string]$ExpectCurrent,
-  [string]$Feed
+  [string]$Feed,
+  [string]$Script
 )
 $options = @{}
-foreach ($key in $PSBoundParameters.Keys) { if ($key -ne "Mode" -and $key -ne "Feed") { $options[$key] = $PSBoundParameters[$key] } }
+foreach ($key in $PSBoundParameters.Keys) { if ($key -notin @("Mode", "Feed", "Script")) { $options[$key] = $PSBoundParameters[$key] } }
 $mode = $Mode
 $script:feed = $Feed
-. (Join-Path $PSScriptRoot "..\..\orrery-server-setup.ps1")
+$setup = if ($Script) { $Script } else { Join-Path $PSScriptRoot "..\..\orrery-server-setup.ps1" }
+# Its own parameters start out empty here, so what this run was given is read from $options below.
+. $setup
 if ($mode -ne "real") {
   function Test-OrrerySignature { param($s, $manifest, $signature, $trustedRoot) }
 }
@@ -37,6 +49,30 @@ if ($mode -eq "fail-health") {
 }
 if ($mode -eq "exit-at-task") {
   function Install-OrreryTask { param($s) [Environment]::Exit(9) }
+}
+if ($mode -eq "fail-target") {
+  $script:target = $options.Version
+  $script:health = ${function:Test-OrreryHealth}
+  function Test-OrreryHealth { param($s) if ($s.Version -eq $script:target) { throw "the test says the new daemon is unhealthy" } & $script:health $s }
+}
+if ($mode -eq "exit-in-closing") {
+  function Switch-OrreryRelease { param($s) [Environment]::Exit(9) }
+}
+if ($mode -eq "exit-in-switching") {
+  function Start-OrreryTask { param($s) [Environment]::Exit(9) }
+}
+if ($mode -eq "exit-in-opened") {
+  function Open-OrreryRelease { param($s) Set-OrreryPhase $s "opened"; [Environment]::Exit(9) }
+}
+if ($mode -eq "other-epoch") {
+  $script:record = Join-Path "v$($options.Version)" ".orrery-release.json"
+  $script:readJson = ${function:Read-Json}
+  function Read-Json {
+    param([string]$path)
+    $value = & $script:readJson $path
+    if ($path.EndsWith($script:record)) { $value.compatibility.storeEpoch = "another-epoch" }
+    return $value
+  }
 }
 if ($mode -like "drive-*") {
   $script:driveKind = $mode.Substring(6)

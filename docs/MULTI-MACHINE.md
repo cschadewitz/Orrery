@@ -577,12 +577,13 @@ host; no key or token goes from this computer to the host. Whether your agent pl
 same account on several machines is between you and its provider. Codex (`codex login
 --device-auth`) and GitHub Copilot CLI (`copilot login --device-code`) are supported.
 
-Claude Code is installed the same way (the `claude-agent-acp` adapter, with the unmodified
-Claude Code binary its SDK ships), but Orrery never signs it in: `login` refuses it. You sign it
-in yourself, with your own account, on the host: `install` and `status` print the one command to
-run there (over `tailscale ssh`, or your own SSH session on Windows, say), which runs its own `auth login` with its profile. Orrery
-never reads what it writes, so `status` reports its sign-in as unknown. A Linux host needs `python3`
-3.8.17, 3.9.17, 3.10.12, 3.11.4 or later, for safe unpacking.
+Claude Code is installed the same way (the `claude-agent-acp` adapter, with the unmodified Claude
+Code binary its SDK ships), but Orrery never signs it in: `login` refuses it. You sign it in
+yourself, with your own account, on the host: `install` and `status` print the one command to run
+there (over `tailscale ssh`, or your own SSH session on Windows, say), which runs its own `auth
+login` with its profile. Orrery never reads what it writes, so `status` reports its sign-in as
+unknown. A Linux host needs `python3` 3.8.17, 3.9.17, 3.10.12, 3.11.4 or later, for safe
+unpacking.
 
 In the app, the same is under **Agents** on the machine's profile in the connection dialog. It
 lists each agent with its pinned version, whether it is installed and signed in (or why an
@@ -991,6 +992,8 @@ machine carries it there and the host only verifies it), and registers the sched
   `%LOCALAPPDATA%\orrery-server\agents`. Codex and Claude Code run through adapters that need
   Node, so their installs hold a copy of the server's own `node.exe`, which the next server update
   does not move. A package path Windows would change, or one too long for it, is refused.
+- Update it from the desktop app ([Windows servers](UPDATING.md#windows-servers)). Setup itself
+  never changes which release a server runs.
 
 #### Alternative: WSL 2 with Tailscale SSH
 

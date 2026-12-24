@@ -8,7 +8,8 @@
  *
  * - **Executable.** `command` (or `claude` on PATH) is resolved to the file that would run, by
  *   its real path. One inside an `@anthropic-ai/claude-agent-sdk*` package is the SDK's bundled
- *   CLI, not the person's install, and is refused.
+ *   CLI, not the person's install, and is refused. On Windows only a program (`.exe`) can be
+ *   started without a shell, so npm's `claude.cmd` stands for the `claude.exe` it runs (#1803).
  * - **Credentials and overrides.** Orrery offers no login and never opens anything under Claude's
  *   config directory, keychain or token files. The child's environment is the daemon's with
  *   every Anthropic and Claude variable taken out but `CLAUDE_CONFIG_DIR` (the person's choice
@@ -26,7 +27,7 @@
 import { spawn } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
-import { delimiter, isAbsolute, join, resolve as resolvePath, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, resolve as resolvePath, sep } from "node:path";
 import {
   CLAUDE_SDK_DEFAULT_COMMAND,
   OrreryError,
@@ -98,12 +99,14 @@ export interface ClaudeSdkDeliveredSecrets {
  * adds to a session, filtered the same way and withheld the same way, so Orrery never sets a
  * variable the agent's config did not), the agent's literal `env`, and last the variables its secret references fill. A secret
  * reference that was not delivered is refused: it never falls back to anything inherited.
+ * Windows reads names without their case, so there a later `PATH` replaces an earlier `Path`.
  */
 export function claudeSdkEnvironment(
   agent: Pick<AgentSpec, "id" | "env">,
   base: Readonly<Record<string, string | undefined>>,
   orreryEnv: Readonly<Record<string, string>> = {},
   delivered: ClaudeSdkDeliveredSecrets = { env: {}, withheld: [] },
+  platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
   const missing = Object.entries(agent.env)
     .filter(([k, v]) => isSecretRef(v) && delivered.env[k] === undefined)
@@ -115,14 +118,19 @@ export function claudeSdkEnvironment(
       { agentId: agent.id, variables: missing },
     );
   const withheld = new Set(delivered.withheld.map((k) => k.toUpperCase()));
-  const env: Record<string, string> = {};
+  const inherited: Record<string, string> = {};
   for (const [k, v] of Object.entries(base))
-    if (v !== undefined && !isClaudeCredentialVariable(k) && !withheld.has(k.toUpperCase())) env[k] = v;
+    if (v !== undefined && !isClaudeCredentialVariable(k) && !withheld.has(k.toUpperCase())) inherited[k] = v;
+  const added: Record<string, string> = {};
   for (const [k, v] of Object.entries(orreryEnv))
-    if (!isClaudeCredentialVariable(k) && !withheld.has(k.toUpperCase())) env[k] = v;
+    if (!isClaudeCredentialVariable(k) && !withheld.has(k.toUpperCase())) added[k] = v;
   const filled: Record<string, string> = {};
   for (const [k, v] of Object.entries(agent.env)) if (isSecretRef(v)) filled[k] = delivered.env[k]!;
-  return { ...env, ...literalEnv(agent.env), ...filled };
+  const layers = [inherited, added, literalEnv(agent.env), filled];
+  if (platform !== "win32") return Object.assign({}, ...layers) as Record<string, string>;
+  const byName = new Map<string, [string, string]>();
+  for (const layer of layers) for (const [k, v] of Object.entries(layer)) byName.set(k.toUpperCase(), [k, v]);
+  return Object.fromEntries(byName.values());
 }
 
 /** A path segment that marks the SDK's own packages, the bundled per-platform CLI among them. */
@@ -130,8 +138,8 @@ const SDK_PACKAGE_SEGMENT = /[\\/]node_modules[\\/]@anthropic-ai[\\/]claude-agen
 
 /**
  * The file `command` runs, by real path: an absolute or relative path as given, a bare name
- * through `PATH` (and `PATHEXT` on Windows). Refuses a missing or non-executable file and the
- * SDK's bundled CLI.
+ * through `PATH`. On Windows that is always an `.exe`: `claude` means `claude.exe`, or the one
+ * behind npm's `claude.cmd`. Refuses a missing or non-executable file and the SDK's bundled CLI.
  */
 export async function resolveClaudeExecutable(
   agent: Pick<AgentSpec, "id" | "command">,
@@ -153,6 +161,14 @@ export async function resolveClaudeExecutable(
       );
     return real;
   }
+  const script = platform === "win32" ? await windowsScript(command, env, cwd) : undefined;
+  if (script !== undefined)
+    throw new OrreryError(
+      "AGENT_TRANSPORT",
+      `agent ${agent.id} has driver: claude-agent-sdk, but ${script} is a script, and on Windows Orrery starts only a program. ` +
+        `Set command to the full path of your claude.exe.`,
+      { agentId: agent.id, command, script },
+    );
   throw new OrreryError(
     "AGENT_TRANSPORT",
     `agent ${agent.id} has driver: claude-agent-sdk, but ${command} is not an executable ${isPathLike(command) ? "file" : "on PATH"}. ` +
@@ -171,14 +187,49 @@ function commandCandidates(
   cwd: string,
   platform: NodeJS.Platform,
 ): string[] {
+  const files = commandFiles(command, env, cwd, platform);
+  return platform === "win32" ? files.flatMap(windowsPrograms) : files;
+}
+
+/** `command` as a file: the path itself, or the name in each `PATH` directory, in order. */
+function commandFiles(
+  command: string,
+  env: Readonly<Record<string, string | undefined>>,
+  cwd: string,
+  platform: NodeJS.Platform,
+): string[] {
   if (isPathLike(command)) return [resolvePath(cwd, command)];
-  const exts =
-    platform === "win32"
-      ? ["", ...(env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").split(";").filter((e) => e.length > 0)]
-      : [""];
-  const dirs = (env["PATH"] ?? env["Path"] ?? "").split(platform === "win32" ? ";" : delimiter);
+  const path = platform === "win32" ? Object.entries(env).find(([k]) => k.toUpperCase() === "PATH")?.[1] : env["PATH"];
+  const dirs = (path ?? "").split(platform === "win32" ? ";" : delimiter);
   // An empty PATH entry means the current directory to a shell; Orrery does not search it.
-  return dirs.filter((d) => d.length > 0 && isAbsolute(d)).flatMap((d) => exts.map((e) => join(d, command + e)));
+  return dirs.filter((d) => d.length > 0 && isAbsolute(d)).map((d) => join(d, command));
+}
+
+const SCRIPT_EXTENSION = /\.(?:cmd|bat|ps1)$/i;
+
+/**
+ * The programs `file` can stand for on Windows, first choice first: itself when it is an `.exe`,
+ * else the `.exe` of that name, else the one an npm install's launcher script beside it runs
+ * (npm puts `claude`, `claude.cmd` and `claude.ps1` next to its `node_modules`).
+ */
+function windowsPrograms(file: string): string[] {
+  if (/\.exe$/i.test(file)) return [file];
+  const npm = join(dirname(file), "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
+  const name = basename(file).replace(SCRIPT_EXTENSION, "").toLowerCase();
+  const behind = name === CLAUDE_SDK_DEFAULT_COMMAND ? [npm] : [];
+  return SCRIPT_EXTENSION.test(file) ? behind : [`${file}.exe`, ...behind];
+}
+
+/** The script `command` names on Windows, when that is all there is: it cannot be started without a shell. */
+async function windowsScript(
+  command: string,
+  env: Readonly<Record<string, string | undefined>>,
+  cwd: string,
+): Promise<string | undefined> {
+  for (const file of commandFiles(command, env, cwd, "win32"))
+    for (const script of [file, `${file}.cmd`, `${file}.bat`, `${file}.ps1`])
+      if (!/\.exe$/i.test(script) && (await executableFile(script, "win32")) !== undefined) return script;
+  return undefined;
 }
 
 async function executableFile(path: string, platform: NodeJS.Platform): Promise<string | undefined> {
@@ -247,7 +298,13 @@ const MAX_OUTPUT_BYTES = 64 * 1024;
  */
 export async function claudeSdkPreflight(options: ClaudeSdkPreflightOptions): Promise<ClaudeSdkPreflight> {
   const { agent, cwd } = options;
-  const env = claudeSdkEnvironment(agent, options.baseEnv ?? process.env, options.orreryEnv, options.secrets);
+  const env = claudeSdkEnvironment(
+    agent,
+    options.baseEnv ?? process.env,
+    options.orreryEnv,
+    options.secrets,
+    options.platform,
+  );
   const resolved = await resolveClaudeExecutable(agent, env, cwd, options.platform);
   // Before it is run with the session's environment, credentials included.
   const expected = options.verifyInstall

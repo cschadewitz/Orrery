@@ -36,10 +36,91 @@ const live = process.env.ORRERY_SSH_TUNNEL_TEST
   ? (JSON.parse(process.env.ORRERY_SSH_TUNNEL_TEST) as { destination: string; sshPort?: number; identity: string })
   : undefined;
 
+/**
+ * The account's one server directory, lent to these tests: an install already there is moved to
+ * `aside` and put back. `restore` removes only what `create` made, so a move that failed (a running
+ * daemon has the directory open) leaves that install as it was.
+ */
+function borrowedRoot(root: string, aside: string) {
+  let moved = false;
+  let created = false;
+  return {
+    take() {
+      if (!existsSync(root)) return;
+      renameSync(root, aside);
+      moved = true;
+    },
+    create() {
+      mkdirSync(root);
+      created = true;
+    },
+    restore() {
+      if (created) rmSync(root, { recursive: true, force: true });
+      created = false;
+      if (moved) renameSync(aside, root);
+      moved = false;
+    },
+  };
+}
+
+describe("the server directory these tests borrow", () => {
+  const lent = (test: (root: string, aside: string) => void) => {
+    const dir = mkdtempSync(join(tmpdir(), "orrery-borrowed-root-"));
+    try {
+      test(join(dir, "orrery-server"), join(dir, "aside"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const install = (root: string) => {
+    mkdirSync(root);
+    writeFileSync(join(root, "current.txt"), "theirs");
+  };
+
+  it("leaves an install it could not move aside untouched", () => {
+    lent((root, aside) => {
+      install(root);
+      // A directory with a file in it cannot be renamed over, on any system.
+      mkdirSync(aside);
+      writeFileSync(join(aside, "in-the-way"), "");
+      const borrowed = borrowedRoot(root, aside);
+      expect(() => borrowed.take()).toThrow();
+      borrowed.restore();
+      expect(readdirSync(root)).toEqual(["current.txt"]);
+      expect(readFileSync(join(root, "current.txt"), "utf8")).toBe("theirs");
+      expect(readdirSync(aside)).toEqual(["in-the-way"]);
+    });
+  });
+
+  it("puts a moved install back in place of its own directory", () => {
+    lent((root, aside) => {
+      install(root);
+      const borrowed = borrowedRoot(root, aside);
+      borrowed.take();
+      borrowed.create();
+      writeFileSync(join(root, "ours"), "");
+      borrowed.restore();
+      expect(readdirSync(root)).toEqual(["current.txt"]);
+      expect(existsSync(aside)).toBe(false);
+    });
+  });
+
+  it("never removes a directory that something else made", () => {
+    lent((root, aside) => {
+      const borrowed = borrowedRoot(root, aside);
+      borrowed.take();
+      install(root);
+      expect(() => borrowed.create()).toThrow(/EEXIST/);
+      borrowed.restore();
+      expect(readdirSync(root)).toEqual(["current.txt"]);
+    });
+  });
+});
+
 describe.skipIf(!live || process.platform !== "win32")("files on a Windows server over a real sshd", () => {
   const dir = mkdtempSync(join(tmpdir(), "orrery-windows-host-live-"));
   const root = join(process.env.LOCALAPPDATA ?? dir, "orrery-server");
-  const aside = `${root}.aside-${process.pid}`;
+  const borrowed = borrowedRoot(root, `${root}.aside-${process.pid}`);
   const local = join(dir, "local");
   let tunnel: SshTunnel;
   let host: ServerTransport;
@@ -66,7 +147,7 @@ describe.skipIf(!live || process.platform !== "win32")("files on a Windows serve
 
   beforeAll(async () => {
     // What the setup's own test left there, or someone's server: put back afterwards.
-    if (existsSync(root)) renameSync(root, aside);
+    borrowed.take();
     mkdirSync(local);
     git(local, "init", "-q", "-b", "main");
     commit("one");
@@ -86,16 +167,18 @@ describe.skipIf(!live || process.platform !== "win32")("files on a Windows serve
     host = await serverTransport(tunnel);
   }, 120_000);
   afterAll(async () => {
-    await tunnel?.close();
-    rmSync(root, { recursive: true, force: true });
-    if (existsSync(aside)) renameSync(aside, root);
+    try {
+      await tunnel?.close();
+    } finally {
+      borrowed.restore();
+    }
     rmSync(dir, { recursive: true, force: true });
   });
 
   it("is told from Linux, and refused before it is an Orrery server", async () => {
     expect(host.os).toBe("windows");
     await expect(push()).rejects.toThrow(/not an Orrery server yet/);
-    mkdirSync(root);
+    borrowed.create();
     const found = await serverRoot(host);
     expect(found).toMatch(/^[A-Z]:\/.*\/orrery-server$/);
     expect(sameServerRoot(found, root)).toBe(true);

@@ -76,6 +76,7 @@ import type { PolicyCall } from "../policy-call.js";
 import type { TurnDeliverable } from "../session.js";
 import { explainFsCall, fsToolCall, stricterExplanation } from "../owned-fs-gate.js";
 import { OrreryReadRefused, type OrreryReadAuthorization } from "./orrery-tools.js";
+import { windowsPathCheckable, windowsSessionShares } from "./windows-paths.js";
 import {
   judgedAllowStillHolds,
   judgedEditAdvice,
@@ -185,6 +186,9 @@ export const CLAUDE_PLAN_REVIEW_LIMIT = 20_000;
 export const CLAUDE_SDK_DENIALS = {
   search:
     "Orrery does not run recursive searches (Glob, Grep) for a Claude Agent SDK session: what they visit cannot be checked. Read the files instead.",
+  /** On Windows only (`windows-paths.ts`, #1803). */
+  pathForm:
+    "Orrery cannot check a path written this way. Use the file's full Windows path, with its drive letter (C:\\folder\\file.txt).",
   protected: "Orrery keeps this path from agents; the tool call was denied before it ran.",
   policy: "Orrery's permission policy denies this tool call.",
   declined: "The person declined this tool call.",
@@ -996,6 +1000,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
   });
 
+  // A file named in a way Orrery's checks would read as another file (#1803), on Windows only.
+  const shares =
+    process.platform === "win32" ? windowsSessionShares([o.cwd, ...(o.additionalDirectories ?? [])]) : undefined;
+  const unplainPath = (call: PolicyCall): boolean =>
+    shares !== undefined && (call.locations ?? []).some((path) => !windowsPathCheckable(path, shares));
+
   const askClaude = (reason: string): HookJSONOutput => ({
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: reason },
   });
@@ -1073,6 +1083,10 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) {
       record(call, toolUseId, "gate:deny:search");
       return gated(deny(CLAUDE_SDK_DENIALS.search), "deny", "search");
+    }
+    if (unplainPath(call)) {
+      record(call, toolUseId, "gate:deny:path-form");
+      return gated(deny(CLAUDE_SDK_DENIALS.pathForm), "deny", "path-form");
     }
     const turn = o.liveTurn();
     if (!turn) {
@@ -1211,6 +1225,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     if (!(await checkHostGrants()))
       return refuse("ask:deny:host-grant-revoked", CLAUDE_SDK_DENIALS.hostGrantRevoked, true);
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) return refuse("ask:deny:search", CLAUDE_SDK_DENIALS.search);
+    if (unplainPath(call)) return refuse("ask:deny:path-form", CLAUDE_SDK_DENIALS.pathForm);
     // A grant for the whole Claude session, the judge's or a person's (#1150); see `sandboxHostAsk`.
     if (toolName === CLAUDE_SANDBOX_NETWORK_ASK) return sandboxHostAsk(call, toolInput, toolUseId, ctx.signal, refuse);
     const turn = o.liveTurn();

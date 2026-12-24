@@ -78,9 +78,7 @@ describe("#701 judge.status model", () => {
     expect(status.grants[0]).toEqual({ kind: "reads", enabled: true, granted: false });
     expect(JudgeStatusResultSchema.parse(status)).toEqual(status);
     // Where Orrery starts each route's agents, whether or not its feature is on.
-    const windows = at({ review, agents }, { platform: "win32", arch: "x64" });
-    expect(windows.config).toEqual({ ...status.config, platformUnsupported: true });
-    expect(JudgeStatusResultSchema.parse(windows)).toEqual(windows);
+    expect(at({ review, agents }, { platform: "win32", arch: "x64" }).config).toEqual(status.config);
     expect(at({ review, agents }, { platform: "darwin", arch: "arm64" }).config).toEqual(status.config);
     const codex = {
       agents: [AgentSpecSchema.parse({ id: "codex", driver: "codex-app-server", command: "codex" })],
@@ -95,6 +93,8 @@ describe("#701 judge.status model", () => {
       ["win32", "x64"],
     ] as const)
       expect(at(codex, { platform, arch }).config).toMatchObject({ state: "agent", platformUnsupported: true });
+    const windows = at(codex, { platform: "win32", arch: "x64" });
+    expect(JudgeStatusResultSchema.parse(windows)).toEqual(windows);
     // No such agent: nothing a grant could name.
     expect(at({ review, agents: [] }).config).toEqual({ state: "invalid" });
   });
@@ -281,8 +281,8 @@ describe("#701 judge.status over RPC", () => {
   });
 
   it("sends an older client the 2.169 answer, and says where the agent cannot run to one that reads it", async () => {
-    const agents = [AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: "" })];
-    const provider = { kind: "claude-agent-sdk", agent: "claude", model: "claude-haiku-5-5" };
+    const agents = [AgentSpecSchema.parse({ id: "codex", driver: "codex-app-server", command: "codex" })];
+    const provider = { kind: "codex-app-server", agent: "codex", model: "gpt-6-luna" };
     const { owner, call } = await setup(undefined, {
       config: () => ({ review: { plainRules: { judge: { provider } } }, agents, secrets, hosts }),
       machine: { platform: "win32", arch: "x64" },
@@ -302,7 +302,7 @@ describe("#701 judge.status over RPC", () => {
       ((await call(owner.token, "judge.status", params)).result as { config: unknown }).config;
     // It sends no parameters; one that names an earlier protocol gets the same.
     const old = config169.parse(await read({}));
-    expect(old).toMatchObject({ state: "agent", agent: "claude" });
+    expect(old).toMatchObject({ state: "agent", agent: "codex" });
     expect(await read({ protocol: { major: 2, minor: 169 } })).toEqual(old);
     const now = await read({ protocol: PROTOCOL_VERSION });
     expect(now).toEqual({ ...old, platformUnsupported: true });

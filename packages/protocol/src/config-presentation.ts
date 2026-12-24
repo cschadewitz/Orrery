@@ -214,7 +214,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "agents[].driver": advanced(
     "agent-extras",
     "Driver",
-    "How Orrery talks to this agent. The ACP adapter when not set. The other two are experimental and refused until their experimental feature is turned on: the Claude Agent SDK runs on this computer or an SSH host, not on Windows; the Codex app-server runs on this computer only.",
+    "How Orrery talks to this agent. The ACP adapter when not set. The other two are experimental and refused until their experimental feature is turned on: the Claude Agent SDK runs on this computer or, unless this is a Windows computer, an SSH host; the Codex app-server runs on this computer only.",
 
     {
       choices: {
