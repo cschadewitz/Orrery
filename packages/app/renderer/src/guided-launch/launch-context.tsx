@@ -16,7 +16,7 @@ import { useAnnounce } from "../a11y/announce-context.js";
 import { useUpdateDraft } from "../update-drafts.js";
 import { runUrl } from "../route-table.js";
 import { GuidedLaunchController, launchReceipt } from "./controller.js";
-import { LaunchPortFailure, type LaunchContext } from "./contracts.js";
+import { LaunchPortFailure, type LaunchContext, type LaunchDraft } from "./contracts.js";
 import { CONFIGURED_ROOT, launchContext, productionPorts, unwrap } from "./production-bindings.js";
 
 interface Session {
@@ -32,6 +32,8 @@ interface Session {
    */
   offer?: { workflowId: string; replace: () => void; keep: () => void };
 }
+/** The launch mode and workspace root a new draft starts with. */
+const UNTOUCHED = { mode: "direct", rootId: CONFIGURED_ROOT } as const;
 const Context = createContext<Session | undefined>(undefined);
 export function GuidedLaunchProvider({
   active,
@@ -94,7 +96,7 @@ export function GuidedLaunchProvider({
       else
         owned.current = new GuidedLaunchController(
           current.current,
-          { mode: "direct", rootId: CONFIGURED_ROOT, workflowId: "", vars: {}, title: "", body: "" },
+          { ...UNTOUCHED, workflowId: "", vars: {}, title: "", body: "" },
           productionPorts(bridge, {
             current: () => current.current!,
             selectedIntent: () => selection.current,
@@ -189,13 +191,13 @@ export function GuidedLaunchProvider({
   const receipt = state?.result === undefined ? undefined : launchReceipt(state.result);
   const admitted = receipt?.state === "accepted" && (state?.draft.mode === "request") === "requestId" in receipt;
   /* Opening the form, choosing its workflow or starting new work leaves nothing to lose, so none
-     of them holds back a reconnect (#2426). Anything typed, and any launch in flight, does. */
+     of them holds back a reconnect (#2426). A real edit, and any launch in flight, does. */
   useUpdateDraft(
     !!state &&
       (state.busy ||
         state.unresolvedReview !== undefined ||
         (state.intent !== undefined && !admitted) ||
-        (state.intent === undefined && draftHasWork(state.draft, state.inputText))),
+        (state.intent === undefined && draftHasEdits(state.draft, state.inputText))),
   );
   const select = (id: string) => {
     selection.current = id;
@@ -241,6 +243,13 @@ export function draftHasWork(
     Object.values(draft.vars).some((value) => value !== undefined && value !== "") ||
     Object.values(inputText).some((text) => text.trim() !== "")
   );
+}
+/**
+ * Whether discarding an unsent draft would lose something the person set: its work, or a launch
+ * mode or workspace root other than the ones it starts with (#2426).
+ */
+export function draftHasEdits(draft: LaunchDraft, inputText: Readonly<Record<string, string>>): boolean {
+  return draft.mode !== UNTOUCHED.mode || draft.rootId !== UNTOUCHED.rootId || draftHasWork(draft, inputText);
 }
 
 export function useGuidedLaunch(): Session {

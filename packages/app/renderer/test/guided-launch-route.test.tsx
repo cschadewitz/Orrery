@@ -10,6 +10,9 @@ import type { DiagnosticsStatus } from "../../src/diagnostics-contract.js";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_TASK } from "../../src/first-run-sample.js";
 import { App } from "../src/App.js";
 import { ConnectionBoundary } from "../src/daemon-connection/boundary.js";
+import type { LaunchDraft } from "../src/guided-launch/contracts.js";
+import { draftHasEdits } from "../src/guided-launch/launch-context.js";
+import { CONFIGURED_ROOT } from "../src/guided-launch/production-bindings.js";
 import { hasUpdateDrafts } from "../src/update-drafts.js";
 import { launchUrl, resolveRoute } from "../src/route-table.js";
 import { fakeBridge } from "./fake-bridge.js";
@@ -527,6 +530,30 @@ describe("mounted guided launch route", () => {
     expect(await screen.findByRole("dialog", { name: "Daemon changed" })).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>(/^task/).value).toBe("Make a safe change");
     expect(activate).not.toHaveBeenCalled();
+  });
+  it("keeps a deliberately chosen launch mode until the person discards it (#2426)", async () => {
+    const f = setup({ boundary: true });
+    await openLaunch();
+    fireEvent.click(await screen.findByRole("button", { name: "Launch mode" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Submit a Request" }));
+    const activate = vi.spyOn(f.bridge.daemonConnection!, "activate");
+    f.reconnect();
+    expect(await screen.findByRole("dialog", { name: "Daemon changed" })).toBeTruthy();
+    expect(screen.getByLabelText(/^Request title/)).toBeTruthy();
+    expect(activate).not.toHaveBeenCalled();
+  });
+  // The app offers one workspace root today, so another cannot be picked in the mounted form.
+  it("counts another workspace root as an edit, and the starting mode, root and workflow as none (#2426)", () => {
+    const draft = {
+      mode: "direct",
+      rootId: CONFIGURED_ROOT,
+      workflowId: "safe-fixture",
+      vars: {},
+      title: "",
+      body: "",
+    };
+    expect(draftHasEdits(draft as LaunchDraft, {})).toBe(false);
+    expect(draftHasEdits({ ...draft, rootId: "other-project" } as LaunchDraft, {})).toBe(true);
   });
   it("binds Request title/body to the guarded Request command and navigates from its distinct accepted receipt", async () => {
     const f = setup();
