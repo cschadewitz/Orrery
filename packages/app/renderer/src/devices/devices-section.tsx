@@ -29,12 +29,20 @@
  * rather than hidden, because it is the credential, not the daemon, that is missing something.
  * Revoking has no way back, so it confirms on its own row (rule 17); cancelling a pairing does
  * not ask, because pairing again is the way back.
+ *
+ * Each active device also says whether it may send commands and whether it registered the Face ID
+ * confirmation key they are signed with (#476, protocol 2.124), and the owner switches it with
+ * `devices.setPolicy`: **Allow commands** or **Make read-only**. Neither asks: the other button is
+ * the way back. A phone without a confirmation key cannot be allowed commands, so that button
+ * says why it is disabled instead of letting the daemon refuse.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type JSX } from "react";
 import { CHROME_GLYPHS } from "@orrery/design";
 import {
   AUTH_ERROR_CODES,
   DEVICES_LIST_METHOD,
+  DEVICES_SET_POLICY_METHOD,
+  type DevicePolicy,
   type DevicesListResult,
   type DevicesPairBeginResult,
   type DeviceView,
@@ -47,12 +55,17 @@ import { useTransientLayer } from "../layers-context.js";
 import { Button, Chip, Text, textClass, useTick } from "../ui/index.js";
 import { formatAbsolute } from "../ui/format-time.js";
 import {
+  COMMANDS_CONSEQUENCE,
   DEVICE_STATE,
+  NO_CONFIRM_KEY,
   PAIRING_STATE,
+  commandsLine,
   endpointProblem,
   groupedCode,
   lastSeenLine,
   platformLine,
+  policyRefusal,
+  policyWithMode,
   qrModules,
   scopeSummary,
   suggestedEndpoint,
@@ -174,7 +187,8 @@ export function DevicesSection(): JSX.Element | null {
       </div>
       <Text style="caption">
         Phones paired with this daemon. A paired phone reads runs and what needs attention over your tailnet, with its
-        own credential, and can be revoked here at any time.
+        own credential. Allow commands and it can also answer waiting decisions and cancel runs. Revoke it here at any
+        time.
       </Text>
       {forbidden ? (
         <Text style="caption" className="orrery-config__none" data-devices-forbidden="">
@@ -222,8 +236,8 @@ export function DevicesSection(): JSX.Element | null {
           )}
           {list.devices.length === 0 ? (
             <Text style="caption" className="orrery-config__none">
-              No phone is paired yet. Pair one to see runs and what needs attention on the phone. The phone only reads:
-              answer on the desktop.
+              No phone is paired yet. Pair one to see runs and what needs attention on the phone. A phone only reads
+              until you allow it commands here.
             </Text>
           ) : (
             <ul className="orrery-devices__list" aria-label="Paired devices">
@@ -527,7 +541,7 @@ function PairingItem({
   );
 }
 
-/** One enrolled device: what it is, what it may see, when it was last seen; rename and revoke. */
+/** One enrolled device: what it is, what it may see and do, when it was last seen; commands, rename and revoke. */
 function DeviceItem({
   device,
   onChanged,
@@ -540,15 +554,22 @@ function DeviceItem({
   const [mode, setMode] = useState<"rest" | "rename" | "revoke">("rest");
   const [name, setName] = useState(device.label);
   const [busy, setBusy] = useState(false);
+  /** The mode a `devices.setPolicy` in flight asks for. */
+  const [switching, setSwitching] = useState<DevicePolicy["mode"]>();
   const [error, setError] = useState<string>();
   const announce = useAnnounce();
   const item = useRef<HTMLLIElement>(null);
   const restore = useRef<string | undefined>(undefined);
   const consequenceId = useId();
+  const commandsId = useId();
+  const canSetPolicy = useMethodPresent(DEVICES_SET_POLICY_METHOD);
   const nameId = useId();
   const now = new Date(useTick(true));
   const state = DEVICE_STATE[device.state];
   const active = device.state === "active";
+  const noKey = device.confirmKeyFingerprint === undefined;
+  const commands = device.policy.mode === "commands";
+  const offerPolicy = active && canSetPolicy;
 
   const leave = (focus: "rename" | "revoke" | undefined) => {
     restore.current = focus;
@@ -585,6 +606,27 @@ function DeviceItem({
       announce(`Renamed to ${result.result.device.label}.`);
       onChanged(result.result.device);
       leave("rename");
+    });
+  };
+  const setPolicy = (mode: DevicePolicy["mode"]) => {
+    const send = window.orrery.devices?.setPolicy;
+    if (!send) return;
+    setSwitching(mode);
+    setError(undefined);
+    void send({ enrollmentId: device.enrollmentId, policy: policyWithMode(device.policy, mode) }).then((result) => {
+      setSwitching(undefined);
+      if (!result.ok) {
+        const words = policyRefusal(result.error);
+        setError(words);
+        announce(`${device.label} was not changed. ${words}`);
+        return;
+      }
+      announce(
+        result.result.device.policy.mode === "commands"
+          ? `${device.label} can now answer waiting decisions and cancel runs.`
+          : `${device.label} is read-only now.`,
+      );
+      onChanged(result.result.device);
     });
   };
   const revoke = () => {
@@ -649,6 +691,16 @@ function DeviceItem({
         {platformLine(device)} · {device.principal}
       </span>
       <Text style="caption">{scopeSummary(device.scope, device.policy)}</Text>
+      {device.state !== "revoked" && (
+        <Text style="caption" data-device-commands={device.policy.mode}>
+          {commandsLine(device)}
+        </Text>
+      )}
+      {offerPolicy && mode === "rest" && (
+        <Text style="caption" id={commandsId}>
+          {!commands && noKey ? NO_CONFIRM_KEY : COMMANDS_CONSEQUENCE}
+        </Text>
+      )}
       <Text style="caption">
         {device.state === "revoked" && device.revokedAt
           ? `Revoked ${formatAbsolute(new Date(device.revokedAt), now)}. ${lastSeenLine(device, now)}.`
@@ -692,6 +744,25 @@ function DeviceItem({
             </span>
           ) : (
             <>
+              {offerPolicy && (
+                <Button
+                  size="sm"
+                  data-device-policy=""
+                  aria-label={commands ? `Make ${device.label} read-only` : `Allow commands from ${device.label}`}
+                  aria-describedby={commandsId}
+                  disabled={switching !== undefined || (!commands && noKey)}
+                  {...(!commands && noKey ? { disabledReason: NO_CONFIRM_KEY } : {})}
+                  onClick={() => setPolicy(commands ? "read-only" : "commands")}
+                >
+                  {switching === "commands"
+                    ? "Allowing commands"
+                    : switching === "read-only"
+                      ? "Making read-only"
+                      : commands
+                        ? "Make read-only"
+                        : "Allow commands"}
+                </Button>
+              )}
               {active && (
                 <Button
                   tone="ghost"

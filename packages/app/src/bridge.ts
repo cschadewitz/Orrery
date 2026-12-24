@@ -48,6 +48,8 @@ import type {
   DevicesRenameResult,
   DevicesRevokeParams,
   DevicesRevokeResult,
+  DevicesSetPolicyParams,
+  DevicesSetPolicyResult,
   SearchParams,
   SearchResult,
   AgentsListParams,
@@ -1010,7 +1012,7 @@ export interface OrreryBridge {
   };
   /**
    * Paired phones (protocol 2.120, #472; incubating flag `mobile-companion`): pair with a QR
-   * code and a compared six-digit code, list, rename and revoke. Offered only when the daemon
+   * code and a compared six-digit code, list, rename, revoke and allow commands. Offered only when the daemon
    * lists `devices.list`; each call needs `devices.manage`, which only the owner preset holds.
    */
   devices?: {
@@ -1019,6 +1021,8 @@ export interface OrreryBridge {
     pairConfirm: (params: DevicesPairConfirmParams) => Promise<BridgeResult<DevicesPairConfirmResult>>;
     rename: (params: DevicesRenameParams) => Promise<BridgeResult<DevicesRenameResult>>;
     revoke: (params: DevicesRevokeParams) => Promise<BridgeResult<DevicesRevokeResult>>;
+    /** Allow a device commands or make it read-only again (#476, protocol 2.124). */
+    setPolicy: (params: DevicesSetPolicyParams) => Promise<BridgeResult<DevicesSetPolicyResult>>;
   };
   /**
    * The daemon dashboard's owner methods (#2017, #2018; experimental flag `daemon-dashboard`):

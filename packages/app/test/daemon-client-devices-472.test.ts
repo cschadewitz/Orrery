@@ -14,11 +14,13 @@ import {
   DEVICES_PAIR_CONFIRM_METHOD,
   DEVICES_RENAME_METHOD,
   DEVICES_REVOKE_METHOD,
+  DEVICES_SET_POLICY_METHOD,
   DevicesListParamsSchema,
   DevicesPairBeginParamsSchema,
   DevicesPairConfirmParamsSchema,
   DevicesRenameParamsSchema,
   DevicesRevokeParamsSchema,
+  DevicesSetPolicyParamsSchema,
   HELLO_METHOD,
   type DeviceView,
 } from "@orrery/protocol";
@@ -67,6 +69,7 @@ describe("#472 the devices methods on DaemonClient", () => {
     [DEVICES_PAIR_CONFIRM_METHOD]: DevicesPairConfirmParamsSchema,
     [DEVICES_RENAME_METHOD]: DevicesRenameParamsSchema,
     [DEVICES_REVOKE_METHOD]: DevicesRevokeParamsSchema,
+    [DEVICES_SET_POLICY_METHOD]: DevicesSetPolicyParamsSchema,
   };
   const answers: Record<string, (params: Record<string, unknown>) => unknown> = {
     [DEVICES_LIST_METHOD]: () => ({
@@ -95,6 +98,7 @@ describe("#472 the devices methods on DaemonClient", () => {
       kind: params.enrollmentId === device.enrollmentId ? "device" : "pairing",
       revoked: true,
     }),
+    [DEVICES_SET_POLICY_METHOD]: (params) => ({ device: { ...device, policy: params.policy, policyRevision: "r2" } }),
   };
 
   const seam = () => {
@@ -114,7 +118,7 @@ describe("#472 the devices methods on DaemonClient", () => {
     return { client, seen };
   };
 
-  it("pairs, lists, confirms, renames and revokes, sending each call's params as given", async () => {
+  it("pairs, lists, confirms, renames, revokes and sets a policy, sending each call's params as given", async () => {
     const { client, seen } = seam();
     const begun = await client.devicesPairBegin({ label: "Work phone", endpoint: "https://box.tail1234.ts.net" });
     expect(begun.payload.pairingToken).toBe("pairing-token");
@@ -139,6 +143,13 @@ describe("#472 the devices methods on DaemonClient", () => {
       revoked: true,
     });
     expect((await client.devicesRevoke({ enrollmentId: pairing.enrollmentId })).kind).toBe("pairing");
+    // #476: the owner allows commands; the answer is the device as the daemon now holds it.
+    const allowed = await client.devicesSetPolicy({
+      enrollmentId: device.enrollmentId,
+      policy: { mode: "commands", artifactBodies: "none" },
+    });
+    expect(allowed.device.policy.mode).toBe("commands");
+    expect(allowed.device.policyRevision).toBe("r2");
 
     expect(seen).toEqual([
       {
@@ -150,6 +161,10 @@ describe("#472 the devices methods on DaemonClient", () => {
       { method: DEVICES_RENAME_METHOD, params: { enrollmentId: device.enrollmentId, label: "Old phone" } },
       { method: DEVICES_REVOKE_METHOD, params: { enrollmentId: device.enrollmentId } },
       { method: DEVICES_REVOKE_METHOD, params: { enrollmentId: pairing.enrollmentId } },
+      {
+        method: DEVICES_SET_POLICY_METHOD,
+        params: { enrollmentId: device.enrollmentId, policy: { mode: "commands", artifactBodies: "none" } },
+      },
     ]);
   });
 
@@ -173,6 +188,11 @@ describe("#472 the devices methods on DaemonClient", () => {
     // A revoke that does not say what it revoked is not taken as done.
     answers[DEVICES_REVOKE_METHOD] = () => ({ enrollmentId: device.enrollmentId, revoked: true });
     await expect(client.devicesRevoke({ enrollmentId: device.enrollmentId })).rejects.toThrow();
+    // Nor a policy change that does not answer with the device.
+    answers[DEVICES_SET_POLICY_METHOD] = () => ({ policy: { mode: "commands" } });
+    await expect(
+      client.devicesSetPolicy({ enrollmentId: device.enrollmentId, policy: { mode: "commands" } }),
+    ).rejects.toThrow();
   });
 });
 

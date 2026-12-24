@@ -466,7 +466,8 @@ request with that credential is refused, and its open sockets close with `4401` 
 revalidation interval, as for any revoked credential. The command works on the auth directory
 itself, so a lost phone can be revoked while the daemon is stopped. `orrery auth revoke <id>`
 on a device's credential has the same effect on access; the registry catches up the next time
-it is read. `orrery devices list` shows every enrollment and pairing.
+it is read. `orrery devices list` shows every enrollment and pairing, and `orrery devices policy`
+sets what one may do (see [Enabling commands](#mobile-commands)).
 
 The registry and the credential store are two files, so each `devices.*` call first brings them
 back in step: an expired pairing is removed, a device whose credential was revoked elsewhere is
@@ -869,6 +870,15 @@ presentations and cursors made before it stop matching. A daemon that does not s
 refuses the `commands` mode rather than store it. The mode is also refused for a device that
 registered no confirmation key, and a pinned `launch` list is refused (`NOT_SUPPORTED`,
 `reason: "launch-not-available"`) rather than stored.
+
+The owner switches a device in two places. In the desktop app, Settings › Devices shows each
+active phone's mode and whether it registered a confirmation key, with **Allow commands** and
+**Make read-only**; **Allow commands** is disabled, with the reason, for a phone that registered
+no key. From the command line, `orrery devices policy <enrollmentId> commands|read-only` calls
+`devices.setPolicy` on the running daemon, so the daemon decides whether it serves commands.
+With no daemon answering, `read-only` is applied to the auth directory directly, as `orrery
+devices revoke` is, and `commands` is refused. Both keep the device's `artifactBodies` grant:
+the policy is replaced whole, so they name it again. Both are behind the `mobile-companion` flag.
 
 **The confirmation key.** At pairing the phone may register a second P-256 key, `confirmKey`,
 made with user-presence access control, in `devices.pairClaim`. The claim's proof then covers

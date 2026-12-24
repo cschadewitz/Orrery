@@ -756,7 +756,7 @@ export const commands: Record<string, Command> = {
   devices: {
     help: DEVICES_HELP,
     usage: DEVICES_USAGE,
-    run: devicesCommand,
+    run: (ctx) => devicesCommand(ctx, daemonAddress(ctx)),
   },
 
   peers: {

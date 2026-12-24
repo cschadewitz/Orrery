@@ -89,6 +89,7 @@ import {
   DEVICES_PAIR_CONFIRM_METHOD,
   DEVICES_RENAME_METHOD,
   DEVICES_REVOKE_METHOD,
+  DEVICES_SET_POLICY_METHOD,
   DeviceResultSchema,
   DevicesListResultSchema,
   DevicesPairBeginResultSchema,
@@ -103,6 +104,8 @@ import {
   type DevicesRenameResult,
   type DevicesRevokeParams,
   type DevicesRevokeResult,
+  type DevicesSetPolicyParams,
+  type DevicesSetPolicyResult,
 } from "@orrery/protocol";
 import {
   MEMORY_ACCEPT_METHOD,
@@ -1101,6 +1104,15 @@ export class DaemonClient {
   /** Revoke an enrolled device, or cancel a pairing that has not finished, by its enrollment id. */
   devicesRevoke(params: DevicesRevokeParams): Promise<DevicesRevokeResult> {
     return this.call(DEVICES_REVOKE_METHOD, params, DevicesRevokeResultSchema);
+  }
+
+  /**
+   * Set what an enrolled device may do beyond reading (#476, protocol 2.124): `commands` lets it
+   * answer waiting decisions and cancel runs, each confirmed with Face ID on the phone. The whole
+   * policy is replaced, so a caller names every field it means to keep.
+   */
+  devicesSetPolicy(params: DevicesSetPolicyParams): Promise<DevicesSetPolicyResult> {
+    return this.call(DEVICES_SET_POLICY_METHOD, params, DeviceResultSchema);
   }
 
   /**

@@ -994,6 +994,9 @@ handle("orrery:devices.rename", (params: Parameters<DaemonClient["devicesRename"
 handle("orrery:devices.revoke", (params: Parameters<DaemonClient["devicesRevoke"]>[0]) =>
   client().devicesRevoke(params),
 );
+handle("orrery:devices.setPolicy", (params: Parameters<DaemonClient["devicesSetPolicy"]>[0]) =>
+  client().devicesSetPolicy(params),
+);
 // The daemon dashboard's owner methods (#2017, #2018; experimental `daemon-dashboard`), offered by
 // Settings › Dashboard only while `hello.methods` lists each. Every read and act carries the
 // connection its row was drawn for and is refused, before `client()` is read, unless that is the
