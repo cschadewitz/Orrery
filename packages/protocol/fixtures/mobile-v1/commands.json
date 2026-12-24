@@ -63,6 +63,27 @@
     "policyRevision": "synthetic-policy-2",
     "asOf": "2026-10-04T10:00:00Z"
   },
+  "presentation-cancel": {
+    "kind": "cancel",
+    "target": {
+      "runId": "synthetic-run-1"
+    },
+    "payload": {},
+    "consequence": {
+      "key": "CANCEL_RUN",
+      "text": "Cancel run synthetic-run-1 and the runs it is waiting on. Work in progress stops. The result shows as requested until the run confirms it."
+    },
+    "evidence": {
+      "completeness": "complete",
+      "artifactIds": []
+    },
+    "actionable": true,
+    "presentationRevision": "mp1_synthetic-presentation-3",
+    "nonce": "synthetic-nonce-111111111111111111111111",
+    "expiresAt": "2026-10-04T10:02:00Z",
+    "policyRevision": "synthetic-policy-2",
+    "asOf": "2026-10-04T10:00:00Z"
+  },
   "submit": {
     "commandId": "cmd-0123456789abcdef",
     "kind": "answer",
@@ -123,6 +144,21 @@
       "via": "mobile"
     },
     "asOf": "2026-10-04T10:00:09Z"
+  },
+  "receipt-requested": {
+    "state": "resolved",
+    "commandId": "cmd-2123456789abcdef",
+    "kind": "cancel",
+    "replayed": false,
+    "outcome": "requested",
+    "runId": "synthetic-run-1",
+    "status": "running",
+    "attribution": {
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "via": "mobile"
+    },
+    "asOf": "2026-10-04T10:00:05Z"
   },
   "receipt-in-progress": {
     "state": "in-progress",
