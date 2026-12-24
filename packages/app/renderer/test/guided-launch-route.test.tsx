@@ -39,6 +39,7 @@ function setup({
   choices = false,
   requestInput = false,
   another = false,
+  remote = false,
 } = {}) {
   const workflowId = sample ? FIRST_RUN_SAMPLE.id : "safe-fixture";
   const workflowRevision = sample ? FIRST_RUN_SAMPLE.revision : "digest-1";
@@ -85,48 +86,57 @@ function setup({
           ],
         }
       : {}),
-    checkout: {
-      state: "verified",
-      target: { ...target.identity!, epoch: target.epoch },
-      configGeneration: "generation-1",
-      evidenceId: "root-1",
-      profile: "prepared-local",
-      repository: "/synthetic/project",
-      cwd: "/synthetic/project",
-      branch: "prepared",
-      baseCommit: "fixture-base",
-      asOf: "2026-10-08T00:00:00Z",
-    },
-    workflows: catalogMissing
-      ? []
-      : [
-          {
-            id: workflowId,
-            name: "Safe fixture",
-            version: "1",
-            revision: workflowRevision,
-            inputSchema: {
-              fields: {
-                task: { type: "string", required: true },
-                count: { type: "integer" },
-                enabled: { type: "boolean" },
-                token: { type: "string", sensitive: true },
-                ...(requestInput ? { request: { type: "object", required: true } } : {}),
+    ...(remote
+      ? {
+          elsewhere: "lab (orrery@build-host)",
+          workflowsReason: "This sign-in may not read this daemon's launch configuration.",
+        }
+      : {}),
+    checkout: remote
+      ? { state: "unavailable", reason: "Launch work only launches on this computer's own Orrery daemon." }
+      : {
+          state: "verified",
+          target: { ...target.identity!, epoch: target.epoch },
+          configGeneration: "generation-1",
+          evidenceId: "root-1",
+          profile: "prepared-local",
+          repository: "/synthetic/project",
+          cwd: "/synthetic/project",
+          branch: "prepared",
+          baseCommit: "fixture-base",
+          asOf: "2026-10-08T00:00:00Z",
+        },
+    workflows:
+      catalogMissing || remote
+        ? []
+        : [
+            {
+              id: workflowId,
+              name: "Safe fixture",
+              version: "1",
+              revision: workflowRevision,
+              inputSchema: {
+                fields: {
+                  task: { type: "string", required: true },
+                  count: { type: "integer" },
+                  enabled: { type: "boolean" },
+                  token: { type: "string", sensitive: true },
+                  ...(requestInput ? { request: { type: "object", required: true } } : {}),
+                },
               },
             },
-          },
-          ...(another
-            ? [
-                {
-                  id: "other-flow",
-                  name: "Other flow",
-                  version: "1",
-                  revision: "digest-2",
-                  inputSchema: { fields: {} },
-                },
-              ]
-            : []),
-        ],
+            ...(another
+              ? [
+                  {
+                    id: "other-flow",
+                    name: "Other flow",
+                    version: "1",
+                    revision: "digest-2",
+                    inputSchema: { fields: {} },
+                  },
+                ]
+              : []),
+          ],
   });
   let retainedReview: LaunchReview | undefined;
   let catalogMissing = false;
@@ -663,6 +673,51 @@ describe("mounted guided launch route", () => {
     await waitFor(() => expect(railButton("Agents").getAttribute("aria-current")).toBe("page"));
     expect(screen.queryByRole("searchbox", { name: "Filter runs" })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(railButton("Agents")));
+  });
+  it("on another daemon, says it only launches here and hands over the palette's start (#2425)", async () => {
+    const f = setup({ remote: true });
+    f.bridge.admissionIntents = {
+      start: async (workflowId) => f.bridge.runs.start({ workflowId }),
+      list: async () => ({ ok: true, result: [] }),
+      abandon: async () => ({ ok: true, result: { abandoned: false } }),
+    };
+    await openLaunch();
+    await screen.findByText("Launch work only launches on this computer's own daemon");
+    expect(screen.getByText(/You are connected to lab \(orrery@build-host\)/)).toBeTruthy();
+    expect(screen.getByText("This sign-in may not read this daemon's launch configuration.")).toBeTruthy();
+    // The reason is text on the page, and each disabled button carries it too.
+    expect(screen.getByText(/^Preview and Launch are not available\. Launch work only launches/)).toBeTruthy();
+    for (const name of ["Preview launch", "Launch"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(button.title).toContain("only launches on this computer's own Orrery daemon");
+    }
+    // The empty workflow menu opens and says why, rather than opening on nothing.
+    fireEvent.click(screen.getByRole("button", { name: "Workflow" }));
+    expect(screen.getByRole("menu", { name: "Workflow" }).textContent).toContain("This sign-in may not read");
+    fireEvent.keyDown(document.activeElement ?? window, { key: "Escape", code: "Escape" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Start from the palette" }));
+    const palette = await screen.findByRole("dialog", { name: "Command palette" });
+    const query = within(palette).getByRole<HTMLInputElement>("combobox", { name: "Command palette" });
+    expect(query.value).toBe("Start or recover a run");
+    fireEvent.keyDown(query, { key: "Enter" });
+    const menu = await screen.findByRole("menu", { name: "Which workflow?" });
+    fireEvent.click(within(menu).getAllByRole("menuitem")[0]!);
+    await waitFor(() => expect(f.fake.calls.some((call) => call.method === "runs.start")).toBe(true));
+  });
+  it("says what is still missing before a local launch: a workflow, a preview, the permission review (#2425)", async () => {
+    setup({ prepared: true });
+    await openLaunch();
+    await screen.findByRole("heading", { name: "Launch work" });
+    expect(screen.queryByText("Launch work only launches on this computer's own daemon")).toBeNull();
+    expect(screen.getByText(/^Preview and Launch are not available\. Choose a supported workflow/)).toBeTruthy();
+    await enter();
+    expect(screen.getByText(/^Launch is not available yet\. Preview the exact command/)).toBeTruthy();
+    await preview();
+    expect(screen.getByText(/^Launch is not available yet\. Confirm the permission review/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed/ }));
+    expect(screen.queryByText(/not available/)).toBeNull();
   });
   it("offers setup and palette navigation before handshake without enabling capture or launch", async () => {
     const f = setup({ disconnected: true });
