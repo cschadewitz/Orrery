@@ -41,7 +41,7 @@ import { PaletteObjectSources } from "./palette/object-sources.js";
 import { GuidedLaunchProvider } from "./guided-launch/launch-context.js";
 import { GuidedLaunchRoute } from "./guided-launch/launch-route.js";
 import { PaletteGuidedLaunch } from "./guided-launch/palette-launch.js";
-import { PaletteStartRun } from "./palette/start-run.js";
+import { PaletteStartRun, START_RUN_LABEL } from "./palette/start-run.js";
 import { PaletteConnectAgent } from "./agents/palette-connect.js";
 import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
 import { PalettePrompts, PaletteNewPrompt } from "./template-authoring/palette-prompts.js";
@@ -346,6 +346,9 @@ export function App(): JSX.Element {
      the plan does not hold. The others do not say so yet (docs/archive/reviews/2026-10-10-design-conformance.md). */
   const onPlanMissing = useCallback((id: string) => setNotice({ kind: "missing", type: "work item", id }), []);
 
+  /* A palette write that was refused after the palette closed (#2396). */
+  const showRefusal = useCallback((text: string) => setNotice({ kind: "unavailable", text }), []);
+
   /* Held rather than written inline: Plan memoises its inspector on the callbacks it was
      handed, and a fresh arrow on every render of the chrome would be a fresh inspector on
      every render, which is a fresh `onInspector` call, which is another render. */
@@ -492,7 +495,11 @@ export function App(): JSX.Element {
                palette, it stands in the list's place while open, and closing it returns to
                the surface it was opened from. */
             route?.kind === "launch" ? (
-              <GuidedLaunchRoute onConfiguration={() => navigate(configUrl())} onClose={closeLaunch} />
+              <GuidedLaunchRoute
+                onConfiguration={() => navigate(configUrl())}
+                onStartFromPalette={() => palette.openPaletteAt(START_RUN_LABEL)}
+                onClose={closeLaunch}
+              />
             ) : (
               <RunsSurface
                 connection={connection.state}
@@ -644,7 +651,7 @@ export function App(): JSX.Element {
       {/* And the one write that belongs to no surface: start a run of any registered
           workflow, from wherever a person is standing (#178). */}
       {window.orrery.guidedLaunch && <PaletteGuidedLaunch onOpen={navigate} />}
-      <PaletteStartRun onOpen={navigate} />
+      <PaletteStartRun onOpen={navigate} onRefused={showRefusal} />
       <PaletteConnectAgent onOpen={navigate} />
       <PaletteNewWorkflow onOpen={navigate} />
       <PalettePrompts onOpen={navigate} />
@@ -719,7 +726,7 @@ function useDeepLinks(navigate: (url: string) => void): void {
 type LinkProblem =
   /** A URL this version does not understand. */
   | { kind: "unresolved"; url: string }
-  /** A counterpart the app cannot follow yet, in words. */
+  /** A counterpart the app cannot follow yet, or a palette write that was refused, in words. */
   | { kind: "unavailable"; text: string }
   /** A URL that arrived while no daemon was answering. */
   | { kind: "offline"; type: string; id: string }
