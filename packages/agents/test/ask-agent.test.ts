@@ -245,7 +245,7 @@ describe.runIf(process.platform !== "win32")("asking through the Claude Agent SD
       command,
       `#!/bin/sh
 case "$1" in
-  --version) echo "2.1.358 (Claude Code)"; exit 0;;
+  --version) echo "2.1.357 (Claude Code)"; exit 0;;
   auth) echo '${STATUS[signedIn]}'; exit ${signedIn === "none" ? 1 : 0};;
 esac
 exec "${process.execPath}" "${fixture("claude-sdk-stand-in.mjs")}" "$@"
@@ -264,7 +264,7 @@ exec "${process.execPath}" "${fixture("claude-sdk-stand-in.mjs")}" "$@"
     const asker = await open(await claude());
     expect(asker.route).toBe("claude-agent-sdk");
     expect(asker.ownTools).toBe("none");
-    expect(asker.identity).toMatchObject({ version: "2.1.358", account: "plan" });
+    expect(asker.identity).toMatchObject({ version: "2.1.357", account: "plan" });
     expect(await asker.ask("hello there")).toEqual({
       text: "you said: hello there",
       ownTools: "none",

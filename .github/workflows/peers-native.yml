@@ -60,7 +60,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CLAUDE_CODE_VERSION: 2.1.358
+  CLAUDE_CODE_VERSION: 2.1.357
   CLAUDE_ACP_NO_MCP_VERSION: 0.107.3
   ORRERY_EXPERIMENTAL: peer-collaboration
 

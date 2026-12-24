@@ -137,7 +137,7 @@ const GATE_IN_FLIGHT = 2;
  */
 const RECORDED_USD_PER_BYTE = 0.0693 / 116_599;
 
-/** Claude Code 2.1.358's built-in tools, every one denied to scribe's Claude Code. */
+/** Claude Code 2.1.357's built-in tools, every one denied to scribe's Claude Code. */
 const CLAUDE_BUILTIN_TOOLS = [
   "Agent",
   "AskUserQuestion",

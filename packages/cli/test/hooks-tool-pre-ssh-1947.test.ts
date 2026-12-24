@@ -113,7 +113,7 @@ async function run(path: (remoteWorkspace: string) => string) {
   await writeFile(
     claude,
     `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.358 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ] && [ "$2" = "status" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}'; exit 0; fi
 exec "${process.execPath}" "${STAND_IN}" "$@"
 `,
