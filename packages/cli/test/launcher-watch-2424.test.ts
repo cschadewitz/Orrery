@@ -66,7 +66,7 @@ describe("the launcher watch", () => {
   it("closes a serving daemon whose launcher was ended", async () => {
     const dir = await mkdtemp(join(tmpdir(), "orrery-launcher-"));
     try {
-      await writeFile(join(dir, "orrery.config.yaml"), 'version: 1\nworkflows: []\nagents: []\n');
+      await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: []\nagents: []\n");
       const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
       const serve = ["--import", "tsx", main, "--cwd", dir, "serve", "--port", "0"];
       const launcher = node(
