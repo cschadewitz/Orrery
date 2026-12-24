@@ -328,7 +328,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "memory.promotion.pinConfirmations": hidden("Confirmations to pin"),
   "memory.promotion.pinReads": hidden("Reads to pin"),
   "memory.promotion.fadeDays": hidden("Days to fade"),
-  // Feedback triggers (#1852): incubating `feedback-triggers`, not on the form yet.
+  // Feedback triggers (#1852): experimental `feedback-triggers`, not on the form yet.
   feedbackTriggers: hidden("Feedback triggers"),
   "feedbackTriggers.verifyIsolation": hidden("Sealed verify"),
   "feedbackTriggers.verifyIsolation.toolchain": hidden("Verify toolchain directories"),

@@ -664,7 +664,7 @@ export interface OrreryBridge {
     daemons?: () => Promise<BridgeResult<import("@orrery/protocol").CoordinatorDaemonsListResult>>;
   };
   /**
-   * Feedback triggers (#1852, incubating flag `feedback-triggers`): the reads and pause/resume,
+   * Feedback triggers (#1852, experimental flag `feedback-triggers`): the reads and pause/resume,
    * offered only while `hello.methods` lists each.
    */
   triggers?: {

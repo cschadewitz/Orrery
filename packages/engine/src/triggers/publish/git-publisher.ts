@@ -1,5 +1,5 @@
 /**
- * The git publisher of feedback-triggered workflows (#1852, incubating flag `feedback-triggers`;
+ * The git publisher of feedback-triggered workflows (#1852, experimental flag `feedback-triggers`;
  * design section 9.4): pushes a tested candidate commit to a pull request's own branch, once,
  * through the effect outbox.
  *

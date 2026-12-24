@@ -346,7 +346,7 @@ export const OrreryConfigSchema = z
      */
     collaboration: PeerCollaborationConfigSchema.optional(),
     /**
-     * Feedback triggers' daemon settings (#1852, incubating flag `feedback-triggers`;
+     * Feedback triggers' daemon settings (#1852, experimental flag `feedback-triggers`;
      * docs/feedback-triggers.md): read only with the flag on, when `orrery serve` starts. Absent:
      * verify evidence is provisional and every push is held. `verifyIsolation.toolchain` turns on
      * sealed verify where the host offers it (`FeedbackTriggersConfigSchema`).

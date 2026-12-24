@@ -1,5 +1,5 @@
 /**
- * In-process admission for the feedback dispatcher (#452; incubating flag `feedback-triggers`,
+ * In-process admission for the feedback dispatcher (#452; experimental flag `feedback-triggers`,
  * #1852). Design: docs/feedback-triggers.md, "Dispatch through existing admission".
  *
  * A batch's intent is admitted through the same retry-safe direct admission `runs.admit` uses,

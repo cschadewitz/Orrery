@@ -1,5 +1,5 @@
 /**
- * The publish token `orrery serve` gives git (#1852, incubating flag `feedback-triggers`): the
+ * The publish token `orrery serve` gives git (#1852, experimental flag `feedback-triggers`): the
  * binding's pinned `feedback-publisher` secret, read for its trigger principal through
  * `feedbackSecrets` (grant and catalog checked at the read, the pin compared with the endpoint),
  * and only for exactly the git remote that endpoint serves for the binding's repository. Values

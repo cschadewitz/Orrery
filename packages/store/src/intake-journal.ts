@@ -1,5 +1,5 @@
 /**
- * The intake journal (#450; feedback triggers #1852, incubating flag `feedback-triggers`): the
+ * The intake journal (#450; feedback triggers #1852, experimental flag `feedback-triggers`): the
  * ninth store seam, on the `DurableInbox` base. It records what a source observed at a provider,
  * one log per source repository, and the checkpoint of the last complete scan in the same log.
  *

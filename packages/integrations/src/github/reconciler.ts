@@ -1,5 +1,5 @@
 /**
- * The intake reconciler (#451; feedback triggers #1852, incubating flag `feedback-triggers`): one
+ * The intake reconciler (#451; feedback triggers #1852, experimental flag `feedback-triggers`): one
  * scan of one enrolled repository, from the provider into the intake journal. It is the pure core
  * of the poller: no timers, no leases, no retries; the client, the journal and the payload store
  * are injected.

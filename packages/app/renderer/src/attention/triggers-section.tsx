@@ -1,5 +1,5 @@
 /**
- * Feedback triggers in Attention (#1852, incubating flag `feedback-triggers`): each binding that is
+ * Feedback triggers in Attention (#1852, experimental flag `feedback-triggers`): each binding that is
  * suspended, and each pull request whose lane is held or uncertain, or still publishing with an
  * effect left open (#2152), with the daemon's reason code (shown in words). Each waits for a
  * person; the reason says why.
