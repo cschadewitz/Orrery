@@ -495,7 +495,7 @@ export class AdmissionIntents {
       // it is neither sent nor abandoned from here, only explained.
       if (elsewhere && !elsewhere.guided && formerTunnelTarget(elsewhere.target, scope.target))
         throw new Error(
-          "An earlier version of Orrery started this workflow and did not record which server it used, so Orrery cannot tell whether it was this one. That start stays held and nothing was sent. Look for its run in Runs. Other workflows still start.",
+          "An earlier version of Orrery may have tried to start this workflow and did not record which server it used, so Orrery cannot tell whether it was this one. That start stays held and nothing was sent now. If it did start, its run is in Runs. Other workflows still start.",
         );
       if (elsewhere)
         throw new Error(
