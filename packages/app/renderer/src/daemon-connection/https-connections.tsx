@@ -57,7 +57,7 @@ export function HttpsConnections({
       live.current = false;
     };
   }, []);
-  // Again once a connect ends: it can find that a saved credential no longer opens (#2378).
+  // Again once a connect ends: it can find that a saved credential could not be read (#2378).
   useEffect(() => {
     if (!busy) void refresh();
   }, [busy]);
@@ -113,7 +113,7 @@ export function HttpsConnections({
             </div>
             {connection.credentialUnreadable && (
               <Text style="caption" as="p">
-                The credential saved on this computer can no longer be read. Import it again to connect.
+                This computer&apos;s keychain did not open the saved credential. Connect to retry, or import it again.
               </Text>
             )}
             {armed === connection.id ? (
@@ -144,14 +144,8 @@ export function HttpsConnections({
                 <Button
                   size="sm"
                   tone="primary"
-                  disabled={disabled || !connection.hasCredential || connection.credentialUnreadable === true}
-                  disabledReason={
-                    connection.credentialUnreadable
-                      ? "Import the credential again first"
-                      : connection.hasCredential
-                        ? "Checking the daemon"
-                        : "Import a credential first"
-                  }
+                  disabled={disabled || !connection.hasCredential}
+                  disabledReason={connection.hasCredential ? "Checking the daemon" : "Import a credential first"}
                   onClick={() => connect(connection.url)}
                 >
                   Connect

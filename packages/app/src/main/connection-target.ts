@@ -78,7 +78,7 @@ export class ConnectionTarget {
     if (input !== null && typeof input === "object") {
       if (source !== "saved" || typeof input.profile !== "string")
         throw new ConnectionRefusal("Choose a saved connection profile.");
-      url = { profile: input.profile };
+      url = { profile: input.profile, ...(input.signInAgain === true ? { signInAgain: true as const } : {}) };
     } else
       try {
         url = input === null ? null : daemonEndpoint(input);
@@ -115,7 +115,8 @@ export class ConnectionTarget {
       if (attempt !== this.attempt) throw new ConnectionRefusal("Connection cancelled.");
       candidate.check?.();
       candidate.validateActivation?.(hello);
-      if (source === "saved") this.deps.save(url);
+      // `signInAgain` is for this connect only: never part of what a later launch repeats (#2378).
+      if (source === "saved") this.deps.save(url !== null && typeof url === "object" ? { profile: url.profile } : url);
       candidate.activate(hello);
       activated = true;
     } finally {

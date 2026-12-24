@@ -1569,14 +1569,17 @@ export class CredentialStorageUnavailable extends Error {
 }
 
 /**
- * The keychain answered with its key, and that key does not open the stored credential (#2378):
- * it was sealed under another one, as after the app's settings folder moved with the rename, or its
- * file is damaged. Unlike {@link CredentialStorageUnavailable}, trying again never helps.
+ * The keychain is available, and still did not open the stored credential (#2378). Usually it was
+ * sealed under another key, as after the app's settings folder moved with the rename, or its file
+ * is damaged; but the platform does not say, so the same bytes may open later. A diagnosis to show
+ * and retry, never a reason to replace or revoke the credential without the person asking.
  */
 export class CredentialUnreadable extends Error {
   override readonly name = "CredentialUnreadable";
   constructor() {
-    super("The credential saved on this computer can no longer be read. Sign in again, or import a credential.");
+    super(
+      "The credential saved on this computer could not be read. Connect again to retry, sign in again, or import a credential.",
+    );
   }
 }
 
@@ -1617,7 +1620,7 @@ export class CredentialBindingMismatch extends Error {
 export class CredentialSlots {
   /** Linux with the asynchronous calls: never touch the synchronous ones, which block. */
   readonly asynchronous: boolean;
-  /** The sealed bytes last found unreadable, per slot: other bytes in the slot are another credential. */
+  /** The sealed bytes that did not open when last read, per slot; other bytes are another credential. */
   private readonly broken = new Map<string, Buffer>();
   constructor(
     private readonly dir: string,
@@ -1703,14 +1706,20 @@ export class CredentialSlots {
     return token;
   }
 
-  /** `error` from reading `sealed`, after remembering bytes that turned out to be unreadable. */
+  /** `error` from reading `sealed`, after remembering bytes that did not open. */
   private noting(id: string, sealed: Buffer, error: unknown): unknown {
     if (error instanceof CredentialUnreadable) this.broken.set(id, sealed);
     return error;
   }
 
+  /** `token`, read from slot `id` just now: whatever was remembered about it no longer holds. */
+  private opened(id: string, token: string): string {
+    this.broken.delete(id);
+    return token;
+  }
+
   /**
-   * Whether slot `id` holds a credential known to be unreadable (#2378), for showing it. Windows
+   * Whether slot `id` did not open when last tried (#2378), for showing it only. Windows
    * tries it here, since DPAPI never prompts. Elsewhere opening the keychain can prompt, so it is
    * known only once a connect has tried: never a reason to skip a read.
    */
@@ -1732,18 +1741,18 @@ export class CredentialSlots {
       // Orrery only ever writes a credential with a keyring key, so anything else is not its own.
       if (!keyringCiphertext(sealed)) throw new CredentialUnreadable();
       await this.assertAvailableAsync();
-      return this.token(await this.openAsync(sealed), binding);
+      return this.opened(id, this.token(await this.openAsync(sealed), binding));
     } catch (error) {
       throw this.noting(id, sealed, error);
     }
   }
 
   /**
-   * Decrypt with the keyring. A failure alone does not say why, so the keyring is asked to seal
-   * something: only when it does so with the kind of key these bytes name did it hand over its
-   * key. The bytes are then tried once more, in case it was unlocked in between, and are
-   * unreadable if they still do not open. Otherwise the key was not handed over (a cancelled
-   * prompt, a locked keyring), and nothing is known about the credential.
+   * Decrypt with the keyring. A failure does not say why, so to pick what to tell the person the
+   * keyring is asked to seal something. If it cannot, or not with the kind of key these bytes
+   * name, its key was not handed over (a cancelled prompt, a locked keyring). If it can, the
+   * bytes are tried once more, in case it was unlocked in between. That still proves nothing
+   * about why they did not open, so `CredentialUnreadable` is only ever a diagnosis.
    */
   private async openAsync(sealed: Buffer): Promise<string> {
     const open = async () => (await this.cipher.decryptStringAsync!(sealed)).result;
@@ -1779,10 +1788,10 @@ export class CredentialSlots {
       try {
         plain = this.cipher.decryptString(sealed);
       } catch {
-        // The keychain is available, so its key does not open these bytes.
+        // The keychain says it is available, and did not open these bytes: why is not known.
         throw new CredentialUnreadable();
       }
-      return this.token(plain, binding);
+      return this.opened(id, this.token(plain, binding));
     } catch (error) {
       throw this.noting(id, sealed, error);
     }

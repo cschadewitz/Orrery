@@ -1173,7 +1173,7 @@ describe("CredentialSlots", () => {
       expect(slots.unreadable("lab")).toBe(false);
     });
 
-    it("says a credential is unreadable only when the keyring's own key does not open it (#2378)", async () => {
+    it("says a credential is unreadable only when the keyring still seals with that kind of key (#2378)", async () => {
       const d = dir();
       writeFileSync(join(d, "lab.credential"), seal("v11", token));
       const slots = new CredentialSlots(d, keyring({ prefix: "v11", refuseDecrypt: true }), "linux");
@@ -1181,6 +1181,13 @@ describe("CredentialSlots", () => {
       expect(slots.unreadable("lab")).toBe(false);
       await expect(slots.read("lab")).rejects.toThrow(CredentialUnreadable);
       expect(slots.unreadable("lab")).toBe(true);
+      // The same bytes opening later clears it: the failure proved nothing lasting.
+      const state = { prefix: "v11", refuseDecrypt: true };
+      const passing = new CredentialSlots(d, keyring(state), "linux");
+      await expect(passing.read("lab")).rejects.toThrow(CredentialUnreadable);
+      state.refuseDecrypt = false;
+      expect(await passing.read("lab")).toBe(token);
+      expect(passing.unreadable("lab")).toBe(false);
       // Another credential in the same slot is not the one that failed.
       writeFileSync(join(d, "lab.credential"), seal("v11", `${token}x`));
       expect(slots.unreadable("lab")).toBe(false);

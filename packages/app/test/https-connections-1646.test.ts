@@ -87,7 +87,7 @@ describe("saved HTTPS connections (#1646)", () => {
     expect(await connections.credentialFor(`${URL_A}/sub`)).toBeUndefined();
   });
 
-  it("shows a credential it can no longer read, and asks to import it again (#2378)", async () => {
+  it("shows a credential it could not read, and asks to import it again (#2378)", async () => {
     const { dir, connections } = store();
     const { id } = connections.save({ name: "Lab", url: URL_A });
     await connections.importCredential(connections.ticket(id), TOKEN);
@@ -101,9 +101,7 @@ describe("saved HTTPS connections (#1646)", () => {
     };
     const after = new HttpsConnections({ dir, cipher: moved, platform: "win32" });
     expect(after.list()[0]).toMatchObject({ hasCredential: true, credentialUnreadable: true });
-    await expect(after.credentialFor(URL_A)).rejects.toThrow(
-      "can no longer be read on this computer. Import it again.",
-    );
+    await expect(after.credentialFor(URL_A)).rejects.toThrow("could not be read from this computer's keychain");
     const view = await after.importCredential(after.ticket(id), TOKEN);
     expect(view).toEqual({ id, name: "Lab", url: URL_A, hasCredential: true });
     expect((await after.credentialFor(URL_A))?.read()).toBe(TOKEN);

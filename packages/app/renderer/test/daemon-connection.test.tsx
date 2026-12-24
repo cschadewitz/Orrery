@@ -743,15 +743,11 @@ it("offers to sign in again when a saved sign-in can't be read, also one a conne
   expect(screen.queryByText("Signed in")).toBeNull();
   expect(screen.getByText("Imported credential")).toBeTruthy();
   fireEvent.click(screen.getByText("Sign in again"));
-  await waitFor(() => expect(r.bridge.connect).toHaveBeenCalledWith({ profile: "lab" }));
+  await waitFor(() => expect(r.bridge.connect).toHaveBeenCalledWith({ profile: "lab", signInAgain: true }));
   // The list is read again after a connect. An import is only the person's to replace.
   const chip = await screen.findByText("Imported credential can't be read");
   const row = chip.closest<HTMLElement>(".orrery-connection-stack")!;
-  expect(
-    within(row)
-      .getByRole("button", { name: /^Connect/ })
-      .getAttribute("aria-disabled"),
-  ).toBe("true");
+  expect(within(row).queryByText("Sign in again")).toBeNull();
   expect(within(row).getByText("Use automatic sign-in")).toBeTruthy();
   h.dispose();
 });

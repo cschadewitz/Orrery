@@ -96,16 +96,14 @@ it("marks the connection in use and keeps it from being changed underneath", asy
   r.dispose();
 });
 
-it("says a saved credential can't be read, and asks to import it before connecting (#2378)", async () => {
+it("says a saved credential can't be read, and offers a retry or a new import (#2378)", async () => {
   const r = rig([{ id: "lab", name: "Lab", url: URL_A, hasCredential: true, credentialUnreadable: true }]);
   await screen.findByText("Saved credential can't be read");
   const section = screen.getByRole("region", { name: "HTTPS connections" });
   expect(within(section).queryByText("Credential in keychain")).toBeNull();
-  expect(
-    within(section)
-      .getByRole("button", { name: /^Connect/ })
-      .getAttribute("aria-disabled"),
-  ).toBe("true");
+  fireEvent.click(within(section).getByText("Connect"));
+  await waitFor(() => expect(r.bridge.connect).toHaveBeenCalledWith(URL_A));
+  await screen.findByText("Credential invalid or revoked.");
   fireEvent.click(within(section).getByText("Import credential…"));
   await waitFor(() => expect(r.https.importCredential).toHaveBeenCalledWith("lab"));
   r.dispose();

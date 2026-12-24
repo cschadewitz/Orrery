@@ -1468,7 +1468,7 @@ const workspace = new Workspace({
     const id = preferences.read().daemonProfile;
     return id && remoteProfiles.get(id) ? id : undefined;
   })(),
-  openProfile: (id) => remoteProfiles.open(id),
+  openProfile: (id, options) => remoteProfiles.open(id, options),
   urlCredential: async (url) => (httpsConnectionsEnabled() ? httpsConnections.credentialFor(url) : undefined),
   savedUrlHasCredential: (() => {
     const url = preferences.read().daemonUrl;
@@ -1784,14 +1784,16 @@ ipcMain.handle("orrery:daemon.connect", async (event, target: unknown, epoch: nu
   }
 });
 
-/** `orrery:daemon.connect`'s argument: a URL, `null` (bundled), or `{ profile }`. */
+/** `orrery:daemon.connect`'s argument: a URL, `null` (bundled), or `{ profile }` (with `signInAgain`). */
 function connectionRequest(value: unknown): DaemonConnectionRequest | undefined {
   if (value === null || typeof value === "string") return value;
   const parsed = z
-    .object({ profile: z.string().max(64) })
+    .object({ profile: z.string().max(64), signInAgain: z.literal(true).optional() })
     .strict()
     .safeParse(value);
-  return parsed.success ? { profile: parsed.data.profile } : undefined;
+  if (!parsed.success) return undefined;
+  const { profile, signInAgain } = parsed.data;
+  return { profile, ...(signInAgain ? { signInAgain } : {}) };
 }
 async function profileResult<T>(run: () => T | Promise<T>): Promise<ProfileResult<T>> {
   try {

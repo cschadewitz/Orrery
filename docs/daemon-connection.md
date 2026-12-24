@@ -260,14 +260,14 @@ that fails leaves the current credential in use while it is valid. A credential 
 daemon refuses (expired or revoked on the server) gets one replacement, then a clear
 refusal.
 
-A saved credential the system keychain no longer opens (sealed under another key, as after the
-move from 0.8, or damaged) is treated the same way: the profile shows **Saved sign-in can't be
-read**, and **Sign in again** has the server issue a replacement and revokes the old one. An
-imported credential, or a saved HTTPS connection's, has to be imported again; a machine that is
-only watched says so and waits until you focus it. Windows shows this at once. On macOS and Linux
-reading the keychain can prompt, so the app finds out only when it connects. A locked or
-unavailable keychain is not this: nothing is replaced, and the connect says the keychain is not
-available (#2378).
+When the system keychain is available but does not open a saved credential (usually sealed under
+another key, as after the move from 0.8, or damaged), the profile shows **Saved sign-in can't be
+read** (#2378). The platform does not say why, so a connect, at startup too, issues and revokes
+nothing: it refuses, and **Connect** tries the same credential again. **Sign in again** is your
+choice to replace it: the server issues a new credential, the daemon must accept it from the same
+workspace behind the same host keys, and then the old one is revoked. An imported credential, or a
+saved HTTPS connection's, is never replaced by Orrery: import it again. Windows shows this at once.
+On macOS and Linux reading the keychain can prompt, so the app finds out only when it connects.
 
 Credentials are bound to the host keys they were issued through, the server's and the
 jump host's. Each tunnel seals its pins once its hops are pinned: it copies them into files
@@ -334,7 +334,7 @@ Orrery server in one step, from either side:
   shows what it found; once you choose **Set up**, it installs the server, points the profile
   at the managed launcher it installed, and signs in automatically (#875).
 - **CLI, from a source checkout:** `orrery remote add [user@]host [--ssh-port N] [--identity FILE]
-  [--port N] [--json]`. The first run only checks, prints what it found and a confirmation
+[--port N] [--json]`. The first run only checks, prints what it found and a confirmation
   code, and exits 3; run it again with `--confirm CODE` to set the machine up. Host keys are
   pinned in `~/.config/orrery/known_hosts/<profile>`. It issues no credential: sign in from the
   app.
@@ -382,17 +382,17 @@ Every step is idempotent, and a re-run only verifies and repairs what the setup 
   update holds the update lock or an interrupted activation is pending.
 - Before its first change, a run records the state it found (the unit file, whether the unit
   was enabled and running, `current`, lingering, and the files it writes in its directory) in
-`<root>/.setup-journal.json`, and stages a release into its own scratch directory (named there first), publishing it into
-`releases/` with its receipt only while it holds the update lock, so no other writer can
-publish meanwhile. A run that
+  `<root>/.setup-journal.json`, and stages a release into its own scratch directory (named there first), publishing it into
+  `releases/` with its receipt only while it holds the update lock, so no other writer can
+  publish meanwhile. A run that
   fails puts all of it back (a unit that was stopped is stopped again), checks it, and only
   then reports a failure; if it cannot confirm that, the result is "unknown" with what is not
   back. A run cut off before it could (the session ended) leaves the journal, and the next run
   puts that state back first (and removes its own staging scratch, never a release in
-`releases/`, whose ownership it cannot prove). Inspection reports the state as it will be once that is put back, so a link only an
-interrupted run made never turns a confirmed install into a repair. Lingering whose state
-cannot be read is left as it is. A successful run retires its journal before it lets go of
-its lock. A failed first setup leaves no link and no enabled unit.
+  `releases/`, whose ownership it cannot prove). Inspection reports the state as it will be once that is put back, so a link only an
+  interrupted run made never turns a confirmed install into a repair. Lingering whose state
+  cannot be read is left as it is. A successful run retires its journal before it lets go of
+  its lock. A failed first setup leaves no link and no enabled unit.
 - The result counts only as the setup that was confirmed: the version, daemon port, account
   and directory must match, and the launcher the profile is pointed at is derived from the
   confirmed directory, not taken from the server. Anything else is a mismatch: nothing is

@@ -185,16 +185,13 @@ function credentialChip(profile: RemoteProfileView): string {
   return profile.readOnly ? "Signed in, read only" : profile.owner ? "Signed in as owner" : "Signed in";
 }
 
-/** An imported credential that no longer opens: only the person can replace it (#2378). */
-const unreadableImport = (profile: RemoteProfileView): boolean =>
-  profile.credentialUnreadable === true && profile.credentialImported === true;
-
 export function ConnectionProfiles({
   profiles,
   current,
   busy,
   startAddingMachine,
   connect,
+  signInAgain,
   close,
   epoch,
   addDockerMachine,
@@ -206,6 +203,8 @@ export function ConnectionProfiles({
   /** Opened from Machines' "Add a machine" (#1233): start in that editor. */
   startAddingMachine?: boolean;
   connect(this: void, id: string): void;
+  /** Connect, replacing a saved sign-in that cannot be read (#2378): only ever the person's click. */
+  signInAgain?(this: void, id: string): void;
   /** Close the dialog, for a next step that goes on in another surface (#1233). */
   close?: () => void;
   /** The daemon connection's epoch as this dialog shows it: the workspace a next step is for. */
@@ -273,7 +272,7 @@ export function ConnectionProfiles({
       live.current = false;
     };
   }, []);
-  // Again once a connect ends: it can find that a saved sign-in no longer opens (#2378).
+  // Again once a connect ends: it can find that a saved sign-in could not be read (#2378).
   useEffect(() => {
     if (!busy) void profiles.list().then((views) => live.current && setList(views));
   }, [profiles, busy]);
@@ -404,8 +403,8 @@ export function ConnectionProfiles({
           {profile.credentialUnreadable && (
             <Text style="caption" as="p">
               {profile.credentialImported
-                ? "The credential imported for this profile can no longer be read on this computer. Import it again, or use automatic sign-in."
-                : `The sign-in saved on this computer can no longer be read. Sign in again to have Orrery on ${profile.destination} issue a new one.`}
+                ? "The credential imported for this profile could not be read from this computer's keychain. Connect again to retry, import it again, or use automatic sign-in."
+                : `This computer's keychain did not open the saved sign-in. Connect to retry, or sign in again to have Orrery on ${profile.destination} issue a new one and revoke the old.`}
             </Text>
           )}
           {armed === profile.id ? (
@@ -442,16 +441,22 @@ export function ConnectionProfiles({
               <Button
                 size="sm"
                 tone="primary"
-                disabled={disabled || unreadableImport(profile)}
-                disabledReason={
-                  unreadableImport(profile)
-                    ? "Import the credential again or use automatic sign-in first"
-                    : "Checking the daemon"
-                }
+                disabled={disabled}
+                disabledReason="Checking the daemon"
                 onClick={() => connect(profile.id)}
               >
-                {profile.credentialUnreadable && !profile.credentialImported ? "Sign in again" : "Connect"}
+                Connect
               </Button>
+              {signInAgain && profile.credentialUnreadable && !profile.credentialImported && (
+                <Button
+                  size="sm"
+                  disabled={disabled || current === profile.id}
+                  disabledReason={current === profile.id ? "Connect to another daemon first" : "Checking the daemon"}
+                  onClick={() => signInAgain(profile.id)}
+                >
+                  Sign in again
+                </Button>
+              )}
               <Button
                 size="sm"
                 disabled={disabled || current === profile.id}

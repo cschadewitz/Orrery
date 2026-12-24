@@ -303,7 +303,7 @@ export class HttpsConnections {
       if (error instanceof CredentialBindingMismatch) throw new ConnectionRefusal(error.message);
       if (error instanceof CredentialUnreadable)
         throw new ConnectionRefusal(
-          `The credential saved for ${connection.name} can no longer be read on this computer. Import it again.`,
+          `The credential saved for ${connection.name} could not be read from this computer's keychain. Connect again to retry, or import it again.`,
         );
       throw error;
     }

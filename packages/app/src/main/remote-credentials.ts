@@ -54,6 +54,7 @@ export type CredentialSetupCode =
   | "wrong-workspace"
   | "credential-refused"
   | "credential-unreadable"
+  | "replacement-failed"
   | "imported-refused"
   | "imported-unreadable"
   | "imported-reauthorize"
@@ -95,9 +96,11 @@ function refusalMessage(code: CredentialSetupCode, profile: ConnectionProfile): 
     case "credential-refused":
       return `The daemon on ${profile.destination} refused this profile's credential, and a new one could not be issued. Connect again, or import a credential.`;
     case "credential-unreadable":
-      return `The sign-in saved for ${profile.name} can no longer be read on this computer, and Orrery on ${profile.destination} could not issue a new one. Connect again, or import a credential.`;
+      return `The sign-in saved for ${profile.name} could not be read from this computer's keychain, so nothing was changed. Connect again to retry, or choose "Sign in again" to replace it.`;
+    case "replacement-failed":
+      return `Orrery on ${profile.destination} could not replace the sign-in saved for ${profile.name}. Choose "Sign in again" to retry, or import a credential.`;
     case "imported-unreadable":
-      return `The credential imported for ${profile.name} can no longer be read on this computer. Import it again, or choose "Use automatic sign-in" to have Orrery issue one.`;
+      return `The credential imported for ${profile.name} could not be read from this computer's keychain. Connect again to retry, import it again, or choose "Use automatic sign-in" to have Orrery issue one.`;
     case "imported-refused":
       return `The daemon on ${profile.destination} refused the credential imported for ${profile.name}. Import a new one, or choose "Use automatic sign-in" to have Orrery issue one.`;
     case "imported-reauthorize":
