@@ -13,6 +13,9 @@
 #
 #   resolve  the release vVERSION exists, targets SOURCE_SHA, and SOURCE_SHA is on its protected
 #            line release/X.Y (release-attach.sh server-target with SERVER_PLATFORM=win-x64).
+#   native   builds the native addons the daemon loads on Windows (#2413) from SOURCE_SHA, on
+#            Windows with the runner's MSVC. A release line from before them (its server-bundle.py
+#            has no --native-dir) builds none, and its bundle carries none.
 #   build    builds SOURCE_SHA on Linux exactly as the Linux bundle does, takes Node's own
 #            Windows x64 build of the same Node version (checked against nodejs.org's
 #            SHASUMS256.txt for that version) and assembles orrery-server-VERSION-win-x64.zip with
@@ -25,7 +28,8 @@
 #            workflow's identity, the archive must match the signed manifest, Windows' own
 #            Expand-Archive unpacks it, the unpacked bundle must agree with the manifest, and
 #            tools/deploy/server-bundle-smoke.mjs runs it with its own node.exe: version, demo,
-#            validate and a temporary daemon's hello.
+#            validate and a temporary daemon's hello. When `native` built addons,
+#            tools/deploy/server-bundle-native-check.ps1 shows that the daemon uses them.
 #   attach   uploads the three files to the release by id and then records their digests in its
 #            notes (release-attach.sh server-attach, SERVER_PLATFORM=win-x64), re-reading the
 #            release before every write.
@@ -82,9 +86,61 @@ jobs:
           SHA: ${{ inputs.source_sha }}
         run: bash tools/deploy/release-attach.sh server-target "$VERSION" "$SHA" >> "$GITHUB_OUTPUT"
 
+  native:
+    name: build the native addons from the release commit
+    needs: resolve
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      built: ${{ steps.carried.outputs.built }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+
+      # This job always runs and says what it did: a skipped job would skip every job after it.
+      - name: Whether this commit's bundle carries them
+        id: carried
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -q -e '"--native-dir"' tools/deploy/server-bundle.py; then built=true; else built=false; fi
+          echo "built=$built" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.carried.outputs.built == 'true'
+
+      # No dependency cache, as in `build`.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.carried.outputs.built == 'true'
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Build them
+        if: steps.carried.outputs.built == 'true'
+        shell: bash
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          node tools/packaged-windows/server-native-files.js --out "$RUNNER_TEMP/native"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.carried.outputs.built == 'true'
+        with:
+          name: windows-server-native
+          path: ${{ runner.temp }}/native/
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: build the Windows bundle from the release commit
-    needs: resolve
+    needs: [resolve, native]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -135,8 +191,15 @@ jobs:
           echo "exe=$root/node.exe" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.native.outputs.built == 'true'
+        with:
+          name: windows-server-native
+          path: ${{ runner.temp }}/native
+
       - name: Assemble the bundle and its manifest
         env:
+          NATIVE: ${{ needs.native.outputs.built }}
           VERSION: ${{ inputs.version }}
           SHA: ${{ inputs.source_sha }}
           NODE_EXE: ${{ steps.node.outputs.exe }}
@@ -147,9 +210,11 @@ jobs:
           [ "$(node -p 'require("./package.json").version')" = "$VERSION" ] ||
             { echo "::error::package.json at $SHA is not version $VERSION"; exit 1; }
           node packages/app/scripts/build-daemon.js --outfile "$RUNNER_TEMP/daemon/orrery-daemon.mjs" --server
+          native=()
+          [ "$NATIVE" != true ] || native=(--native-dir "$RUNNER_TEMP/native")
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD) python3 tools/deploy/server-bundle.py assemble \
             --platform win-x64 --version "$VERSION" --sha "$SHA" --node "$NODE_EXE" --node-version "$NODE_VERSION" \
-            --daemon-dir "$RUNNER_TEMP/daemon" --out "$RUNNER_TEMP/bundle"
+            --daemon-dir "$RUNNER_TEMP/daemon" "${native[@]}" --out "$RUNNER_TEMP/bundle"
           ls -l "$RUNNER_TEMP/bundle"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -225,7 +290,7 @@ jobs:
 
   verify:
     name: verify on a clean Windows host
-    needs: [resolve, sign]
+    needs: [resolve, native, sign]
     runs-on: windows-2025
     timeout-minutes: 30
     permissions:
@@ -288,6 +353,7 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ inputs.version }}
+          NATIVE: ${{ needs.native.outputs.built }}
         run: |
           $ErrorActionPreference = "Stop"
           $bundle = Join-Path $env:RUNNER_TEMP "clean\bundle"
@@ -309,6 +375,9 @@ jobs:
           }
           node tools/deploy/server-bundle-smoke.mjs $root
           if ($LASTEXITCODE -ne 0) { throw "the bundle does not run" }
+          if ($env:NATIVE -eq "true") {
+            tools/deploy/server-bundle-native-check.ps1 -Bundle $root
+          }
           "Verified and ran $stem on a clean Windows host with its own node.exe." >> $env:GITHUB_STEP_SUMMARY
 
       # Only after the clean-host check passed: the receipt commits to the release id, version,
