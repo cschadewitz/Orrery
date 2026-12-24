@@ -483,16 +483,16 @@ interface ActiveTurn {
 }
 
 /**
- * The refusal on Windows. A session reaches everything Claude starts, when a stop needs that,
- * through a POSIX process group; Windows has no tested equivalent yet (a job object), so nothing
- * is launched there.
+ * The refusal of an SSH host when Orrery itself runs on Windows: Claude on this computer runs there
+ * (#1803), but driving one on another machine over Windows' own ssh is not tested, so nothing is
+ * launched.
  */
-export function claudeSdkPlatformUnsupported(agentId: string): OrreryError {
+export function claudeSdkSshFromWindowsUnsupported(agentId: string, hostId: string): OrreryError {
   return new OrreryError(
     "NOT_SUPPORTED",
-    `agent ${agentId} has driver: claude-agent-sdk, which runs only on Linux and macOS for now: ` +
-      `on Windows Orrery cannot yet stop everything Claude starts. Leave driver out to run Claude over ACP.`,
-    { agentId, platform: process.platform },
+    `agent ${agentId} has driver: claude-agent-sdk and runs on ssh host ${hostId}, which Orrery does not support yet from a Windows computer. ` +
+      `Run the agent on this computer, or leave driver out to run Claude over ACP.`,
+    { agentId, host: hostId, platform: process.platform },
   );
 }
 
@@ -731,8 +731,8 @@ async function openClaudeSdkProcess(
   const cancelGraceMs = options.cancelGraceMs ?? options.agent.cancelGraceMs;
   const exitGraceMs = options.exitGraceMs ?? CLAUDE_SDK_EXIT_GRACE_MS;
 
-  if (process.platform === "win32") throw claudeSdkPlatformUnsupported(options.agent.id);
   const remote = options.remote;
+  if (remote && process.platform === "win32") throw claudeSdkSshFromWindowsUnsupported(options.agent.id, remote.hostId);
   if (remote && options.runtimeAttestation?.required === true)
     throw new OrreryError(
       "NOT_SUPPORTED",
@@ -872,7 +872,8 @@ async function openClaudeSdkProcess(
    * Whether stopping this session stops Claude Code's whole process group, not only Claude Code
    * (#1951). A normal close does not: what Claude started (a dev server, a watcher) keeps running.
    * A stuck or failed session and a revoked host grant do (`terminate({ tree: true })`). On
-   * another machine the local process is ssh, whose group always goes, as before (#1952).
+   * another machine the local process is ssh, whose group always goes, as before (#1952). On
+   * Windows every stop ends Claude Code's own process only (`process.ts`).
    */
   let stopTree = remote !== undefined;
   /**
