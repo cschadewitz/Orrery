@@ -670,8 +670,8 @@ describe("an app-server that exits", () => {
         },
       },
     }).catch((e: unknown) => e);
-    await settle();
-    expect(seen?.aborted).toBe(false);
+    // The check starts once the config answers are in, which a loaded machine can stretch past one settle().
+    await vi.waitFor(() => expect(seen?.aborted).toBe(false));
     s.procs[0]!.crash();
     const error = (await opening) as OrreryError;
     expect(seen?.aborted).toBe(true);

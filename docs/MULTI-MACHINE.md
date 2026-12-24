@@ -975,6 +975,8 @@ machine carries it there and the host only verifies it), and registers the sched
   logs on, and the setup says so; setting it up again while the account is an administrator
   moves it to boot.
 - A setup directory whose path has a space is refused for now.
+- Update it from the desktop app ([Windows servers](UPDATING.md#windows-servers)). Setup itself
+  never changes which release a server runs.
 
 #### Alternative: WSL 2 with Tailscale SSH
 
