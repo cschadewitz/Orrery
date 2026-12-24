@@ -116,16 +116,20 @@ final class ScreenAuditTests: XCTestCase {
         let app = launch(screen: "approval", connection: "connected", size: size, commands: "on")
         XCTAssertTrue(app.descendants(matching: .any)["screen.approval"].waitForExistence(timeout: 15))
         let option = app.buttons["answer-option-approve"]
-        // The options load first; only then is it known whether the card is below the fold (at
-        // the largest size it is). Scrolling no further than needed keeps the audited content
-        // clear of the bars.
         XCTAssertTrue(option.waitForExistence(timeout: 10), "the gate's options are offered")
-        reveal(option, in: app)
         if stage == .options {
+            // At the default size the screen is audited as it opens, like the approval summary:
+            // on the iOS 26 simulator an audit of this screen scrolled at the default size
+            // measured every text on it, at rest, as failing contrast, the top of the screen
+            // included. At the largest size the card is below the fold, so it is scrolled into
+            // view and audited there.
+            if size == .largest { reveal(option, in: app) }
             settle()
             try audit(app, named: "answer-options-\(size.rawValue)", at: size)
             return app.terminate()
         }
+        // The options load first; only then is it known whether the card is below the fold.
+        reveal(option, in: app)
         option.tap()
         let confirm = app.descendants(matching: .any)["screen.command-confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the confirm sheet opens")
