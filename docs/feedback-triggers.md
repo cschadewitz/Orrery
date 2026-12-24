@@ -18,6 +18,9 @@ or with `ORRERY_EXPERIMENTAL=feedback-triggers,codex-app-server` where the daemo
 `experimental:` waits for a restart of the daemon. The daemon logs the feature's warning when it
 starts with the flag on, and the app shows it before it saves a change that turns the flag on.
 
+**Start small:** enroll a scratch repository first, with a read and a publish token scoped to that
+one repository. To pause, run `orrery triggers disable <bindingId>`: the app only shows triggers here.
+
 With the flag on, `orrery serve` (not `--read-only`, with an auth directory) runs the intake poller
 and, beside it, the batcher, dispatcher, recovery sweep and publishing sweep (the "Daemon" row
 below). They hold no lease and do nothing while no repository is enrolled. A batch is published
