@@ -70,6 +70,7 @@ import {
   prepareCourier,
   pushCourier,
   type CourierFetch,
+  type CourierTransport,
 } from "@orrery/protocol/server-courier";
 import {
   bundleRepository,
@@ -331,13 +332,6 @@ export async function remoteCommand(
     return 3;
   }
 
-  if (ctx.flags["push-bundle"] && os === "windows") {
-    dropDiscovery(discovery);
-    throw new OrreryError(
-      "CONFIG_INVALID",
-      "--push-bundle is not available for a Windows server yet; it downloads its own bundle.",
-    );
-  }
   // Confirmed: pin exactly the keys shown, and set up only through them, as that account.
   enrollDiscovered(discovery, base.knownHostsFile, profile.jump !== undefined);
   const tunnel = make({ ...base, pinnedOnly: true, expectKeys: discovery.keys });
@@ -346,6 +340,7 @@ export async function remoteCommand(
   const courier = ctx.flags["push-bundle"]
     ? await prepareCourier({
         version,
+        os,
         cacheDir: deps.cacheDir ?? cacheDir(),
         ...(deps.courierFetch ? { fetch: deps.courierFetch } : {}),
       })
@@ -353,14 +348,14 @@ export async function remoteCommand(
   try {
     await tunnel.open();
     if (courier) ctx.err(`Copying the signed server bundle to ${destination}.`);
-    const transport = {
-      exec: (command: readonly string[], timeoutMs?: number) => tunnel.exec(command, timeoutMs),
-      upload: (path: string, remotePath: string, timeoutMs?: number) => {
+    const transport: CourierTransport = {
+      exec: (command, timeoutMs, input) => tunnel.exec(command, timeoutMs, input),
+      upload: (path, remotePath, timeoutMs) => {
         if (!tunnel.upload) throw new OrreryError("CONFIG_INVALID", "This connection cannot copy files to the server.");
         return tunnel.upload(path, remotePath, timeoutMs);
       },
     };
-    const scratch = courier ? await pushCourier(transport, courier) : undefined;
+    const scratch = courier ? await pushCourier(transport, courier, os) : undefined;
     try {
       // Only the setup that was confirmed counts: what the server reports must match it.
       const run = setupInvocation(os, scripts, version, profile.remotePort, { account, root, current }, scratch?.path);
