@@ -87,6 +87,28 @@ describe("saved HTTPS connections (#1646)", () => {
     expect(await connections.credentialFor(`${URL_A}/sub`)).toBeUndefined();
   });
 
+  it("shows a credential it can no longer read, and asks to import it again (#2378)", async () => {
+    const { dir, connections } = store();
+    const { id } = connections.save({ name: "Lab", url: URL_A });
+    await connections.importCredential(connections.ticket(id), TOKEN);
+    const moved: SecretCipher = {
+      ...cipher,
+      decryptString: (value) => {
+        if (!value.toString().startsWith("new:")) throw new Error("Error while decrypting the ciphertext");
+        return Buffer.from(value.toString().slice(4), "base64").toString();
+      },
+      encryptString: (value) => Buffer.from(`new:${Buffer.from(value).toString("base64")}`),
+    };
+    const after = new HttpsConnections({ dir, cipher: moved, platform: "win32" });
+    expect(after.list()[0]).toMatchObject({ hasCredential: true, credentialUnreadable: true });
+    await expect(after.credentialFor(URL_A)).rejects.toThrow(
+      "can no longer be read on this computer. Import it again.",
+    );
+    const view = await after.importCredential(after.ticket(id), TOKEN);
+    expect(view).toEqual({ id, name: "Lab", url: URL_A, hasCredential: true });
+    expect((await after.credentialFor(URL_A))?.read()).toBe(TOKEN);
+  });
+
   it("refuses a value that is not a credential", async () => {
     const { connections } = store();
     const { id } = connections.save({ name: "Lab", url: URL_A });

@@ -179,9 +179,15 @@ const STEP_RESULT: Record<ServerSetupStepView["result"], string> = {
 
 function credentialChip(profile: RemoteProfileView): string {
   if (!profile.hasCredential) return "Signs in on first connect";
+  if (profile.credentialUnreadable)
+    return profile.credentialImported ? "Imported credential can't be read" : "Saved sign-in can't be read";
   if (profile.credentialImported) return "Imported credential";
   return profile.readOnly ? "Signed in, read only" : profile.owner ? "Signed in as owner" : "Signed in";
 }
+
+/** An imported credential that no longer opens: only the person can replace it (#2378). */
+const unreadableImport = (profile: RemoteProfileView): boolean =>
+  profile.credentialUnreadable === true && profile.credentialImported === true;
 
 export function ConnectionProfiles({
   profiles,
@@ -263,11 +269,14 @@ export function ConnectionProfiles({
   const armedRow = useRef<HTMLDivElement>(null);
   useEffect(() => {
     live.current = true;
-    void profiles.list().then((views) => live.current && setList(views));
     return () => {
       live.current = false;
     };
-  }, [profiles]);
+  }, []);
+  // Again once a connect ends: it can find that a saved sign-in no longer opens (#2378).
+  useEffect(() => {
+    if (!busy) void profiles.list().then((views) => live.current && setList(views));
+  }, [profiles, busy]);
   useEffect(() => profiles.onLoginApproval?.(setApproval), [profiles]);
   // Esc disarms the row first, through the layer stack, before it would close the dialog.
   useTransientLayer(armed !== undefined, { name: "daemon-profile-remove", close: () => setArmed(undefined) });
@@ -392,6 +401,13 @@ export function ConnectionProfiles({
                   : "Host key not pinned yet"}
             </Chip>
           </div>
+          {profile.credentialUnreadable && (
+            <Text style="caption" as="p">
+              {profile.credentialImported
+                ? "The credential imported for this profile can no longer be read on this computer. Import it again, or use automatic sign-in."
+                : `The sign-in saved on this computer can no longer be read. Sign in again to have Orrery on ${profile.destination} issue a new one.`}
+            </Text>
+          )}
           {armed === profile.id ? (
             <div ref={armedRow} className="orrery-dialog__actions">
               <Text style="caption" as="p">
@@ -426,11 +442,15 @@ export function ConnectionProfiles({
               <Button
                 size="sm"
                 tone="primary"
-                disabled={disabled}
-                disabledReason="Checking the daemon"
+                disabled={disabled || unreadableImport(profile)}
+                disabledReason={
+                  unreadableImport(profile)
+                    ? "Import the credential again or use automatic sign-in first"
+                    : "Checking the daemon"
+                }
                 onClick={() => connect(profile.id)}
               >
-                Connect
+                {profile.credentialUnreadable && !profile.credentialImported ? "Sign in again" : "Connect"}
               </Button>
               <Button
                 size="sm"

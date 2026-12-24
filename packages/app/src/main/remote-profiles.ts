@@ -34,6 +34,7 @@ import { ServerPathSchema } from "@orrery/protocol";
 import {
   ConnectionProfileSchema,
   CredentialSlots,
+  CredentialUnreadable,
   DEFAULT_SERVER_COMMAND,
   forgetPin,
   tunnelKeyIdentity,
@@ -402,6 +403,9 @@ export async function helloVerdict(
   }
 }
 
+/** A slot holds a credential that can no longer be read: never a token to send. */
+const UNREADABLE = Symbol("unreadable");
+
 export class RemoteProfiles {
   /** Immutable token slots; the record says which one is current, staged or imported. */
   private readonly vault: CredentialSlots;
@@ -512,6 +516,19 @@ export class RemoteProfiles {
   private activeSlot(record: CredentialRecord | undefined): string | undefined {
     const slot = record?.current?.slot ?? record?.imported?.slot;
     return slot && this.vault.has(slot) ? slot : undefined;
+  }
+
+  /**
+   * A slot's token, or `UNREADABLE` when the keychain's key does not open it (#2378). A keychain
+   * that is not available still throws.
+   */
+  private async readable(slot: string): Promise<string | typeof UNREADABLE | undefined> {
+    try {
+      return await this.vault.read(slot);
+    } catch (error) {
+      if (error instanceof CredentialUnreadable) return UNREADABLE;
+      throw error;
+    }
   }
 
   /**
@@ -833,14 +850,17 @@ export class RemoteProfiles {
   }
 
   private credentialView(id: string): {
+    credentialUnreadable?: true;
     credentialExpiresAt?: string;
     credentialImported?: true;
     pendingRevocations?: number;
   } {
     const record = this.record(id);
     const pending = record?.retired?.length ?? 0;
-    const active = this.activeSlot(record) !== undefined;
+    const slot = this.activeSlot(record);
+    const active = slot !== undefined;
     return {
+      ...(active && this.vault.unreadable(slot) ? { credentialUnreadable: true as const } : {}),
       ...(active && record?.imported ? { credentialImported: true as const } : {}),
       ...(active && record?.current?.expiresAt ? { credentialExpiresAt: record.current.expiresAt } : {}),
       ...(pending ? { pendingRevocations: pending } : {}),
@@ -1628,8 +1648,15 @@ export class RemoteProfiles {
       url = await current.url;
       // Sign in: issue, renew or replace the credential as needed, before anyone uses it.
       if (mode === "sign-in" && this.revision(id) === revision) await this.ensureCredential(id, current, url);
-      if (mode === "observe" && !this.activeSlot(this.records.read(id)))
-        throw new ConnectionRefusal("Not signed in yet. Focus this machine once to sign in; watching never does.");
+      if (mode === "observe") {
+        const slot = this.activeSlot(this.records.read(id));
+        if (!slot)
+          throw new ConnectionRefusal("Not signed in yet. Focus this machine once to sign in; watching never does.");
+        if ((await this.readable(slot)) === UNREADABLE)
+          throw new ConnectionRefusal(
+            "The saved sign-in can no longer be read on this computer. Focus this machine once to sign in again; watching never does.",
+          );
+      }
     } catch (error) {
       await this.releaseTunnel(id, current);
       throw error;
@@ -1878,7 +1905,8 @@ export class RemoteProfiles {
       const imported = record.imported;
       if (imported.reauthorize || (imported.hostKeys !== undefined && imported.hostKeys !== keys))
         throw credentialRefusal("imported-reauthorize", profile);
-      const token = await this.vault.read(active);
+      const token = await this.readable(active);
+      if (token === UNREADABLE) throw credentialRefusal("imported-unreadable", profile);
       const answer = token ? await ask(token) : { verdict: "unknown" as const };
       if (answer.verdict === "refused") throw credentialRefusal("imported-refused", profile);
       // Bound only on positive proof; an unproven answer leaves it as the person imported it.
@@ -1906,8 +1934,12 @@ export class RemoteProfiles {
     }
     record = this.record(id);
     const slot = this.activeSlot(record);
-    const token = slot ? await this.vault.read(slot) : undefined;
-    const answer = token ? await ask(token, record?.current?.principal) : { verdict: "refused" as const };
+    const token = slot ? await this.readable(slot) : undefined;
+    // One this computer can no longer read (#2378) is as good as refused: replaced below, and the
+    // old one revoked by its id. The replacement must still come from the same workspace.
+    const failed = token === UNREADABLE ? "credential-unreadable" : "credential-refused";
+    const answer =
+      token && token !== UNREADABLE ? await ask(token, record?.current?.principal) : { verdict: "refused" as const };
     if (answer.verdict === "unproven") throw credentialRefusal("unverified", profile);
     if (answer.verdict === "accepted") {
       // The daemon must say which workspace it is, and be the one this credential is bound to.
@@ -1918,18 +1950,17 @@ export class RemoteProfiles {
       return;
     }
     if (answer.verdict === "unknown") return;
-    // Refused (expired or revoked on the server): one replacement, then a clear refusal.
+    // Refused (expired or revoked on the server) or unreadable here: one replacement, then a clear refusal.
     if (!record?.next) {
       try {
         await this.stage(profile, run, keys);
       } catch (error) {
         if (error instanceof CredentialSetupRefusal && error.code === "cli-failed")
-          throw credentialRefusal("credential-refused", profile);
+          throw credentialRefusal(failed, profile);
         throw error;
       }
     }
-    if ((await this.settleNext(profile, run, ask, keys)) !== "promoted")
-      throw credentialRefusal("credential-refused", profile);
+    if ((await this.settleNext(profile, run, ask, keys)) !== "promoted") throw credentialRefusal(failed, profile);
   }
 
   /**
@@ -2018,9 +2049,9 @@ export class RemoteProfiles {
     const record = this.record(id);
     const next = record?.next;
     if (!record || !next) return "unknown";
-    const token = this.vault.has(next.slot) ? await this.vault.read(next.slot) : undefined;
-    if (!token) {
-      // Staged on record, but its token is gone: only still to revoke.
+    const token = this.vault.has(next.slot) ? await this.readable(next.slot) : undefined;
+    if (!token || token === UNREADABLE) {
+      // Staged on record, but its token is gone or can no longer be read: only still to revoke.
       this.remember(id, next);
       return "unknown";
     }

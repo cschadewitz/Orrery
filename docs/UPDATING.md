@@ -65,9 +65,11 @@ An app and a server on either side of the rename still connect. The exception is
 server, which apps up to 0.9.1 cannot connect to (#2376); update the app or the server past it.
 
 **Saved remote-daemon credentials** may need to be entered again after the update from 0.8, on
-Windows, macOS and Linux: they were sealed for the old app, and Orrery cannot open them. The app
-still shows such a profile as signed in, and connecting fails with a handshake error. Remove the
-profile and add it again.
+Windows, macOS and Linux: they were sealed for the old app, and Orrery cannot open them. Such a
+profile shows **Saved sign-in can't be read** (on macOS and Linux only after a connect has tried it):
+choose **Sign in again**, or, for a credential you imported, import it again or use automatic
+sign-in. Apps up to 0.10.0 show the profile as signed in and fail with a handshake error instead;
+there, remove the profile and add it again.
 <!-- rename-keep-end -->
 
 ## Windows desktop

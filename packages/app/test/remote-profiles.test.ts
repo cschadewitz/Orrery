@@ -2663,3 +2663,100 @@ describe("the Linux keyring is asked without blocking (#1460)", () => {
     expect(k.state.syncCalls).toBe(0);
   });
 });
+
+describe("a saved sign-in this computer can no longer read (#2378)", () => {
+  /** Windows or macOS after the settings folder moved: another key, so what the old one sealed does not open. */
+  function keychain() {
+    const state = { key: "old", available: true };
+    const sealing: SecretCipher = {
+      isEncryptionAvailable: () => state.available,
+      encryptString: (value) => Buffer.from(`${state.key}:${Buffer.from(value).toString("base64")}`),
+      decryptString: (value) => {
+        const [key, body] = value.toString().split(":");
+        if (key !== state.key) throw new Error("Error while decrypting the ciphertext provided to safeStorage.");
+        return Buffer.from(body!, "base64").toString();
+      },
+    };
+    return { state, sealing };
+  }
+  const signedIn = async (platform: NodeJS.Platform) => {
+    const k = keychain();
+    const s = store(undefined, undefined, { cipher: k.sealing, platform });
+    s.profiles.save({ name: "Lab", destination: "lab" });
+    await (await s.profiles.open("lab")).release();
+    k.state.key = "new";
+    return { ...s, k };
+  };
+  const subs = (server: FakeServer) => server.commands.map((c) => c[2]);
+
+  it("shows it at once on Windows, and connecting issues a new one and revokes the old", async () => {
+    const { profiles, server } = await signedIn("win32");
+    const [old] = server.live();
+    expect(profiles.list()[0]).toMatchObject({ hasCredential: true, credentialUnreadable: true });
+    const lease = await profiles.open("lab");
+    expect(subs(server)).toEqual(["issue", "issue", "revoke"]);
+    expect(server.live()).not.toContain(old);
+    expect(server.verdict(lease.auth.read()!)).toBe("accepted");
+    expect(profiles.list()[0]).not.toHaveProperty("credentialUnreadable");
+    await lease.release();
+  });
+
+  it("keeps the old one and says why when no new one can be issued; macOS shows it from then on", async () => {
+    const { profiles, server } = await signedIn("darwin");
+    expect(profiles.list()[0]).not.toHaveProperty("credentialUnreadable");
+    server.fail = { code: 1, lines: ["error: the credentials file cannot be read"] };
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "credential-unreadable" });
+    expect(profiles.list()[0]).toMatchObject({ credentialUnreadable: true });
+    server.fail = undefined;
+    await (await profiles.open("lab")).release();
+    expect(profiles.list()[0]).not.toHaveProperty("credentialUnreadable");
+  });
+
+  it("replaces nothing while the keychain is unavailable", async () => {
+    const { profiles, server, k } = await signedIn("win32");
+    k.state.available = false;
+    expect(profiles.list()[0]).not.toHaveProperty("credentialUnreadable");
+    await expect(profiles.open("lab")).rejects.toThrow(CredentialStorageUnavailable);
+    expect(subs(server)).toEqual(["issue"]);
+  });
+
+  it("never switches to another workspace's daemon for it", async () => {
+    const { profiles, server } = await signedIn("win32");
+    server.otherWorkspace = true;
+    await expect(profiles.open("lab")).rejects.toThrow();
+    expect(profiles.list()[0]).toMatchObject({ credentialUnreadable: true });
+  });
+
+  it("asks for an imported one again, and never replaces it on its own", async () => {
+    const k = keychain();
+    const { profiles, server } = store(undefined, undefined, { cipher: k.sealing, platform: "win32" });
+    profiles.save({ name: "Lab", destination: "lab" });
+    await profiles.importCredential("lab", TOKEN);
+    k.state.key = "new";
+    expect(profiles.list()[0]).toMatchObject({ credentialImported: true, credentialUnreadable: true });
+    await expect(profiles.open("lab")).rejects.toMatchObject({ code: "imported-unreadable" });
+    expect(server.commands).toEqual([]);
+    expect(await profiles.importCredential("lab", TOKEN)).not.toHaveProperty("credentialUnreadable");
+    await (await profiles.open("lab")).release();
+  });
+
+  it("only watching says so and signs in nowhere", async () => {
+    const { profiles, server } = await signedIn("win32");
+    await expect(profiles.observe("lab")).rejects.toThrow("Focus this machine once to sign in again");
+    expect(subs(server)).toEqual(["issue"]);
+  });
+
+  it("drops a staged one it can no longer read, and issues another", async () => {
+    const k = keychain();
+    const { profiles, server } = store(undefined, undefined, { cipher: k.sealing, platform: "win32" });
+    profiles.save({ name: "Lab", destination: "lab" });
+    server.silent = true;
+    await (await profiles.open("lab")).release();
+    server.silent = false;
+    k.state.key = "new";
+    const lease = await profiles.open("lab");
+    expect(subs(server)).toEqual(["issue", "issue", "revoke"]);
+    expect(server.verdict(lease.auth.read()!)).toBe("accepted");
+    await lease.release();
+  });
+});

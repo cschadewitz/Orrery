@@ -53,7 +53,9 @@ export type CredentialSetupCode =
   | "cli-failed"
   | "wrong-workspace"
   | "credential-refused"
+  | "credential-unreadable"
   | "imported-refused"
+  | "imported-unreadable"
   | "imported-reauthorize"
   | "unverified"
   | "store-failed";
@@ -92,6 +94,10 @@ function refusalMessage(code: CredentialSetupCode, profile: ConnectionProfile): 
       return `The daemon on ${profile.destination} port ${profile.remotePort} does not accept credentials from the workspace "${command}" uses. Set the profile's workspace config to the config file of the daemon on that port.`;
     case "credential-refused":
       return `The daemon on ${profile.destination} refused this profile's credential, and a new one could not be issued. Connect again, or import a credential.`;
+    case "credential-unreadable":
+      return `The sign-in saved for ${profile.name} can no longer be read on this computer, and Orrery on ${profile.destination} could not issue a new one. Connect again, or import a credential.`;
+    case "imported-unreadable":
+      return `The credential imported for ${profile.name} can no longer be read on this computer. Import it again, or choose "Use automatic sign-in" to have Orrery issue one.`;
     case "imported-refused":
       return `The daemon on ${profile.destination} refused the credential imported for ${profile.name}. Import a new one, or choose "Use automatic sign-in" to have Orrery issue one.`;
     case "imported-reauthorize":

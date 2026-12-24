@@ -5,7 +5,7 @@ import { authenticationCode } from "../client/auth.js";
 import type { DaemonClient } from "../client/daemon-client.js";
 import { daemonEndpoint, type DaemonConnectionRequest } from "../daemon-connection.js";
 import { CredentialTransportUnavailable } from "../client/auth.js";
-import { CredentialStorageUnavailable, TunnelRefusal } from "@orrery/protocol/remote-access";
+import { CredentialStorageUnavailable, CredentialUnreadable, TunnelRefusal } from "@orrery/protocol/remote-access";
 
 export interface ConnectionCandidate {
   client: DaemonClient;
@@ -39,7 +39,8 @@ export function connectionFailure(error: unknown): string {
   return error instanceof ConnectionRefusal ||
     error instanceof TunnelRefusal ||
     error instanceof CredentialTransportUnavailable ||
-    error instanceof CredentialStorageUnavailable
+    error instanceof CredentialStorageUnavailable ||
+    error instanceof CredentialUnreadable
     ? error.message
     : "The daemon could not be reached or returned an invalid handshake.";
 }

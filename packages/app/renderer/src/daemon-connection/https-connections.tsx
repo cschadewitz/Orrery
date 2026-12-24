@@ -53,11 +53,14 @@ export function HttpsConnections({
   };
   useEffect(() => {
     live.current = true;
-    void refresh();
     return () => {
       live.current = false;
     };
   }, []);
+  // Again once a connect ends: it can find that a saved credential no longer opens (#2378).
+  useEffect(() => {
+    if (!busy) void refresh();
+  }, [busy]);
 
   const run = async <T,>(
     action: () => Promise<{ ok: true; value: T } | { ok: false; message: string }>,
@@ -100,8 +103,19 @@ export function HttpsConnections({
               {inUse ? " · connected" : ""}
             </Text>
             <div className="orrery-chips">
-              <Chip>{connection.hasCredential ? "Credential in keychain" : "No credential yet"}</Chip>
+              <Chip>
+                {connection.credentialUnreadable
+                  ? "Saved credential can't be read"
+                  : connection.hasCredential
+                    ? "Credential in keychain"
+                    : "No credential yet"}
+              </Chip>
             </div>
+            {connection.credentialUnreadable && (
+              <Text style="caption" as="p">
+                The credential saved on this computer can no longer be read. Import it again to connect.
+              </Text>
+            )}
             {armed === connection.id ? (
               <div className="orrery-dialog__actions">
                 <Text style="caption" as="p">
@@ -130,8 +144,14 @@ export function HttpsConnections({
                 <Button
                   size="sm"
                   tone="primary"
-                  disabled={disabled || !connection.hasCredential}
-                  disabledReason={connection.hasCredential ? "Checking the daemon" : "Import a credential first"}
+                  disabled={disabled || !connection.hasCredential || connection.credentialUnreadable === true}
+                  disabledReason={
+                    connection.credentialUnreadable
+                      ? "Import the credential again first"
+                      : connection.hasCredential
+                        ? "Checking the daemon"
+                        : "Import a credential first"
+                  }
                   onClick={() => connect(connection.url)}
                 >
                   Connect

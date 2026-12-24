@@ -260,6 +260,15 @@ that fails leaves the current credential in use while it is valid. A credential 
 daemon refuses (expired or revoked on the server) gets one replacement, then a clear
 refusal.
 
+A saved credential the system keychain no longer opens (sealed under another key, as after the
+move from 0.8, or damaged) is treated the same way: the profile shows **Saved sign-in can't be
+read**, and **Sign in again** has the server issue a replacement and revokes the old one. An
+imported credential, or a saved HTTPS connection's, has to be imported again; a machine that is
+only watched says so and waits until you focus it. Windows shows this at once. On macOS and Linux
+reading the keychain can prompt, so the app finds out only when it connects. A locked or
+unavailable keychain is not this: nothing is replaced, and the connect says the keychain is not
+available (#2378).
+
 Credentials are bound to the host keys they were issued through, the server's and the
 jump host's. Each tunnel seals its pins once its hops are pinned: it copies them into files
 of its own and checks every later ssh it starts, for a connection or a command, against

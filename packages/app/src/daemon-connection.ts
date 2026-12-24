@@ -44,6 +44,12 @@ export interface RemoteProfileView extends RemoteProfileHop {
   /** Picked from the tailnet (#1226): bound to this node's stable ID; `name` is its MagicDNS name then. */
   tailnet?: { node: string; name: string };
   hasCredential: boolean;
+  /**
+   * The saved credential can no longer be read on this computer (#2378), so the profile is not
+   * signed in. Known at once on Windows; elsewhere only after a connect tried, since asking the
+   * keychain can prompt.
+   */
+  credentialUnreadable?: true;
   /** When the automatically issued credential expires; it is renewed well before. */
   credentialExpiresAt?: string;
   /** The credential was imported by hand, so Orrery cannot renew or revoke it. */
@@ -65,6 +71,8 @@ export interface HttpsConnectionView {
   name: string;
   url: string;
   hasCredential: boolean;
+  /** As on a profile (#2378): the credential has to be imported again. */
+  credentialUnreadable?: true;
 }
 
 /** HTTPS connection management (#1646). Every call is main-process work; the credential never crosses. */

@@ -2,7 +2,7 @@
 import { useLayoutEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { DaemonConnectionBridge, DaemonTargetSnapshot } from "../../src/daemon-connection.js";
+import type { DaemonConnectionBridge, DaemonTargetSnapshot, RemoteProfileView } from "../../src/daemon-connection.js";
 import { ConnectionBoundary } from "../src/daemon-connection/boundary.js";
 import { ConnectionDialog } from "../src/daemon-connection/dialog.js";
 import { ConnectionSource } from "../src/daemon-connection/source.js";
@@ -710,5 +710,48 @@ it("lets a machine on the tailnet download the bundle itself instead of carrying
   await waitFor(() =>
     expect(profiles.setUpServer).toHaveBeenCalledWith("build-1", "abcd-ef01-2345", { carryBundle: false }),
   );
+  h.dispose();
+});
+
+it("offers to sign in again when a saved sign-in can't be read, also one a connect found out (#2378)", async () => {
+  stubMatchMedia(1200);
+  const h = harness();
+  const r = rig();
+  const base = { destination: "casey@lab", remotePort: 6722, hasCredential: true, hostKeyPinned: true };
+  let views: RemoteProfileView[] = [
+    { ...base, id: "lab", name: "Lab", credentialUnreadable: true },
+    { ...base, id: "imported", name: "Imported", credentialImported: true },
+  ];
+  const profiles = {
+    list: vi.fn(async () => views),
+    save: vi.fn(),
+    remove: vi.fn(),
+    importCredential: vi.fn(),
+    forgetHostKey: vi.fn(),
+    useAutomaticSignIn: vi.fn(),
+  };
+  r.bridge.connect = vi.fn(async () => {
+    views = views.map((view) => ({ ...view, credentialUnreadable: true as const }));
+    return { ok: false as const, message: "It can no longer be read." };
+  });
+  render(
+    <h.Providers>
+      <ConnectionDialog bridge={{ ...r.bridge, profiles }} target={r.target} close={() => {}} />
+    </h.Providers>,
+  );
+  await screen.findByText("Saved sign-in can't be read");
+  expect(screen.queryByText("Signed in")).toBeNull();
+  expect(screen.getByText("Imported credential")).toBeTruthy();
+  fireEvent.click(screen.getByText("Sign in again"));
+  await waitFor(() => expect(r.bridge.connect).toHaveBeenCalledWith({ profile: "lab" }));
+  // The list is read again after a connect. An import is only the person's to replace.
+  const chip = await screen.findByText("Imported credential can't be read");
+  const row = chip.closest<HTMLElement>(".orrery-connection-stack")!;
+  expect(
+    within(row)
+      .getByRole("button", { name: /^Connect/ })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
+  expect(within(row).getByText("Use automatic sign-in")).toBeTruthy();
   h.dispose();
 });
