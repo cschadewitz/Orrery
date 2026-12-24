@@ -7,6 +7,8 @@
 # sshd (#1130). It then runs the #706 enforcement cases through
 # the same Claude Code on this route (#1128) and keeps the connected receipt, and writes the
 # route's installed receipt through the bundled session factory (#1128), kept unsigned.
+# On Windows (#1803) a second job runs what differs there, against the same Claude Code version
+# installed with npm, as `claude.cmd`; it writes no receipt.
 #
 # The Claude Code installed here is the person's own install in shape: Claude Code's native
 # binary package, outside the workspace, never the CLI the Agent SDK bundles (which the
@@ -33,6 +35,11 @@ on:
       - packages/agents/package.json
       - packages/cli/src/bootstrap.ts
       - packages/cli/test/claude-sdk-acceptance-1120.test.ts
+      - packages/cli/test/claude-sdk-windows-1803.test.ts
+      - packages/cli/test/claude-model-stand-in.ts
+      - packages/agents/test/claude-sdk-windows-1803.test.ts
+      - packages/agents/test/claude-sdk-owner-child.ts
+      - packages/agents/test/claude-sdk-starter-stand-in.ts
       - packages/agents/src/hosts/ssh-host.ts
       - packages/agents/test/claude-sdk-ssh-native-1130.test.ts
       - tools/guard-qualification/**
@@ -171,3 +178,47 @@ jobs:
           path: ${{ runner.temp }}/enforcement-receipts/
           if-no-files-found: warn
           retention-days: 30
+
+  windows:
+    name: claude agent sdk acceptance (windows)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      # As a person installs it: npm's scripts beside node_modules, and its own install step, which
+      # puts the native claude.exe in place.
+      - name: Install the pinned Claude Code with npm, outside the workspace
+        run: |
+          set -euo pipefail
+          prefix="$(cygpath -m "$RUNNER_TEMP")/claude-npm"
+          npm install --global --prefix "$prefix" --no-audit --no-fund "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+          test -f "$prefix/claude.cmd"
+          "$prefix/node_modules/@anthropic-ai/claude-code/bin/claude.exe" --version | grep -F "$CLAUDE_CODE_VERSION"
+          echo "ORRERY_CLAUDE_SDK_NPM_PREFIX=$(cygpath -w "$prefix")" >> "$GITHUB_ENV"
+
+      # Fails if anything is skipped: on this host every case must run.
+      - name: Run the Windows tests
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/agents/test/claude-sdk-windows-1803.test.ts \
+            packages/cli/test/claude-sdk-windows-1803.test.ts \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/windows.json"
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every Windows test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/windows.json"

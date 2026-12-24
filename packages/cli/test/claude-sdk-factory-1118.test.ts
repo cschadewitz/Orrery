@@ -159,26 +159,6 @@ echo '{"loggedIn":false}'; exit 1
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("refuses Windows before running even the launch checks", async () => {
-    const marker = join(dir, "ran");
-    const claude = join(dir, "claude");
-    await writeFile(claude, `#!/bin/sh\ntouch "${marker}"\nexit 1\n`);
-    await chmod(claude, 0o755);
-    const { open, factory } = factoryWithSpy();
-    const agent = AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: claude });
-    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
-    Object.defineProperty(process, "platform", { value: "win32" });
-    try {
-      await expect(factory({ host: new LocalHost({ id: "local", type: "local" }), agent, cwd: dir })).rejects.toThrow(
-        /only on Linux and macOS for now/,
-      );
-    } finally {
-      Object.defineProperty(process, "platform", platform);
-    }
-    expect(existsSync(marker)).toBe(false);
-    expect(open).not.toHaveBeenCalled();
-  });
-
   it("refuses a host that is neither Orrery's own machine nor an SSH host before running anything there", async () => {
     const { open, factory } = factoryWithSpy();
     const agent = AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", hostId: "box" });
@@ -244,6 +224,28 @@ exec "${process.execPath}" "${STAND_IN}" "$@"
       expect(lines).toHaveLength(4);
       expect(lines[2]).toContain("--permission-mode=default");
       expect(lines[3]).toMatch(/orrery_set stopped/);
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("refuses it from a Windows computer before running anything there (#1803)", async () => {
+      const { host, log, remoteClaude } = await sshHost();
+      const { open, factory } = factoryWithSpy();
+      const agent = AgentSpecSchema.parse({
+        id: "claude",
+        driver: "claude-agent-sdk",
+        hostId: "box",
+        command: remoteClaude,
+      });
+      const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+      Object.defineProperty(process, "platform", { value: "win32" });
+      try {
+        await expect(factory({ host, agent, cwd: dir })).rejects.toThrow(
+          /ssh host box, which Orrery does not support yet from a Windows computer/,
+        );
+      } finally {
+        Object.defineProperty(process, "platform", platform);
+      }
+      expect(existsSync(log)).toBe(false);
       expect(open).not.toHaveBeenCalled();
     });
 

@@ -49,8 +49,8 @@ build `c173031a18a1817491e8f0fe9074b114c7a6c80b`, with that build's bundled sess
 daemon's own computer, with `nativeToolHook: experimental`. Any other build is outside it until
 a new signed run covers it, and the release gate (`check-support-matrix.js --release`) refuses
 it for any build whose certified files changed. It covers no judge review, no B and no C. It
-runs your own signed-in `claude` on the daemon's own computer or an SSH host, not on Windows
-(refused before anything starts; use the ACP route there). The pinned-image check
+runs your own signed-in `claude` on the daemon's own computer or an SSH host. A Windows
+daemon runs it on its own computer only, with no signed run of its own yet. The pinned-image check
 (`nativeToolHook: experimental`) is local only: the session factory refuses it on an SSH host,
 so an SSH session runs Orrery's in-process hook without it. It runs with your own Claude
 subscription or API key (one subscription per person); Orrery never signs you in. See

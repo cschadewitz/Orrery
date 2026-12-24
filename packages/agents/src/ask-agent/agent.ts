@@ -9,15 +9,14 @@ export function askRoute(agent: Pick<AgentSpec, "driver">): AgentAskRoute {
 }
 
 /**
- * Whether Orrery starts this route's agents on such a machine at all: Claude's is refused on Windows, and Codex
- * needs a build Orrery has verified for it.
+ * Whether Orrery starts this route's agents on such a machine at all: Codex needs a build Orrery has
+ * verified for it.
  */
 export function askRouteRunsOn(
   route: AgentAskRoute,
   platform: string = process.platform,
   arch: string = process.arch,
 ): boolean {
-  if (route === "claude-agent-sdk") return platform !== "win32";
   if (route === "codex-app-server")
     return Object.values(CODEX_VERIFIED_IMAGES).some((images) =>
       Object.hasOwn(images, codexImageTarget(platform, arch)),
