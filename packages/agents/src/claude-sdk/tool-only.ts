@@ -111,14 +111,16 @@ export function claudeSdkToolOnlyProblem(
  * They load with no settings file at all (`settingSources: []`, `--bare` and `--safe-mode` leave
  * them on too): Claude Code 2.1.337 and 2.1.340 report `cc-plugin-agents-md`, `-telemetry`,
  * `-privacy`, `-plugin-authoring` and `-verbs` on every start, 2.1.352 and later add `-flag` and
- * `-flag-gate` (#2401), and the rest are ones those releases carry for other conditions (an
- * organization's managed settings, a mode). The only
+ * `-flag-gate` (#2401; 2.1.358 reports the same seven), and the rest are ones those releases carry
+ * for other conditions (an organization's managed settings, a mode). The only
  * switch Claude Code offers is per plugin, `enabledPlugins` with the full id set to `false`; an id
  * a release does not carry is ignored. A built-in plugin not named here still shows in the turn's
  * `system/init`, and `claudeSdkToolOnlyBreach` refuses it.
  */
 export const CLAUDE_SDK_BUILTIN_PLUGINS: readonly string[] = [
   "agents-md",
+  "btw",
+  "buddy",
   "claude-test",
   "diff",
   "easel",
@@ -129,6 +131,7 @@ export const CLAUDE_SDK_BUILTIN_PLUGINS: readonly string[] = [
   "keep-awake",
   "mermaid",
   "mods-guide",
+  "plan",
   "plugin-authoring",
   "privacy",
   "promos",

@@ -16,6 +16,8 @@
  *   Bash is asked and denied before it runs (the marker file never appears), Grep is denied, a
  *   Read outside the workspace is asked by Claude Code and answered no; Orrery's in-process hook
  *   (#1123) records one telemetry line for each of those calls;
+ * - the coordinator's tool-only session (#1904) opens and runs a turn with Orrery's tool as its only
+ *   one: no built-in tool or plugin of this Claude Code is left on, and a Bash call does not run;
  * - with a person answering: a Bash they allow runs, once, and the next identical one is asked
  *   again; one they decline does not run and the model is told why, and a note they write with
  *   the decline through Orrery's live answer path (#1122) reaches the model with it; a rule's ask reaches them
@@ -243,6 +245,57 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")(
         ["Read", "ask", "policy"],
       ]);
       for (const line of lines) expect(line.toolUseId).toMatch(/^toolu_/);
+    });
+
+    // The coordinator's host session (#1904). A Claude Code that loads a built-in plugin or tool Orrery
+    // does not switch off is stopped on its first turn (#2401), so this fails when a new pin has one.
+    it("opens the coordinator's tool-only session: only Orrery's tools, no plugin, Bash refused (#1904, #2428)", async () => {
+      vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+      const calls: string[] = [];
+      const session = await open(
+        {
+          ownTools: "none",
+          localMcpServers: [
+            {
+              name: "orrery-coordinator",
+              serverInfo: { name: "orrery-coordinator", version: "0.1.0" },
+              tools: [
+                { name: "list_runs", description: "Lists runs.", inputSchema: { type: "object", properties: {} } },
+              ],
+              call: (tool) => {
+                calls.push(tool);
+                return Promise.resolve({ content: [{ type: "text", text: "orrery-2428-run" }] });
+              },
+            },
+          ],
+        },
+        { default: "deny", rules: [] },
+      );
+      try {
+        expect(session.ownTools).toBe("none");
+        const events: SessionUpdateEvent[] = [];
+        session.onUpdate((e) => events.push(e));
+        const tool = "mcp__orrery-coordinator__list_runs";
+        const before = model.requests.length;
+
+        expect((await session.prompt(`CALL:${JSON.stringify({ name: tool, input: {} })}`)).stopReason).toBe("end_turn");
+        expect(calls).toEqual(["list_runs"]);
+        expect(texts(events).join("")).toContain("orrery-2428-run");
+        // Claude Code also sends the model an inert entry of its own ("never call this tool"), which
+        // it does not list among the session's tools and has nothing behind.
+        const sent = model.requests.slice(before).map((r) => r.tools?.map((t) => t.name));
+        for (const names of sent) expect(names?.filter((n) => n !== "DeferredToolPlaceholder")).toEqual([tool]);
+
+        const marker = join(workspace, "tool-only.txt");
+        await session.prompt(
+          `CALL:${JSON.stringify({ name: "Bash", input: { command: `echo x > ${marker}`, description: "m" } })}`,
+        );
+        await expect(readFile(marker, "utf8")).rejects.toThrow(/ENOENT/);
+        expect(calls).toEqual(["list_runs"]);
+      } finally {
+        vi.unstubAllEnvs();
+        await session.close();
+      }
     });
 
     it("asks the person, allows once only, and tells the model when they decline", async () => {

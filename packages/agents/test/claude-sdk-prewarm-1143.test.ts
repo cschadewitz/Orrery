@@ -113,7 +113,7 @@ function host(over: Partial<ClaudeSdkHostLevel> = {}): ClaudeSdkHostLevel {
     agentId: "a",
     hostId: "local",
     executable: "/bin/claude",
-    claudeCodeVersion: "2.1.346",
+    claudeCodeVersion: "2.1.358",
     env: { PATH: "/bin" },
     settingOptions: { settingSources: [] },
     settings: { x: 1 },
