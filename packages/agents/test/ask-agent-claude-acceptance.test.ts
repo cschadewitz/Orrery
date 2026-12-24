@@ -12,7 +12,7 @@
  * - no transcript is kept, and no process or directory is left.
  */
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -27,6 +27,17 @@ const SENTINEL = "SENTINEL-persons-own-setting";
 interface Call {
   name: string;
   input: Record<string, unknown>;
+}
+
+/** Everything at `dir`, itself included, with the start of each file; empty when there is none. */
+async function left(dir: string): Promise<string[]> {
+  if (!existsSync(dir)) return [];
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  const files = entries.map(async (e) => {
+    const path = join(e.parentPath, e.name);
+    return e.isFile() ? `${path}: ${(await readFile(path, "utf8")).slice(0, 500)}` : path;
+  });
+  return [dir, ...(await Promise.all(files))];
 }
 
 describe.runIf(CLAUDE !== undefined && process.platform !== "win32")("asking a real Claude Code one question", () => {
@@ -145,8 +156,8 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")("asking a r
       await asker.close();
     }
     expect(existsSync(marker)).toBe(false);
-    // Transcripts would be under `projects/`.
-    expect(await readdir(config)).not.toContain("projects");
+    // Transcripts would be under `projects/`. A failure says what was left there.
+    expect(await left(join(config, "projects"))).toEqual([]);
   }, 60_000);
 
   it.each<[string, () => Call]>([
