@@ -21,13 +21,9 @@ public final class CommandController {
         case working(String)
         case outcome(CommandOutcomeModel)
 
-        public var id: String {
-            switch self {
-            case .confirm(let confirmation): "confirm-\(confirmation.id)"
-            case .working: "working"
-            case .outcome: "outcome"
-            }
-        }
+        /// One identity for every stage, so the sheet changes in place from working to confirm to
+        /// outcome instead of being dismissed and presented again at each step.
+        public var id: String { "command" }
     }
 
     /// A gate's options, as the daemon presents them.

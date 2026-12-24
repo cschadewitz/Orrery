@@ -120,8 +120,9 @@ final class ScreenAuditTests: XCTestCase {
         // the largest size it is). Scrolling no further than needed keeps the audited content
         // clear of the bars.
         XCTAssertTrue(option.waitForExistence(timeout: 10), "the gate's options are offered")
-        for _ in 0..<8 where !option.isHittable { app.swipeUp() }
+        reveal(option, in: app)
         if stage == .options {
+            settle()
             try audit(app, named: "answer-options-\(size.rawValue)", at: size)
             return app.terminate()
         }
@@ -129,16 +130,18 @@ final class ScreenAuditTests: XCTestCase {
         let confirm = app.descendants(matching: .any)["screen.command-confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the confirm sheet opens")
         if stage == .confirm {
+            settle()
             try audit(app, named: "answer-confirm-\(size.rawValue)", at: size)
             return app.terminate()
         }
         let button = app.buttons["command-confirm"]
         XCTAssertTrue(button.waitForExistence(timeout: 10), "the confirm button is offered")
-        for _ in 0..<8 where !button.isHittable { app.swipeUp() }
+        reveal(button, in: app, onSheet: true)
         button.tap()
         let outcome = app.descendants(matching: .any)["screen.command-outcome"]
         XCTAssertTrue(outcome.waitForExistence(timeout: 10), "the outcome is shown")
         XCTAssertTrue(app.staticTexts["command-outcome-text"].label.contains("Answer recorded"))
+        settle()
         try audit(app, named: "answer-outcome-\(size.rawValue)", at: size)
         app.terminate()
     }
@@ -148,11 +151,29 @@ final class ScreenAuditTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["screen.run-detail"].waitForExistence(timeout: 15))
         let cancel = app.buttons["cancel-run"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 10), "Cancel run is offered")
-        for _ in 0..<8 where !cancel.isHittable { app.swipeUp() }
+        reveal(cancel, in: app)
         cancel.tap()
         XCTAssertTrue(app.descendants(matching: .any)["screen.command-confirm"].waitForExistence(timeout: 10))
+        settle()
         try audit(app, named: "cancel-confirm-\(size.rawValue)", at: size)
         app.terminate()
+    }
+
+    /// Scroll until `element` can be tapped and, on a screen, is clear of the tab bar; no further.
+    /// A sheet covers the tab bar, so there only tapping counts.
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, onSheet: Bool = false) {
+        let bar = app.tabBars.firstMatch
+        for _ in 0..<8 {
+            let clear = onSheet || !bar.exists || element.frame.maxY <= bar.frame.minY
+            if element.isHittable && clear { return }
+            app.swipeUp()
+        }
+    }
+
+    /// Let a sheet's presentation or a card's new content finish before the audit measures it:
+    /// text caught mid-transition is measured against a ground it does not rest on.
+    private func settle() {
+        _ = XCTWaiter.wait(for: [XCTestExpectation(description: "settle")], timeout: 1.5)
     }
 
     private func checkScreen(_ screen: String, at size: TextSize) throws {
