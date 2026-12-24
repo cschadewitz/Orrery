@@ -17,10 +17,11 @@
 # conflicts opens nothing: one issue per branch, labelled `sync-conflict`, lists the files for
 # the workstream's owner, and is closed by the next clean sync.
 #
-# Runs nightly and on dispatch, not on every push to main: each push re-pushed the sync branches and
-# cancelled their in-flight CI runs (orca-release-bot was 48% of canceled runner minutes, 2026-12-10 to
-# 12-14). The merge only moves main's reviewed commits; the workflow never runs a feature branch's
-# code. Branches, pull requests and merges use the release App's token (the main-only `release-bot` environment), so CI runs on them.
+# Runs nightly and on dispatch, not on every push to main: that re-pushed the sync branches and
+# cancelled their in-flight CI runs (48% of canceled runner minutes, 2026-12-10 to 12-14). The
+# merge only moves main's reviewed commits; the workflow never runs a feature branch's code.
+# Branches, pull requests and merges use the release App's token (the main-only `release-bot`
+# environment), so CI runs on them.
 name: Feature sync
 
 on:

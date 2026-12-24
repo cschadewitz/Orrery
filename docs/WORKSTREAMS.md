@@ -79,8 +79,8 @@ even dark code, or the change breaks the store format or protocol and cannot be 
   `feature-sync/*` branch, and a pull request from a fork gets GitHub-hosted runners whatever
   its base (docs/ci-runners.md).
 - **Kept current, unattended.** **Feature sync** (`feature-sync.yml`, `tools/feature-sync.sh`)
-  runs nightly (and on dispatch), not on every push to `main`: a push re-pushed the sync branches and cancelled their in-flight CI runs. A `feature/*` branch whose head is already on
-  `main` has landed and is skipped (the run summary says to retire it, and the bot closes its
+  runs nightly and on dispatch, not on every push to `main`: that re-pushed the sync branches and
+  cancelled their in-flight CI runs. A `feature/*` branch whose head is already on `main` has landed and is skipped (the run summary says to retire it, and the bot closes its
   own open sync pull request and conflict issue for it). For each other branch that does not
   already contain `main`, it merges `main` into `feature-sync/<name>`, keeps one pull request
   open into the feature branch, and merges it with a merge commit only when its head is exactly

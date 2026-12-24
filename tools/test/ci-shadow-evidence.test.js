@@ -684,8 +684,8 @@ it("keeps existing full checks and limits while isolating workflow_run from cand
   ])
     expect(ci).toContain(invariant);
   expect(ci.match(/--reporter=default --reporter=json/g)).toHaveLength(2);
-  expect(ci).toContain("run: pnpm run test:coverage --reporter=default --reporter=json");
-  const coverageStep = ci.split("- name: Test with coverage\n")[1].split("\n      # Both still run")[0];
+  expect(ci).toContain('pnpm run test:coverage --retry="$retry" --reporter=default --reporter=json');
+  const coverageStep = ci.split("- name: Test with coverage\n")[1].split("\n      - name: ")[0];
   expect(coverageStep).toContain(
     "if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted'",
   );
