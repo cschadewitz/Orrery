@@ -1614,6 +1614,21 @@ export class CredentialStorageUnavailable extends Error {
   }
 }
 
+/**
+ * The keychain is available, and still did not open the stored credential (#2378). Usually it was
+ * sealed under another key, as after the app's settings folder moved with the rename, or its file
+ * is damaged; but the platform does not say, so the same bytes may open later. A diagnosis to show
+ * and retry, never a reason to replace or revoke the credential without the person asking.
+ */
+export class CredentialUnreadable extends Error {
+  override readonly name = "CredentialUnreadable";
+  constructor() {
+    super(
+      "The credential saved on this computer could not be read. Connect again to retry, sign in again, or import a credential.",
+    );
+  }
+}
+
 /** Header-safe bearer token, the same alphabet the daemon client accepts. */
 const TOKEN = /^[A-Za-z0-9._~-]{16,4096}$/;
 
@@ -1651,10 +1666,12 @@ export class CredentialBindingMismatch extends Error {
 export class CredentialSlots {
   /** Linux with the asynchronous calls: never touch the synchronous ones, which block. */
   readonly asynchronous: boolean;
+  /** The sealed bytes that did not open when last read, per slot; other bytes are another credential. */
+  private readonly broken = new Map<string, Buffer>();
   constructor(
     private readonly dir: string,
     private readonly cipher: SecretCipher,
-    platform: NodeJS.Platform = process.platform,
+    private readonly platform: NodeJS.Platform = process.platform,
   ) {
     this.asynchronous =
       platform === "linux" &&
@@ -1728,25 +1745,79 @@ export class CredentialSlots {
       rest = plain.slice(expected.length);
     }
     const token = rest.trim();
-    if (!TOKEN.test(token)) throw new Error("Invalid stored profile credential");
+    // Readable, but sealed for an endpoint: never taken as a bare token.
+    if (rest.startsWith(BOUND_PREFIX)) throw new Error("Invalid stored profile credential");
+    // Opened to something that is no token: another key's bytes, where the cipher does not check them.
+    if (!TOKEN.test(token)) throw new CredentialUnreadable();
     return token;
+  }
+
+  /** `error` from reading `sealed`, after remembering bytes that did not open. */
+  private noting(id: string, sealed: Buffer, error: unknown): unknown {
+    if (error instanceof CredentialUnreadable) this.broken.set(id, sealed);
+    return error;
+  }
+
+  /** `token`, read from slot `id` just now: whatever was remembered about it no longer holds. */
+  private opened(id: string, token: string): string {
+    this.broken.delete(id);
+    return token;
+  }
+
+  /**
+   * Whether slot `id` did not open when last tried (#2378), for showing it only. Windows
+   * tries it here, since DPAPI never prompts. Elsewhere opening the keychain can prompt, so it is
+   * known only once a connect has tried: never a reason to skip a read.
+   */
+  unreadable(id: string, binding?: string): boolean {
+    try {
+      if (this.platform === "win32") this.readSync(id, binding);
+      const sealed = this.sealed(id);
+      return sealed !== undefined && this.broken.get(id)?.equals(sealed) === true;
+    } catch (error) {
+      return error instanceof CredentialUnreadable;
+    }
   }
 
   async read(id: string, binding?: string): Promise<string | undefined> {
     if (!this.asynchronous) return this.readSync(id, binding);
     const sealed = this.sealed(id);
     if (sealed === undefined) return undefined;
-    // Orrery only ever writes a credential with a keyring key, so anything else is not its own.
-    if (!keyringCiphertext(sealed)) throw new Error("Invalid stored profile credential");
-    await this.assertAvailableAsync();
-    let plain: string;
     try {
-      plain = (await this.cipher.decryptStringAsync!(sealed)).result;
-    } catch {
-      // The keyring did not hand over Orrery's key (a cancelled prompt, a locked keyring).
-      throw new CredentialStorageUnavailable();
+      // Orrery only ever writes a credential with a keyring key, so anything else is not its own.
+      if (!keyringCiphertext(sealed)) throw new CredentialUnreadable();
+      await this.assertAvailableAsync();
+      return this.opened(id, this.token(await this.openAsync(sealed), binding));
+    } catch (error) {
+      throw this.noting(id, sealed, error);
     }
-    return this.token(plain, binding);
+  }
+
+  /**
+   * Decrypt with the keyring. A failure does not say why, so to pick what to tell the person the
+   * keyring is asked to seal something. If it cannot, or not with the kind of key these bytes
+   * name, its key was not handed over (a cancelled prompt, a locked keyring). If it can, the
+   * bytes are tried once more, in case it was unlocked in between. That still proves nothing
+   * about why they did not open, so `CredentialUnreadable` is only ever a diagnosis.
+   */
+  private async openAsync(sealed: Buffer): Promise<string> {
+    const open = async () => (await this.cipher.decryptStringAsync!(sealed)).result;
+    try {
+      return await open();
+    } catch {
+      let probe: Buffer;
+      try {
+        probe = await this.cipher.encryptStringAsync!("orrery");
+      } catch {
+        throw new CredentialStorageUnavailable();
+      }
+      if (!probe.subarray(0, 3).equals(sealed.subarray(0, 3))) throw new CredentialStorageUnavailable();
+    }
+    try {
+      return await open();
+    } catch {
+      throw new CredentialUnreadable();
+    }
   }
 
   /**
@@ -1758,7 +1829,18 @@ export class CredentialSlots {
     const sealed = this.sealed(id);
     if (sealed === undefined) return undefined;
     this.assertAvailable();
-    return this.token(this.cipher.decryptString(sealed), binding);
+    try {
+      let plain: string;
+      try {
+        plain = this.cipher.decryptString(sealed);
+      } catch {
+        // The keychain says it is available, and did not open these bytes: why is not known.
+        throw new CredentialUnreadable();
+      }
+      return this.opened(id, this.token(plain, binding));
+    } catch (error) {
+      throw this.noting(id, sealed, error);
+    }
   }
 
   /** Seal `token` in slot `id`; with a `binding`, it only opens for that binding (see `plain`). */
@@ -1811,6 +1893,7 @@ export class CredentialSlots {
   }
 
   remove(id: string): void {
+    this.broken.delete(id);
     rmSync(this.file(id), { force: true });
   }
 }

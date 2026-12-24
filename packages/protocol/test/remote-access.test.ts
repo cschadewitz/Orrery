@@ -26,6 +26,7 @@ import {
   ConnectionProfileSchema,
   CredentialSlots,
   CredentialStorageUnavailable,
+  CredentialUnreadable,
   ephemeralLoopbackPort,
   forgetPin,
   markPinEnrolled,
@@ -1059,6 +1060,32 @@ describe("CredentialSlots", () => {
       expect(existsSync(join(d, "lab.credential"))).toBe(false);
     }
   });
+  it("tells a credential sealed under another key from an unavailable keychain (#2378)", async () => {
+    const d = dir();
+    await new CredentialSlots(d, cipher(), "win32").write("lab", token);
+    const failing = (available: boolean) =>
+      cipher({
+        isEncryptionAvailable: () => available,
+        decryptString: () => {
+          throw new Error("Error while decrypting the ciphertext provided to safeStorage.decryptString.");
+        },
+      });
+    // Windows never prompts, so it is known without a connect; macOS learns it from a read.
+    const windows = new CredentialSlots(d, failing(true), "win32");
+    expect(windows.unreadable("lab")).toBe(true);
+    expect(windows.unreadable("missing")).toBe(false);
+    const mac = new CredentialSlots(d, failing(true), "darwin");
+    expect(mac.unreadable("lab")).toBe(false);
+    expect(() => mac.readSync("lab")).toThrow(CredentialUnreadable);
+    expect(mac.unreadable("lab")).toBe(true);
+    // A cipher that opens it to nonsense instead of failing is the same thing.
+    const nonsense = new CredentialSlots(d, cipher({ decryptString: () => "\u0001?" }), "darwin");
+    await expect(nonsense.read("lab")).rejects.toThrow(CredentialUnreadable);
+
+    const locked = new CredentialSlots(d, failing(false), "win32");
+    await expect(locked.read("lab")).rejects.toThrow(CredentialStorageUnavailable);
+    expect(locked.unreadable("lab")).toBe(false);
+  });
   it("refuses malformed tokens and ids", async () => {
     const slots = new CredentialSlots(dir(), cipher(), "darwin");
     await expect(slots.write("lab", "short")).rejects.toThrow();
@@ -1147,7 +1174,7 @@ describe("CredentialSlots", () => {
       writeFileSync(join(d, "fallback.credential"), seal("v10", token));
       const slots = new CredentialSlots(d, keyring({ prefix: "v11" }), "linux");
       expect(await slots.read("old")).toBe(token);
-      await expect(slots.read("fallback")).rejects.toThrow("Invalid stored profile credential");
+      await expect(slots.read("fallback")).rejects.toThrow(CredentialUnreadable);
       expect(await slots.read("missing")).toBeUndefined();
     });
 
@@ -1156,6 +1183,43 @@ describe("CredentialSlots", () => {
       writeFileSync(join(d, "lab.credential"), seal("v11", token));
       const slots = new CredentialSlots(d, keyring({ prefix: "v10", refuseDecrypt: true }), "linux");
       await expect(slots.read("lab")).rejects.toThrow(CredentialStorageUnavailable);
+      expect(slots.unreadable("lab")).toBe(false);
+    });
+
+    it("says a credential is unreadable only when the keyring still seals with that kind of key (#2378)", async () => {
+      const d = dir();
+      writeFileSync(join(d, "lab.credential"), seal("v11", token));
+      const slots = new CredentialSlots(d, keyring({ prefix: "v11", refuseDecrypt: true }), "linux");
+      // Never asked just to show it: that could prompt.
+      expect(slots.unreadable("lab")).toBe(false);
+      await expect(slots.read("lab")).rejects.toThrow(CredentialUnreadable);
+      expect(slots.unreadable("lab")).toBe(true);
+      // The same bytes opening later clears it: the failure proved nothing lasting.
+      const state = { prefix: "v11", refuseDecrypt: true };
+      const passing = new CredentialSlots(d, keyring(state), "linux");
+      await expect(passing.read("lab")).rejects.toThrow(CredentialUnreadable);
+      state.refuseDecrypt = false;
+      expect(await passing.read("lab")).toBe(token);
+      expect(passing.unreadable("lab")).toBe(false);
+      // Another credential in the same slot is not the one that failed.
+      writeFileSync(join(d, "lab.credential"), seal("v11", `${token}x`));
+      expect(slots.unreadable("lab")).toBe(false);
+      // The keyring hands over another kind of key than these bytes name: nothing is known.
+      const other = new CredentialSlots(d, keyring({ prefix: "v12", refuseDecrypt: true }), "linux");
+      await expect(other.read("lab")).rejects.toThrow(CredentialStorageUnavailable);
+      expect(other.unreadable("lab")).toBe(false);
+    });
+
+    it("reads a credential whose keyring was unlocked between the two tries", async () => {
+      const d = dir();
+      writeFileSync(join(d, "lab.credential"), seal("v11", token));
+      const state = { prefix: "v11", refuseDecrypt: true };
+      const k = keyring(state);
+      const encryptStringAsync = async (value: string) => {
+        state.refuseDecrypt = false;
+        return k.encryptStringAsync(value);
+      };
+      expect(await new CredentialSlots(d, { ...k, encryptStringAsync }, "linux").read("lab")).toBe(token);
     });
 
     it("keeps the synchronous calls where the asynchronous ones are missing, and off Linux", () => {
