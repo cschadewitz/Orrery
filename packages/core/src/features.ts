@@ -230,14 +230,15 @@ export function featureRegistry(flags: readonly FeatureFlag[]) {
 
 /**
  * The owner's opt-ins in a configuration (`experimental:` in `orrery.config.yaml`), by flag name,
- * as `FeatureContext.optIns` takes them. Anything that is not a `true` under a name reads as off.
+ * as `FeatureContext.optIns` takes them. An explicit `false` is kept, so a flag that inherits from
+ * another (`tailnet-https`) can be turned off; anything that is not a boolean is left out.
  */
 export function experimentalOptIns(config: unknown): Record<string, boolean> {
   const section =
     config && typeof config === "object" ? (config as { experimental?: unknown }).experimental : undefined;
   if (!section || typeof section !== "object" || Array.isArray(section)) return {};
   const optIns: Record<string, boolean> = {};
-  for (const [name, value] of Object.entries(section)) if (value === true) optIns[name] = true;
+  for (const [name, value] of Object.entries(section)) if (typeof value === "boolean") optIns[name] = value;
   return optIns;
 }
 
@@ -291,10 +292,10 @@ const registry = featureRegistry(FEATURES);
  */
 let processOptIns: Readonly<Record<string, boolean>> = Object.freeze({});
 
-/** Record the opt-ins this process runs with (see `processOptIns`). Only `true` entries count. */
+/** Record the opt-ins this process runs with (see `processOptIns`). Only boolean entries count. */
 export function setProcessOptIns(optIns: Readonly<Record<string, unknown>>): void {
   const next: Record<string, boolean> = {};
-  for (const [name, value] of Object.entries(optIns)) if (value === true) next[name] = true;
+  for (const [name, value] of Object.entries(optIns)) if (typeof value === "boolean") next[name] = value;
   processOptIns = Object.freeze(next);
 }
 
@@ -305,5 +306,19 @@ export function setProcessOptIns(optIns: Readonly<Record<string, unknown>>): voi
 export function featureEnabled(name: string, context: FeatureContext = {}): boolean {
   return registry.enabled(name, context.optIns === undefined ? { ...context, optIns: processOptIns } : context);
 }
+
+/**
+ * What the owner said about `name` themselves, whatever its stage: `true` when they opted in or
+ * `ORRERY_EXPERIMENTAL` names it, `false` when their settings turn it off, `undefined` when they
+ * said nothing. Unlike `featureEnabled`, a flag that is on because it became stable is not an
+ * answer here. An unknown name throws.
+ */
+export function featureChoice(name: string, context: FeatureContext = {}): boolean | undefined {
+  registry.get(name);
+  const env = context.env ?? (typeof process === "undefined" ? {} : process.env);
+  if (named(env.ORRERY_EXPERIMENTAL, name, false)) return true;
+  return (context.optIns ?? processOptIns)[name];
+}
+
 /** The product's flags at a stage. */
 export const featuresAt = registry.atStage;

@@ -68,7 +68,7 @@ export const ExperimentalPreferencesSchema = z
   .object({
     /** Machines from this computer's Tailscale tailnet in Add a machine and Configuration (#1225). */
     "tailnet-hosts": z.boolean().optional(),
-    /** Saved HTTPS connections to a daemon's tailnet ingress (#1646); also on with `tailnet-hosts`. */
+    /** Saved HTTPS connections to a daemon's tailnet ingress (#1646); unset, on with `tailnet-hosts`. */
     "tailnet-https": z.boolean().optional(),
   })
   .strict();

@@ -75,6 +75,11 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
      re-render comes from `useAppearanceChanges`. */
   const preferences = appearance.preferences();
   useAppearanceChanges();
+  /* As main reads them (`tailnetHttpsEnabled`): opting in to Tailnet hosts brings HTTPS along
+     until it is turned off by name. */
+  const httpsChoice = preferences.experimental?.["tailnet-https"];
+  const httpsInherited = httpsChoice === undefined && preferences.experimental?.["tailnet-hosts"] === true;
+  const httpsOn = httpsChoice === true || httpsInherited;
 
   const choose = (patch: Parameters<typeof appearance.set>[0]): void => appearance.set(patch);
 
@@ -180,17 +185,19 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
       <ConfigField
         label="Tailnet HTTPS (experimental)"
         path="experimental.tailnet-https"
-        help="Saves HTTPS connections to a daemon behind tailscale serve in the connection dialog. Tailnet hosts turns this on too. Takes effect when the app restarts."
+        help={
+          httpsInherited
+            ? "On because Tailnet hosts is on. Saves HTTPS connections to a daemon behind tailscale serve in the connection dialog. Turn it off here to keep only Tailnet hosts. Takes effect when the app restarts."
+            : "Saves HTTPS connections to a daemon behind tailscale serve in the connection dialog. Takes effect when the app restarts."
+        }
       >
         {(control) => (
           <Button
             {...control}
-            aria-pressed={preferences.experimental?.["tailnet-https"] === true}
-            onClick={() =>
-              choose({ experimental: { "tailnet-https": preferences.experimental?.["tailnet-https"] !== true } })
-            }
+            aria-pressed={httpsOn}
+            onClick={() => choose({ experimental: { "tailnet-https": !httpsOn } })}
           >
-            {preferences.experimental?.["tailnet-https"] === true ? "On" : "Off"}
+            {httpsOn ? "On" : "Off"}
           </Button>
         )}
       </ConfigField>

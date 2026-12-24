@@ -761,7 +761,8 @@ serve terminates TLS with the tailnet's certificate and proxies to it. The loopb
 profiles are unchanged, and every request still needs an Orrery credential. The rules are in
 [daemon security](daemon-security.md#tailnet-ingress-behind-tailscale-serve-linux).
 
-Needs the experimental `tailnet-https` flag (`tailnet-hosts` turns it on too), a running `tailscaled` on the host that is a release build of
+Needs the experimental `tailnet-https` flag (opting in to `tailnet-hosts` turns it on too, unless
+`tailnet-https: false` turns it off), a running `tailscaled` on the host that is a release build of
 1.104.4 or a later 1.104.x with the `tailscale` CLI on the same release (other releases are not
 vetted yet; `orrery serve` checks the running daemon with `tailscale version --daemon --json` and
 refuses to open the ingress otherwise), and MagicDNS with HTTPS certificates turned on for your

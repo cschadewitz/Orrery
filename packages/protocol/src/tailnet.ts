@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { dirname } from "node:path";
-import { featureEnabled, type FeatureContext } from "@orrery/core";
+import { featureChoice, featureEnabled, type FeatureContext } from "@orrery/core";
 
 /** For the desktop app's main process, which records its own opt-ins (its preferences) at start. */
 export { setProcessOptIns } from "@orrery/core";
@@ -70,11 +70,13 @@ export const TAILNET_HTTPS_TURN_ON =
 
 /**
  * Whether reaching a daemon over the tailnet's HTTPS is on here. It was part of `tailnet-hosts`
- * up to 0.10, so that flag still turns it on: a setup that uses it keeps working. When
- * `tailnet-hosts` becomes stable, only an owner who turned it on may keep this, never everyone.
+ * up to 0.10, so an owner who opted in to that flag keeps it until they turn `tailnet-https` off.
+ * Only their own opt-in counts, never whether `tailnet-hosts` is on: once that is stable it is on
+ * for everyone, and this must not be.
  */
 export function tailnetHttpsEnabled(features?: FeatureContext): boolean {
-  return featureEnabled(TAILNET_HTTPS_FLAG, features) || tailnetEnabled(features);
+  if (featureEnabled(TAILNET_HTTPS_FLAG, features)) return true;
+  return featureChoice(TAILNET_HTTPS_FLAG, features) !== false && featureChoice(TAILNET_FLAG, features) === true;
 }
 
 /** The Docker images workstream's flag (#1857), incubating: the proxy socket's route (#1863). */
