@@ -975,6 +975,11 @@ machine carries it there and the host only verifies it), and registers the sched
   daemon runs whether or not anyone is logged on. Otherwise the task starts when the account
   logs on, and the setup says so; setting it up again while the account is an administrator
   moves it to boot.
+- **Stop or restart it by hand** through that task, in Task Scheduler or with
+  `Stop-ScheduledTask` and `Start-ScheduledTask` (`-TaskPath "\Orrery\" -TaskName "orrery-server"`).
+  The daemon notices that its task was stopped and closes within about 20 seconds. Servers set up
+  by 0.10.0 or earlier leave it running until they are updated: end the `node.exe` under
+  `%LOCALAPPDATA%\orrery-server\releases` as well, before you start the task again.
 - A setup directory whose path has a space is refused for now.
 - **The rest of the setup (#2415).** `remote add`'s `--join`, `--pool`, `--remote-id`, `--repo` and
   `--workflow` work as on Linux, and so do `remote push-repo`, `remote copy-workflows` and the

@@ -129,6 +129,7 @@ import {
   formatProtocolVersion,
   isProtocolFault,
 } from "@orrery/protocol";
+import { launcherGone, portGivenUp, takeLauncher } from "../launcher-watch.js";
 import { launchDeployment } from "../managed-deployment.js";
 import {
   succeeded,
@@ -1226,6 +1227,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     throw new OrreryError("CONFIG_INVALID", `--port must be a port number, got '${String(ctx.flags.port)}'`);
   }
   const readOnly = Boolean(ctx.flags["read-only"]);
+  // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
+  const launcher = takeLauncher();
+  const abandoned = launcher === undefined ? undefined : launcherGone(launcher);
+  if (abandoned) await portGivenUp((ctx.flags.host as string | undefined) ?? "127.0.0.1", port);
   let revisionRuntime: ReturnType<typeof createRevisionRuntime> | undefined;
   const executionBinding: { current?: ReturnType<typeof daemonExecutionRuntime> } = {};
   const app = await bootstrap({
@@ -2131,6 +2136,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     };
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
+    void abandoned?.then(stop);
   });
   daemonRecords?.stopping();
   // Let running deliveries finish (bounded), then stop: what is pending stays in the journal.

@@ -981,7 +981,8 @@ function Get-Launcher([string]$kind, $s) {
   )
   # While an update switches releases (activation.json), no command starts, and a daemon that
   # starts takes no work until the update opens it.
-  $head += if ($kind -eq "daemon") { 'set "ORRERY_ADMISSION_FILE=%~dp0activation.json"' } else { 'if exist "%~dp0activation.json" goto updating' }
+  # The daemon also ends with this launcher: stopping the task ends only the launcher (#2424).
+  $head += if ($kind -eq "daemon") { @('set "ORRERY_ADMISSION_FILE=%~dp0activation.json"', 'set "ORRERY_STOP_WITH_LAUNCHER=1"') } else { 'if exist "%~dp0activation.json" goto updating' }
   $run = '"%ORRERY_RELEASE%\runtime\node.exe" "%ORRERY_RELEASE%\orrery-daemon.mjs"'
   $line = switch ($kind) {
     "cli" { "$run --config ""%~dp0orrery.config.yaml"" %*" }

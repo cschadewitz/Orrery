@@ -216,6 +216,26 @@ try {
   Assert ($run.code -eq 0) "exit $($run.code)"
   Assert-Step $run "start" "repaired" "healthy"
 
+  Case "stopping the task by hand ends the daemon, and starting it again at once brings up a new one"
+  $daemon = @(Get-Daemons $root)
+  Assert ($daemon.Count -eq 1) "$($daemon.Count) daemons run"
+  Stop-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+  Start-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+  $null = Wait-Process -Id $daemon[0].ProcessId -Timeout 30 -ErrorAction SilentlyContinue
+  Assert (-not (Get-Process -Id $daemon[0].ProcessId -ErrorAction SilentlyContinue)) "the daemon outlived its task"
+  $run = Invoke-Setup "trust"
+  Assert ($run.code -eq 0) "exit $($run.code)"
+  Assert-Step $run "start" "ok" "healthy"
+  Assert (@(Get-Daemons $root).Count -eq 1) "$(@(Get-Daemons $root).Count) daemons run"
+  Stop-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+  $deadline = [DateTime]::UtcNow.AddSeconds(30)
+  while (@(Get-Daemons $root).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
+  Assert (@(Get-Daemons $root).Count -eq 0) "the daemon outlived its task"
+  Start-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+  $run = Invoke-Setup "trust"
+  Assert ($run.code -eq 0) "exit $($run.code)"
+  Assert-Step $run "start" "ok" "healthy"
+
   Case "a failed repair registers the managed task back as it was, still this setup's, still running"
   $xml = [string](Export-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server")
   # Same owner, identity and trigger, another action (cmd.exe by name, not by its full path):
