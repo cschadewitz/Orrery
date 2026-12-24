@@ -975,6 +975,15 @@ machine carries it there and the host only verifies it), and registers the sched
   logs on, and the setup says so; setting it up again while the account is an administrator
   moves it to boot.
 - A setup directory whose path has a space is refused for now.
+- **The rest of the setup (#2415).** `remote add`'s `--join`, `--pool`, `--remote-id`, `--repo` and
+  `--workflow` work as on Linux, and so do `remote push-repo`, `remote copy-workflows` and the
+  app's **Use as workspace** and **Copy to configuration**. Repositories and copied workflows go
+  under `%LOCALAPPDATA%\orrery-server`, in the same `repos`, `checkouts` and `copied`
+  directories, and the config names them with `/` (`C:/Users/you/AppData/Local/…`). Pushing a
+  repository needs [Git for Windows](https://git-scm.com/downloads/win) on the host, on the
+  `PATH`. Each check on the host starts its own PowerShell, so a push or a copy takes longer than
+  on Linux. A directory there that is a link or junction is refused. `--agent` is not available
+  for a Windows host yet.
 - Update it from the desktop app ([Windows servers](UPDATING.md#windows-servers)). Setup itself
   never changes which release a server runs.
 

@@ -17,6 +17,10 @@ on:
       - packages/protocol/src/server-courier.ts
       - packages/protocol/src/windows-remote.ts
       - packages/protocol/test/server-setup-windows-live.test.ts
+      - packages/protocol/src/server-host.ts
+      - packages/protocol/src/server-repository.ts
+      - packages/protocol/src/server-workflows.ts
+      - packages/protocol/test/server-host-windows-live.test.ts
       - tools/deploy/orrery-server-setup.ps1
       - packages/app/src/main/remote-profiles.ts
       - packages/app/src/main/remote-credentials.ts
@@ -98,7 +102,7 @@ jobs:
       - name: Build the CLI
         run: pnpm exec tsc -b packages/cli
       - name: Tunnel and profile tests against the sshd
-        run: pnpm exec vitest run packages/protocol/test/remote-access.test.ts packages/protocol/test/server-setup-windows-live.test.ts packages/app/test/remote-profiles
+        run: pnpm exec vitest run packages/protocol/test/remote-access.test.ts packages/protocol/test/server-setup-windows-live.test.ts packages/protocol/test/server-host-windows-live.test.ts packages/app/test/remote-profiles
 
   windows:
     name: ssh tunnel (windows)
@@ -178,7 +182,7 @@ jobs:
       # One file at a time: the setup's inventory refuses a machine where an Orrery process runs,
       # and the sign-in tests run the CLI on this same machine.
       - name: Tunnel and profile tests against the sshd
-        run: pnpm exec vitest run --no-file-parallelism packages/protocol/test/remote-access.test.ts packages/protocol/test/server-setup-windows-live.test.ts packages/app/test/remote-profiles
+        run: pnpm exec vitest run --no-file-parallelism packages/protocol/test/remote-access.test.ts packages/protocol/test/server-setup-windows-live.test.ts packages/protocol/test/server-host-windows-live.test.ts packages/app/test/remote-profiles
       # Last: it leaves a server installed and running. The published bundle, carried over ssh as
       # `--push-bundle` does, then verified and started by this checkout's own setup (#1812).
       - name: Set a published release up from a carried bundle

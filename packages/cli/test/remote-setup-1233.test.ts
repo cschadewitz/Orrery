@@ -9,6 +9,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pinState, tunnelKeyIdentity, TunnelRefusal, type SshTunnelOptions } from "@orrery/protocol/remote-access";
 import { newHostSetupJournal, markHostSetupStep } from "@orrery/protocol/host-setup";
@@ -259,7 +260,46 @@ describe("orrery remote add --tailnet, all the way into the pool (#1233)", () =>
     const run = ctx(["add", "dev@lab"], { pool: "builders" });
     await expect(
       remoteCommand(run.context, { tunnel: server.make, scripts: scripts(), version: "0.9.0", stateDir: state }),
-    ).rejects.toThrow(/continue the setup of a Linux machine named with --tailnet/);
+    ).rejects.toThrow(/continue the setup of a machine named with --tailnet/);
+  });
+
+  it("joins a Windows machine to the pool as its login and launcher, and refuses only --agent (#2415)", async () => {
+    const server = fakeServer();
+    const root = "C:\\Users\\dev\\AppData\\Local\\orrery-server";
+    const account = "BUILD-1\\dev";
+    const deps = {
+      tunnel: (options: SshTunnelOptions) =>
+        Object.assign(server.make(options), {
+          exec: async (command: string[], _timeoutMs?: number, input?: string) => ({
+            code: 0,
+            serverLines: [],
+            stdout:
+              command[0] === "ver"
+                ? "\r\nMicrosoft Windows [Version 10.0.26100.1]\r\n"
+                : line(
+                    input?.includes("Inspect=$true")
+                      ? { inspected: true, account, root, current: null }
+                      : { done: true, account, root, command: `${root}\\orrery.cmd`, version: "0.9.0", port: 6722 },
+                  ),
+          }),
+        }),
+      scripts: fileURLToPath(new URL("../../../tools/deploy/", import.meta.url)),
+      version: "0.9.0",
+      tailnet: tailnet(),
+      stateDir: state,
+      enroll: async () => 0,
+    };
+    const agent = ctx(["add", "build-1"], { tailnet: true, agent: ["codex"] });
+    await expect(remoteCommand(agent.context, deps)).rejects.toThrow(/--agent is not available for a Windows server/);
+
+    const first = ctx(["add", "build-1"], { tailnet: true, pool: "builders" });
+    expect(await remoteCommand(first.context, deps)).toBe(3);
+    const run = ctx(["add", "build-1"], { tailnet: true, pool: "builders", confirm: codeOf(first.errs) });
+    expect(await remoteCommand(run.context, deps)).toBe(0);
+    const text = readFileSync(join(workspace, "orrery.config.yaml"), "utf8");
+    expect(text).toContain("destination: dev@build-1.example-tailnet.ts.net");
+    expect(text).toContain("serverCommand: C:/Users/dev/AppData/Local/orrery-server/orrery.cmd");
+    expect(text).toMatch(/pools:\n\s+- id: builders/);
   });
 });
 
