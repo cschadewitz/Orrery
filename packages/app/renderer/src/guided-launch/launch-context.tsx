@@ -188,12 +188,14 @@ export function GuidedLaunchProvider({
   });
   const receipt = state?.result === undefined ? undefined : launchReceipt(state.result);
   const admitted = receipt?.state === "accepted" && (state?.draft.mode === "request") === "requestId" in receipt;
+  /* Opening the form, choosing its workflow or starting new work leaves nothing to lose, so none
+     of them holds back a reconnect (#2426). Anything typed, and any launch in flight, does. */
   useUpdateDraft(
     !!state &&
       (state.busy ||
         state.unresolvedReview !== undefined ||
         (state.intent !== undefined && !admitted) ||
-        (state.intent === undefined && state.sequence > 0)),
+        (state.intent === undefined && draftHasWork(state.draft, state.inputText))),
   );
   const select = (id: string) => {
     selection.current = id;
