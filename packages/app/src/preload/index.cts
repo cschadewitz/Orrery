@@ -587,7 +587,7 @@ const bridge: OrreryBridge = {
     pairConfirm: (params) => call("orrery:devices.pairConfirm", params),
     rename: (params) => call("orrery:devices.rename", params),
     revoke: (params) => call("orrery:devices.revoke", params),
-    setPolicy: (params) => call("orrery:devices.setPolicy", params),
+    setMode: (params) => call("orrery:devices.setMode", params),
   },
   remotes: {
     list: () => call("orrery:remotes.list", {}),

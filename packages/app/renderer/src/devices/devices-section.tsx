@@ -32,17 +32,21 @@
  *
  * Each active device also says whether it may send commands and whether it registered the
  * confirmation key (Face ID or passcode) they are signed with (#476, protocol 2.124), and the owner
- * switches it with `devices.setPolicy`: **Allow commands** or **Make read-only**. Either sends the
- * mode alone, never this row's artifact-body grant: the row may be stale, and the daemon keeps the
- * grant it holds when it sets the mode. Neither asks: the other button is
- * the way back. A phone without a confirmation key cannot be allowed commands, so that button
- * says why it is disabled instead of letting the daemon refuse.
+ * switches it with `devices.setMode` (protocol 2.171): **Allow commands** or **Make read-only**.
+ * Either sends the mode alone, never this row's artifact-body grant: the row may be stale, and the
+ * daemon keeps the grant it holds when it sets the mode. Neither asks: the other button is the way
+ * back. A phone without a confirmation key cannot be allowed commands, so that button says why it
+ * is disabled instead of letting the daemon refuse. A daemon that lists `devices.setPolicy` but not
+ * `devices.setMode` predates it: its `setPolicy` replaces the whole policy, and reading the grant to
+ * send it back could restore one withdrawn since, so the button is disabled there with the reason
+ * that the daemon needs an update, and nothing is sent.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type JSX } from "react";
 import { CHROME_GLYPHS } from "@orrery/design";
 import {
   AUTH_ERROR_CODES,
   DEVICES_LIST_METHOD,
+  DEVICES_SET_MODE_METHOD,
   DEVICES_SET_POLICY_METHOD,
   type DevicePolicy,
   type DevicesListResult,
@@ -58,6 +62,7 @@ import { Button, Chip, Text, textClass, useTick } from "../ui/index.js";
 import { formatAbsolute } from "../ui/format-time.js";
 import {
   COMMANDS_CONSEQUENCE,
+  DAEMON_NEEDS_UPDATE,
   DEVICE_STATE,
   NO_CONFIRM_KEY,
   PAIRING_STATE,
@@ -555,7 +560,7 @@ function DeviceItem({
   const [mode, setMode] = useState<"rest" | "rename" | "revoke">("rest");
   const [name, setName] = useState(device.label);
   const [busy, setBusy] = useState(false);
-  /** The mode a `devices.setPolicy` in flight asks for. */
+  /** The mode a `devices.setMode` in flight asks for. */
   const [switching, setSwitching] = useState<DevicePolicy["mode"]>();
   const [error, setError] = useState<string>();
   const announce = useAnnounce();
@@ -563,14 +568,18 @@ function DeviceItem({
   const restore = useRef<string | undefined>(undefined);
   const consequenceId = useId();
   const commandsId = useId();
-  const canSetPolicy = useMethodPresent(DEVICES_SET_POLICY_METHOD);
+  const canSetMode = useMethodPresent(DEVICES_SET_MODE_METHOD);
+  /** A daemon from before 2.171: it has `devices.setPolicy` only, so the toggle waits for an update. */
+  const legacy = useMethodPresent(DEVICES_SET_POLICY_METHOD) && !canSetMode;
   const nameId = useId();
   const now = new Date(useTick(true));
   const state = DEVICE_STATE[device.state];
   const active = device.state === "active";
   const noKey = device.confirmKeyFingerprint === undefined;
   const commands = device.policy.mode === "commands";
-  const offerPolicy = active && canSetPolicy;
+  const offerPolicy = active && (canSetMode || legacy);
+  /** Why the toggle cannot be pressed, if it cannot. */
+  const policyBlocked = legacy ? DAEMON_NEEDS_UPDATE : !commands && noKey ? NO_CONFIRM_KEY : undefined;
 
   const leave = (focus: "rename" | "revoke" | undefined) => {
     restore.current = focus;
@@ -609,12 +618,16 @@ function DeviceItem({
       leave("rename");
     });
   };
-  const setPolicy = (mode: DevicePolicy["mode"]) => {
-    const send = window.orrery.devices?.setPolicy;
-    if (!send) return;
+  const switchMode = (mode: DevicePolicy["mode"]) => {
+    const send = window.orrery.devices?.setMode;
+    // Never `devices.setPolicy` in its place: that replaces the whole policy.
+    if (!send || !canSetMode) {
+      setError(DAEMON_NEEDS_UPDATE);
+      return;
+    }
     setSwitching(mode);
     setError(undefined);
-    void send({ enrollmentId: device.enrollmentId, policy: { mode } }).then((result) => {
+    void send({ enrollmentId: device.enrollmentId, mode }).then((result) => {
       setSwitching(undefined);
       if (!result.ok) {
         const words = policyRefusal(result.error);
@@ -699,7 +712,7 @@ function DeviceItem({
       )}
       {offerPolicy && mode === "rest" && (
         <Text style="caption" id={commandsId}>
-          {!commands && noKey ? NO_CONFIRM_KEY : COMMANDS_CONSEQUENCE}
+          {policyBlocked ?? COMMANDS_CONSEQUENCE}
         </Text>
       )}
       <Text style="caption">
@@ -751,9 +764,9 @@ function DeviceItem({
                   data-device-policy=""
                   aria-label={commands ? `Make ${device.label} read-only` : `Allow commands from ${device.label}`}
                   aria-describedby={commandsId}
-                  disabled={switching !== undefined || (!commands && noKey)}
-                  {...(!commands && noKey ? { disabledReason: NO_CONFIRM_KEY } : {})}
-                  onClick={() => setPolicy(commands ? "read-only" : "commands")}
+                  disabled={switching !== undefined || policyBlocked !== undefined}
+                  {...(policyBlocked ? { disabledReason: policyBlocked } : {})}
+                  onClick={() => switchMode(commands ? "read-only" : "commands")}
                 >
                   {switching === "commands"
                     ? "Allowing commands"

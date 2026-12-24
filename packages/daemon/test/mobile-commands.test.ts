@@ -401,7 +401,7 @@ describe("mobile commands", () => {
     ).toMatchObject({ ok: false, error: { code: "NOT_SUPPORTED", details: { reason: "no-confirm-key" } } });
   });
 
-  it("switch the mode alone: a toggle from a stale list cannot restore withdrawn artifact bodies", async () => {
+  it("setMode switches the mode alone: a toggle from a stale list cannot restore withdrawn artifact bodies", async () => {
     const f = await fixture();
     const phone = await enroll(f, { mode: "read-only", artifactBodies: "allowlisted" });
     // The owner's list, drawn while the grant stood...
@@ -419,19 +419,81 @@ describe("mobile commands", () => {
         f.admin,
       ),
     );
-    // ...and Allow commands and Make read-only, sent with the mode alone, leave it withdrawn.
+    // ...and Allow commands and Make read-only, sent as devices.setMode, leave it withdrawn.
+    let revision = f.registry.read().devices.find((d) => d.enrollmentId === phone.enrollmentId)!.policyRevision;
     for (const mode of ["commands", "read-only"] as const) {
-      expect(
-        value(await f.call("devices.setPolicy", { enrollmentId: phone.enrollmentId, policy: { mode } }, f.admin)),
-      ).toMatchObject({ device: { policy: { mode, artifactBodies: "none" } } });
-      expect(f.registry.read().devices.find((d) => d.enrollmentId === phone.enrollmentId)!.policy).toEqual({
-        mode,
-        artifactBodies: "none",
-      });
+      expect(value(await f.call("devices.setMode", { enrollmentId: phone.enrollmentId, mode }, f.admin))).toMatchObject(
+        {
+          device: { policy: { mode, artifactBodies: "none" } },
+        },
+      );
+      const stored = f.registry.read().devices.find((d) => d.enrollmentId === phone.enrollmentId)!;
+      expect(stored.policy).toEqual({ mode, artifactBodies: "none" });
       // The policy revision moved, as for every change; the grant did not come back.
-      const relisted = value(await f.call("devices.list", {}, f.admin)) as typeof listed;
-      expect(relisted.devices.find((d) => d.enrollmentId === phone.enrollmentId)!.policy.artifactBodies).toBe("none");
+      expect(stored.policyRevision).not.toBe(revision);
+      revision = stored.policyRevision;
+      const granted = f.credentials.current(phone.credentialId);
+      expect(granted.ok && granted.principal.mobilePermissions!.has("mobile.command")).toBe(mode === "commands");
     }
+    // A grant made after the list is kept the same way.
+    value(
+      await f.call(
+        "devices.setPolicy",
+        { enrollmentId: phone.enrollmentId, policy: { mode: "read-only", artifactBodies: "allowlisted" } },
+        f.admin,
+      ),
+    );
+    expect(
+      value(await f.call("devices.setMode", { enrollmentId: phone.enrollmentId, mode: "commands" }, f.admin)),
+    ).toMatchObject({ device: { policy: { mode: "commands", artifactBodies: "allowlisted" } } });
+  });
+
+  it("setMode is the owner's only: a phone cannot call it, and it keeps setPolicy's refusals", async () => {
+    const f = await fixture();
+    const phone = await enroll(f, { mode: "read-only" });
+    const hello = value(await f.call("hello", { client: "t", protocol: { major: 2, minor: 0 } }, f.admin)) as {
+      methods: string[];
+    };
+    expect(hello.methods).toContain("devices.setMode");
+    // A device credential is refused it, as every owner method, and changes nothing.
+    const before = f.registry.read().devices.find((d) => d.enrollmentId === phone.enrollmentId)!;
+    for (const mode of ["commands", "read-only"] as const)
+      expect(await f.call("devices.setMode", { enrollmentId: phone.enrollmentId, mode }, phone.token)).toMatchObject({
+        ok: false,
+        error: { code: "AUTH_FORBIDDEN" },
+      });
+    expect(f.registry.read().devices.find((d) => d.enrollmentId === phone.enrollmentId)).toEqual(before);
+    // Without a confirmation key, commands cannot be enabled through it either.
+    const keyless = await enroll(f, { mode: "read-only" }, { confirmKey: false });
+    expect(
+      await f.call("devices.setMode", { enrollmentId: keyless.enrollmentId, mode: "commands" }, f.admin),
+    ).toMatchObject({ ok: false, error: { code: "NOT_SUPPORTED", details: { reason: "no-confirm-key" } } });
+    // It takes the mode and the enrollment, nothing else: no grant rides along.
+    expect(
+      await f.call(
+        "devices.setMode",
+        { enrollmentId: phone.enrollmentId, mode: "read-only", artifactBodies: "allowlisted" },
+        f.admin,
+      ),
+    ).toMatchObject({ ok: false, error: { code: "PROTOCOL_MESSAGE" } });
+    expect(
+      await f.call("devices.setMode", { enrollmentId: "enr_no_such_phone", mode: "read-only" }, f.admin),
+    ).toMatchObject({ ok: false, error: { code: "DEVICE_NOT_FOUND" } });
+  });
+
+  it("setPolicy still replaces the whole policy: a caller that omits artifactBodies withdraws it", async () => {
+    const f = await fixture();
+    const phone = await enroll(f, { mode: "read-only", artifactBodies: "allowlisted" });
+    // What a v0.10.0 client sends to take the grant away, on this daemon.
+    expect(
+      value(
+        await f.call("devices.setPolicy", { enrollmentId: phone.enrollmentId, policy: { mode: "commands" } }, f.admin),
+      ),
+    ).toMatchObject({ device: { policy: { mode: "commands", artifactBodies: "none" } } });
+    expect(f.registry.read().devices.find((d) => d.enrollmentId === phone.enrollmentId)!.policy).toEqual({
+      mode: "commands",
+      artifactBodies: "none",
+    });
   });
 
   it("answers a durable gate once, replays the receipt, and refuses a changed body under the id", async () => {

@@ -1,8 +1,9 @@
 /**
  * `orrery devices policy <enrollmentId> commands|read-only` (#476): through the running daemon's
- * `devices.setPolicy`, with the mode alone, so the daemon keeps the artifact-body grant it holds then;
- * with no daemon answering,
- * `read-only` is applied to the auth directory and `commands` refuses. Behind `mobile-companion`.
+ * `devices.setMode` (protocol 2.171), which keeps the artifact-body grant it holds then; refused,
+ * with nothing sent, by a daemon that has only `devices.setPolicy`; with no daemon answering,
+ * `read-only` is applied to the auth directory in one transaction and `commands` refuses. Behind
+ * `mobile-companion`.
  */
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { generateKeyPairSync, sign } from "node:crypto";
@@ -12,13 +13,17 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OrreryError } from "@orrery/core";
 import { DEVICES_FILE, DeviceRegistry, DevicesModel, openAuthDirectory, pairingCode } from "@orrery/daemon";
 import {
+  DEVICE_OWNER_METHODS,
   DEVICES_LIST_METHOD,
+  DEVICES_SET_MODE_METHOD,
   DEVICES_SET_POLICY_METHOD,
+  DevicesSetModeParamsSchema,
   DevicesSetPolicyParamsSchema,
+  HELLO_METHOD,
   pairingDeliveryProofMessage,
   pairingProofMessage,
 } from "@orrery/protocol";
-import { devicesCommand } from "../src/commands/devices.js";
+import { DAEMON_NEEDS_UPDATE, devicesCommand } from "../src/commands/devices.js";
 import { commands, type CommandContext } from "../src/commands/index.js";
 import type { daemonCall } from "../src/daemon-client.js";
 
@@ -97,24 +102,36 @@ async function pair(label: string, withConfirmKey = true) {
   return status.credential;
 }
 
-/** A running daemon at the CLI's RPC seam, refusing the way `daemonCall` reports a refusal. */
-function daemon(served: boolean) {
+/**
+ * A running daemon at the CLI's RPC seam, refusing the way `daemonCall` reports a refusal.
+ * `legacy` is a daemon from before 2.171: it lists and answers `devices.setPolicy` with its
+ * full-replacement contract, and has no `devices.setMode`.
+ */
+function daemon(served: boolean, opts: { legacy?: boolean } = {}) {
   const model = daemonModel(served);
   const seen: { method: string; params: unknown }[] = [];
+  const methods = opts.legacy
+    ? DEVICE_OWNER_METHODS.filter((m) => m !== DEVICES_SET_MODE_METHOD)
+    : DEVICE_OWNER_METHODS;
   const call = (async (_ctx, url, method, params) => {
     expect(url).toBe(URL);
     seen.push({ method, params });
     try {
+      if (method === HELLO_METHOD) return { methods: [HELLO_METHOD, ...methods] };
       if (method === DEVICES_LIST_METHOD) return await model.list(owner);
       if (method === DEVICES_SET_POLICY_METHOD)
         return await model.setPolicy(DevicesSetPolicyParamsSchema.parse(params), owner);
+      if (method === DEVICES_SET_MODE_METHOD && !opts.legacy)
+        return await model.setMode(DevicesSetModeParamsSchema.parse(params), owner);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       throw new OrreryError("NOT_SUPPORTED", `daemon refused '${method}': ${message}`);
     }
     throw new Error(`unexpected ${method}`);
   }) as typeof daemonCall;
-  return { call, seen, model };
+  /** The calls past `hello`. */
+  const sent = () => seen.filter((s) => s.method !== HELLO_METHOD);
+  return { call, seen, sent, model };
 }
 /** No daemon answers. */
 const offline = (async () => undefined) as typeof daemonCall;
@@ -139,7 +156,7 @@ describe("orrery devices policy", () => {
     });
   });
 
-  it("allows commands through the daemon with the mode alone, keeping artifact bodies, then makes it read-only", async () => {
+  it("allows commands through the daemon's devices.setMode, keeping artifact bodies, then makes it read-only", async () => {
     const phone = await pair("Casey's iPhone");
     const { call, seen, model } = daemon(true);
     await model.setPolicy(
@@ -152,9 +169,8 @@ describe("orrery devices policy", () => {
     expect(allowed.out).toEqual([
       `${phone.enrollmentId} may send commands: it can answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or passcode`,
     ]);
-    expect(seen).toEqual([
-      { method: DEVICES_SET_POLICY_METHOD, params: { enrollmentId: phone.enrollmentId, policy: { mode: "commands" } } },
-    ]);
+    expect(seen.map((s) => s.method)).toEqual([HELLO_METHOD, DEVICES_SET_MODE_METHOD]);
+    expect(seen[1]!.params).toEqual({ enrollmentId: phone.enrollmentId, mode: "commands" });
     expect((await model.list(owner)).devices[0]!.policy).toEqual({ mode: "commands", artifactBodies: "allowlisted" });
 
     const json = await run(["policy", phone.enrollmentId, "read-only"], call, { json: true });
@@ -173,9 +189,9 @@ describe("orrery devices policy", () => {
       /serves no mobile commands/,
     );
     // A device the daemon does not know is the daemon's refusal, never worked around here.
-    const { call, seen } = daemon(true);
+    const { call, sent } = daemon(true);
     await expect(run(["policy", "enr_no_such_phone", "read-only"], call)).rejects.toThrow(/no device/);
-    expect(seen.map((s) => s.method)).toEqual([DEVICES_SET_POLICY_METHOD]);
+    expect(sent().map((s) => s.method)).toEqual([DEVICES_SET_MODE_METHOD]);
   });
 
   it("through the daemon: cannot restore artifact bodies withdrawn after the device was listed", async () => {
@@ -202,7 +218,7 @@ describe("orrery devices policy", () => {
       owner,
     );
     const racing = (async (ctx, url, method, params) => {
-      if (method === DEVICES_SET_POLICY_METHOD)
+      if (method === DEVICES_SET_MODE_METHOD)
         await model.setPolicy(
           { enrollmentId: phone.enrollmentId, policy: { mode: "read-only", artifactBodies: "none" } },
           owner,
@@ -211,6 +227,38 @@ describe("orrery devices policy", () => {
     }) as typeof daemonCall;
     await run(["policy", phone.enrollmentId, "commands"], racing);
     expect((await model.list(owner)).devices[0]!.policy).toEqual({ mode: "commands", artifactBodies: "none" });
+  });
+
+  it("against a daemon from before 2.171: refuses in plain words and sends no devices.setPolicy", async () => {
+    const phone = await pair("Casey's iPhone");
+    for (const mode of ["commands", "read-only"]) {
+      const { call, seen, model } = daemon(true, { legacy: true });
+      await model.setPolicy(
+        { enrollmentId: phone.enrollmentId, policy: { mode: "read-only", artifactBodies: "allowlisted" } },
+        owner,
+      );
+      const before = (await model.list(owner)).devices[0]!;
+      await expect(run(["policy", phone.enrollmentId, mode], call)).rejects.toThrow(DAEMON_NEEDS_UPDATE);
+      // It asked what the daemon offers, and nothing else: no read of the policy, no write back.
+      expect(seen.map((s) => s.method)).toEqual([HELLO_METHOD]);
+      expect((await model.list(owner)).devices[0]!).toMatchObject({
+        policy: before.policy,
+        policyRevision: before.policyRevision,
+      });
+    }
+  });
+
+  it("against a daemon that lists no device administration for this credential: refuses, sending nothing", async () => {
+    const phone = await pair("Casey's iPhone");
+    const seen: string[] = [];
+    const bare = (async (_ctx, _url, method) => {
+      seen.push(method);
+      return method === HELLO_METHOD ? { methods: [HELLO_METHOD] } : undefined;
+    }) as typeof daemonCall;
+    await expect(run(["policy", phone.enrollmentId, "read-only"], bare)).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+    });
+    expect(seen).toEqual([HELLO_METHOD]);
   });
 
   it("with no daemon: applies read-only to the auth directory, with an audit record, and refuses commands", async () => {
@@ -232,7 +280,7 @@ describe("orrery devices policy", () => {
       .split("\n")
       .map((l) => JSON.parse(l) as Record<string, unknown>);
     expect(audit).toContainEqual(
-      expect.objectContaining({ operation: "devices.setPolicy", target: { enrollmentId: phone.enrollmentId } }),
+      expect.objectContaining({ operation: "devices.setMode", target: { enrollmentId: phone.enrollmentId } }),
     );
     await expect(run(["policy", "enr_no_such_phone", "read-only"], offline)).rejects.toMatchObject({
       code: "DEVICE_NOT_FOUND",
@@ -257,6 +305,28 @@ describe("orrery devices policy", () => {
     );
     await run(["policy", phone.enrollmentId, "read-only"], offline);
     expect((await model.list(owner)).devices[0]!.policy).toEqual({ mode: "read-only", artifactBodies: "none" });
+  });
+
+  it("with no daemon: read-only is one transaction, so a grant withdrawn at the same moment stays withdrawn", async () => {
+    const phone = await pair("Casey's iPhone");
+    for (let round = 0; round < 5; round++) {
+      const model = daemonModel(true);
+      await model.setPolicy(
+        { enrollmentId: phone.enrollmentId, policy: { mode: "commands", artifactBodies: "allowlisted" } },
+        owner,
+      );
+      // Another process withdraws the grant while the stopped-daemon downgrade runs.
+      const other = daemonModel(true);
+      await Promise.all([
+        run(["policy", phone.enrollmentId, "read-only"], offline),
+        other.setPolicy(
+          { enrollmentId: phone.enrollmentId, policy: { mode: "commands", artifactBodies: "none" } },
+          owner,
+        ),
+      ]);
+      // Whichever came last, the withdrawn grant was not written back from an earlier read.
+      expect((await model.list(owner)).devices[0]!.policy.artifactBodies).toBe("none");
+    }
   });
 
   it("refuses arguments it cannot place", async () => {

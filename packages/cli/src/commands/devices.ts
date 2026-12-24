@@ -10,18 +10,28 @@
  * interval. Pairing is not here. It needs a screen to show the code on, so it is the desktop
  * app's.
  *
- * `policy` (#476) is the one subcommand that goes through the running daemon (`devices.setPolicy`
- * over the CLI's RPC path), because only the daemon knows whether it serves mobile commands, and a
- * `commands` policy is never stored where nothing would honour it. With no daemon answering,
- * `read-only` is still applied to the auth directory, as `revoke` is: taking commands away must
- * work with the daemon stopped. `commands` then refuses. Either way it sends the mode alone: the
- * daemon keeps the artifact-body grant it holds when it sets the mode, so nothing this command read
- * earlier can restore a grant the owner withdrew elsewhere.
+ * `policy` (#476) is the one subcommand that goes through the running daemon (`devices.setMode`
+ * over the CLI's RPC path, protocol 2.171), because only the daemon knows whether it serves mobile
+ * commands, and a `commands` policy is never stored where nothing would honour it. `setMode` sets
+ * the mode alone and keeps the artifact-body grant the daemon holds then, so nothing this command
+ * read earlier can restore a grant the owner withdrew elsewhere. A daemon that does not list
+ * `devices.setMode` in `hello.methods` is refused: its `devices.setPolicy` replaces the whole
+ * policy, and reading the grant to send it back is exactly the stale write this avoids. With no
+ * daemon answering, `read-only` is still applied to the auth directory, as `revoke` is, in one
+ * registry transaction that keeps the stored grant: taking commands away must work with the daemon
+ * stopped. `commands` then refuses.
  */
 import { resolve } from "node:path";
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { featureEnabled, OrreryError } from "@orrery/core";
-import { DEVICES_SET_POLICY_METHOD, DeviceResultSchema, type DevicePolicy } from "@orrery/protocol";
+import {
+  DEVICES_SET_MODE_METHOD,
+  DEVICES_SET_POLICY_METHOD,
+  DeviceResultSchema,
+  HELLO_METHOD,
+  helloOffer,
+  type DevicePolicy,
+} from "@orrery/protocol";
 import {
   DEVICES_FILE,
   DEVICE_PUSH_FILE,
@@ -32,6 +42,7 @@ import {
 } from "@orrery/daemon";
 import { loadConfig } from "../bootstrap.js";
 import { daemonCall } from "../daemon-client.js";
+import { readOrreryVersion } from "../version.js";
 import type { CommandContext } from "./index.js";
 
 export const DEVICES_HELP =
@@ -50,7 +61,8 @@ confirmation key when it paired is refused: pair it again with the latest app. I
 the running daemon (--host/--port or ORRERY_DAEMON_URL; default 127.0.0.1:6722), which refuses
 it if it serves no mobile commands. policy read-only takes commands away again; with no daemon
 running it is applied here directly. Either changes the mode only: whether the phone may be sent
-artifact text stays as it is at that moment.
+artifact text stays as it is at that moment. A daemon from before protocol 2.171 cannot change the
+mode alone, so policy refuses there until the daemon is updated.
 
 revoke ends a device's access: its credential is revoked, its open connections close, and its
 push address is deleted. The id of a pairing that has not finished cancels that pairing. Works
@@ -124,15 +136,15 @@ export async function devicesCommand(
   }
   if (sub === "policy") {
     // No daemon answers: taking commands away is applied to the auth directory, like a revoke.
-    // The mode alone, so the model keeps the artifact-body grant it reads in its own transaction;
-    // it refuses a device that is gone or revoked.
-    const { device } = await model.setPolicy({ enrollmentId: value!, policy: { mode: "read-only" } }, actor);
+    // The mode alone, in one registry transaction under its lock, so the stored artifact-body
+    // grant is the one kept; it refuses a device that is gone or revoked.
+    const { device } = await model.setMode({ enrollmentId: value!, mode: "read-only" }, actor);
     auth.audit.record({
       at: new Date().toISOString(),
       event: "operation",
       transport: "engine",
       actor: { principal: LOCAL_OWNER, kind: "local" },
-      operation: "devices.setPolicy",
+      operation: DEVICES_SET_MODE_METHOD,
       target: { enrollmentId: value! },
       outcome: "succeeded",
       reason: "cli:read-only",
@@ -178,10 +190,15 @@ function printPolicy(
     );
 }
 
+/** What `policy` says to a daemon that has `devices.setPolicy` but not `devices.setMode`. */
+export const DAEMON_NEEDS_UPDATE = "This daemon needs an update before you can change this phone's mode.";
+
 /**
- * `devices.setPolicy` on the running daemon, with the mode alone: the daemon keeps the device's
- * current artifact-body grant in the same transaction. False when no daemon answers; a daemon that
- * answers and refuses (an unknown or revoked device among them) throws, and is never worked around.
+ * `devices.setMode` on the running daemon: the daemon keeps the device's current artifact-body
+ * grant in the same transaction. False when no daemon answers. A daemon that answers without
+ * offering `devices.setMode` is refused, never worked around with a read of the policy and a
+ * `devices.setPolicy` that writes it back; a daemon that answers and refuses (an unknown or
+ * revoked device among them) throws.
  */
 async function policyViaDaemon(
   ctx: CommandContext,
@@ -190,8 +207,20 @@ async function policyViaDaemon(
   enrollmentId: string,
   mode: DevicePolicy["mode"],
 ): Promise<boolean> {
-  const answer = await call(ctx, url, DEVICES_SET_POLICY_METHOD, { enrollmentId, policy: { mode } });
-  if (answer === undefined) return false;
+  const hello = (await call(ctx, url, HELLO_METHOD, { client: `orrery/${readOrreryVersion()}`, ...helloOffer() })) as
+    { methods?: string[] } | undefined;
+  if (hello === undefined) return false;
+  const methods = hello.methods ?? [];
+  if (!methods.includes(DEVICES_SET_MODE_METHOD))
+    throw new OrreryError(
+      "NOT_SUPPORTED",
+      methods.includes(DEVICES_SET_POLICY_METHOD)
+        ? `${DAEMON_NEEDS_UPDATE} The daemon at ${url} predates protocol 2.171; update it and run this again.`
+        : `the daemon at ${url} does not let this credential change a phone's mode: it needs ORRERY_INCUBATING=mobile-companion, the owner credential (devices.manage) and a release with protocol 2.171`,
+      { url },
+    );
+  const answer = await call(ctx, url, DEVICES_SET_MODE_METHOD, { enrollmentId, mode });
+  if (answer === undefined) throw new OrreryError("NOT_SUPPORTED", `the daemon at ${url} stopped answering`, { url });
   const { device } = DeviceResultSchema.parse(answer);
   printPolicy(ctx, ctx.flags.json === true, device.enrollmentId, device.policy.mode, { device });
   return true;

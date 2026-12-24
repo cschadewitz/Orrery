@@ -89,7 +89,7 @@ import {
   DEVICES_PAIR_CONFIRM_METHOD,
   DEVICES_RENAME_METHOD,
   DEVICES_REVOKE_METHOD,
-  DEVICES_SET_POLICY_METHOD,
+  DEVICES_SET_MODE_METHOD,
   DeviceResultSchema,
   DevicesListResultSchema,
   DevicesPairBeginResultSchema,
@@ -104,8 +104,8 @@ import {
   type DevicesRenameResult,
   type DevicesRevokeParams,
   type DevicesRevokeResult,
-  type DevicesSetPolicyParams,
-  type DevicesSetPolicyResult,
+  type DevicesSetModeParams,
+  type DevicesSetModeResult,
 } from "@orrery/protocol";
 import {
   MEMORY_ACCEPT_METHOD,
@@ -1107,13 +1107,14 @@ export class DaemonClient {
   }
 
   /**
-   * Set what an enrolled device may do beyond reading (#476, protocol 2.124): `commands` lets it
-   * answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or passcode.
-   * A policy that does not name `artifactBodies` changes the mode only and keeps the daemon's
-   * current grant.
+   * Set an enrolled device's mode alone (#476, `devices.setMode`, protocol 2.171): `commands` lets
+   * it answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or
+   * passcode. The daemon keeps the artifact-body grant it holds, in the same transaction. Called
+   * only while `hello.methods` lists it; a daemon without it is never sent `devices.setPolicy` in
+   * its place.
    */
-  devicesSetPolicy(params: DevicesSetPolicyParams): Promise<DevicesSetPolicyResult> {
-    return this.call(DEVICES_SET_POLICY_METHOD, params, DeviceResultSchema);
+  devicesSetMode(params: DevicesSetModeParams): Promise<DevicesSetModeResult> {
+    return this.call(DEVICES_SET_MODE_METHOD, params, DeviceResultSchema);
   }
 
   /**

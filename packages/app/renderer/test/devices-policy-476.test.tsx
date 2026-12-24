@@ -2,23 +2,32 @@
 /**
  * Settings › Devices, commands from a phone (#476, protocol 2.124): each active device says its
  * mode and whether it registered a confirmation key, and the owner allows commands or makes it
- * read-only again with `devices.setPolicy`. A phone without a confirmation key cannot be allowed
- * commands and the disabled button says why; a refusal is put in plain words, on the row and in
- * the live region; a daemon that does not list `devices.setPolicy` gets no button.
+ * read-only again with `devices.setMode` (protocol 2.171). A phone without a confirmation key
+ * cannot be allowed commands and the disabled button says why; a refusal is put in plain words, on
+ * the row and in the live region. A daemon that lists `devices.setPolicy` but not `devices.setMode`
+ * gets a disabled button saying it needs an update, and is sent nothing; one that lists neither
+ * gets no button.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   DEVICES_LIST_METHOD,
+  DEVICES_SET_MODE_METHOD,
   DEVICES_SET_POLICY_METHOD,
   DevicesListResultSchema,
-  type DevicesSetPolicyParams,
-  type DevicesSetPolicyResult,
+  type DevicesSetModeParams,
+  type DevicesSetModeResult,
   type DeviceView,
 } from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
 import { DevicesSection } from "../src/devices/devices-section.js";
-import { COMMANDS_CONSEQUENCE, NO_CONFIRM_KEY, commandsLine, policyRefusal } from "../src/devices/devices-model.js";
+import {
+  COMMANDS_CONSEQUENCE,
+  DAEMON_NEEDS_UPDATE,
+  NO_CONFIRM_KEY,
+  commandsLine,
+  policyRefusal,
+} from "../src/devices/devices-model.js";
 import { AS_OF, HELLO } from "./fixtures.js";
 import { harness, installBridge } from "./harness.js";
 
@@ -91,7 +100,7 @@ describe("#476 devices section: commands", () => {
       methods?: string[];
       /** The artifact-body grant the daemon holds now, when it differs from the listed one. */
       held?: "none" | "allowlisted";
-      setPolicy?: (params: DevicesSetPolicyParams) => Promise<BridgeResult<DevicesSetPolicyResult>>;
+      setMode?: (params: DevicesSetModeParams) => Promise<BridgeResult<DevicesSetModeResult>>;
     } = {},
   ) {
     const fake = installBridge({
@@ -100,13 +109,20 @@ describe("#476 devices section: commands", () => {
         since: AS_OF,
         orreryVersion: HELLO.orreryVersion,
         capabilities: HELLO.capabilities,
-        methods: options.methods ?? [...(HELLO.methods ?? []), DEVICES_LIST_METHOD, DEVICES_SET_POLICY_METHOD],
+        methods: options.methods ?? [
+          ...(HELLO.methods ?? []),
+          DEVICES_LIST_METHOD,
+          DEVICES_SET_POLICY_METHOD,
+          DEVICES_SET_MODE_METHOD,
+        ],
         authority: 1,
       },
       daemonTarget: true,
     });
     restores.push(fake.install());
-    const calls: DevicesSetPolicyParams[] = [];
+    const calls: DevicesSetModeParams[] = [];
+    /** Every `devices.setPolicy` the section sent: it never should. */
+    const policyCalls: unknown[] = [];
     const list = DevicesListResultSchema.parse({ devices, pairings: [], asOf: AS_OF });
     (fake.bridge as { devices?: unknown }).devices = {
       list: async () => ({ ok: true, result: list }),
@@ -114,14 +130,18 @@ describe("#476 devices section: commands", () => {
       pairConfirm: async () => ({ ok: false, error: { code: "INTERNAL", message: "unused" } }),
       rename: async () => ({ ok: false, error: { code: "INTERNAL", message: "unused" } }),
       revoke: async () => ({ ok: false, error: { code: "INTERNAL", message: "unused" } }),
-      setPolicy: async (params: DevicesSetPolicyParams) => {
+      setPolicy: async (params: unknown) => {
+        policyCalls.push(params);
+        return { ok: false, error: { code: "INTERNAL", message: "unused" } };
+      },
+      setMode: async (params: DevicesSetModeParams) => {
         calls.push(params);
-        if (options.setPolicy) return options.setPolicy(params);
-        // As the daemon does: a mode-only change keeps the grant the daemon holds, which the
-        // owner may have changed since this list was drawn.
+        if (options.setMode) return options.setMode(params);
+        // As the daemon does: setMode keeps the grant the daemon holds, which the owner may have
+        // changed since this list was drawn.
         const current = devices.find((d) => d.enrollmentId === params.enrollmentId)!;
         const held = options.held ?? current.policy.artifactBodies;
-        const policy = { mode: params.policy.mode, artifactBodies: params.policy.artifactBodies ?? held ?? "none" };
+        const policy = { mode: params.mode, artifactBodies: held ?? "none" };
         return { ok: true, result: { device: { ...current, policy, policyRevision: "r2" } } };
       },
     };
@@ -134,7 +154,7 @@ describe("#476 devices section: commands", () => {
         <DevicesSection />
       </h.Providers>,
     );
-    return { calls, said };
+    return { calls, policyCalls, said };
   }
 
   const allow = () => screen.getByRole("button", { name: "Allow commands from Casey's phone" });
@@ -153,7 +173,7 @@ describe("#476 devices section: commands", () => {
     button.focus();
     await act(async () => fireEvent.click(button));
     // The mode alone: never the row's artifact-body grant, which may be stale.
-    expect(calls).toEqual([{ enrollmentId: "enr_phone_0001", policy: { mode: "commands" } }]);
+    expect(calls).toEqual([{ enrollmentId: "enr_phone_0001", mode: "commands" }]);
     await waitFor(() =>
       expect(screen.getByText("Commands allowed, each confirmed on the iPhone with Face ID or passcode.")).toBeTruthy(),
     );
@@ -163,27 +183,28 @@ describe("#476 devices section: commands", () => {
     expect(document.activeElement).toBe(makeReadOnly());
 
     await act(async () => fireEvent.click(makeReadOnly()));
-    expect(calls[1]).toEqual({ enrollmentId: "enr_phone_0001", policy: { mode: "read-only" } });
+    expect(calls[1]).toEqual({ enrollmentId: "enr_phone_0001", mode: "read-only" });
     await waitFor(() => expect(allow()).toBeTruthy());
     expect(said).toContain("Casey's phone is read-only now.");
   });
 
   it("cannot restore artifact bodies withdrawn after the list was drawn", async () => {
     // The row still says `allowlisted`; another client has since withdrawn it on the daemon.
-    const { calls } = show([device({ policy: { mode: "commands", artifactBodies: "allowlisted" } })], {
+    const { calls, policyCalls } = show([device({ policy: { mode: "commands", artifactBodies: "allowlisted" } })], {
       held: "none",
     });
     await waitFor(() => expect(makeReadOnly()).toBeTruthy());
     await act(async () => fireEvent.click(makeReadOnly()));
-    expect(calls).toEqual([{ enrollmentId: "enr_phone_0001", policy: { mode: "read-only" } }]);
+    expect(calls).toEqual([{ enrollmentId: "enr_phone_0001", mode: "read-only" }]);
     expect(JSON.stringify(calls)).not.toContain("artifactBodies");
+    expect(policyCalls).toEqual([]);
     await waitFor(() => expect(allow()).toBeTruthy());
   });
 
   it("shows the change in flight and sends nothing twice", async () => {
-    let finish: (result: BridgeResult<DevicesSetPolicyResult>) => void = () => {};
+    let finish: (result: BridgeResult<DevicesSetModeResult>) => void = () => {};
     const { calls } = show([device()], {
-      setPolicy: () =>
+      setMode: () =>
         new Promise((resolve) => {
           finish = resolve;
         }),
@@ -201,9 +222,9 @@ describe("#476 devices section: commands", () => {
   });
 
   it("says making read-only is in flight too", async () => {
-    let finish: (result: BridgeResult<DevicesSetPolicyResult>) => void = () => {};
+    let finish: (result: BridgeResult<DevicesSetModeResult>) => void = () => {};
     show([device({ policy: { mode: "commands" } })], {
-      setPolicy: () =>
+      setMode: () =>
         new Promise((resolve) => {
           finish = resolve;
         }),
@@ -233,12 +254,12 @@ describe("#476 devices section: commands", () => {
     await waitFor(() => expect(makeReadOnly()).toBeTruthy());
     expect(makeReadOnly().getAttribute("aria-disabled")).toBeNull();
     await act(async () => fireEvent.click(makeReadOnly()));
-    expect(calls.map((c) => c.policy.mode)).toEqual(["read-only"]);
+    expect(calls.map((c) => c.mode)).toEqual(["read-only"]);
   });
 
   it("explains a refusal on the row and in the live region, and keeps the mode", async () => {
     const { said } = show([device()], {
-      setPolicy: async () => ({
+      setMode: async () => ({
         ok: false,
         error: { code: "NOT_SUPPORTED", message: "this daemon serves no mobile commands; the policy stays read-only" },
       }),
@@ -252,7 +273,27 @@ describe("#476 devices section: commands", () => {
     expect(allow().textContent).toBe("Allow commands");
   });
 
-  it("offers no switch when the daemon does not list devices.setPolicy, nor on a device that is not active", async () => {
+  it("on a daemon from before 2.171: disables the switch saying it needs an update, and sends nothing", async () => {
+    // A legacy daemon lists devices.setPolicy, whose omission withdraws the grant, and no devices.setMode.
+    const { calls, policyCalls } = show(
+      [device(), device({ enrollmentId: "enr_phone_0002", label: "Work phone", policy: { mode: "commands" } })],
+      {
+        methods: [...(HELLO.methods ?? []), DEVICES_LIST_METHOD, DEVICES_SET_POLICY_METHOD],
+      },
+    );
+    await waitFor(() => expect(allow()).toBeTruthy());
+    for (const button of [allow(), screen.getByRole("button", { name: "Make Work phone read-only" })]) {
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(button.getAttribute("title")).toBe(DAEMON_NEEDS_UPDATE);
+      expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe(DAEMON_NEEDS_UPDATE);
+      await act(async () => fireEvent.click(button));
+    }
+    expect(screen.queryByText(COMMANDS_CONSEQUENCE)).toBeNull();
+    expect(calls).toEqual([]);
+    expect(policyCalls).toEqual([]);
+  });
+
+  it("offers no switch when the daemon lists neither method, nor on a device that is not active", async () => {
     show(
       [
         device(),

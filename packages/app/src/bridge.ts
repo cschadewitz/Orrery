@@ -48,8 +48,8 @@ import type {
   DevicesRenameResult,
   DevicesRevokeParams,
   DevicesRevokeResult,
-  DevicesSetPolicyParams,
-  DevicesSetPolicyResult,
+  DevicesSetModeParams,
+  DevicesSetModeResult,
   SearchParams,
   SearchResult,
   AgentsListParams,
@@ -1021,8 +1021,11 @@ export interface OrreryBridge {
     pairConfirm: (params: DevicesPairConfirmParams) => Promise<BridgeResult<DevicesPairConfirmResult>>;
     rename: (params: DevicesRenameParams) => Promise<BridgeResult<DevicesRenameResult>>;
     revoke: (params: DevicesRevokeParams) => Promise<BridgeResult<DevicesRevokeResult>>;
-    /** Allow a device commands or make it read-only again (#476, protocol 2.124). */
-    setPolicy: (params: DevicesSetPolicyParams) => Promise<BridgeResult<DevicesSetPolicyResult>>;
+    /**
+     * Allow a device commands or make it read-only again, keeping its artifact-body grant
+     * (`devices.setMode`, #476, protocol 2.171). Offered only while the daemon lists it.
+     */
+    setMode: (params: DevicesSetModeParams) => Promise<BridgeResult<DevicesSetModeResult>>;
   };
   /**
    * The daemon dashboard's owner methods (#2017, #2018; experimental flag `daemon-dashboard`):

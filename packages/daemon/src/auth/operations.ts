@@ -445,6 +445,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "devices.rename": { permission: "devices.manage", resource: "none", audit: "mutation" },
   "devices.revoke": { permission: "devices.manage", resource: "none", audit: "mutation" },
   "devices.setPolicy": { permission: "devices.manage", resource: "none", audit: "mutation" },
+  "devices.setMode": { permission: "devices.manage", resource: "none", audit: "mutation" },
   "devices.pairClaim": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.pair" },
   // Not audited per call: a phone polls it. Delivery of the credential is recorded by the model.
   "devices.pairStatus": { permission: null, resource: "none", mobile: "mobile.pair" },

@@ -1161,7 +1161,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * An older daemon refuses the parameter, so a client sends it only to a daemon at 2.170 or later.
  * An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 170 };
+/**
+ * 2.171 (#476, mobile companion; incubating flag `mobile-companion`) adds `devices.setMode`
+ * (`devices.manage`, owner only, never a device credential): it sets an enrollment's mode
+ * (`read-only` or `commands`) alone and keeps the artifact-body grant the daemon holds, read in the
+ * same registry transaction, so a client switching modes from a stale list neither restores a
+ * grant the owner withdrew nor widens one. `devices.setPolicy` keeps its full-replacement
+ * contract: a policy that does not name `artifactBodies` withdraws it. A client asks
+ * `hello.methods` for `devices.setMode`, and on a daemon that does not list it refuses the toggle
+ * rather than read the policy and write it back. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 171 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

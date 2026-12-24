@@ -119,6 +119,7 @@ import {
   DEVICES_RENAME_METHOD,
   DEVICES_REVOKE_METHOD,
   DEVICES_SET_POLICY_METHOD,
+  DEVICES_SET_MODE_METHOD,
   DevicesListParamsSchema,
   DevicesPairBeginParamsSchema,
   DevicesPairClaimParamsSchema,
@@ -127,6 +128,7 @@ import {
   DevicesRenameParamsSchema,
   DevicesRevokeParamsSchema,
   DevicesSetPolicyParamsSchema,
+  DevicesSetModeParamsSchema,
   MOBILE_ARTIFACT_METHOD,
   MOBILE_RENEW_METHOD,
   MOBILE_CATALOG_METHOD,
@@ -1680,6 +1682,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table[DEVICES_SET_POLICY_METHOD] = {
       params: DevicesSetPolicyParamsSchema,
       handle: (p: z.infer<typeof DevicesSetPolicyParamsSchema>, call) => model.setPolicy(p, admin(call)),
+    };
+    table[DEVICES_SET_MODE_METHOD] = {
+      params: DevicesSetModeParamsSchema,
+      handle: (p: z.infer<typeof DevicesSetModeParamsSchema>, call) => model.setMode(p, admin(call)),
     };
   }
   if (ctx.mobile) {

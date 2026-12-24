@@ -65,6 +65,12 @@ export function scopeSummary(scope: DeviceScope, policy: DevicePolicy): string {
 export const COMMANDS_CONSEQUENCE =
   "This phone can answer waiting decisions and cancel runs. Each command is confirmed on the iPhone with Face ID or passcode.";
 
+/**
+ * Why the mode cannot be switched on a daemon from before protocol 2.171: it has no
+ * `devices.setMode`, and its `devices.setPolicy` would replace the artifact-body grant too.
+ */
+export const DAEMON_NEEDS_UPDATE = "This daemon needs an update before you can change this phone's mode.";
+
 /** Why a phone without a confirmation key cannot be allowed commands: it signs nothing it could confirm with. */
 export const NO_CONFIRM_KEY = "Pair this phone again with the latest app to allow commands.";
 
