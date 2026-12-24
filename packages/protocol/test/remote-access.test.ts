@@ -1525,7 +1525,7 @@ describe("tailnet profiles and login approval (#1226, #1228)", () => {
     await tunnel.close();
   });
 
-  it("refuses an approval nobody gave as approval-timeout, and ignores links nobody asked to see", async () => {
+  it("refuses an approval nobody gave as approval-timeout, and one nobody can be asked for at once", async () => {
     const waiting = fakeTunnel((ssh) => ssh.say("# To authenticate, visit: https://login.tailscale.com/a/l1a2b3c4"), {
       readyTimeoutMs: 1_000,
       approvalTimeoutMs: 20,
@@ -1533,9 +1533,17 @@ describe("tailnet profiles and login approval (#1226, #1228)", () => {
     });
     await expect(waiting.tunnel.open()).rejects.toMatchObject({ code: "approval-timeout" });
     const unasked = fakeTunnel((ssh) => ssh.say("# To authenticate, visit: https://login.tailscale.com/a/l1a2b3c4"), {
+      readyTimeoutMs: 60_000,
+    });
+    await expect(unasked.tunnel.open()).rejects.toMatchObject({
+      code: "approval-needed",
+      message: expect.stringContaining("tailscale ssh"),
+    });
+    // A page anywhere but a known control plane is the server's own text: only the ordinary timeout.
+    const other = fakeTunnel((ssh) => ssh.say("# To authenticate, visit: https://phish.example/a/l1a2b3c4"), {
       readyTimeoutMs: 20,
     });
-    await expect(unasked.tunnel.open()).rejects.toMatchObject({ code: "timeout" });
+    await expect(other.tunnel.open()).rejects.toMatchObject({ code: "timeout" });
   });
 
   it("passes on no link from a server whose banner names another origin, and keeps the ordinary timeout", async () => {
