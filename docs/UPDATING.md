@@ -964,6 +964,43 @@ An update from the app is a manual update: `auto-update.stop` and the feed's swi
 the timer. A leftover activation journal blocks it (`Recovery pending; run recover first`). A
 development build (not a release tag) offers no update.
 
+#### Windows servers
+
+A Windows server ([Windows hosts](MULTI-MACHINE.md#windows-hosts)) has no updater of its own, so
+there are no paths to approve. **Update now** sends the setup script this app ships
+(`orrery-server-setup.ps1`) over the profile's own ssh and runs its `-Update`. The app finds the
+server's directory from the profile's launcher, which the setup you confirmed saved. A server set
+up by an earlier Orrery (0.9.0 on) can be updated the same way. Points 4 and 5 above and the table of
+results apply unchanged.
+
+1. The new release is downloaded, its signature and digests are checked, and it is tried out in
+   scratch space while the server goes on working.
+2. The update is refused if the new release has another store epoch, an Orrery command is running
+   from the server's directory, or the daemon cannot prove it is idle (`maintenance.runtime`).
+   Nothing is cancelled: try again later.
+3. The daemon stops taking work and is stopped, `current.txt` names the new release, and the
+   daemon starts, still closed (`activation.json` in the server's directory).
+4. Once its hello reports the new release, the server takes work again.
+
+If the new release does not start or answer, the previous one is put back, checked and opened.
+Both releases stay on disk.
+
+An update that is cut off between steps 3 and 4 (the SSH session or the machine was lost) can leave the
+server stopped or not taking work until the next run of the setup or of an update, which first puts
+the previous release back, or finishes the update if the new release was already open. If only the
+session was lost, the app does this itself: once the server answers with the new version, it sends
+the same update again before it reports a result. If the app can no longer connect, or the server
+runs the new version but refuses work, run `orrery remote add` for the machine again. If that puts
+the previous release back, it says that the server runs another version, and **Update now** works again.
+
+On the server itself, the same update is:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File orrery-server-setup.ps1 -Version X.Y.Z -Update
+```
+
+There are no automatic updates for Windows servers.
+
 ## Stores across versions
 
 ### Recovery and store compatibility

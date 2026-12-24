@@ -26,6 +26,8 @@ import {
   serverOs,
   setupCommand,
   setupInvocation,
+  windowsServerRoot,
+  windowsUpdateInvocation,
   SETUP_TIMEOUT_MS,
   WINDOWS_COMMAND,
   WINDOWS_SETUP_SCRIPT,
@@ -255,6 +257,33 @@ describe("a Windows server (#1238)", () => {
     );
     // Linux is unchanged.
     expect(inspectInvocation("linux", DEPLOY, "0.9.0", 6722).command).toEqual(inspectCommand("0.9.0", 6722));
+  });
+
+  it("updates a Windows server with the same script, from exactly the release and directory confirmed", () => {
+    const update = windowsUpdateInvocation(DEPLOY, "0.10.0", { root, current: "0.9.0" });
+    expect(update.command).toEqual(WINDOWS_COMMAND);
+    expect(update.input.split("\n")[0]).toBe(
+      `$o=@{Version='0.10.0';Root='${root}';Update=$true;ExpectRoot='${root}';ExpectCurrent='0.9.0'}`,
+    );
+    expect(() => windowsUpdateInvocation(DEPLOY, "0.10", { root, current: "0.9.0" })).toThrow(/Not a release/);
+    expect(() => windowsUpdateInvocation(DEPLOY, "0.10.0", { root, current: "none" })).toThrow(/Not a release/);
+    expect(() => windowsUpdateInvocation(DEPLOY, "0.10.0", { root: "C:\\a';x", current: "0.9.0" })).toThrow(
+      /directory/,
+    );
+  });
+
+  it("knows a Windows server by the launcher its setup saved, and nothing else", () => {
+    expect(windowsServerRoot(launcherCommand(root, "windows"))).toBe(root);
+    for (const other of [
+      undefined,
+      "orrery",
+      "/srv/orrery/orrery",
+      "/srv/orrery/orrery.cmd",
+      "C:/orrery.cmd",
+      "C:/orrery-server/other.cmd",
+      "C:/a/../orrery-server/orrery.cmd",
+    ])
+      expect(windowsServerRoot(other)).toBeUndefined();
   });
 
   it("gives a Windows setup's session longer than its own download deadlines, and Linux its own budget", () => {

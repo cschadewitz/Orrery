@@ -984,6 +984,8 @@ machine carries it there and the host only verifies it), and registers the sched
   `PATH`. Each check on the host starts its own PowerShell, so a push or a copy takes longer than
   on Linux. A directory there that is a link or junction is refused. `--agent` is not available
   for a Windows host yet.
+- Update it from the desktop app ([Windows servers](UPDATING.md#windows-servers)). Setup itself
+  never changes which release a server runs.
 
 #### Alternative: WSL 2 with Tailscale SSH
 

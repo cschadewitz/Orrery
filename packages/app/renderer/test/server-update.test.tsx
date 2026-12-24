@@ -98,6 +98,17 @@ function bridge(initial: Loose = {}) {
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("the connected server", () => {
+  it("offers a Windows server's update without asking for paths on it", async () => {
+    const root = "C:\\orrery-server";
+    const b = bridge({ windowsRoot: root, declared: undefined, approved: undefined });
+    render(<ServerUpdatePanel bridge={b.fake} connection={live({ managedServer: undefined })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Update now to 0.8.0" }));
+    expect(b.fake.update).toHaveBeenCalledExactlyOnceWith({ preview: "preview-1" });
+    expect(screen.getByText(/updates the Windows server in C:\\orrery-server/)).toBeTruthy();
+    expect(screen.queryByLabelText("Deployment manifest")).toBeNull();
+    expect(screen.queryByText(/Installed outside/)).toBeNull();
+  });
+
   it("shows main's preview, and updates by naming it", async () => {
     const b = bridge();
     render(<ServerUpdatePanel bridge={b.fake} connection={live({ orreryVersion: "0.7.0" })} />);

@@ -59,10 +59,31 @@ It prints one `orrery-setup: {json}` line per step, `{"detail", "result", "step"
 `ok`, `changed`, `repaired`, `warning`, `refused` or `failed`, and one last `{"done": ...}` line.
 Nothing else it prints is meant to be read. Exit code 0, 1 (failed) or 2 (refused).
 
+-Update moves the server this setup made to VERSION, forward only, and never stops running work:
+
+existing    The selected release and its receipt, checked as above. An older or equal VERSION is
+            refused, and with -ExpectCurrent anything but the release the person confirmed
+            (`Server moved:`).
+stage       VERSION, exactly as above, while the server goes on working. A release with another
+            store epoch is refused: that needs the documented backup and migration.
+idle        No Orrery command runs from a release here, besides the daemon.
+files, task As above: the launchers this setup ships, and the task if it needs repair.
+admission   The daemon proves that it is idle and takes no new work (`maintenance.runtime`);
+            `Daemon busy:` refuses otherwise. `<root>\activation.json` then keeps every daemon
+            started here closed, and the launchers refuse to start a command.
+select      The daemon is stopped, and `current.txt` names VERSION.
+start       The task started, still closed, and its hello checked against VERSION.
+open        The journal records that the update is done, and only then is `activation.json` removed.
+
+A failure before `open` puts the previous release back, checks its hello and opens it again. An
+update that was cut off is put back the same way by the next run, whatever VERSION it names; one
+cut off in `open` is finished instead, since the new release may already have work.
+
 -Inspect changes nothing: it runs the platform, inventory and existing checks and prints one
 `{"inspected": true, "account", "root", "current"}` line for the person to confirm.
 
   powershell -NoProfile -ExecutionPolicy Bypass -File orrery-server-setup.ps1 -Version X.Y.Z -Bundle DIR
+  powershell -NoProfile -ExecutionPolicy Bypass -File orrery-server-setup.ps1 -Version X.Y.Z -Update
 
 Without -Bundle the release's own three files are downloaded. DIR, when given, holds them
 (orrery-server-X.Y.Z-win-x64.zip, its .manifest.json and .manifest.json.sigstore.json). With
@@ -79,6 +100,7 @@ param(
   [string]$Bundle,
   [switch]$OfflineBundle,
   [switch]$Inspect,
+  [switch]$Update,
   [string]$ExpectAccount,
   [string]$ExpectRoot,
   [string]$ExpectCurrent
@@ -122,6 +144,10 @@ $TrustedRootSha256 = @(
 $TaskPath = "\Orrery\"
 $TaskName = "orrery-server"
 $HealthSeconds = 60
+# How long an update waits for a daemon to become idle, and for a stopped one to be gone.
+$IdleSeconds = 15
+$StopSeconds = 30
+$RuntimeMethod = "maintenance.runtime"
 $ScratchPrefix = ".setup-stage-"
 # The files this setup writes in its directory: journaled, so a failed run puts each back.
 $OwnedFiles = @("deployment.json", "orrery.cmd", "orrery-acp.cmd", "orrery-daemon.cmd", "orrery.config.yaml", "orrery-kepler.config.yaml")
@@ -212,7 +238,9 @@ function Write-TextFile([string]$path, [string]$text) {
   # Atomically. Returns $true when the file changed.
   if ((Test-PlainFile $path) -and [IO.File]::ReadAllText($path) -ceq $text) { return $false }
   $temporary = Join-Path ([IO.Path]::GetDirectoryName($path)) (".{0}.{1}.tmp" -f [IO.Path]::GetFileName($path), $PID)
-  [IO.File]::WriteAllText($temporary, $text, $Utf8)
+  $bytes = $Utf8.GetBytes($text)
+  $file = [IO.File]::Open($temporary, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+  try { $file.Write($bytes, 0, $bytes.Length); $file.Flush($true) } finally { $file.Dispose() }
   if ([IO.File]::Exists($path)) { [IO.File]::Replace($temporary, $path, [NullString]::Value) } else { [IO.File]::Move($temporary, $path) }
   return $true
 }
@@ -309,12 +337,11 @@ function ConvertTo-Canonical($value) {
   return ConvertTo-JsonText $value
 }
 
-function Invoke-Hello([int]$port, [string]$tokenFile, $protocol, [int]$milliseconds = 5000) {
+function Invoke-DaemonRpc([int]$port, [string]$tokenFile, [string]$method, $params, [int]$milliseconds = 5000) {
+  # One call to the daemon on this machine: its whole reply, a refusal (`ok` false) included.
   $token = ([IO.File]::ReadAllText($tokenFile)).Trim()
   if ($token -notmatch '^[A-Za-z0-9._~-]+$') { throw "Invalid daemon credential" }
-  $body = $Utf8.GetBytes((ConvertTo-JsonText ([ordered]@{
-          kind = "request"; id = 1; method = "hello"; params = [ordered]@{ client = "orrery-release"; protocol = $protocol }
-        })))
+  $body = $Utf8.GetBytes((ConvertTo-JsonText ([ordered]@{ kind = "request"; id = 1; method = $method; params = $params })))
   $request = [Net.WebRequest]::Create("http://127.0.0.1:$port/rpc")
   $request.Method = "POST"
   $request.Proxy = $null
@@ -323,13 +350,25 @@ function Invoke-Hello([int]$port, [string]$tokenFile, $protocol, [int]$milliseco
   $request.Headers["authorization"] = "Bearer $token"
   $stream = $request.GetRequestStream()
   try { $stream.Write($body, 0, $body.Length) } finally { $stream.Dispose() }
-  $response = $request.GetResponse()
+  try {
+    $response = $request.GetResponse()
+  } catch {
+    # A refusal may come with an HTTP error status: its body is the reply all the same.
+    $failure = $_.Exception
+    if ($failure -is [Management.Automation.MethodInvocationException]) { $failure = $failure.InnerException }
+    if ($failure -isnot [Net.WebException] -or $null -eq $failure.Response) { throw }
+    $response = $failure.Response
+  }
   try {
     $reader = New-Object IO.StreamReader($response.GetResponseStream(), $Utf8)
-    $reply = ConvertFrom-Json -InputObject $reader.ReadToEnd()
+    return (ConvertFrom-Json -InputObject $reader.ReadToEnd())
   } finally {
     $response.Dispose()
   }
+}
+
+function Invoke-Hello([int]$port, [string]$tokenFile, $protocol, [int]$milliseconds = 5000) {
+  $reply = Invoke-DaemonRpc $port $tokenFile "hello" ([ordered]@{ client = "orrery-release"; protocol = $protocol }) $milliseconds
   if (-not $reply.ok) { throw "Daemon refused hello: $(ConvertTo-JsonText $reply.error)" }
   return $reply.result
 }
@@ -370,7 +409,7 @@ function Wait-Hello([int]$port, [string]$tokenFile, $record, [string]$node, [int
 # -- the setup ---------------------------------------------------------------------------------
 
 function New-OrrerySetup([string]$version, [string]$root, [int]$port, [string]$bundle, [bool]$offline,
-  [string]$expectAccount, [string]$expectRoot, [string]$expectCurrent) {
+  [string]$expectAccount, [string]$expectRoot, [string]$expectCurrent, [bool]$update = $false) {
   if (-not $root) { $root = Join-Path $env:LOCALAPPDATA "orrery-server" }
   return @{
     Version = $version; Port = $port; Bundle = $bundle; Offline = $offline
@@ -378,6 +417,9 @@ function New-OrrerySetup([string]$version, [string]$root, [int]$port, [string]$b
     ExpectAccount = $expectAccount; ExpectRoot = $expectRoot; ExpectCurrent = $expectCurrent
     Before = $null; Staging = $null; Fence = @()
     CreatedCurrent = $false; RegisteredTask = $false; StartsAt = $null
+    # An update's: the release it leaves, how far it got (`closing`, `switching`, `opened`) and
+    # the token it holds the daemon's admission with.
+    Update = $update; From = $null; Phase = $null; Token = $null; Finished = $false
   }
 }
 
@@ -385,6 +427,35 @@ function Get-RootPath($s, [string]$name) { return (Join-Path $s.Root $name) }
 function Get-Release($s) { return (Join-Path (Join-Path $s.Root "releases") ("v" + $s.Version)) }
 function Get-Receipt($s) { return (Join-Path (Join-Path $s.Root "receipts") ("v" + $s.Version + ".json")) }
 function Get-Journal($s) { return (Get-RootPath $s ".setup-journal.json") }
+
+function Get-Activation($s) { return (Get-RootPath $s "activation.json") }
+
+function Get-Selected($text) {
+  # The version `current.txt`'s text names, or `none`.
+  if ($null -eq $text) { return "none" }
+  return ([string]$text).Trim() -replace '^v', ''
+}
+
+function Get-AtVersion($s, [string]$version) {
+  # The same setup, seen from another release of it: for its paths, receipt and health.
+  $other = $s.Clone()
+  $other.Version = $version
+  return $other
+}
+
+function Compare-OrreryVersion([string]$left, [string]$right) {
+  # Release order, below, at or above 0: a prerelease sorts before its release.
+  $keys = foreach ($version in @($left, $right)) {
+    if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?$') { throw "Unrecognised release version $version" }
+    $label = if ($Matches[4]) { [array]::IndexOf(@("alpha", "beta", "rc"), $Matches[4]) } else { 3 }
+    $number = if ($Matches[5]) { [long]$Matches[5] } else { [long]0 }
+    , @([long]$Matches[1], [long]$Matches[2], [long]$Matches[3], [long]$label, $number)
+  }
+  for ($i = 0; $i -lt 5; $i++) {
+    if ($keys[0][$i] -ne $keys[1][$i]) { return $keys[0][$i].CompareTo($keys[1][$i]) }
+  }
+  return 0
+}
 
 function Get-OurTask {
   return Get-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -410,6 +481,8 @@ function Get-PendingJournal($s) {
   } catch {
     Refuse "$path is unreadable: inspect the server and remove it by hand."
   }
+  # An interrupted update is settled by whichever run comes next: its journal says all it needs.
+  if ($journal.operation -eq "update" -and $journal.root -eq $s.Root) { return $journal }
   if ($journal.operation -ne "setup" -or $journal.version -ne $s.Version -or $journal.root -ne $s.Root) {
     Refuse ("An interrupted setup of v$($journal.version) is pending here. Run that setup again to finish it, " +
       "or reconcile by hand; this run changes nothing.")
@@ -418,14 +491,11 @@ function Get-PendingJournal($s) {
 }
 
 function Get-Lifecycle($s) {
-  # A first install (`none`), or a repair of the selected version, as it will be once an
-  # interrupted run is put back.
+  # The version selected here, or `none` before a first install, as it will be once an
+  # interrupted run is put back (or, for an update already `opened`, finished).
   $journal = Get-PendingJournal $s
-  if ($null -ne $journal) {
-    if ($null -ne $journal.before.current) { return $s.Version } else { return "none" }
-  }
-  if (Test-Present (Get-RootPath $s "current.txt")) { return $s.Version }
-  return "none"
+  if ($null -ne $journal -and (Get-Property $journal "phase") -ne "opened") { return (Get-Selected $journal.before.current) }
+  return (Get-Selected (Get-Snapshot (Get-RootPath $s "current.txt")))
 }
 
 function Test-OrreryPlatform($s) {
@@ -628,15 +698,37 @@ function Test-OrreryExisting($s) {
   $current = Get-RootPath $s "current.txt"
   if (Test-Present $current) {
     $selected = [IO.File]::ReadAllText($current).Trim()
-    if ($selected -ne "v$($s.Version)") { Refuse "$current selects $selected, not v$($s.Version). $Reconcile" }
+    if ($s.Update) { Test-OrreryUpdatable $s $selected; return }
+    if ($selected -ne "v$($s.Version)") {
+      Refuse "$current selects $selected, not v$($s.Version). Setup never changes which release a server runs: update the server instead (docs/MULTI-MACHINE.md)."
+    }
     Test-OrreryRelease $s
     Send-Step "existing" "ok" "v$($s.Version) is selected and verified"
+  } elseif ($s.Update) {
+    Refuse (Get-NothingToUpdate $s)
   } elseif (Test-Present (Get-Release $s)) {
     Test-OrreryRelease $s
     Send-Step "existing" "ok" "v$($s.Version) is staged and verified"
   } else {
     Send-Step "existing" "ok" "nothing selected yet"
   }
+}
+
+function Get-NothingToUpdate($s) { return "There is no Orrery server in $($s.Root) to update. Set it up first. Nothing was changed." }
+
+function Test-OrreryUpdatable($s, [string]$selected) {
+  # An update starts from a release this setup staged and verified, and only moves forward.
+  if (-not $selected.StartsWith("v") -or $selected.Substring(1) -notmatch $VersionPattern) {
+    Refuse "$(Get-RootPath $s "current.txt") names $selected, which is not a release. $Reconcile"
+  }
+  $from = $selected.Substring(1)
+  if ((Compare-OrreryVersion $s.Version $from) -le 0) {
+    Refuse "The server runs $from; an update only moves forward, so it does not go to $($s.Version). Nothing was changed."
+  }
+  Test-OrreryRelease (Get-AtVersion $s $from)
+  if (Test-Present (Get-Release $s)) { Test-OrreryRelease $s }
+  $s.From = $from
+  Send-Step "existing" "ok" "v$from is selected and verified"
 }
 
 function Open-Lock([string]$path) {
@@ -657,7 +749,8 @@ function Enter-OrreryFence($s) {
         "Run the setup again once it has finished.")
     }
   }
-  if (Test-Present (Get-RootPath $s "activation.json")) { Refuse "An interrupted update is pending on this server; resolve it first." }
+  $journal = Get-PendingJournal $s
+  if ((Test-Present (Get-Activation $s)) -and ($null -eq $journal -or $journal.operation -ne "update")) { Refuse "An interrupted update is pending on this server; resolve it first." }
   Send-Step "fence" "ok" "no setup or update is running"
 }
 
@@ -737,12 +830,31 @@ function Get-OrreryState($s) {
   return (ConvertFrom-Json -InputObject (ConvertTo-JsonText $state))
 }
 
+function Test-OrreryFinishes($s) {
+  # Whether this run is the very update an interrupted one was recorded as done with: the same
+  # release, asked for from the one that update left. It has only to be finished.
+  if (-not $s.Update) { return $false }
+  $journal = Get-PendingJournal $s
+  if ($null -eq $journal -or $journal.operation -ne "update" -or (Get-Property $journal "phase") -ne "opened") { return $false }
+  if ($journal.version -ne $s.Version) { return $false }
+  return (-not $s.ExpectCurrent -or $s.ExpectCurrent -eq (Get-Selected $journal.before.current))
+}
+
 function Test-OrreryConfirmed($s, [bool]$quiet = $false) {
   if ($s.ExpectRoot -and $s.Root -ne $s.ExpectRoot) {
     Refuse "The setup directory is $($s.Root), not $($s.ExpectRoot) as confirmed. Nothing was changed."
   }
-  if ($s.ExpectCurrent -and (Get-Lifecycle $s) -ne $s.ExpectCurrent) {
-    $found = if ((Get-Lifecycle $s) -eq "none") { "a first install" } else { "a repair of v$($s.Version)" }
+  if ($s.Update -and (Get-Lifecycle $s) -eq "none") { Refuse (Get-NothingToUpdate $s) }
+  if ($s.ExpectCurrent -and (Get-Lifecycle $s) -ne $s.ExpectCurrent -and -not (Test-OrreryFinishes $s)) {
+    $now = Get-Lifecycle $s
+    if ($s.Update -and $now -eq $s.Version -and $null -eq (Get-PendingJournal $s)) {
+      # Perhaps this very update, done before its answer was heard. Said only with the locks held
+      # and nothing pending (the fence refuses otherwise): another update may be on its way.
+      if ($quiet) { return }
+      Refuse "Already updated: it runs $now, and no update is pending. Nothing was changed."
+    }
+    if ($s.Update) { Refuse "Server moved: it runs $now, not the $($s.ExpectCurrent) this update was confirmed against. Nothing was changed." }
+    $found = if ($now -eq "none") { "a first install" } else { "a server that runs v$now" }
     Refuse "This is now $found, not what was confirmed. Check the server again. Nothing was changed."
   }
   if (-not $quiet) { Send-Step "confirmed" "ok" "$(Get-Account), $($s.Root)" }
@@ -751,6 +863,16 @@ function Test-OrreryConfirmed($s, [bool]$quiet = $false) {
 function Invoke-OrreryRecover($s) {
   $journal = Get-PendingJournal $s
   if ($null -eq $journal) { Send-Step "recover" "ok" "no interrupted setup"; return }
+  if ($journal.operation -eq "update") {
+    $finishes = Test-OrreryFinishes $s
+    $problems = Restore-OrreryUpdate $s $journal
+    if ($problems.Count) { throw ("Could not settle an interrupted update to v$($journal.version): " + ($problems -join "; ")) }
+    [IO.File]::Delete((Get-Journal $s))
+    if ((Get-Property $journal "phase") -eq "opened") { Send-Step "recover" "repaired" "finished an interrupted update to v$($journal.version)" }
+    else { Send-Step "recover" "repaired" "put back v$(Get-Selected $journal.before.current) after an interrupted update to v$($journal.version)" }
+    $s.Finished = $finishes
+    return
+  }
   $problems = Restore-OrreryState $s $journal.before (Get-Property $journal "staging")
   if ($problems.Count) { throw ("Could not put back what an interrupted setup changed: " + ($problems -join "; ")) }
   [IO.File]::Delete((Get-Journal $s))
@@ -764,8 +886,10 @@ function Start-OrreryJournal($s) {
 }
 
 function Write-OrreryJournal($s) {
-  $journal = [ordered]@{ by = $SetupMarker; operation = "setup"; version = $s.Version; root = $s.Root; before = $s.Before }
+  $operation = if ($s.Update) { "update" } else { "setup" }
+  $journal = [ordered]@{ by = $SetupMarker; operation = $operation; version = $s.Version; root = $s.Root; before = $s.Before }
   if ($s.Staging) { $journal.staging = $s.Staging }
+  if ($s.Phase) { $journal.phase = $s.Phase; $journal.token = $s.Token }
   $null = Write-TextFile (Get-Journal $s) ((ConvertTo-JsonText $journal) + "`n")
 }
 
@@ -855,13 +979,17 @@ function Get-Launcher([string]$kind, $s) {
     'set "ORRERY_MAINTENANCE_TOKEN="',
     'set "ORRERY_ADMISSION_FILE="'
   )
+  # While an update switches releases (activation.json), no command starts, and a daemon that
+  # starts takes no work until the update opens it.
+  $head += if ($kind -eq "daemon") { 'set "ORRERY_ADMISSION_FILE=%~dp0activation.json"' } else { 'if exist "%~dp0activation.json" goto updating' }
   $run = '"%ORRERY_RELEASE%\runtime\node.exe" "%ORRERY_RELEASE%\orrery-daemon.mjs"'
   $line = switch ($kind) {
     "cli" { "$run --config ""%~dp0orrery.config.yaml"" %*" }
     "acp" { "$run --config ""%~dp0orrery-kepler.config.yaml"" acp %*" }
     "daemon" { "$run --config ""%~dp0orrery.config.yaml"" --cwd ""%~dp0."" serve --host 127.0.0.1 --port $($s.Port)" }
   }
-  $tail = @($line, "exit /b %ERRORLEVEL%", ":none", "echo orrery: no release is selected here 1>&2", "exit /b 1")
+  $tail = @($line, "exit /b %ERRORLEVEL%", ":none", "echo orrery: no release is selected here 1>&2", "exit /b 1",
+    ":updating", "echo orrery: this server is being updated; try again in a minute 1>&2", "exit /b 1")
   return (($head + $tail) -join "`r`n") + "`r`n"
 }
 
@@ -1364,10 +1492,196 @@ function Start-OrreryTask($s) {
   Send-Step "start" $result "daemon healthy on 127.0.0.1:$($s.Port)"
 }
 
+# -- the update --------------------------------------------------------------------------------
+
+function Test-OrreryStoreEpoch($s) {
+  # Going back must stay possible, so both releases read the same store.
+  $epochs = foreach ($version in @($s.From, $s.Version)) {
+    (Read-Json (Join-Path (Get-Release (Get-AtVersion $s $version)) ".orrery-release.json")).compatibility.storeEpoch
+  }
+  if (-not $epochs[0] -or $epochs[0] -cne $epochs[1]) {
+    Refuse "v$($s.Version) keeps its store in another format than v$($s.From), so this update could not be undone. Use the documented backup and migration (docs/UPDATING.md)."
+  }
+}
+
+function Get-OrreryOthers($s, [int]$daemon) {
+  # The processes running from a release here that are neither the daemon (-1: there is none) nor started by it:
+  # an `orrery` command, or an ACP session, in the middle of its work.
+  $releases = (Join-Path $s.Root "releases") + "\"
+  $all = @{}
+  foreach ($process in @(Get-CimInstance Win32_Process)) { $all[[int]$process.ProcessId] = $process }
+  foreach ($process in @($all.Values)) {
+    if (-not $process.ExecutablePath -or -not $process.ExecutablePath.StartsWith($releases, [StringComparison]::OrdinalIgnoreCase)) { continue }
+    $at = $process
+    $ours = $false
+    for ($depth = 0; $null -ne $at -and $depth -lt 64; $depth++) {
+      if ([int]$at.ProcessId -eq $daemon) { $ours = $true; break }
+      $parent = $all[[int]$at.ParentProcessId]
+      # A parent younger than its child only reuses the id of the real one.
+      if ($null -ne $parent -and $parent.CreationDate -gt $at.CreationDate) { $parent = $null }
+      $at = $parent
+    }
+    if (-not $ours) { [int]$process.ProcessId }
+  }
+}
+
+function Assert-OrreryNoOthers($s, [int]$daemon) {
+  $others = @(Get-OrreryOthers $s $daemon)
+  if ($others.Count) { Refuse "Daemon busy: an Orrery command is running here (process $($others -join ', ')). Nothing was cancelled; update once it has finished." }
+}
+
+function Get-OrreryRunning($s) {
+  # The hello of the daemon as `$s.Version` runs it here, checked against that release.
+  $release = Get-Release $s
+  $record = Read-Json (Join-Path $release ".orrery-release.json")
+  $hello = Invoke-Hello $s.Port (Get-RootPath $s "auth\local-client.token") $record.compatibility.protocol
+  Assert-Hello $hello $record (Join-Path $release "runtime\node.exe")
+  return $hello
+}
+
+function Test-OrreryIdle($s) {
+  # Before the first change: the daemon is the selected release's, and nothing else runs.
+  Test-OrreryStoreEpoch $s
+  $daemon = -1
+  if ($s.Before.active) {
+    $from = Get-AtVersion $s $s.From
+    Test-OrreryHealth $from
+    $daemon = [int](Get-OrreryRunning $from).processId
+  }
+  Assert-OrreryNoOthers $s $daemon
+  $detail = if ($daemon -ge 0) { "v$($s.From) is healthy, and no Orrery command is running" } else { "the daemon is not running, and no Orrery command is either" }
+  Send-Step "idle" "ok" $detail
+}
+
+function Invoke-OrreryAdmission($s, $hello, [string]$action, [string]$token) {
+  # Ask the daemon that said `$hello` to prove it is idle and hold its admission, or release it.
+  $target = [ordered]@{ workspaceId = $hello.identity.workspaceId; instanceId = $hello.identity.instanceId; processId = [int]$hello.processId }
+  return (Invoke-DaemonRpc $s.Port (Get-RootPath $s "auth\local-client.token") $RuntimeMethod ([ordered]@{ action = $action; token = $token; target = $target }))
+}
+
+function Set-OrreryPhase($s, [string]$phase) {
+  # Known here only once it is on disk.
+  $previous = $s.Phase
+  $s.Phase = $phase
+  try { Write-OrreryJournal $s } catch { $s.Phase = $previous; throw }
+}
+
+function Close-OrreryAdmission($s) {
+  $s.Token = [guid]::NewGuid().ToString()
+  Set-OrreryPhase $s "closing"
+  $daemon = -1
+  if ($s.Before.active) {
+    $hello = Get-OrreryRunning (Get-AtVersion $s $s.From)
+    $daemon = [int]$hello.processId
+    if (@($hello.methods) -notcontains $RuntimeMethod -or $null -eq (Get-Property $hello "identity")) {
+      Refuse "Daemon busy: the daemon cannot show that it is idle ($RuntimeMethod is not available), so it was not stopped."
+    }
+    # A request that is just being answered is gone in a moment; running work is not waited out.
+    $deadline = [DateTime]::UtcNow.AddSeconds($IdleSeconds)
+    while ($true) {
+      $reply = Invoke-OrreryAdmission $s $hello "prepare" $s.Token
+      if (-not $reply.ok) { throw "Daemon refused to close admission: $(ConvertTo-JsonText $reply.error)" }
+      if ($reply.result.outcome -eq "held") { break }
+      if ([DateTime]::UtcNow -ge $deadline) { Refuse "Daemon busy: it is working ($(@($reply.result.active) -join ', ')). Nothing was cancelled; update once it is idle." }
+      Start-Sleep -Milliseconds 500
+    }
+  }
+  # From here every daemon started here starts closed, and the launchers start no command.
+  $null = Write-TextFile (Get-Activation $s) ((ConvertTo-JsonText ([ordered]@{ by = $SetupMarker; from = $s.From; to = $s.Version; token = $s.Token })) + "`n")
+  # One may have passed the launcher's check just before: give it the moment to show.
+  Start-Sleep -Seconds 1
+  Assert-OrreryNoOthers $s $daemon
+  Send-Step "admission" "ok" "the server is idle and takes no new work"
+}
+
+function Open-OrreryAdmission($s, [string]$token) {
+  # The running daemon takes work again. One that does not hold this token was never closed by it.
+  $deadline = [DateTime]::UtcNow.AddSeconds($HealthSeconds)
+  while ($true) {
+    try {
+      $hello = Invoke-Hello $s.Port (Get-RootPath $s "auth\local-client.token") (Read-Json (Join-Path (Get-Release (Get-AtVersion $s (Get-Lifecycle $s))) ".orrery-release.json")).compatibility.protocol
+      if (@($hello.methods) -notcontains $RuntimeMethod -or $null -eq (Get-Property $hello "identity")) { return }
+      $reply = Invoke-OrreryAdmission $s $hello "resume" $token
+      if ($reply.ok -and $reply.result.outcome -eq "released") { return }
+      if (-not $reply.ok -and (ConvertTo-JsonText $reply.error) -match "Runtime admission owner changed") { return }
+      $said = if ($reply.ok) { ConvertTo-JsonText $reply.result } else { ConvertTo-JsonText $reply.error }
+      throw "the daemon said $said"
+    } catch {
+      if ([DateTime]::UtcNow -ge $deadline) { throw "the daemon may still refuse new work: $($_.Exception.Message)" }
+      Start-Sleep -Milliseconds 500
+    }
+  }
+}
+
+function Stop-OrreryCompletely($s) {
+  # The task and every process of a release gone: the task starts only once it is not running.
+  # Stopped again until it is so, since a task stopped just after it started may still get to
+  # start its daemon.
+  $deadline = [DateTime]::UtcNow.AddSeconds($StopSeconds)
+  while ($true) {
+    Stop-OrreryDaemon $s
+    Start-Sleep -Milliseconds 500
+    if ([string](Get-OurTask).State -ne "Running" -and -not @(Get-OrreryOthers $s -1).Count) { return }
+    if ([DateTime]::UtcNow -ge $deadline) { throw "the daemon did not stop within $StopSeconds s" }
+  }
+}
+
+function Switch-OrreryRelease($s) {
+  Set-OrreryPhase $s "switching"
+  Stop-OrreryCompletely $s
+  $null = Write-TextFile (Get-RootPath $s "current.txt") ("v" + $s.Version + "`r`n")
+  $s.CreatedCurrent = $true
+  Send-Step "select" "changed" "current -> v$($s.Version)"
+}
+
+function Open-OrreryRelease($s) {
+  # The one point of no return: from the journal's `opened` on, the new release may have work.
+  Set-OrreryPhase $s "opened"
+  [IO.File]::Delete((Get-Activation $s))
+  Send-Step "open" "changed" "v$($s.Version) takes work"
+}
+
+function Restore-OrreryUpdate($s, $journal) {
+  # Settle an update that did not finish, by how far its journal says it got. Returns what
+  # could not be done or confirmed; `activation.json` then stays, and so does the closed door.
+  $phase = Get-Property $journal "phase"
+  $before = $journal.before
+  $problems = New-Object System.Collections.Generic.List[string]
+  try {
+    if ($phase -eq "opened") {
+      if ((Get-Selected (Get-Snapshot (Get-RootPath $s "current.txt"))) -ne $journal.version) { throw "current.txt no longer names v$($journal.version)" }
+      [IO.File]::Delete((Get-Activation $s))
+      return , $problems
+    }
+    if ($phase -eq "switching") {
+      # The daemon was idle and closed when this was written, and every one started since is closed.
+      Stop-OrreryCompletely $s
+    }
+    foreach ($problem in (Restore-OrreryState $s $before (Get-Property $journal "staging"))) { $problems.Add($problem) }
+    if ($problems.Count) { return , $problems }
+    if ($phase -eq "switching" -and $before.active) { Test-OrreryHealth (Get-AtVersion $s (Get-Selected $before.current)) }
+    [IO.File]::Delete((Get-Activation $s))
+    if ($phase -eq "closing" -and $before.active) { Open-OrreryAdmission $s ([string]$journal.token) }
+  } catch {
+    $problems.Add([string]$_.Exception.Message)
+  }
+  return , $problems
+}
+
 function Undo-OrreryRun($s) {
   # After a failure: everything back as this run found it, checked, and reported as `cleanup`.
   if ($null -eq $s.Before) { return }
-  $problems = Restore-OrreryState $s $s.Before $s.Staging
+  if ($s.Phase -eq "opened") {
+    # Never put back: the new release may have work already.
+    Send-Step "cleanup" "failed" "v$($s.Version) is selected and healthy, but the update could not finish opening it. The next run finishes it first."
+    return
+  }
+  $problems = if ($s.Update) {
+    Restore-OrreryUpdate $s ([pscustomobject]@{ version = $s.Version; phase = $s.Phase; token = $s.Token; before = $s.Before; staging = $s.Staging })
+  } else {
+    Restore-OrreryState $s $s.Before $s.Staging
+  }
+  $problems = @($problems)
   if ($problems.Count) {
     Send-Step "cleanup" "failed" ("Could not confirm everything is back as it was: " + ($problems -join "; ") + ". The next setup run puts it back first.")
     return
@@ -1390,7 +1704,8 @@ function Invoke-OrreryInspect($s) {
     Send-Step $step "failed" ([string]$_.Exception.Message)
     return 1
   }
-  $current = if ((Get-Lifecycle $s) -eq "none") { $null } else { $s.Version }
+  $selected = Get-Lifecycle $s
+  $current = if ($selected -eq "none") { $null } else { $selected }
   Send-Line ([ordered]@{ inspected = $true; account = (Get-Account); root = $s.Root; current = $current })
   return 0
 }
@@ -1398,11 +1713,21 @@ function Invoke-OrreryInspect($s) {
 function Invoke-OrreryRun($s) {
   $step = "account"
   $done = $null
+  $steps = @(@("account", "Test-OrreryAccount"), @("platform", "Test-OrreryPlatform"), @("inventory", "Test-OrreryInventory"),
+    @("fence", "Enter-OrreryFence"), @("confirmed", "Test-OrreryConfirmed"), @("recover", "Invoke-OrreryRecover"),
+    @("existing", "Test-OrreryExisting"), @("journal", "Start-OrreryJournal"))
+  $setup = @(@("files", "Install-OrreryFiles"), @("stage", "Invoke-OrreryStage"), @("select", "Select-OrreryRelease"),
+    @("task", "Install-OrreryTask"), @("start", "Start-OrreryTask"))
+  $update = @(@("stage", "Invoke-OrreryStage"), @("idle", "Test-OrreryIdle"), @("files", "Install-OrreryFiles"), @("task", "Install-OrreryTask"),
+    @("admission", "Close-OrreryAdmission"), @("select", "Switch-OrreryRelease"), @("start", "Start-OrreryTask"), @("open", "Open-OrreryRelease"))
   try {
-    foreach ($pair in @(@("account", "Test-OrreryAccount"), @("platform", "Test-OrreryPlatform"), @("inventory", "Test-OrreryInventory"),
-        @("fence", "Enter-OrreryFence"), @("confirmed", "Test-OrreryConfirmed"), @("recover", "Invoke-OrreryRecover"),
-        @("existing", "Test-OrreryExisting"), @("journal", "Start-OrreryJournal"), @("files", "Install-OrreryFiles"),
-        @("stage", "Invoke-OrreryStage"), @("select", "Select-OrreryRelease"), @("task", "Install-OrreryTask"), @("start", "Start-OrreryTask"))) {
+    foreach ($pair in $steps) {
+      $step = $pair[0]
+      $null = & $pair[1] $s
+      # The update this run asks for is done: what is left is what a setup of that release checks.
+      if ($step -eq "recover" -and $s.Finished) { $s.Update = $false }
+    }
+    foreach ($pair in $(if ($s.Update) { $update } else { $setup })) {
       $step = $pair[0]
       $null = & $pair[1] $s
     }
@@ -1439,10 +1764,15 @@ function Invoke-OrreryServerSetup($options) {
   if ($options.Root -and -not [IO.Path]::IsPathRooted([string]$options.Root)) { return (& $usage "-Root must be absolute") }
   $port = if ($options.ContainsKey("Port")) { [int]$options.Port } else { 6722 }
   if ($port -lt 1024 -or $port -gt 65535) { return (& $usage "-Port must be 1024-65535") }
+  if ($options.Update -and -not $options.ContainsKey("Port")) {
+    # An update keeps the port the server has. One that cannot be read is refused as such later.
+    $installed = if ($options.Root) { [string]$options.Root } else { Join-Path $env:LOCALAPPDATA "orrery-server" }
+    try { if ([string](Read-Json (Join-Path $installed "deployment.json")).url -match '^http://127\.0\.0\.1:(\d{4,5})$') { $port = [int]$Matches[1] } } catch { $null = $_ }
+  }
   if ($options.OfflineBundle -and -not $options.Bundle) { return (& $usage "-OfflineBundle needs -Bundle") }
   $bundle = if ($options.Bundle) { [IO.Path]::GetFullPath([string]$options.Bundle) } else { $null }
   $s = New-OrrerySetup $version ([string]$options.Root) $port $bundle ([bool]$options.OfflineBundle) `
-    ([string]$options.ExpectAccount) ([string]$options.ExpectRoot) ([string]$options.ExpectCurrent)
+    ([string]$options.ExpectAccount) ([string]$options.ExpectRoot) ([string]$options.ExpectCurrent) ([bool]$options.Update)
   if ($options.Inspect) { return (Invoke-OrreryInspect $s) }
   return (Invoke-OrreryRun $s)
 }

@@ -8,7 +8,9 @@
 # workflows and a temporary daemon whose hello must carry the release's version, protocol and
 # capabilities. Then tools/deploy/orrery-server-setup.ps1 sets the same bundle up as a host's
 # setup will (tools/deploy/tests/windows-setup/run.ps1): staged, receipted, run by its scheduled
-# task and checked by its hello, every failure put back, a re-run changing nothing. Nothing is
+# task and checked by its hello, every failure put back, a re-run changing nothing. Last, a server
+# that v0.10.0's own setup made from an older version of this bundle is updated to it
+# (tests/windows-setup/update.ps1, #2412). Nothing is
 # signed or published here; the release workflow for this bundle signs and attaches it.
 name: Windows server bundle
 
@@ -78,6 +80,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "server-bundle.py failed" }
           Get-ChildItem (Join-Path $env:RUNNER_TEMP "bundle") | Format-Table Name, Length
 
+      # The same checkout as version 0.0.1: the release an update starts from.
+      - name: Assemble an older version to update from
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $daemon = Join-Path $env:RUNNER_TEMP "daemon-from"
+          try {
+            node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.version='0.0.1';fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
+            node packages/app/scripts/build-daemon.js --outfile (Join-Path $daemon "orrery-daemon.mjs") --server
+            if ($LASTEXITCODE -ne 0) { throw "build-daemon failed" }
+          } finally {
+            git checkout -- package.json
+          }
+          $env:SOURCE_DATE_EPOCH = git log -1 --format=%ct HEAD
+          python tools/deploy/server-bundle.py assemble --platform win-x64 `
+            --version 0.0.1 --sha (git rev-parse HEAD) `
+            --node (Get-Command node).Source --node-version (node --version) `
+            --daemon-dir $daemon --out (Join-Path $env:RUNNER_TEMP "bundle-from")
+          if ($LASTEXITCODE -ne 0) { throw "server-bundle.py failed" }
+
       - name: Unpack it as a host would and run it
         shell: pwsh
         run: |
@@ -102,3 +124,17 @@ jobs:
           powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/deploy/tests/windows-setup/run.ps1 `
             -Bundle $bundle -Version $manifest.version
           if ($LASTEXITCODE -ne 0) { throw "the Windows server setup check failed" }
+
+      - name: Update a server that a released setup made, and put back every failure
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bundle = Join-Path $env:RUNNER_TEMP "bundle"
+          $manifest = Get-Content (Get-ChildItem $bundle -Filter *.manifest.json).FullName -Raw | ConvertFrom-Json
+          # The setup as v0.10.0 shipped it: before servers could be updated.
+          $released = Join-Path $env:RUNNER_TEMP "orrery-server-setup-0.10.0.ps1"
+          (New-Object Net.WebClient).DownloadFile("https://raw.githubusercontent.com/cschadewitz/Orrery/v0.10.0/tools/deploy/orrery-server-setup.ps1", $released)
+          powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/deploy/tests/windows-setup/update.ps1 `
+            -Bundle $bundle -Version $manifest.version -FromBundle (Join-Path $env:RUNNER_TEMP "bundle-from") `
+            -FromVersion 0.0.1 -FromScript $released
+          if ($LASTEXITCODE -ne 0) { throw "the Windows server update check failed" }
