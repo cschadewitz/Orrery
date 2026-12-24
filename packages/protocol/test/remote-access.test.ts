@@ -26,6 +26,7 @@ import {
   ConnectionProfileSchema,
   CredentialSlots,
   CredentialStorageUnavailable,
+  CredentialUnreadable,
   ephemeralLoopbackPort,
   forgetPin,
   markPinEnrolled,
@@ -41,6 +42,7 @@ import {
   hopArgs,
   commandArgs,
   RemoteCommandRefused,
+  uploadArgs,
   runRemote,
   withLegacyServerCommand,
   type RemoteCommandExit,
@@ -674,7 +676,7 @@ describe("commands on the server (#875)", () => {
     expect(sessions()).toEqual([]);
   });
 
-  it("uploads a file as cp /dev/stdin <path>, fed from the file, and refuses a failed copy (#1234)", async () => {
+  it("uploads a file through the standard input it was given, and refuses a failed copy (#1234)", async () => {
     const pins = pinned();
     const source = join(dir(), "bundle.tar.xz");
     writeFileSync(source, Buffer.alloc(200_000, 7));
@@ -693,7 +695,7 @@ describe("commands on the server (#875)", () => {
     );
     await tunnel.open();
     await tunnel.upload(source, "/tmp/tmp.Ab12Cd/bundle.tar.xz", 5_000);
-    expect(commands[0]).toEqual(["cp", "/dev/stdin", "/tmp/tmp.Ab12Cd/bundle.tar.xz"]);
+    expect(commands[0]).toEqual(["dd", "bs=64K", "status=none", "of=/tmp/tmp.Ab12Cd/bundle.tar.xz"]);
     expect(spawned[1]!.received.length).toBe(200_000);
     code = 1;
     await expect(tunnel.upload(source, "/tmp/tmp.Ab12Cd/again", 5_000)).rejects.toMatchObject({ code: "ssh-failed" });
@@ -737,10 +739,22 @@ describe("commands on the server (#875)", () => {
     [["C:\\Orrery\\orrery.cmd"]],
     [["orrery", "a\\nb"]],
     [["orrery", ""]],
+    // Even an upload's own words: only `upload` builds them.
+    [["dd", "bs=64K", "status=none", "of=/tmp/x"]],
+    [["dd", "of=/tmp/x"]],
+    [["of=/tmp/x", "dd"]],
   ])("refuses %j before ssh starts", (command) => {
     const hops = tunnelHops(profile(), join(dir(), "lab.known_hosts"));
     expect(() => commandArgs(hops.daemon, command)).toThrow(RemoteCommandRefused);
   });
+
+  it.each(["bundle", ".cache/x", "/tmp/a b", "/tmp/$(id)", "/tmp/../etc/x", "~/x", "C:/x", "/tmp/x;id", ""])(
+    "refuses to upload to %j before ssh starts",
+    (path) => {
+      const hops = tunnelHops(profile(), join(dir(), "lab.known_hosts"));
+      expect(() => uploadArgs(hops.daemon, path)).toThrow(RemoteCommandRefused);
+    },
+  );
 
   it("collects the command's output and its own error lines, over a strictly pinned ssh", async () => {
     const pins = pinned();
@@ -1046,6 +1060,32 @@ describe("CredentialSlots", () => {
       expect(existsSync(join(d, "lab.credential"))).toBe(false);
     }
   });
+  it("tells a credential sealed under another key from an unavailable keychain (#2378)", async () => {
+    const d = dir();
+    await new CredentialSlots(d, cipher(), "win32").write("lab", token);
+    const failing = (available: boolean) =>
+      cipher({
+        isEncryptionAvailable: () => available,
+        decryptString: () => {
+          throw new Error("Error while decrypting the ciphertext provided to safeStorage.decryptString.");
+        },
+      });
+    // Windows never prompts, so it is known without a connect; macOS learns it from a read.
+    const windows = new CredentialSlots(d, failing(true), "win32");
+    expect(windows.unreadable("lab")).toBe(true);
+    expect(windows.unreadable("missing")).toBe(false);
+    const mac = new CredentialSlots(d, failing(true), "darwin");
+    expect(mac.unreadable("lab")).toBe(false);
+    expect(() => mac.readSync("lab")).toThrow(CredentialUnreadable);
+    expect(mac.unreadable("lab")).toBe(true);
+    // A cipher that opens it to nonsense instead of failing is the same thing.
+    const nonsense = new CredentialSlots(d, cipher({ decryptString: () => "\u0001?" }), "darwin");
+    await expect(nonsense.read("lab")).rejects.toThrow(CredentialUnreadable);
+
+    const locked = new CredentialSlots(d, failing(false), "win32");
+    await expect(locked.read("lab")).rejects.toThrow(CredentialStorageUnavailable);
+    expect(locked.unreadable("lab")).toBe(false);
+  });
   it("refuses malformed tokens and ids", async () => {
     const slots = new CredentialSlots(dir(), cipher(), "darwin");
     await expect(slots.write("lab", "short")).rejects.toThrow();
@@ -1134,7 +1174,7 @@ describe("CredentialSlots", () => {
       writeFileSync(join(d, "fallback.credential"), seal("v10", token));
       const slots = new CredentialSlots(d, keyring({ prefix: "v11" }), "linux");
       expect(await slots.read("old")).toBe(token);
-      await expect(slots.read("fallback")).rejects.toThrow("Invalid stored profile credential");
+      await expect(slots.read("fallback")).rejects.toThrow(CredentialUnreadable);
       expect(await slots.read("missing")).toBeUndefined();
     });
 
@@ -1143,6 +1183,43 @@ describe("CredentialSlots", () => {
       writeFileSync(join(d, "lab.credential"), seal("v11", token));
       const slots = new CredentialSlots(d, keyring({ prefix: "v10", refuseDecrypt: true }), "linux");
       await expect(slots.read("lab")).rejects.toThrow(CredentialStorageUnavailable);
+      expect(slots.unreadable("lab")).toBe(false);
+    });
+
+    it("says a credential is unreadable only when the keyring still seals with that kind of key (#2378)", async () => {
+      const d = dir();
+      writeFileSync(join(d, "lab.credential"), seal("v11", token));
+      const slots = new CredentialSlots(d, keyring({ prefix: "v11", refuseDecrypt: true }), "linux");
+      // Never asked just to show it: that could prompt.
+      expect(slots.unreadable("lab")).toBe(false);
+      await expect(slots.read("lab")).rejects.toThrow(CredentialUnreadable);
+      expect(slots.unreadable("lab")).toBe(true);
+      // The same bytes opening later clears it: the failure proved nothing lasting.
+      const state = { prefix: "v11", refuseDecrypt: true };
+      const passing = new CredentialSlots(d, keyring(state), "linux");
+      await expect(passing.read("lab")).rejects.toThrow(CredentialUnreadable);
+      state.refuseDecrypt = false;
+      expect(await passing.read("lab")).toBe(token);
+      expect(passing.unreadable("lab")).toBe(false);
+      // Another credential in the same slot is not the one that failed.
+      writeFileSync(join(d, "lab.credential"), seal("v11", `${token}x`));
+      expect(slots.unreadable("lab")).toBe(false);
+      // The keyring hands over another kind of key than these bytes name: nothing is known.
+      const other = new CredentialSlots(d, keyring({ prefix: "v12", refuseDecrypt: true }), "linux");
+      await expect(other.read("lab")).rejects.toThrow(CredentialStorageUnavailable);
+      expect(other.unreadable("lab")).toBe(false);
+    });
+
+    it("reads a credential whose keyring was unlocked between the two tries", async () => {
+      const d = dir();
+      writeFileSync(join(d, "lab.credential"), seal("v11", token));
+      const state = { prefix: "v11", refuseDecrypt: true };
+      const k = keyring(state);
+      const encryptStringAsync = async (value: string) => {
+        state.refuseDecrypt = false;
+        return k.encryptStringAsync(value);
+      };
+      expect(await new CredentialSlots(d, { ...k, encryptStringAsync }, "linux").read("lab")).toBe(token);
     });
 
     it("keeps the synchronous calls where the asynchronous ones are missing, and off Linux", () => {
@@ -1525,7 +1602,7 @@ describe("tailnet profiles and login approval (#1226, #1228)", () => {
     await tunnel.close();
   });
 
-  it("refuses an approval nobody gave as approval-timeout, and ignores links nobody asked to see", async () => {
+  it("refuses an approval nobody gave as approval-timeout, and one nobody can be asked for at once", async () => {
     const waiting = fakeTunnel((ssh) => ssh.say("# To authenticate, visit: https://login.tailscale.com/a/l1a2b3c4"), {
       readyTimeoutMs: 1_000,
       approvalTimeoutMs: 20,
@@ -1533,9 +1610,17 @@ describe("tailnet profiles and login approval (#1226, #1228)", () => {
     });
     await expect(waiting.tunnel.open()).rejects.toMatchObject({ code: "approval-timeout" });
     const unasked = fakeTunnel((ssh) => ssh.say("# To authenticate, visit: https://login.tailscale.com/a/l1a2b3c4"), {
+      readyTimeoutMs: 60_000,
+    });
+    await expect(unasked.tunnel.open()).rejects.toMatchObject({
+      code: "approval-needed",
+      message: expect.stringContaining("tailscale ssh"),
+    });
+    // A page anywhere but a known control plane is the server's own text: only the ordinary timeout.
+    const other = fakeTunnel((ssh) => ssh.say("# To authenticate, visit: https://phish.example/a/l1a2b3c4"), {
       readyTimeoutMs: 20,
     });
-    await expect(unasked.tunnel.open()).rejects.toMatchObject({ code: "timeout" });
+    await expect(other.tunnel.open()).rejects.toMatchObject({ code: "timeout" });
   });
 
   it("passes on no link from a server whose banner names another origin, and keeps the ordinary timeout", async () => {

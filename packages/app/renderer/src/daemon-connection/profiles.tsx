@@ -179,6 +179,8 @@ const STEP_RESULT: Record<ServerSetupStepView["result"], string> = {
 
 function credentialChip(profile: RemoteProfileView): string {
   if (!profile.hasCredential) return "Signs in on first connect";
+  if (profile.credentialUnreadable)
+    return profile.credentialImported ? "Imported credential can't be read" : "Saved sign-in can't be read";
   if (profile.credentialImported) return "Imported credential";
   return profile.readOnly ? "Signed in, read only" : profile.owner ? "Signed in as owner" : "Signed in";
 }
@@ -189,6 +191,7 @@ export function ConnectionProfiles({
   busy,
   startAddingMachine,
   connect,
+  signInAgain,
   close,
   epoch,
   addDockerMachine,
@@ -200,6 +203,8 @@ export function ConnectionProfiles({
   /** Opened from Machines' "Add a machine" (#1233): start in that editor. */
   startAddingMachine?: boolean;
   connect(this: void, id: string): void;
+  /** Connect, replacing a saved sign-in that cannot be read (#2378): only ever the person's click. */
+  signInAgain?(this: void, id: string): void;
   /** Close the dialog, for a next step that goes on in another surface (#1233). */
   close?: () => void;
   /** The daemon connection's epoch as this dialog shows it: the workspace a next step is for. */
@@ -263,11 +268,14 @@ export function ConnectionProfiles({
   const armedRow = useRef<HTMLDivElement>(null);
   useEffect(() => {
     live.current = true;
-    void profiles.list().then((views) => live.current && setList(views));
     return () => {
       live.current = false;
     };
-  }, [profiles]);
+  }, []);
+  // Again once a connect ends: it can find that a saved sign-in could not be read (#2378).
+  useEffect(() => {
+    if (!busy) void profiles.list().then((views) => live.current && setList(views));
+  }, [profiles, busy]);
   useEffect(() => profiles.onLoginApproval?.(setApproval), [profiles]);
   // Esc disarms the row first, through the layer stack, before it would close the dialog.
   useTransientLayer(armed !== undefined, { name: "daemon-profile-remove", close: () => setArmed(undefined) });
@@ -392,6 +400,13 @@ export function ConnectionProfiles({
                   : "Host key not pinned yet"}
             </Chip>
           </div>
+          {profile.credentialUnreadable && (
+            <Text style="caption" as="p">
+              {profile.credentialImported
+                ? "The credential imported for this profile could not be read from this computer's keychain. Connect again to retry, import it again, or use automatic sign-in."
+                : `This computer's keychain did not open the saved sign-in. Connect to retry, or sign in again to have Orrery on ${profile.destination} issue a new one and revoke the old.`}
+            </Text>
+          )}
           {armed === profile.id ? (
             <div ref={armedRow} className="orrery-dialog__actions">
               <Text style="caption" as="p">
@@ -432,6 +447,16 @@ export function ConnectionProfiles({
               >
                 Connect
               </Button>
+              {signInAgain && profile.credentialUnreadable && !profile.credentialImported && (
+                <Button
+                  size="sm"
+                  disabled={disabled || current === profile.id}
+                  disabledReason={current === profile.id ? "Connect to another daemon first" : "Checking the daemon"}
+                  onClick={() => signInAgain(profile.id)}
+                >
+                  Sign in again
+                </Button>
+              )}
               <Button
                 size="sm"
                 disabled={disabled || current === profile.id}

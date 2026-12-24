@@ -30,6 +30,7 @@ export { workspaceIdentity, renewWorkspaceIdentity } from "./workspace-identity.
 export * from "./store-format.js";
 export * from "./store-backend.js";
 export * from "./store-writers.js";
+export { STORE_AGENT_AREAS } from "./store-agent-areas.js";
 export * from "./store-convert.js";
 export * from "./store-dir-migration.js";
 export {
