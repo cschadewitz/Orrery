@@ -47,6 +47,8 @@ export function launchContext(snapshot: GuidedLaunchSnapshot): LaunchContext {
   return {
     target: { ...snapshot.target, endpointId: snapshot.endpointId, principalId: snapshot.principalId },
     activeGeneration: snapshot.activeGeneration,
+    ...(snapshot.workflowsReason === undefined ? {} : { workflowsReason: snapshot.workflowsReason }),
+    ...(snapshot.elsewhere === undefined ? {} : { elsewhere: snapshot.elsewhere }),
     ...(snapshot.choices === undefined ? {} : { overrideChoices: overrideChoices(snapshot) }),
     ...(!modes.includes("direct")
       ? { directReason: "This principal cannot start workflows on the current target." }
