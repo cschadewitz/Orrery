@@ -275,29 +275,36 @@ struct CommandSheetView: View {
     let controller: CommandController
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: OrrerySpacing.space6) {
-                    if controller.synthetic {
-                        NoteText(Words.syntheticPreview + ". Nothing here is sent to a daemon.")
-                    }
-                    content
+        ScrollView {
+            VStack(alignment: .leading, spacing: OrrerySpacing.space6) {
+                if controller.synthetic {
+                    NoteText(Words.syntheticPreview + ". Nothing here is sent to a daemon.")
                 }
-                .padding(OrrerySpacing.space4)
-            }
-            .background(Color.orrery(.surfaceBase))
-            .toolbar {
-                // While a command is being signed or sent there is nothing to call off: it is shown
-                // to its end.
+                content
+                // While a command is being signed or sent there is nothing to call off: it is
+                // shown to its end. The close is in the content, not the toolbar, so it follows
+                // Dynamic Type and the tokens' contrast like every other control.
                 if !isWorking {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(closeLabel) { controller.close() }
-                            .accessibilityIdentifier("command-close")
-                    }
+                    Button(closeLabel) { controller.close() }
+                        .orreryButton()
+                        .accessibilityIdentifier("command-close")
                 }
             }
+            .padding(OrrerySpacing.space4)
         }
+        .background(Color.orrery(.surfaceBase))
+        // On the scroll view, a container, so the screen's identifier does not replace its
+        // controls' own.
+        .accessibilityIdentifier(screenId)
         .interactiveDismissDisabled(isWorking)
+    }
+
+    private var screenId: String {
+        switch sheet {
+        case .confirm: "screen.command-confirm"
+        case .working: "screen.command-working"
+        case .outcome: "screen.command-outcome"
+        }
     }
 
     private var isWorking: Bool {
@@ -369,7 +376,6 @@ private struct ConfirmView: View {
                 NoteText(CommandConfirmation.confirmHint)
             }
         }
-        .accessibilityIdentifier("screen.command-confirm")
     }
 }
 
@@ -383,7 +389,6 @@ private struct WorkingView: View {
             NoteText(text, strong: true)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("screen.command-working")
     }
 }
 
@@ -419,7 +424,6 @@ private struct OutcomeView: View {
                     .accessibilityIdentifier("command-check")
             }
         }
-        .accessibilityIdentifier("screen.command-outcome")
     }
 
     /// The run statuses' own glyphs, from the bundled semantics.

@@ -116,9 +116,11 @@ final class ScreenAuditTests: XCTestCase {
         let app = launch(screen: "approval", connection: "connected", size: size, commands: "on")
         XCTAssertTrue(app.descendants(matching: .any)["screen.approval"].waitForExistence(timeout: 15))
         let option = app.buttons["answer-option-approve"]
-        // At the largest size the card is below the fold.
-        for _ in 0..<8 where !option.isHittable { app.swipeUp() }
+        // The options load first; only then is it known whether the card is below the fold (at
+        // the largest size it is). Scrolling no further than needed keeps the audited content
+        // clear of the bars.
         XCTAssertTrue(option.waitForExistence(timeout: 10), "the gate's options are offered")
+        for _ in 0..<8 where !option.isHittable { app.swipeUp() }
         if stage == .options {
             try audit(app, named: "answer-options-\(size.rawValue)", at: size)
             return app.terminate()
@@ -131,6 +133,7 @@ final class ScreenAuditTests: XCTestCase {
             return app.terminate()
         }
         let button = app.buttons["command-confirm"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "the confirm button is offered")
         for _ in 0..<8 where !button.isHittable { app.swipeUp() }
         button.tap()
         let outcome = app.descendants(matching: .any)["screen.command-outcome"]
@@ -144,8 +147,8 @@ final class ScreenAuditTests: XCTestCase {
         let app = launch(screen: "run-detail", connection: "connected", size: size, commands: "on")
         XCTAssertTrue(app.descendants(matching: .any)["screen.run-detail"].waitForExistence(timeout: 15))
         let cancel = app.buttons["cancel-run"]
-        for _ in 0..<8 where !cancel.isHittable { app.swipeUp() }
         XCTAssertTrue(cancel.waitForExistence(timeout: 10), "Cancel run is offered")
+        for _ in 0..<8 where !cancel.isHittable { app.swipeUp() }
         cancel.tap()
         XCTAssertTrue(app.descendants(matching: .any)["screen.command-confirm"].waitForExistence(timeout: 10))
         try audit(app, named: "cancel-confirm-\(size.rawValue)", at: size)
