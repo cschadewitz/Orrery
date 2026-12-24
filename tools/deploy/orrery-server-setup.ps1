@@ -847,6 +847,12 @@ function Test-OrreryConfirmed($s, [bool]$quiet = $false) {
   if ($s.Update -and (Get-Lifecycle $s) -eq "none") { Refuse (Get-NothingToUpdate $s) }
   if ($s.ExpectCurrent -and (Get-Lifecycle $s) -ne $s.ExpectCurrent -and -not (Test-OrreryFinishes $s)) {
     $now = Get-Lifecycle $s
+    if ($s.Update -and $now -eq $s.Version -and $null -eq (Get-PendingJournal $s)) {
+      # Perhaps this very update, done before its answer was heard. Said only with the locks held
+      # and nothing pending (the fence refuses otherwise): another update may be on its way.
+      if ($quiet) { return }
+      Refuse "Already updated: it runs $now, and no update is pending. Nothing was changed."
+    }
     if ($s.Update) { Refuse "Server moved: it runs $now, not the $($s.ExpectCurrent) this update was confirmed against. Nothing was changed." }
     $found = if ($now -eq "none") { "a first install" } else { "a server that runs v$now" }
     Refuse "This is now $found, not what was confirmed. Check the server again. Nothing was changed."

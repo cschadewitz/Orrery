@@ -314,10 +314,23 @@ agents:
     Assert ((Assert-Serving $Version).processId -eq $before.processId) "the daemon was restarted"
   }
 
-  Case "the same update sent once more, after it was finished, is refused as moved"
+  Case "the same update sent once more is told it is done, but never while another update is pending"
+  $run = Update-Server
+  Assert ($run.code -eq 2) "exit $($run.code), not 2"
+  Assert-Step $run "confirmed" "refused" "^Already updated: it runs $([regex]::Escape($Version)), and no update is pending"
+  # The next update, from here to another release, holding the locks and then cut off.
+  $held = [IO.File]::Open((Join-Path $root "update.lock"), "OpenOrCreate", "ReadWrite", "None")
+  try { $run = Update-Server } finally { $held.Dispose() }
+  Assert ($run.code -eq 2) "exit $($run.code), not 2"
+  Assert-Step $run "fence" "refused" "^Another setup, an update"
+  $by = (Get-Content -Raw (Join-Path $root ".orrery-setup.json") | ConvertFrom-Json).by
+  $next = @{ by = $by; operation = "update"; version = "99.0.0"; root = $root; phase = "closing"; token = "t"; before = @{ current = "v$Version`r`n" } }
+  [IO.File]::WriteAllText($journal, (ConvertTo-Json -Compress -Depth 4 $next))
   $run = Update-Server
   Assert ($run.code -eq 2) "exit $($run.code), not 2"
   Assert-Step $run "fence" "refused" "^Server moved: it runs $([regex]::Escape($Version))"
+  Assert (Test-Path $journal) "a refused update settled the pending one"
+  Remove-Item $journal
   Assert ((Assert-Serving $Version).processId -eq $before.processId) "the daemon was restarted"
 
   Write-Host "`nall $case cases passed"

@@ -224,8 +224,9 @@ export class ServerUpdater {
    * A Windows update whose session was lost, on a server that now says it runs the target. That
    * alone proves nothing: the new release answers hello before it takes work, and the setup
    * script ends with its session. The same update is sent again, still confirmed against the
-   * release it left: the script finishes what was cut off, or says that the server moved
-   * because nothing was left to finish.
+   * release it left: the script finishes what was cut off, or says that it was already done and
+   * no update is pending. Any other refusal stands, though hello may still name the target:
+   * another update may hold the server.
    */
   private async settleWindows(
     look: Look,
@@ -239,7 +240,7 @@ export class ServerUpdater {
       const ended = await this.runOnce(look);
       // The lost session's script may still hold the server's locks for a moment.
       if (ended.status === "another-update") continue;
-      if (ended.status === "updated" || ended.status === "moved")
+      if (ended.status === "updated" || (ended.status === "moved" && ALREADY_UPDATED.test(ended.detail)))
         return this.confirm(server, look.targetVersion, "not-confirmed");
       if (ended.status === "unknown" || ended.status === "unreachable") break;
       return ended;
@@ -347,6 +348,9 @@ function explainRefusal(refusal: string): string {
   return new TunnelRefusal(refusal as TunnelRefusalCode).message;
 }
 
+/** The Windows setup's word, given under the server's locks, that it runs the target and no update is pending. */
+const ALREADY_UPDATED = /^Already updated:/;
+
 /** What a Windows server's setup prints before each step it reports. */
 const SETUP_STEP = /^orrery-setup: (\{.*\})$/;
 
@@ -371,7 +375,7 @@ export function classifyWindowsUpdate(outcome: SetupOutcome, version: string): S
       : { status: "failed", detail: `The server reported ${outcome.version}, not ${version}.`, restored: false };
   if (outcome.kind === "refused") {
     const { detail } = outcome;
-    if (/^Server moved:/.test(detail)) return { status: "moved", detail };
+    if (/^Server moved:/.test(detail) || ALREADY_UPDATED.test(detail)) return { status: "moved", detail };
     if (/^Daemon busy:/.test(detail)) return { status: "work-running", detail };
     if (/^Another setup, an update or an Orrery command is running/.test(detail))
       return { status: "another-update", detail };

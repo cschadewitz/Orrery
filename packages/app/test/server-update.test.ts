@@ -127,6 +127,7 @@ describe("a Windows update's outcome", () => {
       { status: "failed", restored: false },
     ],
     [{ kind: "refused", steps, step: "fence", detail: "Server moved: it runs 0.7.2" }, { status: "moved" }],
+    [{ kind: "refused", steps, step: "confirmed", detail: "Already updated: it runs 0.8.0" }, { status: "moved" }],
     [
       { kind: "refused", steps, step: "fence", detail: "Another setup, an update or an Orrery command is running" },
       { status: "another-update" },
@@ -430,9 +431,15 @@ describe("ServerUpdater", () => {
     expect(await finished.outcome).toEqual({ status: "updated", version: "0.8.0" });
 
     // Nothing was left to finish.
+    const already = await cutOff();
+    refuse(already.r, "Already updated: it runs 0.8.0, and no update is pending. Nothing was changed.");
+    expect(await already.outcome).toEqual({ status: "updated", version: "0.8.0" });
+
+    // Another update is pending, and holds the server closed: hello still names the target.
     const moved = await cutOff();
     refuse(moved.r, "Server moved: it runs 0.8.0, not the 0.7.1 this update was confirmed against.");
-    expect(await moved.outcome).toEqual({ status: "updated", version: "0.8.0" });
+    expect(await moved.outcome).toMatchObject({ status: "moved" });
+    expect(moved.r.hello).toHaveBeenCalledOnce();
 
     // Lost again, or it could not be finished: never reported as updated.
     const again = await cutOff();
