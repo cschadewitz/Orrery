@@ -8,6 +8,7 @@
  * rejects or would drop, or whose validator throws, is refused with a fixed code before the
  * transport is called at all.
  */
+import { assertRemoteCommand } from "../src/remote-access.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -141,6 +142,8 @@ function server() {
   const uploads: string[] = [];
   const transport: CourierTransport = {
     exec: (command) => {
+      // As the tunnel does: a word it refuses never reaches a server.
+      assertRemoteCommand(command);
       const result = spawnSync(command[0]!, command.slice(1), { cwd: home, encoding: "utf8" });
       return Promise.resolve({ code: result.status ?? 255, stdout: result.stdout ?? "" });
     },

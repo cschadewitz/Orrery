@@ -756,7 +756,7 @@ async function serverConfigCommand(
       case "pending":
         ctx.err(
           outcome.state === "restart-required"
-            ? `${destination}'s configuration is saved, and its daemon runs it only after a restart. ${transport.os === "windows" ? "Restart that computer" : "Restart it there (systemctl --user restart orrery.service)"}, then run this again to check.`
+            ? `${destination}'s configuration is saved, and its daemon runs it only after a restart. ${transport.os === "windows" ? "Restart that computer" : "Restart it there (XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user restart orrery.service)"}, then run this again to check.`
             : `${destination}'s saved configuration is not the one its daemon runs (${outcome.state}), so nothing was written: applying now would also apply whatever else is saved there. Review and apply it from the app's Config surface for that machine, then run this again.`,
         );
         return 1;

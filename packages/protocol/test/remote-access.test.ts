@@ -674,7 +674,7 @@ describe("commands on the server (#875)", () => {
     expect(sessions()).toEqual([]);
   });
 
-  it("uploads a file as cp /dev/stdin <path>, fed from the file, and refuses a failed copy (#1234)", async () => {
+  it("uploads a file through the standard input it was given, and refuses a failed copy (#1234)", async () => {
     const pins = pinned();
     const source = join(dir(), "bundle.tar.xz");
     writeFileSync(source, Buffer.alloc(200_000, 7));
@@ -693,7 +693,7 @@ describe("commands on the server (#875)", () => {
     );
     await tunnel.open();
     await tunnel.upload(source, "/tmp/tmp.Ab12Cd/bundle.tar.xz", 5_000);
-    expect(commands[0]).toEqual(["cp", "/dev/stdin", "/tmp/tmp.Ab12Cd/bundle.tar.xz"]);
+    expect(commands[0]).toEqual(["dd", "bs=64K", "status=none", "of=/tmp/tmp.Ab12Cd/bundle.tar.xz"]);
     expect(spawned[1]!.received.length).toBe(200_000);
     code = 1;
     await expect(tunnel.upload(source, "/tmp/tmp.Ab12Cd/again", 5_000)).rejects.toMatchObject({ code: "ssh-failed" });
@@ -737,6 +737,10 @@ describe("commands on the server (#875)", () => {
     [["C:\\Orrery\\orrery.cmd"]],
     [["orrery", "a\\nb"]],
     [["orrery", ""]],
+    // `dd`'s operands only, and never where sh would read an assignment.
+    [["of=/tmp/x", "dd"]],
+    [["dd", "of=/tmp/a b"]],
+    [["orrery", "PATH=/tmp"]],
   ])("refuses %j before ssh starts", (command) => {
     const hops = tunnelHops(profile(), join(dir(), "lab.known_hosts"));
     expect(() => commandArgs(hops.daemon, command)).toThrow(RemoteCommandRefused);

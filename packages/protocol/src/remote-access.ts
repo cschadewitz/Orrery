@@ -74,6 +74,8 @@ const KEY_PATH = /^(?:\/|[A-Za-z]:[\\/])[^"\r\n\0]{1,1023}$/;
  * nothing can be injected. No backslash (an escape to sh): Windows paths use `/`.
  */
 const REMOTE_WORD = /^[A-Za-z0-9._:/-]{1,1024}$/;
+/** One of `dd`'s operands (see `upload`), which sh reads literally anywhere but in the first word. */
+const REMOTE_OPERAND = /^(?:bs|of|status)=[A-Za-z0-9._:/-]{1,1024}$/;
 /** An absolute path on the server, as one remote word (`C:/…` on Windows). */
 const SERVER_PATH = /^(?:\/|[A-Za-z]:\/)[A-Za-z0-9._/-]{0,1023}$/;
 /** The server's Orrery CLI: a command name on its PATH, or an absolute path such as a managed wrapper. */
@@ -500,11 +502,17 @@ export class RemoteCommandRefused extends Error {
   override readonly name = "RemoteCommandRefused";
 }
 
+/** Refuse a command with a word a shell could read as anything but itself (see `REMOTE_WORD`). */
+export function assertRemoteCommand(command: readonly string[]): void {
+  if (!command.length) throw new RemoteCommandRefused("No remote command");
+  for (const [i, word] of command.entries())
+    if (!REMOTE_WORD.test(word) && !(i > 0 && REMOTE_OPERAND.test(word)))
+      throw new RemoteCommandRefused("A remote command word has unsupported characters");
+}
+
 /** The argv for running `command` on the hop's server instead of forwarding (see `hopArgs`). */
 export function commandArgs(hop: HopSpec, command: readonly string[]): string[] {
-  if (!command.length) throw new RemoteCommandRefused("No remote command");
-  for (const word of command)
-    if (!REMOTE_WORD.test(word)) throw new RemoteCommandRefused("A remote command word has unsupported characters");
+  assertRemoteCommand(command);
   const args = hopArgs({ ...hop, stdio: "-" });
   const w = args.indexOf("-W");
   return [...args.slice(0, w), ...args.slice(w + 2), ...command];
@@ -896,15 +904,16 @@ export class SshTunnel {
   }
 
   /**
-   * Copy a local file to `remotePath` on the server of an open tunnel (#1234): `cp /dev/stdin
-   * <path>`, fed from the file, through the same sealed pins as `exec`. The path is one remote
-   * word, so nothing in it is read by a shell. Rejects unless the copy exited 0; the caller checks
-   * what arrived (by digest), since a copy that ran is not proof of what it wrote.
+   * Copy a local file to `remotePath` on the server of an open tunnel (#1234): `dd` fed from the
+   * file, through the same sealed pins as `exec`. `dd` reads the standard input it was given;
+   * `cp /dev/stdin` opens it again, which fails over Tailscale SSH, where root owns that pipe. The
+   * path is one remote word, so nothing in it is read by a shell. Rejects unless the copy exited 0;
+   * the caller checks what arrived (by digest), since a copy that ran is not proof of what it wrote.
    */
   async upload(localPath: string, remotePath: string, timeoutMs = 30 * 60_000): Promise<void> {
     const source = createReadStream(localPath);
     try {
-      const result = await this.exec(["cp", "/dev/stdin", remotePath], timeoutMs, source);
+      const result = await this.exec(["dd", "bs=64K", "status=none", `of=${remotePath}`], timeoutMs, source);
       if (result.code !== 0) throw new TunnelRefusal("ssh-failed");
     } finally {
       source.destroy();
