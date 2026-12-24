@@ -189,7 +189,7 @@ describe("cancel and resume", () => {
 });
 
 describe("starting a run", () => {
-  it("announces blocked secure persistence and never falls back to legacy start", async () => {
+  it("shows blocked secure persistence and never falls back to legacy start", async () => {
     mount();
     fake.bridge.admissionIntents!.start = async () => ({
       ok: false,
@@ -204,8 +204,29 @@ describe("starting a run", () => {
     fireEvent.keyDown(query(), { key: "Enter" });
     const menu = await screen.findByRole("menu", { name: "Which workflow?" });
     fireEvent.click(within(menu).getAllByRole("menuitem")[0]!);
-    await screen.findByText(/Run admission needs attention: Secure run-intent storage is unavailable/);
+    const shown = await screen.findByText(/Run admission needs attention: Secure run-intent storage is unavailable/);
+    // On screen, not only in the visually hidden live region (#2396).
+    expect(shown.closest(".orrery-visually-hidden")).toBeNull();
+    expect(shown.closest(".orrery-banner")).not.toBeNull();
     expect(callsTo("runs.start")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/Run admission needs attention/)).toBeNull();
+  });
+
+  it("says why the workflows could not be read, never that there are none (#2425)", async () => {
+    mount();
+    fake.script({
+      "workflows.list": () => ({
+        ok: false,
+        error: { code: "AUTH_FORBIDDEN", message: "This credential may not read workflows." },
+      }),
+    });
+    await screen.findByRole("button", { name: "Attention" });
+    await open();
+    search("Start or recover a run");
+    fireEvent.keyDown(query(), { key: "Enter" });
+    await screen.findByText(/The workflows could not be read: This credential may not read workflows/);
+    expect(screen.queryByText("This daemon has no workflows registered.")).toBeNull();
   });
 
   it("lists the daemon's workflows, starts the chosen one and opens the run", async () => {

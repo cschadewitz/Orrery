@@ -34,6 +34,7 @@ import { ServerPathSchema } from "@orrery/protocol";
 import {
   ConnectionProfileSchema,
   CredentialSlots,
+  CredentialUnreadable,
   DEFAULT_SERVER_COMMAND,
   forgetPin,
   tunnelKeyIdentity,
@@ -402,6 +403,9 @@ export async function helloVerdict(
   }
 }
 
+/** A slot holds a credential that could not be read: never a token to send. */
+const UNREADABLE = Symbol("unreadable");
+
 export class RemoteProfiles {
   /** Immutable token slots; the record says which one is current, staged or imported. */
   private readonly vault: CredentialSlots;
@@ -437,6 +441,8 @@ export class RemoteProfiles {
   >();
   /** Bumped by every edit, removal and pin reset of a profile (in memory: pending work is too). */
   private readonly revisions = new Map<string, number>();
+  /** Profiles whose last connect could not read a sign-in it needed (#2378), for showing them. */
+  private readonly unread = new Set<string>();
   private closed = false;
 
   constructor(private readonly deps: RemoteProfilesDeps) {
@@ -515,6 +521,20 @@ export class RemoteProfiles {
   }
 
   /**
+   * A slot's token, or `UNREADABLE` when the keychain is available and did not open it (#2378).
+   * Why is not known, so nothing is replaced for it unless the person asks. A keychain that is
+   * not available still throws.
+   */
+  private async readable(slot: string): Promise<string | typeof UNREADABLE | undefined> {
+    try {
+      return await this.vault.read(slot);
+    } catch (error) {
+      if (error instanceof CredentialUnreadable) return UNREADABLE;
+      throw error;
+    }
+  }
+
+  /**
    * Seal a token into a new slot of its own. On Linux this waits for the keyring without
    * blocking (#1460), so whoever calls it decides what to do with the slot only after it
    * returns, from the record as it is then.
@@ -538,6 +558,7 @@ export class RemoteProfiles {
       for (const slot of created) this.vault.remove(slot);
       throw error;
     }
+    this.unread.delete(id);
     // The credential a connection signs in with (`activeSlot`).
     if ((before?.current?.slot ?? before?.imported?.slot) !== (next?.current?.slot ?? next?.imported?.slot))
       this.credentialChanges.set(id, (this.credentialChanges.get(id) ?? 0) + 1);
@@ -833,14 +854,19 @@ export class RemoteProfiles {
   }
 
   private credentialView(id: string): {
+    credentialUnreadable?: true;
     credentialExpiresAt?: string;
     credentialImported?: true;
     pendingRevocations?: number;
   } {
     const record = this.record(id);
     const pending = record?.retired?.length ?? 0;
-    const active = this.activeSlot(record) !== undefined;
+    const slot = this.activeSlot(record);
+    const active = slot !== undefined;
     return {
+      ...((active && this.vault.unreadable(slot)) || this.unread.has(id)
+        ? { credentialUnreadable: true as const }
+        : {}),
       ...(active && record?.imported ? { credentialImported: true as const } : {}),
       ...(active && record?.current?.expiresAt ? { credentialExpiresAt: record.current.expiresAt } : {}),
       ...(pending ? { pendingRevocations: pending } : {}),
@@ -1592,9 +1618,13 @@ export class RemoteProfiles {
     forgetPin(`${this.pins(id)}.jump`);
   }
 
-  /** Open (or share) the profile's tunnel and hand out its credential source. */
-  open(id: string): Promise<ProfileLease> {
-    return this.lease(id, "sign-in");
+  /**
+   * Open (or share) the profile's tunnel and hand out its credential source. `signInAgain` is the
+   * person's explicit choice to replace a sign-in that could not be read (#2378), for this
+   * connect only; without it such a sign-in is refused and nothing is issued or revoked for it.
+   */
+  open(id: string, options: { signInAgain?: boolean } = {}): Promise<ProfileLease> {
+    return this.lease(id, "sign-in", options.signInAgain === true);
   }
 
   /**
@@ -1608,7 +1638,7 @@ export class RemoteProfiles {
     return this.lease(id, "observe");
   }
 
-  private async lease(id: string, mode: "sign-in" | "observe"): Promise<ProfileLease> {
+  private async lease(id: string, mode: "sign-in" | "observe", signInAgain = false): Promise<ProfileLease> {
     if (this.closed) throw new ConnectionRefusal("The app is closing.");
     const profile = this.get(id);
     if (!profile) throw new ConnectionRefusal("That profile no longer exists.");
@@ -1627,9 +1657,17 @@ export class RemoteProfiles {
     try {
       url = await current.url;
       // Sign in: issue, renew or replace the credential as needed, before anyone uses it.
-      if (mode === "sign-in" && this.revision(id) === revision) await this.ensureCredential(id, current, url);
-      if (mode === "observe" && !this.activeSlot(this.records.read(id)))
-        throw new ConnectionRefusal("Not signed in yet. Focus this machine once to sign in; watching never does.");
+      if (mode === "sign-in" && this.revision(id) === revision)
+        await this.ensureCredential(id, current, url, signInAgain);
+      if (mode === "observe") {
+        const slot = this.activeSlot(this.records.read(id));
+        if (!slot)
+          throw new ConnectionRefusal("Not signed in yet. Focus this machine once to sign in; watching never does.");
+        if ((await this.readable(slot)) === UNREADABLE)
+          throw new ConnectionRefusal(
+            "The saved sign-in could not be read from this computer's keychain. Focus this machine once to retry or sign in again; watching never does.",
+          );
+      }
     } catch (error) {
       await this.releaseTunnel(id, current);
       throw error;
@@ -1814,10 +1852,25 @@ export class RemoteProfiles {
   }
 
   /** Concurrent connects of one profile share a single setup, so the server issues one credential. */
-  private ensureCredential(id: string, shared: SharedTunnel, url: string): Promise<void> {
+  private ensureCredential(id: string, shared: SharedTunnel, url: string, signInAgain = false): Promise<void> {
     const running = this.setups.get(id);
-    if (running) return running;
-    const setup = this.setUpCredential(id, shared, url).finally(() => this.setups.delete(id));
+    if (running) {
+      if (!signInAgain) return running;
+      // Started without the person's leave to replace anything: only once it could not read.
+      return running.catch((error: unknown) => {
+        if (!(error instanceof CredentialSetupRefusal) || error.code !== "credential-unreadable") throw error;
+        return this.ensureCredential(id, shared, url, true);
+      });
+    }
+    const setup = this.setUpCredential(id, shared, url, signInAgain)
+      .then(
+        () => void this.unread.delete(id),
+        (error: unknown) => {
+          if (error instanceof CredentialSetupRefusal && error.code === "credential-unreadable") this.unread.add(id);
+          throw error;
+        },
+      )
+      .finally(() => this.setups.delete(id));
     this.setups.set(id, setup);
     return setup;
   }
@@ -1826,9 +1879,11 @@ export class RemoteProfiles {
    * Make sure the slot holds a credential the daemon accepts, issuing one if needed. A new
    * credential is staged first and switches in only once the daemon has accepted it; the one
    * it replaces is revoked after that. A daemon that cannot be asked (`unknown`) switches
-   * nothing: the staged one waits for the next connect.
+   * nothing: the staged one waits for the next connect. One that could not be read (#2378) is
+   * replaced only when the person asked to sign in again (`signInAgain`): the original may be
+   * valid, so until then nothing is issued or revoked.
    */
-  private async setUpCredential(id: string, shared: SharedTunnel, url: string): Promise<void> {
+  private async setUpCredential(id: string, shared: SharedTunnel, url: string, signInAgain: boolean): Promise<void> {
     const profile = this.get(id);
     if (!profile) throw new ConnectionRefusal("That profile no longer exists.");
     const revision = this.revision(id);
@@ -1859,13 +1914,16 @@ export class RemoteProfiles {
       this.retireCredentials(id, "keep");
 
     // A replacement staged by an earlier connect: switch to it, or take it back.
+    let nextUnreadable = false;
     if (this.record(id)?.next) {
-      const outcome = await this.settleNext(profile, run, ask, keys);
+      const outcome = await this.settleNext(profile, run, ask, keys, signInAgain);
       if (outcome === "promoted") return;
+      nextUnreadable = outcome === "unreadable";
     }
     let record = this.record(id);
     const active = this.activeSlot(record);
     if (!active) {
+      if (nextUnreadable) throw credentialRefusal("credential-unreadable", profile);
       if (!record?.next) {
         await this.stage(profile, run, keys);
         await this.settleNext(profile, run, ask, keys);
@@ -1878,7 +1936,8 @@ export class RemoteProfiles {
       const imported = record.imported;
       if (imported.reauthorize || (imported.hostKeys !== undefined && imported.hostKeys !== keys))
         throw credentialRefusal("imported-reauthorize", profile);
-      const token = await this.vault.read(active);
+      const token = await this.readable(active);
+      if (token === UNREADABLE) throw credentialRefusal("imported-unreadable", profile);
       const answer = token ? await ask(token) : { verdict: "unknown" as const };
       if (answer.verdict === "refused") throw credentialRefusal("imported-refused", profile);
       // Bound only on positive proof; an unproven answer leaves it as the person imported it.
@@ -1894,6 +1953,13 @@ export class RemoteProfiles {
       return;
     }
     const current = record!.current!;
+    // Before a renewal too: it would issue a replacement and revoke this one.
+    if ((await this.readable(active)) === UNREADABLE) {
+      if (!signInAgain) throw credentialRefusal("credential-unreadable", profile);
+      // The old one is revoked by its id once the replacement is proven, for the same workspace.
+      await this.replaceCredential(profile, run, ask, keys, "replacement-failed");
+      return;
+    }
     if (dueForRenewal(current, this.policy, this.now()) && !record!.next) {
       try {
         await this.stage(profile, run, keys);
@@ -1906,7 +1972,8 @@ export class RemoteProfiles {
     }
     record = this.record(id);
     const slot = this.activeSlot(record);
-    const token = slot ? await this.vault.read(slot) : undefined;
+    const token = slot ? await this.readable(slot) : undefined;
+    if (token === UNREADABLE) throw credentialRefusal("credential-unreadable", profile);
     const answer = token ? await ask(token, record?.current?.principal) : { verdict: "refused" as const };
     if (answer.verdict === "unproven") throw credentialRefusal("unverified", profile);
     if (answer.verdict === "accepted") {
@@ -1919,17 +1986,28 @@ export class RemoteProfiles {
     }
     if (answer.verdict === "unknown") return;
     // Refused (expired or revoked on the server): one replacement, then a clear refusal.
-    if (!record?.next) {
+    if (nextUnreadable) throw credentialRefusal("credential-unreadable", profile);
+    await this.replaceCredential(profile, run, ask, keys, "credential-refused");
+  }
+
+  /** Issue one replacement, unless one is staged already, and switch to it; `failed` when it cannot. */
+  private async replaceCredential(
+    profile: ConnectionProfile,
+    run: (command: string[]) => Promise<RemoteResult>,
+    ask: (token: string, principal?: string) => Promise<HelloAnswer>,
+    keys: string,
+    failed: "credential-refused" | "replacement-failed",
+  ): Promise<void> {
+    if (!this.record(profile.id)?.next) {
       try {
         await this.stage(profile, run, keys);
       } catch (error) {
         if (error instanceof CredentialSetupRefusal && error.code === "cli-failed")
-          throw credentialRefusal("credential-refused", profile);
+          throw credentialRefusal(failed, profile);
         throw error;
       }
     }
-    if ((await this.settleNext(profile, run, ask, keys)) !== "promoted")
-      throw credentialRefusal("credential-refused", profile);
+    if ((await this.settleNext(profile, run, ask, keys)) !== "promoted") throw credentialRefusal(failed, profile);
   }
 
   /**
@@ -2013,14 +2091,17 @@ export class RemoteProfiles {
     run: (command: string[]) => Promise<RemoteResult>,
     ask: (token: string, principal?: string) => Promise<HelloAnswer>,
     keys: string,
-  ): Promise<"promoted" | "unknown"> {
+    /** The person asked to sign in again: one that cannot be read is given up (#2378). */
+    signInAgain = false,
+  ): Promise<"promoted" | "unknown" | "unreadable"> {
     const id = profile.id;
     const record = this.record(id);
     const next = record?.next;
     if (!record || !next) return "unknown";
-    const token = this.vault.has(next.slot) ? await this.vault.read(next.slot) : undefined;
-    if (!token) {
-      // Staged on record, but its token is gone: only still to revoke.
+    const token = this.vault.has(next.slot) ? await this.readable(next.slot) : undefined;
+    if (token === UNREADABLE && !signInAgain) return "unreadable";
+    if (!token || token === UNREADABLE) {
+      // Staged on record, but its token is gone, or given up as unreadable: only still to revoke.
       this.remember(id, next);
       return "unknown";
     }

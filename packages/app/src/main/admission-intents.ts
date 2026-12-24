@@ -15,6 +15,7 @@ import { dirname } from "node:path";
 import { PROTECTED_STORAGE_CODE, type ProtectedStorageReason, type ProtectedStorageStage } from "../bridge.js";
 import type { LaunchReview, RetainedLaunch } from "../configuration-launch-contract.js";
 import { canonicalGuidedValue, parseGuidedReview } from "./guided-intent-contract.js";
+import { formerTunnelTarget } from "./intent-target.js";
 import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 
 export interface IntentScope {
@@ -489,7 +490,14 @@ export class AdmissionIntents {
         );
       if (existing) return { ...existing };
       // Never silently turn a known unresolved intent into new work after changing authority/target.
-      if (records.some((r) => r.workflowId === workflowId && r.state === "retained"))
+      const elsewhere = records.find((r) => r.workflowId === workflowId && r.state === "retained");
+      // One an earlier release retained over SSH names no server, so nothing proves it is this one (#2396):
+      // it is neither sent nor abandoned from here, only explained.
+      if (elsewhere && !elsewhere.guided && formerTunnelTarget(elsewhere.target, scope.target))
+        throw new Error(
+          "An earlier version of Orrery may have tried to start this workflow and did not record which server it used, so Orrery cannot tell whether it was this one. That start stays held and nothing was sent now. If it did start, its run is in Runs. Other workflows still start.",
+        );
+      if (elsewhere)
         throw new Error(
           "This workflow has a retained intent on another target or principal. Return to that connection to recover or explicitly abandon it.",
         );

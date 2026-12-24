@@ -50,6 +50,7 @@ export default defineConfig({
       "@orrery/testing/bare-remote": src("testing", "bare-remote"),
       "@orrery/testing/fake-github": src("testing", "fake-github"),
       "@orrery/testing/two-daemons": src("testing", "two-daemons"),
+      "@orrery/testing/tailnet-machines": src("testing", "tailnet-machines"),
       "@orrery/testing/two-machines": src("testing", "two-machines"),
       "@orrery/testing": pkg("testing"),
       "@orrery/integrations/mcp": src("integrations", "mcp/index"),

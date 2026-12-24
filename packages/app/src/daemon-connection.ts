@@ -44,6 +44,12 @@ export interface RemoteProfileView extends RemoteProfileHop {
   /** Picked from the tailnet (#1226): bound to this node's stable ID; `name` is its MagicDNS name then. */
   tailnet?: { node: string; name: string };
   hasCredential: boolean;
+  /**
+   * The keychain did not open the saved credential when last tried (#2378), so the profile is not
+   * shown as signed in. Known at once on Windows; elsewhere only after a connect tried, since asking the
+   * keychain can prompt.
+   */
+  credentialUnreadable?: true;
   /** When the automatically issued credential expires; it is renewed well before. */
   credentialExpiresAt?: string;
   /** The credential was imported by hand, so Orrery cannot renew or revoke it. */
@@ -65,6 +71,8 @@ export interface HttpsConnectionView {
   name: string;
   url: string;
   hasCredential: boolean;
+  /** As on a profile (#2378): connect again, or import the credential again. */
+  credentialUnreadable?: true;
 }
 
 /** HTTPS connection management (#1646). Every call is main-process work; the credential never crosses. */
@@ -100,7 +108,12 @@ export interface RemoteProfileInput extends RemoteProfileHop {
 export type ProfileRemoval = { revoke: "revoked" | "not-reached" | "none" };
 
 /** A URL, the bundled daemon (`null`), or a saved profile. */
-export type DaemonConnectionRequest = string | null | { profile: string };
+export type DaemonConnectionRequest = string | null | ProfileConnectionRequest;
+export interface ProfileConnectionRequest {
+  profile: string;
+  /** The person chose **Sign in again** (#2378): replace a saved sign-in that cannot be read. This connect only. */
+  signInAgain?: true;
+}
 
 export type ProfileResult<T> = { ok: true; value: T } | { ok: false; message: string };
 

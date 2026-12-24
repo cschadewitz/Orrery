@@ -37,7 +37,6 @@ export const WINDOWS_HOST_COMMANDS: ReadonlySet<string> = new Set([
   "mkdir",
   "mktemp",
   "sha256sum",
-  "stat",
   "ls",
   "cp",
   "mv",
@@ -178,7 +177,6 @@ function Invoke-Words([string[]]$words) {
       $lines = foreach ($word in $rest) { (Get-FileHash -Algorithm SHA256 -LiteralPath (Resolve-Word $word)).Hash.ToLowerInvariant() + "  $word${"`n"}" }
       return @(0, (@($lines) -join ""))
     }
-    "stat -c %s" { return @(0, "$((New-Object IO.FileInfo (Resolve-Word $rest[0])).Length)${"`n"}") }
     "ls -1 -A" {
       $names = @((New-Object IO.DirectoryInfo (Resolve-Word $rest[0])).GetFileSystemInfos() | ForEach-Object { $_.Name + "${"`n"}" })
       return @(0, ($names -join ""))

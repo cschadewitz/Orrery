@@ -1,0 +1,77 @@
+# Runs delegation over a real tailnet (#1225): the official Tailscale client in every container, a
+# Headscale control plane beside them, and this checkout's server bundle. It proves what a fake
+# `tailscale status` cannot: the host keys Tailscale advertises are the ones its SSH server
+# presents, a renamed, offline, rebuilt or replaced machine is handled as documented, and a login
+# held in check mode is refused with the reason.
+#
+# It needs no Tailscale account and no secret. Pull requests run two pinned releases. The weekly
+# run takes whatever Tailscale publishes as stable that day, so a release that breaks this shows
+# up here first.
+name: Tailnet
+
+on:
+  pull_request:
+    branches: [main, "feature/**"]
+    paths:
+      - packages/testing/machine/**
+      - packages/testing/src/tailnet-machines.ts
+      - packages/testing/src/two-machines.ts
+      - packages/cli/test/tailnet-hosts-1225.test.ts
+      - packages/cli/src/commands/remote*.ts
+      - packages/daemon/src/delegation/**
+      - packages/engine/src/session-slots.ts
+      - packages/protocol/src/remote-access.ts
+      - packages/protocol/src/tailnet.ts
+      - .github/workflows/tailnet.yml
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tailnet-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tailnet:
+    name: tailnet hosts (${{ matrix.tailscale.name }})
+    runs-on: ubuntu-24.04
+    # Room for the base image's bounded cold-build retries (build-base.sh) on a cache miss.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tailscale: >-
+          ${{ fromJSON(github.event_name == 'schedule'
+          && '[{"name":"stable today","image":"tailscale/tailscale:stable"}]'
+          || '[{"name":"1.104.7","image":"tailscale/tailscale@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4"},{"name":"1.106.6","image":"tailscale/tailscale@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45"}]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      # The same base image, under the same key, as the two-machine test (two-daemons.yml).
+      - name: Restore the machine base image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/orrery-machine-base.tar
+          key: orrery-machine-base-${{ runner.os }}-${{ hashFiles('packages/testing/machine/base.Dockerfile') }}
+      - name: Load or build the machine base image
+        run: packages/testing/machine/build-base.sh "$RUNNER_TEMP/orrery-machine-base.tar"
+      # The fixture bundles the daemon from the compiled packages, as the release does.
+      - run: pnpm run build
+      - name: Delegation over a real tailnet
+        env:
+          ORRERY_TAILNET_MACHINES: "1"
+          ORRERY_MACHINE_BASE: orrery-machine-base:ci
+          ORRERY_TAILSCALE_IMAGE: ${{ matrix.tailscale.image }}
+        run: pnpm exec vitest run packages/cli/test/tailnet-hosts-1225.test.ts
