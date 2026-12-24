@@ -26,7 +26,13 @@ import {
   releaseAssets,
   setProcessOptIns,
 } from "@orrery/core";
-import { DIAGNOSTICS_DIR, FileRetryClaimStore, HOOK_SESSION_DIR, STORE_FORMAT_BACKUP_DIR } from "@orrery/store";
+import {
+  DIAGNOSTICS_DIR,
+  FileRetryClaimStore,
+  HOOK_SESSION_DIR,
+  STORE_AGENT_AREAS,
+  STORE_FORMAT_BACKUP_DIR,
+} from "@orrery/store";
 import { enterDaemonStoreFormat } from "./desktop-carryover.js";
 import {
   desktopSqliteSwitch,
@@ -1020,7 +1026,7 @@ export function orreryProtectedPaths(layout: OrreryFileLayout): ProtectedPaths {
       // Tool-call telemetry (#1000): what hooks reported about the agent's own calls.
       join(storeDir, DIAGNOSTICS_DIR),
     ],
-    agentAreas: [join(storeDir, "work"), join(storeDir, "program")],
+    agentAreas: STORE_AGENT_AREAS.map((area) => join(storeDir, area)),
   };
 }
 
