@@ -19,6 +19,7 @@ import {
   type SshTunnelOptions,
   type TunnelState,
 } from "@orrery/protocol/remote-access";
+import { fakeRelease, windowsCourierHost } from "../../protocol/test/courier-fakes.js";
 import { INSPECT_TIMEOUT_MS, SETUP_TIMEOUT_MS, WINDOWS_SETUP_TIMEOUT_MS } from "@orrery/protocol/server-setup";
 import { connect as netConnect, type Socket } from "node:net";
 import { WebSocketServer } from "ws";
@@ -27,6 +28,7 @@ import { streamTransport } from "../src/client/stream-transport.js";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createServer } from "node:http";
 import { DaemonClient } from "../src/client/daemon-client.js";
@@ -105,6 +107,8 @@ class FakeServer {
   probes = 0;
   /** A Windows server (#1238): answers `ver`, and runs its setup in PowerShell. */
   windows = false;
+  /** What a bundle carried to a Windows server arrives in (#1812). */
+  readonly courier = windowsCourierHost();
   /** How long each command's session was allowed, by its first word. */
   readonly timeouts: { word: string; timeoutMs: number | undefined }[] = [];
   run(command: readonly string[]): RemoteResult {
@@ -206,8 +210,9 @@ class FakeTunnel {
     private readonly daemonPort?: number,
     private readonly server = new FakeServer(),
   ) {}
-  async exec(command: readonly string[], timeoutMs?: number, input?: string): Promise<RemoteResult> {
+  async exec(command: readonly string[], timeoutMs?: number, input?: string | Readable): Promise<RemoteResult> {
     await Promise.resolve();
+    if (input !== undefined && typeof input !== "string") return this.server.courier.exec(command, timeoutMs, input);
     await this.server.gate;
     this.server.timeouts.push({ word: command[0]!, timeoutMs });
     if (input !== undefined) this.server.inputs.push(input);
@@ -1995,6 +2000,46 @@ describe("setting a machine up as a managed server (#881)", () => {
     expect(setup).toMatchObject({ kind: "ready", startsAt: "logon" });
     const runs = server.timeouts.filter((run) => run.word === "powershell");
     expect(runs.map((run) => run.timeoutMs)).toEqual([INSPECT_TIMEOUT_MS, WINDOWS_SETUP_TIMEOUT_MS]);
+  });
+
+  it("carries the signed Windows bundle to a Windows server and sets up offline from it (#1812)", async () => {
+    const release = fakeRelease("0.9.0", "windows");
+    const { profiles, server } = store(undefined, undefined, {
+      tailnet: { features: { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } } },
+      courierFetch: release.internet().get,
+    });
+    server.windows = true;
+    const root = "C:\\Users\\casey\\AppData\\Local\\orrery-server";
+    const says = (value: object) => ({ code: 0, stdout: `orrery-setup: ${JSON.stringify(value)}`, serverLines: [] });
+    const account = "DESK\\casey";
+    server.inspect = says({ inspected: true, account, root, current: null });
+    server.setup = says({
+      done: true,
+      root,
+      command: `${root}\\orrery.cmd`,
+      account,
+      version: "0.9.0",
+      port: 6722,
+      platform: "win-x64",
+      start: "boot",
+    });
+    profiles.save({ name: "Desk", destination: "casey@desk" });
+    const { inspection } = await profiles.inspectServer("desk", { version: "0.9.0", scripts });
+    const { setup } = await release.withPins(() =>
+      profiles.setUpServer("desk", {
+        version: "0.9.0",
+        scripts,
+        confirmation: inspection!.confirmation,
+        pushBundle: true,
+      }),
+    );
+    expect(setup).toMatchObject({ kind: "ready" });
+    const options = server.inputs.map((input) => input.split("\n")[0]!);
+    expect(
+      options.filter((line) => /Bundle='C:\\[^']+\\orrery-courier\\[0-9a-f]{32}';OfflineBundle=\$true/.test(line)),
+    ).toHaveLength(1);
+    expect(server.courier.programs.filter((program) => program.includes("FileStream"))).toHaveLength(5);
+    expect(server.courier.directories.size).toBe(0);
   });
 
   it("gives a Linux setup the Linux budget, and no logon start", async () => {
