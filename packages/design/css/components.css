@@ -2796,6 +2796,22 @@
   flex-direction: column;
   padding: var(--space-2) var(--space-3) var(--space-3);
 }
+/* The picker's menu stands in the dialog's flow rather than hanging off its trigger: the palette
+   clips its overflow, so a hanging menu flipped above and showed one choice of several (#2425).
+   It takes the list's place, so it is bounded and scrolls as the list does. */
+.orrery-palette__picker .orrery-menu-anchor {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.orrery-palette__picker .orrery-menu {
+  position: static;
+  max-width: none;
+  max-height: var(--palette-max-height);
+  margin: var(--space-1) 0 0;
+  overflow-y: auto;
+  box-shadow: none;
+}
 /* type: label */
 .orrery-palette__picker-trigger {
   display: flex;
