@@ -18,13 +18,7 @@ import {
 } from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
 import { DevicesSection } from "../src/devices/devices-section.js";
-import {
-  COMMANDS_CONSEQUENCE,
-  NO_CONFIRM_KEY,
-  commandsLine,
-  policyRefusal,
-  policyWithMode,
-} from "../src/devices/devices-model.js";
+import { COMMANDS_CONSEQUENCE, NO_CONFIRM_KEY, commandsLine, policyRefusal } from "../src/devices/devices-model.js";
 import { AS_OF, HELLO } from "./fixtures.js";
 import { harness, installBridge } from "./harness.js";
 
@@ -52,26 +46,21 @@ const device = (over: Partial<DeviceView> = {}): DeviceView => ({
 
 describe("#476 devices policy model", () => {
   it("says the mode and whether the phone has a confirmation key", () => {
-    expect(commandsLine(device())).toBe("Read-only. The phone registered a Face ID confirmation key.");
+    expect(commandsLine(device())).toBe("Read-only. The phone registered a confirmation key (Face ID or passcode).");
     expect(commandsLine(device({ confirmKeyFingerprint: undefined }))).toBe(
       "Read-only. The phone registered no confirmation key when it paired.",
     );
     expect(commandsLine(device({ policy: { mode: "commands" } }))).toBe(
-      "Commands allowed, each confirmed with Face ID on the phone.",
+      "Commands allowed, each confirmed on the iPhone with Face ID or passcode.",
     );
     expect(commandsLine(device({ policy: { mode: "commands" }, confirmKeyFingerprint: undefined }))).toContain(
       "the daemon refuses its commands",
     );
   });
 
-  it("keeps what else the owner granted when the mode changes, and never sends a launch catalog", () => {
-    expect(policyWithMode({ mode: "read-only", artifactBodies: "allowlisted" }, "commands")).toEqual({
-      mode: "commands",
-      artifactBodies: "allowlisted",
-    });
-    expect(
-      policyWithMode({ mode: "commands", launch: [{ workflowId: "w", workflowRevision: "r" }] }, "read-only"),
-    ).toEqual({ mode: "read-only", artifactBodies: "none" });
+  it("says a command is confirmed with Face ID or passcode, not Face ID alone", () => {
+    expect(COMMANDS_CONSEQUENCE).toContain("Face ID or passcode");
+    expect(commandsLine(device())).toContain("Face ID or passcode");
   });
 
   it("puts each refusal in plain words", () => {
@@ -100,6 +89,8 @@ describe("#476 devices section: commands", () => {
     devices: DeviceView[],
     options: {
       methods?: string[];
+      /** The artifact-body grant the daemon holds now, when it differs from the listed one. */
+      held?: "none" | "allowlisted";
       setPolicy?: (params: DevicesSetPolicyParams) => Promise<BridgeResult<DevicesSetPolicyResult>>;
     } = {},
   ) {
@@ -126,8 +117,12 @@ describe("#476 devices section: commands", () => {
       setPolicy: async (params: DevicesSetPolicyParams) => {
         calls.push(params);
         if (options.setPolicy) return options.setPolicy(params);
+        // As the daemon does: a mode-only change keeps the grant the daemon holds, which the
+        // owner may have changed since this list was drawn.
         const current = devices.find((d) => d.enrollmentId === params.enrollmentId)!;
-        return { ok: true, result: { device: { ...current, policy: params.policy, policyRevision: "r2" } } };
+        const held = options.held ?? current.policy.artifactBodies;
+        const policy = { mode: params.policy.mode, artifactBodies: params.policy.artifactBodies ?? held ?? "none" };
+        return { ok: true, result: { device: { ...current, policy, policyRevision: "r2" } } };
       },
     };
     const said: string[] = [];
@@ -145,10 +140,10 @@ describe("#476 devices section: commands", () => {
   const allow = () => screen.getByRole("button", { name: "Allow commands from Casey's phone" });
   const makeReadOnly = () => screen.getByRole("button", { name: "Make Casey's phone read-only" });
 
-  it("allows commands, keeping artifact bodies, then makes the phone read-only again with focus kept", async () => {
+  it("sends the mode alone, then makes the phone read-only again with focus kept", async () => {
     const { calls, said } = show([device()]);
     await waitFor(() => expect(screen.getByText("Casey's phone")).toBeTruthy());
-    expect(screen.getByText("Read-only. The phone registered a Face ID confirmation key.")).toBeTruthy();
+    expect(screen.getByText("Read-only. The phone registered a confirmation key (Face ID or passcode).")).toBeTruthy();
     expect(screen.getByText(COMMANDS_CONSEQUENCE)).toBeTruthy();
     const button = allow();
     // The consequence is what the control is described by.
@@ -157,11 +152,10 @@ describe("#476 devices section: commands", () => {
 
     button.focus();
     await act(async () => fireEvent.click(button));
-    expect(calls).toEqual([
-      { enrollmentId: "enr_phone_0001", policy: { mode: "commands", artifactBodies: "allowlisted" } },
-    ]);
+    // The mode alone: never the row's artifact-body grant, which may be stale.
+    expect(calls).toEqual([{ enrollmentId: "enr_phone_0001", policy: { mode: "commands" } }]);
     await waitFor(() =>
-      expect(screen.getByText("Commands allowed, each confirmed with Face ID on the phone.")).toBeTruthy(),
+      expect(screen.getByText("Commands allowed, each confirmed on the iPhone with Face ID or passcode.")).toBeTruthy(),
     );
     expect(screen.getByText("Reads and sends commands: every run in every workflow.")).toBeTruthy();
     expect(said).toContain("Casey's phone can now answer waiting decisions and cancel runs.");
@@ -169,12 +163,21 @@ describe("#476 devices section: commands", () => {
     expect(document.activeElement).toBe(makeReadOnly());
 
     await act(async () => fireEvent.click(makeReadOnly()));
-    expect(calls[1]).toEqual({
-      enrollmentId: "enr_phone_0001",
-      policy: { mode: "read-only", artifactBodies: "allowlisted" },
-    });
+    expect(calls[1]).toEqual({ enrollmentId: "enr_phone_0001", policy: { mode: "read-only" } });
     await waitFor(() => expect(allow()).toBeTruthy());
     expect(said).toContain("Casey's phone is read-only now.");
+  });
+
+  it("cannot restore artifact bodies withdrawn after the list was drawn", async () => {
+    // The row still says `allowlisted`; another client has since withdrawn it on the daemon.
+    const { calls } = show([device({ policy: { mode: "commands", artifactBodies: "allowlisted" } })], {
+      held: "none",
+    });
+    await waitFor(() => expect(makeReadOnly()).toBeTruthy());
+    await act(async () => fireEvent.click(makeReadOnly()));
+    expect(calls).toEqual([{ enrollmentId: "enr_phone_0001", policy: { mode: "read-only" } }]);
+    expect(JSON.stringify(calls)).not.toContain("artifactBodies");
+    await waitFor(() => expect(allow()).toBeTruthy());
   });
 
   it("shows the change in flight and sends nothing twice", async () => {
@@ -245,7 +248,7 @@ describe("#476 devices section: commands", () => {
     const words = "This daemon does not take commands from phones, so the phone stays read-only.";
     expect(screen.getByText(words)).toBeTruthy();
     expect(said).toContain(`Casey's phone was not changed. ${words}`);
-    expect(screen.getByText("Read-only. The phone registered a Face ID confirmation key.")).toBeTruthy();
+    expect(screen.getByText("Read-only. The phone registered a confirmation key (Face ID or passcode).")).toBeTruthy();
     expect(allow().textContent).toBe("Allow commands");
   });
 
@@ -262,7 +265,9 @@ describe("#476 devices section: commands", () => {
     expect(screen.queryByRole("button", { name: /Allow commands|read-only/ })).toBeNull();
     expect(screen.queryByText(COMMANDS_CONSEQUENCE)).toBeNull();
     // The mode is still said for a device that is not revoked.
-    expect(screen.getAllByText("Read-only. The phone registered a Face ID confirmation key.")).toHaveLength(2);
+    expect(
+      screen.getAllByText("Read-only. The phone registered a confirmation key (Face ID or passcode)."),
+    ).toHaveLength(2);
   });
 
   it("offers no switch on an expired device even where the daemon lists it", async () => {

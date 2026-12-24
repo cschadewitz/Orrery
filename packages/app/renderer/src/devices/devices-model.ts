@@ -63,33 +63,25 @@ export function scopeSummary(scope: DeviceScope, policy: DevicePolicy): string {
 
 /** What allowing commands means, said beside the control that allows them (#476). */
 export const COMMANDS_CONSEQUENCE =
-  "This phone can answer waiting decisions and cancel runs. Each command needs Face ID on the phone.";
+  "This phone can answer waiting decisions and cancel runs. Each command is confirmed on the iPhone with Face ID or passcode.";
 
 /** Why a phone without a confirmation key cannot be allowed commands: it signs nothing it could confirm with. */
 export const NO_CONFIRM_KEY = "Pair this phone again with the latest app to allow commands.";
 
 /**
  * A device's mode and its confirmation key, in words: whether commands are allowed, and whether
- * the phone registered the Face ID key each command is confirmed with (protocol 2.124).
+ * the phone registered the user-presence key (Face ID or passcode) each command is confirmed with
+ * (protocol 2.124).
  */
 export function commandsLine(device: Pick<DeviceView, "policy" | "confirmKeyFingerprint">): string {
   const key = device.confirmKeyFingerprint !== undefined;
   if (device.policy.mode === "commands")
     return key
-      ? "Commands allowed, each confirmed with Face ID on the phone."
+      ? "Commands allowed, each confirmed on the iPhone with Face ID or passcode."
       : "Commands allowed, but the phone registered no confirmation key, so the daemon refuses its commands.";
   return key
-    ? "Read-only. The phone registered a Face ID confirmation key."
+    ? "Read-only. The phone registered a confirmation key (Face ID or passcode)."
     : "Read-only. The phone registered no confirmation key when it paired.";
-}
-
-/**
- * The whole policy to send for a new mode. `devices.setPolicy` replaces the policy, so what the
- * owner granted besides the mode (artifact bodies) is named again rather than withdrawn. The
- * launch catalog is reserved and never stored, so it is never sent.
- */
-export function policyWithMode(policy: DevicePolicy, mode: DevicePolicy["mode"]): DevicePolicy {
-  return { mode, artifactBodies: policy.artifactBodies ?? "none" };
 }
 
 /** A refused policy change, in plain words. The daemon's own message is the last resort. */

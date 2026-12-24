@@ -256,7 +256,7 @@ const p256 = () => generateKeyPairSync("ec", { namedCurve: "prime256v1" });
  */
 async function enroll(
   f: Fixture,
-  policy: { mode: "read-only" | "commands" },
+  policy: { mode: "read-only" | "commands"; artifactBodies?: "none" | "allowlisted" },
   opts: {
     principal?: string;
     confirmKey?: boolean;
@@ -399,6 +399,39 @@ describe("mobile commands", () => {
     expect(
       await f.call("devices.setPolicy", { enrollmentId: keyless.enrollmentId, policy: { mode: "commands" } }, f.admin),
     ).toMatchObject({ ok: false, error: { code: "NOT_SUPPORTED", details: { reason: "no-confirm-key" } } });
+  });
+
+  it("switch the mode alone: a toggle from a stale list cannot restore withdrawn artifact bodies", async () => {
+    const f = await fixture();
+    const phone = await enroll(f, { mode: "read-only", artifactBodies: "allowlisted" });
+    // The owner's list, drawn while the grant stood...
+    const listed = value(await f.call("devices.list", {}, f.admin)) as {
+      devices: { enrollmentId: string; policy: { artifactBodies?: string } }[];
+    };
+    expect(listed.devices.find((d) => d.enrollmentId === phone.enrollmentId)!.policy.artifactBodies).toBe(
+      "allowlisted",
+    );
+    // ...then the grant is withdrawn in another client...
+    value(
+      await f.call(
+        "devices.setPolicy",
+        { enrollmentId: phone.enrollmentId, policy: { mode: "read-only", artifactBodies: "none" } },
+        f.admin,
+      ),
+    );
+    // ...and Allow commands and Make read-only, sent with the mode alone, leave it withdrawn.
+    for (const mode of ["commands", "read-only"] as const) {
+      expect(
+        value(await f.call("devices.setPolicy", { enrollmentId: phone.enrollmentId, policy: { mode } }, f.admin)),
+      ).toMatchObject({ device: { policy: { mode, artifactBodies: "none" } } });
+      expect(f.registry.read().devices.find((d) => d.enrollmentId === phone.enrollmentId)!.policy).toEqual({
+        mode,
+        artifactBodies: "none",
+      });
+      // The policy revision moved, as for every change; the grant did not come back.
+      const relisted = value(await f.call("devices.list", {}, f.admin)) as typeof listed;
+      expect(relisted.devices.find((d) => d.enrollmentId === phone.enrollmentId)!.policy.artifactBodies).toBe("none");
+    }
   });
 
   it("answers a durable gate once, replays the receipt, and refuses a changed body under the id", async () => {

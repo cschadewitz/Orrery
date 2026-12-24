@@ -305,8 +305,11 @@ export class DevicesModel {
         );
       device.policy = {
         mode: params.policy.mode,
-        // The whole policy is replaced: a call that does not name `artifactBodies` withdraws it.
-        artifactBodies: params.policy.artifactBodies ?? "none",
+        // A call that does not name `artifactBodies` changes the mode only: the grant is the one
+        // stored now, read in this transaction, never one a caller listed earlier. A stale list
+        // in another client can then neither restore a grant the owner withdrew nor widen one;
+        // granting or withdrawing it takes naming it.
+        artifactBodies: params.policy.artifactBodies ?? device.policy.artifactBodies ?? "none",
       };
       // Every change is a new revision: presentations, cursors and packets made under the old
       // policy no longer match, so nothing prepared before it can be submitted after it.

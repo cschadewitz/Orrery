@@ -1108,8 +1108,9 @@ export class DaemonClient {
 
   /**
    * Set what an enrolled device may do beyond reading (#476, protocol 2.124): `commands` lets it
-   * answer waiting decisions and cancel runs, each confirmed with Face ID on the phone. The whole
-   * policy is replaced, so a caller names every field it means to keep.
+   * answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or passcode.
+   * A policy that does not name `artifactBodies` changes the mode only and keeps the daemon's
+   * current grant.
    */
   devicesSetPolicy(params: DevicesSetPolicyParams): Promise<DevicesSetPolicyResult> {
     return this.call(DEVICES_SET_POLICY_METHOD, params, DeviceResultSchema);

@@ -682,9 +682,15 @@ describe("the inventory and revocation", () => {
     expect(grant.device.policy).toEqual({ mode: "read-only", artifactBodies: "allowlisted" });
     expect(grant.device.policyRevision).not.toBe(set.device.policyRevision);
     expect(f.registry.read().devices[0]!.policy.artifactBodies).toBe("allowlisted");
-    // A policy set without it withdraws it: the call replaces the whole policy.
-    const withdrawn = await f.model.setPolicy(
+    // A policy set without it changes the mode only and keeps the grant; naming `none` withdraws it.
+    const kept = await f.model.setPolicy(
       { enrollmentId: credential.enrollmentId, policy: { mode: "read-only" } },
+      f.owner,
+    );
+    expect(kept.device.policy).toEqual({ mode: "read-only", artifactBodies: "allowlisted" });
+    expect(kept.device.policyRevision).not.toBe(grant.device.policyRevision);
+    const withdrawn = await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only", artifactBodies: "none" } },
       f.owner,
     );
     expect(withdrawn.device.policy).toEqual({ mode: "read-only", artifactBodies: "none" });
@@ -698,6 +704,40 @@ describe("the inventory and revocation", () => {
     // Setting a policy never widens the credential.
     const check = f.credentials.authenticate(credential.token);
     expect(check.ok && [...check.principal.mobilePermissions!]).toEqual(["mobile.read"]);
+  });
+
+  it("a mode-only change keeps the grant held now, so a stale list cannot restore a withdrawn one", async () => {
+    const f = fixture();
+    const credential = await paired(f);
+    await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only", artifactBodies: "allowlisted" } },
+      f.owner,
+    );
+    // One client lists the device, with the grant...
+    const stale = (await f.model.list(f.owner)).devices.find((d) => d.enrollmentId === credential.enrollmentId)!;
+    expect(stale.policy.artifactBodies).toBe("allowlisted");
+    // ...another withdraws it afterwards...
+    await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only", artifactBodies: "none" } },
+      f.owner,
+    );
+    // ...and the first switches the mode, as the CLI and Desktop now do, with the mode alone.
+    const toggled = await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only" } },
+      f.owner,
+    );
+    expect(toggled.device.policy).toEqual({ mode: "read-only", artifactBodies: "none" });
+    expect(f.registry.read().devices[0]!.policy.artifactBodies).toBe("none");
+    // The same the other way: a grant made after the list is not withdrawn by the toggle.
+    await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only", artifactBodies: "allowlisted" } },
+      f.owner,
+    );
+    const again = await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only" } },
+      f.owner,
+    );
+    expect(again.device.policy).toEqual({ mode: "read-only", artifactBodies: "allowlisted" });
   });
 
   it("revokes the credential and deletes the push address, and only that device's", async () => {

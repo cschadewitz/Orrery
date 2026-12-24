@@ -14,18 +14,14 @@
  * over the CLI's RPC path), because only the daemon knows whether it serves mobile commands, and a
  * `commands` policy is never stored where nothing would honour it. With no daemon answering,
  * `read-only` is still applied to the auth directory, as `revoke` is: taking commands away must
- * work with the daemon stopped. `commands` then refuses.
+ * work with the daemon stopped. `commands` then refuses. Either way it sends the mode alone: the
+ * daemon keeps the artifact-body grant it holds when it sets the mode, so nothing this command read
+ * earlier can restore a grant the owner withdrew elsewhere.
  */
 import { resolve } from "node:path";
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { featureEnabled, OrreryError } from "@orrery/core";
-import {
-  DEVICES_LIST_METHOD,
-  DEVICES_SET_POLICY_METHOD,
-  DeviceResultSchema,
-  DevicesListResultSchema,
-  type DevicePolicy,
-} from "@orrery/protocol";
+import { DEVICES_SET_POLICY_METHOD, DeviceResultSchema, type DevicePolicy } from "@orrery/protocol";
 import {
   DEVICES_FILE,
   DEVICE_PUSH_FILE,
@@ -49,11 +45,12 @@ revoke needs no flag: it always works.
   devices revoke <enrollmentId> [--json]
 
 policy commands lets the phone answer waiting decisions and cancel runs in its scope. Each
-command needs Face ID on the phone, so a phone that registered no confirmation key when it
-paired is refused: pair it again with the latest app. It goes through the running daemon
-(--host/--port or ORRERY_DAEMON_URL; default 127.0.0.1:6722), which refuses it if it serves no
-mobile commands. policy read-only takes commands away again; with no daemon running it is applied
-here directly. Either keeps whatever else the device was granted.
+command is confirmed on the iPhone with Face ID or passcode, so a phone that registered no
+confirmation key when it paired is refused: pair it again with the latest app. It goes through
+the running daemon (--host/--port or ORRERY_DAEMON_URL; default 127.0.0.1:6722), which refuses
+it if it serves no mobile commands. policy read-only takes commands away again; with no daemon
+running it is applied here directly. Either changes the mode only: whether the phone may be sent
+artifact text stays as it is at that moment.
 
 revoke ends a device's access: its credential is revoked, its open connections close, and its
 push address is deleted. The id of a pairing that has not finished cancels that pairing. Works
@@ -62,11 +59,6 @@ with the daemon stopped. Pair a device from the desktop app.
 
 const ENROLLMENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
 const MODES: readonly DevicePolicy["mode"][] = ["commands", "read-only"];
-
-/** The whole policy for a new mode: `devices.setPolicy` replaces it, so artifact bodies are named again. */
-function withMode(policy: DevicePolicy, mode: DevicePolicy["mode"]): DevicePolicy {
-  return { mode, artifactBodies: policy.artifactBodies ?? "none" };
-}
 
 /**
  * `url` is the daemon `policy` goes through (the command table passes the CLI's usual address);
@@ -132,12 +124,9 @@ export async function devicesCommand(
   }
   if (sub === "policy") {
     // No daemon answers: taking commands away is applied to the auth directory, like a revoke.
-    const current = (await model.list(actor)).devices.find((d) => d.enrollmentId === value && d.state !== "revoked");
-    if (!current) throw new OrreryError("DEVICE_NOT_FOUND", `no device ${value}`, { enrollmentId: value });
-    const { device } = await model.setPolicy(
-      { enrollmentId: value!, policy: withMode(current.policy, "read-only") },
-      actor,
-    );
+    // The mode alone, so the model keeps the artifact-body grant it reads in its own transaction;
+    // it refuses a device that is gone or revoked.
+    const { device } = await model.setPolicy({ enrollmentId: value!, policy: { mode: "read-only" } }, actor);
     auth.audit.record({
       at: new Date().toISOString(),
       event: "operation",
@@ -184,14 +173,15 @@ function printPolicy(
   else
     ctx.out(
       mode === "commands"
-        ? `${enrollmentId} may send commands: it can answer waiting decisions and cancel runs, each confirmed with Face ID on the phone`
+        ? `${enrollmentId} may send commands: it can answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or passcode`
         : `${enrollmentId} is read-only`,
     );
 }
 
 /**
- * `devices.setPolicy` on the running daemon, keeping what else the device was granted. False when
- * no daemon answers; a daemon that answers and refuses throws, and is never worked around here.
+ * `devices.setPolicy` on the running daemon, with the mode alone: the daemon keeps the device's
+ * current artifact-body grant in the same transaction. False when no daemon answers; a daemon that
+ * answers and refuses (an unknown or revoked device among them) throws, and is never worked around.
  */
 async function policyViaDaemon(
   ctx: CommandContext,
@@ -200,17 +190,8 @@ async function policyViaDaemon(
   enrollmentId: string,
   mode: DevicePolicy["mode"],
 ): Promise<boolean> {
-  const listed = await call(ctx, url, DEVICES_LIST_METHOD, {});
-  if (listed === undefined) return false;
-  const current = DevicesListResultSchema.parse(listed).devices.find(
-    (d) => d.enrollmentId === enrollmentId && d.state !== "revoked",
-  );
-  if (!current) throw new OrreryError("DEVICE_NOT_FOUND", `no device ${enrollmentId}`, { enrollmentId });
-  const answer = await call(ctx, url, DEVICES_SET_POLICY_METHOD, {
-    enrollmentId,
-    policy: withMode(current.policy, mode),
-  });
-  if (answer === undefined) throw new OrreryError("NOT_SUPPORTED", `the daemon at ${url} stopped answering`, { url });
+  const answer = await call(ctx, url, DEVICES_SET_POLICY_METHOD, { enrollmentId, policy: { mode } });
+  if (answer === undefined) return false;
   const { device } = DeviceResultSchema.parse(answer);
   printPolicy(ctx, ctx.flags.json === true, device.enrollmentId, device.policy.mode, { device });
   return true;

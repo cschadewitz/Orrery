@@ -877,8 +877,11 @@ active phone's mode and whether it registered a confirmation key, with **Allow c
 no key. From the command line, `orrery devices policy <enrollmentId> commands|read-only` calls
 `devices.setPolicy` on the running daemon, so the daemon decides whether it serves commands.
 With no daemon answering, `read-only` is applied to the auth directory directly, as `orrery
-devices revoke` is, and `commands` is refused. Both keep the device's `artifactBodies` grant:
-the policy is replaced whole, so they name it again. Both are behind the `mobile-companion` flag.
+devices revoke` is, and `commands` is refused. Both send the mode alone: a `devices.setPolicy`
+that does not name `artifactBodies` keeps the grant the registry holds, read in the same
+transaction that sets the mode, so a list gone stale in one client can neither restore a grant
+the owner withdrew in another nor widen one. Granting or withdrawing artifact bodies takes naming
+`allowlisted` or `none`. Both are behind the `mobile-companion` flag.
 
 **The confirmation key.** At pairing the phone may register a second P-256 key, `confirmKey`,
 made with user-presence access control, in `devices.pairClaim`. The claim's proof then covers

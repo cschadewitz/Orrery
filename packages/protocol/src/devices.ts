@@ -457,5 +457,11 @@ export const DevicesRevokeResultSchema = z.object({
 });
 export type DevicesRevokeResult = z.infer<typeof DevicesRevokeResultSchema>;
 
+/**
+ * `policy.mode` is always set. `policy.artifactBodies` is set only when named: a call without it
+ * changes the mode and keeps the grant the daemon holds at that moment, so a caller switching
+ * modes from a list that has gone stale neither restores a withdrawn grant nor widens one.
+ * Granting or withdrawing artifact bodies takes naming `allowlisted` or `none`.
+ */
 export const DevicesSetPolicyParamsSchema = z.object({ enrollmentId: Id, policy: DevicePolicySchema }).strict();
 export type DevicesSetPolicyParams = z.infer<typeof DevicesSetPolicyParamsSchema>;

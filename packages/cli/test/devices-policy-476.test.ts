@@ -1,6 +1,7 @@
 /**
  * `orrery devices policy <enrollmentId> commands|read-only` (#476): through the running daemon's
- * `devices.setPolicy`, keeping what else the device was granted; with no daemon answering,
+ * `devices.setPolicy`, with the mode alone, so the daemon keeps the artifact-body grant it holds then;
+ * with no daemon answering,
  * `read-only` is applied to the auth directory and `commands` refuses. Behind `mobile-companion`.
  */
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -131,14 +132,14 @@ async function run(positionals: string[], call: typeof daemonCall, flags: Comman
 describe("orrery devices policy", () => {
   it("is in the help, and behind the flag", async () => {
     expect(commands.devices?.help).toContain("policy <enrollmentId> commands|read-only");
-    expect(commands.devices?.usage).toContain("Face ID");
+    expect(commands.devices?.usage).toContain("Face ID or passcode");
     delete process.env.ORRERY_INCUBATING;
     await expect(run(["policy", "enr_phone_0001", "commands"], offline)).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
     });
   });
 
-  it("allows commands through the daemon, keeping artifact bodies, then makes the phone read-only again", async () => {
+  it("allows commands through the daemon with the mode alone, keeping artifact bodies, then makes it read-only", async () => {
     const phone = await pair("Casey's iPhone");
     const { call, seen, model } = daemon(true);
     await model.setPolicy(
@@ -149,14 +150,10 @@ describe("orrery devices policy", () => {
     const allowed = await run(["policy", phone.enrollmentId, "commands"], call);
     expect(allowed.code).toBe(0);
     expect(allowed.out).toEqual([
-      `${phone.enrollmentId} may send commands: it can answer waiting decisions and cancel runs, each confirmed with Face ID on the phone`,
+      `${phone.enrollmentId} may send commands: it can answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or passcode`,
     ]);
     expect(seen).toEqual([
-      { method: DEVICES_LIST_METHOD, params: {} },
-      {
-        method: DEVICES_SET_POLICY_METHOD,
-        params: { enrollmentId: phone.enrollmentId, policy: { mode: "commands", artifactBodies: "allowlisted" } },
-      },
+      { method: DEVICES_SET_POLICY_METHOD, params: { enrollmentId: phone.enrollmentId, policy: { mode: "commands" } } },
     ]);
     expect((await model.list(owner)).devices[0]!.policy).toEqual({ mode: "commands", artifactBodies: "allowlisted" });
 
@@ -175,20 +172,45 @@ describe("orrery devices policy", () => {
     await expect(run(["policy", phone.enrollmentId, "commands"], daemon(false).call)).rejects.toThrow(
       /serves no mobile commands/,
     );
-    // A device the daemon does not list is refused before anything is set.
+    // A device the daemon does not know is the daemon's refusal, never worked around here.
     const { call, seen } = daemon(true);
-    await expect(run(["policy", "enr_no_such_phone", "read-only"], call)).rejects.toMatchObject({
-      code: "DEVICE_NOT_FOUND",
-    });
-    expect(seen.map((s) => s.method)).toEqual([DEVICES_LIST_METHOD]);
+    await expect(run(["policy", "enr_no_such_phone", "read-only"], call)).rejects.toThrow(/no device/);
+    expect(seen.map((s) => s.method)).toEqual([DEVICES_SET_POLICY_METHOD]);
   });
 
-  it("refuses when the daemon stops answering between the list and the change", async () => {
+  it("through the daemon: cannot restore artifact bodies withdrawn after the device was listed", async () => {
     const phone = await pair("Casey's iPhone");
-    const model = daemonModel(true);
-    const call = (async (_ctx, _url, method) =>
-      method === DEVICES_LIST_METHOD ? model.list(owner) : undefined) as typeof daemonCall;
-    await expect(run(["policy", phone.enrollmentId, "commands"], call)).rejects.toThrow(/stopped answering/);
+    const { call, model } = daemon(true);
+    await model.setPolicy(
+      { enrollmentId: phone.enrollmentId, policy: { mode: "commands", artifactBodies: "allowlisted" } },
+      owner,
+    );
+    // The owner lists the phone with the grant, then another client withdraws it.
+    const listed = await run(["list"], offline, { json: true });
+    expect((JSON.parse(listed.out.join("\n")) as { devices: { policy: unknown }[] }).devices[0]!.policy).toMatchObject({
+      artifactBodies: "allowlisted",
+    });
+    await model.setPolicy(
+      { enrollmentId: phone.enrollmentId, policy: { mode: "commands", artifactBodies: "none" } },
+      owner,
+    );
+    await run(["policy", phone.enrollmentId, "read-only"], call);
+    expect((await model.list(owner)).devices[0]!.policy).toEqual({ mode: "read-only", artifactBodies: "none" });
+    // And when the grant is withdrawn while the command is under way, before its change lands.
+    await model.setPolicy(
+      { enrollmentId: phone.enrollmentId, policy: { mode: "read-only", artifactBodies: "allowlisted" } },
+      owner,
+    );
+    const racing = (async (ctx, url, method, params) => {
+      if (method === DEVICES_SET_POLICY_METHOD)
+        await model.setPolicy(
+          { enrollmentId: phone.enrollmentId, policy: { mode: "read-only", artifactBodies: "none" } },
+          owner,
+        );
+      return call(ctx, url, method, params);
+    }) as typeof daemonCall;
+    await run(["policy", phone.enrollmentId, "commands"], racing);
+    expect((await model.list(owner)).devices[0]!.policy).toEqual({ mode: "commands", artifactBodies: "none" });
   });
 
   it("with no daemon: applies read-only to the auth directory, with an audit record, and refuses commands", async () => {
@@ -215,6 +237,26 @@ describe("orrery devices policy", () => {
     await expect(run(["policy", "enr_no_such_phone", "read-only"], offline)).rejects.toMatchObject({
       code: "DEVICE_NOT_FOUND",
     });
+  });
+
+  it("with no daemon: read-only keeps the grant held now, never one read before it changed", async () => {
+    const phone = await pair("Casey's iPhone");
+    const model = daemonModel(true);
+    await model.setPolicy(
+      { enrollmentId: phone.enrollmentId, policy: { mode: "commands", artifactBodies: "allowlisted" } },
+      owner,
+    );
+    const listed = await run(["list"], offline, { json: true });
+    expect((JSON.parse(listed.out.join("\n")) as { devices: { policy: unknown }[] }).devices[0]!.policy).toMatchObject({
+      artifactBodies: "allowlisted",
+    });
+    // Withdrawn after the list, as another client would.
+    await model.setPolicy(
+      { enrollmentId: phone.enrollmentId, policy: { mode: "commands", artifactBodies: "none" } },
+      owner,
+    );
+    await run(["policy", phone.enrollmentId, "read-only"], offline);
+    expect((await model.list(owner)).devices[0]!.policy).toEqual({ mode: "read-only", artifactBodies: "none" });
   });
 
   it("refuses arguments it cannot place", async () => {

@@ -30,9 +30,11 @@
  * Revoking has no way back, so it confirms on its own row (rule 17); cancelling a pairing does
  * not ask, because pairing again is the way back.
  *
- * Each active device also says whether it may send commands and whether it registered the Face ID
- * confirmation key they are signed with (#476, protocol 2.124), and the owner switches it with
- * `devices.setPolicy`: **Allow commands** or **Make read-only**. Neither asks: the other button is
+ * Each active device also says whether it may send commands and whether it registered the
+ * confirmation key (Face ID or passcode) they are signed with (#476, protocol 2.124), and the owner
+ * switches it with `devices.setPolicy`: **Allow commands** or **Make read-only**. Either sends the
+ * mode alone, never this row's artifact-body grant: the row may be stale, and the daemon keeps the
+ * grant it holds when it sets the mode. Neither asks: the other button is
  * the way back. A phone without a confirmation key cannot be allowed commands, so that button
  * says why it is disabled instead of letting the daemon refuse.
  */
@@ -65,7 +67,6 @@ import {
   lastSeenLine,
   platformLine,
   policyRefusal,
-  policyWithMode,
   qrModules,
   scopeSummary,
   suggestedEndpoint,
@@ -613,7 +614,7 @@ function DeviceItem({
     if (!send) return;
     setSwitching(mode);
     setError(undefined);
-    void send({ enrollmentId: device.enrollmentId, policy: policyWithMode(device.policy, mode) }).then((result) => {
+    void send({ enrollmentId: device.enrollmentId, policy: { mode } }).then((result) => {
       setSwitching(undefined);
       if (!result.ok) {
         const words = policyRefusal(result.error);
