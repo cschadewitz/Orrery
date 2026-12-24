@@ -91,9 +91,20 @@ export interface Machines {
  */
 export async function startMachines(names: readonly string[]): Promise<Machines | undefined> {
   if (process.env[TWO_MACHINES_ENV] !== "1") return undefined;
+  return startContainers(names, { image: machineImage });
+}
+
+/**
+ * The machines without the switch, for a fixture with its own (./tailnet-machines.ts): the image
+ * to run, and any more `docker run` options its machines need.
+ */
+export async function startContainers(
+  names: readonly string[],
+  options: { image: () => Promise<string>; runArgs?: readonly string[] },
+): Promise<Machines & { readonly network: string }> {
   const docker = await run("docker", ["info", "--format", "{{.ServerVersion}}"]);
-  if (docker.status !== 0) throw new Error(`${TWO_MACHINES_ENV}=1 but Docker is not usable: ${docker.stderr}`);
-  const image = await machineImage();
+  if (docker.status !== 0) throw new Error(`Machines were asked for but Docker is not usable: ${docker.stderr}`);
+  const image = await options.image();
   const id = randomBytes(4).toString("hex");
   const network = `orrery-machines-${id}`;
   const containers: string[] = [];
@@ -120,12 +131,14 @@ export async function startMachines(names: readonly string[]): Promise<Machines 
         network,
         "--network-alias",
         name,
+        ...(options.runArgs ?? []),
         image,
       ]);
       containers.push(container);
       machines[name] = await machine(name, container);
     }
     return {
+      network,
       machines,
       authorize: async (from, to) => {
         const key = machines[from]!.publicKey;
@@ -216,7 +229,7 @@ async function machine(name: string, container: string): Promise<Machine> {
 let image: Promise<string> | undefined;
 
 /** The machine image for this checkout's server bundle, built once per test process. */
-function machineImage(): Promise<string> {
+export function machineImage(): Promise<string> {
   return (image ??= (async () => {
     const work = await mkdtemp(join(tmpdir(), "orrery-machine-"));
     try {
@@ -296,7 +309,7 @@ async function buildBundle(dir: string): Promise<string> {
   return join(out, archive);
 }
 
-function run(
+export function run(
   command: string,
   args: readonly string[],
   options: { input?: string; cwd?: string; timeoutMs?: number } = {},
@@ -323,7 +336,7 @@ function run(
   });
 }
 
-async function must(
+export async function must(
   command: string,
   args: readonly string[],
   options: { input?: string; cwd?: string; timeoutMs?: number } = {},

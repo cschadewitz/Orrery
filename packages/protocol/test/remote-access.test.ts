@@ -42,6 +42,7 @@ import {
   hopArgs,
   commandArgs,
   RemoteCommandRefused,
+  uploadArgs,
   runRemote,
   withLegacyServerCommand,
   type RemoteCommandExit,
@@ -675,7 +676,7 @@ describe("commands on the server (#875)", () => {
     expect(sessions()).toEqual([]);
   });
 
-  it("uploads a file as cp /dev/stdin <path>, fed from the file, and refuses a failed copy (#1234)", async () => {
+  it("uploads a file through the standard input it was given, and refuses a failed copy (#1234)", async () => {
     const pins = pinned();
     const source = join(dir(), "bundle.tar.xz");
     writeFileSync(source, Buffer.alloc(200_000, 7));
@@ -694,7 +695,7 @@ describe("commands on the server (#875)", () => {
     );
     await tunnel.open();
     await tunnel.upload(source, "/tmp/tmp.Ab12Cd/bundle.tar.xz", 5_000);
-    expect(commands[0]).toEqual(["cp", "/dev/stdin", "/tmp/tmp.Ab12Cd/bundle.tar.xz"]);
+    expect(commands[0]).toEqual(["dd", "bs=64K", "status=none", "of=/tmp/tmp.Ab12Cd/bundle.tar.xz"]);
     expect(spawned[1]!.received.length).toBe(200_000);
     code = 1;
     await expect(tunnel.upload(source, "/tmp/tmp.Ab12Cd/again", 5_000)).rejects.toMatchObject({ code: "ssh-failed" });
@@ -738,10 +739,22 @@ describe("commands on the server (#875)", () => {
     [["C:\\Orrery\\orrery.cmd"]],
     [["orrery", "a\\nb"]],
     [["orrery", ""]],
+    // Even an upload's own words: only `upload` builds them.
+    [["dd", "bs=64K", "status=none", "of=/tmp/x"]],
+    [["dd", "of=/tmp/x"]],
+    [["of=/tmp/x", "dd"]],
   ])("refuses %j before ssh starts", (command) => {
     const hops = tunnelHops(profile(), join(dir(), "lab.known_hosts"));
     expect(() => commandArgs(hops.daemon, command)).toThrow(RemoteCommandRefused);
   });
+
+  it.each(["bundle", ".cache/x", "/tmp/a b", "/tmp/$(id)", "/tmp/../etc/x", "~/x", "C:/x", "/tmp/x;id", ""])(
+    "refuses to upload to %j before ssh starts",
+    (path) => {
+      const hops = tunnelHops(profile(), join(dir(), "lab.known_hosts"));
+      expect(() => uploadArgs(hops.daemon, path)).toThrow(RemoteCommandRefused);
+    },
+  );
 
   it("collects the command's output and its own error lines, over a strictly pinned ssh", async () => {
     const pins = pinned();
@@ -1589,7 +1602,7 @@ describe("tailnet profiles and login approval (#1226, #1228)", () => {
     await tunnel.close();
   });
 
-  it("refuses an approval nobody gave as approval-timeout, and ignores links nobody asked to see", async () => {
+  it("refuses an approval nobody gave as approval-timeout, and one nobody can be asked for at once", async () => {
     const waiting = fakeTunnel((ssh) => ssh.say("# To authenticate, visit: https://login.tailscale.com/a/l1a2b3c4"), {
       readyTimeoutMs: 1_000,
       approvalTimeoutMs: 20,
@@ -1597,9 +1610,17 @@ describe("tailnet profiles and login approval (#1226, #1228)", () => {
     });
     await expect(waiting.tunnel.open()).rejects.toMatchObject({ code: "approval-timeout" });
     const unasked = fakeTunnel((ssh) => ssh.say("# To authenticate, visit: https://login.tailscale.com/a/l1a2b3c4"), {
+      readyTimeoutMs: 60_000,
+    });
+    await expect(unasked.tunnel.open()).rejects.toMatchObject({
+      code: "approval-needed",
+      message: expect.stringContaining("tailscale ssh"),
+    });
+    // A page anywhere but a known control plane is the server's own text: only the ordinary timeout.
+    const other = fakeTunnel((ssh) => ssh.say("# To authenticate, visit: https://phish.example/a/l1a2b3c4"), {
       readyTimeoutMs: 20,
     });
-    await expect(unasked.tunnel.open()).rejects.toMatchObject({ code: "timeout" });
+    await expect(other.tunnel.open()).rejects.toMatchObject({ code: "timeout" });
   });
 
   it("passes on no link from a server whose banner names another origin, and keeps the ordinary timeout", async () => {

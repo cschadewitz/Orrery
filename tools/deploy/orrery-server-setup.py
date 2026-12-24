@@ -73,6 +73,7 @@ import pwd
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -874,6 +875,22 @@ class Setup:
         return 0
 
 
+def adopt_runtime_dir(base="/run/user"):
+    """Point `systemctl --user` at this account's user manager where the login did not. Tailscale
+    SSH opens the logind session itself and then runs `su -l`, so pam_systemd sees a session that
+    is already there and leaves XDG_RUNTIME_DIR unset. Only logind's own directory for this
+    account is taken; anything else is left for the caller's checks to refuse."""
+    if os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        return
+    path = os.path.join(base, str(os.getuid()))
+    try:
+        found = os.lstat(path)
+    except OSError:
+        return
+    if stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid() and not found.st_mode & 0o077:
+        os.environ["XDG_RUNTIME_DIR"] = path
+
+
 def main(argv, embedded=None):
     parser = argparse.ArgumentParser(prog="orrery-server-setup")
     parser.add_argument("--version", required=True)
@@ -902,6 +919,7 @@ def main(argv, embedded=None):
         parser.error("no adapter: pass --adapter orrery-release.py")
     if options.offline_bundle and not options.bundle:
         parser.error("--offline-bundle needs --bundle")
+    adopt_runtime_dir()
     setup = Setup(options.root, options.version, options.port, source, options.bundle,
                   offline=options.offline_bundle,
                   expect_account=options.expect_account, expect_root=options.expect_root,
