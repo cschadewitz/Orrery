@@ -64,6 +64,7 @@ export default defineConfig({
       "@orrery/protocol/host-setup": src("protocol", "host-setup"),
       "@orrery/protocol/tailnet": src("protocol", "tailnet"),
       "@orrery/protocol/server-courier": src("protocol", "server-courier"),
+      "@orrery/protocol/windows-remote": src("protocol", "windows-remote"),
       "@orrery/protocol/server-repository": src("protocol", "server-repository"),
       "@orrery/protocol/server-agents": src("protocol", "server-agents"),
       "@orrery/protocol/server-workflows": src("protocol", "server-workflows"),

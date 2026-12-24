@@ -38,6 +38,10 @@
       "types": "./dist/server-courier.d.ts",
       "import": "./dist/server-courier.js"
     },
+    "./windows-remote": {
+      "types": "./dist/windows-remote.d.ts",
+      "import": "./dist/windows-remote.js"
+    },
     "./server-repository": {
       "types": "./dist/server-repository.d.ts",
       "import": "./dist/server-repository.js"

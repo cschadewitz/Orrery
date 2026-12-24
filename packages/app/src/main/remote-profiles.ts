@@ -1153,12 +1153,11 @@ export class RemoteProfiles {
     try {
       // Checked before anything is gathered: the command is built again with the scratch directory.
       setupInvocation(os, options.scripts, options.version, profile.remotePort, pending);
-      if (options.pushBundle && os === "windows")
-        throw new ConnectionRefusal("Carrying the server bundle to a Windows server is not available yet.");
       // Everything the server would download, fetched and checked here before it is enrolled.
       if (options.pushBundle)
         courier = await prepareCourier({
           version: options.version,
+          os,
           cacheDir: join(this.deps.dir, "courier"),
           ...(this.deps.courierFetch ? { fetch: this.deps.courierFetch } : {}),
         });
@@ -1177,7 +1176,7 @@ export class RemoteProfiles {
       const tunnel = this.newTunnel(profile, true, pending.discovery.keys);
       try {
         await tunnel.open();
-        const scratch = courier ? await pushCourier(tunnel, courier) : undefined;
+        const scratch = courier ? await pushCourier(tunnel, courier, os) : undefined;
         try {
           const run = setupInvocation(os, options.scripts, options.version, profile.remotePort, pending, scratch?.path);
           // Only the setup that was confirmed counts: what the server reports must match it.
