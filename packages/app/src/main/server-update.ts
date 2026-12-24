@@ -211,6 +211,44 @@ export class ServerUpdater {
     if (typeof look === "string") return { status: "unavailable", reason: look };
     if (look.blocked || !(look.approved || look.windowsRoot) || !look.hostKey || !look.workspaceId)
       return { status: "unavailable", reason: look.blocked ?? "This server cannot be updated." };
+    const ended = await this.runOnce(look);
+    if (ended.status !== "updated" && ended.status !== "unknown") return ended;
+    const server = { profile: look.profile, hostKey: look.hostKey, workspaceId: look.workspaceId };
+    const lost = ended.status === "unknown";
+    const seen = await this.confirm(server, look.targetVersion, lost ? "connection-lost" : "not-confirmed");
+    if (!lost || look.windowsRoot === undefined || seen.status !== "updated") return seen;
+    return this.settleWindows(look, server);
+  }
+
+  /**
+   * A Windows update whose session was lost, on a server that now says it runs the target. That
+   * alone proves nothing: the new release answers hello before it takes work, and the setup
+   * script ends with its session. The same update is sent again, still confirmed against the
+   * release it left: the script finishes what was cut off, or says that the server moved
+   * because nothing was left to finish.
+   */
+  private async settleWindows(
+    look: Look,
+    server: { profile: string; hostKey: string; workspaceId: string },
+  ): Promise<ServerUpdateOutcome> {
+    const { attempts, delayMs } = this.deps.confirm ?? CONFIRM;
+    for (let attempt = 0; attempt < attempts && !this.stopped; attempt++) {
+      if (attempt > 0) await this.sleep(delayMs);
+      const now = this.deps.connection();
+      if (now.profile !== server.profile || now.hostKey !== server.hostKey) break;
+      const ended = await this.runOnce(look);
+      // The lost session's script may still hold the server's locks for a moment.
+      if (ended.status === "another-update") continue;
+      if (ended.status === "updated" || ended.status === "moved")
+        return this.confirm(server, look.targetVersion, "not-confirmed");
+      if (ended.status === "unknown" || ended.status === "unreachable") break;
+      return ended;
+    }
+    return { status: "unknown", reason: "connection-lost", serverVersion: look.targetVersion };
+  }
+
+  /** Send the update once and read how it ended. */
+  private async runOnce(look: Look): Promise<ServerUpdateOutcome> {
     const windows = look.windowsRoot;
     const lines: ServerUpdateProgress[] = [];
     const output: string[] = [];
@@ -250,16 +288,16 @@ export class ServerUpdater {
       return { status: "unavailable", reason: "Only a server reached through an SSH profile can be updated." };
     this.current = started.command;
     const exit = await started.command.exit;
-    const ended =
-      windows !== undefined && exit.kind === "exited"
-        ? classifyWindowsUpdate(
-            readSetup({ code: exit.code, stdout: output.join("\n"), serverLines: [] }),
-            look.targetVersion,
-          )
-        : classifyServerUpdate(exit, lines, look.targetVersion, explainRefusal);
-    if (ended.status !== "updated" && ended.status !== "unknown") return ended;
-    const server = { profile: look.profile, hostKey: look.hostKey, workspaceId: look.workspaceId };
-    return this.confirm(server, look.targetVersion, ended.status === "updated" ? "not-confirmed" : "connection-lost");
+    return windows !== undefined && exit.kind === "exited"
+      ? classifyWindowsUpdate(
+          readSetup({ code: exit.code, stdout: output.join("\n"), serverLines: [] }),
+          look.targetVersion,
+        )
+      : classifyServerUpdate(exit, lines, look.targetVersion, explainRefusal);
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return this.deps.sleep ? this.deps.sleep(ms) : new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /**
@@ -273,14 +311,13 @@ export class ServerUpdater {
     reason: "connection-lost" | "not-confirmed",
   ): Promise<ServerUpdateOutcome> {
     const { attempts, delayMs } = this.deps.confirm ?? CONFIRM;
-    const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     const same = () => {
       const now = this.deps.connection();
       return now.profile === server.profile && now.hostKey === server.hostKey;
     };
     let serverVersion: string | undefined;
     for (let attempt = 0; attempt < attempts && !this.stopped; attempt++) {
-      if (attempt > 0) await sleep(delayMs);
+      if (attempt > 0) await this.sleep(delayMs);
       if (!same()) break;
       let hello: { orreryVersion: string; workspaceId?: string };
       try {

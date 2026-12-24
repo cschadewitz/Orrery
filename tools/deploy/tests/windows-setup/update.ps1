@@ -278,22 +278,46 @@ agents:
     Assert-Step $run "existing" "refused" "only moves forward"
   }
 
-  Case "an update cut off once it was recorded as done is finished by the next run, never undone"
-  # Back to the old release by hand, as no update would: this directory is only the test's.
-  Stop-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
-  Get-Daemons | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-  Start-Sleep -Seconds 2
-  [IO.File]::WriteAllText((Join-Path $root "current.txt"), "v$FromVersion`r`n")
-  $run = Invoke-Setup "trust" $FromVersion
-  Assert ($run.code -eq 0) "exit $($run.code)"
-  $run = Update-Server "exit-in-opened"
-  Assert ($run.code -eq 9) "exit $($run.code), not 9"
-  $before = Get-Hello
-  Assert ($before.orreryVersion -eq $Version) "hello reports $($before.orreryVersion)"
-  Assert (-not (Invoke-Rpc "runs.list" @{}).ok) "the new release took work before the update opened it"
-  $run = Invoke-Setup "trust" $Version
-  Assert ($run.code -eq 0) "exit $($run.code)"
-  Assert-Step $run "recover" "repaired" "finished an interrupted update"
+  # Each way back in after an update was cut off once it was recorded as done: the app's own retry,
+  # still confirmed against the release the update left, and a plain setup of the new release.
+  foreach ($retry in @("the same update", "a setup")) {
+    Case "an update cut off once it was recorded as done is finished by $retry, never undone"
+    # Back to the old release by hand, as no update would: this directory is only the test's.
+    Stop-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+    Get-Daemons | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    Start-Sleep -Seconds 2
+    [IO.File]::WriteAllText((Join-Path $root "current.txt"), "v$FromVersion`r`n")
+    $run = Invoke-Setup "trust" $FromVersion
+    Assert ($run.code -eq 0) "exit $($run.code)"
+    $run = Update-Server "exit-in-opened"
+    Assert ($run.code -eq 9) "exit $($run.code), not 9"
+    $before = Get-Hello
+    Assert ($before.orreryVersion -eq $Version) "hello reports $($before.orreryVersion)"
+    Assert (-not (Invoke-Rpc "runs.list" @{}).ok) "the new release took work before the update opened it"
+    if ($retry -eq "a setup") {
+      $run = Invoke-Setup "trust" $Version
+    } else {
+      # Neither another confirmation nor another release may pass for that update.
+      foreach ($stale in @(@($Version, "0.0.0"), @("99.0.0", $FromVersion))) {
+        $run = Update-Server "trust" $stale[0] $stale[1]
+        Assert ($run.code -eq 2) "exit $($run.code), not 2"
+        Assert-Step $run "fence" "refused" "^Server moved: it runs $([regex]::Escape($Version))"
+        Assert ((Test-Path $journal) -and (Test-Path $activation)) "a refused update settled the pending one"
+      }
+      $run = Update-Server
+    }
+    Assert ($run.code -eq 0) "exit $($run.code)"
+    Assert-Step $run "recover" "repaired" "finished an interrupted update"
+    Assert-Step $run "start" "ok"
+    Assert (-not @($run.steps | Where-Object { $_.step -in @("idle", "admission", "open") })) "a second update was started"
+    Assert ($run.done.version -eq $Version) "done $(ConvertTo-Json -Compress $run.done)"
+    Assert ((Assert-Serving $Version).processId -eq $before.processId) "the daemon was restarted"
+  }
+
+  Case "the same update sent once more, after it was finished, is refused as moved"
+  $run = Update-Server
+  Assert ($run.code -eq 2) "exit $($run.code), not 2"
+  Assert-Step $run "fence" "refused" "^Server moved: it runs $([regex]::Escape($Version))"
   Assert ((Assert-Serving $Version).processId -eq $before.processId) "the daemon was restarted"
 
   Write-Host "`nall $case cases passed"

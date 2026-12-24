@@ -400,6 +400,49 @@ describe("ServerUpdater", () => {
     expect(await cut).toMatchObject({ status: "unknown", reason: "connection-lost" });
   });
 
+  it("finishes a Windows update whose session was lost before it calls the server updated", async () => {
+    const root = "C:\\orrery-server";
+    // The new release answers hello while it still takes no work, so hello alone is no proof.
+    const cutOff = async () => {
+      const r = rig({ windowsRoot: root });
+      const outcome = r.updater.update({ preview: r.preview() });
+      r.finish({ kind: "refused", refusal: "unreachable" });
+      await vi.waitFor(() => expect(r.run).toHaveBeenCalledTimes(2));
+      // The very update that was confirmed, against the release it left.
+      expect(r.windowsUpdate.mock.calls).toEqual([
+        [root, "0.8.0", "0.7.1"],
+        [root, "0.8.0", "0.7.1"],
+      ]);
+      return { r, outcome };
+    };
+    const refuse = (r: ReturnType<typeof rig>, detail: string) => {
+      r.print("stdout", `orrery-setup: ${JSON.stringify({ detail, result: "refused", step: "fence" })}`);
+      r.finish({ kind: "exited", code: 2 });
+    };
+    const done = { done: true, root, command: `${root}\\orrery.cmd`, account: "PC\\me", version: "0.8.0", port: 6722 };
+
+    // The lost session's script still holds the locks; the next try finishes what it left.
+    const finished = await cutOff();
+    refuse(finished.r, "Another setup, an update or an Orrery command is running on this server");
+    await vi.waitFor(() => expect(finished.r.run).toHaveBeenCalledTimes(3));
+    finished.r.print("stdout", `orrery-setup: ${JSON.stringify(done)}`);
+    finished.r.finish({ kind: "exited", code: 0 });
+    expect(await finished.outcome).toEqual({ status: "updated", version: "0.8.0" });
+
+    // Nothing was left to finish.
+    const moved = await cutOff();
+    refuse(moved.r, "Server moved: it runs 0.8.0, not the 0.7.1 this update was confirmed against.");
+    expect(await moved.outcome).toEqual({ status: "updated", version: "0.8.0" });
+
+    // Lost again, or it could not be finished: never reported as updated.
+    const again = await cutOff();
+    again.r.finish({ kind: "refused", refusal: "unreachable" });
+    expect(await again.outcome).toEqual({ status: "unknown", reason: "connection-lost", serverVersion: "0.8.0" });
+    const wrong = await cutOff();
+    refuse(wrong.r, "activation.json is not this setup's");
+    expect(await wrong.outcome).toMatchObject({ status: "failed", restored: false });
+  });
+
   it("waits out a restart, but never reports an update the server has not confirmed", async () => {
     const restarting = rig({
       hellos: [

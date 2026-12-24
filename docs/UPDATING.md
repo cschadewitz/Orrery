@@ -987,9 +987,11 @@ Both releases stay on disk.
 
 An update that is cut off between steps 3 and 4 (the SSH session or the machine was lost) can leave the
 server stopped or not taking work until the next run of the setup or of an update, which first puts
-the previous release back, or finishes the update if the new release was already open. If the app
-can no longer connect, run `orrery remote add` for the machine again: it puts the previous release back,
-then says that the server runs another version, and **Update now** works again.
+the previous release back, or finishes the update if the new release was already open. If only the
+session was lost, the app does this itself: once the server answers with the new version, it sends
+the same update again before it reports a result. If the app can no longer connect, or the server
+runs the new version but refuses work, run `orrery remote add` for the machine again. If that puts
+the previous release back, it says that the server runs another version, and **Update now** works again.
 
 On the server itself, the same update is:
 

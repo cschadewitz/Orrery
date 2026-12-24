@@ -419,7 +419,7 @@ function New-OrrerySetup([string]$version, [string]$root, [int]$port, [string]$b
     CreatedCurrent = $false; RegisteredTask = $false; StartsAt = $null
     # An update's: the release it leaves, how far it got (`closing`, `switching`, `opened`) and
     # the token it holds the daemon's admission with.
-    Update = $update; From = $null; Phase = $null; Token = $null
+    Update = $update; From = $null; Phase = $null; Token = $null; Finished = $false
   }
 }
 
@@ -830,12 +830,22 @@ function Get-OrreryState($s) {
   return (ConvertFrom-Json -InputObject (ConvertTo-JsonText $state))
 }
 
+function Test-OrreryFinishes($s) {
+  # Whether this run is the very update an interrupted one was recorded as done with: the same
+  # release, asked for from the one that update left. It has only to be finished.
+  if (-not $s.Update) { return $false }
+  $journal = Get-PendingJournal $s
+  if ($null -eq $journal -or $journal.operation -ne "update" -or (Get-Property $journal "phase") -ne "opened") { return $false }
+  if ($journal.version -ne $s.Version) { return $false }
+  return (-not $s.ExpectCurrent -or $s.ExpectCurrent -eq (Get-Selected $journal.before.current))
+}
+
 function Test-OrreryConfirmed($s, [bool]$quiet = $false) {
   if ($s.ExpectRoot -and $s.Root -ne $s.ExpectRoot) {
     Refuse "The setup directory is $($s.Root), not $($s.ExpectRoot) as confirmed. Nothing was changed."
   }
   if ($s.Update -and (Get-Lifecycle $s) -eq "none") { Refuse (Get-NothingToUpdate $s) }
-  if ($s.ExpectCurrent -and (Get-Lifecycle $s) -ne $s.ExpectCurrent) {
+  if ($s.ExpectCurrent -and (Get-Lifecycle $s) -ne $s.ExpectCurrent -and -not (Test-OrreryFinishes $s)) {
     $now = Get-Lifecycle $s
     if ($s.Update) { Refuse "Server moved: it runs $now, not the $($s.ExpectCurrent) this update was confirmed against. Nothing was changed." }
     $found = if ($now -eq "none") { "a first install" } else { "a server that runs v$now" }
@@ -848,11 +858,13 @@ function Invoke-OrreryRecover($s) {
   $journal = Get-PendingJournal $s
   if ($null -eq $journal) { Send-Step "recover" "ok" "no interrupted setup"; return }
   if ($journal.operation -eq "update") {
+    $finishes = Test-OrreryFinishes $s
     $problems = Restore-OrreryUpdate $s $journal
     if ($problems.Count) { throw ("Could not settle an interrupted update to v$($journal.version): " + ($problems -join "; ")) }
     [IO.File]::Delete((Get-Journal $s))
     if ((Get-Property $journal "phase") -eq "opened") { Send-Step "recover" "repaired" "finished an interrupted update to v$($journal.version)" }
     else { Send-Step "recover" "repaired" "put back v$(Get-Selected $journal.before.current) after an interrupted update to v$($journal.version)" }
+    $s.Finished = $finishes
     return
   }
   $problems = Restore-OrreryState $s $journal.before (Get-Property $journal "staging")
@@ -1698,15 +1710,18 @@ function Invoke-OrreryRun($s) {
   $steps = @(@("account", "Test-OrreryAccount"), @("platform", "Test-OrreryPlatform"), @("inventory", "Test-OrreryInventory"),
     @("fence", "Enter-OrreryFence"), @("confirmed", "Test-OrreryConfirmed"), @("recover", "Invoke-OrreryRecover"),
     @("existing", "Test-OrreryExisting"), @("journal", "Start-OrreryJournal"))
-  $steps += if ($s.Update) {
-    @(@("stage", "Invoke-OrreryStage"), @("idle", "Test-OrreryIdle"), @("files", "Install-OrreryFiles"), @("task", "Install-OrreryTask"),
-      @("admission", "Close-OrreryAdmission"), @("select", "Switch-OrreryRelease"), @("start", "Start-OrreryTask"), @("open", "Open-OrreryRelease"))
-  } else {
-    @(@("files", "Install-OrreryFiles"), @("stage", "Invoke-OrreryStage"), @("select", "Select-OrreryRelease"),
-      @("task", "Install-OrreryTask"), @("start", "Start-OrreryTask"))
-  }
+  $setup = @(@("files", "Install-OrreryFiles"), @("stage", "Invoke-OrreryStage"), @("select", "Select-OrreryRelease"),
+    @("task", "Install-OrreryTask"), @("start", "Start-OrreryTask"))
+  $update = @(@("stage", "Invoke-OrreryStage"), @("idle", "Test-OrreryIdle"), @("files", "Install-OrreryFiles"), @("task", "Install-OrreryTask"),
+    @("admission", "Close-OrreryAdmission"), @("select", "Switch-OrreryRelease"), @("start", "Start-OrreryTask"), @("open", "Open-OrreryRelease"))
   try {
     foreach ($pair in $steps) {
+      $step = $pair[0]
+      $null = & $pair[1] $s
+      # The update this run asks for is done: what is left is what a setup of that release checks.
+      if ($step -eq "recover" -and $s.Finished) { $s.Update = $false }
+    }
+    foreach ($pair in $(if ($s.Update) { $update } else { $setup })) {
       $step = $pair[0]
       $null = & $pair[1] $s
     }
