@@ -53,6 +53,10 @@ export interface LaunchContext {
   recoveryAction?: "inspect" | "reconcile";
   roots: readonly LaunchRoot[];
   workflows: readonly LaunchWorkflow[];
+  /** Why there are no workflows to choose, when there are none. */
+  workflowsReason?: string;
+  /** Where the connection goes when it is not this computer's own daemon, the only one launched on (#2425). */
+  elsewhere?: string;
   overrideChoices?: RequestOverrideChoices;
 }
 export interface LaunchDraft {
