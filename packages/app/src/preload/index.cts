@@ -493,6 +493,7 @@ const bridge: OrreryBridge = {
     send: (params) => call("orrery:coordinator.send", params),
     cancelTurn: (params) => call("orrery:coordinator.cancelTurn", params),
     watchesCancel: (params) => call("orrery:coordinator.watches.cancel", params),
+    mandatesRevoke: (params) => call("orrery:coordinator.mandates.revoke", params),
     actionsList: (params = {}) => call("orrery:coordinator.actions.list", params),
     actionsDecide: (params) => call("orrery:coordinator.actions.decide", params),
     daemons: () => call("orrery:coordinator.daemons.list", {}),
@@ -519,6 +520,9 @@ const bridge: OrreryBridge = {
       list: (params) => call("orrery:ui.feedback.list", params),
       add: (params) => call("orrery:ui.feedback.add", params),
       resolve: (params) => call("orrery:ui.feedback.resolve", params),
+    },
+    coordinator: {
+      send: (params) => call("orrery:ui.coordinator.send", params),
     },
   },
   hooks: {
@@ -576,6 +580,13 @@ const bridge: OrreryBridge = {
     apply: (params) => call("orrery:config.apply", params),
     saveJudgedRule: (params) => call("orrery:permissions.saveJudgedRule", params),
     judgeStatus: () => call("orrery:judge.status", {}),
+  },
+  devices: {
+    list: () => call("orrery:devices.list", {}),
+    pairBegin: (params) => call("orrery:devices.pairBegin", params),
+    pairConfirm: (params) => call("orrery:devices.pairConfirm", params),
+    rename: (params) => call("orrery:devices.rename", params),
+    revoke: (params) => call("orrery:devices.revoke", params),
   },
   remotes: {
     list: () => call("orrery:remotes.list", {}),

@@ -66,8 +66,29 @@ const WARNING_METRIC: Record<ResourceWarning["metric"], string> = {
   temp: "Temp space",
   snapshot: "Readings",
 };
-function warning(w: ResourceWarning): string {
-  if (w.basis === "missing-observation") return "Partial data: some readings are unknown.";
+/** Each reading a "partial data" warning can be about, as the page names it. */
+function unread(host: HostView): string[] {
+  const readings: [string, { status: string; reason?: string }][] = [
+    ["CPU", host.cpu],
+    ["CPU limit", host.cpuLimit],
+    ["Memory", host.memory],
+    ["Memory limit", host.memoryLimit],
+    ["Swap", host.swap],
+    ["Swap activity", host.swapActivity],
+    ["Boot identity", host.bootId],
+    ...host.storage.map((disk): [string, { status: string; reason?: string }] => [ROLE[disk.role], disk.measurement]),
+  ];
+  return readings
+    .filter(([, m]) => m.status !== "available" && m.status !== "stale")
+    .map(([name, m]) =>
+      m.status === "unsupported" ? `${name} not measured here` : `${name} unknown${m.reason ? ` (${m.reason})` : ""}`,
+    );
+}
+function warning(w: ResourceWarning, host: HostView): string {
+  if (w.basis === "missing-observation") {
+    const names = unread(host);
+    return names.length > 0 ? `Partial data: ${names.join("; ")}.` : "Partial data: some readings are unknown.";
+  }
   if (w.basis === "expired-observation") return "Stale data: the readings are old.";
   const at =
     w.threshold === null
@@ -111,7 +132,7 @@ function Host({ host }: { host: HostView }) {
       {host.warnings.length > 0 && (
         <ul className="orrery-dash-warnings orrery-text-caption" aria-label="Warnings">
           {host.warnings.map((w, i) => (
-            <li key={i}>{warning(w)}</li>
+            <li key={i}>{warning(w, host)}</li>
           ))}
         </ul>
       )}

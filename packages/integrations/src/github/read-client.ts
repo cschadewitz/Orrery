@@ -36,6 +36,7 @@ const RepositoryWire = z.object({
   fork: z.boolean(),
   default_branch: z.string().min(1).max(500),
 });
+const LabelWire = z.object({ id: Id, name: z.string().min(1).max(200) });
 const PullRequestWire = z.object({
   id: Id,
   node_id: z.string().min(1).max(200),
@@ -240,6 +241,14 @@ export class GitHubReadClient {
   async repositoryByName(owner: string, name: string, signal?: AbortSignal): Promise<GitHubRepository> {
     const path = `/repos/${this.name(owner, "owner")}/${this.name(name, "repository name")}`;
     return repository(await this.one(path, RepositoryWire, signal));
+  }
+
+  /** Resolve a label by its name in one repository, once (enrollment's opt-out label). */
+  async label(repositoryId: number, name: string, signal?: AbortSignal): Promise<{ id: number; name: string }> {
+    if (typeof name !== "string" || name.length === 0 || name.length > 200) throw new TypeError("not a GitHub label");
+    const path = `/repositories/${this.id(repositoryId)}/labels/${encodeURIComponent(name)}`;
+    const wire = await this.one(path, LabelWire, signal);
+    return { id: wire.id, name: wire.name };
   }
 
   async pullRequest(repositoryId: number, number: number, signal?: AbortSignal): Promise<GitHubPullRequest> {

@@ -466,7 +466,7 @@ export interface Stores {
    */
   memory?: MemoryJournal;
   /**
-   * Peer mailboxes (#375, incubating flag `peer-collaboration`); see mailbox-store.ts. Files on
+   * Peer mailboxes (#375, experimental flag `peer-collaboration`); see mailbox-store.ts. Files on
    * every durable backend. Nothing touches it while the flag is off.
    */
   peers?: MailboxJournal;

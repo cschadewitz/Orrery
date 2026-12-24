@@ -1,0 +1,5 @@
+id: haiku-each-file-bans
+note: the prompt in steps, told the same about rules that forbid
+provider: anthropic
+model: claude-haiku-5-5
+prompt: each-file-bans

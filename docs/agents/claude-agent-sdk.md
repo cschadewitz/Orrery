@@ -936,8 +936,13 @@ A person's message that starts with `/` is sent after a short lead-in, so Claude
 as a slash command. With either setting off, or on an SSH host, the coordinator refuses the agent
 before anything starts.
 
-This has been checked against a stand-in for Claude Code only. Until it is proven against an
-installed Claude Code, treat the route as experimental, not as a qualified coordinator host.
+Claude Code loads some plugins of its own whatever its settings say. Orrery switches off the ones it
+knows, so a new Claude Code release that adds one is refused until Orrery knows it too.
+
+The coordinator's session has been checked against a stand-in for Claude Code only. A tool-only
+session with no servers at all has also been run on an installed Claude Code
+([Asking an agent one question](../ask-agent.md)); that does not cover the coordinator's own tools.
+Treat the route as experimental, not as a qualified coordinator host.
 
 ### Orrery's read (`claudeCode.read: orrery`)
 

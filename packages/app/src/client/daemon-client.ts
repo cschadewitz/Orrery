@@ -84,6 +84,27 @@ import {
   type PeersParticipantsListParams,
 } from "@orrery/protocol";
 import {
+  DEVICES_LIST_METHOD,
+  DEVICES_PAIR_BEGIN_METHOD,
+  DEVICES_PAIR_CONFIRM_METHOD,
+  DEVICES_RENAME_METHOD,
+  DEVICES_REVOKE_METHOD,
+  DeviceResultSchema,
+  DevicesListResultSchema,
+  DevicesPairBeginResultSchema,
+  DevicesPairConfirmResultSchema,
+  DevicesRevokeResultSchema,
+  type DevicesListResult,
+  type DevicesPairBeginParams,
+  type DevicesPairBeginResult,
+  type DevicesPairConfirmParams,
+  type DevicesPairConfirmResult,
+  type DevicesRenameParams,
+  type DevicesRenameResult,
+  type DevicesRevokeParams,
+  type DevicesRevokeResult,
+} from "@orrery/protocol";
+import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_DIGEST_METHOD,
   MEMORY_REJECT_METHOD,
@@ -130,6 +151,7 @@ import {
   COORDINATOR_ACTIONS_LIST_METHOD,
   COORDINATOR_DAEMONS_LIST_METHOD,
   COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_MANDATES_REVOKE_METHOD,
   COORDINATOR_WATCHES_CANCEL_METHOD,
   COORDINATOR_SEND_METHOD,
   COORDINATOR_THREADS_CLOSE_METHOD,
@@ -140,6 +162,7 @@ import {
   CoordinatorActionsListResultSchema,
   CoordinatorDaemonsListResultSchema,
   CoordinatorCancelTurnResultSchema,
+  CoordinatorMandatesRevokeResultSchema,
   CoordinatorWatchesCancelResultSchema,
   CoordinatorSendResultSchema,
   CoordinatorThreadResultSchema,
@@ -147,6 +170,7 @@ import {
   type CoordinatorActionsDecideParams,
   type CoordinatorActionsListParams,
   type CoordinatorCancelTurnParams,
+  type CoordinatorMandatesRevokeParams,
   type CoordinatorWatchesCancelParams,
   type CoordinatorSendParams,
   type CoordinatorThreadsCloseParams,
@@ -207,6 +231,7 @@ import {
   PERMISSIONS_SAVE_JUDGED_RULE_METHOD,
   PermissionsSaveJudgedRuleResultSchema,
   JUDGE_STATUS_METHOD,
+  judgePlatformKnown,
   JudgeStatusResultSchema,
   type JudgeStatusResult,
   DECISIONS_DECIDE_METHOD,
@@ -622,6 +647,13 @@ export class DaemonClient {
     return this.call(COORDINATOR_WATCHES_CANCEL_METHOD, params, CoordinatorWatchesCancelResultSchema);
   }
   /**
+   * The owner's end of one of their thread's mandates (#2348, protocol 2.88): only while
+   * `hello.methods` lists it. A person's call; the coordinator has no tool that makes it.
+   */
+  coordinatorMandatesRevoke(params: CoordinatorMandatesRevokeParams) {
+    return this.call(COORDINATOR_MANDATES_REVOKE_METHOD, params, CoordinatorMandatesRevokeResultSchema);
+  }
+  /**
    * The coordinator's action gate (#1886 over protocol 2.85, #1885): the caller's actions with
    * their exact arguments, and a person's decision on one, bound to the digest they read.
    */
@@ -668,7 +700,7 @@ export class DaemonClient {
     return this.call(UI_DATA_QUERY_METHOD, params, UiDataQueryResultSchema);
   }
 
-  /** Peer collaboration's reads (#377, incubating): only while `hello.methods` lists them. */
+  /** Peer collaboration's reads (#377, experimental): only while `hello.methods` lists them. */
   peersParticipants(params: PeersParticipantsListParams) {
     return this.call(PEERS_PARTICIPANTS_LIST_METHOD, params, PeersParticipantsListResultSchema);
   }
@@ -1033,13 +1065,46 @@ export class DaemonClient {
     return this.call(PERMISSIONS_SAVE_JUDGED_RULE_METHOD, params, PermissionsSaveJudgedRuleResultSchema);
   }
 
-  /** Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. */
-  judgeStatus(): Promise<JudgeStatusResult> {
-    return this.call(JUDGE_STATUS_METHOD, {}, JudgeStatusResultSchema);
+  /**
+   * Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. A daemon
+   * from 2.170 on is told which protocol this app reads; an earlier one refuses that parameter.
+   */
+  async judgeStatus(): Promise<JudgeStatusResult> {
+    const { protocol } = await this.hello("orrery-app/judge-status");
+    const params = judgePlatformKnown(protocol) ? { protocol: PROTOCOL_VERSION } : {};
+    return this.call(JUDGE_STATUS_METHOD, params, JudgeStatusResultSchema);
   }
 
   /**
-   * The daemon dashboard's owner reads and acts (#2017, #2018; incubating flag `daemon-dashboard`),
+   * Paired phones and the pairings still open (protocol 2.120, #472; experimental flag
+   * `mobile-companion`). Every devices method needs `devices.manage`, which only the owner
+   * preset holds; a daemon with the flag off does not list them in `hello.methods`.
+   */
+  devicesList(): Promise<DevicesListResult> {
+    return this.call(DEVICES_LIST_METHOD, {}, DevicesListResultSchema);
+  }
+
+  /** Open a pairing. The result's payload holds a bearer token: it is shown as a QR code and never logged. */
+  devicesPairBegin(params: DevicesPairBeginParams): Promise<DevicesPairBeginResult> {
+    return this.call(DEVICES_PAIR_BEGIN_METHOD, params, DevicesPairBeginResultSchema);
+  }
+
+  /** Confirm a claimed pairing with the six-digit code the owner compared on both screens. */
+  devicesPairConfirm(params: DevicesPairConfirmParams): Promise<DevicesPairConfirmResult> {
+    return this.call(DEVICES_PAIR_CONFIRM_METHOD, params, DevicesPairConfirmResultSchema);
+  }
+
+  devicesRename(params: DevicesRenameParams): Promise<DevicesRenameResult> {
+    return this.call(DEVICES_RENAME_METHOD, params, DeviceResultSchema);
+  }
+
+  /** Revoke an enrolled device, or cancel a pairing that has not finished, by its enrollment id. */
+  devicesRevoke(params: DevicesRevokeParams): Promise<DevicesRevokeResult> {
+    return this.call(DEVICES_REVOKE_METHOD, params, DevicesRevokeResultSchema);
+  }
+
+  /**
+   * The daemon dashboard's owner reads and acts (#2017, #2018; experimental flag `daemon-dashboard`),
    * each offered by the renderer only while `hello.methods` lists it: whether the dashboard is
    * served and where, its open browser sessions and their revocation, and the browsers waiting for
    * approve-in-app sign-in with approval and denial. No answer carries a token.

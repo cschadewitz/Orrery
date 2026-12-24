@@ -20,6 +20,7 @@ on:
       - packages/agents/src/acp-session.ts
       - packages/agents/src/permissions.ts
       - packages/agents/test/copilot-cli-acceptance-709.test.ts
+      - packages/agents/test/copilot-cli-guard-709.test.ts
       - packages/cli/src/bootstrap.ts
       - .github/workflows/copilot-cli-acceptance.yml
   schedule:
@@ -46,6 +47,9 @@ jobs:
           - label: linux x64
             os: ubuntu-24.04
             package: copilot-linux-x64
+          - label: windows x64
+            os: windows-2025
+            package: copilot-win32-x64
           - label: macos arm64
             os: macos-15
             package: copilot-darwin-arm64
@@ -71,16 +75,22 @@ jobs:
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/copilot-cli/$COPILOT_VERSION"
+          if [[ "$RUNNER_OS" == Windows ]]; then d="$(cygpath -u "$d")"; fi
           mkdir -p "$d"
           cd "$d"
           npm init -y >/dev/null
           # The platform package alone: the executable, no loader and no install scripts.
           npm install --no-audit --no-fund --ignore-scripts "@github/${PACKAGE}@${COPILOT_VERSION}"
           bin="$d/node_modules/@github/${PACKAGE}/copilot"
-          test -x "$bin"
-          "$bin" --no-auto-update --version
-          shasum -a 256 "$bin"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            bin="$(cygpath -w "$bin.exe")"
+          fi
+          test -f "$bin"
           echo "ORRERY_COPILOT_CLI=$bin" >> "$GITHUB_ENV"
+
+      - name: Check Windows profile permissions
+        if: runner.os == 'Windows'
+        run: pnpm exec vitest run packages/agents/test/copilot-cli-guard-709.test.ts
 
       - name: Run the acceptance tests
         shell: bash

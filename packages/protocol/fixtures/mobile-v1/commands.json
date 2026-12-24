@@ -1,0 +1,174 @@
+{
+  "catalog": {
+    "policyRevision": "synthetic-policy-2",
+    "commands": [
+      {
+        "kind": "answer"
+      },
+      {
+        "kind": "cancel"
+      }
+    ],
+    "launch": [],
+    "asOf": "2026-10-04T10:00:00Z"
+  },
+  "presentation": {
+    "kind": "answer",
+    "target": {
+      "stepRunId": "synthetic-step-1",
+      "runId": "synthetic-run-1",
+      "requestId": "synthetic-request-1"
+    },
+    "payload": {
+      "optionId": "approve"
+    },
+    "consequence": {
+      "key": "ANSWER_RECORD_ONLY",
+      "text": "Record option approve as the answer to the decision waiting in run synthetic-run-1. This records the answer only: the run continues when it is resumed on desktop."
+    },
+    "evidence": {
+      "completeness": "complete",
+      "artifactIds": ["synthetic-artifact-1"]
+    },
+    "options": ["approve", "reject"],
+    "actionable": true,
+    "presentationRevision": "mp1_synthetic-presentation-1",
+    "nonce": "synthetic-nonce-000000000000000000000000",
+    "expiresAt": "2026-10-04T10:02:00Z",
+    "policyRevision": "synthetic-policy-2",
+    "asOf": "2026-10-04T10:00:00Z"
+  },
+  "presentation-blocked": {
+    "kind": "answer",
+    "target": {
+      "stepRunId": "synthetic-step-1",
+      "runId": "synthetic-run-1",
+      "requestId": "synthetic-request-1"
+    },
+    "payload": {
+      "optionId": "approve"
+    },
+    "consequence": {
+      "key": "ANSWER_RECORD_ONLY",
+      "text": "Record option approve as the answer to the decision waiting in run synthetic-run-1. This records the answer only: the run continues when it is resumed on desktop."
+    },
+    "evidence": {
+      "completeness": "truncated",
+      "artifactIds": ["synthetic-artifact-1"]
+    },
+    "options": ["approve", "reject"],
+    "actionable": false,
+    "blocked": "evidence-incomplete",
+    "presentationRevision": "mp1_synthetic-presentation-2",
+    "policyRevision": "synthetic-policy-2",
+    "asOf": "2026-10-04T10:00:00Z"
+  },
+  "submit": {
+    "commandId": "cmd-0123456789abcdef",
+    "kind": "answer",
+    "target": {
+      "stepRunId": "synthetic-step-1",
+      "runId": "synthetic-run-1",
+      "requestId": "synthetic-request-1"
+    },
+    "presentationRevision": "mp1_synthetic-presentation-1",
+    "payload": {
+      "optionId": "approve"
+    },
+    "signature": "MEUCIQDsyntheticsignatureAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  },
+  "signing": {
+    "command": {
+      "workspaceId": "11111111-1111-4111-8111-111111111111",
+      "enrollmentId": "synthetic-phone-a",
+      "commandId": "cmd-0123456789abcdef",
+      "kind": "answer",
+      "presentationRevision": "mp1_synthetic-presentation-1",
+      "nonce": "synthetic-nonce-000000000000000000000000",
+      "target": {
+        "stepRunId": "synthetic-step-1",
+        "runId": "synthetic-run-1",
+        "requestId": "synthetic-request-1"
+      },
+      "payload": {
+        "optionId": "approve"
+      }
+    },
+    "message": "orrery-mobile-command-v1\nworkspace 11111111-1111-4111-8111-111111111111\nenrollment synthetic-phone-a\ncommand cmd-0123456789abcdef\nkind answer\nrevision mp1_synthetic-presentation-1\nnonce synthetic-nonce-000000000000000000000000\ntarget.requestId synthetic-request-1\ntarget.runId synthetic-run-1\ntarget.stepRunId synthetic-step-1\npayload.optionId approve"
+  },
+  "receipt-resolved": {
+    "state": "resolved",
+    "commandId": "cmd-0123456789abcdef",
+    "kind": "answer",
+    "replayed": false,
+    "outcome": "recorded",
+    "runId": "synthetic-run-1",
+    "attribution": {
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "via": "mobile"
+    },
+    "asOf": "2026-10-04T10:00:05Z"
+  },
+  "receipt-replayed": {
+    "state": "resolved",
+    "commandId": "cmd-0123456789abcdef",
+    "kind": "answer",
+    "replayed": true,
+    "outcome": "recorded",
+    "runId": "synthetic-run-1",
+    "attribution": {
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "via": "mobile"
+    },
+    "asOf": "2026-10-04T10:00:09Z"
+  },
+  "receipt-in-progress": {
+    "state": "in-progress",
+    "commandId": "cmd-0123456789abcdef",
+    "kind": "answer",
+    "attribution": {
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "via": "mobile"
+    },
+    "asOf": "2026-10-04T10:00:05Z"
+  },
+  "receipt-absent": {
+    "state": "absent",
+    "commandId": "cmd-fedcba9876543210",
+    "asOf": "2026-10-04T10:00:05Z"
+  },
+  "receipt-unknown": {
+    "state": "resolved",
+    "commandId": "cmd-1123456789abcdef",
+    "kind": "cancel",
+    "replayed": true,
+    "outcome": "unknown",
+    "runId": "synthetic-run-1",
+    "status": "cancelled",
+    "attribution": {
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "via": "mobile"
+    },
+    "asOf": "2026-10-04T10:00:09Z"
+  },
+  "refused-launch": {
+    "code": "MOBILE_COMMAND_REFUSED",
+    "message": "the command was refused",
+    "details": {
+      "retryable": false,
+      "reason": "not-available"
+    }
+  },
+  "refused": {
+    "code": "MOBILE_COMMAND_REFUSED",
+    "message": "the command was refused",
+    "details": {
+      "retryable": false,
+      "reason": "stale"
+    }
+  }
+}

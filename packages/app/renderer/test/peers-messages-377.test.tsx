@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The Messages tab and the step's peer strip (#377, incubating flag `peer-collaboration`),
+ * The Messages tab and the step's peer strip (#377, experimental flag `peer-collaboration`),
  * built against the fake bridge: absent when the daemon does not serve the reads, the strip
  * opening the tab on its participant, the list by keyboard and pointer, a message opened in
  * place with its body framed as another agent's words, `peers.changed` re-reading and saying
@@ -199,7 +199,8 @@ describe("the Messages tab", () => {
       expect(within(screen.getByRole("listbox", { name: "Peer messages" })).getAllByRole("option")).toHaveLength(3),
     );
     expect(said).toContain("1\u00a0new peer message.");
-    expect(screen.getByText("First 3 messages; the rest are not shown here yet")).toBeTruthy();
+    expect(screen.getByText("First 3 messages")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show more" })).toBeTruthy();
   });
 
   it("says a read that never completed failed, and recovers on the next change", async () => {

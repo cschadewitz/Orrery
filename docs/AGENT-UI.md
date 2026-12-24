@@ -182,14 +182,58 @@ belongs to a coordinator thread only when that gateway made the call for the thr
 `ui.views.save` has no field for an author, a route or a thread, and its strict params refuse
 one.
 
+### Asking the coordinator for a view
+
+With both the `coordinator` and `agent-ui` flags on, a person can get a view from the
+coordinator and change it by talking to it (#1974). The loop:
+
+1. **Ask once.** In a coordinator thread, the person asks for a view ("show me a dashboard of
+   active work"). The coordinator calls `propose_ui_view`. The first proposal of a view in a
+   thread is an approval card, in the panel and in Attention. The card is drawn from the
+   daemon's own reading of the spec (`proposed`, protocol 2.164), never from the spec itself:
+   whether it is a new view or a revision of which view from which revision, the title as
+   text, every data source it reads with the permission that read needs, the number of
+   components, of notes in the coordinator's words and of comments it says it addresses, and
+   the spec's size. A proposal with no reading the app can draw offers Deny only. Approving
+   covers later revisions of the same view from the same thread; each later revision is made
+   without a card.
+2. **Preview on Views.** The proposal is a draft, or a proposed revision beside the one the
+   person sees. In the panel, the proposal's tool row names the view as a link that opens it
+   on the Views surface, with the panel still docked beside it. Nothing the person sees
+   elsewhere changes until they keep it.
+3. **Comment.** The person turns Comment on and writes comments on the view or on one of its
+   components.
+4. **Ask the coordinator to revise.** A view the daemon bound to a thread (its `threadId`)
+   has this control on the Views surface. It reads the view's open comments again and sends
+   the person's own message to that thread: the view's title and id, the revision on screen,
+   and up to 20 open comments by id, place and text. The coordinator can read them itself
+   with `get_ui_feedback`. The message is bound to the connection the view was shown under,
+   and is not sent once that moved. The control is off, saying why, when the daemon has no
+   coordinator, when no thread proposed the view, and while the daemon is not answering.
+   Once the message is sent, the thread opens in the docked panel.
+5. **Compare, then keep.** The coordinator's revision arrives as a proposed revision. The
+   person compares it with the one they see, and uses it (and pins it), or not. Only the
+   person's own `ui.views.activate` changes what they see.
+
+The scripted suite (`packages/daemon/test/coordinator-views-1974.test.ts`) runs this loop with a
+stand-in model in every CI run. With a real model it is the `coordinator-views` live case of
+`memory-live-acceptance.yml` (`packages/cli/test/coordinator-views-live-1974.test.ts`, opt-in,
+dispatched by hand on main, $5 at most by the shared proxy's estimate). Its comment is made from the
+model's own first draft: drop one column of the first table and show fewer rows. Revision 2 must make
+both changes on that table and keep its source and filters. That case uploads a
+redacted recording of the run: the specs proposed, the daemon's reading of each, the tool calls and
+the outcome. The passing recording of run 51193099683 (`claude-haiku-5-5`, about $0.38) is committed at
+`packages/protocol/fixtures/agent-ui-v1/recorded/coordinator-views-1974.json` and listed in the
+fixtures' manifest under `recorded`. From then on CI checks that every spec in it still validates
+and every `proposed` still reads as recorded
+(`packages/daemon/test/coordinator-views-recorded-1974.test.ts`).
+
 ### What is not built yet
 
-- **The coordinator does not propose views.** The loop in which a person asks the coordinator
-  for a view, approves one card and iterates in chat is #1974, and it is not on this branch.
-  The coordinator's gateway holds no `ui.*` grant, so the daemon refuses it `ui.views.save`.
-  The approval card and what an approval covers are specified in ADR 0016 and not implemented.
-  Today a view is proposed by an outside MCP client on a proposer's credential, or saved with
-  `orrery ui save`.
+- **The coordinator only proposes.** It cannot keep, pin, use or delete a view, and a turn
+  nobody asked for (a watch waking it) cannot propose one. Outside the coordinator, a view is
+  proposed by an outside MCP client on a proposer's credential, or saved with `orrery ui save`.
+- **No preview inside the chat panel.** A proposal is looked at on the Views surface.
 - **The app cannot author a spec.** It has no call for `ui.views.save`.
 - **No agent-authored code.** There is no sandboxed frame and no `agent-ui-sandbox` flag in
   the flag registry. ADR 0016 names it as a possible later phase.
@@ -529,8 +573,11 @@ test holds each row.
   daemon directly with it.
 - **How often a real model is steered.** The injection tests use a scripted agent that obeys
   everything. That bounds the outcome and says nothing about a model's rate.
-- **The approval card.** It is not built (#1974). Nothing reads a `threadId` or any other
-  field as proof that somebody approved a proposal.
+- **The approval card is the coordinator's only gate.** Through the coordinator, the first
+  proposal of a view in a thread is a card the person approves (#1974), and that approval covers
+  later revisions of the same view from the same thread. Nothing reads a `threadId` or any other
+  field as proof that somebody approved a proposal: the daemon finds the approval in the thread's
+  own journal.
 - **Look-alike letters and stacked combining marks.** They are visible, normal text and the
   validator accepts them. The defence is the frame, the note style, and a renderer that clips
   a note to its own box.

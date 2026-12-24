@@ -27,13 +27,14 @@
  *   phase-2 write action needs to be discoverable, which keeps the chrome of the screens
  *   empty" (docs/design/10-information-architecture.md). Neither row exists where the
  *   daemon has no run control.
- * - **No progress bar, no ETA, no cost.** A running run draws an indeterminate meter and
- *   that is all Orrery can honestly say (rule 12).
+ * - **No progress bar, no ETA.** A running run draws an indeterminate meter and that is all
+ *   Orrery can honestly say (rule 12).
  * - **The board is a second view of the same filter (#340).** **Tree** and **Board** swap
  *   the left column; the filters, the selection and the step detail stay. The board follows
  *   the active runs the filter shows, live, and choosing a card opens that run in the tree,
  *   which is where its steps, attempts, events and artifacts are. Its step counts are counts,
- *   and the host load and usage it cannot measure per run say "unavailable".
+ *   its usage is what the run's agents reported, as their estimate (#1820), and the host load it
+ *   cannot measure per run says "unavailable".
  * - **Triggers sit beside the board (#1852).** Against a daemon that offers `triggers.list` and
  *   `triggers.get` (incubating flag `feedback-triggers`), **Triggers** takes the left column
  *   too: each enrolled repository, its lanes and batches, and pause and resume. A batch's run

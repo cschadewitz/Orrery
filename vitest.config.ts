@@ -42,6 +42,7 @@ export default defineConfig({
       "@orrery/core": pkg("core"),
       "@orrery/store": pkg("store"),
       "@orrery/agents/review-judge": src("agents", "review-judge/index"),
+      "@orrery/agents/ask-agent": src("agents", "ask-agent/index"),
       "@orrery/agents/judge-budget": src("agents", "review-judge/judge-budget"),
       "@orrery/agents": pkg("agents"),
       "@orrery/engine": pkg("engine"),

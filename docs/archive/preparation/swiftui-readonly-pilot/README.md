@@ -1,14 +1,20 @@
 # SwiftUI read-only iPhone pilot preparation
 
+> **Superseded.** The canonical mobile read contract is now
+> [packages/protocol/fixtures/mobile-v1/](../../../../packages/protocol/fixtures/mobile-v1/README.md)
+> with its code in `packages/protocol/src/mobile.ts`. This folder is a record of the draft: its
+> fixtures moved there and were reshaped, so `validate.py` has nothing left to check. The Android
+> consumer switches to `mobile-v1` once that contract merges.
+
 Preparation contract v1 for [#471](https://github.com/cschadewitz/Project_Orca/issues/471).
 SwiftUI and Apple first are selected; Android is later, without a schedule.
 This handoff freezes a small synthetic read contract for review. It does not add an
 app, routes, enrollment, authorization behavior, APNs, signing or deployment.
 
 Read [screens](screens.md), [contract](contract.md), [device acceptance](devices.md)
-and [spike/handoff](handoff.md) in that order. The [JSON schema](schema-v1.json),
-[fixtures](fixtures/README.md) and offline validator are portable preparation
-artifacts, outside the runtime and package graph.
+and [spike/handoff](handoff.md) in that order. The [JSON schema](schema-v1.json) and
+offline validator are kept as a record of the draft; the [fixtures](fixtures/README.md)
+moved to the protocol package.
 
 ## Evidence and decisions
 
@@ -38,8 +44,8 @@ percentage, ETA and agent cost are unavailable and must not appear as placeholde
 
 ## Verification boundary
 
-Run `python3 docs/preparation/swiftui-readonly-pilot/validate.py` with the isolated
-[requirements](requirements.txt). It checks schema examples, negative decoder
+Historical: `validate.py` ran with the isolated [requirements](requirements.txt) against
+fixtures that have since moved, so it no longer runs. It checked schema examples, negative decoder
 cases, fixture references, source vocabulary and bounds. Scenario expectations
 are specifications for future client/server tests, not an implemented state
 machine or proof of authorization. No runtime suite, Swift build, simulator,

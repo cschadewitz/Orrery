@@ -47,8 +47,8 @@ const option = (key) => args[args.indexOf(key) + 1];
 if (args[0] !== 'serve' || option('--host') !== '127.0.0.1' || option('--port') !== '0' ||
     option('--cwd') !== cwd || !readFileSync(option('--config'), 'utf8').includes('workflows: []') ||
     !args.includes('--dashboard') || args.includes('--unauthenticated-loopback')) process.exit(91);
-// The probe sets exactly the dashboard's incubating flag (#2010); nothing else of Orrery's reaches the child.
-const given = { ORRERY_INCUBATING: 'daemon-dashboard' };
+// The probe sets exactly the dashboard's experimental flag (#2010); nothing else of Orrery's reaches the child.
+const given = { ORRERY_EXPERIMENTAL: 'daemon-dashboard' };
 if (Object.keys(process.env).some((key) => /^(ORRERY_|NODE_OPTIONS|NODE_PATH|KEPLER_|.*_PROXY$)/i.test(key) && process.env[key] !== given[key]) ||
     Object.entries(given).some(([key, value]) => process.env[key] !== value) ||
     process.env.HOME !== cwd || process.env.USERPROFILE !== cwd || process.env.TMPDIR !== cwd) process.exit(92);

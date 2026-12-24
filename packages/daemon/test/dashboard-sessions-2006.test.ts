@@ -288,7 +288,7 @@ describe("SignInLimiter", () => {
 });
 
 describe("dashboardMount and the ingress origin", () => {
-  const on = { env: { ORRERY_INCUBATING: "daemon-dashboard" } };
+  const on = { env: { ORRERY_EXPERIMENTAL: "daemon-dashboard" } };
   const bindings = { main: { host: "127.0.0.1", trustedProxies: [] }, tailnetIngress: true };
   it("needs the tailnet HTTPS origin to carry the dashboard on the ingress, and nothing else", () => {
     const option = { assets, listeners: ["tailnet-ingress"] as DashboardListener[] };
@@ -302,7 +302,7 @@ describe("dashboardMount and the ingress origin", () => {
   });
 
   it("refuses to start a dashboard on a daemon without token authentication", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     await expect(
       startDaemon({
         orreryVersion: "0",
@@ -321,7 +321,7 @@ describe("a daemon carrying the dashboard", () => {
   let main: Target;
 
   beforeAll(async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     storeDir = await mkdtemp(join(tmpdir(), "orrery-dash-2006-store-"));
     await chmod(storeDir, 0o700);
     h = await harness({}, sqliteStores(storeDir), {
@@ -696,7 +696,7 @@ describe("a session follows its credential", () => {
   });
 
   async function start(credentials: CredentialStore) {
-    vi.stubEnv("ORRERY_INCUBATING", "daemon-dashboard");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "daemon-dashboard");
     daemon = await startDaemon({
       orreryVersion: "0",
       capabilities: [],
@@ -751,7 +751,7 @@ describe("a session follows its credential", () => {
   it("answers the ordinary 404 on every dashboard path with the flag off", async () => {
     const credentials = new CredentialStore();
     const issued = await credentials.issue({ principal: "off", preset: "viewer" });
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     daemon = await startDaemon({
       orreryVersion: "0",
       capabilities: [],

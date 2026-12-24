@@ -349,7 +349,12 @@ export class Subscription {
           if (this.stopped || (root !== undefined && root !== change.runId)) return;
           this.emit({
             method: PEERS_CHANGED,
-            params: { subscriptionId: this.id, runId: runId ?? change.runId, mailboxSeq: change.seq },
+            params: {
+              subscriptionId: this.id,
+              runId: runId ?? change.runId,
+              mailboxSeq: change.seq,
+              ...(change.presence ? { reason: "presence" as const } : {}),
+            },
           });
         });
     }

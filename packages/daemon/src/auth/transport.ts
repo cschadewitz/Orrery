@@ -64,7 +64,7 @@ export const SOCKET_PROTOCOL = "orrery.v1";
 /** The prefix of the subprotocol that carries a bearer token on a socket upgrade. */
 export const SOCKET_BEARER_PREFIX = "orrery.bearer.";
 /**
- * The two as clients from before the rename to Orrery offer them: selected and read until 0.10.
+ * The two as clients from before the rename to Orrery offer them: selected and read until the next protocol major.
  * A client that offers both names for one token is reading either kind of daemon, not two tokens.
  */
 export const LEGACY_SOCKET_PROTOCOL = "orca.v1"; // rename-keep: pre-rename subprotocol

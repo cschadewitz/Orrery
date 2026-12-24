@@ -6,11 +6,14 @@
  *   pnpm run design:check            exit 1 if they are out of date (for CI)
  *
  * Inputs  (edit these):      tokens.json, semantics.json (next to this file)
- * Outputs (never edit):      css/tokens.css, src/tokens.ts
+ * Outputs (never edit):      css/tokens.css, src/tokens.ts, and the phone's
+ *                            apps/ios/OrreryKit/Sources/OrreryDesign/Tokens.swift
+ *                            (build-swift-tokens.js)
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSwift } from "./build-swift-tokens.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (f) => JSON.parse(readFileSync(join(here, f), "utf8"));
@@ -331,7 +334,7 @@ ${presentation(S.hostAgentState, true)}
 export type PeerDeliveryState = ${union(Object.keys(S.peerDelivery))};
 export const PEER_DELIVERY_STATES: readonly PeerDeliveryState[] = [${Object.keys(S.peerDelivery).map(quote).join(", ")}] as const;
 /**
- * One peer message's delivery to one recipient (#377, incubating \`peer-collaboration\`): what
+ * One peer message's delivery to one recipient (#377, experimental \`peer-collaboration\`): what
  * Orrery observed, never what an agent understood. \`received\` is receipt and \`acknowledged\` is
  * the agent's \`inbox_ack\`; neither is agreement. Word and glyph, no \`fg\`: not a run status, so
  * drawn as a plain \`Chip\`, with glyphs reused from the states that mean the same.
@@ -422,7 +425,11 @@ ${Object.entries(S.density)
 const outputs = [
   ["css/tokens.css", buildCss()],
   ["src/tokens.ts", buildTs()],
+  ["../../apps/ios/OrreryKit/Sources/OrreryDesign/Tokens.swift", buildSwift(T, S)],
 ];
+
+/** An output's path from the repository root, for the messages. */
+const shown = (name) => join("packages/design", name);
 
 let stale = false;
 for (const [name, content] of outputs) {
@@ -436,11 +443,11 @@ for (const [name, content] of outputs) {
     }
     if (current !== content) {
       stale = true;
-      console.error(`packages/design/${name} is out of date — run: pnpm run design:build`);
+      console.error(`${shown(name)} is out of date — run: pnpm run design:build`);
     }
   } else {
     writeFileSync(path, content);
-    console.log(`packages/design/${name}  ${content.length.toLocaleString()} bytes`);
+    console.log(`${shown(name)}  ${content.length.toLocaleString()} bytes`);
   }
 }
 if (check && stale) process.exit(1);

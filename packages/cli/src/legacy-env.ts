@@ -1,9 +1,8 @@
 /**
- * Adopts the environment variables from before the rename to Orrery (`adoptLegacyEnv`), for
- * one release. A side-effect module, imported first by `main.ts`: modules it imports read the
- * environment while they load (`update-bootstrap.ts` reads the update launch variables), so a
- * call inside `main()` would come too late.
+ * Says which environment variables are set only under their name from before the rename to
+ * Orrery, and so ignored (`warnIgnoredLegacyEnv`). A side-effect module, imported first by
+ * `main.ts`, so it is said before anything acts on their absence.
  */
-import { adoptLegacyEnv } from "@orrery/core";
+import { warnIgnoredLegacyEnv } from "@orrery/core";
 
-adoptLegacyEnv();
+warnIgnoredLegacyEnv();

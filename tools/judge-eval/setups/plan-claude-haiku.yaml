@@ -1,0 +1,6 @@
+id: plan-claude-haiku
+note: on your own plan, on your own computer; the Haiku your Claude Code offers
+provider: claude-sdk
+model: haiku
+effort: low
+timeoutMs: 30000

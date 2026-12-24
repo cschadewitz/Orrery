@@ -16,7 +16,7 @@ const CONNECT = read("docs/agents/connect.md");
 
 /** The YAML code blocks of a Markdown page, parsed. */
 function yamlBlocks(markdown: string): unknown[] {
-  return [...markdown.matchAll(/```yaml\n([\s\S]*?)```/g)].map((match) => parse(match[1]!));
+  return [...markdown.matchAll(/```yaml\r?\n([\s\S]*?)```/g)].map((match) => parse(match[1]!));
 }
 
 /** The agent entry with this id in any YAML block of the page, as a list item or under `agents:`. */

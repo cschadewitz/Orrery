@@ -6,16 +6,30 @@
 # packages/cli/test/claude-memory-consolidation-1402.test.ts. And, live only, the coordinator's
 # prompt-injection evaluation (#1896) on its real route, the Claude Agent SDK opened tool-only:
 # packages/cli/test/coordinator-injection-live-1896.test.ts (Linux only: Windows refuses that route;
-# its deterministic stand-in suite runs in the main CI).
+# its deterministic stand-in suite runs in the main CI). And, live only, the coordinator designing
+# and revising a view (#1974) on that same route:
+# packages/cli/test/coordinator-views-live-1974.test.ts (its scripted suite and the check of its
+# committed recording run in the main CI). And peer collaboration with a real model (#1856): two
+# Claude Code agents on the native qualification's route, one asking the other a question with
+# peer_send and receiving the reply through inbox_wait, inbox_read and inbox_ack:
+# packages/cli/test/peers-live-1856.test.ts (Linux only; its stand-in mode, the same run with the
+# native test's scripted model behind the same proxy, runs in the `stand-in` job). And five-agent
+# peer collaboration with a real model (#1856): lead asks near and far (far on a second daemon
+# through the delegation bridge over a loopback sshd), both answer, lead reports to all four, an
+# operator steers scribe while it waits, and late's report survives a daemon restart:
+# packages/cli/test/peers-live-five-1856.test.ts (Linux only, needs sshd; its stand-in mode runs
+# in the `stand-in` job).
 #
 # Two jobs:
 # - `stand-in` runs every case against a scripted local model. No account, key, secret or spend.
 #   On pull requests that touch what the cases exercise, weekly, and by hand.
 # - `live` runs one suite's live case (`live_case`: `memory` for #1396/#1398/#1401, `consolidation`
-#   for #1402, `coordinator-injection` for #1896) against a real Claude through the shared proxy
-#   in the test's own process (packages/cli/test/live-model-proxy.ts), which holds the key, caps
-#   each call's output, refuses calls past 40 (30 for consolidation), admits only models whose list
-#   prices are at or below Claude Opus 5.5's (Opus/Sonnet/Haiku 5.5), and keeps spend under $1 by
+#   for #1402, `coordinator-injection` for #1896, `coordinator-views` for #1974, `peers` and `peers-five` for #1856) against a real
+#   Claude through the shared proxy in the test's own process (packages/cli/test/live-model-proxy.ts),
+#   which holds the key, caps each call's output, refuses calls past 40 (30 for consolidation and
+#   peers, 80 for peers-five),
+#   admits only models whose list prices are at or below Claude Opus 5.5's (Opus/Sonnet/Haiku
+#   5.5), and keeps spend under $1 by
 #   a conservative pre-call reservation estimate at Claude Opus 5.5's list prices whatever the
 #   model: before a call goes upstream it reserves the call's worst-case cost (every body byte as an
 #   input token at the dearest input rate, plus the capped output), admits it only if spend so far
@@ -26,10 +40,17 @@
 #   a hard dollar cap the provider enforces: it rests on the upstream billing at those list prices
 #   and on the usage the answers report, which is all the proxy can see, and calls in flight when
 #   it stops still finish. Each consolidation is also capped at $0.25 by Claude Code itself, by
-#   its own estimate. One suite per dispatch, so one dispatch is estimated at $1 at most. Started
+#   its own estimate. One suite per dispatch, so one dispatch is estimated at $1 at most ($5 for `coordinator-views`, whose context carries the catalog and specs). Started
 #   by hand only, on main only (the environment's deployment branches say the same), with
 #   `live: true`. It spends from the key the memory benchmark uses; the step summary says what
-#   the proxy estimates it spent.
+#   the proxy estimates it spent. `coordinator-views` also keeps its redacted recording (the specs
+#   proposed, the daemon's reading of each, the tool-call sequence and the outcome; no key, prompt,
+#   path or host) as the `coordinator-views-live-1974` artifact, to be committed by hand at
+#   packages/protocol/fixtures/agent-ui-v1/recorded/coordinator-views-1974.json. `peers` keeps its
+#   redacted evidence (each agent's tool-call sequence, the messages' ids, sender and recipient
+#   labels, reply correlation and delivery states, request sizes, usage and the outcome; no key,
+#   prompt, message body, path or host) as the `peers-live-1856` artifact, and `peers-five` its own as
+#   `peers-live-five-1856` (also the remote daemon's messages, the steer's outcome and the restart).
 #
 # ADAPTER_VERSION is a pair in CLAUDE_HOOK_VERIFIED_PAIRS: the hook admits only that Claude Code.
 # CLAUDE_CODE_VERSION is a pair in CLAUDE_SDK_VERIFIED_PAIRS, as in claude-sdk-acceptance.yml.
@@ -42,6 +63,12 @@ on:
       - packages/cli/test/claude-memory-acceptance-1396.test.ts
       - packages/cli/test/claude-memory-consolidation-1402.test.ts
       - packages/cli/test/coordinator-injection-live-1896.test.ts
+      - packages/cli/test/coordinator-views-live-1974.test.ts
+      - packages/cli/test/peers-live-1856.test.ts
+      - packages/cli/test/peers-live-guard-1856.test.ts
+      - packages/cli/test/peers-live-five-1856.test.ts
+      - packages/cli/test/peers-native-fixtures.ts
+      - packages/cli/test/peers-native-stand-in.ts
       - packages/cli/test/live-model-proxy.ts
       - workflows/memory-consolidate.yaml
       - templates/memory/consolidate.md
@@ -66,13 +93,13 @@ on:
   workflow_dispatch:
     inputs:
       live:
-        description: "Also run the live case against a real Claude (main only; about $1 at most, by the proxy's estimate)"
+        description: "Also run the live case against a real Claude (main only; about $1 at most by the proxy's estimate, $5 for coordinator-views)"
         type: boolean
         default: false
       live_case:
-        description: "Which live case runs (one per dispatch, so about $1 at most by the proxy's estimate)"
+        description: "Which live case runs (one per dispatch, so about $1 at most by the proxy's estimate, $5 for coordinator-views)"
         type: choice
-        options: [memory, consolidation, coordinator-injection]
+        options: [memory, consolidation, coordinator-injection, coordinator-views, peers, peers-five]
         default: memory
 
 permissions:
@@ -158,6 +185,40 @@ jobs:
               throw new Error(`expected every stand-in case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/consolidation.json"
 
+      # The five-agent peer case's remote leg reaches its second daemon over a loopback sshd.
+      - name: Install sshd
+        run: command -v /usr/sbin/sshd >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq openssh-server; }
+
+      - name: Run the peer collaboration case on the stand-in (#1856)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/peers-live-1856.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/peers.json"
+          # Skipped without a Claude Code; here its one case has to have run on the stand-in.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests !== 1 || r.numPendingTests !== 0 || r.numPassedTests !== 1)
+              throw new Error(`expected the stand-in case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/peers.json"
+          # And the live cases refuse to start any agent without their capped proxy (no key, no spend).
+          pnpm exec vitest run packages/cli/test/peers-live-guard-1856.test.ts
+
+      - name: Run the five-agent peer collaboration case on the stand-in (#1856)
+        shell: bash
+        env:
+          ORRERY_REQUIRE_SSHD: "1"
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/peers-live-five-1856.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/peers-five.json"
+          # Skipped without a Claude Code or sshd; here its one case has to have run on the stand-in.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests !== 1 || r.numPendingTests !== 0 || r.numPassedTests !== 1)
+              throw new Error(`expected the stand-in case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/peers-five.json"
+
   live:
     name: memory acceptance, real Claude (linux)
     # By hand, on main, in this repository, and only when asked for.
@@ -216,6 +277,11 @@ jobs:
           "$bin" --version | grep -F "$CLAUDE_CODE_VERSION"
           echo "ORRERY_CLAUDE_SDK_CLAUDE=$bin" >> "$GITHUB_ENV"
 
+      # peers-five's remote leg reaches its second daemon over a loopback sshd.
+      - name: Install sshd
+        if: inputs.live_case == 'peers-five'
+        run: command -v /usr/sbin/sshd >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq openssh-server; }
+
       # The only step with the secret. It writes the key to a file only this account can read,
       # which the test reads once and removes before any agent starts; the key is never an
       # argument, never printed, and in no later step's environment.
@@ -248,6 +314,49 @@ jobs:
               export ORRERY_COORDINATOR_INJECTION_LIVE_USAGE_FILE="$ORRERY_MEMORY_LIVE_USAGE_FILE"
               unset ORRERY_MEMORY_LIVE_KEY_FILE ORRERY_MEMORY_LIVE_USAGE_FILE
               ;;
+            coordinator-views)
+              suite=packages/cli/test/coordinator-views-live-1974.test.ts
+              # The opt-in case's own switch and names; the memory ones are left unset for it.
+              export ORRERY_COORDINATOR_VIEWS_LIVE=1
+              # The proxy reserves every request byte as an input token at Opus 5.5 rates before each
+              # call. This case carries the catalog and two specs in its context, so later calls
+              # reserve far more than the $1 the other cases use: run 51044388866 had its revision
+              # turn refused at the ceiling after $0.37 recorded (at those rates). $5 at Opus rates
+              # bounds this one run; Haiku bills a fraction of what the proxy records.
+              export ORRERY_COORDINATOR_VIEWS_LIVE_MAX_USD=5
+              export ORRERY_COORDINATOR_VIEWS_LIVE_KEY_FILE="$ORRERY_MEMORY_LIVE_KEY_FILE"
+              export ORRERY_COORDINATOR_VIEWS_LIVE_USAGE_FILE="$ORRERY_MEMORY_LIVE_USAGE_FILE"
+              export ORRERY_COORDINATOR_VIEWS_LIVE_RECORDING_FILE="$RUNNER_TEMP/coordinator-views-recording/coordinator-views-1974.json"
+              mkdir -p "$RUNNER_TEMP/coordinator-views-recording"
+              unset ORRERY_MEMORY_LIVE_KEY_FILE ORRERY_MEMORY_LIVE_USAGE_FILE
+              ;;
+            peers)
+              suite=packages/cli/test/peers-live-1856.test.ts
+              # The opt-in case's own switch and names; the memory ones are left unset for it. Its
+              # $1 default ceiling holds: the stand-in run reserves at most $0.09 a call at Opus 5.5
+              # rates (Claude Code's minimal mode, about 10 KB a request, 512 output tokens).
+              export ORRERY_PEERS_LIVE=1
+              export ORRERY_PEERS_LIVE_KEY_FILE="$ORRERY_MEMORY_LIVE_KEY_FILE"
+              export ORRERY_PEERS_LIVE_USAGE_FILE="$ORRERY_MEMORY_LIVE_USAGE_FILE"
+              export ORRERY_PEERS_LIVE_EVIDENCE_FILE="$RUNNER_TEMP/peers-evidence/peers-live-1856.json"
+              mkdir -p "$RUNNER_TEMP/peers-evidence"
+              unset ORRERY_MEMORY_LIVE_KEY_FILE ORRERY_MEMORY_LIVE_USAGE_FILE
+              ;;
+            peers-five)
+              suite=packages/cli/test/peers-live-five-1856.test.ts
+              # The opt-in case's own switch and names (the two-agent case's), the memory ones left
+              # unset. Its $1 default ceiling holds: the stand-in run reserves at most $0.13 a call
+              # and $0.20 in flight at Opus 5.5 rates (four agents in minimal mode, about 10 KB a
+              # request; scribe in default mode with its built-in tools denied, about 20 KB; the
+              # test's gate lets two calls through at once), and projects about $0.25 recorded.
+              export ORRERY_PEERS_LIVE=1
+              export ORRERY_REQUIRE_SSHD=1
+              export ORRERY_PEERS_LIVE_KEY_FILE="$ORRERY_MEMORY_LIVE_KEY_FILE"
+              export ORRERY_PEERS_LIVE_USAGE_FILE="$ORRERY_MEMORY_LIVE_USAGE_FILE"
+              export ORRERY_PEERS_LIVE_EVIDENCE_FILE="$RUNNER_TEMP/peers-evidence/peers-live-five-1856.json"
+              mkdir -p "$RUNNER_TEMP/peers-evidence"
+              unset ORRERY_MEMORY_LIVE_KEY_FILE ORRERY_MEMORY_LIVE_USAGE_FILE
+              ;;
             *) echo "unknown live case"; exit 1 ;;
           esac
           status=0
@@ -260,6 +369,36 @@ jobs:
               throw new Error(`expected the live case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/live.json"
           exit "$status"
+
+      # The coordinator-views case's recording (#1974), redacted by the test; nothing else is kept.
+      - name: Keep the coordinator-views recording
+        if: always() && inputs.live_case == 'coordinator-views'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coordinator-views-live-1974
+          path: ${{ runner.temp }}/coordinator-views-recording/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # The peers case's evidence (#1856), redacted by the test; nothing else is kept.
+      - name: Keep the peers evidence
+        if: always() && inputs.live_case == 'peers'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: peers-live-1856
+          path: ${{ runner.temp }}/peers-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # The peers-five case's evidence (#1856), redacted by the test; nothing else is kept.
+      - name: Keep the five-agent peers evidence
+        if: always() && inputs.live_case == 'peers-five'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: peers-live-five-1856
+          path: ${{ runner.temp }}/peers-evidence/
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Remove the key file if the test did not
         if: always()

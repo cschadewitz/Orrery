@@ -123,10 +123,10 @@ describe("enrolling a member for the dashboard over SSH (#2011)", () => {
       { mode: 0o755 },
     );
     const node = `'${process.execPath}' '${CLI_ENTRY}'`;
-    // The member's CLI with the incubating flag on, as its daemon runs.
-    writeFileSync(join(bin, "orrery"), `#!/bin/sh\nORRERY_INCUBATING=${FLAG} exec ${node} "$@"\n`, { mode: 0o755 });
+    // The member's CLI with the experimental flag on, as its daemon runs.
+    writeFileSync(join(bin, "orrery"), `#!/bin/sh\nORRERY_EXPERIMENTAL=${FLAG} exec ${node} "$@"\n`, { mode: 0o755 });
     // The same CLI without the flag.
-    writeFileSync(join(bin, "orrery-noflag"), `#!/bin/sh\nunset ORRERY_INCUBATING\nexec ${node} "$@"\n`, {
+    writeFileSync(join(bin, "orrery-noflag"), `#!/bin/sh\nunset ORRERY_EXPERIMENTAL\nexec ${node} "$@"\n`, {
       mode: 0o755,
     });
     // A release from before the dashboard preset: it refuses the name as that release does, and
@@ -184,7 +184,7 @@ edges:
     const playbook = { kinds: { report: [{ data: { status: "done" }, body: "Remote report for: {prompt}" }] } };
     member = await startTestDaemon({
       name: "member",
-      env: { ORRERY_INCUBATING: FLAG },
+      env: { ORRERY_EXPERIMENTAL: FLAG },
       config: JSON.stringify({
         version: 1,
         workflows: [join(wf, "remote-auto.yaml")],
@@ -212,7 +212,7 @@ edges:
     };
     hub = await startTestDaemon({
       name: "hub",
-      env: { ORRERY_INCUBATING: FLAG },
+      env: { ORRERY_EXPERIMENTAL: FLAG },
       config: JSON.stringify({
         version: 1,
         workflows: [join(wf, "delegate-auto.yaml")],
@@ -233,11 +233,11 @@ edges:
     await sshd?.close();
   });
 
-  /** The hub's CLI, with the incubating flag on unless `flag` is false. */
+  /** The hub's CLI, with the experimental flag on unless `flag` is false. */
   const cli = (daemon: TestDaemon, args: string[], flag = true) => {
     const env: NodeJS.ProcessEnv = { ...process.env };
-    if (flag) env.ORRERY_INCUBATING = FLAG;
-    else delete env.ORRERY_INCUBATING;
+    if (flag) env.ORRERY_EXPERIMENTAL = FLAG;
+    else delete env.ORRERY_EXPERIMENTAL;
     return spawnSync(process.execPath, [CLI_ENTRY, ...args], { cwd: daemon.dir, encoding: "utf8", env });
   };
   const remotesDir = () => join(hub.dir, "auth", "remotes");
@@ -267,7 +267,7 @@ edges:
    */
   async function readThrough(purpose: EnrollmentPurpose, id = "member-box") {
     const remote = RemoteDaemonSpecSchema.parse({ ...memberSpec, id });
-    vi.stubEnv("ORRERY_INCUBATING", FLAG);
+    vi.stubEnv("ORRERY_EXPERIMENTAL", FLAG);
     try {
       const link = enrolledLink(hub.dir, remote, remoteProfile(remote), purpose);
       const tunnel = linkTunnel(link);
@@ -289,7 +289,7 @@ edges:
     }
   }
 
-  it("is refused without the incubating flag, by name, before anything is read or sent", async (ctx) => {
+  it("is refused without the experimental flag, by name, before anything is read or sent", async (ctx) => {
     if (!sshd) return ctx.skip();
     const before = await auditLength();
     const out = cli(
@@ -298,7 +298,7 @@ edges:
       false,
     );
     expect(out.status).not.toBe(0);
-    expect(out.stderr).toContain(`ORRERY_INCUBATING=${FLAG}`);
+    expect(out.stderr).toContain(`ORRERY_EXPERIMENTAL=${FLAG}`);
     expect(files()).toEqual([]);
     expect(await auditLength()).toBe(before);
   }, 60_000);
@@ -506,7 +506,7 @@ edges:
 
   for (const [what, id, says] of [
     ["has no dashboard preset", "old-box", "has no `dashboard` preset"],
-    ["runs its CLI without the flag", "noflag-box", `without the incubating '${FLAG}' flag`],
+    ["runs its CLI without the flag", "noflag-box", `without the '${FLAG}' flag`],
   ] as const)
     it(`fails with a clear refusal when the member ${what}, and saves nothing`, async (ctx) => {
       if (!sshd) return ctx.skip();

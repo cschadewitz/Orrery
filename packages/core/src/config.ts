@@ -84,6 +84,50 @@ export const WorkspaceProviderConfigSchema = z.discriminatedUnion("provider", [
 ]);
 export type WorkspaceProviderConfig = z.infer<typeof WorkspaceProviderConfigSchema>;
 
+/**
+ * `mobile.push` (#475): the push provider attention alerts go through. Secrets are named by
+ * file, never written here: the relay credential's file, and the APNs signing key's `.p8`. A
+ * relative path is resolved against the config file's directory.
+ *
+ * - `relay`: HTTPS to the push-only relay Worker (`tools/deploy/push-relay`), which holds the
+ *   APNs key and the FCM service account (#1848) and sends each device's address to its own
+ *   service. The daemon holds only its relay credential.
+ * - `apns`: the daemon signs and calls APNs itself, for a host that holds its own key. It cannot
+ *   send to an Android (FCM) address.
+ */
+export const MobilePushConfigSchema = z.discriminatedUnion("provider", [
+  z.object({ provider: z.literal("none") }).strict(),
+  z
+    .object({
+      provider: z.literal("relay"),
+      /** The relay's base URL. `https:` only. */
+      url: z
+        .string()
+        .url()
+        .refine((url) => url.startsWith("https://"), "the relay URL must be https"),
+      /** A file holding this daemon's relay credential (a bearer token), and nothing else. */
+      credentialFile: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      provider: z.literal("apns"),
+      /** The APNs auth key (`AuthKey_<keyId>.p8`), PKCS#8 PEM. */
+      keyFile: z.string().min(1),
+      /** The key's ten-character id. */
+      keyId: z.string().regex(/^[A-Z0-9]{10}$/, "an APNs key id is ten capital letters and digits"),
+      /** The Apple developer team id. */
+      teamId: z.string().regex(/^[A-Z0-9]{10}$/, "an Apple team id is ten capital letters and digits"),
+      /** The app's bundle id, sent as `apns-topic`. */
+      topic: z
+        .string()
+        .regex(/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/)
+        .max(255),
+    })
+    .strict(),
+]);
+export type MobilePushConfig = z.infer<typeof MobilePushConfigSchema>;
+
 export const HumanInputConfigSchema = z.discriminatedUnion("mode", [
   /**
    * Gates/decisions needing a human answer park the run (`run.paused`, the process exits);
@@ -105,8 +149,9 @@ export type HumanInputConfig = z.infer<typeof HumanInputConfigSchema>;
 /** The names config discovery looks for in each directory, in order. */
 export const CONFIG_FILENAMES: readonly string[] = ["orrery.config.yaml", "orrery.config.yml", "orrery.config.json"];
 /**
- * The same names before the rename to Orrery, read with a warning when no current one is there
- * (until 0.10). Nothing writes them.
+ * The same names before the rename to Orrery. Discovery refuses one that has no current name
+ * beside it, rather than start without it. A config named explicitly may still have such a name:
+ * app workspaces and servers set up on 0.8 keep theirs, so agents may not write them either.
  */
 export const LEGACY_CONFIG_FILENAMES: readonly string[] = [
   "orca.config.yaml", // rename-keep: pre-rename config name
@@ -245,7 +290,7 @@ export const OrreryConfigSchema = z
      */
     pools: z.array(RemotePoolSpecSchema).default([]),
     /**
-     * The daemon dashboard (#2012, incubating flag `daemon-dashboard`; read only with it on).
+     * The daemon dashboard (#2012, experimental flag `daemon-dashboard`; read only with it on).
      * `members` names the `remotes` this daemon reads for its dashboard, at most 16: with any, it
      * is a hub, and its `dashboard.fleet` shows each member's last overview and how fresh it is.
      * Each member is read with the credential `orrery remote enroll <id> --dashboard` issued, and
@@ -295,7 +340,7 @@ export const OrreryConfigSchema = z
      */
     experimental: ExperimentalOptInsSchema.optional(),
     /**
-     * Peer collaboration (#373, incubating flag `peer-collaboration`; ADR 0013): the groups a
+     * Peer collaboration (#373, experimental flag `peer-collaboration`; ADR 0013): the groups a
      * workflow's agent nodes may join and the workspace's mailbox limits. Read only with the flag
      * on; absent, no node may collaborate.
      */
@@ -404,6 +449,17 @@ export const OrreryConfigSchema = z
           })
           .default({ pinKinds: [], pinConfirmations: 2, pinReads: 5, fadeDays: 90 }),
       })
+      .optional(),
+    /** The mobile companion (#475; incubating flag `mobile-companion`): read only with the flag on. */
+    mobile: z
+      .object({
+        /**
+         * How attention alerts leave the daemon. Read when `orrery serve` starts. Absent or `none`:
+         * phones can register, and nothing is sent.
+         */
+        push: MobilePushConfigSchema.optional(),
+      })
+      .strict()
       .optional(),
     /**
      * The coordinator agent (#1881; incubating flag `coordinator`, ADR 0014): read only with the

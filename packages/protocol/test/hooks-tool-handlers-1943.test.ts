@@ -31,11 +31,14 @@ describe("the orrery handler's tools are the registry's (#1943)", () => {
   const hookReadable = (tool: (typeof OPERATOR_TOOLS)[number]) =>
     tool.effect === "read" && tool.audience !== "coordinator" && !withheld.includes(tool.name);
 
-  it("withholds exactly the agent-designed UI reads, each a registry read for every audience", () => {
+  it("withholds exactly the agent-designed UI reads and the keyed-command lookup, each a registry read for every audience", () => {
     expect([...HOOK_ORRERY_WITHHELD_READ_TOOLS].sort()).toEqual(
-      OPERATOR_TOOLS.filter((tool) => tool.method.startsWith("ui.") && tool.effect === "read")
-        .map((tool) => tool.name)
-        .sort(),
+      [
+        ...OPERATOR_TOOLS.filter((tool) => tool.method.startsWith("ui.") && tool.effect === "read").map(
+          (tool) => tool.name,
+        ),
+        "get_command_status",
+      ].sort(),
     );
     for (const name of HOOK_ORRERY_WITHHELD_READ_TOOLS) {
       expect(OPERATOR_TOOLS.find((tool) => tool.name === name)).toMatchObject({ effect: "read", audience: "all" });
@@ -68,7 +71,7 @@ describe("the orrery handler's tools are the registry's (#1943)", () => {
 
 describe("the hook variant of via (2.135)", () => {
   it("is at 2.135", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 163 });
+    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 170 });
     expect(HOOK_VIA_SINCE).toEqual({ major: 2, minor: 135 });
   });
 

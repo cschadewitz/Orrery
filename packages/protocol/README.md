@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.163**
+Everything below is exported from the package root. The held `feature/mobile-companion` branch speaks protocol **2.165**, as main does, plus its own 2.120-2.125 block below it
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -39,7 +39,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.30–2.41 | authoring, numbered on the held configuration branch: `workflowDrafts.create` and `listNew` (2.30), starters (2.31), dry-run prompts (2.32), `templates.create` (2.33), agent card fields (2.34), settings presentation (2.35), `agents.detect` (2.36), `templates.delete` (2.37), launch inputs on `setWorkflow` (2.38), `workflowDrafts.deleteWorkflow` (2.39) and `renameWorkflow` (2.40), `templates.rename` (2.41) |
 | 2.61–2.74 | agent sessions, numbered on the held Claude Agent SDK (2.60 up) and Codex app-server (2.70 up) branches: judge `networkHosts` and advice kinds (2.61, 2.64, 2.72, 2.74), `runs.restoreFiles` and its events (2.63), step `forkedFrom` (2.66), live sessions `runs.liveSession` and `runs.controlSession` with the `agent.session.controlled` event (2.70 on main; 2.67 on the Claude branch), `AgentView.usageLimits` (2.73) |
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
-| 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
+| 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until the next major |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
 | 2.78 | `runs.admit` `expectedGitRefObject`, listed in `hello.admitFields` (#1852); from the feedback-triggers block, landing after 2.83 |
 | 2.79 | feedback triggers, behind the `feedback-triggers` flag: `triggers.list` and `triggers.get`, paged and bounded to 256 KiB an answer, and the `triggers.changed` notification, with the `triggers.read` and `triggers.manage` permissions (#1852); from the feedback-triggers block, landing after 2.83 |
@@ -65,12 +65,22 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.99 | approve-in-app sign-in, behind the same flag: `dashboard.signin.pending` (`config.read`), `dashboard.signin.deny` (`config.write`, audited) and `dashboard.signin.approve` (`permissions.grant` and `config.write`, every grant it issues and an unrestricted scope, rechecked inside the issuing transaction, under the credentials lock; audited), and the browser's `POST /dashboard/api/signin` and `/dashboard/api/signin/wait` routes. A browser shows a short code; the owner approves it, and the daemon issues a read-only credential bound to that browser's session, never sending a token anywhere. Absent on `--read-only`; not a browser session's. A client reads `hello.methods`, not the minor (#2018) |
 | 2.100–2.105 | peer collaboration, numbered on the `feature/peer-collaboration` branch, landing after 2.106, behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); `peers.messages.cancel` and the peer error codes `PEER_WIRE_ERROR_CODES` (2.101, #377); the delegation bridge's `peers.bridge.*` methods, the `collaboration` admit field and `peers.tool.call` on `/session-rpc` only (2.102, #376, #1855); `peers.steer`, an operator's guidance into a step's running turn (2.103, #1854); 2.104 reserved for the coordinator-agent thread; 2.105 spare |
 | 2.106 | the `dashboard.signin.changed` notification, behind the same flag: the waiting approve-in-app sign-ins changed, so re-read `dashboard.signin.pending`. Store-wide subscriptions, `config.read`, only where `pending` is answered; no code, listener or address. Numbered after 2.100–2.105, which were reserved for peer collaboration and landed after it (#2018) |
+| 2.120 | mobile devices, numbered on the held mobile companion branch (2.120 to 2.129) and behind the `mobile-companion` flag: the eight `devices.*` pairing, inventory and revocation methods, the `devices.manage` permission, and the `DEVICE_PAIRING` and `DEVICE_NOT_FOUND` error codes (#472) |
+| 2.121 | the mobile read facade, on the same held branch and behind the same flag: `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and `mobile.artifact` for a device credential holding `mobile.read`, the `MOBILE_UNAVAILABLE` error code, and `DevicePolicy.artifactBodies`, the owner's per-enrollment grant without which no artifact body text is sent to a phone (#472) |
+| 2.122 | the device's feed, renewal and rate limits, on the same held branch and behind the same flag: `mobile.watch` (over `/socket`) and the `mobile.invalidated` notification it starts, `mobile.renew` against the enrolled device key, the `watch` capability, the `MOBILE_RATE_LIMITED` error code, and one socket per enrollment (#472) |
+| 2.123 | mobile attention alerts, on the same held branch and behind the same flag: `mobile.pushRegister` and `mobile.pushUnregister` for a device credential holding `mobile.read`, the fixed alert payload, and push health on each `devices.list` device (#475) |
+| 2.124 | mobile commands, on the same held branch and behind the same flag: `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and `mobile.commandGet` for a device whose owner set the `commands` policy, the optional `confirmKey` on `devices.pairClaim`, the `MOBILE_COMMAND_REFUSED` error code, and the `commands` capability (#476). Numbered below 2.125 but built beside it: a client offers commands only to a daemon whose session lists the `commands` capability |
+| 2.125 | retry-safe answer and cancel, from the same block but not mobile-specific: an optional `retry` key on `operator.answer` and `operator.cancel`, `presentationRevision` on durable decisions with the `INPUT_STALE` error code, and the `operator.commandStatus` read (#474) |
 | 2.130–2.135 | hooks, behind the `hooks` flag, from the block reserved on `feature/hooks` (2.130–2.139), kept as numbered when the branch landed on main (PR 2221) rather than renumbered: the reads `hooks.list` and `hooks.get` with `HookView`, and the `hooks.changed` notification (2.130, #1938); the `hook.ran` event, `hooks` on an `agent.permission` rule and `context.hook` on a permission ask (2.131, #1938); `hooks.trust`, `hooks.revoke` and the codes `HOOK_UNTRUSTED`, `HOOK_REFUSED`, `HOOK_BLOCKED` (2.132, #1944); `hooks.test` (2.133, #1944; runs the real program, offered only with an authoritative writable-roots check; `orrery serve` offers it where it wires live dispatch); `hooks.deliveries.list` and `hooks.deliveries.retry` (2.134, #1944); the `hook` variant of `via` (`{ hook, delivery }`) on the verified actor of run events and on `startedBy`/`cancelledBy`, withheld from older readers (`actorForReader`), and `mcp`/`orrery` handler kinds (2.135, #1943). 2.136 is reserved for the relay; 2.137–2.139 spare |
 | 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered on the held `feature/agent-ui` branch in its own block (2.140–2.149, #1963) and landed on main after 2.160 without renumbering: view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, the permission `ui.data.read` and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972); an agent's tools over the same methods in the shared operator registry, with the verified route in a revision's `author.via`, `threadId` on a view summary and as a `ui.views.list` filter (2.144, #1973); view spec 1.1 inside the same methods, with the `timeline`, `workflow-graph` and `dependency-graph` kinds and the sources `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and `workflow.edges` (2.145, #1976) |
 | 2.160 | the `container` kind of `hello.deployment` (`{ kind: "container", image, digest? }`, `ContainerDeploymentSchema`), reported by a daemon in Orrery's server image behind the `docker-images` flag, to a caller holding `config.read`; `deployment` becomes a union on `kind`, and a container deployment is withheld from a client older than 2.160 (`deploymentForReader`) (#1866). Assigned: main jumps from 2.135, 2.136–2.139 stay with the hooks block, and 2.140–2.159 were unused on main then (agent-ui's 2.140–2.145, above, landed after) |
 | 2.161 | Optional `includeModels` on `agents.ping` returns the session’s advertised model IDs and names. An empty list means none were offered. Older daemons omit the field (#2260). |
 | 2.162 | `guidance` (`held`, then `sent` or `dropped`) on the `agent.session.controlled` run-log event, behind the `coordinator` flag: how a steer held for an ACP step's next prompt came out (#1888). Numbered while 2.161 was assigned to model discovery, so a daemon at 2.162 from before that landed does not have 2.161 |
 | 2.163 | hooks, behind the `hooks` flag: `context.hookNotes` on a permission ask (`HookAskNotesSchema`), the note each `permission.request` hook answered `continue` with, by hook reference and id, redacted of the run's secrets, at most 500 characters and 8 notes; its own key beside `context.hook`, so an older client ignores it (#2251). 2.161 is assigned to #2260 and 2.162 to #1888 |
+| 2.164 | coordinator-designed views, behind the `coordinator` and `agent-ui` flags: a `propose_ui_view` action's arguments carry the daemon's reading of the proposal under `proposed` (`CoordinatorProposedViewSchema`: new or revision, the title, every bound source with the permission its read needs, and how many notes, components and addressed comments it has), so the approval card draws that rather than the spec; `get_ui_feedback` joins the operator tools over `ui.feedback.list`; a revision the coordinator's gateway saves for an approved action names that action in `author.via.actionId`. Additions (#1974) |
+| 2.165 | an optional `usage` on the `operations` of a `runs.get` (`RunUsageViewSchema`): what the run's own agent sessions reported spending, per currency, with how many of them that counts; absent when the run has more reports than the daemon reads (#1820). `operations.facets.usage` stays `unavailable` for older clients. Numbered while 2.164 was assigned to #1974, so a daemon at 2.165 does not by that alone have 2.164 |
+| 2.166 | peer collaboration, behind the `peer-collaboration` flag: live presence on `peers.participants.list` (the values the schema always had, where an open participant read `unknown`); `peers.changed` also sent for presence-only changes, coalesced per scope, with the optional `reason: "presence"` and a `mailboxSeq` that may repeat; and a `peers.messages.list` cursor that names the last message handed out rather than a row count, so a write between pages neither repeats nor skips one (#2254). Landed after 2.168 |
+| 2.168 | mobile companion, behind the `mobile-companion` flag: Firebase Cloud Messaging as a second push provider. `mobile.pushRegister` also takes `{ provider: "fcm", token, topic }` (no `provider` is APNs), FCM data messages carry `mobilePushFcmData`, and push health in `devices.list` gains optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured`, `provider-rejected-config`) (#1848). 2.164-2.167 are assigned to other changes |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -150,7 +160,7 @@ The default daemon requires a bearer credential on `/rpc` and `/socket`. HTTP us
 `orrery.bearer.<token>`. Tokens must never be placed in URLs. `/health` remains an
 unauthenticated `{ok:true}` liveness response without resource or identity details.
 
-From 2.95, with the incubating `daemon-dashboard` flag on, a token-mode daemon also answers
+From 2.95, with the experimental `daemon-dashboard` flag on, a token-mode daemon also answers
 `POST /link/proof` (`LINK_PROOF_PATH`) without a credential, on its TCP listener: the workspace
 proof (#2011). The request names a credential's public id (`orrery-link-credential`) and a
 32-byte base64url nonce (`orrery-link-nonce`) in headers and has no body. The answer is
@@ -391,6 +401,9 @@ The conditions use these words:
 | `remotes.tailnetBinding` | `config.read` | a remotes source, flag `tailnet-hosts` |
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
+| `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`, `devices.revoke`, `devices.setPolicy` | `devices.manage` | a devices source, which `orrery serve` builds only with flag `mobile-companion` on a token daemon |
+| `devices.pairClaim`, `devices.pairStatus` | the mobile grant `mobile.pair`, which only a device's pairing credential holds | a devices source (flag `mobile-companion`) |
+| `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention`, `mobile.artifact` | the mobile grant `mobile.read`, which only an enrolled device's credential holds | a devices source (flag `mobile-companion`) and the operator read sources with a lease store |
 | `hooks.list`, `hooks.get` | `config.read` | a hooks source, which `orrery serve` builds only with flag `hooks`; reads, so also on `--read-only` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
 | `peers.participants.list`, `peers.messages.list`, `peers.messages.get` | `runs.read` | a peer source, flag `peer-collaboration`; `runId` names any run of the scope, access is its root run's |
@@ -492,7 +505,7 @@ the daemon, for a caller holding `config.read`; `admitFields` (2.6, #883) lists 
 **The 2.76 rename bridge.** A 2.76 daemon sends `orreryVersion` under its name from before
 the rename as well ([`legacy-wire.ts`](src/legacy-wire.ts)), and a reader takes either name.
 The daemon also accepts the socket subprotocol and bearer prefix under their names from
-before the rename. 0.10 drops the old names, which is a major.
+before the rename. Dropping the old names is a major, so they stay until the next one.
 
 `capabilities` is coarse; `methods` is the installed method set available to this
 authenticated principal. Protocol 2.0 includes conditional operator/admission/revision
@@ -554,7 +567,8 @@ never guessed, and is a principal id, never a credential.
 **The 2.3 filters** (#340) keep only finished runs with one of the `outcome`s, runs of a
 `workflowId` (and `workflowVersion`), runs created in `[createdFrom, createdTo)` (ISO 8601
 with an offset), or the named `runIds` (at most 500; ids that match nothing are absent).
-`operations: true` adds the operations facets to each row. A 2.2 daemon ignores these and
+`operations: true` adds the operations facets to each row, all but `usage` (2.165), which only
+`runs.get` answers. A 2.2 daemon ignores these and
 answers the unfiltered page, so a client checks the daemon's version before it trusts one.
 
 **`cursor` (2.8)** continues after a row: the previous page's `nextCursor`, or
@@ -1378,7 +1392,7 @@ does not know.
 ### `peers.changed` — a run's peer collaboration moved
 
 ```ts
-params: { subscriptionId; runId; mailboxSeq }
+params: { subscriptionId; runId; mailboxSeq; reason? }
 ```
 
 Added in **2.100** (#377), behind the incubating `peer-collaboration` flag. A scoped
@@ -1391,6 +1405,18 @@ run visible. A store-wide subscription hears every scope, each named by its root
 run-scoped subscription hears the scope of the tree its run is in, even when it subscribed to a
 child run, and the frame names the run it subscribed to, never the root. A client re-reads `peers.participants.list` and `peers.messages.list`. A 2.99 client drops it as
 a method it does not know.
+
+Since **2.166** (#2254) it is also sent when nothing was written and only an open participant's
+presence may read differently: a turn the step sent, or a blocking `inbox_wait`, began or ended, or
+the step took or let go of its session. Such a frame carries `reason: "presence"`, and its
+`mailboxSeq` is the scope's last sequence, which may repeat an earlier frame's. Messages and
+deliveries are as the last frame left them, so a client may re-read only
+`peers.participants.list`. The daemon coalesces them per scope: at most one each half second, and
+always one after the last change of a burst; a mailbox write inside that interval stands in for
+the one due. A frame with no `reason`, or with a value this client does not know, means re-read
+everything. A daemon whose `reason` a 2.165 client strips is read as before: re-read everything.
+What it does not cover: a run lease lost or taken by another process sends nothing by itself;
+presence read after that says so.
 
 ### Peer refusals — `PEER_WIRE_ERROR_CODES`
 
@@ -1408,7 +1434,7 @@ message is past, such as `peers.messages.cancel` after every delivery was receiv
 params: { subscriptionId; at }
 ```
 
-Added in **2.106** (#2018), behind the incubating `daemon-dashboard` flag: only a daemon that
+Added in **2.106** (#2018), behind the experimental `daemon-dashboard` flag: only a daemon that
 answers `dashboard.signin.pending` sends it (the flag on, token authentication, not
 `--read-only`), only on store-wide subscriptions, and only to a subscriber holding `config.read`.
 It fires when a request is made, approved, denied, voided or replaced, or ends, including by
@@ -2074,7 +2100,7 @@ Where they differ from the methods they adapt:
 
 ## The dashboard reads (2.92 to 2.99)
 
-Two reads for the daemon dashboard, behind the incubating flag `daemon-dashboard` and only
+Two reads for the daemon dashboard, behind the experimental flag `daemon-dashboard` and only
 on a token-mode daemon with a workspace identity. With the flag off neither is installed, so
 neither is in `hello.methods`. Both are read-only, take a bearer credential like every other
 method, and answer over HTTP and the socket. See [schemas](src/dashboard.ts), the fixtures in

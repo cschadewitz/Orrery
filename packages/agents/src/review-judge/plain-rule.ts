@@ -173,8 +173,8 @@ export type PlainRuleVerdict =
 
 export interface PlainRuleJudgeOutcome {
   /**
-   * `advise` is a `command` judge's covered verdict: a recommendation for the person, never an allow. Anything that
-   * is not `allow` is `no-match` to the slot: the typed answer stands.
+   * `advise` is the covered verdict of a judge that only advises (a `command` judge, or one whose model keeps its own
+   * tools): a recommendation for the person, never an allow. Anything that is not `allow` is `no-match` to the slot: the typed answer stands.
    */
   readonly outcome: "allow" | "no-match" | "advise";
   /**
@@ -493,11 +493,18 @@ export function createPlainRuleJudge(options: {
   readonly limits?: PlainRuleJudgeLimits;
   /** The one class this judge decides (default `read`). It refuses every other as `outside-envelope`. */
   readonly actionClass?: PlainRuleActionClass;
+  /**
+   * A covered verdict is `advise`, never `allow`, whatever the class. The transport's version must say so too, so that
+   * `judgeConfigRef` does.
+   */
+  readonly adviceOnly?: boolean;
 }): JudgePermission {
   const limits: PlainRuleJudgeLimits = Object.freeze({ ...(options.limits ?? DEFAULT_PLAIN_RULE_LIMITS) });
   const send = options.transport.send;
   const version = options.transport.version;
   const actionClass = options.actionClass ?? "read";
+  const adviceOnly =
+    options.adviceOnly === true || actionClass === "command" || PLAIN_RULE_ADVICE_CLASSES.has(actionClass);
   const schema = PLAIN_RULE_REQUEST_SCHEMAS[actionClass];
   const usable = typeof send === "function" && text(version) && validLimits(limits) && text(schema);
   const judgeConfigRef = plainRuleJudgeConfigRef(text(version) ? version : "invalid", limits, actionClass);
@@ -515,10 +522,7 @@ export function createPlainRuleJudge(options: {
     if (winner)
       return Object.freeze({
         // A command judge recommends; it never allows (#701, Cal 2026-11-23).
-        outcome:
-          actionClass === "command" || PLAIN_RULE_ADVICE_CLASSES.has(actionClass)
-            ? ("advise" as const)
-            : ("allow" as const),
+        outcome: adviceOnly ? ("advise" as const) : ("allow" as const),
         verdict: "covered",
         ruleId: winner.ruleId,
         ruleRevision: winner.ruleRevision,

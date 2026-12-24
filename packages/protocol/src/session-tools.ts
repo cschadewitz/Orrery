@@ -1,5 +1,5 @@
 /**
- * Session toolsets (#1855; incubating flag `peer-collaboration` for the `peers` toolset): what a
+ * Session toolsets (#1855; experimental flag `peer-collaboration` for the `peers` toolset): what a
  * stdio MCP server launched beside an agent (`orrery mcp --toolset <name>`) may ask the daemon,
  * authenticated by a short-lived session capability token and nothing else.
  *

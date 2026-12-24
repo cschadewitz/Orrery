@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   HelloResultSchema,
   OperatorDiscoverySchema,
+  discoveredOperations,
   PROTOCOL_VERSION,
   RunsAdmitResultSchema,
   InputsListResultSchema,
@@ -59,7 +60,7 @@ describe.each(transports)("compiled production lifecycle via %s", (transport) =>
     for (const operation of discovery.operations) expect(hello.methods).toContain(operation);
     const tools = (await peer.client.listTools()).tools.map((entry) => entry.name);
     for (const [method, name] of Object.entries(aliases))
-      expect(tools.includes(name)).toBe(discovery.operations.includes(method));
+      expect(tools.includes(name)).toBe(discoveredOperations(discovery).includes(method));
     expect(tools).not.toContain("replace_pending_revision");
   });
 

@@ -24,6 +24,7 @@
  * and trees stay current the same way.
  */
 import { createHash } from "node:crypto";
+import { presentationRevision } from "./operator-commands.js";
 import { isDeepStrictEqual } from "node:util";
 
 const sha256Hex = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
@@ -129,6 +130,7 @@ import {
 } from "@orrery/protocol";
 import { PlanModel } from "./plan-model.js";
 import { standingRulePreview } from "./standing-preview.js";
+import { RunUsageReader } from "./run-usage.js";
 import { searchStore, type SearchScope } from "./search-model.js";
 import { workflowSummaryView, workflowView } from "./workflow-model.js";
 
@@ -213,7 +215,7 @@ function stillMatches(view: RunSummaryView, params: RunsListParams): boolean {
   return true;
 }
 
-/** Host load and usage are not measured per run: said, never zeroed (#340). */
+/** The daemon measures neither host load nor usage per run: said, never zeroed (#340). */
 const UNAVAILABLE_FACETS: RunOperationsView["facets"] = {
   host: { state: "unavailable", reason: "not-collected" },
   usage: { state: "unavailable", reason: "not-collected" },
@@ -433,6 +435,7 @@ class Pass {
   constructor(
     private readonly orc: Orchestrator,
     readonly asOf: string,
+    private readonly usage: RunUsageReader,
   ) {}
 
   get now(): number {
@@ -513,15 +516,20 @@ class Pass {
 
   /**
    * The operations facts of a projection that already knows its watermark (`runs.get`'s
-   * `RunState.lastSeq`): the event at exactly that sequence, never a newer one.
+   * `RunState.lastSeq`): the event at exactly that sequence, never a newer one. With what the
+   * run's agents reported spending up to it (#1820), which a list row leaves out: it is read
+   * from the agent output a listing never touches.
    */
   async operationsOf(
     runId: string,
     lastSeq: number,
     progress: RunProgressView,
+    childRuns: number,
   ): Promise<RunOperationsView | undefined> {
     const [last] = await this.orc.stores.events.readRange(runId, { before: lastSeq + 1, limit: 1 });
-    return last && last.seq === lastSeq ? this.operationsAt(runId, last, progress) : undefined;
+    if (last?.seq !== lastSeq) return undefined;
+    const spent = await this.usage.read(runId, lastSeq, childRuns);
+    return { ...(await this.operationsAt(runId, last, progress)), ...(spent ? { usage: spent } : {}) };
   }
 
   private async operationsAt(runId: string, last: OrreryEvent, progress: RunProgressView): Promise<RunOperationsView> {
@@ -623,11 +631,16 @@ export interface ReadModelOptions {
 export class ReadModel {
   private readonly orc: Orchestrator;
   private readonly clock: Clock;
+  /** Outlives a call: it holds what each run's log said up to a sequence number, which never changes. */
+  private readonly usage: RunUsageReader;
   /** The plan projection, or `undefined` when this daemon was given no plan service. */
   readonly plans: PlanModel | undefined;
 
   constructor(opts: ReadModelOptions) {
     this.orc = opts.orchestrator;
+    // Reached through the orchestrator on each read, like every other read here: a projection of
+    // events alone needs no stores.
+    this.usage = new RunUsageReader({ readRange: (runId, range) => this.orc.stores.events.readRange(runId, range) });
     this.clock = opts.clock ?? opts.orchestrator.clock;
     this.plans = opts.plan
       ? new PlanModel({
@@ -639,7 +652,7 @@ export class ReadModel {
   }
 
   private pass(): Pass {
-    return new Pass(this.orc, this.clock.isoNow());
+    return new Pass(this.orc, this.clock.isoNow(), this.usage);
   }
 
   /** Newest first, filtered, paged. A run whose log has gone missing is skipped, not faked. */
@@ -705,7 +718,12 @@ export class ReadModel {
     const facts = factsFromState(state, agentByStep);
     const view = await pass.runView(facts);
     const operations = params.operations
-      ? await pass.operationsOf(params.runId, state.lastSeq, facts.progress)
+      ? await pass.operationsOf(
+          params.runId,
+          state.lastSeq,
+          facts.progress,
+          new Set(Object.values(state.steps).flatMap((step) => step.childRunIds)).size,
+        )
       : undefined;
     const run = operations ? { ...view, operations } : view;
     const steps: StepView[] = [];
@@ -1323,6 +1341,8 @@ export class ReadModel {
     return {
       id: request.id,
       ...(live ? { live } : {}),
+      // A durable gate's revision as shown (#474); a live ask binds its own exact identity.
+      ...(live ? {} : { presentationRevision: presentationRevision(request) }),
       kind: request.kind,
       question: request.question,
       // The whole `GateOption` travels as of protocol 1.4 (#161): the id is what

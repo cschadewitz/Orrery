@@ -18,8 +18,6 @@
  * set, which is what `pnpm --filter @orrery/app dev` does to point it at the Vite dev
  * server for hot reload (scripts/dev.js).
  */
-// First, before any module that reads the environment: adopt the pre-rename variable names.
-import "./legacy-env.js";
 import { callScopedPermission } from "../client/scoped-permission-client.js";
 import type { ScopedPermissionMethod } from "@orrery/protocol";
 import { z } from "zod";
@@ -136,7 +134,7 @@ import { hasTitleBarOverlay, MIN_WINDOW_SIZE, titleBarOverlay, windowChrome } fr
 import { gtkThemeFor } from "./linux-gtk-theme.js";
 import { createAlerts, type AlertTier } from "./alerts.js";
 import { ConnectionMachine } from "./connection-state.js";
-import { DeepLinkQueue, SCHEMES, protocolClientArgs, urlFromArgv } from "./deep-link.js";
+import { DeepLinkQueue, ORRERY_SCHEME, protocolClientArgs, urlFromArgv } from "./deep-link.js";
 import { findBundledDaemon, startBundledDaemon } from "./daemon-process.js";
 import { DaemonRestart, readRestartWork } from "./daemon-restart.js";
 import { locateLocalCommand } from "./first-run/agent-preflight.js";
@@ -805,7 +803,7 @@ handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) =
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
-// Peer collaboration's reads (#377, incubating `peer-collaboration`): offered by the renderer
+// Peer collaboration's reads (#377, experimental `peer-collaboration`): offered by the renderer
 // only while `hello.methods` lists them; the daemon decides what the credential may read.
 handle("orrery:peers.participants", (params: Parameters<DaemonClient["peersParticipants"]>[0]) =>
   client().peersParticipants(params),
@@ -840,6 +838,11 @@ handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordi
 // daemon checks the thread is the caller's and journals it as theirs.
 handle("orrery:coordinator.watches.cancel", (params: Parameters<DaemonClient["coordinatorWatchesCancel"]>[0]) =>
   client().coordinatorWatchesCancel(params),
+);
+// A person's end of one of their thread's mandates (#2348, 2.88), from the thread view: the daemon
+// checks the mandate is the caller's and journals the end as theirs.
+handle("orrery:coordinator.mandates.revoke", (params: Parameters<DaemonClient["coordinatorMandatesRevoke"]>[0]) =>
+  client().coordinatorMandatesRevoke(params),
 );
 // Linked daemons (#1901): the focused daemon's own check of each link, for this caller. A read; it
 // takes nothing from the renderer, and the renderer fences the answer by epoch like a thread.
@@ -936,6 +939,11 @@ handle("orrery:ui.feedback.add", (params: Parameters<typeof uiBound.feedbackAdd>
 handle("orrery:ui.feedback.resolve", (params: Parameters<typeof uiBound.feedbackResolve>[0]) =>
   uiBound.feedbackResolve(params),
 );
+/* Ask the coordinator to revise (#1974): the person's message to the thread a view belongs to,
+   refused before any client is touched unless the binding of the view it names is current. */
+handle("orrery:ui.coordinator.send", (params: Parameters<typeof uiBound.coordinatorSend>[0]) =>
+  uiBound.coordinatorSend(params),
+);
 handle("orrery:hooks.list", (params: Parameters<typeof hooksBound.list>[0]) => hooksBound.list(params));
 handle("orrery:hooks.trust", (params: Parameters<typeof hooksBound.trust>[0]) => hooksBound.trust(params));
 handle("orrery:hooks.revoke", (params: Parameters<typeof hooksBound.revoke>[0]) => hooksBound.revoke(params));
@@ -971,7 +979,22 @@ handle("orrery:permissions.saveJudgedRule", (params: Parameters<DaemonClient["pe
 );
 // Protocol 2.12 (#701): where the judge's setup stands, read-only.
 handle("orrery:judge.status", () => client().judgeStatus());
-// The daemon dashboard's owner methods (#2017, #2018; incubating `daemon-dashboard`), offered by
+// Protocol 2.120 (#472, flag `mobile-companion`): pair, list, rename and revoke phones. The
+// daemon checks `devices.manage` on each call; a pairing payload passes through and is not kept.
+handle("orrery:devices.list", () => client().devicesList());
+handle("orrery:devices.pairBegin", (params: Parameters<DaemonClient["devicesPairBegin"]>[0]) =>
+  client().devicesPairBegin(params),
+);
+handle("orrery:devices.pairConfirm", (params: Parameters<DaemonClient["devicesPairConfirm"]>[0]) =>
+  client().devicesPairConfirm(params),
+);
+handle("orrery:devices.rename", (params: Parameters<DaemonClient["devicesRename"]>[0]) =>
+  client().devicesRename(params),
+);
+handle("orrery:devices.revoke", (params: Parameters<DaemonClient["devicesRevoke"]>[0]) =>
+  client().devicesRevoke(params),
+);
+// The daemon dashboard's owner methods (#2017, #2018; experimental `daemon-dashboard`), offered by
 // Settings › Dashboard only while `hello.methods` lists each. Every read and act carries the
 // connection its row was drawn for and is refused, before `client()` is read, unless that is the
 // connection of the moment; the call is then made on that one client (`dashboard-binding.ts`).
@@ -2971,13 +2994,12 @@ if (!primary) {
     powerMonitor.on("resume", observeResume);
     powerObservationMounted = true;
     applyTheme(preferences.read().theme);
-    /* Registering the scheme (and, until v0.10.0, its pre-rename alias) is what makes these URLs reach this app at all. In development
-       the executable is Electron itself and the app is an argument to it, which is what
+    /* Registering the scheme is what makes these URLs reach this app at all. In development the
+       executable is Electron itself and the app is an argument to it, which is what
        `protocolClientArgs` supplies; a packaged app is its own executable and needs none. */
-    for (const scheme of SCHEMES)
-      app.setAsDefaultProtocolClient(scheme, process.execPath, [
-        ...(protocolClientArgs(app.isPackaged, process.argv) ?? []),
-      ]);
+    app.setAsDefaultProtocolClient(ORRERY_SCHEME, process.execPath, [
+      ...(protocolClientArgs(app.isPackaged, process.argv) ?? []),
+    ]);
     /* The app had no menu at all until there was something to put in one. Replacing the
        default menu also replaces the Edit menu, which on macOS is where ⌘C lives — so
        `appMenuTemplate` restates the standard roles rather than dropping them. */

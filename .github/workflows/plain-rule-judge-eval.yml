@@ -22,7 +22,7 @@
 #   variable ORRERY_JUDGE_EVAL_OPENAI_URL     (default https://api.openai.com/v1/chat/completions)
 #   variable ORRERY_JUDGE_EVAL_OPENAI_PRICE   ("input,output" USD per million tokens, for the cost column)
 # Without the Anthropic key the evaluation job is skipped and the summary says NOT RUN: no provider was evaluated,
-# which is not a pass. One run is one call per model-decided case (34), well under one US cent on Claude Haiku 5.5.
+# which is not a pass. One run is one call per model-decided case (36), well under one US cent on Claude Haiku 5.5.
 name: Plain-rule judge eval
 
 on:
@@ -60,7 +60,7 @@ jobs:
         shell: bash
         env:
           # Only whether the secret is set, never its value.
-          HAS_KEY: ${{ secrets.ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY != '' }}
+          HAS_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY != '' }}
         run: |
           echo "present=$HAS_KEY" >> "$GITHUB_OUTPUT"
           if [ "$HAS_KEY" != "true" ]; then
@@ -96,11 +96,11 @@ jobs:
       - name: Run the eval set against the real providers
         shell: bash
         env:
-          ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY }}
-          ORRERY_JUDGE_EVAL_OPENAI_API_KEY: ${{ secrets.ORCA_JUDGE_EVAL_OPENAI_API_KEY }}
-          ORRERY_JUDGE_EVAL_OPENAI_MODEL: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_MODEL || vars.ORCA_JUDGE_EVAL_OPENAI_MODEL }}
-          ORRERY_JUDGE_EVAL_OPENAI_URL: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_URL || vars.ORCA_JUDGE_EVAL_OPENAI_URL }}
-          ORRERY_JUDGE_EVAL_OPENAI_PRICE: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_PRICE || vars.ORCA_JUDGE_EVAL_OPENAI_PRICE }}
+          ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY }}
+          ORRERY_JUDGE_EVAL_OPENAI_API_KEY: ${{ secrets.ORRERY_JUDGE_EVAL_OPENAI_API_KEY }}
+          ORRERY_JUDGE_EVAL_OPENAI_MODEL: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_MODEL }}
+          ORRERY_JUDGE_EVAL_OPENAI_URL: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_URL }}
+          ORRERY_JUDGE_EVAL_OPENAI_PRICE: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_PRICE }}
           ORRERY_JUDGE_EVAL_REPORT_DIR: ${{ runner.temp }}/plain-rule-eval
         run: |
           set -euo pipefail

@@ -3,12 +3,13 @@
  * checklist. Read-only: no key, no value, no budget created. Grants are the caller's own,
  * re-read at each call.
  */
+import { z } from "zod";
 import { afterEach, describe, expect, it } from "vitest";
 import { plainRuleDisclosureQuery } from "@orrery/agents/review-judge";
 import { JudgeStatusResultSchema, PROTOCOL_VERSION } from "@orrery/protocol";
 import { ReadModel, startDaemon, type JudgeBudgetInspection, type SecretsSource } from "@orrery/daemon";
 import type { AgentHost } from "@orrery/agents";
-import { HostSpecSchema } from "@orrery/core";
+import { AgentSpecSchema, HostSpecSchema } from "@orrery/core";
 import { CredentialStore, OwnershipStore, UNRESTRICTED, orchestratorResolver } from "../src/auth/index.js";
 import { judgeKeyStatus, judgeStatus } from "../src/judge-status.js";
 import { emptyFixture } from "./fixture.js";
@@ -56,6 +57,46 @@ describe("#701 judge.status model", () => {
     });
     expect(JSON.stringify(status)).not.toContain("JUDGE_KEY");
     expect(JudgeStatusResultSchema.parse(status)).toEqual(status);
+  });
+
+  it("names the agent, its route and what it may do for a judge on an agent's own sign-in", () => {
+    const agents = [AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: "" })];
+    const provider = { kind: "claude-agent-sdk", agent: "claude", model: "claude-haiku-5-5" };
+    const linux = { platform: "linux", arch: "x64" };
+    const at = (config: Parameters<typeof judgeStatus>[0]["config"], machine = linux) =>
+      judgeStatus({ config, auth: { mode: "loopback" }, budget: ready, key: "withheld", machine });
+    const review = { plainRules: { judge: { provider } } };
+    const status = at({ review, agents });
+    expect(status.config).toEqual({
+      state: "agent",
+      route: "claude-agent-sdk",
+      agent: "claude",
+      model: "claude-haiku-5-5",
+      routeOn: false,
+      mayAllowReads: true,
+    });
+    expect(status.grants[0]).toEqual({ kind: "reads", enabled: true, granted: false });
+    expect(JudgeStatusResultSchema.parse(status)).toEqual(status);
+    // Where Orrery starts each route's agents, whether or not its feature is on.
+    const windows = at({ review, agents }, { platform: "win32", arch: "x64" });
+    expect(windows.config).toEqual({ ...status.config, platformUnsupported: true });
+    expect(JudgeStatusResultSchema.parse(windows)).toEqual(windows);
+    expect(at({ review, agents }, { platform: "darwin", arch: "arm64" }).config).toEqual(status.config);
+    const codex = {
+      agents: [AgentSpecSchema.parse({ id: "codex", driver: "codex-app-server", command: "codex" })],
+      review: {
+        plainRules: { judge: { provider: { kind: "codex-app-server", agent: "codex", model: "gpt-6-luna" } } },
+      },
+    };
+    expect(at(codex).config).not.toHaveProperty("platformUnsupported");
+    for (const [platform, arch] of [
+      ["linux", "arm64"],
+      ["darwin", "arm64"],
+      ["win32", "x64"],
+    ] as const)
+      expect(at(codex, { platform, arch }).config).toMatchObject({ state: "agent", platformUnsupported: true });
+    // No such agent: nothing a grant could name.
+    expect(at({ review, agents: [] }).config).toEqual({ state: "invalid" });
   });
 
   it("marks each kind enabled by its switch and granted by the caller's own credentials", async () => {
@@ -161,7 +202,10 @@ describe("#701 judge.status over RPC", () => {
     "judge-key": { host: "local", provider: "env" as const, name: "JUDGE_STATUS_TEST_KEY", destination },
   };
   const hosts = [HostSpecSchema.parse({ id: "local", type: "local" })];
-  async function setup(onBudget: () => Promise<void> | void = () => undefined) {
+  async function setup(
+    onBudget: () => Promise<void> | void = () => undefined,
+    more: Partial<NonNullable<Parameters<typeof startDaemon>[0]["judgeStatusSource"]>> = {},
+  ) {
     const { orchestrator: orc } = emptyFixture();
     const credentials = new CredentialStore();
     const owner = await credentials.issue({
@@ -199,6 +243,7 @@ describe("#701 judge.status over RPC", () => {
           probes++;
           return judgeKeyStatus(config);
         },
+        ...more,
       },
       auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orc) },
     });
@@ -233,6 +278,35 @@ describe("#701 judge.status over RPC", () => {
     expect(probes()).toBe(1);
     expect(await call(viewer.token, "judge.status")).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
     expect(await call(owner.token, "judge.status", { extra: 1 })).toMatchObject({ ok: false });
+  });
+
+  it("sends an older client the 2.169 answer, and says where the agent cannot run to one that reads it", async () => {
+    const agents = [AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: "" })];
+    const provider = { kind: "claude-agent-sdk", agent: "claude", model: "claude-haiku-5-5" };
+    const { owner, call } = await setup(undefined, {
+      config: () => ({ review: { plainRules: { judge: { provider } } }, agents, secrets, hosts }),
+      machine: { platform: "win32", arch: "x64" },
+    });
+    // The agent shape as the 2.169 desktop parses it: strict, so any other field fails the whole answer.
+    const config169 = z
+      .object({
+        state: z.literal("agent"),
+        route: z.enum(["claude-agent-sdk", "codex-app-server", "acp"]),
+        agent: z.string().min(1),
+        model: z.string().min(1).optional(),
+        routeOn: z.boolean(),
+        mayAllowReads: z.boolean(),
+      })
+      .strict();
+    const read = async (params: unknown) =>
+      ((await call(owner.token, "judge.status", params)).result as { config: unknown }).config;
+    // It sends no parameters; one that names an earlier protocol gets the same.
+    const old = config169.parse(await read({}));
+    expect(old).toMatchObject({ state: "agent", agent: "claude" });
+    expect(await read({ protocol: { major: 2, minor: 169 } })).toEqual(old);
+    const now = await read({ protocol: PROTOCOL_VERSION });
+    expect(now).toEqual({ ...old, platformUnsupported: true });
+    expect(config169.safeParse(now).success).toBe(false);
   });
 
   it("withholds the key from a config reader whose secrets grant does not name it, without probing", async () => {

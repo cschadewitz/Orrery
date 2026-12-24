@@ -81,10 +81,12 @@ export const FEATURES: readonly FeatureFlag[] = [
   },
   {
     name: "daemon-dashboard",
-    stage: "incubating",
+    stage: "experimental",
     issue: 2002,
     summary:
       "Let a daemon serve a read-only web dashboard of its work in progress under /dashboard/, never on a public address.",
+    warning:
+      "The daemon dashboard is experimental. It is a read-only web page of this daemon's work: a signed-in browser reads status and can change nothing. It is served only when you start the daemon with `orrery serve --dashboard`: on loopback by default, and on your local network or tailnet only when you also pass --dashboard-lan or --tailnet-ingress. Every browser must sign in, with a credential or with your approval. The supported listeners do not expose it to the public internet by themselves, and you must not expose it either: no port forward, no tunnel, no Tailscale Funnel. The daemon refuses requests that carry a Funnel or relay header, but it cannot detect a plain TCP forward.",
   },
   {
     name: "docker-images",
@@ -110,11 +112,19 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Hooks are experimental. A hook you trust runs its program, request or tool call with the daemon's own account and outside any agent sandbox, so it can do anything that account can. At a gate a hook can only make Orrery's decision stricter, never looser. A command hook's answer counts only on a Linux host with bubblewrap; on Windows and macOS command hooks do not run.",
   },
   {
-    name: "peer-collaboration",
+    name: "mobile-companion",
     stage: "incubating",
+    issue: 472,
+    summary: "Pair a phone with the daemon and revoke it: device registry, pairing and device credentials.",
+  },
+  {
+    name: "peer-collaboration",
+    stage: "experimental",
     issue: 1853,
     summary:
       "Let agent steps in one request find each other and exchange short, durable messages through peer tools and checkpoint delivery, with operator inspection.",
+    warning:
+      "Peer collaboration is experimental. Agent steps that a workflow puts in the same collaboration group can message each other without a person relaying it. A peer message is another agent's words, framed as data: it reaches the recipient's model, can change what that agent does, and is kept in the run's mailbox. Only groups this configuration names and runs whose owner holds peers.use take part, every message is bounded by the collaboration limits, and an operator can read each one and cancel what is not yet received. It may change before it is stable.",
   },
   {
     name: "peer-stdio-shim",

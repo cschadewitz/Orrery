@@ -8,7 +8,7 @@
  * on a grant scoped to the one trigger execution (`feedbackTrustedCommand` in @orrery/engine),
  * never on a standing rule in the agent's shared policy.
  */
-import { loadEffectivePermissionPolicy, permissionPolicyPaths } from "@orrery/agents";
+import { loadEffectivePermissionPolicy, permissionPolicyPath } from "@orrery/agents";
 import { loadWorkflows, OrreryError, type FeedbackArgv, type OrreryConfig } from "@orrery/core";
 import {
   checkFeedbackProfile,
@@ -31,7 +31,7 @@ async function profileInput(
   const workflows = await loadWorkflows(assets.workflows, configDir);
   const definition = workflows.list().find((w) => w.id === request.workflowId);
   const policy = agent
-    ? await loadEffectivePermissionPolicy(agent, permissionPolicyPaths(configDir))
+    ? await loadEffectivePermissionPolicy(agent, [permissionPolicyPath(configDir)])
     : { default: "ask" as const, rules: [] };
   return {
     platform,
@@ -45,7 +45,18 @@ async function profileInput(
   };
 }
 
+/**
+ * Where the workflow and its template come from when the config does not name them (#2325): a
+ * managed server ships them under `${ORRERY_RELEASE}`, the desktop package beside the app.
+ */
+const WORKFLOW_HINT =
+  "the workflow is not configured (add the shipped workflows/address-feedback.yaml and " +
+  "templates/feedback/address.md to the config's workflows: and templates:; a managed server " +
+  "ships them under ${ORRERY_RELEASE}, the Linux desktop package under " +
+  '/opt/Orrery/resources/starters; see docs/feedback-triggers.md, "Setting up a host")';
+
 function refused(problems: readonly string[]): OrreryError {
+  problems = problems.map((p) => (p === "the workflow is not configured" ? WORKFLOW_HINT : p));
   return new OrreryError(
     "CONFIG_INVALID",
     `the execution profile is not the one feedback triggers accept (profile-unsupported): ${problems.join("; ")}`,

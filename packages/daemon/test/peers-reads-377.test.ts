@@ -36,7 +36,7 @@ type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: s
 
 const workspace = { hostId: "local", cwd: "/work/peers", repo: "peers", branch: "main" };
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration"));
+beforeEach(() => vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -187,7 +187,7 @@ describe("peer reads (#377)", () => {
     const { call, tokens, join, send } = await setup();
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     expect(hello.result!.methods).toEqual(expect.arrayContaining([...PEER_READ_METHODS]));
-    expect(hello.result!.protocol).toEqual({ major: 2, minor: 163 });
+    expect(hello.result!.protocol).toEqual({ major: 2, minor: 170 });
 
     const api = await join("run-root", "run-root", "api");
     const web = await join("run-root", "run-child", "web", { deliveryMode: "checkpoint", role: "frontend" });
@@ -385,13 +385,13 @@ describe("peer reads (#377)", () => {
   });
 
   it("are not served with the flag off, or without a peer service", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const off = await setup();
     const hello = await off.call(off.tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     expect(hello.result!.methods).not.toEqual(expect.arrayContaining([PEER_READ_METHODS[0]]));
     const answer = await off.call(off.tokens.owner, "peers.participants.list", { runId: "run-root" });
     expect(answer.ok).toBe(false);
-    vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "peer-collaboration");
     const none = await setup({ peers: false });
     const unknown = await none.call(none.tokens.owner, "peers.participants.list", { runId: "run-root" });
     expect(unknown).toMatchObject({ ok: false, error: { code: answer.error!.code } });
@@ -517,7 +517,7 @@ describe("peers.messages.cancel (#377, 2.101)", () => {
   });
 
   it("is not served with the flag off", async () => {
-    vi.stubEnv("ORRERY_INCUBATING", "");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "");
     const { call, tokens } = await setup({ control: true });
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     expect(hello.result!.methods).not.toContain(PEERS_MESSAGES_CANCEL_METHOD);

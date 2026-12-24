@@ -396,11 +396,11 @@ export function createManagedTypedWorkspace(ports: ManagedTypedOwnerPorts) {
   });
 }
 
-/** The marker's name, and until 0.10 its name from before the rename to Orrery; one name until the codemod runs. */
+/** The marker's name, and its name from before the rename to Orrery: a workspace marked then is still fenced. */
 const TYPED_WORKSPACE_MARKERS = [
   ...new Set([
     ".orrery-typed-workspace",
-    ".orca-typed-workspace", // rename-keep: pre-rename marker, still fences until 0.10
+    ".orca-typed-workspace", // rename-keep: pre-rename marker, still fences
   ]),
 ];
 

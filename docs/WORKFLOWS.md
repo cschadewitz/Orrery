@@ -481,7 +481,9 @@ option. The agent's own `mcpServers` are carried (#1163): Codex runs them for th
 in `thread/start` (never on the command line, since their environment can carry secrets), and
 every call, one its server marks read-only included, is asked about and decided by Orrery's
 policy as `<server>: <tool>`, one time each. An MCP server in Codex's own config, or one the
-thread runs that Orrery did not configure (a plugin's), refuses the session; a server that fails
+thread runs that Orrery did not configure (a plugin's), refuses the session. Orrery starts Codex
+with its `apps` feature off (`-c features.apps=false`), so the `codex_apps` connector server a
+ChatGPT sign-in turns on is not started; a managed config that turns it on still refuses. A server that fails
 to start is logged with Codex's reason and the session goes on, that server's calls failing. Nothing falls back to
 the ACP adapter: to run Codex through it, remove `driver` (or set `driver: acp`, the default)
 and set `command` back to the adapter (for example `codex-acp`), since `codex` itself is not an

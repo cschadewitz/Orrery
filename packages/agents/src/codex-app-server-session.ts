@@ -129,6 +129,7 @@ import {
   isCodexMcpToolCallAsk,
 } from "./codex-app-server-questions.js";
 import {
+  CODEX_APPS_OFF_FLAGS,
   codexForeignMcpServer,
   codexForeignMcpServers,
   codexMcpServersConfig,
@@ -236,6 +237,14 @@ export interface OpenCodexAppServerSessionOptions {
    */
   thread: CodexThreadPolicy;
   /**
+   * A new thread opened to answer one question (`ask-agent/`): these instructions in place of
+   * Codex's own, nothing of the thread kept on disk, and Codex's web search switched off. Refused
+   * with `resumeThreadId` or `fork`. Codex keeps its shell and patch tools, held by `thread.sandbox`.
+   */
+  oneQuestion?: { instructions: string };
+  /** Called with the version of each verified Codex app-server Orrery started. */
+  onCodexVersion?: (version: string) => void;
+  /**
    * Paths no writable root of the thread may overlap: Orrery's config directory and sidecars.
    * The session is refused when the sandbox Codex reports could write one.
    */
@@ -311,7 +320,7 @@ export interface OpenCodexAppServerSessionOptions {
   orreryTools?: {
     read?: boolean;
     /**
-     * The peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server, its
+     * The peer tools (#376; experimental `peer-collaboration`): the engine's `orrery-peers` server, its
      * tools declared in the `orrery` namespace on a new thread. `servedLocalMcpServers` says
      * whether this session declared them.
      */
@@ -1371,6 +1380,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     throw new OrreryError("NOT_SUPPORTED", `agent ${agent.id} does not ask for driver: codex-app-server`, {
       agentId: agent.id,
     });
+  if (opts.oneQuestion && (opts.resumeThreadId !== undefined || opts.fork))
+    throw new OrreryError("NOT_SUPPORTED", `agent ${agent.id}: a thread for one question is always a new one`, {
+      agentId: agent.id,
+    });
   // On an SSH host (#1166) only `codex app-server` runs there, checked and bound by the host
   // before Orrery speaks to it (`codexSshLaunch`); any other host is refused.
   const remote = opts.host.spec.type === "ssh" && opts.host instanceof SshHost ? opts.host : undefined;
@@ -1518,6 +1531,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
 
   const sessionFlags = [
     ...codexSessionFlags(opts.thread),
+    // Codex's connector server is never Orrery's, so it is never started (#2328).
+    ...CODEX_APPS_OFF_FLAGS,
     // Codex's question tool is offered only where somebody can be asked (#1170).
     ...(opts.askElicitation ? CODEX_QUESTION_FLAGS : []),
     ...(opts.nativeToolHook?.sessionFlags ?? []),
@@ -3274,6 +3289,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           `the Codex it started reports version ${version}, but its image is the verified Codex ${imageVersion} build`,
           { version },
         );
+      opts.onCodexVersion?.(version);
       const answer = await client.request("account/read", CODEX_ACCOUNT_READ_PARAMS);
       const login = codexLoginRefused(agent.id, answer);
       if (login) throw login;
@@ -3628,9 +3644,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         ...(agent.defaultModel ? { model: agent.defaultModel } : {}),
         // Orrery's MCP servers, in the request and never on the command line: their environment
         // can carry secrets (#1163).
-        ...(conn.mcpServers
-          ? { config: { mcp_servers: conn.mcpServers } as NonNullable<ThreadStartParams["config"]> }
+        ...(conn.mcpServers || opts.oneQuestion
+          ? {
+              config: {
+                ...(conn.mcpServers ? { mcp_servers: conn.mcpServers } : {}),
+                ...(opts.oneQuestion ? { web_search: "disabled" } : {}),
+              } as NonNullable<ThreadStartParams["config"]>,
+            }
           : {}),
+        ...(opts.oneQuestion ? { ephemeral: true, baseInstructions: opts.oneQuestion.instructions } : {}),
         // Experimental, so not in the stable types Orrery pins (#1173).
         ...(opts.orreryTools
           ? ({
@@ -4993,14 +5015,17 @@ function configOptionsFrom(
       })),
     },
   ];
-  const efforts = visible.find((m) => m.model === model)?.efforts ?? [];
-  if (efforts.length && effort)
+  const current = visible.find((m) => m.model === model);
+  const efforts = current?.efforts ?? [];
+  // A Codex config that names no effort leaves the thread without one: it then runs on the model's default.
+  const running = effort ?? current?.defaultEffort;
+  if (efforts.length && running)
     options.push({
       type: "select",
       id: EFFORT_OPTION,
       name: "Reasoning effort",
       category: "thought_level",
-      currentValue: effort,
+      currentValue: running,
       options: efforts.map((e) => ({ value: e, name: e })),
     });
   return options;

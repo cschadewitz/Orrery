@@ -66,11 +66,14 @@ const ELECTRON_RUNTIME = {
   win: ["resources.pak", "icudtl.dat", "v8_context_snapshot.bin", "ffmpeg.dll", "locales/en-US.pak"],
 };
 // What the candidate's build-daemon.js puts in `resources/daemon/`, sorted, by the source's
-// layout (`daemonLayout` in readSource): the daemon alone before #980, and Claude's tool-call
-// hook (#704) beside it from #980 on. Nothing else, so a stray file is still a refusal.
+// layout (`daemonLayout` in readSource): the daemon alone before #980, Claude's tool-call
+// hook (#704) beside it from #980 on, and from #2020's fix on also the host-resources
+// telemetry worker and the `"type": "module"` manifest that makes it ESM. Nothing else, so a
+// stray file is still a refusal.
 const BUNDLED_DAEMON_FILES = {
   "daemon-only": ["orrery-daemon.mjs"],
   "daemon-and-claude-hook": ["claude-pre-tool-hook.mjs", "orrery-daemon.mjs"],
+  "daemon-hook-and-worker": ["claude-pre-tool-hook.mjs", "native-io-worker.js", "orrery-daemon.mjs", "package.json"],
 };
 const HOOK_ENTRY_SOURCE = "packages/agents/src/bin/claude-pre-tool-hook.ts";
 const WINDOWS_ADDONS = [
@@ -183,14 +186,18 @@ export function readSource(
  * never names the hook builds the daemon alone (before #980). One that bundles the hook entry
  * to `claude-pre-tool-hook.mjs` beside it, with that entry in the source, builds both. Anything
  * in between (the hook named but not both of those, or its entry missing) is refused rather
- * than guessed.
+ * than guessed. One that also places the module manifest (daemon-manifest.js) and builds the
+ * telemetry worker for every bundle, not only `--server`, adds those two files.
  */
 export function daemonLayout(buildScript, hookEntryPresent) {
   if (!buildScript.includes("claude-pre-tool-hook")) return "daemon-only";
   const bundles =
     buildScript.includes('"../../agents/dist/bin/claude-pre-tool-hook.js"') &&
     buildScript.includes('"claude-pre-tool-hook.mjs"');
-  if (bundles && hookEntryPresent) return "daemon-and-claude-hook";
+  if (bundles && hookEntryPresent)
+    return buildScript.includes("placeModuleManifest(") && buildScript.includes('"native-io-worker.js"')
+      ? "daemon-hook-and-worker"
+      : "daemon-and-claude-hook";
   fail(
     "source_daemon_layout_ambiguous",
     hookEntryPresent ? "build-daemon.js names the hook without bundling it" : `${HOOK_ENTRY_SOURCE} is missing`,
@@ -452,9 +459,25 @@ function inspectTree(entries, { platform, arch }, source, version, scratch) {
   const stamped = daemonVersion(daemon.body);
   if (stamped !== version) fail("bundled_daemon_version_mismatch", stamped);
   checks.push("bundled-daemon:resources/daemon/orrery-daemon.mjs", "bundled-daemon-version");
-  if (source.daemonLayout === "daemon-and-claude-hook") {
+  if (source.daemonLayout !== "daemon-only") {
     claudeHook(file("resources/daemon/claude-pre-tool-hook.mjs").body);
     checks.push("bundled-hook-structure:resources/daemon/claude-pre-tool-hook.mjs");
+  }
+  if (source.daemonLayout === "daemon-hook-and-worker") {
+    // The worker must load as ESM beside the bundle: exactly the manifest build-daemon writes.
+    let type;
+    try {
+      type = JSON.parse(file("resources/daemon/package.json").body.toString("utf8"))?.type;
+    } catch {
+      type = undefined;
+    }
+    if (type !== "module") fail("bundled_daemon_manifest", "resources/daemon/package.json is not type module");
+    if (file("resources/daemon/native-io-worker.js").body.length === 0)
+      fail("bundled_daemon_layout", "resources/daemon/native-io-worker.js is empty");
+    checks.push(
+      "bundled-daemon-manifest:resources/daemon/package.json",
+      "bundled-worker:resources/daemon/native-io-worker.js",
+    );
   }
   const nativeEntries = [...byName.keys()].filter((name) => name.startsWith(`${prefix}resources/native/`));
   let nativeManifest;

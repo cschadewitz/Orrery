@@ -15,8 +15,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry, LocalHost } from "@orrery/agents";
 import { AgentSpecSchema, FakeClock, type CoordinatorThreadState, type OrreryEventInput } from "@orrery/core";
 import { SessionSlots } from "@orrery/engine";
-import { CoordinatorActionsListResultSchema, CoordinatorThreadResultSchema, OPERATOR_TOOLS } from "@orrery/protocol";
-import { InMemoryCoordinatorJournal } from "@orrery/store";
+import {
+  CoordinatorActionsListResultSchema,
+  CoordinatorThreadResultSchema,
+  OPERATOR_TOOLS,
+  UI_EXAMPLE_SPEC,
+  UiViewsListResultSchema,
+} from "@orrery/protocol";
+import { InMemoryCoordinatorJournal, InMemoryUiViewJournal } from "@orrery/store";
 import {
   scriptedCoordinatorFactory,
   type ScriptedCoordinatorRecord,
@@ -95,6 +101,8 @@ async function setup(
     opening?: () => Promise<void>;
     /** Told once each agent session has opened, before the turn prepares its prompt. */
     opened?: () => void;
+    /** Mount the person's views (#1974), for a test that also turns `agent-ui` on. */
+    views?: boolean;
   } = {},
 ) {
   const s = base ?? (await shared());
@@ -116,6 +124,7 @@ async function setup(
     source: f.orchestrator,
     control: new ControlModel({ orchestrator: f.orchestrator, reads }),
     operatorSources: { events: f.stores.events },
+    ...(opts.views ? { uiViewSource: { journal: new InMemoryUiViewJournal() } } : {}),
     coordinatorSource: {
       service: {
         journal,
@@ -349,6 +358,42 @@ describe("watches, wake-up turns and notify_user (#1895)", () => {
       expect.objectContaining({ title: "run-gate moved", link: { kind: "run", id: "run-gate" } }),
     ]);
     expect(Object.values(journal.watches).filter((w) => w.status === "active")).toHaveLength(1);
+  });
+
+  it("never proposes a view in a watch's turn, not even a revision an approval in the thread covers (#1974)", async () => {
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator,agent-ui");
+    const s = await setup(await shared(), { views: true });
+    const spec = UI_EXAMPLE_SPEC as unknown as Record<string, unknown>;
+    // The person asks for a view and approves its card: that approval covers later revisions.
+    const [asked] = await s.turn([{ call: "propose_ui_view", arguments: { spec } }]);
+    const card = (await s.actions()).find((a) => a.id === asked!.actionId)!;
+    const decided = await s.call("coordinator.actions.decide", {
+      threadId: s.threadId,
+      actionId: card.id,
+      decision: "approve",
+      argsDigest: card.argsDigest,
+    });
+    expect(decided.ok, JSON.stringify(decided)).toBe(true);
+    const views = async () => UiViewsListResultSchema.parse((await s.call("ui.views.list")).result).views;
+    const [view] = await views();
+    await s.turn([{ call: "watch_run", arguments: { runId: "run-gate", until: ["step-change"] } }]);
+    s.script([
+      {
+        call: "propose_ui_view",
+        arguments: { viewId: view!.id, expectedRevision: 1, spec: { ...spec, title: "Changed while you were away" } },
+      },
+      { call: "propose_ui_view", arguments: { spec: { ...spec, title: "Another view" } } },
+    ]);
+    const before = s.calls().length;
+    await s.stepStarts();
+    const answers = await s.woken(1, before);
+    for (const answer of answers.slice(0, 2)) {
+      expect(answer).toMatchObject({ error: { code: "WATCH_TURN" } });
+      expect(String((answer.error as { message: string }).message)).toContain("never proposes a view");
+    }
+    // No card, no revision, no other view.
+    expect((await s.actions()).map((a) => a.id)).toEqual([card.id]);
+    expect((await views()).map((v) => [v.id, v.latestRevision])).toEqual([[view!.id, 1]]);
   });
 
   it("makes a change in a watch's turn only under a mandate granted earlier", async () => {

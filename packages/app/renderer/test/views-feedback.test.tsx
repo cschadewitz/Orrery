@@ -54,6 +54,13 @@ const NBSP = "\u00a0";
 const FEEDBACK = [UI_FEEDBACK_LIST_METHOD, UI_FEEDBACK_ADD_METHOD, UI_FEEDBACK_RESOLVE_METHOD] as const;
 const without = (...gone: readonly string[]): string[] => UI_METHODS.filter((method) => !gone.includes(method));
 
+/**
+ * The two sides of a comparison, by their own names. A side also holds groups of its own once its
+ * data arrives (a chart is one), so every group in the comparison is not the same list.
+ */
+const sidesOf = (compared: HTMLElement): HTMLElement[] =>
+  within(compared).getAllByRole("group", { name: /^Revision \d+$/ });
+
 const teardown: (() => void)[] = [];
 let fake: FakeBridge;
 let store: ViewStore;
@@ -565,7 +572,7 @@ describe("compare", () => {
     expect(within(changes).queryByRole("heading", { name: "Data" })).toBeNull();
 
     /* The earlier revision first, then the later, each framed as Orrery frames a view. */
-    const sides = within(compared).getAllByRole("group");
+    const sides = sidesOf(compared);
     expect(sides.map((side) => side.getAttribute("aria-label"))).toEqual(["Revision 2", "Revision 3"]);
     expect(sides[0]!.querySelector(".orrery-viewframe__notice")?.textContent).toBe("Revision 2, the one you see.");
     expect(sides[1]!.querySelector(".orrery-viewframe__notice")?.textContent).toBe("Revision 3, not the one you see.");
@@ -596,7 +603,7 @@ describe("compare", () => {
     const compared = await screen.findByRole("region", { name: "Revision 1 compared with revision 2" });
     const removed = within(compared).getByRole("heading", { name: "Removed" }).parentElement!;
     expect([...removed.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["bar list  queue-chart"]);
-    const sides = within(compared).getAllByRole("group");
+    const sides = sidesOf(compared);
     expect(sides[0]!.querySelector(".orrery-views__diffmark--removed .orrery-views__diffmark-word")?.textContent).toBe(
       "removed",
     );

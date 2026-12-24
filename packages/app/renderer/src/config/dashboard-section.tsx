@@ -1,5 +1,5 @@
 /**
- * Settings › Dashboard (#2018, incubating flag `daemon-dashboard`): whether the daemon serves its
+ * Settings › Dashboard (#2018, experimental flag `daemon-dashboard`): whether the daemon serves its
  * browser dashboard and where, the browser sessions open on it, and the browsers waiting for
  * approve-in-app sign-in, each with its code, where it arrived from and when it ends, and
  * **Approve** or **Deny**.
@@ -293,8 +293,8 @@ export function DashboardSection(): JSX.Element | null {
         </Button>
       </div>
       <Text style="caption">
-        The daemon&apos;s read-only browser dashboard (incubating). A browser signs in with a credential, or asks you to
-        approve it here.
+        The daemon&apos;s read-only browser dashboard (experimental). A browser signs in with a credential, or asks you
+        to approve it here.
       </Text>
       <Pending read={dashboard.status} what="the dashboard" />
       {status !== undefined &&
@@ -314,7 +314,8 @@ export function DashboardSection(): JSX.Element | null {
           </ul>
         ) : (
           <Text style="caption" className="orrery-config__none">
-            Not served: no listener carries the dashboard. Turn it on with dashboard: in the configuration.
+            Not served. To turn it on, start the daemon with{" "}
+            <span className={textClass("mono-id")}>orrery serve --dashboard</span>.
           </Text>
         ))}
       <SignIns dashboard={dashboard} live={live} />

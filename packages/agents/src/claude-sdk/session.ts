@@ -190,7 +190,7 @@ import {
 
 export interface ClaudeSdkSessionOptions {
   /**
-   * In-turn steering (#1854; incubating `peer-collaboration`): `steer` hands text to the running
+   * In-turn steering (#1854; experimental `peer-collaboration`): `steer` hands text to the running
    * turn at its next main-thread tool boundary, through Orrery's own `PostToolUse` hook
    * (`additionalContext`), never as a second prompt. A turn that ends with no further tool call
    * takes none of it. Claude Code does not say whether a hook's added context reached the model,
@@ -199,7 +199,7 @@ export interface ClaudeSdkSessionOptions {
    */
   liveSteer?: boolean | undefined;
   /**
-   * Orrery's peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server,
+   * Orrery's peer tools (#376; experimental `peer-collaboration`): the engine's `orrery-peers` server,
    * served on the in-process `orrery` server (`mcp__orrery__peer_send`, …), so they work on an SSH
    * host too. A session with them never takes a prewarmed spare. Not beside role subagents, whose
    * calls Orrery cannot yet hold to their role's rules: `servedLocalMcpServers` then says it got
@@ -331,6 +331,11 @@ export interface ClaudeSdkSessionOptions {
    */
   toolOnly?: ClaudeSdkToolOnly | undefined;
   /**
+   * A tool-only session opened to answer one question (`ask-agent/`): Claude Code runs with this
+   * system prompt in place of its own and keeps no transcript. Refused without `toolOnly`.
+   */
+  oneQuestion?: ClaudeSdkOneQuestion | undefined;
+  /**
    * Orrery reads Claude's files itself (#1142, the agent's `claudeCode.read: orrery`): Claude Code's
    * `Read` is taken away and its name points at Orrery's `read_file` (`orrery-tools.ts`), which
    * `host` performs bound to the file it decided. Refused for a session on another machine.
@@ -367,6 +372,15 @@ export interface ClaudeSdkSessionOptions {
    * SIGKILL, or its whole process group SIGKILLed when the stop takes the group.
    */
   exitGraceMs?: number | undefined;
+}
+
+const ONE_QUESTION_TITLE = "Orrery question";
+
+/** How a session that answers one question starts (`ClaudeSdkSessionOptions.oneQuestion`). */
+export interface ClaudeSdkOneQuestion {
+  systemPrompt: string;
+  /** Told the model behind each main-loop answer, as Claude Code names it (never an alias). */
+  onModel?: ((model: string) => void) | undefined;
 }
 
 /** What a fork branches (#1140): an earlier session, at a point of its history. */
@@ -748,6 +762,12 @@ async function openClaudeSdkProcess(
     });
     if (problem) throw problem;
   }
+  if (options.oneQuestion && (!toolOnly || resume !== undefined))
+    throw new OrreryError(
+      "NOT_SUPPORTED",
+      `agent ${options.agent.id}: a session for one question starts fresh and with no tools of its own`,
+      { agentId: options.agent.id },
+    );
   // Orrery's read (#1142) decides by the session agent's rules alone when it runs, so it cannot
   // yet hold a role subagent's read to its role's: the two are not offered together (#1141).
   if (orreryRead && (options.subagents?.length ?? 0) > 0)
@@ -1284,6 +1304,15 @@ async function openClaudeSdkProcess(
           // A tool-only session (#1904): no built-in tool, settings file, plugin or other server.
           // Last, so nothing set above can add a tool back.
           ...(toolOnlyServers ? claudeSdkToolOnlyOptions(toolOnlyServers) : {}),
+          // One question (`ask-agent/`): the caller's instructions only, and no transcript on disk.
+          // The title keeps Claude Code from asking a model for one, a second call with the same text.
+          ...(options.oneQuestion
+            ? {
+                systemPrompt: options.oneQuestion.systemPrompt,
+                persistSession: false,
+                title: ONE_QUESTION_TITLE,
+              }
+            : {}),
         },
       });
 
@@ -1764,6 +1793,7 @@ async function openClaudeSdkProcess(
     if (m.type === "assistant" && m.parent_tool_use_id === null) {
       if (activeTurn && m.message.usage && typeof m.message.model === "string")
         activeTurn.lastCall = { usage: m.message.usage, model: m.message.model };
+      if (activeTurn && typeof m.message.model === "string") options.oneQuestion?.onModel?.(m.message.model);
       if (m.error === "rate_limit" && activeTurn) activeTurn.rateLimitedCall = true;
     }
     // A turn retried on the fallback model (#1135). Only the retry a person picked in this turn,

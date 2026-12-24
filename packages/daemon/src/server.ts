@@ -16,6 +16,7 @@ import {
   RuntimeMaintenanceTargetSchema,
   type PendingRevisionSummary,
   type PendingRevisionTarget,
+  UI_VIEWS_SAVE_METHOD,
 } from "@orrery/protocol";
 import {
   OperatorReadModel,
@@ -47,7 +48,7 @@ import { JsonlUiViewJournal, type EventStore, type LeaseStore } from "@orrery/st
  * before its body is read, and every method runs behind the guard. `GET /health` is the one
  * unauthenticated answer, and all it ever says is `{ "ok": true }`.
  *
- * With the incubating `daemon-dashboard` flag on, a token-mode daemon also answers the workspace
+ * With the experimental `daemon-dashboard` flag on, a token-mode daemon also answers the workspace
  * proof without a credential (`POST /link/proof`, #2011, auth/link-proof.ts), on its TCP
  * listener only, to a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute:
  * a keyed value that says nothing to a caller who does not already hold one of its credentials.
@@ -91,11 +92,20 @@ import { attachSocket } from "./socket.js";
 import { Authorizer, bindPrincipal, principalOf, type RequestMeta } from "./auth/guard.js";
 import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
 import { directAdmissionAuthority } from "./admission-retry.js";
-import { holds, peerParticipationEnabled, type Permission, type Principal } from "./auth/principal.js";
+import { holds, holdsMobile, peerParticipationEnabled, type Permission, type Principal } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
-import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
+import { judgeKeyStatus, judgeStatus, type JudgeStatusInputs } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
+import { DevicesModel } from "./devices-model.js";
+import { MobileFacade, mobileDeviceAuthority, operatorMobileSource } from "./mobile-facade.js";
+import { MobileCommands, operatorMobileCommandHandlers } from "./mobile-commands.js";
+import type { DeviceRegistry } from "./auth/devices.js";
+import { MOBILE_OUTBOX_FILE, MobileOutbox, readPushHealth, type OutboxBoundary } from "./mobile-outbox.js";
+import { PushAddressBook } from "./push/addresses.js";
+import type { PushProvider } from "./push/provider.js";
+import { MobilePushRegistration } from "./push/registration.js";
+import { dirname, join } from "node:path";
 import { sessionBearer, sessionRpc, sessionRpcRefusal, type SessionRpcOptions } from "./session-rpc.js";
 import { peersModel, type PeersModelOptions } from "./peers-model.js";
 import { principalPeersModel } from "./peers-principal.js";
@@ -188,7 +198,10 @@ export interface DaemonOptions extends MethodContext {
    * the judge's budget. The caller's grants are read from its own current credentials.
    */
   judgeStatusSource?: {
-    config: () => Pick<OrreryConfig, "review" | "secrets" | "hosts"> | undefined;
+    /** The machine `judge.status` speaks for, named only by a test. */
+    machine?: JudgeStatusInputs["machine"];
+    config: () =>
+      (Pick<OrreryConfig, "review" | "secrets" | "hosts"> & Partial<Pick<OrreryConfig, "agents">>) | undefined;
     budget: () => Promise<JudgeBudgetInspection>;
     /** The key check (`judgeKeyStatus` by default); tests inject one to count probes. */
     key?: (config: Pick<OrreryConfig, "review" | "secrets" | "hosts"> | undefined) => Promise<JudgeKeyState>;
@@ -209,6 +222,31 @@ export interface DaemonOptions extends MethodContext {
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
    */
   memorySource?: MemoryModelOptions;
+  /**
+   * Device pairing, inventory and revocation (#472): given only while the `mobile-companion`
+   * flag is on (the CLI passes it only then), and served only by a token daemon that knows its
+   * workspace, since a pairing is a credential bound to one.
+   */
+  devicesSource?: {
+    registry: DeviceRegistry;
+    /** The push address file an enrollment's entry is deleted from when it is revoked. */
+    pushFile?: string | undefined;
+    /** The attention outbox's journal (#475). Default: `mobile-outbox.json` beside `pushFile`. */
+    outboxFile?: string | undefined;
+    /**
+     * The push provider the attention outbox sends through (#475). Absent: phones can register
+     * an address, and nothing is sent.
+     */
+    push?:
+      | {
+          provider: PushProvider;
+          tickMs?: number | undefined;
+          now?: (() => Date) | undefined;
+          /** Test seam: where a pass may be stopped as a crash would stop it. */
+          boundary?: ((point: OutboxBoundary) => void | Promise<void>) | undefined;
+        }
+      | undefined;
+  };
   /**
    * Session toolsets (#1855): the session capability tokens and the toolsets they may call, on
    * `POST /session-rpc` only, from a loopback peer on the TCP listener. Absent: that path is 404.
@@ -315,7 +353,7 @@ export interface DaemonOptions extends MethodContext {
   /**
    * Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md):
    * where its static files come from, which listeners carry its routes, and its session limits.
-   * Nothing is mounted unless the incubating `daemon-dashboard` flag is on, this is given and it
+   * Nothing is mounted unless the experimental `daemon-dashboard` flag is on, this is given and it
    * lists a listener: none is a default. Listing `main` refuses the start unless this daemon is
    * bound to loopback with no `trustedProxies`. With the flag off the option is not read.
    */
@@ -325,6 +363,8 @@ export interface DaemonOptions extends MethodContext {
   methods?: MethodTable | undefined;
   /** Overridable so a test can close the agent-output batch window by hand. */
   batchMs?: number | undefined;
+  /** The `mobile.invalidated` coalescing window, for a test. Default one second. */
+  mobileIntervalMs?: number | undefined;
 }
 
 /**
@@ -382,6 +422,8 @@ export interface DaemonHandle {
   close: () => Promise<void>;
   /** Bounded startup sweep; resolves only the original sealed credential, never a process owner. */
   recoverContinuations?: (() => Promise<void>) | undefined;
+  /** The attention outbox (#475), when a push provider was given. Stopped by `close`. */
+  mobileOutbox?: MobileOutbox | undefined;
 }
 
 const MAX_BODY_BYTES = 1_000_000;
@@ -562,6 +604,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     requestSubmissions: auth.mode === "token" ? opts.requestSubmissions : undefined,
     admissionRetries: auth.mode === "token" ? opts.admissionRetries : undefined,
     continuationAdmissions: auth.mode === "token" ? opts.continuationAdmissions : undefined,
+    operatorCommands: auth.mode === "token" ? opts.operatorCommands : undefined,
     submissionWorkspaceId: opts.submissionWorkspaceId,
     source: opts.source,
     liveInputs: opts.liveInputs,
@@ -931,6 +974,31 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       };
     };
   }
+  if (ctx.operatorCommands && ctx.submissionWorkspaceId && auth.mode === "token") {
+    const workspaceId = ctx.submissionWorkspaceId;
+    ctx.operatorCommandAuthority = async (invocation, permission) => {
+      const bound = principalOf(invocation);
+      const credentialId = bound?.principal.credentialId;
+      if (!bound || !credentialId) throw authRequired();
+      const principalId = bound.principal.id;
+      return {
+        principalId,
+        workspaceId,
+        authorize: async (command) => {
+          const current = auth.credentials.current(credentialId);
+          if (!current.ok) throw authInvalid();
+          const runId = (command as { runId?: unknown } | undefined)?.runId;
+          if (
+            current.principal.id !== principalId ||
+            !holds(current.principal, permission) ||
+            typeof runId !== "string" ||
+            !(await authorizer.runs.allows(current.principal, runId))
+          )
+            throw authForbidden();
+        },
+      };
+    };
+  }
   if (ctx.continuationAdmissions && ctx.submissionWorkspaceId && auth.mode === "token") {
     const workspaceId = ctx.submissionWorkspaceId;
     ctx.continuationAccess = async (invocation) => {
@@ -1010,11 +1078,162 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             ? { mode: "token", principal: after.id, principals: auth.credentials.currentForPrincipal(after.id) }
             : { mode: "loopback" },
         budget,
+        machine: source.machine,
       });
     };
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  // The mobile command surface (#476, protocol 2.124) is served only beside the read facade, with
+  // the control model and #474's keyed operator commands it routes answer and cancel through.
+  const mobileServed = Boolean(
+    opts.devicesSource && opts.operatorSources?.leases && ctx.reads && identity && auth.mode === "token",
+  );
+  const mobileCommandsServed =
+    mobileServed &&
+    ctx.control !== undefined &&
+    ctx.submissionWorkspaceId !== undefined &&
+    ctx.operatorCommands !== undefined;
+  const pushFile = opts.devicesSource?.pushFile;
+  const outboxFile =
+    opts.devicesSource?.outboxFile ?? (pushFile ? join(dirname(pushFile), MOBILE_OUTBOX_FILE) : undefined);
+  let mobileOutbox: MobileOutbox | undefined;
+  if (opts.devicesSource && identity && auth.mode === "token") {
+    const credentials = auth.credentials;
+    // The caller as it is now, re-read at each check: a credential revoked or narrowed while a
+    // call waited for the registry lock changes nothing.
+    const latest = (invocation: MethodContext): Principal => {
+      const bound = principalOf(invocation);
+      const credentialId = bound?.principal.credentialId;
+      if (!bound || !credentialId) throw authRequired();
+      const check = credentials.current(credentialId);
+      if (!check.ok) throw authInvalid();
+      if (check.principal.id !== bound.principal.id) throw authForbidden();
+      return check.principal;
+    };
+    ctx.devices = {
+      model: new DevicesModel({
+        registry: opts.devicesSource.registry,
+        credentials,
+        workspaceId: identity.workspaceId,
+        pushFile: opts.devicesSource.pushFile,
+        audit: auth.audit,
+        commands: mobileCommandsServed,
+        ...(pushFile && outboxFile ? { pushHealth: () => readPushHealth(pushFile, outboxFile) } : {}),
+      }),
+      admin: (invocation) => {
+        const recheck = (): Principal => {
+          const principal = latest(invocation);
+          if (!holds(principal, "devices.manage")) throw authForbidden();
+          return principal;
+        };
+        const principal = recheck();
+        return { principalId: principal.id, credentialId: principal.credentialId, recheck: () => void recheck() };
+      },
+      pairing: (invocation) => {
+        const recheck = (): Principal => {
+          const principal = latest(invocation);
+          if (!holdsMobile(principal, "mobile.pair")) throw authForbidden();
+          return principal;
+        };
+        const principal = recheck();
+        return { credentialId: principal.credentialId!, recheck: () => void recheck() };
+      },
+    };
+  }
+  // The mobile read facade (#472): with the devices source (so only with the flag on), and only
+  // when this daemon has what the facade reads: the operator read sources with a lease store,
+  // and the read model behind `inputs.list`.
+  const mobileReads = ctx.reads;
+  const mobileLeases = opts.operatorSources?.leases;
+  if (opts.devicesSource && opts.operatorSources && mobileLeases && mobileReads && identity && auth.mode === "token") {
+    const sources = opts.operatorSources;
+    // To read, never to act: a run that borrows its readers is visible, and nothing more.
+    const allowsRun = (principal: Principal, runId: string) => authorizer.runs.allows(principal, runId, "read");
+    const authority = mobileDeviceAuthority({ credentials: auth.credentials, registry: opts.devicesSource.registry });
+    const source = operatorMobileSource({
+      target: identity,
+      events: sources.events,
+      leases: mobileLeases,
+      allowsRun,
+      inputs: (scope) => mobileReads.inputsList({}, scope),
+      artifactRun: sources.artifactRun,
+      artifact: sources.artifact,
+    });
+    const addresses = pushFile ? new PushAddressBook(pushFile) : undefined;
+    const pushNow = opts.devicesSource.push?.now;
+    const devices = ctx.devices?.model;
+    // The feed needs somewhere to push to: the socket, which exists only with an event feed.
+    const watch = ctx.source !== undefined;
+    const facade = new MobileFacade({
+      identity,
+      protocol: PROTOCOL_VERSION,
+      allowsRun,
+      watch,
+      commands: mobileCommandsServed,
+      ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
+      source,
+    });
+    const workspaceId = ctx.submissionWorkspaceId;
+    const control = ctx.control;
+    const operatorCommands = ctx.operatorCommands;
+    const commands =
+      mobileCommandsServed && workspaceId && control && operatorCommands
+        ? new MobileCommands({
+            facade,
+            registry: opts.devicesSource.registry,
+            workspaceId,
+            audit: auth.audit,
+            // Each command acts as the device's own credential, with exactly the permission its
+            // kind needs within that credential's scope (`deviceCommandPrincipal`, the default):
+            // never another credential of the person.
+            handlers: operatorMobileCommandHandlers({
+              workspaceId,
+              // To act, not to read: a run that borrows its readers grants a restricted device nothing.
+              allowsRun: (principal, runId) => authorizer.runs.allows(principal, runId),
+              inputs: (principal, runId) => {
+                const visible = (id: string) => authorizer.runs.allows(principal, id, "read");
+                return mobileReads.inputsList({ runId }, { visible, artifactsVisible: visible });
+              },
+              getState: (runId) => control.executionOrchestrator.getState(runId),
+              control,
+              commands: operatorCommands,
+            }),
+          })
+        : undefined;
+    ctx.mobile = {
+      facade,
+      ...(commands ? { commands } : {}),
+      authority: (invocation) => authority.for(principalOf(invocation)?.principal),
+      ...(watch
+        ? {
+            feed: {
+              authority: (principal) => authority.for(principal),
+              allows: (principal, method, params) => authorizer.allowsMobileInvalidation(principal, method, params),
+            },
+          }
+        : {}),
+      ...(addresses ? { push: new MobilePushRegistration({ addresses, now: pushNow }) } : {}),
+    };
+    // The attention outbox (#475): only with a provider to send through. It reads what waits
+    // from the same projections `mobile.attention` answers from.
+    const push = opts.devicesSource.push;
+    if (push && addresses && outboxFile) {
+      mobileOutbox = new MobileOutbox({
+        file: outboxFile,
+        registry: opts.devicesSource.registry,
+        credentials: auth.credentials,
+        addresses,
+        provider: push.provider,
+        attention: source.attention,
+        allowsRun,
+        changes: opts.source,
+        now: push.now,
+        tickMs: push.tickMs,
+        boundary: push.boundary,
+      });
+    }
+  }
   if (opts.peersSource && featureEnabled(PEER_COLLABORATION_FLAG)) {
     const source = opts.source;
     const run: PeersModelOptions["run"] =
@@ -1109,8 +1328,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           mandates: () => svc.config()?.mandates,
           memory,
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
-          execute: (approver, method, params, via, due, draftInstance) =>
-            coordinatorExecute(approver, method, params, via, due, draftInstance),
+          execute: (approver, method, params, via, due, draftInstance, writeCheck) =>
+            coordinatorExecute(approver, method, params, via, due, draftInstance, writeCheck),
           ownerInForce: (actor) => coordinatorOwnerInForce(actor),
           grantKey: (actor) => coordinatorGrantKey(actor),
           watches: () => svc.watches !== false && opts.source !== undefined,
@@ -1335,14 +1554,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         authorizer.checkOperation(principal, method, true, meta);
         return bindPrincipal({ ...invocation }, principal, meta);
       },
-      async invokeLegacy(name, params, invocation, expected) {
+      async invokeLegacy(name, params, invocation, expected, cancelGuard) {
         const { principal, meta } = refreshed(invocation);
         authorizer.checkOperation(principal, name, Boolean(methods[name]), meta);
         const method = methods[name];
         if (!method) throw new OrreryError("NOT_SUPPORTED", "Operator action is unavailable");
         return method.handle(
           method.params.parse(params),
-          bindPrincipal({ ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) }, principal, meta),
+          bindPrincipal(
+            {
+              ...invocation,
+              ...(expected ? { operatorDecisionTarget: expected } : {}),
+              ...(cancelGuard ? { operatorCancelGuard: cancelGuard } : {}),
+            },
+            principal,
+            meta,
+          ),
         );
       },
     };
@@ -1763,8 +1990,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     // as the approver's current credential (not narrowed: the approval is the approver's own call),
     // through the guarded table, so every operation, scope, resource and ownership check applies and
     // a run it starts is the approver's. `via` rides on the bound actor and on every audit record.
-    coordinatorExecute = async (approver, name, params, via, due, draftInstance) => {
-      const meta: RequestMeta = { transport: "coordinator", via };
+    coordinatorExecute = async (approver, name, params, via, due, draftInstance, writeCheck) => {
+      // The thread and action ride as verified request metadata too (#1974): a view saved by the call
+      // records them as the route it arrived by (`author.via`), beside the approver as its owner.
+      const meta: RequestMeta = {
+        transport: "coordinator",
+        via,
+        coordinator: { threadId: via.coordinator, actionId: via.action },
+      };
       if (auth.mode !== "token" || !approver.credentialId)
         throw new OrreryError("NOT_SUPPORTED", "the coordinator's actions need token authentication");
       const latest = auth.credentials.current(approver.credentialId);
@@ -1791,12 +2024,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-draft-check-missing");
         throw authForbidden();
       }
+      // A covered view revision's write-boundary check is honoured by `ui.views.save` alone (#1974).
+      if (writeCheck && name !== UI_VIEWS_SAVE_METHOD) {
+        authorizer.deny(latest.principal, meta, name, params, "AUTH_FORBIDDEN", "coordinator-write-check-unbound");
+        throw authForbidden();
+      }
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
       authorizer.checkOperation(latest.principal, name, method !== undefined, meta);
       if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
       const parsed = method.params.parse(params);
       const bound = bindPrincipal(
-        draftInstance ? { ...ctx, coordinatorDraftInstance: draftInstance } : ctx,
+        {
+          ...ctx,
+          ...(draftInstance ? { coordinatorDraftInstance: draftInstance } : {}),
+          ...(writeCheck ? { coordinatorWriteCheck: writeCheck } : {}),
+        },
         latest.principal,
         meta,
       );
@@ -2025,6 +2267,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           gate: listenerGate,
           authorizer,
           ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
+          ...(opts.mobileIntervalMs === undefined ? {} : { mobileIntervalMs: opts.mobileIntervalMs }),
           dashboardWatches,
         })
       : undefined;
@@ -2136,6 +2379,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           });
         }
       : undefined;
+  // Only once the daemon is up: a failed start leaves no timer behind.
+  mobileOutbox?.start();
   // Members are read once this daemon serves: the first read of each now.
   dashboardHub?.start();
   return {
@@ -2145,12 +2390,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ...(recoverContinuations ? { recoverContinuations } : {}),
     ...(detachSocket ? { socketUrl: socketUrlFor(url) } : {}),
     ...(ingress ? { ingressSocket: ingress.path } : {}),
+    ...(mobileOutbox ? { mobileOutbox } : {}),
     ...(lan && lanServer ? { dashboardLan: { url: lanUrl(lan), fingerprint: lan.fingerprint, peers: lan.peers } } : {}),
     close: () => {
       closing ??= Promise.resolve().then(async () => {
         // Automatic admission attachment verifies durable receipts outside the
         // RPC handler. Fence it now and retain its reads through settlement.
         const admissionsStopped = opts.admissionRetries?.close();
+        const outboxStopped = mobileOutbox?.close();
         dashboardWatches?.close();
         dashboardRuntime?.signInRequests?.table.close();
         const hubClosed = dashboardHub?.close();
@@ -2177,6 +2424,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // Handler rejection still settles its work. Dispatch retains the original error.
         await Promise.allSettled(pending);
         await admissionsStopped;
+        await outboxStopped;
         await ctx.ui?.close();
         await hubClosed;
       });

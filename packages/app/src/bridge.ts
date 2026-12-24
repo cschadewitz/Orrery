@@ -39,6 +39,15 @@ import type {
 import type { ConnectionState } from "@orrery/design";
 import type { HostResourceSnapshot, OperatorHostResourcesParams } from "@orrery/protocol";
 import type {
+  DevicesListResult,
+  DevicesPairBeginParams,
+  DevicesPairBeginResult,
+  DevicesPairConfirmParams,
+  DevicesPairConfirmResult,
+  DevicesRenameParams,
+  DevicesRenameResult,
+  DevicesRevokeParams,
+  DevicesRevokeResult,
   SearchParams,
   SearchResult,
   AgentsListParams,
@@ -574,7 +583,7 @@ export interface OrreryBridge {
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
   };
   /**
-   * Peer collaboration's reads (#377, incubating flag `peer-collaboration`): present in an app
+   * Peer collaboration's reads (#377, experimental flag `peer-collaboration`): present in an app
    * that knows the methods, and offered only while `hello.methods` lists each.
    */
   peers?: {
@@ -624,6 +633,13 @@ export interface OrreryBridge {
     watchesCancel?: (
       params: import("@orrery/protocol").CoordinatorWatchesCancelParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorWatchesCancelResult>>;
+    /**
+     * `coordinator.mandates.revoke` (#2348, protocol 2.88): the owner ends one of their thread's
+     * mandates. Offered only while `hello.methods` lists it; absent from an app that predates it.
+     */
+    mandatesRevoke?: (
+      params: import("@orrery/protocol").CoordinatorMandatesRevokeParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorMandatesRevokeResult>>;
     /**
      * The caller's actions with their exact arguments (#1886, protocol 2.85), and the connection
      * they were read on. A read names the binding of the view that asks (`expected`), and is
@@ -749,6 +765,18 @@ export interface OrreryBridge {
       resolve: (
         params: UiAct<import("@orrery/protocol").UiFeedbackResolveParams>,
       ) => Promise<BridgeResult<import("@orrery/protocol").UiFeedbackResult>>;
+    };
+    /**
+     * Ask the coordinator to revise (#1974): the person's own message to the coordinator thread a
+     * view belongs to, exactly `coordinator.send`. It carries the binding of the view it names,
+     * and the main process refuses it (`CONNECTION_STALE`) unless that is still the current
+     * connection's. Offered only while `hello.methods` lists `coordinator.send`; absent from an
+     * app that predates it.
+     */
+    coordinator?: {
+      send: (
+        params: UiAct<import("@orrery/protocol").CoordinatorSendParams>,
+      ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorSendResult>>;
     };
   };
   /**
@@ -981,7 +1009,19 @@ export interface OrreryBridge {
     ) => Promise<BridgeResult<RemotesEnrollResult & { advertised: { machine: string; fingerprints: string[] } }>>;
   };
   /**
-   * The daemon dashboard's owner methods (#2017, #2018; incubating flag `daemon-dashboard`):
+   * Paired phones (protocol 2.120, #472; incubating flag `mobile-companion`): pair with a QR
+   * code and a compared six-digit code, list, rename and revoke. Offered only when the daemon
+   * lists `devices.list`; each call needs `devices.manage`, which only the owner preset holds.
+   */
+  devices?: {
+    list: () => Promise<BridgeResult<DevicesListResult>>;
+    pairBegin: (params: DevicesPairBeginParams) => Promise<BridgeResult<DevicesPairBeginResult>>;
+    pairConfirm: (params: DevicesPairConfirmParams) => Promise<BridgeResult<DevicesPairConfirmResult>>;
+    rename: (params: DevicesRenameParams) => Promise<BridgeResult<DevicesRenameResult>>;
+    revoke: (params: DevicesRevokeParams) => Promise<BridgeResult<DevicesRevokeResult>>;
+  };
+  /**
+   * The daemon dashboard's owner methods (#2017, #2018; experimental flag `daemon-dashboard`):
    * present in an app that knows them, and offered by Settings › Dashboard only while
    * `hello.methods` lists each. The daemon decides who may: `status`, `sessions` and `pending`
    * need `config.read`, `revoke` and `deny` `config.write`, and `approve` `permissions.grant` and

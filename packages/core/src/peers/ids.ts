@@ -1,5 +1,5 @@
 /**
- * Peer collaboration ids (ADR 0013, incubating flag `peer-collaboration`, #1853): the schemas
+ * Peer collaboration ids (ADR 0013, experimental flag `peer-collaboration`, #1853): the schemas
  * that tell a scope, participant, message, claim or capability token id from any other string.
  *
  * Every id is the prefix, an underscore and 26 Crockford base32 characters, as `newId` and

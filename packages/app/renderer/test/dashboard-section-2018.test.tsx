@@ -183,7 +183,7 @@ describe("#2018 Settings › Dashboard", () => {
       methods: ["dashboard.status"],
       status: { ...SERVED, served: false, listeners: [], sessions: { open: 0, max: 16 } },
     });
-    await waitFor(() => expect(screen.getByText(/Not served/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Not served/).textContent).toContain("orrery serve --dashboard"));
     expect(screen.queryByRole("group", { name: "Browsers waiting to sign in" })).toBeNull();
     expect(screen.queryByRole("group", { name: "Open browser sessions" })).toBeNull();
   });

@@ -34,6 +34,12 @@
  *   draws the revision on screen beside another one under a list of what differs
  *   (`compare.tsx`). One at a time: each takes the whole of the open view. Neither changes
  *   which revision the person sees.
+ * - **Ask the coordinator to revise** (#1974) sends a plain message, the person's own, to the
+ *   coordinator thread the daemon bound the view to (`threadId`): the view by title and id, the
+ *   revision on screen and its open comments by id and text, read again at the press
+ *   (`revise-model.ts`, `use-ask-revise.ts`). The coordinator's revision arrives as a proposal
+ *   like any other; the person compares it and uses it, or not. Sent, it opens the thread in the
+ *   docked panel. It is off, saying why, without a coordinator here, a thread or a connection.
  * - **A choice belongs to the connection it was shown under.** Each control sends the binding of
  *   the read it was drawn from, and a question (rename, confirm delete) the binding it was
  *   asked under; the main process refuses one whose daemon or grant has changed since. A
@@ -63,6 +69,7 @@ import {
 } from "react";
 import { CHROME_GLYPHS } from "@orrery/design";
 import {
+  COORDINATOR_SEND_METHOD,
   UI_DATA_QUERY_METHOD,
   UI_FEEDBACK_ADD_METHOD,
   UI_FEEDBACK_LIST_METHOD,
@@ -112,6 +119,8 @@ import {
 import { CompareView } from "./compare.js";
 import { anchorComments, checkComment, openCounts } from "./feedback-model.js";
 import { useViewFeedback } from "./use-view-feedback.js";
+import { useAskRevise } from "./use-ask-revise.js";
+import { reviseBlocked } from "./revise-model.js";
 import { useViewRevision, useViews, type ViewReport, type ViewRevisionResult, type ViewsFeed } from "./use-views.js";
 import {
   authorWords,
@@ -165,6 +174,8 @@ interface Offered {
   /** Writing one, and resolving one: each its own method. */
   comment: boolean;
   resolve: boolean;
+  /** Ask the coordinator to revise (#1974): the daemon takes a person's message to a thread. */
+  coordinator: boolean;
 }
 
 const NO_CRUMBS: readonly Crumb[] = [];
@@ -189,6 +200,7 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
       unpin: has(UI_VIEWS_UNPIN_METHOD),
       rename: has(UI_VIEWS_RENAME_METHOD),
       remove: has(UI_VIEWS_DELETE_METHOD),
+      coordinator: bridge?.coordinator !== undefined && connection.methods.includes(COORDINATOR_SEND_METHOD),
     };
   }, [bridge, connection.methods]);
   /* Why a write cannot be sent right now, for `Button`'s `disabledReason`. Not
@@ -431,6 +443,10 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
     if (number !== undefined) setCommenting(false);
   }, []);
 
+  /* Ask the coordinator to revise (#1974): a message to the view's thread, under the view's binding. */
+  const asking = useAskRevise(onOpen);
+  const { ask } = asking;
+
   const crumbs = useMemo<readonly Crumb[]>(
     () => (view === undefined ? NO_CRUMBS : [{ type: "view", id: view.id, label: view.title, current: true }]),
     [view],
@@ -456,6 +472,20 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
           onPin={() => void (view.pinned ? unpin(view.id, result.binding) : pin(view.id, result.binding))}
           onRename={() => setRenaming({ binding: result.binding })}
           onDelete={() => setArmed({ viewId: view.id, binding: result.binding })}
+          /* Offered where the daemon has a coordinator to ask, or the view names a thread. */
+          revise={
+            offered.coordinator || view.threadId !== undefined
+              ? {
+                  reason: reviseBlocked({
+                    threadId: view.threadId,
+                    coordinator: offered.coordinator,
+                    blocked,
+                    sending: asking.sending,
+                  }),
+                  onAsk: () => void ask(view, result.revision.number, result.binding, offered.comments),
+                }
+              : undefined
+          }
         />
       ),
     [
@@ -473,6 +503,8 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
       use,
       pin,
       unpin,
+      asking.sending,
+      ask,
     ],
   );
   const report = useRef(onHeader);
@@ -620,6 +652,9 @@ export function ViewsSurface({ connection, open, onOpen, onHeader, onPanel }: Vi
         {view !== undefined && feed.report?.viewId === view.id && feed.report.failed && (
           <p className={`orrery-views__refusal ${textClass("caption")}`}>{feed.report.message}</p>
         )}
+        {view !== undefined && asking.report?.viewId === view.id && asking.report.failed && (
+          <p className={`orrery-views__refusal ${textClass("caption")}`}>{asking.report.message}</p>
+        )}
         {detail}
       </div>
     </div>
@@ -730,6 +765,11 @@ interface ViewActionsProps {
   onPin: () => void;
   onRename: () => void;
   onDelete: () => void;
+  /**
+   * Ask the coordinator to revise (#1974): absent where the daemon has no coordinator to ask and
+   * the view names no thread; otherwise drawn, and off with `reason` while it cannot be sent.
+   */
+  revise?: { reason: string | undefined; onAsk: () => void } | undefined;
 }
 
 const RENAME = "rename";
@@ -753,6 +793,7 @@ export function ViewActions({
   onPin,
   onRename,
   onDelete,
+  revise,
 }: ViewActionsProps): JSX.Element {
   const previewing = shown !== view.currentRevision;
   const disabled = busy || blocked !== undefined;
@@ -797,6 +838,7 @@ export function ViewActions({
         ]
       : [];
 
+  const revisable = revise !== undefined;
   /* When the primary control leaves holding focus, the control beside it takes it (rule 10). */
   const keys = useMemo(
     () => [
@@ -805,9 +847,10 @@ export function ViewActions({
       ...(pinnable ? ["pin"] : []),
       ...(offered.comments ? ["comment"] : []),
       ...(comparable ? ["compare"] : []),
+      ...(revisable ? ["revise"] : []),
       ...(more.length > 0 ? ["more"] : []),
     ],
-    [primary, pinnable, offered.comments, comparable, more.length],
+    [primary, pinnable, offered.comments, comparable, revisable, more.length],
   );
   const root = useRef<HTMLDivElement>(null);
   const drawn = useRef(keys);
@@ -882,6 +925,16 @@ export function ViewActions({
             {comparing === undefined ? "Compare" : `Comparing with revision ${comparing}`}
           </Menu>
         </span>
+      )}
+      {revise !== undefined && (
+        <Button
+          data-view-action="revise"
+          disabled={revise.reason !== undefined}
+          {...(revise.reason !== undefined ? { disabledReason: revise.reason } : {})}
+          onClick={revise.onAsk}
+        >
+          Ask the coordinator to revise
+        </Button>
       )}
       {more.length > 0 && (
         <span data-view-action="more" className="orrery-views__action">

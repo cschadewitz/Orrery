@@ -78,6 +78,9 @@ describe("peers model", () => {
   it("explains a delivery's state in words when the state alone does not", () => {
     const base = QUESTION.deliveries[0]!;
     expect(deliveryReason({ ...base, receivedVia: undefined })).toBeUndefined();
+    expect(deliveryReason({ ...base, state: "expired", receivedVia: undefined })).toBe(
+      "expired before delivery was confirmed",
+    );
     expect(deliveryReason(base)).toBe("with the next prompt");
     expect(deliveryReason(ANSWER.deliveries[0]!)).toBe("into the running turn");
     expect(deliveryReason(ANSWER.deliveries[1]!)).toBe(`the recipient's step ended first, 3${NBSP}attempts`);

@@ -44,6 +44,29 @@ open, is not a draft, and has its head branch in the same repository. The review
 A person is needed only to enroll a repository, to rotate a token, and when Orrery holds a
 batch by rule.
 
+## Setting up a host
+
+Enrollment checks the workspace's execution profile, and part of that profile is the shipped
+`address-feedback` workflow with its template. The config must name both:
+
+```yaml
+workflows: ['workflows/**/*.yaml', '${ORRERY_RELEASE}/workflows/address-feedback.yaml']
+templates: ['templates/**/*.md', '${ORRERY_RELEASE}/templates/**/*.md']
+```
+
+A managed server ships them under `${ORRERY_RELEASE}`. The desktop packages ship them beside the
+starters (`resources/starters/workflows/address-feedback.yaml` and
+`resources/starters/templates/feedback/address.md`; on the Linux package that is
+`/opt/Orrery/resources/starters`); point the config at those, or copy them into the workspace.
+It is not offered as a starter in the app. Without it, enrollment refuses
+`profile-unsupported` and says where the files are (#2325).
+
+Run `orrery triggers enroll github …` with the source secret's variable set (see "Enrollment"
+under "How it is built"). Enrollment may be the first command that writes a new store; it stamps
+the store format as `serve` does, so the first `serve` after it opens the store in place (#2326).
+
+If the agent is Codex signed in with ChatGPT, see "Codex and ChatGPT sign-in" under "Limits".
+
 ## Limits
 
 These are the defaults agreed on #1852. When a limit is reached, the lane says so and keeps its
@@ -55,6 +78,12 @@ events. Nothing is dropped silently.
 | Active feedback runs per repository | 2 |
 | Batches per pull request per day | 6 |
 | Rounds without an approval or a human-authored commit | 3, then the lane holds with `round-limit` |
+
+A run that fails or is refused, or is interrupted, before anything is pushed holds the lane
+`run-interrupted`: the lane says why and Attention lists it, the run is linked from the lane's
+batch, and the next accepted review seals a new batch from the current head. It is not counted as
+a round, since nothing reached the pull request, but it still counts against the day's batches
+(#2327).
 
 Other bounds, also visible when reached. These are proposed, not among the #1852 decisions, and
 may change with the slice that implements each:
@@ -95,6 +124,14 @@ holds when the run's report or its candidate is missing (`no-candidate`): the op
 first, and the lane and its summary comment wait until it is settled. `orrery serve` runs these
 stages and gives verify a host that binds its inputs only with sealed verify set and offered
 (below); otherwise every candidate is provisional and every push is held `verify-provisional`.
+
+### Codex and ChatGPT sign-in
+
+A Codex signed in with ChatGPT turns on its `apps` feature, which starts the `codex_apps`
+connector server in every thread. Orrery refuses a server it did not configure, so in the first
+live trial the run was refused before any edit. Orrery now starts Codex with that feature off
+(#2328). A managed Codex config that turns it back on still refuses the session; set
+`apps = false` under `[features]` there.
 
 ### Sealed verify
 
@@ -175,7 +212,7 @@ again without one.
 | Part | Rule |
 | --- | --- |
 | Identity | Decisions use provider numeric ids: the repository, the reviewers, the token's own account, and each review and comment. They also use git object ids. Logins and names are for display, never used to grant or select anything. The one comparison only fails closed: if the repository's name stops matching the workspace's fetch remote, the binding suspends. A fork's pull request is excluded because its head repository id differs. |
-| Enrollment | One binding per repository per workspace. Enrollment resolves ids, checks both tokens, verifies the execution profile, records its digest, and issues a restricted trigger principal. The principal's credential carries the token grant (`feedbackSecrets`) for exactly the binding's two secrets, each as the catalog pins it then; a secret that is not pinned for its role refuses enrollment before anything is stored, and a credential whose grant names any other use is not the trigger's (`principal-revoked`). It takes a baseline before it enables the binding. A credential issued before the grant existed, or a grant for a secret re-pinned since, reads no token. `orrery triggers enroll --update` does not fix that: it re-verifies the profile and keeps the credential it has. Only a new enrollment issues a credential: `orrery triggers disable`, then `orrery triggers unenroll` (which revokes the old credential), then `orrery triggers enroll github …` (a new grant and a new baseline; nothing from before it is dispatched). |
+| Enrollment | One binding per repository per workspace. `orrery triggers enroll github` resolves the repository, the reviewers and the source token's own account to ids on `https://api.github.com` (`githubEnrollmentDirectory` in `packages/cli/src/commands/triggers.ts`; `GET`s only; GitHub Enterprise is not served yet). It runs in the owner's own process before the trigger principal exists, so it reads the source token from **its own** environment: run it with the source secret's variable set, as `serve` has it. That read (`feedbackEnrollmentToken`) makes the catalog's checks only (pinned for `feedback-source` to exactly the transport's endpoint, `provider: env` on a local host, not aliased; before the read and again before the hand-off), refuses a URL off the endpoint before anything is read, and is never used by the daemon, which reads only for a principal. The publish token is not read at enrollment; a missing one holds the first push (`publisher-secret-unavailable`). Enrollment then verifies the execution profile, records its digest, and issues a restricted trigger principal. The principal's credential carries the token grant (`feedbackSecrets`) for exactly the binding's two secrets, each as the catalog pins it then; a secret that is not pinned for its role refuses enrollment before anything is stored, and a credential whose grant names any other use is not the trigger's (`principal-revoked`). It takes a baseline before it enables the binding. A credential issued before the grant existed, or a grant for a secret re-pinned since, reads no token. `orrery triggers enroll --update` does not fix that: it re-verifies the profile and keeps the credential it has. Only a new enrollment issues a credential: `orrery triggers disable`, then `orrery triggers unenroll` (which revokes the old credential), then `orrery triggers enroll github …` (a new grant and a new baseline; nothing from before it is dispatched). |
 | Baseline | Reviews that exist at enrollment are recorded as `baseline` and never dispatched. There is no backfill. A binding with a partial baseline stays `enrolling`; if enrollment stops (a token revoked, the baseline cannot complete), it is `suspended` with the reason and no baseline, and a person can disable it before its baseline completes. Only an `enabled` binding needs a complete baseline. `baselineRepository` in `@orrery/integrations/github` takes it: every review and inline comment on the open pull requests, from any account, as ids and digests without text. It then writes a baseline record with those pull requests and the highest pull request number of any state. An edit of a baselined item stays `baseline`. A pull request at or below that number that was not in the baseline (closed at enrollment) has what it holds baselined the first time a scan reads it in full. Feedback that arrives during the baseline scan is either in it or new afterwards. |
 | Profile digest | The digest covers the workflow, agent, driver, sandbox, permission rules, workspace settings and the prepare and verify vectors. It is checked again at sealing and before admission. If it changed, the binding suspends with `profile-changed` until `orrery triggers enroll --update` accepts the new digest. |
 | GitHub client | `@orrery/integrations/github`: a transport and a read-only client that only sends `GET`. It reads repositories, pull requests, reviews and comments by numeric id (`/repositories/{id}/…`); names are resolved to ids once, at enrollment. It reads the token at each request and never sends it off the configured endpoint, including through a paging link or a redirect. It does not retry. A failure has a kind and, for a rate limit, the provider's `retryAt`. Lists stop at a bound and report `complete: false` past it. An answer that does not match the API fails the call. |

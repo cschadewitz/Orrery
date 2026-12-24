@@ -2,8 +2,8 @@
 #
 # Release (publish) dispatches this from main for every real release, final or rc, right after
 # it drafts the final or publishes the prerelease. A reconcile every 6 hours dispatches it again
-# for any release on a version line newer than Latest that still has no recorded bundle, so an
-# interrupted run recovers by itself. Nothing here needs a person or a stored key.
+# for any release still ahead of Latest or of its own older line without a recorded bundle, so
+# an interrupted run recovers by itself. Nothing here needs a person or a stored key.
 #
 #   resolve  the release vVERSION exists, targets SOURCE_SHA (a final still a draft, an rc
 #            already published), and SOURCE_SHA is on its protected line release/X.Y. Main's

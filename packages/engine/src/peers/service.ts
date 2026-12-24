@@ -121,6 +121,12 @@ export interface PeerLifecycleEvent {
   readonly generation: number;
 }
 
+/** What the service itself knows of an open participant's presence (#2254). */
+export interface PeerPresenceFacts {
+  /** A blocking `inbox_wait` of the participant's current generation is waiting in this process. */
+  readonly waiting: boolean;
+}
+
 export interface JournalPeerServiceOptions {
   readonly journal: MailboxJournal;
   /** Milliseconds since the epoch. Default `Date.now`. */
@@ -134,8 +140,18 @@ export interface JournalPeerServiceOptions {
   readonly authorize?: (check: PeerAuthorityCheck) => Promise<void>;
   /** The run-lease fence, called under the journal's lock with the run the write is for. Throws to refuse. */
   readonly guard?: (runId: string) => void;
-  /** Presence, computed now from the live process. Absent: `unknown` for an open participant. */
-  readonly presence?: (participant: PeerParticipant) => PeerPresence;
+  /**
+   * An open participant's presence, computed now from what the live process holds (#2254):
+   * `createPeerRuntime` wires `livePeerPresence`. `facts` is what only this service knows: whether
+   * a blocking `inbox_wait` of the participant's current generation is waiting here. A source that
+   * throws answers `unknown`. Absent: `unknown` for every open participant (tests).
+   */
+  readonly presence?: (participant: PeerParticipant, facts: PeerPresenceFacts) => PeerPresence | Promise<PeerPresence>;
+  /**
+   * The shortest gap between two presence-only changes told for one scope (`onPresenceChange`,
+   * #2254): a burst inside it is told once, at its end. Default 500 ms.
+   */
+  readonly presenceIntervalMs?: number;
   /** Bounded facts for the daemon's audit log. */
   readonly audit?: (fact: PeerAuditFact) => void;
   /** Redact a body with the run's secret values before it is stored. Default: as given. */
@@ -168,10 +184,14 @@ const notFound = (): never => refuse("PEER_NOT_FOUND", "no such peer or message"
 
 const MAX_DIRECTORY_PAGE = 100;
 const MAX_MESSAGES_PAGE = 200;
+/** `presenceIntervalMs`'s default. */
+const PRESENCE_INTERVAL_MS = 500;
 
 interface Waiter {
   readonly scopeId: string;
   readonly participantId: string;
+  /** The generation that waits: a later generation's presence is not this wait's. */
+  readonly generation: number;
   readonly wake: () => void;
 }
 
@@ -184,6 +204,12 @@ export class JournalPeerService implements PeerService {
     { limits: PeerLimits; maxParticipants?: Readonly<Record<string, number>> }
   >();
   private readonly listeners = new Set<(change: PeerChange) => void>();
+  private readonly presenceListeners = new Set<(change: PeerChange) => void>();
+  /**
+   * Scopes inside a presence interval (`presenceChanged`): one presence-only change was told at its
+   * start, and `pending` says another is due at its end. An entry lives only for its interval.
+   */
+  private readonly presenceWindows = new Map<string, { pending: boolean }>();
   private readonly waiters = new Set<Waiter>();
 
   constructor(private readonly options: JournalPeerServiceOptions) {
@@ -365,21 +391,23 @@ export class JournalPeerService implements PeerService {
   ): Promise<PeerPage<PeerDirectoryEntry>> {
     const { state, participant } = await this.caller(caller, "discover");
     if (!participant.can.includes("discover")) refuse("PEER_FORBIDDEN", "this participant may not discover peers");
-    const entries = Object.values(state.participants)
+    const others = Object.values(state.participants)
       .filter((other) => other.participantId !== participant.participantId)
       .filter((other) => sharedPeerGroups(participant, other).length > 0)
-      .sort((a, b) => compare(a.registeredAt, b.registeredAt) || compare(a.participantId, b.participantId))
-      .map((other): PeerDirectoryEntry => ({
+      .sort((a, b) => compare(a.registeredAt, b.registeredAt) || compare(a.participantId, b.participantId));
+    const entries = await Promise.all(
+      others.map(async (other): Promise<PeerDirectoryEntry> => ({
         participantId: other.participantId,
         label: other.label,
         ...(other.role ? { role: other.role } : {}),
         ...(other.binding.kind === "step" ? { nodeId: other.binding.nodeId } : {}),
         groups: sharedPeerGroups(participant, other),
         deliveryMode: other.deliveryMode,
-        presence: this.presenceOf(other),
+        presence: await this.presenceOf(other),
         steer: other.steer,
         receives: other.state === "registered" && other.can.includes("receive") && other.deliveryMode !== "none",
-      }));
+      })),
+    );
     return paged(entries, page.cursor, Math.min(page.limit ?? 50, MAX_DIRECTORY_PAGE));
   }
 
@@ -742,6 +770,8 @@ export class JournalPeerService implements PeerService {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", onAbort);
         this.waiters.delete(waiter);
+        // The wait ended: its participant no longer reads `listening` (#2254).
+        this.presenceChanged(caller.scopeId);
         if (outcome instanceof Error) reject(outcome);
         else resolve(outcome);
       };
@@ -750,6 +780,7 @@ export class JournalPeerService implements PeerService {
       const waiter: Waiter = {
         scopeId: caller.scopeId,
         participantId: caller.participantId,
+        generation: caller.generation,
         wake: () => {
           ready().then(
             (outcome) => outcome && finish(outcome),
@@ -758,6 +789,8 @@ export class JournalPeerService implements PeerService {
         },
       };
       this.waiters.add(waiter);
+      // Its participant reads `listening` while this waits (#2254).
+      this.presenceChanged(caller.scopeId);
       options.signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
@@ -767,25 +800,27 @@ export class JournalPeerService implements PeerService {
   async participants(scopeId: string): Promise<readonly PeerParticipantSnapshot[]> {
     const state = await this.options.journal.state(scopeId);
     const now = this.clock();
-    return Object.values(state.participants).map((participant) => {
-      const live = livePeerDeliveries(state, participant.participantId).filter(
-        ({ message }) => Date.parse(message.envelope.expiresAt) > now,
-      );
-      let lastReceivedAt: string | undefined;
-      for (const message of Object.values(state.messages)) {
-        const delivery = message.deliveries[participant.participantId];
-        if (delivery?.receivedVia && (!lastReceivedAt || delivery.updatedAt > lastReceivedAt))
-          lastReceivedAt = delivery.updatedAt;
-      }
-      const oldest = live.map(({ message }) => message.envelope.createdAt).sort()[0];
-      return {
-        participant,
-        presence: this.presenceOf(participant),
-        queueDepth: live.length,
-        ...(oldest ? { oldestPendingAt: oldest } : {}),
-        ...(lastReceivedAt ? { lastReceivedAt } : {}),
-      };
-    });
+    return Promise.all(
+      Object.values(state.participants).map(async (participant) => {
+        const live = livePeerDeliveries(state, participant.participantId).filter(
+          ({ message }) => Date.parse(message.envelope.expiresAt) > now,
+        );
+        let lastReceivedAt: string | undefined;
+        for (const message of Object.values(state.messages)) {
+          const delivery = message.deliveries[participant.participantId];
+          if (delivery?.receivedVia && (!lastReceivedAt || delivery.updatedAt > lastReceivedAt))
+            lastReceivedAt = delivery.updatedAt;
+        }
+        const oldest = live.map(({ message }) => message.envelope.createdAt).sort()[0];
+        return {
+          participant,
+          presence: await this.presenceOf(participant),
+          queueDepth: live.length,
+          ...(oldest ? { oldestPendingAt: oldest } : {}),
+          ...(lastReceivedAt ? { lastReceivedAt } : {}),
+        };
+      }),
+    );
   }
 
   async messages(scopeId: string, filter: PeerMessageFilter = {}): Promise<PeerPage<PeerMessageRecord>> {
@@ -798,7 +833,7 @@ export class JournalPeerService implements PeerService {
           compare(a.envelope.createdAt, b.envelope.createdAt) || compare(a.envelope.messageId, b.envelope.messageId),
       )
       .map((message) => withoutBody(message));
-    return paged(records, filter.cursor, Math.min(filter.limit ?? 50, MAX_MESSAGES_PAGE));
+    return pagedMessages(records, filter.cursor, Math.min(filter.limit ?? 50, MAX_MESSAGES_PAGE));
   }
 
   async message(scopeId: string, messageId: string): Promise<PeerMessageRecord | undefined> {
@@ -875,6 +910,55 @@ export class JournalPeerService implements PeerService {
     return () => this.listeners.delete(listener);
   }
 
+  onPresenceChange(listener: (change: PeerChange) => void): () => void {
+    this.presenceListeners.add(listener);
+    return () => this.presenceListeners.delete(listener);
+  }
+
+  /**
+   * An open participant of `scopeId` may read a different presence now, with nothing written (#2254):
+   * a blocking wait here began or ended, or its step's turn or session did (`PeerStepSeam`, through
+   * `createPeerRuntime`). Told to `onPresenceChange` listeners at once, unless the scope is inside
+   * an interval since the last one told: then once at the interval's end, however many came in it.
+   * A journal change inside the interval makes that one unnecessary (its readers read presence too).
+   */
+  presenceChanged(scopeId: string): void {
+    if (this.presenceListeners.size === 0) return;
+    const open = this.presenceWindows.get(scopeId);
+    if (open) {
+      open.pending = true;
+      return;
+    }
+    this.presenceWindows.set(scopeId, { pending: false });
+    const close = () => {
+      const ended = this.presenceWindows.get(scopeId);
+      this.presenceWindows.delete(scopeId);
+      if (ended?.pending) this.presenceChanged(scopeId);
+    };
+    const timer = setTimeout(close, this.options.presenceIntervalMs ?? PRESENCE_INTERVAL_MS);
+    (timer as { unref?: () => void }).unref?.();
+    this.tellPresence(scopeId);
+  }
+
+  private tellPresence(scopeId: string): void {
+    this.options.journal.state(scopeId).then(
+      (state) => {
+        // Not the reading or writing call's own: never held to its fence.
+        outsidePeerWriteFence(() => {
+          const change = { scopeId, seq: Math.max(0, state.nextSeq - 1) };
+          for (const listener of this.presenceListeners) {
+            try {
+              listener(change);
+            } catch {
+              // A listener's failure is its own.
+            }
+          }
+        });
+      },
+      () => undefined,
+    );
+  }
+
   // ---------------------------------------------------------------- the sweeper
 
   /**
@@ -942,9 +1026,26 @@ export class JournalPeerService implements PeerService {
     return this.seats.get(participant.participantId)?.limits ?? this.limits;
   }
 
-  private presenceOf(participant: PeerParticipant): PeerPresence {
+  /**
+   * Presence now (#2254): `terminal` for a closed participant, otherwise the live source's answer,
+   * given whether a wait of the participant's current generation is in this process. With no
+   * source, or one that fails, `unknown`: never a guess.
+   */
+  private async presenceOf(participant: PeerParticipant): Promise<PeerPresence> {
     if (participant.state === "closed") return "terminal";
-    return this.options.presence?.(participant) ?? "unknown";
+    const source = this.options.presence;
+    if (!source) return "unknown";
+    const waiting = [...this.waiters].some(
+      (w) =>
+        w.scopeId === participant.scopeId &&
+        w.participantId === participant.participantId &&
+        w.generation === participant.generation,
+    );
+    try {
+      return await source(participant, { waiting });
+    } catch {
+      return "unknown";
+    }
   }
 
   private audit(fact: PeerAuditFact): void {
@@ -1134,6 +1235,9 @@ export class JournalPeerService implements PeerService {
     // What a write sets off is not the writing call's own: never held to its fence.
     outsidePeerWriteFence(() => {
       const change = { scopeId, seq };
+      // Whoever re-reads for this change reads presence too: a presence-only one due is not needed.
+      const open = this.presenceWindows.get(scopeId);
+      if (open) open.pending = false;
       for (const listener of this.listeners) {
         try {
           listener(change);
@@ -1185,6 +1289,55 @@ function sameRegistration(existing: PeerParticipant, input: PeerRegistration): b
 function withoutBody(message: PeerMessageRecord): PeerMessageRecord {
   const copy = structuredClone(message);
   return { ...copy, envelope: { ...copy.envelope, body: "" } };
+}
+
+/**
+ * A messages cursor (#2254) names the last message a page handed out by its place in the order
+ * (`createdAt`, then `messageId`), never by a count: the next page is the messages after it as the
+ * scope stands when that page is read. One written meanwhile ahead of it, or one that left a state
+ * filter, neither repeats a message across pages nor moves one past the reader; one that arrives
+ * ahead of the cursor is in the next read from the start. Opaque to every caller.
+ */
+const MESSAGES_CURSOR_PREFIX = "m1.";
+
+function messagesCursor(record: PeerMessageRecord): string {
+  const key = JSON.stringify([record.envelope.createdAt, record.envelope.messageId]);
+  return MESSAGES_CURSOR_PREFIX + Buffer.from(key, "utf8").toString("base64url");
+}
+
+function messagesCursorKey(cursor: string): readonly [string, string] {
+  const invalid = () => refuse("PEER_INVALID", "the cursor is not one this service gave");
+  if (!cursor.startsWith(MESSAGES_CURSOR_PREFIX)) return invalid();
+  let key: unknown;
+  try {
+    key = JSON.parse(Buffer.from(cursor.slice(MESSAGES_CURSOR_PREFIX.length), "base64url").toString("utf8"));
+  } catch {
+    return invalid();
+  }
+  if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "string" || typeof key[1] !== "string")
+    return invalid();
+  return [key[0], key[1]];
+}
+
+/** One page of `records` (in `messages`' order) after the message `cursor` names. */
+function pagedMessages(
+  records: readonly PeerMessageRecord[],
+  cursor: string | undefined,
+  limit: number,
+): PeerPage<PeerMessageRecord> {
+  let start = 0;
+  if (cursor !== undefined) {
+    const [createdAt, messageId] = messagesCursorKey(cursor);
+    const after = records.findIndex(
+      ({ envelope }) => (compare(envelope.createdAt, createdAt) || compare(envelope.messageId, messageId)) > 0,
+    );
+    start = after === -1 ? records.length : after;
+  }
+  const page = records.slice(start, start + limit);
+  const last = page.at(-1);
+  return last && start + page.length < records.length
+    ? { items: page, nextCursor: messagesCursor(last) }
+    : { items: page };
 }
 
 function paged<T>(items: readonly T[], cursor: string | undefined, limit: number): PeerPage<T> {

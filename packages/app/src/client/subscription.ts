@@ -43,7 +43,7 @@ import {
 /** The socket subprotocol, and the prefix of the one that carries a bearer token beside it. */
 const SOCKET_PROTOCOL = "orrery.v1";
 const SOCKET_BEARER_PREFIX = "orrery.bearer.";
-/** Their names before the rename, which a daemon from before it requires. Offered until v0.10.0. */
+/** Their names before the rename, which a daemon from before it requires. Offered until the next protocol major. */
 const LEGACY_SOCKET_PROTOCOL = "orca.v1"; // rename-keep: pre-rename subprotocol a pre-rename daemon selects
 const LEGACY_SOCKET_BEARER_PREFIX = "orca.bearer."; // rename-keep: pre-rename bearer subprotocol a pre-rename daemon reads
 

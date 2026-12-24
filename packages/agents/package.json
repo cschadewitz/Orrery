@@ -14,6 +14,10 @@
       "types": "./dist/review-judge/index.d.ts",
       "import": "./dist/review-judge/index.js"
     },
+    "./ask-agent": {
+      "types": "./dist/ask-agent/index.d.ts",
+      "import": "./dist/ask-agent/index.js"
+    },
     "./judge-budget": {
       "types": "./dist/review-judge/judge-budget.d.ts",
       "import": "./dist/review-judge/judge-budget.js"

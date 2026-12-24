@@ -218,7 +218,10 @@ async function occupy(port: number) {
 async function expectAbandoned(layout: FixtureLayout) {
   await expect(lstat(layout.root)).rejects.toMatchObject({ code: "ENOENT" });
   await expect(layout.rehearsal.downloadEntries()).rejects.toMatchObject({ code: "ENOENT" });
-  await expect(layout.rehearsal.call("hello")).rejects.toThrow();
+  // Nothing answers, or another test file's daemon has taken the freed port and refuses this one's token. A rehearsal
+  // still running would accept its own.
+  const answer = await layout.rehearsal.call("hello").catch(() => undefined);
+  if (answer) expect(answer).toMatchObject({ ok: false, error: { code: "AUTH_INVALID" } });
 }
 // These control cases need the Linux fixture volume, as in fixed-path recovery.
 const fixtureIt = it.skipIf(process.platform !== "linux");

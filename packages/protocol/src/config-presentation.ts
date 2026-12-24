@@ -302,9 +302,11 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "pools[].name": hidden("Pool name", "remotes"),
   "pools[].remotes": hidden("Pool members", "remotes"),
   "pools[].draining": hidden("Draining members", "remotes"),
-  // Dashboard hub members (#2012): incubating `daemon-dashboard`, not on the form yet.
+  // Dashboard hub members (#2012): experimental `daemon-dashboard`, not on the form yet.
   dashboard: hidden("Dashboard", "remotes"),
   "dashboard.members": hidden("Dashboard hub members", "remotes"),
+  // The mobile companion (#475): incubating `mobile-companion`, not on the form yet.
+  mobile: hidden("Mobile companion"),
   // Project memory (#1387): experimental `project-memory`, not on the form yet.
   memory: hidden("Project memory"),
   "memory.privateEntries": hidden("Private entries"),
@@ -330,7 +332,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   feedbackTriggers: hidden("Feedback triggers"),
   "feedbackTriggers.verifyIsolation": hidden("Sealed verify"),
   "feedbackTriggers.verifyIsolation.toolchain": hidden("Verify toolchain directories"),
-  // Peer collaboration (#373, ADR 0013): incubating `peer-collaboration`, not on the form yet.
+  // Peer collaboration (#373, ADR 0013): experimental `peer-collaboration`, not on the form yet.
   collaboration: hidden("Peer collaboration"),
   "collaboration.groups": hidden("Collaboration groups"),
   "collaboration.limits": hidden("Collaboration limits"),

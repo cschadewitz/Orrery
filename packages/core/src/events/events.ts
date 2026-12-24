@@ -228,7 +228,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       coordinator: RunCoordinatorSchema.optional(),
       /**
        * The parent's collaboration group a delegated run joins (#376, `runs.admit` `collaboration`,
-       * incubating `peer-collaboration`): what the delegation bridge on this daemon serves the run
+       * experimental `peer-collaboration`): what the delegation bridge on this daemon serves the run
        * for. A record, never a grant.
        */
       collaboration: RunCollaborationSchema.optional(),
@@ -241,7 +241,20 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
   base("run.resumed", z.object({})),
   base("run.completed", z.object({ outcome: RunOutcomeSchema, message: z.string().optional() })),
   base("run.failed", z.object({ error: ErrorInfoSchema })),
-  base("run.cancelled", z.object({ reason: z.string().optional(), actor: MutationActorSchema.optional() })),
+  base(
+    "run.cancelled",
+    z.object({
+      reason: z.string().optional(),
+      actor: MutationActorSchema.optional(),
+      /**
+       * The retry journal operation of the keyed `operator.cancel` whose cancellation this event
+       * records (#474), written with the event under the run's lease. A retry of that command
+       * after a lost receipt finds its own cancellation by it instead of cancelling again.
+       * Absent on every other cancellation; an older reader ignores it.
+       */
+      commandId: z.string().min(1).optional(),
+    }),
+  ),
   base("vars.set", z.object({ vars: z.record(z.string(), z.unknown()) })),
 
   base(
@@ -457,7 +470,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
-   * A mark an agent left on the record with `memory_mark` (#1401, protocol 2.16; incubating flag
+   * A mark an agent left on the record with `memory_mark` (#1401, protocol 2.16; experimental flag
    * `project-memory`): L0, read by consolidation and never by a brief. Agent output, so
    * untrusted: bounded, and redacted like the rest of the run log.
    */
@@ -471,7 +484,7 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
-   * Peer messages handed to a step's agent (#376; incubating flag `peer-collaboration`): by a
+   * Peer messages handed to a step's agent (#376; experimental flag `peer-collaboration`): by a
    * checkpoint block before a prompt, an inbox turn, or a steer into the running turn (#1854). Ids,
    * counts and the mode only, never a body: the mailbox journal holds those.
    */
@@ -756,6 +769,12 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
        * without one; a reader must not turn that into an empty string on screen.
        */
       note: z.string().optional(),
+      /**
+       * The retry journal operation of the keyed `operator.answer` that recorded this answer
+       * (#474). A retry of that command after a lost reply finds its own answer by it instead
+       * of answering again. Absent on every other answer; an older reader ignores it.
+       */
+      commandId: z.string().min(1).optional(),
     }),
   ),
 ]);

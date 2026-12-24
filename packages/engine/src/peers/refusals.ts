@@ -1,6 +1,6 @@
 /**
  * Unsupported peer collaboration combinations, refused closed (#376, ADR 0013 "Unsupported
- * combinations fail closed"; incubating flag `peer-collaboration`).
+ * combinations fail closed"; experimental flag `peer-collaboration`).
  *
  * A node's collaboration selection is checked against what its session can actually do, never
  * against the agent's name or configuration:

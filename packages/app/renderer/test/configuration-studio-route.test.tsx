@@ -539,6 +539,55 @@ it("shows the hooks warning before a change that opts in is saved, and saves onl
   await screen.findByText(/^Saved and applied\./);
   expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1);
 });
+it("shows peer collaboration's own warning before a change that opts in is saved, and saves only once accepted (#1853)", async () => {
+  const f = setup({ candidate: { experimental: { "peer-collaboration": true } } });
+  await screen.findByRole("group", { name: "Configuration" });
+  fireEvent.change(command(), { target: { value: "new-command" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  await screen.findByText("Review configuration changes");
+  const warning = screen.getByRole("group", { name: "Experimental features this change turns on" });
+  expect(warning.textContent).toContain(`peer-collaboration is experimental. ${featureWarning("peer-collaboration")}`);
+  expect(warning.textContent).toContain("A peer message is another agent's words");
+  const save = screen.getByRole("button", { name: "Save and apply" });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(save);
+  expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
+  fireEvent.click(screen.getByRole("checkbox", { name: "I understand, and turn it on at my own risk" }));
+  expect(save.getAttribute("aria-disabled")).not.toBe("true");
+  fireEvent.click(save);
+  await screen.findByText(/^Saved and applied\./);
+  expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1);
+});
+it("shows both warnings when a change turns on peer collaboration and its stdio shim together (#1853, #1855)", async () => {
+  setup({ candidate: { experimental: { "peer-collaboration": true, "peer-stdio-shim": true } } });
+  await screen.findByRole("group", { name: "Configuration" });
+  fireEvent.change(command(), { target: { value: "new-command" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  await screen.findByText("Review configuration changes");
+  const warning = screen.getByRole("group", { name: "Experimental features this change turns on" });
+  expect(warning.textContent).toContain(`peer-collaboration is experimental. ${featureWarning("peer-collaboration")}`);
+  expect(warning.textContent).toContain(`peer-stdio-shim is experimental. ${featureWarning("peer-stdio-shim")}`);
+  expect(screen.getByRole("button", { name: "Save and apply" }).getAttribute("aria-disabled")).toBe("true");
+});
+it("shows the daemon dashboard's warning before a change that opts in is saved, and saves only once accepted (#2020)", async () => {
+  const f = setup({ candidate: { experimental: { "daemon-dashboard": true } } });
+  await screen.findByRole("group", { name: "Configuration" });
+  fireEvent.change(command(), { target: { value: "new-command" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  await screen.findByText("Review configuration changes");
+  const warning = screen.getByRole("group", { name: "Experimental features this change turns on" });
+  expect(warning.textContent).toContain(`daemon-dashboard is experimental. ${featureWarning("daemon-dashboard")}`);
+  expect(warning.textContent).toContain("cannot detect a plain TCP forward");
+  const save = screen.getByRole("button", { name: "Save and apply" });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(save);
+  expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
+  fireEvent.click(screen.getByRole("checkbox", { name: "I understand, and turn it on at my own risk" }));
+  expect(save.getAttribute("aria-disabled")).not.toBe("true");
+  fireEvent.click(save);
+  await screen.findByText(/^Saved and applied\./);
+  expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1);
+});
 it("binds an accepted warning to the exact review: a new review of the same draft needs a fresh choice", async () => {
   const f = setup({
     candidate: {

@@ -1,13 +1,14 @@
 // `orrery triggers ...` (#449; incubating `feedback-triggers`, #1852): enrollment and the
 // binding's kill switches from the CLI, with the provider and profile check injected.
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FileFeedbackBindingStore } from "@orrery/store";
+import { enterStoreFormat, FileFeedbackBindingStore, STORE_FORMAT_EPOCH, STORE_FORMAT_FILE } from "@orrery/store";
 import { issueTriggerPrincipal, openAuthDirectory } from "@orrery/daemon";
 import {
   DEFAULT_TRIGGERS_DEPS,
+  githubEnrollmentDirectory,
   parseArgv,
   triggersCommand,
   type TriggersCommandDeps,
@@ -177,10 +178,97 @@ describe("orrery triggers", () => {
     expect(out.join("\n")).toMatch(/Revoked 1 trigger credential/);
   });
 
-  it("says plainly that this build cannot reach GitHub yet", async () => {
+  it("enrolls through GitHub with the source token from this process's environment", async () => {
+    const seen: { url: string; auth: string | null; method: string }[] = [];
+    const answers: Record<string, unknown> = {
+      "/repos/acme/widgets": {
+        id: 7001,
+        node_id: "R_1",
+        name: "widgets",
+        full_name: "acme/widgets",
+        owner: { id: 9, login: "acme", type: "Organization" },
+        private: true,
+        fork: false,
+        default_branch: "main",
+      },
+      "/users/reviewer-a": { id: 5001, login: "reviewer-a", type: "User" },
+      "/users/reviewer-b": { id: 5002, login: "reviewer-b", type: "User" },
+      "/user": { id: 6001, login: "bot", type: "User" },
+      "/repositories/7001/labels/no%20bot": { id: 3001, node_id: "LA_1", name: "no bot" },
+    };
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      seen.push({
+        url: url.href,
+        auth: new Headers(init?.headers).get("authorization"),
+        method: init?.method ?? "GET",
+      });
+      const body = answers[url.pathname];
+      return new Response(JSON.stringify(body ?? { message: "Not Found" }), {
+        status: body ? 200 : 404,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof globalThis.fetch;
+    vi.stubEnv("GH_READ", "read-token-value");
+    const github: TriggersCommandDeps = {
+      ...deps,
+      directory: async ({ config, sourceSecret }) =>
+        githubEnrollmentDirectory({ config: config as never, sourceSecret }, { fetch }),
+    };
+    expect(await run(["enroll", "github", "acme/widgets"], { ...enrollFlags, "opt-out-label": "no bot" }, github)).toBe(
+      0,
+    );
+    const [binding] = await FileFeedbackBindingStore.forConfigDir(dir).list();
+    expect(binding).toMatchObject({
+      repositoryId: 7001,
+      tokenAccountId: 6001,
+      optOutLabelId: 3001,
+      reviewers: [
+        { id: 5001, login: "reviewer-a" },
+        { id: 5002, login: "reviewer-b" },
+      ],
+    });
+    expect(seen.map((r) => new URL(r.url).pathname)).toContain("/repositories/7001/labels/no%20bot");
+    expect(seen.map((r) => r.method)).toEqual(seen.map(() => "GET"));
+    expect(seen.every((r) => r.url.startsWith("https://api.github.com/"))).toBe(true);
+    expect(seen.every((r) => r.auth === "Bearer read-token-value")).toBe(true);
+  });
+
+  it("stamps the store it creates, so a first serve after enrollment opens it in place (#2326)", async () => {
+    expect(await run(["enroll", "github", "acme/widgets"], enrollFlags)).toBe(0);
+    const { loadConfig } = await import("../src/bootstrap.js");
+    const { config, configDir } = await loadConfig(dir, undefined);
+    const storeDir = join(configDir, config.storeDir);
+    const marker = JSON.parse(await readFile(join(storeDir, STORE_FORMAT_FILE), "utf8")) as { epoch: string };
+    expect(marker.epoch).toBe(STORE_FORMAT_EPOCH);
+    // What `serve` does at start: opens in place, no carryover asked for.
+    await expect(enterStoreFormat(storeDir, { appVersion: "test", mode: "write" })).resolves.toBeDefined();
+  });
+
+  it("refuses enrollment, storing nothing, when the source token is not in the environment", async () => {
+    vi.stubEnv("GH_READ", undefined);
     await expect(run(["enroll", "github", "acme/widgets"], enrollFlags, DEFAULT_TRIGGERS_DEPS)).rejects.toMatchObject({
-      code: "NOT_SUPPORTED",
+      code: "CONFIG_INVALID",
+      message: expect.stringMatching(/'gh-read' is not set in this process's environment/),
     });
     expect(await FileFeedbackBindingStore.forConfigDir(dir).list()).toEqual([]);
+  });
+
+  it("reads only a secret pinned for feedback-source, and only for the GitHub API", async () => {
+    vi.stubEnv("GH_WRITE", "write-token-value");
+    const fetch = vi.fn(async () => new Response("{}", { status: 200 })) as unknown as typeof globalThis.fetch;
+    const config = (await import("../src/bootstrap.js")).loadConfig;
+    const { config: loaded } = await config(dir, undefined);
+    const wrong = githubEnrollmentDirectory({ config: loaded, sourceSecret: "gh-write" }, { fetch });
+    await expect(wrong.tokenAccount()).rejects.toMatchObject({ message: expect.stringMatching(/wrong-purpose/) });
+    const elsewhere = githubEnrollmentDirectory(
+      { config: loaded, sourceSecret: "gh-read" },
+      { fetch, baseUrl: "https://github.example.invalid/api/v3" },
+    );
+    vi.stubEnv("GH_READ", "read-token-value");
+    await expect(elsewhere.tokenAccount()).rejects.toMatchObject({
+      message: expect.stringMatching(/wrong-destination/),
+    });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
