@@ -231,6 +231,24 @@ try {
   $deadline = [DateTime]::UtcNow.AddSeconds(30)
   while (@(Get-Daemons $root).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
   Assert (@(Get-Daemons $root).Count -eq 0) "the daemon outlived its task"
+  # Stopped again while the new daemon still waits for the port: it must end, not serve once the port is free.
+  $held = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 6722)
+  $held.ExclusiveAddressUse = $true
+  $held.Start()
+  try {
+    Start-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    while (-not @(Get-Daemons $root).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    Assert (@(Get-Daemons $root).Count -eq 1) "no daemon waits for the port"
+    Start-Sleep -Seconds 5
+    Assert (@(Get-Daemons $root).Count -eq 1) "the daemon did not wait for the port"
+    Stop-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
+  } finally {
+    $held.Stop()
+  }
+  $deadline = [DateTime]::UtcNow.AddSeconds(5)
+  while (@(Get-Daemons $root).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
+  Assert (@(Get-Daemons $root).Count -eq 0) "the daemon stopped while it waited still runs"
   Start-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server"
   $run = Invoke-Setup "trust"
   Assert ($run.code -eq 0) "exit $($run.code)"

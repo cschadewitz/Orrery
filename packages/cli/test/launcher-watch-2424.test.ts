@@ -1,16 +1,20 @@
 /** A managed Windows daemon ends with the launcher its scheduled task runs (#2424, `launcher-watch.ts`). */
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { launcherGone, portGivenUp, takeLauncher } from "../src/launcher-watch.js";
+import { portGivenUp, takeLauncher, watchLauncher } from "../src/launcher-watch.js";
 
 const children: ChildProcess[] = [];
+/** Daemons outlive a launcher that is ended, so a failed test must not leave one behind. */
+const daemons: number[] = [];
 afterEach(() => {
   for (const child of children.splice(0)) child.kill("SIGKILL");
+  for (const pid of daemons.splice(0)) if (alive(pid)) process.kill(pid, "SIGKILL");
 });
 const node = (script: string, args: string[] = [], env: NodeJS.ProcessEnv = process.env) => {
   const child = spawn(process.execPath, ["-e", script, ...args], { env, stdio: ["ignore", "pipe", "inherit"] });
@@ -35,17 +39,30 @@ describe("the launcher watch", () => {
     expect(takeLauncher({ ORRERY_STOP_WITH_LAUNCHER: "0" }, 42)).toBeUndefined();
   });
 
-  it("tells when the launcher is gone, and ends a process that does not close in time", async () => {
+  it("closes a serving process once the launcher is gone, and ends it when that takes too long", async () => {
     const launcher = node("setInterval(() => {}, 1000)");
     const end = vi.fn();
-    let gone = false;
-    const watched = launcherGone(launcher.pid!, { lookMs: 10, closeMs: 50, end }).then(() => (gone = true));
+    const stop = vi.fn();
+    watchLauncher(launcher.pid!, { lookMs: 10, closeMs: 50, end }).serving(stop);
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(gone).toBe(false);
+    expect(stop).not.toHaveBeenCalled();
     launcher.kill("SIGKILL");
-    await watched;
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
     expect(end).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(end).toHaveBeenCalledOnce());
+  });
+
+  it("ends a process that is still starting at once, also when only asked to look", async () => {
+    const launcher = node("setInterval(() => {}, 1000)");
+    const end = vi.fn();
+    const watch = watchLauncher(launcher.pid!, { lookMs: 60_000, closeMs: 60_000, end });
+    watch.look();
+    expect(end).not.toHaveBeenCalled();
+    launcher.kill("SIGKILL");
+    await once(launcher, "exit");
+    watch.look();
+    watch.look();
+    expect(end).toHaveBeenCalledOnce();
   });
 
   it("waits for the port of the daemon before it, but not for ever", async () => {
@@ -53,36 +70,81 @@ describe("the launcher watch", () => {
     await new Promise<void>((resolve) => before.listen(0, "127.0.0.1", resolve));
     const { port } = before.address() as AddressInfo;
     const at = Date.now();
-    await portGivenUp("127.0.0.1", port, 100, 10);
+    await portGivenUp("127.0.0.1", port, { waitMs: 100, lookMs: 10 });
     expect(Date.now() - at).toBeGreaterThanOrEqual(95);
     let free = false;
-    const waiting = portGivenUp("127.0.0.1", port, 60_000, 10).then(() => (free = true));
+    const waiting = portGivenUp("127.0.0.1", port, { waitMs: 60_000, lookMs: 10 }).then(() => (free = true));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(free).toBe(false);
     before.close();
     await waiting;
   });
 
-  it("closes a serving daemon whose launcher was ended", async () => {
+  /** `serve` in `dir`, started by a launcher of its own as the scheduled task does it. */
+  const launch = async (dir: string, port: number) => {
+    const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+    const launcher = node(
+      `const c = require("node:child_process").spawn(process.execPath, process.argv.slice(1), { stdio: "inherit" });
+       console.log("daemon " + c.pid);`,
+      ["--", "--import", "tsx", main, "--cwd", dir, "serve", "--port", String(port)],
+      { ...process.env, ORRERY_STOP_WITH_LAUNCHER: "1" },
+    );
+    let said = "";
+    launcher.stdout.on("data", (chunk) => (said += String(chunk)));
+    const says = (what: RegExp) =>
+      vi.waitFor(() => expect(said).toMatch(what), { timeout: 60_000, interval: 50 }).then(() => what.exec(said)!);
+    const daemon = Number((await says(/daemon (\d+)/))[1]);
+    daemons.push(daemon);
+    return {
+      says,
+      said: () => said,
+      stop: async () => {
+        launcher.kill("SIGKILL");
+        await once(launcher, "exit");
+      },
+      ended: () => vi.waitFor(() => expect(alive(daemon)).toBe(false), { timeout: 15_000, interval: 50 }),
+    };
+  };
+  const workspace = async () => {
     const dir = await mkdtemp(join(tmpdir(), "orrery-launcher-"));
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: []\nagents: []\n");
+    return dir;
+  };
+
+  it("closes a serving daemon whose launcher was ended", async () => {
+    const dir = await workspace();
     try {
-      await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: []\nagents: []\n");
-      const main = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-      const serve = ["--import", "tsx", main, "--cwd", dir, "serve", "--port", "0"];
-      const launcher = node(
-        `const c = require("node:child_process").spawn(process.execPath, process.argv.slice(1), { stdio: "inherit" });
-         console.log("daemon " + c.pid);`,
-        ["--", ...serve],
-        { ...process.env, ORRERY_STOP_WITH_LAUNCHER: "1" },
-      );
-      let said = "";
-      launcher.stdout.on("data", (chunk) => (said += String(chunk)));
-      await vi.waitFor(() => expect(said).toMatch(/listening on/), { timeout: 60_000, interval: 50 });
-      const daemon = Number(/daemon (\d+)/.exec(said)![1]);
-      launcher.kill("SIGKILL");
-      await vi.waitFor(() => expect(alive(daemon)).toBe(false), { timeout: 15_000, interval: 50 });
+      const daemon = await launch(dir, 0);
+      await daemon.says(/listening on/);
+      await daemon.stop();
+      await daemon.ended();
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   }, 90_000);
+
+  it("never starts a daemon stopped while it waits for the port, and a fresh start then works", async () => {
+    const dir = await workspace();
+    const before = createServer();
+    try {
+      await new Promise<void>((resolve) => before.listen(0, "127.0.0.1", resolve));
+      const { port } = before.address() as AddressInfo;
+      const stopped = await launch(dir, port);
+      await stopped.says(/waiting for the daemon before this one/);
+      await stopped.stop();
+      await new Promise((resolve) => before.close(resolve));
+      await stopped.ended();
+      expect(stopped.said()).not.toMatch(/listening on/);
+      // Nothing was opened in the workspace either.
+      expect(await readdir(dir)).toEqual(["orrery.config.yaml"]);
+
+      const fresh = await launch(dir, port);
+      await fresh.says(/listening on/);
+      await fresh.stop();
+      await fresh.ended();
+    } finally {
+      before.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 150_000);
 });

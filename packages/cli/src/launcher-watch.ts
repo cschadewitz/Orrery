@@ -5,7 +5,7 @@
  * process. Stopping the task ends that `cmd.exe` only, and Windows tells a child nothing, so the
  * launcher asks for this with `ORRERY_STOP_WITH_LAUNCHER=1` and the daemon looks whether its
  * parent still runs. Once it does not, the daemon closes as on SIGTERM, and is ended if closing
- * takes too long. A daemon started in its place meanwhile waits for the port to be given up.
+ * takes too long; one that has not begun to serve ends at once. A daemon started in its place meanwhile waits for the port to be given up.
  */
 import { createServer } from "node:net";
 
@@ -41,26 +41,49 @@ export interface LauncherWatchOptions {
   end?: () => void;
 }
 
-/** Resolves once process `launcher` is gone. From then on this process has `closeMs` to end by itself. */
-export function launcherGone(launcher: number, options: LauncherWatchOptions = {}): Promise<void> {
+export interface LauncherWatch {
+  /** Look now, for a step that must not begin once the launcher is gone. */
+  look(): void;
+  /** From now on this process serves: close with `stop` once the launcher is gone. */
+  serving(stop: () => void): void;
+}
+
+/**
+ * End this process with process `launcher`. While it still starts, that is at once, as a SIGTERM
+ * would, so a start stopped meanwhile never serves. Once `serving`, it has `closeMs` to close.
+ */
+export function watchLauncher(launcher: number, options: LauncherWatchOptions = {}): LauncherWatch {
   const { lookMs = LOOK_MS, closeMs = CLOSE_MS, end = () => process.exit(1) } = options;
-  return new Promise((resolve) => {
-    const look = setInterval(() => {
-      if (running(launcher)) return;
-      clearInterval(look);
-      setTimeout(end, closeMs).unref();
-      resolve();
-    }, lookMs);
-    look.unref();
-  });
+  let close: (() => void) | undefined;
+  let gone = false;
+  const look = () => {
+    if (gone || running(launcher)) return;
+    gone = true;
+    clearInterval(timer);
+    if (!close) return end();
+    setTimeout(end, closeMs).unref();
+    close();
+  };
+  const timer = setInterval(look, lookMs);
+  timer.unref();
+  return { look, serving: (stop) => (close = stop) };
+}
+
+export interface PortWaitOptions {
+  waitMs?: number;
+  lookMs?: number;
+  /** Told once, when the port is in use and the wait begins. */
+  waiting?: () => void;
 }
 
 /** Wait until `port` can be listened on, or `waitMs` have passed: the caller's own listen then says why not. */
-export async function portGivenUp(host: string, port: number, waitMs = PORT_MS, lookMs = LOOK_MS): Promise<void> {
-  if (port === 0) return;
+export async function portGivenUp(host: string, port: number, options: PortWaitOptions = {}): Promise<void> {
+  const { waitMs = PORT_MS, lookMs = LOOK_MS, waiting } = options;
+  if (port === 0 || (await canListen(host, port))) return;
+  waiting?.();
   const deadline = Date.now() + waitMs;
-  while (!(await canListen(host, port)) && Date.now() < deadline)
-    await new Promise((resolve) => setTimeout(resolve, lookMs));
+  do await new Promise((resolve) => setTimeout(resolve, lookMs));
+  while (!(await canListen(host, port)) && Date.now() < deadline);
 }
 
 function canListen(host: string, port: number): Promise<boolean> {
