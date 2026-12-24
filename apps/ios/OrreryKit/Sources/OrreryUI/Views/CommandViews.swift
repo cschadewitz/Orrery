@@ -174,12 +174,32 @@ extension EnvironmentValues {
 
 /// Where an answer would go on the approval summary: the options, or why there are none here.
 struct AnswerCard: View {
+    /// Where the card stands: under the question when this phone may answer, at the end of the
+    /// screen when it only explains why not.
+    enum Place { case options, note }
+
     let row: MobileAttentionRow
+    let place: Place
     @Environment(\.commandController) private var controller
 
+    private var enabled: Bool { controller?.access == .enabled }
+
     var body: some View {
+        switch place {
+        case .options: if enabled { card }
+        // A generic item has no place for options: it says here why it is answered on the desktop.
+        case .note: if !enabled || isGeneric { card }
+        }
+    }
+
+    private var isGeneric: Bool {
+        if case .generic = row { return true }
+        return false
+    }
+
+    private var card: some View {
         let offer = AnswerOffer.of(row)
-        CardSection(header: "Answer") {
+        return CardSection(header: "Answer") {
             if let controller, controller.access == .enabled {
                 switch offer {
                 case .desktopOnly(let why):
