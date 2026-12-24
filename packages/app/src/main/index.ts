@@ -31,7 +31,8 @@ import { installFirstRunIPC, startFirstRunWorkspace } from "./first-run/ipc.js";
 import { FirstRunRefusal } from "./first-run/refusal.js";
 import type { DiagnosticsResult } from "../diagnostics-contract.js";
 import { AdmissionIntents, AdmissionIntentController, protectedStorageBridgeError } from "./admission-intents.js";
-import { RecoveryIntentController, RecoveryIntents, recoveryTarget } from "./recovery-intents.js";
+import { intentTarget } from "./intent-target.js";
+import { RecoveryIntentController, RecoveryIntents } from "./recovery-intents.js";
 import { GuidedLaunchAdapter } from "./guided-launch-adapter.js";
 import { WorkflowManage } from "./workflow-manage.js";
 import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
@@ -566,6 +567,7 @@ const intents = new AdmissionIntentController(
   async () => {
     const captured = client();
     const target = workspace.connectionTarget;
+    const endpoint = workspace.profileEndpoint;
     const found = await captured.call("operator.discover", {}, intentDiscovery);
     workspace.assertEpoch(target.epoch);
     if (
@@ -579,7 +581,7 @@ const intents = new AdmissionIntentController(
       );
     return {
       scope: {
-        target: target.source === "bundled" ? `bundled:${workspace.snapshot.path}` : daemonEndpoint(target.url),
+        target: intentTarget(target, workspace.snapshot.path, endpoint),
         principalId: found.principalId,
         workspaceId: found.target.workspaceId,
       },
@@ -596,6 +598,7 @@ const guided = new GuidedLaunchAdapter(
     return {
       client: client(),
       target,
+      endpoint: workspace.profileEndpoint,
       workspace: workspace.snapshot,
       assertCurrent: () => workspace.assertEpoch(target.epoch),
     };
@@ -651,7 +654,7 @@ const recoveryIntents = new RecoveryIntentController(
       throw new Error("The authenticated daemon target changed or recovery is unavailable. Refresh before retrying.");
     return {
       scope: {
-        target: recoveryTarget(target, workspace.snapshot.path, endpoint),
+        target: intentTarget(target, workspace.snapshot.path, endpoint),
         principalId: found.principalId,
         workspaceId: found.target.workspaceId,
       },
