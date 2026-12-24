@@ -260,11 +260,11 @@ private enum CommandSchemas {
     static func catalog(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobileCatalog? {
         guard let value = c.object(value, path) else { return nil }
         let policyRevision = c.id(value[member: "policyRevision"], path + ["policyRevision"])
-        let commands = c.array(value[member: "commands"], path + ["commands"], max: 16) { c, item, at in
+        let commands = c.array(value[member: "commands"], path + ["commands"], max: 16) { (c: inout SchemaChecker, item: JSONValue, at: [String]) -> String? in
             guard let item = c.object(item, at) else { return nil }
             return c.name(item[member: "kind"], at + ["kind"])
         }
-        let launch = c.array(value[member: "launch"], path + ["launch"], max: MobileContract.maxPageSize) { c, item, at in
+        let launch = c.array(value[member: "launch"], path + ["launch"], max: MobileContract.maxPageSize) { (c: inout SchemaChecker, item: JSONValue, at: [String]) -> MobileCatalogLaunch? in
             guard let item = c.object(item, at) else { return nil }
             let workflowId = c.id(item[member: "workflowId"], at + ["workflowId"])
             let workflowRevision = c.id(item[member: "workflowRevision"], at + ["workflowRevision"])
