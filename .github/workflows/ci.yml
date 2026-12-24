@@ -372,7 +372,6 @@ jobs:
           pnpm run test:coverage --retry="$retry" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/full-suite.json"
         shell: bash
         env:
-          VITEST_RETRY: "1" # TEMPORARY probe (PR 2314), reverted in the next commit
           ORRERY_MCP_REQUIRE_PRODUCTION: "1"
 
       # A green job alone would hide a test the retry rescued. Advisory; it cannot change the verdict.
