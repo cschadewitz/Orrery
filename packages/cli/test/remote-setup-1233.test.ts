@@ -263,7 +263,7 @@ describe("orrery remote add --tailnet, all the way into the pool (#1233)", () =>
     ).rejects.toThrow(/continue the setup of a machine named with --tailnet/);
   });
 
-  it("joins a Windows machine to the pool as its login and launcher, and refuses only --agent (#2415)", async () => {
+  it("joins a Windows machine to the pool as its login and launcher, and takes --agent (#2415, #2414)", async () => {
     const server = fakeServer();
     const root = "C:\\Users\\dev\\AppData\\Local\\orrery-server";
     const account = "BUILD-1\\dev";
@@ -290,7 +290,7 @@ describe("orrery remote add --tailnet, all the way into the pool (#1233)", () =>
       enroll: async () => 0,
     };
     const agent = ctx(["add", "build-1"], { tailnet: true, agent: ["codex"] });
-    await expect(remoteCommand(agent.context, deps)).rejects.toThrow(/--agent is not available for a Windows server/);
+    expect(await remoteCommand(agent.context, deps)).toBe(3);
 
     const first = ctx(["add", "build-1"], { tailnet: true, pool: "builders" });
     expect(await remoteCommand(first.context, deps)).toBe(3);

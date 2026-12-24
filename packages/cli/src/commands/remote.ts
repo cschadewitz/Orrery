@@ -46,6 +46,7 @@ import {
   launcherCommand,
   windowsSshBootstrap,
   readSetup,
+  serverOs,
   setupInvocation,
   SETUP_SCRIPT,
   type InspectOutcome,
@@ -243,9 +244,7 @@ export async function remoteCommand(
     ? undefined
     : !peer
       ? "--join, --pool, --remote-id, --repo, --agent and --workflow continue the setup of a machine named with --tailnet."
-      : os === "windows" && plan.agents.length
-        ? "--agent is not available for a Windows server yet: install and sign in its agents there."
-        : undefined;
+      : undefined;
   if (refused !== undefined) {
     dropDiscovery(discovery);
     throw new OrreryError("CONFIG_INVALID", refused);
@@ -534,27 +533,29 @@ export async function agentCommand(ctx: CommandContext, action: string, destinat
       throw new HostAgentRefused(
         `Orrery does not sign ${agent.name} in. Sign it in on ${destination} yourself: orrery remote agent status ${destination} names the command to run there.`,
       );
-    const program = hostAgentsProgram(scripts);
     const { base } = await profileFor(ctx, destination, deps);
     // Only through a host key `remote add` already pinned, as for push-repo.
     const make = deps.tunnel ?? ((options: ConstructorParameters<typeof SshTunnel>[0]) => new SshTunnel(options));
     const tunnel = make({ ...base, pinnedOnly: true });
-    const transport = {
-      exec: (command: readonly string[], timeoutMs?: number, input?: string) => tunnel.exec(command, timeoutMs, input),
-      upload: (path: string, remotePath: string, timeoutMs?: number) => {
+    const transport: CourierTransport = {
+      exec: (command, timeoutMs, input) => tunnel.exec(command, timeoutMs, input),
+      upload: (path, remotePath, timeoutMs) => {
         if (!tunnel.upload) throw new OrreryError("CONFIG_INVALID", "This connection cannot copy files to the server.");
         return tunnel.upload(path, remotePath, timeoutMs);
       },
     };
     try {
+      // Which program and builds it takes is asked of the server itself.
+      await tunnel.open();
+      const program = hostAgentsProgram(scripts, await serverOs(tunnel));
       if (agent && action === "install") {
         ctx.err(`Getting ${agent.name} ${agent.version} ready on this computer.`);
         const prepared = await prepareHostAgent(agent.id, {
+          os: program.os,
           fetch: deps.courierFetch ?? httpsFetch,
           cacheDir: join(deps.cacheDir ?? cacheDir(), "agents"),
         });
         try {
-          await tunnel.open();
           ctx.err(`Copying it to ${destination}.`);
           const installed = await installHostAgent(transport, prepared, program);
           if (ctx.flags.json) ctx.out(JSON.stringify(installed));
@@ -580,7 +581,6 @@ export async function agentCommand(ctx: CommandContext, action: string, destinat
           rmSync(prepared.dir, { recursive: true, force: true });
         }
       }
-      await tunnel.open();
       if (agent) {
         if (!tunnel.execStreaming)
           throw new OrreryError("CONFIG_INVALID", "This connection cannot follow a sign-in on the server.");

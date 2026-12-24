@@ -130,6 +130,32 @@ describe("the agents: entry for an installed agent", () => {
     });
   });
 
+  it("updates a Windows server's entry from an earlier version, and refuses one Orrery did not add (#2414)", () => {
+    const root = "C:\\Users\\casey\\AppData\\Local\\orrery-server";
+    const at = (version: string) => ({
+      ...entry,
+      command: `${root}\\agents\\codex\\${version}\\runtime\\node.exe`,
+      args: [
+        `${root}\\agents\\codex\\${version}\\files\\node_modules\\@agentclientprotocol\\codex-acp\\dist\\index.js`,
+      ],
+      env: { CODEX_HOME: `${root}\\agents\\codex\\home` },
+    });
+    const now = at("0.171.0");
+    expect(agentEntryPlan({ agents: [at("0.170.0")] }, now)).toEqual({
+      kind: "update",
+      edits: [
+        { kind: "set", path: ["agents", 0, "command"], value: now.command },
+        { kind: "set", path: ["agents", 0, "args"], value: now.args },
+      ],
+    });
+    expect(agentEntryPlan({ agents: [now] }, now)).toEqual({ kind: "current" });
+    for (const other of [
+      { ...at("0.170.0"), command: "C:\\Program Files\\nodejs\\node.exe" },
+      { ...at("0.170.0"), env: { CODEX_HOME: "C:\\Users\\casey\\.codex" } },
+    ])
+      expect(agentEntryPlan({ agents: [other] }, now).kind).toBe("conflict");
+  });
+
   it("refuses an entry with its id that no install here added, local ACP ones included", () => {
     const home = entry.env.CODEX_HOME;
     for (const other of [

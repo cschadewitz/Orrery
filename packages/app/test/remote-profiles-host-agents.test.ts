@@ -286,7 +286,8 @@ describe("agent work on a profile", () => {
     writeFileSync(join(rig.dir, "known_hosts", "lab"), "lab ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBBBB\n");
     held.release();
     await expect(install).rejects.toThrow(/profile changed while the agent was being prepared/);
-    expect(rig.opened).toEqual([]);
+    // Only to ask which system it runs, before anything was fetched for it.
+    expect(rig.opened).toHaveLength(1);
     // The lease is gone with the work.
     expect(() => rig.profiles.forgetHostKey("lab")).not.toThrow();
   });

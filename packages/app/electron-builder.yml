@@ -90,6 +90,8 @@ extraResources:
         "orrery-release.py",
         "orrery-host-agents.py",
         "host-agents.lock.json",
+        "orrery-host-agents.ps1",
+        "host-agents.win-x64.lock.json",
       ]
 
 # Both architectures on every platform that has two. A desktop artifact that only runs on
