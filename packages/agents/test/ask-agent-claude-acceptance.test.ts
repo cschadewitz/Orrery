@@ -29,15 +29,12 @@ interface Call {
   input: Record<string, unknown>;
 }
 
-/** Everything at `dir`, itself included, with the start of each file; empty when there is none. */
-async function left(dir: string): Promise<string[]> {
+/** Every file under `dir` with its text; none when there is no such directory. */
+async function filesUnder(dir: string): Promise<{ path: string; text: string }[]> {
   if (!existsSync(dir)) return [];
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
-  const files = entries.map(async (e) => {
-    const path = join(e.parentPath, e.name);
-    return e.isFile() ? `${path}: ${(await readFile(path, "utf8")).slice(0, 500)}` : path;
-  });
-  return [dir, ...(await Promise.all(files))];
+  const files = entries.filter((e) => !e.isDirectory()).map((e) => join(e.parentPath, e.name));
+  return Promise.all(files.map(async (path) => ({ path, text: await readFile(path, "utf8") })));
 }
 
 describe.runIf(CLAUDE !== undefined && process.platform !== "win32")("asking a real Claude Code one question", () => {
@@ -156,8 +153,12 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")("asking a r
       await asker.close();
     }
     expect(existsSync(marker)).toBe(false);
-    // Transcripts would be under `projects/`. A failure says what was left there.
-    expect(await left(join(config, "projects"))).toEqual([]);
+    // Transcripts would be under `projects/`. Claude Code 2.1.357 can leave that directory empty
+    // (seen in CI), so what counts is that it holds no file, and that no file anywhere has the text.
+    expect(await filesUnder(join(config, "projects"))).toEqual([]);
+    const kept = await filesUnder(config);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.filter((f) => /QUESTION-[12]|You judge one thing/.test(f.text)).map((f) => f.path)).toEqual([]);
   }, 60_000);
 
   it.each<[string, () => Call]>([
