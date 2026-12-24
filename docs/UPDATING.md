@@ -1139,6 +1139,10 @@ and refuses, leaving the old format in charge, if any step fails:
 - **App workspaces** are refused (`APP_OWNED`): only the app's daemon may write them. The app
   carries them forward itself.
 - **The backup** covers the store directory only, not the config, permission sidecar or `auth/`.
+  It holds everything durable in the store. It leaves out Orrery's own `*.lock` locks and other
+  records of who has the store open. An agent's files under `work/` and `program/` are all kept,
+  `Cargo.lock` and the like included; Orrery 0.10 and earlier left names ending in `.lock` out there
+  too (#2429).
   Agents cannot read `format-backups/`. To go back: stop Orrery, move the store aside, copy the
   backup into its place, start the older release (not on Windows; see below). Later work is not in
   the backup.
