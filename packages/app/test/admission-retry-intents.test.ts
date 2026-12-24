@@ -394,30 +394,32 @@ describe("intents started over SSH (#2396)", () => {
     expect(new Set(keys).size).toBe(1);
   });
 
-  it("recovers, lists and abandons an intent an earlier release named by the tunnel's address", async () => {
+  it("neither sends nor abandons an intent an earlier release named by a tunnel address, and says why", async () => {
     const f = fixture();
     const keys: string[] = [];
+    // The same workspace and principal: that is still no proof of which server it was sent to.
     const old = await f.journal.retain({ ...f.scope, target: "http://127.0.0.1:40001" }, "workflow");
-    const scope = over(f, 40517);
-    const app = start(f, scope, keys);
-    expect(await app.start("workflow")).toEqual({ runId: "run" });
-    expect(keys).toEqual([old.idempotencyKey]);
-    expect(await app.list()).toEqual([{ id: old.id, workflowId: "workflow" }]);
-    expect(await app.abandon(old.id, async () => true)).toEqual({ abandoned: true });
-    await app.start("workflow");
-    expect(keys[1]).not.toBe(old.idempotencyKey);
+    const app = start(f, over(f, 40517), keys);
+    await expect(app.start("workflow")).rejects.toThrow("did not record which server it used");
+    expect(await app.list()).toEqual([]);
+    const confirm = vi.fn(async () => true);
+    await expect(app.abandon(old.id, confirm)).rejects.toThrow("unavailable in this connection");
+    await expect(f.journal.abandon(over(f, 40517), old.id)).rejects.toThrow("changed");
+    expect(confirm).not.toHaveBeenCalled();
+    expect(keys).toEqual([]);
+    // Held as it was, and in nobody else's way.
+    expect(await f.journal.retain({ ...f.scope, target: "http://127.0.0.1:40001" }, "workflow")).toEqual(old);
+    expect(await app.start("other-workflow")).toEqual({ runId: "run" });
   });
 
-  it("does not take over an intent of another workspace, principal, address or server", async () => {
+  it("does not take over an intent of another address or server", async () => {
     const f = fixture();
     const tunnel = "http://127.0.0.1:40001";
     const held: [IntentScope, IntentScope][] = [
-      [{ ...f.scope, target: tunnel, workspaceId: "other" }, over(f, 40517)],
-      [{ ...f.scope, target: tunnel, principalId: "bob" }, over(f, 40517)],
       [{ ...f.scope, target: "http://10.0.0.5:6722" }, over(f, 40517)],
       [{ ...f.scope, target: "bundled:/work" }, over(f, 40517)],
       [over(f, 40001), over(f, 40001, { pins: "pins-v2" })],
-      // Only an SSH connection had such an address: a direct loopback daemon still names itself by its port.
+      // A direct loopback daemon still names itself by its port.
       [
         { ...f.scope, target: tunnel },
         { ...f.scope, target: "http://127.0.0.1:40517" },

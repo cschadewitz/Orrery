@@ -53,20 +53,6 @@ function sameScope(a: IntentScope, b: IntentScope): boolean {
   return a.target === b.target && a.principalId === b.principalId && a.workspaceId === b.workspaceId;
 }
 /**
- * A palette intent this scope holds: its own, or one an earlier release retained over SSH under the tunnel's
- * address (#2396). Such a record is only ever resent with its own key, which this workspace and principal own, so
- * reading it here never makes new work. Guided launches never ran over SSH and match exactly.
- */
-function heldInScope(record: IntentRecord, scope: IntentScope): boolean {
-  return (
-    sameScope(record, scope) ||
-    (!record.guided &&
-      record.principalId === scope.principalId &&
-      record.workspaceId === scope.workspaceId &&
-      formerTunnelTarget(record.target, scope.target))
-  );
-}
-/**
  * Why protected storage refused (#857). Electron cannot tell a cancelled unlock prompt from a
  * locked keyring, so both are `keyring-locked`: the Linux backend is a real keyring that did
  * not hand over Orrery's key. `no-keyring` is Linux's `basic_text`, which Orrery never uses.
@@ -496,7 +482,7 @@ export class AdmissionIntents {
       const records = await this.read();
       fence?.();
       const existing = records.find(
-        (r) => heldInScope(r, scope) && r.workflowId === workflowId && r.state === "retained",
+        (r) => sameScope(r, scope) && r.workflowId === workflowId && r.state === "retained",
       );
       if (existing?.guided)
         throw new Error(
@@ -504,7 +490,14 @@ export class AdmissionIntents {
         );
       if (existing) return { ...existing };
       // Never silently turn a known unresolved intent into new work after changing authority/target.
-      if (records.some((r) => r.workflowId === workflowId && r.state === "retained"))
+      const elsewhere = records.find((r) => r.workflowId === workflowId && r.state === "retained");
+      // One an earlier release retained over SSH names no server, so nothing proves it is this one (#2396):
+      // it is neither sent nor abandoned from here, only explained.
+      if (elsewhere && !elsewhere.guided && formerTunnelTarget(elsewhere.target, scope.target))
+        throw new Error(
+          "An earlier version of Orrery started this workflow and did not record which server it used, so Orrery cannot tell whether it was this one. That start stays held and nothing was sent. Look for its run in Runs. Other workflows still start.",
+        );
+      if (elsewhere)
         throw new Error(
           "This workflow has a retained intent on another target or principal. Return to that connection to recover or explicitly abandon it.",
         );
@@ -523,7 +516,7 @@ export class AdmissionIntents {
   list(scope: IntentScope): Promise<Pick<IntentRecord, "id" | "workflowId">[]> {
     return this.transaction(async () =>
       (await this.read())
-        .filter((r) => heldInScope(r, scope) && r.state === "retained" && !r.guided)
+        .filter((r) => sameScope(r, scope) && r.state === "retained" && !r.guided)
         .map(({ id, workflowId }) => ({ id, workflowId })),
     );
   }
@@ -703,7 +696,7 @@ export class AdmissionIntents {
   abandon(scope: IntentScope, id: string): Promise<void> {
     return this.transaction(async () => {
       const records = await this.read();
-      const record = records.find((r) => r.id === id && heldInScope(r, scope));
+      const record = records.find((r) => r.id === id && sameScope(r, scope));
       if (!record || record.state !== "retained")
         throw new Error("The retained intent changed. Refresh before abandoning it.");
       record.state = "abandoned";

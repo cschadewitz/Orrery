@@ -46,9 +46,9 @@ export function intentTarget(
 }
 
 /**
- * Whether `retained` is how a release before #2396 named the SSH connection `current` names now: by the
- * tunnel's own loopback address, which no later connection has again. The address identifies nothing, so
- * the caller must match the daemon's workspace and principal as well; those are what the retry key belongs to.
+ * Whether `retained` may be how a release before #2396 named an SSH connection, seen from the one `current`
+ * names: by a tunnel's own loopback address, which later connections do not have again. The address proves no
+ * server, so this only ever explains a refusal: matching workspace and principal are not evidence either.
  */
 export function formerTunnelTarget(retained: string, current: string): boolean {
   return current.startsWith(SSH) && /^http:\/\/127\.0\.0\.1:\d+$/.test(retained);
