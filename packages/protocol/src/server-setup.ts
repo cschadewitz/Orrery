@@ -15,8 +15,8 @@
  * `powershell ... -Command -`, which runs standard input one line at a time. Each line is a
  * whole statement (`windowsProgram`): the setup's arguments as PowerShell literals, the script
  * as shipped in base64 chunks, and a last line that decodes and runs it. The setup downloads its
- * own signed bundle there and reports the same lines. `discoverServer` tells the two apart by
- * asking the server (`ver`).
+ * own signed bundle there, or takes the one the client carried (#1812), and reports the same
+ * lines. `discoverServer` tells the two apart by asking the server (`ver`).
  *
  * Nothing is installed on a key nobody confirmed (#881 review): `discoverServer` connects
  * read-only, with a first-seen key held in a scratch pin file rather than enrolled, and runs
@@ -30,6 +30,7 @@ import { createHash } from "node:crypto";
 import { constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { Readable } from "node:stream";
 import { z } from "zod";
 import {
   markPinEnrolled,
@@ -240,7 +241,7 @@ export function setupInvocation(
       input: setupProgram(dir),
       timeoutMs: SETUP_TIMEOUT_MS,
     };
-  if (bundleDir !== undefined) throw new Error("Carrying the server bundle to a Windows server is not available yet.");
+  if (bundleDir !== undefined && !isRoot("windows", bundleDir)) throw new Error(`Not a bundle directory: ${bundleDir}`);
   if (!VERSION.test(version)) throw new Error(`Not a release version: ${version}`);
   if (!WINDOWS_ACCOUNT.test(confirmed.account)) throw new Error(`Not an account name: ${confirmed.account}`);
   if (!isRoot("windows", confirmed.root)) throw new Error(`Not a setup directory: ${confirmed.root}`);
@@ -254,6 +255,35 @@ export function setupInvocation(
       ExpectAccount: confirmed.account,
       ExpectRoot: confirmed.root,
       ExpectCurrent: confirmed.current ?? "none",
+      // Only the courier passes a directory, and it carries cosign and the pinned trusted root too.
+      ...(bundleDir !== undefined ? { Bundle: bundleDir, OfflineBundle: true as const } : {}),
+    }),
+    timeoutMs: WINDOWS_SETUP_TIMEOUT_MS,
+  };
+}
+
+/**
+ * The update (#2412) of the Windows server set up in `root` from release `current` to `version`:
+ * the setup's own `-Update`, sent like the setup, so nothing on the server chooses what runs. The
+ * script checks `current` again under its locks and refuses with `Server moved:` when another
+ * update got there first. Its lines read as a setup's (`readSetup`).
+ */
+export function windowsUpdateInvocation(
+  dir: string,
+  version: string,
+  confirmed: { root: string; current: string },
+): SetupInvocation {
+  for (const release of [version, confirmed.current])
+    if (!VERSION.test(release)) throw new Error(`Not a release version: ${release}`);
+  if (!isRoot("windows", confirmed.root)) throw new Error(`Not a setup directory: ${confirmed.root}`);
+  return {
+    command: WINDOWS_COMMAND,
+    input: windowsProgram(dir, {
+      Version: version,
+      Root: confirmed.root,
+      Update: true,
+      ExpectRoot: confirmed.root,
+      ExpectCurrent: confirmed.current,
     }),
     timeoutMs: WINDOWS_SETUP_TIMEOUT_MS,
   };
@@ -458,6 +488,17 @@ export function launcherCommand(root: string, os: ServerOs = "linux"): string | 
 }
 
 /**
+ * The setup directory of the Windows server a profile's server command names, when that is the
+ * managed launcher `launcherCommand` writes; `undefined` for any other command.
+ */
+export function windowsServerRoot(serverCommand: string | undefined): string | undefined {
+  const root = /^([A-Za-z]:\/.+)\/orrery\.cmd$/.exec(serverCommand ?? "")?.[1]?.replace(/\//g, "\\");
+  return root !== undefined && isRoot("windows", root) && launcherCommand(root, "windows") === serverCommand
+    ? root
+    : undefined;
+}
+
+/**
  * The launchers a setup in `root` may have: today's, or, in a directory set up before the
  * rename (which keeps its names), that one's. Both derived here; the server only picks one.
  * A Windows server is set up from 0.9 on, after the rename, so it has only today's.
@@ -583,8 +624,8 @@ export function confirmationCode(confirmation: Confirmation): string {
 /** What `tunnel` needs to be for discovery and setup: the parts of `SshTunnel` they use. */
 export interface SetupTunnel {
   open(): Promise<string>;
-  exec(command: readonly string[], timeoutMs?: number, input?: string): Promise<RemoteResult>;
-  /** Copy a local file to the server (`SshTunnel.upload`, #1234); needed only to push a bundle. */
+  exec(command: readonly string[], timeoutMs?: number, input?: string | Readable): Promise<RemoteResult>;
+  /** Copy a local file to the server (`SshTunnel.upload`, #1234); needed only to push to Linux. */
   upload?(localPath: string, remotePath: string, timeoutMs?: number): Promise<void>;
   /** Follow a command line by line (`SshTunnel.execStreaming`); needed only to sign an agent in (#1236). */
   execStreaming?(

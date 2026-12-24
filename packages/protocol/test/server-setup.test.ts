@@ -26,6 +26,8 @@ import {
   serverOs,
   setupCommand,
   setupInvocation,
+  windowsServerRoot,
+  windowsUpdateInvocation,
   SETUP_TIMEOUT_MS,
   WINDOWS_COMMAND,
   WINDOWS_SETUP_SCRIPT,
@@ -257,6 +259,33 @@ describe("a Windows server (#1238)", () => {
     expect(inspectInvocation("linux", DEPLOY, "0.9.0", 6722).command).toEqual(inspectCommand("0.9.0", 6722));
   });
 
+  it("updates a Windows server with the same script, from exactly the release and directory confirmed", () => {
+    const update = windowsUpdateInvocation(DEPLOY, "0.10.0", { root, current: "0.9.0" });
+    expect(update.command).toEqual(WINDOWS_COMMAND);
+    expect(update.input.split("\n")[0]).toBe(
+      `$o=@{Version='0.10.0';Root='${root}';Update=$true;ExpectRoot='${root}';ExpectCurrent='0.9.0'}`,
+    );
+    expect(() => windowsUpdateInvocation(DEPLOY, "0.10", { root, current: "0.9.0" })).toThrow(/Not a release/);
+    expect(() => windowsUpdateInvocation(DEPLOY, "0.10.0", { root, current: "none" })).toThrow(/Not a release/);
+    expect(() => windowsUpdateInvocation(DEPLOY, "0.10.0", { root: "C:\\a';x", current: "0.9.0" })).toThrow(
+      /directory/,
+    );
+  });
+
+  it("knows a Windows server by the launcher its setup saved, and nothing else", () => {
+    expect(windowsServerRoot(launcherCommand(root, "windows"))).toBe(root);
+    for (const other of [
+      undefined,
+      "orrery",
+      "/srv/orrery/orrery",
+      "/srv/orrery/orrery.cmd",
+      "C:/orrery.cmd",
+      "C:/orrery-server/other.cmd",
+      "C:/a/../orrery-server/orrery.cmd",
+    ])
+      expect(windowsServerRoot(other)).toBeUndefined();
+  });
+
   it("gives a Windows setup's session longer than its own download deadlines, and Linux its own budget", () => {
     const confirmed = { account, root, current: null };
     expect(setupInvocation("windows", DEPLOY, "0.9.0", 6722, confirmed).timeoutMs).toBe(WINDOWS_SETUP_TIMEOUT_MS);
@@ -316,7 +345,7 @@ describe("a Windows server (#1238)", () => {
     expect(readSetup(done("sometimes")).kind).toBe("unknown");
   });
 
-  it("refuses anything that is not a Windows account, setup directory or release, and a carried bundle", () => {
+  it("refuses anything that is not a Windows account, setup directory or release, or carried bundle directory", () => {
     const run = (confirmed: { account: string; root: string; current: string | null }, bundle?: string) =>
       setupInvocation("windows", DEPLOY, "0.9.0", 6722, confirmed, bundle);
     for (const bad of ["casey", "DESK-1\\o'brien", "DESK-1\\a\\b", "DESK-1\\$(x)"])
@@ -330,7 +359,12 @@ describe("a Windows server (#1238)", () => {
     ])
       expect(() => run({ account, root: bad, current: null })).toThrow(/Not a setup directory/);
     expect(() => run({ account, root, current: "latest" })).toThrow(/Not a release version/);
-    expect(() => run({ account, root, current: null }, "C:/Temp/bundle")).toThrow(/not available yet/);
+    for (const bad of ["C:/Temp/bundle", "/tmp/bundle", "C:\\Temp\\..\\x", "C:\\a';calc;'"])
+      expect(() => run({ account, root, current: null }, bad)).toThrow(/Not a bundle directory/);
+    // A carried bundle is an offline one: the setup then never tries the network (#1812).
+    const options = (bundle?: string) => run({ account, root, current: null }, bundle).input.split("\n")[0]!;
+    expect(options("C:\\Users\\dev x\\b")).toContain("Bundle='C:\\Users\\dev x\\b';OfflineBundle=$true}");
+    expect(options()).not.toContain("Bundle");
     expect(() => inspectInvocation("windows", DEPLOY, "0.9", 6722)).toThrow(/Not a release version/);
   });
 
@@ -397,7 +431,7 @@ describe("a Windows server (#1238)", () => {
         tunnel: () => ({
           open: async () => "http://127.0.0.1:1",
           exec: async (command, _timeout, input) => {
-            ran.push({ command, ...(input !== undefined ? { input } : {}) });
+            ran.push({ command, ...(typeof input === "string" ? { input } : {}) });
             return command[0] === "ver"
               ? result("Microsoft Windows [Version 10.0.26100.4349]")
               : result(line({ inspected: true, account, root, current: null }));

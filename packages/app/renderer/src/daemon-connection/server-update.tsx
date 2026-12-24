@@ -68,7 +68,7 @@ export function ServerUpdatePanel({
     return <ContainerServerPanel connection={connection} container={connection.containerServer} />;
   if (!preview) return null;
   const managed = connection.managedServer;
-  const { serverVersion, targetVersion, declared, approved } = preview;
+  const { serverVersion, targetVersion, declared, approved, windowsRoot } = preview;
   const approve = async () => {
     setRefusal(undefined);
     const result = await bridge.approve({ preview: preview.id, adapter: adapter.trim(), manifest: manifest.trim() });
@@ -88,6 +88,7 @@ export function ServerUpdatePanel({
   };
   const needsApproval = Boolean(
     managed &&
+    windowsRoot === undefined &&
     declared &&
     preview.hostKey &&
     preview.workspaceId &&
@@ -118,7 +119,15 @@ export function ServerUpdatePanel({
             : serverBehind(targetVersion, serverVersion)
               ? `Newer than this app (${targetVersion}).`
               : "The same release as this app."}
-          {managed ? "" : " Installed outside the managed server updater, so the app does not update it."}
+          {managed || windowsRoot !== undefined
+            ? ""
+            : " Installed outside the managed server updater, so the app does not update it."}
+        </Text>
+      )}
+      {windowsRoot !== undefined && !preview.blocked && (
+        <Text style="caption" as="p">
+          Orrery updates the Windows server in {windowsRoot} over this profile&apos;s own connection. If the new release
+          does not start, the server goes back to {serverVersion}. Running work is never stopped.
         </Text>
       )}
       {needsApproval && declared && (

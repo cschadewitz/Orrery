@@ -472,7 +472,8 @@ already runs a daemon.
   for the first case.
 - **No internet on the host.** `--push-bundle` makes your machine fetch the signed server bundle,
   the pinned cosign and Sigstore's trusted root, and copy them over the pinned SSH connection
-  into a new directory under `~/.cache/orrery-courier/` on the host, removed afterwards. The host
+  into a new directory under `~/.cache/orrery-courier/` on the host (on Windows,
+  `%LOCALAPPDATA%\orrery-courier\`), removed afterwards. The host
   takes the carried trusted root only if this Orrery release pins its digest. When Sigstore
   publishes a new root, an offline setup refuses until you update Orrery; one with internet access
   is unaffected.
@@ -966,13 +967,16 @@ Windows account accepts over SSH. For an administrator account, Windows reads it
 
 The setup then runs as that account and needs no administrator rights of its own: it installs
 under `%LOCALAPPDATA%\orrery-server`, downloads and verifies the signed Windows server bundle on
-the host (`--push-bundle` is Linux only for now), and registers the scheduled task
+the host (with `--push-bundle`, or **Copy the signed bundle from this computer** in the app, your
+machine carries it there and the host only verifies it), and registers the scheduled task
 `\Orrery\orrery-server`.
 - **At boot, or at logon.** Where the account may register a task that starts at boot, the
   daemon runs whether or not anyone is logged on. Otherwise the task starts when the account
   logs on, and the setup says so; setting it up again while the account is an administrator
   moves it to boot.
 - A setup directory whose path has a space is refused for now.
+- Update it from the desktop app ([Windows servers](UPDATING.md#windows-servers)). Setup itself
+  never changes which release a server runs.
 
 #### Alternative: WSL 2 with Tailscale SSH
 

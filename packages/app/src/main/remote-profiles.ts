@@ -228,7 +228,11 @@ export interface ProfileLease {
    * through the pins this lease's tunnel sealed, the person's key, no forwards. Refused like
    * `transport` once the lease is released or the profile changed.
    */
-  exec(command: readonly string[], onLine: (stream: "stdout" | "stderr", line: string) => void): RemoteCommand;
+  exec(
+    command: readonly string[],
+    onLine: (stream: "stdout" | "stderr", line: string) => void,
+    input?: string,
+  ): RemoteCommand;
   /** The server's host key as this tunnel authenticated it (`SHA256:…`), once it has. */
   hostKey(): string | undefined;
   /**
@@ -1153,12 +1157,11 @@ export class RemoteProfiles {
     try {
       // Checked before anything is gathered: the command is built again with the scratch directory.
       setupInvocation(os, options.scripts, options.version, profile.remotePort, pending);
-      if (options.pushBundle && os === "windows")
-        throw new ConnectionRefusal("Carrying the server bundle to a Windows server is not available yet.");
       // Everything the server would download, fetched and checked here before it is enrolled.
       if (options.pushBundle)
         courier = await prepareCourier({
           version: options.version,
+          os,
           cacheDir: join(this.deps.dir, "courier"),
           ...(this.deps.courierFetch ? { fetch: this.deps.courierFetch } : {}),
         });
@@ -1177,7 +1180,7 @@ export class RemoteProfiles {
       const tunnel = this.newTunnel(profile, true, pending.discovery.keys);
       try {
         await tunnel.open();
-        const scratch = courier ? await pushCourier(tunnel, courier) : undefined;
+        const scratch = courier ? await pushCourier(tunnel, courier, os) : undefined;
         try {
           const run = setupInvocation(os, options.scripts, options.version, profile.remotePort, pending, scratch?.path);
           // Only the setup that was confirmed counts: what the server reports must match it.
@@ -1738,10 +1741,10 @@ export class RemoteProfiles {
       },
       transport,
       remoteRefused: () => current.tunnel.remoteRefused(),
-      exec: (command, onLine) => {
+      exec: (command, onLine, input) => {
         // Through the pins this lease's tunnel sealed, like every stream of it.
         if (!usable() || current.tunnel.pinnedKeys !== sealed) throw new TunnelRefusal("closed");
-        return current.tunnel.execStreaming(command, onLine);
+        return current.tunnel.execStreaming(command, onLine, input);
       },
       hostKey: () => current.tunnel.hostKeyFingerprint,
       pinnedKeys: () => (usable() && current.tunnel.pinnedKeys === sealed ? sealed : undefined),

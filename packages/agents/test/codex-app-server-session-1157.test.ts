@@ -2863,6 +2863,32 @@ describe("config options", () => {
     await session.close();
   });
 
+  it("offers the efforts at the model's default when Codex's config names none", async () => {
+    const [first, ...others] = MODELS.data;
+    const s = scriptedHost({
+      ...BASE,
+      "model/list": () => ({ ...MODELS, data: [{ ...first, defaultReasoningEffort: "high" }, ...others] }),
+      "thread/start": () => THREAD({ reasoningEffort: null }),
+      "turn/start": (_m, peer) => {
+        setImmediate(() =>
+          peer.notify("turn/completed", { threadId: "thr_1", turn: { id: "t1", status: "completed" } }),
+        );
+        return { turn: { id: "t1" } };
+      },
+    });
+    const session = await open(s.host);
+    const effort = () => session.configOptions.find((o) => o.id === "reasoning_effort")?.currentValue;
+    expect(effort()).toBe("high");
+    // Shown, not chosen: Codex is still left to use its own default.
+    await session.prompt("go");
+    expect(s.peer.received.findLast((m) => m.method === "turn/start")?.params).not.toHaveProperty("effort");
+    await session.setConfigOption("reasoning_effort", "low");
+    expect(effort()).toBe("low");
+    await session.prompt("go");
+    expect(s.peer.received.findLast((m) => m.method === "turn/start")?.params).toMatchObject({ effort: "low" });
+    await session.close();
+  });
+
   it("keeps the current model alone when Codex cannot list its models", async () => {
     const s = scriptedHost({ ...BASE, "model/list": undefined as never });
     const session = await open(s.host);
