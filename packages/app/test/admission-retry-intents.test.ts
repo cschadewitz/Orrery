@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +10,7 @@ import {
   type IntentRecord,
   type IntentScope,
 } from "../src/main/admission-intents.js";
+import { intentTarget } from "../src/main/intent-target.js";
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -363,3 +364,71 @@ it.each(["prepared", "recoverable-failure"] as const)(
     expect(await f.journal.list(f.scope)).toHaveLength(1);
   },
 );
+
+describe("intents started over SSH (#2396)", () => {
+  const profile = { id: "prof-1", name: "lab", destination: "orrery@build-host" };
+  const endpoint = { id: "prof-1", server: "orrery@build-host:22", remotePort: 6722, pins: "pins-v1" };
+  /** The scope of one connection: a new tunnel port each time, the same verified server. */
+  const over = (f: ReturnType<typeof fixture>, port: number, changed: Partial<typeof endpoint> = {}): IntentScope => ({
+    ...f.scope,
+    target: intentTarget({ source: "saved", url: `http://127.0.0.1:${port}`, profile }, "/unused", {
+      ...endpoint,
+      ...changed,
+    }),
+  });
+  const start = (f: ReturnType<typeof fixture>, scope: IntentScope, keys: string[]) =>
+    new AdmissionIntentController(new AdmissionIntents(f.path, f.encryption), async () => ({
+      scope,
+      assertCurrent() {},
+      admit: async (params) => {
+        keys.push(params.idempotencyKey);
+        return { state: "accepted", operationId: "operation", admissionId: "admission", runId: "run" };
+      },
+    }));
+
+  it("starts the same workflow again after a restart gave the tunnel another port", async () => {
+    const f = fixture();
+    const keys: string[] = [];
+    await start(f, over(f, 40001), keys).start("workflow");
+    expect(await start(f, over(f, 40517), keys).start("workflow")).toEqual({ runId: "run" });
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it("neither sends nor abandons an intent an earlier release named by a tunnel address, and says why", async () => {
+    const f = fixture();
+    const keys: string[] = [];
+    // The same workspace and principal: that is still no proof of which server it was sent to.
+    const old = await f.journal.retain({ ...f.scope, target: "http://127.0.0.1:40001" }, "workflow");
+    const app = start(f, over(f, 40517), keys);
+    await expect(app.start("workflow")).rejects.toThrow("did not record which server it used");
+    expect(await app.list()).toEqual([]);
+    const confirm = vi.fn(async () => true);
+    await expect(app.abandon(old.id, confirm)).rejects.toThrow("unavailable in this connection");
+    await expect(f.journal.abandon(over(f, 40517), old.id)).rejects.toThrow("changed");
+    expect(confirm).not.toHaveBeenCalled();
+    expect(keys).toEqual([]);
+    // Held as it was, and in nobody else's way.
+    expect(await f.journal.retain({ ...f.scope, target: "http://127.0.0.1:40001" }, "workflow")).toEqual(old);
+    expect(await app.start("other-workflow")).toEqual({ runId: "run" });
+  });
+
+  it("does not take over an intent of another address or server", async () => {
+    const f = fixture();
+    const tunnel = "http://127.0.0.1:40001";
+    const held: [IntentScope, IntentScope][] = [
+      [{ ...f.scope, target: "http://10.0.0.5:6722" }, over(f, 40517)],
+      [{ ...f.scope, target: "bundled:/work" }, over(f, 40517)],
+      [over(f, 40001), over(f, 40001, { pins: "pins-v2" })],
+      // A direct loopback daemon still names itself by its port.
+      [
+        { ...f.scope, target: tunnel },
+        { ...f.scope, target: "http://127.0.0.1:40517" },
+      ],
+    ];
+    for (const [n, [retained, scope]] of held.entries()) {
+      await f.journal.retain(retained, `workflow-${n}`);
+      await expect(f.journal.retain(scope, `workflow-${n}`)).rejects.toThrow("another target or principal");
+      expect((await f.journal.list(scope)).map((row) => row.workflowId)).not.toContain(`workflow-${n}`);
+    }
+  });
+});

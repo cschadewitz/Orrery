@@ -15,6 +15,7 @@ import { GuidedLaunchAdapter } from "../src/main/guided-launch-adapter.js";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_FILES, FIRST_RUN_SAMPLE_TASK } from "../src/first-run-sample.js";
 import { observePreparedCheckout } from "../src/main/guided-checkout.js";
 import { launchSelectionProvenance } from "../src/launch-provenance.js";
+import type { VerifiedEndpoint } from "../src/main/intent-target.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -60,6 +61,9 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     },
   };
   const workspace = { path: dir, readOnly: false, source: "default" as const };
+  let endpoint: VerifiedEndpoint | undefined;
+  let registered = true;
+  let configForbidden = false;
   let generation = "generation-1",
     token = "alice",
     lose = false,
@@ -117,6 +121,13 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
       };
     else if (request.method === "operator.config") {
       if (unavailable) throw new Error("private config transport needle");
+      if (configForbidden)
+        return Response.json({
+          kind: "response",
+          id: request.id,
+          ok: false,
+          error: { code: "AUTH_FORBIDDEN", message: "private refusal needle" },
+        });
       result = {
         target: identity,
         activeGeneration: generation,
@@ -130,7 +141,9 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
       result = { ...config, generation: { ...config.generation, activeGeneration: generation } };
     } else if (request.method === "workflows.list")
       result = {
-        workflows: [{ id: workflowId, name: "Safe fixture", version: "1", nodeCount: 2, edgeCount: 1, start: "start" }],
+        workflows: registered
+          ? [{ id: workflowId, name: "Safe fixture", version: "1", nodeCount: 2, edgeCount: 1, start: "start" }]
+          : [],
         asOf: "2026-10-08T00:00:00Z",
       };
     else if (request.method === "workflows.get")
@@ -305,6 +318,7 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
       return {
         client,
         target,
+        endpoint,
         workspace,
         assertCurrent: () => {
           if (target.epoch !== epoch) throw new Error("stale target");
@@ -389,6 +403,23 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     },
     unavailable: () => {
       unavailable = true;
+    },
+    unregister: () => {
+      registered = false;
+    },
+    forbidConfig: () => {
+      configForbidden = true;
+    },
+    /** Connected through an SSH profile whose tunnel listens on `port` this time. */
+    overSsh: (port: number) => {
+      target = {
+        ...target,
+        epoch: target.epoch + 1,
+        source: "saved",
+        url: `http://127.0.0.1:${port}`,
+        profile: { id: "prof-1", name: "lab", destination: "orrery@build-host" },
+      };
+      endpoint = { id: "prof-1", server: "orrery@build-host:22", remotePort: 6722, pins: "pinned key needle" };
     },
     reconnect: () => {
       target = {
@@ -705,6 +736,45 @@ describe("production guided launch composition", () => {
         principalId: "alice",
       }),
     ).toMatchObject({ state: "unavailable" });
+  });
+});
+
+describe("a connection to another daemon (#2425, #2396)", () => {
+  it("says that nothing launches there, where it goes, and why no workflow is listed", async () => {
+    const f = fixture();
+    expect(await f.adapter.snapshot()).not.toHaveProperty("elsewhere");
+    f.overSsh(40001);
+    f.forbidConfig();
+    const snapshot = await f.adapter.snapshot();
+    expect(snapshot.elsewhere).toBe("lab (orrery@build-host)");
+    expect(snapshot.checkout).toMatchObject({
+      state: "unavailable",
+      reason: expect.stringContaining("only launches on this computer's own Orrery daemon"),
+    });
+    expect(snapshot.workflows).toEqual([]);
+    expect(snapshot.workflowsReason).toContain("This sign-in may not read");
+    expect(JSON.stringify(snapshot)).not.toContain("needle");
+  });
+  it("tells an empty registry and a failed read from a sign-in that may not read", async () => {
+    const empty = fixture();
+    empty.unregister();
+    expect((await empty.adapter.snapshot()).workflowsReason).toBe("This daemon has no workflows registered.");
+    const failed = fixture();
+    failed.unavailable();
+    expect((await failed.adapter.snapshot()).workflowsReason).toContain("could not be verified");
+    expect(await fixture().adapter.snapshot()).not.toHaveProperty("workflowsReason");
+  });
+  it("keeps one scope across tunnel ports, so workflow rename and delete see the palette's intents", async () => {
+    const f = fixture();
+    f.overSsh(40001);
+    const first = await f.adapter.manageConnection();
+    const shown = (await f.adapter.snapshot()).endpointId;
+    await f.journal.retain(first.scope, "safe-fixture");
+    f.overSsh(40517);
+    const second = await f.adapter.manageConnection();
+    expect(second.scope).toEqual(first.scope);
+    expect(await f.journal.list(second.scope)).toHaveLength(1);
+    expect((await f.adapter.snapshot()).endpointId).toBe(shown);
   });
 });
 
