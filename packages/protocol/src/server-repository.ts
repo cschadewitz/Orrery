@@ -375,7 +375,8 @@ export async function hostRepositories(transport: ServerTransport): Promise<Host
       REF.test(current) &&
       current.startsWith("refs/heads/") &&
       !current.split("/").includes("..") &&
-      (await run(transport, ["git", "-C", checkout, "cat-file", "-e", current], LIST_TIMEOUT_MS)).code === 0
+      (await run(transport, ["git", "-C", checkout, "cat-file", "-t", current], LIST_TIMEOUT_MS)).stdout.trim() ===
+        "commit"
         ? current
         : undefined;
     found.push({

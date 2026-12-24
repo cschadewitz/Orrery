@@ -5,7 +5,16 @@
  */
 import { assertRemoteCommand } from "../src/remote-access.js";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -326,6 +335,13 @@ describe("hostRepositories", () => {
       baseBranch: "refs/heads/main",
       allowedRefs: ["refs/heads/feature", "refs/heads/main"],
     });
+
+    // Nor does a branch whose tip is there but is not a commit.
+    const checkout = `${host.root}/checkouts/app`;
+    const main = readFileSync(join(checkout, ".git/refs/heads/main"));
+    writeFileSync(join(checkout, ".git/refs/heads/main"), `${git(checkout, "rev-parse", "HEAD:README.md")}\n`);
+    expect((await hostRepositories(host.transport))[0]).not.toHaveProperty("workspace");
+    writeFileSync(join(checkout, ".git/refs/heads/main"), main);
 
     // A checkout on no branch of its own gives no workspace settings, with why.
     git(`${host.root}/checkouts/app`, "checkout", "-q", "--detach");

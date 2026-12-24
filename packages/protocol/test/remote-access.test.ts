@@ -41,6 +41,7 @@ import {
   hopArgs,
   commandArgs,
   RemoteCommandRefused,
+  uploadArgs,
   runRemote,
   withLegacyServerCommand,
   type RemoteCommandExit,
@@ -737,14 +738,22 @@ describe("commands on the server (#875)", () => {
     [["C:\\Orrery\\orrery.cmd"]],
     [["orrery", "a\\nb"]],
     [["orrery", ""]],
-    // `dd`'s operands only, and never where sh would read an assignment.
+    // Even an upload's own words: only `upload` builds them.
+    [["dd", "bs=64K", "status=none", "of=/tmp/x"]],
+    [["dd", "of=/tmp/x"]],
     [["of=/tmp/x", "dd"]],
-    [["dd", "of=/tmp/a b"]],
-    [["orrery", "PATH=/tmp"]],
   ])("refuses %j before ssh starts", (command) => {
     const hops = tunnelHops(profile(), join(dir(), "lab.known_hosts"));
     expect(() => commandArgs(hops.daemon, command)).toThrow(RemoteCommandRefused);
   });
+
+  it.each(["bundle", ".cache/x", "/tmp/a b", "/tmp/$(id)", "/tmp/../etc/x", "~/x", "C:/x", "/tmp/x;id", ""])(
+    "refuses to upload to %j before ssh starts",
+    (path) => {
+      const hops = tunnelHops(profile(), join(dir(), "lab.known_hosts"));
+      expect(() => uploadArgs(hops.daemon, path)).toThrow(RemoteCommandRefused);
+    },
+  );
 
   it("collects the command's output and its own error lines, over a strictly pinned ssh", async () => {
     const pins = pinned();
