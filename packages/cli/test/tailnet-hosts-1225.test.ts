@@ -125,6 +125,13 @@ describe("delegation over a real tailnet (#1225)", () => {
     expect(run.error!.message).toContain("Nothing was sent to run");
     return run.error!.message;
   };
+  /** The worker that has taken the one step now running. */
+  const busyWorker = () =>
+    until("a worker to start the step", async () => {
+      for (const candidate of [build1, build2])
+        if ((await runs(candidate)).some((r) => r.status === "running")) return candidate;
+      return undefined;
+    });
   const enroll = (id: string) =>
     parent.exec(["sh", "-c", `cd ${MACHINE_WORKSPACE} && orrery remote enroll ${id} --tailnet`], {
       timeoutMs: 60_000,
@@ -186,11 +193,7 @@ describe("delegation over a real tailnet (#1225)", () => {
     if (!tailnet) return ctx.skip();
     const before = [...(await runs(build1)), ...(await runs(build2))].map((r) => r.id);
     const runId = await start();
-    const worker = await until("a worker to start the step", async () => {
-      for (const candidate of [build1, build2])
-        if ((await runs(candidate)).some((r) => !before.includes(r.id) && r.status === "running")) return candidate;
-      return undefined;
-    });
+    const worker = await busyWorker();
     await tailnet.down(worker);
     await new Promise((r) => setTimeout(r, 4_000));
     await tailnet.up(worker);
@@ -199,12 +202,23 @@ describe("delegation over a real tailnet (#1225)", () => {
     expect(after).toEqual([expect.objectContaining({ status: "succeeded" })]);
   }, 180_000);
 
-  it("says a login needs approval instead of waiting for it, and works once a person approved one", async (ctx) => {
+  it("says a login needs approval, and holds a running step until a person approved one", async (ctx) => {
     if (!tailnet) return ctx.skip();
+    const held = await start();
+    const worker = await busyWorker();
+    const remote = (await runs(worker)).find((r) => r.status === "running")!.id;
     await tailnet.setSshPolicy("check");
+    await tailnet.down(worker);
+    await tailnet.up(worker);
+    // The step ends on its machine, and the parent can't log in to read that.
+    await until("the worker to end the step", async () =>
+      (await runs(worker)).some((r) => r.id === remote && r.status === "succeeded") ? true : undefined,
+    );
     // Well inside the 30 seconds each member's login would otherwise wait.
     const message = await refusal(20_000);
     expect(message.match(/asks you to approve the login in your browser/g)).toHaveLength(2);
+    const before = [...(await runs(build1)), ...(await runs(build2))].length;
+    expect((await call(parent, "runs.get", { runId: held })).run).toMatchObject({ status: "running" });
     for (const worker of [build1, build2]) {
       // The person's own login from this machine, as the same account.
       const log = `/tmp/approve-${worker.name}`;
@@ -214,6 +228,9 @@ describe("delegation over a real tailnet (#1225)", () => {
       await tailnet.approve(await until("the approval link", () => read(/visit: (https:\S+)/)));
       expect(await until("the approved login", () => read(/exit (\d+)/))).toBe("0");
     }
+    // The held step is read from the run it already had, not started again.
+    expect(await finished(held, 120_000)).toMatchObject({ status: "succeeded" });
+    expect([...(await runs(build1)), ...(await runs(build2))]).toHaveLength(before);
     expect(await finished(await start())).toMatchObject({ status: "succeeded" });
     await tailnet.setSshPolicy("accept");
   }, 180_000);
