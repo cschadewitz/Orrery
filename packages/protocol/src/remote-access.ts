@@ -74,6 +74,8 @@ const KEY_PATH = /^(?:\/|[A-Za-z]:[\\/])[^"\r\n\0]{1,1023}$/;
  * nothing can be injected. No backslash (an escape to sh): Windows paths use `/`.
  */
 const REMOTE_WORD = /^[A-Za-z0-9._:/-]{1,1024}$/;
+/** Where an upload is written: an absolute path on a Linux server, as one remote word. */
+const UPLOAD_PATH = /^\/[A-Za-z0-9._/-]{1,1023}$/;
 /** An absolute path on the server, as one remote word (`C:/…` on Windows). */
 const SERVER_PATH = /^(?:\/|[A-Za-z]:\/)[A-Za-z0-9._/-]{0,1023}$/;
 /** The server's Orrery CLI: a command name on its PATH, or an absolute path such as a managed wrapper. */
@@ -179,7 +181,8 @@ export type TunnelRefusalCode =
   | "tailnet-unavailable"
   | "tailnet-moved"
   | "tailnet-offline"
-  | "approval-timeout";
+  | "approval-timeout"
+  | "approval-needed";
 
 const REFUSAL_MESSAGES: Record<TunnelRefusalCode, string> = {
   "ssh-missing":
@@ -204,6 +207,8 @@ const REFUSAL_MESSAGES: Record<TunnelRefusalCode, string> = {
     "The machine this profile was set up for is no longer on your tailnet, or its name now belongs to a different machine. Orrery will not connect to another machine in its place: pick the machine from your tailnet again.",
   "tailnet-offline": "The machine this profile connects to is offline on your tailnet.",
   "approval-timeout": "The login was not approved in time. Connect again and approve it in your browser when asked.",
+  "approval-needed":
+    "This machine's tailnet policy asks you to approve the login in your browser (Tailscale SSH check mode), and nobody can be asked here. Approve one yourself from this computer, as the same account: connect to the machine in the desktop app, or run `tailscale ssh` to it. Then try again. For unattended use, your tailnet policy needs an `accept` rule for this machine.",
 };
 
 export class TunnelRefusal extends Error {
@@ -300,13 +305,14 @@ export interface SshTunnelOptions {
   /**
    * Called when a hop's login waits for the person's approval in a browser (Tailscale SSH check
    * mode, #1228), with the link to show them. That hop then waits up to `approvalTimeoutMs`
-   * instead of its ordinary timeout. Without it, such a login times out as before.
+   * instead of its ordinary timeout. Without it nobody can be asked, so the tunnel
+   * refuses `approval-needed` at once instead of waiting out its timeout.
    */
   onLoginApproval?: (url: string) => void;
   /**
    * The control planes whose approval pages are passed on, as https origins: the default is
    * Tailscale's own (`TAILSCALE_LOGIN_ORIGINS`). A banner naming any other origin is the
-   * server's untrusted text, never an approval link. Only with `onLoginApproval`.
+   * server's untrusted text, never an approval link, and leaves the ordinary timeout.
    */
   approvalOrigins?: readonly string[];
   /** How long a login may wait for approval once its link was shown. Default 10 minutes. */
@@ -496,11 +502,31 @@ export class RemoteCommandRefused extends Error {
   override readonly name = "RemoteCommandRefused";
 }
 
-/** The argv for running `command` on the hop's server instead of forwarding (see `hopArgs`). */
-export function commandArgs(hop: HopSpec, command: readonly string[]): string[] {
+/** Refuse a command with a word a shell could read as anything but itself (see `REMOTE_WORD`). */
+export function assertRemoteCommand(command: readonly string[]): void {
   if (!command.length) throw new RemoteCommandRefused("No remote command");
   for (const word of command)
     if (!REMOTE_WORD.test(word)) throw new RemoteCommandRefused("A remote command word has unsupported characters");
+}
+
+/** The argv for running `command` on the hop's server instead of forwarding (see `hopArgs`). */
+export function commandArgs(hop: HopSpec, command: readonly string[]): string[] {
+  assertRemoteCommand(command);
+  return remoteArgs(hop, command);
+}
+
+/**
+ * The argv for the one command whose words `commandArgs` refuses: `upload`'s, with fixed flags and
+ * a checked destination. `dd` reads the standard input it was given; `cp /dev/stdin` opens it
+ * again, which fails over Tailscale SSH, where root owns that pipe.
+ */
+export function uploadArgs(hop: HopSpec, remotePath: string): string[] {
+  if (!UPLOAD_PATH.test(remotePath) || remotePath.split("/").includes(".."))
+    throw new RemoteCommandRefused("An upload goes to an absolute path on the server");
+  return remoteArgs(hop, ["dd", "bs=64K", "status=none", `of=${remotePath}`]);
+}
+
+function remoteArgs(hop: HopSpec, command: readonly string[]): string[] {
   const args = hopArgs({ ...hop, stdio: "-" });
   const w = args.indexOf("-W");
   return [...args.slice(0, w), ...args.slice(w + 2), ...command];
@@ -794,6 +820,14 @@ export class SshTunnel {
    * written once and closed; otherwise the command reads an empty standard input.
    */
   async exec(command: readonly string[], timeoutMs = 60_000, input?: string | Readable): Promise<RemoteResult> {
+    return this.execArgs((hop) => commandArgs(hop, command), timeoutMs, input);
+  }
+
+  private async execArgs(
+    argsFor: (hop: HopSpec) => string[],
+    timeoutMs: number,
+    input?: string | Readable,
+  ): Promise<RemoteResult> {
     if (this.closed || !this.hops) throw new TunnelRefusal("closed");
     if (!this.jumpUp()) throw new TunnelRefusal("unreachable");
     const hop = this.hops.daemon;
@@ -801,7 +835,7 @@ export class SshTunnel {
     // host, that is already pinned. The pin is read once, into the arguments ssh gets.
     // Only through sealed pins: every hop pinned, and checked against the tunnel's own copies.
     if (this.sealedKeys === undefined) throw new TunnelRefusal("host-key-missing");
-    const args = commandArgs(hop, command);
+    const args = argsFor(hop);
     if (!args.includes("StrictHostKeyChecking=yes")) throw new TunnelRefusal("host-key-missing");
     let child: ChildProcess;
     try {
@@ -819,17 +853,19 @@ export class SshTunnel {
       const stdout: Buffer[] = [];
       let size = 0;
       let waitingApproval = false;
-      const expire = () => {
+      const refuse = (refusal: TunnelRefusal) => {
         failed = true;
-        reject(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
+        clearTimeout(timer);
+        reject(refusal);
         child.kill();
       };
+      const expire = () => refuse(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
       let timer = setTimeout(expire, timeoutMs);
       const approval = this.approvalWatch((ms) => {
         waitingApproval = true;
         clearTimeout(timer);
         timer = setTimeout(expire, Math.max(ms, timeoutMs));
-      });
+      }, refuse);
       child.stdout?.on("data", (chunk: Buffer) => {
         size += chunk.length;
         if (size <= REMOTE_OUTPUT_LIMIT) stdout.push(chunk);
@@ -890,15 +926,15 @@ export class SshTunnel {
   }
 
   /**
-   * Copy a local file to `remotePath` on the server of an open tunnel (#1234): `cp /dev/stdin
-   * <path>`, fed from the file, through the same sealed pins as `exec`. The path is one remote
-   * word, so nothing in it is read by a shell. Rejects unless the copy exited 0; the caller checks
-   * what arrived (by digest), since a copy that ran is not proof of what it wrote.
+   * Copy a local file to `remotePath`, an absolute path on the Linux server of an open tunnel
+   * (#1234), through the same sealed pins as `exec` (see `uploadArgs`). Rejects unless the copy
+   * exited 0; the caller checks what arrived (by digest), since a copy that ran is not proof of
+   * what it wrote.
    */
   async upload(localPath: string, remotePath: string, timeoutMs = 30 * 60_000): Promise<void> {
     const source = createReadStream(localPath);
     try {
-      const result = await this.exec(["cp", "/dev/stdin", remotePath], timeoutMs, source);
+      const result = await this.execArgs((hop) => uploadArgs(hop, remotePath), timeoutMs, source);
       if (result.code !== 0) throw new TunnelRefusal("ssh-failed");
     } finally {
       source.destroy();
@@ -1009,15 +1045,23 @@ export class SshTunnel {
 
   /**
    * Watch one hop's ssh for a login approval link (#1228). On the first one: tell the caller,
-   * and give the hop `approvalTimeoutMs` from now instead of what was left of its timeout.
+   * and give the hop `approvalTimeoutMs` from now instead of what was left of its timeout. With
+   * no one to tell (a daemon's delegation), refuse it instead.
    */
-  private approvalWatch(rearm: (ms: number) => void): (line: string) => boolean {
+  private approvalWatch(
+    rearm: (ms: number) => void,
+    refuse: (refusal: TunnelRefusal) => void,
+  ): (line: string) => boolean {
     let shown = false;
     return (line) => {
-      if (shown || !this.options.onLoginApproval) return false;
+      if (shown) return false;
       const url = loginApprovalUrl(line, this.options.approvalOrigins ?? TAILSCALE_LOGIN_ORIGINS);
       if (!url) return false;
       shown = true;
+      if (!this.options.onLoginApproval) {
+        refuse(new TunnelRefusal("approval-needed"));
+        return true;
+      }
       rearm(this.options.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS);
       this.options.onLoginApproval(url);
       return true;
@@ -1185,16 +1229,17 @@ export class SshTunnel {
       }),
     };
     let waitingApproval = false;
-    const expire = () => {
-      settle(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
+    const refuse = (refusal: TunnelRefusal) => {
+      settle(refusal);
       child.kill();
     };
+    const expire = () => refuse(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
     let timer = setTimeout(expire, this.options.readyTimeoutMs ?? 30_000);
     const approval = this.approvalWatch((ms) => {
       waitingApproval = true;
       clearTimeout(timer);
       timer = setTimeout(expire, ms);
-    });
+    }, refuse);
     this.streams.add(stream);
     let tail = "";
     watchLines(child, (line) => {
@@ -1305,16 +1350,17 @@ export class SshTunnel {
         else resolve();
       };
       let waitingApproval = false;
-      const expire = () => {
-        settle(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
+      const refuse = (refusal: TunnelRefusal) => {
+        settle(refusal);
         child.kill();
       };
+      const expire = () => refuse(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
       let timer = setTimeout(expire, this.options.readyTimeoutMs ?? 30_000);
       const approval = this.approvalWatch((ms) => {
         waitingApproval = true;
         clearTimeout(timer);
         timer = setTimeout(expire, ms);
-      });
+      }, refuse);
       watchLines(child, (line) => {
         tail = (tail + line + "\n").slice(-STDERR_TAIL);
         if (!settled && approval(line)) return;

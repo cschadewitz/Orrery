@@ -184,7 +184,10 @@ describe("pushCourier", () => {
       },
       upload: (path, remotePath) => {
         uploads.push([path, remotePath]);
-        remote.set(remotePath, remotePath.endsWith(options.corrupt ?? "\0") ? Buffer.from("x") : readFileSync(path));
+        remote.set(
+          remotePath.replace("/home/casey/", ""),
+          remotePath.endsWith(options.corrupt ?? "\0") ? Buffer.from("x") : readFileSync(path),
+        );
         return Promise.resolve();
       },
     };
@@ -210,8 +213,8 @@ describe("pushCourier", () => {
     // Plain mkdir: it fails if the directory is there already, so the push owns it.
     expect(commands[1]).toEqual(["mkdir", "-m", "700", "--", scratch.relative]);
     expect(uploads.map(([, remote]) => remote)).toEqual([
-      `${scratch.relative}/a.tar.xz`,
-      `${scratch.relative}/${TRUSTED_ROOT_FILE}`,
+      `${scratch.path}/a.tar.xz`,
+      `${scratch.path}/${TRUSTED_ROOT_FILE}`,
     ]);
     expect(commands.some((command) => command[0] === "mktemp")).toBe(false);
   });
