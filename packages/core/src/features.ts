@@ -165,6 +165,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Find, pin and set up remote daemon hosts from the user's own Tailscale tailnet, and group delegation workers in pools.",
   },
   {
+    name: "tailnet-https",
+    stage: "experimental",
+    issue: 1225,
+    summary:
+      "Reach a daemon over HTTPS through tailscale serve: the daemon's tailnet ingress, and the app's saved HTTPS connections.",
+  },
+  {
     name: "update-go-back",
     stage: "incubating",
     issue: 995,

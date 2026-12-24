@@ -177,6 +177,24 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
         )}
       </ConfigField>
 
+      <ConfigField
+        label="Tailnet HTTPS (experimental)"
+        path="experimental.tailnet-https"
+        help="Saves HTTPS connections to a daemon behind tailscale serve in the connection dialog. Tailnet hosts turns this on too. Takes effect when the app restarts."
+      >
+        {(control) => (
+          <Button
+            {...control}
+            aria-pressed={preferences.experimental?.["tailnet-https"] === true}
+            onClick={() =>
+              choose({ experimental: { "tailnet-https": preferences.experimental?.["tailnet-https"] !== true } })
+            }
+          >
+            {preferences.experimental?.["tailnet-https"] === true ? "On" : "Off"}
+          </Button>
+        )}
+      </ConfigField>
+
       {ALERT_TIERS.map((tier) => (
         <ConfigField key={tier.id} label={tier.label} path={`alerts.${tier.id}`} help={tier.help}>
           {(control) => (

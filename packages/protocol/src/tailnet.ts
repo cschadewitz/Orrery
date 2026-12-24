@@ -61,6 +61,22 @@ export function tailnetEnabled(features?: FeatureContext): boolean {
   return featureEnabled(TAILNET_FLAG, features);
 }
 
+/** The flag of the daemon's tailnet HTTPS ingress and the app's saved HTTPS connections (#2448). */
+export const TAILNET_HTTPS_FLAG = "tailnet-https";
+
+/** How a command line turns `tailnet-https` on, for a refusal to name (see `TAILNET_TURN_ON`). */
+export const TAILNET_HTTPS_TURN_ON =
+  "Turn on the experimental tailnet-https feature: experimental: { tailnet-https: true } in orrery.config.yaml, or ORRERY_EXPERIMENTAL=tailnet-https.";
+
+/**
+ * Whether reaching a daemon over the tailnet's HTTPS is on here. It was part of `tailnet-hosts`
+ * up to 0.10, so that flag still turns it on: a setup that uses it keeps working. When
+ * `tailnet-hosts` becomes stable, only an owner who turned it on may keep this, never everyone.
+ */
+export function tailnetHttpsEnabled(features?: FeatureContext): boolean {
+  return featureEnabled(TAILNET_HTTPS_FLAG, features) || tailnetEnabled(features);
+}
+
 /** The Docker images workstream's flag (#1857), incubating: the proxy socket's route (#1863). */
 export const DOCKER_IMAGES_FLAG = "docker-images";
 
@@ -75,12 +91,12 @@ export function dockerImagesEnabled(features?: FeatureContext): boolean {
 
 /**
  * Whether saved HTTPS connections (#1646) are offered here: with the experimental
- * `tailnet-hosts` flag, for the tailnet ingress, or with the incubating `docker-images` flag,
+ * `tailnet-https` flag, for the tailnet ingress, or with the incubating `docker-images` flag,
  * for a containerized daemon's proxy socket behind a TLS sidecar (#1863), which needs no
  * tailnet on this computer.
  */
 export function httpsConnectionsEnabled(features?: FeatureContext): boolean {
-  return tailnetEnabled(features) || dockerImagesEnabled(features);
+  return tailnetHttpsEnabled(features) || dockerImagesEnabled(features);
 }
 
 /**
@@ -722,6 +738,14 @@ export async function checkIngressTailscale(options: ReadTailnetOptions = {}): P
     run = { kind: "failed", reason: "spawn" };
   }
   const versions = run.kind === "exited" && run.code === 0 ? parseTailscaleVersions(run.stdout) : {};
+  // A release outside the range is said as that, also when its daemon's build stamp is one this
+  // Orrery does not know (1.106 added a part to it).
+  if (!versions.daemon && versions.cli && !ingressTailscaleVetted(versions.cli))
+    return {
+      ok: false,
+      reason: "unverified",
+      detail: `Tailscale ${versions.cli.join(".")} is not vetted for the tailnet ingress; needs ${vetted}`,
+    };
   if (!versions.daemon)
     return {
       ok: false,

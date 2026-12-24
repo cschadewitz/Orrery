@@ -1798,7 +1798,7 @@ as the daemon's user can also forge serve's headers on it; it can already read
 `local-client.token`, so this adds no exposure.
 
 From a shell: `orrery serve --tailnet-ingress <socket> [--tailnet-app-capability <domain/name>]`
-(with the experimental `tailnet-hosts` feature). It refuses to start unless token authentication is
+(with the experimental `tailnet-https` feature). It refuses to start unless token authentication is
 on and the running `tailscaled` (the process that terminates HTTPS) is a vetted release build,
 with the CLI on the same release. Both are read with `tailscale version --daemon --json` from the
 CLI's fixed install path; a daemon that does not answer, a development or unrecognized build, or

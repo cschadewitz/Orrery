@@ -60,7 +60,7 @@ explicit current-authority `runs.resume` boundary documented in
 
 ## Saved HTTPS connections (#1646)
 
-With the experimental `tailnet-hosts` flag on, or the incubating `docker-images` flag (#1863),
+With the experimental `tailnet-https` flag on (`tailnet-hosts` turns it on too), or the incubating `docker-images` flag (#1863),
 the connection dialog also lists saved HTTPS connections: a name and a daemon's `https://` URL,
 for example a Linux host's tailnet ingress behind `tailscale serve`
 ([multi-machine](MULTI-MACHINE.md#reaching-a-linux-host-without-ssh-https-ingress)) or a

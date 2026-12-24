@@ -357,7 +357,7 @@ has the full steps.
 > - **A daemon, and the command line in its workspace:** `experimental: { tailnet-hosts: true }`
 >   in `orrery.config.yaml`, then restart the daemon (the key is not reloadable). This turns on
 >   pools, tailnet-bound `remotes[]` entries, `remotes.tailnetBinding`, pool use in `agents.list`,
->   the tailnet ingress, and the command line's `--tailnet`, `--push-bundle`, `push-repo` and
+>   and the command line's `--tailnet`, `--push-bundle`, `push-repo` and
 >   `agent`. Outside a workspace, `ORRERY_EXPERIMENTAL=tailnet-hosts` turns it on for one command.
 
 If you use [Tailscale](https://tailscale.com) (or a Headscale server), you can grow your pool of
@@ -677,8 +677,9 @@ at any hour, the choice is yours to make in your policy: for example, an `accept
 your own devices to only that host's tag and account. Orrery never changes it.
 
 In the app, with `tailnet-hosts` on, Settings › Remote daemons has **Add from your tailnet**: pick a
-machine your tailnet reports, optionally choose a pool for it, and the remote (and pool
-membership) is added to the draft for you to review, save and apply. Its **Enroll** form can then
+machine your tailnet reports, optionally choose a pool for it or name a new one, and the remote (and
+pool membership) is added to the draft for you to review, save and apply. For a pool that no agent
+delegates to yet, name the workflow its machines run, and that agent is added too. Its **Enroll** form can then
 use the host keys your tailnet advertises for that machine instead of a typed fingerprint; the
 enrollment is held to the remote you reviewed, and refused if that entry changed since (#1229).
 
@@ -760,7 +761,7 @@ serve terminates TLS with the tailnet's certificate and proxies to it. The loopb
 profiles are unchanged, and every request still needs an Orrery credential. The rules are in
 [daemon security](daemon-security.md#tailnet-ingress-behind-tailscale-serve-linux).
 
-Needs the `tailnet-hosts` flag, a running `tailscaled` on the host that is a release build of
+Needs the experimental `tailnet-https` flag (`tailnet-hosts` turns it on too), a running `tailscaled` on the host that is a release build of
 1.104.4 or a later 1.104.x with the `tailscale` CLI on the same release (other releases are not
 vetted yet; `orrery serve` checks the running daemon with `tailscale version --daemon --json` and
 refuses to open the ingress otherwise), and MagicDNS with HTTPS certificates turned on for your
