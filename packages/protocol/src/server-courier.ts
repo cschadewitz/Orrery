@@ -350,7 +350,7 @@ export interface CourierTransport {
     timeoutMs?: number,
     input?: string | Readable,
   ): Promise<{ code: number; stdout: string }>;
-  /** Used for a Linux server only. */
+  /** Used for a Linux server only. `remotePath` is absolute. */
   upload(path: string, remotePath: string, timeoutMs?: number): Promise<void>;
 }
 
@@ -381,7 +381,7 @@ export async function pushCourier(
     if (resolved.code !== 0 || !ABSOLUTE.test(path) || path.split("/").includes("..") || !path.endsWith(`/${relative}`))
       throw new CourierRefused("The server's scratch directory is not where it was made");
     scratch.path = path;
-    for (const file of pkg.files) await transport.upload(file.path, `${relative}/${file.name}`, PUSH_TIMEOUT_MS);
+    for (const file of pkg.files) await transport.upload(file.path, `${path}/${file.name}`, PUSH_TIMEOUT_MS);
     const sums = await transport.exec(["sha256sum", "--", ...pkg.files.map((file) => `${relative}/${file.name}`)]);
     if (sums.code !== 0) throw new CourierRefused("The server could not check what arrived");
     const found = new Map(

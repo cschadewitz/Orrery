@@ -663,9 +663,10 @@ part of the experimental `tailnet-hosts` feature: without it, a pool agent's ste
 nothing is sent. Pools work for any enrolled remote, on a tailnet or not.
 
 **Check mode and unattended steps.** Your daemon logs in to a worker with nobody watching, so it
-cannot show a check-mode approval link the way the app and `remote add` do, and Orrery does not
-promise that a delegated step whose login needs approval waits for it: the step can fail with a
-refused or broken connection instead. Before you rely on a worker, approve a login yourself from
+cannot show a check-mode approval link the way the app and `remote add` do. A delegated step whose
+login needs approval does not wait for one: that member is refused at once, saying so, and the step
+fails when no other member can take it. (With a self-hosted control plane, set
+`ORRERY_TAILNET_LOGIN_ORIGIN` in the daemon's environment too, or the login only times out.) Before you rely on a worker, approve a login yourself from
 this computer, to that machine, as the account in its `remotes:` entry (connect to its profile
 in the app, or `tailscale ssh you@build-1` here), then retry any step that failed. Under a rule
 with a check period (12 hours by default), that approval also covers this computer's later
@@ -734,9 +735,9 @@ coordination server; Tailnet Lock narrows what that server can do on its own.
 too. Orrery never assumes a `ts.net` name: it uses the names and node IDs your client reports.
 Set `ORRERY_TAILNET_LOGIN_ORIGIN` to your control plane's https origin so a check-mode approval
 link from it is shown. Whether Tailscale SSH works and machines advertise their host keys
-depends on your Headscale version, so check both before you rely on them; where a machine
-advertises no keys, Orrery falls back to confirming the fingerprint by hand. The advertised keys
-are then as trustworthy as your Headscale server.
+depends on your Headscale version: both, and check mode, are tested with 0.29.9 (below), so check an
+older one before you rely on them. Where a machine advertises no keys, Orrery falls back to
+confirming the fingerprint by hand. The advertised keys are then as trustworthy as your Headscale server.
 
 **Machines shared in from another tailnet.** A machine someone shares with you is listed, but
 its advertised keys come from another tailnet's coordination server, so Orrery does not pin them:
@@ -1108,6 +1109,18 @@ Both jobs run on pull requests that change the paths listed in that workflow:
 the daemon, CLI, protocol, engine, core, store and agent sources, the testing fixtures, the
 bundle build, and the lockfile and package manifests. A change outside those paths does not
 start them.
+
+The **Tailnet** workflow (`.github/workflows/tailnet.yml`) runs delegation over a real tailnet
+(#1225): `packages/cli/test/tailnet-hosts-1225.test.ts` joins the same containers to a tailnet of
+their own, with the official Tailscale client in each and a Headscale control plane. The workers run
+Tailscale SSH and no sshd. It checks enrollment with the advertised host keys, a pool spreading
+steps, a renamed machine, one that goes offline, one that drops off mid-step, a login held in check
+mode, and the refusal of a machine with other host keys or of another machine under the same name.
+Pull requests that touch this code run it on Tailscale 1.104.7 and 1.106.6 with Headscale 0.29.9; a
+weekly run uses Tailscale's current stable release. It does not cover Tailscale's own coordination
+server, `remote add`, the app or Windows hosts. To run it locally: `pnpm run build`, then
+`ORRERY_TAILNET_MACHINES=1 pnpm exec vitest run packages/cli/test/tailnet-hosts-1225.test.ts` with
+Docker running and `/dev/net/tun` present.
 
 The **Hooks acceptance** workflow's `reach` job (`.github/workflows/hooks-acceptance.yml`, also on
 dispatch from any branch) runs a parent and a real remote `orrery serve` with hooks on each, a wire

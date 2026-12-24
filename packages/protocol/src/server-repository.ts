@@ -358,7 +358,7 @@ export async function hostRepositories(transport: ServerTransport): Promise<Host
     if (!(await isHub(transport, hub)) || (await checkoutOf(transport, checkout, hub)) !== "yes") continue;
     const refs = await run(
       transport,
-      ["git", "-C", hub, "for-each-ref", "--format=%(refname)", "refs/heads/"],
+      ["git", "-C", hub, "rev-parse", "--symbolic-full-name", "--branches"],
       LIST_TIMEOUT_MS,
     );
     if (refs.code !== 0) continue;
@@ -375,13 +375,8 @@ export async function hostRepositories(transport: ServerTransport): Promise<Host
       REF.test(current) &&
       current.startsWith("refs/heads/") &&
       !current.split("/").includes("..") &&
-      (
-        await run(
-          transport,
-          ["git", "-C", checkout, "rev-parse", "-q", "--verify", `${current}^{commit}`],
-          LIST_TIMEOUT_MS,
-        )
-      ).code === 0
+      (await run(transport, ["git", "-C", checkout, "cat-file", "-t", current], LIST_TIMEOUT_MS)).stdout.trim() ===
+        "commit"
         ? current
         : undefined;
     found.push({

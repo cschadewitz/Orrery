@@ -492,12 +492,7 @@ export async function copyWorkflowFiles(
               notInstalled.push({ dest, reason: "the server could not copy it into place" });
               continue;
             }
-            const size = await exec(["stat", "-c", "%s", "--", incoming]);
-            if (
-              size.code !== 0 ||
-              size.stdout.trim() !== String(entry.bytes.length) ||
-              (await state(incoming, entry.file.sha256)) !== "same"
-            ) {
+            if ((await state(incoming, entry.file.sha256)) !== "same") {
               notInstalled.push({ dest, reason: "it did not arrive intact on the server" });
               continue;
             }
