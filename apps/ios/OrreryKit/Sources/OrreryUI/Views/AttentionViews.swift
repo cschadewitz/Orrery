@@ -114,6 +114,9 @@ struct ApprovalSummaryScreen: View {
                         }
                     }
                 }
+                // The gate's own options when this phone may answer it, right under the question;
+                // otherwise why not, and how to allow it.
+                AnswerCard(row: row)
                 CardSection(header: "Where") {
                     FactRowView(fact: FactRow("Run", item.runId, machine: true))
                     if let step = item.stepRunId {
@@ -155,10 +158,8 @@ struct ApprovalSummaryScreen: View {
                         .foregroundStyle(Color.orrery(.inkSecondary))
                         .wrapsFully()
                 }
+                AnswerCard(row: row)
             }
-            // The gate's own options when this phone may answer it; otherwise why not, and how
-            // to allow it.
-            AnswerCard(row: row)
         }
     }
 }

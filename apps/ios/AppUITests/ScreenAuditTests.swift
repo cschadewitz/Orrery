@@ -118,11 +118,9 @@ final class ScreenAuditTests: XCTestCase {
         let option = app.buttons["answer-option-approve"]
         XCTAssertTrue(option.waitForExistence(timeout: 10), "the gate's options are offered")
         if stage == .options {
-            // At the default size the screen is audited as it opens, like the approval summary:
-            // on the iOS 26 simulator an audit of this screen scrolled at the default size
-            // measured every text on it, at rest, as failing contrast, the top of the screen
-            // included. At the largest size the card is below the fold, so it is scrolled into
-            // view and audited there.
+            // At the default size the card sits under the gate's summary, on screen as it opens,
+            // and the screen is audited unscrolled like the approval summary. At the largest size
+            // it is below the fold, so it is scrolled into view first.
             if size == .largest { reveal(option, in: app) }
             settle()
             try audit(app, named: "answer-options-\(size.rawValue)", at: size)
