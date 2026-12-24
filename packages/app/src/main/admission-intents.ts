@@ -15,6 +15,7 @@ import { dirname } from "node:path";
 import { PROTECTED_STORAGE_CODE, type ProtectedStorageReason, type ProtectedStorageStage } from "../bridge.js";
 import type { LaunchReview, RetainedLaunch } from "../configuration-launch-contract.js";
 import { canonicalGuidedValue, parseGuidedReview } from "./guided-intent-contract.js";
+import { formerTunnelTarget } from "./intent-target.js";
 import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 
 export interface IntentScope {
@@ -50,6 +51,20 @@ export interface IntentEncryption {
 }
 function sameScope(a: IntentScope, b: IntentScope): boolean {
   return a.target === b.target && a.principalId === b.principalId && a.workspaceId === b.workspaceId;
+}
+/**
+ * A palette intent this scope holds: its own, or one an earlier release retained over SSH under the tunnel's
+ * address (#2396). Such a record is only ever resent with its own key, which this workspace and principal own, so
+ * reading it here never makes new work. Guided launches never ran over SSH and match exactly.
+ */
+function heldInScope(record: IntentRecord, scope: IntentScope): boolean {
+  return (
+    sameScope(record, scope) ||
+    (!record.guided &&
+      record.principalId === scope.principalId &&
+      record.workspaceId === scope.workspaceId &&
+      formerTunnelTarget(record.target, scope.target))
+  );
 }
 /**
  * Why protected storage refused (#857). Electron cannot tell a cancelled unlock prompt from a
@@ -481,7 +496,7 @@ export class AdmissionIntents {
       const records = await this.read();
       fence?.();
       const existing = records.find(
-        (r) => sameScope(r, scope) && r.workflowId === workflowId && r.state === "retained",
+        (r) => heldInScope(r, scope) && r.workflowId === workflowId && r.state === "retained",
       );
       if (existing?.guided)
         throw new Error(
@@ -508,7 +523,7 @@ export class AdmissionIntents {
   list(scope: IntentScope): Promise<Pick<IntentRecord, "id" | "workflowId">[]> {
     return this.transaction(async () =>
       (await this.read())
-        .filter((r) => sameScope(r, scope) && r.state === "retained" && !r.guided)
+        .filter((r) => heldInScope(r, scope) && r.state === "retained" && !r.guided)
         .map(({ id, workflowId }) => ({ id, workflowId })),
     );
   }
@@ -688,7 +703,7 @@ export class AdmissionIntents {
   abandon(scope: IntentScope, id: string): Promise<void> {
     return this.transaction(async () => {
       const records = await this.read();
-      const record = records.find((r) => r.id === id && sameScope(r, scope));
+      const record = records.find((r) => r.id === id && heldInScope(r, scope));
       if (!record || record.state !== "retained")
         throw new Error("The retained intent changed. Refresh before abandoning it.");
       record.state = "abandoned";
