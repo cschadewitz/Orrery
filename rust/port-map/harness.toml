@@ -608,6 +608,11 @@ rust = ["rust/crates/orrery-daemon/src/dashboard.rs"]
 note = "what serve does is ported there; dashboard status stays TypeScript: scenario dashboard-commands of compare.mjs"
 
 [[test]]
+ts = "packages/cli/test/dashboard-live/live.spec.ts"
+state = "todo"
+blob = "cfebe2964b0b684c07e56aaf0d1fcb90f5c4776f"
+
+[[test]]
 ts = "packages/cli/test/dashboard-serve-2010.test.ts"
 state = "covered"
 blob = "371e75a50d5d88f2a985df3e5eed6b35f6c29893"

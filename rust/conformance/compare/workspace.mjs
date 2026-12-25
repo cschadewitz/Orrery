@@ -112,8 +112,26 @@ function byDelivery(lines) {
   };
 }
 
-/** A run's log. */
+/**
+ * A run's log, with the notes of what an agent was allowed apart: the daemon writes such a note without
+ * making the agent wait for it, so where it falls among the run's other events, and which of two comes
+ * first, is a matter of speed.
+ */
 const RUN_LOG = /^\.orrery\/runs\/[^/]+\.jsonl$/;
+const isNote = ({ type }) => type === "agent.permission";
+function withNotesApart(lines) {
+  if (!lines.some(isNote)) return { lines };
+  const events = lines.filter((line) => line.type);
+  const key = ({ payload: { toolCallId, title, decision } }) => JSON.stringify([toolCallId, title, decision]);
+  const byCall = (a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+  const plain = ({ seq: _, ...event }) => event;
+  return {
+    numbered: events.every(({ seq }, index) => seq === events[0].seq + index),
+    first: events[0].seq,
+    notes: events.filter(isNote).sort(byCall).map(plain),
+    lines: lines.filter((line) => !isNote(line)).map((line) => (line.type ? plain(line) : line)),
+  };
+}
 
 /**
  * A run's log, with each live question after what the agent said before it. An agent's updates and its
@@ -199,7 +217,7 @@ function content(file, text) {
     return { header: text.split("\n", 1)[0], lines: text.split("\n").length, asymmetricKeyType, asymmetricKeyDetails };
   }
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
-  if (RUN_LOG.test(file)) return withoutOwnToolCalls(inOrder(withQuestionsLast(lines(text))));
+  if (RUN_LOG.test(file)) return withNotesApart(withQuestionsLast(lines(text)));
   return document(text) ?? { lines: lines(text) };
 }
 

@@ -94,12 +94,8 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     let loaded = load_config(&context.cwd, config_path(&context), &update, version).await?;
     let logger = console_logger(LogLevel::Info);
     let store = settle_store(&loaded, &context.launch, &update, &*logger).await?;
-    let served = serve_store(&context, &update, launcher.as_ref(), &loaded, &store, logger).await;
-    if let Some(registration) = &store.registration {
-        // The end of this process gives it back too.
-        _ = registration.release();
-    }
-    served
+    // The store's registration stays until the process ends, after the last write.
+    serve_store(&context, &update, launcher.as_ref(), &loaded, &store, logger).await
 }
 
 /// An empty `--config` counts as none.
