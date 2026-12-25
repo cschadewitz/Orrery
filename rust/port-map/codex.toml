@@ -4868,13 +4868,15 @@ note = "generated; no Rust code names this type, tools/codex-protocol-rust.mjs a
 
 [[source]]
 ts = "packages/agents/src/peer-tool-policy.ts"
-state = "todo"
+state = "ported"
 blob = "0eeb68e35f7558b7231054870ebc1992a3192b18"
+rust = ["rust/crates/orrery-guards/src/peer_tool_policy.rs"]
 
 [[source]]
 ts = "packages/agents/src/peer-tools.ts"
-state = "todo"
+state = "ported"
 blob = "36b7e829a265e6c516af1cbf46a4851ee923b30c"
+rust = ["rust/crates/orrery-guards/src/peer_tools.rs"]
 
 [[source]]
 ts = "packages/agents/src/secrets.ts"
@@ -4984,8 +4986,9 @@ blob = "0b1a9fe4f37356d3b35455026dd61c87519c9725"
 
 [[test]]
 ts = "packages/agents/test/peer-tools.test.ts"
-state = "todo"
+state = "ported"
 blob = "99f1bbf6a95c66585f0fd4811b8997e1a3097fbf"
+rust = ["rust/crates/orrery-guards/tests/peer_tools.rs"]
 
 [[test]]
 ts = "packages/agents/test/secrets-336.test.ts"

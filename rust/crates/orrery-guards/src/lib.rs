@@ -10,6 +10,8 @@ pub mod codex_image;
 pub mod file_stat;
 pub mod judged_lane;
 pub mod memory_tool_names;
+pub mod peer_tool_policy;
+pub mod peer_tools;
 pub mod permission_file;
 pub mod permissions;
 pub mod policy_call;
