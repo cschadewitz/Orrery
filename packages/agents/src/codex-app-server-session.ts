@@ -213,7 +213,7 @@ import {
   type AuthorizeSecretUse,
 } from "./secrets.js";
 import {
-  summarizeUpdate,
+  sessionUpdateEvent,
   withStartupTermination,
   type AgentReportInput,
   type AgentSession,
@@ -846,13 +846,40 @@ export function codexItemUpdate(item: ThreadItem, phase: "started" | "completed"
           }
         : { sessionUpdate: "tool_call_update", ...head, status: toolStatus(item.status) };
     }
+    case "functionCallOutput": {
+      // Only its pictures and recordings (#2536): what else a function returned is not reported.
+      if (start) return { sessionUpdate: "tool_call", ...head, title: item.type, kind: "other", status: "in_progress" };
+      const media = Array.isArray(item.output)
+        ? item.output.filter((c) => c?.type === "input_image" || c?.type === "input_audio")
+        : [];
+      return {
+        sessionUpdate: "tool_call_update",
+        ...head,
+        status: "completed",
+        ...(media.length ? { rawOutput: media } : {}),
+      };
+    }
+    case "imageGeneration": {
+      if (start) return { sessionUpdate: "tool_call", ...head, title: item.type, kind: "other", status: "in_progress" };
+      // Codex sends the picture in base64 without its type, or only a file id (#2536). The file it
+      // saved is named by a path on the host, which is not read here.
+      const picture = "result" in item && typeof item.result === "string" ? item.result : "";
+      return {
+        sessionUpdate: "tool_call_update",
+        ...head,
+        status: item.status === undefined ? "completed" : toolStatus(item.status),
+        ...(picture
+          ? { content: [{ type: "content", content: { type: "image", data: picture, mimeType: "image/*" } }] }
+          : {}),
+      };
+    }
     case "webSearch":
       return start
         ? { sessionUpdate: "tool_call", ...head, title: "Web search", kind: "fetch", status: "in_progress" }
         : { sessionUpdate: "tool_call_update", ...head, status: "completed" };
     default: {
-      // dynamic tools, sub-agents, image views and generation, review mode, sleep, and
-      // anything newer: reported as what Codex calls it.
+      // sub-agents, image views (only a path on the host, which is not read), review mode, sleep,
+      // and anything newer: reported as what Codex calls it.
       const status = (item as { status?: unknown }).status;
       return start
         ? { sessionUpdate: "tool_call", ...head, title: item.type, kind: "other", status: "in_progress" }
@@ -1732,12 +1759,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   });
   void terminated.catch(() => undefined);
 
-  const event = (update: acp.SessionUpdate): SessionUpdateEvent => ({
-    sessionId: threadId,
-    raw: update,
-    summary: summarizeUpdate(update),
-    at: clock.now(),
-  });
+  const event = (update: acp.SessionUpdate) => sessionUpdateEvent(threadId, update, clock.now());
   const emit = (update: acp.SessionUpdate) => {
     const e = event(update);
     for (const l of listeners) l(e);
