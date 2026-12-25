@@ -861,7 +861,7 @@ Google token endpoint that verifies the RS256 grant against a key made in the te
 
 Experimental, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may cancel
 runs, and nothing else. Gate answers stay on the desktop until a phone-safe gate format exists
-(protocol 2.172, #2461): the `answer` kind is served, and every author-defined gate refuses it. The
+(below): the `answer` kind is served, and every author-defined gate refuses it. The
 four methods are `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
 `mobile.commandGet` (`packages/protocol/src/mobile.ts`; the daemon side is
 `packages/daemon/src/mobile-commands.ts`). They are registered only when the read facade is,
@@ -911,16 +911,37 @@ phone. It must differ from the device key. A device paired without one pairs aga
 commands. This is the simplest path that needs no second enrollment protocol: there is no
 method that adds or replaces a confirmation key later. `devices.list` shows its fingerprint.
 
-**Default catalog policy** (design input 9). `answer` covers durable gates with declared
-options only: a live ask, free text, a gate whose answer would compose a protected Request
-revision, and anything whose evidence is truncated stay on the desktop. `cancel` covers runs in
-the device's scope. `launch` is not served: the catalog never lists it, and a preparation or
+**Default catalog policy** (design input 9). `answer` covers no gate today: every
+author-defined gate stays on the desktop (below), as do a live ask, free text, a gate whose
+answer would compose a protected Request revision, and anything whose evidence is truncated.
+`cancel` covers runs in the device's scope. `launch` is not served: the catalog never lists it, and a preparation or
 submission of it is refused `not-available`. A run executes under a credential that holds launch
 authority for as long as it runs; a device credential holds none, and a phone must not borrow its
 person's. Recording that a run came from a phone is attribution, not a grant. Launch stays
 unavailable until there is an explicit least-privilege runtime authority bound to the enrollment
 and the workflow. `coordinator.ask` is reserved and refused (`kind-reserved`); any other kind
 is `kind-unknown`.
+
+**Gate answers stay on the desktop.** A phone may answer a gate only if the person sees the same
+decision on the phone that they would see on the desktop. Everything that gives a gate's options
+their meaning is its workflow author's text: the question, each option's label and each option's
+id. An id is a wire key, not a promise about what the option does: a gate can use the ids `yes`
+and `no` with the labels "Keep the current release" and "Roll back", or `approve` for a specific
+approval that only its label and question describe. A phone that showed its own generic words
+for an id ("Approve") would still submit a valid command for a decision the person did not see.
+So the daemon offers no gate to a phone until it can itself verify canonical, phone-safe wording
+and enough decision context for one, with no raw author text in the mobile reply. A gate format
+that allows this is being designed; nothing can be verified yet. The rule is one predicate,
+`phoneSafeGate` in `mobile-commands.ts`, and it answers false for every gate. A preparation of
+an `answer`, whatever option it names (an id the gate declares, one it does not, or the probe id
+earlier phone builds sent to learn a gate's options), is a presentation that is never actionable:
+`blocked: "not-available"`, no option ids, no labels, no question, no nonce or expiry. The
+contract's optional `options` member is unchanged; the daemon sends it only with a presentation
+that can be confirmed, so today it sends it with none. Nothing is kept or recorded for a
+refused preparation, so it cannot be submitted (a submission of its revision is refused
+`nonce`). The phone says "Answer this one in Orrery on your desktop." Cancel is unaffected.
+Earlier builds of this experimental surface offered a gate with declared options and sent their
+ids; this one refuses them all, with no protocol change.
 
 **A submission, in order.**
 
@@ -1139,7 +1160,7 @@ that the two match. A method that is missing from the table is refused with
 | `mobile.pushRegister` | `mobile.read` | an enrolled device only; flag on; stores that device's own push address in `device-push.json` and writes nothing else; the audit target names no token (#475) | mutation |
 | `mobile.pushUnregister` | `mobile.read` | an enrolled device only; flag on; removes that device's own push address (#475) | mutation |
 | `mobile.catalog` | `mobile.read` | an enrolled device whose policy is `commands` only (else `AUTH_FORBIDDEN`); the kinds served (`answer`, `cancel`) and an empty, reserved launch list; counted as a read (#476) | no |
-| `mobile.commandPrepare` | `mobile.read` | a `commands` device only; read-only presentation of one command within the device's scope, with a single-use nonce when it can be confirmed; thirty a minute (#476) | no |
+| `mobile.commandPrepare` | `mobile.read` | a `commands` device only; read-only presentation of one command within the device's scope, with a single-use nonce when it can be confirmed; every gate `answer` is `not-available` with no options and no nonce; thirty a minute (#476) | no |
 | `mobile.commandSubmit` | `mobile.read` | a `commands` device only; the confirmation key's signature over the command and the nonce, the presentation unchanged, the catalog, then #474's keyed answer or cancel authorized by the device's own credential (its `mobile.command` grant and scope), rechecked under the run's lease; `launch` refused `not-available`; ten a minute (#476) | mutation |
 | `mobile.commandGet` | `mobile.read` | an enrolled device only, its own commands only; never claims, applies or recovers; counted as a read (#476) | no |
 | `peers.participants.list` | `runs.read` | the run, whose root's collaboration scope is read; only with the `peer-collaboration` flag on and a peer service; participants with presence, delivery mode, generation and queue figures (`null` when unknown), no credentials, sessions or content (#377) | — |

@@ -59,7 +59,7 @@ revoke needs no flag: it always works.
   devices policy <enrollmentId> commands|read-only [--json]
   devices revoke <enrollmentId> [--json]
 
-policy commands lets the phone answer waiting decisions and cancel runs in its scope. Each
+policy commands lets the phone cancel runs in its scope; gate answers stay on the desktop. Each
 command is confirmed on the iPhone with Face ID or passcode, so a phone that registered no
 confirmation key when it paired is refused: pair it again with the latest app. It goes through
 the running daemon (--host/--port or ORRERY_DAEMON_URL; default 127.0.0.1:6722), which refuses
@@ -200,7 +200,7 @@ function printPolicy(
   else
     ctx.out(
       mode === "commands"
-        ? `${enrollmentId} may send commands: it can answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or passcode`
+        ? `${enrollmentId} may send commands: it can cancel runs, each confirmed on the iPhone with Face ID or passcode. Gate answers stay on the desktop`
         : `${enrollmentId} is read-only`,
     );
 }

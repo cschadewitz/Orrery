@@ -38,6 +38,11 @@
  *    human principal and the device's credential; the audit log and every receipt record
  *    `{ principalId, enrollmentId, via: "mobile" }`.
  *
+ * Gate answers stay on the desktop: no author-defined gate is phone-safe (`phoneSafeGate`), so
+ * every `answer` preparation, whatever option it names, is `not-available`, with no option ids and
+ * no nonce, and nothing is recorded for it. An `answer` submission therefore never finds a nonce.
+ * `cancel` is served as before.
+ *
  * Every failure leaves as a fixed error: `MOBILE_COMMAND_REFUSED` with a fixed reason, or one of
  * the read facade's codes. Nothing a run, a workflow or a service wrote is forwarded.
  */
@@ -295,7 +300,10 @@ export class MobileCommands {
           completeness: presented.evidence.completeness,
           artifactIds: presented.evidence.artifactIds.slice(0, MOBILE_MAX_PAGE_SIZE),
         },
-        ...(presented.options ? { options: presented.options.slice(0, MOBILE_MAX_PAGE_SIZE) } : {}),
+        // Option ids go only with a presentation that can be confirmed: a refused one names none.
+        ...(presented.options && nonce !== undefined
+          ? { options: presented.options.slice(0, MOBILE_MAX_PAGE_SIZE) }
+          : {}),
         actionable: nonce !== undefined,
         ...(presented.blocked !== undefined ? { blocked: presented.blocked } : {}),
         presentationRevision: revision,
@@ -705,6 +713,23 @@ export function deviceCommandPrincipal(viewer: MobileViewer, permission: Permiss
   };
 }
 
+/**
+ * Whether a person can answer this gate from a phone and see the same decision they would see on
+ * the desktop. Never, today. A gate's question, its option ids and its option labels are all its
+ * workflow author's text: an id such as `approve` or `yes` is a wire key, not a promise of what
+ * the option does (its label on the desktop may say "Roll back"), and the question that gives the
+ * options their meaning never reaches the phone. A phone could only show generic words for a
+ * choice that is valid on the wire, so it would confirm a different decision than the desktop
+ * shows. A future version would need a gate format whose canonical wording and decision context
+ * the daemon itself can verify as phone-safe, with no raw author text in the mobile reply, before
+ * this answers true for it. Until then every author-defined gate is answered on the desktop: its
+ * preparation, whatever option it names, is `not-available`, lists no options and offers no nonce.
+ */
+export function phoneSafeGate(gate: InputsListResult["inputs"][number]): boolean {
+  void gate;
+  return false;
+}
+
 const fromOperator = (response: RetryResult<OperatorCommandOutcome>): MobileHandlerOutcome =>
   response.state !== "resolved"
     ? { state: "in-progress" }
@@ -756,15 +781,16 @@ export function operatorMobileCommandHandlers(opts: OperatorMobileCommandOptions
       const options = input.options.map((option) => option.id);
       const ids = input.artifacts.map((artifact) => artifact.id);
       const completeness: MobileCompleteness = ids.length > MOBILE_MAX_PAGE_SIZE ? "truncated" : "complete";
-      // Only a durable workflow gate with declared options. A live ask, free text, or a gate
-      // whose answer would compose a protected Request revision stays on the desktop.
+      // A live ask, free text, a gate with no declared options, a gate whose answer would compose
+      // a protected Request revision, and (today) every author-defined gate stay on the desktop.
       const desktopOnly =
         input.live !== undefined ||
         input.kind !== "decision" ||
         options.length === 0 ||
         input.revision !== undefined ||
         input.revisionActionId !== undefined ||
-        input.presentationRevision === undefined;
+        input.presentationRevision === undefined ||
+        !phoneSafeGate(input);
       const blocked: MobileCommandRefusal | undefined =
         desktopOnly || !options.includes(payload.optionId!)
           ? "not-available"
@@ -775,7 +801,8 @@ export function operatorMobileCommandHandlers(opts: OperatorMobileCommandOptions
         consequence: "ANSWER_RECORD_ONLY",
         values,
         evidence: { completeness, artifactIds: ids.slice(0, MOBILE_MAX_PAGE_SIZE) },
-        options,
+        // A gate's option ids are its author's text: none leaves for a gate answered on the desktop.
+        ...(desktopOnly ? {} : { options }),
         ...(blocked !== undefined ? { blocked } : {}),
         basis: input.presentationRevision ?? "none",
       };

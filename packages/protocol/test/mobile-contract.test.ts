@@ -120,7 +120,7 @@ describe("mobile-companion flag (#472)", () => {
     expect(warning).toMatch(/through Apple or Google/);
     expect(warning).toMatch(/starts read-only/);
     expect(warning).toMatch(/only after you allow commands for it/);
-    // Gate answers are not offered on the phone (#2461 keeps them on the desktop).
+    // Gate answers are not offered on the phone (the daemon refuses them: `phoneSafeGate`).
     expect(warning).toMatch(/Gate answers are not available from the phone/);
     expect(warning).not.toMatch(/answers gates/);
     expect(warning).toMatch(/orrery devices revoke/);

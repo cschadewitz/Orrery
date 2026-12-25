@@ -193,8 +193,8 @@ export function DevicesSection(): JSX.Element | null {
       </div>
       <Text style="caption">
         Phones paired with this daemon. A paired phone reads runs and what needs attention over your tailnet, with its
-        own credential. Allow commands and it can also answer waiting decisions and cancel runs. Revoke it here at any
-        time.
+        own credential. Allow commands and it can also cancel runs; gate answers stay on the desktop. Revoke it here at
+        any time.
       </Text>
       {forbidden ? (
         <Text style="caption" className="orrery-config__none" data-devices-forbidden="">
@@ -637,7 +637,7 @@ function DeviceItem({
       }
       announce(
         result.result.device.policy.mode === "commands"
-          ? `${device.label} can now answer waiting decisions and cancel runs.`
+          ? `${device.label} can now cancel runs. Gate answers stay on the desktop.`
           : `${device.label} is read-only now.`,
       );
       onChanged(result.result.device);

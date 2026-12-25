@@ -186,7 +186,7 @@ describe("orrery devices policy", () => {
     const allowed = await run(["policy", phone.enrollmentId, "commands"], call);
     expect(allowed.code).toBe(0);
     expect(allowed.out).toEqual([
-      `${phone.enrollmentId} may send commands: it can answer waiting decisions and cancel runs, each confirmed on the iPhone with Face ID or passcode`,
+      `${phone.enrollmentId} may send commands: it can cancel runs, each confirmed on the iPhone with Face ID or passcode. Gate answers stay on the desktop`,
     ]);
     expect(seen.map((s) => s.method)).toEqual([HELLO_METHOD, DEVICES_SET_MODE_METHOD]);
     expect(seen[1]!.params).toEqual({ enrollmentId: phone.enrollmentId, mode: "commands" });

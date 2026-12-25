@@ -37,7 +37,7 @@ public enum FixtureScreen: String, Sendable, CaseIterable {
 /// How the app was asked to start: which fixture connection to play and which screen to open.
 ///
 /// `-orrery-screen run-detail -orrery-connection offline` opens the waiting run's detail with
-/// the offline fixture; `-orrery-commands on` lets the fixture phone answer and cancel. Without arguments the app opens Attention with the connected fixture.
+/// the offline fixture; `-orrery-commands on` lets the fixture phone cancel (gate answers stay on the desktop). Without arguments the app opens Attention with the connected fixture.
 public struct LaunchOptions: Sendable, Hashable {
     public var screen: FixtureScreen
     public var connection: FixtureConnection
