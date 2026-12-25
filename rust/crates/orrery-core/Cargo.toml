@@ -18,6 +18,7 @@ indexmap.workspace = true
 orrery-base.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+orrery-yaml.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

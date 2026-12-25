@@ -1119,6 +1119,7 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-vectors",
+ "orrery-yaml",
  "pretty_assertions",
  "regex",
  "serde",
