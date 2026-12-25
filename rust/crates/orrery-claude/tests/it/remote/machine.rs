@@ -13,8 +13,8 @@ use orrery_claude::remote::{
     claude_sdk_ssh_preflight,
 };
 use orrery_claude::session::ClaudeSdkSessionOptions;
-use orrery_contracts::agents::AgentSession;
 use orrery_contracts::agents::model::{AgentSpec, SshHost as SshSpec};
+use orrery_contracts::agents::{AgentHost, AgentSession, SshTransport};
 use orrery_hosts::ssh_host::{SshHost, SshHostOptions};
 
 use crate::stand::Stand;
@@ -209,21 +209,23 @@ pub struct Remote {
 }
 
 impl Remote {
+    fn transport(&self) -> Rc<dyn SshTransport> {
+        self.host.ssh_transport().unwrap()
+    }
+
     pub fn preflight(&self, orrery_env: Env) -> ClaudeSdkSshPreflightOptions<'_> {
         ClaudeSdkSshPreflightOptions {
             orrery_env,
-            ..ClaudeSdkSshPreflightOptions::new(self.host.clone(), &self.agent, self.cwd.clone())
+            ..ClaudeSdkSshPreflightOptions::new(self.transport(), &self.agent, self.cwd.clone())
         }
     }
 
     /// Makes a session's options those of a session there.
     pub fn place(&self, o: &mut ClaudeSdkSessionOptions) {
-        use orrery_contracts::agents::AgentHost;
-
         o.host_id = self.host.id().to_owned();
         o.cwd.clone_from(&self.cwd);
         o.remote = Some(claude_sdk_ssh_launch(
-            self.host.clone(),
+            self.transport(),
             &self.agent.id,
             Vec::new(),
             self.heartbeat,

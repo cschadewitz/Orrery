@@ -8,7 +8,7 @@ pub const LEFT_OUT: &[&str] = &[
     "ADMISSION: control, admissions and request submission",
     "CONFIG: the config repository",
     "HOOKS: plugins and hooks",
-    "CLAUDE, GUARDS: the session routes of Claude and the pre-tool hook",
+    "GUARDS: the session route of the pre-tool hook",
     "COORDINATOR: project memory, the coordinator, evaluation",
     "PEERS: peer collaboration",
     "TRIGGERS: feedback triggers",

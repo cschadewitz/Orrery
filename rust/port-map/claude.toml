@@ -212,8 +212,9 @@ rust = ["rust/crates/orrery-judge/src/secret_credentials.rs"]
 
 [[source]]
 ts = "packages/cli/src/claude-sdk-fallback-offer.ts"
-state = "todo"
+state = "ported"
 blob = "2c20d1f731bca8e27b44374c08b9ee5317705115"
+rust = ["rust/crates/orrery-daemon/src/claude_sdk_fallback_offer.rs"]
 
 [[source]]
 ts = "packages/daemon/src/judge-agents.ts"
@@ -242,8 +243,9 @@ blob = "38400e367d6079a6aafab5d45e0fa2fe72d33de3"
 
 [[source]]
 ts = "packages/protocol/src/judge.ts"
-state = "todo"
+state = "ported"
 blob = "f30ff6e53fc843b4ad9c074440f05f0770c985f1"
+rust = ["rust/crates/orrery-protocol/src/judge.rs"]
 
 [[test]]
 ts = "packages/agents/test/ask-agent-claude-acceptance.test.ts"

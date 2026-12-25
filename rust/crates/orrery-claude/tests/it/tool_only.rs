@@ -25,7 +25,6 @@ use serde_json::{Map, Value};
 
 use crate::support::{agent, run};
 
-const SERVER: &str = "orrery-coordinator";
 const LIST_RUNS: &str = "mcp__orrery-coordinator__list_runs";
 
 /// A server Orrery answers, which records what it was asked.
@@ -340,6 +339,7 @@ mod sessions {
     use crate::stand::{Heard, Stand, answer, failure, settings_of, stand, turn};
 
     const LOG: &str = "log.jsonl";
+    const SERVER: &str = "orrery-coordinator";
 
     /// Tries a session whose only tool is the gateway's.
     async fn try_open(

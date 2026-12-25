@@ -127,6 +127,7 @@ impl Factory {
                 SessionLayout::of(&loaded),
                 "0.0.0",
                 Lines::new(),
+                None,
                 open,
             )),
         };
