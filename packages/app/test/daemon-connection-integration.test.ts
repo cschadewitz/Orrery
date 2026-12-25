@@ -1333,9 +1333,12 @@ it("watches a saved HTTPS connection, counts it with the profiles, and stops whe
   const { PreferencesFile } = await import("../src/preferences/preferences-file.js");
   const { RemoteProfiles } = await import("../src/main/remote-profiles.js");
   const { MAX_WATCHED_MACHINES } = await import("../src/preferences/schema.js");
-  vi.spyOn(RemoteProfiles.prototype, "get").mockImplementation(
-    (id) => ({ id, name: id, destination: id, remotePort: 6722 }) as never,
-  );
+  vi.spyOn(RemoteProfiles.prototype, "get").mockImplementation((id) => ({
+    id,
+    name: id,
+    destination: id,
+    remotePort: 6722,
+  }));
   vi.spyOn(RemoteProfiles.prototype, "observe").mockRejectedValue(new Error("offline"));
   const file = new PreferencesFile(join(directory, "preferences.json"));
   await import("../src/main/index.js");

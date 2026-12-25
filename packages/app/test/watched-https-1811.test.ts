@@ -38,7 +38,7 @@ function daemon() {
       url: input instanceof Request ? input.url : String(input),
       authorization: new Headers(init?.headers).get("authorization"),
     });
-    const { id } = JSON.parse(String(init?.body)) as { id: unknown };
+    const { id } = JSON.parse(init?.body as string) as { id: unknown };
     const result = { runs: [], total: 0, asOf: new Date(0).toISOString() };
     return Response.json({ jsonrpc: "2.0", protocol: PROTOCOL_VERSION, id, ok: true, result });
   });

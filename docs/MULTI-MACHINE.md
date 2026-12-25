@@ -97,7 +97,8 @@ more of them read-only. See [daemon connections](daemon-connection.md#watching-s
 3. **Watch a machine…** on the Machines surface adds a profile, or a saved
    [HTTPS connection](daemon-connection.md#saved-https-connections-1646), to the watched list (at
    most 16 in all). For a machine added from your tailnet, or an HTTPS connection whose URL has a
-   tailnet machine's name, the surface also says whether it is online there, read from this computer's Tailscale client every 30 seconds while the surface is open
+   tailnet machine's name, the surface also says whether it is online there, read
+   from this computer's Tailscale client every 30 seconds while the surface is open
    and never over ssh. An offline machine says "Offline on your tailnet" and when it was last
    seen, beside why the connection failed. This is a hint only: whether the app is connected
    still comes from its own connection (#1230).

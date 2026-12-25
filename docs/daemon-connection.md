@@ -416,7 +416,8 @@ each other:
 - **What is watched.** Saved SSH profiles and saved HTTPS connections (#1811, where
   [those are offered](#saved-https-connections-1646)) a person adds with **Watch a
   machine…** (stored main-only as `watchedProfiles` and `watchedHttps` in the preferences
-  file, at most 16 together), and the bundled daemon whenever the app has parked it because focus moved to another daemon.
+  file, at most 16 together), and the bundled daemon whenever the app has parked it
+  because focus moved to another daemon.
   The focused daemon is always listed first.
 - **One connection each.** Every watched machine has its own client, push stream,
   cursor and credential (a profile lease over its own `ssh -W` streams, or the credential
