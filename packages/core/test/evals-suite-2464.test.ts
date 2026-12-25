@@ -128,6 +128,29 @@ describe("the suite format", () => {
     expect(issuesOf(`# ${"x".repeat(4 * 1024 * 1024)}`)[0]!.message).toMatch(/at most/);
   });
 
+  it.each([
+    ["suite.yaml", 'id: a\ncases:\n  - vars: { token: "t0p-s3cret }\n'],
+    ["suite.yaml", "id: a\nvars: *t0p-s3cret\n"],
+    ["suite.yaml", "id: a\nid: b # t0p-s3cret\n"],
+    ["suite.json", '{ "id": "a",\n  "token": t0p-s3cret }'],
+  ])("says where %s broke and never quotes it", (name, text) => {
+    let caught: unknown;
+    try {
+      parseEvalSuite(text, name);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(OrreryError);
+    const error = caught as OrreryError;
+    expect(error.cause).toBeUndefined();
+    expect(`${error.stack} ${JSON.stringify(error.toJSON())}`).not.toMatch(/t0p|s3cret/);
+    expect((error.details?.issues as { message: string }[])[0]!.message).toMatch(/^the text cannot be read/);
+  });
+
+  it("gives the line and column of a fault", () => {
+    expect(issuesOf("id: a\ncases: ]\n")[0]!.message).toBe("the text cannot be read at line 2, column 8");
+  });
+
   it("gives one revision to one content, whatever its comments and key order", () => {
     const a = parseEvalSuite(
       "{ id: a, repeats: 2, target: { workflow: w }, cases: [{ id: one, vars: { x: 1, y: 2 } }] }",
@@ -243,6 +266,53 @@ describe("checking a suite", () => {
     expect(errors).toHaveLength(1);
   });
 
+  describe("an answer several questions would get", () => {
+    const gate = (options: string) => `{ type: gate, question: "?", options: [${options}] }`;
+    const workflow = (id: string, outer: string, inner?: string) =>
+      parseWorkflow(`
+id: ${id}
+name: ${id}
+start: start
+nodes:
+  start: { type: start }
+  ship: ${gate(outer)}
+${
+  inner === undefined
+    ? "  more: { type: set, vars: {} }"
+    : `  more: { type: loop, mode: until, condition: "true", body: { graph: { start: s, nodes: { s: { type: start }, ship: ${gate(inner)}, e: { type: end } }, edges: [{ from: s, to: ship }, { from: ship, to: e }] } } }`
+}
+  done: { type: end }
+edges: [{ from: start, to: ship }, { from: ship, to: more }, { from: more, to: done }]
+`);
+    const check = (answer: string, a: ReturnType<typeof workflow>, b = a, perCase = false) => {
+      const s = parseEvalSuite(`
+id: s
+target: { workflow: a }
+cases: [{ id: one, answers: { ${perCase ? `ship: "${answer}"` : ""} } }]
+variants: [{ id: old }, { id: new, workflow: { id: b } }]
+graders: [{ id: done, type: outcome }]
+answers: { ${perCase ? "" : `ship: "${answer}"`} }
+`);
+      return validateEvalSuite(s, { workflow: (id) => (id === "a" ? a : b) }).errors;
+    };
+
+    it("must be an option of the question in every variant", () => {
+      const [a, b] = [workflow("a", "go, stop"), workflow("b", "go, wait")];
+      expect(check("go", a, b)).toEqual([]);
+      expect(check("stop", a, b)).toEqual([
+        { path: "answers.ship", message: '"stop" is an option of only some of the 2 questions called "ship"' },
+      ]);
+      expect(check("wait", a, b, true).map((e) => e.path)).toEqual(["cases.0.answers.ship"]);
+    });
+
+    it("must be an option of a nested question with the same id", () => {
+      const nested = workflow("a", "go, stop", "go, wait");
+      expect(check("go", nested)).toEqual([]);
+      expect(check("stop", nested)).toHaveLength(1);
+      expect(check("wait", nested)).toHaveLength(1);
+    });
+  });
+
   it("warns about what may be meant: twins, an unanswered gate, an artifact no step makes", () => {
     const s = suite((x) => {
       x.variants[1]!.overrides = undefined;
@@ -295,10 +365,11 @@ describe("planning trials", () => {
 
 describe("what a trial counts as", () => {
   const graders = [
-    { id: "a", required: true },
-    { id: "b", required: true },
-    { id: "note", required: false },
-  ];
+    { id: "a", type: "field", required: true },
+    { id: "b", type: "text", required: true },
+    { id: "note", type: "text", required: false },
+  ] as const;
+  const finished = { status: "finished", outcome: "success" } as const;
   const grades = (a?: string, b?: string, note = "pass") =>
     Object.entries({ a, b, note })
       .filter(([, v]) => v !== undefined)
@@ -310,20 +381,40 @@ describe("what a trial counts as", () => {
     ["is ungraded when one could not tell", grades("pass", "ungraded"), "ungraded"],
     ["is ungraded when a grade is missing", grades("pass"), "ungraded"],
   ] as const)("a finished trial %s", (_name, given, verdict) => {
-    expect(evalTrialVerdict("finished", graders, given)).toBe(verdict);
+    expect(evalTrialVerdict(finished, graders, given)).toBe(verdict);
   });
 
   it("does not pass a trial nothing was asked to decide", () => {
-    expect(evalTrialVerdict("finished", [graders[2]!], grades())).toBe("ungraded");
+    expect(evalTrialVerdict(finished, [graders[2]], grades())).toBe("ungraded");
+  });
+
+  it.each(["failure", "cancelled"] as const)("fails a run that ended in %s, though every grader passed", (outcome) => {
+    expect(evalTrialVerdict({ status: "finished", outcome }, graders, grades("pass", "pass"))).toBe("fail");
+    // A grader that only takes a note does not say what was expected.
+    const noted = [...graders, { id: "o", type: "outcome", required: false }] as const;
+    expect(evalTrialVerdict({ status: "finished", outcome }, noted, grades("pass", "pass"))).toBe("fail");
+  });
+
+  it("fails a finished trial that does not say how it ended", () => {
+    expect(evalTrialVerdict({ status: "finished" }, graders, grades("pass", "pass"))).toBe("fail");
+  });
+
+  it("lets a required outcome grader expect a failure", () => {
+    const expecting = [...graders, { id: "o", type: "outcome", required: true }] as const;
+    const ended = { status: "finished", outcome: "failure" } as const;
+    const all = (o: "pass" | "fail") => [...grades("pass", "pass"), { graderId: "o", verdict: o }];
+    expect(evalTrialVerdict(ended, expecting, all("pass"))).toBe("pass");
+    expect(evalTrialVerdict(ended, expecting, all("fail"))).toBe("fail");
+    expect(evalTrialVerdict(ended, expecting, grades("pass", "pass"))).toBe("ungraded");
   });
 
   it("never reads another status as a pass, even with passing grades", () => {
     const passing = grades("pass", "pass");
-    expect(evalTrialVerdict(undefined, graders, passing)).toBeUndefined();
-    expect(evalTrialVerdict("timed-out", graders, passing)).toBe("fail");
-    expect(evalTrialVerdict("needs-person", graders, passing)).toBe("needs-person");
+    expect(evalTrialVerdict({}, graders, passing)).toBeUndefined();
+    expect(evalTrialVerdict({ status: "timed-out" }, graders, passing)).toBe("fail");
+    expect(evalTrialVerdict({ status: "needs-person" }, graders, passing)).toBe("needs-person");
     for (const status of ["not-run", "cancelled", "unknown"] as const)
-      expect(evalTrialVerdict(status, graders, passing)).toBe("not-run");
+      expect(evalTrialVerdict({ status }, graders, passing)).toBe("not-run");
   });
 });
 
@@ -388,6 +479,15 @@ describe("the journal's events", () => {
       trials: planEvalTrials(s),
     };
     expect(JSON.parse(JSON.stringify(EvalEventSchema.parse(event)))).toEqual(JSON.parse(JSON.stringify(event)));
+  });
+
+  it("says how a finished trial's run ended, and only a finished one's", () => {
+    const event = { v: 1, experimentId, seq: 2, at, type: "trial.finished", trialId: "a.b.1", attempt: 1 };
+    const ok = (more: object) => EvalEventSchema.safeParse({ ...event, ...more }).success;
+    expect(ok({ status: "finished", outcome: "failure" })).toBe(true);
+    expect(ok({ status: "finished" })).toBe(false);
+    expect(ok({ status: "timed-out" })).toBe(true);
+    expect(ok({ status: "timed-out", outcome: "success" })).toBe(false);
   });
 
   it("refuses a grade whose reason is more than a line, and a third attempt", () => {

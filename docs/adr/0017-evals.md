@@ -29,10 +29,17 @@ running a set of cases against several versions, grading the results and compari
   grader that could not tell leaves it `ungraded`; an unanswered question leaves it `needs-person`;
   one that never ran properly is `not-run`. A report counts each of these. A trial that ran out of
   time fails: the variant had its time.
+- **A failed workflow is not a pass.** The journal records how each finished run ended. A trial whose
+  run did not succeed fails, even when graders liked an earlier step's artifact, unless a required
+  `outcome` grader says that ending was expected.
+- **An answer is only for the workflow's own questions**, a gate or a human decision, and must be an
+  option of every question it could reach, in every variant. It never answers a tool permission, an
+  agent's question or anything else that needs a person's authority.
 - **Repeats are interleaved.** Every case and variant runs once before anything runs twice, so an
   experiment stopped early has still compared the variants evenly.
 - **A suite holds no protected value.** It is a plain file and the journal copies it, so a value
-  for an input a workflow declares `sensitive` is an error.
+  for an input a workflow declares `sensitive` is an error. A suite that cannot be parsed is
+  reported by line and column only, because the parsers quote the text around a fault.
 - **Only a person starts an experiment** in the first version.
 
 ## Consequences
