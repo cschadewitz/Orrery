@@ -100,9 +100,12 @@ mod linux {
     use std::time::Duration;
 
     use http::{Method, StatusCode};
+    use orrery_auth::link_proof::link_proof_nonce;
     use orrery_auth::principal::PresetName;
-    use orrery_base::{NodeError, Result};
+    use orrery_base::{NodeError, Result, json};
     use orrery_js::json::stringify;
+    use orrery_model::features::only_features;
+    use orrery_protocol::generated::remotes::{LINK_PROOF_CREDENTIAL_HEADER, LINK_PROOF_NONCE_HEADER, LINK_PROOF_PATH};
     use orrery_server::DaemonHandle;
     use orrery_server::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
     use pretty_assertions::assert_eq;
@@ -465,6 +468,38 @@ mod linux {
             // The connection may win even so, and then the socket is in use. Neither replaces it.
             assert!(answer.is_err());
             assert!(path.exists());
+        });
+    }
+
+    /// `link-proof-2011.test.ts`: the workspace proof is the TCP listener's alone.
+    #[test]
+    fn does_not_answer_the_workspace_proof_while_the_tcp_listener_beside_it_does() {
+        run(async {
+            let _flag = only_features(&["daemon-dashboard"]);
+            let (auth, dir) = (TokenAuth::new(), private_dir());
+            let options = DaemonOptions::new(sources(), auth.options());
+            let options = |dir: &Path| DaemonOptions {
+                workspace_id: Some("11111111-1111-4111-8111-111111111111".to_owned()),
+                tailnet_ingress: ingress(&text(&dir.join("ingress.sock"))),
+                ..options
+            };
+            let started = started(options, auth, dir).await;
+            let nonce = link_proof_nonce().unwrap();
+            let headers = [
+                (LINK_PROOF_CREDENTIAL_HEADER, "AAAAAAAAAAAA"),
+                (LINK_PROOF_NONCE_HEADER, nonce.as_str()),
+            ];
+            let answered = fetch(&started.daemon, Method::POST, LINK_PROOF_PATH, &headers, "").await;
+            assert_eq!(answered.status, 200);
+            let mut relayed = headers.to_vec();
+            relayed.extend([("x-forwarded-proto", "https"), ("host", "localhost")]);
+            let stream = UnixStream::connect(started.daemon.ingress_socket.as_ref().unwrap())
+                .await
+                .unwrap();
+            let answered = fetch_over(stream, Method::POST, LINK_PROOF_PATH, &relayed, "").await;
+            assert_eq!(answered.status, 404);
+            assert_eq!(answered.json()["error"]["message"], json!("not found"));
+            started.daemon.close().await.unwrap();
         });
     }
 }
