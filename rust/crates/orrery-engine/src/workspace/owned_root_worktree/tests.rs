@@ -7,25 +7,45 @@ use std::path::Path;
 use std::process::Command;
 
 use async_trait::async_trait;
+use orrery_contracts::agents::{
+    AgentHost, AgentProcessHandle, AgentSpec, ExecOptions, ExecResult, HostFileSystem, HostSpec, SpawnAgentOptions,
+};
 use orrery_run::model::WorkItem;
 use orrery_run::workspace::WorkspaceProvider as _;
+use orrery_testkit::{TempWorkspace, local};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
-use tempfile::TempDir;
 
 use super::*;
-use crate::pending::{AgentHost, ExecResult, HostExecOptions, HostFileSystem};
 use crate::workspace::GitWorktreeProvider;
 
-struct Host {
-    id: &'static str,
-    local: bool,
+struct Host(HostSpec);
+
+impl Host {
+    fn new(id: &str, r#type: &str) -> Rc<Self> {
+        Rc::new(Host(HostSpec {
+            id: id.to_owned(),
+            r#type: r#type.to_owned(),
+            ..Default::default()
+        }))
+    }
 }
 
+struct Files;
+
 #[async_trait(?Send)]
-impl HostFileSystem for Host {
+impl HostFileSystem for Files {
+    async fn read_file(&self, _: &str) -> Result<String> {
+        unreachable!()
+    }
+    async fn write_file(&self, _: &str, _: &str) -> Result<()> {
+        unreachable!()
+    }
     async fn exists(&self, path: &str) -> Result<bool> {
         Ok(Path::new(path).exists())
+    }
+    async fn exists_many(&self, _: &[String]) -> Result<Vec<bool>> {
+        unreachable!()
     }
     async fn mkdirp(&self, path: &str) -> Result<()> {
         fs::create_dir_all(path).node("mkdir", path)
@@ -35,16 +55,19 @@ impl HostFileSystem for Host {
 #[async_trait(?Send)]
 impl AgentHost for Host {
     fn id(&self) -> &str {
-        self.id
+        &self.0.id
     }
-    fn is_local(&self) -> bool {
-        self.local
+    fn spec(&self) -> &HostSpec {
+        &self.0
     }
-    fn fs(&self) -> &dyn HostFileSystem {
-        self
+    fn fs(&self) -> Rc<dyn HostFileSystem> {
+        Rc::new(Files)
     }
-    async fn exec(&self, command: &str, options: HostExecOptions) -> Result<ExecResult> {
-        assert!(self.local, "{command} ran on a remote host");
+    async fn spawn_agent(&self, _: &AgentSpec, _: SpawnAgentOptions) -> Result<Rc<dyn AgentProcessHandle>> {
+        unreachable!()
+    }
+    async fn exec(&self, command: &str, options: ExecOptions) -> Result<ExecResult> {
+        assert_eq!(self.0.r#type, "local", "{command} ran on a remote host");
         let output = Command::new("sh")
             .args(["-c", command])
             .current_dir(options.cwd.unwrap())
@@ -93,16 +116,8 @@ fn missing(path: &str) -> bool {
     !Path::new(path).exists()
 }
 
-fn run(test: impl Future<Output = ()>) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    runtime.block_on(tokio::task::LocalSet::new().run_until(test));
-}
-
 struct Fixture {
-    _dir: TempDir,
+    _dir: TempWorkspace,
     dir: String,
     repo: String,
     trees: String,
@@ -114,16 +129,13 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let temp = TempDir::with_prefix("orrery-owned-root-").unwrap();
-        let dir = fs::canonicalize(temp.path()).unwrap().to_str().unwrap().to_owned();
+        let temp = TempWorkspace::new();
+        let dir = temp.path().to_str().unwrap().to_owned();
         let (repo, trees) = (join(&[&dir, "repo"]), join(&[&dir, "trees"]));
         fs::create_dir(&repo).unwrap();
         git(&repo, &["init", "-q", "-b", "main"]);
         commit(&repo);
-        let host = Rc::new(Host {
-            id: "local",
-            local: true,
-        });
+        let host = Host::new("local", "local");
         let options = GitWorktreeProviderOptions {
             worktree_root: Some(trees.clone()),
             isolate_roots: true,
@@ -182,7 +194,7 @@ fn injected(what: &str) -> Result<()> {
 
 #[test]
 fn isolates_concurrent_roots_by_reserved_identity_and_retains_dirty_owned_work_on_reuse() {
-    run(async {
+    local(async {
         let f = Fixture::new();
         let (a, b) = tokio::try_join!(f.provider.provision(f.input.clone()), f.provider.provision(input())).unwrap();
         assert_ne!(a.cwd, b.cwd);
@@ -198,7 +210,7 @@ fn isolates_concurrent_roots_by_reserved_identity_and_retains_dirty_owned_work_o
 
 #[test]
 fn preserves_default_roots_child_inheritance_and_work_item_branches() {
-    run(async {
+    local(async {
         let f = Fixture::new();
         let shared = GitWorktreeProvider::new(GitWorktreeProviderOptions {
             isolate_roots: false,
@@ -232,7 +244,7 @@ fn preserves_default_roots_child_inheritance_and_work_item_branches() {
 
 #[test]
 fn freezes_the_base_in_the_durable_receipt_before_worktree_add() {
-    run(async {
+    local(async {
         let f = Fixture::new();
         let base = git(&f.repo, &["rev-parse", "HEAD"]);
         let provider = f.watched({
@@ -254,7 +266,7 @@ fn freezes_the_base_in_the_durable_receipt_before_worktree_add() {
 
 #[test]
 fn writes_the_receipt_the_typescript_reads() {
-    run(async {
+    local(async {
         let f = Fixture::new();
         let workspace = f.provider.provision(f.input.clone()).await.unwrap();
         let (run, base) = (&f.input.run_id, git(&f.repo, &["rev-parse", "main"]));
@@ -299,7 +311,7 @@ fn writes_the_receipt_the_typescript_reads() {
 #[test]
 fn retains_pending_evidence_and_refuses_to_repeat_git_after_a_failure_before_or_after_add() {
     for before_add in [true, false] {
-        run(async move {
+        local(async move {
             let f = Fixture::new();
             let provider = f.watched({
                 let (trees, ready) = (f.trees.clone(), format!("{}.ready", f.receipt));
@@ -323,7 +335,7 @@ fn retains_pending_evidence_and_refuses_to_repeat_git_after_a_failure_before_or_
 #[test]
 fn retains_evidence_before_git_when_a_sync_fails() {
     for parent in [true, false] {
-        run(async move {
+        local(async move {
             let f = Fixture::new();
             let before = f.worktrees();
             let target = if parent {
@@ -352,7 +364,7 @@ fn retains_evidence_before_git_when_a_sync_fails() {
 
 #[test]
 fn syncs_the_receipt_and_its_directory_and_parent_before_the_first_git_mutation() {
-    run(async {
+    local(async {
         let f = Fixture::new();
         let git_dir = join(&[&f.repo, ".git"]);
         let expected = [f.receipt.clone(), dirname(&f.receipt).to_owned(), git_dir];
@@ -381,7 +393,7 @@ fn syncs_the_receipt_and_its_directory_and_parent_before_the_first_git_mutation(
 #[test]
 fn refuses_what_it_does_not_own_at_its_path_or_branch_without_cleanup() {
     for kind in ["directory", "dirty-worktree", "symlink", "branch"] {
-        run(async move {
+        local(async move {
             let f = Fixture::new();
             let path = join(&[&f.trees, &f.input.run_id]);
             let branch = format!("orrery/roots/{}", f.input.run_id);
@@ -409,7 +421,7 @@ fn refuses_what_it_does_not_own_at_its_path_or_branch_without_cleanup() {
 #[test]
 fn refuses_a_workspace_that_changed_on_reuse() {
     for kind in ["branch", "base", "registration", "repository", "symlink", "receipt"] {
-        run(async move {
+        local(async move {
             let f = Fixture::new();
             let workspace = f.provider.provision(f.input.clone()).await.unwrap();
             f.provider.validate(&workspace).await.unwrap();
@@ -449,7 +461,7 @@ fn refuses_a_workspace_that_changed_on_reuse() {
 
 #[test]
 fn refuses_traversal_identities_and_symlinked_configured_parents_before_effects() {
-    run(async {
+    local(async {
         let f = Fixture::new();
         let outside = ProvisionInput {
             run_id: "../../outside".to_owned(),
@@ -464,13 +476,10 @@ fn refuses_traversal_identities_and_symlinked_configured_parents_before_effects(
 
 #[test]
 fn refuses_remote_opt_in_roots_rather_than_falling_back_to_the_shared_checkout() {
-    run(async {
+    local(async {
         let f = Fixture::new();
         let provider = GitWorktreeProvider::new(GitWorktreeProviderOptions {
-            host: Rc::new(Host {
-                id: "remote",
-                local: false,
-            }),
+            host: Host::new("remote", "ssh"),
             ..f.options.clone()
         });
         let error = provider.provision(f.input.clone()).await.unwrap_err();
@@ -529,7 +538,7 @@ fn refused(result: Result<impl std::fmt::Debug>, why: &str) {
 
 #[test]
 fn checks_out_an_allowed_ref_into_a_runs_own_root_running_no_hook() {
-    run(async {
+    local(async {
         let r = RefFixture::new(&[FEATURE]);
         let f = &r.f;
         // Shared repository state the fetch must leave alone: stale remote-tracking refs (which the
@@ -575,7 +584,7 @@ fn checks_out_an_allowed_ref_into_a_runs_own_root_running_no_hook() {
 
 #[test]
 fn refuses_a_ref_that_is_not_fully_qualified_allowed_and_advertised_under_exactly_that_name() {
-    run(async {
+    local(async {
         let r = RefFixture::new(&[FEATURE, "refs/heads/team/*"]);
         // The remote has `refs/heads/team/refs/heads/ghost`: Git's tail matching would find it for
         // `refs/heads/ghost`, an exact name does not.
@@ -627,7 +636,7 @@ fn refuses_a_ref_that_is_not_fully_qualified_allowed_and_advertised_under_exactl
 
 #[test]
 fn takes_an_allowance_for_exactly_its_ref_and_object() {
-    run(async {
+    local(async {
         let r = RefFixture::new(&[]);
         let main = git(&r.f.repo, &["rev-parse", "main"]);
         let allowance = |git_ref: &str, object: &str| GitRefAllowance {
@@ -655,7 +664,7 @@ fn takes_an_allowance_for_exactly_its_ref_and_object() {
 
 #[test]
 fn writes_an_allowed_refs_files_as_stored_running_no_filter_driver_the_repository_configures() {
-    run(async {
+    local(async {
         let r = RefFixture::new(&[FEATURE]);
         // The selected content asks for a filter the repository configures (as git-lfs does globally).
         fs::write(join(&[&r.work, ".gitattributes"]), "*.x filter=evil\n").unwrap();
@@ -694,7 +703,7 @@ fn writes_an_allowed_refs_files_as_stored_running_no_filter_driver_the_repositor
 
 #[test]
 fn refuses_a_ref_when_its_remote_does_not_answer_in_time_or_cannot_be_reached() {
-    run(async {
+    local(async {
         let r = RefFixture::new(&[FEATURE]);
         let slow = r.f.path(&["slow-upload-pack"]);
         fs::write(&slow, "#!/bin/sh\nsleep 5\n").unwrap();
@@ -722,7 +731,7 @@ fn refuses_a_ref_when_its_remote_does_not_answer_in_time_or_cannot_be_reached() 
 
 #[test]
 fn binds_provisioning_to_the_object_the_ref_named_when_checked_and_refuses_it_once_it_moved() {
-    run(async {
+    local(async {
         let r = RefFixture::new(&[FEATURE, "refs/tags/*"]);
         // Unchecked provisioning has nothing to bind to.
         refused(r.provision(FEATURE, None).await, "was not checked");

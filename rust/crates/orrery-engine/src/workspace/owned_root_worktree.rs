@@ -324,7 +324,8 @@ impl OwnedRootWorktree {
     }
 
     fn available(&self) -> bool {
-        self.options.isolate_roots && self.options.host.is_local() && cfg!(target_os = "linux")
+        let host = &self.options.host;
+        self.options.isolate_roots && host.spec().r#type == "local" && cfg!(target_os = "linux")
     }
 
     fn remote(&self) -> &str {

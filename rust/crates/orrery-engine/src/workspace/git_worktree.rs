@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, OrreryError, Result, json};
+use orrery_contracts::agents::{AgentHost, ExecOptions, ExecResult, shell_quote};
 use orrery_js::regexp;
 use orrery_js::string::trim;
 use orrery_run::model::{GitRefAllowance, Workspace};
@@ -14,7 +15,6 @@ use orrery_run::workspace::{
 };
 
 use super::owned_root_worktree::OwnedRootWorktree;
-use crate::pending::{AgentHost, ExecResult, HostExecOptions, shell_quote};
 
 #[derive(Clone)]
 pub struct GitWorktreeProviderOptions {
@@ -101,7 +101,7 @@ impl GitWorktreeProvider {
     }
 
     async fn exec(&self, command: &str, cwd: &str) -> Result<ExecResult> {
-        let options = HostExecOptions {
+        let options = ExecOptions {
             cwd: Some(cwd.to_owned()),
             ..Default::default()
         };

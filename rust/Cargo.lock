@@ -871,12 +871,13 @@ dependencies = [
  "async-trait",
  "indexmap",
  "orrery-base",
+ "orrery-contracts",
  "orrery-js",
  "orrery-run",
+ "orrery-testkit",
  "pretty_assertions",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
 ]
 
