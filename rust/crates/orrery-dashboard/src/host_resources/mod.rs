@@ -3,17 +3,20 @@
 
 mod native_io;
 mod native_io_worker;
+mod node_os;
 mod parsers;
 mod sources;
 
 #[cfg(test)]
+mod collector_os_test;
+#[cfg(test)]
 mod collector_test;
 
 pub use native_io::{NativeIoCode, NativeIoError, NativeResourceIo, WorkerResourceIo};
-pub use parsers::SourceError;
+pub use parsers::{CpuCounters, SourceError};
 pub use sources::{
-    CgroupReading, HostResourceSources, NodeHostResourceSources, ReadText, Reading, SourceFailure, StorageReading,
-    failure_reason, node_host_resource_sources, read_cgroup,
+    CgroupReading, HostResourceSources, NodeHostResourceSources, OsSources, ReadText, Reading, SourceFailure,
+    StorageReading, failure_reason, node_host_resource_sources, read_cgroup,
 };
 
 use std::cell::{Cell, RefCell};
@@ -23,7 +26,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use orrery_base::{AbortSignal, Clock, OrreryError, Promise, Result, SystemClock, iso_from_ms};
+use orrery_base::{AbortSignal, Clock, OrreryError, Promise, Result, SystemClock, caught, iso_from_ms};
 use orrery_js::{json, regexp};
 use serde::Serialize;
 
@@ -34,7 +37,7 @@ use orrery_protocol::host_resources::{
     ResourceMetric, ResourcePrecision, ResourceReason, ResourceSource, ResourceStorage, ResourceStorageValue,
     ResourceSwapActivity, StorageBacking, StorageRole, is_uuid, resource_warnings,
 };
-use parsers::{CpuCounters, SwapCounters, available_memory, cpu_counters, swap_counters, swap_memory};
+use parsers::{SwapCounters, available_memory, cpu_counters, swap_counters, swap_memory};
 
 const STORAGE_ROLES: [StorageRole; 3] = [StorageRole::Store, StorageRole::Workspace, StorageRole::Temp];
 const SNAPSHOT_BYTES: usize = HOST_RESOURCE_LIMITS.snapshot_bytes as usize;
@@ -296,7 +299,7 @@ impl HostResourceCollector {
         let reset_epoch = own.clock_reset.replace(false);
         let collector = own.clone();
         let collecting = Promise::spawn(async move {
-            let result = collector.collect(mono, wall, reset_epoch).await;
+            let result = caught(collector.collect(mono, wall, reset_epoch)).await;
             *collector.pending.borrow_mut() = None;
             result
         });
@@ -360,7 +363,8 @@ impl Collector {
         self.active.set(self.active.get() + 1);
         let active = self.active.clone();
         let work = Promise::spawn(async move {
-            let result = operation.await.map_err(failure_reason);
+            let result = caught(async { Ok(operation.await) }).await;
+            let result = result.unwrap_or(Err(SourceFailure::Other)).map_err(failure_reason);
             active.set(active.get() - 1);
             result
         });
@@ -383,6 +387,17 @@ impl Collector {
         self.bounded(operation(self.options.sources.clone()), deadline).await
     }
 
+    /// Processor counters: the system's own where it has a call for them, else Linux's file.
+    async fn cpu(&self, os: Option<Rc<dyn OsSources>>, deadline: f64) -> Observed<CpuCounters> {
+        if let Some(os) = os {
+            return self.bounded(async move { os.cpu().await }, deadline).await;
+        }
+        let read = |sources: Rc<dyn HostResourceSources>| async move {
+            Ok(cpu_counters(&read(&*sources, "/proc/stat").await?)?)
+        };
+        self.linux(read, deadline).await
+    }
+
     async fn storage(&self, role: StorageRole, deadline: f64) -> Observed<StorageReading> {
         let Some(path) = self.options.storage_paths.get(&role).cloned() else {
             return Err(ResourceReason::NotConfigured);
@@ -397,14 +412,28 @@ impl Collector {
         let observed_at = iso_from_ms(wall as i64);
         let old = self.aged(mono);
         let deadline = mono + HOST_RESOURCE_LIMITS.collection_timeout_ms as f64;
-        let on_linux = self.options.sources.platform() == "linux";
+        let platform = self.options.sources.platform();
+        let on_linux = platform == "linux";
+        // Windows and macOS (#1819): CPU and memory come from the system's own calls. The rest stays
+        // unsupported.
+        let os = self
+            .options
+            .sources
+            .os()
+            .filter(|_| ["win32", "darwin"].contains(&platform));
+        let cpu_source = if os.is_some() {
+            ResourceSource::NodeOsCpus
+        } else {
+            ResourceSource::LinuxProcStat
+        };
+        let os_memory = async {
+            let os = os.clone()?;
+            Some(self.bounded(async move { os.memory().await }, deadline).await)
+        };
 
-        let (boot, cpu, memory, swap) = tokio::join!(
+        let (boot, cpu, memory, swap, os_memory) = tokio::join!(
             self.linux(|sources| async move { read_boot_id(&*sources).await }, deadline),
-            self.linux(
-                |sources| async move { Ok(cpu_counters(&read(&*sources, "/proc/stat").await?)?) },
-                deadline
-            ),
+            self.cpu(os.clone(), deadline),
             self.linux(
                 |sources| async move { read(&*sources, "/proc/meminfo").await },
                 deadline
@@ -413,6 +442,7 @@ impl Collector {
                 |sources| async move { Ok(swap_counters(&read(&*sources, "/proc/vmstat").await?)?) },
                 deadline
             ),
+            os_memory,
         );
         let (cgroup, pages) = tokio::join!(
             self.linux(|sources| async move { sources.cgroup().await }, deadline),
@@ -434,16 +464,22 @@ impl Collector {
             ResourceReason::WarmingUp
         };
         let mut prior = self.previous.take();
-        if boot.is_err() || prior.as_ref().is_some_and(|prior| Ok(&prior.boot) != boot.as_ref()) {
+        // Without a boot ID, this process is the evidence: it cannot outlive the boot it started in, so
+        // counters it read earlier are from the same one. The boot ID itself stays unsupported.
+        let epoch = boot
+            .clone()
+            .ok()
+            .or_else(|| os.as_ref().map(|_| "this-process".to_owned()));
+        if epoch.is_none() || prior.as_ref().is_some_and(|prior| Some(&prior.boot) != epoch.as_ref()) {
             prior = None;
             interval_reason = ResourceReason::CounterReset;
         }
         let interval_ms = prior.as_ref().map_or(0.0, |prior| mono - prior.mono);
-        let cpu_metric = observe.cpu(&cpu, prior.as_ref(), interval_ms, interval_reason);
+        let cpu_metric = observe.cpu(&cpu, cpu_source, prior.as_ref(), interval_ms, interval_reason);
         let swap_metric = observe.swap_activity(&swap, &pages, prior.as_ref(), interval_ms, interval_reason);
-        *self.previous.borrow_mut() = boot.as_ref().ok().map(|boot| Previous {
+        *self.previous.borrow_mut() = epoch.map(|boot| Previous {
             mono,
-            boot: boot.clone(),
+            boot,
             cpu: cpu.ok(),
             swap: swap.ok(),
         });
@@ -477,6 +513,12 @@ impl Collector {
                     ResourceCapability::MemoryLimit,
                     ResourceCapability::Storage,
                 ]
+            } else if os.is_some() {
+                vec![
+                    ResourceCapability::Cpu,
+                    ResourceCapability::Memory,
+                    ResourceCapability::Storage,
+                ]
             } else {
                 vec![ResourceCapability::Storage]
             },
@@ -488,10 +530,13 @@ impl Collector {
                     .and_then(|cgroup| cgroup.cpu.clone()),
                 cgroup_source,
             ),
-            memory: observe.estimate(
-                memory_text.and_then(|text| available_memory(text).map_err(SourceError::reason)),
-                parse_memory,
-            ),
+            memory: match os_memory {
+                Some(reading) => observe.estimate(reading, ResourceSource::NodeOsMemory),
+                None => observe.estimate(
+                    memory_text.and_then(|text| available_memory(text).map_err(SourceError::reason)),
+                    parse_memory,
+                ),
+            },
             memory_limit: observe.estimate(
                 cgroup
                     .as_ref()
@@ -520,9 +565,12 @@ impl Collector {
         }
         separate_contradictory_backings(&mut snapshot.storage);
         // Preserve last observations only inside a verified unchanged boot and clock epoch.
-        if let (Some(old), Ok(boot)) = (&old, &boot)
-            && old.boot_id.available() == Some(boot)
-        {
+        // A clock discontinuity has already emptied `old`, on every platform.
+        let same_boot = |old: &HostResourceSnapshot| match &boot {
+            Ok(boot) => old.boot_id.available() == Some(boot),
+            Err(_) => os.is_some(),
+        };
+        if let Some(old) = old.filter(same_boot) {
             preserve(&mut snapshot.cpu, &old.cpu);
             preserve(&mut snapshot.cpu_limit, &old.cpu_limit);
             preserve(&mut snapshot.memory, &old.memory);
@@ -627,6 +675,7 @@ impl Observe<'_> {
     fn cpu(
         &self,
         cpu: &Observed<CpuCounters>,
+        source: ResourceSource,
         prior: Option<&Previous>,
         interval_ms: f64,
         interval_reason: ResourceReason,
@@ -648,7 +697,7 @@ impl Observe<'_> {
             }
             _ => Err(interval_reason),
         };
-        self.metric(result, ResourceSource::LinuxProcStat, ResourcePrecision::Counter)
+        self.metric(result, source, ResourcePrecision::Counter)
     }
 
     fn swap_activity(

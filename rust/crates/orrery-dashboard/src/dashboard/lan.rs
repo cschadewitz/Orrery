@@ -59,29 +59,37 @@ pub trait DashboardLanPlatform {
     async fn listen(&self, host: &str, port: u16) -> std::io::Result<TcpListener>;
 }
 
-/// `os.networkInterfaces()` of what the system reports.
-pub(super) fn node_interfaces(reported: &[if_addrs::Interface]) -> Vec<InterfaceAddress> {
-    // Node calls an address internal when its interface is the loopback one, so a private address
-    // given to that interface is internal too.
-    let internal = |interface: &if_addrs::Interface| {
-        reported.iter().any(|other| {
-            other.is_loopback()
-                && match (other.index, interface.index) {
-                    (Some(other), Some(own)) => other == own,
-                    _ => other.name == interface.name,
-                }
-        })
-    };
+/// The mask libuv gives an address: on Windows from the prefix that is on the link, not from the list of
+/// prefixes of the whole adapter, where a wider network can come first.
+fn v4_netmask(held: &if_addrs::Ifv4Addr) -> Ipv4Addr {
+    if cfg!(windows) {
+        Ipv4Addr::from_bits(u32::MAX.checked_shl(32 - u32::from(held.prefixlen)).unwrap_or(0))
+    } else {
+        held.netmask
+    }
+}
+
+fn v6_netmask(held: &if_addrs::Ifv6Addr) -> Ipv6Addr {
+    if cfg!(windows) {
+        Ipv6Addr::from_bits(u128::MAX.checked_shl(128 - u32::from(held.prefixlen)).unwrap_or(0))
+    } else {
+        held.netmask
+    }
+}
+
+/// `os.networkInterfaces()` of what the system reports. Node calls an address internal when its interface
+/// is a loopback one, whatever the address: `loopback` has the indexes of those.
+pub(super) fn node_interfaces(reported: &[if_addrs::Interface], loopback: &[u32]) -> Vec<InterfaceAddress> {
     reported
         .iter()
         // Node lists only interfaces that are up.
         .filter(|interface| interface.is_oper_up())
         .map(|interface| {
             let (address, netmask, scope_id) = match &interface.addr {
-                if_addrs::IfAddr::V4(held) => (held.ip.to_string(), held.netmask.to_string(), None),
+                if_addrs::IfAddr::V4(held) => (held.ip.to_string(), v4_netmask(held).to_string(), None),
                 if_addrs::IfAddr::V6(held) => (
                     held.ip.to_string(),
-                    held.netmask.to_string(),
+                    v6_netmask(held).to_string(),
                     Some(if held.is_link_local() {
                         interface.index.unwrap_or(0)
                     } else {
@@ -94,7 +102,8 @@ pub(super) fn node_interfaces(reported: &[if_addrs::Interface]) -> Vec<Interface
                 address,
                 netmask,
                 cidr: None,
-                internal: internal(interface),
+                // One that the system does not number cannot be told from loopback, so it is refused.
+                internal: interface.index.is_none_or(|index| loopback.contains(&index)),
                 scope_id,
             }
         })
@@ -107,7 +116,10 @@ pub struct SystemLanPlatform;
 #[async_trait(?Send)]
 impl DashboardLanPlatform for SystemLanPlatform {
     fn network_interfaces(&self) -> Vec<InterfaceAddress> {
-        node_interfaces(&if_addrs::get_if_addrs().unwrap_or_default())
+        let reported =
+            if_addrs::get_if_addrs().and_then(|reported| Ok((orrery_sys::os::loopback_interfaces()?, reported)));
+        let (loopback, reported) = reported.unwrap_or_default();
+        node_interfaces(&reported, &loopback)
     }
 
     async fn listen(&self, host: &str, port: u16) -> std::io::Result<TcpListener> {

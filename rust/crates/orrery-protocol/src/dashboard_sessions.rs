@@ -54,7 +54,8 @@ pub(crate) static FUNCTIONS: &[Function] = &[
         "c39a8abdcca3b069",
         |url| {
             let url = url.as_str().and_then(|url| Url::parse(url).ok());
-            url.is_some_and(|url| url.path() == "/dashboard/")
+            // `new URL(url)` throws, and `z.url()` has said that already.
+            url.is_none_or(|url| url.path() == "/dashboard/")
         },
     ),
     Function::issues(

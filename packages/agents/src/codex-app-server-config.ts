@@ -37,7 +37,7 @@ import { CODEX_HOOK_KEY, codexHookListProblem } from "./native-tool-hook-session
 
 /** The policy Orrery runs a Codex thread with. */
 export interface CodexThreadPolicy {
-  /** The only policy Codex 0.171.0 still supports that asks before acting outside the sandbox. */
+  /** The only policy Codex 0.180.0 still supports that asks before acting outside the sandbox. */
   approvalPolicy: "on-request";
   sandbox: "read-only" | "workspace-write";
 }
@@ -124,7 +124,7 @@ function describeLayer(name: Record<string, unknown>): string {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * The values Codex 0.171.0 defines for each setting Orrery checks. Only these are ever repeated
+ * The values Codex 0.180.0 defines for each setting Orrery checks. Only these are ever repeated
  * in an error or its details; anything else (a granular policy object, a value from a newer
  * Codex, a stray string) is summarized, so no raw config value leaves the check.
  */
@@ -217,7 +217,7 @@ export function codexConfigCheck(
       !isObject(l.name) ||
       typeof l.name.type !== "string" ||
       !LAYER_TYPES.includes(l.name.type) ||
-      // Codex 0.171.0 leaves `disabledReason` out for a layer in force, though its type says null.
+      // Codex 0.180.0 leaves `disabledReason` out for a layer in force, though its type says null.
       !(l.disabledReason === null || l.disabledReason === undefined || typeof l.disabledReason === "string") ||
       !(l.config === null || l.config === undefined || isObject(l.config))
     )

@@ -38,8 +38,11 @@ rustix = { workspace = true, features = ["fs", "system", "time"] }
 windows-sys = { workspace = true, features = [
   "Wdk_Foundation",
   "Wdk_Storage_FileSystem",
+  "Wdk_System_SystemInformation",
   "Wdk_System_SystemServices",
   "Wdk_System_Threading",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
   "Win32_Networking_WinSock",
   "Win32_Security",
   "Win32_Security_Authorization",

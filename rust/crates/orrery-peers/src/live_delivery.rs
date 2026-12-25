@@ -41,7 +41,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use orrery_base::{AbortSignal, Clock, ErrorCode, OrreryError, Promise, Resolver, Result, Subscription, system_clock};
+use orrery_base::{
+    AbortSignal, Clock, ErrorCode, OrreryError, Promise, Resolver, Result, Subscription, caught, system_clock,
+};
 use orrery_contracts::agents::{AgentSession, SteerFrom, SteerOptions, SteerOutcome, person_guidance};
 use orrery_core::peers::{
     PeerCaller, PeerClaimBatch, PeerClaimOptions, PeerLimits, PeerMessageFilter, PeerReleaseOptions,
@@ -330,13 +332,14 @@ impl Inner {
                 caller: &caller,
                 turn: &turn,
             };
-            let outcome = attempt.run(reserved, signal).await;
+            // The end of the turn waits for this attempt, however it ends.
+            let outcome = caught(async { Ok(attempt.run(reserved, signal).await) }).await;
             inner.in_flight.take();
             settle.resolve(());
             if inner.again.replace(false) && inner.is_live(&turn) {
                 inner.deliver_peer(None);
             }
-            Ok(outcome)
+            outcome
         })
     }
 

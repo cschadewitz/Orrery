@@ -21,6 +21,7 @@
     "app:admission-intents": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=admission-intents",
     "app:revision-workflow": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=revision-workflow",
     "dashboard:policy": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=dashboard-policy",
+    "dashboard:live": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=dashboard-live",
     "app:linux-native": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=linux-native",
     "app:layout": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=layout",
     "app:windows-update": "playwright test --config packages/app/test/smoke/playwright.config.ts --project=windows-update",

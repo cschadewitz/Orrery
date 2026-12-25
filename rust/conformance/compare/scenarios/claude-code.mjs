@@ -24,7 +24,7 @@ const ROUTES = {
 /** The model of the play that is on, which numbers its messages and tool calls from one. */
 let model;
 
-const LATE_MS = 250;
+const LATE_MS = 500;
 
 const PERMISSIONS = {
   default: "ask",

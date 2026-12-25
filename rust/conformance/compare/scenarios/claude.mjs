@@ -20,6 +20,7 @@ const STAND_IN = fileURLToPath(
 );
 
 const LATE_MS = 120;
+const DECIDED_MS = 600;
 
 const workflow = (id, nodes) => workflowOf(`claude-${id}`, nodes);
 
@@ -97,9 +98,10 @@ export function prepare(workspace, home) {
     `process.env.STAND_IN_INIT_SDK = "1";`,
     `process.env.STAND_IN_TRANSCRIPTS = ${JSON.stringify(transcripts)};`,
     `process.env.STAND_IN_LOG = ${JSON.stringify(`${logs}/`)} + randomUUID() + ".jsonl";`,
-    // It hears everything a little late, as a model takes its time: a daemon writes down what it decided
-    // while Claude goes on, and a turn that ends at once can end before that.
-    `const late = new Transform({ transform: (chunk, _, done) => setTimeout(done, ${LATE_MS}, undefined, chunk) });`,
+    // It hears everything a little late, as a model takes its time, and an answer to what it asked later still:
+    // a daemon writes down what it decided while Claude goes on, and a run that ends before that loses the line.
+    `const ms = (chunk) => (chunk.includes("control_response") ? ${DECIDED_MS} : ${LATE_MS});`,
+    `const late = new Transform({ transform: (chunk, _, done) => setTimeout(done, ms(chunk), undefined, chunk) });`,
     `Object.defineProperty(process, "stdin", { value: process.stdin.pipe(late) });`,
     `import(${JSON.stringify(STAND_IN)});`,
   );
