@@ -104,24 +104,24 @@ impl InboxAckArgs {
 }
 
 /// `PeerToolNameSchema`
-pub static PEER_TOOL_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2231);
+pub static PEER_TOOL_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2234);
 /// `PeersListArgsSchema`
-pub static PEERS_LIST_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2234);
+pub static PEERS_LIST_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2237);
 /// `PeerSendArgsSchema`
-pub static PEER_SEND_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2240);
+pub static PEER_SEND_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2243);
 /// `InboxReadArgsSchema`
-pub static INBOX_READ_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2241);
+pub static INBOX_READ_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2244);
 /// `InboxWaitArgsSchema`
-pub static INBOX_WAIT_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2242);
+pub static INBOX_WAIT_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2245);
 /// `InboxAckArgsSchema`
-pub static INBOX_ACK_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2244);
+pub static INBOX_ACK_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2247);
 /// `PEER_TOOL_ARGS`
 pub static PEER_TOOL_ARGS: SchemaTable = SchemaTable::new(&[
-    ("peers_list", &super::GRAPH, 2234),
-    ("peer_send", &super::GRAPH, 2240),
-    ("inbox_read", &super::GRAPH, 2241),
-    ("inbox_wait", &super::GRAPH, 2242),
-    ("inbox_ack", &super::GRAPH, 2244),
+    ("peers_list", &super::GRAPH, 2237),
+    ("peer_send", &super::GRAPH, 2243),
+    ("inbox_read", &super::GRAPH, 2244),
+    ("inbox_wait", &super::GRAPH, 2245),
+    ("inbox_ack", &super::GRAPH, 2247),
 ]);
 orrery_schema::parsed!(PeersListArgs, PEERS_LIST_ARGS_SCHEMA);
 orrery_schema::parsed!(PeerSendArgs, PEER_SEND_ARGS_SCHEMA);

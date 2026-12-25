@@ -1476,6 +1476,7 @@ name = "orrery-delegation"
 version = "0.0.0"
 dependencies = [
  "indexmap",
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
  "orrery-schema",
@@ -1696,6 +1697,7 @@ version = "0.0.0"
 name = "orrery-plan"
 version = "0.0.0"
 dependencies = [
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
  "orrery-schema",
