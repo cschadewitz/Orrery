@@ -13,6 +13,9 @@ mod requests;
 /// The lists. Add a line for a module.
 pub static FUNCTIONS: &[&[Function]] = &[
     crate::coordinator::FUNCTIONS,
+    crate::handshake::FUNCTIONS,
+    crate::legacy_wire::FUNCTIONS,
+    crate::subscriptions::FUNCTIONS,
     dashboard::FUNCTIONS,
     operator::FUNCTIONS,
     reads::FUNCTIONS,

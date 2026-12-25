@@ -10,14 +10,11 @@ use crate::PEERS_STEER_MAX_BYTES;
 use crate::admission_retry::is_retry_key;
 use crate::agent_ui::{ui_addresses_once, ui_save_addresses_a_view, ui_save_names_a_revision_or_none};
 use crate::agent_ui_limits::{UiTextProblem, ui_text_problem};
-use crate::handshake::{fallback_is_previous_major, has_no_parent_segment, known_capabilities};
 use crate::inputs::unique_run_ids;
-use crate::legacy_wire::reading_legacy_version;
 use crate::live_sessions::live_steer_fits;
 use crate::maintenance::{is_idle_proof, is_quiescent_drain};
 use crate::request_submission::submit_result;
 use crate::revision_input::{are_revision_values, is_revision_key, is_revision_request, is_revision_text};
-use crate::subscriptions::since_has_a_run;
 
 pub(super) static FUNCTIONS: &[Function] = &[
     Function::is(
@@ -99,21 +96,6 @@ pub(super) static FUNCTIONS: &[Function] = &[
         |params| ["text", "patch", "edits"].iter().filter(|key| has(params, key)).count() == 1,
     ),
     Function::is(
-        "protocol/src/handshake.ts#HelloParamsSchema",
-        "a2bb1f536a203d60",
-        fallback_is_previous_major,
-    ),
-    Function::transform(
-        "protocol/src/handshake.ts#ReadCapabilitiesSchema",
-        "073ecbe471a5d6c7",
-        |names, _| known_capabilities(names),
-    ),
-    Function::is(
-        "protocol/src/handshake.ts#ServerPathSchema",
-        "9d324d5722d8607f",
-        has_no_parent_segment,
-    ),
-    Function::is(
         "protocol/src/hooks.ts#HooksTestParamsSchema",
         "d881d94847c5324d",
         |params| has(params, "fixture") != has(params, "recorded"),
@@ -122,11 +104,6 @@ pub(super) static FUNCTIONS: &[Function] = &[
         "protocol/src/inputs.ts#InputsListParamsSchema",
         "d2f328350367da6a",
         unique_run_ids,
-    ),
-    Function::transform(
-        "protocol/src/legacy-wire.ts#readingLegacyVersion",
-        "3cba6a53d55edca8",
-        |raw, _| reading_legacy_version(raw),
     ),
     Function::is(
         "protocol/src/live-sessions.ts#LiveSessionControlSchema",
@@ -221,16 +198,6 @@ pub(super) static FUNCTIONS: &[Function] = &[
         "protocol/src/search.ts#SearchParamsSchema",
         "bdfc379804fd596c",
         |query, _| string::trim(query.as_str().unwrap_or_default()).into(),
-    ),
-    Function::is(
-        "protocol/src/subscriptions.ts#InputInvalidatedParamsSchema",
-        "b61a1678b36b3c00",
-        |params| field(params, "runId") == params.pointer("/target/runId"),
-    ),
-    Function::is(
-        "protocol/src/subscriptions.ts#SubscribeParamsSchema",
-        "b0964336a464948a",
-        since_has_a_run,
     ),
     Function::is(
         "protocol/src/templates.ts#TemplateRenameParamsSchema",

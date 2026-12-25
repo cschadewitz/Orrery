@@ -204,7 +204,8 @@ function accepts(schema, value) {
 }
 
 /** Whether a function measures the value, as in `(text) => utf8Bytes(text) <= LIMIT`. */
-const isMeasured = (schema) => functionsOf(schema).some((fn) => /[lL]ength(\(.*\))? <=/.test(fn.source ?? fn.toString()));
+const isMeasured = (schema) =>
+  functionsOf(schema).some((fn) => /[lL]ength(\(.*\))? <=/.test(fn.source ?? fn.toString()));
 
 /** Whether a function has a say about the whole value, such as which fields go together. */
 const isRefined = (schema) => functionsOf(schema).length > 0;

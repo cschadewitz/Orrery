@@ -1647,11 +1647,6 @@ pub static TYPES: &[(&str, u32, Again)] = &[
         again::<super::model_revision_input::RevisionCapability>,
     ),
     ("ConditionSchema", 1641, again::<String>),
-    (
-        "hookListField",
-        1643,
-        again::<Option<Vec<super::hooks_definition::HookDefinition>>>,
-    ),
     ("NodeBaseSchema", 1644, again::<super::model_workflow::NodeBase>),
     ("StartNodeSchema", 1646, again::<super::model_workflow::StartNode>),
     ("EndNodeSchema", 1648, again::<super::model_workflow::EndNode>),

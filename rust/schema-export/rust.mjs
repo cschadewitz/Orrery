@@ -53,6 +53,15 @@ const isCopy = (type) => {
   return type.k === "ref" && type.decl.kind === "enum";
 };
 
+/**
+ * Whether a schema's type is only what `z.custom<T>` was told. A check outside of it, such as the one of
+ * the workflow that a list of hooks is in, makes that true, so by itself it lets other values through.
+ */
+function isTold(schema) {
+  const { type, innerType } = schema._zod.def;
+  return type === "custom" || (type === "optional" && isTold(innerType));
+}
+
 /** The test of a crate that has functions which its schemas call. */
 const ANSWERS = `
 #[cfg(test)]
@@ -213,7 +222,7 @@ ${graph.functions.size > 0 ? ANSWERS : ""}`;
     const rows = [];
     for (const [id, root] of this.types.roots) {
       const line = graph.ids.get(id);
-      if (typeof line !== "number" || root.type === undefined) continue;
+      if (typeof line !== "number" || root.type === undefined || isTold(root.schema)) continue;
       rows.push(
         `    (${text(`${root.name}${root.path.map((key) => `/${key}`).join("")}`)}, ${line}, again::<${show(root.type)}>),`,
       );

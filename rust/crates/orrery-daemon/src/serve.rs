@@ -10,6 +10,7 @@ use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions, validate_dep
 use orrery_base::{ErrorCode, LogLevel, OrreryError, Result, console_logger, json, node_path as path};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, format_protocol_version};
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, start_daemon};
+use orrery_store::workspace_identity;
 use tokio::sync::Notify;
 
 use crate::config_file::{LoadedConfig, load_config};
@@ -19,6 +20,7 @@ use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::proxy_socket_request;
 use crate::stop_signals::StopSignals;
+use crate::store_opening::settle_store;
 use crate::update_bootstrap::UpdateBootstrap;
 
 const DEFAULT_PORT: u16 = 6722;
@@ -54,6 +56,7 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
             json!({ "without": pending::LEFT_OUT }),
         );
     }
+    let store = settle_store(&loaded, &context.launch, &update, &*logger).await?;
     let auth_dir = if flags.on("unauthenticated-loopback") {
         None
     } else {
@@ -66,6 +69,7 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     // Refuse an unsafe bind before rotating the credential local clients already use.
     validate_deployment(Some(&auth), host)?;
     let proxy_socket = proxy_socket_request(flags)?;
+    let workspace_id = workspace_identity(&store_dir).await?;
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = &launcher {
         launcher.look();
@@ -80,12 +84,14 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     }
     let sources = MethodSources {
         store_dir: Some(store_dir.clone()),
+        store: store.status.clone(),
         deployment: launch_deployment(&|name| std::env::var(name).ok()),
         ..MethodSources::new(version, capabilities)
     };
     let daemon = start_daemon(DaemonOptions {
         host: Some(host.to_owned()),
         port,
+        workspace_id: Some(workspace_id),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
             socket_path: socket_path.to_owned(),
         }),
@@ -101,7 +107,11 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
     }
     announce(&context, &daemon, &loaded, auth_dir.as_ref());
     stopped(launcher.as_ref()).await?;
-    daemon.close().await
+    daemon.close().await?;
+    match &store.registration {
+        Some(registration) => registration.release(),
+        None => Ok(()),
+    }
 }
 
 /// How callers sign in: with a token from the workspace's auth directory, or not at all when the

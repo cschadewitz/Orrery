@@ -7,7 +7,6 @@
 //! | `resolve_capabilities` | CORE, core/src/model/capabilities.ts |
 //! | `validate_workflow_inputs`, `redact_workflow_input_schema`, `sensitive_input_names` | CORE, core/src/model/workflow-inputs.ts |
 //! | `workflow_revision` | ENGINE, engine/src/workflow-revision.ts |
-//! | `unchecked_params` | SCHEMA, the validator: the schema of each method's params |
 
 use std::rc::Rc;
 
@@ -32,11 +31,6 @@ pub struct ValidationContext {
 
 pub fn resolve_capabilities(_catalog: Option<&CapabilitiesConfig>, _agent: &AgentSpec) -> ConfigAgentCapabilities {
     todo!("CORE: resolve_capabilities")
-}
-
-/// Takes the params as they are.
-pub fn unchecked_params(params: &Json) -> Result<Json, orrery_auth::stand_in::ZodError> {
-    Ok(params.clone())
 }
 
 /// CORE, core/src/model/workflow-inputs.ts.
