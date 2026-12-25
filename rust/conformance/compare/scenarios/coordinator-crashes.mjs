@@ -33,7 +33,7 @@ async function story({ daemon, home, transcript }, threadId, round) {
   };
 
   await play("hello");
-  await use("list_runs", { limit: 1 });
+  await use("list_runs", { workflowId: "ai-sdlc", limit: 1 });
   await use("nothing_like_it");
   await use("start_workflow", await starts(daemon(), `no-${round}`));
   await decide("deny");
