@@ -11,10 +11,14 @@ use orrery_delegation::capacity::RemoteCapacity;
 use orrery_delegation::factory::{
     DelegationOptions, RemoteChange, RemoteState, delegating_session_factory, receipt_member,
 };
+use orrery_delegation::purposes::{DEFAULT_PURPOSE, issuing_principal};
+use orrery_delegation::remotes_model::{RemotesModel, RemotesSource};
 use orrery_hooks::lifecycle::{DaemonLifecycleRecord, LifecycleBus};
 use orrery_model::RemoteDaemonSpec;
+use orrery_protocol::first_run_fence::FirstRunWriterHold;
 use orrery_run::orchestrator::SessionFactory;
 use orrery_store::workspace_identity;
+use orrery_sys::os;
 
 use crate::config_file::LoadedConfig;
 
@@ -83,6 +87,29 @@ impl RemoteSessions {
     /// The pool member an earlier attempt of a delegation went to (#1237), from its receipt.
     pub fn delegated_member(&self) -> Rc<dyn Fn(&str, &str) -> Result<Option<String>>> {
         Rc::new(receipt_member(&self.receipts_dir()))
+    }
+
+    /// Enrollment of this daemon's remotes by the daemon itself (#1206): the route a workspace the desktop app
+    /// set up in first-run admits, since its fence refuses `orrery remote enroll`. For a daemon that may write
+    /// its workspace, and only while it holds that workspace's fence.
+    pub fn enrolling(
+        &self,
+        generations: Rc<ConfigurationGenerations>,
+        workspace_id: String,
+        writer: Option<FirstRunWriterHold>,
+    ) -> RemotesModel {
+        RemotesModel::new(RemotesSource {
+            config_dir: self.config_dir.clone(),
+            config: Rc::new(move || Rc::new(generations.current().snapshot.config.clone())),
+            receipts_dir: self.receipts_dir(),
+            principal: Rc::new(move |purpose| {
+                let principal = issuing_principal(purpose.unwrap_or(DEFAULT_PURPOSE), &workspace_id, &os::hostname());
+                Box::pin(async move { Ok(principal) })
+            }),
+            admitted: Rc::new(move || writer.as_ref().is_none_or(FirstRunWriterHold::check)),
+            tunnel: None,
+            on_credential_check: None,
+        })
     }
 
     /// The remotes are read from the active configuration at each open, once there is one.
