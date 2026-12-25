@@ -9,7 +9,7 @@ use orrery_base::{ErrorCode, JsonObject, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::admission_retry::{RetryOptions, RetryResult};
-use crate::{MutationActor, RunCollaboration, RunCoordinator, RunOrigin, SubmissionCommand};
+use crate::{MutationActor, RunCollaboration, RunCoordinator, RunOneOff, RunOrigin, RunTurnLimit, SubmissionCommand};
 
 /// How to go on after a recoverable failure.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +144,14 @@ pub struct DirectAdmissionCommand {
     /// the run for the delegation bridge, never authority.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collaboration: Option<RunCollaboration>,
+    /// The one-off graph this run is (#2444). Never set by `runs.admit`: it needs an authority that
+    /// grants exactly it (`DirectAdmissionAuthority::one_off`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one_off: Option<RunOneOff>,
+    /// The most agent turns the run and the runs below it may take (#2443). Never set by
+    /// `runs.admit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_limit: Option<RunTurnLimit>,
     /// A named git ref the run works from (#883): checked before admission, fetched at creation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub git_ref: Option<String>,
@@ -228,6 +236,13 @@ pub trait DirectAdmissionAuthority {
     /// command's own `git_ref` and `expected_git_ref_object`, or nothing is claimed; the admission
     /// records it, and creation, replay and recovery need the same allowance.
     fn git_ref_allowance(&self) -> Option<&GitRefAllowance> {
+        None
+    }
+    /// The one-off graph this one admission may create a run of (#2444): set only by the start path
+    /// of an approved coordinator action, never from the wire. It must equal the command's own
+    /// `one_off`. Creating the run needs it. Finding, inspecting or finishing the admission of a run
+    /// that already exists does not, so a receipt stays readable and no receipt can start the graph.
+    fn one_off(&self) -> Option<&RunOneOff> {
         None
     }
     async fn authorize(&self, command: &DirectAdmissionCommand) -> Result<()>;

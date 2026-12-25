@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prepare as gated } from "./scenarios/work.mjs";
+import { needsPosix } from "./systems.mjs";
 
 const STAND_IN = fileURLToPath(
   new URL("../../../packages/agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url),
@@ -13,6 +14,7 @@ const STAND_IN = fileURLToPath(
 
 /** `more` are further settings of the coordinator. */
 export function prepareCoordinator(workspace, home, more = {}) {
+  needsPosix("its coordinator is started by a shell script");
   gated(workspace);
   const claude = join(home, "claude");
   writeFileSync(join(home, "script"), "hello");
@@ -30,6 +32,13 @@ STAND_IN_INIT_SDK=1 STAND_IN_LOG='${join(home, "heard")}' STAND_IN_SCRIPT_FILE='
   const config = join(workspace, "orrery.config.yaml");
   writeFileSync(config, readFileSync(config, "utf8").replace(/^agents:\n/m, `agents:\n${agent}`));
   appendFileSync(config, `\ncoordinator: ${JSON.stringify({ agent: "standin", ...more })}\n`);
+}
+
+/** Change settings of the coordinator that `prepareCoordinator` gave this workspace. */
+export function coordinatorWith(workspace, more) {
+  const config = join(workspace, "orrery.config.yaml");
+  const changed = (_, own) => `coordinator: ${JSON.stringify({ ...JSON.parse(own), ...more })}`;
+  writeFileSync(config, readFileSync(config, "utf8").replace(/^coordinator: (.*)$/m, changed));
 }
 
 /** The words of a call to a tool of the coordinator, as the stand-in takes them. */

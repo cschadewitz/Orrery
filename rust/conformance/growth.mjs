@@ -87,7 +87,7 @@ const TIDY = {
 /** Do `work` with a daemon that serves `at`, and end it. */
 async function serving(impl, { workspace, home, dir }, work, args = []) {
   const session = openSession({
-    ...{ impl: impl === "node" ? "node" : binary, workspace, home, transcript: forgotten, panicLog: panicLog(dir) },
+    ...{ impl: impl === "node" ? "node" : binary, workspace, home, transcript: forgotten, notes: dir },
     env: { ...everyFeature, ...TIDY[impl] },
   });
   running.add(session);

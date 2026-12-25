@@ -136,6 +136,11 @@ blob = "3475a4b60ae044c03da7cbd99ba49701d75a9762"
 rust = ["rust/crates/orrery-engine/src/session_slots.rs"]
 
 [[source]]
+ts = "packages/engine/src/turn-limit.ts"
+state = "todo"
+blob = "6a4de2fdc6789dda04346614f8081f67389e29a0"
+
+[[source]]
 ts = "packages/engine/src/workspace/git-worktree.ts"
 state = "ported"
 blob = "6d06aa2d844f2f41b0e098f718ac988bed07b819"
@@ -812,6 +817,11 @@ ts = "packages/engine/test/terminal-recovery.test.ts"
 state = "ported"
 blob = "18e423226c9b2e670fe4c7221a11f07798cf583e"
 rust = ["rust/crates/orrery-engine/tests/engine/terminal_recovery.rs"]
+
+[[test]]
+ts = "packages/engine/test/turn-limit-2443.test.ts"
+state = "todo"
+blob = "0c156decccc04f284c7ce787261880226f9dec62"
 
 [[test]]
 ts = "packages/engine/test/typed-output-1172.test.ts"

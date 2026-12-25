@@ -11,6 +11,7 @@ import {
   readlinkSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -19,9 +20,20 @@ import { inCopy, logsOf } from "./stores.mjs";
 
 const CLI = fileURLToPath(new URL("../../../packages/cli/dist/main.js", import.meta.url));
 
+/** What a person's home is for a program, by each name that a system has for it. */
+export const homeEnv = (home) => ({
+  HOME: home,
+  ...(process.platform === "win32" && {
+    USERPROFILE: home,
+    APPDATA: join(home, "AppData/Roaming"),
+    LOCALAPPDATA: join(home, "AppData/Local"),
+  }),
+});
+
 /** Put a copy of the folder `from` at `to`, with its modes and times, in place of what is there. */
 export const copy = (from, to) => {
-  rmSync(to, { recursive: true, force: true });
+  // Windows refuses while anything, a virus scanner too, still has a file open.
+  rmSync(to, { recursive: true, force: true, maxRetries: 10 });
   // `cpSync` gives directories the default mode, and a daemon refuses a private one that is open.
   if (process.platform === "win32")
     cpSync(from, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
@@ -59,7 +71,7 @@ export function demoStore(dir, { sqlite = false } = {}) {
     const cli = (args, stdio = ["ignore", "ignore", "inherit"]) =>
       execFileSync(process.execPath, [CLI, ...args], {
         cwd: dir,
-        env: { PATH: process.env.PATH, LANG: "C.UTF-8", HOME: home },
+        env: { PATH: process.env.PATH, LANG: "C.UTF-8", ...homeEnv(home) },
         stdio,
       });
     cli(["demo", "--dir", workspace, "--quiet"]);
@@ -304,8 +316,46 @@ function withNamesLate(events) {
   return out;
 }
 
+/**
+ * Events of a run, with the settings of a session before its name: Copilot CLI sends the two at the start of a turn,
+ * and in either order.
+ */
+function withSettingsFirst(events) {
+  const out = [...events];
+  const kind = (event) => event?.type === "agent.update" && event.payload?.update?.kind;
+  for (let i = 0; i + 1 < out.length; i++)
+    if (kind(out[i]) === "session_info_update" && kind(out[i + 1]) === "config_option_update") {
+      const [name, settings] = [out[i], out[i + 1]];
+      out.splice(i, 2, { ...settings, seq: name.seq }, { ...name, seq: settings.seq });
+    }
+  return out;
+}
+
+/**
+ * Events of a run, with the note that a turn was given its correction right after the turn's start. A daemon
+ * writes that note while the agent already works, so where it falls among what the agent does is a matter of speed.
+ */
+function withDeliveriesEarly(events) {
+  const out = [...events];
+  for (const [at, { type, payload }] of events.entries()) {
+    if (type !== "revision.recorded" || payload.state !== "delivered") continue;
+    const start = events.findLastIndex((event, index) => index < at && event.type === "agent.turn.started") + 1;
+    if (start === 0 || !events.slice(start, at).every((event) => event.type === "agent.update")) continue;
+    out.splice(start, 0, ...out.splice(at, 1));
+    for (let index = start; index <= at; index++) out[index] = { ...out[index], seq: events[index].seq };
+  }
+  return out;
+}
+
 /** Events of a run without what is a matter of speed in their order. */
-export const inOrder = (events) => withNamesLate(withDecisions(withQuestionsLast(events)));
+export const inOrder = (events) =>
+  withDeliveriesEarly(withSettingsFirst(withNamesLate(withDecisions(withQuestionsLast(events)))));
+
+/** Writes a file that a running daemon may be reading: it finds the old text or the new one, never a part. */
+export function replaced(file, text) {
+  writeFileSync(`${file}.new`, text, existsSync(file) ? { mode: statSync(file).mode & 0o777 } : {});
+  renameSync(`${file}.new`, file);
+}
 
 /** What a file holds that both daemons must agree on. */
 function content(file, text, logOf) {
@@ -335,6 +385,17 @@ function document(text) {
 }
 
 /**
+ * How a daemon has its own program started beside an agent: the TypeScript one is a script that Node runs,
+ * the Rust one is the program itself. What it is then told to do must be equal.
+ */
+const ITSELF = [
+  `${JSON.stringify(process.execPath)},"args":[${JSON.stringify(CLI)},`,
+  /"[^"]*\/orrery-daemon","args":\[/g,
+];
+const itself = (text) =>
+  ITSELF.reduce((said, one) => said.replaceAll(one, '"<the daemon\'s own program>","args":['), text);
+
+/**
  * What a store in SQLite keeps in its database, as the files it would be: each run's log, each plan's journal,
  * and the other tables.
  */
@@ -349,8 +410,8 @@ function database(file) {
 function tables(db) {
   const all = (sql, ...values) => db.prepare(sql).all(...values);
   const pragma = (name) => Object.values(db.prepare(`PRAGMA ${name}`).get())[0];
-  const parsed = ({ body, ...columns }) => ({ ...columns, body: lines(body)[0] });
-  const journal = (rows) => rows.map(({ body }) => `${body}\n`).join("");
+  const parsed = ({ body, ...columns }) => ({ ...columns, body: lines(itself(body))[0] });
+  const journal = (rows) => rows.map(({ body }) => `${itself(body)}\n`).join("");
   const found = [
     ["", { is: ["application_id", "user_version", "journal_mode", "page_size", "integrity_check"].map(pragma) }],
     [
@@ -425,7 +486,7 @@ export function contents(path, label = "store") {
         found.push({ step: `${label}: ${file}`, value: { link: readlinkSync(join(path, file)) } });
       else if (OPAQUE.some((pattern) => pattern.test(file))) found.push({ step: `${label}: ${file}`, value: { mode } });
       else {
-        const text = readFileSync(join(path, file), "utf8");
+        const text = itself(readFileSync(join(path, file), "utf8"));
         const sealed = text.startsWith('{"version":1,"algorithm":"aes-256-gcm"');
         const value = sealed
           ? { mode, sealed: decrypted(join(path, file), text) }

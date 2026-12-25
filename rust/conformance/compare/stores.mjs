@@ -89,7 +89,13 @@ export function storedLog(workspace, runId) {
   return {
     lines,
     write: (now) =>
-      change((db) => now.forEach((body, i) => db.prepare(insert).run(...Object.values({ ...rows[i], body })))),
+      change((db) => {
+        for (const [i, body] of now.entries()) {
+          // A line more than there were.
+          const { seq, id, type } = rows[i] ?? JSON.parse(body);
+          db.prepare(insert).run(...Object.values({ ...(rows[i] ?? rows.at(-1)), seq, id, type, body }));
+        }
+      }),
     remove: () => change(() => {}),
   };
 }

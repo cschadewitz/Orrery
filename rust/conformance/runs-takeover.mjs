@@ -25,7 +25,7 @@ import { parseArgs } from "node:util";
 import { openSession } from "./compare/daemon.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
 import { contents } from "./compare/workspace.mjs";
-import { panicLog, panics, unported } from "./program.mjs";
+import { panics, unported } from "./program.mjs";
 import { cases as runs } from "./runs-takeover/cases.mjs";
 import { cases as kept } from "./runs-takeover/kept.mjs";
 import { inOrder } from "./runs-takeover/order.mjs";
@@ -139,7 +139,7 @@ async function play(kase, { dir, workspace, home, restore }, pair, signal) {
     const impl = pair[turn++ % 2] === "node" ? "node" : binary;
     const session = openSession({
       ...{ impl, workspace, home, transcript, without },
-      ...{ env: kase.env, panicLog: panicLog(panicDir) },
+      ...{ env: kase.env, notes: panicDir },
     });
     for (const set of [open, sessions]) set.add(session);
     daemons.add((serving = await session.start()));

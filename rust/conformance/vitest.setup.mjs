@@ -11,12 +11,9 @@ const suite = relative(ROOT, expect.getState().testPath ?? "")
 const log = process.env.ORRERY_CONFORMANCE_LOG;
 if (process.env.ORRERY_DAEMON_IMPL === "rust" && log) {
   // Set by the runner: the program every suite's own witness becomes.
-  process.env.ORRERY_DAEMON_BIN = witness(process.env.ORRERY_CONFORMANCE_BIN, {
-    suite,
-    log,
-    dir: join(process.env.ORRERY_CONFORMANCE_DIR, suite.replaceAll("/", "+")),
-    lead: process.env.ORRERY_CONFORMANCE_LEAD,
-  });
+  const dir = join(process.env.ORRERY_CONFORMANCE_DIR, suite.replaceAll("/", "+"));
+  const lead = process.env.ORRERY_CONFORMANCE_LEAD;
+  Object.assign(process.env, witness(process.env.ORRERY_CONFORMANCE_BIN, { suite, log, dir, lead }));
 }
 watchStarts(suite);
 note({ worker: process.pid });

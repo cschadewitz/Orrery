@@ -1,0 +1,1531 @@
+[
+  {
+    "file": "packages/app/test/daemon-client-devices-472.test.ts",
+    "tests": 3,
+    "verdict": "some",
+    "why": "The app's client; what the daemon answers to the same calls, and to a credential that may not, can be asked.",
+    "scenarios": ["wire-devices", "refusals"],
+    "covered": 2,
+    "left": ["the client's own typed answers"]
+  },
+  {
+    "file": "packages/app/test/daemon-client.test.ts",
+    "tests": 27,
+    "verdict": "some",
+    "why": "The app's client; of the daemon only the handshake and a refusal are in it.",
+    "scenarios": ["handshake", "refusals"],
+    "covered": 2,
+    "left": ["the client's parsing, timeouts and own checks"]
+  },
+  {
+    "file": "packages/app/test/mac-candidate-session-guards.test.ts",
+    "tests": 17,
+    "verdict": "none",
+    "why": "The app's own code against a fake daemon or a fake update feed: another daemon behind it changes nothing.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/mac-managed-update-application.test.ts",
+    "tests": 3,
+    "verdict": "none",
+    "why": "The app's own code against a fake daemon or a fake update feed: another daemon behind it changes nothing.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/mac-replacement-commit.test.ts",
+    "tests": 6,
+    "verdict": "none",
+    "why": "The app's own code against a fake daemon or a fake update feed: another daemon behind it changes nothing.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/mac-replacement-recovery.test.ts",
+    "tests": 20,
+    "verdict": "none",
+    "why": "The app's own code against a fake daemon or a fake update feed: another daemon behind it changes nothing.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/mac-update-admission.test.ts",
+    "tests": 7,
+    "verdict": "none",
+    "why": "The app's own code against a fake daemon or a fake update feed: another daemon behind it changes nothing.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/mac-update-application.test.ts",
+    "tests": 19,
+    "verdict": "none",
+    "why": "The app's own code against a fake daemon or a fake update feed: another daemon behind it changes nothing.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/mac-update-drain.test.ts",
+    "tests": 12,
+    "verdict": "none",
+    "why": "The app's own code against a fake daemon or a fake update feed: another daemon behind it changes nothing.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/mac-update-guards.test.ts",
+    "tests": 23,
+    "verdict": "none",
+    "why": "The app's own code against a fake daemon or a fake update feed: another daemon behind it changes nothing.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/mac-update-rehearsal.test.ts",
+    "tests": 25,
+    "verdict": "none",
+    "why": "The app's own code against a fake daemon or a fake update feed: another daemon behind it changes nothing.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/mac-update-wiring.test.ts",
+    "tests": 3,
+    "verdict": "none",
+    "why": "The app's own code against a fake daemon or a fake update feed: another daemon behind it changes nothing.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/native-lifecycle-integration.test.ts",
+    "tests": 9,
+    "verdict": "none",
+    "why": "The app's own code against a fake daemon or a fake update feed: another daemon behind it changes nothing.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/notifications.test.ts",
+    "tests": 9,
+    "verdict": "none",
+    "why": "The app's own subscription code: reconnecting, cursors and backing off against a fake socket.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/protocol-window.test.ts",
+    "tests": 4,
+    "verdict": "none",
+    "why": "The app beside a fake daemon that is one version behind it.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/remote-profiles-live.test.ts",
+    "tests": 0,
+    "verdict": "none",
+    "why": "Needs a real ssh to another machine and a window of the app; it is skipped unless it is asked for.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/remote-profiles-verdict.test.ts",
+    "tests": 3,
+    "verdict": "none",
+    "why": "The app's own verdict on what a server says of itself.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/remotes-review-1229.test.ts",
+    "tests": 4,
+    "verdict": "none",
+    "why": "The app's review of a remote before it enrolls it.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/app/test/runtime-auth.test.ts",
+    "tests": 52,
+    "verdict": "some",
+    "why": "The app's own sign-in; one test signs in at a real daemon and asks it for maintenance.",
+    "scenarios": ["principals", "maintenance", "handshake"],
+    "covered": 1,
+    "left": ["the app's own token reading, retries, redirects and teardown"]
+  },
+  {
+    "file": "packages/app/test/subscription-silent-peer-1198.test.ts",
+    "tests": 1,
+    "verdict": "none",
+    "why": "The app's own timer for a socket that has gone silent.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the whole suite, which is about the app"]
+  },
+  {
+    "file": "packages/cli/test/admission-retry-wiring.test.ts",
+    "tests": 1,
+    "verdict": "all",
+    "why": "One key, by HTTP, by socket and by the older start, for two people and one that is gone, is all wire.",
+    "scenarios": ["wire-rights", "operator"],
+    "covered": 1,
+    "left": []
+  },
+  {
+    "file": "packages/cli/test/coordinator-command-1884.test.ts",
+    "tests": 9,
+    "verdict": "some",
+    "why": "The command line stays as it is, so only what the daemon answers to it can differ.",
+    "scenarios": ["wire-cli", "wire-coordinator"],
+    "covered": 3,
+    "left": [
+      "the command line alone: flag off, no daemon, an unknown word",
+      "a cancel that comes too late for another client's turn",
+      "a thread of several pages read by the command"
+    ]
+  },
+  {
+    "file": "packages/cli/test/coordinator-export-1906.test.ts",
+    "tests": 6,
+    "verdict": "some",
+    "why": "The daemon gives the thread; the file, its rights and the printing are the command line's.",
+    "scenarios": ["wire-cli"],
+    "covered": 2,
+    "left": ["a purged thread", "the file it writes, and Windows"]
+  },
+  {
+    "file": "packages/cli/test/coordinator-injection-live-1896.test.ts",
+    "tests": 0,
+    "verdict": "none",
+    "why": "Asks a real model, and only when it is told to.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["what a real model makes of injected text"]
+  },
+  {
+    "file": "packages/cli/test/coordinator-views-live-1974.test.ts",
+    "tests": 0,
+    "verdict": "none",
+    "why": "Asks a real model, and only when it is told to.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["what a real model designs"]
+  },
+  {
+    "file": "packages/cli/test/dashboard-sessions-2017.test.ts",
+    "tests": 5,
+    "verdict": "some",
+    "why": "All but the last test ask a daemon that serves the dashboard.",
+    "scenarios": ["wire-cli-access", "wire-dashboard-sessions"],
+    "covered": 4,
+    "left": ["what the command says when no daemon serves one"]
+  },
+  {
+    "file": "packages/cli/test/dashboard-signin-2018.test.ts",
+    "tests": 5,
+    "verdict": "some",
+    "why": "All but the last test ask a daemon that serves the dashboard.",
+    "scenarios": ["wire-cli-access", "wire-dashboard-signin"],
+    "covered": 4,
+    "left": ["what the command says when no daemon serves one"]
+  },
+  {
+    "file": "packages/cli/test/memory-command-1397.test.ts",
+    "tests": 7,
+    "verdict": "some",
+    "why": "The daemon keeps the memory; asking first and refusing by itself is the command line's.",
+    "scenarios": ["wire-cli-memory", "wire-memory"],
+    "covered": 2,
+    "left": [
+      "a step's brief with and without the entry",
+      "the command line alone: flag off, no daemon, an older daemon, asking first"
+    ]
+  },
+  {
+    "file": "packages/cli/test/peers-command-377.test.ts",
+    "tests": 12,
+    "verdict": "some",
+    "why": "The daemon gives lists, messages and refusals; the command line prints them.",
+    "scenarios": ["wire-cli-peers", "wire-peers"],
+    "covered": 8,
+    "left": [
+      "the command line alone: flag off, no daemon",
+      "a run tree nobody takes part in",
+      "a queue the daemon cannot see"
+    ]
+  },
+  {
+    "file": "packages/cli/test/protected-scoped-permission-owner.test.ts",
+    "tests": 10,
+    "verdict": "none",
+    "why": "Files, leases and callbacks that are handed to the class; `orrery serve` does not build it.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["protected standing permissions, which no command turns on"]
+  },
+  {
+    "file": "packages/cli/test/revision-rpc-wiring.test.ts",
+    "tests": 44,
+    "verdict": "some",
+    "why": "Two tests go to a daemon; the others are what the command line refuses by itself or makes of a fake answer.",
+    "scenarios": ["wire-cli-revisions", "wire-revisions"],
+    "covered": 2,
+    "left": ["the command line's own bounds, refusals and reading of broken answers (42 tests)"]
+  },
+  {
+    "file": "packages/cli/test/runtime-auth.test.ts",
+    "tests": 17,
+    "verdict": "some",
+    "why": "What a credential given out by the command line may do, and what the daemon says without one, is wire.",
+    "scenarios": ["wire-cli-access", "principals", "startup"],
+    "covered": 8,
+    "left": [
+      "argument checks, redirects and where a token comes from, which are the command line's",
+      "`--unauthenticated-loopback` for a caller with a scope"
+    ]
+  },
+  {
+    "file": "packages/cli/test/serve-request-wiring.test.ts",
+    "tests": 6,
+    "verdict": "some",
+    "why": "Whether requests are offered, by how the daemon was started, is in its hello.",
+    "scenarios": ["wire-rights", "work"],
+    "covered": 4,
+    "left": [
+      "a daemon composed without submissions, which serve never does",
+      "the private authority of one request, seen from inside"
+    ]
+  },
+  {
+    "file": "packages/cli/test/triggers-status-1852.test.ts",
+    "tests": 11,
+    "verdict": "some",
+    "why": "The daemon reads its trigger files; the command prints them.",
+    "scenarios": ["wire-triggers"],
+    "covered": 6,
+    "left": ["sealed verifying that is set but not there, or there", "the command's own ages and flag check"]
+  },
+  {
+    "file": "packages/cli/test/ui-command-1973.test.ts",
+    "tests": 7,
+    "verdict": "some",
+    "why": "All but the first test are answers of the daemon.",
+    "scenarios": ["wire-cli-ui", "wire-ui"],
+    "covered": 6,
+    "left": ["what the command says when no daemon answers"]
+  },
+  {
+    "file": "packages/daemon/test/admission-dispatch-settlement.test.ts",
+    "tests": 4,
+    "verdict": "none",
+    "why": "Receipts held back by a promise while the server is closed.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["what a shutdown waits for"]
+  },
+  {
+    "file": "packages/daemon/test/admission-execution-projection.test.ts",
+    "tests": 8,
+    "verdict": "some",
+    "why": "What an admission says of its run, and to whom, is wire; the others hold a read back in the middle.",
+    "scenarios": ["wire-rights", "operator"],
+    "covered": 2,
+    "left": ["a right taken away while a read is held back", "a journal that cannot be read in that very moment"]
+  },
+  {
+    "file": "packages/daemon/test/auth-device-fence.test.ts",
+    "tests": 15,
+    "verdict": "some",
+    "why": "Every method by a phone's and by a pairing's credential, over both ways in, is wire.",
+    "scenarios": ["wire-devices", "wire-mobile", "refusals"],
+    "covered": 11,
+    "left": ["the tables themselves", "the listener for the tailnet, which needs a tailscaled"]
+  },
+  {
+    "file": "packages/daemon/test/close-settlement.test.ts",
+    "tests": 4,
+    "verdict": "none",
+    "why": "Handlers held back by a promise while the server is closed.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["what a shutdown waits for"]
+  },
+  {
+    "file": "packages/daemon/test/config-generation-security.test.ts",
+    "tests": 2,
+    "verdict": "all",
+    "why": "Who may apply a configuration, and what is offered, is wire.",
+    "scenarios": ["wire-config"],
+    "covered": 2,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/container-deployment-1866.test.ts",
+    "tests": 3,
+    "verdict": "all",
+    "why": "The image is named by the environment, and told in hello.",
+    "scenarios": ["wire-deployment"],
+    "covered": 3,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/continuation-admission-transport.test.ts",
+    "tests": 22,
+    "verdict": "some",
+    "why": "Who may go on with a run, with which key and when it is too late is wire.",
+    "scenarios": ["wire-rights", "operator", "wire-revisions"],
+    "covered": 11,
+    "left": [
+      "a restart between the receipt and the run going on, by the credential that asked (3 tests)",
+      "a right taken away inside the lock",
+      "a journal that is not sure or was wound back",
+      "a torn lock of an earlier boot"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-actions-e2e-1885.test.ts",
+    "tests": 2,
+    "verdict": "all",
+    "why": "Cards, their decision and the audit log are wire and files.",
+    "scenarios": ["coordinator", "wire-coordinator-acts"],
+    "covered": 2,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/coordinator-answers-1889.test.ts",
+    "tests": 10,
+    "verdict": "some",
+    "why": "Answers through a card are wire; four tests call the gateway with fakes.",
+    "scenarios": ["wire-coordinator-acts"],
+    "covered": 6,
+    "left": [
+      "an approval that lapses in the middle",
+      "a turn of another daemon",
+      "a revision that moved after it was proposed",
+      "an input asked again under the same id"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-injection-1896.test.ts",
+    "tests": 13,
+    "verdict": "some",
+    "why": "An agent that does all it is told to is one with a script, and each change it tries is a card or a refusal.",
+    "scenarios": [
+      "wire-coordinator-drafts",
+      "wire-coordinator-mandates",
+      "wire-coordinator-watches",
+      "wire-coordinator-linked",
+      "wire-coordinator-relay",
+      "wire-memory",
+      "wire-peers",
+      "wire-mcp"
+    ],
+    "covered": 10,
+    "left": [
+      "the framing of every source as data",
+      "each changing tool with injected text",
+      "a linked daemon that lies about a change"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-linked-daemons-1898.test.ts",
+    "tests": 45,
+    "verdict": "some",
+    "why": "Linked daemons are real ones over an ssh of this user, and the record of a link is a file that a test may change, also while the other daemon is being asked.",
+    "scenarios": [
+      "wire-coordinator-linked",
+      "wire-coordinator-linked-ends",
+      "wire-coordinator-link-records",
+      "wire-coordinator-link-issued",
+      "wire-remotes",
+      "refusals"
+    ],
+    "covered": 37,
+    "left": [
+      "a configuration of links that changes while the daemon runs, which serve only takes at a start (6 tests)",
+      "a change between the tunnel and the first call",
+      "a caller without a name, which serve always gives one"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-linked-watches-1900.test.ts",
+    "tests": 25,
+    "verdict": "some",
+    "why": "A watch asks at once when a daemon starts, so a real one started again shows most ends of it; the rest moves a clock, or a right in the same moment.",
+    "scenarios": [
+      "wire-coordinator-link-watches",
+      "wire-coordinator-link-watch-ends",
+      "wire-coordinator-linked-ends",
+      "wire-coordinator-linked"
+    ],
+    "covered": 16,
+    "left": [
+      "a daemon that is away for more than six hours, and a deadline between two pages (2 tests)",
+      "a right or a link that goes while a session opens (4 tests)",
+      "what a page said before the log moved",
+      "a cancelled watch that is asked no more in the same life",
+      "a run read through a relay"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-mandates-1894.test.ts",
+    "tests": 8,
+    "verdict": "some",
+    "why": "Mandates are asked for, granted, used and ended over the wire.",
+    "scenarios": ["wire-coordinator-mandates", "wire-coordinator", "coordinator"],
+    "covered": 7,
+    "left": ["a mandate that runs out, by a clock"]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-memory-1905.test.ts",
+    "tests": 22,
+    "verdict": "some",
+    "why": "What the agent is told and which memory tools it gets is seen at the agent; eight tests hold an append back.",
+    "scenarios": ["wire-memory"],
+    "covered": 10,
+    "left": [
+      "private notes left out of briefs",
+      "rights and settings that change while a brief waits",
+      "a turn that ended, or approvals that deny"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-methods-1880.test.ts",
+    "tests": 17,
+    "verdict": "some",
+    "why": "The methods by principal, their pages, refusals and what the audit log names are wire.",
+    "scenarios": ["wire-coordinator", "wire-features", "refusals", "coordinator"],
+    "covered": 12,
+    "left": [
+      "what a preset gives and a scope takes, which the command line decides (2 tests)",
+      "a daemon without a thread store",
+      "races between a close and a send",
+      "offsets and equal instants in the list"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-preset-1897.test.ts",
+    "tests": 21,
+    "verdict": "some",
+    "why": "The command line at the other end may be any program, so what is done about each answer of it is wire and files.",
+    "scenarios": [
+      "wire-coordinator-link-issued",
+      "wire-coordinator-link-records",
+      "wire-coordinator-relay",
+      "wire-coordinator",
+      "wire-remotes",
+      "wire-coordinator-linked-ends"
+    ],
+    "covered": 20,
+    "left": ["which presets the command line offers without the flag"]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-publish-1892.test.ts",
+    "tests": 16,
+    "verdict": "some",
+    "why": "What a publish shows, writes and refuses is wire and files; ten tests stop it in the middle.",
+    "scenarios": ["wire-coordinator-drafts"],
+    "covered": 6,
+    "left": ["a draft, a right or a folder that changes while it publishes", "the check itself"]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-relay-1903.test.ts",
+    "tests": 28,
+    "verdict": "some",
+    "why": "An app that relays is a socket, so all it offers, carries and loses is wire.",
+    "scenarios": ["wire-coordinator-relay"],
+    "covered": 19,
+    "left": [
+      "rights that change while the workspace is looked up",
+      "a method a relay does not carry",
+      "the shape of the messages by themselves"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-relay-start-1903.test.ts",
+    "tests": 17,
+    "verdict": "some",
+    "why": "The app's answers to a start, and the credential for a relay, are wire.",
+    "scenarios": ["wire-coordinator-relay"],
+    "covered": 12,
+    "left": [
+      "an approval that lapses before the app is asked",
+      "a start for a store that was not offered",
+      "a key that had already started a run"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-routing-1899.test.ts",
+    "tests": 32,
+    "verdict": "some",
+    "why": "First use, reads of one and of all, whose link it is, and a link that is lost or changes in the middle are wire; the rest is a gateway with fakes.",
+    "scenarios": [
+      "wire-coordinator-linked",
+      "wire-coordinator-linked-ends",
+      "wire-coordinator-link-records",
+      "wire-coordinator-link-watches"
+    ],
+    "covered": 21,
+    "left": [
+      "changes on a linked daemon, whose credential only reads (7 tests)",
+      "a change between the tunnel and the first call",
+      "a caller who may use the coordinator and read nothing",
+      "a scope without an owner"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-run-tools-1893.test.ts",
+    "tests": 16,
+    "verdict": "some",
+    "why": "Starting, resuming and reading for a launch through the agent are wire, and the record it leaves is a file.",
+    "scenarios": ["wire-coordinator-acts", "wire-coordinator-mandates", "wire-coordinator-sessions"],
+    "covered": 14,
+    "left": ["the record that is filled in from the actor, by itself and on every retry (2 tests)"]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-service-1881.test.ts",
+    "tests": 20,
+    "verdict": "some",
+    "why": "Turns are streamed, stopped, cut off and told to the agent; the rest holds a call back.",
+    "scenarios": ["wire-coordinator", "wire-coordinator-watches", "coordinator"],
+    "covered": 7,
+    "left": [
+      "sessions of a scripted ACP agent, and all slots busy",
+      "answers that are withheld when a right goes or a turn ends in the middle",
+      "a coordinator without an agent"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-transports-1904.test.ts",
+    "tests": 9,
+    "verdict": "some",
+    "why": "One of the two ways an agent gets its tools is played by the stand-in for Claude.",
+    "scenarios": ["wire-coordinator-watches", "wire-coordinator", "coordinator"],
+    "covered": 2,
+    "left": ["the way of an ACP agent", "no credential in the agent's start", "calls after a turn or a session ended"]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-views-1974.test.ts",
+    "tests": 11,
+    "verdict": "some",
+    "why": "Views the agent proposes, their cards and refusals are wire.",
+    "scenarios": ["wire-coordinator-views"],
+    "covered": 7,
+    "left": [
+      "rights taken away while a write waits",
+      "a card that runs out",
+      "what the daemon alone knows of the approval"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-watches-1895.test.ts",
+    "tests": 23,
+    "verdict": "some",
+    "why": "Watches, the turns they start and what the agent is told are wire.",
+    "scenarios": ["wire-coordinator-watches", "wire-mcp"],
+    "covered": 12,
+    "left": ["rights that change while a session opens (7 tests)", "a view or a mandated change in a watch's turn"]
+  },
+  {
+    "file": "packages/daemon/test/coordinator-workflow-drafts-1891.test.ts",
+    "tests": 18,
+    "verdict": "some",
+    "why": "What one approval covers is seen in cards and files; the other tests stop a call in the middle.",
+    "scenarios": ["wire-coordinator-drafts"],
+    "covered": 4,
+    "left": ["drafts, rights and turns that change while a call waits", "the check of a covered call by itself"]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-browser-fleet-2013.test.ts",
+    "tests": 12,
+    "verdict": "some",
+    "why": "A hub, its members and a signed-in page are real daemons and wire.",
+    "scenarios": ["wire-fleet"],
+    "covered": 6,
+    "left": [
+      "the allowlist as a list",
+      "which parts of a member show under which right",
+      "what a page's events say of a member"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-browser-restricted-2009.test.ts",
+    "tests": 8,
+    "verdict": "some",
+    "why": "What a page of somebody with less than all sees is wire.",
+    "scenarios": ["wire-dashboard-reads", "wire-dashboard-browser", "wire-dashboard-events"],
+    "covered": 4,
+    "left": ["a stream past its first check while others work", "the fixtures by themselves"]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-events-2007.test.ts",
+    "tests": 13,
+    "verdict": "some",
+    "why": "The event stream of a page is wire.",
+    "scenarios": ["wire-dashboard-events", "wire-dashboard-browser"],
+    "covered": 11,
+    "left": ["the stream on the tailnet's listener", "its path with the feature off"]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-fleet-2012.test.ts",
+    "tests": 53,
+    "verdict": "some",
+    "why": "A hub with real members is wire, and so are the failures that a member, its credential or its ssh can be made to show; the schedule is functions with a clock.",
+    "scenarios": ["wire-fleet", "wire-dashboard-events"],
+    "covered": 29,
+    "left": [
+      "the schedule (5 tests)",
+      "failures nothing outside can make alone: a link being enrolled, a changed host key, an unnamed error (9 tests)",
+      "a revision that stays when only a hidden part moved",
+      "a watcher that cannot read the fleet again",
+      "the host of a run at a member"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-lan-2015.test.ts",
+    "tests": 68,
+    "verdict": "some",
+    "why": "The listener on a private address is wire, on a machine that has one; the addresses and netmasks are functions.",
+    "scenarios": ["wire-dashboard-lan"],
+    "covered": 20,
+    "left": [
+      "interfaces, netmasks and other systems (31 tests)",
+      "the certificate the daemon makes and how it keeps it (15 tests)"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-reads-2004.test.ts",
+    "tests": 16,
+    "verdict": "some",
+    "why": "Each read by each kind of credential is wire.",
+    "scenarios": ["wire-dashboard-reads", "wire-features", "refusals", "dashboard"],
+    "covered": 13,
+    "left": ["a daemon without a host collector, or one whose collector fails", "a daemon without an identity"]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-reads-2005.test.ts",
+    "tests": 37,
+    "verdict": "some",
+    "why": "Rows, cursors and the limit for each credential are wire.",
+    "scenarios": ["wire-dashboard-reads", "refusals"],
+    "covered": 29,
+    "left": ["the rows for an operator", "a delegated run and a dry run", "revisions under a clock"]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-seam-2003.test.ts",
+    "tests": 34,
+    "verdict": "some",
+    "why": "Where the dashboard is, by how the daemon was started, is wire; the seam's table is a class.",
+    "scenarios": ["wire-dashboard-sessions", "wire-dashboard-browser", "dashboard"],
+    "covered": 6,
+    "left": ["options that no argument makes", "the tailnet's listener", "a listener that is not on loopback"]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-security-2016.test.ts",
+    "tests": 43,
+    "verdict": "some",
+    "why": "All a page can try is wire, on loopback and on a private address.",
+    "scenarios": [
+      "wire-dashboard-browser",
+      "wire-dashboard-sessions",
+      "wire-dashboard-signin",
+      "wire-dashboard-events",
+      "wire-dashboard-lan"
+    ],
+    "covered": 35,
+    "left": [
+      "the same on the tailnet's listener, which needs a tailscaled",
+      "a deadline by a clock that the test moves",
+      "random cookies and packets for the parsers"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-serve-2010.test.ts",
+    "tests": 5,
+    "verdict": "some",
+    "why": "The page, Funnel and the host for a dashboard's credential are wire.",
+    "scenarios": ["wire-dashboard-browser", "wire-dashboard-sessions", "wire-dashboard-lan"],
+    "covered": 3,
+    "left": ["the preset as a list", "a record read by the release before"]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-session-management-2017.test.ts",
+    "tests": 13,
+    "verdict": "some",
+    "why": "The owner's methods for sessions are wire.",
+    "scenarios": ["wire-dashboard-sessions"],
+    "covered": 10,
+    "left": ["the class that keeps sessions"]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-sessions-2006.test.ts",
+    "tests": 25,
+    "verdict": "some",
+    "why": "Signing in, the cookie and its end are wire.",
+    "scenarios": ["wire-dashboard-sessions", "wire-dashboard-browser", "wire-dashboard-lan"],
+    "covered": 19,
+    "left": [
+      "lists compared with lists",
+      "twelve hours and seven days, by a clock",
+      "the tailnet's own address",
+      "the read limit through a page"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-signin-2018.test.ts",
+    "tests": 25,
+    "verdict": "some",
+    "why": "Asking, approving, denying and waiting are wire.",
+    "scenarios": ["wire-dashboard-signin", "wire-dashboard-sessions", "wire-dashboard-browser", "refusals"],
+    "covered": 16,
+    "left": [
+      "a request that is five minutes old",
+      "an approver whose right goes while the credentials are locked",
+      "the class that keeps requests"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-signin-changed-2018.test.ts",
+    "tests": 9,
+    "verdict": "some",
+    "why": "Who is told that somebody waits is wire.",
+    "scenarios": ["wire-dashboard-signin"],
+    "covered": 3,
+    "left": [
+      "an expiry by its own timer",
+      "the subscription code by itself",
+      "the notification with the feature off and read-only"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-static-2008.test.ts",
+    "tests": 45,
+    "verdict": "some",
+    "why": "The page's files, strange paths and their headers are wire.",
+    "scenarios": ["wire-dashboard-browser", "wire-dashboard-sessions", "refusals"],
+    "covered": 36,
+    "left": ["a path with a space or another alphabet", "a build without the page", "the tailnet's listener (6 tests)"]
+  },
+  {
+    "file": "packages/daemon/test/dashboard-watch-2007.test.ts",
+    "tests": 12,
+    "verdict": "some",
+    "why": "The watch on a socket is wire.",
+    "scenarios": ["wire-dashboard-events", "wire-dashboard-browser", "refusals"],
+    "covered": 9,
+    "left": [
+      "a change in the very moment of a revocation",
+      "the check by an interval with no run changing",
+      "a daemon without an identity"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/dry-run-authority.test.ts",
+    "tests": 2,
+    "verdict": "all",
+    "why": "Who may try a draft, and whose run that is, is wire.",
+    "scenarios": ["wire-rights", "templates"],
+    "covered": 2,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/execution-resume-authority.test.ts",
+    "tests": 15,
+    "verdict": "some",
+    "why": "Who may take up a parked run again is wire; the others hold a lease or a callback.",
+    "scenarios": ["wire-rights", "runs-live", "runs-recovery"],
+    "covered": 5,
+    "left": [
+      "fresh and older callbacks, which are functions",
+      "a right taken away while a lease is waited for",
+      "sealed plans and children"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/hooks-acts-1944.test.ts",
+    "tests": 13,
+    "verdict": "some",
+    "why": "Trust, tests and deliveries are wire, the hooks real programs and requests.",
+    "scenarios": ["wire-hooks", "hooks", "refusals"],
+    "covered": 11,
+    "left": ["a hook that only watched the end", "a daemon that cannot say where a hook may write"]
+  },
+  {
+    "file": "packages/daemon/test/hooks-reads-1938.test.ts",
+    "tests": 8,
+    "verdict": "all",
+    "why": "The reads by right, and which client hears of a hook, are wire.",
+    "scenarios": ["wire-hooks", "hooks", "refusals"],
+    "covered": 8,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/host-resources-mount.test.ts",
+    "tests": 3,
+    "verdict": "all",
+    "why": "The daemon measures this machine and says so to who may know.",
+    "scenarios": ["wire-secrets", "wire-mcp", "operator"],
+    "covered": 3,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/input-revision-restriction.test.ts",
+    "tests": 32,
+    "verdict": "some",
+    "why": "What a waiting gate says of its restriction, to whom, while the run is held and with the kept workflow gone or another one, is wire; the rest makes a row or a workflow that no daemon writes, or holds a read.",
+    "scenarios": ["wire-revisions", "wire-protected", "operator"],
+    "covered": 8,
+    "left": [
+      "a kept workflow that differs in one place only, of a run without a recorded revision (4 tests)",
+      "rights and rows that change while one is read",
+      "gates inside loops and branches"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/intake-methods-1852.test.ts",
+    "tests": 15,
+    "verdict": "none",
+    "why": "`orrery serve` gives the daemon no intake, so it does not know these methods; wire-triggers asks just that.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["intake.list and intake.get, once serve has them"]
+  },
+  {
+    "file": "packages/daemon/test/judge-status-701.test.ts",
+    "tests": 10,
+    "verdict": "some",
+    "why": "The judge comes from the configuration and its key from the environment, so its state is wire.",
+    "scenarios": ["wire-judge", "wire-secrets"],
+    "covered": 7,
+    "left": [
+      "the key's own check",
+      "a caller revoked while the status is read",
+      "an agent as a judge where it cannot run"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/link-proof-2011.test.ts",
+    "tests": 16,
+    "verdict": "some",
+    "why": "The proof is a path of the daemon's.",
+    "scenarios": ["wire-deployment"],
+    "covered": 11,
+    "left": [
+      "a peer that is not on loopback, and addresses by themselves",
+      "a daemon that does not know its workspace",
+      "the tailnet's listener",
+      "the store's method by itself"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/live-input-integration.test.ts",
+    "tests": 10,
+    "verdict": "some",
+    "why": "An ask of a working agent is answered over the wire; the other tests change what the daemon holds.",
+    "scenarios": ["runs-live", "wire-mcp"],
+    "covered": 3,
+    "left": ["leases and protected records", "a run of another process", "an answer carried for an action"]
+  },
+  {
+    "file": "packages/daemon/test/live-input-notifications.test.ts",
+    "tests": 3,
+    "verdict": "some",
+    "why": "Who hears of an ask, and that it is over, is wire.",
+    "scenarios": ["wire-sockets", "runs-live"],
+    "covered": 2,
+    "left": ["an invalidation before a replay is done"]
+  },
+  {
+    "file": "packages/daemon/test/maintenance.test.ts",
+    "tests": 3,
+    "verdict": "some",
+    "why": "Closing and opening admission is wire, and its token comes by the environment.",
+    "scenarios": ["maintenance", "lifecycle"],
+    "covered": 3,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/memory-consolidation-audience-1402.test.ts",
+    "tests": 4,
+    "verdict": "some",
+    "why": "The run that learns from a request is started by the daemon itself, and a workflow of its own makes it wait to be looked at.",
+    "scenarios": ["wire-consolidation"],
+    "covered": 3,
+    "left": ["a run started by the daemon that names a consolidation as its audience, which nothing outside can start"]
+  },
+  {
+    "file": "packages/daemon/test/memory-methods-1397.test.ts",
+    "tests": 14,
+    "verdict": "some",
+    "why": "Memory by principal is wire and files.",
+    "scenarios": ["wire-memory", "memory", "refusals"],
+    "covered": 13,
+    "left": ["counters that cannot be read"]
+  },
+  {
+    "file": "packages/daemon/test/mobile-commands.test.ts",
+    "tests": 13,
+    "verdict": "some",
+    "why": "A phone with its own key is wire.",
+    "scenarios": ["wire-mobile", "refusals"],
+    "covered": 12,
+    "left": ["a right taken away under the run's lease"]
+  },
+  {
+    "file": "packages/daemon/test/mobile-facade.test.ts",
+    "tests": 24,
+    "verdict": "some",
+    "why": "What a phone reads is wire.",
+    "scenarios": ["wire-mobile", "wire-devices"],
+    "covered": 18,
+    "left": [
+      "a failed run and an unknown source among what waits",
+      "a body the reader redacted",
+      "a source that fails, and rights that move in the middle",
+      "the tailnet's listener"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/mobile-push.test.ts",
+    "tests": 8,
+    "verdict": "some",
+    "why": "Registering an address is wire; alerts go to Apple's and Google's own hosts.",
+    "scenarios": ["wire-mobile", "wire-devices"],
+    "covered": 6,
+    "left": ["what is sent to them, and its health"]
+  },
+  {
+    "file": "packages/daemon/test/mobile-watch.test.ts",
+    "tests": 28,
+    "verdict": "some",
+    "why": "Watching, renewing and the limits are wire; the feed's windows are a class with a clock.",
+    "scenarios": ["wire-mobile", "wire-devices"],
+    "covered": 13,
+    "left": [
+      "folding, windows and stalled checks (9 tests)",
+      "a policy that changes under an idle feed",
+      "a second socket of the same phone"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/operator-command-retry.test.ts",
+    "tests": 12,
+    "verdict": "some",
+    "why": "Keyed answers and cancels are wire.",
+    "scenarios": ["operator", "wire-mcp"],
+    "covered": 5,
+    "left": ["crashes between two writes (5 tests)", "checks under a run's lease"]
+  },
+  {
+    "file": "packages/daemon/test/operator-mutation-composition.test.ts",
+    "tests": 6,
+    "verdict": "some",
+    "why": "Receipts, conflicts and who may read them are wire.",
+    "scenarios": ["operator", "wire-mcp", "wire-rights"],
+    "covered": 5,
+    "left": ["a live session's port that moves"]
+  },
+  {
+    "file": "packages/daemon/test/operator-sessions-1887.test.ts",
+    "tests": 21,
+    "verdict": "some",
+    "why": "The methods and the coordinator's tools for a working step are wire, with an agent that is held open; what fails in the middle of a call is asked with fakes.",
+    "scenarios": ["wire-coordinator-sessions", "runs-live", "refusals-flagged"],
+    "covered": 14,
+    "left": [
+      "words that a route took into the running turn",
+      "a prompt that fails before or after it reached the agent (2 tests)",
+      "a grant, a scope or a credential that changes during the call (4 tests)"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/peers-bridge-wire-376.test.ts",
+    "tests": 7,
+    "verdict": "some",
+    "why": "The bridge by its methods is wire.",
+    "scenarios": ["wire-peers", "refusals"],
+    "covered": 5,
+    "left": ["two daemons and a parent that restarts", "two controllers that race"]
+  },
+  {
+    "file": "packages/daemon/test/peers-five-agents-1856.test.ts",
+    "tests": 3,
+    "verdict": "some",
+    "why": "Two clients that read one run's participants and messages the same way are wire; five agents with seeded faults are a fake.",
+    "scenarios": ["wire-peers"],
+    "covered": 2,
+    "left": ["an artifact that a message names, counted and withheld"]
+  },
+  {
+    "file": "packages/daemon/test/peers-presence-frames-2254.test.ts",
+    "tests": 1,
+    "verdict": "all",
+    "why": "What a socket hears while a participant works, listens and rests is wire.",
+    "scenarios": ["wire-peers"],
+    "covered": 1,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/peers-reads-377.test.ts",
+    "tests": 19,
+    "verdict": "some",
+    "why": "Reads and cancels among peers by principal are wire.",
+    "scenarios": ["wire-peers", "wire-cli-peers", "wire-session", "refusals"],
+    "covered": 10,
+    "left": [
+      "artifacts in a message, by whose they are",
+      "a child run's stream",
+      "a bot's own tree, and a scope that holds only a child",
+      "the read model by itself"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/peers-steer-1854.test.ts",
+    "tests": 4,
+    "verdict": "all",
+    "why": "Guidance for a working participant, by who may give it and how long it may be, is wire; the stand-in's route keeps it for the next checkpoint.",
+    "scenarios": ["wire-peers", "peers"],
+    "covered": 4,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/proxy-socket-1863.test.ts",
+    "tests": 4,
+    "verdict": "all",
+    "why": "The sidecar's socket and its directory are files.",
+    "scenarios": ["wire-deployment"],
+    "covered": 4,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/recovery-methods.test.ts",
+    "tests": 5,
+    "verdict": "some",
+    "why": "Assessing, reviewing and attempting again is wire.",
+    "scenarios": ["runs-recovery", "wire-recoveries"],
+    "covered": 4,
+    "left": ["an attempt reserved while admission is closed"]
+  },
+  {
+    "file": "packages/daemon/test/recovery-safe-failures-357.test.ts",
+    "tests": 7,
+    "verdict": "some",
+    "why": "Each reason against an attempt is wire and files.",
+    "scenarios": ["runs-recovery", "runs-pinned", "wire-rights", "wire-recoveries"],
+    "covered": 5,
+    "left": [
+      "a right to its workflow that is gone, which is refused earlier when it is asked from outside",
+      "a parked run whose version cannot be read"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/request-execution-renewal.test.ts",
+    "tests": 8,
+    "verdict": "some",
+    "why": "Who may take up a request's run after a restart is wire; the others look at private records.",
+    "scenarios": ["wire-rights"],
+    "covered": 3,
+    "left": [
+      "the sealed plan behind a request",
+      "rights that go while it is prepared",
+      "a settlement that is waited for at the end"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/request-submission-wiring.test.ts",
+    "tests": 1,
+    "verdict": "all",
+    "why": "Requests by HTTP and by socket, and by who may not, are wire.",
+    "scenarios": ["wire-mcp", "operator", "wire-rights"],
+    "covered": 1,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/restricted-list-cost-367.test.ts",
+    "tests": 7,
+    "verdict": "some",
+    "why": "Rows, totals and pages are wire; what the store reads for them is not.",
+    "scenarios": ["wire-auth", "wire-dashboard-reads"],
+    "covered": 3,
+    "left": ["how many logs are read", "visibility that moves in the middle", "a table without the scope"]
+  },
+  {
+    "file": "packages/daemon/test/revision-production-transport.test.ts",
+    "tests": 49,
+    "verdict": "some",
+    "why": "Revisions by right, their receipts and what is left after a restart are wire.",
+    "scenarios": ["wire-revisions", "operator", "wire-cli-revisions"],
+    "covered": 21,
+    "left": [
+      "boundaries and records that are broken or move (12 tests)",
+      "rights that change in the middle (9 tests)",
+      "bounds of a batch"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/runtime-drain.test.ts",
+    "tests": 13,
+    "verdict": "some",
+    "why": "A drain is wire.",
+    "scenarios": ["maintenance", "wire-live"],
+    "covered": 5,
+    "left": [
+      "inventories that are late, stale or too long, which are held back (7 tests)",
+      "a serving binding that is not certain"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/runtime-integration.test.ts",
+    "tests": 19,
+    "verdict": "some",
+    "why": "Admission by right, answers with a standing rule and calls at the same moment are wire.",
+    "scenarios": ["wire-auth", "wire-live", "runs-live", "operator", "wire-mcp"],
+    "covered": 12,
+    "left": [
+      "a full disk, a write that fails and a foreign lease (4 tests)",
+      "starts of two people in the same moment, whose order nothing outside decides (2 tests)",
+      "rules for a shell command, which no stand-in asks for"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/runtime-maintenance-renewal.test.ts",
+    "tests": 2,
+    "verdict": "none",
+    "why": "A renewal that is held back while a lease runs out.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["leases renewed by a clock"]
+  },
+  {
+    "file": "packages/daemon/test/runtime-maintenance.test.ts",
+    "tests": 12,
+    "verdict": "some",
+    "why": "Closed admission and whose token it is are wire.",
+    "scenarios": ["maintenance"],
+    "covered": 2,
+    "left": ["what counts as work before its first await (10 tests)"]
+  },
+  {
+    "file": "packages/daemon/test/scoped-permission-bridge.test.ts",
+    "tests": 16,
+    "verdict": "none",
+    "why": "`orrery serve` does not build this bridge.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["reviewed standing permissions, which no command turns on"]
+  },
+  {
+    "file": "packages/daemon/test/secrets-rpc-336.test.ts",
+    "tests": 4,
+    "verdict": "all",
+    "why": "Secrets are in the configuration, and the other machine is an ssh of this user.",
+    "scenarios": ["wire-secrets"],
+    "covered": 4,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/security-artifact-references.test.ts",
+    "tests": 3,
+    "verdict": "some",
+    "why": "What a reader of runs alone sees of artifacts is wire.",
+    "scenarios": ["wire-auth", "wire-sockets", "wire-revisions"],
+    "covered": 3,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/security-configuration-boundary.test.ts",
+    "tests": 20,
+    "verdict": "some",
+    "why": "Saving and applying by right is wire; the rest takes a right away in the middle of a read.",
+    "scenarios": ["wire-config"],
+    "covered": 6,
+    "left": ["rights that go or shrink while a file is read or written (14 tests)"]
+  },
+  {
+    "file": "packages/daemon/test/security-deployment.test.ts",
+    "tests": 6,
+    "verdict": "all",
+    "why": "A proxy is another address of this machine.",
+    "scenarios": ["wire-deployment", "startup"],
+    "covered": 6,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/security-http.test.ts",
+    "tests": 30,
+    "verdict": "some",
+    "why": "Authentication, scopes and the audit log are wire and files.",
+    "scenarios": ["wire-auth", "wire-sockets", "principals"],
+    "covered": 29,
+    "left": ["which rows the daemon looks up, which only shows inside"]
+  },
+  {
+    "file": "packages/daemon/test/security-sensitive-integration.test.ts",
+    "tests": 1,
+    "verdict": "all",
+    "why": "Values marked as sensitive are looked for in every answer and file.",
+    "scenarios": ["runs-secrets"],
+    "covered": 1,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/security-socket.test.ts",
+    "tests": 15,
+    "verdict": "all",
+    "why": "Sockets by credential are wire.",
+    "scenarios": ["wire-sockets", "socket", "wire-recoveries"],
+    "covered": 15,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/sensitive-release-canaries.test.ts",
+    "tests": 1,
+    "verdict": "all",
+    "why": "A sensitive value withheld in previews, refusals and preflight is wire.",
+    "scenarios": ["runs-secrets"],
+    "covered": 1,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/server.test.ts",
+    "tests": 7,
+    "verdict": "some",
+    "why": "Health, the handshake and unknown paths are wire.",
+    "scenarios": ["handshake", "two-sqlite"],
+    "covered": 5,
+    "left": ["each kind of failure by its code, thrown by a fake", "a daemon without a store"]
+  },
+  {
+    "file": "packages/daemon/test/session-token-boundary-1855.test.ts",
+    "tests": 5,
+    "verdict": "some",
+    "why": "A participant's token is in the agent's own start, so it can be tried everywhere.",
+    "scenarios": ["wire-session"],
+    "covered": 3,
+    "left": ["the refusal and the audit line as functions"]
+  },
+  {
+    "file": "packages/daemon/test/session-tokens-1855.test.ts",
+    "tests": 21,
+    "verdict": "some",
+    "why": "The tools of a live turn are wire; the rest is the token store and calls that are held back.",
+    "scenarios": ["wire-session"],
+    "covered": 4,
+    "left": ["the token store and the launcher (9 tests)", "authority that ends in the middle of a call (8 tests)"]
+  },
+  {
+    "file": "packages/daemon/test/socket.test.ts",
+    "tests": 11,
+    "verdict": "some",
+    "why": "Subscriptions, cursors and refusals are wire.",
+    "scenarios": ["socket", "runs-events", "runs-live", "wire-sockets"],
+    "covered": 8,
+    "left": ["windows of a batch, by a clock", "a daemon without a source"]
+  },
+  {
+    "file": "packages/daemon/test/tailnet-ingress.test.ts",
+    "tests": 13,
+    "verdict": "some",
+    "why": "The arguments it refuses are seen from outside; the listener asks the machine's own tailscale.",
+    "scenarios": ["wire-deployment"],
+    "covered": 1,
+    "left": ["the listener for the tailnet, which needs a tailscaled and /usr/bin/tailscale (11 tests)"]
+  },
+  {
+    "file": "packages/daemon/test/template-authoring-integration.test.ts",
+    "tests": 29,
+    "verdict": "some",
+    "why": "Writing templates is wire and files; three tests are about the app.",
+    "scenarios": ["templates", "wire-templates"],
+    "covered": 25,
+    "left": ["a right that goes while a source is checked", "the app's side (3 tests)"]
+  },
+  {
+    "file": "packages/daemon/test/triggers-budget-1852.test.ts",
+    "tests": 2,
+    "verdict": "all",
+    "why": "Bindings and lanes are files, and long ones make pages.",
+    "scenarios": ["wire-triggers"],
+    "covered": 2,
+    "left": []
+  },
+  {
+    "file": "packages/daemon/test/triggers-control-1852.test.ts",
+    "tests": 13,
+    "verdict": "none",
+    "why": "`orrery serve` offers no triggers.setEnabled; wire-triggers asks just that.",
+    "scenarios": ["wire-triggers"],
+    "covered": 0,
+    "left": ["triggers.setEnabled, once serve has it"]
+  },
+  {
+    "file": "packages/daemon/test/triggers-methods-1852.test.ts",
+    "tests": 11,
+    "verdict": "some",
+    "why": "Bindings are files the daemon reads.",
+    "scenarios": ["wire-triggers", "refusals"],
+    "covered": 8,
+    "left": ["the grants as they are stored, given to a narrow scope", "the notification"]
+  },
+  {
+    "file": "packages/daemon/test/ui-catalog-1965.test.ts",
+    "tests": 19,
+    "verdict": "some",
+    "why": "The catalog, the check of a spec and who may ask for them are wire, with the grants written into the credentials' file.",
+    "scenarios": ["wire-ui", "wire-features", "wire-mcp-views", "views", "principals-flagged", "refusals"],
+    "covered": 16,
+    "left": [
+      "what a preset gives, which the command line decides",
+      "a table compared with a table",
+      "a daemon without reads, which serve never makes"
+    ]
+  },
+  {
+    "file": "packages/daemon/test/ui-data-method-1968.test.ts",
+    "tests": 20,
+    "verdict": "some",
+    "why": "A view's data by who looks at it is wire.",
+    "scenarios": ["wire-ui-data", "wire-ui", "wire-features", "refusals"],
+    "covered": 14,
+    "left": ["rights that go while it is answered (5 tests)", "a stored view that is no longer good"]
+  },
+  {
+    "file": "packages/daemon/test/ui-feedback-1972.test.ts",
+    "tests": 19,
+    "verdict": "some",
+    "why": "Comments by who may write, read and close them are wire.",
+    "scenarios": ["wire-ui", "wire-features", "refusals"],
+    "covered": 14,
+    "left": ["the service by itself (4 tests)", "two hundred comments"]
+  },
+  {
+    "file": "packages/daemon/test/ui-security-1975.test.ts",
+    "tests": 25,
+    "verdict": "some",
+    "why": "Hostile text and hostile specs are sent as they are.",
+    "scenarios": ["wire-ui-data", "wire-ui", "wire-coordinator-views", "wire-mcp-views"],
+    "covered": 20,
+    "left": ["generated specs", "how often the daemon reads for one view"]
+  },
+  {
+    "file": "packages/daemon/test/ui-tools-wire-1973.test.ts",
+    "tests": 5,
+    "verdict": "some",
+    "why": "Who wrote a revision is in its record.",
+    "scenarios": ["wire-mcp-views", "wire-coordinator-views", "wire-ui"],
+    "covered": 3,
+    "left": ["the guard's own binding, by the function"]
+  },
+  {
+    "file": "packages/daemon/test/ui-views-1967.test.ts",
+    "tests": 25,
+    "verdict": "some",
+    "why": "Views by owner, their revisions and their files are wire.",
+    "scenarios": ["wire-ui", "wire-features", "views", "refusals"],
+    "covered": 18,
+    "left": [
+      "what a preset gives, which the command line decides",
+      "drafts of two weeks, by a clock",
+      "the service by itself, and a delete that stopped half-way",
+      "a socket that asked for other notices"
+    ]
+  },
+  {
+    "file": "packages/engine/test/protected-execution-inputs.test.ts",
+    "tests": 13,
+    "verdict": "some",
+    "why": "Values marked as sensitive are looked for in every answer and file, after a restart, in children and with their private records gone or spoilt.",
+    "scenarios": ["wire-protected", "runs-secrets"],
+    "covered": 12,
+    "left": ["what a logger that a step made before says"]
+  },
+  {
+    "file": "packages/integrations/test/mcp-host-resources.test.ts",
+    "tests": 40,
+    "verdict": "some",
+    "why": "Who may read the host, and which daemon's, is wire.",
+    "scenarios": ["wire-mcp", "wire-secrets"],
+    "covered": 6,
+    "left": ["the nine fixtures given to it", "answers whose right is broken in the middle (23 tests)"]
+  },
+  {
+    "file": "packages/integrations/test/mcp-operator-coordinator-daemon-1882.test.ts",
+    "tests": 3,
+    "verdict": "some",
+    "why": "Plans and workflows through the tools, by scope, are wire.",
+    "scenarios": ["wire-mcp"],
+    "covered": 3,
+    "left": []
+  },
+  {
+    "file": "packages/integrations/test/mcp-operator-daemon.test.ts",
+    "tests": 1,
+    "verdict": "all",
+    "why": "Reading a run through the tools is wire.",
+    "scenarios": ["wire-mcp"],
+    "covered": 1,
+    "left": []
+  },
+  {
+    "file": "packages/integrations/test/mcp-session-toolset-1855.test.ts",
+    "tests": 4,
+    "verdict": "some",
+    "why": "One test goes from an MCP client to a daemon; the server between them stays as it is.",
+    "scenarios": ["wire-session"],
+    "covered": 1,
+    "left": ["the server's own checks"]
+  },
+  {
+    "file": "packages/integrations/test/mcp-ui-security-1975.test.ts",
+    "tests": 9,
+    "verdict": "some",
+    "why": "What an agent may do with a view through the tools is wire.",
+    "scenarios": ["wire-mcp-views"],
+    "covered": 6,
+    "left": ["the size of a command, which is the tools' own"]
+  },
+  {
+    "file": "packages/integrations/test/mcp-ui-tools-1973.test.ts",
+    "tests": 10,
+    "verdict": "some",
+    "why": "An agent that designs a view is a client with a script.",
+    "scenarios": ["wire-mcp-views"],
+    "covered": 9,
+    "left": ["what the tools send, word by word"]
+  },
+  {
+    "file": "tools/test/auth-negative-probe.test.js",
+    "tests": 26,
+    "verdict": "some",
+    "why": "Two tests ask a real daemon and are refused; the others are the probe's own.",
+    "scenarios": ["wire-auth", "principals"],
+    "covered": 2,
+    "left": ["the probe's own checks, bounds and evidence (24 tests)"]
+  },
+  {
+    "file": "tools/test/m10-owned-plugin.test.js",
+    "tests": 5,
+    "verdict": "none",
+    "why": "A plugin that is packed and installed, with its own launcher.",
+    "scenarios": [],
+    "covered": 0,
+    "left": ["the launcher and the packed bundle"]
+  }
+]

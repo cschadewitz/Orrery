@@ -839,6 +839,7 @@ fn seal(record: &Admission, material: &Material) -> ExecutionInputs {
         vars: vars.into_iter().map(|(name, value)| (name.to_owned(), value)).collect(),
         secrets: vec![],
         sensitivity_refs: None,
+        turn_limit: None,
     }
 }
 

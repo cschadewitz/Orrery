@@ -14,6 +14,7 @@ import { ROUTES, agentsOf, bash, call, letGo, startModel } from "../real-claude.
 
 export { needs } from "../real-claude.mjs";
 export const about = "the real Claude Code on both routes, from its turns to a restart";
+export const inFiles = "its stand-in model reads a run's log with grep";
 export const env = everyFeature;
 
 let model;
