@@ -100,6 +100,8 @@ export class RunContext {
   private readonly runtimeSecrets = new Set<string>();
   /** The pictures and audio this run's log names (#2536), as hash and size: what its limit counts. */
   readonly media = new Map<string, number>();
+  /** The writes of such bytes under way, by hash: whether each stored them. */
+  readonly mediaWrites = new Map<string, Promise<boolean>>();
   /** Records begun from a callback that cannot wait for them (`emitDetached`), still being written. */
   private readonly detached = new Set<Promise<void>>();
   private constructor(

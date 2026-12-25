@@ -217,7 +217,13 @@ describe("with remote-files off", () => {
 describe("the limits of what a run keeps", () => {
   const keeper = (media = new Map<string, number>()) => {
     const store = new InMemoryMediaStore();
-    const context = { id: "run_a", media, logger: silentLogger, holdsProtectedBytes: () => false };
+    const context = {
+      id: "run_a",
+      media,
+      mediaWrites: new Map(),
+      logger: silentLogger,
+      holdsProtectedBytes: () => false,
+    };
     return { store, media, keep: runMediaKeeper(context as unknown as RunContext, store, new FakeClock()) };
   };
   const item = (bytes: Buffer, mediaType = "image/png") => ({ data: bytes.toString("base64"), mediaType });
@@ -255,6 +261,29 @@ describe("the limits of what a run keeps", () => {
     store.put = () => Promise.reject(new Error("full"));
     expect((await keep([item(PNG)])).mediaOmitted).toMatchObject([{ reason: "notStored" }]);
     expect(media.size).toBe(0);
+  });
+
+  it("keeps its space for bytes two steps return at once until neither can still store them", async () => {
+    const { store, keep, media } = keeper(new Map([["earlier", AGENT_MEDIA_RUN_MAX_BYTES - PNG.length]]));
+    const writes: { store: () => void; fail: () => void }[] = [];
+    const put = store.put.bind(store);
+    store.put = (bytes) =>
+      new Promise((resolve, reject) => {
+        writes.push({ store: () => resolve(put(bytes)), fail: () => reject(new Error("full")) });
+      });
+    const steps = [keep([item(PNG)]), keep([item(PNG)])];
+    await vi.waitFor(() => expect(writes.length).toBeGreaterThan(0));
+    writes[0]!.fail();
+    const first = await Promise.race(steps);
+    expect(first.mediaOmitted).toMatchObject([{ reason: "notStored" }]);
+    // The space that was given back is taken by another step.
+    const other = keep([item(OTHER.subarray(0, PNG.length))]);
+    await vi.waitFor(() => expect(writes.length).toBeGreaterThan(1));
+    for (const write of writes.slice(1)) write.store();
+    const all = await Promise.all([...steps, other]);
+    expect(all.flatMap((kept) => kept.media ?? [])).toHaveLength(1);
+    expect([...media.values()].reduce((sum, size) => sum + size)).toBeLessThanOrEqual(AGENT_MEDIA_RUN_MAX_BYTES);
+    expect((await store.list()).length).toBe(1);
   });
 
   it("names only so many items of one update, and says how many more there were", async () => {
