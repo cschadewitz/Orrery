@@ -205,10 +205,7 @@ fn a_call_that_ends_early_closes_its_connection() {
             unreachable(call(&client, "hello", CallOptions::default()).await),
             "timed out"
         );
-        assert_eq!(
-            daemon.take(0).read_to_string(&mut String::new()).await.unwrap() > 0,
-            true
-        );
+        assert!(daemon.take(0).read_to_string(&mut String::new()).await.unwrap() > 0);
 
         let aborted = AbortController::new();
         let options = CallOptions {

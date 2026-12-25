@@ -25,7 +25,6 @@ pub mod principal;
 pub mod private_file;
 pub mod resources;
 pub mod shared;
-pub mod stand_in;
 pub mod transport;
 
 pub use changes::{Announce, ChangeFeed, PeersChange, PeersChangeSource, SubscriptionSource};

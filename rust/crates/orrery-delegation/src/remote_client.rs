@@ -19,6 +19,7 @@ use http::Request;
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::client::conn::http1::{self, SendRequest};
 use hyper_util::rt::TokioIo;
+use orrery_auth::link_proof::{LinkProofOutcome, ask_link_proof};
 use orrery_base::{AbortController, AbortSignal, Json, JsonObject, OrreryError, Result, json};
 use orrery_protocol::remote_access::Connection;
 use orrery_protocol::{ProtocolError, RESPONSE_MESSAGE_SCHEMA, ResponseMessage};
@@ -387,6 +388,16 @@ impl ConnectionAsk<'_> {
         options: CallOptions,
     ) -> Result<(u16, Option<Json>)> {
         self.0.caller.ask(&self.0.pool, path, headers, options).await
+    }
+
+    /// Asks the daemon to prove that it is `workspace_id` and holds `token`'s record, without sending the
+    /// token (#2011).
+    pub async fn link_proof(&self, token: &str, workspace_id: &str) -> Result<LinkProofOutcome> {
+        let ask = |path, headers| async move {
+            let (status, body) = self.ask(path, headers, CallOptions::default()).await?;
+            Ok((status, body.unwrap_or_default()))
+        };
+        ask_link_proof(ask, token, workspace_id).await
     }
 }
 

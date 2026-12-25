@@ -112,6 +112,29 @@ fn the_deepest_text_that_json_reads_fits_on_a_main_threads_stack() {
 }
 
 #[test]
+fn a_schema_made_in_rust_takes_refinements() {
+    static NAMED: Function = Function::is_given("a.ts#named", "", |item, given| item["id"] == *given.value("id"));
+    let item = GRAPH.find("ItemSchema").unwrap();
+    let mine = item
+        .extend("note", GRAPH.find("EvenSchema").unwrap())
+        .refine(&NAMED, &[("id", json!("a"))], "not mine");
+    assert!(mine.accepts(&json!({ "id": "a", "note": 2 })));
+    assert_eq!(
+        messages(mine.safe_parse(&json!({ "id": "b", "note": 2 }))),
+        [": not mine"]
+    );
+    // As in Zod, it still runs after a check that failed, and not after a type that did.
+    assert_eq!(
+        messages(mine.safe_parse(&json!({ "id": "long", "note": 2 }))),
+        ["id: Too big: expected string to have <=3 characters", ": not mine"]
+    );
+    assert_eq!(
+        messages(mine.safe_parse(&json!({ "id": 1, "note": 2 }))),
+        ["id: Invalid input: expected string, received number"]
+    );
+}
+
+#[test]
 fn values_that_json_does_not_have_are_named() {
     let even = GRAPH.find("EvenSchema").unwrap();
     let message = |value: Exotic| messages(even.safe_parse(&value.into_value())).remove(0);
