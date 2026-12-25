@@ -37,6 +37,8 @@ const NEW = new RegExp(
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
     // The SHA-256 of a certificate, as a browser shows it.
     String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
+    // How much longer a cookie lives, in whole seconds.
+    String.raw`(?<=; Max-Age=)(?<seconds>[1-9]\d*)$`,
     // The process that owns a run, that said it writes to the store, or that serves the dashboard.
     String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid )(?<pid>\d+)\b`,
   ].join("|"),
@@ -93,6 +95,8 @@ const SORTED = /^sensitivityRefs$/;
 const idOf = (token) => ({ kind: "id", value: token.split(".")[1] });
 
 const DAY_MS = 86_400_000;
+/** What may pass between the start of a browser's session and the answer that says how long it lasts. */
+const ANSWERED_SECONDS = 10;
 
 class Comparison {
   #left = new Map();
@@ -129,6 +133,7 @@ class Comparison {
   #twins(token, other) {
     if (token.kind !== other.kind) return false;
     if (token.kind === "time") return token.value === other.value || this.#sameMoment(token.value, other.value);
+    if (token.kind === "seconds") return Math.abs(token.value - other.value) <= ANSWERED_SECONDS;
     const known = this.#left.get(token.value);
     const back = this.#right.get(other.value);
     if (known === undefined && back === undefined) {
