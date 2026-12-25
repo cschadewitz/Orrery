@@ -1182,62 +1182,62 @@ impl OperatorMutationOperatorAdmitRunResultInProgress {
 }
 
 /// `id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 718);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 719);
 /// `target`
-pub static TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 626);
+pub static TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 627);
 /// `retry`
-pub static RETRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 719);
+pub static RETRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 720);
 /// `OperatorDirectCommandSchema`
-pub static OPERATOR_DIRECT_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 720);
+pub static OPERATOR_DIRECT_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 721);
 /// `OperatorRequestCommandSchema`
-pub static OPERATOR_REQUEST_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 721);
+pub static OPERATOR_REQUEST_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 722);
 /// `failure`
-pub static FAILURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 722);
+pub static FAILURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 723);
 /// `direct`
-pub static DIRECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 727);
+pub static DIRECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 728);
 /// `request`
-pub static REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 731);
+pub static REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 732);
 /// `PresentationRevisionSchema`
-pub static PRESENTATION_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 732);
+pub static PRESENTATION_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 733);
 /// `decision`
-pub static DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 739);
+pub static DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 740);
 /// `OperatorCommandOutcomeSchema`
-pub static OPERATOR_COMMAND_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 742);
+pub static OPERATOR_COMMAND_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 743);
 /// `receipt`
-pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 744);
+pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 745);
 /// `OperatorCommandStatusParamsSchema`
-pub static OPERATOR_COMMAND_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 746);
+pub static OPERATOR_COMMAND_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 747);
 /// `OperatorCommandStatusResultSchema`
-pub static OPERATOR_COMMAND_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 750);
+pub static OPERATOR_COMMAND_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 751);
 /// `lookup`
-pub static LOOKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 751);
+pub static LOOKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 752);
 /// `continuationLookup`
-pub static CONTINUATION_LOOKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 752);
+pub static CONTINUATION_LOOKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 753);
 /// `admitted`
-pub static ADMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 756);
+pub static ADMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 757);
 /// `OperatorMutationContracts`
 pub static OPERATOR_MUTATION_CONTRACTS: SchemaTable = SchemaTable::new(&[
-    ("operator.submitRequest/params", &super::GRAPH, 757),
-    ("operator.submitRequest/result", &super::GRAPH, 759),
-    ("operator.admitRun/params", &super::GRAPH, 760),
-    ("operator.admitRun/result", &super::GRAPH, 762),
-    ("operator.admission/params", &super::GRAPH, 751),
-    ("operator.admission/result", &super::GRAPH, 756),
-    ("operator.reconcileAdmission/params", &super::GRAPH, 751),
-    ("operator.reconcileAdmission/result", &super::GRAPH, 756),
-    ("operator.cancel/params", &super::GRAPH, 764),
-    ("operator.cancel/result", &super::GRAPH, 744),
-    ("operator.answer/params", &super::GRAPH, 765),
-    ("operator.answer/result", &super::GRAPH, 744),
-    ("operator.commandStatus/params", &super::GRAPH, 746),
-    ("operator.commandStatus/result", &super::GRAPH, 750),
-    ("operator.continueRun/params", &super::GRAPH, 766),
-    ("operator.continueRun/result", &super::GRAPH, 717),
-    ("operator.continuation/params", &super::GRAPH, 752),
-    ("operator.continuation/result", &super::GRAPH, 714),
-    ("operator.reconcileContinuation/params", &super::GRAPH, 752),
-    ("operator.reconcileContinuation/result", &super::GRAPH, 714),
-    ("operator.revise/params", &super::GRAPH, 767),
+    ("operator.submitRequest/params", &super::GRAPH, 758),
+    ("operator.submitRequest/result", &super::GRAPH, 760),
+    ("operator.admitRun/params", &super::GRAPH, 761),
+    ("operator.admitRun/result", &super::GRAPH, 763),
+    ("operator.admission/params", &super::GRAPH, 752),
+    ("operator.admission/result", &super::GRAPH, 757),
+    ("operator.reconcileAdmission/params", &super::GRAPH, 752),
+    ("operator.reconcileAdmission/result", &super::GRAPH, 757),
+    ("operator.cancel/params", &super::GRAPH, 765),
+    ("operator.cancel/result", &super::GRAPH, 745),
+    ("operator.answer/params", &super::GRAPH, 766),
+    ("operator.answer/result", &super::GRAPH, 745),
+    ("operator.commandStatus/params", &super::GRAPH, 747),
+    ("operator.commandStatus/result", &super::GRAPH, 751),
+    ("operator.continueRun/params", &super::GRAPH, 767),
+    ("operator.continueRun/result", &super::GRAPH, 718),
+    ("operator.continuation/params", &super::GRAPH, 753),
+    ("operator.continuation/result", &super::GRAPH, 715),
+    ("operator.reconcileContinuation/params", &super::GRAPH, 753),
+    ("operator.reconcileContinuation/result", &super::GRAPH, 715),
+    ("operator.revise/params", &super::GRAPH, 768),
     ("operator.revise/result", &super::GRAPH, 276),
 ]);
 orrery_schema::parsed!(Retry, RETRY_SCHEMA);

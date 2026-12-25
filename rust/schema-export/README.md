@@ -91,6 +91,7 @@ let value = RUN_SCHEMA.parse(&input)?;                  // the error is an Orrer
 | `z.prettifyError(error)`, `error.flatten()` | `error.prettify()`, `error.flatten()` |
 | `schema.shape.x`, `"x" in schema.shape` | `schema.field("x")`, `schema.has_field("x")` |
 | `schema.omit({ x: true })`, `schema.extend({ x })` | `schema.omit(&["x"])`, `schema.extend("x", x)` |
+| `z.toJSONSchema(schema, { io: "input", unrepresentable: "any" })` | `schema.to_json_schema(Io::Input)`, key for key the same |
 
 A `Schema` is a cheap handle: clone it into a table. `schema.node()` is what the schema says, for code that
 describes one: its kind, fields in order, checks, description, default.
@@ -112,12 +113,32 @@ A value reaches it after the schema's own parts: with defaults, without unknown 
 `every_function_of_a_schema_is_written` prints the names that are missing, or whose TypeScript has changed, and
 fails. Until a function is there, its schema refuses every value and the message names the function.
 
+- Where a schema has several, the names are numbered from the last in the file to the first: with three,
+  `X.3` is the first. Tell them apart by the hash, or by the path and message beside the name in `schemas.jsonl`.
+- `orrery_schema::fields` reads a value's fields as JavaScript does: `text(value, "id")`, `is_true(value, "off")`.
+- A function also runs when a part of the value is wrong in a way that lets Zod go on: too long, or not the
+  pattern. It must not trust those. Where the TypeScript would throw there, the Rust says nothing.
+- A schema that a function makes for its caller is not a constant. `MADE` in `load.mjs` lists the calls whose
+  result becomes a table, such as `HOOK_LIST_SCHEMAS`.
+- A file that `port-map/unreached.txt` lists whole has no Rust, unless it is in core or the protocol.
+
 ### Tests
 
-`vectors.mjs` makes random values for every schema and writes what Zod makes of them.
+`vectors.mjs` makes random values for every schema and writes what Zod makes of them. In the repository are:
 
 ```sh
-node rust/schema-export/vectors.mjs rust/vectors/schema --stub --digest --each 2 --seed 7   # the ones in the repository
-node rust/schema-export/vectors.mjs /tmp/v --stub --each 24 --seed 3                        # 50,000 more
+cd rust/vectors
+node ../schema-export/vectors.mjs schema --stub --digest --each 2 --seed 7            # each schema, with stand-ins for the functions
+node ../schema-export/vectors.mjs schema-functions --each 4 --seed 7 --longest 3000   # with the functions
+node ../schema-export/vectors.mjs json-schema --json-schema --digest                  # z.toJSONSchema
+```
+
+Write them again when a schema has changed: they name schemas by their line in `schemas.jsonl`. For more values,
+name another folder:
+
+```sh
+node rust/schema-export/vectors.mjs /tmp/v --stub --each 24 --seed 3
 ORRERY_SCHEMA_VECTORS=/tmp/v cargo test -p orrery-schema --test zod
+node rust/schema-export/vectors.mjs /tmp/f --each 60 --seed 3 --longest 200000
+ORRERY_SCHEMA_FUNCTION_VECTORS=/tmp/f cargo test -p orrery-model --lib generated
 ```

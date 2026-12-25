@@ -320,8 +320,9 @@ blob = "b03d56ae3006c755d3c41b9a4a0ffe7388ae74bb"
 
 [[source]]
 ts = "packages/engine/src/peers/checkpoint.ts"
-state = "todo"
+state = "ported"
 blob = "eb083307c993149645aaae3c93653608410735a5"
+rust = ["rust/crates/orrery-peers/src/checkpoint.rs"]
 
 [[source]]
 ts = "packages/engine/src/peers/collaboration.ts"

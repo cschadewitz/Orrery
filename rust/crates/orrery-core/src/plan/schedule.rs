@@ -61,11 +61,22 @@ pub fn strategy_weights(strategy: SchedulingStrategy) -> PriorityWeights {
 /// expresses an ordering (open or satisfied; waived and failed ones no longer gate). This is the
 /// only source of truth; `Decision` carries no copy.
 pub fn decision_blocks(decision_id: &str, dependencies: &[Dependency]) -> Vec<String> {
+    decision_blocks_in(
+        decision_id,
+        dependencies,
+        &[DependencyStatus::Open, DependencyStatus::Satisfied],
+    )
+}
+
+/// [`decision_blocks`] for the dependencies in one of `statuses`.
+pub fn decision_blocks_in(
+    decision_id: &str,
+    dependencies: &[Dependency],
+    statuses: &[DependencyStatus],
+) -> Vec<String> {
     let gated: IndexSet<&String> = dependencies
         .iter()
-        .filter(|d| {
-            blocks_decision(d, decision_id) && matches!(d.status, DependencyStatus::Open | DependencyStatus::Satisfied)
-        })
+        .filter(|d| blocks_decision(d, decision_id) && statuses.contains(&d.status))
         .map(|d| &d.from)
         .collect();
     gated.into_iter().cloned().collect()
@@ -369,16 +380,19 @@ pub fn resolve_policy(
     plan: &Plan,
     overrides: Option<&SchedulingPolicyOverrides>,
 ) -> (SchedulingPolicy, PriorityWeights) {
-    let policy = overrides.map_or_else(|| plan.policy.clone(), |overrides| overrides.over(&plan.policy));
+    let mut policy = overrides.map_or_else(|| plan.policy.clone(), |overrides| overrides.over(&plan.policy));
     let mut weights = strategy_weights(policy.strategy);
-    if let Some(own) = &policy.weights {
+    if let Some(own) = &mut policy.weights {
+        // As the policy's schema does it: one weight given fills in the others with their defaults, which
+        // are those of `critical-path`, whatever the strategy is.
+        let defaults = PriorityWeights::default();
         weights = PriorityWeights {
-            critical_path: own.critical_path.unwrap_or(weights.critical_path),
-            dependents: own.dependents.unwrap_or(weights.dependents),
-            risk: own.risk.unwrap_or(weights.risk),
-            mitigation: own.mitigation.unwrap_or(weights.mitigation),
-            priority: own.priority.unwrap_or(weights.priority),
-            age: own.age.unwrap_or(weights.age),
+            critical_path: *own.critical_path.get_or_insert(defaults.critical_path),
+            dependents: *own.dependents.get_or_insert(defaults.dependents),
+            risk: *own.risk.get_or_insert(defaults.risk),
+            mitigation: *own.mitigation.get_or_insert(defaults.mitigation),
+            priority: *own.priority.get_or_insert(defaults.priority),
+            age: *own.age.get_or_insert(defaults.age),
         };
     }
     (policy, weights)
@@ -447,7 +461,12 @@ pub fn compute_schedule(input: &ScheduleInput<'_>) -> Schedule {
         &path_graph,
         |id| {
             let weight = estimate_weight(items_by_id.get(id).and_then(|item| item.estimate.as_deref()));
-            weight * if running.contains(id) { IN_PROGRESS_REMAINING } else { 1.0 }
+            weight
+                * if running.contains(id) {
+                    IN_PROGRESS_REMAINING
+                } else {
+                    1.0
+                }
         },
         |edge| if edge.stage.is_some() { STAGE_EDGE_LAG } else { 1.0 },
         |edge| match edge.required_by {
@@ -697,7 +716,7 @@ fn compute_priorities(input: &Candidates<'_>) -> IndexMap<String, ItemPriority> 
         age: f64,
     }
     // A time that cannot be read counts as none given.
-    let parse = |time: &str| Some(date::parse(time)).filter(|ms| !ms.is_nan() && *ms != 0.0);
+    let parse = |time: &str| date::parse(time).filter(|ms| *ms != 0).map(|ms| ms as f64);
     let now = parse(input.now).unwrap_or(0.0);
     let on_critical_path: HashSet<&String> = input.critical_path.path.iter().collect();
     let raw: Vec<Raw<'_>> = input

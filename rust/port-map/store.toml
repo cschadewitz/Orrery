@@ -20,8 +20,9 @@ blob = "82e1ab9799a702be77cb549425787d4f2c812d28"
 
 [[source]]
 ts = "packages/store/src/coordinator-store.ts"
-state = "todo"
+state = "ported"
 blob = "c4fb0221a52111526f4e76e9bdf37f1cf3403f62"
+rust = ["rust/crates/orrery-store/src/coordinator_store.rs"]
 
 [[source]]
 ts = "packages/store/src/document-store.ts"
@@ -280,13 +281,15 @@ blob = "bc455840f4eda1a6ec80e8583c6a1092ac857817"
 
 [[test]]
 ts = "packages/store/test/coordinator-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "3d4503119cc3e7100aa79ef926bc51a1f1f6a06c"
+rust = ["rust/crates/orrery-store/tests/store/coordinator_store.rs"]
 
 [[test]]
 ts = "packages/store/test/coordinator-watches-1895.test.ts"
-state = "todo"
+state = "ported"
 blob = "bfb0e097ca77b2e36fd50bfe934d98fe6d3e85f1"
+rust = ["rust/crates/orrery-store/tests/store/coordinator_store.rs"]
 
 [[test]]
 ts = "packages/store/test/daemon-connection-identity.test.ts"

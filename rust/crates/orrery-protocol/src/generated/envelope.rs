@@ -229,15 +229,15 @@ impl ResponseMessageNotOk {
 }
 
 /// `RequestIdSchema`
-pub static REQUEST_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1667);
+pub static REQUEST_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1668);
 /// `RequestMessageSchema`
-pub static REQUEST_MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1669);
+pub static REQUEST_MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1670);
 /// `ResponseMessageSchema`
-pub static RESPONSE_MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1673);
+pub static RESPONSE_MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1674);
 /// `NotificationMessageSchema`
-pub static NOTIFICATION_MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1675);
+pub static NOTIFICATION_MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1676);
 /// `MessageSchema`
-pub static MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1676);
+pub static MESSAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1677);
 orrery_schema::parsed!(RequestId, REQUEST_ID_SCHEMA);
 orrery_schema::parsed!(RequestMessage, REQUEST_MESSAGE_SCHEMA);
 orrery_schema::parsed!(ResponseMessage, RESPONSE_MESSAGE_SCHEMA);

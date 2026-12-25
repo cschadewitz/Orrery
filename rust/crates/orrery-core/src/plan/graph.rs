@@ -52,7 +52,11 @@ impl DependencyGraph {
 
     /// Edges leaving a node: what it depends on.
     pub fn upstream_of<'a>(&'a self, node: &str) -> impl DoubleEndedIterator<Item = &'a GraphEdge> + use<'a> {
-        self.upstream_of.get(node).into_iter().flatten().map(|i| &self.edges[*i])
+        self.upstream_of
+            .get(node)
+            .into_iter()
+            .flatten()
+            .map(|i| &self.edges[*i])
     }
 
     /// Edges entering a node: who depends on it.

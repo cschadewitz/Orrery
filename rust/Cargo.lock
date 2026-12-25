@@ -1152,14 +1152,19 @@ dependencies = [
  "futures-util",
  "indexmap",
  "orrery-base",
+ "orrery-claude",
+ "orrery-codex",
  "orrery-contracts",
+ "orrery-core",
  "orrery-guards",
+ "orrery-hosts",
  "orrery-js",
  "orrery-mcp",
  "orrery-model",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
+ "rustix",
  "serde",
  "serde_json",
  "tokio",
@@ -1174,6 +1179,7 @@ dependencies = [
  "futures-util",
  "indexmap",
  "orrery-base",
+ "orrery-contracts",
  "orrery-core",
  "orrery-hooks",
  "orrery-js",
@@ -1499,18 +1505,27 @@ name = "orrery-engine"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "indexmap",
+ "orrery-admission",
  "orrery-base",
+ "orrery-claude",
  "orrery-contracts",
+ "orrery-core",
+ "orrery-hooks",
  "orrery-js",
  "orrery-model",
+ "orrery-peers",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
+ "orrery-store",
+ "orrery-sys",
  "orrery-testkit",
  "pretty_assertions",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -1703,17 +1718,41 @@ dependencies = [
 [[package]]
 name = "orrery-peers"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "futures-util",
+ "orrery-base",
+ "orrery-core",
+ "orrery-js",
+ "orrery-model",
+ "orrery-run",
+ "orrery-schema",
+ "orrery-store",
+ "orrery-testkit",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-plan"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "futures-util",
+ "indexmap",
+ "orrery-base",
+ "orrery-core",
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-run",
  "orrery-schema",
+ "orrery-store",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1754,12 +1793,14 @@ dependencies = [
  "orrery-config",
  "orrery-contracts",
  "orrery-core",
+ "orrery-engine",
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
  "pretty_assertions",
@@ -1774,6 +1815,7 @@ name = "orrery-run"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "indexmap",
  "orrery-base",
  "orrery-contracts",
@@ -1937,6 +1979,9 @@ dependencies = [
  "async-trait",
  "bytes",
  "hmac",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
  "orrery-base",
  "orrery-core",
@@ -1956,6 +2001,7 @@ dependencies = [
  "subtle",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]

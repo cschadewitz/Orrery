@@ -264,9 +264,11 @@ export async function load() {
   const folder = join(ROOT, "node_modules/.cache/orrery-schema-export", String(process.pid));
   mkdirSync(folder, { recursive: true });
   const outfile = join(folder, "bundle.mjs");
-  const contents = FILES.filter(declares)
-    .map((file) => `import ${JSON.stringify(`./${file}`)};`)
-    .join("\n");
+  const contents = [
+    'import { toJSONSchema } from "./packages/core/node_modules/zod/index.js";',
+    "globalThis.__orrery.toJSONSchema = toJSONSchema;",
+    ...FILES.filter(declares).map((file) => `import ${JSON.stringify(`./${file}`)};`),
+  ].join("\n");
   await esbuild.build({
     stdin: { contents, resolveDir: ROOT, loader: "js" },
     bundle: true,
@@ -335,5 +337,5 @@ export async function load() {
   };
   await import(pathToFileURL(outfile).href);
   rmSync(folder, { recursive: true, force: true });
-  return { modules, functions, docs };
+  return { modules, functions, docs, toJSONSchema: globalThis.__orrery.toJSONSchema };
 }
