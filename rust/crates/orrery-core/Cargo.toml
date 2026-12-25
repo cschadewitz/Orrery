@@ -12,16 +12,17 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-getrandom.workspace = true
-hex.workspace = true
-indexmap.workspace = true
 orrery-base.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+indexmap.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 stacker.workspace = true
 
 [dev-dependencies]
@@ -31,3 +32,11 @@ pretty_assertions.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+
+[[test]]
+name = "core"
+path = "tests/core/main.rs"
+
+[[test]]
+name = "hooks"
+path = "tests/hooks/main.rs"

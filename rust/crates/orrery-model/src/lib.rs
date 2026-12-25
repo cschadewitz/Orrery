@@ -4,6 +4,7 @@
 
 pub mod admission_retry;
 pub mod command_words;
+pub mod hooks;
 pub mod coordinator;
 pub mod coordinator_types;
 pub mod js;

@@ -840,6 +840,7 @@ dependencies = [
  "sha2",
  "stacker",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -912,6 +913,7 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-contracts",
+ "orrery-sys",
  "serde_json",
  "sha2",
  "tempfile",
