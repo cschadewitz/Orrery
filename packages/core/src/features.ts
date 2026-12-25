@@ -14,7 +14,8 @@
  *   config switch), or `ORRERY_EXPERIMENTAL` names it. `ORRERY_EXPERIMENTAL` takes names only:
  *   `all` is reserved to the incubating test switch, so no setting opts into experiments added
  *   after it was written.
- * - `stable`: on. The flag and its checks are removed in the next minor.
+ * - `stable`: on. Its checks are removed in the next minor. Its entry here stays, so a configuration
+ *   that still opts in to it (`experimental:`) keeps loading; an unknown name there is refused.
  *
  * Dependency-free on purpose: CI reads this file directly (`.github/workflows/incubating.yml`).
  */
