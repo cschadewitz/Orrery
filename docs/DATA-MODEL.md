@@ -294,7 +294,8 @@ called with) are kept, and the `agent.update` names them:
   MP3, WAV, Ogg), else `application/octet-stream`. `name` is the agent's, without folders: untrusted text.
 - `mediaOmitted: [{ reason, detail }]` for each one left out: over 20 MiB (`tooLarge`), past 200 MiB
   for the run (`runLimit`), past 32 in one update (`tooMany`), not base64 (`malformed`), holding a
-  value the run protects (`protected`), or not written by the store (`notStored`). The step goes on.
+  value the run protects (`protected`), not written by the store (`notStored`), or not copied from the
+  daemon a step was delegated to (`notCopied`, #2543). The step goes on.
 
 The check for protected values looks for each value the run knows at that moment, of four bytes or more, as plain
 text in the bytes. It does not see text drawn in a picture, spoken in a recording, or compressed or
@@ -304,7 +305,12 @@ the agent could see.
 `readRunMedia` (`daemon/src/run-media.ts`) reads one back by run and media id, only if that run's
 events name it. Bytes that no log names, after a crash or once run logs are removed, are harmless;
 `collectUnnamedMedia` (`store/src/media-store.ts`) removes those stored more than a day ago. Nothing
-calls it yet. A delegated run's media stays with the daemon that ran it (#2543).
+calls it yet.
+
+A delegated run's media is copied from the daemon that ran it into this store, by the same rules, and
+the event here names the copy by an id of its own (#2543). With the flag on, the store also has one small
+file for each attempt of a delegated step in `delegations/steps/`: the remote, and the run there that the
+attempt followed. An older Orrery does not read them.
 
 `human.requested.options` is a list of `{ id, label, consequence?, destructive? }`. `human.answered`
 carries the chosen option's `id`, never its label, so rewording a label cannot orphan an answer

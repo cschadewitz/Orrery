@@ -1468,6 +1468,37 @@ runs, whichever method came first, and not one for each piece. One that is not s
 recorded the same way with why, and a refused path every time. Protected values are taken out of the
 path. A caller refused for the grant or the run is recorded with the run alone.
 
+### A file of a step another daemon ran (#2543)
+
+A workspace ref to a step that this daemon delegated is read from the daemon that ran it. All of the
+section above holds, with this difference in where the file comes from:
+
+- **This daemon decides who.** Its own guard lets the caller see the run first, as for a local step.
+  Until then nothing is asked of the other daemon, and a caller who may not see the run gets the answer
+  of one that does not exist. The caller names a run and a step here. Which daemon ran it, and as which
+  run, is what this daemon recorded for that attempt (`delegations/steps/` in the store), and nothing a
+  caller sends changes it.
+- **The other daemon decides again**, for this daemon's own credential: `runs.read`, `files.read` and
+  the run, which must be one that credential may see. It judges the path in its workspace, refuses its
+  own files, takes out what its run protects and writes its own audit log. It is not told which person
+  asked here.
+- **It must be the one that ran the step.** The connection is made as delegation makes one: the enrolled
+  route, host keys and credential. The daemon must then name the workspace and the principal the run was
+  admitted under, before any file is asked for. A remote enrolled since as another principal is refused.
+- **This run's protected values are looked for too.** The other daemon does not know them all. The file is
+  copied here whole, its hash checked, and searched as a local one before a piece of it is sent.
+- **What a person is told** names the remote as this daemon's configuration does, with what to do about a
+  missing method or permission. It has no address, no run id and none of the other daemon's words. A path it
+  refuses is `FILE_NOT_FOUND` here, with the words of any refusal.
+- **Both audit logs** have the read: here with the person, this run and the remote's name, there with
+  this daemon's principal and the run there.
+
+**What is left open.** The files are those of the remote run's workspace as it is now, which later work
+there may have changed. Each time a file is described this daemon signs in to the remote again, and a
+file that changed is copied again whole. An attempt from before the flag was on is found by its
+delegation receipt, and not at all once that delegation started a second remote run. Nothing removes
+the records.
+
 ### Files the desktop app keeps
 
 With the same flag on, the app keeps the files it fetched in its own data folder (#2537) and, for a

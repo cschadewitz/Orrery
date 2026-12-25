@@ -366,7 +366,9 @@ Both add what ACP does not carry, such as live session controls (`runs.liveSessi
   daemon, reached through the same SSH tunnel as the app's profiles (`ssh -W` to the remote's
   loopback port, with enrolled host keys and credential). The parent forwards gates and cancels,
   reattaches from a durable receipt after a dropped connection, and copies artifacts back after
-  checking them.
+  checking them. With the incubating flag `remote-files`, binary artifacts and the media agents
+  returned come back too, and the workspace of a delegated step is read through the parent
+  (`files/delegated.ts`, #2543).
 - `SessionSlots` limits delegated sessions to each remote's `limits.maxAgentSessions`.
 - With the experimental `tailnet-hosts` flag, an agent can target a `pool:` of remotes instead of
   one profile. Each step goes to the least-used member with a free slot, a retry returns to the

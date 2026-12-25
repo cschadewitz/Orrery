@@ -26,6 +26,8 @@ on:
       - packages/testing/machine/**
       - packages/testing/test/two-daemons.test.ts
       - packages/cli/test/delegation-883.test.ts
+      - packages/cli/test/delegation-files-2543.test.ts
+      - packages/cli/test/fixtures/files-agent.mjs
       - packages/cli/test/remote-enroll-app-workspace-1206.test.ts
       - packages/cli/test/delegation-machines-885.test.ts
       - packages/cli/test/dashboard-two-daemons-2014.test.ts
@@ -110,6 +112,12 @@ jobs:
         env:
           ORRERY_REQUIRE_SSHD: "1"
         run: pnpm exec vitest run packages/cli/test/delegation-883.test.ts packages/cli/test/remote-enroll-app-workspace-1206.test.ts
+      # The files of a delegated run (#2543): binary deliverables, and the worker's workspace seen from
+      # the parent.
+      - name: Files of a delegated run over loopback ssh
+        env:
+          ORRERY_REQUIRE_SSHD: "1"
+        run: pnpm exec vitest run packages/cli/test/delegation-files-2543.test.ts
       # A dashboard hub and its members over the same sshd (#2014): enrollment for the dashboard,
       # then each row of the matrix (stopped, restarted, revoked, expired, renewed, hub restarted,
       # store replaced, a member without the dashboard) read through the hub's browser routes.

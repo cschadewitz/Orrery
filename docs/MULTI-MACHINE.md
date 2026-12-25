@@ -268,7 +268,12 @@ What to expect:
   stating the parent run as its `origin`. The parent's step shows its progress and keeps
   its artifacts.
 
-Limits: text artifacts only. The worker needs the repository, or an allowed `gitRef` to
+- **Files.** Text artifacts come back. With the incubating flag `remote-files` on at both daemons,
+  binary ones and the pictures and recordings agents returned do too, and a file in the worker's
+  workspace can be read through the parent
+  ([details](WORKFLOWS.md#files-from-a-delegated-run-2543)).
+
+Limits: the worker needs the repository, or an allowed `gitRef` to
 fetch. Windows parents do not issue credentials during enrollment, so save one by hand
 ([details](WORKFLOWS.md#delegating-steps-to-another-daemon)).
 
