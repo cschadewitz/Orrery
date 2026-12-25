@@ -14,6 +14,7 @@ pub mod launch;
 pub mod launcher_watch;
 pub mod managed_deployment;
 pub mod mcp;
+pub mod models;
 mod pending;
 pub mod program;
 pub mod proxy_socket;
