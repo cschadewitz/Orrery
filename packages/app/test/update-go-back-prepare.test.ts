@@ -111,7 +111,7 @@ describe("go-back preparation (#995 stage 2)", () => {
     ["a version that is a path", { to: "../0.9.1" }, "invalid"],
   ] as const)("skips with %s", async (_name, patch, reason) => {
     provenanceFor("known-good");
-    expect(await prepareGoBack(input(patch as Partial<PrepareGoBackInput>))).toEqual({ outcome: "skipped", reason });
+    expect(await prepareGoBack(input(patch))).toEqual({ outcome: "skipped", reason });
     expect(attempts()).toEqual([]);
   });
 
