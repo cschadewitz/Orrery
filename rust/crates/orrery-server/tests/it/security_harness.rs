@@ -250,7 +250,7 @@ impl Orchestrator for Gated {
             "workflowId": id,
             "workflowVersion": version,
             "workspace": { "hostId": "local", "cwd": "/tmp", "provider": "local" },
-            "vars": {},
+            "vars": options.vars.unwrap_or_default(),
             "workflowStored": true,
         });
         if let Some(actor) = &options.actor {

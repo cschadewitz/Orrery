@@ -59,13 +59,13 @@ pub const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
 const ENDPOINT: &str = "https://daemon.example.test";
 
 /// Parameters no method's schema accepts: a denial that mentions them was decided too late.
-fn unparseable() -> Json {
+pub fn unparseable() -> Json {
     json!({ "__fence": ["not", "a", "valid", "param"], "runId": 7 })
 }
 
 /// A listener of the daemon that `/rpc` is called on.
 #[derive(Clone, Copy)]
-enum Listener {
+pub enum Listener {
     Main,
     #[cfg(target_os = "linux")]
     Ingress,
@@ -252,24 +252,8 @@ impl Fence {
         device(&self.world, "sweep-enrollment", grants).await
     }
 
-    async fn post(&self, on: Listener, token: &str, method: &str, params: Json) -> Answered {
-        let bearer = format!("Bearer {token}");
-        let body = stringify(&request(1, method, params));
-        let headers = [("authorization", bearer.as_str())];
-        match on {
-            Listener::Main => fetch(&self.daemon, Verb::POST, "/rpc", &headers, &body).await,
-            #[cfg(target_os = "linux")]
-            Listener::Ingress => {
-                let socket = self.daemon.ingress_socket.as_ref().unwrap();
-                let stream = tokio::net::UnixStream::connect(socket).await.unwrap();
-                let headers = [headers[0], ("host", "localhost"), ("x-forwarded-proto", "https")];
-                crate::support::fetch_over(stream, Verb::POST, "/rpc", &headers, &body).await
-            }
-        }
-    }
-
     async fn call(&self, on: Listener, token: &str, method: &str, params: Json) -> Json {
-        self.post(on, token, method, params).await.json()
+        post(&self.daemon, on, token, method, params).await.json()
     }
 
     async fn rpc(&self, token: &str, method: &str, params: Json) -> Json {
@@ -278,24 +262,13 @@ impl Fence {
 
     /// The status of an answer, for a token that is no longer accepted.
     async fn status(&self, token: &str, method: &str, params: Json) -> u16 {
-        self.post(Listener::Main, token, method, params).await.status.as_u16()
+        let answered = post(&self.daemon, Listener::Main, token, method, params).await;
+        answered.status.as_u16()
     }
 
-    /// Everything a denied call could have moved: runs, their events, credentials. That none reached the
-    /// device registry is in `ran`.
+    /// That no denied call reached the device registry is in `ran`.
     async fn journals(&self) -> Json {
-        let runs = self.rpc(&self.world.tokens.owner, "runs.list", json!({})).await;
-        assert_eq!(runs["ok"], json!(true), "{runs}");
-        let ids = &self.world.runs;
-        let mut events = Vec::new();
-        for id in [&ids.alice, &ids.bob, &ids.legacy] {
-            events.push(self.world.stores.events.read(id).await.unwrap().len());
-        }
-        json!({
-            "runs": runs["result"]["runs"],
-            "events": events,
-            "credentials": to_value(&self.world.credentials.list()),
-        })
+        journals(&self.world).await
     }
 
     /// The audit records with this `event`, from the `from`th on.
@@ -304,6 +277,39 @@ impl Fence {
         records.retain(|record| record["event"] == event);
         records.split_off(from)
     }
+}
+
+/// `POST /rpc` on a listener of `daemon`.
+pub async fn post(daemon: &DaemonHandle, on: Listener, token: &str, method: &str, params: Json) -> Answered {
+    let bearer = format!("Bearer {token}");
+    let body = stringify(&request(1, method, params));
+    let headers = [("authorization", bearer.as_str())];
+    match on {
+        Listener::Main => fetch(daemon, Verb::POST, "/rpc", &headers, &body).await,
+        #[cfg(target_os = "linux")]
+        Listener::Ingress => {
+            let socket = daemon.ingress_socket.as_ref().unwrap();
+            let stream = tokio::net::UnixStream::connect(socket).await.unwrap();
+            let headers = [headers[0], ("host", "localhost"), ("x-forwarded-proto", "https")];
+            crate::support::fetch_over(stream, Verb::POST, "/rpc", &headers, &body).await
+        }
+    }
+}
+
+/// Everything a denied call could have moved: runs, their events, credentials.
+pub async fn journals(world: &Harness) -> Json {
+    let runs = world.rpc(&world.tokens.owner, "runs.list", json!({})).await;
+    assert_eq!(runs["ok"], json!(true), "{runs}");
+    let ids = &world.runs;
+    let mut events = Vec::new();
+    for id in [&ids.alice, &ids.bob, &ids.legacy] {
+        events.push(world.stores.events.read(id).await.unwrap().len());
+    }
+    json!({
+        "runs": runs["result"]["runs"],
+        "events": events,
+        "credentials": to_value(&world.credentials.list()),
+    })
 }
 
 /// An owner issued from the bare preset list and `more`.
@@ -317,11 +323,11 @@ async fn owner_with(world: &Harness, more: &[Permission]) -> Issued {
     world.credentials.issue(options).await.unwrap()
 }
 
-async fn device_owner(world: &Harness) -> Issued {
+pub async fn device_owner(world: &Harness) -> Issued {
     owner_with(world, &[Permission::DevicesManage]).await
 }
 
-async fn device(world: &Harness, enrollment_id: &str, grants: &[MobilePermission]) -> Issued {
+pub async fn device(world: &Harness, enrollment_id: &str, grants: &[MobilePermission]) -> Issued {
     let options = IssueOptions {
         principal: "owner".to_owned(),
         scope: Some(unrestricted()),
@@ -337,18 +343,18 @@ async fn device(world: &Harness, enrollment_id: &str, grants: &[MobilePermission
 }
 
 #[track_caller]
-fn assert_code(reply: &Json, code: &str, what: &str) {
+pub fn assert_code(reply: &Json, code: &str, what: &str) {
     assert_eq!(reply["ok"], json!(false), "{what}: {reply}");
     assert_eq!(reply["error"]["code"], json!(code), "{what}: {reply}");
 }
 
 #[track_caller]
-fn assert_forbidden(reply: &Json, what: &str) {
+pub fn assert_forbidden(reply: &Json, what: &str) {
     assert_code(reply, "AUTH_FORBIDDEN", what);
     assert_eq!(reply["error"]["message"], json!("not permitted"), "{what}");
 }
 
-fn inventory() -> Vec<&'static str> {
+pub fn inventory() -> Vec<&'static str> {
     let mut names: Vec<_> = OPERATIONS.iter().map(|(name, _)| *name).collect();
     names.sort_unstable();
     names
@@ -521,13 +527,13 @@ fn refuses_the_mobile_methods_to_a_credential_that_is_not_a_devices_whatever_it_
     });
 }
 
-fn listed(hello: &Json) -> BTreeSet<&str> {
+pub fn listed(hello: &Json) -> BTreeSet<&str> {
     let methods = hello["result"]["methods"].as_array();
     let methods = methods.unwrap_or_else(|| panic!("{hello}"));
     methods.iter().filter_map(Json::as_str).collect()
 }
 
-fn hello_params() -> Json {
+pub fn hello_params() -> Json {
     hello(1)["params"].clone()
 }
 
