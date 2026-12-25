@@ -14,6 +14,7 @@ mod memory;
 mod operator_sessions;
 mod peer_bridge;
 mod plan_changed;
+mod plan_methods;
 mod plan_scope;
 mod protocol_window;
 mod save_judged_rule;

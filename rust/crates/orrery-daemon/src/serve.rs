@@ -211,6 +211,9 @@ async fn serve_app(
         capabilities.push(DaemonCapability::RunsControl);
     }
     capabilities.push(DaemonCapability::PlanRead);
+    if models.writes.is_some() {
+        capabilities.push(DaemonCapability::PlanWrite);
+    }
     // Feedback triggers (#1852, #2152): off unless their flag is on.
     let trigger_reads = match &auth_dir {
         Some(_) if !read_only => triggers::reads(app, loaded, &identity.workspace_id),
@@ -223,6 +226,7 @@ async fn serve_app(
         deployment: launch_deployment(&|name| std::env::var(name).ok()),
         reads: Some(models.reads.clone()),
         plans: Some(models.plans.clone()),
+        plan_control: models.writes.as_ref().map(|writes| writes.plan_control.clone()),
         // `plan.changed` is folded from this process's plan journal, the store's own listener list.
         plan_changes: Some(app.orchestrator.stores().plan.journal.clone()),
         // A closed update start opens no agent.

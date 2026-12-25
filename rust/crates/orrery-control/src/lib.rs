@@ -25,6 +25,7 @@ pub mod operator_mutations;
 pub mod operator_sessions;
 pub mod plain_rule_judge;
 mod plain_rule_judge_session;
+pub mod plan_control;
 pub mod principals;
 pub mod reads;
 pub mod request_submission;

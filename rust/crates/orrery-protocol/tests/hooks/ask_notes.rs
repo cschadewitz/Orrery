@@ -3,7 +3,8 @@
 //! else.
 
 use orrery_base::{Json, json};
-use orrery_protocol::{HOOK_ASK_NOTE_SCHEMA, HOOK_ASK_NOTES_SCHEMA, PROTOCOL_VERSION, ProtocolVersion, is_compatible};
+use orrery_protocol::version::is_compatible;
+use orrery_protocol::{HOOK_ASK_NOTE_SCHEMA, HOOK_ASK_NOTES_SCHEMA, PROTOCOL_VERSION, ProtocolVersion};
 
 use super::{accepts, with};
 
