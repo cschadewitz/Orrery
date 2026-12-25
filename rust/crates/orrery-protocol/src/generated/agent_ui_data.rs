@@ -296,25 +296,25 @@ impl UiBindingResultUnavailable {
 }
 
 /// `UiCellValueSchema`
-pub static UI_CELL_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1396);
+pub static UI_CELL_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1401);
 /// `UiResultFieldSchema`
-pub static UI_RESULT_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1399);
+pub static UI_RESULT_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1404);
 /// `Fields`
-pub static FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1400);
+pub static FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1405);
 /// `UiRowSchema`
-pub static UI_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1401);
+pub static UI_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1406);
 /// `UiRowsDataSchema`
-pub static UI_ROWS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1403);
+pub static UI_ROWS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1408);
 /// `UiRecordDataSchema`
-pub static UI_RECORD_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1404);
+pub static UI_RECORD_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1409);
 /// `UiGroupsDataSchema`
-pub static UI_GROUPS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1405);
+pub static UI_GROUPS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1410);
 /// `UiBindingResultSchema`
-pub static UI_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1416);
+pub static UI_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1421);
 /// `UiDataQueryParamsSchema`
-pub static UI_DATA_QUERY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1419);
+pub static UI_DATA_QUERY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1424);
 /// `UiDataQueryResultSchema`
-pub static UI_DATA_QUERY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1421);
+pub static UI_DATA_QUERY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1426);
 orrery_schema::parsed!(UiResultField, UI_RESULT_FIELD_SCHEMA);
 orrery_schema::parsed!(UiRowsData, UI_ROWS_DATA_SCHEMA);
 orrery_schema::parsed!(UiRecordData, UI_RECORD_DATA_SCHEMA);

@@ -84,6 +84,35 @@ pub fn survive_file_limits() {
     }
 }
 
+/// What Node does as it starts: this process, and every program it starts, may open as many files as the
+/// system lets it raise the limit to. Many systems begin with 1024, and macOS with 256.
+#[cfg(unix)]
+pub fn raise_open_file_limit() {
+    // SAFETY: `limit` is a valid `rlimit` that both calls only read or fill in. A refusal leaves the limit
+    // as it was, and is what the search goes by.
+    unsafe {
+        let mut limit: libc::rlimit = std::mem::zeroed();
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) != 0 || limit.rlim_cur == limit.rlim_max {
+            return;
+        }
+        // An endless limit may still be refused, as on macOS: the highest that is not has to be searched.
+        let (mut low, mut high) = match limit.rlim_max {
+            libc::RLIM_INFINITY => (limit.rlim_cur, 1 << 20),
+            highest => (highest, highest),
+        };
+        loop {
+            limit.rlim_cur = low + high.saturating_sub(low) / 2;
+            match libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) {
+                0 => low = limit.rlim_cur,
+                _ => high = limit.rlim_cur,
+            }
+            if low + 1 >= high {
+                return;
+            }
+        }
+    }
+}
+
 /// `processAlive(pid)`: whether `pid` names a live process *on this host*. Signal 0 probes without
 /// sending; EPERM means the pid exists but belongs to another user. A number that cannot be a pid names
 /// nobody. Meaningless across pid namespaces, which is why every caller pairs it with an age or heartbeat
@@ -154,6 +183,32 @@ pub fn exit(code: i32) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_may_open_as_many_files_as_the_system_allows() {
+        let limit = || {
+            let mut limit = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            // SAFETY: fills in a valid `rlimit`.
+            assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) }, 0);
+            limit
+        };
+        let highest = limit().rlim_max;
+        let low = libc::rlimit {
+            rlim_cur: 512.min(highest),
+            rlim_max: highest,
+        };
+        // SAFETY: reads a valid `rlimit`.
+        assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raw const low) }, 0);
+        raise_open_file_limit();
+        let raised = limit();
+        assert_eq!(raised.rlim_max, highest);
+        // macOS says that there is no limit, and refuses to have none.
+        assert!(raised.rlim_cur == highest || (highest == libc::RLIM_INFINITY && raised.rlim_cur > 512));
+    }
 
     #[test]
     fn this_process_is_alive() {

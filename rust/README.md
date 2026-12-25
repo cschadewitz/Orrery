@@ -31,6 +31,7 @@ Node is still needed for two things that exist only in JavaScript: the Claude Ag
   JavaScript gives for free: its numbers, dates, JSON and order of work.
 - `crates/*/src/generated/` is written from the Zod schemas by [`schema-export`](schema-export/README.md).
 - [`PORTING.md`](PORTING.md) has the rules the code follows. Read it before you change anything here.
+- [`DIFFERENCES.md`](DIFFERENCES.md) lists what this daemon does otherwise than the TypeScript one on purpose.
 
 ## Check it
 

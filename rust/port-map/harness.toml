@@ -986,6 +986,11 @@ state = "todo"
 blob = "91b39fadf2f170a2009fbc5fb247e00e1c7839ec"
 
 [[test]]
+ts = "packages/cli/test/memory-tools-in-process-real-1815.test.ts"
+state = "todo"
+blob = "7789fa5faba3888e873002abae3b29b9c807b1fc"
+
+[[test]]
 ts = "packages/cli/test/model-discovery-config-reload.test.ts"
 state = "todo"
 blob = "5f5acd29a5873de13a8a4cf6788ae44421d3509a"
