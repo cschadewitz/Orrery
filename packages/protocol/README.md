@@ -943,7 +943,7 @@ agents returned. Then files in the folder it worked in, by path.
   not have answers an empty list.
 - **`incomplete`** says in sentences why files may be missing, for all pages so far: no recorded start
   commit (every run that is not in a checkout of its own, `workspace.isolateRoots`), submodules, a
-  host that did not answer. **`withheld`** says that files of the workspace are left out because the
+  host that did not answer, or a folder that could not be read. **`withheld`** says that files of the workspace are left out because the
   caller may not read them.
 - **Pages.** `nextCursor` is opaque and good for the same run and step until the daemon restarts; any
   other is `PROTOCOL_MESSAGE`, and the client starts again. A file that did not change is on exactly one
