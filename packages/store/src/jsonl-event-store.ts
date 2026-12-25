@@ -175,6 +175,7 @@ export class JsonlEventStore extends BaseEventStore {
       if (needles && !needles.some((n) => line.includes(n))) return undefined;
       if (range.costUpdatesOnly && line.includes('"type":"agent.update"') && !line.includes(COST_NEEDLE))
         return undefined;
+      if (range.recordHolds !== undefined && !line.includes(range.recordHolds)) return undefined;
       const event = this.logs.parseLine(runId, line, OrreryEventSchema);
       return event && matchesRange(event, range) ? event : undefined;
     };

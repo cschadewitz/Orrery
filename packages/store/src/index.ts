@@ -4,6 +4,7 @@ export * from "./file-lock.js";
 export * from "./jsonl-log.js";
 export * from "./jsonl-event-store.js";
 export * from "./artifact-store.js";
+export * from "./media-store.js";
 export * from "./document-store.js";
 export * from "./claim-store.js";
 export * from "./lease-store.js";
