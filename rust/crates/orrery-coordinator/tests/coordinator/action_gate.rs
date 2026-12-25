@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use async_trait::async_trait;
+use orrery_auth::Permission;
 use orrery_base::{Clock, FakeClock, Json, JsonObject, OrreryError, Result, json};
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::gateway::{
@@ -18,7 +19,6 @@ use orrery_coordinator::gateway::{
 use orrery_coordinator::memory::CoordinatorMemoryCall;
 use orrery_coordinator::service::{CoordinatorService, CoordinatorServiceOptions};
 use orrery_model::{CoordinatorVia, MutationActor};
-use orrery_auth::Permission;
 use orrery_protocol::{
     CoordinatorActionsDecideParams, CoordinatorActionsDecideResult, CoordinatorActionsListParams,
     CoordinatorDaemonsListResult, CoordinatorToolView,
@@ -165,13 +165,7 @@ impl CoordinatorTools for Gate {
     fn watch_grant_holds(&self, _: &MutationActor, _: Option<&str>) -> bool {
         unreachable!()
     }
-    fn linked_watch_refusal(
-        &self,
-        _: &MutationActor,
-        _: &str,
-        _: &str,
-        _: Option<&str>,
-    ) -> Option<LinkedWatchEnd> {
+    fn linked_watch_refusal(&self, _: &MutationActor, _: &str, _: &str, _: Option<&str>) -> Option<LinkedWatchEnd> {
         unreachable!()
     }
     async fn linked_watch_read(&self, _: LinkedWatchAsk) -> LinkedWatchRead {
@@ -311,11 +305,7 @@ mod at_the_service {
                 json!({ "outcome": "ok", "refs": ["run-gate"] }),
             );
             // A second decision, and a sweep, make nothing again.
-            assert_refused(
-                approve(&service).await,
-                "COORDINATOR_INVALID",
-                Some("not-pending"),
-            );
+            assert_refused(approve(&service).await, "COORDINATOR_INVALID", Some("not-pending"));
             service.sweep().await;
             assert_eq!(gate.made(), 1);
             service.shutdown().await;
@@ -719,10 +709,7 @@ mod at_the_gateway {
             assert_eq!((done.outcome, done.made), (ExecutedOutcome::Ok, true));
             assert_eq!(done.receipt, "run-gate");
             let params = json!({ "runId": "run-gate", "reason": "stale", "target": target() });
-            assert_eq!(
-                *made.borrow(),
-                [("operator.cancel".to_owned(), params, via("act_9"))]
-            );
+            assert_eq!(*made.borrow(), [("operator.cancel".to_owned(), params, via("act_9"))]);
         });
     }
 
@@ -941,11 +928,7 @@ mod at_dispatch {
             );
             assert_eq!(result.get("resultDigest"), None);
             // Neither a second decision, a sweep nor a restart makes it again.
-            assert_refused(
-                approve(&service).await,
-                "COORDINATOR_INVALID",
-                Some("not-pending"),
-            );
+            assert_refused(approve(&service).await, "COORDINATOR_INVALID", Some("not-pending"));
             service.sweep().await;
             let again = at.service(gateway);
             again.ready().await;

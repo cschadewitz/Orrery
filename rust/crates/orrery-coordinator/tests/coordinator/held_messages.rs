@@ -53,9 +53,9 @@ fn steer(guidance: &str) -> (&'static str, Json) {
 fn moved(kind: &'static str, step: &str) -> (&'static str, Json) {
     let payload = match kind {
         "step.started" => json!({ "stepRunId": step, "stepId": "s", "iteration": 0, "attempt": 2 }),
-        "step.completed" => json!({ "stepRunId": step, "output": {} }),
-        "step.failed" => json!({ "stepRunId": step, "error": { "code": "X", "message": "x" } }),
-        "step.waiting" => json!({ "stepRunId": step, "reason": "human" }),
+        "step.completed" => json!({ "stepRunId": step, "result": { "artifactIds": [], "data": {} } }),
+        "step.failed" => json!({ "stepRunId": step, "error": { "code": "X", "message": "x" }, "willRetry": false }),
+        "step.waiting" => json!({ "stepRunId": step, "on": "human" }),
         "step.cancelled" => json!({ "stepRunId": step }),
         _ => json!({}),
     };
@@ -158,7 +158,7 @@ fn update() -> (&'static str, Json) {
     let said = json!({ "kind": "message", "text": "x" });
     (
         "agent.update",
-        json!({ "stepRunId": "step_1", "sessionId": "sess_1", "summary": said }),
+        json!({ "stepRunId": "step_1", "sessionId": "sess_1", "update": said }),
     )
 }
 

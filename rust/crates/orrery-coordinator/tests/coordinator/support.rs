@@ -1,27 +1,33 @@
 //! What the coordinator's tests share: JSON as the TypeScript tests compare it, a journal that can
 //! crash before a write, and a gateway over made-up reads.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
+use std::path::Path;
 use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{Clock, FakeClock, Json, OrreryError, Result, iso_from_ms, json};
-use orrery_coordinator::gateway::{
-    CoordinatorApprovals, CoordinatorGateway, CoordinatorInvocation, CoordinatorInvoke, ReadApproval,
-};
-use orrery_coordinator::host::CoordinatorHostConfig;
+use orrery_contracts::agents::AgentRegistry;
+use orrery_coordinator::gateway::{CoordinatorApprovals, CoordinatorInvocation, CoordinatorInvoke, ReadApproval};
+use orrery_coordinator::host::{CoordinatorHost, CoordinatorHostConfig, CoordinatorHostOptions};
 use orrery_coordinator::service::CoordinatorServiceConfig;
+use orrery_coordinator::transport::in_process_tool_transport;
 use orrery_core::coordinator::CoordinatorThreadState;
+use orrery_engine::session_slots::SessionSlots;
+use orrery_hosts::LocalHost;
 use orrery_js::json::{from_value, to_value};
-use orrery_model::features::{OnlyFeatures, only_features};
 use orrery_model::coordinator::CoordinatorThread;
-use orrery_model::{CoordinatorEvent, CoordinatorEventInput, MutationActor};
+use orrery_model::features::{OnlyFeatures, only_features};
+use orrery_model::{AgentSpec, CoordinatorEvent, CoordinatorEventInput, LocalHost as LocalSpec, MutationActor};
+use orrery_schema::Parse;
 use orrery_store::{
     CoordinatorDurableAppend, CoordinatorJournal, CoordinatorJournalOptions, InMemoryCoordinatorJournal,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+
+use crate::scripted::{Factory, ScriptedCoordinator};
 
 /// 2026-12-11T00:00:00Z, where these tests' clocks start.
 pub const START_MS: i64 = 1_796_947_200_000;
@@ -94,7 +100,12 @@ pub fn actor(principal: &str, credential: &str) -> MutationActor {
     }
 }
 
-pub fn event_input(kind: &str, origin: Json, payload: Json) -> CoordinatorEventInput {
+/// An event to append. A tool's event names no refs unless the test does.
+#[track_caller]
+pub fn event_input(kind: &str, origin: Json, mut payload: Json) -> CoordinatorEventInput {
+    if kind.starts_with("tool.") && payload.get("refs").is_none() {
+        payload["refs"] = json!([]);
+    }
     typed(json!({ "type": kind, "origin": origin, "payload": payload }))
 }
 
@@ -111,12 +122,16 @@ pub fn from_agent(session: &str) -> Json {
 }
 
 type Check = Box<dyn Fn(&CoordinatorEventInput) -> Result<()>>;
+type Retold = Box<dyn Fn(CoordinatorThreadState) -> CoordinatorThreadState>;
 
 /// A journal in memory. An append "crashes" when the test's check fails: nothing is written then.
 pub struct TestJournal {
     inner: InMemoryCoordinatorJournal,
     pub before_append: RefCell<Option<Check>>,
     pub before_durable: RefCell<Option<Check>>,
+    /// What the journal says of a thread, instead of the state its events make.
+    pub retold: RefCell<Option<Retold>>,
+    pub purges: Cell<usize>,
 }
 
 impl TestJournal {
@@ -128,6 +143,8 @@ impl TestJournal {
             }),
             before_append: RefCell::default(),
             before_durable: RefCell::default(),
+            retold: RefCell::default(),
+            purges: Cell::new(0),
         })
     }
 
@@ -171,10 +188,7 @@ impl TestJournal {
 
     pub async fn types(&self, id: &str) -> Vec<&'static str> {
         let events = self.read(id).await.unwrap();
-        events
-            .iter()
-            .map(|event| event.payload.event_type().as_str())
-            .collect()
+        events.iter().map(|event| event.payload.event_type().as_str()).collect()
     }
 
     pub async fn count(&self, id: &str, kind: &str) -> usize {
@@ -200,12 +214,17 @@ impl CoordinatorJournal for TestJournal {
         self.inner.read(thread_id).await
     }
     async fn state(&self, thread_id: &str) -> Result<CoordinatorThreadState> {
-        self.inner.state(thread_id).await
+        let state = self.inner.state(thread_id).await?;
+        Ok(match &*self.retold.borrow() {
+            Some(retold) => retold(state),
+            None => state,
+        })
     }
     async fn list(&self) -> Result<Vec<String>> {
         self.inner.list().await
     }
     async fn purge(&self, thread_id: &str) -> Result<usize> {
+        self.purges.set(self.purges.get() + 1);
         self.inner.purge(thread_id).await
     }
 }
@@ -230,6 +249,39 @@ pub fn service_config() -> CoordinatorServiceConfig {
     }
 }
 
+/// The same, with the scripted agent.
+pub fn agent_config() -> CoordinatorServiceConfig {
+    let mut config = service_config();
+    config.host.agent = Some(AGENT.to_owned());
+    config
+}
+
+pub const AGENT: &str = "coord";
+
+/// A host whose sessions `script` plays, on this machine.
+pub fn scripted_host(
+    script: &Rc<ScriptedCoordinator>,
+    slots: SessionSlots,
+    scratch_root: &Path,
+) -> Rc<CoordinatorHost> {
+    Rc::new(CoordinatorHost::new(CoordinatorHostOptions {
+        session_factory: Rc::new(Factory(script.clone())),
+        agents: Rc::new(|| {
+            let agents = AgentRegistry::default();
+            agents
+                .add_host(Rc::new(LocalHost::new(LocalSpec::new("local".to_owned()))))
+                .unwrap();
+            let agent = AgentSpec::parse(&json!({ "id": AGENT, "command": "scripted-coordinator" })).unwrap();
+            agents.add_agent(agent).unwrap();
+            agents
+        }),
+        slots,
+        scratch_root: scratch_root.to_str().unwrap().to_owned(),
+        transport: in_process_tool_transport(),
+        logger: None,
+    }))
+}
+
 /// Every change asked for, and every read allowed.
 pub fn ask_everything() -> CoordinatorApprovals {
     use orrery_coordinator::gateway::ActionApproval::Ask;
@@ -252,6 +304,14 @@ pub fn invoke(answer: impl AsyncFn(CoordinatorInvocation) -> Result<Json> + 'sta
 
 pub fn not_supported(method: &str) -> OrreryError {
     OrreryError::new(orrery_base::ErrorCode::NotSupported, method)
+}
+
+/// The guard's refusal of a method the caller may not call.
+pub fn forbidden() -> OrreryError {
+    OrreryError::foreign(orrery_protocol::ProtocolFault::new(
+        orrery_protocol::ProtocolOnlyErrorCode::AuthForbidden,
+        "forbidden",
+    ))
 }
 
 pub const WORKSPACE: &str = "a05d4634-3cb0-451c-b0ba-6255ac03bf89";
@@ -280,9 +340,4 @@ pub fn discovery(operations: &[&str]) -> Json {
         "asOf": "1970-01-01T00:00:00.000Z",
         "collections": [],
     })
-}
-
-/// The gateway as the service takes it.
-pub fn shared(gateway: CoordinatorGateway) -> Rc<CoordinatorGateway> {
-    Rc::new(gateway)
 }
