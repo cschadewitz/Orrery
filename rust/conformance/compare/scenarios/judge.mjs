@@ -198,14 +198,13 @@ export async function bench(
     /** The same with a run that has begun. */
     async follow(runId, name) {
       const before = judge.asked();
-      for (
-        const end = Date.now() + 120_000;
-        Date.now() < end;
-        await new Promise((resolve) => setTimeout(resolve, 10))
-      ) {
+      // Only a run that has asked nothing more for this long is given up.
+      const patience = () => Date.now() + 120_000;
+      for (let end = patience(); Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 10))) {
         const { inputs } = await daemon.must("inputs.list", { runId }, { quiet: true });
         const input = inputs.find(({ id }) => !player.seen.has(id));
         if (input) {
+          end = patience();
           player.seen.add(input.id);
           record("a question", input);
           const answer = { requestId: input.id, live: input.live?.target, ...says(input) };
