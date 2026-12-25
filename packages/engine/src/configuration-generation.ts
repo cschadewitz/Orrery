@@ -380,9 +380,7 @@ export class ConfigurationGenerations {
    * configuration in use. Nothing is recorded, so this launch only checks: record the definition in
    * the workflow-version store, then start it by its identity with `restoreDirectLaunch`.
    */
-  async captureUnlisted(
-    write: (material: GenerationMaterial) => WorkflowDefinition,
-  ): Promise<{
+  async captureUnlisted(write: (material: GenerationMaterial) => WorkflowDefinition): Promise<{
     definition: WorkflowDefinition;
     launch: Pick<CapturedLaunch, "generationId" | "workflow" | "validateStartRun">;
   }> {
