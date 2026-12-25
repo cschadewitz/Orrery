@@ -125,7 +125,7 @@ impl Stand {
     pub fn requests(&self, file: &str, subtype: &str) -> Vec<Value> {
         self.logged(file, "in")
             .into_iter()
-            .filter_map(|mut heard| Some(heard.as_object_mut()?.remove("request")?))
+            .filter_map(|mut heard| heard.as_object_mut()?.remove("request"))
             .filter(|request| request["subtype"] == subtype)
             .collect()
     }

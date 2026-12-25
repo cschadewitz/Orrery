@@ -6,6 +6,7 @@
 //! no account and no model are involved.
 
 use std::collections::HashMap;
+use std::slice;
 use std::time::{Duration, Instant};
 
 use orrery_base::{AbortController, AbortSignal, ErrorCode, json};
@@ -559,7 +560,7 @@ fn stops_a_stubborn_claude(stubborn: &str) {
         session.close().await.unwrap();
         session.terminated().unwrap().await.unwrap();
         assert!(began.elapsed() < Duration::from_secs(5));
-        assert_eq!(s.logged("log.jsonl", "sigterm"), [claude.clone()]);
+        assert_eq!(s.logged("log.jsonl", "sigterm"), slice::from_ref(&claude));
         assert!(!alive(from_value(claude).unwrap()));
         assert!(alive(descendant.0));
     });
