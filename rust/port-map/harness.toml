@@ -433,8 +433,10 @@ rust = ["rust/crates/orrery-daemon/tests/codex/adapter/hook.rs", "rust/crates/or
 
 [[test]]
 ts = "packages/cli/test/codex-installed-evidence-1026.test.ts"
-state = "todo"
-blob = "9d1660911452ffdf3f9243d36b835f336b573d48"
+state = "ported"
+blob = "3860812903ee4bf1f595fe79eabaa2a620a766d2"
+rust = ["rust/crates/orrery-daemon/tests/codex/adapter/installed_evidence.rs"]
+note = "The hook's program is orrery-daemon itself, as in a run."
 
 [[test]]
 ts = "packages/cli/test/codex-model-stand-in.ts"

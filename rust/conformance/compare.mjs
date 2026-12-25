@@ -13,7 +13,7 @@
  * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
  * directory uses again.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +41,9 @@ const { values: flags, positionals } = parseArgs({
     dir: { type: "string" },
   },
 });
-const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share);
+/** How long the slow ones take on GitHub's machines, both daemons together. Any other is taken for one of 20 seconds. */
+const SECONDS = JSON.parse(readFileSync(new URL("compare/seconds.json", import.meta.url), "utf8"));
+const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share, (name) => SECONDS[name] ?? 20);
 for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);
@@ -124,7 +126,9 @@ async function compared(name) {
     console.log(`not played ${name}: there is no ${missing.join(" and no ")}`);
     return true;
   }
+  const began = Date.now();
   const [left, right] = [await play(scenario, "node"), await play(scenario, other)];
+  const seconds = Math.round((Date.now() - began) / 1_000);
   // A daemon that never served left nothing to compare.
   const { differences, reordered } =
     right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
@@ -135,7 +139,7 @@ async function compared(name) {
   }
   const same = differences.length === 0 && right.troubles.length === 0;
   console.log(
-    `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences`,
+    `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${seconds} s)`,
   );
   for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
   if (reordered.length > 0)
