@@ -4,7 +4,6 @@
 /// One line for each thing left out, which `serve` says at start and the test below fails on.
 pub const LEFT_OUT: &[&str] = &[
     "ADMISSION: corrections of pending input and dry runs",
-    "CONFIG: the editing of prompt templates",
     "HOOKS: plugins, and the methods of hooks",
     "DASHBOARD: phones, and the use of the daemon's machine",
     "GUARDS: judge.status",

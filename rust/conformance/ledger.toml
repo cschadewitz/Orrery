@@ -395,8 +395,8 @@ rust_passed = 1
 file = "packages/cli/test/peers-stdio-shim-e2e-1855.test.ts"
 how = "process"
 node = 2
-rust = "failing"
-rust_passed = 1
+rust = "passing"
+rust_passed = 2
 
 [[suite]]
 file = "packages/cli/test/pool-enrollment-1233.test.ts"

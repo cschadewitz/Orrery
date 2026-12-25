@@ -410,7 +410,7 @@ rust = ["rust/crates/orrery-control/tests/it/operator_answer_question_1133.rs"]
 [[test]]
 ts = "packages/daemon/test/operator-command-retry.test.ts"
 state = "ported"
-blob = "fc79eb26d9e63592df405e6dbf50d38c0e14eecc"
+blob = "9bc69f171db053c870fdc4f0cb9de41fd20a2619"
 rust = ["rust/crates/orrery-control/tests/it/operator_commands.rs"]
 note = "the model's cases; the wire cases run in the suite with the Rust daemon"
 

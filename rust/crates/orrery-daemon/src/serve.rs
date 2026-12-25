@@ -177,11 +177,11 @@ async fn serve_app(
         attach_lifecycle(app, memory);
         memory.serve_steps(app);
     }
+    let peers = Peers::start(app, auth_dir.as_ref(), read_only).await?;
     // Before the hook dispatcher, which registers every session it opens for the writable-roots check.
     if let Some(auth_dir) = &auth_dir {
         judge_sessions(app, auth_dir, engine.clone(), &store_dir, &identity.workspace_id);
     }
-    let peers = Peers::start(app, auth_dir.as_ref(), read_only).await?;
     // Hooks (#1950, experimental flag `hooks`): live dispatch and the hook gates, only with the flag on
     // and only where this daemon drives runs (never --read-only).
     let hook_dispatch = match &hook_trust {
