@@ -30,6 +30,7 @@ import {
   HookMcpEffectRecordSchema,
   JsonlCoordinatorJournal,
   JsonlDurableInbox,
+  JsonlExperimentJournal,
   JsonlMailboxJournal,
   JsonlUiViewJournal,
   openHookJournal,
@@ -52,6 +53,7 @@ import {
 } from "../src/recovery-manifest.js";
 import { validateRecoveryManifest } from "../src/recovery-validation.js";
 import { JOURNAL, opening } from "./conformance/hook-journal-conformance.js";
+import { created, EVALS_ON, EXPERIMENT, started, TRIALS } from "./fixtures/experiments.js";
 import { populated } from "./fixtures/sqlite-store-fixture.js";
 
 const ON: FeatureContext = { env: { ORRERY_EXPERIMENTAL: "coordinator" } };
@@ -99,6 +101,9 @@ async function storeWithEverything(): Promise<string> {
     version: 1,
     scope: { kind: "run", scopeId: SCOPE, rootRunId: "run_BACKUP" },
   }));
+  const experiments = new JsonlExperimentJournal(dir, { features: EVALS_ON });
+  await experiments.append(EXPERIMENT, created);
+  await experiments.append(EXPERIMENT, started(TRIALS[0], "run_BACKUP"));
   await openHookJournal(dir).open(JOURNAL, opening(1));
   const attempt = {
     v: 1 as const,
@@ -129,6 +134,9 @@ async function expectEverything(dir: string): Promise<void> {
   expect(await new JsonlCoordinatorJournal(dir, { features: ON }).read(THREAD)).toHaveLength(1);
   expect((await new JsonlUiViewJournal(dir).state(VIEW)).view).toMatchObject({ id: VIEW, title: "Active work" });
   expect(await new JsonlMailboxJournal(dir).list()).toEqual([SCOPE]);
+  expect(await new JsonlExperimentJournal(dir, { features: EVALS_ON }).state(EXPERIMENT)).toMatchObject({
+    trials: [{ runId: "run_BACKUP" }, { attempt: 0 }],
+  });
   expect(await openHookJournal(dir).read(JOURNAL)).toHaveLength(1);
   expect(await httpEffects(dir).get(JOURNAL, `${DELIVERY}.1`)).toMatchObject({ state: "pending" });
   expect(await mcpEffects(dir).get(JOURNAL, `${DELIVERY}.1`)).toMatchObject({ state: "pending" });
@@ -276,7 +284,16 @@ describe("the recovery inventory of a store (#2429)", () => {
     const manifest = await observe(await storeWithEverything());
     expect(manifest.version).toBe(2);
     expect(coverage(manifest)).toEqual({ status: "passed", reasons: [] });
-    for (const area of ["coordinator", "ui-views", "peers", "hook-journal", "hook-effects", "hook-mcp-effects", "work"])
+    for (const area of [
+      "coordinator",
+      "ui-views",
+      "evals",
+      "peers",
+      "hook-journal",
+      "hook-effects",
+      "hook-mcp-effects",
+      "work",
+    ])
       expect(coverage(without(manifest, area)), area).toEqual({ status: "failed", reasons: ["COMPONENT_MISSING"] });
   });
 
