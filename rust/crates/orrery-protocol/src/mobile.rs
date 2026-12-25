@@ -3,6 +3,7 @@
 
 use indexmap::IndexMap;
 use orrery_js::json::Value;
+use orrery_js::string;
 use orrery_schema::{Function, Schema};
 
 use crate::read_projections::{
@@ -189,7 +190,8 @@ pub fn parse_mobile_packet(value: &Value, expected: Option<MobilePacketKind>) ->
         return Err(ProjectionRejectReason::ProtocolMajor.into());
     }
     let text = projection_member(data, "text").and_then(Value::as_str);
-    if kind == MobilePacketKind::Artifact && text.is_some_and(|text| text.len() as i64 > MOBILE_TEXT_BYTES) {
+    if kind == MobilePacketKind::Artifact && text.is_some_and(|text| string::byte_len(text) as i64 > MOBILE_TEXT_BYTES)
+    {
         return Err(ProjectionRejectReason::TextTooLarge.into());
     }
     Ok(kind.schema().safe_parse(value)?)

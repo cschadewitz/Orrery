@@ -148,15 +148,15 @@ pub struct ArtifactsGetResultRedacted {
 }
 
 /// `ArtifactsListParamsSchema`
-pub static ARTIFACTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1533);
+pub static ARTIFACTS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1535);
 /// `ArtifactsListResultSchema`
-pub static ARTIFACTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1534);
+pub static ARTIFACTS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1536);
 /// `ArtifactsGetParamsSchema`
-pub static ARTIFACTS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1537);
+pub static ARTIFACTS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1539);
 /// `ArtifactOmittedSchema`
-pub static ARTIFACT_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1539);
+pub static ARTIFACT_OMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 1541);
 /// `ArtifactsGetResultSchema`
-pub static ARTIFACTS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1543);
+pub static ARTIFACTS_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1545);
 orrery_schema::parsed!(ArtifactsListParams, ARTIFACTS_LIST_PARAMS_SCHEMA);
 orrery_schema::parsed!(ArtifactsListResult, ARTIFACTS_LIST_RESULT_SCHEMA);
 orrery_schema::parsed!(ArtifactsGetParams, ARTIFACTS_GET_PARAMS_SCHEMA);

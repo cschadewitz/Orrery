@@ -598,65 +598,65 @@ pub struct UiComponentsBarListPropsValue {
 }
 
 /// `UiFieldTypeSchema`
-pub static UI_FIELD_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1320);
+pub static UI_FIELD_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1322);
 /// `UiPresentationSchema`
-pub static UI_PRESENTATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1321);
+pub static UI_PRESENTATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1323);
 /// `UiIdKindSchema`
-pub static UI_ID_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1322);
+pub static UI_ID_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1324);
 /// `UiDataShapeSchema`
-pub static UI_DATA_SHAPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1323);
+pub static UI_DATA_SHAPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1325);
 /// `bucketCount`
-pub static BUCKET_COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1324);
+pub static BUCKET_COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1326);
 /// `UiTimeBucketSchema`
-pub static UI_TIME_BUCKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1325);
+pub static UI_TIME_BUCKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1327);
 /// `UiWorkflowNodeHeadSchema`
-pub static UI_WORKFLOW_NODE_HEAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1326);
+pub static UI_WORKFLOW_NODE_HEAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1328);
 /// `UiValueRefSchema`
-pub static UI_VALUE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1358);
+pub static UI_VALUE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1360);
 /// `UiFieldRefSchema`
-pub static UI_FIELD_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1360);
+pub static UI_FIELD_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1362);
 /// `UiLabelledFieldSchema`
-pub static UI_LABELLED_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1362);
+pub static UI_LABELLED_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1364);
 /// `label`
-pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1363);
+pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1365);
 /// `noun`
-pub static NOUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1364);
+pub static NOUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1366);
 /// `empty`
-pub static EMPTY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1365);
+pub static EMPTY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1367);
 /// `UI_DATA_SOURCES`
 pub static UI_DATA_SOURCES: SchemaTable = SchemaTable::new(&[
-    ("runs.list/params", &super::GRAPH, 1333),
-    ("runs.countByStatus/params", &super::GRAPH, 1334),
-    ("runs.countByWorkflow/params", &super::GRAPH, 1335),
-    ("run.steps/params", &super::GRAPH, 1336),
-    ("inputs.list/params", &super::GRAPH, 1339),
-    ("agents.list/params", &super::GRAPH, 1340),
-    ("agents.sessionSlots/params", &super::GRAPH, 1341),
-    ("claims.list/params", &super::GRAPH, 1342),
-    ("plans.list/params", &super::GRAPH, 1343),
-    ("plan.items/params", &super::GRAPH, 1348),
-    ("plan.schedule/params", &super::GRAPH, 1349),
-    ("workflows.list/params", &super::GRAPH, 1350),
-    ("runs.countByTime/params", &super::GRAPH, 1352),
-    ("plan.dependencies/params", &super::GRAPH, 1355),
-    ("workflow.nodes/params", &super::GRAPH, 1356),
-    ("workflow.edges/params", &super::GRAPH, 1357),
+    ("runs.list/params", &super::GRAPH, 1335),
+    ("runs.countByStatus/params", &super::GRAPH, 1336),
+    ("runs.countByWorkflow/params", &super::GRAPH, 1337),
+    ("run.steps/params", &super::GRAPH, 1338),
+    ("inputs.list/params", &super::GRAPH, 1341),
+    ("agents.list/params", &super::GRAPH, 1342),
+    ("agents.sessionSlots/params", &super::GRAPH, 1343),
+    ("claims.list/params", &super::GRAPH, 1344),
+    ("plans.list/params", &super::GRAPH, 1345),
+    ("plan.items/params", &super::GRAPH, 1350),
+    ("plan.schedule/params", &super::GRAPH, 1351),
+    ("workflows.list/params", &super::GRAPH, 1352),
+    ("runs.countByTime/params", &super::GRAPH, 1354),
+    ("plan.dependencies/params", &super::GRAPH, 1357),
+    ("workflow.nodes/params", &super::GRAPH, 1358),
+    ("workflow.edges/params", &super::GRAPH, 1359),
 ]);
 /// `UI_COMPONENTS`
 pub static UI_COMPONENTS: SchemaTable = SchemaTable::new(&[
-    ("stack/props", &super::GRAPH, 1366),
-    ("grid/props", &super::GRAPH, 1368),
-    ("section/props", &super::GRAPH, 1369),
-    ("note/props", &super::GRAPH, 1371),
-    ("stat/props", &super::GRAPH, 1374),
-    ("status-counts/props", &super::GRAPH, 1376),
-    ("bar-list/props", &super::GRAPH, 1379),
-    ("table/props", &super::GRAPH, 1381),
-    ("list/props", &super::GRAPH, 1383),
-    ("key-value/props", &super::GRAPH, 1385),
-    ("timeline/props", &super::GRAPH, 1386),
-    ("workflow-graph/props", &super::GRAPH, 1388),
-    ("dependency-graph/props", &super::GRAPH, 1389),
+    ("stack/props", &super::GRAPH, 1368),
+    ("grid/props", &super::GRAPH, 1370),
+    ("section/props", &super::GRAPH, 1371),
+    ("note/props", &super::GRAPH, 1373),
+    ("stat/props", &super::GRAPH, 1376),
+    ("status-counts/props", &super::GRAPH, 1378),
+    ("bar-list/props", &super::GRAPH, 1381),
+    ("table/props", &super::GRAPH, 1383),
+    ("list/props", &super::GRAPH, 1385),
+    ("key-value/props", &super::GRAPH, 1387),
+    ("timeline/props", &super::GRAPH, 1388),
+    ("workflow-graph/props", &super::GRAPH, 1390),
+    ("dependency-graph/props", &super::GRAPH, 1391),
 ]);
 orrery_schema::parsed!(UiTimeBucket, UI_TIME_BUCKET_SCHEMA);
 orrery_schema::parsed!(UiWorkflowNodeHead, UI_WORKFLOW_NODE_HEAD_SCHEMA);
