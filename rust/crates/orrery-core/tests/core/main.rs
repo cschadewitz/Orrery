@@ -1,9 +1,9 @@
 //! packages/core/test, one module for each file.
 
 mod capabilities;
+mod captured;
 mod event_payload;
 mod events;
-mod captured;
 mod expr;
 mod expr_vectors;
 mod features;
@@ -11,16 +11,16 @@ mod features;
 mod glob;
 mod jsonl;
 mod legacy_names;
-mod reduce;
-mod reduce_vectors;
-mod run_actor_365;
-mod support;
 mod memory_journal;
 mod memory_rules;
 mod peers_collaboration;
 mod peers_contract;
 mod peers_reducer;
 mod peers_vectors;
+mod reduce;
+mod reduce_vectors;
+mod run_actor_365;
+mod support;
 mod template;
 mod template_packs;
 mod template_parser_linear;
