@@ -98,6 +98,7 @@ import {
   protocol,
   session,
   shell,
+  webContents,
 } from "electron";
 import { rawTokens, type ThemeId } from "@orrery/design";
 import type { NotificationMessage } from "@orrery/protocol";
@@ -1301,6 +1302,7 @@ const connection = new ConnectionMachine({
   },
   onChange: (snapshot) => {
     send("orrery:connection", snapshot);
+    appFiles?.reachabilityChanged();
     syncFocus();
   },
   // A refusal takes the focused daemon's alerts down with it: they were read under an
@@ -1457,6 +1459,7 @@ const workspace = new Workspace({
         if (n.method === "run.changed" && n.params.event === "run.failed") observeDiagnostic("run", "run_failed");
         broadcast({ kind: "notification", method: n.method, params: n.params });
         if (fleetStarted) fleet.focusedChanged(n);
+        appFiles?.notified(n);
         // The cursor the stream would resume from. A sequence number is per-run, so this
         // store-wide subscription has none and the status bar shows no event number — see
         // the note on `ConnectionMachine.sawCursor`.
@@ -1956,6 +1959,8 @@ ipcMain.handle("orrery:profiles.forgetHostKey", (_event, id: unknown) =>
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before forgetting this key.");
     return fleet.whileReleased(valid, () => {
       remoteProfiles.forgetHostKey(valid);
+      // Whoever answers there next has yet to show that it is the server the files came from.
+      appFiles?.forgetProfile(valid);
       refreshFleet();
       const view = remoteProfiles.describe(valid);
       if (!view) throw new ConnectionRefusal("That profile no longer exists.");
@@ -2031,7 +2036,12 @@ ipcMain.handle("orrery:https.importCredential", (event, id: unknown) =>
     } catch {
       throw new ConnectionRefusal("That file could not be read as a daemon credential.");
     }
-    return appWriters.run(() => httpsConnections.importCredential(ticket, token));
+    return appWriters.run(async () => {
+      const view = await httpsConnections.importCredential(ticket, token);
+      // It may be somebody else's: what the last one was given is not known to be theirs.
+      appFiles?.forgetUrl(view.url);
+      return view;
+    });
   }),
 );
 
@@ -2130,6 +2140,7 @@ ipcMain.on("orrery:docker.enabled", (event) => {
    folder, no handler but the flag's own. */
 const remoteFiles = remoteFilesEnabled();
 const FilesReleaseSchema = z.object({ url: z.string().max(200) }).strict();
+const ShownRunSchema = z.string().min(1).max(200).nullable();
 ipcMain.on("orrery:files.enabled", (event) => {
   event.returnValue = remoteFiles;
 });
@@ -2152,8 +2163,33 @@ if (remoteFiles) {
         ...[preferences.read().daemonUrl, process.env.ORRERY_DAEMON_URL].filter((url) => typeof url === "string"),
       ],
     }),
+    offline: () => connection.current.state !== "live" && connection.current.state !== "file",
+    onBattery: () => powerMonitor.isOnBatteryPower(),
+    cacheBytes: preferences.read().files?.cacheBytes,
+    onChecked: (window, checked) => {
+      const contents = webContents.fromId(window);
+      if (contents && !contents.isDestroyed()) contents.send("orrery:keptFiles.checked", checked);
+    },
   });
   appFiles = files;
+  ipcMain.on("orrery:keptFiles.showing", (event, runId: unknown) => {
+    const shown = ShownRunSchema.safeParse(runId);
+    // A page that is going away has no frame any more, and `followWindow` hears that it goes.
+    if (shown.success && event.senderFrame === event.sender.mainFrame) files.showing(event.sender.id, shown.data);
+  });
+  const answerBytes = async (work: () => Promise<number>): Promise<BridgeResult<number>> => {
+    try {
+      return { ok: true, result: await work() };
+    } catch (error) {
+      console.error("The files kept on this computer could not be read or deleted", error);
+      return {
+        ok: false,
+        error: { code: "FILE_CACHE", message: "The files kept on this computer could not be read or deleted." },
+      };
+    }
+  };
+  ipcMain.handle("orrery:keptFiles.used", () => answerBytes(() => files.usedBytes()));
+  ipcMain.handle("orrery:keptFiles.clear", () => answerBytes(() => files.clear()));
   handle("orrery:files.open", (params: unknown, event) => files.files.open(callingWindow(event), params));
   // Not through `handle`: an address can be given back whatever the connection does meanwhile.
   ipcMain.handle("orrery:files.release", (event, params: unknown): BridgeResult<null> => {
@@ -2428,6 +2464,8 @@ ipcMain.handle("orrery:profiles.importCredential", (event, id: unknown) =>
     }
     return fleet.whileReleased(valid, async () => {
       const view = await remoteProfiles.importCredential(valid, token, ticket);
+      // It may be somebody else's: what the last one was given is not known to be theirs.
+      appFiles?.forgetProfile(valid);
       refreshFleet();
       return view;
     });
@@ -2883,6 +2921,7 @@ ipcMain.handle("orrery:preferences.write", (_event, patch: unknown): BridgeResul
     const next = preferences.write(patch);
     applyTheme(next.theme);
     autoUpdates.refresh();
+    appFiles?.setCacheBytes(next.files?.cacheBytes);
     return { ok: true, result: next };
   } catch (e) {
     return { ok: false, error: { code: "PREFERENCES", message: e instanceof Error ? e.message : String(e) } };
@@ -3048,7 +3087,7 @@ function createWindow(): void {
       sandbox: true,
     },
   });
-  if (appFiles) followWindow(win.webContents, appFiles.files);
+  if (appFiles) followWindow(win.webContents, appFiles);
   const diagnosticsWindowId = win.webContents.id;
   const advanceDiagnosticDocument = () => {
     diagnosticWindowGenerations.set(
