@@ -841,37 +841,37 @@ impl UiViewEventViewRedactedViewFeedbackAdded {
 }
 
 /// `UiViewIdSchema`
-pub static UI_VIEW_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2326);
+pub static UI_VIEW_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2329);
 /// `RefId`
-pub static REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2327);
+pub static REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2330);
 /// `UiViewRouteSchema`
-pub static UI_VIEW_ROUTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2328);
+pub static UI_VIEW_ROUTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2331);
 /// `UiSpecDigestSchema`
-pub static UI_SPEC_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2329);
+pub static UI_SPEC_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2332);
 /// `UiViewTitleSchema`
-pub static UI_VIEW_TITLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2330);
+pub static UI_VIEW_TITLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2333);
 /// `UiViewNoteSchema`
-pub static UI_VIEW_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2331);
+pub static UI_VIEW_NOTE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2334);
 /// `UiViewFeedbackTextSchema`
-pub static UI_VIEW_FEEDBACK_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2332);
+pub static UI_VIEW_FEEDBACK_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2335);
 /// `UiSpecTextSchema`
-pub static UI_SPEC_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2333);
+pub static UI_SPEC_TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2336);
 /// `UiViewAuthorSchema`
-pub static UI_VIEW_AUTHOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 2342);
+pub static UI_VIEW_AUTHOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 2345);
 /// `UiViewStatusSchema`
-pub static UI_VIEW_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2343);
+pub static UI_VIEW_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2346);
 /// `UiViewRevisionSchema`
-pub static UI_VIEW_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2347);
+pub static UI_VIEW_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2350);
 /// `UiViewFeedbackSchema`
-pub static UI_VIEW_FEEDBACK_SCHEMA: Schema = Schema::at(&super::GRAPH, 2348);
+pub static UI_VIEW_FEEDBACK_SCHEMA: Schema = Schema::at(&super::GRAPH, 2351);
 /// `UiViewSchema`
-pub static UI_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2351);
+pub static UI_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2354);
 /// `Addresses`
-pub static ADDRESSES_SCHEMA: Schema = Schema::at(&super::GRAPH, 2352);
+pub static ADDRESSES_SCHEMA: Schema = Schema::at(&super::GRAPH, 2355);
 /// `RevisionNumber`
-pub static REVISION_NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2353);
+pub static REVISION_NUMBER_SCHEMA: Schema = Schema::at(&super::GRAPH, 2356);
 /// `UiViewEventSchema`
-pub static UI_VIEW_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2391);
+pub static UI_VIEW_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2394);
 orrery_schema::parsed!(UiViewAuthor, UI_VIEW_AUTHOR_SCHEMA);
 orrery_schema::parsed!(UiViewRevision, UI_VIEW_REVISION_SCHEMA);
 orrery_schema::parsed!(UiViewFeedback, UI_VIEW_FEEDBACK_SCHEMA);

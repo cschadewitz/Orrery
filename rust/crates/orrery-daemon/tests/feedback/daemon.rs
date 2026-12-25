@@ -574,7 +574,7 @@ fn check_resume_authority(runtime: &Rc<DaemonExecutionRuntime>) -> ExecuteRun {
 
 /// What this host offers to bind verify inputs, through the production function; `None` when nothing.
 pub async fn feedback_verify_offer(toolchain: &[String]) -> Option<FeedbackVerifyIsolation> {
-    system_feedback_verify_isolation(toolchain).await.unwrap()
+    system_feedback_verify_isolation(toolchain, &[]).await.unwrap()
 }
 
 /// Whether the cases that push run here: the host offers bound verify inputs, or the run requires them.

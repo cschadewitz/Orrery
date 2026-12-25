@@ -844,7 +844,7 @@ rust = ["rust/crates/orrery-daemon/tests/feedback/reads.rs", "rust/crates/orrery
 [[test]]
 ts = "packages/cli/test/feedback-sealed-verify-1852.test.ts"
 state = "ported"
-blob = "03137be927a02088b66a478d31543011109749c1"
+blob = "b6a1bee6cb2371e3a8a3a870e8228470277a6e59"
 rust = ["rust/crates/orrery-triggers/src/feedback_sealed_verify/tests.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/tests/start.rs"]
 
 [[test]]

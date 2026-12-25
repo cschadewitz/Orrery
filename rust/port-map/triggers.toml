@@ -7,7 +7,7 @@ rust = ["rust/crates/orrery-triggers/src/feedback_intake.rs"]
 [[source]]
 ts = "packages/cli/src/feedback-pipeline.ts"
 state = "ported"
-blob = "6d671ea159f3cee0da2472329c40a483344e0e58"
+blob = "127468920b745ac6bb050d1db9bc3c8908d38497"
 rust = ["rust/crates/orrery-triggers/src/feedback_pipeline.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/stages.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/publishing.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/node_source.rs", "rust/crates/orrery-triggers/src/feedback_pipeline/start.rs", "rust/crates/orrery-triggers/src/feedback_files.rs"]
 
 [[source]]
@@ -25,13 +25,13 @@ rust = ["rust/crates/orrery-triggers/src/feedback_reads.rs"]
 [[source]]
 ts = "packages/cli/src/feedback-sealed-verify.ts"
 state = "ported"
-blob = "fd58ec18914cc8eacbf734f9302279f1b78b3071"
+blob = "4384d3e031b15697e41476d8ae2bf8b306421081"
 rust = ["rust/crates/orrery-triggers/src/feedback_sealed_verify.rs"]
 
 [[source]]
 ts = "packages/core/src/model/feedback-triggers.ts"
 state = "ported"
-blob = "a5d0429b78f84f9eda768e7b6edb4a7635abfee6"
+blob = "82c49509eef7f46026ed42f5385abbd31ea1db34"
 rust = ["rust/crates/orrery-model/src/feedback_triggers.rs"]
 
 [[source]]
@@ -79,7 +79,7 @@ rust = ["rust/crates/orrery-triggers/src/trigger_recovery.rs"]
 [[source]]
 ts = "packages/engine/src/triggers/address-feedback-candidate.ts"
 state = "ported"
-blob = "fdacafa2ab37282d299446d205df944bd7f384de"
+blob = "377ce601bc69b0cc3f72a006829bf8856416b31d"
 rust = ["rust/crates/orrery-triggers/src/address_feedback_candidate.rs"]
 
 [[source]]
@@ -185,7 +185,7 @@ rust = ["rust/crates/orrery-triggers/src/trusted_command.rs"]
 [[source]]
 ts = "packages/engine/src/triggers/verify-inputs.ts"
 state = "ported"
-blob = "4f685a7073731407aa98bc765d782af85972022a"
+blob = "714a6cdac345eb10e4f0d923d03dfc053e8469ff"
 rust = ["rust/crates/orrery-triggers/src/verify_inputs.rs"]
 
 [[source]]
@@ -295,7 +295,7 @@ rust = ["rust/crates/orrery-protocol/src/generated/triggers.rs"]
 [[test]]
 ts = "packages/core/test/feedback-triggers-config-1852.test.ts"
 state = "ported"
-blob = "f951b5e3f422d0b0aba4d9a7fcb5671aa61b5d54"
+blob = "3962feb2eaf91f04fee3bc914de8220c29d05c7f"
 rust = ["rust/crates/orrery-model/tests/feedback_triggers_config.rs"]
 
 [[test]]
@@ -373,7 +373,7 @@ rust = ["rust/crates/orrery-triggers/tests/address_feedback/nodes.rs", "rust/cra
 [[test]]
 ts = "packages/engine/test/address-feedback-e2e-1852.test.ts"
 state = "ported"
-blob = "cae80b5762e708228d3fa52fdb456bdd6977741d"
+blob = "78ba4f61e594bacb88e1a22e3381aab4049e6503"
 rust = ["rust/crates/orrery-triggers/tests/address_feedback/run.rs", "rust/crates/orrery-triggers/tests/address_feedback/publication.rs"]
 
 [[test]]
@@ -469,7 +469,7 @@ rust = ["rust/crates/orrery-triggers/src/router/tests.rs"]
 [[test]]
 ts = "packages/engine/test/feedback-run-evidence.test.ts"
 state = "ported"
-blob = "f62511e9a671ada86d51c69bb33ec885b0e6f3f2"
+blob = "931d6aab9ea16eff14ce63c9d6f71c3f0eb5c66b"
 rust = ["rust/crates/orrery-triggers/src/publish/evidence/tests.rs"]
 
 [[test]]
@@ -487,7 +487,7 @@ rust = ["rust/crates/orrery-triggers/src/trusted_command/tests.rs"]
 [[test]]
 ts = "packages/engine/test/feedback-verify-inputs.test.ts"
 state = "ported"
-blob = "e4e49d8a4a289b427c393b6d2b3c16bf5ef303f0"
+blob = "653bb4d4c4551313410776b01125bc3d29859664"
 rust = ["rust/crates/orrery-triggers/src/verify_inputs/tests.rs"]
 
 [[test]]

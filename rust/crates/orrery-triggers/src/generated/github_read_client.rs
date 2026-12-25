@@ -379,27 +379,27 @@ pub struct IssueWireSubIssuesSummary {
 /// `Id`
 pub static ID_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 1324);
 /// `Text`
-pub static TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 59);
+pub static TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 60);
 /// `Time`
-pub static TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 60);
+pub static TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 61);
 /// `AccountWire`
-pub static ACCOUNT_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 63);
+pub static ACCOUNT_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 64);
 /// `RepositoryWire`
-pub static REPOSITORY_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 66);
+pub static REPOSITORY_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 67);
 /// `LabelWire`
-pub static LABEL_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 67);
+pub static LABEL_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 68);
 /// `PullRequestWire`
-pub static PULL_REQUEST_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 78);
+pub static PULL_REQUEST_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 79);
 /// `ReviewWire`
-pub static REVIEW_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 82);
+pub static REVIEW_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 83);
 /// `ReviewCommentWire`
-pub static REVIEW_COMMENT_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 84);
+pub static REVIEW_COMMENT_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 85);
 /// `IssueCommentWire`
-pub static ISSUE_COMMENT_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 86);
+pub static ISSUE_COMMENT_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
 /// `Count`
-pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 88);
 /// `IssueWire`
-pub static ISSUE_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 117);
+pub static ISSUE_WIRE_SCHEMA: Schema = Schema::at(&super::GRAPH, 118);
 orrery_schema::parsed!(AccountWire, ACCOUNT_WIRE_SCHEMA);
 orrery_schema::parsed!(RepositoryWire, REPOSITORY_WIRE_SCHEMA);
 orrery_schema::parsed!(LabelWire, LABEL_WIRE_SCHEMA);
