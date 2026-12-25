@@ -263,12 +263,24 @@ fn plan_named(key: &str, request_id: &str) -> EnsurePlanInput {
 
 impl Fixture {
     pub async fn new() -> Fixture {
+        Fixture::with_runs_of(&[]).await
+    }
+
+    /// The same, and a run of each of these workflows, with who owns it.
+    pub async fn with_runs_of(more: &[(String, Option<&str>)]) -> Fixture {
         // `Date.UTC(2026, 11, 10, 12, 0, 0)`
         let clock = FakeClock::at(crate::support::instant("2026-12-10T12:00:00.000Z"));
         let shared: Rc<dyn Clock> = Rc::new(clock.clone());
         let mut workflows = WorkflowRegistry::default();
         for id in ["gated", "other"] {
             workflows.register(parse_workflow(&gated(id), "workflow").unwrap());
+        }
+        let more: Vec<_> = more
+            .iter()
+            .map(|(text, owner)| (parse_workflow(text, "workflow").unwrap(), *owner))
+            .collect();
+        for (workflow, _) in &more {
+            workflows.register(workflow.clone());
         }
         let agents = AgentRegistry::new(shared.clone());
         let host = HostSpec::parse(&json!({ "id": "local", "type": "local" })).unwrap();
@@ -372,6 +384,9 @@ impl Fixture {
         for (slug, run_id) in [("auth-api", &runs.alice), ("auth-ui", &runs.bob)] {
             let claim = WorkItemClaim::new(items[slug].clone(), run_id.clone(), slug.to_owned(), clock.iso_now());
             stores.claims.claim(claim).await.unwrap();
+        }
+        for (workflow, owner) in &more {
+            start(&workflow.id, *owner).await;
         }
 
         let reads = Rc::new(ReadModel::new(orchestrator.clone(), Some(shared)));

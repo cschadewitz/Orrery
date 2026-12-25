@@ -33,6 +33,10 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+orrery-engine.workspace = true
+orrery-plan.workspace = true
+orrery-reads.workspace = true
+orrery-run.workspace = true
 orrery-server.workspace = true
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
