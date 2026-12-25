@@ -31,12 +31,17 @@
 
 use orrery_base::{Json, JsonObject};
 use orrery_js::{json, regexp, string};
+use orrery_model::UI_VIEW_ID_SCHEMA;
+use orrery_protocol::agent_ui_limits::canonical_json;
+use orrery_protocol::agent_ui_spec::{
+    NewerMinor, UiReadNode, UiSpecIssue, UiSpecIssueCode, ui_nodes, ui_spec_sources, validate_ui_spec,
+};
 
-use crate::schemas::{self, UiSpecIssue};
-use crate::value::{path, text, without};
+use crate::value::{path, without};
 use orrery_protocol::{
     COORDINATOR_PROPOSED_VIEW_KEY, CoordinatorProposedView, CoordinatorProposedViewKind, CoordinatorProposedViewSources,
 };
+use orrery_schema::Parse;
 
 /// The tool a coordinator designs and revises a view with.
 pub const PROPOSE_UI_VIEW_TOOL: &str = "propose_ui_view";
@@ -54,6 +59,10 @@ pub struct CoordinatorViewGrant {
     pub view_id: String,
 }
 
+fn is_ui_view_id(id: &str) -> bool {
+    UI_VIEW_ID_SCHEMA.accepts(&id.into())
+}
+
 /// The receipt an approved proposal answers with: the view it saved, as the approver's own.
 pub fn view_receipt(view_id: &str) -> String {
     format!("ui-view:{view_id}")
@@ -62,13 +71,13 @@ pub fn view_receipt(view_id: &str) -> String {
 /// The view a [`view_receipt`] names, or `None` for any other receipt.
 pub fn parse_view_receipt(receipt: Option<&str>) -> Option<&str> {
     let id = receipt?.strip_prefix("ui-view:")?;
-    schemas::is_ui_view_id(id).then_some(id)
+    is_ui_view_id(id).then_some(id)
 }
 
 /// The view a `ui.views.save` answer names (`view.id`), or `None` when it names none.
 pub fn saved_view_id(result: Option<&Json>) -> Option<&str> {
     let id = path(result?, &["view", "id"])?.as_str()?;
-    schemas::is_ui_view_id(id).then_some(id)
+    is_ui_view_id(id).then_some(id)
 }
 
 /// The most issues a refusal tells the model.
@@ -82,7 +91,11 @@ pub fn issues_line(issues: &[UiSpecIssue]) -> String {
         .map(|issue| {
             let at = if issue.path.is_empty() { "(spec)" } else { &issue.path };
             let message = regexp!(r"\s+", "g").replace(&issue.message, " ");
-            format!("{at}: {} ({})", issue.code, string::slice(&message, 0, Some(160)))
+            format!(
+                "{at}: {} ({})",
+                issue.code.as_str(),
+                string::slice(&message, 0, Some(160))
+            )
         })
         .collect();
     let more = match issues.len().checked_sub(ISSUES_TOLD) {
@@ -96,25 +109,36 @@ pub fn issues_line(issues: &[UiSpecIssue]) -> String {
 /// daemon would save. Pure: the same arguments always read the same. `args` are the tool's parsed
 /// arguments (`UiProposeViewParams`).
 pub fn read_proposal(args: &JsonObject) -> Result<CoordinatorProposedView, Vec<UiSpecIssue>> {
-    let spec = schemas::validate_ui_spec(args.get("spec"))?;
+    let spec = validate_ui_spec(args.get("spec"), NewerMinor::Refuse)?.spec;
     // Every bound source once, in the order it is first bound, with the permission the catalog says
     // its read needs: the view reads it as the person looking at it, never as the agent.
     let mut sources: Vec<CoordinatorProposedViewSources> = Vec::new();
-    for (source, permission) in schemas::ui_spec_sources(&spec) {
+    for bound in ui_spec_sources(&spec.data) {
+        let source = bound.source;
         if sources.iter().any(|known| known.source == source) {
             continue;
         }
         // The writer's validator refuses a source this build does not know, so every one has one.
-        let Some(permission) = permission else {
+        let Some(permission) = bound.permission else {
             return Err(vec![UiSpecIssue {
                 path: "data".to_owned(),
-                code: "unknown-source".to_owned(),
+                code: UiSpecIssueCode::UnknownSource,
                 message: format!("the catalog has no source {source}"),
             }]);
         };
-        sources.push(CoordinatorProposedViewSources { source, permission });
+        sources.push(CoordinatorProposedViewSources {
+            source: source.to_owned(),
+            permission: permission.to_owned(),
+        });
     }
-    let nodes = schemas::ui_nodes(&spec);
+    let nodes = ui_nodes(&spec.root).map(|entry| entry.node);
+    let (mut notes, mut components) = (0, 0);
+    for node in nodes {
+        components += 1;
+        if matches!(node, UiReadNode::Note(_)) {
+            notes += 1;
+        }
+    }
     let view_id = args.get("viewId").and_then(Json::as_str).map(str::to_owned);
     let count = |length: usize| i64::try_from(length).unwrap_or(i64::MAX);
     Ok(CoordinatorProposedView {
@@ -128,12 +152,12 @@ pub fn read_proposal(args: &JsonObject) -> Result<CoordinatorProposedView, Vec<U
             .then(|| args.get("expectedRevision").and_then(Json::as_i64))
             .flatten(),
         view_id,
-        title: text(&spec, "title").unwrap_or_default().to_owned(),
+        title: spec.title.clone(),
         sources,
-        notes: count(nodes.iter().filter(|node| text(node, "kind") == Some("note")).count()),
-        components: count(nodes.len()),
+        notes,
+        components,
         addresses: count(args.get("addresses").and_then(Json::as_array).map_or(0, Vec::len)),
-        spec_bytes: count(string::byte_len(&schemas::canonical_json(&spec))),
+        spec_bytes: count(string::byte_len(&canonical_json(&json::to_value(&spec)))),
     })
 }
 
@@ -155,7 +179,7 @@ pub fn proposal_changed(record: &JsonObject, call: &JsonObject) -> Option<&'stat
     let Some(stored) = record.get(COORDINATOR_PROPOSED_VIEW_KEY) else {
         return Some("the approved proposal carries no reading of the view; nothing was saved");
     };
-    let stored = schemas::coordinator_proposed_view(stored);
+    let stored = CoordinatorProposedView::parse(stored).ok();
     let now = read_proposal(call).ok();
     (stored.is_none() || stored != now).then_some("the view no longer reads as the card showed it; nothing was saved")
 }
