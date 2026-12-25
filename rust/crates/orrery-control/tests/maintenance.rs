@@ -6,22 +6,18 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use orrery_auth::method::{Method, MethodContext, MethodTable};
-use orrery_auth::stand_in::ZodError;
 use orrery_base::{Json, OrreryError, Promise, Result, json};
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions, RuntimeProof, UnfinishedWork};
 use orrery_control::runtime_activity::{ActivitySnapshot, RuntimeActivity};
+use orrery_protocol::generated::revision_input::JSON_SCHEMA;
 use orrery_protocol::{
     RuntimeActivityReason, RuntimeDrainResultUnfinished, RuntimeDrainResultUnfinishedStatus, RuntimeMaintenanceTarget,
 };
 use orrery_testkit::{TempWorkspace, local, local_paused, settle};
 use pretty_assertions::assert_eq;
 
-fn any(value: &Json) -> std::result::Result<Json, ZodError> {
-    Ok(value.clone())
-}
-
 fn answers(answer: &'static str) -> Method {
-    Method::json(any, move |_, _| async move { Ok(json!(answer)) })
+    Method::json(&JSON_SCHEMA, move |_, _| async move { Ok(json!(answer)) })
 }
 
 async fn call(table: &MethodTable, method: &str, params: Json) -> Result<Json> {
@@ -90,7 +86,7 @@ fn fixture(options: MaintenanceOptions) -> Fixture {
     });
     let finish: Rc<RefCell<Vec<Rc<dyn Fn()>>>> = Rc::default();
     let finishing = finish.clone();
-    let waits = Method::json(any, move |_, _| {
+    let waits = Method::json(&JSON_SCHEMA, move |_, _| {
         let (done, resolver) = Promise::with_resolver();
         finishing.borrow_mut().push(Rc::new(move || resolver.resolve(())));
         async move {
