@@ -14,11 +14,11 @@ use orrery_protocol::generated::runs::{
     StepViewEffectReview, StepViewEffectReviewDecision, StepViewForkedFrom, StepViewForkedFromPoint, StepViewReusedFrom,
 };
 use orrery_protocol::{
-    ChildRunView, ClaimOwnerView, ClaimView, ClaimsListParams, ClaimsListResult, DisplayStatus, RunSummaryView,
-    RunsDryRunReportParams, RunsDryRunReportResult, RunsEventsParams, RunsEventsResult, RunsGetParams, RunsGetResult,
-    RunsListParams, RunsListParamsDryRuns, RunsListPlace, RunsListResult, RunsRecoveryParams, RunsRecoveryResult,
-    SkippedBranchView, SkippedBranchViewReason, StepView, compare_runs_list_order, display_status_for_step,
-    is_after_runs_list_cursor, runs_list_cursor,
+    ChildRunView, ClaimOwnerView, ClaimView, ClaimsListParams, ClaimsListResult, DisplayStatus, EvalTrialsFilter,
+    RunSummaryView, RunsDryRunReportParams, RunsDryRunReportResult, RunsEventsParams, RunsEventsResult, RunsGetParams,
+    RunsGetResult, RunsListParams, RunsListParamsDryRuns, RunsListPlace, RunsListResult, RunsRecoveryParams,
+    RunsRecoveryResult, SkippedBranchView, SkippedBranchViewReason, StepView, compare_runs_list_order,
+    display_status_for_step, is_after_runs_list_cursor, runs_list_cursor,
 };
 use orrery_store::{EventRange, WorkItemClaim};
 
@@ -26,6 +26,7 @@ use super::facts::{facts_from_state, filled};
 use super::pass::{AgentSessionRef, Pass, agent_sessions_by_step};
 use super::views::{artifact_view, elapsed, step_run_id_of, traversal_view, view_error, work_item_view};
 use super::{INLINE_WORKFLOW_SEPARATOR, ListScope, ReadModel, page, visible_ids};
+use crate::eval_trials::passes_trial_filter;
 
 fn place(view: &RunSummaryView) -> RunsListPlace<'_> {
     RunsListPlace {
@@ -59,19 +60,29 @@ impl ReadModel {
         let from = params.created_from.as_deref().map(orrery_js::date::parse);
         let to = params.created_to.as_deref().map(orrery_js::date::parse);
         let mut rows: Vec<RunSummaryView> = Vec::new();
+        let named = only.is_some() || params.parent_run_id.as_ref().is_some_and(|id| !id.is_empty());
         // A dry run is never work (#183): listed only when asked, or when the call names its runs.
-        let dry_runs = params.dry_runs.unwrap_or({
-            if only.is_some() || params.parent_run_id.as_ref().is_some_and(|id| !id.is_empty()) {
-                RunsListParamsDryRuns::Include
-            } else {
-                RunsListParamsDryRuns::Exclude
-            }
+        let dry_runs = params.dry_runs.unwrap_or(if named {
+            RunsListParamsDryRuns::Include
+        } else {
+            RunsListParamsDryRuns::Exclude
+        });
+        // Nor is an eval trial (#2465): the same defaults.
+        let eval_trials = params.eval_trials.unwrap_or(if named {
+            EvalTrialsFilter::Include
+        } else {
+            EvalTrialsFilter::Exclude
         });
         for id in ids {
             let Some(facts) = pass.run_facts(&id).await? else {
                 continue;
             };
             let run = &facts.summary;
+            let trial = run.eval_trial.is_some();
+            self.trials.learned(&id, trial);
+            if !passes_trial_filter(eval_trials, trial) {
+                continue;
+            }
             let hidden = match dry_runs {
                 RunsListParamsDryRuns::Exclude => run.dry_run.is_some(),
                 RunsListParamsDryRuns::Only => run.dry_run.is_none(),

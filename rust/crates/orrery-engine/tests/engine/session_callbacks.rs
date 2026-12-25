@@ -9,7 +9,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use futures_util::future::try_join_all;
 use indexmap::IndexMap;
-use orrery_base::{ErrorCode, Json, Promise, Resolver, Result, json};
+use orrery_base::{Clock, ErrorCode, Json, Promise, Resolver, Result, Work, json};
 use orrery_contracts::acp::{PermissionOption, PermissionOptionKind, RequestPermissionRequest, ToolCallUpdate};
 use orrery_contracts::agents::{
     ElicitationAnswer, FsAccess, FsAuthorizationRecord, FsIoMode, FsOperationOutcome, JudgedDecision, JudgedKind,
@@ -25,6 +25,7 @@ use orrery_run::human_input::{
 };
 use orrery_run::live_input::{LiveExecution, LiveHumanInput};
 use orrery_run::orchestrator::{Orchestrator as _, StartRunOptions};
+use orrery_store::{Lease, LeaseRequest, LeaseStore};
 use orrery_testkit::{assert_includes, local, until};
 use pretty_assertions::assert_eq;
 
@@ -470,6 +471,82 @@ fn records_which_rule_decided_without_what_the_public_log_must_not_hold() {
             "rule": { "basis": "rule", "index": 0 },
         });
         assert_eq!(decided, [expected]);
+    });
+}
+
+/// Leases whose writes wait for far more turns of the loop than a run takes to end, while `slow`.
+struct SlowLeases {
+    inner: Rc<dyn LeaseStore>,
+    slow: Rc<Cell<bool>>,
+}
+
+#[async_trait(?Send)]
+impl LeaseStore for SlowLeases {
+    fn clock(&self) -> Option<Rc<dyn Clock>> {
+        self.inner.clock()
+    }
+    async fn with_ownership(&self, lease: &Lease, write: Work<'_>) -> Result<()> {
+        if self.slow.get() {
+            for _ in 0..500 {
+                tokio::task::yield_now().await;
+            }
+        }
+        self.inner.with_ownership(lease, write).await
+    }
+    async fn acquire(&self, request: LeaseRequest) -> Result<Lease> {
+        self.inner.acquire(request).await
+    }
+    async fn renew(&self, lease: &Lease) -> Result<Option<Lease>> {
+        self.inner.renew(lease).await
+    }
+    async fn release(&self, lease: &Lease) -> Result<()> {
+        self.inner.release(lease).await
+    }
+    async fn get(&self, resource: &str) -> Result<Option<Lease>> {
+        self.inner.get(resource).await
+    }
+    async fn list(&self) -> Result<Vec<Lease>> {
+        self.inner.list().await
+    }
+    async fn force_release(&self, resource: &str) -> Result<Option<Lease>> {
+        self.inner.force_release(resource).await
+    }
+}
+
+/// A session reports its decision from a callback, so nothing there waits for the record. One that is
+/// slow to get the run's lease used to find the run finished and its lease given up, and was dropped as
+/// an obsolete write (#1815).
+#[test]
+fn keeps_the_record_of_a_decision_whose_write_is_still_waiting_when_the_turn_ends() {
+    local(async {
+        let slow = Rc::new(Cell::new(false));
+        let sessions = turning({
+            let slow = slow.clone();
+            move |options| {
+                let slow = slow.clone();
+                async move {
+                    // Only the record's own write is held.
+                    slow.set(true);
+                    options.on_permission.unwrap()(PermissionInfo {
+                        title: "Write tool-1".to_owned(),
+                        decision: "allow".to_owned(),
+                        ..PermissionInfo::default()
+                    });
+                    slow.set(false);
+                    Ok(())
+                }
+            }
+        });
+        let engine = make(ONE_STEP, &sessions, "per-step", |options| {
+            let inner = options.stores.leases.clone();
+            options.stores.leases = Rc::new(SlowLeases { inner, slow });
+        });
+        let state = engine.start_and_run("perm", json!({})).await;
+        assert_completed(&state);
+        let types = engine.types(&state.run.id).await;
+        let at = |wanted| types.iter().rposition(|&found| found == wanted);
+        let decided = at("agent.permission");
+        assert!(decided.is_some() && decided < at("step.completed"), "{types:?}");
     });
 }
 

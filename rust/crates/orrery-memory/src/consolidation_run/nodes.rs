@@ -99,6 +99,10 @@ fn off(message: &str) -> OrreryError {
 }
 
 async fn record(ctx: &dyn StepContext, source: Option<&MemoryConsolidationSource>) -> Result<Record> {
+    // An eval trial (#2465) reads no project memory and adds none, whatever workflow it tests.
+    if ctx.run().state.borrow().run.eval_trial.is_some() {
+        return Err(off("an eval trial does not read or write project memory"));
+    }
     let admitted = (ctx.services().get::<AdmittedMemoryReader>()).and_then(|admitted| (admitted.0)());
     let is_off = || off("memory consolidation is off");
     let source = source.ok_or_else(is_off)?;

@@ -86,6 +86,7 @@ const RUN_REFUSED: Record<Exclude<keyof RunContext, RunProvided | RunInherited>,
   redactSecrets: "function",
   emitDetached: "function",
   holdsProtectedValue: "function",
+  holdsRuntimeSecret: "function",
   launchVar: "function",
   protectedValuesIn: "function",
   inheritSensitivity: "async",
@@ -202,6 +203,10 @@ export class Steps {
           this.checks.delete(id);
         }
       },
+      recordBinaryArtifact: (spec, bytes, extra) =>
+        ask("recordBinaryArtifact", { spec, bytes: Buffer.from(bytes).toString("base64"), extra }) as ReturnType<
+          StepContext["recordBinaryArtifact"]
+        >,
       runChild: (target, { signal, ...options }) => {
         // The words the TypeScript daemon cancels a child with.
         const why = (reason: unknown) => (typeof reason === "string" ? reason : "cancelled by parent step");

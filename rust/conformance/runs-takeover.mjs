@@ -26,10 +26,12 @@ import { openSession } from "./compare/daemon.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
 import { contents } from "./compare/workspace.mjs";
 import { panicLog, panics, unported } from "./program.mjs";
-import { cases } from "./runs-takeover/cases.mjs";
+import { cases as runs } from "./runs-takeover/cases.mjs";
+import { cases as kept } from "./runs-takeover/kept.mjs";
 import { inOrder } from "./runs-takeover/order.mjs";
 import { letFinish, writeWorkspace } from "./runs-takeover/workspace.mjs";
 
+const cases = { ...runs, ...kept };
 const LANGUAGES = ["node", "rust"];
 const SIGNALS = ["SIGKILL", "SIGTERM"];
 const { values: flags, positionals } = parseArgs({

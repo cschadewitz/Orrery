@@ -1,4 +1,5 @@
-//! What a run's agents say they have spent (#1820), summed from the run's own log.
+//! What a run's agents say they have spent (#1820), summed from the run's own log. The fold is
+//! packages/core/src/events/run-usage.ts, its reader packages/daemon/src/run-usage.ts.
 //!
 //! A `usage_update`'s cost is the agent's running total for its session, an estimate, so a
 //! session counts once, at the highest total it reported (the rule memory consolidation's cap

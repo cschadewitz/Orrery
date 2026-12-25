@@ -214,6 +214,11 @@ pub struct CodexOfferedOrreryTools {
     /// its tools declared in the `orrery` namespace on a new thread. `served_local_mcp_servers` says
     /// whether this session declared them.
     pub peers: Option<Rc<dyn LocalMcpServer>>,
+    /// Orrery's project memory tools (#1815; `in_process_memory_server`), declared like the peer tools.
+    /// On a resumed or forked thread nothing is declared, but a call to one the thread kept is answered
+    /// when this session is offered it: what it may read is settled by this session's run, never the
+    /// thread's.
+    pub memory: Option<Rc<dyn LocalMcpServer>>,
 }
 
 /// Whether each local start must be sealed (#1286): the Codex entrypoint and its pinned package

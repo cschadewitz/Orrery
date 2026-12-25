@@ -101,8 +101,9 @@ rust = ["rust/crates/orrery-core/src/events/reduce.rs"]
 
 [[source]]
 ts = "packages/core/src/events/run-usage.ts"
-state = "todo"
+state = "ported"
 blob = "93609c0b555a00ada641f7020fc8e462b3836516"
+rust = ["rust/crates/orrery-reads/src/run_usage.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/ast.ts"
@@ -186,6 +187,11 @@ rust = ["rust/crates/orrery-model/src/capabilities.rs"]
 ts = "packages/core/src/model/evals.ts"
 state = "todo"
 blob = "628b38e29098ecc396f08143475e8fc08551b96c"
+
+[[source]]
+ts = "packages/core/src/model/media-types.ts"
+state = "todo"
+blob = "7b55659247193306a6c11635d1e151ca3d6dbe14"
 
 [[source]]
 ts = "packages/core/src/model/one-off.ts"
@@ -548,6 +554,11 @@ ts = "packages/core/test/load.test.ts"
 state = "ported"
 blob = "02aeb25d8f700276f1feaf135cbd6370da1df208"
 rust = ["rust/crates/orrery-core/tests/core/load.rs"]
+
+[[test]]
+ts = "packages/core/test/media-types-2535.test.ts"
+state = "todo"
+blob = "baf278e2e8d3adbfbc44f8438df41823dea8e715"
 
 [[test]]
 ts = "packages/core/test/mermaid-export.test.ts"

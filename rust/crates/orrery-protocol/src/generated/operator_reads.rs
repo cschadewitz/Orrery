@@ -145,6 +145,8 @@ pub const DISCOVERY_ADDED_AFTER_2_36: &[&str] = &[
     "triggers.setEnabled",
     "intake.list",
     "intake.get",
+    "files.stat",
+    "files.read",
 ];
 
 pub const OPERATOR_METHODS: &[&str] = &[
