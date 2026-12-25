@@ -1415,15 +1415,20 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "indexmap",
+ "orrery-admission",
  "orrery-base",
  "orrery-contracts",
  "orrery-core",
+ "orrery-hooks",
  "orrery-js",
  "orrery-model",
+ "orrery-peers",
+ "orrery-plan",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-sys",
  "orrery-testkit",
  "pretty_assertions",
  "serde",
@@ -1592,6 +1597,13 @@ dependencies = [
 [[package]]
 name = "orrery-peers"
 version = "0.0.0"
+dependencies = [
+ "orrery-base",
+ "orrery-core",
+ "orrery-js",
+ "orrery-model",
+ "pretty_assertions",
+]
 
 [[package]]
 name = "orrery-plan"

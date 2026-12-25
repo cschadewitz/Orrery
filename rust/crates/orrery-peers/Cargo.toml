@@ -11,4 +11,11 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[dev-dependencies]
+pretty_assertions.workspace = true
+
 [dependencies]
+orrery-base.workspace = true
+orrery-core.workspace = true
+orrery-js.workspace = true
+orrery-model.workspace = true
