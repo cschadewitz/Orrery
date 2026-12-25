@@ -1,8 +1,8 @@
 diff --git a/dist/core/jsonrpc.js b/dist/core/jsonrpc.js
-index 066ad9842648a3218a333b3f0512a2ff3617b50b..d50bc7b97f5a671ad7ee369949fd95c60e039f1d 100644
+index 12ef80ce08b19da181f7b1a6e0d50a9549ebcc63..42eac6e8c23bc8956a276c0a9a548d03dda29223 100644
 --- a/dist/core/jsonrpc.js
 +++ b/dist/core/jsonrpc.js
-@@ -704,13 +704,7 @@ export class Connection {
+@@ -773,13 +773,7 @@ export class Connection {
              else {
                  const response = errorToResult(error);
                  if ("error" in response) {
@@ -17,7 +17,7 @@ index 066ad9842648a3218a333b3f0512a2ff3617b50b..d50bc7b97f5a671ad7ee369949fd95c6
                  }
              }
          }
-@@ -768,7 +762,7 @@ export class Connection {
+@@ -837,7 +831,7 @@ export class Connection {
              }
          }
          else {

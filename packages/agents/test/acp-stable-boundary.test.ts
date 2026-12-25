@@ -90,7 +90,8 @@ async function open(app: acp.AgentApp, options: Pick<OpenSessionOptions, "additi
 }
 
 // Type-check against the installed unstable profile so these are actual SDK variants,
-// not invented unknown messages. Production and all runtime handlers remain stable.
+// not invented unknown messages. Since SDK 2.16 the stable parser accepts them too, so it is
+// Orrery's session, not the SDK, that keeps them out: it advertises neither plans nor subagents.
 const unstableUpdates = [
   { sessionUpdate: "plan_update", plan: { type: "markdown", planId: "p", content: "plan" } },
   { sessionUpdate: "plan_removed", planId: "p" },
@@ -104,8 +105,8 @@ it.each(unstableUpdates)(
   async (update) => {
     const session = await open(
       agent().onRequest(acp.methods.agent.session.prompt, async (ctx) => {
-        // The sender deliberately supplies an extra-profile payload. The receiver's
-        // registered session/update parser, rather than a direct schema call, rejects it.
+        // The sender deliberately supplies a payload the client never said it supports. The
+        // receiver's registered session/update handler drops it.
         await ctx.client.notify(acp.methods.client.session.update, { sessionId, update });
         await ctx.client.notify(acp.methods.client.session.update, {
           sessionId,
@@ -167,6 +168,10 @@ it("parses supported request fields and metadata without advertising systemPromp
       fs: { readTextFile: true, writeTextFile: true },
       terminal: false,
       session: { configOptions: { boolean: {} } },
+      // SDK 2.16 stabilised these two, so a client that sends them is heard. Orrery sends
+      // neither: see the next test.
+      plan: {},
+      subagents: {},
       auth: { terminal: false },
     },
     _meta: meta,
@@ -178,6 +183,22 @@ it("parses supported request fields and metadata without advertising systemPromp
     systemPrompt,
     _meta: meta,
   });
+});
+
+it("advertises neither plan nor subagent updates to an agent", async () => {
+  const seen: acp.InitializeRequest[] = [];
+  await open(
+    acp
+      .agent({ name: "capability-observer" })
+      .onRequest(acp.methods.agent.initialize, (ctx) => {
+        seen.push(ctx.params);
+        return { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: { loadSession: false } };
+      })
+      .onRequest(acp.methods.agent.session.new, () => ({ sessionId })),
+  );
+  expect(seen).toHaveLength(1);
+  expect(seen[0]!.clientCapabilities).not.toHaveProperty("plan");
+  expect(seen[0]!.clientCapabilities).not.toHaveProperty("subagents");
 });
 
 it("preserves Orrery's additional directories and embedded resource through the receiving SDK handlers", async () => {

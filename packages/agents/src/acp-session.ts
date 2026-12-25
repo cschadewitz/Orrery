@@ -510,6 +510,19 @@ export type FsOutcomeRecorder = (outcome: FsOperationOutcome) => Promise<void>;
 /** Longest display reference recorded for a file operation; longer ones keep their end. */
 const FS_DISPLAY_MAX = 200;
 
+/**
+ * Updates only a client that advertises `plan` or `subagents` should be sent. SDK 2.16's stable
+ * parser accepts them from any agent, and Orrery advertises neither, so they are dropped here
+ * rather than recorded as updates nothing in Orrery reads.
+ */
+const UNADVERTISED_UPDATES: ReadonlySet<acp.SessionUpdate["sessionUpdate"]> = new Set([
+  "plan_update",
+  "plan_removed",
+  "subagent_update",
+  "session_message",
+  "session_message_chunk",
+] as const);
+
 /** `path` relative to the session root it is in, bounded: what a run's record shows of it. */
 export function fsDisplay(path: string, roots: readonly string[]): string {
   let shown = path;
@@ -1494,6 +1507,7 @@ async function openPlanned(
     .onNotification(acp.methods.client.session.update, (ctx) => {
       const p = ctx.params;
       if (p.sessionId !== acpSessionId && acpSessionId !== "") return;
+      if (UNADVERTISED_UPDATES.has(p.update.sessionUpdate)) return;
       if (p.update.sessionUpdate === "config_option_update") {
         configOptions = p.update.configOptions.map(normalizeConfigOption);
       }
