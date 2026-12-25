@@ -110,6 +110,8 @@ fn the_home_is_in_the_accounts_state_directory_on_each_platform_and_nowhere_with
     assert_eq!(dir("win32", "/x", &[("LOCALAPPDATA", "rel")]), None);
 }
 
+// No home is made private on Windows here: `open_on_windows` below has a stand-in for what does it.
+#[cfg(unix)]
 #[test]
 fn lets_every_workspace_of_its_owner_read_what_one_of_them_wrote_and_keeps_it_out_of_their_stores() {
     let root = TempDir::new();
@@ -140,6 +142,8 @@ fn lets_every_workspace_of_its_owner_read_what_one_of_them_wrote_and_keeps_it_ou
     });
 }
 
+// No home is made private on Windows here: `open_on_windows` below has a stand-in for what does it.
+#[cfg(unix)]
 #[test]
 fn is_no_other_owners() {
     let root = TempDir::new();
@@ -163,6 +167,8 @@ fn private_file(path: &str, text: &str) {
     fs::write_file_with(path, text, files::WriteOptions::mode(0o600)).unwrap();
 }
 
+// No home is made private on Windows here: `open_on_windows` below has a stand-in for what does it.
+#[cfg(unix)]
 #[test]
 fn never_rebinds_an_initialized_home() {
     let root = TempDir::new();
@@ -203,6 +209,8 @@ fn never_rebinds_an_initialized_home() {
     });
 }
 
+// No home is made private on Windows here: `open_on_windows` below has a stand-in for what does it.
+#[cfg(unix)]
 #[test]
 fn fails_closed_after_an_interrupted_first_initialization() {
     let root = TempDir::new();
@@ -232,6 +240,8 @@ fn fails_closed_after_an_interrupted_first_initialization() {
     });
 }
 
+// No home is made private on Windows here: `open_on_windows` below has a stand-in for what does it.
+#[cfg(unix)]
 #[test]
 fn keeps_only_its_owners_entries_placed_everywhere() {
     let root = TempDir::new();
@@ -385,6 +395,8 @@ fn backup(file: &str) -> UserMemoryHomeBackup {
     UserMemoryHomeBackup::parse(&orrery_js::json::parse(&read(file)).unwrap()).unwrap()
 }
 
+// No home is made private on Windows here: `open_on_windows` below has a stand-in for what does it.
+#[cfg(unix)]
 #[test]
 fn backs_up_owner_identity_and_journal_owner_only_and_never_over_a_file() {
     let root = TempDir::new();
@@ -413,6 +425,8 @@ fn backs_up_owner_identity_and_journal_owner_only_and_never_over_a_file() {
     });
 }
 
+// No home is made private on Windows here: `open_on_windows` below has a stand-in for what does it.
+#[cfg(unix)]
 #[test]
 fn takes_a_backup_no_concurrent_append_lands_halfway_through() {
     let root = TempDir::new();

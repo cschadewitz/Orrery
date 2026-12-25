@@ -267,12 +267,12 @@ function serveExecutors(
 }
 
 function serveHumanInput(link: DaemonLink, port: HumanInputPort): void {
-  type Asked = { query: HumanInputQuery };
+  type Asked = { query: HumanInputQuery; takesNote?: boolean };
   /** The query as the port knows it: with a signal, and telling the daemon at once of a note with the answer. */
-  const live = ({ query }: Asked, { id: call, signal }: ServedCall): HumanInputQuery => {
+  const live = ({ query, takesNote }: Asked, { id: call, signal }: ServedCall): HumanInputQuery => {
     let { answerNote } = query;
     return Object.defineProperty(
-      { ...query, signal, onNote: (note: string) => link.notify("query.note", { call, note }) },
+      { ...query, signal, ...(takesNote && { onNote: (note: string) => link.notify("query.note", { call, note }) }) },
       "answerNote",
       {
         enumerable: true,

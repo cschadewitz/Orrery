@@ -319,7 +319,7 @@ rust = ["rust/crates/orrery-reads/src/hook_trust.rs"]
 [[source]]
 ts = "packages/daemon/src/hooks-model.ts"
 state = "ported"
-blob = "617281f41e11436aff7832305713233c86de4c8e"
+blob = "eee22126b68a12eaa6104730cf67d6727742897f"
 rust = ["rust/crates/orrery-control/src/hooks_model.rs"]
 
 [[source]]
@@ -595,7 +595,7 @@ rust = ["rust/crates/orrery-hooks/tests/hook_runner/red_team.rs"]
 [[test]]
 ts = "packages/cli/test/plugin-host.test.ts"
 state = "covered"
-blob = "5ec53a8a6c1938018f241cf087dd41a6edd133fa"
+blob = "cc9573e880f16e99146a37604228d50324d68d73"
 note = "tests the Node program itself, which stays TypeScript; the daemon's half is orrery-hooks/tests/plugin_host and orrery-daemon/tests/plugins"
 
 [[test]]
@@ -661,7 +661,7 @@ rust = ["rust/crates/orrery-control/tests/hooks/acts.rs", "rust/crates/orrery-se
 [[test]]
 ts = "packages/daemon/test/hooks-reads-1938.test.ts"
 state = "ported"
-blob = "5ea12d91f039129871a36afe82f14cea789b414a"
+blob = "eca8182d6fbf3087ae327ec53cba32233a899955"
 rust = ["rust/crates/orrery-control/tests/hooks/reads.rs", "rust/crates/orrery-server/tests/it/hooks.rs"]
 
 [[test]]
@@ -709,13 +709,13 @@ rust = ["rust/crates/orrery-hooks/tests/hooks/envelope.rs"]
 [[test]]
 ts = "packages/engine/test/hooks-gates-1940.test.ts"
 state = "ported"
-blob = "7a749d15eeabb3dff48e9864a71bb699f705807f"
+blob = "5d5607bf71780d3f0f29df4110745f6c992634ec"
 rust = ["rust/crates/orrery-hooks/tests/hooks/gates.rs", "rust/crates/orrery-engine/tests/engine/hooks_gates.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-gates-1941.test.ts"
 state = "ported"
-blob = "75c8425a66574c1b2b6920d0bef9e58f14442093"
+blob = "9655adf0fa7c912019a2abc9236b94d490f61408"
 rust = ["rust/crates/orrery-hooks/tests/hooks/completion_gates.rs", "rust/crates/orrery-engine/tests/engine/hooks_completion_gates.rs"]
 
 [[test]]

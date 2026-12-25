@@ -28,7 +28,7 @@ use orrery_store_format::store_format_carryover::{STORE_FORMAT_BACKUP_DIR, STORE
 use orrery_store_format::store_format_switch::{SwitchHooks, SwitchOptions, SwitchOutcome, switch_store_to_sqlite};
 use orrery_sys::fs::sync as fs;
 use orrery_sys::{os, process};
-use orrery_testkit::local;
+use orrery_testkit::{ended_process, local};
 use pretty_assertions::assert_eq;
 
 use crate::sqlite_fixture::{names, run_started, sqlite};
@@ -231,13 +231,6 @@ fn stays_on_files_when_the_store_is_written_during_the_switch() {
     });
 }
 
-/// A pid no process has any more: a child that has already exited.
-fn dead_pid() -> u32 {
-    let mut child = std::process::Command::new("true").spawn().unwrap();
-    child.wait().unwrap();
-    child.id()
-}
-
 fn entry(pid: u32, host: &str) -> String {
     let entry = json!({ "pid": pid, "host": host, "appVersion": "0.8.0", "purpose": "orrery", "since": "x" });
     stringify(&entry)
@@ -268,7 +261,7 @@ fn is_refused_for_a_writer_it_cannot_check_and_ignores_one_whose_process_is_gone
         store.write(&remote, entry(1, "another-host"));
         assert_refused(to_sqlite(&store).await, "BUSY");
         fs::unlink(store.at(&remote)).unwrap();
-        let dead = entry(dead_pid(), &os::hostname());
+        let dead = entry(ended_process(), &os::hostname());
         store.write(&format!("{STORE_WRITERS_DIR}/dead.json"), dead);
         switched(to_sqlite(&store).await);
         assert_eq!(fs::readdir(store.at(STORE_WRITERS_DIR)).unwrap(), Vec::<String>::new());
@@ -314,7 +307,7 @@ fn honours_a_live_switchs_announcement_and_ignores_a_dead_ones() {
         store.write(STORE_SWITCH_FILE, entry(process::pid(), &os::hostname()));
         assert_refused(hold_store_writer(&store.dir, "0.8.0", "orrery"), "SWITCHING");
         assert_eq!(fs::readdir(store.at(STORE_WRITERS_DIR)).unwrap(), Vec::<String>::new());
-        store.write(STORE_SWITCH_FILE, entry(dead_pid(), &os::hostname()));
+        store.write(STORE_SWITCH_FILE, entry(ended_process(), &os::hostname()));
         let writer = hold_store_writer(&store.dir, "0.8.0", "orrery").unwrap();
         writer.release().unwrap();
         // A dead switch's file is replaced by the next switch, which removes it when done.

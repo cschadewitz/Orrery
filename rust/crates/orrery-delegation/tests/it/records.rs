@@ -9,7 +9,7 @@ use orrery_delegation::remote::*;
 use orrery_js::json::{from_value, stringify, to_value};
 use orrery_model::{AgentSpec, RemoteDaemonSpec};
 use orrery_testkit::TempWorkspace;
-use orrery_vectors::{Answer, load};
+use orrery_vectors::{Answer, load, recorded_here};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -32,7 +32,7 @@ fn in_file<T: Serialize>(
     Answer::json(&match reading(&file, written.purpose) {
         Ok(read) => json!({ "text": stringify(&read) }),
         Err(error) => {
-            let dir = format!("{}/", work.path().display());
+            let dir = work.join("").display().to_string();
             json!({ "code": code(&error), "message": error.message().replace(&dir, "") })
         }
     })
@@ -77,6 +77,9 @@ fn agents() -> [AgentSpec; 2] {
 
 #[test]
 fn a_configured_remote_is_what_it_is_in_the_typescript() {
+    if !recorded_here("delegation/enrollment") {
+        return;
+    }
     let _on = only_features(&["tailnet-hosts"]);
     let issued = load("delegation/enrollment.read");
     let issued = issued.cases()[1].input::<Written>();

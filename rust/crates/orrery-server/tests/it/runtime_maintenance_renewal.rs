@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::{Mutex, mpsc};
 
 use async_trait::async_trait;
-use orrery_base::{Clock, Result, Work, json};
+use orrery_base::{Clock, Result, Work, json, node_path};
 use orrery_engine::orchestrator::RunLeaseOptions;
 use orrery_js::uri;
 use orrery_model::{OrreryEventPayload, RunStatus};
@@ -119,7 +119,7 @@ async fn a_post_ttl_renewal_blocks_until_it_settles(close: bool) {
     };
     let run_id = f.engine.start_run(flow, None).await.unwrap();
     let name = uri::encode_component(&format!("run:{run_id}"));
-    let file = format!("{}/leases/{name}.json", f.app.store_dir);
+    let file = node_path::join(&[&f.app.store_dir, "leases", &format!("{name}.json")]);
     let lock = format!("{file}.mutation.lock");
     let running = {
         let (engine, run_id) = (f.engine.clone(), run_id.clone());

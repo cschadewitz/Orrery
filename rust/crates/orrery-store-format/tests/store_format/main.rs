@@ -1,5 +1,8 @@
 //! packages/store/test, one module for each file whose source this crate has.
 
+// Some of these tests are for Linux or for Unix alone, and what only they use is then not used elsewhere.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
+
 #[cfg(unix)]
 mod agent_lock_files;
 #[macro_use]
@@ -23,9 +26,13 @@ mod store_dir_migration;
 mod store_format;
 #[cfg(unix)]
 mod store_format_durability;
+// These copies are made with `PosixPrivateCopy`, which refuses on Windows. The daemon has another there.
+#[cfg(unix)]
 mod store_format_fenced;
 #[cfg(unix)]
 mod store_format_prune;
+// As above; what Windows is asked is a stand-in there.
+#[cfg(unix)]
 mod store_format_windows_slots;
 mod support;
 #[cfg(unix)]
