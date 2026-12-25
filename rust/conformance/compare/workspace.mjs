@@ -1,6 +1,6 @@
 /** The store both daemons are given: the demo's, written by the TypeScript command line. */
 import { execFileSync } from "node:child_process";
-import { X509Certificate, createDecipheriv, createPrivateKey } from "node:crypto";
+import { X509Certificate, createDecipheriv, createHash, createPrivateKey } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -98,13 +98,15 @@ function decrypted(path, text) {
  * lines mix is a matter of speed; the order within each, and that the lines are numbered, is not.
  */
 const HOOK_JOURNAL = /^\.orrery\/hook-journal\/[^/]+\.jsonl$/;
-function byDelivery(lines) {
+function byDelivery(lines, logOf) {
+  const place = steadyPlace(logOf(lines.find(({ runId }) => runId)?.runId));
   const [records, rest] = [lines.filter((line) => line.deliveryId), lines.filter((line) => !line.deliveryId)];
   const first = records[0]?.seq;
   const deliveries = new Map();
   for (const { seq: _, ...record } of records) {
     // Where the note of what an agent was allowed falls in the run's log: see `withNotesApart`.
     if (record.event === "permission.decided") record.cursor.seq = 0;
+    else if (record.cursor?.source === "run") record.cursor.seq = place(record.cursor.seq);
     deliveries.set(record.deliveryId, [...(deliveries.get(record.deliveryId) ?? []), record]);
   }
   return {
@@ -125,8 +127,10 @@ function byEffect(lines) {
   const effects = new Map();
   for (const { seq: _, streamSeq: __, key, ...record } of records) {
     const id = key.slice(key.indexOf(":") + 1);
-    // How long a tool, a step or a run took is in what is sent at its end.
-    if (/\.finished$|^tool\.post$/.test(record.body.intent?.event)) record.body.intent.bodyBytes = 0;
+    // How long a tool, a step or a run took is in what is sent at its end, and the agent of a step that starts
+    // or waits if its session is open by the time that the daemon tells of it.
+    if (/\.finished$|^tool\.post$|^step\.(started|waiting)$/.test(record.body.intent?.event))
+      record.body.intent.bodyBytes = 0;
     effects.set(id, [...(effects.get(id) ?? []), { key, ...record }]);
   }
   return {
@@ -164,6 +168,18 @@ function withNotesApart(lines) {
     files: events.filter(isFile).map(plain),
     lines: lines.filter((line) => !isApart(line)).map((line) => (line.type ? plain(line) : line)),
   };
+}
+
+/**
+ * What to know an event by whose number a file beside the run's log holds. It is that number, but where an
+ * agent is allowed or asks something (`withNotesApart`, `withQuestionsLast`) the count of the events before
+ * it that have one possible place.
+ */
+function steadyPlace(log) {
+  const events = log.filter(({ type }) => type);
+  if (!events.some((event) => isNote(event) || asksLive(event))) return (seq) => seq;
+  const steady = events.filter((event) => !isNote(event) && event.type !== "agent.update");
+  return (number) => steady.filter(({ seq }) => seq < number).length;
 }
 
 /**
@@ -268,13 +284,13 @@ function withNamesLate(events) {
 export const inOrder = (events) => withNamesLate(withDecisions(withQuestionsLast(events)));
 
 /** What a file holds that both daemons must agree on. */
-function content(file, text) {
+function content(file, text, logOf) {
   if (text.startsWith("-----BEGIN CERTIFICATE-----")) return certificate(text);
   if (/^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)) {
     const { asymmetricKeyType, asymmetricKeyDetails } = createPrivateKey(text);
     return { header: text.split("\n", 1)[0], lines: text.split("\n").length, asymmetricKeyType, asymmetricKeyDetails };
   }
-  if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
+  if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text), logOf);
   if (HOOK_EFFECTS.test(file)) return byEffect(lines(text));
   if (RUN_LOG.test(file)) return withNotesApart(inOrder(lines(text)));
   return document(text) ?? { lines: lines(text) };
@@ -294,9 +310,31 @@ function document(text) {
   return undefined;
 }
 
+/** The runs whose logs a store has, by what a file of a run's hooks is called: the hash of the run's id. */
+function runsByHash(path) {
+  const runs = join(path, ".orrery", "runs");
+  const ids = existsSync(runs) ? readdirSync(runs).filter((name) => name.endsWith(".jsonl")) : [];
+  return new Map(
+    ids.map((name) => {
+      const id = basename(name, ".jsonl");
+      return [createHash("sha256").update(id, "utf8").digest("hex").slice(0, 40), id];
+    }),
+  );
+}
+
 /** Everything under `path`, by name: its mode and content, as `[{ step, value }]`. */
 export function contents(path, label = "store") {
   const found = [];
+  const runs = runsByHash(path);
+  // With the run's id, which the transcripts paired, the file is known in the other store.
+  const known = (file) =>
+    file.replace(/(?<=\/hook-(?:journal|effects)\/run-)[0-9a-f]{40}/, (hash) =>
+      runs.has(hash) ? `(${runs.get(hash)})` : hash,
+    );
+  const logOf = (runId) => {
+    const log = join(path, ".orrery", "runs", `${runId}.jsonl`);
+    return existsSync(log) ? lines(readFileSync(log, "utf8")) : [];
+  };
   const visit = (dir) => {
     for (const name of readdirSync(join(path, dir)).sort()) {
       const file = dir ? `${dir}/${name}` : name;
@@ -311,8 +349,10 @@ export function contents(path, label = "store") {
       else {
         const text = readFileSync(join(path, file), "utf8");
         const sealed = text.startsWith('{"version":1,"algorithm":"aes-256-gcm"');
-        const value = sealed ? { mode, sealed: decrypted(join(path, file), text) } : { mode, ...content(file, text) };
-        found.push({ step: `${label}: ${file}`, value });
+        const value = sealed
+          ? { mode, sealed: decrypted(join(path, file), text) }
+          : { mode, ...content(file, text, logOf) };
+        found.push({ step: `${label}: ${known(file)}`, value });
       }
     }
   };

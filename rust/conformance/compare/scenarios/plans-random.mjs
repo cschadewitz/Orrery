@@ -10,7 +10,7 @@ export const about = "breakdowns, schedules, dispatches and changes by hand, all
 const [SEED, COUNT] = [Number(process.env.PLANS_SEED ?? 1), Number(process.env.PLANS ?? 8)];
 
 /** The same numbers for both daemons (mulberry32). */
-function seeded(seed) {
+export function seeded(seed) {
   let state = seed >>> 0;
   const random = () => {
     state = (state + 0x6d2b79f5) >>> 0;
