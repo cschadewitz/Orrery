@@ -2094,10 +2094,13 @@ name = "orrery-testkit"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "indexmap",
  "orrery-base",
  "orrery-contracts",
+ "orrery-core",
  "orrery-js",
  "orrery-model",
+ "orrery-yaml",
  "serde",
  "serde_json",
  "tempfile",

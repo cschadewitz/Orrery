@@ -7,6 +7,7 @@ pub mod agents;
 pub mod claims;
 mod logger;
 mod matching;
+pub mod scripted_agent;
 mod session;
 mod workspace;
 
