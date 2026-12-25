@@ -2,8 +2,8 @@
 //! in memory as the TypeScript engine ran them: every event that each run and each of its children
 //! writes. `custom:probe` stands for the steps that do something; a crash is a store that stops
 //! answering, after which another orchestrator goes on.
-//!
-//! `MADE_UP=<path without .jsonl>` plays others than those that are kept, recorded under another name.
+
+mod agents;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -32,11 +32,17 @@ use orrery_run::step::{
 };
 use orrery_run::workspace::LocalWorkspaceProvider;
 use orrery_schema::Parse as _;
-use orrery_store::{EventFilter, EventListener, EventRange, EventStore, Stores, memory_stores};
-use orrery_testkit::local;
+use orrery_store::{
+    EventFilter, EventJournal, EventListener, EventObservations, EventRange, EventStore, EventSync, ExecutionInputs,
+    ExecutionObserver, ExecutionPayloadReference, ExecutionSensitivity, ExecutionStore, InMemoryEventStore,
+    InMemoryExecutionStore, ProtectedEventStore, RetrySnapshots, Stores, memory_stores,
+};
+use orrery_testkit::{TempWorkspace, local};
 use orrery_vectors::Answer;
 use regex::Regex;
 use tokio::sync::Notify;
+
+use crate::agents::{Agents, with_prompts};
 
 /// Opens no session.
 struct NoAgents;
@@ -184,30 +190,56 @@ fn draft(mut event: Json) -> EventDraft {
     event.payload.into()
 }
 
-/// The events as a process sees them that dies at its `left`th one: before it is kept, or before it is told.
-struct Dying {
-    events: Rc<dyn EventStore>,
+/// `value` as a file gives it back: a number that is none is `null` there.
+fn text(value: &Json) -> Json {
+    parse(&stringify(value)).unwrap()
+}
+
+/// The end of a process at its `left`th event: before it is kept, or before the process is told.
+struct Death {
     left: Cell<i64>,
     kept: bool,
     died: Rc<Notify>,
 }
 
+/// The events as a process sees them. They are kept as text, as in files, though these are not in one.
+struct Events {
+    events: Rc<dyn EventStore>,
+    death: Option<Death>,
+}
+
 #[async_trait(?Send)]
-impl EventStore for Dying {
+impl EventStore for Events {
     fn protects(&self) -> bool {
         self.events.protects()
     }
 
+    fn observations(&self) -> Option<&dyn EventObservations> {
+        self.events.observations()
+    }
+
+    fn event_sync(&self) -> Option<&dyn EventSync> {
+        self.events.event_sync()
+    }
+
+    fn journal(&self) -> Option<&dyn EventJournal> {
+        self.events.journal()
+    }
+
     async fn append(&self, input: OrreryEventInput) -> Result<OrreryEvent> {
-        let left = self.left.get() - 1;
-        self.left.set(left);
+        let input = from_value(text(&to_value(&input))).unwrap();
+        let Some(death) = &self.death else {
+            return self.events.append(input).await;
+        };
+        let left = death.left.get() - 1;
+        death.left.set(left);
         if left > 0 {
             return self.events.append(input).await;
         }
-        if left == 0 && self.kept {
+        if left == 0 && death.kept {
             self.events.append(input).await?;
         }
-        self.died.notify_one();
+        death.died.notify_one();
         std::future::pending().await
     }
 
@@ -236,11 +268,81 @@ impl EventStore for Dying {
     }
 }
 
-/// An installation: its stores outlive the processes, of which one runs at a time.
-struct Installation {
-    stores: Stores,
+/// The private records. The inputs of the runs are kept as text too.
+struct Private(Rc<dyn ExecutionStore>);
+
+#[async_trait(?Send)]
+impl ExecutionStore for Private {
+    fn observer(&self) -> Option<&dyn ExecutionObserver> {
+        self.0.observer()
+    }
+
+    fn retry_snapshots(&self) -> Option<&dyn RetrySnapshots> {
+        self.0.retry_snapshots()
+    }
+
+    async fn get_generation(&self, id: &str) -> Result<Option<Json>> {
+        self.0.get_generation(id).await
+    }
+
+    async fn put_generation(&self, id: &str, snapshot: Json) -> Result<()> {
+        self.0.put_generation(id, snapshot).await
+    }
+
+    async fn get_inputs(&self, run_id: &str) -> Result<Option<ExecutionInputs>> {
+        self.0.get_inputs(run_id).await
+    }
+
+    async fn put_inputs(&self, mut inputs: ExecutionInputs) -> Result<()> {
+        inputs.vars.values_mut().for_each(|value| *value = text(value));
+        self.0.put_inputs(inputs).await
+    }
+
+    async fn add_sensitivity(&self, run_id: &str, sensitivity: ExecutionSensitivity) -> Result<()> {
+        self.0.add_sensitivity(run_id, sensitivity).await
+    }
+
+    async fn get_payload(&self, run_id: &str, r#ref: &str, r#type: &str) -> Result<Json> {
+        self.0.get_payload(run_id, r#ref, r#type).await
+    }
+
+    async fn get_payloads(&self, references: Vec<ExecutionPayloadReference>) -> Result<Vec<Json>> {
+        self.0.get_payloads(references).await
+    }
+
+    async fn put_payload(&self, r#ref: &str, input: OrreryEventInput) -> Result<()> {
+        self.0.put_payload(r#ref, input).await
+    }
+}
+
+/// What outlives the processes, beside their stores.
+struct Home {
     workflows: Rc<WorkflowRegistry>,
     clock: Rc<dyn Clock>,
+    agents: Option<Rc<Agents>>,
+    /// Where the agents write.
+    workspace: TempWorkspace,
+}
+
+impl Home {
+    /// Stores that keep the text of what they are given, as files do. The recorder has some that do the same.
+    fn stores(&self) -> Stores {
+        let mut stores = memory_stores(Some(self.clock.clone()));
+        stores.execution = Rc::new(Private(Rc::new(InMemoryExecutionStore::new())));
+        let (execution, workflows) = (stores.execution.clone(), stores.workflows.clone());
+        let public = Rc::new(InMemoryEventStore::new(self.clock.clone()));
+        stores.events = Rc::new(Events {
+            events: Rc::new(ProtectedEventStore::new(public, execution, Some(workflows))),
+            death: None,
+        });
+        stores
+    }
+}
+
+/// An installation, of whose processes one runs at a time.
+struct Installation {
+    home: Home,
+    stores: Stores,
     orchestrator: Rc<Orchestrator>,
     cancels: Cancels,
     /// Told when the process dies, while there is one that will.
@@ -248,19 +350,28 @@ struct Installation {
     steps: Vec<Json>,
 }
 
-fn make(stores: Stores, workflows: &Rc<WorkflowRegistry>, clock: &Rc<dyn Clock>) -> (Rc<Orchestrator>, Cancels) {
+fn process(home: &Home, stores: Stores) -> (Rc<Orchestrator>, Cancels) {
     let probe = Rc::new(Probe::default());
     let executors = builtin_executors();
     executors.register(probe.clone());
+    let clock = home.clock.clone();
     let mut options = OrchestratorOptions::new(
         stores,
-        Rc::new(AgentRegistry::new(clock.clone())),
-        workflows.clone(),
+        Rc::new(match home.agents {
+            Some(_) => Agents::registry(clock.clone()),
+            None => AgentRegistry::new(clock.clone()),
+        }),
+        home.workflows.clone(),
         Rc::new(TemplateRegistry::default()),
-        Rc::new(NoAgents),
+        match &home.agents {
+            Some(agents) => agents.clone(),
+            None => Rc::new(NoAgents),
+        },
     );
-    options.clock = Some(clock.clone());
-    options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new("/work")));
+    options.artifact_watch_poll_ms = Some(5);
+    options.clock = Some(clock);
+    let cwd = home.workspace.path().to_string_lossy();
+    options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new(cwd)));
     options.human_input = Some(Rc::new(PausingHumanInput));
     options.executors = Some(Rc::new(executors));
     let orchestrator = Orchestrator::new(options);
@@ -303,8 +414,8 @@ impl Installation {
             None => {
                 self.death = None;
                 // What a dead process held is free once its leases have run out.
-                self.stores.leases = memory_stores(Some(self.clock.clone())).leases;
-                (self.orchestrator, self.cancels) = make(self.stores.clone(), &self.workflows, &self.clock);
+                self.stores.leases = self.home.stores().leases;
+                (self.orchestrator, self.cancels) = process(&self.home, self.stores.clone());
                 ("died".into(), None)
             }
             Some(Ok(value)) => (said(&value), Some(value)),
@@ -337,26 +448,32 @@ async fn play(input: Json) -> Json {
     for definition in input["workflows"].as_array().unwrap() {
         workflows.register(parse_workflow(&stringify(definition), "workflow").unwrap());
     }
-    let (workflows, clock): (_, Rc<dyn Clock>) = (Rc::new(workflows), Rc::new(FakeClock::new()));
-    let stores = memory_stores(Some(clock.clone()));
+    let home = Home {
+        workflows: Rc::new(workflows),
+        clock: Rc::new(FakeClock::new()),
+        agents: input.get("turns").map(Agents::that),
+        workspace: TempWorkspace::new(),
+    };
+    let stores = home.stores();
     let mut own = stores.clone();
     let death = input.get("crash").map(|crash| {
         let died = Rc::new(Notify::new());
-        own.events = Rc::new(Dying {
+        own.events = Rc::new(Events {
             events: stores.events.clone(),
-            left: Cell::new(crash["at"].as_i64().unwrap()),
-            kept: crash["kept"] == json!(true),
-            died: died.clone(),
+            death: Some(Death {
+                left: Cell::new(crash["at"].as_i64().unwrap()),
+                kept: crash["kept"] == json!(true),
+                died: died.clone(),
+            }),
         });
         died
     });
-    let (orchestrator, cancels) = make(own, &workflows, &clock);
+    let (orchestrator, cancels) = process(&home, own);
     let mut here = Installation {
+        home,
+        stores,
         orchestrator,
         cancels,
-        stores,
-        workflows,
-        clock,
         death,
         steps: Vec::new(),
     };
@@ -371,20 +488,27 @@ async fn play(input: Json) -> Json {
         Some(id) => Some(id),
         None => here.stores.events.list_runs().await.unwrap().into_iter().next(),
     };
-    let mut runs = Vec::new();
+    let mut runs: Vec<Vec<Json>> = Vec::new();
     if let Some(run_id) = run_id {
         go_on(&mut here, &run_id, &input).await;
         for id in here.family(&run_id).await {
             let events = here.stores.events.read(&id).await.unwrap();
             let events = events.iter().map(to_value);
-            runs.push(json!(
+            runs.push(
                 events
                     .map(|event| json!({ "type": event["type"], "payload": event["payload"] }))
-                    .collect::<Vec<_>>()
-            ));
+                    .collect(),
+            );
         }
     }
-    json!({ "steps": here.steps, "runs": runs })
+    let mut all = json!({ "steps": here.steps, "runs": runs });
+    if let Some(agents) = &here.home.agents {
+        let heard = agents.heard.borrow();
+        runs.iter_mut().for_each(|events| with_prompts(events, &heard));
+        all = json!({ "steps": here.steps, "runs": runs, "heard": *heard });
+    }
+    let workspace = here.home.workspace.path().to_string_lossy();
+    parse(&stringify(&all).replace(&*workspace, "/work")).unwrap()
 }
 
 /// Drive the run to its end: answer what it asks while there are answers, review what is in doubt, resume.
@@ -481,6 +605,10 @@ fn parting(expected: &Json, actual: &Json) -> Option<String> {
         let (expected, actual) = (shown(&expected), shown(&actual));
         Some(format!("{place} {at}\n  TypeScript {expected}\n  Rust       {actual}"))
     };
+    // What the agents heard first: an id that is missing there changes the number of all that follow.
+    if let Some(parted) = part("heard", &expected["heard"], &actual["heard"]) {
+        return Some(parted);
+    }
     let runs = (list(&expected["runs"]), list(&actual["runs"]));
     let parted = (0..runs.0.len().max(runs.1.len())).find_map(|run| {
         let of = |runs: &[Json]| runs.get(run).cloned().unwrap_or_default();
@@ -489,10 +617,8 @@ fn parting(expected: &Json, actual: &Json) -> Option<String> {
     parted.or_else(|| part("call", &expected["steps"], &actual["steps"]))
 }
 
-#[test]
-fn runs_them_as_the_typescript_engine_does() {
-    let recorded = std::env::var("MADE_UP").unwrap_or("engine/workflows.run".to_owned());
-    let vectors = orrery_vectors::load(&recorded);
+fn compare(recorded: &str) {
+    let vectors = orrery_vectors::load(recorded);
     let mut parted = Vec::new();
     for case in vectors.cases() {
         let Answer::Output(expected) = &case.answer else {
@@ -504,13 +630,22 @@ fn runs_them_as_the_typescript_engine_does() {
             Ok(played) => parting(&parse(expected).unwrap(), &normal(&played)),
             Err(_) => Some("it never ends".to_owned()),
         };
-        if parted.len() > 10 {
+        parted.extend(differs.map(|differs| format!("--- case {}: {differs}", case.name)));
+        if parted.len() > 11 {
             break;
         }
-        parted.extend(differs.map(|differs| format!("--- case {}: {differs}", case.name)));
     }
-    let count = parted.len();
-    parted.truncate(12);
-    let all = vectors.cases().len();
+    let (count, all) = (parted.len(), vectors.cases().len());
     assert!(count == 0, "{count} of {all} stories differ\n{}", parted.join("\n"));
+}
+
+/// `MADE_UP=<path without .jsonl>` plays others than those that are kept, recorded under another name.
+#[test]
+fn runs_them_as_the_typescript_engine_does() {
+    compare(&std::env::var("MADE_UP").unwrap_or("engine/workflows.run".to_owned()));
+}
+
+#[test]
+fn runs_those_with_agents_as_the_typescript_engine_does() {
+    compare("engine/workflows.agents");
 }

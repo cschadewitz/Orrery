@@ -1,7 +1,7 @@
 /** Makes up workflows for `workflows.rec.mjs`: valid ones, most of which do something and come to an end. */
 
-/** `random` is from 0 to 1. */
-export function workflows(random, { crash }) {
+/** `random` is from 0 to 1. With `agents`, about half of the steps are agents', and there are `turns` for them. */
+export function workflows(random, { crash, agents = false }) {
   const below = (count) => Math.floor(random() * count);
   const pick = (list) => list[below(list.length)];
   const chance = (share) => random() < share;
@@ -90,7 +90,7 @@ export function workflows(random, { crash }) {
   });
   const reference = () => ({
     ...pick([{ name: "note" }, { kind: "report" }, { kind: "note", name: "note" }, { name: "none" }]),
-    required: chance(0.25),
+    required: chance(0.2),
   });
   const writing = (name) => ({
     do: "artifact",
@@ -167,6 +167,18 @@ export function workflows(random, { crash }) {
         artifact: pick(["note", "report"]),
         ...maybe(0.4, "field", () => pick(["verdict", "n"])),
       }),
+      ...(agents
+        ? [
+            () => ({
+              kind: "agent",
+              agent: agentName(),
+              prompt: asked(),
+              ...maybe(0.3, "inputs", () => [reference()]),
+              ...maybe(0.3, "produces", () => ({ kind: "decision", path: "{{ vars.n }}/choice.md" })),
+              ...maybe(0.2, "field", () => "verdict"),
+            }),
+          ]
+        : []),
     ])(),
     options: options(),
     ...maybe(0.5, "defaultOption", () => "yes"),
@@ -177,6 +189,123 @@ export function workflows(random, { crash }) {
     ...maybe(0.5, "options", options),
     ...maybe(0.5, "autoApproveWhen", condition),
     ...maybe(0.3, "autoOption", () => "yes"),
+  });
+  const FIELDS = "---\nchoice: yes\nverdict: approve\nby:\n  whom: me\n---\nIt is done, all of it.\n";
+  const deliverable = () => {
+    const kind = pick(["note", "report", "decision"]);
+    return {
+      kind,
+      ...maybe(0.6, "name", () => pick(["note", "report"])),
+      path: pick(["note.md", "out/{{ vars.n }}.md", "deep/{{ vars.word }}/report.json", `${kind}.md`]),
+      ...maybe(0.2, "required", () => false),
+      ...maybe(0.15, "mediaType", () => "application/json"),
+      ...maybe(0.4, "validate", () => ({
+        ...maybe(0.6, "requiredFields", () => pick([["verdict"], ["verdict", "by.whom"]])),
+        ...maybe(0.6, "fieldValues", () => ({ verdict: pick([["approve"], ["approve", "reject"]]) })),
+        ...maybe(0.5, "minBodyLength", () => 12),
+      })),
+    };
+  };
+  const agentName = () =>
+    chance(0.02)
+      ? "nobody"
+      : pick(["one", "one", "two", "two", { id: "one" }, { id: "two" }, { role: "writer" }, { role: "reviewer" }]);
+  /** For what only `two` can do. */
+  const able = () => (chance(0.9) ? "two" : "one");
+  const asked = () =>
+    pick([
+      "Write about {{ vars.word }}.",
+      "Look at {{ inputs.note.content }} and at {{ vars.deep.key }}.",
+      "{{#each deliverables as d}}- {{ d.kind }} {{ d.required }}\n{{/each}}{{ vars.list }}",
+      "{{#if vars.flag}}Yes{{else}}No{{/if}}: {{ vars.gone }}{{ vars.extra }}",
+      "é, “ü” {{ vars.n }} 😀 " + "and more of it ".repeat(30),
+    ]);
+  const typed = () => ({
+    schema: {
+      type: "object",
+      required: ["verdict"],
+      properties: { verdict: { type: "string", enum: ["approve", "reject"] }, n: { type: "integer" } },
+    },
+    ...maybe(0.5, "kind", () => "decision"),
+    ...maybe(0.5, "name", () => pick(["note", "report"])),
+  });
+  const agentStep = () => {
+    if (chance(0.08)) {
+      const run = ["check", pick(["it", "all of it"])];
+      return { type: "agent", agent: able(), command: { run, ...maybe(0.5, "name", () => "note") } };
+    }
+    if (chance(0.08)) {
+      const review = pick([
+        { target: "uncommitted-changes" },
+        { target: "base-branch", branch: "main", name: "report" },
+        { target: "commit", sha: "abc1234", title: "One" },
+      ]);
+      return { type: "agent", agent: able(), review };
+    }
+    const output = maybe(0.15, "output", typed);
+    return {
+      type: "agent",
+      agent: output.output ? able() : agentName(),
+      prompt: asked(),
+      ...maybe(0.3, "inputs", () => [{ ...reference(), ...maybe(0.3, "as", () => "note") }]),
+      ...maybe(0.8, "produces", () => some(2, deliverable)),
+      ...output,
+      ...maybe(0.6, "completion", () => ({
+        ...maybe(0.15, "mode", () => "artifact-present"),
+        ...maybe(0.7, "maxFollowUps", () => below(3)),
+        ...maybe(0.5, "maxAttempts", () => 1 + below(3)),
+      })),
+      ...maybe(0.4, "vars", () => settings()),
+    };
+  };
+  /** What an agent does when it is asked next: mostly what it was asked for. */
+  const turn = () => ({
+    says: some(2, () =>
+      pick([
+        { kind: "agent_message_chunk", text: "I am on it. " },
+        { kind: "agent_message_chunk", text: "é, “ü” 😀" },
+        { kind: "agent_thought_chunk", text: "Hm." },
+        { kind: "tool_call", toolCallId: "call-1", title: "Read note.md", toolKind: "read", status: "completed" },
+        { kind: "plan", planEntries: [{ content: "Think", status: "pending", priority: "high" }] },
+      ]),
+    ),
+    writes: pick([
+      [FIELDS],
+      [FIELDS],
+      [FIELDS],
+      [FIELDS, null],
+      [null],
+      [
+        pick([
+          "---\nchoice: no\nverdict: reject\n---\nShort.\n",
+          "Plain words only.\n",
+          "",
+          "---\nchoice: [broken\n---\nx",
+          '{ "choice": "no", "verdict": "approve", "by": { "whom": "me" } }',
+          "---\nchoice: yes\nverdict: maybe\n---\nIt is done, all of it.\n",
+        ]),
+      ],
+    ]),
+    stop: chance(0.85) ? "end_turn" : pick(["max_tokens", "refusal", "max_turn_requests", "cancelled"]),
+    waits: chance(0.03),
+    leaves: chance(0.04),
+    fails: chance(0.92)
+      ? null
+      : pick([
+          { code: "AGENT_TRANSPORT", message: "The agent went away." },
+          { code: "AGENT_PROTOCOL", message: "The agent said something else." },
+          { message: "It fell over." },
+        ]),
+    answer: pick([
+      null,
+      "All is well.",
+      '{ "verdict": "approve", "n": 1 }',
+      '{ "verdict": "approve" }',
+      '{ "verdict": 1 }',
+    ]),
+    ran: chance(0.7)
+      ? { outcome: "ran", exitCode: chance(0.8) ? 0 : 2, stdout: "fine\n", stderr: pick(["", "careful\n"]) }
+      : { outcome: "denied", decision: "rejected" },
   });
   const loop = (depth, from) => {
     const mode = pick(["while", "until", "forEach"]);
@@ -237,6 +366,7 @@ export function workflows(random, { crash }) {
         () => parallel(depth, from),
       );
     if (from < OTHERS.length) kinds.push(() => subworkflow(from));
+    if (agents) kinds.push(...Array.from({ length: depth === 0 ? 9 : 4 }, () => agentStep));
     return { ...pick(kinds)(), ...maybe(0.05, "maxAttempts", () => 2) };
   };
 
@@ -294,6 +424,7 @@ export function workflows(random, { crash }) {
     vars: settings(0),
     // The number of the option, or a word that may be none.
     answers: Array.from({ length: 8 }, () => (chance(0.9) ? below(2) : pick(["yes", "no", "approve", "maybe"]))),
+    ...(agents && { turns: Array.from({ length: 12 }, turn) }),
     ...(crash && { crash: { at: 1 + below(pick([12, 24, 60])), kept: chance(0.5) } }),
   };
 }

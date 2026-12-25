@@ -3,6 +3,9 @@
  * and each of its children writes, and the state they end in. `custom:probe` stands for the steps that do
  * something; a crash is a store that stops answering, after which another orchestrator goes on.
  */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { AgentRegistry } from "@orrery/agents";
 import {
   FakeClock,
@@ -14,6 +17,7 @@ import {
 } from "@orrery/core";
 import { builtinExecutors, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import { memoryStores } from "@orrery/store";
+import { agentsThat, withPrompts } from "./agents.mjs";
 import { workflows } from "./workflows.mjs";
 
 /* ---- running ---- */
@@ -119,10 +123,12 @@ const answerTo = ({ options }, answer) =>
 
 const told = (error) => ({ code: error.code ?? "INTERNAL", message: error.message });
 
-export async function play({ workflows, vars, answers, crash }) {
+export async function play({ workflows, vars, answers, turns, crash }) {
   const registry = new WorkflowRegistry();
   for (const definition of workflows) registry.register(parseWorkflow(JSON.stringify(definition)));
   const clock = new FakeClock();
+  const agents = turns && agentsThat(turns);
+  const dir = turns ? mkdtempSync(join(tmpdir(), "orrery-made-up-")) : "/work";
   let stores = writing(memoryStores(clock));
   let cancels;
   const make = (stores) => {
@@ -131,10 +137,11 @@ export async function play({ workflows, vars, answers, crash }) {
     const executors = builtinExecutors();
     const orchestrator = new Orchestrator({
       stores,
-      agents: new AgentRegistry(),
+      agents: agents ? agents.registry(clock) : new AgentRegistry(),
+      ...(agents && { sessionFactory: agents.open, artifactWatchPollMs: 5 }),
       workflows: registry,
       templates: new TemplateRegistry(),
-      workspaceProvider: new LocalWorkspaceProvider("/work"),
+      workspaceProvider: new LocalWorkspaceProvider(dir),
       humanInput: new PausingHumanInput(),
       executors,
       clock,
@@ -187,7 +194,11 @@ export async function play({ workflows, vars, answers, crash }) {
       await call("resume", orchestrator.resume(runId));
     }
   }
-  return normal({ steps, runs: await story(stores, runId) });
+  const runs = await story(stores, runId);
+  if (!agents) return normal({ steps, runs });
+  rmSync(dir, { recursive: true });
+  const all = { steps, runs: runs.map((events) => withPrompts(events, agents.heard)), heard: agents.heard };
+  return normal(JSON.parse(JSON.stringify(all).replaceAll(dir, "/work")));
 }
 
 /** The run and its descendants, each in the order its parent started it. */
@@ -240,6 +251,12 @@ export default {
     run: play,
     *cases({ random }) {
       for (let i = 0; i < CASES; i++) yield { input: workflows(random, { crash: i % 3 === 2 }) };
+    },
+  },
+  agents: {
+    run: play,
+    *cases({ random }) {
+      for (let i = 0; i < CASES; i++) yield { input: workflows(random, { crash: i % 3 === 2, agents: true }) };
     },
   },
 };
