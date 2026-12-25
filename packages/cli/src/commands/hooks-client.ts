@@ -23,7 +23,7 @@ import { join, resolve } from "node:path";
 import { userInfo } from "node:os";
 import { loadWorkflows, OrreryError } from "@orrery/core";
 import { AUDIT_FILE, FileAuditSink, hooksModel, UNRESTRICTED, type HookActor, type Principal } from "@orrery/daemon";
-import { openHookJournal, openHookTrustStore } from "@orrery/store";
+import { enterStoreFormat, openHookJournal, openHookTrustStore } from "@orrery/store";
 import {
   formatProtocolVersion,
   HELLO_METHOD,
@@ -243,6 +243,14 @@ function localOwner(configDir: string, storeDir: string): Principal {
   return { id: osUserPrincipalId(user), kind: "local", permissions: new Set(["hooks.trust"]), scope: UNRESTRICTED };
 }
 
+function appVersion(): string {
+  try {
+    return readOrreryVersion();
+  } catch {
+    return "unknown";
+  }
+}
+
 /**
  * The store's side: the daemon's own hooks model (`hooksModel`) over this workspace's
  * configuration, trust store and hook journal, acting as the OS user who owns them. Each act is
@@ -264,8 +272,11 @@ async function storeBackend(ctx: CommandContext): Promise<HooksBackend> {
     journal,
     acts: { store, journal },
   });
-  const actor = (): HookActor => {
+  // A trust or revoke may be the first thing to write the store, before any `serve`: enter its format
+  // first, as every writer does, so the store it creates carries its marker (#2601).
+  const actor = async (): Promise<HookActor> => {
     const principal = localOwner(configDir, storeDir);
+    await enterStoreFormat(storeDir, { appVersion: appVersion(), mode: "write" });
     const auditDir = join(configDir, "auth");
     mkdirSync(auditDir, { recursive: true, mode: 0o700 });
     return { principal, audit: new FileAuditSink(join(auditDir, AUDIT_FILE)), transport: "local" };
@@ -285,10 +296,10 @@ async function storeBackend(ctx: CommandContext): Promise<HooksBackend> {
         case HOOKS_TRUST_METHOD: {
           // A review (no `reviewed`) acts as no one and writes nothing; only a trust needs the owner.
           const reviewed = (params as { reviewed?: unknown }).reviewed !== undefined;
-          return model.trust(p, reviewed ? actor() : REVIEW_ONLY);
+          return model.trust(p, reviewed ? await actor() : REVIEW_ONLY);
         }
         case HOOKS_REVOKE_METHOD:
-          return model.revoke(p, actor());
+          return model.revoke(p, await actor());
         default:
           throw new OrreryError("NOT_SUPPORTED", `'${method}' runs only through a daemon`);
       }

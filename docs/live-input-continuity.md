@@ -67,6 +67,13 @@ shutdown and revoked execution authority invalidate callbacks. A rejected host
 response arriving after expiration cannot cancel the next prompt. Losing a lease
 prevents any further execution write, including answer acceptance.
 
+Two of these leave the run where it stands (#2597). When the daemon stops, its interpreters
+write nothing more, so an open question never ends its step as finished and no later step
+starts. When the authority that started a run is revoked while a question is open, or before
+one is asked, the whole run tree stops without writing. In both cases the agent is not told
+that its request was cancelled. The run is recovered like one whose daemon was killed: a step
+that may have acted needs a review first, then an explicit resume.
+
 Production `prepareExecution` walks authenticated creation lineage and verifies the
 original root principal and durable ownership before execution. Without an explicit
 renewal, the original credential must remain current. Revoked/missing authority fails

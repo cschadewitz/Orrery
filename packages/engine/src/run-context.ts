@@ -78,6 +78,18 @@ export class RunContext {
    * `run.cancelled`. Only the orchestrator's lease heartbeat sets this.
    */
   leaseLost = false;
+  /**
+   * Why this process stopped driving a run it still held (#2597): the authority that started it
+   * ended while an agent's question was open. Set together with `leaseLost`, so the interpreter
+   * unwinds without a further write and the run stays recoverable, as after a lost lease.
+   */
+  interrupted: OrreryError | undefined;
+  /**
+   * Set when this process is stopping (#2597). Nothing more is written: whatever the interpreter
+   * was about to record waits for ever, so the log ends where it would after a kill, and work a
+   * remote daemon does for this run is left alone for the next attach.
+   */
+  halted = false;
   /** Verified actor of an explicit cancellation while this context is live. */
   cancelActor: import("@orrery/core").MutationActor | undefined;
   /** The keyed command (#474) of the winning cancellation, recorded on its `run.cancelled`. */
@@ -219,7 +231,7 @@ export class RunContext {
 
   /** Caller already holds this context's mutation fence; never nest withOwnership. */
   async inheritSensitivityOwned(child: ExecutionInputs): Promise<void> {
-    if (this.leaseLost) throw new OrreryError("RUN_LEASED", `ownership of run ${this.id} was lost`);
+    this.assertDriving();
     let inputs = await this.deps.stores.execution.getInputs(this.id);
     if (!inputs) {
       const first = (await this.deps.stores.events.readRange(this.id, { limit: 1 }))[0];
@@ -243,8 +255,22 @@ export class RunContext {
     if (!this.executionInputs) throw unavailable();
   }
 
-  async withOwnership<T>(write: () => Promise<T>): Promise<T> {
+  private assertDriving(): void {
+    if (this.interrupted) throw this.interrupted;
     if (this.leaseLost) throw new OrreryError("RUN_LEASED", `ownership of run ${this.id} was lost`);
+  }
+
+  /** Stop driving this run where it stands, without writing to its log. */
+  interrupt(error: OrreryError): void {
+    if (this.leaseLost) return;
+    this.interrupted ??= error;
+    this.leaseLost = true;
+    this.abort.abort(error.message);
+  }
+
+  async withOwnership<T>(write: () => Promise<T>): Promise<T> {
+    if (this.halted) return new Promise<never>(() => undefined);
+    this.assertDriving();
     try {
       return this.lease ? await this.deps.stores.leases.withOwnership(this.lease, write) : await write();
     } catch (error) {

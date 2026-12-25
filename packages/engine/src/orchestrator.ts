@@ -46,6 +46,7 @@ import {
   type CapabilityManifest,
   type ResolvedMcpServer,
   describeError,
+  isOrreryError,
   elicitationOf,
   parseElicitationAnswer,
   evaluateCondition,
@@ -321,6 +322,8 @@ export interface OrchestratorOptions {
   liveInput?: {
     port: LiveHumanInput;
     executionSignal(runId: string): AbortSignal;
+    /** Whether the run was attached under a verified authority at all; absent means every run was. */
+    executionVerified?(runId: string): boolean;
     prepareExecution?(runId: string): Promise<void>;
     releaseExecution?(runId: string): void;
     withResumeAuthority?(
@@ -823,6 +826,12 @@ export class Orchestrator {
    */
   lifecycleGates: LifecycleGateRunner | undefined;
   /**
+   * Refuses to drive a run on this workflow, asked before anything of a launch is written and before
+   * an existing run goes on (#2600). Set by bootstrap with the experimental flag `hooks` on, and
+   * cleared by `orrery serve` once it asks the owner's gate hooks itself.
+   */
+  refuseRun: ((workflow: WorkflowDefinition, generation?: GenerationMaterial) => OrreryError | undefined) | undefined;
+  /**
    * Answers a step's project memory tools: `memory_search` (#1398), `memory_mark` and
    * `memory_propose` (#1401). Set by `orrery serve` with project memory on; unset, no session is
    * offered them, and each is offered only where the source says the run may use it.
@@ -975,6 +984,92 @@ export class Orchestrator {
     this.terminalStates.clear();
   }
 
+  /** Set once `halt` was called: what every later attempt to drive a run is refused with. */
+  private halted: OrreryError | undefined;
+  /** Whoever waits for a run this process drives, to refuse when it halts. */
+  private readonly awaitingRuns = new Set<(error: OrreryError) => void>();
+
+  /**
+   * Stop driving every run where it stands (#2597): the process is about to end. From here on no
+   * interpreter writes to its run's log or starts a step, so a turn that ends only because the
+   * process is closing is never recorded as finished work. The logs then read as after a kill, and
+   * the runs are recovered the same way. Whoever waits for a run is refused, so none of them holds
+   * the shutdown up. For good: an orchestrator that halted drives nothing again.
+   */
+  halt(): void {
+    if (this.halted) return;
+    this.halted = new OrreryError("RUN_STATE", "the daemon is stopping; the run stays as it is and can be resumed");
+    for (const rc of this.live.values()) rc.halted = true;
+    for (const refuse of [...this.awaitingRuns]) refuse(this.halted);
+    this.awaitingRuns.clear();
+  }
+
+  private untilHalted<T>(work: Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      this.awaitingRuns.add(reject);
+      const settled = () => this.awaitingRuns.delete(reject);
+      work.then(
+        (value) => {
+          settled();
+          resolve(value);
+        },
+        (error: unknown) => {
+          settled();
+          reject(error);
+        },
+      );
+    });
+  }
+
+  /**
+   * Stop driving `rc`'s whole run tree without writing (#2597): the authority it runs under ended
+   * while an agent's question was open. Told "cancelled", the agent would end its turn, and the step
+   * would count as finished with its question never answered.
+   */
+  private interruptTree(rc: RunContext): OrreryError {
+    const error = new OrreryError(
+      "RUN_STATE",
+      "execution authority expired while a question was open; resume explicitly with current launch authority",
+      { runId: rc.id, executionResumeRequired: true },
+    );
+    if (this.halted) return this.halted;
+    const root = (context: RunContext): string => {
+      let id = context.id;
+      for (let at: RunContext | undefined = context; at; at = this.live.get(id)) {
+        if (!at.state.run.parentRunId) break;
+        id = at.state.run.parentRunId;
+      }
+      return id;
+    };
+    const top = root(rc);
+    // Every one before the first abort, so no parent reads a child's stop as its own to record.
+    const tree = [...this.live.values()].filter((context) => root(context) === top);
+    for (const context of tree) context.interrupted ??= error;
+    for (const context of tree) context.interrupt(error);
+    return error;
+  }
+
+  /**
+   * Wait for the answer to an ask an agent's turn holds open. When the run's authority ends
+   * meanwhile, or had ended before, the run stops here instead of the agent hearing "cancelled".
+   */
+  private async heldAsk<T>(rc: RunContext, live: LiveInputBinding | undefined, ask: () => Promise<T>): Promise<T> {
+    // A run never attached under a verified authority keeps the conservative cancellation.
+    if (!live || this.liveInput?.executionVerified?.(rc.id) === false) return ask();
+    const authority = this.liveInput!.executionSignal(rc.id);
+    if (authority.aborted) throw this.interruptTree(rc);
+    const lost = () => void this.interruptTree(rc);
+    authority.addEventListener("abort", lost, { once: true });
+    try {
+      const answer = await ask();
+      if (rc.halted) return await new Promise<never>(() => undefined);
+      if (rc.interrupted) throw rc.interrupted;
+      return answer;
+    } finally {
+      authority.removeEventListener("abort", lost);
+    }
+  }
+
   // ---------------------------------------------------------------- public API
 
   /** Side-effect-free admission used by Request submission before its first persistent write. */
@@ -1060,6 +1155,8 @@ export class Orchestrator {
       inputs.vars,
       this.secretUse !== undefined,
     );
+    const refused = this.refuseRun?.(def, generation);
+    if (refused) throw refused;
     if (opts.gitRefObject !== undefined && (opts.gitRef === undefined || !/^[a-f0-9]{40,64}$/.test(opts.gitRefObject)))
       throw new OrreryError("RUN_STATE", "a pinned git ref object needs its ref");
     if (
@@ -1314,22 +1411,25 @@ export class Orchestrator {
   private runAttachment(runId: string, recovery: boolean): Promise<RunState> {
     const inflight = this.running.get(runId);
     if (inflight) return inflight;
+    if (this.halted) return Promise.reject(this.halted);
     const release = this.runtimeActivity?.enter("execution");
     // Driving a run re-attaches to every unfinished run below it. Refuse before any of them is
     // touched, rather than letting one refuse mid-way and fail the container step waiting on it.
-    const p = this.assertDriver(runId)
-      .then(() => this.assertEffectsReviewed(runId))
-      .then(() => this.executeLeased(runId, recovery))
-      .then(() => this.retireStoppedContext(runId))
-      .then((projected) => {
-        if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
-        return projected;
-      })
-      .finally(() => {
-        this.running.delete(runId);
-        this.live.delete(runId);
-        release?.();
-      });
+    const p = this.untilHalted(
+      this.assertDriver(runId)
+        .then(() => this.assertEffectsReviewed(runId))
+        .then(() => this.executeLeased(runId, recovery))
+        .then(() => this.retireStoppedContext(runId))
+        .then((projected) => {
+          if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
+          return projected;
+        })
+        .finally(() => {
+          this.running.delete(runId);
+          this.live.delete(runId);
+          release?.();
+        }),
+    );
     this.running.set(runId, p);
     return p;
   }
@@ -1364,6 +1464,31 @@ export class Orchestrator {
       rc.logger.warn("could not close a run cancelled while it was parking", { error: describeError(e) });
     }
     return this.getState(runId);
+  }
+
+  /**
+   * Refuse what `refuseRun` would refuse once `runId`, or a parent waiting on it, goes on (#2600):
+   * for a caller about to record something, such as an answer, that only makes sense if it does.
+   */
+  async assertMayContinue(runId: string): Promise<void> {
+    if (!this.refuseRun) return;
+    let id: string | undefined = runId;
+    while (id !== undefined) {
+      const first: OrreryEvent | undefined = (await this.stores.events.readRange(id, { limit: 1 }))[0];
+      if (first?.type !== "run.created") return;
+      const created: Extract<OrreryEvent, { type: "run.created" }>["payload"] = first.payload;
+      const definition = await this.definitionFor(
+        created.workflowId,
+        created.workflowVersion,
+        created.workflowStored === true,
+      );
+      const generation = created.provenance
+        ? await this.generations?.restore(created.provenance.configGeneration)
+        : undefined;
+      const refused = this.refuseRun(definition, generation);
+      if (refused) throw refused;
+      id = created.parentRunId;
+    }
   }
 
   /** Refuse a run this orchestrator must not drive (#183), before anything else is touched. */
@@ -1841,12 +1966,47 @@ export class Orchestrator {
     await resumeBlocked(this.stores, runId);
     let id = runId;
     for (;;) {
-      const state = await this.executionState(id);
-      if (!state.run.parentRunId) break;
-      if ((await this.executionState(state.run.parentRunId)).run.status !== "paused") break;
-      id = state.run.parentRunId;
+      const { parentRunId } = (await this.executionState(id)).run;
+      if (!parentRunId || (await this.executionState(parentRunId)).run.status !== "paused") break;
+      id = parentRunId;
     }
-    return this.runAttachment(id, true);
+    const state = await this.runAttachment(id, true);
+    return isTerminal(state) ? this.resumeAbove(state) : state;
+  }
+
+  /**
+   * Go on from a run that ended after it was driven on its own (#2599). Its parent was still working
+   * when it was resumed, and may have parked on it since: whichever of the two wrote last sees the
+   * other, here or where the parent parks. A parent on its way out still holds its attachment or
+   * its lease for a moment, so this tries again until the parent has moved on.
+   */
+  private async resumeAbove(ended: RunState): Promise<RunState> {
+    let child = ended;
+    let result = ended;
+    for (let tries = 0; tries < PARKING_PARENT_TRIES; tries++) {
+      const { parentRunId } = child.run;
+      if (!parentRunId || !(await this.waitsOnEndedChild(await this.executionState(parentRunId)))) break;
+      if (tries > 0) await new Promise<void>((resolve) => setTimeout(resolve, PARKING_PARENT_DELAY_MS));
+      try {
+        result = await this.runAttachment(parentRunId, true);
+      } catch (error) {
+        if (!isOrreryError(error, "RUN_LEASED")) throw error;
+        continue;
+      }
+      if (!isTerminal(result)) continue;
+      child = result;
+      tries = -1;
+    }
+    return result;
+  }
+
+  /** Whether a run is parked on child runs of which one has ended since (#2599). */
+  private async waitsOnEndedChild(state: RunState): Promise<boolean> {
+    if (state.run.status !== "paused") return false;
+    const last = state.steps[state.stepOrder.at(-1) ?? ""];
+    for (const child of last?.children ?? [])
+      if (child.status === "paused" && isTerminalStatus((await this.getSummary(child.runId)).status)) return true;
+    return false;
   }
 
   /**
@@ -2057,6 +2217,7 @@ export class Orchestrator {
   ): Promise<{ runId: string; completion: Promise<RunState> }> {
     // Reserve synchronously, including against ordinary run() on this instance.
     if (this.running.has(runId)) throw new OrreryError("RUN_LEASED", "execution is already attached");
+    if (this.halted) throw this.halted;
     const release = this.runtimeActivity?.enter("execution");
     let acknowledge!: () => void;
     let refuse!: (error: unknown) => void;
@@ -2064,17 +2225,19 @@ export class Orchestrator {
       acknowledge = resolve;
       refuse = reject;
     });
-    const completion = this.executeContinuationLeased(runId, options.beforeExecute, acknowledge)
-      .then(() => this.retireStoppedContext(runId))
-      .then((projected) => {
-        if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
-        return projected;
-      })
-      .finally(() => {
-        this.running.delete(runId);
-        this.live.delete(runId);
-        release?.();
-      });
+    const completion = this.untilHalted(
+      this.executeContinuationLeased(runId, options.beforeExecute, acknowledge)
+        .then(() => this.retireStoppedContext(runId))
+        .then((projected) => {
+          if (isTerminal(projected)) this.cacheTerminalState(runId, projected);
+          return projected;
+        })
+        .finally(() => {
+          this.running.delete(runId);
+          this.live.delete(runId);
+          release?.();
+        }),
+    );
     this.running.set(runId, completion);
     // Before acknowledgement the caller has no completion handle. After it, a
     // detached caller still cannot generate an unhandled rejection in the daemon.
@@ -2569,6 +2732,7 @@ export class Orchestrator {
       if (workflowRevision(def) !== first.payload.provenance.workflow.revision) throw unavailable();
       this.contextGenerations.set(rc, generation);
     }
+    if (this.halted) rc.halted = true;
     this.live.set(runId, rc);
     return rc;
   }
@@ -2613,6 +2777,8 @@ export class Orchestrator {
       // An interrupted step that may have acted is never attempted again on its own (#357).
       // Refused before anything is written, so the run stays as it was for an operator.
       assertLastStepReviewed(rc.state);
+      const refused = this.refuseRun?.(rc.definition, this.contextGenerations.get(rc));
+      if (refused) throw refused;
       const context = rc;
       await context.withOwnership(async () => {
         await this.liveInput?.prepareExecution?.(runId);
@@ -2783,7 +2949,15 @@ export class Orchestrator {
         if (outcome.kind === "paused") {
           log.info("run paused", { node: nodeId, reason: outcome.reason });
           await rc.emit({ type: "run.paused", payload: { reason: outcome.reason } });
-          return rc.state;
+          // A child answered while its siblings still worked was resumed on its own, because this
+          // run was not parked yet, and may have ended before the line above (#2599). Nobody else
+          // goes on from there, so this interpreter does. One that ends later finds this run
+          // parked, and `resume` walks up to it.
+          if (rc.abort.signal.aborted || !(await this.waitsOnEndedChild(rc.state))) return rc.state;
+          await rc.emit({ type: "run.resumed", payload: {} });
+          await rc.emit({ type: "step.cancelled", payload: { stepRunId } });
+          attempt++;
+          continue;
         }
         if (outcome.kind === "failed") {
           // A retry budget repeats an attempt only when the log durably shows it never acted
@@ -2848,6 +3022,10 @@ export class Orchestrator {
       }
     } catch (e) {
       const err = describeError(e);
+      if (rc.interrupted) {
+        log.warn("run stopped without writing to its log; it can be resumed", { reason: rc.interrupted.message });
+        throw rc.interrupted;
+      }
       if (rc.leaseLost) {
         // The lease was taken away mid-run (#267). Another interpreter may already be reducing
         // and extending this log, so there is nothing safe to say here: a `step.cancelled` or
@@ -3291,13 +3469,18 @@ export class Orchestrator {
             ...(resumedId ? { resumed: true } : {}),
           },
         });
-        const onAbort = () => void self.cancel(childId, "parent cancelled", rc.cancelActor);
+        // An interrupted tree stops as a whole and writes nothing: a child is not cancelled with it.
+        const onAbort = () => {
+          if (!rc.interrupted) void self.cancel(childId, "parent cancelled", rc.cancelActor);
+        };
         rc.abort.signal.addEventListener("abort", onAbort, { once: true });
         // The caller may also cancel this one child on its own (e.g. a fail-fast parallel
         // abandoning the siblings of a branch that already decided the join).
         const own = options.signal;
-        const onOwnAbort = () =>
+        const onOwnAbort = () => {
+          if (rc.interrupted) return;
           void self.cancel(childId, typeof own?.reason === "string" ? own.reason : "cancelled by parent step");
+        };
         if (own?.aborted) onOwnAbort();
         else own?.addEventListener("abort", onOwnAbort, { once: true });
         try {
@@ -4733,62 +4916,64 @@ export class Orchestrator {
           // A remembered-only ask has no supported one-time decision. Do not park an
           // impossible-to-answer card until its turn eventually times out.
           if (offered.length === 0) return undefined;
-          return askHumanInput({
-            port: live ? this.liveInput!.port : humanInput,
-            ...(live ? { live } : {}),
-            emit: (e) => rc.emit(e),
-            clock: this.clock,
-            runId: rc.id,
-            stepRunId,
-            kind: "permission",
-            question: req.toolCall.title ?? "Allow tool call?",
-            // ACP already separates the two: `optionId` is what the agent is answered
-            // with, `name` is what the host shows. Keep them apart here too.
-            // ACP remembered choices grant policy inside the agent. Live responses only
-            // offer one-time choices; Orrery standing rules use the separately authorized writer.
-            // ACP's `kind` declares which options reject: those are the destructive ones, which
-            // a card never selects first and an "always deny" has to answer with.
-            options: offered.map((o) => ({
-              id: o.optionId,
-              label: live ? o.name || o.optionId : o.name,
-              ...(o.kind === "reject_once" || o.kind === "reject_always" ? { destructive: true } : {}),
-            })),
-            // Carry source semantics separately from the persisted gate presentation.
-            permissionOptions: offered.map((o) => ({ optionId: o.optionId, kind: o.kind })),
-            // Whose turn is being held open (#248). It is recorded here because here is
-            // where it is known: an attention card has to name the agent, and the push that
-            // opens the card is a pure function of the event it comes from.
-            agent: { id: agent.id, hostId: host.spec.id },
-            // What a plain-language rule's judge said before the person was asked (#701), so the
-            // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
-            // never the rule's revision (a content digest) or which judge configuration decided.
-            // The hooks that turned a call Orrery would have allowed into this ask (#1939): ids only.
-            // The notes `permission.request` hooks answered with (#2251, 2.163): their own key, so
-            // a client that does not know it ignores it and still reads `hook`.
-            context: (() => {
-              const kept = toolHooks?.askNote(req.toolCall.toolCallId);
-              return {
-                toolCall: req.toolCall,
-                ...(judged ? { judge: askJudgeNote(judged) } : {}),
-                ...(kept?.hooks?.length ? { hook: { hooks: kept.hooks } } : {}),
-                ...(kept?.notes?.length ? { hookNotes: { notes: kept.notes } } : {}),
-              };
-            })(),
-            // A session that carries a person's note to the agent (#1122) is told it with the answer.
-            ...(invocation?.onAnswerNote ? { onAnswerNote: invocation.onAnswerNote } : {}),
-            ...(invocation?.onNote ? { onNote: invocation.onNote } : {}),
-            onRequested: () => {
-              pendingAsks++;
-            },
-            onSettled: async () => {
-              pendingAsks--;
-              // The agent turn is still in flight; go back to waiting on it once no ask is pending.
-              if (pendingAsks === 0)
-                await rc
-                  .emit({ type: "step.waiting", payload: { stepRunId, on: "agent-turn" } })
-                  .catch(() => undefined);
-            },
-          });
+          return this.heldAsk(rc, live, () =>
+            askHumanInput({
+              port: live ? this.liveInput!.port : humanInput,
+              ...(live ? { live } : {}),
+              emit: (e) => rc.emit(e),
+              clock: this.clock,
+              runId: rc.id,
+              stepRunId,
+              kind: "permission",
+              question: req.toolCall.title ?? "Allow tool call?",
+              // ACP already separates the two: `optionId` is what the agent is answered
+              // with, `name` is what the host shows. Keep them apart here too.
+              // ACP remembered choices grant policy inside the agent. Live responses only
+              // offer one-time choices; Orrery standing rules use the separately authorized writer.
+              // ACP's `kind` declares which options reject: those are the destructive ones, which
+              // a card never selects first and an "always deny" has to answer with.
+              options: offered.map((o) => ({
+                id: o.optionId,
+                label: live ? o.name || o.optionId : o.name,
+                ...(o.kind === "reject_once" || o.kind === "reject_always" ? { destructive: true } : {}),
+              })),
+              // Carry source semantics separately from the persisted gate presentation.
+              permissionOptions: offered.map((o) => ({ optionId: o.optionId, kind: o.kind })),
+              // Whose turn is being held open (#248). It is recorded here because here is
+              // where it is known: an attention card has to name the agent, and the push that
+              // opens the card is a pure function of the event it comes from.
+              agent: { id: agent.id, hostId: host.spec.id },
+              // What a plain-language rule's judge said before the person was asked (#701), so the
+              // card can show it where they answer: `askJudgeNote` keeps only what still holds, and
+              // never the rule's revision (a content digest) or which judge configuration decided.
+              // The hooks that turned a call Orrery would have allowed into this ask (#1939): ids only.
+              // The notes `permission.request` hooks answered with (#2251, 2.163): their own key, so
+              // a client that does not know it ignores it and still reads `hook`.
+              context: (() => {
+                const kept = toolHooks?.askNote(req.toolCall.toolCallId);
+                return {
+                  toolCall: req.toolCall,
+                  ...(judged ? { judge: askJudgeNote(judged) } : {}),
+                  ...(kept?.hooks?.length ? { hook: { hooks: kept.hooks } } : {}),
+                  ...(kept?.notes?.length ? { hookNotes: { notes: kept.notes } } : {}),
+                };
+              })(),
+              // A session that carries a person's note to the agent (#1122) is told it with the answer.
+              ...(invocation?.onAnswerNote ? { onAnswerNote: invocation.onAnswerNote } : {}),
+              ...(invocation?.onNote ? { onNote: invocation.onNote } : {}),
+              onRequested: () => {
+                pendingAsks++;
+              },
+              onSettled: async () => {
+                pendingAsks--;
+                // The agent turn is still in flight; go back to waiting on it once no ask is pending.
+                if (pendingAsks === 0)
+                  await rc
+                    .emit({ type: "step.waiting", payload: { stepRunId, on: "agent-turn" } })
+                    .catch(() => undefined);
+              },
+            }),
+          );
         },
         // An agent's question (#1133, #1169): its own human-input request, held open with the
         // agent's turn like a permission ask, and answered only by a person. With no live
@@ -4796,36 +4981,38 @@ export class Orchestrator {
         askElicitation: async (form, invocation, about) => {
           const stepRunId = current.step.id;
           const live = liveBindingFor(invocation);
-          const answer = await askHumanInput({
-            port: live ? this.liveInput!.port : humanInput,
-            ...(live ? { live } : {}),
-            emit: (e) => rc.emit(e),
-            clock: this.clock,
-            runId: rc.id,
-            stepRunId,
-            kind: "question",
-            question: form.message || `${agent.id} has a question`,
-            // Free text: the answer is the form's content, checked against `elicitation`.
-            options: [],
-            elicitation: form,
-            agent: { id: agent.id, hostId: host.spec.id },
-            // The judge's advice on the form (#1152), where the person answers it: never an answer.
-            context: {
+          const answer = await this.heldAsk(rc, live, () =>
+            askHumanInput({
+              port: live ? this.liveInput!.port : humanInput,
+              ...(live ? { live } : {}),
+              emit: (e) => rc.emit(e),
+              clock: this.clock,
+              runId: rc.id,
+              stepRunId,
+              kind: "question",
+              question: form.message || `${agent.id} has a question`,
+              // Free text: the answer is the form's content, checked against `elicitation`.
+              options: [],
               elicitation: form,
-              ...(about.toolCallId ? { toolCallId: about.toolCallId } : {}),
-              ...(about.judged ? { judge: askJudgeNote(about.judged) } : {}),
-            },
-            onRequested: () => {
-              pendingAsks++;
-            },
-            onSettled: async () => {
-              pendingAsks--;
-              if (pendingAsks === 0)
-                await rc
-                  .emit({ type: "step.waiting", payload: { stepRunId, on: "agent-turn" } })
-                  .catch(() => undefined);
-            },
-          });
+              agent: { id: agent.id, hostId: host.spec.id },
+              // The judge's advice on the form (#1152), where the person answers it: never an answer.
+              context: {
+                elicitation: form,
+                ...(about.toolCallId ? { toolCallId: about.toolCallId } : {}),
+                ...(about.judged ? { judge: askJudgeNote(about.judged) } : {}),
+              },
+              onRequested: () => {
+                pendingAsks++;
+              },
+              onSettled: async () => {
+                pendingAsks--;
+                if (pendingAsks === 0)
+                  await rc
+                    .emit({ type: "step.waiting", payload: { stepRunId, on: "agent-turn" } })
+                    .catch(() => undefined);
+              },
+            }),
+          );
           // Checked again here: whatever port answered, the agent only ever gets its own form back.
           return answer === undefined ? undefined : parseElicitationAnswer(form, answer);
         },
@@ -5631,6 +5818,9 @@ function hostCap(host: AgentHost): number | undefined {
   return typeof cap === "number" ? cap : undefined;
 }
 
+/** How long `resume` waits for a parent that is just parking to let go of its run: 5 s in all (#2599). */
+const PARKING_PARENT_TRIES = 50;
+const PARKING_PARENT_DELAY_MS = 100;
 const TERMINAL_STATE_CACHE_SIZE = 256;
 
 /**
