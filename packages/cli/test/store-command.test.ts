@@ -58,6 +58,22 @@ describe("orrery store", () => {
     expect(STORE_FORMAT_ROW.exec("this ORCA        7 (ORCA 0.8.0)")?.[1]).toBe("7"); // rename-keep: a pre-rename release's row
   });
 
+  it("restores a Windows backup only with both paths, and only on Windows (#1797)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-store-command-"));
+    dirs.push(dir);
+    // It never reads the config: a workspace that cannot be opened must not stop it.
+    await writeFile(join(dir, "orrery.config.yaml"), "not: [valid", "utf8");
+    for (const args of [["restore"], ["restore", "a.zip"], ["restore", "a.zip", "new", "extra"]])
+      await expect(storeCommand(ctx(dir, args))).rejects.toMatchObject({
+        code: "CONFIG_INVALID",
+        message: expect.stringContaining("<backup.zip> <new folder>"),
+      });
+    const restore = storeCommand(ctx(dir, ["restore", "a.zip", "new"]));
+    if (process.platform === "win32") await expect(restore).rejects.toMatchObject({ reason: "UNREADABLE" });
+    else await expect(restore).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    expect(await readdir(dir)).toEqual(["orrery.config.yaml"]);
+  });
+
   it("measures the admission retry journal without writing anything (#399)", async () => {
     const dir = await mkdtemp(join(tmpdir(), "orrery-store-command-"));
     dirs.push(dir);

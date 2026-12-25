@@ -1150,7 +1150,7 @@ and refuses, leaving the old format in charge, if any step fails:
   `Cargo.lock` and the like included; Orrery 0.10 and earlier left names ending in `.lock` out there
   too (#2429).
   Agents cannot read `format-backups/`. To go back: stop Orrery, move the store aside, copy the
-  backup into its place, start the older release (not on Windows; see below). Later work is not in
+  backup into its place, start the older release (on Windows, [restore it](#restoring-a-windows-backup) instead). Later work is not in
   the backup.
 
 #### Windows carryover (#910)
@@ -1185,21 +1185,54 @@ one ZIP written into a slot that survived a restart:
    refuses the store (`NEWER`) on every Windows open, even with carryover off. Two unfinished
    records refuse (`INTERRUPTED`).
 
-- **There is no supported restore of a Windows slot archive.** Extracting it does not restore the
-  owner-only access on the execution key and private records.
+- **Restore a slot archive only with `orrery store restore`** ([below](#restoring-a-windows-backup)).
+  Extracting it does not restore the owner-only access on the execution key and private records.
 - **Private copies.** Every backup and read-copy directory is created with an owner-only protected
   DACL, and every copied file and directory is checked owner-only and owned by the user before
   publishing (`BACKUPS_UNSAFE`). Files are created new, never copied with their source's security.
 - A Windows CI job runs the design as a standard user on NTFS with the switch on for the probe: off
   refuses, fresh slots refuse, the next `BootId` carries, the archive finishes after the marker is
-  deleted, and `Expand-Archive` reads it (a format check, not a restore). It stands in for a
-  restart; it does not cut power.
+  deleted, and `Expand-Archive` reads it (a format check, not a restore). It then restores the
+  archive and reads every restored entry's access back, and the v0.6.0 CLI, built from its tag,
+  answers from a restored 0.6.0 store as it does from the original. It stands in for a restart; it
+  does not cut power.
 - **The power-cut test** (`.github/workflows/windows-power-cut.yml`, `tools/power-cut/README.md`)
   does: a Windows Server VM under QEMU/KVM carries a store forward with every write to its data
   disk logged, through one real cold restart. The disk is replayed to every flush point, to random
   cuts between flushes and to torn writes, and Windows checks each state after replaying its NTFS
   journal: the old format still in charge, or the conversion finished or refused (`INTERRUPTED`)
   from an intact slot archive. It runs on pull requests that touch this code and weekly on `main`.
+
+#### Restoring a Windows backup
+
+`orrery store restore <backup.zip> <new folder>` (#1797) turns a slot archive back into the store it
+was taken from, for the older release to open. Work done after the backup is not in it.
+
+1. Stop every Orrery app, daemon and command on the workspace.
+2. Restore beside the store, not inside it:
+   `orrery store restore .orrery\format-backups\store-backup-1.zip .orrery-restored`. A message that
+   refuses the store names the archive to use; otherwise the archive the marker names
+   (`backup` in `store-format.json`) is the latest.
+3. Move the current store aside, with its `format-backups\`, and rename the restored folder to the
+   store's name. Or point `storeDir` at the restored folder.
+4. Start the older release. Keep the archive until that works.
+
+The command reads the whole archive first and creates nothing if it is damaged, incomplete, in a
+format this build does not know, or names a path outside the new folder. It then extracts into a
+hidden staging folder beside the destination (`.<name>.restoring-<id>`): directories owner-only,
+files new inside them. The staged tree must hold exactly the archive's entries, byte for byte, each
+one owned by the user and owner-only (`BACKUPS_UNSAFE` otherwise). Only then is it renamed to the
+new folder, so an unverified store is never there to open. A failure removes the staging folder; a
+killed command leaves it, and it can be deleted.
+
+- The archive and its store are only read, so this works for a store refused as `NEWER` or
+  `INTERRUPTED`.
+- The destination must not exist, and other accounts must not be able to change the folder it goes in.
+- A store that had a format marker gets one naming the backup's format; an unmarked store stays
+  unmarked. The backup's `format-backup.json` is not restored.
+- Messages in releases before this command do not name it, and some suggest restoring the backup
+  without saying how. Do not extract the archive; use this command from a newer release.
+- Only on Windows. Elsewhere a backup is a folder: copy it into place as described above.
 
 #### Automatic carryover after a desktop update
 

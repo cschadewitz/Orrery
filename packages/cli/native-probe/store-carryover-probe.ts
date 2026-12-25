@@ -22,17 +22,26 @@
  *   the source (the Everyone ACE must not appear) or set afterwards;
  * - every directory was created by the boundary with a protected owner-only DACL.
  *
+ * The backup in slot 1 is then restored (`restoreFormatBackup`, #1797) into a folder Everyone may
+ * read, and every restored entry's descriptor is held to the same rules: nothing inherited from
+ * that folder. A folder Everyone may change is refused with nothing left in it. Last, a store that
+ * Orrery 0.6.0 wrote is carried forward and restored, and the CLI 0.6.0 shipped, built from its
+ * tag, must answer from the restored store exactly as it does from the original.
+ *
+ * Usage: node probe.mjs <0.6.0 CLI bundle> <0.6.0 store>
+ *
  * Then staging into a second store whose existing `format-backups` grants Everyone must be
  * refused (BACKUPS_UNSAFE). Prints one JSON result; exits non-zero on failure.
  */
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, lstatSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, readdirSync, readFileSync, lstatSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { windowsDirectory, windowsPrivateChild } from "@orrery/protocol/first-run-fence";
 import {
   CarryoverRefused,
   carryStoreForward,
   readStoreFormat,
+  restoreFormatBackup,
   stageCarryover,
   STORE_FORMAT_BACKUP_DIR,
   STORE_FORMAT_BACKUP_MANIFEST,
@@ -43,6 +52,8 @@ import {
 } from "@orrery/store";
 import { windowsPrivateCopy } from "../src/store-privacy.js";
 
+const [olderCli, olderStore] = process.argv.slice(2);
+if (!olderCli || !olderStore) throw new Error("usage: node probe.mjs <0.6.0 CLI bundle> <0.6.0 store>");
 const SYSTEM = "S-1-5-18";
 const failures: string[] = [];
 const check = (ok: boolean, message: string) => {
@@ -246,26 +257,113 @@ for (const file of [".workspace-identified", "private-execution/payload", "runs/
 check(existsSync(join(restored, STORE_FORMAT_BACKUP_MANIFEST)), "Expand-Archive: no backup manifest");
 const staged = await stageCarryover(store, "unmarked", STORE_FORMAT_EPOCH, new Date(), { privacy: windowsPrivateCopy });
 const backup = await staged.commit();
-const entries = descriptors([root, ...slots, backup, ...walk(backup)]);
-for (const entry of entries) {
-  const where = entry.path.slice(store.length);
-  check(entry.owner === me, `${where}: owner ${entry.owner}, expected ${me}`);
-  for (const rule of entry.rules) {
-    check([me, SYSTEM].includes(rule.sid), `${where}: ACE for ${rule.sid}`);
-    check(rule.type === "Allow", `${where}: ${rule.type} ACE`);
-  }
-  check(
-    entry.rules.some((rule) => rule.sid === me),
-    `${where}: no ACE for this user`,
-  );
-  // Directories come from the boundary's create-only private mkdir (explicit, protected DACL);
-  // files are created new inside them and must carry only what the kernel inherited at creation.
-  if (lstatSync(entry.path).isDirectory()) check(entry.protected, `${where}: DACL not protected`);
-  else
+let checked = 0;
+/** Every path is owned by this user and open to nobody else but SYSTEM, by its own creation. */
+function checkPrivate(base: string, paths: string[]): void {
+  const entries = descriptors(paths);
+  check(entries.length === paths.length, `${base}: ${entries.length} descriptors for ${paths.length} entries`);
+  checked += entries.length;
+  for (const entry of entries) {
+    const where = entry.path.slice(base.length);
+    check(entry.owner === me, `${where}: owner ${entry.owner}, expected ${me}`);
+    for (const rule of entry.rules) {
+      check([me, SYSTEM].includes(rule.sid), `${where}: ACE for ${rule.sid}`);
+      check(rule.type === "Allow", `${where}: ${rule.type} ACE`);
+    }
     check(
-      entry.rules.every((rule) => rule.inherited),
-      `${where}: explicit ACE (not assigned at creation)`,
+      entry.rules.some((rule) => rule.sid === me),
+      `${where}: no ACE for this user`,
     );
+    // Directories come from the boundary's create-only private mkdir (explicit, protected DACL);
+    // files are created new inside them and must carry only what the kernel inherited at creation.
+    if (lstatSync(entry.path).isDirectory()) check(entry.protected, `${where}: DACL not protected`);
+    else
+      check(
+        entry.rules.every((rule) => rule.inherited),
+        `${where}: explicit ACE (not assigned at creation)`,
+      );
+  }
+}
+checkPrivate(store, [root, ...slots, backup, ...walk(backup)]);
+
+// Restored (#1797) into a folder whose own access every new entry would otherwise inherit.
+const failure = (error: unknown) =>
+  (error as { details?: { reason?: string } }).details?.reason ?? (error as Error).message ?? "failed";
+const restoreInto = (archive: string, target: string) =>
+  restoreFormatBackup(archive, target, { appVersion: "0.0.0-probe", privacy: windowsPrivateCopy }).then(
+    (result) => result,
+    failure,
+  );
+const readable = join(profile, "orrery-restore-probe");
+rmSync(readable, { recursive: true, force: true });
+mkdirSync(readable);
+execFileSync("icacls", [readable, "/grant", "*S-1-1-0:(OI)(CI)(R)"], { stdio: "ignore" });
+const back = join(readable, "restored");
+const outcomeOfRestore = await restoreInto(slots[0]!, back);
+check(typeof outcomeOfRestore === "object", `restore: ${JSON.stringify(outcomeOfRestore)}`);
+if (typeof outcomeOfRestore === "object") {
+  checkPrivate(back, [back, ...walk(back)]);
+  for (const file of [".workspace-identified", "private-execution/payload", "runs/run_old.jsonl"])
+    check(readFileSync(join(back, file)).equals(readFileSync(join(store, file))), `restore: ${file} differs`);
+}
+check(readFileSync(slots[0]!).equals(archived), "restore: the backup was changed");
+const again = await restoreInto(slots[0]!, back);
+check(typeof again === "string" && again.includes("already exists"), `restore over a store: ${JSON.stringify(again)}`);
+const writable = join(profile, "orrery-restore-probe-shared");
+rmSync(writable, { recursive: true, force: true });
+mkdirSync(writable);
+execFileSync("icacls", [writable, "/grant", "*S-1-1-0:(OI)(CI)(M)"], { stdio: "ignore" });
+const unsafe = await restoreInto(slots[0]!, join(writable, "restored"));
+check(unsafe === "BACKUPS_UNSAFE", `restore into a folder others can change: ${JSON.stringify(unsafe)}`);
+check(
+  readdirSync(writable).length === 0,
+  `restore into a folder others can change: ${readdirSync(writable).join(", ")}`,
+);
+
+// The way back to an older release: 0.6.0's own store, carried forward, restored, and opened by 0.6.0.
+const older = join(profile, "orrery-restore-probe-0.6.0");
+rmSync(older, { recursive: true, force: true });
+windowsPrivateChild(older);
+for (const name of ["original", "carried"]) cpSync(olderStore, join(older, name), { recursive: true });
+const carryOlder = (bootId: number) =>
+  carryStoreForward(join(older, "carried"), {
+    appVersion: "0.0.0-probe",
+    privacy: windowsPrivateCopy,
+    bootId: () => bootId,
+  }).then((result) => result, failure);
+check((await carryOlder(boot ?? 0)) === "UNDURABLE", "0.6.0 store: carried with new slots");
+const olderCarried = await carryOlder((boot ?? 0) + 1);
+check(
+  typeof olderCarried === "object" && olderCarried.status === "carried",
+  `0.6.0 store: ${JSON.stringify(olderCarried)}`,
+);
+const olderRestored = await restoreInto(
+  join(older, "carried", STORE_FORMAT_BACKUP_DIR, STORE_FORMAT_BACKUP_SLOTS[0]),
+  join(older, "restored"),
+);
+check(typeof olderRestored === "object", `0.6.0 store: restore: ${JSON.stringify(olderRestored)}`);
+let olderAnswers = 0;
+if (typeof olderRestored === "object") {
+  checkPrivate(older, [join(older, "restored"), ...walk(join(older, "restored"))]);
+  const run = "run_01M7Y4N32Q3PRX2KNSA630DJZH";
+  const ask = (name: string, args: string[]) => {
+    const cwd = join(older, `workspace-${name}`);
+    mkdirSync(cwd, { recursive: true });
+    writeFileSync(join(cwd, "orca.config.yaml"), `version: 1\nstoreDir: ../${name}\n`); // rename-keep: 0.6.0's config name
+    const result = spawnSync(process.execPath, [olderCli, ...args], { cwd, encoding: "utf8", timeout: 60_000 });
+    return { code: result.status, out: result.stdout, err: result.stderr };
+  };
+  for (const args of [["runs"], ["status", run], ["events", run, "--json"], ["plan", "show", "demo"]]) {
+    const [original, restored] = [ask("original", args), ask("restored", args)];
+    const what = `0.6.0 \`${args.join(" ")}\``;
+    check(original.code === 0 && original.out.length > 0, `${what} on its own store: ${JSON.stringify(original)}`);
+    check(
+      restored.code === 0 && restored.out === original.out,
+      `${what} on the restored store: ${JSON.stringify(restored)}`,
+    );
+    if (args[0] === "runs") check(original.out.includes(run), `${what}: ${run} is not listed`);
+    olderAnswers++;
+  }
 }
 
 // An existing backups folder that others can read is refused before anything is copied.
@@ -285,5 +383,5 @@ check(
 );
 
 if (elevated) failures.push("probe ran elevated; it must run as a standard user");
-process.stdout.write(JSON.stringify({ user: me, elevated, checked: entries.length, failures }, null, 2) + "\n");
+process.stdout.write(JSON.stringify({ user: me, elevated, checked, olderAnswers, failures }, null, 2) + "\n");
 process.exitCode = failures.length ? 1 : 0;

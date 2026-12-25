@@ -29,6 +29,7 @@ export * from "./tool-telemetry-store.js";
 
 export { workspaceIdentity, renewWorkspaceIdentity } from "./workspace-identity.js";
 export * from "./store-format.js";
+export { restoreFormatBackup, type RestoredBackup } from "./store-format-restore.js";
 export * from "./store-backend.js";
 export * from "./store-writers.js";
 export { STORE_AGENT_AREAS } from "./store-agent-areas.js";

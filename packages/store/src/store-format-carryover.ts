@@ -116,7 +116,7 @@ const skipped = (name: string, relative: string, rule: SnapshotRule) =>
  */
 type SnapshotRule = 1 | 2;
 
-const ManifestSchema = z.object({
+export const ManifestSchema = z.object({
   format: z.literal(1),
   /** The {@link SnapshotRule} the backup was taken under; absent on one made before rule 2. */
   rule: z.literal(2).optional(),
@@ -164,14 +164,14 @@ export const posixPrivateCopy: PrivateCopyBackend = {
   privateEntry: () => Promise.resolve(true),
 };
 
-const unsafeCopy = (path: string) =>
+export const unsafeCopy = (path: string) =>
   new CarryoverRefused(
     "BACKUPS_UNSAFE",
     `${path} could not be verified as private to this user, so the store was not copied there. Nothing was changed.`,
   );
 
 /** A new private directory, verified; any failure is a refusal, never a half-private copy. */
-async function privateDirectory(privacy: PrivateCopyBackend, path: string): Promise<void> {
+export async function privateDirectory(privacy: PrivateCopyBackend, path: string): Promise<void> {
   try {
     await privacy.mkdir(path);
   } catch {
@@ -239,7 +239,7 @@ const signatureOf = (s: Snapshot) =>
     .update(JSON.stringify([...s].map(([path, e]) => [path, e.type, e.mode])))
     .digest("hex");
 
-function digest(path: string): Promise<string> {
+export function digest(path: string): Promise<string> {
   return new Promise((done, fail) => {
     const hash = createHash("sha256");
     createReadStream(path)
@@ -482,7 +482,7 @@ export async function stageCarryover(
   }
 }
 
-async function present(path: string): Promise<boolean> {
+export async function present(path: string): Promise<boolean> {
   try {
     await lstat(path);
     return true;

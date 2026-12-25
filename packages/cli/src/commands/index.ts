@@ -827,9 +827,9 @@ export const commands: Record<string, Command> = {
   },
 
   store: {
-    help: "store [format | carry-forward | sqlite convert|switch|import|backup <file>|restore <file>|verify]  Check, upgrade, back up or convert where runs are stored.",
+    help: "store [format | carry-forward | restore <backup.zip> <new folder> | sqlite convert|switch|import|backup <file>|restore <file>|verify]  Check, upgrade, back up or convert where runs are stored.",
     usage:
-      "format shows the store's format and whether this version can open it.\ncarry-forward upgrades a store from an older version. Stop every other daemon and command first.\nsqlite convert copies the store into a new SQLite store and uses that; the original is left as it was.\nsqlite import, backup <file>, restore <file> and verify build, copy, restore and check the SQLite data.\n",
+      "format shows the store's format and whether this version can open it.\ncarry-forward upgrades a store from an older version. Stop every other daemon and command first.\nrestore puts a Windows backup from format-backups into a new folder, private to you, for an older version to open.\nsqlite convert copies the store into a new SQLite store and uses that; the original is left as it was.\nsqlite import, backup <file>, restore <file> and verify build, copy, restore and check the SQLite data.\n",
     run: storeCommand,
   },
 

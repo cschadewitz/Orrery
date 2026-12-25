@@ -15,7 +15,7 @@
  *
  * ZIP, a format Windows itself can read and check (`Expand-Archive`). Extracting one by hand is
  * not a supported restore: it keeps the bytes but not the access rules that keep the store's
- * private records to the user (#947). ZIP64 fields are
+ * private records to the user (#947). `orrery store restore` is (store-format-restore.ts, #1797). ZIP64 fields are
  * written only when a size, offset or count needs them.
  */
 import { createHash } from "node:crypto";
@@ -43,6 +43,10 @@ interface Written {
 
 const MAX32 = 0xffffffffn;
 const MAX16 = 0xffff;
+
+/** The local time {@link dosTime} recorded, to two seconds. */
+const fromDosTime = (time: number, date: number): Date =>
+  new Date(1980 + (date >> 9), ((date >> 5) & 15) - 1, date & 31, time >> 11, (time >> 5) & 63, (time & 31) * 2);
 
 function dosTime(date: Date | undefined): { time: number; date: number } {
   const d = date && date.getFullYear() >= 1980 ? date : new Date(1980, 0, 1);
@@ -242,6 +246,12 @@ export interface ArchiveListing {
 
 const KEPT_LIMIT = 1 << 16;
 
+/** Where one file entry's bytes go while the archive is read; `close` is called once, on failure too. */
+export interface EntrySink {
+  write(chunk: Buffer): Promise<void>;
+  close(): Promise<void>;
+}
+
 /**
  * Read an archive this module wrote and hash every entry's bytes, checking each CRC; throws if
  * it is malformed. With `only`, just those entries are read and listed, so a small record can be
@@ -252,6 +262,11 @@ export async function readArchive(
   options: {
     keep?: readonly string[];
     only?: readonly string[];
+    /**
+     * Called for each entry before its bytes are read (`name` ends in `/` for a directory). The
+     * bytes go to the sink it returns as they are read, before the entry's checksum is known.
+     */
+    extract?: (name: string, mtime: Date) => Promise<EntrySink | undefined>;
     /** Injected for tests: how the file is opened. */
     open?: (path: string, flags: "r") => Promise<FileHandle>;
   } = {},
@@ -303,6 +318,7 @@ export async function readArchive(
     let at = 0;
     for (let i = 0n; i < count; i++) {
       if (central.readUInt32LE(at) !== 0x02014b50) throw new ArchiveDamaged("archive central directory is damaged");
+      const mtime = fromDosTime(central.readUInt16LE(at + 12), central.readUInt16LE(at + 14));
       const crc = central.readUInt32LE(at + 16);
       let size = BigInt(central.readUInt32LE(at + 24));
       const nameLength = central.readUInt16LE(at + 28);
@@ -329,17 +345,24 @@ export async function readArchive(
       const hash = createHash("sha256");
       let check = 0;
       const buffer = Buffer.allocUnsafe(1 << 16);
-      for (let left = size; left > 0n;) {
-        const length = Number(left < BigInt(buffer.length) ? left : BigInt(buffer.length));
-        await fill(buffer, length, position, `archive entry ${name}`);
-        const chunk = buffer.subarray(0, length);
-        hash.update(chunk);
-        kept?.push(Buffer.from(chunk));
-        check = crc32(chunk, check);
-        position += BigInt(length);
-        left -= BigInt(length);
+      const sink = await options.extract?.(name, mtime);
+      try {
+        for (let left = size; left > 0n;) {
+          const length = Number(left < BigInt(buffer.length) ? left : BigInt(buffer.length));
+          await fill(buffer, length, position, `archive entry ${name}`);
+          const chunk = buffer.subarray(0, length);
+          hash.update(chunk);
+          kept?.push(Buffer.from(chunk));
+          check = crc32(chunk, check);
+          await sink?.write(chunk);
+          position += BigInt(length);
+          left -= BigInt(length);
+        }
+      } finally {
+        await sink?.close();
       }
       if (check >>> 0 !== crc >>> 0) throw new ArchiveDamaged(`archive entry ${name} fails its checksum`);
+      if (entries.has(name)) throw new ArchiveDamaged(`archive entry ${name} is listed twice`);
       entries.set(name, name.endsWith("/") ? "" : hash.digest("hex"));
       if (kept) texts.set(name, Buffer.concat(kept));
     }
