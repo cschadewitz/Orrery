@@ -32,8 +32,6 @@ impl HelloFacts {
 /// What is kept of `runs.list`: the filter's total, and no row.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunsTotal {
-    /// The eight added up, so the numbers on one packet always agree with each other. It is their
-    /// sum as read, so it carries the same run twice or not at all when a count does.
     pub total: i64,
 }
 
@@ -66,7 +64,6 @@ impl RunsListed {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputsListed {
     pub inputs: Vec<InputFacts>,
-    /// The daemon's one count of what waits on a person. Never tallied from `items`.
     pub waiting: i64,
 }
 

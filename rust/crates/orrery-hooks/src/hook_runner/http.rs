@@ -56,7 +56,7 @@ use indexmap::IndexMap;
 use orrery_base::{AbortSignal, ErrorCode, LocalBoxFuture, OrreryError, Result, finish};
 use orrery_core::features::feature_enabled;
 use orrery_core::hooks::check_deliverable_hook_bytes;
-use orrery_fetch::EndsAsClosed;
+use orrery_fetch::{EndsAsClosed, Trusted};
 use orrery_model::HookEventName;
 use orrery_model::hooks::{
     EnvValue, HOOK_LIMITS, HOOKS_FLAG, HOOKS_OFF_MESSAGE, HookDecisionObject, HookDecisionValue, HookOnFailure,
@@ -700,22 +700,12 @@ fn in_turn(found: Vec<SocketAddr>) -> Vec<SocketAddr> {
 
 /// TLS 1.2 or later, the peer always verified.
 async fn tls(ca: Option<&[CertificateDer<'static>]>) -> std::result::Result<TlsConnector, rustls::Error> {
-    let roots = match ca {
-        Some(ca) => {
-            let mut roots = rustls::RootCertStore::empty();
-            roots.add_parsable_certificates(ca.iter().cloned());
-            Arc::new(roots)
-        }
-        None => tokio::task::spawn_blocking(orrery_fetch::trusted_roots)
+    let config = match ca {
+        Some(ca) => orrery_fetch::client_config(&Trusted::only(ca.to_vec()))?,
+        None => tokio::task::spawn_blocking(|| orrery_fetch::client_config(Trusted::by_default()))
             .await
-            .map_err(|_| rustls::Error::General("the trusted roots could not be read".to_owned()))?,
+            .map_err(|_| rustls::Error::General("the trusted roots could not be read".to_owned()))??,
     };
-    #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
     Ok(TlsConnector::from(Arc::new(config)))
 }
 

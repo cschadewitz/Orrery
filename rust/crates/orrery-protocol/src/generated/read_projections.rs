@@ -127,7 +127,6 @@ pub struct ProjectionFailure {
 pub struct ProjectionRunStep {
     pub step_run_id: String,
     pub node_id: String,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     pub updated_at: String,
 }
@@ -138,7 +137,6 @@ pub struct ProjectionRunStep {
 pub struct ProjectionRun {
     pub run_id: String,
     pub workflow_id: String,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     /// The public projection of the run's title, never a launch variable or a prompt.
     pub title: String,
@@ -278,7 +276,6 @@ pub struct ProjectionRunArtifacts {
     pub artifact_id: String,
     pub step_run_id: String,
     pub media_type: String,
-    /// Opaque: compared for equality only.
     pub revision: String,
 }
 

@@ -99,7 +99,6 @@ orrery_schema::string_enum! {
 /// One document as it is on disk right now.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigDocumentView {
-    /// Which document moved.
     pub document: ConfigDocument,
     /// Absolute path, so a client can name the file a person would open in an editor.
     pub path: String,
@@ -704,7 +703,6 @@ impl ConfigPatchEntry {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigSetParams {
-    /// Which document moved.
     pub document: ConfigDocument,
     /// The `revision` this edit was made against, from the `ConfigDocumentView` the client
     /// read. `""` asserts the file did not exist. A mismatch is `CONFIG_STALE`.

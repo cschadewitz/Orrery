@@ -192,6 +192,11 @@ pub struct OpenSessionOptions {
     /// does not say at `initialize` that it accepts embedded context is refused right there, with
     /// the error this returns, before `session/new` or `session/load` configures anything.
     pub require_embedded_context: Option<Rc<dyn Fn() -> OrreryError>>,
+    /// Set when Orrery switched Codex's own memories off for this session (`own_memory`, #1399).
+    /// Codex's adapter would read them all the same in the thread it titles a session with, so the
+    /// session is refused unless the adapter takes Orrery's name for it, which keeps that thread
+    /// from starting (#2507). Any other agent ignores it.
+    pub codex_own_memory_off: bool,
     /// The `_meta` for `session/new` and `session/load`, decided once the agent has said at
     /// `initialize` who it is (#704). The CLI's session factory uses it to install Orrery's pre-tool
     /// hook in an agent that takes one (`native_tool_hook_session`), and to check through `ext` that
@@ -337,6 +342,7 @@ impl OpenSessionOptions {
             secret_delivery: None,
             authorize_capability_delivery: None,
             require_embedded_context: None,
+            codex_own_memory_off: false,
             session_meta: None,
             admission: None,
             relay_mcp_servers: None,

@@ -205,14 +205,10 @@ function instrument(file) {
         }
         if (SHAPE_CALLS.has(method) && node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0])) {
           const docs = {};
-          for (const property of node.arguments[0].properties) {
-            const doc = docOf(property);
-            if (doc !== undefined && property.name) docs[property.name.text ?? property.name.getText()] = doc;
-          }
-          if (Object.keys(docs).length > 0) {
-            edits.push([node.arguments[0].getStart(), `__orrery.shape(${JSON.stringify(docs)}, `]);
-            edits.push([node.arguments[0].getEnd(), ")"]);
-          }
+          for (const property of node.arguments[0].properties)
+            if (property.name) docs[property.name.text ?? property.name.getText()] = docOf(property) ?? null;
+          edits.push([node.arguments[0].getStart(), `__orrery.shape(${JSON.stringify(docs)}, `]);
+          edits.push([node.arguments[0].getEnd(), ")"]);
         }
       }
       if (ts.isPropertyAssignment(node) && node.name.getText() === "error" && ts.isArrowFunction(node.initializer)) {
@@ -324,13 +320,11 @@ export async function load() {
       return fn;
     },
     shape: (text, shape) => {
-      docs.set(shape, text);
       for (const [key, doc] of Object.entries(text)) {
         const field = shape[key];
         if (typeof field !== "object" || field === null) continue;
-        if (!docs.has(field)) docs.set(field, new Map());
-        const keys = docs.get(field);
-        if (keys instanceof Map && !keys.has(key)) keys.set(key, doc);
+        if (!docs.has(field)) docs.set(field, []);
+        docs.get(field).push({ key, doc, shape });
       }
       return shape;
     },

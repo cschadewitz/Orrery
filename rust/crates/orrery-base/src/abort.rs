@@ -3,6 +3,7 @@
 //! A signal belongs to the daemon's one thread. Blocking work takes its data, not a signal.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
@@ -91,7 +92,7 @@ type Listener = Box<dyn FnOnce(&AbortReason)>;
 struct State {
     reason: RefCell<Option<AbortReason>>,
     /// In the order they were added, which is the order they run in.
-    listeners: RefCell<Vec<(u64, Listener)>>,
+    listeners: RefCell<VecDeque<(u64, Listener)>>,
     next: Cell<u64>,
     /// Signals made by `any` that follow this one.
     dependents: RefCell<Slab<Weak<State>>>,
@@ -108,8 +109,8 @@ impl State {
         let mut aborted = Vec::new();
         self.mark(&reason, &mut aborted);
         for state in aborted {
-            let listeners = state.listeners.take();
-            for (_, listener) in listeners {
+            // One at a time: a listener may remove one that has yet to run.
+            while let Some((_, listener)) = state.next_listener() {
                 listener(&reason);
             }
         }
@@ -130,6 +131,10 @@ impl State {
         for dependent in dependents {
             dependent.mark(reason, aborted);
         }
+    }
+
+    fn next_listener(&self) -> Option<(u64, Listener)> {
+        self.listeners.borrow_mut().pop_front()
     }
 
     fn remove(&self, id: u64) {
@@ -258,7 +263,7 @@ impl AbortSignal {
     pub fn on_abort(&self, listener: impl FnOnce(&AbortReason) + 'static) -> AbortListener {
         let id = self.state.next.replace(self.state.next.get() + 1);
         if !self.aborted() {
-            self.state.listeners.borrow_mut().push((id, Box::new(listener)));
+            self.state.listeners.borrow_mut().push_back((id, Box::new(listener)));
         }
         AbortListener {
             state: self.state.clone(),
@@ -378,6 +383,22 @@ mod tests {
         let _late = signal.on_abort(listener("late"));
         assert_eq!(*seen.borrow(), ["a: stop", "c: stop"]);
         assert_eq!(signal.reason().unwrap().to_js_string(), "stop");
+    }
+
+    #[test]
+    fn a_listener_that_an_earlier_one_removes_does_not_run() {
+        let (seen, listener) = log();
+        let controller = AbortController::new();
+        let signal = controller.signal();
+        let second = Rc::new(RefCell::new(None));
+        let _first = signal.on_abort({
+            let second = second.clone();
+            move |_| drop(second.take())
+        });
+        *second.borrow_mut() = Some(signal.on_abort(listener("second")));
+        let _third = signal.on_abort(listener("third"));
+        controller.abort("stop");
+        assert_eq!(*seen.borrow(), ["third: stop"]);
     }
 
     #[test]

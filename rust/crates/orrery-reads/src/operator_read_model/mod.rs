@@ -29,6 +29,7 @@ use orrery_protocol::generated::legacy_wire::LEGACY_VERSION_FIELD;
 use orrery_protocol::generated::operator_boundary_projection::{
     OPERATOR_BOUNDARY_PROJECTION_SCHEMA, OperatorBoundaryPageResult, OperatorBoundaryProjection, OperatorBoundaryRow,
 };
+use orrery_protocol::host_resources::host_reading_methods_of;
 use orrery_protocol::operator_reads::{
     OPERATOR_MAX_RESULT_BYTES, OPERATOR_PAGE_FILTERS_2_84, OPERATOR_QUESTION_IN_APP, OPERATOR_ROW_BYTES,
     OperatorArtifactParams, OperatorArtifactResult, OperatorArtifactResultOmitted, OperatorCollection, OperatorConfig,
@@ -371,7 +372,7 @@ impl OperatorReadModel {
             may_read(&principal, **collection)
                 && (options.coordinator_reads || !is_coordinator_collection(**collection))
         });
-        let discovery = json!({
+        let mut discovery = json!({
             "target": options.target,
             "protocol": options.protocol,
             LEGACY_VERSION_FIELD: options.orrery_version,
@@ -385,6 +386,10 @@ impl OperatorReadModel {
             "asOf": self.stamp(),
             "collections": shown.collect::<Vec<_>>(),
         });
+        let host_readings = host_reading_methods_of(&all);
+        if !host_readings.is_empty() {
+            discovery["hostReadingMethods"] = json!(host_readings);
+        }
         Ok(OperatorDiscovery::parse(&discovery)?)
     }
 

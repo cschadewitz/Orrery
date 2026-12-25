@@ -52,7 +52,10 @@ export default {
       return answeredAskUserQuestion(input, shown.questions, answer);
     },
     cases: [
-      { input: { questions: [database] }, answer: accept({ question_0: "Postgres", question_0_custom: " with pgvector " }) },
+      {
+        input: { questions: [database] },
+        answer: accept({ question_0: "Postgres", question_0_custom: " with pgvector " }),
+      },
       { input: { questions: [database] }, answer: accept({ question_0: "Postgres" }) },
       { input: { questions: [database] }, answer: accept({ question_0_custom: "  " }) },
       { input: { questions: [database] }, answer: accept({}) },
@@ -60,7 +63,11 @@ export default {
       { input: { questions: [database] }, answer: { action: "decline" } },
       {
         input: { questions: [database, features] },
-        answer: accept({ question_0_custom: "MySQL", question_1: ["Search", "Export"], question_1_custom: "Audit, later" }),
+        answer: accept({
+          question_0_custom: "MySQL",
+          question_1: ["Search", "Export"],
+          question_1_custom: "Audit, later",
+        }),
       },
       { input: { questions: [features] }, answer: accept({ question_0: ["Search"], question_0_custom: 'a "b"\n' }) },
       { input: { questions: [features] }, answer: accept({ question_0: [] }) },

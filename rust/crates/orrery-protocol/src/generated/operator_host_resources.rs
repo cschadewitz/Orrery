@@ -12,7 +12,6 @@ pub const OPERATOR_HOST_RESOURCES_METHOD: &str = "operator.hostResources";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorHostResourcesParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     /// Protocol 2.200: the protocol this client reads the snapshot in. A client that does not say, or
     /// says an earlier one, gets a Windows or macOS daemon's CPU and memory as unsupported

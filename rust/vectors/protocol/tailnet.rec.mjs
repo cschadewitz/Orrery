@@ -47,7 +47,7 @@ const STATUSES = {
   "this machine": status([peer("nSELF1CNTRL", "other"), peer("n2", "laptop")]),
   "no own node": status([peer("n1", "one")], { Self: null }),
   "a malformed own node": status([peer("bad", "one")], { Self: { ID: "b d", DNSName: "" } }),
-  "Headscale": status([peer("17", "x", { DNSName: "build-1.tail.example.org." })], { CurrentTailnet: null }),
+  Headscale: status([peer("17", "x", { DNSName: "build-1.tail.example.org." })], { CurrentTailnet: null }),
   "malformed machines": status([
     peer("bad id;rm", "x"),
     peer("n".repeat(65), "long-id"),
@@ -78,7 +78,9 @@ const STATUSES = {
   ]),
   addresses: status([
     peer("n1", "v6-first", { TailscaleIPs: ["fd7a::1", "100.64.0.9", "fd7a::2", "100.64.0.10"] }),
-    peer("n2", "wrong", { TailscaleIPs: ["100.64.0.09", "100.64.0", "100.64.0.256", " 100.64.0.1", "fd7a::1::2", 7, null] }),
+    peer("n2", "wrong", {
+      TailscaleIPs: ["100.64.0.09", "100.64.0", "100.64.0.256", " 100.64.0.1", "fd7a::1::2", 7, null],
+    }),
     peer("n3", "zones", { TailscaleIPs: ["fe80::1%eth0", "fe80::1%", "::ffff:100.64.0.1", "[::1]"] }),
     peer("n4", "text", { TailscaleIPs: "100.64.0.1" }),
     peer("n5", "none", { TailscaleIPs: undefined }),
@@ -93,7 +95,7 @@ const STATUSES = {
   "not JSON": "not json",
   "cut short": status([peer("n1", "one")]).slice(0, 80),
   "a list": "[]",
-  "null": "null",
+  null: "null",
   "no state": "{}",
   ...Object.fromEntries(
     ["NeedsLogin", "NeedsMachineAuth", "Stopped", "Starting", "NoState", "Something", "running", 1].map((state) => [
@@ -111,7 +113,13 @@ const NETWORK = status([
 ]);
 
 const version = (cli, daemon = `${cli}-tabc1234def-g0123abcd`, more = {}) =>
-  JSON.stringify({ majorMinorPatch: cli, short: cli, long: `${cli}-tabc1234def`, daemonLong: daemon ?? undefined, ...more });
+  JSON.stringify({
+    majorMinorPatch: cli,
+    short: cli,
+    long: `${cli}-tabc1234def`,
+    daemonLong: daemon ?? undefined,
+    ...more,
+  });
 const VERSIONS = {
   vetted: version("1.104.5"),
   "the first vetted": version("1.104.4"),
@@ -150,7 +158,12 @@ export default {
     run: (text) => {
       const read = parseTailnetStatus(text);
       if (read.state !== "running") return read.state;
-      return read.snapshot.peers.map(({ nodeId, dnsName, online, addresses }) => ({ nodeId, dnsName, online, addresses }));
+      return read.snapshot.peers.map(({ nodeId, dnsName, online, addresses }) => ({
+        nodeId,
+        dnsName,
+        online,
+        addresses,
+      }));
     },
     cases: Object.entries(STATUSES).map(([name, input]) => ({ name, input })),
   },

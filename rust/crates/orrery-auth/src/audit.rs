@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use orrery_base::{Json, NodeResult as _, OrreryError, Promise, Result};
+use orrery_base::{InFlight, Json, NodeResult as _, OrreryError, Promise, Result};
 use serde::Serialize;
 
 use crate::principal::{Principal, PrincipalKind};
@@ -297,7 +297,9 @@ impl AuditSink for FileAuditSink {
         let line = format!("{}\n", orrery_js::json::stringify(&entry));
         let before = self.queue.borrow().clone();
         let (file, on_error) = (self.file.clone(), self.on_error.clone());
+        let in_flight = InFlight::new();
         *self.queue.borrow_mut() = Promise::spawn(async move {
+            let _in_flight = in_flight;
             before.await;
             let written = tokio::task::spawn_blocking(move || append(&file, &line)).await;
             match written {
