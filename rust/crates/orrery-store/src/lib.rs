@@ -72,7 +72,7 @@ pub use workspace_identity::*;
 
 // These come generated too, with plain JSON where the module has the type it holds.
 pub use durable_inbox::{InboxCursorRecord, InboxFenceRecord};
-pub use effect_outbox::FeedbackEffectRecord;
+pub use effect_outbox::{FeedbackEffectRecord, HookHttpEffectRecord, HookMcpEffectRecord};
 
 /// Types from this crate's Zod schemas: rust/schema-export/README.md.
 #[rustfmt::skip]
