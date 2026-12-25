@@ -104,6 +104,11 @@ jobs:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-mac-native
         run: pnpm run app:mac-native
 
+      # TEMPORARY
+      - name: Debug the protected startup
+        if: ${{ failure() }}
+        run: ELECTRON_RUN_AS_NODE=1 /Applications/Orrery.app/Contents/MacOS/Orrery packages/app/test/native-mac/debug-startup.mjs
+
       # Screenshots of Orrery's own window, the app's identity and the file-write modes only. The
       # profile and workspace live in a temp folder the specs delete.
       - name: Upload the evidence
