@@ -19,25 +19,19 @@ use orrery_auth::{
     Authorizer, AuthorizerOptions, EngineSource, MethodContext, MethodTable, Permission, Principal, RequestMeta,
     ResourceScope, bind_principal,
 };
-use orrery_base::{Clock, Json, OrreryError, Result, Subscription, json};
-use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
-use orrery_control::control::{ControlModel, ControlModelOptions};
-use orrery_core::template::TemplateRegistry;
-use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
+use orrery_base::{Json, OrreryError, Result, Subscription, json};
 use orrery_js::json::{stringify, to_value};
 use orrery_model::{OrreryEvent, OrreryEventInput, OrreryEventType, Plan, PlanOrigin, PlanOriginKind};
 use orrery_plan::EnsurePlanInput;
 use orrery_plan::fixture::PlanFixture;
 use orrery_protocol::subscriptions::PLAN_CHANGED;
 use orrery_protocol::{DaemonCapability, ProtocolError, wire_error};
-use orrery_reads::{PlanModel, ReadModel};
-use orrery_run::model::{AgentRegistry, WorkflowRegistry};
-use orrery_run::orchestrator::{OrchestratorControl, SessionFactory, SessionOrigin};
 use orrery_server::{MethodSources, methods_for};
 use orrery_store::{DocumentStore, EventFilter, EventListener, EventRange, EventStore};
 use orrery_testkit::assert_includes;
 use pretty_assertions::assert_eq;
 
+use crate::plan_methods::{PlanModels, orchestrator_over};
 use crate::support::run;
 
 const PLAN_GRANTS: [Permission; 2] = [Permission::PlanRead, Permission::PlanWrite];
@@ -104,16 +98,6 @@ impl EventStore for WatchedEvents {
     }
     fn subscribe(&self, listener: EventListener, filter: EventFilter) -> Subscription {
         self.0.subscribe(listener, filter)
-    }
-}
-
-/// Opens no session.
-struct NoAgents;
-
-#[async_trait(?Send)]
-impl SessionFactory for NoAgents {
-    async fn open(&self, _: OpenSessionOptions, _: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
-        Err(OrreryError::plain("this test opens no agent"))
     }
 }
 
@@ -195,16 +179,8 @@ impl Setup {
         f.append("run-mine", "run.created", created).await;
         f.claim("auth-api", "run-mine", None).await;
 
-        let clock: Rc<dyn Clock> = Rc::new(f.clock.clone());
-        let mut options = OrchestratorOptions::new(
-            (*f.stores).clone(),
-            Rc::new(AgentRegistry::new(clock.clone())),
-            Rc::new(WorkflowRegistry::default()),
-            Rc::new(TemplateRegistry::default()),
-            Rc::new(NoAgents),
-        );
-        options.clock = Some(clock.clone());
-        let orchestrator: Rc<dyn OrchestratorControl> = Orchestrator::new(options);
+        let orchestrator = orchestrator_over(&f);
+        let models = PlanModels::over(&f, &orchestrator);
 
         let ownership = OwnershipStore::in_memory();
         ownership.record("run-mine", "bot").unwrap();
@@ -214,7 +190,6 @@ impl Setup {
             ..AuthorizerOptions::new(EngineSource::new(orchestrator.clone()), ownership)
         });
 
-        let reads = Rc::new(ReadModel::new(orchestrator.clone(), Some(clock.clone())));
         let capabilities = vec![
             DaemonCapability::RunsRead,
             DaemonCapability::RunsControl,
@@ -222,20 +197,10 @@ impl Setup {
             DaemonCapability::PlanWrite,
         ];
         let sources = Rc::new(MethodSources {
-            reads: Some(reads.clone()),
-            plans: Some(Rc::new(PlanModel::new(
-                f.plan.clone(),
-                orchestrator.clone(),
-                Some(clock.clone()),
-            ))),
-            control: Some(Rc::new(ControlModel::new(ControlModelOptions {
-                orchestrator,
-                reads,
-                generations: None,
-                permissions_file: None,
-                config: None,
-                clock: Some(clock),
-            }))),
+            reads: Some(models.reads),
+            plans: Some(models.plans),
+            control: Some(models.run_control),
+            plan_control: Some(models.control),
             ..MethodSources::new("0.9.0", capabilities)
         });
         let table = authorizer.guard(&methods_for(&sources));
@@ -383,10 +348,18 @@ fn gets_for_another_plan_exactly_what_a_plan_that_does_not_exist_gets() {
 fn decides_on_its_plan_and_on_no_other() {
     run(async {
         let s = Setup::new().await;
-        // The grant alone: each call is then checked against the plan it names.
-        for method in ["decisions.decide", "risks.update"] {
-            s.authorizer.check_operation(&s.bot, method, true, &meta()).unwrap();
-        }
+        let decide = |plan: &str| json!({ "planId": plan, "key": "datastore", "option": "cookie" });
+        let accept = |plan: &str, key: &str| json!({ "planId": plan, "key": key, "status": "accepted" });
+        let decided = s.call(&s.bot, "decisions.decide", decide("sso")).await.unwrap();
+        assert_includes(&decided["decision"], json!({ "key": "datastore", "chosen": "cookie" }));
+        let risk = accept("sso", "vendor-slip");
+        s.call(&s.bot, "risks.update", risk).await.unwrap();
+
+        let refused = s.refused(&s.bot, "decisions.decide", decide("billing")).await;
+        assert_eq!(refused.code, "PLAN_NOT_FOUND");
+        let refused = s.refused(&s.bot, "risks.update", accept("billing", "x")).await;
+        assert_eq!(refused.code, "PLAN_NOT_FOUND");
+        // The refused writes wrote nothing.
         let billing = s.f.plan.require_plan("billing").await.unwrap();
         let journal = s.f.plan.journal_of(&billing.id).await.unwrap();
         let types: Vec<Json> = journal.iter().map(|event| to_value(event)["type"].clone()).collect();
@@ -519,6 +492,7 @@ fn opens_no_workspace_wide_path_and_is_told_only_about_the_plan_methods_it_may_u
         let methods = strings(&hello["methods"]);
         assert!(methods.contains(&"plans.list"), "{methods:?}");
         assert!(methods.contains(&"plan.get"), "{methods:?}");
+        assert!(methods.contains(&"decisions.decide"), "{methods:?}");
 
         // The same client without a plan list keeps the #328 rule: no plan method at all.
         let mut client = of_preset("client", PresetName::Client);

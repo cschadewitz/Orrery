@@ -8,7 +8,6 @@ use orrery_core::memory::*;
 use orrery_memory::*;
 use orrery_model::*;
 use orrery_testkit::local;
-use pretty_assertions::assert_eq;
 
 use super::consolidation_support::*;
 use super::support::*;
