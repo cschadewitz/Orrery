@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { createAnnouncements } from "../src/a11y/announce.js";
 import { AnnouncementsProvider } from "../src/a11y/announce-context.js";
+import { FileActions } from "../src/files/file-action-row.js";
 import { FilePreview } from "../src/files/file-preview.js";
 import { FileProgress } from "../src/files/file-progress.js";
 import { lateFailures } from "../src/files/late-failures.js";
@@ -248,6 +249,18 @@ describe("dragging it out", () => {
     expect(actions.ran).toHaveLength(1);
     fireEvent.click(handle(), { detail: 0 });
     expect(actions.ran).toHaveLength(2);
+  });
+
+  it("fetches a file that is shown some other way only when it is pressed", async () => {
+    render(
+      <FileActions file={{ kind: "artifact", artifactId: "a" }} name="notes.md" mediaType="text/markdown" size={9} />,
+    );
+    fireEvent.pointerEnter(handle());
+    expect(actions.ran).toEqual([]);
+    fireEvent.pointerDown(handle());
+    await settle();
+    const file = { ref: { kind: "artifact", artifactId: "a" } };
+    expect(actions.ran).toEqual([{ action: "prepareDrag", file }]);
   });
 
   it("does not replace what another action said when a pointer passes by", async () => {

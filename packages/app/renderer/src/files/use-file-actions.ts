@@ -149,7 +149,9 @@ export function useFileActions({ file, url, version, name, mediaType, size }: Ac
     drag: {
       draggable: drag !== undefined,
       onPointerEnter: () => {
-        if (drag === undefined && size !== undefined && size <= HOVER_FETCH_MAX_BYTES) run("prepareDrag");
+        // Only for a file that is shown by its address: the copy then goes when that does.
+        if (drag === undefined && url !== undefined && size !== undefined && size <= HOVER_FETCH_MAX_BYTES)
+          run("prepareDrag");
       },
       onPointerDown: () => {
         if (drag !== undefined) return;

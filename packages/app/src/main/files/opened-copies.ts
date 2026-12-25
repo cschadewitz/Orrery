@@ -3,14 +3,14 @@
  * of the window. Each is a copy in a folder of its own inside one private folder of the app's data,
  * under a name the program can show, and read-only, because a change to it goes nowhere.
  *
- * Copies go after a day: at the app's start, hourly, and before each new one. Windows refuses to
+ * Copies go after a day: at the app's start and hourly. Windows refuses to
  * delete a file a program holds open without allowing that, and such a copy stays for the next
  * time. macOS and Linux do not say: there a program that has the file open keeps reading it, and
  * one that opens it again by its name after a day does not find it.
  */
 import { randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, rm, rmdir, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { copyOut, type CheckedFile } from "./copies.js";
 import type { MarkTools } from "./marks.js";
 
@@ -50,6 +50,11 @@ export class OpenedCopies {
       await this.write(() => rmdir(folder)).catch(() => undefined);
       throw error;
     }
+  }
+
+  /** Deletes one copy now, by the path `add` gave. Never throws: what cannot go now goes with its age. */
+  async drop(path: string): Promise<void> {
+    await this.write(() => this.discard(dirname(path))).catch(() => undefined);
   }
 
   /** Deletes the copies older than a day that no program holds. Never throws. */
