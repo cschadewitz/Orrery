@@ -34,7 +34,9 @@ pub const OPERATOR_QUESTION_IN_APP: &str = "question-answer-in-app";
 
 /// Methods added after protocol 2.36, which `operations` leaves out so a client from before 2.37
 /// can still parse discovery for a full grant (its schema caps the list at 100). Every new method
-/// goes here; a test fails when the legacy list for a full grant would pass 100.
+/// goes here, behind a flag or not: one that is missing makes discovery fail for an owner, and the
+/// app cannot connect without it. `packages/cli/test/discovery-every-flag.test.ts` starts a daemon
+/// with every flag on and fails when the legacy list differs from the one with every flag off.
 pub const DISCOVERY_ADDED_AFTER_2_36: &[&str] = &[
     "templates.delete",
     "workflowDrafts.deleteWorkflow",
@@ -111,6 +113,38 @@ pub const DISCOVERY_ADDED_AFTER_2_36: &[&str] = &[
     "ui.feedback.list",
     "ui.feedback.add",
     "ui.feedback.resolve",
+    "peers.participants.list",
+    "peers.messages.list",
+    "peers.messages.get",
+    "peers.messages.cancel",
+    "peers.steer",
+    "peers.bridge.participants",
+    "peers.bridge.mirror",
+    "peers.bridge.closeMirror",
+    "peers.bridge.claim",
+    "peers.bridge.confirm",
+    "peers.bridge.release",
+    "peers.bridge.send",
+    "peers.bridge.counterparts",
+    "hooks.list",
+    "hooks.get",
+    "hooks.trust",
+    "hooks.revoke",
+    "hooks.test",
+    "hooks.deliveries.list",
+    "hooks.deliveries.retry",
+    "devices.pairBegin",
+    "devices.pairConfirm",
+    "devices.list",
+    "devices.rename",
+    "devices.revoke",
+    "devices.setPolicy",
+    "devices.setMode",
+    "triggers.list",
+    "triggers.get",
+    "triggers.setEnabled",
+    "intake.list",
+    "intake.get",
 ];
 
 pub const OPERATOR_METHODS: &[&str] = &[
@@ -843,35 +877,35 @@ orrery_schema::string_enum! {
 }
 
 /// `OperatorIdSchema`
-pub static OPERATOR_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 626);
+pub static OPERATOR_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 628);
 /// `OperatorTargetSchema`
-pub static OPERATOR_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 627);
+pub static OPERATOR_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 629);
 /// `OperatorScopeSchema`
-pub static OPERATOR_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 633);
+pub static OPERATOR_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 635);
 /// `OperatorDiscoverySchema`
-pub static OPERATOR_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 643);
+pub static OPERATOR_DISCOVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 645);
 /// `OperatorCollectionSchema`
-pub static OPERATOR_COLLECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 644);
+pub static OPERATOR_COLLECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 646);
 /// `OperatorPageParamsSchema`
-pub static OPERATOR_PAGE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 652);
+pub static OPERATOR_PAGE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 654);
 /// `OperatorRowSchema`
-pub static OPERATOR_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 668);
+pub static OPERATOR_ROW_SCHEMA: Schema = Schema::at(&super::GRAPH, 670);
 /// `OperatorPageResultSchema`
-pub static OPERATOR_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 672);
+pub static OPERATOR_PAGE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 674);
 /// `OperatorConfigSchema`
-pub static OPERATOR_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 673);
+pub static OPERATOR_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 675);
 /// `OperatorPreflightParamsSchema`
-pub static OPERATOR_PREFLIGHT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 678);
+pub static OPERATOR_PREFLIGHT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 680);
 /// `OperatorLaunchChoiceSchema`
-pub static OPERATOR_LAUNCH_CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 679);
+pub static OPERATOR_LAUNCH_CHOICE_SCHEMA: Schema = Schema::at(&super::GRAPH, 681);
 /// `OperatorLaunchSelectionSchema`
-pub static OPERATOR_LAUNCH_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 689);
+pub static OPERATOR_LAUNCH_SELECTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 691);
 /// `OperatorPreflightResultSchema`
-pub static OPERATOR_PREFLIGHT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 694);
+pub static OPERATOR_PREFLIGHT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 696);
 /// `OperatorArtifactParamsSchema`
-pub static OPERATOR_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 697);
+pub static OPERATOR_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 699);
 /// `OperatorArtifactResultSchema`
-pub static OPERATOR_ARTIFACT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 700);
+pub static OPERATOR_ARTIFACT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 702);
 orrery_schema::parsed!(OperatorTarget, OPERATOR_TARGET_SCHEMA);
 orrery_schema::parsed!(OperatorScope, OPERATOR_SCOPE_SCHEMA);
 orrery_schema::parsed!(OperatorDiscovery, OPERATOR_DISCOVERY_SCHEMA);

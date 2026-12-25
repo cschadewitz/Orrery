@@ -192,17 +192,17 @@ orrery_schema::string_enum! {
 }
 
 /// `word`
-pub static WORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1217);
+pub static WORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1227);
 /// `HookShellSchema`
-pub static HOOK_SHELL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1218);
+pub static HOOK_SHELL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1228);
 /// `HookCommandHandlerSchema`
-pub static HOOK_COMMAND_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1225);
+pub static HOOK_COMMAND_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1235);
 /// `HookHttpHandlerSchema`
-pub static HOOK_HTTP_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1233);
+pub static HOOK_HTTP_HANDLER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1243);
 /// `HookIdSchema`
-pub static HOOK_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1234);
+pub static HOOK_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1244);
 /// `HookDefinitionSchema`
-pub static HOOK_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1246);
+pub static HOOK_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1256);
 orrery_schema::parsed!(HookCommandHandler, HOOK_COMMAND_HANDLER_SCHEMA);
 orrery_schema::parsed!(HookHttpHandler, HOOK_HTTP_HANDLER_SCHEMA);
 orrery_schema::parsed!(HookDefinition, HOOK_DEFINITION_SCHEMA);

@@ -6,7 +6,14 @@
 file = "packages/app/test/coordinator-relay-topology-1902.test.ts"
 how = "process"
 node = 4
-rust = "untried"
+rust = "failing"
+rust_passed = 0
+
+[[suite]]
+file = "packages/app/test/container-server-hello-2380.test.ts"
+how = "inside"
+node = 1
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same call: `handshake` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/daemon-client-devices-472.test.ts"
@@ -24,19 +31,22 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 file = "packages/app/test/first-run-recovery.test.ts"
 how = "process"
 node = 7
-rust = "untried"
+rust = "passing"
+rust_passed = 7
 
 [[suite]]
 file = "packages/app/test/first-run-workspace.test.ts"
 how = "process"
 node = 37
-rust = "untried"
+rust = "failing"
+rust_passed = 36
 
 [[suite]]
 file = "packages/app/test/fleet-daemons.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/app/test/layout/layout.spec.ts"
@@ -159,7 +169,8 @@ stands = "Its subject is the app, which stays as it is. The daemon's side of the
 file = "packages/app/test/server-update-ssh.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/app/test/smoke/admission-intents.spec.ts"
@@ -226,7 +237,8 @@ node_skipped = 1
 file = "packages/cli/test/coordinator-topology-1902.test.ts"
 how = "process"
 node = 9
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/cli/test/coordinator-views-live-1974.test.ts"
@@ -239,7 +251,8 @@ node_skipped = 1
 file = "packages/cli/test/dashboard-enrollment-2011.test.ts"
 how = "process"
 node = 9
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/cli/test/dashboard-sessions-2017.test.ts"
@@ -255,13 +268,15 @@ node = 5
 file = "packages/cli/test/dashboard-two-daemons-2014.test.ts"
 how = "process"
 node = 8
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/cli/test/delegation-883.test.ts"
 how = "process"
 node = 61
-rust = "untried"
+rust = "failing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/delegation-machines-885.test.ts"
@@ -272,22 +287,32 @@ node_skipped = 6
 rust = "untried"
 
 [[suite]]
-file = "packages/cli/test/hooks-serve-1950.test.ts"
-how = "process"
-node = 4
-rust = "untried"
-
-[[suite]]
-file = "packages/cli/test/hooks-two-daemons-1947.test.ts"
+file = "packages/cli/test/discovery-every-flag.test.ts"
 how = "process"
 node = 1
 rust = "untried"
 
 [[suite]]
+file = "packages/cli/test/hooks-serve-1950.test.ts"
+how = "process"
+node = 4
+rust = "stopped"
+rust_passed = 0
+waits_for = ["ENGINE: openSession"]
+
+[[suite]]
+file = "packages/cli/test/hooks-two-daemons-1947.test.ts"
+how = "process"
+node = 1
+rust = "failing"
+rust_passed = 0
+
+[[suite]]
 file = "packages/cli/test/launcher-watch-2424.test.ts"
 how = "process"
 node = 6
-rust = "untried"
+rust = "passing"
+rust_passed = 6
 
 [[suite]]
 file = "packages/cli/test/memory-command-1397.test.ts"
@@ -298,13 +323,16 @@ node = 7
 file = "packages/cli/test/memory-serve-e2e-1397.test.ts"
 how = "process"
 node = 8
-rust = "untried"
+rust = "stopped"
+rust_passed = 2
+waits_for = ["ENGINE: openSession"]
 
 [[suite]]
 file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
 how = "process"
 node = 3
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/cli/test/peers-command-377.test.ts"
@@ -339,25 +367,30 @@ rust = "untried"
 file = "packages/cli/test/peers-presence-2254.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/cli/test/peers-ssh-host-2254.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/cli/test/peers-stdio-shim-e2e-1855.test.ts"
 how = "process"
 node = 2
-rust = "untried"
+rust = "stopped"
+rust_passed = 0
+waits_for = ["ENGINE: openSession"]
 
 [[suite]]
 file = "packages/cli/test/pool-enrollment-1233.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/cli/test/protected-scoped-permission-owner.test.ts"
@@ -368,19 +401,23 @@ node = 10
 file = "packages/cli/test/remote-copy-workflows-1235.test.ts"
 how = "process"
 node = 5
-rust = "untried"
+rust = "stopped"
+rust_passed = 2
+waits_for = ["CONFIG: templates.get"]
 
 [[suite]]
 file = "packages/cli/test/remote-enroll-app-workspace-1206.test.ts"
 how = "process"
 node = 9
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/cli/test/remote-server-config-1233.test.ts"
 how = "process"
 node = 6
-rust = "untried"
+rust = "passing"
+rust_passed = 6
 
 [[suite]]
 file = "packages/cli/test/revision-rpc-wiring.test.ts"
@@ -429,7 +466,8 @@ node = 7
 file = "packages/cli/test/update-bootstrap.test.ts"
 how = "process"
 node = 10
-rust = "untried"
+rust = "passing"
+rust_passed = 11
 note = "One of its 11 allows a start of the command line from source 10 s, which the counting machine did not make."
 
 [[suite]]
@@ -963,19 +1001,22 @@ node = 13
 file = "packages/integrations/test/fixture-progress-lifecycle.test.ts"
 how = "process"
 node = 8
-rust = "untried"
+rust = "passing"
+rust_passed = 8
 
 [[suite]]
 file = "packages/integrations/test/m10-supported-client-exposure.test.ts"
 how = "process"
 node = 3
-rust = "untried"
+rust = "failing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/integrations/test/m10-supported-client-retry.test.ts"
 how = "process"
 node = 7
-rust = "untried"
+rust = "failing"
+rust_passed = 2
 
 [[suite]]
 file = "packages/integrations/test/mcp-host-resources.test.ts"
@@ -996,37 +1037,43 @@ node = 1
 file = "packages/integrations/test/mcp-operator-production-authority.test.ts"
 how = "process"
 node = 24
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
 how = "process"
 node = 24
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-preflight.test.ts"
 how = "process"
 node = 2
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-recovery.test.ts"
 how = "process"
 node = 12
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/integrations/test/mcp-root-worktree.test.ts"
 how = "process"
 node = 1
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/integrations/test/mcp-session-toolset-1855.test.ts"
@@ -1047,13 +1094,15 @@ node = 10
 file = "packages/integrations/test/operator-admission-fresh-validation.test.ts"
 how = "process"
 node = 8
-rust = "untried"
+rust = "failing"
+rust_passed = 0
 
 [[suite]]
 file = "packages/testing/test/two-daemons.test.ts"
 how = "process"
 node = 11
-rust = "untried"
+rust = "failing"
+rust_passed = 5
 
 [[suite]]
 file = "tools/test/auth-negative-probe.test.js"
@@ -1066,7 +1115,8 @@ how = "process"
 needs = "IPv6 for one test"
 node = 11
 node_skipped = 1
-rust = "untried"
+rust = "failing"
+rust_passed = 11
 
 [[suite]]
 file = "tools/test/m10-owned-plugin.test.js"
@@ -1086,47 +1136,55 @@ rust = "untried"
 file = "tools/test/memory-benchmark-hosted.test.js"
 how = "process"
 node = 30
-rust = "untried"
+rust = "failing"
+rust_passed = 23
 
 [[suite]]
 file = "tools/test/memory-benchmark-orrery-arms.test.js"
 how = "process"
 node = 5
-rust = "untried"
+rust = "failing"
+rust_passed = 2
 
 [[suite]]
 file = "tools/test/memory-benchmark-side.test.js"
 how = "process"
 node = 16
-rust = "untried"
+rust = "failing"
+rust_passed = 13
 
 [[suite]]
 file = "tools/test/memory-benchmark-suite.test.js"
 how = "process"
 node = 22
-rust = "untried"
+rust = "failing"
+rust_passed = 17
 note = "Two of its 24 failed on the counting machine: its Git did not run a `textconv` program."
 
 [[suite]]
 file = "tools/test/memory-benchmark-tasks.test.js"
 how = "process"
 node = 47
-rust = "untried"
+rust = "failing"
+rust_passed = 46
 
 [[suite]]
 file = "tools/test/memory-benchmark.test.js"
 how = "process"
 node = 41
-rust = "untried"
+rust = "failing"
+rust_passed = 33
 
 [[suite]]
 file = "tools/test/server-bundle-smoke.test.js"
 how = "process"
 node = 6
-rust = "untried"
+rust = "failing"
+rust_passed = 6
 
 [[suite]]
 file = "tools/test/store-compat-rehearsal/store-boundary.test.js"
 how = "process"
 node = 6
-rust = "untried"
+rust = "passing"
+rust_passed = 6

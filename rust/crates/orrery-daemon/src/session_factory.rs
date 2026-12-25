@@ -2,6 +2,7 @@
 //! before anything starts. From `makeSessionFactory` in packages/cli/src/bootstrap.ts.
 
 mod claude_sdk;
+mod pre_tool_hook;
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -35,11 +36,14 @@ use orrery_guards::permissions::permission_policy_path;
 use orrery_js::json::to_value;
 use orrery_model::{AgentOwnMemoryMode, AgentOwnMemoryRecord, AgentSelector, AgentSpec, AgentType};
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
+use tokio::sync::OnceCell;
 
 use self::claude_sdk::ClaudeSdkRoute;
 pub use self::claude_sdk::claude_adapter_program;
 use crate::codex_app_server_factory::codex_app_server_session_options;
 use crate::config_file::{LoadedConfig, orrery_protected_paths};
+
+pub use pre_tool_hook::{HookInstall, IpcInventory, NATIVE_TOOL_HOOK_EXPERIMENTAL};
 
 /// The experimental flag the Claude Agent SDK route sits behind.
 const CLAUDE_SDK_FLAG: &str = "claude-agent-sdk";
@@ -78,6 +82,9 @@ pub struct OrrerySessions {
     /// Opens an ACP agent's session, with its provider's launch checks and session guards (#709, #710,
     /// #711).
     guarded: OpenSession,
+    hook: HookInstall,
+    /// Settled once the telemetry spools of stopped processes are gone.
+    swept: OnceCell<()>,
     /// `None`: nothing started this daemon that brings the SDK's Node process.
     claude: Option<ClaudeSdkRoute>,
 }
@@ -104,6 +111,8 @@ impl OrrerySessions {
     ) -> Self {
         OrrerySessions {
             guarded: with_provider_guards(open),
+            hook: HookInstall::default(),
+            swept: OnceCell::new(),
             claude: claude.map(ClaudeSdkRoute::new),
             permission_files: vec![permission_policy_path(&layout.config_dir)],
             protected_paths: orrery_protected_paths(
@@ -116,6 +125,11 @@ impl OrrerySessions {
             logger,
             generations: RefCell::default(),
         }
+    }
+
+    /// This factory, with the pre-tool hook installed as `hook` says.
+    pub fn installing(self, hook: HookInstall) -> Self {
+        OrrerySessions { hook, ..self }
     }
 
     /// Experimental opt-ins are read from the active configuration at each open, once there is one.
@@ -369,7 +383,8 @@ impl OrrerySessions {
         ) {
             return Err(refused);
         }
-        todo!("GUARDS: native_tool_hook_session");
+        self.open_hooked(options, memory, origin.and_then(|origin| origin.signal))
+            .await
     }
 }
 

@@ -341,11 +341,11 @@ fn observe_files(ctx: &Rc<dyn StepContext>, session: &Rc<dyn AgentSession>) -> O
         };
         let ctx = ctx.clone();
         Promise::spawn(async move {
-            // The edit goes on whether or not this could be written. A file restore then reads the file
-            // as unknown.
+            // The edit goes on whether or not this could be written: the file is then unrecorded, which
+            // a restore reads as unknown.
             if let Err(error) = ctx.emit(event.into()).await {
-                ctx.logger()
-                    .warn("a file edit observer failed", json!({ "error": error.code().as_str() }));
+                let fields = json!({ "error": error.name().unwrap_or("unknown") });
+                ctx.logger().warn("a file edit observer failed", fields);
             }
         })
     })))

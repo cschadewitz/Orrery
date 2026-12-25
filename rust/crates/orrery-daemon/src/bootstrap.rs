@@ -54,10 +54,11 @@ use crate::workspaces::make_workspace_provider;
 
 /// What `serve` makes the daemon's models from.
 pub struct App {
+    pub config_dir: String,
+    pub logger: Rc<dyn Logger>,
     pub orchestrator: Rc<Orchestrator>,
     pub generations: Rc<ConfigurationGenerations>,
     pub plan: PlanService,
-    pub logger: Rc<dyn Logger>,
     /// Requests, and the runs that carry them out.
     pub program: ProgramService,
     /// What was admitted under an idempotency key, once whatever a client repeats.
@@ -234,8 +235,9 @@ pub async fn bootstrap(
         },
     )?;
     Ok(App {
-        orchestrator,
+        config_dir,
         logger,
+        orchestrator,
         program,
         retries,
         direct_admissions: Rc::new(direct_admissions),

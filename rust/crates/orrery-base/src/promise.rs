@@ -163,11 +163,16 @@ impl<T> fmt::Debug for Promise<T> {
     }
 }
 
-/// Run `work` as its own task and wait for it. If the caller is dropped, the work still finishes:
-/// this is what a plain `await` of a call means in JavaScript, and what a store write, a request
-/// handler or a cleanup needs.
+/// Run `work` and wait for it: now, up to its first wait, and the rest as its own task. If the caller
+/// is dropped, the work still finishes: this is what a plain `await` of a call means in JavaScript,
+/// and what a store write, a request handler or a cleanup needs.
 pub async fn finish<T: 'static>(work: impl Future<Output = T> + 'static) -> T {
-    match crate::async_local::spawn(work).await {
+    let mut work = Box::pin(crate::async_local::bind(work));
+    // The task polls it again at once, so what this first poll waits for cannot be missed.
+    if let Poll::Ready(value) = work.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+        return value;
+    }
+    match tokio::task::spawn_local(work).await {
         Ok(value) => value,
         Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
         // Only a runtime that is shutting down cancels a task nobody aborted.
