@@ -23,6 +23,7 @@ mod run_lease;
 mod runtime_foundation_contract;
 mod scripted;
 mod secret_launch_inputs_363;
+mod secret_launch_inputs_boundary_363;
 mod sibling_visibility;
 mod start;
 mod support;

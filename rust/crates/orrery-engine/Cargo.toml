@@ -36,6 +36,8 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+orrery-acp.workspace = true
+orrery-hosts.workspace = true
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
