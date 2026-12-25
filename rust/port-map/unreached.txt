@@ -2,7 +2,7 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 46432 of 290443 lines.
+# 46468 of 291849 lines.
 
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
@@ -176,7 +176,7 @@ packages/cli/src/main.ts  (all 322 lines)
 packages/cli/src/owned-fs-addon-env.ts  (all 17 lines)
 packages/cli/src/plugin-host.ts  (all 152 lines)
 packages/cli/src/plugin-host/changes.ts  (all 63 lines)
-packages/cli/src/plugin-host/context.ts  (all 307 lines)
+packages/cli/src/plugin-host/context.ts  (all 312 lines)
 packages/cli/src/plugin-host/hosts.ts  (all 105 lines)
 packages/cli/src/plugin-host/lifecycle.ts  (all 57 lines)
 packages/cli/src/plugin-host/plan.ts  (all 113 lines)
@@ -214,7 +214,7 @@ packages/core/src/events/owned-fs.ts  (all 94 lines)
 packages/core/src/events/reduce.ts
     artifactsByName  388-396
 packages/core/src/features.ts
-    experimentalWarningsTurnedOn  274-284
+    experimentalWarningsTurnedOn  281-291
 packages/core/src/hooks/decision.ts
     HOOK_DECISION_VALUES  16
 packages/core/src/hooks/delivery.ts
@@ -343,7 +343,7 @@ packages/core/src/workflow/load.ts
     loadWorkflowFile  33-42
 packages/core/src/workflow/one-off.ts  (all 586 lines)
 packages/daemon/src/auth/audit.ts
-    MemoryAuditSink  145-150
+    MemoryAuditSink  148-153
 packages/daemon/src/auth/bootstrap.ts
     readLocalToken  72-81
 packages/daemon/src/auth/feedback-secret.ts
@@ -646,6 +646,13 @@ packages/protocol/src/errors.ts
 packages/protocol/src/event-support.ts
     HOOK_VIA_SINCE  50
     actorForReader  58-69
+packages/protocol/src/files.ts
+    FILE_METHODS  18
+    FILE_OMITTED_REASONS  48
+    FileOmittedSchema  51-55
+    FileViewSchema  59-69
+    FilesStatResultSchema  76-80
+    FilesReadResultSchema  93-100
 packages/protocol/src/first-run-fence.ts
     legacyWindowsFenceBoot  130-132
     observeFirstRunFence  235-260

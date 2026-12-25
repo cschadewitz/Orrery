@@ -196,6 +196,11 @@ blob = "9845edced43090420b9bae6c412d5cd9680077ed"
 note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
+ts = "packages/core/src/model/media-types.ts"
+state = "todo"
+blob = "7b55659247193306a6c11635d1e151ca3d6dbe14"
+
+[[source]]
 ts = "packages/core/src/model/one-off.ts"
 state = "ported"
 blob = "0d7e1e9db60d90aed763d6910aae0fb2d5305986"
@@ -559,6 +564,11 @@ ts = "packages/core/test/load.test.ts"
 state = "ported"
 blob = "02aeb25d8f700276f1feaf135cbd6370da1df208"
 rust = ["rust/crates/orrery-core/tests/core/load.rs"]
+
+[[test]]
+ts = "packages/core/test/media-types-2535.test.ts"
+state = "todo"
+blob = "baf278e2e8d3adbfbc44f8438df41823dea8e715"
 
 [[test]]
 ts = "packages/core/test/mermaid-export.test.ts"
