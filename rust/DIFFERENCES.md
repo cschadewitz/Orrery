@@ -41,6 +41,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 ## Connections
 
 - A caller that ends only its own side of an HTTP connection still gets its answer. Node hangs up on it.
+- A tab behind `chunked` in `Transfer-Encoding` is space, as in HTTP and in Node 24.24. Older versions of Node
+  refuse such a request.
 - `HTTP/0.9` and `HTTP/2.0` in a request line are refused like any other unknown version.
 - A WebSocket frame that breaks the protocol is refused once all of it has come, not at its first bytes, and a
   goodbye with the code 1014 counts as one that does.
