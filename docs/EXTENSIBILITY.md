@@ -81,6 +81,14 @@ Conventions that keep extensions reviewable:
 - A `HumanInputPort` receives `query.signal`, which fires when the run is cancelled while the
   question is open. Drop the request and reject with `humanInputCancelled(signal)`; the engine
   stops waiting on `cancel()` regardless, but a cooperative port avoids stranded questions.
+- Nothing ends the processes of an `AgentHost` when the daemon stops or is killed. `handle.kill()` is
+  for a daemon that goes on: it ends a step that was cancelled or timed out. An agent that a daemon
+  leaves behind, on a plugin's host as on the built-in ones, gets the end of its standard input and
+  no signal. ACP agents end with their input. A process that ignores it **stays**, and so does what
+  runs detached, in a container or on another machine without a connection that ends it, and
+  anything else that a plugin started for itself. The next daemon does not look for them: it lists the
+  run as `stale`, and an agent starts anew when the run is resumed. So start agents with their
+  standard input piped, or give them another way to notice that nobody is there.
 
 ## Plugins with the Rust daemon
 
@@ -121,3 +129,6 @@ And these a plugin is not told about:
 - The daemon talks to the plugin host over standard input and output. `console` and `process.stdout`
   lead to the daemon's standard error instead, but a child process must not inherit either of the
   two (`stdio: "inherit"`).
+- The plugin host ends with the daemon: up to two seconds after a daemon that was told to stop, and
+  at once with one that was killed. What becomes of the agents on a plugin's host is the same as
+  above, because their input then ends too.

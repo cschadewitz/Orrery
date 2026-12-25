@@ -1,5 +1,5 @@
 /** Whose a coordinator thread is, how its pages go, turns that are stopped or cut off, and mandates and watches ended. */
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { prepareCoordinator } from "../coordinating.mjs";
 import { everyFeature } from "../features.mjs";
@@ -55,7 +55,16 @@ export function agentOf(daemon, home, { threadId, as }) {
   const script = (text) => writeFileSync(join(home, "script"), text);
   const say = async (text, play = "hello") => {
     script(play);
-    return (await daemon.must("coordinator.send", { threadId, text }, { as })).turnId;
+    const { turnId } = await daemon.must("coordinator.send", { threadId, text }, { as });
+    if (play === "slow") await spoken(text);
+    return turnId;
+  };
+  /** What is stopped is a turn whose agent has begun to speak: before that, how far it got is a matter of speed. */
+  const spoken = async (text) => {
+    const end = Date.now() + 60_000;
+    const heard = () => existsSync(logOf(home)) && readFileSync(logOf(home), "utf8").includes(text);
+    while (!heard() && Date.now() < end) await new Promise((next) => setTimeout(next, 50));
+    await new Promise((next) => setTimeout(next, 500));
   };
   /** Wait for the turn to end, and record all that the thread got since the last time. */
   const ended = async () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** `orrery` command line. */
 // First, before any module that reads the environment while it loads.
-import "./start-env.js";
+import { takeOneTimeEnv } from "./start-env.js";
 import "./legacy-env.js";
 import "./owned-fs-addon-env.js";
 import { parseArgs } from "node:util";
@@ -238,6 +238,8 @@ export async function main(argv: string[] = process.argv.slice(2), options: Main
     // Before the update fence: the daemon that serves is the one that takes part in it.
     const rust = name === "serve" ? rustDaemonBinary() : undefined;
     if (rust && options.program) return await becomeRustDaemon(rust, argv);
+    // Nothing else has a use for them.
+    takeOneTimeEnv();
     if (!rust) {
       assertClosedUpdateCommand(name, values);
       await enterCommandUpdateBootstrap([

@@ -1,7 +1,7 @@
 /** Runs the coordinator watches: the turns they start and what those may do, and how a watch ends. */
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { everyFeature } from "../features.mjs";
+import { storedLog } from "../stores.mjs";
 import { auditOf, credentialsOf } from "./wire-auth.mjs";
 import { agentOf, logOf, prepare } from "./wire-coordinator.mjs";
 
@@ -164,11 +164,11 @@ export async function session({ start, home, workspace }) {
   await agent.use("watch_run", { runId: fifth.runId, until: ["finished"] });
   heard(daemon, "before the stop");
   await daemon.stop();
-  const log = join(workspace, ".orrery", "runs", `${fourth.runId}.jsonl`);
-  const last = JSON.parse(readFileSync(log, "utf8").trim().split("\n").at(-1));
+  const log = storedLog(workspace, fourth.runId);
+  const last = JSON.parse(log.lines.at(-1));
   const event = { type: "run.completed", payload: { outcome: "failure" }, runId: fourth.runId };
   const id = "evt_01HZZZZZZZZZZZZZZZZZZZZZZZ";
-  appendFileSync(log, `${JSON.stringify({ ...event, id, seq: last.seq + 1, at: new Date().toISOString() })}\n`);
+  log.write([...log.lines, JSON.stringify({ ...event, id, seq: last.seq + 1, at: new Date().toISOString() })]);
   act("notify_user", { title: "It failed" });
   daemon = await start();
   agent = agentOf(daemon, home, { threadId, as: carol.token });

@@ -15,7 +15,7 @@ const bytes = (stream, data) => {
 
 const [mode, own] = process.argv.slice(2);
 if (mode === "silent") process.exit(3);
-say({ op: "ready", protocol: mode === "newer" ? 2 : 1 });
+say({ op: "ready", protocol: mode === "newer" ? 3 : 2 });
 
 const cancelled = [];
 const answers = new Map();
@@ -26,7 +26,39 @@ const ask = (method, params) => {
   return { id, answer: new Promise((resolve) => answers.set(id, resolve)) };
 };
 
+/** What the daemon may be sent on a stream before it takes something, and how much it was sent on each. */
+const WINDOW = 256 * 1024;
+const outlets = new Map();
+/** Bytes that came while they are held back from being taken, by stream. */
+let holding = false;
+const held = new Map();
+const took = (stream, count) => {
+  if (holding) held.set(stream, (held.get(stream) ?? 0) + count);
+  else say({ op: "taken", stream, bytes: count });
+};
+
 const methods = {
+  // `bytes` of the letters over and over, as the daemon takes them, and then the end.
+  flood: ({ stream, bytes: count }) => {
+    const outlet = { sent: 0, room: WINDOW };
+    outlets.set(stream, outlet);
+    outlet.go = () => {
+      const now = Math.min(outlet.room, count - outlet.sent);
+      if (now > 0) bytes(stream, Buffer.from(Array.from({ length: now }, (_, i) => 97 + ((outlet.sent + i) % 26))));
+      outlet.sent += now;
+      outlet.room -= now;
+      if (now > 0 && outlet.sent === count) bytes(stream, "");
+    };
+    outlet.go();
+  },
+  sent: ({ stream }) => outlets.get(stream).sent,
+  received: ({ stream }) => received.get(stream) ?? 0,
+  hold: () => void (holding = true),
+  release: () => {
+    holding = false;
+    for (const [stream, count] of held) took(stream, count);
+    held.clear();
+  },
   echo: (params) => params,
   nothing: () => undefined,
   refuse: () => {
@@ -80,6 +112,10 @@ async function hear(message) {
     found?.[1](message.reason);
   } else if (message.op === "result" || message.op === "error") {
     answers.get(message.id)?.(message);
+  } else if (message.op === "taken") {
+    const outlet = outlets.get(message.stream);
+    if (outlet) outlet.room += message.bytes;
+    outlet?.go();
   } else if (message.op === "notify") {
     say({ op: "notify", method: "told", params: message });
   } else if (message.op === "call") {
@@ -105,7 +141,9 @@ process.stdin.on("data", (chunk) => {
     else {
       // Streams come back in capitals.
       const stream = payload.readUInt32BE(0);
-      received.set(stream, (received.get(stream) ?? 0) + payload.length - 4);
+      const count = payload.length - 4;
+      received.set(stream, (received.get(stream) ?? 0) + count);
+      if (count > 0) took(stream, count);
       bytes(stream, payload.subarray(4).toString().toUpperCase());
     }
   }

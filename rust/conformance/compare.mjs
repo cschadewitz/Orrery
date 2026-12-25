@@ -10,11 +10,12 @@
  * `--bin <path>` compares another build, `--flags <a,b>` turns incubating and experimental flags on,
  * `--show <n>` prints more differences, `--orders` prints which objects have their keys in another order,
  * and `--share 2/4` plays the second quarter of the scenarios.
+ * `--sqlite` gives both a store that `orrery store sqlite convert` has made, and compares what its database holds.
  * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
  * directory uses again.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { BUILT, panics, requireBuild, unported } from "./program.mjs";
@@ -29,6 +30,48 @@ const names = readdirSync(SCENARIOS)
   .filter((name) => name.endsWith(".mjs"))
   .map((name) => name.slice(0, -4));
 
+/** The slow ones, by GitHub's Linux machines: `--share` deals them out evenly. The others take about half a minute. */
+const MINUTES = {
+  authority: 8,
+  "claude-made-up": 7,
+  "judge-claude": 6.5,
+  "phone-alerts": 6.5,
+  "ssh-hosts": 6.5,
+  claude: 5,
+  "judge-agent-claude": 4.5,
+  "judge-setup": 4.5,
+  "damaged-store": 3.5,
+  "wire-fleet": 3.5,
+  "agent-commands": 3,
+  "acp-random": 2.5,
+  "coordinator-commands": 2.5,
+  "hooks-random": 2.5,
+  "judge-agent": 2.5,
+  permissions: 2.5,
+  "wire-coordinator-link-issued": 2.5,
+  "coordinator-crashes": 2,
+  files: 2,
+  "hook-commands": 2,
+  "phones-handover": 2,
+  "wire-coordinator-link-records": 2,
+  "wire-coordinator-link-watches": 2,
+  "wire-coordinator-linked-ends": 2,
+  "wire-remotes": 2,
+  "workflow-steps": 2,
+  "dashboard-commands": 1.5,
+  "dashboard-lan": 1.5,
+  grants: 1.5,
+  "hooks-handover": 1.5,
+  judge: 1.5,
+  program: 1.5,
+  startup: 1.5,
+  triggers: 1.5,
+  watchers: 1.5,
+  "wire-cli-peers": 1.5,
+  "wire-cli-ui": 1.5,
+  "wire-coordinator-link-watch-ends": 1.5,
+};
+
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -38,12 +81,11 @@ const { values: flags, positionals } = parseArgs({
     show: { type: "string", default: "20" },
     orders: { type: "boolean", default: false },
     share: { type: "string" },
+    sqlite: { type: "boolean", default: false },
     dir: { type: "string" },
   },
 });
-/** How long the slow ones take on GitHub's machines, both daemons together. Any other is taken for one of 20 seconds. */
-const SECONDS = JSON.parse(readFileSync(new URL("compare/seconds.json", import.meta.url), "utf8"));
-const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share, (name) => SECONDS[name] ?? 20);
+const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share, (name) => MINUTES[name] ?? 0.5);
 for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);
@@ -57,7 +99,10 @@ for (const signal of ["SIGINT", "SIGTERM"])
     process.exit(1);
   });
 
-const work = flags.dir ? resolve(flags.dir) : mkdtempSync(join(tmpdir(), "orrery-compare-"));
+// On Windows below the person's own folder: Orrery keeps nothing of a person where other accounts can write, and
+// on a second drive they can.
+const parent = process.platform === "win32" ? homedir() : tmpdir();
+const work = flags.dir ? resolve(flags.dir) : mkdtempSync(join(parent, "orrery-compare-"));
 let store;
 
 /**
@@ -139,7 +184,12 @@ async function compared(name) {
     console.log(`not played ${name}: there is no ${missing.join(" and no ")}`);
     return true;
   }
+  if (flags.sqlite && scenario.inFiles) {
+    console.log(`not played ${name}: it needs a store in files, because ${scenario.inFiles}`);
+    return true;
+  }
   const began = Date.now();
+  const seconds = (since) => Math.round((Date.now() - since) / 1_000);
   let left;
   try {
     left = await play(scenario, "node");
@@ -151,8 +201,10 @@ async function compared(name) {
     console.log(`left ${name}: ${error.message}`);
     return true;
   }
+  const first = seconds(began);
+  const again = Date.now();
   const right = await play(scenario, other);
-  const seconds = Math.round((Date.now() - began) / 1_000);
+  const time = `${first} s and ${seconds(again)} s`;
   // A daemon that never served left nothing to compare.
   const { differences, reordered } =
     right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
@@ -162,7 +214,7 @@ async function compared(name) {
   }
   const same = differences.length === 0 && right.troubles.length === 0;
   console.log(
-    `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${seconds} s)`,
+    `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${time})`,
   );
   for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
   if (reordered.length > 0)
@@ -179,7 +231,7 @@ async function compared(name) {
 
 let failed = 0;
 try {
-  store = demoStore(work);
+  store = demoStore(work, { sqlite: flags.sqlite });
   for (const name of chosen) {
     const same = await compared(name).catch((error) => {
       // A comparison with a daemon that is not Rust says nothing, whatever the scenario.
@@ -191,6 +243,7 @@ try {
     if (!same) failed++;
   }
 } finally {
-  if (!flags.dir) rmSync(work, { recursive: true, force: true });
+  // On Windows a program that ends may hold its directory for a moment longer.
+  if (!flags.dir) rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 if (failed > 0) process.exitCode = 1;

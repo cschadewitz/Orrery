@@ -2,9 +2,14 @@
 //! host, its permission requests go to the plugin's port, and the plugin's gates are asked about its
 //! prompts and the end of its step.
 
+use std::time::Duration;
+
 use orrery_base::json;
+use orrery_contracts::agents::host::{ProcessExit, Signal, SpawnAgentOptions};
 use orrery_js::json::stringify;
+use orrery_model::{AgentDriver, AgentSpec};
 use orrery_testkit::until;
+use tokio::io::AsyncReadExt as _;
 
 use crate::installation::{Installation, TELL, admit, events, node, repository, run, with_plugins};
 
@@ -139,6 +144,82 @@ fn a_plugins_host_port_and_gates_serve_the_agent_of_a_run() {
             !log.contains("Mind the freeze.") && !log.contains("Say who wrote it."),
             "{log}"
         );
+        app.close().await;
+    });
+}
+
+/// How many lines of 64 KiB the talking agent has: 16 MiB.
+const LINES: usize = 256;
+
+/// An agent whose driver reads its output as it is: an ACP stream keeps what nobody has asked for yet, in the
+/// TypeScript daemon too. What the agent can say before the daemon reads any of it is little.
+#[test]
+fn an_agent_on_a_plugins_host_waits_for_a_slow_reader_and_nothing_is_lost() {
+    with_plugins(&[], async || {
+        let module = json!(repository().join("packages/agents/src/index.ts").to_string_lossy());
+        let plugin = format!(
+            r#"import {{ LocalHost }} from {module};
+            export default {{ name: "test", register(api) {{
+              api.agents.addHost(new LocalHost({{ id: "theirs", type: "local" }}));
+            }} }};"#
+        );
+        let files = Installation::new(&plugin, WORKFLOW);
+        files.set("agents", json!([{ "id": "scripted", "command": "unused" }]));
+        let app = files.boot().await;
+        let host = app.orchestrator.agents.host("theirs").unwrap();
+        let said = json!(files.files.join("said").to_string_lossy());
+        let script = format!(
+            r#"const say = (n) => {{
+              if (n === {LINES}) return;
+              process.stdout.write(String(n).padEnd(65535, ".") + "\n", () => {{
+                require("node:fs").appendFileSync({said}, "1\n");
+                say(n + 1);
+              }});
+            }};
+            say(0);"#
+        );
+        let expected: String = (0..LINES).map(|n| format!("{n:.<65535}\n")).collect();
+        let mut talking = AgentSpec::new("talking".to_owned(), Default::default());
+        talking.command = node();
+        talking.args = vec!["-e".to_owned(), script];
+        talking.driver = Some(AgentDriver::CodexAppServer);
+        let here = || SpawnAgentOptions {
+            cwd: files.dir(),
+            ..SpawnAgentOptions::default()
+        };
+
+        let agent = host.spawn_agent(&talking, here()).await.unwrap();
+        let mut stdio = agent.stdio().unwrap().unwrap();
+        let mut waiting = 0;
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let now = files.told("said").len();
+            if now > 0 && now == waiting {
+                break;
+            }
+            waiting = now;
+        }
+        // A window between the two processes, and what the pipes and Node's own streams hold.
+        assert!(waiting < 32, "{waiting} lines are on the way");
+        assert!(host.fs().exists(&files.dir()).await.unwrap());
+        let mut read = String::new();
+        stdio.stdout.read_to_string(&mut read).await.unwrap();
+        assert!(read == expected, "{} bytes came", read.len());
+        assert_eq!(agent.exited().await.unwrap(), ProcessExit::code(0));
+
+        // One that is killed while it waits ends, whether or not anybody reads on.
+        for reads_on in [true, false] {
+            let agent = host.spawn_agent(&talking, here()).await.unwrap();
+            let mut stdio = agent.stdio().unwrap().unwrap();
+            stdio.stdout.read_exact(&mut [0; 1]).await.unwrap();
+            agent.kill(Signal::KILL).unwrap();
+            assert_eq!(agent.exited().await.unwrap().signal, Some(Signal::KILL));
+            if reads_on {
+                let mut rest = String::new();
+                stdio.stdout.read_to_string(&mut rest).await.unwrap();
+                assert!(!rest.is_empty() && expected[1..].starts_with(&rest));
+            }
+        }
         app.close().await;
     });
 }

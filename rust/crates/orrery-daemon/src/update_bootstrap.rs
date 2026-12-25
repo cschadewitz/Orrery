@@ -266,8 +266,11 @@ mod tests {
     fn a_slot_that_no_longer_holds_is_not_taken_again() {
         use orrery_sys::crypto::random_uuid;
 
-        use crate::update_window::tests::Fixture;
+        use crate::update_window::tests::{Fixture, takes_folders};
 
+        if !takes_folders() {
+            return;
+        }
         local(async {
             let (first, second) = (Fixture::new(1).await, Fixture::new(1).await);
             let update = bootstrap("", "");

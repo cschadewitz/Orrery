@@ -245,6 +245,7 @@ pub fn query() -> Rc<HumanInputQuery> {
         options: vec![GateOption::new("changes".to_owned(), "Changes".to_owned())],
         permission_options: None,
         elicitation: None,
+        needs_person: false,
         context: JsonObject::new(),
         presentation: RefCell::default(),
         signal: None,

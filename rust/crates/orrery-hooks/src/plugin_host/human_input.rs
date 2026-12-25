@@ -123,6 +123,9 @@ fn write_query(query: &HumanInputQuery) -> Json {
     if let Some(form) = &query.elicitation {
         written["elicitation"] = to_value(form);
     }
+    if query.needs_person {
+        written["needsPerson"] = json!(true);
+    }
     if let Some(shown) = &*query.presentation.borrow() {
         written["presentation"] = json!({
             "question": shown.question, "options": to_value(&shown.options), "context": shown.context,
@@ -142,6 +145,8 @@ struct Asked {
     options: Vec<GateOption>,
     permission_options: Option<Vec<Choice>>,
     elicitation: Option<ElicitationForm>,
+    #[serde(default)]
+    needs_person: bool,
     context: JsonObject,
     presentation: Option<Shown>,
 }
@@ -175,6 +180,7 @@ pub(super) fn read_query(query: Json, signal: AbortSignal) -> Result<HumanInputQ
             .permission_options
             .map(|choices| choices.into_iter().map(choice).collect()),
         elicitation: asked.elicitation,
+        needs_person: asked.needs_person,
         context: asked.context,
         presentation: RefCell::new(asked.presentation.map(|shown| HumanInputPresentation {
             question: shown.question,
@@ -199,13 +205,14 @@ mod tests {
             "question": "May it?", "options": [{ "id": "allow", "label": "Allow once" }],
             "permissionOptions": [{ "optionId": "allow", "kind": "allow_once" }],
             "elicitation": { "message": "Which?", "fields": [] },
+            "needsPerson": true,
             "context": { "tool": "Bash" },
             "presentation": { "question": "May it?", "options": [], "context": {} },
         });
         let query = read_query(whole.clone(), AbortSignal::never()).unwrap();
         assert_eq!(write_query(&query), whole);
         let mut short = whole;
-        for optional in ["permissionOptions", "elicitation", "presentation"] {
+        for optional in ["permissionOptions", "elicitation", "needsPerson", "presentation"] {
             short.as_object_mut().unwrap().shift_remove(optional);
         }
         let query = read_query(short.clone(), AbortSignal::never()).unwrap();

@@ -21,9 +21,26 @@ import { prepare as prepareWork } from "./work.mjs";
 export const about = "a store with one damaged file of each kind, read and gone on with";
 export const prepare = prepareWork;
 
+/**
+ * A place in a database's log that is the same for both daemons: half through the commits, in the next one's first
+ * page. Half of its length is not, because how many pages a commit writes depends on ids that are made up.
+ */
+function inACommit(file) {
+  const log = readFileSync(file);
+  const [head, frame] = [32, 24 + log.readUInt32BE(8)];
+  const ends = [head];
+  for (let at = head; at + frame <= log.length; at += frame) {
+    // What is behind the last commit since the log began anew has other salts.
+    if (!log.subarray(at + 8, at + 16).equals(log.subarray(16, 24))) break;
+    if (log.readUInt32BE(at + 4) > 0) ends.push(at + frame);
+  }
+  return ends[ends.length >> 1] + (frame >> 1);
+}
+
 const DAMAGES = {
   "is empty": (file) => truncateSync(file),
-  "ends in its middle": (file) => truncateSync(file, statSync(file).size >> 1),
+  "ends in its middle": (file) =>
+    truncateSync(file, file.endsWith("-wal") ? inACommit(file) : statSync(file).size >> 1),
   "ends in zeros": (file) => {
     const bytes = readFileSync(file);
     writeFileSync(file, bytes.fill(0, Math.max(0, bytes.length - 40)));
@@ -96,7 +113,7 @@ export async function session({ start, record, transcript, workspace }) {
     for (const entry of readdirSync(join(kept, part), { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const file = join(entry.parentPath, entry.name);
-      const name = relative(kept, file);
+      const name = relative(kept, file).replaceAll("\\", "/");
       const at = statSync(file, { bigint: true }).mtimeNs;
       if (LEFT_OUT.test(name) || newest.get(kindOf(name))?.at > at) continue;
       newest.set(kindOf(name), { name, at });

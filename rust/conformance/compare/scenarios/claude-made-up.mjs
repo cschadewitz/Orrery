@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkout, configure, runs, step, workflowOf } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
+import { needsPosix } from "../systems.mjs";
 
 export const about = "a Claude Code that says what a seed makes up: odd tool calls, results and notices";
 export const env = everyFeature;
@@ -164,6 +165,7 @@ process.stdin.setEncoding("utf8").on("data", (chunk) => {
 `;
 
 export function prepare(workspace, home) {
+  needsPosix("its agent is a script that starts as a program");
   const notes = join(home, "notes.cjs");
   writeFileSync(notes, NOTES);
   const sent = join(home, "notes.jsonl");

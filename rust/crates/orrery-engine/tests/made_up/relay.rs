@@ -12,7 +12,7 @@ use orrery_store::{Stores, file_stores, memory_stores};
 use orrery_store_format::sqlite::stores::{SqliteStoresOptions, sqlite_stores};
 use orrery_testkit::local;
 
-use crate::{Home, Installation, status};
+use crate::{Home, Installation, features_of, status};
 
 fn opened(home: &Home, dir: &str, backend: &str) -> Stores {
     let clock = Some(home.clock.clone());
@@ -34,6 +34,7 @@ fn opened(home: &Home, dir: &str, backend: &str) -> Stores {
 /// One call, with nothing but the files and what the agents were left with.
 async fn answer(request: &Json) -> Json {
     let input = &request["input"];
+    let _on = features_of(input);
     let home = Home::of(input);
     if let Some(agents) = &home.agents {
         if let Some(state) = request.get("agents") {
@@ -67,7 +68,8 @@ async fn answer(request: &Json) -> Json {
                 states.push(to_value(&here.orchestrator.get_state(&id).await.unwrap()));
             }
             let runs = here.story(id).await;
-            value = json!({ "bodies": here.bodies(&runs).await, "runs": runs, "states": states });
+            let limits = here.limits(id).await;
+            value = json!({ "bodies": here.bodies(&runs).await, "limits": limits, "runs": runs, "states": states });
         }
         "look" => value = look(&here, id).await,
         other => panic!("no call '{other}'"),

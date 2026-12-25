@@ -23,6 +23,7 @@ use orrery_dashboard::dashboard::lan_certificate::{LanCertificateSubject, LanTls
 use orrery_dashboard::dashboard::options::{AssetSource, DashboardAsset, DashboardOptions, GivenSessionLimits};
 use orrery_model::features::only_features;
 use orrery_protocol::generated::remotes::{LINK_PROOF_CREDENTIAL_HEADER, LINK_PROOF_NONCE_HEADER};
+use orrery_testkit::local as run;
 use pretty_assertions::assert_eq;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
@@ -153,14 +154,6 @@ fn assert_forbidden(reply: &Reply) {
     assert_eq!(reply.body["ok"], json!(false));
     assert_eq!(reply.body["id"], json!(0));
     assert_eq!(reply.body["error"]["code"], json!("AUTH_FORBIDDEN"));
-}
-
-fn run(test: impl Future<Output = ()>) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    tokio::task::LocalSet::new().block_on(&runtime, test);
 }
 
 #[test]

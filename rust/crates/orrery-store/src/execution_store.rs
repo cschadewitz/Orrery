@@ -24,7 +24,7 @@ use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 
 use crate::generated::execution_store::{Overlay, Payload};
-use crate::generated::{ExecutionInputs, ExecutionSensitivity};
+use crate::generated::{ExecutionInputs, ExecutionInputsTurnLimit, ExecutionSensitivity};
 use crate::schemas::parse;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 
@@ -464,6 +464,8 @@ struct WrittenInputs<'a> {
     secrets: &'a [Json],
     #[serde(skip_serializing_if = "Option::is_none")]
     sensitivity_refs: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turn_limit: Option<&'a ExecutionInputsTurnLimit>,
 }
 
 /// One encrypted file for each record, under `private-execution/`.
@@ -580,15 +582,27 @@ impl ExecutionStore for FileExecutionStore {
     }
 
     async fn put_inputs(&self, inputs: ExecutionInputs) -> Result<()> {
-        let name = format!("{}.inputs.json", uri::encode_component(&inputs.run_id));
+        // Every field by its name, so that a new one is not left out of the file.
+        let ExecutionInputs {
+            sensitive_names,
+            secrets,
+            run_id,
+            workflow_id,
+            workflow_version,
+            vars,
+            sensitivity_refs,
+            turn_limit,
+        } = &inputs;
+        let name = format!("{}.inputs.json", uri::encode_component(run_id));
         let written = WrittenInputs {
-            run_id: &inputs.run_id,
-            workflow_id: &inputs.workflow_id,
-            workflow_version: &inputs.workflow_version,
-            vars: &inputs.vars,
-            sensitive_names: &inputs.sensitive_names,
-            secrets: &inputs.secrets,
-            sensitivity_refs: inputs.sensitivity_refs.as_deref(),
+            run_id,
+            workflow_id,
+            workflow_version,
+            vars,
+            sensitive_names,
+            secrets,
+            sensitivity_refs: sensitivity_refs.as_deref(),
+            turn_limit: turn_limit.as_ref(),
         };
         self.write(&name, &written).await
     }

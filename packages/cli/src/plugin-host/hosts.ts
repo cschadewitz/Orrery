@@ -12,7 +12,10 @@ import {
 import type { AgentSpec } from "@orrery/core";
 import { base64, type DaemonLink } from "./rpc.js";
 
-/** How long the end of an agent's output may come after its exit: a process it started can hold it open. */
+/**
+ * How long the end of an agent's output may come after its exit: a process it started can hold it open, and
+ * the daemon may be slow to take it.
+ */
 const OUTPUT_GRACE_MS = 1_000;
 /** For how many processes that have exited `process.stderrTail` still answers. */
 const EXITED_KEPT = 100;
@@ -59,7 +62,7 @@ export function serveHosts(link: DaemonLink, host: (id: string) => AgentHost): v
     processes.set(process, handle);
     // A write that fails is an agent that is gone, which `exited` says.
     stdin.on("error", () => undefined);
-    link.onStream(process, (bytes) => void (bytes ? stdin.write(bytes) : stdin.end()));
+    link.onStream(process, (bytes, taken) => void (bytes ? stdin.write(bytes, taken) : stdin.end()));
     // After the answer, so that the daemon knows the process when it hears of it.
     setImmediate(() => report(process, handle, stdout));
     return {
@@ -77,13 +80,18 @@ export function serveHosts(link: DaemonLink, host: (id: string) => AgentHost): v
 
   /** Send the agent's output, and then its exit. */
   function report(process: number, handle: AgentProcessHandle, stdout: Readable): void {
-    const ended = new Promise<void>((done) => {
-      stdout.on("data", (bytes: Buffer | string) => link.sendBytes(process, Buffer.from(bytes as string)));
-      for (const end of ["end", "error", "close"]) stdout.once(end, () => done());
-    }).then(() => link.endStream(process));
+    const send = async () => {
+      for await (const bytes of stdout as AsyncIterable<Buffer | string>)
+        await link.sendBytes(process, typeof bytes === "string" ? Buffer.from(bytes) : bytes);
+    };
+    // An error, or a stream that is closed before its end: there is no more output.
+    const ended = send()
+      .catch(() => undefined)
+      .then(() => link.endStream(process));
     const over = async (how: object) => {
       await Promise.race([ended, sleep(OUTPUT_GRACE_MS)]);
       link.notify("process.exited", { process, ...how });
+      link.closeStream(process);
       exited.push(process);
       if (exited.length > EXITED_KEPT) processes.delete(exited.shift()!);
     };

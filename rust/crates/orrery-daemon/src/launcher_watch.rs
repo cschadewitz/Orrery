@@ -8,7 +8,7 @@
 //! takes too long; one that has not begun to serve ends at once. A daemon started in its place
 //! meanwhile waits for the port to be given up.
 //!
-//! A CLI that runs this program as its child asks for the same, but for the wait.
+//! A CLI that runs this program as its child names the process to end with: its own launcher, or itself.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -132,6 +132,7 @@ mod tests {
 
     use orrery_testkit::{local, until};
     use tokio::net::TcpListener;
+    use tokio::time::timeout;
 
     use super::*;
 
@@ -220,6 +221,12 @@ mod tests {
         let port = before.local_addr().unwrap().port();
         assert!(!can_listen("localhost", port).await);
         drop(before);
-        assert!(can_listen("localhost", port).await);
+        // A program that another test starts holds the listener too, until it is itself.
+        let free = async {
+            while !can_listen("localhost", port).await {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(Duration::from_secs(10), free).await.unwrap();
     }
 }

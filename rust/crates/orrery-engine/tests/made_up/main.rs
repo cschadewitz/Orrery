@@ -15,12 +15,14 @@ use async_trait::async_trait;
 use orrery_base::{Clock, FakeClock, Json, JsonObject, OrreryError, Promise, Result, Subscription, json, spawn};
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions, SecretUse};
 use orrery_core::expr::JsValue;
+use orrery_core::features::{OnlyFeatures, only_features};
 use orrery_core::template::TemplateRegistry;
 use orrery_core::util::hash::{sha256, sha256_bytes};
 use orrery_core::workflow::parse_workflow;
 use orrery_engine::dry_run::{DryRunRequest, dry_run_report, start_dry_run};
 use orrery_engine::executors::builtin_executors;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
+use orrery_engine::turn_limit::TurnLimitState;
 use orrery_guards::capability_use::CapabilityUse;
 use orrery_js::buffer::from_base64;
 use orrery_js::json::{from_value, parse, stringify, to_value};
@@ -580,6 +582,7 @@ impl Installation {
             vars: Some(object(&input["vars"])),
             overrides: input.get("overrides").map(|given| from_value(given.clone()).unwrap()),
             actor: self.actor.clone(),
+            turn_limit: input.get("limit").map(|limit| from_value(limit.clone()).unwrap()),
             ..StartRunOptions::default()
         };
         let start = async move |engine: Rc<Orchestrator>| engine.start_run(options, None).await;
@@ -648,6 +651,24 @@ impl Installation {
         runs
     }
 
+    /// What the run and each of its descendants has left of its turns.
+    async fn limits(&self, run_id: &str) -> Vec<Json> {
+        let mut limits = Vec::new();
+        for id in self.family(run_id).await {
+            let state = self.orchestrator.turn_limit_state(&id).await.unwrap();
+            limits.push(state.map_or(Json::Null, |state| {
+                let TurnLimitState {
+                    max,
+                    allowed,
+                    used,
+                    stopped,
+                } = state;
+                json!({ "max": max, "allowed": allowed, "used": used, "stopped": stopped })
+            }));
+        }
+        limits
+    }
+
     /// What the store has for each artifact of a story, by its hash.
     async fn bodies(&self, runs: &[Vec<Json>]) -> Vec<String> {
         let mut hashes = Vec::new();
@@ -677,7 +698,14 @@ fn status(state: &RunState) -> Json {
     to_value(&state.run.status)
 }
 
+/// A limit on the agent turns of a run is for who has turned both of these on.
+fn features_of(input: &Json) -> Option<OnlyFeatures> {
+    let limited = input.get("limit").is_some();
+    limited.then(|| only_features(&["one-off-workflows", "coordinator"]))
+}
+
 async fn play(input: Json) -> Json {
+    let _on = features_of(&input);
     let home = Home::of(&input);
     let stores = home.stores();
     let mut here = Installation::new(home, stores, &input);
@@ -686,13 +714,14 @@ async fn play(input: Json) -> Json {
         Some(id) => Some(id),
         None => here.stores.events.list_runs().await.unwrap().into_iter().next(),
     };
-    let mut runs = Vec::new();
+    let (mut runs, mut limits) = (Vec::new(), Vec::new());
     if let Some(run_id) = run_id {
         if let Some(agents) = &here.home.agents {
             agents.main.replace(run_id.clone());
         }
         go_on(&mut here, &run_id).await;
         runs = here.story(&run_id).await;
+        limits = here.limits(&run_id).await;
         if let Some(from) = input.get("recover") {
             let state = here.orchestrator.get_state(&run_id).await.unwrap();
             let at = from.as_u64().and_then(|at| usize::try_from(at).ok());
@@ -700,6 +729,7 @@ async fn play(input: Json) -> Json {
             if let Some(again) = here.recover(&run_id, checkpoint).await {
                 go_on(&mut here, &again).await;
                 runs.extend(here.story(&again).await);
+                limits.extend(here.limits(&again).await);
             }
         }
     }
@@ -711,6 +741,9 @@ async fn play(input: Json) -> Json {
         all = json!({ "steps": here.steps, "runs": runs, "heard": *heard });
         if input["bodies"] == json!(true) {
             all["bodies"] = json!(bodies);
+        }
+        if input.get("limit").is_some() {
+            all["limits"] = json!(limits);
         }
     }
     all
@@ -859,7 +892,7 @@ fn parting(expected: &Json, actual: &Json) -> Option<String> {
     });
     let parted = parted.or_else(|| part("call", &expected["steps"], &actual["steps"]));
     parted.or_else(|| {
-        let place = ["bodies", "report", "prompts"].into_iter();
+        let place = ["bodies", "limits", "report", "prompts"].into_iter();
         let place = place.filter(|place| expected.get(place) != actual.get(place)).min()?;
         let shown = |story: &Json| stringify(&story[place]);
         let (expected, actual) = (shown(expected), shown(actual));
@@ -868,11 +901,11 @@ fn parting(expected: &Json, actual: &Json) -> Option<String> {
 }
 
 /// Only on Linux does an agent get a skill, in TypeScript too: elsewhere a story in which one gets it is only played
-/// when it was recorded there. All others go the same way on every system.
+/// when it was recorded there, which only a Windows machine can tell. All others go the same way on every system.
 fn is_of_another_system(expected: &str) -> bool {
     cfg!(not(target_os = "linux"))
         && expected.contains(r#""kind":"skill""#)
-        && !orrery_vectors::recorded_here("engine/workflows")
+        && !(cfg!(windows) && orrery_vectors::recorded_here("engine/workflows"))
 }
 
 /// The longest takes two seconds on a machine that does nothing else.
@@ -934,6 +967,11 @@ fn runs_those_that_are_given_more_as_the_typescript_engine_does() {
 #[test]
 fn runs_those_whose_files_are_not_text_as_the_typescript_engine_does() {
     compare("engine/workflows.binary");
+}
+
+#[test]
+fn runs_those_with_a_limit_on_their_turns_as_the_typescript_engine_does() {
+    compare("engine/workflows.limited");
 }
 
 #[test]
