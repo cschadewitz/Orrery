@@ -15,11 +15,12 @@ workspace = true
 orrery-js.workspace = true
 
 [dependencies]
-orrery-base.workspace = true
 async-trait.workspace = true
 orrery-js.workspace = true
 base64.workspace = true
 indexmap.workspace = true
+orrery-base.workspace = true
+orrery-schema.workspace = true
 regex.workspace = true
 regress.workspace = true
 serde.workspace = true

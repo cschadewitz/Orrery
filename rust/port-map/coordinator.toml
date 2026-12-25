@@ -17,6 +17,11 @@ blob = "d459d04ed027dca8a499a77900e36b739263a906"
 rust = ["rust/crates/orrery-core/src/coordinator/reduce.rs"]
 
 [[source]]
+ts = "packages/core/src/model/coordinator.ts"
+state = "todo"
+blob = "d8ee4b118f58ad4baf5be54e4b681e4fee90caec"
+
+[[source]]
 ts = "packages/daemon/src/coordinator-model.ts"
 state = "todo"
 blob = "e310c5fd4dea1fa50dadb8b87a51370695322cce"
@@ -125,6 +130,26 @@ blob = "e8c2fad6586aa984a381129b8233580186d49ac0"
 ts = "packages/integrations/src/mcp/transport.ts"
 state = "todo"
 blob = "2339572eeacb5b6eaefdd546bdfdbad119acf73f"
+
+[[source]]
+ts = "packages/protocol/src/coordinator-relay.ts"
+state = "todo"
+blob = "b4b8bd9972028a51cf7425419a607a7661573e1a"
+
+[[source]]
+ts = "packages/protocol/src/coordinator.ts"
+state = "todo"
+blob = "5dddc571de341efccde8f063c131ee24223ad225"
+
+[[source]]
+ts = "packages/protocol/src/operator-tools.ts"
+state = "todo"
+blob = "5f202ef85cbd3053bfcb8046e6fcdd02aff7508f"
+
+[[source]]
+ts = "packages/protocol/src/session-tools.ts"
+state = "todo"
+blob = "4e04ff459c5326669adea573679dc628f098aab4"
 
 [[test]]
 ts = "packages/core/test/coordinator-config-1881.test.ts"
@@ -400,3 +425,28 @@ blob = "6502cc470fcf7fdcfc2d33852f0883b6cc7a5374"
 ts = "packages/integrations/test/mcp-ui-tools-1973.test.ts"
 state = "todo"
 blob = "7471413afe9745e9f0b0364bf93c7464d11e0153"
+
+[[test]]
+ts = "packages/protocol/test/mcp-operator-mutation-contract.test.ts"
+state = "todo"
+blob = "b84fff832a42b8600befda12e60b1cda7f591e07"
+
+[[test]]
+ts = "packages/protocol/test/mcp-operator-schemas.test.ts"
+state = "todo"
+blob = "ebe321b9cc967112f02b28cc1d69396d02156ada"
+
+[[test]]
+ts = "packages/protocol/test/operator-integration-compatibility.test.ts"
+state = "todo"
+blob = "a7b69129b2171838cdd6dc68462b89b87d1e34b8"
+
+[[test]]
+ts = "packages/protocol/test/operator-preparation-contract.test.ts"
+state = "todo"
+blob = "7223139254de7350e036a2c121e1bac74919a226"
+
+[[test]]
+ts = "packages/protocol/test/operator-tools.test.ts"
+state = "todo"
+blob = "dcdcb6253962a6963b5c6536744514e56fcb3df9"

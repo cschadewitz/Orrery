@@ -149,6 +149,16 @@ state = "todo"
 blob = "18349fb9b55b9b99ac60b8a7ece3e034df1e07fa"
 
 [[test]]
+ts = "packages/protocol/test/bundled-addon-path.test.ts"
+state = "todo"
+blob = "6b1963a6a3a03398adf94e45a5bc5095cdec012f"
+
+[[test]]
+ts = "packages/protocol/test/fence-ports.test.ts"
+state = "todo"
+blob = "7fb059fb682a39cfff7b32186aa220f9a033a3dc"
+
+[[test]]
 ts = "packages/protocol/test/first-run-fence-volume.test.ts"
 state = "todo"
 blob = "ddd5caaf12781244d99e05f58eed5751f31b83a3"
