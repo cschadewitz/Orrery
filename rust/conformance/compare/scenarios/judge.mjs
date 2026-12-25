@@ -117,6 +117,12 @@ export function prepare(workspace, home, more = () => ({}), agents = AGENTS, ans
   symlinkSync("../play-covered.md", inside("links/play-covered.md"));
 }
 
+/**
+ * Whether Orrery keeps a judge's budget here. On Windows it does not yet (`JUDGE_BUDGET_WINDOWS_DURABLE`, #947): no
+ * judge is asked there, and every question goes to a person, which both daemons have to say alike.
+ */
+export const BUDGETS = process.platform !== "win32";
+
 /** The one file called `name` somewhere below `dir`. */
 const find = (dir, name) =>
   join(
@@ -218,6 +224,7 @@ export async function bench(
     },
     /** Take what the budget says of its days as many days back. */
     earlier(days) {
+      if (!BUDGETS) return;
       const day = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
       for (const path of [self.budget, self.anchor()])
         writeFileSync(path, readFileSync(path, "utf8").replace(/("(?:day|initializedDay)":)"[\d-]+"/g, `$1"${day}"`));
