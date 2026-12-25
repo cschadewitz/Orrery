@@ -115,10 +115,15 @@ try {
   store = demoStore(work);
   for (const name of chosen) {
     const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
-    // Real agents are not in every checkout: `needs` are the variables that name the programs.
-    const missing = (scenario.needs ?? []).filter((variable) => !process.env[variable]);
+    // Real agents are not in every checkout: `needs` are the variables that name the programs, `programs` their paths.
+    const unnamed = (scenario.needs ?? []).filter((variable) => !process.env[variable]);
+    if (unnamed.length > 0) {
+      console.log(`not played ${name}: ${unnamed.join(" and ")} must name a program`);
+      continue;
+    }
+    const missing = (scenario.programs ?? []).filter((program) => !existsSync(program));
     if (missing.length > 0) {
-      console.log(`not played ${name}: ${missing.join(" and ")} must name a program`);
+      console.log(`not played ${name}: there is no ${missing.join(" and no ")}`);
       continue;
     }
     const [left, right] = [await play(scenario, "node"), await play(scenario, other)];
