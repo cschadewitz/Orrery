@@ -107,6 +107,12 @@ will not send the file, or that the file could not be reached, with **Try again*
 afresh. A picture that was described and then did not load says both things it could be, because
 the page cannot tell a lost connection from bytes it cannot read.
 
+A file that opened from this computer because its daemon could not be asked (#2546) has one line
+under its name: **Kept on this computer · last checked 14:02:31**, an absolute time, because the app
+is not connected. Once the daemon has been asked, the line goes and the picture stays; if it is no
+longer that file, the picture closes and the frame says what the daemon says now. Only a run whose
+record is already in the window can be opened this way: the record itself is not kept.
+
 A daemon without the `files.*` methods gets the panel as it was: the reason, in words, where the
 body would have been.
 

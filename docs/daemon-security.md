@@ -1342,6 +1342,28 @@ declines, a picture or a PDF, in pieces of at most 1 MiB.
   log. Another run's id answers as one that names nothing, also when both runs kept the same bytes.
   It is searched for protected values when it is kept and again when it is read.
 
+### Files the desktop app keeps
+
+With the same flag on, the app keeps the files it fetched in its own data folder (#2537) and, for a
+daemon on another machine, fetches a run's artifacts and returned media before anybody opens them
+(#2546). The daemon is asked about a file each time it is opened. When it cannot be reached:
+
+- **A file opens only if this connection was given that very record before.** The connection is the
+  saved profile or URL together with the workspace id the daemon gave when it connected, so the same
+  address leading to another workspace opens nothing; until a daemon has said which workspace it is,
+  as after the app restarts, the connection's last one counts. The file has to be here, and its SHA-256 is
+  checked again as it is opened. It is shown with when the daemon was last asked about it.
+- **It is asked about again when the connection is back.** If the daemon then refuses it, leaves it
+  out or has another file there, it closes and is deleted here.
+- **A permission withdrawn while the app cannot reach the daemon is not known to the app** until it
+  reconnects. Until then a file it was given before still opens. To take files back from a computer
+  that stays away, delete them there.
+- **A refused credential, a removed connection, or a credential removed or replaced** deletes the
+  files that only that connection held, and what is remembered of them.
+- What is remembered is in the cache's index (mode 0600, replaced whole): the file's name, type, hash
+  and time, and digests of the connection, the workspace and the record. No host, run id or path. The
+  files themselves are not encrypted.
+
 ## Gate decisions
 
 Reading, listing, subscribing to or reconnecting to a run never answers a gate. The only way

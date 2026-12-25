@@ -491,6 +491,8 @@ at Orrery and has its own users.
 `remote-files.spec.ts` runs with it (#2537): the built app with the `remote-files` flag on, showing
 a picture and a video from a small daemon over a direct URL and over an SSH profile. The `ssh`
 program and the OS keychain are stood in for; its header says exactly what is real.
+`kept-files.spec.ts` (#2546) finishes a run on that daemon, stops it, and opens the run's picture;
+then brings it back, with the file and without, and sets the space for files to None.
 
 Run it:
 
