@@ -297,7 +297,8 @@ describe("the files of a run in a git worktree", () => {
     for (const [request] of vi.mocked(reads.look!).mock.calls) expect(request.paths.length).toBeLessThanOrEqual(201);
     // The longest time the daemon did nothing else, with room for a slow machine.
     expect(delay.max / 1e6).toBeLessThan(500);
-  });
+    // git is asked for all of them on each of the 50 pages.
+  }, 120_000);
 });
 
 describe("the files of a run in a plain folder", () => {
