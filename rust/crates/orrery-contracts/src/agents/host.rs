@@ -14,33 +14,12 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{OrreryError, Promise, Result};
+pub use orrery_base::{ProcessExit, Signal};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::model::{AgentSpec, HostSpec, SecretSource};
 use super::owned_fs::{OwnedFsBinding, OwnedFsTarget};
 use crate::acp::MessageStream;
-
-/// How a process ended: one of the two is set.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ProcessExit {
-    pub code: Option<i32>,
-    pub signal: Option<Signal>,
-}
-
-/// A signal by its name, such as `SIGKILL` (`NodeJS.Signals`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Signal(&'static str);
-
-impl Signal {
-    pub const TERM: Signal = Signal("SIGTERM");
-    pub const KILL: Signal = Signal("SIGKILL");
-    pub const INT: Signal = Signal("SIGINT");
-    pub const HUP: Signal = Signal("SIGHUP");
-
-    pub fn as_str(self) -> &'static str {
-        self.0
-    }
-}
 
 /// A process's stdin and stdout as they are.
 pub struct AgentStdio {
@@ -71,8 +50,8 @@ pub trait AgentProcessHandle {
     /// Last lines of stderr, for diagnostics when a handshake fails.
     fn stderr_tail(&self) -> String;
 
-    /// Send `signal`, unless the process has already exited.
-    fn kill(&self, signal: Signal);
+    /// Send `signal`, unless the process has already exited. An error means it could not be sent.
+    fn kill(&self, signal: Signal) -> Result<()>;
 
     /// Each delivered secret's value by id, as the host read it to start this process (#336).
     fn secret_values(&self) -> Option<Rc<IndexMap<String, String>>> {
@@ -320,8 +299,8 @@ pub trait ProcessLayer {
     fn stdio(&self) -> Option<Result<AgentStdio>> {
         self.inner().stdio()
     }
-    fn kill(&self, signal: Signal) {
-        self.inner().kill(signal);
+    fn kill(&self, signal: Signal) -> Result<()> {
+        self.inner().kill(signal)
     }
 }
 
@@ -341,8 +320,8 @@ impl<T: ProcessLayer> AgentProcessHandle for T {
     fn stderr_tail(&self) -> String {
         self.inner().stderr_tail()
     }
-    fn kill(&self, signal: Signal) {
-        ProcessLayer::kill(self, signal);
+    fn kill(&self, signal: Signal) -> Result<()> {
+        ProcessLayer::kill(self, signal)
     }
     fn secret_values(&self) -> Option<Rc<IndexMap<String, String>>> {
         self.inner().secret_values()
