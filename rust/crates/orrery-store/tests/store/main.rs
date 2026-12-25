@@ -26,6 +26,7 @@ mod jsonl_log;
 mod lease_store;
 mod plan_store;
 mod private_observation;
+mod protected_event_store;
 mod redaction;
 mod refusal;
 mod store_writers;
