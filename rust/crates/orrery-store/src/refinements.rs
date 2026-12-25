@@ -8,7 +8,9 @@ use orrery_model::hooks::is_hook_gate_event;
 use orrery_schema::Function;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[OWN];
+pub static FUNCTIONS: &[&[Function]] = &[
+    OWN,
+];
 
 static OWN: &[Function] = &[
     Function::is(
@@ -27,6 +29,12 @@ static OWN: &[Function] = &[
         |owner| !owner.as_str().unwrap_or_default().contains('\n'),
     ),
 ];
+
+const USER_MEMORY_HOME: &[Function] = &[Function::is(
+    "store/src/user-memory-home.ts#UserMemoryHomeBackupSchema",
+    "9e1fac06aed93072",
+    |owner| owner.as_str().is_some_and(|owner| !owner.contains('\n')),
+)];
 
 #[cfg(test)]
 mod tests {
