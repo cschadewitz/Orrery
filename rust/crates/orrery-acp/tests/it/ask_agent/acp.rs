@@ -8,6 +8,7 @@ use std::time::Duration;
 use orrery_acp::ask_agent::{
     AgentAnswer, AgentAskAccount, AgentAskFailure, AgentAskRoute, AgentAskerIdentity, AskOptions, open_agent_asker,
 };
+use orrery_base::in_flight::settled_within;
 use orrery_base::{AbortController, AbortReason, AbortSignal, OrreryError, Promise};
 use orrery_contracts::agents::model::AgentSpec;
 use orrery_testkit::{TempWorkspace, until};
@@ -271,9 +272,11 @@ fn stops_a_start_cancelled_while_the_agent_is_starting() {
         until(|| !b.sent("session/new").is_empty()).await;
         stop.abort_default();
         assert_eq!(code(opening.await), AgentAskFailure::Cancelled);
+        // Nobody waits for the rest but a daemon that is about to exit.
+        assert!(settled_within(Duration::from_secs(2)).await);
         let started = starts(b).swap_remove(0);
-        until(|| !running(&started["pid"])).await;
-        until(|| !exists(&started["cwd"])).await;
+        assert!(!running(&started["pid"]), "{started}");
+        assert!(!exists(&started["cwd"]), "{started}");
     });
 }
 
