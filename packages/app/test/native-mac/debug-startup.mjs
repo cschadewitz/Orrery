@@ -27,6 +27,16 @@ await step("dlopen", () => Object.keys(createRequire(import.meta.url)(addon)));
 const namespace = await step("import namespace", () => load(`${main}/mac-update-namespace.js`));
 const storage = await step("import storage", () => load(`${main}/mac-replacement-storage.js`));
 const window = await step("import window", () => load(`${resources}/app.asar/node_modules/@orrery/protocol/dist/update-window.js`));
+const fence = await load(`${resources}/app.asar/node_modules/@orrery/protocol/dist/first-run-fence.js`);
+await step("df", () => execFileSync("/bin/df", ["-P", profile], { encoding: "utf8", env: {} }));
+await step("diskutil", () => {
+  const device = fence.fenceDevice(execFileSync("/bin/df", ["-P", profile], { encoding: "utf8", env: {} }));
+  const started = Date.now();
+  const text = execFileSync("/usr/sbin/diskutil", ["info", "-plist", device], { encoding: "utf8", env: {} });
+  return `${Date.now() - started} ms ${text.match(/<key>(Internal|FilesystemType|MountPoint|VirtualOrPhysical|BusProtocol)<\/key>\s*<.*>/g)?.join(" ")}`;
+});
+await step("volume", () => fence.assertFenceVolume(profile) ?? "accepted");
+await step("boot", () => Object.keys(fence.fenceBoot()));
 await step("provision", () => namespace.provisionMacUpdateNamespace(control, [profile]));
 await step("inspect", () => window.inspectUpdateWindowRoots(control));
 const native = await step("load journal storage", () => storage.loadNativeMacReplacementStorage(`${control}/journal`));
