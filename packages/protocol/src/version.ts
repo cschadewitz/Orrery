@@ -1183,8 +1183,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * 2.185 (#345) adds an optional `tokens` to that `usage` (`RunTokensViewSchema`): the input, cached
  * input and output tokens the run's agents reported, with how many sessions that counts and how many
  * of those are a lower bound. An `agent.update` carries the same totals as they are reported
- * (`tokens`, beside `cost`). 2.172-2.178 and 2.180-2.184 are assigned to other changes, so a daemon at 2.185 does not
- * by that alone have them. An addition.
+ * (`tokens`, beside `cost`). 2.172-2.178 and 2.180-2.184 are assigned to other changes, so a daemon
+ * at 2.185 does not by that alone have them. An addition.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 185 };
 
