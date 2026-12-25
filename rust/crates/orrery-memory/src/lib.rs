@@ -3,9 +3,13 @@
 //! Piece: PEERS. See rust/PORTING.md.
 
 pub mod consolidation;
+pub mod consolidation_run;
+pub mod memory_tools;
 pub mod service;
 
 pub use consolidation::*;
+pub use consolidation_run::*;
+pub use memory_tools::*;
 pub use service::*;
 
 /// Types from this crate's Zod schemas: rust/schema-export/README.md.

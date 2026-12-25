@@ -75,36 +75,51 @@ impl Clock for TestClock {
     }
 }
 
-/// A journal that asks `before_append` first, and fails its next purge when told to.
+/// A journal that asks `before_append` before each write and `after_append` once it landed, and
+/// fails its next purge or every read when told to.
 pub struct Journal {
     pub inner: Rc<dyn MemoryJournal>,
-    pub before_append: RefCell<Option<BeforeAppend>>,
+    pub before_append: RefCell<Option<AroundAppend>>,
+    pub after_append: RefCell<Option<AroundAppend>>,
+    pub fail_reads: Cell<bool>,
     pub fail_purge: Cell<bool>,
     /// Counters in place of the journal's own.
     pub usage: RefCell<Option<Rc<dyn MemoryUsageLog>>>,
 }
 
-pub type BeforeAppend = Rc<dyn Fn(&MemoryEventInput) -> LocalBoxFuture<'static, Result<()>>>;
+pub type AroundAppend = Rc<dyn Fn(&MemoryEventInput) -> LocalBoxFuture<'static, Result<()>>>;
 
 impl Journal {
     pub fn over(inner: Rc<dyn MemoryJournal>) -> Rc<Self> {
         Rc::new(Journal {
             inner,
             before_append: RefCell::default(),
+            after_append: RefCell::default(),
+            fail_reads: Cell::new(false),
             fail_purge: Cell::new(false),
             usage: RefCell::default(),
         })
+    }
+
+    async fn before(&self, input: &MemoryEventInput) -> Result<()> {
+        let before = self.before_append.borrow().clone();
+        match before {
+            Some(before) => before(input).await,
+            None => Ok(()),
+        }
     }
 }
 
 #[async_trait(?Send)]
 impl MemoryJournal for Journal {
     async fn append(&self, id: &str, input: MemoryEventInput, options: MemoryAppendOptions) -> Result<MemoryEvent> {
-        let before = self.before_append.borrow().clone();
-        if let Some(before) = before {
-            before(&input).await?;
+        self.before(&input).await?;
+        let event = self.inner.append(id, input.clone(), options).await?;
+        let after = self.after_append.borrow().clone();
+        if let Some(after) = after {
+            after(&input).await?;
         }
-        self.inner.append(id, input, options).await
+        Ok(event)
     }
     async fn append_consolidation(
         &self,
@@ -112,9 +127,13 @@ impl MemoryJournal for Journal {
         input: MemoryEventInput,
         options: MemoryAppendOptions,
     ) -> Result<UniqueAppend<MemoryEvent>> {
+        self.before(&input).await?;
         self.inner.append_consolidation(id, input, options).await
     }
     async fn read(&self, id: &str) -> Result<Vec<MemoryEvent>> {
+        if self.fail_reads.get() {
+            return Err(OrreryError::plain("journal gone"));
+        }
         self.inner.read(id).await
     }
     async fn state(&self, id: &str) -> Result<MemoryState> {

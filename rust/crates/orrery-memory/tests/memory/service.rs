@@ -685,7 +685,7 @@ mod where_an_entry_is_kept {
             assert_eq!(opened.get(), 1);
             let home = open(&dir).await.unwrap();
             let kept: Vec<_> = home.state().await.unwrap().entries.keys().cloned().collect();
-            assert_eq!(kept, [everywhere.id.clone()]);
+            assert_eq!(kept, std::slice::from_ref(&everywhere.id));
             let state = journal(&stores).state(WORKSPACE).await.unwrap();
             let mut here: Vec<_> = state.entries.keys().cloned().collect();
             here.sort();
@@ -982,7 +982,7 @@ mod consolidation_1402 {
             ]);
             let (check, key) = checked(&memory, &stores, &candidates).await;
             let written = memory.consolidate("run_req", &place(), check, by(&key)).await.unwrap();
-            assert_eq!(written.confirmed, [same.id.clone()]);
+            assert_eq!(written.confirmed, std::slice::from_ref(&same.id));
             let state = journal(&stores).state(WORKSPACE).await.unwrap();
             let proposal = &state.entries[&written.proposed[0]];
             assert_eq!(
