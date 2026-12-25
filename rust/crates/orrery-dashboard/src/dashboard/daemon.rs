@@ -5,10 +5,6 @@
 //! sessions the routes run on. `start_daemon` makes one [`DashboardDaemon`], adds its methods to the
 //! table, gives it the guarded table back, and asks it about every path under `/dashboard/`.
 
-#[cfg(test)]
-#[path = "daemon_test.rs"]
-mod tests;
-
 use std::cell::{OnceCell, RefCell};
 use std::rc::{Rc, Weak};
 

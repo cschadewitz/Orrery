@@ -45,6 +45,7 @@ impl Daemon {
             "node": "node",
             "nodeArgs": [],
             "cli": "main.js",
+            "pluginHost": "plugin-host.ts",
             "assets": assets.path(),
             "version": "1.2.3",
         });
@@ -585,6 +586,7 @@ fn ends_an_error_that_is_not_its_own_with_the_usage_of_the_cli_that_started_it()
         "node": "sh",
         "nodeArgs": ["-c", "echo \"the usage from $0 $1\""],
         "cli": "main.js",
+        "pluginHost": "plugin-host.js",
         "assets": "/nowhere",
         "version": "1.2.3",
     });

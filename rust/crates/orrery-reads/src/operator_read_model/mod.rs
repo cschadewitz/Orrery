@@ -41,6 +41,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
 pub use documents::{LinkedDocuments, operator_linked_document_collections};
+pub(crate) use events::still_going;
 pub use events::{EventCollections, LiveInputs, event_snapshot, operator_event_collections};
 pub use generation::{DefinitionFor, operator_generation_collections, operator_pinned_graph, workflow_rows};
 

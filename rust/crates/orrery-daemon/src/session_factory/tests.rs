@@ -12,6 +12,7 @@ use orrery_contracts::agents::{
     AgentProcessHandle, HostLayer, HostSpec, LocalHost as LocalSpec, SpawnAgentOptions, SshHost as SshSpec,
 };
 use orrery_hosts::create_host;
+#[cfg(unix)]
 use orrery_js::json::from_value;
 use orrery_schema::Parse;
 use orrery_testkit::{Lines, TempWorkspace, local};
