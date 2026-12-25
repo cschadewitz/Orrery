@@ -153,6 +153,9 @@ vi.mock("electron", async () => {
       },
     }),
     nativeTheme: { on: vi.fn() },
+    // Used with the `remote-files` flag on (#2537).
+    protocol: { registerSchemesAsPrivileged: vi.fn() },
+    session: { defaultSession: { protocol: { handle: vi.fn() }, webRequest: { onBeforeSendHeaders: vi.fn() } } },
     dialog: {
       showOpenDialog: shell.openDialog,
       showErrorBox: shell.recoveryMessage,
