@@ -45,7 +45,9 @@ tokio-tungstenite.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+orrery-contracts.workspace = true
 orrery-engine.workspace = true
+orrery-hosts.workspace = true
 orrery-plan.workspace = true
 orrery-run.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }

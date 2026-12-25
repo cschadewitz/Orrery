@@ -7,6 +7,7 @@ mod coordinator;
 mod delegation;
 mod ingress;
 mod link_proof;
+mod operator_sessions;
 mod protocol_window;
 mod security_deployment;
 mod security_harness;
@@ -17,3 +18,8 @@ mod session_rpc;
 mod socket;
 mod socket_lifecycle;
 mod support;
+
+/// The scripted agent of the coordinator's own tests.
+#[allow(dead_code)]
+#[path = "../../../orrery-coordinator/tests/coordinator/scripted.rs"]
+mod scripted;

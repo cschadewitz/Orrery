@@ -98,7 +98,7 @@ impl Wanted {
 }
 
 fn controlled(result: &OperatorControlSessionResult) -> Result<Json> {
-    Ok(OPERATOR_CONTROL_SESSION_RESULT_SCHEMA.parse(&to_value(result))?)
+    OPERATOR_CONTROL_SESSION_RESULT_SCHEMA.parse(&to_value(result))
 }
 
 impl OperatorSessionSources {
@@ -141,7 +141,7 @@ impl OperatorSessionSources {
             absent,
             as_of: live.as_of,
         };
-        Ok(OPERATOR_LIVE_SESSION_RESULT_SCHEMA.parse(&to_value(&result))?)
+        OPERATOR_LIVE_SESSION_RESULT_SCHEMA.parse(&to_value(&result))
     }
 
     async fn control_session(&self, params: OperatorControlSessionParams, invocation: MethodContext) -> Result<Json> {
