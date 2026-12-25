@@ -9,6 +9,7 @@ pub mod held_messages;
 pub mod host;
 pub mod linked_daemons;
 pub mod memory;
+pub mod one_off_start;
 mod pending;
 pub mod publish;
 pub mod relay;
