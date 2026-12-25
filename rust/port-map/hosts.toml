@@ -156,9 +156,9 @@ rust = ["rust/crates/orrery-protocol/src/remotes.rs"]
 [[source]]
 ts = "packages/protocol/src/tailnet.ts"
 state = "ported"
-blob = "7cfc3ea407b90efc10ec2e6ac8a9d9477ac32533"
+blob = "43fae4b2af51fcf20d6b93afabf17e64a1711b41"
 rust = ["rust/crates/orrery-protocol/src/tailnet.rs"]
-note = "the app's machine list, presence and pinning of advertised host keys stay in the app and the CLI"
+note = "the app's machine list, presence, reads for saved HTTPS connections and pinning of advertised host keys stay in the app and the CLI"
 
 [[test]]
 ts = "packages/agents/test/agent-health.test.ts"
@@ -305,7 +305,7 @@ rust = ["rust/crates/orrery-protocol/tests/tailnet.rs"]
 [[test]]
 ts = "packages/protocol/test/tailnet.test.ts"
 state = "ported"
-blob = "0f05c6812f9de6d5901cdaf735a12ed3f111d179"
+blob = "e9bfa6ac640fe2b33d22c040179d01a54d662a81"
 rust = ["rust/crates/orrery-protocol/tests/tailnet.rs"]
 note = "without the cases of what stays in the app and the CLI"
 
