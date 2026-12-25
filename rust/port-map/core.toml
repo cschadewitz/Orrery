@@ -1,52 +1,62 @@
 [[source]]
 ts = "packages/core/src/config.ts"
-state = "todo"
+state = "stub"
 blob = "304b54dfdc52ffb1b51d149f6283f7a65c3f3e46"
+rust = ["rust/crates/orrery-model/src/config.rs"]
 
 [[source]]
 ts = "packages/core/src/evals/from-run.ts"
-state = "todo"
+state = "not-needed"
 blob = "027bb21f16795c54745b4c84af04e6fc6c562b6e"
+note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/evals/index.ts"
-state = "todo"
+state = "not-needed"
 blob = "de00fb131663608578520a1c785a6384c91da753"
+note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/evals/load.ts"
-state = "todo"
+state = "not-needed"
 blob = "3beeec85591084afdeec625fdded0720911c0fff"
+note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/evals/plan.ts"
-state = "todo"
+state = "not-needed"
 blob = "8dfe1be14cfb85b7a524a4a098df74c60122d722"
+note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/evals/reduce.ts"
-state = "todo"
+state = "not-needed"
 blob = "867baa9ea948f1dfcca00da5a683b0fc718a7ca7"
+note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/evals/validate.ts"
-state = "todo"
+state = "not-needed"
 blob = "0bd78014794db075e674e51a508fa42d717da136"
+note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/evals/verdict.ts"
-state = "todo"
+state = "not-needed"
 blob = "1e70cb17616f2ded206b4f1ec3b6e491f1d5d1df"
+note = "The daemon never reaches it (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/events/event-payload.ts"
-state = "todo"
+state = "ported"
 blob = "334fb1e60c098372edb4fb68d4a9aa205c20aa7d"
+rust = ["rust/crates/orrery-core/src/events/event_payload.rs"]
 
 [[source]]
 ts = "packages/core/src/events/events.ts"
-state = "todo"
+state = "ported"
 blob = "9fc95022e7d60ffc96cb2ddec11d1e93b2d5ebaa"
+rust = ["rust/crates/orrery-core/src/events/actors.rs", "rust/crates/orrery-core/src/events/tool_body.rs"]
 
 [[source]]
 ts = "packages/core/src/events/owned-fs.ts"
@@ -55,8 +65,9 @@ blob = "58ebb34d3e48c81e11dd7b038361611cd3ee0830"
 
 [[source]]
 ts = "packages/core/src/events/reduce.ts"
-state = "todo"
+state = "ported"
 blob = "576b403808abb724133208a217321662fb375019"
+rust = ["rust/crates/orrery-core/src/events/reduce.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/ast.ts"
@@ -97,8 +108,8 @@ rust = ["rust/crates/orrery-core/src/expr/parser.rs"]
 [[source]]
 ts = "packages/core/src/features.ts"
 state = "ported"
-blob = "cea08f290d8d87e0892de35bdff33fae2e621ad5"
-rust = ["rust/crates/orrery-core/src/features.rs"]
+blob = "fe707b74b458b6638ef1b1c06361b1cb362a7277"
+rust = ["rust/crates/orrery-model/src/features.rs"]
 
 [[source]]
 ts = "packages/core/src/ids.ts"
@@ -194,7 +205,7 @@ rust = ["rust/crates/orrery-core/src/release_assets.rs"]
 
 [[source]]
 ts = "packages/core/src/template/deliverables.ts"
-state = "stub"
+state = "ported"
 blob = "8613aa8bf2338de5394ab7092380a7a1c7aa394e"
 rust = ["rust/crates/orrery-core/src/template/deliverables.rs"]
 
@@ -212,7 +223,7 @@ rust = ["rust/crates/orrery-core/src/template/load.rs"]
 
 [[source]]
 ts = "packages/core/src/template/registry.ts"
-state = "stub"
+state = "ported"
 blob = "90b719d8e24ee423f4f44ef61a2852de47878a19"
 rust = ["rust/crates/orrery-core/src/template/registry.rs"]
 
@@ -224,7 +235,7 @@ rust = ["rust/crates/orrery-core/src/template/render.rs"]
 
 [[source]]
 ts = "packages/core/src/util/frontmatter.ts"
-state = "stub"
+state = "ported"
 blob = "ef4f97101ca005e2949162b66a425a4a7596d34a"
 rust = ["rust/crates/orrery-core/src/util/frontmatter.rs"]
 
@@ -361,8 +372,9 @@ blob = "4a501a5a93ce627f2e6ab3c260215c707b4e606c"
 
 [[test]]
 ts = "packages/core/test/evals-from-run-2470.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "ee1fc7bdc80cf1ba49d07670ee7602941e5834b7"
+note = "The daemon never reaches evals (unreached.txt)."
 
 [[test]]
 ts = "packages/core/test/evals-reduce-2466.test.ts"
@@ -371,13 +383,15 @@ blob = "759331a51c14af611bf3ccebd9dbd06efb5c1f35"
 
 [[test]]
 ts = "packages/core/test/evals-suite-2464.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "56462131211ba1adb90f64b296f76af96b03760b"
+note = "The daemon never reaches evals (unreached.txt)."
 
 [[test]]
 ts = "packages/core/test/event-payload.test.ts"
-state = "todo"
+state = "ported"
 blob = "f4db80a1440f332a35d4942b243c2ecbcb4c6f2f"
+rust = ["rust/crates/orrery-core/tests/core/event_payload.rs"]
 
 [[test]]
 ts = "packages/core/test/events.test.ts"
@@ -428,13 +442,15 @@ blob = "c2d41d6221905d19ca0d9c277f977b1395bcfcc0"
 
 [[test]]
 ts = "packages/core/test/reduce.test.ts"
-state = "todo"
+state = "ported"
 blob = "2d12baa652c5daf90836fb073f38b8e6ae5ccfc1"
+rust = ["rust/crates/orrery-core/tests/core/reduce.rs"]
 
 [[test]]
 ts = "packages/core/test/run-actor-365.test.ts"
-state = "todo"
+state = "ported"
 blob = "ecc3920252810f2281789d2c01edf91e2e13e013"
+rust = ["rust/crates/orrery-core/tests/core/run_actor_365.rs"]
 
 [[test]]
 ts = "packages/core/test/template-packs.test.ts"
@@ -523,3 +539,4 @@ blob = "0c8aad3d1138d2a6d6e13a4c67e912f4d52689d4"
 ts = "packages/engine/test/program.e2e.test.ts"
 state = "todo"
 blob = "b9e4a9e7bb43231071933410f6bde184e18a574c"
+

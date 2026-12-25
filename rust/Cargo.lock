@@ -1321,12 +1321,12 @@ dependencies = [
  "orrery-model",
  "orrery-schema",
  "orrery-vectors",
+ "orrery-yaml",
  "pretty_assertions",
  "regex",
  "serde",
  "serde_json",
  "sha2",
- "stacker",
  "tempfile",
  "tokio",
  "url",
@@ -1648,9 +1648,11 @@ name = "orrery-schema"
 version = "0.0.0"
 dependencies = [
  "indexmap",
+ "orrery-base",
  "orrery-js",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]

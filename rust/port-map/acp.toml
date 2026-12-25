@@ -119,8 +119,9 @@ blob = "2d6bbd0636a9c334129ecaad91bba8ea9a24d814"
 
 [[source]]
 ts = "packages/core/src/model/capabilities.ts"
-state = "todo"
+state = "ported"
 blob = "3afdcd42d87673a940ab9909f67187895b767e34"
+rust = ["rust/crates/orrery-model/src/capabilities.rs"]
 
 [[source]]
 ts = "packages/core/src/model/elicitation.ts"
@@ -304,3 +305,4 @@ note = "covered by agent_ui_spec::tests, with vectors recorded from TypeScript a
 ts = "packages/protocol/test/agent-ui-views.test.ts"
 state = "todo"
 blob = "6831b325055fb9dbf2c7f9e7dfcc7dd22a66cb21"
+

@@ -190,8 +190,9 @@ blob = "7667cb5963f4607f6ec18bef87a1850adace2f14"
 
 [[source]]
 ts = "packages/core/src/hooks/older-releases.ts"
-state = "todo"
+state = "ported"
 blob = "8c54d2f05dbdf93110c598bb0fc040a00690cf33"
+rust = ["rust/crates/orrery-model/src/hooks/older_releases.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/payloads.ts"
@@ -225,8 +226,9 @@ blob = "0a997365d5cd0cb305e3b51189347aa9168fdf23"
 
 [[source]]
 ts = "packages/core/src/hooks/secret-refs.ts"
-state = "todo"
+state = "ported"
 blob = "a66a96052031964c9b9920288850a7ac708c7de5"
+rust = ["rust/crates/orrery-model/src/hooks/secret_refs.rs"]
 
 [[source]]
 ts = "packages/core/src/hooks/strictest.ts"
@@ -705,3 +707,4 @@ blob = "3d8be3baefd314f6440d15698c84f474950042eb"
 ts = "packages/protocol/test/hooks-tool-handlers-1943.test.ts"
 state = "todo"
 blob = "b0d7e4e33e1866bb3a9c608c7cabed937c615077"
+

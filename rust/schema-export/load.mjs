@@ -3,8 +3,8 @@
  *
  * The packages are bundled with esbuild, so there is one Zod and every module runs once. A plugin
  * adds to each source file: a registration of its top-level names, and a wrapper around each function
- * given to `refine`, `superRefine`, `transform` and `preprocess`, which records where the function
- * is and a hash of its source. The Rust port of that function is found by that name, and the hash
+ * given to `refine`, `superRefine`, `transform`, `preprocess` and `error`, which records where the
+ * function is, a hash of its source, and what it takes from the functions around it. The Rust port of that function is found by that name, and the hash
  * says when the TypeScript has changed since.
  */
 import { createHash } from "node:crypto";
@@ -79,6 +79,58 @@ function owner(node) {
   return "module";
 }
 
+/** The names a function declares: its parameters, and the variables in its own body. */
+function declared(scope) {
+  const names = new Set();
+  const add = (name) => {
+    if (ts.isIdentifier(name)) names.add(name.text);
+    else for (const element of name.elements) if (element.name) add(element.name);
+  };
+  for (const parameter of scope.parameters) add(parameter.name);
+  const visit = (node) => {
+    if (ts.isVariableDeclaration(node)) add(node.name);
+    if (!ts.isFunctionLike(node)) ts.forEachChild(node, visit);
+  };
+  if (scope.body) ts.forEachChild(scope.body, visit);
+  return names;
+}
+
+/** What a function takes from the functions around it, such as the limit given to a schema factory. */
+function captured(node) {
+  const around = new Set();
+  for (let at = node.parent; at !== undefined; at = at.parent)
+    if (ts.isFunctionLike(at)) for (const name of declared(at)) around.add(name);
+  const own = ts.isFunctionLike(node) ? declared(node) : new Set();
+  const names = new Set();
+  const visit = (at) => {
+    const isKey =
+      (ts.isPropertyAccessExpression(at.parent) || ts.isPropertyAssignment(at.parent)) && at.parent.name === at;
+    if (ts.isIdentifier(at) && around.has(at.text) && !own.has(at.text) && !isKey) names.add(at.text);
+    ts.forEachChild(at, visit);
+  };
+  if (ts.isFunctionLike(node)) visit(node);
+  return [...names].sort();
+}
+
+/** The declaration behind an imported name, so that its hash is that of the function itself. */
+function imported(tree, name) {
+  for (const statement of tree.statements) {
+    if (!ts.isImportDeclaration(statement)) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    const found = bindings.elements.find((element) => element.name.text === name);
+    if (found === undefined) continue;
+    const wanted = (found.propertyName ?? found.name).text;
+    for (const file of FILES) {
+      const declaration = syntax(file).statements.find(
+        (at) => ts.isFunctionDeclaration(at) && at.name?.text === wanted && at.body && at.modifiers,
+      );
+      if (declaration) return declaration;
+    }
+  }
+  return undefined;
+}
+
 export function docOf(node) {
   const docs = ts.getJSDocCommentsAndTags(node).filter((doc) => ts.isJSDoc(doc));
   const last = docs.at(-1);
@@ -115,7 +167,7 @@ function instrument(file) {
           (ts.isArrowFunction(argument) ||
             ts.isFunctionExpression(argument) ||
             (ts.isIdentifier(argument) && functions.has(argument.text)) ||
-            (ts.isIdentifier(argument) && ["refine", "superRefine", "transform", "preprocess"].includes(method)));
+            (ts.isIdentifier(argument) && ["refine", "superRefine", "transform", "preprocess", "custom"].includes(method)));
         if (callable) {
           const named = ts.isIdentifier(argument) ? argument.text : undefined;
           const base = named ?? owner(node);
@@ -125,9 +177,10 @@ function instrument(file) {
             counts.set(name, count);
             if (count > 1) name += `.${count}`;
           }
-          const body = named && functions.has(named) ? functions.get(named).getText() : argument.getText();
+          const body = (named && (functions.get(named) ?? imported(tree, named))?.getText()) ?? argument.getText();
           edits.push([argument.getStart(), `__orrery.fn(${JSON.stringify(name)}, ${JSON.stringify(sha(body))}, `]);
-          edits.push([argument.getEnd(), ")"]);
+          const values = captured(argument);
+          edits.push([argument.getEnd(), values.length > 0 ? `, { ${values.join(", ")} })` : ")"]);
         }
         if (SHAPE_CALLS.has(method) && node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0])) {
           const docs = {};
@@ -139,6 +192,13 @@ function instrument(file) {
             edits.push([node.arguments[0].getStart(), `__orrery.shape(${JSON.stringify(docs)}, `]);
             edits.push([node.arguments[0].getEnd(), ")"]);
           }
+        }
+      }
+      if (ts.isPropertyAssignment(node) && node.name.getText() === "error" && ts.isArrowFunction(node.initializer)) {
+        const made = node.initializer;
+        if (made.parameters.length > 0) {
+          const wrapper = `__orrery.fn(${JSON.stringify(`${file}#${owner(node)}.error`)}, ${JSON.stringify(sha(made.getText()))}, `;
+          edits.push([made.getStart(), wrapper], [made.getEnd(), ")"]);
         }
       }
       ts.forEachChild(node, visit);
@@ -233,8 +293,8 @@ export async function load() {
   const docs = new Map();
   globalThis.__orrery = {
     module: (file, names) => modules.set(file, names),
-    fn: (name, hash, fn) => {
-      if (typeof fn === "function" && !functions.has(fn)) functions.set(fn, { name, hash });
+    fn: (name, hash, fn, captured) => {
+      if (typeof fn === "function" && !functions.has(fn)) functions.set(fn, { name, hash, captured });
       return fn;
     },
     shape: (text, shape) => {
