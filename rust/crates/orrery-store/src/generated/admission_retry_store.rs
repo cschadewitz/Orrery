@@ -176,7 +176,6 @@ pub struct Tomb {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogTombstones {
     pub total: i64,
-    /// Live (uncompacted) claims per workspace / principal digest: what the quotas count.
     pub workspaces: IndexMap<String, i64>,
     pub principals: IndexMap<String, i64>,
 }

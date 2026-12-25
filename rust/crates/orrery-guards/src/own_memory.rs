@@ -19,7 +19,7 @@
 //!   an administrator's to set; Orrery does not read them. On the Claude Agent SDK route (SDK 0.3.357,
 //!   Claude Code 2.1.357) Orrery passes the same settings in the SDK's `settings` option, which is that
 //!   same `--settings` layer (#1585).
-//! - **Codex** (codex-acp 2.9.0, Codex 0.171.0) ships its memories feature off; on, it puts the memory
+//! - **Codex** (codex-acp 2.18.0, Codex 0.180.0) ships its memories feature off; on, it puts the memory
 //!   summary under its home (`memories_v2/memory_summary.md`) in every session's instructions. Orrery
 //!   sets `features.memories` in the adapter's `CODEX_CONFIG`, which outranks `config.toml`. The adapter
 //!   reads that variable once, when it starts, before it says who it is, so Orrery adds it to every
@@ -78,8 +78,8 @@ pub const OWN_MEMORY_ACCEPTANCE_PAIRS: [OwnMemoryAcceptancePair; 3] = [
     },
     OwnMemoryAcceptancePair {
         adapter: "@agentclientprotocol/codex-acp",
-        version: "2.9.0",
-        runtime: "Codex 0.171.0",
+        version: "2.18.0",
+        runtime: "Codex 0.180.0",
     },
     // The Claude Agent SDK route (#1585): the SDK stands where the ACP route has its adapter.
     OwnMemoryAcceptancePair {

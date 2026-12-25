@@ -119,7 +119,6 @@ pub struct ScopedPermissionScope {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Handle {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub handle: String,
 }
@@ -138,7 +137,6 @@ orrery_schema::string_enum! {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopedPermissionScopedPermissionsReviewParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub input: LiveDecisionTarget,
 }
@@ -186,7 +184,6 @@ impl ScopedPermissionScopedPermissionsReviewResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopedPermissionScopedPermissionsChooseParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub handle: String,
     pub choice: ScopedPermissionScopedPermissionsChooseParamsChoice,

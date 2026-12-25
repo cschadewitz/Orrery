@@ -71,7 +71,6 @@ impl FeedbackSnapshot {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeFields {
     pub vectors: NodeFieldsVectors,
-    /// Which of the configuration's agents answers.
     pub agent: AgentSelector,
 }
 

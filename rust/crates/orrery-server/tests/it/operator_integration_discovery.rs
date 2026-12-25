@@ -387,18 +387,16 @@ fn advertises_configured_operator_reads_when_no_capability_flags_were_supplied()
         let mut sources = daemon(Vec::new());
         sources.operator_reads = Some(operator_reads(OPERATOR_METHODS).0);
         let result = discovery(sources).await;
-        // Telemetry is mounted through its explicit source, not the general read inventory. That source is not
-        // here yet, and `hello` still takes the inventory's word for the capability: only the method is checked.
-        let telemetry = "operator.hostResources";
-        for name in OPERATOR_METHODS.iter().filter(|name| **name != telemetry) {
-            assert_eq!(result.offers(name), (true, true), "{name}");
+        for name in OPERATOR_METHODS {
+            // Telemetry is mounted through its explicit source, not the general read inventory.
+            let offered = *name != "operator.hostResources";
+            assert_eq!(result.offers(name), (offered, offered), "{name}");
         }
-        assert!(!result.offers(telemetry).1);
     });
 }
 
-// The TypeScript's "advertises revision writes only with control present" has nothing to set here: a daemon has no
-// source of `inputs.revise` and the other revision methods yet.
+// The TypeScript's "advertises revision writes only with control present" is in revision_production_transport.rs:
+// `serve` gives a daemon its revisions only with control, and here there are none without it.
 
 #[test]
 fn requires_both_artifact_and_run_grants_for_authenticated_hello() {

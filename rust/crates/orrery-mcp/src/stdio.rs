@@ -280,7 +280,14 @@ fn clipped(problem: &str) -> String {
     if string::len(problem) <= MAX_PROBLEM_CHARS as usize {
         return problem.to_owned();
     }
-    let clipped = string::slice(problem, 0, Some(MAX_PROBLEM_CHARS));
+    let mut clipped = string::slice(problem, 0, Some(MAX_PROBLEM_CHARS));
+    // Not the first half of a character whose second half is cut off.
+    if string::units(&clipped)
+        .last()
+        .is_some_and(|unit| (0xd800..0xdc00).contains(unit))
+    {
+        clipped.pop();
+    }
     format!("{clipped}... (truncated)")
 }
 
@@ -507,6 +514,11 @@ impl Connection {
                     Ok(params) => params,
                     Err(error) => return self.refuse_params(id, "Invalid tools/call request", &error),
                 };
+                let state = message.params.as_ref().and_then(|params| params.get("requestState"));
+                if era == Era::Stateless && state.is_some_and(|state| !state.is_string()) {
+                    let reason = json!({ "reason": "invalid_request_state" });
+                    return self.fail(id, INVALID_PARAMS, "Invalid or expired requestState", Some(reason));
+                }
                 let request_id = id_text(id);
                 let name = params["name"].as_str().unwrap_or_default().to_owned();
                 let arguments = match params.shift_remove("arguments") {

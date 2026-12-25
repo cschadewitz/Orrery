@@ -198,12 +198,42 @@ fn line_pos(src: &str, line_starts: &[usize], offset: usize) -> LinePos {
 fn end_line_pos(src: &str, line_starts: &[usize], pos: ErrorPos, start: &LinePos) -> LinePos {
     match pos.end {
         ErrorEnd::At(offset) => line_pos(src, line_starts, offset),
-        ErrorEnd::Next if line_starts.contains(&(pos.start + 1)) => line_pos(src, line_starts, pos.start + 1),
+        ErrorEnd::Next if line_starts.binary_search(&(pos.start + 1)).is_ok() => {
+            line_pos(src, line_starts, pos.start + 1)
+        }
         ErrorEnd::Next => LinePos {
             line: start.line,
             col: start.col + 1,
         },
     }
+}
+
+/// The start of `text`: at least this many characters, if it has them.
+fn beginning(text: &str, count: usize) -> &str {
+    text.char_indices().nth(count).map_or(text, |(end, _)| &text[..end])
+}
+
+/// The units around a byte of a line, more on each side than a message shows, and how many units
+/// come before them. A document may be one long line with an error in every word, so the whole line
+/// is not converted for each. `column` is how many units come before the byte.
+fn around(line: &str, at: usize, column: usize) -> (Vec<u16>, usize) {
+    let mut middle = at.min(line.len());
+    while !line.is_char_boundary(middle) {
+        middle -= 1;
+    }
+    let start = line[..middle]
+        .char_indices()
+        .rev()
+        .nth(100)
+        .map_or(0, |(start, _)| start);
+    let shown = &line[start..middle + beginning(&line[middle..], 100).len()];
+    if start == 0 {
+        return (units(shown), 0);
+    }
+    // Past the end of the line, each position counts as one.
+    let end = at.min(line.len());
+    let between = js::utf16_len_bytes(&line.as_bytes()[start..end]) + (at - end);
+    (units(shown), column.saturating_sub(between))
 }
 
 pub(crate) fn prettify(error: &mut ParseError, src: &str, line_starts: &[usize]) {
@@ -220,12 +250,18 @@ pub(crate) fn prettify(error: &mut ParseError, src: &str, line_starts: &[usize])
     let Some(index) = line.checked_sub(1) else { return };
     let ellipsis = 0x2026;
     let mut ci = col as i64 - 1;
-    let mut text = units(line_at(index).trim_end_matches(['\n', '\r']));
+    let line_start = line_starts.get(index).copied().unwrap_or(0);
+    let (mut text, before) = around(
+        line_at(index).trim_end_matches(['\n', '\r']),
+        error.pos.start.saturating_sub(line_start),
+        col - 1,
+    );
     // Trim to max 80 chars, keeping col position near the middle
-    if ci >= 60 && text.len() > 80 {
-        let trim_start = (ci - 39).min(text.len() as i64 - 79);
+    let length = before + text.len();
+    if ci >= 60 && length > 80 {
+        let trim_start = (ci - 39).min(length as i64 - 79);
         let mut trimmed = vec![ellipsis];
-        trimmed.extend_from_slice(&text[trim_start as usize..]);
+        trimmed.extend_from_slice(&text[(trim_start as usize).saturating_sub(before)..]);
         text = trimmed;
         ci -= trim_start - 1;
     }
@@ -237,7 +273,7 @@ pub(crate) fn prettify(error: &mut ParseError, src: &str, line_starts: &[usize])
     let space = u16::from(b' ');
     if line > 1 && text.iter().take(ci.max(0) as usize).all(|c| *c == space) {
         // Regexp won't match if start is trimmed
-        let mut previous = units(line_at(index - 1));
+        let mut previous = units(beginning(line_at(index - 1), 81));
         if previous.len() > 80 {
             previous.truncate(79);
             previous.extend([ellipsis, u16::from(b'\n')]);

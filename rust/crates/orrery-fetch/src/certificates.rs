@@ -1,0 +1,131 @@
+//! Whether a server is the one it says it is, as Node decides it.
+
+use std::sync::Arc;
+
+use rustls::client::WebPkiServerVerifier;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::server::ParsedCertificate;
+use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme};
+use x509_parser::extensions::{GeneralName, ParsedExtension};
+use x509_parser::prelude::{ASN1Time, FromDer, X509Certificate};
+
+use crate::Trusted;
+
+/// How a client speaks TLS as Node does: 1.2 or later, and always asking who the server is.
+pub fn client_config(trusted: &Trusted) -> Result<ClientConfig, rustls::Error> {
+    #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let chains = WebPkiServerVerifier::builder_with_provider(trusted.authorities.clone(), provider.clone())
+        .build()
+        .map_err(|error| rustls::Error::General(error.to_string()))?;
+    let servers = Servers {
+        chains,
+        named: trusted.certificates.clone(),
+    };
+    Ok(ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(servers))
+        .with_no_client_auth())
+}
+
+/// Rustls's own check of a server, and what Node accepts beside it: a certificate that signs itself and that
+/// somebody named as trusted. Rustls takes no authority for a server, and most of these say they are one:
+/// `openssl req -x509` makes them so.
+#[derive(Debug)]
+struct Servers {
+    chains: Arc<WebPkiServerVerifier>,
+    named: Vec<CertificateDer<'static>>,
+}
+
+impl ServerCertVerifier for Servers {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        self.chains
+            .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
+            .or_else(|refused| {
+                // The very certificate: another with the same name or key was not named.
+                let named = self.named.contains(end_entity);
+                if named && vouches_for_itself(end_entity, server_name, now) == Some(true) {
+                    return Ok(ServerCertVerified::assertion());
+                }
+                Err(refused)
+            })
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.chains.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.chains.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.chains.supported_verify_schemes()
+    }
+}
+
+/// Whether `der` needs nobody else to be trusted as the server `name` now. `None` if it cannot be read.
+fn vouches_for_itself(der: &CertificateDer<'_>, name: &ServerName<'_>, now: UnixTime) -> Option<bool> {
+    let (rest, certificate) = X509Certificate::from_der(der).ok()?;
+    let now = ASN1Time::from_timestamp(i64::try_from(now.as_secs()).ok()?).ok()?;
+    let alone = rest.is_empty() && certificate.issuer().as_raw() == certificate.subject().as_raw();
+    Some(alone && certificate.validity().is_valid_at(now) && serves(&certificate)? && is_for(der, &certificate, name)?)
+}
+
+/// Whether it may be used by a server, by all it says of its use.
+fn serves(certificate: &X509Certificate<'_>) -> Option<bool> {
+    let keys = certificate.key_usage().ok()?.is_none_or(|usage| {
+        usage.value.digital_signature() || usage.value.key_encipherment() || usage.value.key_agreement()
+    });
+    let purposes = certificate.extended_key_usage().ok()?;
+    let known = certificate.extensions().iter().all(|extension| {
+        use ParsedExtension::{ParseError, Unparsed, UnsupportedExtension};
+        match extension.parsed_extension() {
+            UnsupportedExtension { .. } | ParseError { .. } | Unparsed => !extension.critical,
+            ParsedExtension::NSCertType(kinds) => kinds.ssl_server(),
+            _ => true,
+        }
+    });
+    Some(keys && known && purposes.is_none_or(|purposes| purposes.value.server_auth))
+}
+
+/// Whether it names that server. One without any DNS name may do so by its common name, as few still do.
+fn is_for(der: &CertificateDer<'_>, certificate: &X509Certificate<'_>, name: &ServerName<'_>) -> Option<bool> {
+    let parsed = ParsedCertificate::try_from(der).ok()?;
+    if rustls::client::verify_server_name(&parsed, name).is_ok() {
+        return Some(true);
+    }
+    let ServerName::DnsName(name) = name else {
+        return Some(false);
+    };
+    let others = certificate.subject_alternative_name().ok()?;
+    let mut others = others.iter().flat_map(|names| &names.value.general_names);
+    let mut common = certificate.subject().iter_common_name();
+    let wanted = name.as_ref().trim_end_matches('.');
+    Some(
+        !others.any(|name| matches!(name, GeneralName::DNSName(_)))
+            && common.any(|common| common.as_str().is_ok_and(|common| common.eq_ignore_ascii_case(wanted))),
+    )
+}
+
+#[cfg(test)]
+mod tests;

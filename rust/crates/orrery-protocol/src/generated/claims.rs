@@ -18,7 +18,6 @@ pub struct ClaimOwnerView {
     /// The owning run's name, when its log is still there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     /// True when no log for `runId` exists any more - the store was rolled back under the claim.
     pub missing: bool,

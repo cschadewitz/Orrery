@@ -1,7 +1,7 @@
 //! The session driver (#1157):
 //!
 //! - one turn with a command, a patch and a message reports the same sequence of session updates
-//!   the ACP route (codex-acp 2.9.0 over the same Codex and the same script) reports;
+//!   the ACP route (codex-acp 2.18.0 over the same Codex and the same script) reports;
 //! - cancelling during a running command ends the turn as cancelled.
 //!
 //! From packages/cli/test/codex-app-server-session-real-1157.test.ts.

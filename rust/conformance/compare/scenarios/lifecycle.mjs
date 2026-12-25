@@ -9,7 +9,8 @@ export async function session({ workspace, attempt, start }) {
   for (const args of [["--read-only"], ["--unauthenticated-loopback"], ["--host", "localhost"]]) {
     const daemon = await start({ args });
     await daemon.call("hello", { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" });
-    await daemon.call("runs.start", {});
+    for (const method of ["runs.start", "requests.submit", "runs.admit", "runs.continue"])
+      await daemon.call(method, {});
     await daemon.call("runs.list", { limit: 1 }, { as: null });
     await daemon.stop();
   }

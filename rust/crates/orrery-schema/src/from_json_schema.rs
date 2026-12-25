@@ -167,8 +167,8 @@ fn pattern(value: &Value) -> Result<RegExp, OrreryError> {
 
 /// The limits that `minLength`, `maxLength`, `minItems` and `maxItems` stand for.
 fn length_limits(schema: &Value, min: &str, max: &str) -> Vec<Rule> {
-    let min = number(schema, min).map(|min| Rule::MinLength(min.max(0.0).ceil() as u64));
-    let max = number(schema, max).map(|max| Rule::MaxLength(max.max(0.0) as u64));
+    let min = number(schema, min).map(Rule::MinLength);
+    let max = number(schema, max).map(Rule::MaxLength);
     min.into_iter().chain(max).collect()
 }
 

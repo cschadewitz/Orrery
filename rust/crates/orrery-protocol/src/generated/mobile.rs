@@ -341,7 +341,6 @@ impl MobileSessionData {
 pub struct MobileRun {
     pub run_id: String,
     pub workflow_id: String,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     /// The public projection of the run's title, never a launch variable or a prompt.
     pub title: String,
@@ -1065,7 +1064,6 @@ impl MobileSessionDataLimits {
 pub struct MobileRunSteps {
     pub step_run_id: String,
     pub node_id: String,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     pub updated_at: String,
 }

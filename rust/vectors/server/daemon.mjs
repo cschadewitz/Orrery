@@ -264,7 +264,19 @@ export async function open(callerName, options = {}) {
   /** Each audit record in a line, without what the case says already: who called what. */
   const records = (method) =>
     audit.records.slice(told, (told = audit.records.length)).map((record) => {
-      const { at, event, transport, actor, operation, target, outcome, code, reason, remote, ...rest } = settle(record);
+      const {
+        at: _at,
+        event,
+        transport,
+        actor,
+        operation,
+        target,
+        outcome,
+        code,
+        reason,
+        remote,
+        ...rest
+      } = settle(record);
       const by =
         actor?.principal === caller.principal && actor.credential === "<credential>" && actor.kind === "credential";
       return [
@@ -341,7 +353,7 @@ export async function open(callerName, options = {}) {
   const connect = async (as) => {
     const token = as === undefined ? issued.token : others.get(as).token;
     const socket = new WebSocket(daemon.socketUrl, ["orrery.v1"], { headers: { authorization: `Bearer ${token}` } });
-    let heard = [];
+    const heard = [];
     let closed;
     let told = false;
     let last = 0;
@@ -349,7 +361,7 @@ export async function open(callerName, options = {}) {
     const waiting = new Map();
     socket.on("pong", () => pinged());
     socket.on("message", (bytes) => {
-      const { kind, id, ok, ...message } = settle(JSON.parse(bytes.toString("utf8")));
+      const { kind, id, ok: _ok, ...message } = settle(JSON.parse(bytes.toString("utf8")));
       if (kind === "notification") return heard.push([message.method, message.params]);
       waiting.get(id)?.(message);
       waiting.delete(id);

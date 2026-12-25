@@ -1,6 +1,6 @@
 /** One daemon under comparison: started, asked, and everything it answered written down. */
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { request as requestTls } from "node:https";
 import { createRequire } from "node:module";
@@ -18,7 +18,7 @@ const ANSWER_MS = 30_000;
  * was sent, and how the connection marks its end: Node chunks what it is not told the length of, and
  * another server may count first. A wrong count is an error before this is reached.
  */
-function headersOf(raw) {
+export function headersOf(raw) {
   const pairs = [];
   for (let i = 0; i < raw.length; i += 2) pairs.push([raw[i].toLowerCase(), raw[i + 1]]);
   return pairs
@@ -41,14 +41,32 @@ function logged(line) {
 }
 
 /**
+ * Whether `line` says that a log holds a line that is not JSON, and the log holds none. Then it was read while
+ * the daemon was writing that line, which is a matter of speed.
+ */
+function halfWritten(line) {
+  const said = /WARN {2}jsonl log: skipping a line that is not JSON (.+)$/.exec(line);
+  if (!said) return false;
+  const { file } = JSON.parse(said[1]);
+  const isJson = (text) => {
+    try {
+      return text === "" || Boolean(JSON.parse(text));
+    } catch {
+      return false;
+    }
+  };
+  return existsSync(file) && readFileSync(file, "utf8").split("\n").every(isJson);
+}
+
+/**
  * What a scenario works with: `start` serves the workspace, `attempt` runs a `serve` that should end by
  * itself, `cli` runs the TypeScript command line beside the daemon. All of it goes into `transcript`.
  *
  * `impl` is "node", or the path of a Rust daemon, and `panicLog` where a debug build of that notes its panics.
- * `without` collects the parts that a Rust daemon says it does not have yet.
+ * `without` collects the parts that a Rust daemon says it does not have yet. Two sessions that take turns
+ * on one workspace are given one `transcript`.
  */
-export function openSession({ impl, workspace, home, panicLog, env = {}, without = new Set() }) {
-  const transcript = [];
+export function openSession({ impl, workspace, home, panicLog, env = {}, without = new Set(), transcript = [] }) {
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
   const running = new Set();
@@ -95,7 +113,7 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     const stderr = output.stderr.split("\n").filter((line) => {
       const missing = impl === "node" ? undefined : /WARN {2}this build of the daemon is not complete (.+)$/.exec(line);
       for (const part of missing ? JSON.parse(missing[1]).without : []) without.add(part);
-      return !missing;
+      return !missing && !halfWritten(line);
     });
     // What the ACP library prints itself, the Rust daemon says in its log, with the agent and the run.
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
@@ -138,11 +156,23 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     },
     /** Run another command of the TypeScript command line and record what it printed. */
     async cli(args, more) {
-      const process = run([...args, "--cwd", workspace], more, "node");
-      const end = await process.exited;
-      const { stdout, stderr } = process.output;
-      record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(stdout), stderr: stderr.split("\n") });
-      return process.output.stdout;
+      const [stdout] = await this.clis([args], more);
+      return stdout;
+    },
+    /**
+     * The same with several that change nothing, all at once. They are recorded in their order here, with
+     * what they printed as `said` puts it: a part of an id is not known for one when the runs are compared.
+     */
+    async clis(commands, more, said = (text) => text) {
+      const ended = await Promise.all(
+        commands.map(async (args) => {
+          const process = run([...args, "--cwd", workspace], more, "node");
+          return { args, end: await process.exited, ...process.output };
+        }),
+      );
+      for (const { args, end, stdout, stderr } of ended)
+        record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(said(stdout)), stderr: stderr.split("\n") });
+      return ended.map(({ stdout }) => stdout);
     },
     /** End whatever a scenario that failed, or was interrupted, left running. */
     close() {
@@ -185,6 +215,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
   let id = 0;
   const daemon = {
     impl,
+    pid: child.pid,
     url,
     token,
     workspace,
@@ -192,6 +223,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
     transcript,
     record,
     exchange,
+    output,
     /** Send any HTTP request and record the whole answer. */
     async http(step, options) {
       const answer = await exchange(options);

@@ -287,7 +287,6 @@ impl From<StoredAdoption> for IntakeRecord {
 #[serde(rename_all = "camelCase")]
 pub struct IntakeCheckpointPrs {
     pub number: i64,
-    /// The pull request's head commit when observed. Evidence, not authority.
     pub head_sha: String,
 }
 
