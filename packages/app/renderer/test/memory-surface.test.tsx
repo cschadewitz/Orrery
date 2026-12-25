@@ -438,6 +438,20 @@ describe("the connection it was shown under", () => {
       expect(rows()).toEqual(before);
     });
 
+    it("shows none of the words a daemon refuses with after the move", async () => {
+      mount();
+      await openMemory();
+      press("Remember something");
+      fireEvent.change(await screen.findByRole("textbox", { name: "Note" }), { target: { value: secret } });
+      fake.fail("memory.add", { code: "MEMORY_INVALID", message: "words of the first connection" });
+      const release = fake.hold("memory.add");
+      press("Remember");
+      fake.rebind(moved);
+      await act(async () => release());
+      expect(await screen.findByText(/may or may not have been made/, OUTCOME)).toBeTruthy();
+      expect(screen.queryByText(/words of the first connection/)).toBeNull();
+    });
+
     it("sends a waiting note's answer to no daemon either", async () => {
       mount();
       await openMemory();

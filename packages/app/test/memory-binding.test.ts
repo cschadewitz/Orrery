@@ -15,6 +15,8 @@ import { UI_BINDING_STALE } from "../src/main/ui-binding.js";
 
 const A = { workspaceId: "ws-a", instanceId: "in-a" };
 const B = { workspaceId: "ws-b", instanceId: "in-b" };
+/** What the daemon says of a note it will not change: its words, for its own connection only. */
+const REFUSED = "the note about the staging password is superseded";
 const DRAFT = "The staging password rotates on Mondays.";
 
 const READS = { digest: "memoryDigest", list: "memoryList" } as const;
@@ -35,12 +37,14 @@ const changes = Object.keys(CHANGES) as Change[];
 function fakeDaemon(name: string) {
   const seen: { method: string; params: unknown }[] = [];
   let hold: Promise<void> | undefined;
+  let refuses: DaemonClientError | undefined;
   const client = Object.fromEntries(
     [...Object.values(READS), ...Object.values(CHANGES).map(([method]) => method)].map((method) => [
       method,
       async (params: unknown) => {
         seen.push({ method, params });
         await hold;
+        if (refuses) throw refuses;
         return { from: name };
       },
     ]),
@@ -48,6 +52,10 @@ function fakeDaemon(name: string) {
   return {
     client,
     seen,
+    /** Every call from now on is refused, with words of this daemon's own. */
+    refuse(): void {
+      refuses = new DaemonClientError({ code: "MEMORY_INVALID", message: REFUSED });
+    },
     hold(): () => void {
       let release!: () => void;
       hold = new Promise((resolve) => (release = resolve));
@@ -117,6 +125,14 @@ describe("on the connection it was shown under", () => {
   });
 });
 
+it("passes the daemon's own refusal on while the connection stands", async () => {
+  const f = fixture();
+  f.a.refuse();
+  const own = { error: { code: "MEMORY_INVALID", message: REFUSED } };
+  for (const name of changes) await expect(f.change(name, SHOWN)).rejects.toMatchObject(own);
+  await expect(f.handlers.list({ expected: SHOWN })).rejects.toMatchObject(own);
+});
+
 describe.each(MOVES)("after a move to %s", (_name, move) => {
   it("sends nothing from the last screen: no client is even selected", async () => {
     const f = fixture();
@@ -145,6 +161,27 @@ describe.each(MOVES)("after a move to %s", (_name, move) => {
     move(f);
     release();
     for (const read of reads) await refusal(read);
+  });
+
+  it("hands over nothing the last connection refused with, either", async () => {
+    for (const name of changes) {
+      const f = fixture();
+      f.a.refuse();
+      const release = f.a.hold();
+      const sent = f.change(name, SHOWN);
+      move(f);
+      release();
+      // Sent, so not "nothing was changed"; and none of the daemon's own words.
+      expect(await refusal(sent)).toBe(MEMORY_OUTCOME_UNKNOWN);
+      expect(f.a.seen).toHaveLength(1);
+    }
+    const f = fixture();
+    f.a.refuse();
+    const release = f.a.hold();
+    const reads = [f.handlers.list({ expected: SHOWN }), f.handlers.digest({ expected: SHOWN })];
+    move(f);
+    release();
+    for (const read of reads) expect(await refusal(read)).not.toContain(REFUSED);
   });
 
   it("compares after the wait for readiness, when the move happened during it", async () => {

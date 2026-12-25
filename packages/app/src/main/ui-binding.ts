@@ -117,9 +117,26 @@ export function boundCalls<C>(deps: { connection: () => UiConnectionFacts; clien
   };
 
   /**
+   * Runs a call sent under `binding`, and lets neither its answer nor its error through when the
+   * connection has moved by the time it settles: `moved` is thrown in place of either.
+   */
+  const settledOn = async <R>(binding: string, moved: () => DaemonClientError, run: () => Promise<R>): Promise<R> => {
+    let result: R;
+    try {
+      result = await run();
+    } catch (e) {
+      if (current() !== binding) throw moved();
+      throw e;
+    }
+    if (current() !== binding) throw moved();
+    return result;
+  };
+
+  /**
    * A read for the view that asked: refused before a client is selected unless `expected` is
    * the connection of the moment, answered with the binding it ran under, and refused when the
-   * connection moved while the daemon was asked. `expected` is stripped before the daemon sees
+   * connection moved while the daemon was asked, whether the daemon answered or refused: what a
+   * refusal says is the last connection's too. `expected` is stripped before the daemon sees
    * the params.
    */
   const read =
@@ -129,9 +146,7 @@ export function boundCalls<C>(deps: { connection: () => UiConnectionFacts; clien
       const binding = current();
       // The view that asked is drawn for another daemon or grant, or named none: not read at all.
       if (binding === undefined || typeof expected !== "string" || expected !== binding) throw stale();
-      const result = await run(deps.client(), rest as unknown as P);
-      // Answered across a switch or a new grant: not this connection's to show.
-      if (current() !== binding) throw stale();
+      const result = await settledOn(binding, stale, () => run(deps.client(), rest as unknown as P));
       return { ...result, binding };
     };
 
@@ -153,7 +168,7 @@ export function boundCalls<C>(deps: { connection: () => UiConnectionFacts; clien
       return run(checked(binding), rest as unknown as P);
     };
 
-  return { current, read, act };
+  return { read, act, checked, settledOn, current };
 }
 
 export function uiBindingHandlers(deps: UiBindingDeps) {

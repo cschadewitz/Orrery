@@ -98,8 +98,9 @@ daemon's identity, the binding Views use (`src/main/memory-binding.ts`,
 [100-agent-designed-views.md](100-agent-designed-views.md)). The main process compares it once the
 workspace is ready and before it takes a client, and refuses a mismatch with `CONNECTION_STALE`: no
 daemon is asked. An answer carries the binding it ran under and is drawn only when that is the
-screen's. A change whose answer comes back after a move is refused as unknown, not as not made,
-because the daemon it was written for may have made it.
+screen's, and a daemon's refusal that comes back after a move is withheld too, words and all. A
+change sent before a move and settled after it is reported as unknown, not as not made, because the
+daemon it was written for may have made it.
 
 ## Not built
 

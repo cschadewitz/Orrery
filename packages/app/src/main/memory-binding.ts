@@ -22,8 +22,9 @@
  * comparison is made after that wait, in the same turn as the client is taken.
  *
  * **A change answered after the connection moved** has been made, or refused, on the daemon it was
- * written for. Its answer is that connection's note, so it is withheld, and the refusal says the
- * outcome is not known rather than that nothing changed.
+ * written for. Its answer is that connection's note, and its refusal that daemon's words, so either
+ * is withheld, and what is said is that the outcome is not known rather than that nothing changed.
+ * Only a change refused before it was sent says that.
  */
 import type {
   MemoryAcceptParams,
@@ -73,20 +74,20 @@ export const MEMORY_OUTCOME_UNKNOWN =
   "The connection changed before this was answered, so it may or may not have been made. Look at the note again before repeating it.";
 
 export function memoryBindingHandlers(deps: MemoryBindingDeps) {
-  const { current, read, act } = boundCalls<MemoryClient>(deps);
+  const { read, checked, settledOn } = boundCalls<MemoryClient>(deps);
 
-  /** A change: checked and sent as `act` does, and its answer withheld if the connection moved. */
-  const change = <P extends object, R extends object>(run: (client: MemoryClient, params: P) => Promise<R>) => {
-    const send = act<P, R>(run);
-    return async (params: UiAct<P>): Promise<UiBound<R>> => {
-      const result = await send(params);
-      // `send` let it through, so this is the binding it was sent under.
-      const { binding } = params;
-      if (current() !== binding)
-        throw new DaemonClientError({ code: UI_BINDING_STALE, message: MEMORY_OUTCOME_UNKNOWN });
+  const unknown = (): DaemonClientError =>
+    new DaemonClientError({ code: UI_BINDING_STALE, message: MEMORY_OUTCOME_UNKNOWN });
+
+  /** A change: refused before it is sent, or sent, and then what came back withheld if the connection moved. */
+  const change =
+    <P extends object, R extends object>(run: (client: MemoryClient, params: P) => Promise<R>) =>
+    async (params: UiAct<P>): Promise<UiBound<R>> => {
+      const { binding, ...rest } = params ?? ({} as UiAct<P>);
+      const client = checked(binding);
+      const result = await settledOn(binding, unknown, () => run(client, rest as unknown as P));
       return { ...result, binding };
     };
-  };
 
   return {
     digest: read<MemoryDigestParams, MemoryDigestResult>((client, params) => client.memoryDigest(params)),
