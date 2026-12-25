@@ -83,14 +83,13 @@ export function session(opened) {
     let left;
     for (const { by, end } of TURNS) {
       writeFileSync(join(home, "told", "turn"), `${++turn}`);
-      const began = new Date().toISOString();
       const daemon = await opened.start({ by });
       const { call, must, until } = daemon;
-      const deliveries = (runId, hookRef, done = settled, since = "") =>
+      const deliveries = (runId, hookRef, done = settled) =>
         until(
           "hooks.deliveries.list",
           { runId, hookRef },
-          ({ deliveries }) => deliveries.some((one) => one.openedAt >= since) && deliveries.every(done),
+          (answer) => answer.deliveries.length > 0 && answer.deliveries.every(done),
           30_000,
         );
       const ends = async (runId) => {
@@ -99,8 +98,14 @@ export function session(opened) {
         await call("hooks.deliveries.list", { runId });
       };
 
-      // What the one before left. The first look at the hooks waits for what they are told at a start.
-      await deliveries(undefined, "daemon/daemon", settled, began);
+      // What the one before left. The first look at the hooks waits for what they are told at this start, too.
+      const started = ({ event }) => event === "daemon.started";
+      await until(
+        "hooks.deliveries.list",
+        { hookRef: "daemon/daemon" },
+        ({ deliveries: all }) => all.filter(started).length === turn && all.every(settled),
+        30_000,
+      );
       if (left) {
         for (const id of ["hangs", "fails", "program-fails"]) await deliveries(left.watched, `workflow/watched/${id}`);
         await call("runs.get", { runId: left.gated });

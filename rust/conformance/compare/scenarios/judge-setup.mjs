@@ -1,14 +1,12 @@
 /** The setup of a judge of rules in plain words: step by step, wrong in every part, and taken away again. */
 import { createHash } from "node:crypto";
 import { copyFileSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { needsPosix } from "../systems.mjs";
 import { bench, prepare as judged } from "./judge.mjs";
 
 export const about = "setting up a judge: no budget, no key, no grant, a certificate nobody trusts, another provider";
 export const prepare = judged;
 
 export async function session(session) {
-  needsPosix("a judge's budget cannot be kept on Windows yet");
   const { cli, record } = session;
   const self = await bench(session, { alone: true });
   const { judge, settings, budget, anchor, configure, issue, open, status, play, stop } = self;

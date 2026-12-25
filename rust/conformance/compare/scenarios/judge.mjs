@@ -108,6 +108,7 @@ const plays = (inside) => {
 
 /** `more(inside)` gives plays beside those above, and `answers` names what a judge can answer to them. */
 export function prepare(workspace, home, more = () => ({}), agents = AGENTS, answers = Object.keys(ANSWERS)) {
+  needsPosix("the judge keeps no budget on Windows yet (#701)");
   asking(workspace, home, (inside) => ({ ...plays(inside), ...more(inside) }), agents);
   const inside = (path) => join(workspace, "judged", path);
   mkdirSync(inside("links"), { recursive: true });
@@ -228,7 +229,6 @@ export async function bench(
 }
 
 export async function session(session) {
-  needsPosix("a judge's budget cannot be kept on Windows yet");
   const { judge, during, inside, configure, issue, open, status, play, stop, budgeted } = await bench(session);
   try {
     configure();
