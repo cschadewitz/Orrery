@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, Subscription, json, system_clock};
-use orrery_contracts::agents::{AgentHost, AgentRegistry, BoundFs, HostFileSystem, HostLayer, RemoteOwnedFs};
+use orrery_contracts::agents::{
+    AgentHost, AgentRegistry, BoundFs, HostFileSystem, HostLayer, ReadBytesOptions, RemoteOwnedFs,
+};
 use orrery_js::json::to_value;
 use orrery_model::{Artifact, OrreryEvent, OrreryEventInput, OrreryEventType, RunState, RunStatus};
 use orrery_run::model::WorkflowRegistry;
@@ -61,6 +63,9 @@ impl HostFileSystem for FailingReads {
             Some(refused) => Err(refused),
             None => self.inner.read_file(path).await,
         }
+    }
+    async fn read_file_bytes(&self, path: &str, options: ReadBytesOptions) -> Result<Vec<u8>> {
+        self.inner.read_file_bytes(path, options).await
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         self.inner.write_file(path, content).await

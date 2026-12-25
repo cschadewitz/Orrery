@@ -18,7 +18,10 @@ use orrery_model::{
     AgentNode, ArtifactSpec, DecisionNode, DecisionResolved, DecisionSource, DryRunAgentFixture, DryRunFixtures,
     DryRunFixturesAgents, DryRunFixturesChoices, GateNode, GateOption, NodeDef, StepResult,
 };
-use orrery_run::step::{NodeExecutor, NodeExecutorRegistry, RecordArtifact, StepContext, StepEffect, StepOutcome};
+use orrery_run::binary_artifact::{binary_deliverable_type, text_rules_on_binary};
+use orrery_run::step::{
+    ArtifactProvenanceInput, NodeExecutor, NodeExecutorRegistry, StepContext, StepEffect, StepOutcome,
+};
 
 use super::placeholder::{is_json, placeholder_artifact};
 use super::prompts::SimulatedPromptCollector;
@@ -258,19 +261,27 @@ async fn simulate_agent(ctx: &dyn StepContext, simulation: &Simulation, node: &A
     let supplied_content = fixture.and_then(|fixture| fixture.artifacts.as_ref());
     let mut artifact_ids = Vec::new();
     let (mut supplied, mut placeholders) = (Vec::new(), Vec::new());
-    for spec in &node.produces {
+    for (spec, planned) in node.produces.iter().zip(&deliverables) {
         let name = spec.name.as_ref().unwrap_or(&spec.kind);
         let given = supplied_content.and_then(|artifacts| artifacts.get(name));
         if given.is_none() && !spec.required {
             continue;
         }
         let content = given.map_or_else(|| placeholder_artifact(spec, node_id), String::clone);
-        let media_type = match &spec.media_type {
+        // A binary deliverable as live collects one (#2535): the text stands in for its bytes, and
+        // rules about text cannot be met.
+        let binary = binary_deliverable_type(spec, &planned.deliverable.path);
+        let media_type = match (binary, &spec.media_type) {
+            (Some(binary), _) => binary,
             _ if is_json(spec) => "application/json",
-            Some(media_type) => media_type,
-            None => "text/markdown",
+            (None, Some(media_type)) => media_type,
+            (None, None) => "text/markdown",
         };
-        if let Some(reason) = problem(spec, &content, media_type) {
+        let reason = match binary {
+            Some(binary) => text_rules_on_binary(spec, binary),
+            None => problem(spec, &content, media_type),
+        };
+        if let Some(reason) = reason {
             let which = if given.is_some() { "fixture" } else { "placeholder" };
             return Ok(refused(
                 ErrorCode::DryRunFixtureInvalid,
@@ -278,15 +289,21 @@ async fn simulate_agent(ctx: &dyn StepContext, simulation: &Simulation, node: &A
                 json!({ "nodeId": node_id, "artifact": name }),
             ));
         }
-        let spec = ArtifactSpec {
-            media_type: Some(media_type.to_owned()),
-            ..spec.clone()
-        };
-        let extra = RecordArtifact {
+        let origin = ArtifactProvenanceInput {
             parents: Some(parents.clone()),
-            ..RecordArtifact::default()
+            ..ArtifactProvenanceInput::default()
         };
-        artifact_ids.push(ctx.record_artifact(&spec, &content, extra).await?.id);
+        let artifact = if binary.is_some() {
+            let bytes = string::to_utf8(&content).into_owned().into_bytes();
+            ctx.record_binary_artifact(spec, media_type, bytes, origin).await?
+        } else {
+            let spec = ArtifactSpec {
+                media_type: Some(media_type.to_owned()),
+                ..spec.clone()
+            };
+            ctx.record_artifact(&spec, &content, origin.into()).await?
+        };
+        artifact_ids.push(artifact.id);
         let names = if given.is_some() {
             &mut supplied
         } else {

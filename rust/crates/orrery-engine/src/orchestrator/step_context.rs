@@ -26,7 +26,8 @@ use orrery_run::model::{AgentRegistry, EventDraft, OpenSessionSubagent, Workflow
 use orrery_run::orchestrator::{ForkPoint, InlineWorkflow, Orchestrator as _, StartRunOptions, StepFork};
 use orrery_run::run_context::RunContext;
 use orrery_run::step::{
-    ChildTarget, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepSession, StepSessionOptions,
+    ArtifactProvenanceInput, ChildTarget, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepSession,
+    StepSessionOptions,
 };
 use orrery_store::Stores;
 
@@ -382,7 +383,20 @@ impl StepContext for Step {
 
     async fn record_artifact(&self, spec: &ArtifactSpec, content: &str, extra: RecordArtifact) -> Result<Artifact> {
         self.engine
-            .recorded_artifact(&self.rc, &self.id, &self.node_id, spec, content, extra)
+            .recorded_artifact(&self.rc, (&self.id, &self.node_id), spec, content, extra)
+            .await
+    }
+
+    async fn record_binary_artifact(
+        &self,
+        spec: &ArtifactSpec,
+        media_type: &str,
+        bytes: Vec<u8>,
+        extra: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
+        let step = (self.id.as_str(), self.node_id.as_str());
+        self.engine
+            .recorded_binary_artifact(&self.rc, step, spec, media_type, bytes, extra)
             .await
     }
 
