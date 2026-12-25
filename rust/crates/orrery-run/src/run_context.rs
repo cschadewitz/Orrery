@@ -6,6 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use futures_util::future::{try_join_all, try_join3};
@@ -18,7 +19,9 @@ use orrery_core::events::{apply_event, latest_step_for_node, reduce_run};
 use orrery_core::is_terminal_status;
 use orrery_js::{json as js, regexp, string};
 use orrery_model::Run;
-use orrery_store::{EventRange, ExecutionSensitivity, protected_needles, redact_execution_value};
+use orrery_store::{
+    EventRange, ExecutionSensitivity, execution_events, protected_needles, redact_execution_value, unavailable,
+};
 
 use crate::execution_inputs::execution_logger;
 use crate::live_input::LiveInputOwner;
@@ -26,7 +29,6 @@ use crate::model::{
     Artifact, EventDraft, ExecutionInputs, Lease, MutationActor, OrreryEvent, OrreryEventPayload, OrreryEventType,
     Request, RunState, Stores, WorkItem, WorkflowDefinition, Workspace,
 };
-use crate::pending::{execution_events, unavailable};
 use crate::step::ResolvedArtifact;
 
 /// Container steps whose children are fan-out branches, not a sequence (both run on `FanOut`). A
@@ -89,7 +91,7 @@ impl Protected {
 /// lease.
 pub struct RunContext {
     pub id: String,
-    pub definition: Rc<WorkflowDefinition>,
+    pub definition: Arc<WorkflowDefinition>,
     /// The run with its protected values. Borrow it for a statement, never across an `.await`.
     pub state: RefCell<RunState>,
     pub abort: AbortController,
@@ -116,7 +118,7 @@ pub struct RunContext {
 }
 
 impl RunContext {
-    pub async fn load(id: &str, definition: Rc<WorkflowDefinition>, deps: RunContextDeps) -> Result<Rc<RunContext>> {
+    pub async fn load(id: &str, definition: Arc<WorkflowDefinition>, deps: RunContextDeps) -> Result<Rc<RunContext>> {
         let events = deps.stores.events.read(id).await?;
         let Some(first) = events.first() else {
             return Err(OrreryError::new(
@@ -136,7 +138,7 @@ impl RunContext {
         if !inputs.as_ref().is_none_or(ours) {
             return Err(unavailable());
         }
-        let mut authoritative = execution_events(&events, &*deps.stores.execution).await?;
+        let mut authoritative = execution_events(events.clone(), &*deps.stores.execution).await?;
         if let (Some(inputs), Some(first)) = (&inputs, authoritative.first_mut())
             && let OrreryEventPayload::RunCreated(created) = &mut first.payload
         {

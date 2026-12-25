@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_base::{Clock, Result};
@@ -152,7 +153,7 @@ impl Orchestrator for Runs {
     async fn get_summary(&self, _: &str) -> Result<RunSummary> {
         unimplemented!()
     }
-    async fn definition_for(&self, _: &str, _: &str, _: bool) -> Result<Rc<WorkflowDefinition>> {
+    async fn definition_for(&self, _: &str, _: &str, _: bool) -> Result<Arc<WorkflowDefinition>> {
         unimplemented!()
     }
     fn hook_run(&self, _: &str) -> Option<HookAdmittingRun> {

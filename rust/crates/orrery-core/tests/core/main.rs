@@ -23,6 +23,7 @@ mod peers_contract;
 mod peers_reducer;
 mod peers_schemas;
 mod peers_vectors;
+mod plan;
 mod reduce;
 mod reduce_vectors;
 mod run_actor_365;

@@ -2,10 +2,15 @@
 //!
 //! Piece: CONFIG. See rust/PORTING.md.
 
+pub mod agent_detect;
+pub mod agent_model;
 pub mod read_model;
 pub mod run_usage;
+pub mod search_model;
 mod stand_in;
 
+pub use agent_detect::{DetectEnvironment, DetectableAgent, detect_agent_command, detect_agent_commands};
+pub use agent_model::{AgentChange, AgentModel, AgentModelOptions, LearnedCap};
 pub use read_model::{AgentSessionRef, ListScope, ReadModel, agent_sessions_by_step, presentation_revision};
 
 pub mod read_projections;
@@ -14,5 +19,3 @@ pub mod read_projections;
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod generated;
-
-pub mod refinements;
