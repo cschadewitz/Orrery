@@ -535,10 +535,12 @@ administration API, not a shipped CLI identity-repair command.
 It changes identity metadata only, preserving run IDs, protected data and keys.
 Do not independently serve two writable copies of the same identity.
 
-Initialization runs under a cross-process store lock, publishes an owner-only
-marker before the UUID, and atomically renames the UUID file. A missing/corrupt
-UUID, unsafe metadata permissions, symlink or interrupted initialization fails
-closed. Restore a complete backup to retain the identity; explicit offline renewal
+Initialization runs under a cross-process store lock, publishes the owner-only
+`workspace-identity/` directory with its UUID in one rename, and only then the
+marker. A start ended in between (#2491) leaves either nothing, or a complete
+identity that the next start keeps and marks. A marker without a UUID, a corrupt
+UUID, unsafe metadata permissions or a symlink fails closed; so does what a release
+before 0.11 left when it was ended while creating the identity. Restore a complete backup to retain the identity; explicit offline renewal
 is the repair path when a new identity is intended. Deleting both the marker and
 directory destroys all evidence of prior initialization and is not a repair method.
 First upgrade of a never-identified store initializes the metadata once.
