@@ -1,7 +1,31 @@
 //! Tests that need an orchestrator.
 
+mod agents;
+mod cancel_guard_474;
 mod containers;
+mod crash_resume_357;
+mod delivery_outcome;
+mod dispatch_fence_e2e;
+mod effect_review;
+mod fresh_artifacts;
+mod human_input;
+mod inputs_e2e;
+mod loop_siblings_e2e;
+mod obsolete_parent;
+mod probe;
+mod protected_execution_boundaries;
+mod protected_execution_inputs;
 mod reads;
+mod recovery;
+mod released_work_item;
+mod requests;
 mod run_lease;
+mod runtime_foundation_contract;
+mod scripted;
+mod secret_launch_inputs_363;
+mod sibling_visibility;
 mod start;
 mod support;
+mod terminal_recovery;
+mod work_item_claims;
+mod workflow_pinning;
