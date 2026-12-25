@@ -1,0 +1,92 @@
+/**
+ * What the runner uses to know which daemon a suite really ran. Asking for the Rust daemon is not
+ * proof: a fixture that gives its daemon a clean environment, or starts it over SSH, would run the
+ * TypeScript one, pass, and say nothing about the port.
+ */
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { isDaemonStart } from "./starts.mjs";
+
+const quoted = (text) => `'${text.replaceAll("'", `'\\''`)}'`;
+
+/** Where the daemons of one suite note their panics, in the suite's directory. */
+export const panicLog = (dir) => join(dir, "panics.jsonl");
+
+/** The panics noted in `dir`: `{ message, place }`. */
+export function panics(dir) {
+  const path = panicLog(dir);
+  if (!existsSync(path)) return [];
+  return readFileSync(path, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+/** What a `todo!` waits for, `"PIECE: what"`, or undefined for any other panic. */
+export const unported = (message) => /^not yet implemented: (.+)$/s.exec(message)?.[1];
+
+/**
+ * A program that notes that `suite` started it and then becomes `binary`, keeping its process id and
+ * arguments. Its environment gains only the place where a debug build notes its panics. On Windows, where a script cannot stand in for a program, `binary` itself.
+ */
+export function witness(binary, { suite, log, dir }) {
+  if (process.platform === "win32") return binary;
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "orrery-daemon");
+  const line = JSON.stringify({ suite, start: "rust" });
+  const script = [
+    "#!/bin/sh",
+    `printf '%s\\n' ${quoted(line)} >> ${quoted(log)}`,
+    `ORRERY_PANIC_LOG=${quoted(panicLog(dir))} exec ${quoted(binary)} "$@"`,
+  ];
+  writeFileSync(path, `${script.join("\n")}\n`);
+  chmodSync(path, 0o755);
+  return path;
+}
+
+/** Every process here: `{pid, parent, started, args}`. Linux only; elsewhere none are seen. */
+function processes() {
+  if (process.platform !== "linux") return [];
+  return readdirSync("/proc")
+    .filter((name) => /^\d+$/.test(name))
+    .flatMap((pid) => {
+      try {
+        const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+        // The program's name is in parentheses and may hold spaces.
+        const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+        const args = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").slice(0, -1);
+        return [{ pid: Number(pid), parent: Number(fields[1]), started: fields[19], args }];
+      } catch {
+        return []; // It ended while we looked.
+      }
+    });
+}
+
+/** How long `orrery serve` may take to hand over to the Rust daemon before it counts as a daemon itself. */
+const HANDOVER_MS = 10_000;
+
+/**
+ * Watches for a TypeScript daemon while suites run with the Rust one, and notes each in `log` with
+ * the suite whose test process it descends from. Returns a function that stops watching.
+ */
+export function watchTypeScriptDaemons(log) {
+  const seen = new Map();
+  const look = () => {
+    const all = new Map(processes().map((entry) => [entry.pid, entry]));
+    for (const { pid, started, args } of all.values()) {
+      const [command, ...rest] = args;
+      // `tsx main.ts serve` stays as the parent of the Node process that is the daemon.
+      if (!command || !isDaemonStart(command, rest) || rest.some((arg) => /\/tsx\/dist\/cli\.mjs$/.test(arg))) continue;
+      const key = `${pid} ${started}`;
+      const entry = seen.get(key) ?? { since: Date.now(), noted: false };
+      seen.set(key, entry);
+      if (entry.noted || Date.now() - entry.since < HANDOVER_MS) continue;
+      entry.noted = true;
+      const ancestors = [];
+      for (let at = all.get(pid); at; at = all.get(at.parent)) ancestors.push(at.pid);
+      appendFileSync(log, JSON.stringify({ start: "typescript", ancestors, args }) + "\n");
+    }
+  };
+  const timer = setInterval(look, 1_000);
+  return () => clearInterval(timer);
+}

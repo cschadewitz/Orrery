@@ -197,6 +197,13 @@ impl Tree {
             .filter(|p| *p != "NONE")
             .collect()
     }
+    /// A Rust file by its path from the root, which may be given from `rust/` too.
+    fn rust_file(&self, given: &str) -> Result<String, String> {
+        [given.to_owned(), format!("rust/{given}")]
+            .into_iter()
+            .find(|f| self.root.join(f).exists())
+            .ok_or_else(|| format!("{given} does not exist"))
+    }
     /// The files of which the daemon reaches nothing, so that nobody has to port them.
     fn unreached(&self) -> Result<BTreeSet<String>, String> {
         let text = std::fs::read_to_string(self.root.join("rust/port-map/unreached.txt")).map_err(|e| e.to_string())?;
@@ -366,7 +373,7 @@ fn set(state: &str, ts: &str, rest: &[&str]) -> Result<bool, String> {
         ts: ts.to_owned(),
         state: state.to_owned(),
         blob: blob.clone(),
-        rust: files.iter().map(|f| (*f).to_owned()).collect(),
+        rust: files.iter().map(|f| tree.rust_file(f)).collect::<Result<_, _>>()?,
         note,
     };
     match list.iter_mut().find(|e| e.ts == ts) {

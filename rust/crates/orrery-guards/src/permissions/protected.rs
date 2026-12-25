@@ -17,11 +17,10 @@
 //! an operating-system one (ADR 0009).
 
 use orrery_base::node_path::{SEP, basename, dirname, is_absolute, join};
-use orrery_base::{NodeResult, OrreryError};
 use orrery_contracts::agents::ProtectedPaths;
+use orrery_sys::fs::sync;
 
 use super::PermissionEvalContext;
-use crate::file_stat::stat_sync;
 use crate::policy_call::PolicyCall;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,8 +139,8 @@ fn covering(full: &str, access: PathAccess, protected: &ProtectedPaths) -> Resul
 /// No prospective-file resolution: a directory that does not exist is not inside anything.
 pub fn existing_directory_within(dir: &str, root: &str) -> bool {
     let resolved = |path: &str| {
-        let real = realpath(path).ok()?;
-        stat_sync(&real).ok()?.is_dir().then(|| path_segments(&real))
+        let real = sync::realpath_native(path).ok()?;
+        sync::stat(&real).ok()?.is_directory().then(|| path_segments(&real))
     };
     match (resolved(dir), resolved(root)) {
         (Some(dir), Some(root)) => segments_within(&dir, &root),
@@ -183,30 +182,6 @@ const MAX_LINK_HOPS: usize = 40;
 /// A path that could not be resolved for a reason other than "not there yet".
 struct Unresolvable;
 
-/// `realpathSync.native(path)`.
-pub(crate) fn realpath(path: &str) -> orrery_base::Result<String> {
-    let real = std::fs::canonicalize(path).node("realpath", path)?;
-    let real = real
-        .into_os_string()
-        .into_string()
-        .map_err(|_| OrreryError::plain("the path is not text"))?;
-    Ok(without_verbatim_prefix(real))
-}
-
-/// Windows answers with `\\?\C:\x` or `\\?\UNC\server\share`; Node takes the prefix off.
-fn without_verbatim_prefix(path: String) -> String {
-    if !cfg!(windows) {
-        return path;
-    }
-    if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{unc}")
-    } else if let Some(plain) = path.strip_prefix(r"\\?\") {
-        plain.to_owned()
-    } else {
-        path
-    }
-}
-
 /// `path` as the file system resolves it. The part that does not exist yet — a file about to be
 /// created — is appended to the deepest ancestor that does, which is what an open of it reaches.
 ///
@@ -226,9 +201,9 @@ fn physical_path(path: &str, hops: usize) -> Result<String, Unresolvable> {
         join(&parts)
     };
     loop {
-        match realpath(head) {
+        match sync::realpath_native(head) {
             Ok(real) => return Ok(joined(&real, &missing)),
-            Err(error) if error.errno() != Some("ENOENT") => return Err(Unresolvable),
+            Err(error) if !error.is("ENOENT") => return Err(Unresolvable),
             Err(_) => {}
         }
         if let Some(link) = link_target(head)? {
@@ -268,13 +243,9 @@ fn entry_path(path: &str) -> Result<String, Unresolvable> {
 
 /// Where the link at `path` points, or `None` when there is no link there.
 fn link_target(path: &str) -> Result<Option<String>, Unresolvable> {
-    match std::fs::read_link(path).node("readlink", path) {
-        Ok(target) => target
-            .into_os_string()
-            .into_string()
-            .map(|target| Some(without_verbatim_prefix(target)))
-            .map_err(|_| Unresolvable),
-        Err(error) if matches!(error.errno(), Some("ENOENT" | "EINVAL")) => Ok(None),
+    match sync::readlink(path) {
+        Ok(target) => Ok(Some(target)),
+        Err(error) if error.is("ENOENT") || error.is("EINVAL") => Ok(None),
         Err(_) => Err(Unresolvable),
     }
 }

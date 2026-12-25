@@ -7,7 +7,7 @@
 use std::rc::Rc;
 
 use orrery_base::node_path::join;
-use orrery_base::{Clock, ErrorCode, LocalBoxFuture, NodeResult, OrreryError, Result, SystemClock, finish};
+use orrery_base::{Clock, ErrorCode, LocalBoxFuture, OrreryError, Result, SystemClock, finish};
 use orrery_js::{date, json, string};
 use orrery_model::permission::{
     JudgedPolicyRule, LEGACY_PERMISSION_POLICY_FILENAME, PERMISSION_JUDGED_VERSION, PERMISSION_LIFETIME_VERSION,
@@ -21,10 +21,11 @@ use orrery_model::permission_types::{
     PermissionDecision, PermissionPolicyFile, PermissionPolicyFileAgent, PermissionRule, PermissionRuleMatch,
     RecordedPermissionRule, SidecarJudgedPermissionRule, SidecarPermissionRule,
 };
+use orrery_sys::crypto::sha256_hex;
+use orrery_sys::fs::{self, RmOptions};
 use serde_json::{Map, Value, json};
-use tokio::fs;
 
-use crate::permission_file::{PolicyLock, PolicyLockOptions, read_file, revision_of, sha256_hex, with_policy_lock};
+use crate::permission_file::{PolicyLock, PolicyLockOptions, revision_of, with_policy_lock};
 use crate::policy_call::PolicyCall;
 
 /// The caller's current authority, asked again at each point where it matters.
@@ -130,10 +131,10 @@ pub async fn read_permission_policy_file(file: &str) -> Result<PermissionPolicyF
 /// revision `revision_of` gives, so a decision can name the file version its rule came from
 /// without a second read that could see a later write. A missing file's revision is "".
 pub async fn read_permission_policy_file_revision(file: &str) -> Result<(PermissionPolicyFile, String)> {
-    let bytes = match read_file(file).await {
+    let bytes = match fs::read_file(file).await {
         Ok(bytes) => bytes,
-        Err(error) if error.errno() == Some("ENOENT") => return Ok((empty_policy_file(), String::new())),
-        Err(error) => return Err(error),
+        Err(error) if error.is("ENOENT") => return Ok((empty_policy_file(), String::new())),
+        Err(error) => return Err(error.into()),
     };
     let doc = parse_policy_file_text(file, &String::from_utf8_lossy(&bytes))?;
     Ok((doc, sha256_hex(&bytes)))
@@ -817,10 +818,10 @@ fn stale(message: String, file: &str, expected: &str, actual: &str) -> OrreryErr
 /// This protects only binaries containing this guard. Earlier replacements never read
 /// the current version; adding this check cannot make those binaries safe to downgrade.
 async fn refuse_unsupported_policy_replacement(file: &str) -> Result<()> {
-    let bytes = match read_file(file).await {
+    let bytes = match fs::read_file(file).await {
         Ok(bytes) => bytes,
-        Err(error) if error.errno() == Some("ENOENT") => return Ok(()),
-        Err(error) => return Err(error),
+        Err(error) if error.is("ENOENT") => return Ok(()),
+        Err(error) => return Err(error.into()),
     };
     let Ok(raw) = json::parse(&String::from_utf8_lossy(&bytes)) else {
         return Ok(());
@@ -904,7 +905,7 @@ async fn write_policy_file(
 ) -> Result<()> {
     let tmp = format!("{file}.{}.tmp", std::process::id());
     let written = async {
-        fs::write(&tmp, serialize(doc)).await.node("open", &tmp)?;
+        fs::write_file(&tmp, serialize(doc)).await?;
         lock.check().await?;
         let now = revision_of(file).await?;
         if now != revision {
@@ -916,12 +917,9 @@ async fn write_policy_file(
             ));
         }
         authorized(authorize).await?;
-        fs::rename(&tmp, file).await.node_to("rename", &tmp, file)
+        Ok(fs::rename(&tmp, file).await?)
     }
     .await;
-    // `rm(tmp, { force: true })`: gone already is fine, and any other failure is the caller's to see.
-    match fs::remove_file(&tmp).await.node("rm", &tmp) {
-        Err(error) if error.errno() != Some("ENOENT") => Err(error),
-        _ => written,
-    }
+    fs::rm(&tmp, RmOptions::force()).await?;
+    written
 }

@@ -1,0 +1,68 @@
+# The TypeScript suites against the Rust daemon
+
+Everything that starts a daemon is a test of the Rust one too. [`ledger.toml`](ledger.toml) names every
+such suite and whether it passes; `run.mjs` runs them and writes the results down.
+
+```sh
+pnpm run build && (cd rust && cargo build -p orrery-daemon)
+node rust/conformance/run.mjs summary                      # where the port stands
+node rust/conformance/run.mjs list --piece SERVER          # one piece's suites
+node rust/conformance/run.mjs run --piece SERVER           # run them with the Rust daemon
+node rust/conformance/run.mjs run --record packages/cli/test/peers-presence-2254.test.ts
+node rust/conformance/run.mjs run --impl node <file>       # the same suite on the TypeScript daemon
+```
+
+A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the
+ledger is that number, so a test that is skipped or lost counts as a failure. A suite whose daemon reached a
+`todo!` is `stopped`, even if its tests passed, and `waits_for` names each one with its piece. `summary` ends
+with those, the ones that stop most suites first.
+
+## How a suite reaches its daemon
+
+| `how` | Meaning |
+| --- | --- |
+| `process` | The suite starts `orrery serve` as a program, or calls the `serve` command. |
+| `browser` | A Playwright project whose fixture does. |
+| `script` | A Python or Node script that does; `command` runs it. |
+| `bridge` | The suite calls `startDaemon` in its own process, and the bridge can serve it from a program. |
+| `inside` | The suite calls `startDaemon` with objects no other program can hold. Its Rust tests stand for it, and its state here is the port map's. |
+
+## Which daemon really ran
+
+A suite whose daemon was the TypeScript one after all would pass and prove nothing. So:
+
+- `starts.mjs` runs in each test process and gives every `orrery serve` it starts the switch
+  (`ORRERY_DAEMON_IMPL`, `ORRERY_DAEMON_BIN` and the `rust-daemon` flag), whatever environment the
+  fixture chose.
+- `ORRERY_DAEMON_BIN` is a small script that notes the suite's name and becomes the real program. A suite
+  that never got there fails.
+- While suites run, `program.mjs` looks for `orrery serve` processes that stay TypeScript, over SSH too,
+  and fails the suite they belong to. (Linux only.)
+
+## Adding a suite
+
+`node rust/conformance/run.mjs check` finds test files that start a daemon and are missing from the
+ledger. Add a table by hand with `file`, `how` and `rust = "untried"`, then record both daemons.
+
+# Both daemons side by side
+
+`compare.mjs` sends the same requests to the TypeScript and the Rust daemon, each on its own copy of one
+store, and shows every difference: status, headers, answers, pushed messages, output, exit, and each file
+they leave behind, encrypted records included.
+
+```sh
+node rust/conformance/compare.mjs --dir /tmp/compare first-light     # does it serve at all?
+node rust/conformance/compare.mjs --dir /tmp/compare reads refusals  # what you are working on
+node rust/conformance/compare.mjs --dir /tmp/compare                 # everything
+node rust/conformance/compare.mjs --against node                     # TypeScript against itself
+```
+
+With `--dir` the demo store is made once and kept (it takes half a minute), and the transcripts of both
+daemons stay there as JSON. A `todo!` the Rust daemon reached is named, with its piece.
+
+Values that are new on each run (ids, times, ports, tokens, hashes made of them) are not ignored: a new
+value is paired with its twin from the other daemon, and each must then appear exactly where the other does.
+
+A scenario is a file in `compare/scenarios/`: `run(daemon)` with `daemon.call`, `http`, `socket` and `until`,
+and an optional `prepare(workspace)`. Add one for whatever you port. It must first be the same with
+`--against node`; if it is not, it does something that depends on speed.
