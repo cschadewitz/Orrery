@@ -10,7 +10,7 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
   keep theirs, and so does all that is hashed, signed or compared as text.
 - The coordinator's thread and action views leave out `fires`, `coveredBy`, `held`, `delivery` and
   `notified`. The TypeScript spreads them into the view past its type, and every client's schema drops them.
-- A number beyond a double's range in a request (`1e999`) is read as `null`.
+- A number beyond a double's range in a request or in an agent's answer (`1e999`) is read as `null`.
 - `workflowDrafts.apply` on a container step whose body is `{ graph: null }` answers with a finding about
   that step. The TypeScript saves the draft and then fails to read it.
 - A secret id that every JavaScript object has (`constructor`) counts as one that is not configured.
@@ -20,6 +20,10 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
   the run.
 - A memory entry id that every JavaScript object has is refused as one that does not exist. The TypeScript
   answers with an internal error.
+- A typed step's `output.schema` can name what every JavaScript object has (`constructor`, `toString`), and the
+  name counts like any other. The TypeScript finds the object's own function there: it refuses each answer
+  without such an optional property (`received function`), and takes a `$ref` to such a definition that is
+  missing for one that allows everything, where the Rust daemon refuses the workflow.
 - A quote from the record that cuts an emoji in half does not support a consolidated note.
 - The report of a dry run leaves out an assumption when a sensitive input is a part of the word `assumption`
   (`io`). The TypeScript answers with the word cut, `assumpt[REDACTED]n`, which every client's schema refuses.

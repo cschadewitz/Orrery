@@ -64,3 +64,35 @@ pub enum StepAnswer {
     Value(Value),
     Problem(String),
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// Not as the TypeScript does, on purpose (rust/DIFFERENCES.md).
+    #[test]
+    fn names_that_every_javascript_object_has_are_like_any_other() {
+        let of =
+            |schema: Value| -> IndexMap<String, Value> { schema.as_object().unwrap().clone().into_iter().collect() };
+        let mut named = of(json!({ "type": "object", "properties": { "constructor": { "type": "string" } } }));
+        assert_eq!(step_output_schema_problem(&named), None);
+        assert_eq!(
+            check_step_output(&named, Some("{}")).unwrap(),
+            StepAnswer::Value(json!({}))
+        );
+
+        named.insert("required".to_owned(), json!(["constructor"]));
+        let lacks = "the agent's final answer does not match the output schema \
+                     (constructor: Invalid input: expected string, received undefined)";
+        assert_eq!(
+            check_step_output(&named, Some("{}")).unwrap(),
+            StepAnswer::Problem(lacks.to_owned())
+        );
+
+        let refers = of(json!({ "type": "object", "properties": { "a": { "$ref": "#/$defs/toString" } } }));
+        let missing = "the output schema is not a JSON Schema Orrery can check: Reference not found: #/$defs/toString";
+        assert_eq!(step_output_schema_problem(&refers).unwrap(), missing);
+    }
+}
