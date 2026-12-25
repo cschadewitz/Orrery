@@ -2,8 +2,8 @@
 
 exports[`publishes the same tools/list for the client preset 1`] = `
 {
-  "bytes": 194215,
-  "sha256": "1674bc4d8afd932620ff6cc7bb79730328e3d774daa526a6299522c73f1faa0a",
+  "bytes": 195135,
+  "sha256": "51aa39cd0873a66f094d7003445c06b9322e2b4dd860b35eaacfb215cdd9d540",
   "tools": [
     {
       "annotations": {
@@ -15,7 +15,7 @@ exports[`publishes the same tools/list for the client preset 1`] = `
       "description": "Read advisory resources of the authenticated daemon machine and separately authorized caller-visible workstreams. Missing or stale metrics are unknown, never zero or a safe-to-launch guarantee. No remote host or refresh selectors.",
       "inputSchema": "889f55a6307087e9b84297d82ce65f7a4d8f632a8b4ef852428f8cc79db3de90",
       "name": "get_daemon_resources",
-      "outputSchema": "eb3f692387421f5236ff0b5afd771e0d2152aaeba65db3e6c2acb7b027b55ba1",
+      "outputSchema": "d21cd75da8fc6956d6dbf911c6f7c3f911e56e4db0e8d5939454ecb28d20fa26",
     },
     {
       "annotations": {
@@ -287,8 +287,8 @@ exports[`publishes the same tools/list for the client preset 1`] = `
 
 exports[`publishes the same tools/list for the client preset with the coordinator flag on 1`] = `
 {
-  "bytes": 211772,
-  "sha256": "731b2fd0944eea510be1489f51f2726da0081314963cb3fb2b82c3696415d1a8",
+  "bytes": 212692,
+  "sha256": "e21b76c95e57f9c4e28f2812a628898db23747997e0f85883a02f7f5f6cddbe7",
   "tools": [
     {
       "annotations": {
@@ -300,7 +300,7 @@ exports[`publishes the same tools/list for the client preset with the coordinato
       "description": "Read advisory resources of the authenticated daemon machine and separately authorized caller-visible workstreams. Missing or stale metrics are unknown, never zero or a safe-to-launch guarantee. No remote host or refresh selectors.",
       "inputSchema": "889f55a6307087e9b84297d82ce65f7a4d8f632a8b4ef852428f8cc79db3de90",
       "name": "get_daemon_resources",
-      "outputSchema": "eb3f692387421f5236ff0b5afd771e0d2152aaeba65db3e6c2acb7b027b55ba1",
+      "outputSchema": "d21cd75da8fc6956d6dbf911c6f7c3f911e56e4db0e8d5939454ecb28d20fa26",
     },
     {
       "annotations": {
@@ -1346,8 +1346,8 @@ exports[`publishes the same tools/list for the operator preset with the coordina
 
 exports[`publishes the same tools/list for the owner preset 1`] = `
 {
-  "bytes": 238105,
-  "sha256": "26a633beec3959fd51fff360e0e5aa8c9679b93dfea00af563f22fc86b573828",
+  "bytes": 239025,
+  "sha256": "f7655d1c258f27c39eb7408a47272ddb09df5498957818f411c697a8a2b762a7",
   "tools": [
     {
       "annotations": {
@@ -1359,7 +1359,7 @@ exports[`publishes the same tools/list for the owner preset 1`] = `
       "description": "Read advisory resources of the authenticated daemon machine and separately authorized caller-visible workstreams. Missing or stale metrics are unknown, never zero or a safe-to-launch guarantee. No remote host or refresh selectors.",
       "inputSchema": "889f55a6307087e9b84297d82ce65f7a4d8f632a8b4ef852428f8cc79db3de90",
       "name": "get_daemon_resources",
-      "outputSchema": "eb3f692387421f5236ff0b5afd771e0d2152aaeba65db3e6c2acb7b027b55ba1",
+      "outputSchema": "d21cd75da8fc6956d6dbf911c6f7c3f911e56e4db0e8d5939454ecb28d20fa26",
     },
     {
       "annotations": {
@@ -1691,8 +1691,8 @@ exports[`publishes the same tools/list for the owner preset 1`] = `
 
 exports[`publishes the same tools/list for the owner preset with the coordinator flag on 1`] = `
 {
-  "bytes": 297052,
-  "sha256": "23d8340b9a68772d7df9e54983c0a25ad085c9a0806942e7172e2351cca7a0ed",
+  "bytes": 297972,
+  "sha256": "18336962e0471b5318c44998a53b0c9660df9aea01ce15b7dd9a54ac12b3ace6",
   "tools": [
     {
       "annotations": {
@@ -1704,7 +1704,7 @@ exports[`publishes the same tools/list for the owner preset with the coordinator
       "description": "Read advisory resources of the authenticated daemon machine and separately authorized caller-visible workstreams. Missing or stale metrics are unknown, never zero or a safe-to-launch guarantee. No remote host or refresh selectors.",
       "inputSchema": "889f55a6307087e9b84297d82ce65f7a4d8f632a8b4ef852428f8cc79db3de90",
       "name": "get_daemon_resources",
-      "outputSchema": "eb3f692387421f5236ff0b5afd771e0d2152aaeba65db3e6c2acb7b027b55ba1",
+      "outputSchema": "d21cd75da8fc6956d6dbf911c6f7c3f911e56e4db0e8d5939454ecb28d20fa26",
     },
     {
       "annotations": {
