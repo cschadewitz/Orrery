@@ -2,6 +2,7 @@
 //! refused, and with which status, is what Node 24 answers to the same bytes.
 
 use std::cell::RefCell;
+use std::net::{Ipv6Addr, SocketAddrV6};
 
 use orrery_testkit::{local, local_paused, settle, until};
 use pretty_assertions::assert_eq;
@@ -489,4 +490,16 @@ async fn a_listener_that_fails_is_named_as_node_names_it() {
     let error = std::net::TcpListener::bind(taken).unwrap_err();
     let expected = "listen EADDRINUSE: address already in use ::1";
     assert_eq!(listen_error_at(&error, "::1", 0).message(), expected);
+}
+
+#[test]
+fn a_link_local_peer_names_the_interface_it_was_reached_on() {
+    let from = |address: &str, scope_id| {
+        let address: Ipv6Addr = address.parse().unwrap();
+        remote_address(SocketAddrV6::new(address, 50_000, 0, scope_id).into())
+    };
+    assert_eq!(from("fe80::1c2b", 1), format!("fe80::1c2b%{}", interface_id(1)));
+    assert_eq!(from("fe80::1c2b", 0), "fe80::1c2b");
+    assert_eq!(from("fd00:1::20", 1), "fd00:1::20");
+    assert_eq!(remote_address(([192, 168, 1, 33], 50_000).into()), "192.168.1.33");
 }

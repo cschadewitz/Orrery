@@ -15,7 +15,7 @@ use crate::recovery_log::ContinuationRecoveryLog;
 
 const EVERY: Duration = Duration::from_secs(5);
 
-/// The sweeps of one daemon. None starts any more once this is stopped or dropped.
+/// The sweeps of one daemon. None starts any more once this is dropped.
 pub struct ContinuationRecovery {
     stop: Option<DropGuard>,
     sweeps: Promise<()>,
@@ -50,14 +50,9 @@ impl ContinuationRecovery {
         })
     }
 
-    /// Starts no further sweep.
-    pub fn stop(&mut self) {
-        self.stop.take();
-    }
-
-    /// Waits for the sweep under way, once they are stopped.
-    pub async fn settled(mut self) {
-        self.stop();
-        self.sweeps.await;
+    /// Starts no further sweep. What this returns ends with the one under way.
+    pub fn stop(self) -> Promise<()> {
+        drop(self.stop);
+        self.sweeps
     }
 }

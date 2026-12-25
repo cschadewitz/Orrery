@@ -7,6 +7,7 @@ use std::rc::Rc;
 use orrery_auth::EngineSource;
 use orrery_auth::bootstrap::AuthDirectory;
 use orrery_base::{Json, JsonObject, LocalBoxFuture, Result};
+use orrery_control::judge_agents::{JudgeAgents, JudgeAgentsOptions};
 use orrery_control::judge_budget::{
     QualifiedJudgeBudget, QualifiedJudgeBudgetOptions, existing_judge_budget, inspect_judge_budget,
 };
@@ -18,9 +19,20 @@ use orrery_fetch::Fetch;
 use orrery_server::JudgeStatusSource;
 
 use crate::bootstrap::App;
+use crate::program::Context;
+use crate::session_factory::claude_adapter_program;
 
 /// Looks up the budget that a session's judge may spend, once for each session.
 pub type JudgeBudgetLookup = Rc<dyn Fn() -> LocalBoxFuture<'static, Result<QualifiedJudgeBudget>>>;
+
+/// The person's own agents that judges ask, none of them started yet. `serve` closes them as it stops.
+pub fn judge_agents(context: &Context, app: &App) -> JudgeAgents {
+    JudgeAgents::new(JudgeAgentsOptions {
+        logger: app.logger.clone(),
+        claude_adapter: context.launch.host.as_ref().map(claude_adapter_program),
+        ..JudgeAgentsOptions::default()
+    })
+}
 
 /// Every session the engine opens from now on is given a judge where it can have one. For token mode only:
 /// a loopback daemon keeps no grants, so a session there never gets a judge.
@@ -28,6 +40,7 @@ pub fn judge_sessions(
     app: &App,
     auth_dir: &AuthDirectory,
     engine: Rc<EngineSource>,
+    agents: &JudgeAgents,
     store_dir: &str,
     workspace_id: &str,
 ) {
@@ -37,7 +50,7 @@ pub fn judge_sessions(
         let options = options();
         Box::pin(async move { Ok(existing_judge_budget(&options).await) })
     });
-    judge_sessions_with(app, auth_dir, engine, budget, None);
+    judge_sessions_with(app, auth_dir, engine, agents, budget, None);
 }
 
 /// Where the judge's setup stands, for `judge.status`: the active generation's settings and a read-only look
@@ -69,6 +82,7 @@ pub fn judge_sessions_with(
     app: &App,
     auth_dir: &AuthDirectory,
     engine: Rc<EngineSource>,
+    agents: &JudgeAgents,
     budget: JudgeBudgetLookup,
     fetch: Option<Rc<dyn Fetch>>,
 ) {
@@ -76,8 +90,7 @@ pub fn judge_sessions_with(
     let source = plain_rule_judge_source(PlainRuleJudgeSourceOptions {
         // The active generation's, which each run's pinned judge settings must still match.
         config: Rc::new(move || (&generations.current().snapshot.config).into()),
-        // A judge on one of the person's own agents is refused until there is one to ask (`LEFT_OUT`).
-        agents: None,
+        agents: Some(Rc::new(agents.clone())),
         budget,
         resolver: engine,
         ownership: auth_dir.ownership.clone(),

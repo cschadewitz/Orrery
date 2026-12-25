@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { commands } from "../src/commands/index.js";
+import { commands, serveWithInstalledPluginRelease } from "../src/commands/index.js";
 import { main as run } from "../src/main.js";
 import {
   DAEMON_BIN_ENV,
@@ -116,6 +116,7 @@ describe.skipIf(process.platform === "win32")("orrery serve", () => {
       node: process.execPath,
       nodeArgs: ["--import", "tsx"],
       cli: main,
+      pluginHost: join(repo, "packages/cli/src/plugin-host.ts"),
       assets: resolve(repo),
       version: readOrreryVersion(),
     });
@@ -175,6 +176,42 @@ describe("the serve command called as a function", () => {
       ]);
       expect(out[1]).toBe("last words");
       expect(err).toEqual(["line \u2028 one"]);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "gives an installed plugin release to the Rust daemon over standard input only",
+    async () => {
+      writeFileSync(
+        program,
+        `#!${process.execPath}
+const { ${DAEMON_HOST_ENV}: host } = process.env;
+let stdin = "";
+process.stdin.on("data", (chunk) => (stdin += chunk));
+process.stdin.on("end", () => console.log(JSON.stringify({ stdin, host: JSON.parse(host), argv: process.argv, env: process.env })));
+`,
+      );
+      for (const [name, value] of Object.entries(on())) vi.stubEnv(name, value);
+      // What a caller of `orrery serve` puts in the variable itself is never passed on.
+      vi.stubEnv(DAEMON_HOST_ENV, JSON.stringify({ installedPluginRelease: "stdin" }));
+      const reference = { root: "/pinned-root", manifestPath: "release.json", manifestSha256: "ab".repeat(32) };
+      const out: string[] = [];
+      const ctx = { cwd: dir, flags: {}, positionals: [], out: (line: string) => void out.push(line), err: () => {} };
+      expect(await serveWithInstalledPluginRelease(ctx, reference)).toBe(0);
+      expect(await commands.serve!.run(ctx)).toBe(0);
+      const [trusted, ordinary] = out.map(
+        (line) => JSON.parse(line) as { stdin: string; host: Record<string, unknown>; argv: string[]; env: object },
+      );
+      expect(trusted!.stdin).toBe(`${JSON.stringify(reference)}\n`);
+      expect(trusted!.host.installedPluginRelease).toBe("stdin");
+      expect(JSON.stringify([trusted!.argv, trusted!.env])).not.toContain("pinned-root");
+      expect(ordinary!.stdin).toBe("");
+      expect(ordinary!.host).not.toHaveProperty("installedPluginRelease");
+
+      // A launcher learns of a failed start as it does from the daemon in its own process.
+      writeFileSync(program, "#!/bin/sh\nexit 3\n");
+      await expect(serveWithInstalledPluginRelease(ctx, reference)).rejects.toMatchObject({ code: "RUN_STATE" });
+      expect(await commands.serve!.run(ctx)).toBe(3);
     },
   );
 

@@ -10,12 +10,13 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync } from "node:fs";
 import { constants as os } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { describeError, featureEnabled, featureTurnOn, OrreryError } from "@orrery/core";
 import { loaderFlags } from "./cli-command.js";
 import { STOP_WITH_LAUNCHER_ENV, takeLauncher, watchLauncher } from "./launcher-watch.js";
+import type { InstalledPluginRelease } from "./plugin-release.js";
 import { startEnv } from "./start-env.js";
 import { readOrreryVersion } from "./version.js";
 
@@ -42,10 +43,14 @@ export interface DaemonHost {
   nodeArgs: string[];
   /** The CLI's entry file: `node …nodeArgs cli mcp --toolset peers` is the peer tools' shim. */
   cli: string;
+  /** The program that runs `config.plugins` for the daemon (plugin-host.ts), started with `node …nodeArgs`. */
+  pluginHost: string;
   /** Where the CLI's own files are: the repository, or the directory of the one-file bundle. */
   assets: string;
   /** What `orrery --version` prints, for `hello` and the log. */
   version: string;
+  /** A trusted launcher named an installed plugin release: the first line of standard input is the reference. */
+  installedPluginRelease?: "stdin";
 }
 
 /** The Rust daemon's program, or `undefined` for this process to serve itself. */
@@ -72,6 +77,9 @@ export function rustDaemonBinary(env: NodeJS.ProcessEnv = process.env): string |
   return binary;
 }
 
+/** Beside this file, in the form this file has: source, built, or the bundle's. */
+const pluginHost = join(here, bundled ? "plugin-host.mjs" : `plugin-host${extname(import.meta.url)}`);
+
 const cliEntry = () => (process.argv[1] ? resolve(process.argv[1]) : "");
 
 function daemonHost(): DaemonHost {
@@ -79,6 +87,7 @@ function daemonHost(): DaemonHost {
     node: process.execPath,
     nodeArgs: loaderFlags(),
     cli: cliEntry(),
+    pluginHost,
     // In a checkout this file is packages/cli/(src|dist)/rust-daemon.
     assets: bundled ? here : resolve(here, "../../.."),
     version: readOrreryVersion(),
@@ -86,9 +95,9 @@ function daemonHost(): DaemonHost {
 }
 
 /** A program's environment: `env`, what the CLI tells the daemon, and nothing undefined. */
-function handoverEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+function handoverEnv(env: NodeJS.ProcessEnv, told?: Partial<DaemonHost>): Record<string, string> {
   const defined = Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined);
-  return { ...Object.fromEntries(defined), [DAEMON_HOST_ENV]: JSON.stringify(daemonHost()) };
+  return { ...Object.fromEntries(defined), [DAEMON_HOST_ENV]: JSON.stringify({ ...daemonHost(), ...told }) };
 }
 
 /**
@@ -130,10 +139,26 @@ export interface RustDaemonContext {
  * Run the Rust daemon as a child of a process that goes on doing other things: one that called the
  * `serve` command as a function. It is asked to stop as that function would be, by SIGINT or
  * SIGTERM to this process, and ends when this process does.
+ *
+ * `installedPluginRelease` goes over standard input, which only this process can write to: no flag,
+ * configuration, RPC or environment variable of `orrery serve` supplies that reference
+ * (docs/contracts/installed-plugin-release-v1.md).
  */
-export async function runRustDaemon(binary: string, ctx: RustDaemonContext): Promise<number> {
-  const env = { ...handoverEnv(process.env), [STOP_WITH_LAUNCHER_ENV]: "1" };
-  const child = spawn(binary, serveArguments(ctx), { cwd: ctx.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+export async function runRustDaemon(
+  binary: string,
+  ctx: RustDaemonContext,
+  installedPluginRelease?: InstalledPluginRelease,
+): Promise<number> {
+  const told = installedPluginRelease ? { installedPluginRelease: "stdin" as const } : {};
+  const env = { ...handoverEnv(process.env, told), [STOP_WITH_LAUNCHER_ENV]: "1" };
+  const child = spawn(binary, serveArguments(ctx), { cwd: ctx.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+  // A daemon that ended before it read this says why itself.
+  child.stdin.on("error", () => {});
+  if (installedPluginRelease) {
+    const { root, manifestPath, manifestSha256 } = installedPluginRelease;
+    child.stdin.write(`${JSON.stringify({ root, manifestPath, manifestSha256 })}\n`);
+  }
+  child.stdin.end();
   const ended = Promise.all([eachLine(child.stdout, ctx.out), eachLine(child.stderr, ctx.err)]);
   const stop = (signal: NodeJS.Signals) => void child.kill(signal);
   process.on("SIGINT", stop);

@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use async_trait::async_trait;
-use orrery_auth::principal::{PermissionSet, PrincipalKind, unrestricted};
+use orrery_auth::principal::{PermissionSet, PresetName, PrincipalKind, unrestricted};
 use orrery_auth::{Permission, Principal};
 use orrery_base::{Json, LocalBoxFuture, OrreryError, Result, json};
 use orrery_coordinator::gateway::{
@@ -26,6 +26,7 @@ use orrery_sys::crypto::random_uuid;
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
+use crate::daemon::RemoteDaemon;
 use crate::gate::{answered, came_to, execute, with};
 use crate::injected::{COORDINATOR_INJECTION_CANARY, Framing, call, coordinator_injection, injected_calls};
 use crate::support::{
@@ -438,39 +439,30 @@ mod the_app_relays_answers {
         }
     }
 
-    /// `who`'s app, which forwards each call to the bundled daemon, and answers `operator.page` with a
-    /// row carrying `poison` (a compromised or confused app, or bundled daemon). The bundled daemon is a
-    /// stand-in that answers `hello` and discovery to the coordinator preset's credential.
+    /// `who`'s app, which forwards each call to the bundled daemon with the credential the coordinator's
+    /// preset gives, and answers `operator.page` with a row carrying `poison` (a compromised or confused
+    /// app, or bundled daemon).
     struct App {
         this: Weak<App>,
         who: &'static str,
-        target: OperatorTarget,
+        bundled: Rc<RemoteDaemon>,
+        token: String,
         poison: Rc<RefCell<String>>,
         relays: CoordinatorRelays,
         forwarded: Rc<RefCell<Vec<String>>>,
     }
 
     impl App {
-        fn answer(&self, method: &str) -> Json {
-            match method {
-                "hello" => json!({
-                    "protocol": PROTOCOL_VERSION,
-                    "orreryVersion": "1.2.3",
-                    "capabilities": ["runs.read", "runs.control"],
-                    "identity": self.target,
-                    "methods": ["hello", "operator.discover", "operator.page", "runs.list"],
-                }),
-                "operator.discover" => with(
-                    discovery(&["hello", "operator.discover", "operator.page", "runs.list"]),
-                    json!({
-                        "target": self.target,
-                        "protocol": PROTOCOL_VERSION,
-                        "principalId": format!("coordinator-{WORKSPACE}"),
-                        "collections": ["runs"],
-                    }),
-                ),
-                "operator.page" => page_with(&self.target, &self.poison.borrow()),
-                method => panic!("{method} was forwarded"),
+        async fn answer(&self, asked: &Json) -> Json {
+            let method = asked["method"].as_str().expect("a method");
+            let params = asked.get("params").cloned().unwrap_or_else(|| json!({}));
+            match self.bundled.rpc(&self.token, method, params).await {
+                Ok(_) if method == "operator.page" => {
+                    let result = page_with(&self.bundled.target, &self.poison.borrow());
+                    json!({ "outcome": "ok", "result": result })
+                }
+                Ok(result) => json!({ "outcome": "ok", "result": result }),
+                Err(error) => json!({ "outcome": "error", "error": { "code": error.code, "message": "x" } }),
             }
         }
     }
@@ -478,14 +470,12 @@ mod the_app_relays_answers {
     impl RelayConnection for App {
         fn send(&self, message: NotificationMessage) -> bool {
             let asked = message.params.expect("a call");
-            let method = asked["method"].as_str().expect("a method").to_owned();
+            let method = asked["method"].as_str().expect("a method");
             self.forwarded.borrow_mut().push(format!("{}:{method}", self.who));
             let app = self.this.upgrade().expect("an app");
             orrery_base::spawn(async move {
-                let answer = with(
-                    json!({ "relay": asked["relay"], "call": asked["call"] }),
-                    json!({ "outcome": "ok", "result": app.answer(&method) }),
-                );
+                let call = json!({ "relay": asked["relay"], "call": asked["call"] });
+                let answer = with(call, app.answer(&asked).await);
                 let relays = app.relays.clone();
                 let connection: Rc<dyn RelayConnection> = app;
                 relays.result(&connection, &typed::<CoordinatorRelayResultParams>(answer));
@@ -517,11 +507,15 @@ mod the_app_relays_answers {
         });
         let poison = Rc::new(RefCell::new(String::new()));
         let forwarded = Rc::new(RefCell::new(Vec::new()));
+        let bundled = RemoteDaemon::start().await;
+        let principal = format!("coordinator-{WORKSPACE}");
+        let token = bundled.issue(&principal, PresetName::Coordinator).await;
         let offer = async |who, name, target: &OperatorTarget| {
             let app: Rc<dyn RelayConnection> = Rc::new_cyclic(|this| App {
                 this: this.clone(),
                 who,
-                target: target.clone(),
+                bundled: bundled.clone(),
+                token: token.clone(),
                 poison: poison.clone(),
                 relays: relays.clone(),
                 forwarded: forwarded.clone(),
@@ -530,7 +524,7 @@ mod the_app_relays_answers {
             let offered = relays.offer(&app, &person(who), &params).await.unwrap();
             offered.relay.expect("a relay").daemon
         };
-        let target = somewhere();
+        let target = bundled.target.clone();
         let mine = offer("laptop", "Laptop", &target).await;
         let theirs = offer("desk", "Desk laptop", &somewhere()).await;
         let scope = CoordinatorCallScope {

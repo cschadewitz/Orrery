@@ -45,6 +45,16 @@ export async function session({ start, cli }) {
   await until("inputs.list", { runId: unkeyed.runId }, ({ inputs }) => inputs.length > 0);
   await call("runs.events", { runId: unkeyed.runId, limit: 1 });
 
+  // A command past the bounds of one: refused with a key, and without one admitted halfway.
+  let deep = "the end";
+  for (let depth = 0; depth < 40; depth++) deep = [deep];
+  for (const topic of [{ deep }, { long: "x".repeat(300_000) }]) {
+    const vars = { topic: { slug: "large", title: "Large", ...topic } };
+    await call("runs.admit", { workflowId: "compare", vars, idempotencyKey: "large" });
+    const { result } = await call("runs.admit", { workflowId: "compare", vars });
+    await call("admissions.reconcile", { operationId: result?.operationId });
+  }
+
   // What is not admitted.
   await call("runs.admit", {});
   await call("runs.admit", { workflowId: "none" });
