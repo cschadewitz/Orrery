@@ -25,7 +25,10 @@ export function FileText({ name, text, cut, line, asked }: FileTextProps): JSX.E
   const mark = useRef<HTMLDivElement>(null);
   const shown = line !== undefined && line >= 1 && line <= lines ? line : undefined;
 
-  useEffect(() => mark.current?.scrollIntoView?.({ block: "center" }), [shown, asked]);
+  // In braces: a scroll answers with a promise, and what an effect returns is called when it ends.
+  useEffect(() => {
+    void mark.current?.scrollIntoView?.({ block: "center" });
+  }, [shown, asked]);
 
   const says =
     line !== undefined && shown === undefined

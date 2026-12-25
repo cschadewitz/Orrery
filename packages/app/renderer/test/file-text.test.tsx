@@ -15,7 +15,8 @@ const REF = { kind: "workspace", runId: "run-1", path: "src/page.ts" } as const;
 let fake: FakeBridge;
 let files: FakeFiles;
 let h: Harness;
-const scrolled = vi.fn();
+/** Answers as Chromium's does: a promise, which an effect that returned it would be ended by calling. */
+const scrolled = vi.fn(() => Promise.resolve());
 
 beforeEach(() => {
   fake = installBridge({ connection: SERVES_FILES });
@@ -61,6 +62,7 @@ describe("a text file", () => {
     expect(scrolled.mock.instances).toEqual([mark]);
     view.rerender(shown(3, 2));
     expect(scrolled).toHaveBeenCalledTimes(2);
+    expect(() => view.unmount()).not.toThrow();
   });
 
   it("says that a line is not there, and shows the file", async () => {
