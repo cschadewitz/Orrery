@@ -129,9 +129,13 @@ pub(super) fn operator_reads(
         minor: PROTOCOL_VERSION.minor,
     };
     let runs = callers.authorizer.clone();
+    let allows_run: AllowsRun = Rc::new(move |principal, run_id| {
+        let (authorizer, principal, run_id) = (runs.clone(), principal.clone(), run_id.to_owned());
+        Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
+    });
     let (authorizer, table) = (callers.authorizer.clone(), table.clone());
     let options = OperatorReadOptions {
-        collections: collections(&operator, &callers, &key, coordinator_reads),
+        collections: collections(&operator, &allows_run, &key, coordinator_reads),
         generations: operator.generations.clone(),
         config_status: operator.config_status.clone(),
         artifacts: operator.artifacts.clone(),
@@ -143,10 +147,7 @@ pub(super) fn operator_reads(
             protocol,
             // Each call replaces this with its own caller.
             Rc::new(|| Box::pin(async { Err(auth_required()) })),
-            Rc::new(move |principal, run_id| {
-                let (authorizer, principal, run_id) = (runs.clone(), principal.clone(), run_id.to_owned());
-                Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
-            }),
+            allows_run,
             Rc::new(move |principal| {
                 let table = table.get();
                 let names = table.iter().flat_map(|table| table.keys()).map(String::as_str);
@@ -189,11 +190,10 @@ pub(super) fn operator_reads(
 
 fn collections(
     operator: &OperatorSources,
-    callers: &Rc<Callers>,
+    allows_run: &AllowsRun,
     key: &Rc<[u8]>,
     coordinator_reads: bool,
 ) -> OperatorCollections {
-    let runs = callers.authorizer.clone();
     let live = operator.live.clone().map(|live| {
         let key = key.clone();
         Rc::new(KeyedLive { live, key }) as _
@@ -219,11 +219,8 @@ fn collections(
         let agents = operator.agents.clone().map(list_agents);
         collections.extend(agents.into_iter().flat_map(operator_agent_collections));
         let plans = operator.plans.clone();
-        collections.extend(
-            plans
-                .into_iter()
-                .flat_map(|plans| operator_plan_collections(plans, allows_run.clone())),
-        );
+        let plans = plans.map(|plans| operator_plan_collections(plans, allows_run.clone()));
+        collections.extend(plans.into_iter().flatten());
     }
     collections
 }

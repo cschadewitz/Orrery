@@ -122,8 +122,8 @@ pub struct MethodSources {
     pub submission_workspace_id: Option<String>,
     /// How an admitted run is driven, shown in `runs.get`. Token authentication only.
     pub admission_execution_source: Option<AdmissionExecutionSource>,
-    /// The operator reads, with their commands (`operator.admitRun` and the rest) beside them. The
-    /// server makes it from `DaemonOptions::operator`.
+    /// The operator reads. The server makes them from `DaemonOptions::operator`. Their commands
+    /// (`operator.admitRun` and the rest) are offered beside them.
     pub operator_reads: Option<OperatorReads>,
     /// How an operator command calls this table. The server fills it in.
     pub operator_mutations: Option<Rc<dyn OperatorMutationComposition>>,
