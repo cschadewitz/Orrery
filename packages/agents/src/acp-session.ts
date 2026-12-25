@@ -121,7 +121,7 @@ export interface OpenSessionSubagent {
 const SESSION_SET_TITLE = "session/set_title";
 
 /**
- * The name Orrery gives a session of Codex's ACP adapter before its first prompt (#1807). The
+ * The name Orrery gives a session of Codex's ACP adapter before its first prompt (#2507). The
  * adapter generates a title for an unnamed session: it sends the first prompt to a model of its
  * own choosing, in a second Codex thread that gets none of the session's settings. That thread
  * reads Codex's own memories although Orrery switched them off (#1399), has tools, and from
@@ -1890,7 +1890,7 @@ async function openPlanned(
       acpSessionId = created.sessionId;
       configOptions = normalizeSessionConfig(created);
     }
-    // Before any prompt: Codex's adapter would otherwise title the session by itself (#1807).
+    // Before any prompt: Codex's adapter would otherwise title the session by itself (#2507).
     if (agentInfo !== undefined && CODEX_ADAPTER_NAMES.includes(agentInfo.name)) {
       try {
         await withTimeout(

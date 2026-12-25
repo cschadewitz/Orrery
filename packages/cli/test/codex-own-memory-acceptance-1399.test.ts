@@ -104,7 +104,7 @@ describe.skipIf(ADAPTER === undefined)("Codex's own memory under project memory 
     try {
       await session.prompt(script());
       // The adapter would ask a model for a title beside or after the turn, in a thread the switch
-      // does not reach; Orrery names the session so that it does not (#1807). Give it time to.
+      // does not reach; Orrery names the session so that it does not (#2507). Give it time to.
       await new Promise((resolve) => setTimeout(resolve, 1_500));
     } finally {
       await session.close();

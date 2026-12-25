@@ -412,14 +412,14 @@ rl.on("line", (line) => {
 });
 `;
 
-describe("naming a session of Codex's ACP adapter (#1807)", () => {
+describe("naming a session of Codex's ACP adapter (#2507)", () => {
   const CODEX = "@agentclientprotocol/codex-acp";
   const run = async (
     env: Record<string, string>,
     more: Partial<OpenSessionOptions> = {},
     spec: Record<string, unknown> = {},
   ) => {
-    const log = join(await mkdtemp(join(tmpdir(), "orrery-1807-")), "log");
+    const log = join(await mkdtemp(join(tmpdir(), "orrery-2507-")), "log");
     const warned: string[] = [];
     const logger: Logger = {
       ...silentLogger,
