@@ -27,6 +27,19 @@ function headersOf(raw) {
 }
 
 /**
+ * What a daemon finds out beside its other work: where such a line falls among the others, and whether the
+ * process was still there to look at, is a matter of speed.
+ */
+const BESIDE = /the Claude Code this session runs is not one Orrery verified/;
+
+/** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
+function logged(line) {
+  const at = line.indexOf(" {");
+  const fields = at < 0 ? undefined : readable(line.slice(at + 1));
+  return fields === undefined || "text" in fields ? line : { line: line.slice(0, at), fields };
+}
+
+/**
  * What a scenario works with: `start` serves the workspace, `attempt` runs a `serve` that should end by
  * itself, `cli` runs the TypeScript command line beside the daemon. All of it goes into `transcript`.
  *
@@ -86,7 +99,10 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     // What the ACP library prints itself, the Rust daemon says in its log, with the agent and the run.
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
     if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
-    record(step, { ...end, stdout: output.stdout.split("\n"), stderr });
+    const beside = stderr.filter((line) => BESIDE.test(line)).map(logged);
+    for (const { fields } of beside) delete fields?.reason;
+    const rest = stderr.filter((line) => !BESIDE.test(line)).map(logged);
+    record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
   };
 
   return {

@@ -24,7 +24,6 @@ use orrery_testkit::{TempWorkspace, assert_includes, local};
 use pretty_assertions::assert_eq;
 
 use crate::support::continuations::directory;
-use crate::support::runs::drive::NoWorkItems;
 use crate::support::runs::{Runs, options, workflow};
 use crate::support::seam::Latch;
 
@@ -105,7 +104,7 @@ fn an_input_opened_read_is_empty_until_the_exact_declared_gate_emits_step_waitin
                     reduce_run(&execution_events(events, &*stores.execution).await?)
                 })
             }),
-            work_items: Rc::new(NoWorkItems),
+            work_items: Rc::new(orchestrator.engine.plan.clone()),
         };
         let rc = RunContext::load("run", definition.into(), deps).await.unwrap();
         let lease = LeaseRequest {

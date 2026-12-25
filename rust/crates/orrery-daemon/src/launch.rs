@@ -117,7 +117,10 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// Take the values out of this process's environment, and the one on its standard input.
+    /// Take the values out of this process's environment, and the one on its standard input. From then on
+    /// Windows looks for no program in the current directory, neither for this process nor for what it starts:
+    /// that is often a checkout, which may hold a `git.exe` of its own. The TypeScript has this from the
+    /// Agent SDK, which sets the variable when it is loaded.
     ///
     /// # Safety
     ///
@@ -130,6 +133,8 @@ impl Launch {
             unsafe { env::remove_var(name) };
             value
         };
+        // SAFETY: as above.
+        unsafe { env::set_var("NoDefaultCurrentDirectoryInExePath", "1") };
         Launch::read(take, std::io::stdin().lock())
     }
 

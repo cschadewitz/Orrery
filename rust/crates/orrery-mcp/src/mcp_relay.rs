@@ -391,21 +391,21 @@ impl McpRelay {
         finish(async move { inner.relayed(&server, operation, context).await }).await
     }
 
-    /// Stops every server Orrery started.
-    pub async fn close(&self) {
+    /// Stops every server Orrery started. Every request ends as this is called; what is returned waits for the
+    /// servers.
+    pub fn close(&self) -> impl Future<Output = ()> + 'static {
         let inner = self.inner.clone();
+        inner.closing.set(true);
+        inner
+            .stopping
+            .abort(OrreryError::foreign(RelayFailure(McpRelayFailureReason::SessionClosed)));
         finish(async move {
-            inner.closing.set(true);
-            inner
-                .stopping
-                .abort(OrreryError::foreign(RelayFailure(McpRelayFailureReason::SessionClosed)));
             let registrations = inner.registrations.borrow_mut().split_off(0);
             futures_util::future::join_all(registrations.iter().map(McpServerRegistration::dispose)).await;
             // Each takes itself off the list.
             let running = inner.running.borrow().clone();
             futures_util::future::join_all(running.iter().map(Server::stop)).await;
         })
-        .await;
     }
 }
 

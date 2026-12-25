@@ -21,6 +21,8 @@ pub struct Events {
     /// Changes every event that a ranged read gives.
     pub rewrite: RefCell<Option<Rewrite>>,
     pub read: Seam<String, Vec<OrreryEvent>>,
+    /// `readTypes`, which every summary of a run is made from.
+    pub types: Seam<String, Vec<OrreryEvent>>,
     pub append: Seam<OrreryEventInput, OrreryEvent>,
     pub append_unique: Seam<OrreryEventInput, OrreryEvent>,
     pub last: Seam<String, Option<i64>>,
@@ -35,6 +37,7 @@ impl Events {
             range: Seam::default(),
             rewrite: RefCell::default(),
             read: Seam::default(),
+            types: Seam::default(),
             append: Seam::default(),
             append_unique: Seam::default(),
             last: Seam::default(),
@@ -75,7 +78,9 @@ impl EventStore for Events {
         self.read.call(run_id.to_owned(), read).await
     }
     async fn read_types(&self, run_id: &str, types: &[OrreryEventType]) -> Result<Vec<OrreryEvent>> {
-        self.events.read_types(run_id, types).await
+        let (events, id, types) = (self.events.clone(), run_id.to_owned(), types.to_vec());
+        let read = async move { events.read_types(&id, &types).await };
+        self.types.call(run_id.to_owned(), read).await
     }
     async fn read_range(&self, run_id: &str, range: EventRange) -> Result<Vec<OrreryEvent>> {
         let (events, id, own) = (self.events.clone(), run_id.to_owned(), range.clone());
