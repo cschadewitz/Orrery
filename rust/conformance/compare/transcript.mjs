@@ -34,7 +34,7 @@ const NEW = new RegExp(
     // A peer scope's file is named by its id in small letters.
     String.raw`(?<=\bpsc_)(?<scope>[0-9a-hjkmnp-tv-z]{26})(?![0-9A-Za-z])`,
     // Where a spare Claude Code waits for a session.
-    String.raw`(?<=\/spares\/spare-)(?<spare>[A-Za-z0-9]{6})\b`,
+    String.raw`(?<=[\\/]spares[\\/]+spare-)(?<spare>[A-Za-z0-9]{6})\b`,
     // A file that a full disk left half written, before it got its name.
     String.raw`(?<=\.)(?<temporary>\d+\.[0-9a-z]{6,32})(?=\.tmp\b)`,
     // The stand-in model numbers its answers, those included that Claude Code asks for beside its turns.
