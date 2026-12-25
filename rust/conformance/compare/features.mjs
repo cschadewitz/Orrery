@@ -7,3 +7,4 @@ const names = FEATURES.map(({ name }) => name)
   .join(",");
 
 export const everyFeature = { ORRERY_INCUBATING: names, ORRERY_EXPERIMENTAL: names };
+export const noFeature = { ORRERY_INCUBATING: "", ORRERY_EXPERIMENTAL: "" };

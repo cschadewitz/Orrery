@@ -149,13 +149,14 @@ blob = "382ee2be73989c6dd9bf5458132db9ca2c4bf3a2"
 [[source]]
 ts = "packages/protocol/src/index.ts"
 state = "not-needed"
-blob = "3d5f2c82213390a1e07541a11cca170344c7b70e"
+blob = "9d582917c9b626b3b6c9f57fac0db7431a393631"
 note = "re-exports only; orrery-protocol's lib.rs"
 
 [[source]]
 ts = "packages/protocol/src/one-off-card.ts"
-state = "todo"
+state = "not-needed"
 blob = "fb25f32271144101f857cef48e5f45393326faae"
+note = "What the app and the command line show of a one-off workflow before a person decides. Both stay TypeScript, and the daemon never makes it."
 
 [[source]]
 ts = "packages/protocol/src/one-off-example.ts"
@@ -341,8 +342,9 @@ rust = ["rust/crates/orrery-protocol/tests/one_off.rs"]
 
 [[test]]
 ts = "packages/protocol/test/one-off-card-2445.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "8c316d7f790c7eeb7b0a4b3c31a9c72ce7e33823"
+note = "Tests only one-off-card.ts, which the daemon never reaches."
 
 [[test]]
 ts = "packages/protocol/test/run-follower.test.ts"

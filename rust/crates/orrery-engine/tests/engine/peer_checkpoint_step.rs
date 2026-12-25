@@ -22,6 +22,7 @@ use orrery_contracts::agents::{
     SessionConfigOption, TurnResult, UpdateListener,
 };
 use orrery_core::expr::{JsObject, JsValue};
+use orrery_core::features::only_features;
 use orrery_core::peers::{
     PeerCaller, PeerLimits, PeerMessageFilter, PeerRegistration, PeerSendInput, PeerService as _,
     derived_peer_idempotency_key, peer_run_scope_id,
@@ -34,7 +35,7 @@ use orrery_peers::{JournalPeerService, JournalPeerServiceOptions, StepPeerDelive
 use orrery_run::Services;
 use orrery_run::human_input::HumanInputPort;
 use orrery_run::model::{EventDraft, WorkflowRegistry};
-use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
+use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin, StartRunOptions};
 use orrery_run::run_context::RunContext;
 use orrery_run::step::{
     ArtifactProvenanceInput, ChildTarget, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepSession,
@@ -45,7 +46,7 @@ use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
 use crate::sessions::{agents, assert_completed, payloads, said};
-use crate::support::{Custom, Engine, executors, workflow};
+use crate::support::{Custom, Engine, executors, starting, workflow};
 
 const WORKFLOW: &str = r#"
 id: peers
@@ -429,5 +430,24 @@ fn gives_a_participant_revoked_during_its_turn_no_inbox_turn_and_completes_the_s
             (rx.participant.state, rx.participant.close_reason),
             (PeerParticipantState::Closed, Some(PeerCloseReason::Revoked))
         );
+    });
+}
+
+#[test]
+fn gives_no_inbox_turn_past_the_runs_turn_limit_and_keeps_the_message_waiting() {
+    local(async {
+        let _on = only_features(&["one-off-workflows", "coordinator"]);
+        let mailbox = Mailbox::new().await;
+        let sender = mailbox.clone();
+        let session = Forkable::new(async move { sender.send("during the turn").await });
+        let engine = orchestrate(&session, mailbox.delivery());
+        let options = StartRunOptions {
+            turn_limit: Some(RunTurnLimit { max: 1 }),
+            ..starting("peers", json!({}))
+        };
+        let run_id = engine.orchestrator.start_run(options, None).await.unwrap();
+        assert_completed(&engine.orchestrator.run(&run_id).await.unwrap());
+        assert_eq!(session.prompts.borrow().len(), 1);
+        assert_eq!(mailbox.states().await, [PeerDeliveryState::Pending]);
     });
 }

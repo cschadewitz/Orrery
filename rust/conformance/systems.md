@@ -12,6 +12,7 @@ Which of it runs on a pull request is in `.github/workflows/rust-daemon.yml`.
 | Suites with `how = "process"` | against the ledger | beside the TypeScript daemon | beside the TypeScript daemon |
 | Suites with `how = "browser"` | against the ledger | `admission-intents`, `revision-workflow`, `layout` | `admission-intents`, `revision-workflow` |
 | `mixed.mjs` | yes | no | by hand |
+| The real Claude Code and Codex | their tests, their suites and `compare.mjs` | Claude Code, as npm installs it: `--test claude` | no |
 | arm64 | type checking only | type checking only | yes, GitHub's `macos-15` is arm64 |
 
 ## The ledger's numbers are Linux's
@@ -63,6 +64,9 @@ stop it and find everything again:
 
 ## Left out on Windows
 
+`proxy-socket` and `tailnet-ingress` play on Linux alone, macOS included in what is left out: no daemon opens
+that listener elsewhere (`needsLinux`).
+
 A scenario that cannot be played there says so with `needsPosix` (`compare/systems.mjs`), and `compare.mjs`
 prints `left <name>: <why>` and goes on. One that fails with the TypeScript daemon is a `FAILED` line, and
 the others still play. A new scenario that needs one of these says it too:
@@ -78,7 +82,7 @@ the others still play. A new scenario that needs one of these says it too:
 - **Named pipes**: `two-holders`, `two-keys`, `two-leases`, `two-locks`, `two-starts`, `two-takeover` stop a
   daemon in the middle of its work at a pipe that it reads as a file.
 - **File modes**: `wire-deployment`, for the socket that only its user may open.
-- **A store on SQLite**: `two-sqlite`, `two-visits-sqlite`. Orrery converts no store on Windows yet (#947).
+- **A store on SQLite**: `two-sqlite`, `two-visits-sqlite`, and any other scenario with `compare.mjs --sqlite`. Orrery converts no store on Windows yet (#947).
 
 The scripts are the largest part. As Node programs (`interpreter: process.execPath`) they would run on
 Windows too.

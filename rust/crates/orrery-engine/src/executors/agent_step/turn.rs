@@ -190,11 +190,15 @@ impl PromptText<'_> {
 /// Run one agent step (prompt -> artifacts) inside an existing [`StepContext`]. Shared by agent and
 /// decision nodes.
 pub async fn run_agent_turn(ctx: &Rc<dyn StepContext>, spec: &AgentTurnSpec) -> Result<AgentTurnOutcome> {
+    let seams = StepSeams::of(&**ctx);
+    // A run at its turn limit asks before the step claims or renders anything (#2443).
+    if let Some(turns) = &seams.turn_limit {
+        turns.hold().await?;
+    }
     // A workflow's usage hold comes first (#1179): a held step has claimed and rendered nothing.
     if let Some(error) = hold_for_usage(&**ctx, &spec.agent).await? {
         return Ok(AgentTurnOutcome::refused(error));
     }
-    let seams = StepSeams::of(&**ctx);
     // resolved[i] belongs to spec.inputs[i] (`None` when an optional ref did not resolve),
     // so a missing optional input never shifts an `as` alias onto the next artifact.
     let resolved = ctx.resolve_inputs(&spec.inputs).await?;
@@ -579,6 +583,8 @@ impl Conversation<'_> {
                 follow_up,
             )
         };
+        // Counted just before it is recorded and sent (#2443). At the limit this asks, and nothing is sent.
+        self.take_counted_turn().await?;
         ctx.emit(started.into()).await?;
 
         let watcher = self.watch_artifacts()?;
@@ -590,6 +596,13 @@ impl Conversation<'_> {
         drop(watcher);
         self.recorder.flush().await;
         ended.map(Ok)
+    }
+
+    async fn take_counted_turn(&self) -> Result<()> {
+        match &self.seams.turn_limit {
+            Some(turns) => turns.take().await,
+            None => Ok(()),
+        }
     }
 
     /// `Some(None)` before the transcript's first entry; `None` for a session that cannot be forked
@@ -753,6 +766,12 @@ impl Conversation<'_> {
             return Ok(None);
         };
         while *stop_reason == StopReason::EndTurn && self.inbox_turns < peers.inbox_turns {
+            // An inbox turn is extra: with no turn left (#2443) the messages wait for the next prompt.
+            if let Some(turns) = &self.seams.turn_limit
+                && !turns.has_room().await?
+            {
+                break;
+            }
             let Some(claim) = claim_checkpoint(peers).await? else {
                 break;
             };
@@ -815,6 +834,7 @@ impl Conversation<'_> {
                 follow_up,
             )
         };
+        self.take_counted_turn().await?;
         self.ctx.emit(started.into()).await?;
         Ok(Ok(sent))
     }

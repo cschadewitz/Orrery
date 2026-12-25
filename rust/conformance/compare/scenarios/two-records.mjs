@@ -31,7 +31,9 @@ export async function session({ transcript, start, cli }) {
     await call("ui.views.list", {});
     if (kept.viewId) await call("ui.views.get", { viewId: kept.viewId });
     await call("coordinator.threads.list", {});
-    if (kept.runId) await call("hooks.deliveries.list", { runId: kept.runId });
+    // Hook by hook, because those of one event go side by side and are listed as they end.
+    for (const hookRef of kept.runId ? ["daemon/note", "daemon/fail", "daemon/talk", "daemon/untrusted"] : [])
+      await call("hooks.deliveries.list", { runId: kept.runId, hookRef });
   };
   const edit = async ({ must }, question) => {
     const { revision: expectedRevision } = await must("workflowDrafts.open", { workflowId });

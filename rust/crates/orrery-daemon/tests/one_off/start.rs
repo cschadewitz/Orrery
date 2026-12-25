@@ -3,9 +3,11 @@
 use std::collections::BTreeMap;
 
 use orrery_base::json;
+use orrery_coordinator::one_off_start::OneOffStartInput;
 use orrery_core::workflow::one_off_workflow_id;
+use orrery_engine::turn_limit::TurnLimitState;
 use orrery_js::json::to_value;
-use orrery_model::{EffectReviewDecision, MutationActor, RunCoordinatorAttribution, RunStatus};
+use orrery_model::{EffectReviewDecision, MutationActor, RunCoordinatorAttribution, RunStatus, RunTurnLimit};
 use orrery_run::orchestrator::{AnswerInput, Orchestrator as _, OrchestratorControl as _, ReviewOptions};
 use orrery_testkit::{TempWorkspace, assert_includes, local};
 use pretty_assertions::assert_eq;
@@ -120,6 +122,67 @@ fn runs_branches_a_published_workflow_and_agents_and_goes_on_from_its_gate_after
             assert_eq!(listed(world), before.1);
             assert!(!world.app.generations.current().workflows.has(&id));
         }
+    });
+}
+
+#[test]
+fn asks_at_its_turn_limit_across_its_branches_and_a_restart_and_ends_when_it_is_told_to_stop() {
+    let _on = enabled();
+    local(async {
+        let dir = configuration();
+        let first = World::new(&dir).await;
+        let (_, approver) = first.owner().await;
+        // Two branches that each prompt their agent without end.
+        let endless = json!({
+            "start": "start",
+            "nodes": { "start": { "type": "start" }, "work": work(), "end": { "type": "end" } },
+            "edges": [
+                { "from": "start", "to": "work" },
+                { "from": "work", "to": "end", "when": "vars.area == 'never'" },
+                { "from": "work", "to": "work" },
+            ],
+        });
+        let branches = json!({ "a": { "graph": endless.clone() }, "b": { "graph": endless } });
+        let graph = about_an_area(line(&[("both", json!({ "type": "parallel", "branches": branches }))]));
+        let input = OneOffStartInput {
+            turn_limit: RunTurnLimit { max: 3 },
+            ..first.approved(&approver, &graph)
+        };
+        let run_id = first.started(&input).await;
+        first.drives(1).await;
+        let prompts = || {
+            let log = std::fs::read_to_string(prompt_log(&dir)).unwrap();
+            log.matches("Tidy app").count()
+        };
+        let summary = first.app.orchestrator.get_summary(&run_id).await.unwrap();
+        assert_eq!(summary.status, RunStatus::Paused);
+        assert_eq!(prompts(), 3);
+
+        let later = World::new(&dir).await;
+        let engine = &later.app.orchestrator;
+        assert_eq!(
+            engine.turn_limit_state(&run_id).await.unwrap(),
+            Some(TurnLimitState {
+                max: 3,
+                allowed: 3,
+                used: 3,
+                stopped: false
+            })
+        );
+        let questions = engine.pending_inputs(None, None).await.unwrap();
+        assert_eq!(
+            to_value(&questions[0])["context"]["turnLimit"],
+            json!({ "used": 3, "allowed": 3, "more": 3 })
+        );
+        let answer = AnswerInput {
+            request_id: questions[0].id.clone(),
+            answer: "stop".to_owned(),
+            ..AnswerInput::default()
+        };
+        engine.answer(answer).await.unwrap();
+        let ended = engine.resume(&run_id).await.unwrap().run;
+        assert_eq!(ended.status, RunStatus::Cancelled);
+        assert_eq!(prompts(), 3);
     });
 }
 

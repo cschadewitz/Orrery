@@ -5,6 +5,7 @@ import { atWork, holdLock, lockHolder, steady, trapLock } from "../../mixed/hand
 import { prepare as gated } from "./work.mjs";
 
 export const about = "a run's lease between two daemons and the command line: respected, contended and broken";
+export const inFiles = "it stops a daemon by a lock on a run's log";
 export const prepare = gated;
 
 export async function session({ workspace, transcript, record, start, cli }) {

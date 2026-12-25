@@ -91,6 +91,7 @@ The `coordinator:` section ([config.ts](../packages/core/src/config.ts)):
 | `actionExpiryMinutes` | 1440 (at most 7 days) | How long an action waits for a decision before it expires. |
 | `approvals` | `read: allow`, `message: ask`, `mutate: ask`, `run: ask` | Per side-effect class: offered (`allow` or `ask`) or not offered (`deny`). |
 | `mandates` | `maxActions: 20`, `maxHours: 24` | The largest mandate you may grant. `maxActions: 0` turns mandates off. |
+| `oneOffMaxTurns` | 30 (at most 1000) | The turn limit of a [one-off workflow](#one-off-workflows) that names none. Read only with `one-off-workflows` on (incubating). |
 | `linkedDaemons` | `[]` (at most 16) | `remotes[]` ids enrolled for the coordinator. Read only with `coordinator-remote` on (incubating). |
 
 ## Which agents can host it
@@ -158,13 +159,16 @@ effect class and an approval rule:
 | mutate | `edit_workflow_draft`, `review_workflow_draft`, `dry_run_workflow_draft` | covered by the draft's approval; refused without it |
 | mutate | `respond_to_approval`, `revise_input`, `publish_workflow_draft` | ask-always |
 | mutate | `request_mandate` | always a card |
+| read (coordinator's own) | `check_one_off_workflow` | auto |
+| run (coordinator's own) | `run_one_off_workflow` | always a card |
 | (memory) | `memory_propose` | not an action: a private proposal you accept in the memory review |
 
 A tool is offered only when this daemon advertises its method, its class is not `deny` in
 `coordinator.approvals`, and your current credential allows it. A change is offered only if it needs
 nothing beyond the reads and `runs.start`, `runs.control`, `inputs.answer` and `plan.write` (and, for
 the draft tools alone, `config.read` and `config.write`). The peer tools need `peer-collaboration`
-on too, and the memory tools need `project-memory`.
+on too, the memory tools need `project-memory`, and the one-off workflow tools need
+`one-off-workflows` (incubating).
 
 Five reads need one more of your own grants, and each runs narrowed to the coordinator's reads plus
 exactly that grant, for that read alone. Each is offered only while your credential holds the grant,
@@ -278,26 +282,6 @@ The coordinator authors drafts on its own daemon only, as you:
 There is no workflow delete or rename tool, no configuration, template, plan or memory write, and
 no authoring on a linked daemon.
 
-## One-off workflows
-
-With the incubating `one-off-workflows` flag on too, the coordinator can propose a workflow for one
-task (#2440). `run_one_off_workflow` always asks, and one approval covers the graph and its start.
-
-- The card shows the whole graph: every step, prompt, condition, loop limit and input. What Orrery
-  read itself is under "Checked by Orrery": each step's agent and host, whether that agent may run
-  shell commands without asking, a template's text, who answers each gate, and the turn limit.
-- A gate that can answer itself says when, and with what.
-- For each published workflow it can reach, the card says what that one may do that a one-off may
-  not, such as run a command. It does not show that workflow's prompts.
-- Hooks set in your configuration run for a one-off too. The card says so and does not list them.
-- The turn limit counts turns, not cost. No spending cap covers every agent.
-- A workflow the card cannot show whole can only be denied. Hidden characters are written out, as
-  in `[U+202E]`.
-- `orrery coordinator chat` prints the same facts. `/approve <id>` starts a workflow that chat
-  printed, and `/deny <id> [note]` refuses it.
-- If the answer to a decision is lost, the workflow may already be running. The app and the chat say
-  the outcome is not known, never "not decided". `/check <id>` in the chat says where it stands.
-
 ## Views
 
 With the `agent-ui` flag on too, the coordinator can propose a view for you
@@ -321,6 +305,44 @@ and `reconcile_continuation` are actions. `start_workflow` carries the workflow 
 configuration generation the coordinator read from `list_workflows`. They reach admission unchanged,
 so a workflow or configuration that moved since is refused, never re-pinned. `resume_run` is
 coordinator-only: it resumes a parked run under its owner's execution authority.
+
+## One-off workflows
+
+With the incubating `one-off-workflows` flag on too (#2440), the coordinator can write a workflow graph
+for one task and ask you to run it without saving it as a workflow. Both tools need your credential to
+hold `config.read`, `config.write` and `runs.start`, as publishing and starting a workflow would. Both
+work on this daemon only and are never offered to an outside MCP client.
+
+- `check_one_off_workflow` lists every problem in a graph and its inputs, and where it is. It stores
+  nothing and asks nobody.
+- `run_one_off_workflow` is always a card, and one approval covers the graph and its start. A graph that
+  fails the check goes back to the agent and never reaches you. No mandate covers it, and a turn a watch
+  started cannot propose one.
+
+What the card shows:
+
+- The whole graph: every step, prompt, condition, loop limit and input. A graph the card cannot show
+  whole can only be denied. Hidden characters are written out, as in `[U+202E]`.
+- What Orrery read itself, under "Checked by Orrery": each step's agent, host and model, whether that
+  agent may run shell commands without asking, a template's text, who answers each gate, and the turn
+  limit. Shell access is `unknown` when Orrery does not see every command the agent runs, for example
+  any ACP agent, with or without `nativeToolHook`.
+- A gate that can answer itself says when, and with what.
+- For each published workflow it can reach, what that one may do that a one-off may not, such as run a
+  command. It does not show that workflow's prompts.
+- Hooks set in your configuration run for a one-off too. The card says so and does not list them.
+- The turn limit counts turns, not cost. No spending cap covers every agent.
+
+`orrery coordinator chat` prints the same facts. `/approve <id>` starts a workflow that chat printed, and
+`/deny <id> [note]` refuses it. If the answer to a decision is lost, the workflow may already be running.
+The app and the chat say the outcome is not known, never "not decided". `/check <id>` in the chat says
+where it stands.
+
+Your approval covers exactly what the card showed. Before the run starts, the daemon checks the graph and
+reads all of it again. If anything differs (the configuration, an agent's saved permissions, a published
+workflow, or a daemon restart, which begins a new configuration generation), nothing starts and the
+coordinator is told to propose it again. The graph and what the daemon adds must fit the 64 KiB an action
+holds; a larger one is refused before you see it.
 
 ## Messaging agents and peers
 

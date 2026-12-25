@@ -19,8 +19,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fileStores } from "../../../../packages/store/dist/index.js";
 import { chance } from "../chance.mjs";
+import { storedLog, storesOf } from "../stores.mjs";
 
 export const about = "a run's files in pieces: what is sent, under which name and type, to whom, and what is withheld";
 export const env = { ORRERY_INCUBATING: "remote-files" };
@@ -274,7 +274,7 @@ const NAMED_AS = ["image/png", "text/plain", "text/markdown", "application/x-tex
 
 export async function session({ start, cli, workspace, record }) {
   const store = join(workspace, ".orrery");
-  const { artifacts, execution } = fileStores(store);
+  const { artifacts, execution } = storesOf(workspace);
   const blob = (hash) => join(store, "artifacts/blobs", hash);
   let count = 0;
   /** What `more` says of a file goes into its record as it is, whatever its body. Resolves with the file's id. */
@@ -622,22 +622,24 @@ export async function session({ start, cli, workspace, record }) {
       }
   };
   const inputs = ({ runId }) => join(store, "private-execution", `${runId}.inputs.json`);
-  const events = ({ runId }) => join(store, "runs", `${runId}.jsonl`);
-  const saved = [inputs(spills), events(lies), inputs(forgets), events(forgets)];
+  const saved = [inputs(spills), inputs(forgets)];
   const were = saved.map((file) => readFileSync(file));
+  const [logOfLies, logOfForgets] = [lies, forgets].map(({ runId }) => storedLog(workspace, runId));
   await unread("as they were");
   writeFileSync(inputs(spills), "{}");
-  writeFileSync(events(lies), "nonsense\n");
+  logOfLies.write(["nonsense"]);
   // As a version wrote it that kept a run's inputs in its log.
   rmSync(inputs(forgets));
-  const [created, ...rest] = were[3].toString().split("\n");
+  const [created, ...rest] = logOfForgets.lines;
   const old = JSON.parse(created);
   delete old.payload.executionInputsStored;
-  writeFileSync(events(forgets), [JSON.stringify(old), ...rest].join("\n"));
+  logOfForgets.write([JSON.stringify(old), ...rest]);
   await unread("whose run says nonsense, or is old");
   for (const file of saved) rmSync(file, { force: true });
+  for (const log of [logOfLies, logOfForgets]) log.remove();
   await unread("whose run is gone");
   saved.forEach((file, i) => writeFileSync(file, were[i], { mode: 0o600 }));
+  for (const log of [logOfLies, logOfForgets]) log.write(log.lines);
   await unread("whose run is back");
 
   // ---------------------------------------------------------------- without the flag, and only to read

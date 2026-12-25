@@ -18,6 +18,20 @@ const bytes = (stream, data) => {
 
 const processes = new Map();
 const stdins = new Map();
+/** How much the daemon may be sent on each stream, and who waits for more. */
+const outlets = new Map();
+async function sendAll(stream, output) {
+  const outlet = { room: 256 * 1024, more: () => {} };
+  outlets.set(stream, outlet);
+  for await (let data of output)
+    while (data.length > 0) {
+      if (outlet.room === 0) await new Promise((more) => (outlet.more = more));
+      const part = data.subarray(0, outlet.room);
+      outlet.room -= part.length;
+      bytes(stream, part);
+      data = data.subarray(part.length);
+    }
+}
 const cancelled = [];
 let count = 0;
 const exists = (file) =>
@@ -74,8 +88,9 @@ const methods = {
     const child = spawn(agent.command, agent.args ?? [], { cwd: options.cwd, env });
     let tail = "";
     child.stderr.on("data", (text) => (tail += text));
-    child.stdout.on("data", (data) => bytes(stream, data));
-    child.on("close", (code, signal) => {
+    const sent = sendAll(stream, child.stdout);
+    child.on("close", async (code, signal) => {
+      await sent;
       bytes(stream, Buffer.alloc(0));
       const lost = { kind: "error", name: "Error", message: "the connection is lost" };
       const params = agent.id === "lost" ? { process: id, error: lost } : { process: id, code, signal };
@@ -104,8 +119,13 @@ const nonsense = {
   "host.execStatus": 1.5,
 };
 
-async function hear({ op, id, method, params, reason }) {
+async function hear({ op, id, method, params, reason, stream, bytes: count }) {
   if (op === "cancel") return void cancelled.push(reason);
+  if (op === "taken") {
+    const outlet = outlets.get(stream);
+    outlet.room += count;
+    return outlet.more();
+  }
   if (op === "notify" && method === "process.kill") return void processes.get(params.process).child.kill(params.signal);
   if (op !== "call") return;
   try {
@@ -129,11 +149,13 @@ process.stdin.on("data", (chunk) => {
     input = input.subarray(5 + payload.length);
     if (kind === 0) void hear(JSON.parse(payload.toString()));
     else {
-      const stdin = stdins.get(payload.readUInt32BE(0));
-      if (payload.length > 4) stdin.write(payload.subarray(4));
+      const stream = payload.readUInt32BE(0);
+      const stdin = stdins.get(stream);
+      const count = payload.length - 4;
+      if (count > 0) stdin.write(payload.subarray(4), () => say({ op: "taken", stream, bytes: count }));
       else stdin.end();
     }
   }
 });
 process.stdin.on("end", () => process.exit(0));
-say({ op: "ready", protocol: 1 });
+say({ op: "ready", protocol: 2 });

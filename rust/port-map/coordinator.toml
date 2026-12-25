@@ -84,6 +84,11 @@ blob = "42dd3535350d300e3cf0377da41e9258d57a7c1e"
 rust = ["rust/crates/orrery-coordinator/src/one_off_start.rs"]
 
 [[source]]
+ts = "packages/daemon/src/coordinator/one-off.ts"
+state = "todo"
+blob = "a1bc9c714c9eff356c8743f2da35d8181390e265"
+
+[[source]]
 ts = "packages/daemon/src/coordinator/publish.ts"
 state = "ported"
 blob = "d8b3f46fce2965e64c5a049a70d6284c78137a46"
@@ -167,8 +172,9 @@ rust = ["rust/crates/orrery-protocol/src/coordinator_relay.rs", "rust/crates/orr
 [[source]]
 ts = "packages/protocol/src/coordinator.ts"
 state = "ported"
-blob = "5dddc571de341efccde8f063c131ee24223ad225"
+blob = "4fb7bd42f198b800734f0c402d796c3380ba680f"
 rust = ["rust/crates/orrery-protocol/src/coordinator.rs", "rust/crates/orrery-protocol/src/generated/coordinator.rs"]
+note = "coordinatorDecisionRefused has no counterpart: it reads a daemon's refusal for the app and the command line, which stay TypeScript."
 
 [[source]]
 ts = "packages/protocol/src/operator-tools.ts"
@@ -294,6 +300,11 @@ ts = "packages/daemon/test/coordinator-methods-1880.test.ts"
 state = "ported"
 blob = "a874aaf951a038f762a72f34917b0cc62eb11bbf"
 rust = ["rust/crates/orrery-coordinator/tests/daemon/methods.rs", "rust/crates/orrery-coordinator/tests/daemon/reads.rs"]
+
+[[test]]
+ts = "packages/daemon/test/coordinator-one-off-2445.test.ts"
+state = "todo"
+blob = "face24c3e65b047291350205bbc4f6cf3b5a1c22"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-peers-principal-1890.test.ts"

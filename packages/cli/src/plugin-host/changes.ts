@@ -36,15 +36,16 @@ function surfaceOf(host: AgentHost): unknown[] {
   return [JSON.stringify(host.spec), host.deliversSecrets, ...parts.flatMap((part) => functionsOf(part))];
 }
 
-/** Every function and getter of `object`, its class's too, each after its name. */
+/**
+ * Every function and getter of `object`, its class's too, each after its name. What is nearest counts: a method
+ * of the class is not there for an object that has something else by its name, such as `undefined`.
+ */
 function functionsOf(object: object | undefined): unknown[] {
   const found = new Map<string, unknown>();
   for (let at: object | null = object ?? null; at && at !== Object.prototype; at = prototypeOf(at))
-    for (const [name, property] of Object.entries(Object.getOwnPropertyDescriptors(at))) {
-      const does: unknown = property.value ?? Reflect.get(property, "get");
-      if (typeof does === "function" && !found.has(name)) found.set(name, does);
-    }
-  return [...found].flat();
+    for (const [name, property] of Object.entries(Object.getOwnPropertyDescriptors(at)))
+      if (!found.has(name)) found.set(name, property.value ?? Reflect.get(property, "get"));
+  return [...found].filter(([, does]) => typeof does === "function").flat();
 }
 
 function prototypeOf(object: object): object | null {

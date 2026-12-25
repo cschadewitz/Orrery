@@ -990,6 +990,11 @@ pub struct OrreryConfigCoordinator {
     /// publishing or a draft. `maxActions: 0` turns mandates off: `request_mandate` is not
     /// offered and no mandate covers anything, so every change is an ordinary card.
     pub mandates: OrreryConfigCoordinatorMandates,
+    /// One-off workflows (#2445, incubating `one-off-workflows`): the most agent turns a one-off
+    /// run may take when its proposal names no limit. Unset: `ONE_OFF_DEFAULT_MAX_TURNS`. The
+    /// approval card always shows the limit that applies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_off_max_turns: Option<i64>,
 }
 
 impl OrreryConfigCoordinator {
@@ -1005,6 +1010,7 @@ impl OrreryConfigCoordinator {
             approvals,
             linked_daemons: Vec::new(),
             mandates,
+            one_off_max_turns: None,
         }
     }
 }

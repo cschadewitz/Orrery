@@ -1,6 +1,7 @@
 //! `PluginHost` itself: calls both ways, cancellation, streams, and a host that goes away.
 
 use std::cell::RefCell;
+use std::io;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -139,6 +140,108 @@ fn a_streams_bytes_wait_for_whoever_reads_it() {
         assert_eq!(&echoed, b"HELLO");
         drop(writer);
         assert_eq!(reader.read(&mut echoed).await.unwrap(), 0);
+    });
+}
+
+/// How much may be on the way on a stream that the other side has not taken: as in plugin_host/streams.rs.
+const WINDOW: usize = 256 * 1024;
+
+/// What the host says of `stream`, which it says after everything it did before.
+async fn count(host: &PluginHost, method: &str, stream: u32) -> usize {
+    let count = host.call(method, json!({ "stream": stream }), None).await.unwrap();
+    usize::try_from(count.unwrap().as_u64().unwrap()).unwrap()
+}
+
+/// `count` bytes of a stream that the host floods.
+async fn flood(host: &PluginHost, stream: u32, count: usize) -> Vec<u8> {
+    let params = json!({ "stream": stream, "bytes": count });
+    host.call("flood", params, None).await.unwrap();
+    (b'a'..=b'z').cycle().take(count).collect()
+}
+
+#[test]
+fn a_slow_reader_holds_up_its_own_stream_and_nothing_else() {
+    local(async {
+        let host = host().await;
+        let expected = flood(&host, 11, 5 * WINDOW).await;
+        let mut reader = host.read_stream(11);
+        let mut read = vec![0; WINDOW / 2 - 1];
+        reader.read_exact(&mut read).await.unwrap();
+        // Calls are answered, and another stream runs to its end.
+        assert_eq!(count(&host, "sent", 11).await, WINDOW);
+        let other = flood(&host, 12, 2 * WINDOW).await;
+        let mut second = Vec::new();
+        host.read_stream(12).read_to_end(&mut second).await.unwrap();
+        assert!(second == other);
+        assert_eq!(count(&host, "sent", 11).await, WINDOW);
+
+        // Half a window was read: as much more may come.
+        read.push(reader.read_u8().await.unwrap());
+        assert_eq!(count(&host, "sent", 11).await, WINDOW + WINDOW / 2);
+        reader.read_to_end(&mut read).await.unwrap();
+        assert!(read == expected, "{} bytes came", read.len());
+    });
+}
+
+#[test]
+fn a_reader_that_goes_away_holds_nothing_up() {
+    local(async {
+        let host = host().await;
+        flood(&host, 11, 5 * WINDOW).await;
+        let mut reader = host.read_stream(11);
+        reader.read_exact(&mut [0; 10]).await.unwrap();
+        assert_eq!(count(&host, "sent", 11).await, WINDOW);
+        drop(reader);
+        // Whoever comes second gets nothing.
+        assert_eq!(host.read_stream(11).read(&mut [0; 1]).await.unwrap(), 0);
+        while count(&host, "sent", 11).await < 5 * WINDOW {}
+    });
+}
+
+/// Write three windows of bytes that the host does not take, until as many are on the way as may be.
+async fn write_until_full(
+    host: &PluginHost,
+    stream: u32,
+    writing: &mut (impl Future<Output = io::Result<()>> + Unpin),
+) {
+    let full = async {
+        while count(host, "received", stream).await < WINDOW {}
+        // It has had its turn, and sent no more.
+        count(host, "received", stream).await
+    };
+    tokio::select! {
+        written = writing => panic!("it did not wait: {written:?}"),
+        received = full => assert_eq!(received, WINDOW),
+    }
+}
+
+#[test]
+fn a_writer_waits_until_the_host_has_taken_what_it_sent() {
+    local(async {
+        let host = host().await;
+        let bytes = vec![b'x'; 3 * WINDOW];
+        host.call("hold", json!({}), None).await.unwrap();
+        let mut writer = host.write_stream(9);
+        let mut writing = Box::pin(writer.write_all(&bytes));
+        write_until_full(&host, 9, &mut writing).await;
+        host.call("release", json!({}), None).await.unwrap();
+        writing.await.unwrap();
+        assert_eq!(count(&host, "received", 9).await, bytes.len());
+    });
+}
+
+#[test]
+fn a_writer_that_waits_hears_that_the_host_is_gone() {
+    local(async {
+        let host = host().await;
+        let bytes = vec![b'x'; 3 * WINDOW];
+        host.call("hold", json!({}), None).await.unwrap();
+        let mut writer = host.write_stream(9);
+        let mut writing = Box::pin(writer.write_all(&bytes));
+        write_until_full(&host, 9, &mut writing).await;
+        let (written, called) = tokio::join!(writing, host.call("exit", json!({}), None));
+        assert_eq!(written.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        assert!(called.is_err());
     });
 }
 

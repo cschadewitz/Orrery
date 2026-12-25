@@ -353,6 +353,9 @@ try {
   const { value: end } = session.transcript.at(-1);
   console.log(`stopped in ${Math.round(performance.now() - stopping)} ms with ${end.code ?? end.signal}`);
   if (end.code !== 0) troubles.push(`it ended with ${end.code ?? end.signal}: ${end.stderr.slice(-5).join("\n")}`);
+  // Only a debug build notes its panics where `panics` finds them. Any daemon logs them.
+  const logged = end.stderr.map((line) => (typeof line === "string" ? line : JSON.stringify(line)));
+  for (const line of logged.filter((line) => /uncaught exception/i.test(line))) troubles.push(`it logged ${line}`);
   for (const { message, place } of panics(work)) troubles.push(`it panicked at ${place}: ${message}`);
 
   // One after the other, on the store as the storm left it, once a first one has taken up the runs that go on.

@@ -87,17 +87,17 @@ pub type OneOffTask = String;
 pub type OneOffRevision = String;
 
 /// `OneOffTaskSchema`
-pub static ONE_OFF_TASK_SCHEMA: Schema = Schema::at(&super::GRAPH, 625);
+pub static ONE_OFF_TASK_SCHEMA: Schema = Schema::at(&super::GRAPH, 428);
 /// `CheckOneOffWorkflowArgsSchema`
-pub static CHECK_ONE_OFF_WORKFLOW_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 626);
+pub static CHECK_ONE_OFF_WORKFLOW_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 429);
 /// `RunOneOffWorkflowArgsSchema`
-pub static RUN_ONE_OFF_WORKFLOW_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 629);
+pub static RUN_ONE_OFF_WORKFLOW_ARGS_SCHEMA: Schema = Schema::at(&super::GRAPH, 432);
 /// `OneOffRevisionSchema`
-pub static ONE_OFF_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 630);
+pub static ONE_OFF_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 433);
 /// `RunOneOffSchema`
-pub static RUN_ONE_OFF_SCHEMA: Schema = Schema::at(&super::GRAPH, 631);
+pub static RUN_ONE_OFF_SCHEMA: Schema = Schema::at(&super::GRAPH, 434);
 /// `RunTurnLimitSchema`
-pub static RUN_TURN_LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 632);
+pub static RUN_TURN_LIMIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 435);
 orrery_schema::parsed!(CheckOneOffWorkflowArgs, CHECK_ONE_OFF_WORKFLOW_ARGS_SCHEMA);
 orrery_schema::parsed!(RunOneOffWorkflowArgs, RUN_ONE_OFF_WORKFLOW_ARGS_SCHEMA);
 orrery_schema::parsed!(RunOneOff, RUN_ONE_OFF_SCHEMA);

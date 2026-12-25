@@ -9,6 +9,15 @@ const BYTES_FRAME = 1;
 const HEADER_BYTES = 5;
 const STREAM_ID_BYTES = 4;
 
+/**
+ * How many bytes may be on the way on one stream that the other side has not taken. So what waits for a slow
+ * reader stays with who made it, and calls and cancellations never wait behind it. As `WINDOW` of
+ * rust/crates/orrery-hooks/src/plugin_host/streams.rs.
+ */
+export const STREAM_WINDOW = 256 * 1024;
+/** The daemon is told of what was taken in pieces of this size, not of each write. */
+const TOLD_AT = STREAM_WINDOW / 2;
+
 /** How many things that were thrown are kept for when the daemon hands them back. */
 const THROWN_KEPT = 100;
 
@@ -25,7 +34,8 @@ type Message =
   | { op: "result"; id: number; value?: unknown }
   | { op: "error"; id: number; error: WireError }
   | { op: "cancel"; id: number; reason: string }
-  | { op: "notify"; method: string; params: unknown };
+  | { op: "notify"; method: string; params: unknown }
+  | { op: "taken"; stream: number; bytes: number };
 
 /** A call of the daemon's that is being answered. Its signal fires when the daemon cancels it. */
 export interface ServedCall {
@@ -33,8 +43,25 @@ export interface ServedCall {
   signal: AbortSignal;
 }
 
-/** Bytes of one stream, or `undefined` for its end. */
-export type StreamSink = (bytes: Buffer | undefined) => void;
+/** Bytes of one stream, or `undefined` for its end. `taken` says that these bytes are dealt with. */
+export type StreamSink = (bytes: Buffer | undefined, taken: () => void) => void;
+
+/** What the daemon sends on a stream. */
+interface Inlet {
+  sink: StreamSink;
+  /** Bytes that the sink has and is not done with. */
+  held: number;
+  /** Bytes that it is done with, and the daemon was not told. */
+  taken: number;
+}
+
+/** What this process sends on a stream. */
+interface Outlet {
+  /** How many bytes may be sent now. */
+  room: number;
+  /** Goes on with the bytes that wait for room. */
+  more?: () => void;
+}
 
 // Each method's own code says what its params are: the daemon is trusted to send them.
 type Handler = (params: never, call: ServedCall) => unknown;
@@ -54,7 +81,8 @@ export class DaemonLink {
   private readonly serving = new Map<number, AbortController>();
   private readonly methods = new Map<string, { handler: Handler; now: boolean }>();
   private readonly notifications = new Map<string, (params: never) => void>();
-  private readonly streams = new Map<number, StreamSink>();
+  private readonly inlets = new Map<number, Inlet>();
+  private readonly outlets = new Map<number, Outlet>();
 
   constructor(
     input: Readable,
@@ -135,15 +163,32 @@ export class DaemonLink {
 
   /** Hand what the daemon sends on `stream` to `sink`, until its end. */
   onStream(stream: number, sink: StreamSink): void {
-    this.streams.set(stream, sink);
+    this.inlets.set(stream, { sink, held: 0, taken: 0 });
   }
 
-  sendBytes(stream: number, bytes: Uint8Array): void {
-    // An empty frame is the end of the stream.
-    if (bytes.byteLength > 0) this.sendStreamFrame(stream, bytes);
+  /** What the daemon has sent and still sends on `stream` is of no use any more. */
+  closeStream(stream: number): void {
+    const inlet = this.inlets.get(stream);
+    this.inlets.delete(stream);
+    if (inlet) this.took(stream, inlet.held + inlet.taken);
+  }
+
+  /** Send `bytes` as the daemon takes what was sent before. Await it before the next call for the stream. */
+  async sendBytes(stream: number, bytes: Uint8Array): Promise<void> {
+    let outlet = this.outlets.get(stream);
+    if (!outlet) this.outlets.set(stream, (outlet = { room: STREAM_WINDOW }));
+    // Never an empty frame: that is the end of the stream.
+    for (let rest = bytes; rest.byteLength > 0;) {
+      if (outlet.room <= 0) await new Promise<void>((more) => (outlet.more = more));
+      const part = rest.subarray(0, outlet.room);
+      outlet.room -= part.byteLength;
+      this.sendStreamFrame(stream, part);
+      rest = rest.subarray(part.byteLength);
+    }
   }
 
   endStream(stream: number): void {
+    this.outlets.delete(stream);
     this.sendStreamFrame(stream, new Uint8Array());
   }
 
@@ -164,11 +209,29 @@ export class DaemonLink {
 
   private receivedBytes(payload: Buffer): void {
     const stream = payload.readUInt32BE(0);
-    const sink = this.streams.get(stream);
+    const inlet = this.inlets.get(stream);
     const bytes = payload.subarray(STREAM_ID_BYTES);
-    if (bytes.byteLength > 0) return sink?.(bytes);
-    this.streams.delete(stream);
-    sink?.(undefined);
+    const count = bytes.byteLength;
+    if (count === 0) {
+      this.inlets.delete(stream);
+      inlet?.sink(undefined, () => undefined);
+      return;
+    }
+    if (!inlet) return this.took(stream, count);
+    inlet.held += count;
+    inlet.sink(bytes, () => {
+      // Of a stream that was closed the daemon has been told already.
+      if (this.inlets.get(stream) !== inlet) return;
+      inlet.held -= count;
+      inlet.taken += count;
+      if (inlet.taken < TOLD_AT) return;
+      this.took(stream, inlet.taken);
+      inlet.taken = 0;
+    });
+  }
+
+  private took(stream: number, bytes: number): void {
+    if (bytes > 0) this.send({ op: "taken", stream, bytes });
   }
 
   private received(message: Message): void {
@@ -185,6 +248,13 @@ export class DaemonLink {
         const handler = this.notifications.get(message.method) as ((params: unknown) => void) | undefined;
         if (!handler) throw new Error(`the daemon sent an unknown notification: ${message.method}`);
         return handler(message.params);
+      }
+      case "taken": {
+        const outlet = this.outlets.get(message.stream);
+        if (!outlet) return;
+        outlet.room += message.bytes;
+        outlet.more?.();
+        return;
       }
       case "ready":
         throw new Error("the daemon does not send this");

@@ -1,8 +1,9 @@
 /**
  * Starts approved one-off workflows (#2444) in a workspace, as the coordinator's gateway will, and prints
  * `{ runs: { name: { runId, workflowId } } }`. No request reaches `oneOffStart` yet: a daemon can only find
- * such runs in its store. Arguments: the workspace, and a JSON file of `{ name: { graph, inputs, until } }`,
- * `until` being the state of the run in which it is left there.
+ * such runs in its store. Arguments: the workspace, and a JSON file of
+ * `{ name: { graph, inputs, until, max } }`, `until` being the state of the run in which it is left there, and
+ * `max` the most turns of an agent that it takes before it asks.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -54,7 +55,7 @@ const start = oneOffStart({
 const { credential } = await credentials.issue({ principal: "dana", preset: "owner" });
 
 const runs = {};
-for (const [name, { graph, inputs, until }] of Object.entries(JSON.parse(readFileSync(file, "utf8")))) {
+for (const [name, { graph, inputs, until, max = 9 }] of Object.entries(JSON.parse(readFileSync(file, "utf8")))) {
   const context = generations.validationContext();
   const checked = checkOneOffWorkflow({ graph, inputs }, context);
   if (!checked.ok) throw new Error(`${name}: ${JSON.stringify(checked.validation.errors)}`);
@@ -63,7 +64,7 @@ for (const [name, { graph, inputs, until }] of Object.entries(JSON.parse(readFil
     task: `The one-off task ${name}`,
     graph,
     inputs,
-    turnLimit: { max: 9 },
+    turnLimit: { max },
     graphRevision: checked.revision,
     configGeneration: generations.current.snapshot.id,
     workflows: oneOffReach(checked.graph, context.workflow).reached.map(({ definition }) => ({

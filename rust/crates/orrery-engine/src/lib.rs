@@ -9,6 +9,7 @@ pub mod orchestrator;
 pub mod pool_draining;
 pub mod session_model;
 pub mod session_slots;
+pub mod turn_limit;
 pub mod workspace;
 
 /// Types from this crate's Zod schemas: rust/schema-export/README.md.
