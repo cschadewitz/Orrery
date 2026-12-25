@@ -225,13 +225,15 @@ rust = ["rust/crates/orrery-coordinator/tests/coordinator/action_gate.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-actions-e2e-1885.test.ts"
-state = "todo"
+state = "ported"
 blob = "5bedda940babadb23f60c57b269dff59877f6716"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/actions.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-answers-1889.test.ts"
-state = "todo"
+state = "ported"
 blob = "d37d030714b998bc67d0f9692c6dfbdccce56ed7"
+rust = ["rust/crates/orrery-coordinator/tests/calls/answers.rs", "rust/crates/orrery-coordinator/tests/daemon/answers.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-idle-1881.test.ts"
@@ -241,13 +243,15 @@ rust = ["rust/crates/orrery-coordinator/tests/coordinator/idle.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-injection-1896.test.ts"
-state = "todo"
+state = "ported"
 blob = "4caa36eb9cc6219cdd5d57197d560de57d4a2bfe"
+rust = ["rust/crates/orrery-coordinator/tests/calls/injection.rs", "rust/crates/orrery-coordinator/tests/daemon/injection.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-injection-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "5b080a38a1e96ec2d71ae492de1e70abb9d902cb"
+rust = ["rust/crates/orrery-coordinator/tests/calls/injected.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-linked-daemons-1898.test.ts"
@@ -257,13 +261,15 @@ rust = ["rust/crates/orrery-coordinator/tests/remote/linked_daemons.rs", "rust/c
 
 [[test]]
 ts = "packages/daemon/test/coordinator-linked-watches-1900.test.ts"
-state = "todo"
+state = "ported"
 blob = "233e93d6d1ffd9d3070716309b454a0b41be635f"
+rust = ["rust/crates/orrery-coordinator/tests/remote/linked_watches.rs", "rust/crates/orrery-coordinator/tests/daemon/linked_watches.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-mandates-1894.test.ts"
-state = "todo"
+state = "ported"
 blob = "b115d29a5b08c6cd4684f7fb970b707ac8445692"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/mandates.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-memory-1905.test.ts"
@@ -316,13 +322,15 @@ rust = ["rust/crates/orrery-coordinator/tests/remote/relay_start.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-routing-1899.test.ts"
-state = "todo"
+state = "ported"
 blob = "83509146ae1b74fe0880b37d616660c53ddd7032"
+rust = ["rust/crates/orrery-coordinator/tests/remote/routing.rs", "rust/crates/orrery-coordinator/tests/remote/linked_daemons.rs", "rust/crates/orrery-coordinator/tests/daemon/routing.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-run-tools-1893.test.ts"
-state = "todo"
-blob = "3b8e0b102cd82d1e0d3df574ec6215fdb55cc223"
+state = "ported"
+blob = "4bb4850f9a4a761dfcefd58c048a1e576b99eece"
+rust = ["rust/crates/orrery-coordinator/tests/calls/run_tools.rs", "rust/crates/orrery-coordinator/tests/daemon/run_tools.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-scoped-reads-1875.test.ts"
@@ -332,8 +340,9 @@ rust = ["rust/crates/orrery-coordinator/tests/coordinator/scoped_reads.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-service-1881.test.ts"
-state = "todo"
+state = "ported"
 blob = "fdae5a97c9dd7e50e89b39fe886bff2cf02059f4"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/service.rs", "rust/crates/orrery-coordinator/tests/daemon/transports.rs", "rust/crates/orrery-coordinator/tests/remote/service.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-summary-retention-1906.test.ts"
@@ -343,8 +352,9 @@ rust = ["rust/crates/orrery-coordinator/tests/coordinator/summary_retention.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-transports-1904.test.ts"
-state = "todo"
+state = "ported"
 blob = "9d702ca9bd4772f6deafa1e4154eaa4926eb9e39"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/transports.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-views-1974.test.ts"
@@ -366,8 +376,9 @@ rust = ["rust/crates/orrery-coordinator/tests/calls/views.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-watches-1895.test.ts"
-state = "todo"
+state = "ported"
 blob = "66d803bbb7fab30fea5b2bec1c4e8702aa433b2d"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/watches.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-workflow-drafts-1891.test.ts"
@@ -393,8 +404,10 @@ blob = "f2784257da0060261d24eea1430a8c4ef51204a8"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-coordinator-daemon-1882.test.ts"
-state = "todo"
+state = "ported"
 blob = "7f0735ff49ca7feddbe36ad4ca53ac9ba7e3eba4"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/operator_tools.rs"]
+note = "the daemon's half; the adapter stays TypeScript"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-coordinator-reads-1882.test.ts"
@@ -404,8 +417,10 @@ note = "tests the TypeScript operator MCP server over a fake backend"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-daemon.test.ts"
-state = "todo"
+state = "ported"
 blob = "132fd22d008d85ccc4f17cc3d673144aebb4c054"
+rust = ["rust/crates/orrery-coordinator/tests/daemon/operator_tools.rs"]
+note = "the daemon's half; the adapter stays TypeScript"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-authority.test.ts"

@@ -4,12 +4,6 @@
 //! is admitted once, as the approver, under the guards the person approved, and records the thread and
 //! action it came through on `run.created` and on its run view. What needs no daemon is in
 //! ../calls/run_tools.rs and crates/orrery-control/tests/admit_field.rs.
-//!
-//! Not here yet, for no daemon answers `operator.preflight` or the launch choices of `operator.page`: "offers
-//! preflight, admission and launch choices to an owner who holds runs.start and config.read, as reads",
-//! "offers each only when the person's own credential holds its grant", "preflights without admitting
-//! anything, answering the guards start_workflow takes and no step selections", and "reads the person's own
-//! admission by id, and lists launch choices".
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
@@ -19,7 +13,6 @@ use async_trait::async_trait;
 use orrery_admission::admission_retry::RegisteredRetryClaims;
 use orrery_admission::configuration_generation::{ConfigurationGenerations, GenerationAssets, GenerationOptions};
 use orrery_admission::direct_admission::DirectAdmissionService;
-use orrery_admission::launch::{LaunchSelection, Launches as _};
 use orrery_admission::program::{RequestSubmissionOptions, RequestSubmissionService};
 use orrery_auth::credentials::IssueOptions;
 use orrery_auth::principal::{Permission, unrestricted};
@@ -34,7 +27,7 @@ use orrery_core::config::parse_orrery_config;
 use orrery_core::template::TemplateRegistry;
 use orrery_core::workflow::parse_workflow;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
-use orrery_js::json::to_value;
+use orrery_js::json::{parse, to_value};
 use orrery_model::admission_retry::{AdmissionRetryFaults, RetryOptions, RetryResult};
 use orrery_model::submission::{SubmissionAuthority, SubmissionResult};
 use orrery_model::{OrreryEventPayload, SubmissionCommand};
@@ -77,6 +70,14 @@ nodes:
   e: { type: end }
 edges: [{ from: s, to: e }]
 "#;
+
+/// What `operator.preflight` pins of a launch, and `start_workflow` takes back.
+const GUARDS: [&str; 4] = [
+    "workflowId",
+    "workflowVersion",
+    "expectedWorkflowRevision",
+    "expectedConfigGeneration",
+];
 
 /// The service, as the daemon's submissions under a retry key take it.
 struct Submits(Rc<RequestSubmissionService>);
@@ -165,24 +166,6 @@ impl Admitting {
             requests: Rc::new(requests.unwrap()),
             direct: Rc::new(direct.unwrap()),
         }
-    }
-
-    /// The guards of a launch of the program under the active generation, as `operator.preflight` answers
-    /// them, and no inputs.
-    async fn command(&self) -> Json {
-        let captured = self
-            .generations
-            .capture_launch(LaunchSelection::workflow("program"))
-            .await
-            .unwrap();
-        let workflow = captured.workflow();
-        json!({
-            "workflowId": workflow.id,
-            "workflowVersion": workflow.version,
-            "expectedWorkflowRevision": workflow.revision,
-            "expectedConfigGeneration": captured.generation_id(),
-            "vars": {},
-        })
     }
 
     /// Gives the daemon its admission models, whose runs `driving` drives.
@@ -311,7 +294,6 @@ impl RunTools {
         let store_dir = store.path().to_str().unwrap();
         let stores = file_stores(store_dir, None, None).unwrap();
         let admitting = Admitting::over(&stores, store_dir).await;
-        let command = admitting.command().await;
         let driving = Driving::new();
         let fixture = Fixture {
             clock: FakeClock::new(),
@@ -328,6 +310,12 @@ impl RunTools {
             max_actions: 20,
             max_hours: 24,
         });
+        let preflight = json!({ "target": talk.on.daemon.target, "purpose": "workflow", "workflowId": "program" });
+        let preflight = talk.call("operator.preflight", preflight).await.unwrap();
+        let mut command = json!({ "vars": {} });
+        for guard in GUARDS {
+            command[guard] = preflight[guard].clone();
+        }
         RunTools {
             talk,
             command,
@@ -406,6 +394,23 @@ impl RunTools {
         command["title"] = json!("Coordinator request");
         command["body"] = json!("Synthetic task");
         command
+    }
+
+    /// The tools the thread of the credential `token` is offered.
+    async fn offered(&self, token: &str) -> Vec<String> {
+        let daemon = &self.on.daemon;
+        let opened = daemon.call(token, "coordinator.threads.open", json!({})).await.unwrap();
+        let thread = json!({ "threadId": opened["thread"]["id"] });
+        let listed = daemon.call(token, "coordinator.tools.list", thread).await.unwrap();
+        let listed = CoordinatorToolsListResult::parse(&listed).unwrap().tools;
+        listed.into_iter().map(|tool| tool.name).collect()
+    }
+
+    /// Every call the agent made, in all its sessions, and what it was answered.
+    fn answered(&self) -> Vec<(String, String)> {
+        let records = self.script.records.borrow();
+        let calls = records.iter().flat_map(|record| record.calls.borrow().clone());
+        calls.map(|(tool, result)| (tool, text_of(&result))).collect()
     }
 
     /// Waits for the runs being driven, then closes the daemon and what they are driven under.
@@ -682,6 +687,127 @@ fn resume_run_is_an_action_like_the_others_proposed_never_called_on_the_agents_s
     });
 }
 
+// describe("the coordinator's launch reads, as the person (#1875)")
+
+const SCOPED: [&str; 3] = ["preflight_launch", "get_admission", "list_launch_choices"];
+
+/// A credential with `more` than what a coordinator's reader needs, for every run and workflow.
+fn granted(principal: &str, more: &[Permission]) -> IssueOptions {
+    let mut permissions = vec![
+        Permission::RunsRead,
+        Permission::WorkflowsRead,
+        Permission::CoordinatorUse,
+    ];
+    permissions.extend(more);
+    IssueOptions {
+        principal: principal.to_owned(),
+        permissions: Some(permissions),
+        scope: Some(unrestricted()),
+        ..IssueOptions::default()
+    }
+}
+
+#[test]
+fn offers_preflight_admission_and_launch_choices_to_an_owner_who_holds_runs_start_and_config_read_as_reads() {
+    let _coordinator = coordinator_on();
+    local(async {
+        let s = RunTools::start().await;
+        let listed = s.call("coordinator.tools.list", json!({ "threadId": s.thread }));
+        let listed = CoordinatorToolsListResult::parse(&listed.await.unwrap()).unwrap().tools;
+        for name in SCOPED {
+            let tool = listed.iter().find(|tool| tool.name == name).expect(name);
+            assert_includes(tool, json!({ "effect": "read" }));
+        }
+        // Host telemetry is never offered, whatever the person holds.
+        assert!(!listed.iter().any(|tool| tool.name == "get_daemon_resources"));
+        s.finish().await;
+    });
+}
+
+#[test]
+fn offers_each_only_when_the_persons_own_credential_holds_its_grant() {
+    let _coordinator = coordinator_on();
+    local(async {
+        let s = RunTools::start().await;
+        let offered = async |principal: &str, more: &[Permission]| {
+            let issued = s.on.daemon.credentials.issue(granted(principal, more)).await.unwrap();
+            let offered = s.offered(&issued.token).await;
+            assert!(offered.iter().any(|name| name == "list_runs"), "{offered:?}");
+            SCOPED.map(|name| offered.iter().any(|offered| offered == name))
+        };
+        assert_eq!(offered("viewer", &[]).await, [false, false, false]);
+        assert_eq!(offered("starter", &[Permission::RunsStart]).await, [true, true, false]);
+        assert_eq!(
+            offered("configurer", &[Permission::ConfigRead]).await,
+            [false, false, true]
+        );
+        s.finish().await;
+    });
+}
+
+#[test]
+fn preflights_without_admitting_anything_answering_the_guards_start_workflow_takes_and_no_step_selections() {
+    let _coordinator = coordinator_on();
+    local(async {
+        let s = RunTools::start().await;
+        let asked = json!({ "purpose": "workflow", "workflowId": "program" });
+        s.go(vec![call("preflight_launch", asked)]).await;
+        let (tool, answer) = s.answered().remove(0);
+        assert_eq!(tool, "preflight_launch");
+        let answer = parse(&answer).unwrap();
+        for guard in GUARDS {
+            assert_eq!(answer[guard], s.command[guard], "{guard}");
+        }
+        // Read without config.read: the resolved agents, MCP servers and skills are left out.
+        assert_eq!(answer.get("selections"), None);
+        // A read: no action, no run.
+        assert_eq!(s.actions().await, []);
+        assert_eq!(s.roots().await, [""; 0]);
+        s.finish().await;
+    });
+}
+
+#[test]
+fn reads_the_persons_own_admission_by_id_and_lists_launch_choices() {
+    let _coordinator = coordinator_on();
+    local(async {
+        let s = RunTools::start().await;
+        s.go(vec![call("start_workflow", json!({ "command": s.command }))])
+            .await;
+        let executed = s.approve(&s.actions().await[0].id).await;
+        let operation = executed["receipt"].as_str().expect("a receipt");
+        let before = s.answered().len();
+        // The session's second prompt reads the script's second turn.
+        let reads = vec![
+            call("get_admission", json!({ "operationId": operation })),
+            call("list_launch_choices", json!({})),
+        ];
+        s.script.turns.replace(vec![reads.clone(), reads, vec![say("Noted.")]]);
+        s.send("check").await;
+        until(|| s.answered().len() == before + 2).await;
+        let mut answered = s.answered().split_off(before).into_iter();
+        let (tool, admission) = answered.next().unwrap();
+        assert_eq!(tool, "get_admission");
+        let expected = json!({
+            "state": "resolved", "operationId": operation, "result": { "state": "accepted" },
+        });
+        assert_includes(&parse(&admission).unwrap(), expected);
+        let (tool, choices) = answered.next().unwrap();
+        assert_eq!(tool, "list_launch_choices");
+        let choices = parse(&choices).unwrap();
+        let rows = choices["items"].as_array().unwrap();
+        assert!(!rows.is_empty(), "{choices}");
+        // Identifiers only: no command, host or environment of any agent.
+        for row in rows {
+            assert_eq!(row.get("command"), None, "{row}");
+        }
+        // Still one action, and the reads were reads.
+        assert_eq!(s.actions().await.len(), 1);
+        s.settled().await;
+        s.finish().await;
+    });
+}
+
 #[test]
 fn answers_another_principals_admission_as_missing() {
     let _coordinator = coordinator_on();
@@ -694,19 +820,13 @@ fn answers_another_principals_admission_as_missing() {
             .await
             .unwrap();
         let operation = admitted["operationId"].as_str().unwrap();
-        let other = IssueOptions {
-            principal: "other".to_owned(),
-            permissions: Some(vec![
-                Permission::RunsRead,
-                Permission::WorkflowsRead,
-                Permission::RunsStart,
-                Permission::CoordinatorUse,
-            ]),
-            scope: Some(unrestricted()),
-            ..IssueOptions::default()
-        };
         let daemon = &s.on.daemon;
-        let other = daemon.credentials.issue(other).await.unwrap().token;
+        let other = daemon
+            .credentials
+            .issue(granted("other", &[Permission::RunsStart]))
+            .await
+            .unwrap()
+            .token;
         let as_other = async |method: &str, params: Json| daemon.call(&other, method, params).await.unwrap();
         let opened = as_other("coordinator.threads.open", json!({})).await;
         let thread = CoordinatorThreadResult::parse(&opened).unwrap().thread.id;

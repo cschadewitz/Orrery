@@ -1412,6 +1412,7 @@ dependencies = [
  "orrery-admission",
  "orrery-auth",
  "orrery-base",
+ "orrery-claude",
  "orrery-config",
  "orrery-contracts",
  "orrery-control",

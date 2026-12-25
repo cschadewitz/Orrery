@@ -42,6 +42,7 @@ http.workspace = true
 hyper-util.workspace = true
 hyper.workspace = true
 orrery-admission.workspace = true
+orrery-claude.workspace = true
 orrery-config.workspace = true
 orrery-control.workspace = true
 orrery-hosts.workspace = true
