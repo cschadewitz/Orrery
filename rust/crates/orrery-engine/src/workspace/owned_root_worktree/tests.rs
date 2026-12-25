@@ -223,11 +223,10 @@ fn preserves_default_roots_child_inheritance_and_work_item_branches() {
             ..f.input.clone()
         };
         assert_eq!(f.provider.provision(child).await.unwrap(), parent);
+        let [id, request_id, slug, title] = ["wi_1", "req_1", "existing-item", "t"].map(str::to_owned);
+        let at = "2026-01-01T00:00:00.000Z".to_owned();
         let item = ProvisionInput {
-            work_item: Some(WorkItem {
-                slug: "existing-item".to_owned(),
-                ..Default::default()
-            }),
+            work_item: Some(WorkItem::new(id, request_id, slug, title, at.clone(), at)),
             ..f.input.clone()
         };
         let made = f.provider.provision(item.clone()).await.unwrap();
@@ -640,7 +639,7 @@ fn takes_an_allowance_for_exactly_its_ref_and_object() {
         let r = RefFixture::new(&[]);
         let main = git(&r.f.repo, &["rev-parse", "main"]);
         let allowance = |git_ref: &str, object: &str| GitRefAllowance {
-            r#ref: git_ref.to_owned(),
+            git_ref: git_ref.to_owned(),
             object: object.to_owned(),
         };
         let own = allowance(FEATURE, &r.feature);

@@ -1,70 +1,120 @@
 //! The types this crate takes from the crates below it, in one place.
-//!
-//! The stand-ins wait for SCHEMA, CORE, STORE, ACP and HOSTS to push theirs. When a real type
-//! lands, delete its stand-in and re-export the real one here.
 
-macro_rules! stand_ins {
-    ($($name:ident)*) => {
-        $(#[derive(Clone, Debug, PartialEq)]
-        pub struct $name(pub orrery_base::Json);)*
-    };
+use std::rc::Rc;
+
+use indexmap::IndexMap;
+use orrery_base::{ErrorCode, OrreryError, Result, json};
+
+pub use orrery_contracts::agents::{AgentRegistry, AgentSession, OpenSessionOptions, OpenSessionSubagent};
+pub use orrery_core::template::TemplateRegistry;
+pub use orrery_model::{
+    AgentNodeSubagents, AgentSelector, Artifact, ArtifactRef, ArtifactSpec, CapabilityScope, EffectReviewDecision,
+    ElicitationForm, EventJournalCorrelation, FileRestore, GateOption, HumanInputRequest, MutationActor, NodeDef,
+    OrreryConfig, OrreryConfigReview, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType,
+    RemoteDaemonSpec, Request, RunActor, RunCheckpoint, RunCollaboration, RunCoordinator, RunOrigin, RunOverrides,
+    RunState, RunSummary, StepResult, StepRun, WorkItem, WorkflowDefinition, WorkflowGraph, Workspace,
+    WorkspaceRootProvisioning,
+};
+pub use orrery_store::{ExecutionInputs, Lease, Stores, WorkItemClaim};
+
+/// An event for a run that the reader already knows: `Omit<OrreryEventInput, "runId">`. Any payload
+/// converts into one, so `rc.emit(RunPaused::new(reason))` works.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EventDraft {
+    pub payload: OrreryEventPayload,
+    pub execution_payload_ref: Option<String>,
+    pub journal: Option<EventJournalCorrelation>,
 }
 
-stand_ins! {
-    AgentSelector AgentSpec Artifact ArtifactRef ArtifactSpec CapabilityScope EffectReviewDecision
-    ElicitationForm EventDraft GateOption GenerationSnapshot HumanInputRequest
-    MutationActor NodeDef NodeValidation OrreryEvent Request RunCheckpoint RunCollaboration
-    RunCoordinator RunOrigin RunOverrides RunState RunSummary StepResult StepRun SubagentDef
-    ReviewConfig RemoteDaemonSpec WorkflowDefinition WorkflowGraph
-    TemplateRegistry WorkflowRegistry
-    ExecutionInputs Lease Stores WorkItemClaim
-    AgentRegistry OpenSessionOptions OpenSessionSubagent
+impl EventDraft {
+    pub fn event_type(&self) -> OrreryEventType {
+        self.payload.event_type()
+    }
+
+    pub fn for_run(self, run_id: impl Into<String>) -> OrreryEventInput {
+        OrreryEventInput {
+            run_id: run_id.into(),
+            payload: self.payload,
+            execution_payload_ref: self.execution_payload_ref,
+            journal: self.journal,
+        }
+    }
 }
 
-/// Where the agents for this run do their work. A typed stand-in: the names are the ones the
-/// generated type will have.
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Workspace {
-    pub host_id: String,
-    pub cwd: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub repo: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub branch: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub previous_branch: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub provider: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub root_provisioning: Option<WorkspaceRootProvisioning>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceRootProvisioning {
-    pub run_id: String,
-    pub base_commit: String,
-    #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
-    pub r#ref: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ref_object: Option<String>,
+impl<P: Into<OrreryEventPayload>> From<P> for EventDraft {
+    fn from(payload: P) -> Self {
+        EventDraft {
+            payload: payload.into(),
+            execution_payload_ref: None,
+            journal: None,
+        }
+    }
 }
 
 /// One named ref allowed for one admission, together with the object it must name (#1852).
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+///
+/// Waits for ADMISSION's `orrery_model::submission::GitRefAllowance`, which has the same fields.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GitRefAllowance {
-    pub r#ref: String,
+    #[serde(rename = "ref")]
+    pub git_ref: String,
     pub object: String,
 }
 
-/// The fields of a work item that this crate reads.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct WorkItem {
-    pub id: String,
-    pub slug: String,
-    pub repo: Option<String>,
+/// One thing a plugin has to say about a custom node's fields. `path` is relative to the node
+/// (`.rubric`, `.questions.conflict`); `None` is the node as a whole.
+///
+/// Waits, like [`NodeValidation`] and [`WorkflowRegistry`], for CORE's `workflow` module.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NodeIssue {
+    pub path: Option<String>,
+    pub message: String,
 }
 
-/// `AgentSession`, from orrery_contracts::agents.
-pub trait AgentSession {}
+/// What a custom node's validator reports (#308).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NodeValidation {
+    pub errors: Vec<NodeIssue>,
+    pub warnings: Vec<NodeIssue>,
+}
+
+/// Workflow definitions by id, in the order they were registered.
+#[derive(Clone, Debug, Default)]
+pub struct WorkflowRegistry {
+    defs: IndexMap<String, Rc<WorkflowDefinition>>,
+}
+
+impl WorkflowRegistry {
+    pub fn register(&mut self, def: Rc<WorkflowDefinition>) -> &mut Self {
+        self.defs.insert(def.id.clone(), def);
+        self
+    }
+
+    pub fn has(&self, id: &str) -> bool {
+        self.defs.contains_key(id)
+    }
+
+    pub fn get(&self, id: &str) -> Result<&Rc<WorkflowDefinition>> {
+        self.defs.get(id).ok_or_else(|| {
+            let known: Vec<&String> = self.defs.keys().collect();
+            OrreryError::new(ErrorCode::WorkflowNotFound, format!("workflow '{id}' not registered"))
+                .with_details(json!({ "known": known }))
+        })
+    }
+
+    pub fn list(&self) -> impl Iterator<Item = &Rc<WorkflowDefinition>> {
+        self.defs.values()
+    }
+}
+
+/// `publicActor`: the public form of a verified actor (#365), its principal id only. The credential
+/// that authenticated the call stays in the sealed execution record, where resume and admission
+/// checks need it; a reader of the public log learns who, never which credential.
+///
+/// Waits for CORE's `events` module.
+pub fn public_actor(actor: &MutationActor) -> RunActor {
+    RunActor {
+        principal_id: actor.principal_id.clone(),
+        via: actor.via.clone(),
+    }
+}
