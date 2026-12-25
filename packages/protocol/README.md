@@ -89,6 +89,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.195 | remote files, behind the `remote-files` flag: a `workspace` file ref (`runId`, optional `stepRunId`, `path`) names a file in the folder a run works in, for `files.stat` and `files.read`. It needs the new permission `files.read` beside `runs.read`, and what is not served is refused with the new error code `FILE_NOT_FOUND` (#2539). `operator.discover` gains the optional `scope.allPermissions`: `scope.permissions` holds at most 32 and leaves out what was added since. 2.180-2.194 are assigned to other changes |
 | 2.197 | the files of a run on the daemon dashboard, behind both the `daemon-dashboard` and the `remote-files` flag: `dashboard.files` and its `files` packet (packet schema minor 4), a run's deliverables and the pictures and audio its agents returned, under `artifacts.read`, each with an opaque `file` or the sentence that says why it is not sent; a hub relays the list without `file`; and optional `files: true` on the `session` packet of a daemon that answers it. The bytes come from `GET /dashboard/api/files/<file>` under the session cookie, not over RPC (#2547). 2.195 and 2.196 are assigned to other changes |
 | 2.198 | the pictures and files of a run on a paired phone, behind the `mobile-companion` and `remote-files` flags together: `mobile.fileStat` and `mobile.filePiece` (pieces of at most 256 KiB, each of exactly the version its hash names) for an `artifact` or `media` ref, the session capabilities `files` and `fileBodies`, and optional `files` on the run of `mobile.run` and on `mobile.attention` items (#2548). 2.195-2.197 are assigned to other changes |
+| 2.199 | remote files, behind the `remote-files` flag: optional `knownHash` on `files.stat`, the version the caller has, answered `{ unchanged: true, contentHash }` while the daemon would send that very one (#2545). The params are strict, so a daemon that takes it lists `knownHash` in the new `hello.fileFields`; ask that list and not the minor. 2.180-2.198 are assigned to other changes |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -503,7 +504,7 @@ remote and memory methods, `admissions.find` / `admissions.fence`, recovery, liv
 params: { client: string; protocol: { major, minor }; fallback?: { major, minor } }
 result: { protocol, orreryVersion, storeDir?, processId?, identity?: { workspaceId; instanceId };
           capabilities: DaemonCapability[]; methods?: string[];
-          sessionSlots?; deployment?; admitFields?: string[]; store? }
+          sessionSlots?; deployment?; admitFields?: string[]; fileFields?: string[]; store? }
 ```
 
 The optional result fields came with later minors: `sessionSlots` (2.1, #873) is the
@@ -511,7 +512,8 @@ daemon-wide agent session cap, sessions open and steps queued, present when the 
 the agent methods; `deployment` (2.2, #879) names the managed server updater that launched
 the daemon, for a caller holding `config.read`; `admitFields` (2.6, #883) lists the optional
 `runs.admit` fields the daemon takes, present when it serves `runs.admit`; `store` (2.7,
-#339) is the store's metadata backend and whether the app may switch it.
+#339) is the store's metadata backend and whether the app may switch it; `fileFields` (2.199, #2545)
+lists the optional `files.stat` parameters the daemon takes, present when it serves that method.
 
 **The 2.76 rename bridge.** A 2.76 daemon sends `orreryVersion` under its name from before
 the rename as well ([`legacy-wire.ts`](src/legacy-wire.ts)), and a reader takes either name.
@@ -846,8 +848,9 @@ FileRef = { kind: "artifact"; artifactId }
         | { kind: "media"; runId; mediaId }                     // 2.194
         | { kind: "workspace"; runId; stepRunId?; path }        // 2.195
 
-"files.stat"  params: { ref }
+"files.stat"  params: { ref; knownHash? }                      // knownHash: 2.199
               result: { file: { ref; name; mediaType; size; contentHash; redacted? } }
+                    | { unchanged: true; contentHash }          // only to a call with knownHash
                     | { omitted: { reason: "tooLarge" | "protected" | "gone"; detail } }
 "files.read"  params: { ref; contentHash; offset; length }      // length: 1 to 1,048,576
               result: { contentHash; offset; data; size }       // data: base64
@@ -875,6 +878,12 @@ go on at the next offset.
   longer sends that version, `read` is refused with `FILE_CHANGED` and nothing is sent:
   `details.contentHash` is the version there is now, and is absent when the file is not sent at all
   any more. Describe it again and start over; never join pieces of two versions.
+- **Asking again** (2.199, #2545). A caller that has a version sends its hash as `knownHash`. While the
+  daemon would send that very version, protected values as they are now, the answer is `unchanged` and
+  repeats the hash; in any other case it is what it would have been without `knownHash`. For a file in a
+  run's workspace that takes no copy where the host can tell that the file did not change (its
+  identity, size and times); over SFTP it is copied to find out. Only a daemon that lists `knownHash`
+  in `hello.fileFields` takes it: another refuses the call as invalid.
 - **Each piece is a call of its own**, authorized like `artifacts.get`: `artifacts.read` and the
   artifact's run, or the grants of a `workspace` ref. An artifact the caller may not see is
   `ARTIFACT_MISSING`, as one that does not exist.

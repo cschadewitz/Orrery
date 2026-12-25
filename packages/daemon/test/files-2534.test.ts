@@ -159,6 +159,15 @@ describe("the bytes", () => {
     expect((JSON.parse(frame) as { result: { data: string } }).result.data).toBe(first);
   });
 
+  it("the caller has already are not described again, and any others are (#2545)", async () => {
+    await put("shot", PNG, { mediaType: "image/png" });
+    const file = await described("shot");
+    const ask = async (knownHash: string) =>
+      (await h.rpc(h.tokens.alice, "files.stat", { ref: file.ref, knownHash })).body.result;
+    expect(await ask(file.contentHash)).toEqual({ unchanged: true, contentHash: file.contentHash });
+    expect(await ask(sha256("another"))).toEqual({ file });
+  });
+
   it("of text come as stored, and an empty file is one empty piece", async () => {
     // Not valid UTF-8: decoding and encoding it again would change it.
     const latin = Buffer.from("caf\xe9\r\n", "latin1");

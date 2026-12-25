@@ -11,10 +11,11 @@
  * beside the ref (`workspace.ts`), and a hash alone gets a caller nothing.
  *
  * At most `maxBytes` are kept, those being written included, the least recently used going first,
- * and each goes `idleMs` after its last use. The folder outlives a daemon that was killed, so the
- * next one empties it before it uses it. Only files this module names (a hash, or a staging name) are
- * ever removed. Two daemons over one store share the folder: a copy one of them removes is copied
- * again by the other, or its piece is refused as changed.
+ * and each goes `idleMs` after its last use, or `oldIdleMs` once there is a newer version of its file
+ * (`old`, #2545). The folder outlives a daemon that was killed, so the next one empties it before it
+ * uses it. Only files this module names (a hash, or a staging name) are ever removed. Two daemons
+ * over one store share the folder: a copy one of them removes is copied again by the other, or its
+ * piece is refused as changed.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
@@ -26,6 +27,11 @@ import { OrreryError, sha256 } from "@orrery/core";
 const MAX_BYTES = 1_073_741_824;
 /** How long a copy is kept after it was last used. */
 const IDLE_MS = 30 * 60_000;
+/**
+ * How long one that is not the newest version any more is kept after it was last used: a piece on a
+ * slow line and the waits before it is asked for again fit in it.
+ */
+const OLD_IDLE_MS = 2 * 60_000;
 /** How many are kept, whatever their size. */
 const MAX_COPIES = 4096;
 
@@ -48,6 +54,14 @@ export function workspaceCopiesDir(
 export interface SnapshotOptions {
   maxBytes?: number;
   idleMs?: number;
+  oldIdleMs?: number;
+}
+
+interface Held {
+  size: number;
+  usedAt: number;
+  /** There is a newer version of the file it is of. */
+  old?: boolean;
 }
 
 /** A copy being written. Ends with `keep` or `discard`. */
@@ -62,12 +76,13 @@ export interface StagedSnapshot {
 
 export class Snapshots {
   /** By hash, in the order they were last used, oldest first. */
-  private readonly held = new Map<string, { size: number; usedAt: number }>();
+  private readonly held = new Map<string, Held>();
   private bytes = 0;
   private emptied: Promise<void> | undefined;
   private timer: NodeJS.Timeout | undefined;
   private readonly maxBytes: number;
   private readonly idleMs: number;
+  private readonly oldIdleMs: number;
 
   constructor(
     readonly dir: string,
@@ -75,6 +90,7 @@ export class Snapshots {
   ) {
     this.maxBytes = options.maxBytes ?? MAX_BYTES;
     this.idleMs = options.idleMs ?? IDLE_MS;
+    this.oldIdleMs = Math.min(this.idleMs, options.oldIdleMs ?? OLD_IDLE_MS);
   }
 
   get heldBytes(): number {
@@ -83,6 +99,29 @@ export class Snapshots {
 
   has(hash: string): boolean {
     return this.held.has(hash);
+  }
+
+  /** It is being read, from memory or from here. */
+  use(hash: string): void {
+    const entry = this.held.get(hash);
+    if (!entry) return;
+    this.held.delete(hash);
+    this.held.set(hash, { ...entry, usedAt: Date.now() });
+    this.wait();
+  }
+
+  /** There is a newer version of the file it is of, so it goes sooner. Kept anew, it is not old. */
+  old(hash: string): void {
+    const entry = this.held.get(hash);
+    if (!entry) return;
+    entry.old = true;
+    this.wait();
+  }
+
+  /** Nobody can ask for it any more. */
+  async drop(hash: string): Promise<void> {
+    this.forget(hash);
+    await unlink(join(this.dir, hash)).catch(() => undefined);
   }
 
   /** Removes what an earlier daemon left. Once; every other call here waits for it. */
@@ -156,12 +195,8 @@ export class Snapshots {
 
   /** The copy of `hash`, or undefined when it is not kept any more or is not those bytes. */
   async read(hash: string): Promise<Buffer | undefined> {
-    const entry = this.held.get(hash);
-    if (!entry) return undefined;
-    this.forget(hash);
-    this.held.set(hash, { size: entry.size, usedAt: Date.now() });
-    this.bytes += entry.size;
-    this.wait();
+    if (!this.held.has(hash)) return undefined;
+    this.use(hash);
     const bytes = await readFile(join(this.dir, hash)).catch(() => undefined);
     if (bytes && sha256(bytes) === hash) return bytes;
     this.forget(hash);
@@ -189,11 +224,6 @@ export class Snapshots {
     this.bytes -= entry.size;
   }
 
-  private async drop(hash: string): Promise<void> {
-    this.forget(hash);
-    await unlink(join(this.dir, hash)).catch(() => undefined);
-  }
-
   /** Lets the least recently used go until `size` more bytes fit. */
   private async makeRoom(size: number): Promise<void> {
     for (const oldest of this.held.keys()) {
@@ -204,18 +234,20 @@ export class Snapshots {
       throw new OrreryError("RUN_STATE", "too many workspace files are being copied at once; try again");
   }
 
-  /** Wakes when the least recently used copy has been left alone for long enough. */
+  /** Wakes when the first copy has been left alone for long enough. */
   private wait(): void {
     clearTimeout(this.timer);
-    const [oldest] = this.held.values();
-    if (!oldest) return;
+    if (this.held.size === 0) return;
+    const until = ({ usedAt, old }: Held) => usedAt + (old ? this.oldIdleMs : this.idleMs);
+    let first = Infinity;
+    for (const entry of this.held.values()) first = Math.min(first, until(entry));
     this.timer = setTimeout(
       () => {
-        const before = Date.now() - this.idleMs;
-        const idle = [...this.held].filter(([, entry]) => entry.usedAt <= before).map(([hash]) => hash);
+        const now = Date.now();
+        const idle = [...this.held].filter(([, entry]) => until(entry) <= now).map(([hash]) => hash);
         void Promise.all(idle.map((hash) => this.drop(hash))).then(() => this.wait());
       },
-      Math.max(1, oldest.usedAt + this.idleMs - Date.now()),
+      Math.max(1, first - Date.now()),
     );
     this.timer.unref();
   }

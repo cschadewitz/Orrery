@@ -1234,6 +1234,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * phone that does not know the fields drops them. 2.195-2.197 are assigned to other remote files
  * work, so a daemon at 2.198 does not by that alone have them: ask `hello.methods`. Additions.
  */
+/**
+ * 2.199 (#2545, remote files; incubating flag `remote-files`) adds optional `knownHash` to the params
+ * of `files.stat`: the version the caller has. While the daemon would send that very version it
+ * answers `{ unchanged: true, contentHash }` in place of `file`, for a workspace file without copying
+ * or reading it again where the host can tell that it did not change. The params are strict, so a
+ * daemon that takes it lists `knownHash` in the new `hello.fileFields`, and a caller asks that list,
+ * never the minor. Nothing sent before is sent differently. An addition.
+ */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 198 };
 
 /**
