@@ -9,7 +9,6 @@ pub const LEFT_OUT: &[&str] = &[
     "CONFIG: the config repository",
     "HOOKS: plugins and hooks",
     "CLAUDE, GUARDS: the session routes of Claude and the pre-tool hook",
-    "ENGINE: a step's memory brief, its memory tools and what a consolidation may spend",
     "PEERS: peer collaboration",
     "TRIGGERS: feedback triggers",
     "GUARDS: the agent namespace preflight",
