@@ -1046,7 +1046,7 @@ file = "packages/integrations/test/mcp-operator-production-authority.test.ts"
 how = "process"
 node = 24
 rust = "failing"
-rust_passed = 2
+rust_passed = 12
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
@@ -1066,8 +1066,8 @@ rust_passed = 10
 file = "packages/integrations/test/mcp-operator-production-preflight.test.ts"
 how = "process"
 node = 2
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 2
 
 [[suite]]
 file = "packages/integrations/test/mcp-operator-production-recovery.test.ts"

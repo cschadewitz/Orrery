@@ -382,8 +382,9 @@ rust = ["rust/crates/orrery-coordinator/tests/daemon/watches.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-workflow-drafts-1891.test.ts"
-state = "todo"
+state = "ported"
 blob = "c4e626f79404fb06acbbcbdc9d9d7ac18dd314de"
+rust = ["rust/crates/orrery-coordinator/tests/calls/workflow_drafts.rs", "rust/crates/orrery-coordinator/tests/daemon/workflow_drafts.rs"]
 
 [[test]]
 ts = "packages/daemon/test/held-messages-1888.test.ts"

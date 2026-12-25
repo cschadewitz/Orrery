@@ -1,11 +1,7 @@
 //! coordinator-workflow-drafts-1891.test.ts, what needs a daemon: the scripted coordinator opens the
-//! person's workflow draft with one approval, which then covers its edits and its review, through the real
-//! draft service, and each covered call is bound at its effect (#1891). What needs no daemon is in
-//! ../calls/workflow_drafts.rs.
-//!
-//! Not here yet, for the engine does not make dry runs (`orrery_engine::dry_run::start_dry_run`): the dry
-//! run of the first case, and "an unchanged draft is dry-run as before, and its lock is free again once the
-//! run is made".
+//! person's workflow draft with one approval, which then covers its edits, its review and its dry run,
+//! through the real draft service, and each covered call is bound at its effect (#1891). What needs no
+//! daemon is in ../calls/workflow_drafts.rs.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -390,14 +386,15 @@ impl Drafting {
         let held = list_held.clone();
         let fixture = knowing(GATED, |own| Rc::new(Listing { own, held }));
         let orchestrator = fixture.orchestrator.clone();
-        let control = Rc::new(ControlModel::new(ControlModelOptions {
+        let control = ControlModelOptions {
             reads: Rc::new(ReadModel::new(orchestrator.clone(), None)),
-            orchestrator,
+            orchestrator: orchestrator.clone(),
             generations: None,
             permissions_file: None,
             config: None,
             clock: None,
-        }));
+        };
+        let control = Rc::new(ControlModel::with_dry_runs(control, orchestrator));
         let own_control = control.clone();
         let parts = Parts {
             with: Some(Box::new(move |options: &mut DaemonOptions| {
@@ -500,11 +497,11 @@ fn edit() -> Step {
     call("edit_workflow_draft", renaming())
 }
 
-fn dry_run() -> Step {
+fn dry_run(revision: u64) -> Step {
     let fixtures = json!({ "choices": { "gate": "hold" } });
     call(
         "dry_run_workflow_draft",
-        gated(json!({ "expectedRevision": 0, "fixtures": fixtures })),
+        gated(json!({ "expectedRevision": revision, "fixtures": fixtures })),
     )
 }
 
@@ -520,7 +517,7 @@ fn assert_message(answer: &Json, part: &str) {
 }
 
 #[test]
-fn one_approval_opens_the_persons_draft_and_covers_its_edits_and_review_nothing_is_published() {
+fn one_approval_opens_the_persons_draft_and_covers_its_edits_review_and_dry_run_nothing_is_published() {
     let _coordinator = coordinator_on();
     local(async {
         let reviewed = gated(json!({ "expectedRevision": 1 }));
@@ -533,6 +530,7 @@ fn one_approval_opens_the_persons_draft_and_covers_its_edits_and_review_nothing_
                 edit(),
                 edit(),
                 call("review_workflow_draft", reviewed.clone()),
+                dry_run(1),
                 call("discard_workflow_draft", reviewed),
             ],
             vec![say("Done.")],
@@ -593,11 +591,20 @@ fn one_approval_opens_the_persons_draft_and_covers_its_edits_and_review_nothing_
         let expected = json!({ "revision": 1, "baseVersion": "1", "nextVersion": "2", "baseText": GATED });
         assert_includes(&review, expected);
         assert!(review["text"].as_str().unwrap().contains(RENAMED));
+        // The dry run's report is readable: its choices, what was never reached; no rendered prompts.
+        let dry = s.answer(6);
+        assert_includes(&dry["run"]["dryRun"], json!({ "draftRevision": 1 }));
+        let report = &dry["report"];
+        assert_eq!(report["choices"].as_array().map(Vec::len), Some(1), "{report}");
+        assert_includes(&report["choices"][0], json!({ "nodeId": "gate", "choice": "hold" }));
+        assert_eq!(report["unreachedNodes"].as_array().map(Vec::len), Some(1), "{report}");
+        assert_eq!(report["unreachedNodes"][0]["nodeIds"], json!(["shipped"]));
+        assert_eq!(dry.get("simulatedPrompts"), None);
         // Discard is never covered: it asks.
-        s.waits(6);
+        s.waits(7);
 
         // Each covered call is journaled with the approval that covered it, and made as the person with
-        // via naming it, on the audit record.
+        // via naming it, on the audit record and on the dry run's events.
         let calls = to_value(&s.state().await.tool_calls);
         let results = calls.as_object().unwrap().values();
         let covered: Vec<&Json> = results
@@ -612,25 +619,36 @@ fn one_approval_opens_the_persons_draft_and_covers_its_edits_and_review_nothing_
             json!(["edit_workflow_draft", "ok", null]),
             json!(["edit_workflow_draft", "error", "CONFIG_STALE"]),
             json!(["review_workflow_draft", "ok", null]),
+            json!(["dry_run_workflow_draft", "ok", null]),
         ];
         assert_eq!(outcomes, expected);
         for call in covered {
             assert_eq!(call["result"]["coveredBy"], grant["id"]);
         }
-        let made = json!({
-            "operation": "workflowDrafts.apply",
-            "transport": "coordinator",
-            "outcome": "succeeded",
-            "via": { "coordinator": s.thread, "action": grant["id"] },
-        });
+        let via = json!({ "coordinator": s.thread, "action": grant["id"] });
         let audited = to_value(&*s.on.daemon.audit.records.borrow());
-        let mut audited = audited.as_array().unwrap().iter();
-        let record = audited.find(|record| {
-            ["operation", "transport", "outcome", "via"]
-                .iter()
-                .all(|field| record.get(field) == made.get(field))
-        });
-        assert_eq!(record.expect("the edit's record")["actor"]["principal"], "laptop");
+        for operation in ["workflowDrafts.apply", "workflowDrafts.dryRun"] {
+            let made = json!({
+                "operation": operation,
+                "transport": "coordinator",
+                "outcome": "succeeded",
+                "via": via,
+            });
+            let mut audited = audited.as_array().unwrap().iter();
+            let record = audited.find(|record| {
+                ["operation", "transport", "outcome", "via"]
+                    .iter()
+                    .all(|field| record.get(field) == made.get(field))
+            });
+            let record = record.unwrap_or_else(|| panic!("no record of {operation}: {audited:?}"));
+            assert_eq!(record["actor"]["principal"], "laptop");
+        }
+        let events = &s.on.daemon.fixture.stores.events;
+        let run = events.read(dry["runId"].as_str().unwrap()).await.unwrap();
+        let mut run = run.iter().map(to_value);
+        let created = run.find(|event| event["type"] == "run.created").expect("the run");
+        let actor = json!({ "actor": { "principalId": "laptop", "via": via } });
+        assert_includes(&created["payload"], actor);
 
         // Nothing is published: the workflow file is as it was, and publish was never reached.
         assert_eq!(s.published(), GATED);
@@ -736,7 +754,7 @@ fn a_draft_discarded_and_opened_again_while_the_call_waited_is_not_edited() {
 fn a_draft_replaced_through_the_editor_after_the_source_read_makes_no_run() {
     let _coordinator = coordinator_on();
     local(async {
-        let s = Drafting::two_turns(vec![dry_run()]).await;
+        let s = Drafting::two_turns(vec![dry_run(0)]).await;
         let approved = s.opened().await;
         let hold = s.hold_dry_run_after_read().await;
         s.send("dry run it").await;
@@ -765,7 +783,7 @@ fn a_draft_replaced_through_the_editor_after_the_source_read_makes_no_run() {
 fn a_draft_edited_through_the_editor_after_the_source_read_makes_no_run_of_the_old_text() {
     let _coordinator = coordinator_on();
     local(async {
-        let s = Drafting::two_turns(vec![dry_run()]).await;
+        let s = Drafting::two_turns(vec![dry_run(0)]).await;
         s.opened().await;
         let hold = s.hold_dry_run_after_read().await;
         s.send("dry run it").await;
@@ -778,6 +796,23 @@ fn a_draft_edited_through_the_editor_after_the_source_read_makes_no_run_of_the_o
         let runs = s.on.daemon.fixture.stores.events.list_runs().await.unwrap();
         assert_eq!(runs, Vec::<String>::new());
         assert_eq!(s.draft().await.unwrap().revision, 1);
+        assert!(!s.host.published.get());
+    });
+}
+
+#[test]
+fn an_unchanged_draft_is_dry_run_as_before_and_its_lock_is_free_again_once_the_run_is_made() {
+    let _coordinator = coordinator_on();
+    local(async {
+        let s = Drafting::two_turns(vec![dry_run(0)]).await;
+        s.opened().await;
+        s.turn("dry run it").await;
+        let dry = s.answer(1);
+        assert_includes(&dry["run"]["dryRun"], json!({ "draftRevision": 0 }));
+        let runs = s.on.daemon.fixture.stores.events.list_runs().await.unwrap();
+        assert_eq!(json!(runs), json!([dry["runId"]]));
+        // The editor is not blocked after the admission.
+        s.call("workflowDrafts.apply", renaming()).await.unwrap();
         assert!(!s.host.published.get());
     });
 }
