@@ -30,3 +30,5 @@ tempfile.workspace = true
 [[test]]
 name = "core"
 path = "tests/core/main.rs"
+orrery-base.workspace = true
+orrery-js.workspace = true
