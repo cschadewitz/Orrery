@@ -15,6 +15,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use http::Method as Verb;
 use orrery_auth::credentials::{IssueOptions, Issued};
+use orrery_auth::devices::DeviceRegistry;
 use orrery_auth::operations::{OPERATIONS, WORKFLOWS_VALIDATE_INPUTS_OPERATION, mobile_operation, operation};
 use orrery_auth::principal::{DeviceAudience, DeviceBinding, MobilePermission, Permission, PresetName, unrestricted};
 use orrery_auth::transport::TokenAuthOptions;
@@ -44,7 +45,9 @@ use orrery_reads::agent_model::{AgentModel, AgentModelOptions};
 use orrery_run::model::{AgentSession, OpenSessionOptions};
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 use orrery_server::methods::SecretsRead;
-use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, TailnetIngressOptions, methods_for, start_daemon};
+use orrery_server::{
+    DaemonHandle, DaemonOptions, DevicesSource, MethodSources, TailnetIngressOptions, methods_for, start_daemon,
+};
 use orrery_store::InMemoryCoordinatorJournal;
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
@@ -190,7 +193,7 @@ impl Fence {
     }
 
     /// A daemon with what its sources answer, as `orrery serve` has. The pairing cases call the real
-    /// device methods, so `equipped` has to have the devices model (`devices-model.ts`) for them.
+    /// device methods.
     async fn as_served() -> Fence {
         Fence::serving(false).await
     }
@@ -222,6 +225,12 @@ impl Fence {
             tailnet_ingress: cfg!(target_os = "linux").then(|| TailnetIngressOptions {
                 socket_path: format!("{config}/ingress.sock"),
                 app_capability: None,
+            }),
+            devices: Some(DevicesSource {
+                registry: Rc::new(DeviceRegistry::open(dir.path().join("devices.json")).unwrap()),
+                push_file: Some(dir.path().join("device-push.json")),
+                outbox_file: None,
+                push: None,
             }),
             methods: every.then(|| every_method(equipped(&world, config), &ran)),
             ..DaemonOptions::new(equipped(&world, config), auth)

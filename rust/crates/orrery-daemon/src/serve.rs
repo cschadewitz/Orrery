@@ -12,6 +12,7 @@ use orrery_base::{ErrorCode, LogLevel, Logger, OrreryError, Result, console_logg
 use orrery_config::secrets_model::SecretsReadModel;
 use orrery_control::maintenance::MaintenanceOptions;
 use orrery_core::features::FeatureContext;
+use orrery_dashboard::host_resources::daemon_host_resource_source;
 use orrery_js::json;
 use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, READ_METHODS};
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
@@ -34,7 +35,7 @@ use crate::operator_reads::operator_sources;
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::proxy_socket_request;
-use crate::serve_dashboard::{announce_dashboard, dashboard_parts};
+use crate::serve_dashboard::{announce_dashboard, dashboard_parts, devices_source};
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
 use crate::tailnet_ingress::{HTTPS_WARNING, TailnetIngressRequest, tailnet_ingress_request};
@@ -144,9 +145,28 @@ async fn serve_app(
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
     let dashboard = dashboard_parts(context, loaded, app, auth_dir.as_ref(), tailnet_ingress.as_ref())?;
     let identity = create_daemon_identity(&workspace_identity(&store_dir).await?);
+    // Advisory daemon-machine resources (#490): sampled only when a credential holding
+    // `host.telemetry.read` asks, never on a timer. Token daemons only; the read refuses others.
+    let host_resources = match &auth_dir {
+        Some(_) => Some(daemon_host_resource_source(
+            &identity.instance_id,
+            Path::new(&store_dir),
+            Path::new(&loaded.config_dir),
+            Path::new(&os::tmpdir()),
+        )?),
+        None => None,
+    };
     let live = match &auth_dir {
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
+    };
+    let release = || {
+        if let Some(live) = &live {
+            live.close();
+        }
+        if let Some(host_resources) = &host_resources {
+            host_resources.close();
+        }
     };
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = launcher {
@@ -191,6 +211,8 @@ async fn serve_app(
             move || generations.current().agents.clone()
         }))),
         operator: Some(operator_sources(app, &models)),
+        host_resources: host_resources.clone().map(|source| Rc::new(source) as _),
+        devices: dashboard.companion.map(devices_source),
         maintenance: maintenance(update),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
             socket_path: socket_path.to_owned(),
@@ -208,9 +230,7 @@ async fn serve_app(
         && !update.is_closed()
         && let Err(error) = bootstrap_local_owner(auth_dir).await
     {
-        if let Some(live) = live {
-            live.close();
-        }
+        release();
         daemon.close().await?;
         return Err(error);
     }
@@ -220,9 +240,7 @@ async fn serve_app(
     let dashboard_status = match announced.await {
         Ok(status) => status,
         Err(error) => {
-            if let Some(live) = live {
-                live.close();
-            }
+            release();
             daemon.close().await?;
             return Err(error);
         }
@@ -252,9 +270,7 @@ async fn serve_app(
         status.clear();
     }
     stopped?;
-    if let Some(live) = live {
-        live.close();
-    }
+    release();
     daemon.close().await
 }
 

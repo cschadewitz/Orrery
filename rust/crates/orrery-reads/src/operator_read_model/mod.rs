@@ -6,6 +6,8 @@
 //!
 //! Piece: SCHEMA. See rust/PORTING.md.
 
+mod event_collections;
+
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -34,6 +36,8 @@ use orrery_schema::Parse as _;
 use orrery_sys::crypto::random_bytes;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+
+pub use event_collections::{EventCollections, operator_event_collections};
 
 /// Rows as they are read, so that a page costs what it shows.
 pub type OperatorRows = LocalBoxStream<'static, Result<OperatorRow>>;

@@ -8,7 +8,7 @@ use orrery_base::Result;
 use orrery_protocol::generated::artifacts::{ArtifactsGetParams, ArtifactsGetResult};
 use orrery_reads::operator_read_model::ArtifactReads;
 use orrery_reads::read_model::ReadModel;
-use orrery_run::orchestrator::OrchestratorControl;
+use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl};
 use orrery_server::OperatorSources;
 
 use crate::bootstrap::App;
@@ -16,7 +16,10 @@ use crate::models::Models;
 
 pub fn operator_sources(app: &App, models: &Models) -> OperatorSources {
     let config = models.config.clone();
+    let stores = app.orchestrator.stores();
     OperatorSources {
+        events: Some(stores.events.clone()),
+        leases: Some(stores.leases.clone()),
         generations: Some(app.generations.clone()),
         config_status: Some(Rc::new(move || {
             let config = config.clone();

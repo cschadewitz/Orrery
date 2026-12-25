@@ -11,8 +11,10 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+mod devices;
+mod mobile;
 mod operator;
-mod operator_commands;
+mod operator_reads;
 mod peer_bridge;
 mod plan;
 mod reads;
@@ -23,6 +25,7 @@ mod ui;
 
 use std::rc::Rc;
 
+use orrery_auth::method::Handler;
 use orrery_auth::{Method, MethodTable, SubscriptionSource};
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_config::{ConfigModel, WorkflowInputsModel};
@@ -62,7 +65,9 @@ use orrery_ui::view_service::UiViewService;
 
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 
-pub use operator::OperatorReads;
+pub use devices::Devices;
+pub use mobile::Mobile;
+pub use operator_reads::OperatorReads;
 pub use peer_bridge::LoggedRuns;
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
@@ -115,6 +120,13 @@ pub struct MethodSources {
     pub submission_workspace_id: Option<String>,
     /// How an admitted run is driven, shown in `runs.get`. Token authentication only.
     pub admission_execution_source: Option<AdmissionExecutionSource>,
+    /// `operator.hostResources` (#490): the daemon's own machine. The server makes it from
+    /// `DaemonOptions::host_resources`; never a collector constructed by the method table.
+    pub host_resource_read: Option<Handler>,
+    /// Device pairing (#472). The server makes it from `DaemonOptions::devices`.
+    pub devices: Option<Devices>,
+    /// What a paired phone reads and does (#472). The server makes it from `DaemonOptions::devices`.
+    pub mobile: Option<Mobile>,
     /// The operator reads. The server makes it from `DaemonOptions::operator`. Their commands
     /// (`operator.admitRun` and the rest) are offered beside them.
     pub operator_reads: Option<OperatorReads>,
@@ -183,6 +195,9 @@ impl MethodSources {
             operator_commands: None,
             submission_workspace_id: None,
             admission_execution_source: None,
+            host_resource_read: None,
+            devices: None,
+            mobile: None,
             operator_reads: None,
             operator_mutations: None,
             callers: None,
@@ -241,6 +256,12 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         remotes::add(&mut table, model);
     }
     ui::add(&mut table, sources);
+    if let Some(devices) = &sources.devices {
+        devices::add(&mut table, devices);
+    }
+    if let Some(mobile) = &sources.mobile {
+        mobile::add(&mut table, mobile);
+    }
     if let Some(model) = &sources.peer_bridge
         && sources.control.is_some()
     {
@@ -260,8 +281,15 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.coordinator {
         coordinator::add(&mut table, model, sources.control.is_some());
     }
+    if let Some(read) = &sources.host_resource_read {
+        let method = Method {
+            params: operator_reads::ANY_PARAMS.clone(),
+            handle: read.clone(),
+        };
+        table.insert("operator.hostResources".to_owned(), method);
+    }
     if let Some(reads) = &sources.operator_reads {
-        operator::add(&mut table, reads);
+        operator_reads::add(&mut table, reads);
     }
     if let Some(model) = &sources.plans {
         plan::add(&mut table, model);
@@ -305,7 +333,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.config {
         config::add(&mut table, model, sources);
     }
-    table.extend(operator_commands::mutations(sources));
+    table.extend(operator::mutations(sources));
     match &sources.maintenance {
         Some(maintenance) => maintenance.wrap(&table),
         None => table,
@@ -424,7 +452,7 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
         let reads = sources.operator_reads.as_ref();
         reads.is_some_and(|reads| reads.methods.contains(name))
     };
-    let commands = operator_commands::mutations(sources);
+    let commands = operator::mutations(sources);
     let reads = OPERATOR_METHODS.iter().copied().filter(mounted);
     let operator = commands.keys().map(String::as_str).chain(reads).filter_map(capability);
     let admits = control && sources.admissions().is_some();

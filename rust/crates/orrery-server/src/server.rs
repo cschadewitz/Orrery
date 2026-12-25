@@ -15,11 +15,13 @@
 //! a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute: a keyed value that says
 //! nothing to a caller who does not already hold one of its credentials.
 
-mod composition;
 mod coordinator;
 mod dashboard;
 pub(crate) mod dispatch;
+mod host_resources;
+mod mobile;
 mod operator;
+mod operator_reads;
 mod routes;
 mod views;
 
@@ -28,7 +30,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use futures_util::future::{join, join_all};
+use futures_util::future::{join, join_all, join3};
 use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
@@ -49,6 +51,8 @@ use orrery_dashboard::dashboard::daemon::DashboardDaemon;
 use orrery_dashboard::dashboard::hub::DashboardHubOptions;
 use orrery_dashboard::dashboard::options::{DASHBOARD_FLAG, DashboardOptions};
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
+use orrery_dashboard::mobile_outbox::MobileOutbox;
+use orrery_dashboard::operator_host_resources::HostResourceReadSource;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 use orrery_ui::view_service::UiViewServiceOptions;
 
@@ -59,13 +63,14 @@ use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
 
-use composition::{Composition, LateTable};
 use coordinator::MountedCoordinator;
 pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
 use dashboard::GuardedDispatch;
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
-pub use operator::OperatorSources;
+pub use mobile::{DevicePush, DevicesSource};
+use operator::{Composition, LateTable};
+pub use operator_reads::OperatorSources;
 use routes::{LinkProofRoute, Listener, Routes};
 use views::MountedViews;
 
@@ -104,6 +109,12 @@ pub struct DaemonOptions {
     /// What the operator reads (`operator.*`) answer from: mounted only with token authentication and a
     /// workspace identity.
     pub operator: Option<OperatorSources>,
+    /// Advisory readings of this machine (#490), for a credential that holds `host.telemetry.read`: mounted
+    /// only with token authentication and a workspace identity.
+    pub host_resources: Option<Rc<dyn HostResourceReadSource>>,
+    /// Device pairing and the phone's side (#472): served only with token authentication and a workspace
+    /// identity.
+    pub devices: Option<DevicesSource>,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
     pub coordinator: Option<CoordinatorSource>,
     /// Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag is on.
@@ -150,6 +161,8 @@ impl DaemonOptions {
             session_tools: None,
             secrets: None,
             operator: None,
+            host_resources: None,
+            devices: None,
             coordinator: None,
             ui_views: None,
             maintenance: MaintenanceOptions::default(),
@@ -194,6 +207,8 @@ struct Running {
     coordinator: Option<CoordinatorService>,
     views: MountedViews,
     dashboard: Option<Rc<DashboardDaemon>>,
+    /// What sends the phones their alerts (#475).
+    outbox: Option<Rc<MobileOutbox>>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -227,7 +242,13 @@ async fn close(running: Rc<Running>) -> Result<()> {
             dashboard.close().await;
         }
     };
-    join(dashboard, close_transports(&running)).await;
+    // The alerts stop here too, and the pass that runs now is waited for.
+    let outbox = async {
+        if let Some(outbox) = &running.outbox {
+            outbox.close().await;
+        }
+    };
+    join3(outbox, dashboard, close_transports(&running)).await;
     if let Some(admissions) = admissions {
         admissions.await;
     }
@@ -374,8 +395,17 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let authorizer = authorizer_for(&auth);
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
-    let (operator_reads, method_names) = operator::operator_reads(
+    sources.host_resource_read = host_resources::mount(options.host_resources, &sources, &auth, &authorizer);
+    let outbox = mobile::mount(
+        options.devices,
+        options.operator.as_ref(),
+        &mut sources,
+        &auth,
+        &authorizer,
+    );
+    let (operator_reads, method_names) = operator_reads::operator_reads(
         options.operator,
+        sources.host_resource_read.is_some(),
         &auth,
         &authorizer,
         sources.identity.as_ref(),
@@ -406,7 +436,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&answered)));
     table.bind(&methods);
-    operator::name_methods(&method_names, &methods);
+    operator_reads::name_methods(&method_names, &methods);
     views.start(&methods);
     coordinator.start(&auth, &authorizer, &methods);
 
@@ -432,6 +462,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             dashboard_watches: dashboard.as_ref().and_then(|dashboard| dashboard.watches()),
             dashboard_sign_ins: sign_ins.clone(),
             batch_ms: options.batch_ms,
+            mobile_interval_ms: options.mobile_interval_ms,
         }))
     };
     let routes = Rc::new(Routes {
@@ -454,6 +485,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         coordinator: coordinator.service,
         views,
         dashboard: dashboard.clone(),
+        outbox: outbox.clone(),
         pending,
         closed: RefCell::new(None),
     };
@@ -505,6 +537,10 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
                 return Err(error);
             }
         }
+    }
+    // Only once the daemon is up: a failed start leaves no timer behind.
+    if let Some(outbox) = &running.outbox {
+        outbox.start();
     }
     if let Some(dashboard) = &dashboard {
         // An IPv6 loopback in brackets, so the dashboard's URL parses.
