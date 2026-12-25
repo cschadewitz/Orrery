@@ -497,14 +497,9 @@ impl Scan {
 
 /// Whether `encodings`, the value of a header, end with chunked and have it nowhere else.
 fn is_chunked(encodings: &[u8]) -> bool {
-    let mut encodings = encodings.rsplit(|&byte| byte == b',').map(|encoding| {
-        // A tab behind the word belongs to it for Node, and the word is another one then.
-        let end = encoding
-            .iter()
-            .rposition(|&byte| byte != b' ')
-            .map_or(0, |last| last + 1);
-        encoding[..end].trim_ascii_start().eq_ignore_ascii_case(b"chunked")
-    });
+    let mut encodings = encodings
+        .rsplit(|&byte| byte == b',')
+        .map(|encoding| encoding.trim_ascii().eq_ignore_ascii_case(b"chunked"));
     encodings.next() == Some(true) && !encodings.any(|chunked| chunked)
 }
 

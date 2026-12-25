@@ -209,8 +209,8 @@ export async function run(daemon) {
     "chunked, gzip",
     "chunked,",
     "chunked, chunked",
-    // Node 24.24 takes it, with its llhttp 9.5, and those before do not.
-    ...(/^9\.4\./.test(process.versions.llhttp) ? ["chunked\t"] : []),
+    // To Node 24.24, with its llhttp 9.5, a tab behind the word is space. Those before see another word there.
+    ...(/^9\.[0-4]\./.test(process.versions.llhttp) ? [] : ["chunked\t", "gzip, chunked \t", "chunked\t, chunked"]),
     "xchunked",
     '"chunked"',
     "",
