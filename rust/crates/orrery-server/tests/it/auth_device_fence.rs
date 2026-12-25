@@ -117,7 +117,7 @@ fn equipped(world: &Harness, config_dir: &str) -> MethodSources {
     });
     let agents = AgentModel::new(AgentModelOptions {
         orchestrator: orchestrator.clone(),
-        session_factory: Rc::new(NoAgents),
+        session_factory: Rc::new(|| Rc::new(NoAgents) as _),
         session_slots: SessionSlots::default(),
         logger: None,
         reads: Some(reads.clone()),

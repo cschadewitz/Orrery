@@ -529,7 +529,7 @@ blob = "c7a77ca6949c4b4c86bfc307569df75166f80c3b"
 ts = "packages/engine/test/recovery-preview.test.ts"
 state = "ported"
 blob = "31e4fb0fab50c93fb93f4f08835711d7826bcca6"
-rust = ["rust/crates/orrery-admission/tests/recovery_preview.rs"]
+rust = ["rust/crates/orrery-admission/tests/it/recovery_preview.rs"]
 
 [[test]]
 ts = "packages/engine/test/released-work-item.test.ts"
