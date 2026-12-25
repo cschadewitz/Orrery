@@ -1,64 +1,58 @@
-//! `operator.*` reads: bounded projections for the operator's tools (packages/daemon/src/operator-read-model.ts).
-//! A call gets a model of its own, which asks for the caller's current principal at every step.
+//! The operator commands (`operator.admitRun` and the rest), over the models of the daemon's other
+//! methods.
 
 use std::rc::Rc;
-use std::sync::LazyLock;
 
-use orrery_auth::{Method, MethodContext, MethodTable};
-use orrery_base::{Json, Result};
-use orrery_js::json::to_value;
-use orrery_protocol::generated::operator_reads::{
-    OPERATOR_ARTIFACT_PARAMS_SCHEMA, OPERATOR_TARGET_SCHEMA, OperatorTarget,
+use orrery_auth::{MethodContext, MethodTable};
+use orrery_base::Result;
+use orrery_control::operator_mutations::{
+    CommandAuthority, OfCaller, OperatorMutationSources, operator_mutation_methods,
 };
-use orrery_reads::operator_read_model::OperatorReadModel;
-use orrery_schema::{Kind, Node, Object, Rest, Schema};
-use serde::Deserialize;
+use orrery_protocol::OperatorTarget;
 
-/// The operator reads this daemon mounts, and the model that answers one call.
-#[derive(Clone)]
-pub struct OperatorReads {
-    /// What is mounted. The daemon has no source for a method that is not here.
-    pub methods: Vec<&'static str>,
-    pub model: Rc<dyn Fn(MethodContext) -> Result<OperatorReadModel>>,
+use super::MethodSources;
+
+/// None without the daemon's identity and its operator reads, which answer what a command changed.
+pub fn mutations(sources: &MethodSources) -> MethodTable {
+    operator_mutation_methods(mutation_sources(sources))
 }
 
-#[derive(Deserialize)]
-struct ConfigParams {
-    target: OperatorTarget,
+/// Makes what a model needs of the caller of one invocation, as `make` does.
+fn of_caller<T: 'static>(make: impl Fn(&MethodContext) -> Result<T> + 'static) -> OfCaller<T> {
+    Rc::new(move |call| {
+        let made = make(&call);
+        Box::pin(async move { made })
+    })
 }
 
-fn strict_object(shape: Vec<(String, Schema)>) -> Schema {
-    Schema::build(Node::new(Kind::Object(Object::new(shape, Rest::Refused))))
-}
-
-static NO_PARAMS: LazyLock<Schema> = LazyLock::new(|| strict_object(Vec::new()));
-static CONFIG_PARAMS: LazyLock<Schema> =
-    LazyLock::new(|| strict_object(vec![("target".to_owned(), OPERATOR_TARGET_SCHEMA.clone())]));
-/// Collection routing is authorized inside the model before its schema diagnostics.
-static ANY_PARAMS: LazyLock<Schema> = LazyLock::new(|| Schema::build(Node::new(Kind::Unknown)));
-
-pub fn add(table: &mut MethodTable, operator: &OperatorReads) {
-    for name in &operator.methods {
-        let model = operator.model.clone();
-        let method = match *name {
-            "operator.discover" => Method::json(&NO_PARAMS, move |_, ctx| {
-                let model = model(ctx);
-                async move { Ok(to_value(&model?.discover().await?)) }
-            }),
-            "operator.page" => Method::json(&ANY_PARAMS, move |params: Json, ctx| {
-                let model = model(ctx);
-                async move { Ok(to_value(&model?.page(&params).await?)) }
-            }),
-            "operator.config" => Method::new(&CONFIG_PARAMS, move |params: ConfigParams, ctx| {
-                let model = model(ctx);
-                async move { model?.config(&params.target).await }
-            }),
-            "operator.artifact" => Method::json(&OPERATOR_ARTIFACT_PARAMS_SCHEMA, move |params, ctx| {
-                let model = model(ctx);
-                async move { Ok(to_value(&model?.artifact(&params).await?)) }
-            }),
-            _ => continue,
-        };
-        table.insert((*name).to_owned(), method);
-    }
+fn mutation_sources(sources: &MethodSources) -> Option<OperatorMutationSources> {
+    let composition = sources.operator_mutations.clone()?;
+    let identity = sources.identity.as_ref()?;
+    sources.operator_reads.as_ref()?;
+    let callers = sources.submitting();
+    let requests = sources.request_submissions.clone().zip(callers.clone());
+    let admissions = sources.admission_retries.clone().zip(callers.clone());
+    let commands = sources.operator_commands.clone().zip(callers.clone());
+    let continuations = sources.continuation_admissions.clone().zip(callers);
+    Some(OperatorMutationSources {
+        composition,
+        identity: OperatorTarget {
+            workspace_id: identity.workspace_id.clone(),
+            instance_id: identity.instance_id.clone(),
+        },
+        control: sources.control.is_some(),
+        reads: sources.reads.is_some(),
+        requests: requests.map(|(model, callers)| (model, of_caller(move |call| callers.submission(call)))),
+        admissions: admissions.map(|(model, callers)| (model, of_caller(move |call| callers.admission(call)))),
+        commands: commands.map(|(model, callers)| {
+            let authority: CommandAuthority = Rc::new(move |call, permission| {
+                let authority = callers.command(&call, permission);
+                Box::pin(async move { authority })
+            });
+            (model, authority)
+        }),
+        continuations: continuations.map(|(model, callers)| (model, of_caller(move |call| callers.continuation(call)))),
+        revisions: None,
+        maintenance: sources.maintenance.clone(),
+    })
 }

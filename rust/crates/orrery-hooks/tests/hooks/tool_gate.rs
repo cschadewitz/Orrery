@@ -59,17 +59,17 @@ fn context(secrets: HookEnvelopeRedaction) -> HookToolContext {
 }
 
 /// A gate over `hooks` with a recording runner and a recording `hook.ran`.
-struct Gate {
+pub struct Gate {
     gate: HookToolGate,
     runner: Runner,
     /// What was run and recorded, in order.
     log: Rc<RefCell<Vec<String>>>,
     /// Every `hook.ran`, as the log holds it.
-    ran: Rc<RefCell<Vec<Json>>>,
+    pub ran: Rc<RefCell<Vec<Json>>>,
     _fixture: Fixture,
 }
 
-fn try_gate(
+pub fn try_gate(
     fixture: Fixture,
     hooks: Vec<DeclaredHook>,
     run: impl Fn(&HookCommandRequest) -> Result<HookCommandResult> + 'static,
@@ -129,12 +129,12 @@ impl Gate {
         self.tool_pre_of(ToolPreDecision::Allow).await
     }
 
-    async fn tool_pre_of(&self, decision: ToolPreDecision) -> ToolPreAnswer {
+    pub async fn tool_pre_of(&self, decision: ToolPreDecision) -> ToolPreAnswer {
         let query = ToolPreQuery { call: call(), decision };
         self.gate.tool_pre(query, AbortSignal::never()).await.unwrap()
     }
 
-    async fn asked(&self) -> PermissionRequestAnswer {
+    pub async fn asked(&self) -> PermissionRequestAnswer {
         let query = PermissionRequestQuery {
             call: call(),
             options: vec![PermissionRequestOption {

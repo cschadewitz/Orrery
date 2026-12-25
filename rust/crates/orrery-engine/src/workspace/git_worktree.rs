@@ -60,7 +60,7 @@ impl GitWorktreeProvider {
         GitWorktreeProvider(OwnedRootWorktree::new(options))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn with_roots(roots: OwnedRootWorktree) -> Self {
         GitWorktreeProvider(roots)
     }

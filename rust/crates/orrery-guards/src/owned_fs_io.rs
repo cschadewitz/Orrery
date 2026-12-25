@@ -38,6 +38,7 @@ use orrery_contracts::agents::{
     BoundReadOptions, OwnedFsBinding, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, OwnedFsTooLarge,
     mark_host_file_missing,
 };
+use orrery_js::string;
 use orrery_sys::fs::sync::{self, File};
 use orrery_sys::fs::{OpenFlags, blocking};
 
@@ -208,7 +209,7 @@ pub async fn write_bound(binding: &OwnedFsBinding, content: &str) -> Result<()> 
 }
 
 async fn write_bound_as(new_files: NewFiles, binding: &OwnedFsBinding, content: &str) -> Result<()> {
-    let (binding, content) = (binding.clone(), content.to_owned());
+    let (binding, content) = (binding.clone(), string::to_utf8(content).into_owned());
     let write = move || {
         if binding.exists {
             return write_existing(&binding, &content);
@@ -308,7 +309,7 @@ pub async fn write_compatibility(binding: &OwnedFsBinding, content: &str) -> Res
 }
 
 async fn write_compatibility_as(new_files: NewFiles, binding: &OwnedFsBinding, content: &str) -> Result<()> {
-    let (binding, content) = (binding.clone(), content.to_owned());
+    let (binding, content) = (binding.clone(), string::to_utf8(content).into_owned());
     let write = move || {
         if binding.exists || new_file_mode_as(new_files, &binding) != OwnedFsWriteMode::Compatibility {
             return Err(not_dispatched(
@@ -333,10 +334,14 @@ fn create(new_files: NewFiles, binding: &OwnedFsBinding, content: &str) -> Resul
 /// anchor. On Windows each directory is made by a handle-relative create that returns the very
 /// directory made; on macOS through `mkdirat` and `openat`, with the same caveat as Linux.
 fn create_native(binding: &OwnedFsBinding, content: &str) -> Result<()> {
-    let names = missing_directories(binding)?;
-    let file = basename(&binding.io);
-    let created =
-        orrery_sys::owned_fs_native::create(&binding.anchor, &binding.identity, &names, file, content.as_bytes());
+    let names: Vec<_> = missing_directories(binding)?.into_iter().map(string::to_utf8).collect();
+    let created = orrery_sys::owned_fs_native::create(
+        &string::to_utf8(&binding.anchor),
+        &binding.identity,
+        &names,
+        &string::to_utf8(basename(&binding.io)),
+        content.as_bytes(),
+    );
     match created {
         Ok(result) => native_outcome(result),
         // It refused its arguments before doing anything.

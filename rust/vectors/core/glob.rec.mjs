@@ -33,7 +33,9 @@ const LINKS = [
 ];
 
 const expand = async (patterns) => {
-  const dir = mkdtempSync(join(tmpdir(), "orrery-glob-"));
+  // One deeper than the temporary directory, so that a pattern with `..` finds nothing of other programs.
+  const outside = mkdtempSync(join(tmpdir(), "orrery-glob-"));
+  const dir = join(outside, "in");
   try {
     for (const file of TREE) {
       mkdirSync(join(dir, dirname(file)), { recursive: true });
@@ -46,7 +48,7 @@ const expand = async (patterns) => {
     );
     return found.map((path) => (path === dir ? "$DIR" : path.replace(`${dir}/`, "")));
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
   }
 };
 

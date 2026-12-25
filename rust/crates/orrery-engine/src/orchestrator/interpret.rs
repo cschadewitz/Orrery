@@ -15,7 +15,7 @@ use orrery_model::{
     RunStarted, RunStatus, StepCancelled, StepCompleted, StepFailed, StepFailedEffect, StepResult, StepRun,
     StepScheduled, StepScheduledViaEdge, StepStarted, StepStatus,
 };
-use orrery_run::human_input::HumanInputPending;
+use orrery_run::human_input::is_human_input_pending;
 use orrery_run::run_context::RunContext;
 use orrery_run::step::{StepEffect, StepError, StepOutcome};
 
@@ -85,6 +85,7 @@ impl Orchestrator {
             Err(error) => self.end_with(rc, &error).await,
         };
         self.close_peer_steps(rc).await;
+        self.close_run_sessions(&rc.id).await;
         let run = rc.state.borrow().run.clone();
         if run.work_item_id.as_ref().is_some_and(|id| !id.is_empty()) && is_terminal(&rc.state.borrow()) {
             rc.with_ownership(async || {
@@ -331,7 +332,7 @@ impl Orchestrator {
             return Err(failed);
         }
         let error = step_error(&failed);
-        if failed.attached::<HumanInputPending>().is_some() {
+        if is_human_input_pending(&failed) {
             return Ok(StepOutcome::Paused {
                 reason: error.message,
                 details: error.details,

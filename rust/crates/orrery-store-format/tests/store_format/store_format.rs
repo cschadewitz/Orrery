@@ -120,6 +120,7 @@ fn refuses_without(what: &str, damage: impl Fn(&TempStore)) {
             assert_eq!(reason, StoreFormatReason::CarryoverRequired, "{what}");
         }
         assert_eq!(store.contents(), before, "{what}");
+        assert!(store.backups().is_empty(), "{what}");
     });
 }
 
@@ -355,6 +356,19 @@ fn refuses_a_store_written_by_a_newer_format_without_changing_it() {
     });
     assert_eq!(store.contents(), before);
     assert!(store.backups().is_empty());
+}
+
+#[test]
+fn refuses_a_known_format_older_than_the_supported_window() {
+    // As in the TypeScript: nothing has aged out yet, so this checks something once there is a third
+    // format, without anyone having to remember it.
+    if STORE_FORMAT_HISTORY.len() < 3 {
+        return;
+    }
+    let store = TempStore::made();
+    mark(&store, STORE_FORMAT_HISTORY[0].epoch, "0.6.0");
+    let (reason, _) = refusal(local(enter_store_format(&store.dir, write_options())));
+    assert_eq!(reason, StoreFormatReason::TooOld);
 }
 
 #[test]
