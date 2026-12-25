@@ -11,17 +11,13 @@
  * process, which a session opened with it reaches as `localMcpServers`. The scripted test agent
  * (`@orrery/testing`) uses it, and so does the Claude Agent SDK route (#1904), which serves each
  * `localMcpServers` entry to Claude Code as an in-process SDK MCP server and opens Claude Code with no
- * built-in tools (`claude-sdk/tool-only.ts` in `@orrery/agents`). The Claude ACP relay and Codex
- * dynamic tools are the rest of #1904.
+ * built-in tools (`claude-sdk/tool-only.ts` in `@orrery/agents`).
  *
- * TODO(#1855): the stdio transport. The shared stdio MCP host `orrery mcp --toolset <name>` and the
- * generic per-session capability token are being built by the peer-collaboration workstream and are
- * not on this branch. Once they land, a `stdioToolTransport` implements `attach` by registering the
- * `coordinator` toolset with that host, issuing a token scoped to `coordinator.tools.list` and
- * `coordinator.tools.call` for `binding.threadId` (memory only, revoked by `detach`), and returning
- * the session's `mcpServers` entry that starts the host with it. The wire `coordinator.tools.call`
- * then answers only that token (service.ts refuses it until then). No second stdio host or token
- * type is to be built here.
+ * There is no stdio transport (ADR 0014, "The host route"): the only agents it would serve are ACP
+ * ones, which run tools of their own in their own process and so never qualify as the host
+ * (`toolOnlyRefusal`), and it would hand the agent's process a credential the in-process one does
+ * without. The shared stdio host (`orrery mcp --toolset`, #1855) serves peer sessions only, and the
+ * wire `coordinator.tools.call` refuses every caller (service.ts).
  */
 import type { LocalMcpServer, LocalMcpToolResult, OpenSessionOptions } from "@orrery/agents";
 import type { CoordinatorToolsCallResult, CoordinatorToolView } from "@orrery/protocol";
@@ -47,7 +43,7 @@ export interface ToolTransportAttachment {
 }
 
 export interface CoordinatorToolTransport {
-  readonly kind: "in-process" | "stdio";
+  readonly kind: "in-process";
   attach(binding: GatewaySessionBinding): Promise<ToolTransportAttachment>;
 }
 

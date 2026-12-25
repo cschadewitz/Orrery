@@ -47,7 +47,11 @@ function service(journal = new InMemoryCoordinatorJournal(), maxLiveSessions = 1
       },
     }),
     host: new CoordinatorHost({
-      sessionFactory: scriptedCoordinatorFactory({ turns: [[{ say: "ok" }]], onOpen: (r) => records.push(r), ...(model ? { model } : {}) }),
+      sessionFactory: scriptedCoordinatorFactory({
+        turns: [[{ say: "ok" }]],
+        onOpen: (r) => records.push(r),
+        ...(model ? { model } : {}),
+      }),
       agents: () => new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" })).addAgent(AGENT),
       slots,
       scratchRoot: dir,

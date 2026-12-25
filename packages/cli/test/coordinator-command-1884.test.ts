@@ -169,6 +169,25 @@ describe("orrery coordinator", () => {
     );
   });
 
+  it("waits for the daemons list while a linked daemon that answers nothing is dialled (#1902)", async () => {
+    vi.stubEnv("ORRERY_INCUBATING", "coordinator-remote");
+    const d = await daemon({
+      model: (journal) => ({
+        ...stubCoordinatorModel({ journal }),
+        async daemonsList() {
+          // Past the CLI's ordinary limit of 2 s, as ssh to a machine off the network is.
+          await new Promise((resolve) => setTimeout(resolve, 2_500));
+          const problem = { reason: "unreachable" as const, message: "SSH to box failed; nothing was sent." };
+          const box = { id: "box", name: "box", link: "dial" as const, reachable: false, tools: [], problem };
+          return { daemons: [box], asOf: new Date().toISOString() };
+        },
+      }),
+    });
+    const { ctx, out } = context(["daemons"]);
+    expect(await coordinatorCommand(ctx, d.url)).toBe(0);
+    expect(out.join("\n")).toContain("box  dial  unreachable");
+  });
+
   it("says when no daemon answers", async () => {
     const { ctx } = context(["threads"]);
     await expect(coordinatorCommand(ctx, "http://127.0.0.1:1")).rejects.toThrow(/no daemon answers/);

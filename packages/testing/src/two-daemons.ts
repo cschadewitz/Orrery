@@ -644,6 +644,22 @@ export interface StandInCoordinator {
   close(): Promise<void>;
 }
 
+/** The `claude` wrapper `standInCoordinator` describes, for the machine these paths are on. */
+export function standInClaude(paths: { node: string; standIn: string; script: string }): string {
+  return [
+    "#!/bin/sh",
+    'if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi',
+    `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi`,
+    `STAND_IN_INIT_SDK=1 STAND_IN_SCRIPT_FILE='${paths.script}' exec '${paths.node}' '${paths.standIn}' "$@"`,
+    "",
+  ].join("\n");
+}
+
+/** The script file's text for a turn that calls `tool` on the coordinator's own server. */
+export function standInTurn(tool: string, args: Record<string, unknown> = {}): string {
+  return `mcpcall ${JSON.stringify({ server: COORDINATOR_SERVER, name: tool, arguments: args })}`;
+}
+
 /**
  * A coordinator agent played by the SDK stand-in. `claude` is a wrapper that answers the launch checks
  * (`--version`, `auth status`) as a signed-in Claude Code does and otherwise runs the stand-in, which
@@ -655,22 +671,13 @@ export async function standInCoordinator(id = "coordinator"): Promise<StandInCoo
   const script = join(root, "script");
   const claude = join(root, "claude");
   await writeFile(script, "hello");
-  await writeFile(
-    claude,
-    [
-      "#!/bin/sh",
-      'if [ "$1" = "--version" ]; then echo "2.1.357 (Claude Code)"; exit 0; fi',
-      `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi`,
-      `STAND_IN_INIT_SDK=1 STAND_IN_SCRIPT_FILE='${script}' exec '${process.execPath}' '${CLAUDE_SDK_STAND_IN}' "$@"`,
-      "",
-    ].join("\n"),
-    { mode: 0o755 },
-  );
+  await writeFile(claude, standInClaude({ node: process.execPath, standIn: CLAUDE_SDK_STAND_IN, script }), {
+    mode: 0o755,
+  });
   return {
     agent: { id, driver: "claude-agent-sdk", command: claude },
     env: { ORRERY_INCUBATING: "coordinator-remote", ORRERY_EXPERIMENTAL: "claude-agent-sdk,coordinator" },
-    next: (tool, args = {}) =>
-      writeFile(script, `mcpcall ${JSON.stringify({ server: COORDINATOR_SERVER, name: tool, arguments: args })}`),
+    next: (tool, args = {}) => writeFile(script, standInTurn(tool, args)),
     close: () => rm(root, { recursive: true, force: true }),
   };
 }

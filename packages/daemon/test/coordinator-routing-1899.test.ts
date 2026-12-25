@@ -802,7 +802,12 @@ describe("the gateway's routed changes (#1899)", () => {
     // Approved as another store than it serves now (#2255): no card in a watch's turn, nothing asked.
     const moved = stand({});
     const before = { ...THERE, instanceId: randomUUID() };
-    const changed = await moved.gateway.call(OWNER, "list_runs", { daemon: "box" }, { ...scope(before), watchTurn: true });
+    const changed = await moved.gateway.call(
+      OWNER,
+      "list_runs",
+      { daemon: "box" },
+      { ...scope(before), watchTurn: true },
+    );
     expect(changed).toMatchObject({ outcome: "denied", code: "TARGET_CHANGED" });
     expect(moved.calls).toEqual([]);
   });

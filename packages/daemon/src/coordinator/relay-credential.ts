@@ -102,7 +102,13 @@ export async function relayCredential(
   const now = (source.now ?? Date.now)();
   const end = now + COORDINATOR_RELAY_CREDENTIAL_TTL_MS;
   const { token, credential } = await source.credentials.issue(
-    { principal: `coordinator-${coordinator}`, preset: "coordinator", permissions: [...RELAY_PERMISSIONS], label, expiresAt: new Date(end) },
+    {
+      principal: `coordinator-${coordinator}`,
+      preset: "coordinator",
+      permissions: [...RELAY_PERMISSIONS],
+      label,
+      expiresAt: new Date(end),
+    },
     // Again inside the transaction: the issuer as the reloaded file holds it, its end the latest.
     (held, opts) => {
       const { end: issuerEnd } = relayCredentialIssuer(held, issuer);
