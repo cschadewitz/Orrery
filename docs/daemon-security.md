@@ -2320,7 +2320,7 @@ cookie, listener binding and asking limiter.
 - **Live qualification is one run.** Both routes were run once on test machines (the checklist
   below): one `tailscale serve` release, one client platform on the local network. A real Funnel
   request was not sent, so the Funnel refusal rests on the suite's synthetic harness, and pasting
-  a credential into a real browser was not run.
+  a credential was run only on the loopback listener, by a script in headless Chromium.
 
 **Review checklist (#2020): landing on `main`, then promotion.** The owner's decision in #2020 was
 to land this branch on `main` with `daemon-dashboard` still incubating, and to promote the flag to
