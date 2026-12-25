@@ -30,7 +30,7 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use orrery_base::child_process::StdinDestroyed;
 use orrery_base::node_error::stream_error;
-use orrery_base::{ErrorCode, OrreryError, Result};
+use orrery_base::{ErrorCode, OrreryError, Result, timer_delay};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
@@ -39,7 +39,7 @@ use tokio::task::AbortHandle;
 use crate::codex_protocol::v0_171_0;
 use crate::codex_protocol::v0_171_0::types::{ClientInfo, InitializeCapabilities, InitializeParams};
 use crate::json;
-use crate::start::start;
+use crate::start::{microtask, start};
 
 /// The methods of one pinned Codex version.
 #[derive(Debug)]
@@ -537,7 +537,7 @@ impl Connection {
         let timer = orrery_base::spawn({
             let connection = Rc::downgrade(self);
             async move {
-                tokio::time::sleep(Duration::from_millis(timeout_ms)).await;
+                tokio::time::sleep(timer_delay(timeout_ms)).await;
                 let Some(connection) = connection.upgrade() else { return };
                 let Some(waiting) = connection.pending.borrow_mut().shift_remove(&id) else {
                     return;
@@ -650,11 +650,16 @@ impl Connection {
                 JSONRPC_METHOD_NOT_FOUND,
                 format!("Orrery does not handle {method}"),
             )),
-            Some(handler) => handler(method.clone(), params, id.clone()).await.map_err(|error| {
-                CodexRpcError::of(&error).cloned().unwrap_or_else(|| {
-                    CodexRpcError::new(JSONRPC_INTERNAL_ERROR, format!("Orrery could not answer {method}"))
+            Some(handler) => {
+                let answered = handler(method.clone(), params, id.clone()).await;
+                // The lines that came with the ask count first: one may end the turn, or the connection.
+                microtask().await;
+                answered.map_err(|error| {
+                    CodexRpcError::of(&error).cloned().unwrap_or_else(|| {
+                        CodexRpcError::new(JSONRPC_INTERNAL_ERROR, format!("Orrery could not answer {method}"))
+                    })
                 })
-            }),
+            }
         };
         let has_ended = || self.closed_with.borrow().is_some();
         if has_ended() {

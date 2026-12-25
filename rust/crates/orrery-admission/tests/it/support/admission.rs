@@ -1,40 +1,25 @@
 //! What the admission suites share: retry claims on files, stores that a test can watch, interrupt and
 //! answer for, the direct admission service over them, and another process to run it in.
-//!
-//! [`Engine`] stands in for the two halves of the orchestrator that admission needs, creating a run
-//! and attaching it. It does that in the order packages/engine/src/orchestrator.ts has, and the parts
-//! are the real ones: definitions and reads, inputs, provenance, workspace, gates, stores, leases and
-//! the fence. What it has no part of is the interpreter: a run it attaches does its one effect and
-//! ends. It goes when orrery-engine's orchestrator starts and runs.
 #![allow(dead_code, reason = "each suite that has this module uses its own part of it")]
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_admission::admission_execution::{
-    AdmissionExecutionPolicy, AdmissionExecutionRuntime, prepare_admission_execution,
-};
+use orrery_admission::admission_execution::{AdmissionExecutionPolicy, AdmissionExecutionRuntime};
 use orrery_admission::admission_retry::{RegisteredRetryClaims, RetryClaimChecks};
-use orrery_admission::configuration_generation::{
-    ConfigurationGenerations, GenerationAdmission, GenerationAssets, GenerationOptions,
-};
-use orrery_admission::configuration_provenance::{configured_generation_secrets, launch_provenance};
+use orrery_admission::configuration_generation::{ConfigurationGenerations, GenerationAssets, GenerationOptions};
 use orrery_admission::direct_admission::{DirectAdmissionCaller, DirectAdmissionService};
 use orrery_admission::launch::{CapturedLaunch, LaunchCheck, LaunchSelection, Launches, RecordedLaunch};
 use orrery_base::{ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result, Subscription, Work, json};
 use orrery_core::config::parse_orrery_config;
-use orrery_core::events::is_terminal_status;
-use orrery_core::hooks::{HookDecisionValue, HookEventName};
-use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_core::template::TemplateRegistry;
-use orrery_core::workflow::{NodeValidation, WorkflowRegistry, parse_workflow, workflow_revision};
+use orrery_core::workflow::{WorkflowRegistry, parse_workflow};
+use orrery_engine::executors::builtin_executors;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_engine::workspace::{GitWorktreeProvider, GitWorktreeProviderOptions};
-use orrery_hooks::lifecycle::{GateRefusalWords, gate_refusal};
 use orrery_js::json::{from_value, stringify, to_value};
-use orrery_js::regexp;
 use orrery_model::admission_retry::{
     FreshValidation, RetryAuthority, RetryClaim, RetryClaimFinder, RetryClaimStore, RetryFaults, RetryLimits,
     RetryOptions, RetryPhase, RetryRecord, RetryScope, RetryTombstones,
@@ -42,24 +27,18 @@ use orrery_model::admission_retry::{
 use orrery_model::submission::{
     DirectAdmissionAuthority, DirectAdmissionCommand, GitRefAllowance, RunAdmissionVerifier,
 };
-use orrery_model::workflow_inputs::validate_workflow_inputs;
 use orrery_model::*;
-use orrery_run::execution_inputs::{AlsoProtect, protect_execution_inputs};
-use orrery_run::generation::{GenerationMaterial, WorkflowIdentity};
+use orrery_run::generation::WorkflowIdentity;
+use orrery_run::human_input::PausingHumanInput;
 use orrery_run::model::AgentRegistry;
-use orrery_run::orchestrator::{
-    Orchestrator as _, OrchestratorControl as _, SessionFactory, SessionOrigin, StartRunOptions, ValidatedStart,
-    run_lease_resource,
-};
-use orrery_run::run_context::{RunContext, RunContextDeps, WorkItemProjectionSink};
-use orrery_run::workspace::{
-    ProvisionInput, WorkspaceProvider, git_object_pattern, git_ref_allowance_valid, git_ref_moved, git_ref_refusal,
-};
+use orrery_run::orchestrator::{Orchestrator as OrchestratorSurface, SessionFactory, SessionOrigin, StartRunOptions};
+use orrery_run::step::{NodeExecutor, StepContext, StepOutcome};
+use orrery_run::workspace::{LocalWorkspaceProvider, ProvisionInput, WorkspaceProvider};
 use orrery_store::{
     EventFilter, EventJournal, EventListener, EventObservations, EventRange, EventStore, EventSync, ExecutionInputs,
     ExecutionObserver, ExecutionPayloadReference, ExecutionSensitivity, ExecutionStore, FileRetryClaimStore,
-    InMemoryEventStore, JsonlEventStore, LeaseRequest, ProtectedEventStore, RetryClaimStoreOptions, RetrySnapshots,
-    Stores, WorkflowVersionStore, file_stores, memory_stores, owns_lease,
+    InMemoryEventStore, JsonlEventStore, ProtectedEventStore, RetryClaimStoreOptions, RetrySnapshots, Stores,
+    WorkflowVersionStore, file_stores, memory_stores,
 };
 use orrery_testkit::TempWorkspace;
 
@@ -237,6 +216,7 @@ pub enum Call {
     GetGeneration(String),
     PutGeneration(String),
     PutInputs { run_id: String, workflow_id: String },
+    PutDefinition,
     PutPayload,
     Claim,
     ReadClaim,
@@ -511,7 +491,7 @@ impl WorkflowVersionStore for Watched<dyn WorkflowVersionStore> {
         self.inner.get(id, version).await
     }
     async fn put(&self, def: &WorkflowDefinition) -> Result<bool> {
-        self.inner.put(def).await
+        self.tap.around(Call::PutDefinition, self.inner.put(def)).await
     }
     async fn versions(&self, id: &str) -> Result<Vec<String>> {
         self.inner.versions(id).await
@@ -607,7 +587,7 @@ pub fn stores_in(dir: &str, tap: &Rc<Tap>) -> Stores {
     watch(file_stores(dir, None, None).expect("stores"), Rc::new(events), tap)
 }
 
-fn stores_in_memory(tap: &Rc<Tap>) -> Stores {
+pub fn stores_in_memory(tap: &Rc<Tap>) -> Stores {
     let events = InMemoryEventStore::new(orrery_base::system_clock());
     watch(memory_stores(None), Rc::new(events), tap)
 }
@@ -779,9 +759,9 @@ impl CapturedLaunch for WatchedLaunch {
     }
 }
 
-// ---------------------------------------------------------------- the orchestrator's part
+// ---------------------------------------------------------------- the engine
 
-struct NoAgents;
+pub struct NoAgents;
 
 #[async_trait(?Send)]
 impl SessionFactory for NoAgents {
@@ -791,15 +771,6 @@ impl SessionFactory for NoAgents {
         _: Option<SessionOrigin>,
     ) -> Result<Rc<dyn orrery_run::model::AgentSession>> {
         Err(OrreryError::plain("these suites open no agent"))
-    }
-}
-
-struct NoWorkItems;
-
-#[async_trait(?Send)]
-impl WorkItemProjectionSink for NoWorkItems {
-    async fn project(&self, _: &Stores, _: &RunState, _: &str, _: &str) -> Result<()> {
-        Ok(())
     }
 }
 
@@ -815,44 +786,42 @@ impl AdmissionExecutionRuntime for Authorized {
     }
 }
 
-pub type Effect = Rc<dyn Fn() -> LocalBoxFuture<'static, ()>>;
+type EffectOf = Rc<dyn Fn() -> LocalBoxFuture<'static, ()>>;
 
-pub struct Engine {
-    pub tap: Rc<Tap>,
-    /// The real one, for what of it is there.
-    pub orchestrator: Rc<Orchestrator>,
-    generations: OnceCell<Rc<ConfigurationGenerations>>,
-    pub admission_execution: RefCell<Option<AuthorizeExecution>>,
-    /// What the run's one step does.
-    pub effect: RefCell<Option<Effect>>,
-    effects: Cell<usize>,
+/// `custom:effect`: a step that is counted, and does what the test wants besides.
+#[derive(Default)]
+struct Effect {
+    count: Cell<usize>,
+    does: RefCell<Option<EffectOf>>,
 }
 
-/// The generations hold the engine, which holds them.
-struct Admission(Weak<Engine>);
-
 #[async_trait(?Send)]
-impl GenerationAdmission for Admission {
-    async fn validate_start_run(
-        &self,
-        options: StartRunOptions,
-        generation: Rc<GenerationMaterial>,
-    ) -> Result<LaunchCheck> {
-        let engine = self.0.upgrade().expect("the engine");
-        let checked = engine.validate_start_run(&options, generation).await?;
-        Ok(LaunchCheck {
-            git_ref_object: checked.git_ref_object,
-        })
+impl NodeExecutor for Effect {
+    fn node_type(&self) -> &str {
+        "custom:effect"
     }
 
-    async fn start_run(&self, options: StartRunOptions, generation: Rc<GenerationMaterial>) -> Result<String> {
-        let engine = self.0.upgrade().expect("the engine");
-        engine.start_run(options, generation).await
+    async fn execute(&self, _: Rc<dyn StepContext>) -> Result<StepOutcome> {
+        self.count.set(self.count.get() + 1);
+        let does = self.does.borrow().clone();
+        if let Some(does) = does {
+            does().await;
+        }
+        Ok(StepOutcome::completed_data(JsonObject::new()))
     }
+}
+
+/// An orchestrator and its configuration generations over a test's stores.
+pub struct Engine {
+    pub tap: Rc<Tap>,
+    pub orchestrator: Rc<Orchestrator>,
+    generations: Rc<ConfigurationGenerations>,
+    effect: Rc<Effect>,
 }
 
 impl Engine {
-    /// An engine whose current configuration has `definition` as its only workflow.
+    /// An engine whose current configuration has `definition` as its only workflow. Every admitted run
+    /// may be attached until [`Engine::authorize_with`] says otherwise.
     pub async fn new(
         stores: Stores,
         tap: &Rc<Tap>,
@@ -862,24 +831,29 @@ impl Engine {
         let clock = orrery_base::system_clock();
         let mut registry = WorkflowRegistry::default();
         registry.register(definition.clone());
-        let mut options = OrchestratorOptions::new(
-            stores,
-            Rc::new(AgentRegistry::new(clock)),
-            Rc::new(registry),
-            Rc::new(TemplateRegistry::default()),
-            Rc::new(NoAgents),
-        );
-        options.workspace_provider = workspace_provider.map(|provider| Watched::new(provider, tap) as _);
-        let engine = Rc::new(Engine {
-            tap: tap.clone(),
-            orchestrator: Orchestrator::new(options),
-            generations: OnceCell::new(),
-            admission_execution: RefCell::new(Some(Rc::new(|_| Box::pin(async { Ok(()) })))),
-            effect: RefCell::default(),
-            effects: Cell::default(),
+        let effect = Rc::<Effect>::default();
+        let executors = builtin_executors();
+        executors.register(effect.clone());
+        let executors = Rc::new(executors);
+        let provider = workspace_provider.unwrap_or_else(|| {
+            let cwd = std::env::temp_dir();
+            Rc::new(LocalWorkspaceProvider::new(cwd.to_str().expect("a path in UTF-8")))
         });
-        let stores = engine.stores();
+        let orchestrator = Orchestrator::new(OrchestratorOptions {
+            executors: Some(executors.clone()),
+            human_input: Some(Rc::new(PausingHumanInput)),
+            workspace_provider: Some(Watched::new(provider, tap)),
+            ..OrchestratorOptions::new(
+                stores,
+                Rc::new(AgentRegistry::new(clock)),
+                Rc::new(registry),
+                Rc::new(TemplateRegistry::default()),
+                Rc::new(NoAgents),
+            )
+        });
+        let stores = orchestrator.stores();
         let program = json!({ "agents": [], "program": { "workflow": definition.id, "itemWorkflow": definition.id } });
+        let surface: Rc<dyn OrchestratorSurface> = orchestrator.clone();
         let options = GenerationOptions {
             store: Rc::new(stores.execution.clone()),
             workflows: stores.workflows.clone(),
@@ -892,16 +866,22 @@ impl Engine {
                     })
                 })
             }),
-            admission: Rc::new(Admission(Rc::downgrade(&engine))),
-            validate_custom_node: Some(Rc::new(|_| Some(NodeValidation::default()))),
+            admission: Rc::new(Rc::downgrade(&surface)),
+            validate_custom_node: Some(Rc::new(move |node| executors.validate_node(node))),
             node_types: None,
             restore_plugin_executors: None,
         };
         let config = parse_orrery_config(&program).expect("a configuration");
         let generations = ConfigurationGenerations::boot(options, &config, "fixture", None).await;
         let generations = Rc::new(generations.expect("the first generation"));
-        engine.orchestrator.generations.set(Some(generations.clone()));
-        assert!(engine.generations.set(generations).is_ok());
+        orchestrator.generations.set(Some(generations.clone()));
+        let engine = Rc::new(Engine {
+            tap: tap.clone(),
+            orchestrator,
+            generations,
+            effect,
+        });
+        engine.authorize_with(Some(Rc::new(|_| Box::pin(async { Ok(()) }))));
         engine
     }
 
@@ -910,12 +890,23 @@ impl Engine {
     }
 
     pub fn generations(&self) -> &Rc<ConfigurationGenerations> {
-        self.generations.get().expect("the generations")
+        &self.generations
     }
 
-    /// How many times the run's step was done.
+    /// `orc.admissionExecution = …`
+    pub fn authorize_with(&self, authorize: Option<AuthorizeExecution>) {
+        let runtime = authorize.map(|authorize| Rc::new(Authorized(authorize)) as _);
+        self.orchestrator.admission_execution.set(runtime);
+    }
+
+    /// What the effect does once it is counted.
+    pub fn on_effect(&self, does: impl Fn() -> LocalBoxFuture<'static, ()> + 'static) {
+        self.effect.does.replace(Some(Rc::new(does)));
+    }
+
+    /// How many times the effect was done.
     pub fn effects(&self) -> usize {
-        self.effects.get()
+        self.effect.count.get()
     }
 
     pub async fn state(&self, run_id: &str) -> Run {
@@ -935,339 +926,18 @@ impl Engine {
         read.expect("a readable record")
     }
 
-    /// `validateStartRun`, for what an admission can ask for.
-    pub async fn validate_start_run(
-        &self,
-        options: &StartRunOptions,
-        generation: Rc<GenerationMaterial>,
-    ) -> Result<ValidatedStart> {
-        let id = options.workflow_id.as_deref().expect("a workflow");
-        let version = options.workflow_version.as_deref();
-        let workflows = Some(generation.workflows.clone());
-        let definition = self.orchestrator.select_definition(id, version, workflows).await?;
-        if let Some(expected) = &options.expected_workflow_revision
-            && *expected != workflow_revision(&definition)
-        {
-            let message =
-                format!("workflow '{id}' changed since its inputs were validated; validate them again before starting");
-            return Err(OrreryError::new(ErrorCode::WorkflowInvalid, message));
-        }
-        let supplied = options.vars.clone().unwrap_or_default();
-        let inputs = validate_workflow_inputs(&definition.vars, definition.input_schema.as_ref(), &supplied);
-        if !inputs.validation.ok {
-            let errors = &inputs.validation.errors;
-            let listed: Vec<String> = errors.iter().map(|e| format!("{}: {}", e.path, e.message)).collect();
-            let message = format!("workflow '{id}' inputs are invalid: {}", listed.join("; "));
-            return Err(OrreryError::new(ErrorCode::WorkflowInputInvalid, message));
-        }
-        let git_ref_object = self.check_git_ref(options).await?;
-        Ok(ValidatedStart {
-            definition,
-            vars: inputs.vars,
-            generation: Some(generation),
-            git_ref_object,
-        })
-    }
-
-    async fn check_git_ref(&self, options: &StartRunOptions) -> Result<Option<String>> {
-        let pin = options.git_ref_object.as_ref();
-        if pin.is_some_and(|pin| options.git_ref.is_none() || !git_object_pattern().test(pin)) {
-            return Err(run_state("a pinned git ref object needs its ref"));
-        }
-        let allowed = options.allowed_git_ref.as_ref();
-        if allowed.is_some_and(|allowed| {
-            !git_ref_allowance_valid(allowed)
-                || Some(&allowed.git_ref) != options.git_ref.as_ref()
-                || pin.is_some_and(|pin| *pin != allowed.object)
-        }) {
-            return Err(run_state(
-                "a git ref allowance covers only the run's own ref and the object it names",
-            ));
-        }
-        let Some(git_ref) = &options.git_ref else {
-            return Ok(None);
-        };
-        if options.workspace.is_some() || options.work_item_id.is_some() || options.request_id.is_some() {
-            let why = "only a root run with a workspace of its own takes a ref";
-            return Err(git_ref_refusal(git_ref, why));
-        }
-        let provider = self.orchestrator.workspace_provider.get();
-        let Some(object) = provider.check_ref(git_ref, allowed).await else {
-            let name = provider.name();
-            let why = format!("the '{name}' workspace does not give runs a checkout of a ref");
-            return Err(git_ref_refusal(git_ref, &why));
-        };
-        let object = object?;
-        if pin.is_some_and(|pin| *pin != object) {
-            let why = "it moved after the run was admitted; admit the run again";
-            return Err(git_ref_moved(git_ref, why));
-        }
-        Ok(Some(object))
-    }
-
-    /// `startRun`, for what an admission can ask for.
-    pub async fn start_run(&self, options: StartRunOptions, generation: Rc<GenerationMaterial>) -> Result<String> {
-        let stores = self.stores();
-        if let Some(id) = &options.request_id
-            && stores.requests.get(id).await?.is_none()
-        {
-            return Err(run_state("associated Request is unavailable"));
-        }
-        let ValidatedStart {
-            definition,
-            vars,
-            git_ref_object,
-            ..
-        } = self.validate_start_run(&options, generation.clone()).await?;
-        let supplied = options.vars.clone().unwrap_or_default();
-        let provenance = launch_provenance(&generation, &definition, &vars, &supplied, None, false)?;
-        self.generations().restore(&generation.snapshot.id).await?;
-        let reserved = options.admission_run_id.as_ref();
-        if reserved.is_some_and(|id| {
-            !regexp!("^run_[a-f0-9-]{36}$").test(id)
-                || options.actor.is_none()
-                || options.direct_admission_id.is_some() == options.request_admission_id.is_some()
-        }) {
-            return Err(run_state("Invalid reserved admission identity"));
-        }
-        let new_id = || new_id_at(IdPrefix::Run, orrery_base::system_clock().now().unsigned_abs());
-        let run_id = reserved.cloned().unwrap_or_else(new_id);
-        if reserved.is_some()
-            && (stores.events.last_seq(&run_id).await?.is_some()
-                || stores.execution.get_inputs(&run_id).await?.is_some())
-        {
-            return Err(run_state(
-                "Reserved admission was already prepared; reconcile its original receipt",
-            ));
-        }
-        self.run_admit_gate(&run_id).await?;
-        stores.workflows.put(&definition).await?;
-        let vars: indexmap::IndexMap<String, Json> = vars.into_iter().collect();
-        let also = AlsoProtect {
-            names: options.sensitive_vars.as_deref().unwrap_or_default(),
-            values: options.protected_values.as_deref().unwrap_or_default(),
-        };
-        let inputs = protect_execution_inputs(&run_id, &definition, &vars, None, also)?;
-        let (id, version) = (definition.id.clone(), definition.version.clone());
-        let plain = || {
-            ExecutionInputs::new(
-                vec![],
-                vec![],
-                run_id.clone(),
-                id.clone(),
-                version.clone(),
-                vars.clone(),
-            )
-        };
-        let mut inputs = inputs.unwrap_or_else(plain);
-        let configured = configured_generation_secrets(&generation).into_iter();
-        inputs.secrets.extend(configured.map(Json::String));
-        stores.execution.put_inputs(inputs).await?;
-        let workspace = match &options.workspace {
-            Some(workspace) => workspace.clone(),
-            None => {
-                let input = ProvisionInput {
-                    run_id: run_id.clone(),
-                    workflow_id: id.clone(),
-                    git_ref: options.git_ref.clone(),
-                    git_ref_object: git_ref_object.clone(),
-                    allowed_git_ref: options.allowed_git_ref.clone(),
-                    ..ProvisionInput::default()
-                };
-                self.orchestrator.workspace_provider.get().provision(input).await?
-            }
-        };
-        if let Some(git_ref) = &options.git_ref {
-            let own = workspace.root_provisioning.as_ref();
-            if own.and_then(|own| own.r#ref.as_ref()) != Some(git_ref)
-                || own.and_then(|own| own.ref_object.as_ref()) != git_ref_object.as_ref()
-            {
-                let why = "the workspace provider did not check it out";
-                return Err(git_ref_refusal(git_ref, why));
-            }
-        }
-        let created = RunCreated {
-            actor: options.actor,
-            provenance: Some(provenance),
-            workflow_stored: true,
-            execution_inputs_stored: true,
-            request_id: options.request_id,
-            request_admission_id: options.request_admission_id,
-            direct_admission_id: options.direct_admission_id,
-            work_item_id: options.work_item_id,
-            origin: options.origin,
-            coordinator: options.coordinator,
-            collaboration: options.collaboration,
-            ..RunCreated::new(id, version, workspace, vars)
-        };
-        let created: orrery_run::model::EventDraft = created.into();
-        stores.events.append(created.for_run(run_id.clone())).await?;
-        Ok(run_id)
-    }
-
-    /// `runAdmitGate`
-    async fn run_admit_gate(&self, run_id: &str) -> Result<()> {
-        let Some(gates) = self.orchestrator.lifecycle_gates.get() else {
-            return Ok(());
-        };
-        if !gates.has(HookEventName::RunAdmit) {
-            return Ok(());
-        }
-        let ids = orrery_hooks::lifecycle::LifecycleEventIds {
-            run_id: Some(run_id.to_owned()),
-            ..Default::default()
-        };
-        let at = self.orchestrator.clock().iso_now();
-        let event = orrery_hooks::lifecycle::gate_event(HookEventName::RunAdmit, &at, ids, JsonObject::new());
-        let verdict = gates.decide(event, HookDecisionValue::Continue, None).await?;
-        if verdict.decision != HookDecisionValue::Block {
-            return Ok(());
-        }
-        let words = GateRefusalWords {
-            decided: "refused the run",
-            counts_as: "a refusal",
-        };
-        let refusal = gate_refusal(
-            HookEventName::RunAdmit,
-            verdict.decided_by.as_ref(),
-            &str::to_owned,
-            words,
-        );
-        Err(OrreryError::new(ErrorCode::HookRefused, refusal.message))
+    pub async fn start_run(&self, options: StartRunOptions) -> Result<String> {
+        self.orchestrator.start_run(options, None).await
     }
 
     pub async fn run(&self, run_id: &str) -> Result<Run> {
-        self.execute(run_id, false).await
+        self.tap.calls.borrow_mut().push(Call::Run);
+        Ok(self.orchestrator.run(run_id).await?.run)
     }
 
     pub async fn resume(&self, run_id: &str) -> Result<Run> {
-        self.execute(run_id, true).await
-    }
-
-    /// `executeLeased`: what comes before the interpreter, in its order.
-    async fn execute(&self, run_id: &str, recovery: bool) -> Result<Run> {
         self.tap.calls.borrow_mut().push(Call::Run);
-        let summary = self.orchestrator.get_summary(run_id).await?;
-        if is_terminal_status(summary.status) {
-            return Ok(self.state(run_id).await);
-        }
-        let leases = &self.stores().leases;
-        let request = LeaseRequest {
-            resource: run_lease_resource(run_id),
-            holder: self.orchestrator.lease_holder().to_owned(),
-            ttl_ms: None,
-            note: Some(summary.workflow_id),
-        };
-        let lease = leases.acquire(request).await?;
-        if !owns_lease(&lease, self.orchestrator.lease_holder()) {
-            let message = format!("run {run_id} is already being interpreted");
-            return Err(OrreryError::new(ErrorCode::RunLeased, message));
-        }
-        let driven = async {
-            let rc = self.context(run_id).await?;
-            rc.lease.replace(Some(lease.clone()));
-            rc.with_ownership(async || {
-                if rc.workspace().root_provisioning.is_some() {
-                    let provider = self.orchestrator.workspace_provider.get();
-                    provider.validate(&rc.workspace()).await?;
-                }
-                let runtime = self.admission_execution.borrow().clone().map(Authorized);
-                let runtime = runtime
-                    .as_ref()
-                    .map(|runtime| runtime as &dyn AdmissionExecutionRuntime);
-                prepare_admission_execution(self.stores(), &rc, runtime, recovery).await
-            })
-            .await?;
-            self.interpret(&rc).await?;
-            Ok(rc.public_state().run)
-        }
-        .await;
-        leases.release(&lease).await?;
-        driven
-    }
-
-    /// `loadContext`
-    async fn context(&self, run_id: &str) -> Result<Rc<RunContext>> {
-        let first = EventRange {
-            limit: Some(1),
-            ..EventRange::default()
-        };
-        let stores = self.stores();
-        let first = stores.events.read_range(run_id, first).await?.into_iter().next();
-        let Some(OrreryEventPayload::RunCreated(created)) = first.map(|event| event.payload) else {
-            return Err(OrreryError::new(
-                ErrorCode::RunNotFound,
-                format!("run {run_id} not found"),
-            ));
-        };
-        let RunCreated {
-            workflow_id,
-            workflow_version,
-            workflow_stored,
-            ..
-        } = &created;
-        let stored = *workflow_stored;
-        if stored && stores.workflows.get(workflow_id, workflow_version).await?.is_none() {
-            return Err(OrreryError::new(
-                ErrorCode::WorkflowVersionNotFound,
-                "protected execution requires its original stored workflow snapshot",
-            ));
-        }
-        let definition = self
-            .orchestrator
-            .definition_for(workflow_id, workflow_version, stored)
-            .await?;
-        let provenance = created.provenance.as_ref().expect("a run of a generation");
-        let orchestrator = self.orchestrator.clone();
-        let deps = RunContextDeps {
-            stores: stores.clone(),
-            clock: self.orchestrator.clock().clone(),
-            logger: orrery_base::silent_logger(),
-            load_state: Rc::new(move |id| {
-                let orchestrator = orchestrator.clone();
-                Box::pin(async move { orchestrator.get_state(&id).await })
-            }),
-            work_items: Rc::new(NoWorkItems),
-        };
-        let rc = RunContext::load(run_id, definition.clone(), deps).await?;
-        let generation = self.generations().restore(&provenance.config_generation).await?;
-        if workflow_revision(&definition) != provenance.workflow.revision {
-            return Err(orrery_store::unavailable());
-        }
-        rc.generation.replace(Some(generation));
-        Ok(rc)
-    }
-
-    /// In place of the interpreter: a run does its effect, waits at its gate if it has one, and goes on
-    /// from there to its end when it is attached again.
-    async fn interpret(&self, rc: &Rc<RunContext>) -> Result<()> {
-        let status = rc.state.borrow().run.status;
-        match status {
-            RunStatus::Created => drop(rc.emit(RunStarted {}).await?),
-            RunStatus::Paused => {
-                rc.emit(RunResumed {}).await?;
-                rc.emit(RunCompleted::new(RunOutcome::Success)).await?;
-                return Ok(());
-            }
-            _ => {}
-        }
-        self.effects.set(self.effects.get() + 1);
-        let effect = self.effect.borrow().clone();
-        if let Some(effect) = effect {
-            effect().await;
-        }
-        let waits = rc
-            .definition
-            .nodes
-            .values()
-            .any(|node| matches!(node, NodeDef::Gate(_)));
-        if waits {
-            let reason = Some("waiting for an answer".to_owned());
-            rc.emit(RunPaused { reason }).await?;
-        } else {
-            rc.emit(RunCompleted::new(RunOutcome::Success)).await?;
-        }
-        Ok(())
+        Ok(self.orchestrator.resume(run_id).await?.run)
     }
 }
 
@@ -1495,7 +1165,7 @@ impl World {
         let owner = Owner::new(engine.stores(), &tap);
         // An admitted run may be attached by whoever still has the grant and owns it.
         let current = owner.clone();
-        engine.admission_execution.replace(Some(Rc::new(move |policy| {
+        engine.authorize_with(Some(Rc::new(move |policy| {
             let owner = current.clone();
             Box::pin(async move {
                 let workflow_id = policy.binding.workflow.id.clone();

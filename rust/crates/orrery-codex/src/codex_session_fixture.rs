@@ -26,7 +26,7 @@ use orrery_hosts::local_host::LocalHost;
 use orrery_js::json::{parse, stringify, to_value};
 use orrery_schema::Parse;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader, DuplexStream, ReadBuf, duplex};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, DuplexStream, ReadBuf, duplex};
 use tokio::sync::mpsc;
 
 use crate::codex_app_server_config::{CodexApprovalPolicy, CodexSandboxMode, CodexThreadPolicy};
@@ -78,7 +78,7 @@ pub(crate) struct Behavior {
 
 /// A process's stdout, as [`Behavior::stdout_error`] has it end.
 struct Stdout {
-    pipe: DuplexStream,
+    pipe: Box<dyn AsyncRead + Unpin>,
     error: Option<String>,
 }
 
@@ -99,7 +99,7 @@ pub(crate) struct Proc {
     behavior: Behavior,
     received: RefCell<Vec<Value>>,
     out: RefCell<Option<mpsc::UnboundedSender<String>>>,
-    stdio: RefCell<Option<(DuplexStream, DuplexStream)>>,
+    stdio: RefCell<Option<(DuplexStream, Box<dyn AsyncRead + Unpin>)>>,
     kills: RefCell<Vec<Signal>>,
     exited: Promise<Result<ProcessExit>>,
     exit: Resolver<Result<ProcessExit>>,
@@ -108,8 +108,19 @@ pub(crate) struct Proc {
 impl Proc {
     /// A process that answers with `answers`.
     pub fn new(pid: u32, answers: Answers, behavior: Behavior) -> Rc<Proc> {
+        let (output, stdout) = duplex(1 << 20);
+        Proc::over(pid, answers, behavior, output, stdout)
+    }
+
+    /// [`Proc::new`], whose stdout is the pipe from `output` to `stdout`.
+    pub fn over(
+        pid: u32,
+        answers: Answers,
+        behavior: Behavior,
+        mut output: impl AsyncWrite + Unpin + 'static,
+        stdout: impl AsyncRead + Unpin + 'static,
+    ) -> Rc<Proc> {
         let (stdin, input) = duplex(1 << 20);
-        let (mut output, stdout) = duplex(1 << 20);
         let (out, mut lines) = mpsc::unbounded_channel::<String>();
         let (exited, exit) = Promise::with_resolver();
         let proc = Rc::new(Proc {
@@ -117,7 +128,7 @@ impl Proc {
             behavior,
             received: RefCell::default(),
             out: RefCell::new(Some(out)),
-            stdio: RefCell::new(Some((stdin, stdout))),
+            stdio: RefCell::new(Some((stdin, Box::new(stdout)))),
             kills: RefCell::default(),
             exited,
             exit,

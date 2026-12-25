@@ -438,11 +438,7 @@ impl Live {
         // Retired first: nothing new is admitted or started once teardown begins.
         self.admitted.resolve(false);
         self.session_live.abort_default();
-        let relay_closed = self.relay.get().cloned().map(|relay| {
-            Promise::spawn(async move {
-                relay.close().await;
-            })
-        });
+        let relay_closed = self.relay.get().map(|relay| Promise::spawn(relay.close()));
         match (self.query.get(), &self.spare) {
             (Some(query), _) => query.end_prompts(),
             // A spare never claimed is discarded: its process ends on its own.

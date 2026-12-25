@@ -94,7 +94,7 @@ async fn fixture(installed: bool, workflow_id: &str) -> Fixture {
     let generations = generate(&runs, config).await;
     let runtime = runtime_in(WORKSPACE, INSTANCE, runs.clone(), &people);
     runs.engine.live_input.set(Some(runtime.clone()));
-    runs.admission_execution.replace(Some(runtime.clone()));
+    runs.engine.admission_execution.set(Some(runtime.clone()));
     let claims = claims(&people.dir, runs.stores().execution.clone());
     let submissions = Submissions::new(runs.stores(), generations.clone(), claims.clone());
     let direct = DirectAdmissionService::new(runs.stores().clone(), claims.clone(), generations.clone());

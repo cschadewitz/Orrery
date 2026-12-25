@@ -35,8 +35,8 @@ pub(crate) fn merged(value: Json, more: Option<&JsonObject>) -> Json {
     }
 }
 
-/// `value` as another type with the same JSON form. It goes away with the stand-ins that some
-/// crates still have for the generated types.
+/// `value` as another type with the same JSON form: the protocol has types of its own for some of what
+/// the model has.
 pub(crate) fn recast<T: Serialize, U: DeserializeOwned>(value: &T) -> Result<U> {
     from_value(to_value(value)).map_err(OrreryError::foreign)
 }
