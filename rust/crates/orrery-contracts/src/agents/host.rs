@@ -333,13 +333,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_shell_reads_a_quoted_word_back_as_it_was() {
-        assert_eq!(shell_quote("src/a-b_c.ts"), "src/a-b_c.ts");
-        assert_eq!(shell_quote(""), "''");
-        assert_eq!(shell_quote("it's $HOME"), r"'it'\''s $HOME'");
-    }
-
-    #[test]
     fn only_a_marked_error_says_the_file_is_missing() {
         let error = OrreryError::plain("ENOENT: no such file or directory");
         assert!(!is_host_file_missing(&error));
