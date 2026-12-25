@@ -1,8 +1,10 @@
 /** The real Codex in a scenario: through its app-server and through the Codex ACP adapter, and its model. */
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { modelStandIn, patch, script, shell } from "../../../packages/cli/test/codex-model-stand-in.ts";
+import { configure } from "./agents.mjs";
 
 export { patch, script, shell };
 
@@ -16,6 +18,24 @@ export const escalated = (cmd) => ({
   tool: "exec_command",
   args: { cmd, sandbox_permissions: "require_escalated", justification: "for the comparison" },
 });
+
+/** What Codex asks a person itself. */
+export const QUESTION = {
+  tool: "request_user_input",
+  args: {
+    questions: [
+      {
+        id: "database",
+        header: "Database",
+        question: "Which database?",
+        options: [
+          { label: "Postgres (Recommended)", description: "Relational" },
+          { label: "SQLite", description: "Embedded" },
+        ],
+      },
+    ],
+  },
+};
 
 const LATE_MS = 300;
 
@@ -178,7 +198,7 @@ export const REFUSED = ["app-policy", "app-servers", "app-hooks", "app-login", "
  * The agents: for each route one with a session for each step and one whose steps share theirs, one with subagents,
  * one with Orrery's hook in Codex, and those that are refused.
  */
-export function agentsOf(model, home) {
+function agentsOf(model, home) {
   const notes = join(home, "notes.cjs");
   writeFileSync(notes, NOTES);
   const temporary = join(home, "codex", "temporary");
@@ -236,6 +256,25 @@ export function agentsOf(model, home) {
     app("app-other", undefined, { command: other }),
     acp("acp-gated", { codexExecGate: "experimental" }),
   ];
+}
+
+/**
+ * A workspace with these agents, and with `workflows` of the one commit of a checkout beside it, where they work:
+ * Codex refuses to work where it could write Orrery's own files.
+ */
+export function setUp({ model, workspace, home, workflows }) {
+  const code = join(home, "code");
+  mkdirSync(code);
+  const at = { GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" };
+  const env = { PATH: process.env.PATH, HOME: home, ...at };
+  const git = (...args) => execFileSync("git", args, { cwd: code, stdio: ["ignore", "pipe", "ignore"], env });
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(code, "notes.txt"), "a line of notes\n");
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init");
+  configure(workspace, agentsOf(model, home), workflows(git("rev-parse", "HEAD").toString().trim()));
+  const config = join(workspace, "orrery.config.yaml");
+  writeFileSync(config, readFileSync(config, "utf8").replace(/^( {2}repo: ).*$/m, `$1${code}`));
 }
 
 /** The ports that other programs of this machine have open, which a daemon warns of. */

@@ -313,11 +313,14 @@ async function run() {
   if (process.getuid?.() === 0) env.ORRERY_SMOKE_NO_SANDBOX ??= "1";
   let stop = () => {};
   const measures = new Map();
+  // The suites that start a daemon on this system: some skip those of their tests outside Linux.
+  let starting;
   if (flags.beside) {
     const own = { ...env, ORRERY_DAEMON_IMPL: "node", ORRERY_CONFORMANCE_LOG: join(work, "typescript.jsonl") };
     const dir = join(work, "typescript");
     mkdirSync(dir);
     for (const [file, { names }] of await play(suites, own, dir)) measures.set(file, names);
+    starting = startsBySuite(own.ORRERY_CONFORMANCE_LOG);
     for (const { file } of suites)
       if (!measures.get(file)?.length) console.log(`left ${file}: the TypeScript daemon passes none of it here`);
     suites = suites.filter(({ file }) => measures.get(file)?.length);
@@ -352,7 +355,8 @@ async function run() {
       waits = [...new Set(noted.map(({ message }) => unported(message)).filter(Boolean))].sort();
       for (const { message, place } of noted)
         if (!unported(message)) result.failures.push(`the daemon panicked at ${place}: ${message}`);
-      if (started.rust === 0) result.failures.push("it never started the Rust daemon");
+      if (started.rust === 0 && (!starting || starting.has(suite.file)))
+        result.failures.push("it never started the Rust daemon");
       if (lead && started.node === 0) result.failures.push("it never started the TypeScript daemon beside it");
       for (const args of started.typescript) result.failures.push(`it ran the TypeScript daemon: ${args}`);
       const missing = measure ? 0 : (suite.node ?? 0) - result.passed - result.failed;
@@ -375,10 +379,8 @@ async function run() {
         waits_for: waits.length > 0 ? waits : undefined,
       });
   }
-  for (const args of starts.get("(unknown)")?.typescript ?? []) {
-    bad++;
-    console.log(`FAIL a TypeScript daemon of no known suite: ${args}`);
-  }
+  const unknown = starts.get("(unknown)")?.typescript ?? [];
+  for (const args of unknown) console.log(`FAIL a TypeScript daemon of no known suite: ${args}`);
   writeFileSync(join(work, "results.json"), JSON.stringify(Object.fromEntries(results), undefined, 2));
   for (const { file, needs } of lacking) console.log(`left ${file}: it needs ${needs}`);
   console.log(`${suites.length - bad} of ${suites.length} suites good. Notes and reports: ${work}`);
@@ -386,7 +388,7 @@ async function run() {
     const updated = new Map(suites.map((suite) => [suite.file, suite]));
     save(load().map((suite) => updated.get(suite.file) ?? suite));
   }
-  if (bad > 0) process.exitCode = 1;
+  if (bad > 0 || unknown.length > 0) process.exitCode = 1;
 }
 
 const commands = { check, list, summary, inside, run };

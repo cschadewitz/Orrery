@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { everyFeature } from "./features.mjs";
+import { needsPosix } from "./systems.mjs";
 
 const SIGNING_KEY = "a key for the comparison only";
 export const hookedEnv = { ...everyFeature, HOOK_KEY: SIGNING_KEY, HOOK_WORD: "a word for the comparison only" };
@@ -56,6 +57,7 @@ const PLAYBOOK = {
 
 /** Write the workflows, the daemon's own `hooks` and the programs, `{ id: text }`, that they start. */
 export function writeHooks(workspace, home, { workflows, programs = {}, hooks = [] }) {
+  if (Object.keys(programs).length > 0) needsPosix("its hooks are shell scripts");
   const files = workflows.map((definition) => {
     const file = join(workspace, `hooked-${definition.id}.yaml`);
     writeFileSync(file, JSON.stringify(definition, undefined, 2));

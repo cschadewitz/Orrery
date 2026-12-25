@@ -13,14 +13,8 @@ use orrery_auth::secret_use::{CredentialAuthority, RunOwnerAuthority};
 use orrery_base::{Clock, Json, OrreryError, Result, json};
 use orrery_js::json::to_value;
 
-/// Runs a test the way the daemon runs everything: on one thread, inside a `LocalSet`.
-pub fn run<T>(test: impl Future<Output = T>) -> T {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    tokio::task::LocalSet::new().block_on(&runtime, test)
-}
+/// Runs a test the way the daemon runs everything.
+pub use orrery_testkit::local as run;
 
 /// Nothing to find.
 pub struct NoResources;

@@ -6,7 +6,7 @@
  * A round gets `client` (see client.mjs) and its own number. `prepare` changes the workspace that all loads begin
  * with, before the daemon starts.
  */
-import { writeFileSync } from "node:fs";
+import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { UI_EXAMPLE_SPEC } from "../../../packages/protocol/dist/agent-ui-example.js";
@@ -57,12 +57,19 @@ const start = async ({ ask }, workflowId, more = {}) =>
   (await ask("runs.admit", { workflowId, vars: { topic: "a soak" }, ...more })).runId;
 const play = async ({ ask }, workflowId) => (await ask("runs.start", { workflowId })).runId;
 const ends = ({ ask }, runId) => wait(`the end of ${runId}`, async () => settled(await ask("runs.get", { runId })));
+/** A load that goes wrong would show no growth: `runId` must end as it is meant to. */
+async function endsAs(client, runId, status) {
+  await ends(client, runId);
+  const { run } = await client.ask("runs.get", { runId });
+  if (run.status !== status) throw new Error(`${runId} ${run.status}, not ${status}: ${JSON.stringify(run.error)}`);
+}
 const question = ({ ask }, runId) =>
   wait(`a question of ${runId}`, async () => (await ask("inputs.list", { runId })).inputs[0]);
-const has = ({ ask }, runId, type) =>
-  wait(`${type} of ${runId}`, async () =>
-    (await ask("runs.events", { runId, limit: 500 })).events.some((event) => event.type === type),
-  );
+const has = ({ ask }, runId, type, count = 1) =>
+  wait(`${type} of ${runId}`, async () => {
+    const { events } = await ask("runs.events", { runId, limit: 500 });
+    return events.filter((event) => event.type === type).length >= count;
+  });
 
 /** Everything a person's client reads of a run that it opens. */
 async function read({ call }, runId) {
@@ -205,6 +212,18 @@ function withPeers(workspace, home) {
   });
 }
 
+/** The plugin of that name in `plugins/`, and workflows of a single line of `nodes`. */
+function withPlugin(workspace, name, workflows) {
+  const plugin = join(workspace, `${name}.mjs`);
+  cpSync(fileURLToPath(new URL(`plugins/${name}.mjs`, import.meta.url)), plugin);
+  configure(workspace, (config) => (config.plugins = [plugin]));
+  for (const [id, nodes] of Object.entries(workflows))
+    writeFileSync(
+      join(workspace, "workflows", `${id}.yaml`),
+      JSON.stringify({ id, name: id, version: "1", ...line(nodes) }, undefined, 2),
+    );
+}
+
 export const loads = {
   "connections of their own": {
     about: "HTTP calls, each with a connection of its own",
@@ -343,10 +362,8 @@ export const loads = {
     round: ({ client }) =>
       together(2, 2, async () => {
         const runId = await start(client, "turn");
-        await wait("the second turn", async () => {
-          const { events } = await client.ask("runs.events", { runId, limit: 500 });
-          return events.filter(({ type }) => type === "agent.turn.started").length === 2;
-        });
+        await has(client, runId, "agent.turn.started", 2);
+        await pause(500); // What the agent says first is stored with its next event, or when the turn ends.
         await client.call("runs.cancel", { runId, reason: "No longer needed." });
         await ends(client, runId);
       }),
@@ -420,6 +437,51 @@ export const loads = {
           const { deliveries } = await client.ask("hooks.deliveries.list", { runId });
           return deliveries.length === 2 && deliveries.every(({ state }) => state === "succeeded");
         });
+      }),
+  },
+  "plugin steps": {
+    about: "steps, gates and observers of a plugin, which ask for everything, throw, and are cancelled",
+    units: { runs: 4 },
+    rounds: 8,
+    prepare: (workspace) =>
+      withPlugin(workspace, "steps", {
+        "plugin-asks": { asks: { type: "custom:asks" }, through: { type: "custom:through", vars: { seen: "yes" } } },
+        "plugin-throws": { throws: { type: "custom:throws" } },
+        "plugin-waits": { waits: { type: "custom:waits" } },
+      }),
+    round: ({ client }) =>
+      together(4, 4, async (i) => {
+        const runId = await start(client, `plugin-${["asks", "asks", "throws", "waits"][i]}`);
+        if (i === 3) {
+          await has(client, runId, "step.started", 2);
+          await client.call("runs.cancel", { runId });
+        }
+        await endsAs(client, runId, ["succeeded", "succeeded", "failed", "cancelled"][i]);
+      }),
+  },
+  "plugin places": {
+    about: "agents on a plugin's machine, in a place of its own, and its answers to questions",
+    units: { runs: 4 },
+    rounds: 6,
+    prepare(workspace) {
+      const ask = (question) => ({ type: "gate", question, options: ["approve", "reject"] });
+      const write = {
+        ...{ type: "agent", agent: { id: "boxed" }, prompt: "Write a note." },
+        produces: [{ kind: "note", name: "note", path: ".orrery/boxed/{{ run.id }}.md" }],
+      };
+      withPlugin(workspace, "places", {
+        "plugin-boxed": { write, ask: ask("Yes?") },
+        "plugin-never": { ask: ask("Never?") },
+      });
+    },
+    round: ({ client }) =>
+      together(4, 4, async (i) => {
+        const runId = await start(client, i < 2 ? "plugin-boxed" : "plugin-never");
+        if (i >= 2) {
+          await question(client, runId);
+          await client.call("runs.cancel", { runId });
+        }
+        await endsAs(client, runId, i < 2 ? "succeeded" : "cancelled");
       }),
   },
   configuration: {

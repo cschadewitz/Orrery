@@ -1,5 +1,5 @@
 /** A daemon that is asked about a run while another drives it: what it read before is not what is so now. */
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { atWork, holdLock, steady } from "../../mixed/hands.mjs";
 import { prepare as gated } from "./work.mjs";
@@ -50,8 +50,9 @@ export async function session({ workspace, transcript, start }) {
   late.drain("what came since");
   early.drain("what the first socket was told of it");
 
-  // The last line of its log half written, as one sees it while the other writes.
-  appendFileSync(join(workspace, ".orrery", "runs", `${runId}.jsonl`), '{"id":"evt_');
+  // The last line of its log half written, as one sees it while the other writes. In a database nobody sees that.
+  const log = join(workspace, ".orrery", "runs", `${runId}.jsonl`);
+  if (existsSync(log)) appendFileSync(log, '{"id":"evt_');
   await read(runId);
   await worker.call("inputs.answer", { requestId: gate.result.inputs[0].id, optionId: "approve" }, owner);
   await until("runs.get", { runId }, ({ run }) => run.status === "succeeded");

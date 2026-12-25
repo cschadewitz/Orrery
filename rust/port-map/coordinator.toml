@@ -484,7 +484,7 @@ note = "the ledger runs it with the Rust daemon"
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-recovery.test.ts"
 state = "covered"
-blob = "b69900eb24f2743a2f63306402bdcd42c7a4bab1"
+blob = "1c65c9430f012717060f7c681d2d0bc4b4113b6d"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]

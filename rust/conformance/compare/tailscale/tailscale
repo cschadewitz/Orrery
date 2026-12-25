@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for Tailscale's program in the scenario `tailnet-ingress`, which says in "$HOME/tailscale" what each of
+# its commands does: `version`, `status` and `serve` are a shell script each. It changes nothing and asks nobody.
+. "$HOME/tailscale/$1"

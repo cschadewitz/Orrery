@@ -29,7 +29,7 @@ pub fn in_workspace(mut program: Command, workspace: &TempWorkspace) -> Command 
 }
 
 pub struct Daemon {
-    child: Child,
+    pub child: Child,
     out: BufReader<ChildStdout>,
     pub input: ChildStdin,
     /// What it said up to the line about authentication, its last one before it waits.
@@ -131,9 +131,14 @@ impl Daemon {
 
     /// Tell it to stop, and give how it ended with all it wrote.
     #[cfg(unix)]
-    pub fn stop(mut self) -> (std::process::ExitStatus, String) {
+    pub fn stop(self) -> (std::process::ExitStatus, String) {
         use rustix::process::{Pid, Signal, kill_process};
         kill_process(Pid::from_child(&self.child), Signal::TERM).unwrap();
+        self.ended()
+    }
+
+    /// Wait until it has ended, and give how with all it wrote.
+    pub fn ended(mut self) -> (std::process::ExitStatus, String) {
         let mut said = self.said.join("\n") + "\n";
         self.out.read_to_string(&mut said).unwrap();
         let status = self.child.wait().unwrap();

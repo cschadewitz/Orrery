@@ -12,6 +12,7 @@ import { issue } from "../command-line.mjs";
 import { everyFeature } from "../features.mjs";
 import { reworded } from "../memory-agent.mjs";
 import { seeded } from "../random.mjs";
+import { runLog } from "../stores.mjs";
 import { prepare as gated } from "./work.mjs";
 
 export const about = "project memory that people and finished requests change as seeds say, in daemons that take turns";
@@ -85,7 +86,7 @@ const learns = ({ learningPaused, consolidate }) => consolidate.enabled && !lear
 
 /** The request that a consolidation was started for: no client is told. */
 function consolidated(workspace, runId) {
-  const [created] = readFileSync(join(workspace, ".orrery/runs", `${runId}.jsonl`), "utf8").split("\n");
+  const [created] = runLog(workspace, runId).split("\n");
   return JSON.parse(created).payload.vars.consolidation.requestId;
 }
 

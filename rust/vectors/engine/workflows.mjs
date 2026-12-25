@@ -5,9 +5,9 @@
  * With `wide` there is also what is rarer: declared inputs, templates, matrices, overrides, a second crash, a
  * recovery from a checkpoint. With `given`, agents get servers, skills, secrets, limits and models, and lose them.
  * With `binary`, much of what the steps produce is not text. With `dry`, the first workflow is for a dry run, which
- * does nothing that a probe does, and comes with `fixtures`.
+ * does nothing that a probe does, and comes with `fixtures`. With `limited`, the run has a limit on its agent turns.
  */
-export function workflows(random, { crash, agents, wide, given, binary, dry }) {
+export function workflows(random, { crash, agents, wide, given, binary, dry, limited }) {
   const below = (count) => Math.floor(random() * count);
   const pick = (list) => list[below(list.length)];
   const chance = (share) => random() < share;
@@ -540,7 +540,7 @@ export function workflows(random, { crash, agents, wide, given, binary, dry }) {
         () => parallel(depth, from),
       );
     if (from < OTHERS.length) kinds.push(() => subworkflow(from));
-    const share = (depth === 0 ? 9 : 4) * (given ? 2 : 1) * (binary ? 2 : 1);
+    const share = (depth === 0 ? 9 : 4) * (given ? 2 : 1) * (binary || limited ? 2 : 1);
     if (agents)
       kinds.push(...Array.from({ length: share }, () => (given ? () => givenStep(from) : dry ? rehearsed : agentStep)));
     return { ...pick(kinds)(), ...maybe(0.05, "maxAttempts", () => 2) };
@@ -548,7 +548,7 @@ export function workflows(random, { crash, agents, wide, given, binary, dry }) {
 
   /** Forward edges only, but for a way back that a counter closes. */
   function graph(depth, from) {
-    const count = (binary && depth === 0 ? 2 : 1) + below(depth === 0 ? 4 + !binary : 2);
+    const count = ((binary || limited) && depth === 0 ? 2 : 1) + below(depth === 0 ? 4 + !binary : 2);
     const ids = Array.from({ length: count }, (_, i) => `${"abcde"[i]}${chance(0.1) ? "-x" : ""}`);
     const nodes = { start: { type: "start" } };
     const edges = [{ from: "start", to: ids[0] }];
@@ -748,9 +748,11 @@ export function workflows(random, { crash, agents, wide, given, binary, dry }) {
       },
     }),
     // The number of the option, or a word that may be none.
-    answers: Array.from({ length: dry ? 0 : 8 }, () =>
-      chance(0.9) ? below(2) : pick(["yes", "no", "approve", "maybe"]),
+    answers: Array.from({ length: dry ? 0 : limited ? 12 : 8 }, () =>
+      // The first of the two at a limit lets the run go on.
+      limited && chance(0.5) ? 0 : chance(0.9) ? below(2) : pick(["yes", "no", "approve", "maybe"]),
     ),
+    ...(limited && { limit: { max: pick([1, 1, 1, 2, 2, 3]) } }),
     ...(agents && { turns: Array.from({ length: dry ? 0 : 12 }, turn) }),
     ...(binary && { bodies: true }),
     ...(dry && {

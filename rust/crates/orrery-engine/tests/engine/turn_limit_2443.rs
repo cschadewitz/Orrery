@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use orrery_base::{
     ErrorCode, FakeClock, Json, LocalBoxFuture, OrreryError, Promise, Result, Subscription, json, silent_logger,
 };
-use orrery_contracts::agents::PromptOptions;
+use orrery_contracts::agents::{AgentSession, OpenSessionOptions, PromptOptions};
 use orrery_core::features::only_features;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_engine::turn_limit::{
@@ -25,7 +25,8 @@ use orrery_model::{
 };
 use orrery_run::human_input::{HumanAnswer, HumanInputPort, HumanInputQuery, PausingHumanInput, auto_human_input};
 use orrery_run::orchestrator::{
-    AnswerInput, CheckpointAttemptOptions, Orchestrator as _, OrchestratorControl as _, ReviewOptions, StartRunOptions,
+    AnswerInput, CheckpointAttemptOptions, Orchestrator as _, OrchestratorControl as _, ReviewOptions, SessionFactory,
+    SessionOrigin, StartRunOptions,
 };
 use orrery_run::run_context::{RunContext, RunContextDeps};
 use orrery_run::step::StepSessionOptions;
@@ -123,16 +124,21 @@ impl Lab {
         let sessions = Sessions::new(move |options, n| {
             let (sent, during) = (sent.clone(), during.clone());
             let mut session = session(options, n);
-            session.on_prompt = Some(Box::new(move |input, _| {
+            session.code_review = true;
+            session.on_prompt = Some(Box::new(move |input, options| {
                 let text = said(&input);
                 let line = text.split('\n').next().unwrap_or_default().to_owned();
-                sent.borrow_mut().push(line);
+                let review = options.review.is_some();
+                sent.borrow_mut()
+                    .push(if review { "a review".to_owned() } else { line });
                 let (sent, during) = (sent.borrow().clone(), during.clone());
                 Box::pin(async move {
                     if let Some(during) = during {
                         during(sent).await?;
                     }
-                    end_turn()
+                    let mut ended = end_turn()?;
+                    ended.final_answer = review.then(|| "No findings.".to_owned());
+                    Ok(ended)
                 })
             }));
             Ok(session)
@@ -493,6 +499,117 @@ fn sends_nothing_from_a_branch_in_another_process_that_took_its_turn_before_the_
         release.resolve(());
         assert_eq!(slow_run.await, RunStatus::Cancelled);
         assert_eq!(prompts.borrow().len(), 3);
+    });
+}
+
+/// Not in the TypeScript file. Another process's stop reaches a run between two steps, too, whatever they are.
+#[test]
+fn takes_no_further_step_of_any_kind_once_the_stop_is_recorded() {
+    local(async {
+        let _on = only_features(BOTH);
+        let source = "
+id: w
+name: W
+start: s
+nodes:
+  s: { type: start }
+  a: { type: agent, agent: { role: coder }, prompt: a }
+  x: { type: set, vars: { gone: on } }
+  e: { type: end }
+edges: [{ from: s, to: a }, { from: a, to: x }, { from: x, to: e }]
+";
+        let (stores, tree) = (memory_stores(None), Rc::new(RefCell::new(String::new())));
+        let (execution, stopped) = (stores.execution.clone(), tree.clone());
+        let stop: During = Rc::new(move |_| {
+            let (execution, key) = (execution.clone(), format!("run-turn-stop:{}", stopped.borrow()));
+            Box::pin(async move { execution.put_generation(&key, json!({})).await.map(drop) })
+        });
+        let lab = Lab::prompting(source, Rc::default(), Some(stop), |options| options.stores = stores);
+        let run_id = lab.orchestrator.start_run(limited(5), None).await.unwrap();
+        tree.replace(run_id.clone());
+        let state = lab.drive(&run_id).await;
+        assert_eq!(state.run.status, RunStatus::Cancelled);
+        assert_eq!(lab.prompts(), ["a"]);
+        let nodes: Vec<&str> = state.steps.values().map(|step| step.node_id.as_str()).collect();
+        assert_eq!(nodes, ["s", "a"]);
+    });
+}
+
+/// Gives the first session out only when a second one is asked for.
+struct OpensBoth {
+    inner: Rc<dyn SessionFactory>,
+    first: Cell<bool>,
+    both: Promise<()>,
+    open: RefCell<Option<Box<dyn FnOnce()>>>,
+}
+
+#[async_trait(?Send)]
+impl SessionFactory for OpensBoth {
+    async fn open(&self, options: OpenSessionOptions, origin: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
+        if !self.first.replace(false)
+            && let Some(open) = self.open.take()
+        {
+            open();
+        }
+        self.both.clone().await;
+        self.inner.open(options, origin).await
+    }
+}
+
+/// Not in the TypeScript file: a code review (#1176) has a place of its own that asks and counts.
+#[test]
+fn counts_a_code_review_and_asks_before_it_opens_a_session_or_says_that_it_began() {
+    let begun = async |lab: &Lab, run_id: &str| {
+        let events = lab.orchestrator.stores().events.read(run_id).await.unwrap();
+        let is_start = |event: &&OrreryEvent| matches!(event.payload, OrreryEventPayload::AgentTurnStarted(_));
+        events.iter().filter(is_start).count()
+    };
+    local(async {
+        let _on = only_features(BOTH);
+        let lab = Lab::new(
+            "
+id: w
+name: W
+start: s
+nodes:
+  s: { type: start }
+  a: { type: agent, agent: { role: coder }, prompt: a }
+  r: { type: agent, agent: { role: coder }, review: { target: uncommitted-changes } }
+  b: { type: agent, agent: { role: coder }, prompt: b }
+edges: [{ from: s, to: a }, { from: a, to: r }, { from: r, to: b }]
+",
+        );
+        let run = lab.start_and_run(1).await.run;
+        let asked = lab.pending().await.remove(0);
+        // As a step asks that has sent nothing yet; one that has says that it starts over.
+        let question = "This run has used all 1 of the agent turns it may take. Let it go on for up to 1 more, or stop it \
+                        here?";
+        assert_eq!((run.status, asked.question.as_str()), (RunStatus::Paused, question));
+        lab.answer(&asked, "continue").await;
+        assert_eq!(lab.resume(&run.id).await.run.status, RunStatus::Paused);
+        assert_eq!(lab.prompts(), ["a", "a review"]);
+        assert_eq!(lab.used(&run.id).await, counted(1, 2, 2));
+
+        // Two at once that saw a turn left: only the one that got it says that its turn began.
+        let source = fan_out(2);
+        let source = source.replace("prompt: b0", "review: { target: uncommitted-changes }");
+        let source = source.replace("prompt: b1", "review: { target: uncommitted-changes }");
+        let lab = Lab::with(&source, |options| {
+            let (both, open) = Promise::with_resolver();
+            options.session_factory = Rc::new(OpensBoth {
+                inner: options.session_factory.clone(),
+                first: Cell::new(true),
+                both,
+                open: RefCell::new(Some(Box::new(move || open.resolve(())))),
+            });
+        });
+        let state = lab.start_and_run(1).await;
+        assert_eq!(lab.prompts(), ["a review"]);
+        let mut said = 0;
+        for child in children_of(&state) {
+            said += begun(&lab, &child).await;
+        }
+        assert_eq!(said, 1);
     });
 }
 

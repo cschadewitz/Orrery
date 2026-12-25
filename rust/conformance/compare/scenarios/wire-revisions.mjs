@@ -5,7 +5,7 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
-import { fileStores } from "../../../../packages/store/dist/index.js";
+import { storesOf } from "../stores.mjs";
 import { prepare as revisable } from "./operator.mjs";
 import { HELLO, auditOf, credentialsOf, editCredential } from "./wire-auth.mjs";
 
@@ -163,7 +163,7 @@ export async function session({ start, workspace }) {
 
   // Another process holds the run: it is read, and nothing is written and no key used.
   const held = await correctable(daemon, { as: people.alice.token });
-  const { leases, workflows } = fileStores(join(workspace, ".orrery"));
+  const { leases, workflows } = storesOf(workspace);
   const lease = await leases.acquire({ resource: `run:${held.runId}`, holder: "another process" });
   const meanwhile = { command: held.command, retry: { idempotencyKey: "held" } };
   await as("alice", "inputs.list", { runId: held.runId });
