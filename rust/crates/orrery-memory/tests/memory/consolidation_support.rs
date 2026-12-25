@@ -760,6 +760,15 @@ impl StepContext for Ctx {
     async fn record_artifact(&self, _: &ArtifactSpec, _: &str, _: RecordArtifact) -> Result<Artifact> {
         unreachable!("a memory node records nothing")
     }
+    async fn record_binary_artifact(
+        &self,
+        _: &ArtifactSpec,
+        _: &str,
+        _: Vec<u8>,
+        _: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
+        unreachable!("a memory node records nothing")
+    }
     async fn run_child(&self, _: ChildTarget, _: RunChildOptions) -> Result<RunState> {
         unreachable!("a memory node runs no child")
     }

@@ -30,6 +30,12 @@ pub struct LoopbackSshd {
 impl LoopbackSshd {
     /// `None` where there is no sshd, unless `ORRERY_REQUIRE_SSHD=1` says the run must have it.
     pub fn start() -> Option<LoopbackSshd> {
+        Self::serving(false)
+    }
+
+    /// `start`, whether or not with the SFTP subsystem (sshd's own `internal-sftp`). Without it a client
+    /// is refused SFTP.
+    pub fn serving(sftp: bool) -> Option<LoopbackSshd> {
         if !Path::new(SSHD).exists() {
             let required = std::env::var("ORRERY_REQUIRE_SSHD").is_ok_and(|value| value == "1");
             assert!(!required, "ORRERY_REQUIRE_SSHD=1 but {SSHD} is not installed");
@@ -55,7 +61,7 @@ impl LoopbackSshd {
         fs::write(at("authorized_keys"), format!("restrict {}", public("client"))).expect("authorized keys");
         // The client trusts the generated host key, for this port, and nothing else.
         fs::write(at("known_hosts"), format!("[127.0.0.1]:{port} {}", public("hostkey"))).expect("known hosts");
-        let server = [
+        let mut server = vec![
             format!("Port {port}"),
             "ListenAddress 127.0.0.1".to_owned(),
             format!("HostKey {}", at("hostkey")),
@@ -76,6 +82,9 @@ impl LoopbackSshd {
             "PermitTTY no".to_owned(),
             "PermitUserEnvironment no".to_owned(),
         ];
+        if sftp {
+            server.push("Subsystem sftp internal-sftp".to_owned());
+        }
         fs::write(at("sshd_config"), server.join("\n") + "\n").expect("sshd's config");
         let client = [
             "Host 127.0.0.1".to_owned(),
@@ -138,15 +147,20 @@ impl LoopbackSshd {
     }
 
     /// This machine, over SSH.
-    pub fn host(&self) -> SshHost {
+    pub fn spec(&self) -> SshSpec {
         let mut spec = SshSpec::new("loopback".to_owned(), "127.0.0.1".to_owned());
         spec.user = Some(self.user.clone());
         spec.ssh_args = vec!["-F".to_owned(), self.file("ssh_config")];
+        spec
+    }
+
+    /// This machine, over SSH commands alone.
+    pub fn host(&self) -> SshHost {
         let options = SshHostOptions {
             sftp: false,
             ..SshHostOptions::default()
         };
-        SshHost::new(spec, options)
+        SshHost::new(self.spec(), options)
     }
 }
 
