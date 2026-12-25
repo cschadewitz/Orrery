@@ -1,15 +1,18 @@
 //! The Rust for the functions that this crate's schemas call: refinements, transforms and messages.
 //!
 //! Each module lists its own. A schema that calls one that is missing accepts nothing, and the test here
-//! names the missing ones.
+//! names the missing ones. rust/schema-export/README.md says how to write one.
 
+use orrery_model::HookEventName;
+use orrery_model::hooks::is_hook_gate_event;
 use orrery_schema::Function;
 
 use orrery_model::HookEventName;
 use orrery_model::hooks::is_hook_gate_event;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[HOOK_JOURNAL];
+pub static FUNCTIONS: &[&[Function]] = &[
+];
 
 const HOOK_JOURNAL: &[Function] = &[Function::is(
     "store/src/hook-journal.ts#ObserveEventSchema",

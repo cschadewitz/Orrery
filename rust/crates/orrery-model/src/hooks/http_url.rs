@@ -21,6 +21,7 @@
 //! The two parts are matched separately, so a `*` in the authority can never reach into the path
 //! and one in the path can never change the host.
 
+use orrery_js::string;
 use orrery_js::uri::Url;
 
 use super::names;
@@ -144,7 +145,7 @@ fn entry_matches(entry: &str, url: &Url) -> bool {
             Err(_) => return false,
         }
     }
-    if authority.is_empty() || authority.contains(|c| c == '@' || crate::js::is_space(c)) {
+    if authority.is_empty() || authority.contains(|c| c == '@' || string::is_space(c)) {
         return false;
     }
     let rest = if raw_rest.is_empty() {
