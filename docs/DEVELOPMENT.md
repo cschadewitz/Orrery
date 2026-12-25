@@ -240,8 +240,8 @@ by Electron. Development reloads the page on a change instead of hot-replacing c
   `embed.js` refuses a build that would break it, and `pnpm run dashboard:policy` loads the
   page in Electron's Chromium with the policy enforced and fails on any violation.
 - **The live check:** `pnpm run dashboard:live` opens the page on a hub with a real member behind a
-  throwaway sshd, and fails if a run's status change takes over 2 seconds to show or a stopped
-  member over 15 (`packages/cli/test/dashboard-live`; the **Two daemons** workflow runs it).
+  throwaway sshd, and fails if a run's status change takes over 2 seconds to show once the call
+  that made it returns, or a stopped member over 15 (`packages/cli/test/dashboard-live`; the **Two daemons** workflow runs it).
 - **The size budget:** `EMBEDDED_BUDGET_BYTES` in `embed.js` caps `dist/embedded.js`, which is
   what the dashboard adds to the daemon bundle and each desktop package. Over it, the build
   fails. Raise it on purpose, in the pull request that needs it, and say by how much.

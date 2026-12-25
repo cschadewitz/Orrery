@@ -7,9 +7,12 @@
  * `dashboard-two-daemons-2014.test.ts`. Chromium (the workspace's own Electron) signs in to the
  * hub with a `viewer` credential, and the page must show, without a reload:
  *
- * - an active run's status change within 2 seconds of the daemon recording it;
- * - a stopped member as "Last heard" within 15 seconds, left out of the totals with its last
+ * - an active run's status change within 2 seconds of `inputs.answer` returning;
+ * - a stopped member as "Last heard" within 15 seconds of its process being stopped, left out of the totals with its last
  *   numbers kept, and as current again once it restarts.
+ *
+ * Both clocks start when the call that makes the change returns: they bound what a viewer waits
+ * after that, and are not measured from the daemon's own transition times.
  *
  * Each window counts its own loads, so a page that only caught up by reloading fails.
  *
@@ -165,7 +168,7 @@ test("an active run's status change shows within 2 seconds, without a reload (#2
   const before = loads;
   const { inputs } = await ask<{ inputs: { id: string }[] }>(hub!, "inputs.list", { runId });
   expect(inputs).toHaveLength(1);
-  // The answer returns once the run has finished, so the clock starts when the change is recorded.
+  // The answer returns once the run has finished, so the change is recorded before the clock starts.
   const answered = await ask<{ run?: { status: string } }>(hub!, "inputs.answer", {
     requestId: inputs[0]!.id,
     runId,
