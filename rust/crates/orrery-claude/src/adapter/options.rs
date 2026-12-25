@@ -36,7 +36,7 @@ impl SdkError {
     }
 
     /// The adapter ended, or never started, with this still unanswered.
-    pub(super) fn adapter_gone() -> Self {
+    pub(crate) fn adapter_gone() -> Self {
         Self::named("ClaudeAdapterExited")
     }
 

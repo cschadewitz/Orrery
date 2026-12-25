@@ -12,6 +12,7 @@ use orrery_js::json::{self, Exotic, Map, Value};
 use orrery_js::regexp::RegExp;
 use orrery_js::{number, string};
 
+use crate::formats;
 use crate::function::{Body, Call, RefineCtx};
 use crate::graph::{Absent, Check, Keys, Kind, Message, Node, Object, Rest, Rule, Schema};
 use crate::issue::{Detail, RawIssue, Segment, ZodError};
@@ -140,7 +141,10 @@ fn object_of(value: &Value) -> Option<&Map<String, Value>> {
 /// two or three schemas for each. That takes under 2 MB of stack, because the functions on the way are kept
 /// apart: together they would each time need the room of the largest.
 fn run(schema: &Schema, payload: &mut Payload<'_>) {
-    let node = schema.node();
+    crate::with_stack(|| run_here(schema.node(), payload));
+}
+
+fn run_here(node: &Node, payload: &mut Payload<'_>) {
     match &node.kind {
         Kind::Lazy(of) => run(of, payload),
         Kind::Array(of) => run_array(node, of, payload),
@@ -153,7 +157,8 @@ fn run(schema: &Schema, payload: &mut Payload<'_>) {
             }
         }
         Kind::Both(left, right) => run_both([left, right], payload),
-        Kind::Tuple(items) => run_tuple(node, items, payload),
+        Kind::OneOf(options) => run_one_of(node, options, payload),
+        Kind::Tuple { items, rest } => run_tuple(node, items, rest.as_ref(), payload),
         Kind::Optional(of) => {
             if payload.value.is_some() {
                 run(of, payload);
@@ -470,6 +475,8 @@ fn run_record(node: &Node, record: &Record<'_>, payload: &mut Payload<'_>) {
             let key = Value::String(name.clone());
             if let Some(as_key) = record.key(&key, &mut unknown, &mut payload.issues) {
                 record.read(name, as_key, input, &mut out, &mut payload.issues);
+            } else if matches!(record.keys, Keys::Loose) {
+                out.insert(name.clone(), input[name].clone());
             }
         }
     }
@@ -500,9 +507,13 @@ impl Record<'_> {
         if payload.issues.is_empty() {
             return Some(property(payload.value.as_deref()));
         }
-        if matches!(self.keys, Keys::Known) {
-            unknown.push(property(Some(key)));
-            return None;
+        match self.keys {
+            Keys::Loose => return None,
+            Keys::Known => {
+                unknown.push(property(Some(key)));
+                return None;
+            }
+            Keys::Any | Keys::All(_) => {}
         }
         let mut issue = RawIssue::new(Detail::InvalidKey { issues: payload.issues });
         issue.message = message(&[self.node.error.as_ref()], key);
@@ -586,6 +597,31 @@ fn refuse_union<'v>(node: &Node, value: Option<&'v Value>, mut failed: Vec<Paylo
     payload.value = value.map(Cow::Borrowed);
     let errors = failed.into_iter().map(|result| result.issues).collect();
     payload.refuse(node, Detail::InvalidUnion { errors });
+}
+
+#[inline(never)]
+fn run_one_of(node: &Node, options: &[Schema], payload: &mut Payload<'_>) {
+    if let [only] = options {
+        run(only, payload);
+        return;
+    }
+    let mut matches = Vec::new();
+    let mut errors = Vec::new();
+    let mut found = None;
+    for (at, option) in options.iter().enumerate() {
+        let mut result = Payload::new(payload.value.as_deref());
+        run(option, &mut result);
+        if result.issues.is_empty() {
+            matches.push(at);
+            found = result.value.map(Cow::into_owned);
+        }
+        errors.push(result.issues);
+    }
+    match matches.len() {
+        0 => payload.refuse(node, Detail::InvalidUnion { errors }),
+        1 => payload.value = found.map(Cow::Owned),
+        _ => payload.refuse(node, Detail::SeveralOptions { matches }),
+    }
 }
 
 /// Which sides of an intersection refuse a key. Only one that both refuse is an issue.
@@ -677,6 +713,10 @@ fn run_both(sides: [&Schema; 2], payload: &mut Payload<'_>) {
 fn merge(a: Option<Value>, b: Option<Value>, path: &mut Vec<Segment>) -> Result<Option<Value>, Vec<Segment>> {
     match (a, b) {
         (Some(Value::Object(mut a)), Some(Value::Object(b))) => {
+            // The same object on both sides, which neither schema looked into, stays as it is.
+            if a.contains_key("__proto__") && a == b {
+                return Ok(Some(Value::Object(a)));
+            }
             for (key, value) in b {
                 if key == "__proto__" {
                     continue;
@@ -713,7 +753,7 @@ fn merge(a: Option<Value>, b: Option<Value>, path: &mut Vec<Segment>) -> Result<
 }
 
 #[inline(never)]
-fn run_tuple(node: &Node, items: &[Schema], payload: &mut Payload<'_>) {
+fn run_tuple(node: &Node, items: &[Schema], rest: Option<&Schema>, payload: &mut Payload<'_>) {
     let Some(Value::Array(input)) = payload.value.as_deref() else {
         payload.refuse_type(node, "tuple");
         return;
@@ -734,7 +774,7 @@ fn run_tuple(node: &Node, items: &[Schema], payload: &mut Payload<'_>) {
         inclusive: true,
         exact: false,
     };
-    if length < needed {
+    if rest.is_none() && length < needed {
         payload.refuse(node, size(false, needed));
         payload.value = Some(Cow::Owned(Value::Array(Vec::new())));
         return;
@@ -759,8 +799,19 @@ fn run_tuple(node: &Node, items: &[Schema], payload: &mut Payload<'_>) {
     while out.len() > length && items[out.len() - 1].node().optional && out.last() == Some(&None) {
         out.pop();
     }
-    if length > items.len() {
-        payload.refuse(node, size(true, items.len()));
+    match rest {
+        None if length > items.len() => payload.refuse(node, size(true, items.len())),
+        None => {}
+        Some(rest) => {
+            let mut others = Vec::new();
+            for (index, item) in input.iter().enumerate().skip(items.len()) {
+                let mut part = Payload::new(defined(Some(item)));
+                run(rest, &mut part);
+                move_issues(&mut part, &Segment::Index(index), &mut others);
+                out.push(part.value.map(Cow::into_owned));
+            }
+            payload.issues.append(&mut others);
+        }
     }
     payload.issues.append(&mut issues);
     let out = out.into_iter().map(|value| value.unwrap_or_else(|| UNDEFINED.clone()));
@@ -930,12 +981,175 @@ fn apply(node: &Node, check: &Check, payload: &mut Payload<'_>) {
             payload.issues = issues;
             return;
         }
+        Rule::MultipleOf(divisor) => {
+            let value = payload.seen().as_f64().unwrap_or(f64::NAN);
+            (!is_multiple(value, *divisor)).then(|| Detail::NotMultiple {
+                divisor: json::number(*divisor),
+            })
+        }
+        Rule::Format(format) => formats::refused(*format, payload.seen().as_str().unwrap_or_default())
+            .map(|format| Detail::InvalidText { format }),
+        Rule::Keys { names, patterns } => {
+            let keys = payload.seen().as_object().into_iter().flat_map(Map::keys);
+            let known = |key: &str| names.iter().any(|name| name == key) || patterns.iter().any(|one| one.test(key));
+            let keys: Vec<_> = keys.filter(|key| !known(key)).cloned().collect();
+            if !keys.is_empty() {
+                payload.refuse(node, Detail::UnrecognizedKeys { keys });
+            }
+            return;
+        }
+        Rule::Properties { min, max, names } => {
+            let found = check_properties(payload.value.as_deref(), *min, *max, names.as_ref());
+            payload.issues.extend(found);
+            return;
+        }
+        Rule::Items {
+            unique,
+            contains,
+            min,
+            max,
+        } => {
+            let Value::Array(items) = payload.seen() else { return };
+            let mut found = Vec::new();
+            if *unique {
+                find_repeated(items, &mut found);
+            }
+            if let Some(of) = contains {
+                count_matching(items, of, *min, *max, &mut found);
+            }
+            payload.issues.extend(found);
+            return;
+        }
     };
     if let Some(detail) = detail {
         let mut issue = RawIssue::new(detail);
         issue.message = message(&messages, payload.seen());
         issue.go_on = go_on;
         payload.issues.push(issue);
+    }
+}
+
+/// `util.floatSafeRemainder(value, divisor) === 0`
+fn is_multiple(value: f64, divisor: f64) -> bool {
+    let ratio = value / divisor;
+    let off = (ratio - number::round(ratio)).abs();
+    // Neither is so for a divisor of zero, whose ratio is not a number that ends.
+    off < 4.0 * f64::EPSILON * ratio.abs().max(1.0) || off == 0.0
+}
+
+fn check_properties(
+    value: Option<&Value>,
+    min: Option<f64>,
+    max: Option<f64>,
+    names: Option<&Schema>,
+) -> Vec<RawIssue> {
+    let mut found = Vec::new();
+    let Some(map) = value
+        .filter(|value| Exotic::of(value).is_none())
+        .and_then(Value::as_object)
+    else {
+        return found;
+    };
+    let count = map.len() as f64;
+    let limits = [
+        (false, min.filter(|min| count < *min)),
+        (true, max.filter(|max| count > *max)),
+    ];
+    for (too_big, limit) in limits {
+        if let Some(limit) = limit {
+            let limit = json::number(limit);
+            found.push(RawIssue::new(Detail::Properties { too_big, limit }));
+        }
+    }
+    for key in names.into_iter().flat_map(|_| map.keys()) {
+        let name = Value::String(key.clone());
+        let mut payload = Payload::new(Some(&name));
+        names.into_iter().for_each(|names| run(names, &mut payload));
+        if !payload.issues.is_empty() {
+            let mut issue = RawIssue::new(Detail::InvalidKey { issues: payload.issues });
+            issue.path.push(Segment::from(key));
+            found.push(issue);
+        }
+    }
+    found.iter_mut().for_each(|issue| issue.go_on = Some(true));
+    found
+}
+
+fn custom_first(message: String, path: Vec<Segment>) -> RawIssue {
+    let detail = Detail::Custom {
+        message_first: true,
+        params: None,
+    };
+    RawIssue {
+        path,
+        message: Some(message),
+        go_on: Some(true),
+        ..RawIssue::new(detail)
+    }
+}
+
+fn find_repeated(items: &[Value], found: &mut Vec<RawIssue>) {
+    let mut first = std::collections::HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        match first.entry(canonical(item)) {
+            std::collections::hash_map::Entry::Vacant(place) => {
+                place.insert(index);
+            }
+            std::collections::hash_map::Entry::Occupied(place) => {
+                let message = format!(
+                    "Array items must be unique: element at index {index} duplicates the one at index {}",
+                    place.get()
+                );
+                found.push(custom_first(message, vec![Segment::Index(index)]));
+            }
+        }
+    }
+}
+
+/// A text that two values share only if JSON Schema calls them equal: the order of keys does not count.
+fn canonical(value: &Value) -> String {
+    match value {
+        Value::Array(items) => format!("[{}]", items.iter().map(canonical).collect::<Vec<_>>().join(",")),
+        Value::Object(map) => {
+            let mut parts: Vec<_> = map
+                .iter()
+                .map(|(key, value)| format!("{}:{}", json::quote(key), canonical(value)))
+                .collect();
+            parts.sort_unstable();
+            format!("{{{}}}", parts.join(","))
+        }
+        // `-0` and `0` are one number, and so are `1` and `1.0`.
+        Value::Number(n) => number::to_string(n.as_f64().unwrap_or(f64::NAN)),
+        other => json::stringify(other),
+    }
+}
+
+fn count_matching(items: &[Value], of: &Schema, min: Option<f64>, max: Option<f64>, found: &mut Vec<RawIssue>) {
+    let elements = |count: f64| if count == 1.0 { "element" } else { "elements" };
+    let min = min.unwrap_or(1.0);
+    let ceiling = max.map_or(f64::INFINITY, |max| max + 1.0);
+    let mut matches = 0.0;
+    for item in items {
+        if of.accepts(item) {
+            matches += 1.0;
+            if matches >= ceiling {
+                break;
+            }
+        }
+    }
+    let text = number::to_string;
+    if matches < min {
+        let message = format!(
+            "Array must contain at least {} matching {}; found {}",
+            text(min),
+            elements(min),
+            text(matches)
+        );
+        found.push(custom_first(message, Vec::new()));
+    }
+    if let Some(max) = max.filter(|max| matches > *max) {
+        let message = format!("Array must contain at most {} matching {}", text(max), elements(max));
+        found.push(custom_first(message, Vec::new()));
     }
 }
 

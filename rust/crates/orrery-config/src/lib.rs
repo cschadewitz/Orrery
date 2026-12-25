@@ -5,13 +5,16 @@
 pub mod config_capabilities;
 pub mod config_collection_edits;
 pub mod config_form_defaults;
+pub mod config_form_schema;
 pub mod config_form_visibility;
 pub mod config_model;
 pub mod config_references;
 pub mod config_schema;
+pub mod generated;
+mod refusals;
 mod schemas;
 pub mod secrets_model;
-pub mod stand_in;
+mod source_files;
 pub mod template_authoring;
 pub mod template_methods;
 pub mod workflow_draft_methods;
@@ -32,9 +35,8 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{LocalBoxFuture, Result, Work, carry};
+use orrery_core::workflow::ValidationContext;
 use orrery_protocol::{ConfigApplyParams, ConfigApplyResult, ConfigGetResult};
-
-use stand_in::ValidationContext;
 
 /// A check that is made again at each point where it matters: the caller's current authority, or
 /// that what was read is still what is there.
@@ -68,7 +70,7 @@ pub trait ConfigHost {
     async fn changed(&self) -> Result<()>;
 
     /// The active generation's references, for validating a workflow draft (#180).
-    fn validation_context(&self) -> Option<ValidationContext> {
+    fn validation_context(&self) -> Option<ValidationContext<'static>> {
         None
     }
 
@@ -79,7 +81,6 @@ pub trait ConfigHost {
 }
 
 /// Runs `command` under the configuration's lock.
-#[expect(dead_code, reason = "authoring uses it as soon as its bodies are in")]
 pub(crate) async fn exclusive<T>(host: &dyn ConfigHost, command: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
     carry(command, async |command| host.exclusive(command).await).await
 }

@@ -37,6 +37,23 @@ use crate::agent_ui_example::UI_EXAMPLE_SPEC;
 use crate::agent_ui_limits::{UI_COUNT_FIELD, UI_DATA_LIMITS, UI_LIMITS, UI_SPEC_VERSION, UI_WINDOWS};
 pub use crate::generated::agent_ui::*;
 
+/// The methods each grant of agent-designed UI covers; every method needs exactly one.
+pub const UI_METHOD_GRANTS: &[(&str, &[&[&str]])] = &[
+    (
+        "ui.read",
+        &[UI_CATALOG_METHODS, UI_VIEW_READ_METHODS, UI_FEEDBACK_READ_METHODS],
+    ),
+    ("ui.propose", &[UI_PROPOSE_METHODS]),
+    ("ui.manage", &[UI_MANAGE_METHODS]),
+    ("ui.data.read", &[UI_DATA_METHODS]),
+];
+
+/// The methods that `grant` covers.
+pub fn ui_granted_methods(grant: &str) -> impl Iterator<Item = &'static str> {
+    let granted = UI_METHOD_GRANTS.iter().filter(move |(name, _)| *name == grant);
+    granted.flat_map(|(_, lists)| lists.iter().flat_map(|list| list.iter().copied()))
+}
+
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| (*word).to_owned()).collect()
 }

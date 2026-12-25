@@ -66,7 +66,7 @@ use orrery_base::{
     ChildProcess, ErrorCode, OrreryError, ProcessExit, Promise, Resolver, Result, Signal, SpawnOptions, Stdio, json,
 };
 use orrery_contracts::acp::MessageStream;
-use orrery_contracts::agents::{AgentProcessHandle, AgentStdio, StderrTail};
+use orrery_contracts::agents::{AgentProcessHandle, AgentStdio, SshTransport, StderrTail};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::{Instant, MissedTickBehavior};
@@ -124,17 +124,6 @@ pub const CODEX_SSH_HEARTBEAT: CodexSshHeartbeat = CodexSshHeartbeat {
     grace_s: 10,
 };
 
-/// What a launch asks of an SSH host: how to run a script there.
-pub trait CodexSshHost {
-    fn id(&self) -> &str;
-    fn ssh_binary(&self) -> &str;
-    fn connect_timeout_ms(&self) -> i64;
-    /// ssh's options for the host's configuration.
-    fn base_args(&self) -> Vec<String>;
-    /// The words that have the host's login shell run `script`.
-    fn remote_command(&self, script: &str) -> Vec<String>;
-}
-
 /// A fresh launch token: names this launch's marker and state files on the host.
 pub fn codex_ssh_token() -> Result<String> {
     let mut bytes = [0u8; 16];
@@ -145,7 +134,7 @@ pub fn codex_ssh_token() -> Result<String> {
 /// ssh's own argument list for `script` on `host`: its configuration, then the login shell. ssh
 /// itself runs with the daemon's environment (its agent socket, its config); nothing of it is
 /// forwarded.
-fn ssh_args(host: &dyn CodexSshHost, script: &str) -> Vec<String> {
+fn ssh_args(host: &dyn SshTransport, script: &str) -> Vec<String> {
     let mut args = host.base_args();
     args.push("--".to_owned());
     args.extend(host.remote_command(script));
@@ -180,7 +169,7 @@ fn stop_reason(exit: ProcessExit, timed_out: bool) -> CodexSshStop {
 }
 
 /// Stop the launch `token` on `host` over a connection of its own, bounded.
-pub async fn codex_ssh_stop(host: &dyn CodexSshHost, token: &str) -> CodexSshStop {
+pub async fn codex_ssh_stop(host: &dyn SshTransport, token: &str) -> CodexSshStop {
     let script = codex_ssh_stop_script(token).map_err(|error| error.message().to_owned())?;
     let options = SpawnOptions {
         stdin: Stdio::Ignore,
@@ -224,7 +213,7 @@ pub type CodexSshImageRefusal = Rc<dyn Fn(&str, &str, Option<Value>) -> OrreryEr
 
 #[derive(Clone)]
 pub struct CodexSshLaunchOptions {
-    pub host: Rc<dyn CodexSshHost>,
+    pub host: Rc<dyn SshTransport>,
     pub agent_id: String,
     /// The agent's `command`, as the remote login shell finds it.
     pub command: String,

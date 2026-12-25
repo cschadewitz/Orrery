@@ -188,7 +188,7 @@ impl Host {
             registration: None,
             status: None,
         };
-        let app = bootstrap(&loaded, &store, lines.clone()).await.unwrap();
+        let app = bootstrap(&loaded, "0.0.0", &store, lines.clone()).await.unwrap();
         (app, loaded.store_dir())
     }
 

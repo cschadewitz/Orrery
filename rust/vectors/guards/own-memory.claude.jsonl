@@ -1,0 +1,2 @@
+{"case":"1","input":{"mode":"off"},"output":{"autoMemoryEnabled":false,"env":{"CLAUDE_CODE_DISABLE_AUTO_MEMORY":"1"}}}
+{"case":"2","input":{"mode":"on"},"output":{"autoMemoryEnabled":true,"env":{"CLAUDE_CODE_DISABLE_AUTO_MEMORY":"0"}}}
