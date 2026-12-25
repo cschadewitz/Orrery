@@ -53,6 +53,8 @@ import {
   DASHBOARD_ATTENTION_METHOD,
   DASHBOARD_FLEET_MAX_MEMBERS,
   DASHBOARD_OVERVIEW_METHOD,
+  PROTOCOL_VERSION,
+  hostOsReadingsKnown,
   DASHBOARD_RUN_METHOD,
   DASHBOARD_RUNS_METHOD,
   isDashboardUnchanged,
@@ -701,7 +703,11 @@ export class DashboardHub {
           const release = proved.hello.orreryVersion.slice(0, 100) || "unknown";
           if (!proved.hello.methods?.includes(DASHBOARD_OVERVIEW_METHOD))
             return { kind: "unsupported", reason: "no-dashboard", release };
-          const answer = await call(DASHBOARD_OVERVIEW_METHOD, since === undefined ? {} : { since });
+          const answer = await call(DASHBOARD_OVERVIEW_METHOD, {
+            ...(since === undefined ? {} : { since }),
+            // A member before 2.184 refuses the parameter (#1819).
+            ...(hostOsReadingsKnown(proved.hello.protocol) ? { protocol: PROTOCOL_VERSION } : {}),
+          });
           if (Buffer.byteLength(JSON.stringify(answer) ?? "") > HUB_MEMBER_OVERVIEW_BYTES)
             return { kind: "transient", reason: "invalid-answer" };
           const parsed = parseDashboardPacket(answer, "overview");

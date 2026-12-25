@@ -106,6 +106,7 @@ import {
   type ProjectionRejectReason,
 } from "./read-projections.js";
 import { DISPLAY_STATUSES, DisplayStatusSchema, type DisplayStatus } from "./status.js";
+import { ProtocolVersionSchema } from "./version.js";
 
 /** The packet schema major this build reads and writes. A change of mandatory meaning bumps it. */
 export const DASHBOARD_SCHEMA_MAJOR = 1;
@@ -870,7 +871,15 @@ const limit = z.number().int().min(1).max(PROJECTION_MAX_PAGE_SIZE).default(PROJ
 
 export const DashboardSessionParamsSchema = z.strictObject({});
 export type DashboardSessionParams = z.infer<typeof DashboardSessionParamsSchema>;
-export const DashboardOverviewParamsSchema = z.strictObject({ since });
+export const DashboardOverviewParamsSchema = z.strictObject({
+  since,
+  /**
+   * Protocol 2.184: the protocol a caller with a credential (a hub) reads the host part in, as
+   * `operator.hostResources` takes it. The dashboard's own page needs none. A daemon before 2.184
+   * refuses the parameter.
+   */
+  protocol: ProtocolVersionSchema.optional(),
+});
 export type DashboardOverviewParams = z.infer<typeof DashboardOverviewParamsSchema>;
 export const DashboardRunsParamsSchema = z.strictObject({
   /** Keep only these display statuses, applied by the daemon to the whole store. Absent: all of them. */

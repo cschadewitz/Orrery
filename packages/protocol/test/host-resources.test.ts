@@ -9,6 +9,8 @@ import {
   workstreamSummaryFixture,
   WorkstreamSummarySchema,
   resourceWarnings,
+  hostResourcesForReader,
+  OperatorHostResourcesResultSchema,
   type ResourceSnapshotProvenance,
 } from "../src/index.js";
 
@@ -23,6 +25,8 @@ describe("shared host resource contract", () => {
     "cgroup-cpu-denied",
     "cgroup-memory-unsupported",
     "cgroup-memory-denied",
+    "windows",
+    "macos",
   ] as const)("validates deterministic %s fixture", (kind) => {
     const fixture = hostResourceFixture(kind);
     expect(HostResourceSnapshotSchema.parse(fixture)).toEqual(fixture);
@@ -86,6 +90,40 @@ describe("shared host resource contract", () => {
     expect(HostResourceSnapshotSchema.safeParse(s).success).toBe(true);
     s.memory.value.freeBytes = s.memory.value.totalBytes + 1;
     expect(HostResourceSnapshotSchema.safeParse(s).success).toBe(false);
+  });
+  it.each(["windows", "macos"] as const)("sends %s CPU and memory only to a client that reads them (#1819)", (kind) => {
+    const snapshot = hostResourceFixture(kind);
+    expect(hostResourcesForReader(snapshot, { major: 2, minor: 184 })).toBe(snapshot);
+    for (const reader of [undefined, { major: 2, minor: 183 }, { major: 1, minor: 200 }]) {
+      const older = hostResourcesForReader(snapshot, reader);
+      expect(older.capabilities).toEqual(["storage"]);
+      expect(older.cpu).toEqual({
+        status: "unsupported",
+        source: "linux-proc-stat",
+        reason: "unsupported-platform",
+      });
+      expect(older.memory).toEqual({
+        status: "unsupported",
+        source: "linux-proc-meminfo",
+        reason: "unsupported-platform",
+      });
+      expect(older.storage).toEqual(snapshot.storage);
+      expect(JSON.stringify(older)).not.toContain("node-os");
+      expect(OperatorHostResourcesResultSchema.safeParse(older).success).toBe(true);
+    }
+  });
+  it("drops the pressure warnings of readings an older client is not sent", () => {
+    const snapshot = hostResourceFixture("windows");
+    if (snapshot.cpu.status !== "available" || snapshot.memory.status !== "available") throw new Error();
+    snapshot.cpu.value.utilizationRatio = 1;
+    snapshot.memory.value.availableBytes = 1;
+    snapshot.warnings = resourceWarnings(snapshot);
+    expect(snapshot.warnings.map((w) => w.code)).toEqual(["cpu-pressure", "memory-pressure", "partial-data"]);
+    expect(hostResourcesForReader(snapshot, undefined).warnings.map((w) => w.code)).toEqual(["partial-data"]);
+  });
+  it("leaves a Linux snapshot as it is for every reader", () => {
+    const snapshot = hostResourceFixture("pressure");
+    expect(hostResourcesForReader(snapshot, undefined)).toBe(snapshot);
   });
   it.each([NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1])("rejects invalid byte count %s", (value) => {
     const s = hostResourceFixture();

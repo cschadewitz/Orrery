@@ -503,15 +503,32 @@ describe("the host resources method", () => {
     workspaceId: "20000000-0000-4000-8000-000000000001",
     instanceId: hostResourceFixture().daemonInstanceId,
   };
-  const answering = (result: unknown) =>
-    vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ kind: "response", id: 1, ok: true, result })));
+  const answering = (result: unknown, minor = PROTOCOL_VERSION.minor) =>
+    vi.fn<typeof fetch>(async (_url, init) => {
+      const { id, method } = JSON.parse(init!.body as string) as { id: number; method: string };
+      const hello = { orreryVersion: "0.1.0-test", protocol: { major: 2, minor }, capabilities: ["runs.read"] };
+      return Response.json({ kind: "response", id, ok: true, result: method === HELLO_METHOD ? hello : result });
+    });
+  const asked = (fetchImpl: ReturnType<typeof answering>) =>
+    JSON.parse(fetchImpl.mock.calls.at(-1)![1]!.body as string) as unknown;
 
-  it("sends the discovered target and returns the snapshot", async () => {
-    const fetchImpl = answering(hostResourceFixture());
-    const snapshot = await new DaemonClient("http://127.0.0.1:6722", fetchImpl).operatorHostResources({ target });
-    const body = JSON.parse(fetchImpl.mock.calls[0]![1]!.body as string) as unknown;
-    expect(body).toEqual({ kind: "request", id: 1, method: OPERATOR_HOST_RESOURCES_METHOD, params: { target } });
-    expect(snapshot.daemonInstanceId).toBe(target.instanceId);
+  it.each(["healthy", "windows", "macos"] as const)(
+    "sends the discovered target and the protocol it reads, and returns the %s snapshot",
+    async (kind) => {
+      const fetchImpl = answering(hostResourceFixture(kind));
+      const snapshot = await new DaemonClient("http://127.0.0.1:6722", fetchImpl).operatorHostResources({ target });
+      expect(asked(fetchImpl)).toMatchObject({
+        method: OPERATOR_HOST_RESOURCES_METHOD,
+        params: { target, protocol: PROTOCOL_VERSION },
+      });
+      expect(snapshot).toEqual(hostResourceFixture(kind));
+    },
+  );
+
+  it("sends the target alone to a 2.183 daemon, which would refuse the protocol", async () => {
+    const fetchImpl = answering(hostResourceFixture(), 183);
+    await new DaemonClient("http://127.0.0.1:6722", fetchImpl).operatorHostResources({ target });
+    expect((asked(fetchImpl) as { params: unknown }).params).toEqual({ target });
   });
 
   it("refuses a snapshot whose warnings the shared policy would not produce", async () => {

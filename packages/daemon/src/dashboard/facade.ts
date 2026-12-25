@@ -53,6 +53,7 @@ import {
   AGENTS_LIST_METHOD,
   AgentHealthStateSchema,
   composeResourceSnapshot,
+  hostResourcesForReader,
   DASHBOARD_AGENTS_METHOD,
   DASHBOARD_ATTENTION_METHOD,
   DASHBOARD_FLEET_METHOD,
@@ -219,6 +220,12 @@ export interface DashboardFacadeSource {
    * Absent or `undefined`: the credential's.
    */
   limitKey?: ((invocation: MethodContext) => string | undefined) | undefined;
+  /**
+   * Whether the caller is the dashboard's own page. It reads a host source or a missing figure it
+   * does not know, so it is sent the host part as it is; any other caller is sent the one its
+   * `protocol` reads (#1819).
+   */
+  isPage?: ((invocation: MethodContext) => boolean) | undefined;
 }
 
 /** What a hub gives the facade (`hub.ts`): every member as it stands, for no caller in particular. */
@@ -414,7 +421,11 @@ class HostPart {
     if (held && elapsed() < HOST_RESOURCE_LIMITS.refreshMs) return this.aged(held.snapshot, elapsed());
     try {
       const snapshot = withoutWorkstreamCounts(
-        await this.source.read(OPERATOR_HOST_RESOURCES_METHOD, { target: this.source.identity }, invocation),
+        await this.source.read(
+          OPERATOR_HOST_RESOURCES_METHOD,
+          { target: this.source.identity, protocol: PROTOCOL_VERSION },
+          invocation,
+        ),
       );
       this.held.delete(key);
       this.held.set(key, { authority: signature, snapshot, at: this.monotonicMs() });
@@ -630,7 +641,7 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
   ): Promise<DashboardOverviewPacket> => {
     const principal = admitted(invocation);
     const facts = await hello(invocation);
-    const [runs, attention, agents, machine] = await Promise.all([
+    const [runs, attention, agents, measured] = await Promise.all([
       part(principal, "runs", RUNS_LIST_METHOD, async () => {
         // One guarded `runs.list` per status, for its total alone: the same filter, scope and
         // recount as the caller's own list, and the counts a list filtered by status will show.
@@ -667,6 +678,10 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
           ? unavailable("no-source")
           : host.read(principal, invocation),
     ]);
+    const machine: DashboardSection<DashboardHost> =
+      measured.state === "ok" && source.isPage?.(invocation) !== true
+        ? { state: "ok", value: hostResourcesForReader(measured.value, params.protocol) }
+        : measured;
     const slots = facts.sessionSlots;
     const data: DashboardOverviewData = {
       daemon: {

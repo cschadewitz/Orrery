@@ -167,6 +167,8 @@ describe("injected daemon resource transport boundary", () => {
     "cgroup-cpu-denied",
     "cgroup-memory-unsupported",
     "cgroup-memory-denied",
+    "windows",
+    "macos",
   ] as const)("returns the exact shared %s fixture through the real daemon and MCP client", async (kind) => {
     const f = await fixture();
     f.snapshot.mockResolvedValue(JSON.stringify(hostResourceFixture(kind)));
