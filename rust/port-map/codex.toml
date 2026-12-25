@@ -23,11 +23,6 @@ blob = "17171dd61aa2c4aec1149d18e73c1e65bd6037f9"
 rust = ["rust/crates/orrery-codex/src/codex_app_server_config.rs"]
 
 [[source]]
-ts = "packages/agents/src/codex-app-server-exec-gate.ts"
-state = "todo"
-blob = "612092f91ccba0d34152295706eb245c1ccf6574"
-
-[[source]]
 ts = "packages/agents/src/codex-app-server-live-controls.ts"
 state = "ported"
 blob = "1d9bc3e62ba1a91d68c350f5ff51b4220484f87d"

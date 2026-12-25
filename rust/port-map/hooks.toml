@@ -249,8 +249,9 @@ blob = "600105db221ecd5b4dfdfbc20103269bf0189050"
 
 [[source]]
 ts = "packages/core/src/model/tool-telemetry.ts"
-state = "todo"
+state = "ported"
 blob = "46072f7403acdceca4d73e46a2c3ad27db30a5f2"
+rust = ["rust/crates/orrery-model/src/tool_telemetry.rs"]
 
 [[source]]
 ts = "packages/daemon/src/hook-trust-attention.ts"
@@ -501,11 +502,6 @@ blob = "b45e266fb907517c33b52d459992e9a11ca5c882"
 ts = "packages/agents/test/hook-runner-slots-1935.test.ts"
 state = "todo"
 blob = "c3bcc5e64a0a5939452a7097631ada998f8278a0"
-
-[[test]]
-ts = "packages/agents/test/hooks-acceptance-redteam-runner.test.ts"
-state = "todo"
-blob = "eaa9f98b4f9a6f06dddc26e03b926ed4467c7b90"
 
 [[test]]
 ts = "packages/core/test/hooks-config-1933.test.ts"

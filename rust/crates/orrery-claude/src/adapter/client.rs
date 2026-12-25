@@ -393,6 +393,10 @@ impl Client {
             }
             Events::Heard(listener) => listener.clone(),
         };
+        if self.ended.get() {
+            // Nothing comes after it, and the listener may hold the query itself.
+            *self.events.borrow_mut() = Events::Kept(Vec::new());
+        }
         heard(event);
     }
 
@@ -467,7 +471,13 @@ impl Query {
     /// Hears every message from the first one on, in order, and then how the query ended. A
     /// message is heard before anything Claude Code asked for after it.
     pub fn listen(&self, listener: Rc<dyn Fn(QueryEvent)>) {
-        let kept = std::mem::replace(&mut *self.0.events.borrow_mut(), Events::Heard(listener.clone()));
+        // The listener may hold the query itself, so one that has ended keeps none.
+        let next = if self.0.ended.get() {
+            Events::Kept(Vec::new())
+        } else {
+            Events::Heard(listener.clone())
+        };
+        let kept = std::mem::replace(&mut *self.0.events.borrow_mut(), next);
         if let Events::Kept(kept) = kept {
             for event in kept {
                 listener(event);
