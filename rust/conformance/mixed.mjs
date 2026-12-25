@@ -104,8 +104,6 @@ async function play(story, cast) {
       );
     }
   }
-  if (cast.includes("rust") && !legs.some(({ kind }) => kind === "rust"))
-    troubles.push("no Rust daemon took part: this says nothing about it");
   const files = [...contents(workspace), ...contents(home, "home")];
   return { since, until: Date.now() + 1_000, transcript, troubles, legs, files: files.map((file) => spelled(file)) };
 }
@@ -122,10 +120,12 @@ try {
     const story = await import(new URL(`${name}.mjs`, STORIES).href);
     if (!story.session) throw new Error(`"${name}" is the story of one daemon: there is nothing to hand over`);
     const alone = await play(story, ["node"]);
+    let withRust = 0;
     for (const cast of Array.from({ length: Number(flags.times) }, () => casts).flat()) {
       const mixed = await play(story, cast);
       const { differences, reordered } = compareRuns(alone, mixed, store.before);
       const legs = mixed.legs.map(({ kind }) => kind).join(",");
+      if (mixed.legs.some(({ kind }) => kind === "rust")) withRust++;
       if (flags.dir) {
         const dir = join(work, "mixed", name);
         mkdirSync(dir, { recursive: true });
@@ -146,6 +146,11 @@ try {
         console.log(
           `  ${mixed.legs.reduce((text, leg) => text.replace(`${leg.name}: `, `${leg.name} (${leg.kind}): `), path)}\n    alone  ${short(left)}\n    mixed  ${short(right)}`,
         );
+    }
+    // A story may start fewer daemons than the cast has: then TypeScript can be all there was in one of them.
+    if (flags.against !== "node" && withRust === 0) {
+      failed++;
+      console.log(`DIFFERENT ${name}: no Rust daemon took part in any cast, this says nothing about it`);
     }
   }
 } finally {
