@@ -424,4 +424,3 @@ ts = "packages/protocol/test/url-text.test.ts"
 state = "ported"
 blob = "96d88e3967c59dba196be3c311031f033ec5d396"
 rust = ["rust/crates/orrery-protocol/tests/it/url_text.rs", "rust/crates/orrery-protocol/tests/wire.rs"]
-
