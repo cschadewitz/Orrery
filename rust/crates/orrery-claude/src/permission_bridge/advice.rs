@@ -13,8 +13,8 @@ use orrery_guards::judged_lane::{
 use orrery_guards::permissions::explain_permission;
 use orrery_guards::policy_call::PolicyCall;
 use orrery_js::string::len;
+use orrery_model::permission::JudgedAdviceKind;
 use orrery_model::permission::{JudgedDecision, JudgedKind, PermissionPolicy};
-use orrery_model::permission_types::JudgedAdviceKind;
 use serde_json::{Map, Value};
 use url::Url;
 

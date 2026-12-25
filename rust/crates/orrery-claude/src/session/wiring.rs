@@ -5,9 +5,7 @@ use std::rc::Rc;
 
 use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Result, json};
 use orrery_contracts::acp::SessionUpdate;
-use orrery_contracts::agents::{
-    AgentHost, LocalMcpServer, OpenSessionSubagent, configured_permissions, orrery_client_info,
-};
+use orrery_contracts::agents::{AgentHost, LocalMcpServer, OpenSessionSubagent, orrery_client_info};
 use orrery_guards::peer_tools::claude_sdk_peer_tool_name;
 use orrery_mcp::mcp_relay::{McpRelay, McpRelayOptions};
 use orrery_model::PeerToolName;
@@ -116,7 +114,7 @@ impl Live {
         };
         let judged = o.judge_permission.is_some();
         ClaudeSdkPermissionBridge::new(ClaudeSdkPermissionBridgeOptions {
-            permissions: configured_permissions(&o.agent),
+            permissions: o.agent.permissions.clone(),
             protected_paths: o.protected_paths.clone(),
             permission_files: o.permission_files.clone(),
             ask_permission: o.ask_permission.clone(),

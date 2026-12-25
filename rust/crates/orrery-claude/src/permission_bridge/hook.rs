@@ -8,8 +8,8 @@ use orrery_base::{AbortSignal, Result, json};
 use orrery_guards::permissions::{existing_directory_within, permission_rule_record, with_hooks};
 use orrery_guards::policy_call::PolicyCall;
 use orrery_guards::tool_hooks::gate_tool_pre;
+use orrery_model::PermissionDecision;
 use orrery_model::permission::{PermissionBasis, PermissionExplanation};
-use orrery_model::permission_types::PermissionDecision;
 use orrery_model::{HookTelemetryDecision, HookTelemetryLine};
 use serde_json::Value;
 

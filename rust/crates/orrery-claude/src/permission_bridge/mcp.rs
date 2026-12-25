@@ -11,8 +11,9 @@ use orrery_mcp::mcp_relay::{
     AuthorizeRelayCall, McpRelayCall, McpRelayContext, McpRelayDispatch, McpRelayElicitation,
     McpRelayElicitationResult, McpRelayRequest, RelayElicit,
 };
+use orrery_model::PermissionDecision;
 use orrery_model::elicitation::elicitation_form;
-use orrery_model::permission_types::{JudgedAdviceKind, PermissionDecision};
+use orrery_model::permission::JudgedAdviceKind;
 use orrery_model::{ElicitationField, ElicitationForm};
 use serde_json::{Map, Value};
 
