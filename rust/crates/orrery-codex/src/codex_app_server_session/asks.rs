@@ -277,8 +277,11 @@ impl Session {
         if let Some(note) = note.take() {
             let reason = decline_note(&title, &note);
             let (session, c, turn) = (self.clone(), c.clone(), turn.clone());
-            // Its own task runs after this answer is written.
-            orrery_base::spawn(async move { session.steer_with_note(&c, &turn, &turn_id, &reason).await });
+            // After this answer is written.
+            orrery_base::spawn(async move {
+                orrery_base::next_turn().await;
+                session.steer_with_note(&c, &turn, &turn_id, &reason).await;
+            });
         }
         codex_ask_response(method, CodexAskOutcome::Decline)
     }

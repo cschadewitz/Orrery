@@ -511,6 +511,43 @@ fn a_handler_has_the_ask_before_the_next_line_is_read() {
 }
 
 #[test]
+fn an_ask_is_answered_after_the_lines_that_came_with_it() {
+    local(async {
+        let live = Rc::new(Cell::new(true));
+        let mut options = on_ask({
+            let live = live.clone();
+            move |_, _, _| {
+                let live = live.clone();
+                Ok(CodexAnswer::Guarded(CodexGuardedResult {
+                    value: json!("yes"),
+                    fallback: json!("no"),
+                    valid: Box::new(move || live.get()),
+                }))
+            }
+        });
+        options.on_notification = Some(Rc::new(move |_, _| {
+            live.set(false);
+            Ok(())
+        }));
+        let (peer, client) = Peer::ready(options).await;
+        // Asks are answered in the order they came, and after what followed them.
+        for id in [1, 2] {
+            peer.say(json!({ "id": id, "method": "item/tool/call", "params": {} }));
+        }
+        peer.say(json!({ "method": "turn/completed", "params": {} }));
+        same!(peer.until(3).await, json!({ "id": 1, "result": "no" }));
+        same!(peer.until(4).await, json!({ "id": 2, "result": "no" }));
+        // A line that ends the connection leaves nothing to answer.
+        peer.say(json!({ "id": 3, "method": "item/tool/call", "params": {} }));
+        peer.line("not JSON");
+        yield_now().await;
+        yield_now().await;
+        assert!(client.closed().is_some());
+        assert_eq!(peer.sent(), 4);
+    });
+}
+
+#[test]
 fn a_guarded_result_is_settled_as_it_is_written_the_value_while_it_is_valid_else_the_fallback() {
     local(async {
         let valid = Rc::new(Cell::new(true));
@@ -667,6 +704,10 @@ fn a_malformed_message_closes_the_connection() {
                 r#"{"id":1,"result":1,"error":{"code":1,"message":"m"}}"#,
             ),
             ("neither result nor error", r#"{"id":1}"#),
+            (
+                "a number no double holds, which would read as null",
+                r#"{"id":1,"result":{"data":[],"nextCursor":1e999}}"#,
+            ),
         ] {
             let peer = Peer::default();
             let client = peer.client(default());

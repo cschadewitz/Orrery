@@ -65,6 +65,7 @@ use crate::codex_protocol::v0_171_0::types::{
     DynamicToolNamespaceTool, DynamicToolSpec,
 };
 use crate::json::text;
+use crate::start::microtask;
 
 /// The namespace Codex shows Orrery's tools under, as the Claude route's in-process server is named.
 pub const CODEX_ORRERY_NAMESPACE: &str = "orrery";
@@ -356,9 +357,14 @@ pub async fn answer_codex_orrery_tool(
     if text(params, "namespace") != Some(CODEX_ORRERY_NAMESPACE) {
         return Ok(refusal(tool_refusals::UNKNOWN));
     }
-    let live_turn = async || match text(params, "turnId") {
-        Some(id) if !id.is_empty() => (o.live_turn)(id).await,
-        _ => None,
+    let live_turn = async || {
+        let turn = match text(params, "turnId") {
+            Some(id) if !id.is_empty() => (o.live_turn)(id).await,
+            _ => None,
+        };
+        // Whether it still is, is looked at once the lines that came with this call are read.
+        microtask().await;
+        turn
     };
     let args = params.get("arguments");
     match text(params, "tool") {
