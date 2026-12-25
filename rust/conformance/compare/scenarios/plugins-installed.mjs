@@ -26,6 +26,9 @@ const TURNS = [
   { by: "node", end: "SIGTERM", release: "first", model: "new-model" },
 ];
 
+/** What starts a daemon with a release. By this name `serve-witness.mjs` knows it, where it has to be told. */
+const launcherOf = (workspace, release) => join(workspace, release, "operator-launch.mjs");
+
 export async function prepare(workspace) {
   mkdirSync(join(workspace, "plugins"));
   const second = join(workspace, "second.mjs");
@@ -48,8 +51,9 @@ export async function prepare(workspace) {
       manifestSha256: createHash("sha256").update(release.manifestBytes).digest("hex"),
     };
     const context = { cwd: workspace, configPath: config, flags: { host: "127.0.0.1", port: "0" }, positionals: [] };
+    mkdirSync(join(workspace, name));
     writeFileSync(
-      join(workspace, `${name}-launch.mjs`),
+      launcherOf(workspace, name),
       `import { serveWithInstalledPluginRelease } from ${JSON.stringify(COMMANDS)};
 const print = (stream) => (line) => void stream.write(line + "\\n");
 const context = { ...${JSON.stringify(context)}, out: print(process.stdout), err: print(process.stderr) };
@@ -66,8 +70,7 @@ export async function session({ workspace, start }) {
       join(workspace, "plugins/m10-owned.mjs"),
       readFileSync(join(workspace, `${release}-bundle.mjs`), "utf8"),
     );
-    const launcher = join(workspace, `${release}-launch.mjs`);
-    const daemon = await start({ by, launcher, env: { ORRERY_M10_VALUE: model } });
+    const daemon = await start({ by, launcher: launcherOf(workspace, release), env: { ORRERY_M10_VALUE: model } });
     const begin = async (key) => {
       const { runId } = await daemon.must("runs.admit", { workflowId: "m10-owned", idempotencyKey: `${key}-${at}` });
       await comesTo(daemon, runId, rests);
