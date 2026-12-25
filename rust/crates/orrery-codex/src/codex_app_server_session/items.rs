@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 
 use crate::json::{nullable_string, text};
 
-/// The title the ACP route gives a file change (codex-acp 2.9.0), so both routes read alike.
+/// The title the ACP route gives a file change (codex-acp 2.18.0), so both routes read alike.
 const FILE_CHANGE_TITLE: &str = "Editing files";
 
 /// `item[name]` where it is a list.

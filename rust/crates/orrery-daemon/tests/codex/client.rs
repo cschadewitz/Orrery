@@ -82,7 +82,7 @@ fn handshakes_reports_no_login_and_orrery_refuses_with_codex_login() {
         let server = Server::start();
         let client = &server.client;
         let handshake = initialize_codex_app_server(client, &AGENT).await.expect("a handshake");
-        assert_eq!(handshake.version, "0.171.0");
+        assert_eq!(handshake.version, "0.180.0");
         assert_eq!(handshake.codex_home, server.home);
         let account = client.request("account/read", codex_account_read_params()).await;
         let account = account.expect("an account");

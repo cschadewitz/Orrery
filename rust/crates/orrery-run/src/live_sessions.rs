@@ -34,7 +34,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, json};
+use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, caught, json};
 use orrery_contracts::agents::live_controls::{
     LiveControlScope, LiveDiagnosticsPart, LiveSessionControl, LiveSessionControlKind, LiveSessionDiagnostics,
     LiveSettingKind, LiveSettingsCheckpoint, SteerDelivery,
@@ -388,7 +388,7 @@ impl LiveSessions {
         hold.running.borrow_mut().retain(|control| !control.is_settled());
         hold.running.borrow_mut().push(finished);
         let work = Promise::spawn(async move {
-            let applied = hold.control(control, actor, route).await;
+            let applied = caught(hold.control(control, actor, route)).await;
             done.resolve(());
             applied
         });

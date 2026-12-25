@@ -379,7 +379,6 @@ impl Receipt {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorCommandStatusParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub command: OperatorCommandStatusParamsCommand,
     pub idempotency_key: String,
@@ -444,7 +443,6 @@ impl From<OperatorCommandStatusResultResolved> for OperatorCommandStatusResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Lookup {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub operation_id: String,
 }
@@ -452,7 +450,6 @@ pub struct Lookup {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContinuationLookup {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub continuation_id: String,
 }
@@ -505,7 +502,6 @@ impl From<AdmittedInProgress> for Admitted {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorMutationOperatorSubmitRequestParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub command: OperatorRequestCommand,
     pub retry: Retry,
@@ -563,9 +559,7 @@ impl From<OperatorMutationOperatorSubmitRequestResultInProgress> for OperatorMut
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorMutationOperatorAdmitRunParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
-    /// The approved call's command, as `start_workflow` took it.
     pub command: OperatorDirectCommand,
     pub retry: Retry,
 }
@@ -623,7 +617,6 @@ impl From<OperatorMutationOperatorAdmitRunResultInProgress> for OperatorMutation
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorMutationOperatorCancelParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub run_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -646,7 +639,6 @@ impl OperatorMutationOperatorCancelParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorMutationOperatorAnswerParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub decision: Decision,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -666,7 +658,6 @@ impl OperatorMutationOperatorAnswerParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorMutationOperatorContinueRunParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub command: ContinuationCommand,
     pub retry: Retry,
@@ -674,7 +665,6 @@ pub struct OperatorMutationOperatorContinueRunParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorMutationOperatorReviseParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub command: RevisionCommand,
     pub retry: Retry,

@@ -237,7 +237,7 @@ rust = ["rust/crates/orrery-acp/tests/it/ask_agent/evidence.rs"]
 [[test]]
 ts = "packages/agents/test/ask-agent.test.ts"
 state = "ported"
-blob = "14f3d8da807809047bad48bd4b6d70438abf035a"
+blob = "e9418a0802d354faf024eec4f2fedb4f64a7b225"
 rust = ["rust/crates/orrery-acp/tests/it/ask_agent/acp.rs", "rust/crates/orrery-acp/tests/it/ask_agent/claude.rs", "rust/crates/orrery-acp/tests/it/ask_agent/codex.rs"]
 
 [[test]]
@@ -505,7 +505,7 @@ note = "A test-only model of a proposal that was not taken: no production code i
 [[test]]
 ts = "packages/agents/test/own-memory-1399.test.ts"
 state = "ported"
-blob = "124ff26925881a5dd8fb298ac6e73b8429ab80c6"
+blob = "25d940c17c5b33fe8ac9b705f5bc3b1b630381a8"
 rust = ["rust/crates/orrery-guards/tests/own_memory.rs"]
 
 [[test]]

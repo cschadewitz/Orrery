@@ -411,7 +411,6 @@ pub struct RunCoordinator {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunCollaboration {
-    /// The group the sender and every recipient share, through which the message was allowed.
     pub group: String,
     pub workspace_id: String,
     pub scope_id: String,

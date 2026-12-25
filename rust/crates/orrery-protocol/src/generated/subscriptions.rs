@@ -118,7 +118,6 @@ pub struct RunChangedParams {
     pub seq: i64,
     /// The event's own timestamp, not the moment the frame was sent.
     pub at: String,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<RunOutcome>,
@@ -166,7 +165,6 @@ pub struct StepChangedParams {
     /// The event's own timestamp, not the moment the frame was sent.
     pub at: String,
     pub step_run_id: String,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     pub event: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -245,8 +243,6 @@ pub struct InputOpenedParams {
     pub at: String,
     pub step_run_id: String,
     pub request_id: String,
-    /// `permission` is tier 1 (an agent turn is held open), `decision` and `question` are
-    /// tier 2 gates. The tiers are the design's; the kinds are the engine's.
     pub kind: InputKind,
     pub question: String,
     pub options: Vec<GateOption>,
@@ -370,7 +366,7 @@ pub struct AgentChangedParams {
     pub subscription_id: String,
     /// When the health was recorded, by the daemon's clock. Not a cursor.
     pub at: String,
-    /// The agent as it now reads - the same shape `agents.list` returns, post-handshake.
+    /// The agent as `agents.list` would now report it.
     pub agent: AgentView,
 }
 

@@ -1,3 +1,4 @@
+// The five peer tools as an agent is offered them, and the text of each refusal.
 import { PEER_ERROR_CODES, PEER_LIMIT_DEFAULTS } from "../../../packages/core/src/index.ts";
 import { peerRefusal, peerToolDefinitions } from "../../../packages/agents/src/peer-tools.ts";
 import { PEER_TOOL_POLICY_REFUSALS } from "../../../packages/agents/src/peer-tool-policy.ts";

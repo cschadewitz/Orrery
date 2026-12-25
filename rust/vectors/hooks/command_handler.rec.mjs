@@ -11,9 +11,17 @@ export default {
       return parsed.success ? [] : parsed.error.issues.map(({ path, message }) => ({ path, message }));
     },
     cases: [
-      ...["/a", "C:\\a.exe", "C:/a", "${ORRERY_HOOKS_DIR}/a.sh", "${ORRERY_CONFIG_DIR}", "a", "", "./a", "\\\\host\\a"].map(
-        (path) => program(path),
-      ),
+      ...[
+        "/a",
+        "C:\\a.exe",
+        "C:/a",
+        "${ORRERY_HOOKS_DIR}/a.sh",
+        "${ORRERY_CONFIG_DIR}",
+        "a",
+        "",
+        "./a",
+        "\\\\host\\a",
+      ].map((path) => program(path)),
       ...[
         "${HOME}/a",
         "/a${ORRERY_HOOKS_DIR",
@@ -34,8 +42,8 @@ export default {
       program("/a", { args: Array(65).fill("x") }),
       program("/a", { args: Array(65).fill("") }),
       program("/a.sh", { interpreter: "/bin/sh", shell: "sh" }),
-      ...["/a.cmd", "/a.CMD", "/a.bat", "/a.ps1", "/a.Ps1", "/a.sh", "/a.cmd.sh", "/a.cmd ", "/a.cmd/b"].flatMap((path) =>
-        SHELLS.map((shell) => program(path, shell ? { shell } : {})),
+      ...["/a.cmd", "/a.CMD", "/a.bat", "/a.ps1", "/a.Ps1", "/a.sh", "/a.cmd.sh", "/a.cmd ", "/a.cmd/b"].flatMap(
+        (path) => SHELLS.map((shell) => program(path, shell ? { shell } : {})),
       ),
       program("b.cmd", { interpreter: "x/y", shell: "sh", args: ["${"] }),
     ],

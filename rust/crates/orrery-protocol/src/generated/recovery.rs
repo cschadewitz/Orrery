@@ -75,7 +75,6 @@ impl RunsReviewEffectParams {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunsReviewEffectResult {
-    /// The root's row, marked `dryRun`.
     pub run: RunSummaryView,
     pub as_of: String,
 }
@@ -107,7 +106,6 @@ impl RunsRestoreFilesParams {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunsRestoreFilesResult {
-    /// The root's row, marked `dryRun`.
     pub run: RunSummaryView,
     pub as_of: String,
     /// How it went. `refused`: nothing was written or recorded, and `files` says which files were

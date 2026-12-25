@@ -187,7 +187,6 @@ pub struct PeerParticipant {
     pub attempt: PeerAttempt,
     /// What its node grants (`collaboration.can`).
     pub can: Vec<PeerAction>,
-    /// The new session's delivery mode, which may differ from the old one's.
     pub delivery_mode: PeerDeliveryMode,
     /// Its node opted in to in-turn steering (`collaboration.steer: true`, #1854). Default off.
     pub steer: bool,

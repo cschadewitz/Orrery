@@ -59,8 +59,8 @@
  * | `process.stderrTail` (now) | `{ process }` |
  * | `lifecycle.observe`, `lifecycle.gate` | `{ registration, event }`, and `current`: nothing, or what the gate answered |
  *
- * and the notifications `process.kill` `{ process, signal }`, and `close`: the daemon stops, and nothing
- * comes after it. What plugins still have under way then gets as long as in the TypeScript daemon.
+ * and the notifications `process.kill` `{ process, signal }`, and `close`: the daemon stops. What plugins
+ * have under way gets as long from then on as in the TypeScript daemon, and calls are answered until then.
  *
  * ## Calls to the daemon
  *
@@ -138,11 +138,13 @@ process.on("uncaughtException", escaped("uncaught exception"));
 // for the daemon, which decides when this process ends: a step that a plugin is running goes on until then.
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => undefined);
 let closing = false;
-link.onNotify("close", () => (closing = true));
+link.onNotify("close", () => {
+  closing = true;
+  setTimeout(() => process.exit(0), EXIT_GRACE_MS).unref();
+});
 stdin.on("end", () => {
   // A daemon that is gone may be started again at once: nothing here may outlive it.
   if (!closing) process.exit(0);
-  setTimeout(() => process.exit(0), EXIT_GRACE_MS).unref();
 });
 stdin.on("error", () => process.exit(0));
 stdout.on("error", () => process.exit(0));

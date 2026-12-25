@@ -267,7 +267,6 @@ pub struct WorkflowDraftView {
         deserialize_with = "orrery_schema::types::present"
     )]
     pub document: Option<Value>,
-    /// The published layout, so the viewer and a new draft draw the same arrangement.
     pub layout: DraftLayout,
     pub issues: Vec<DraftIssue>,
     /// Text or layout differ from the base.

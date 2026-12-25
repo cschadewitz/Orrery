@@ -249,6 +249,9 @@ impl OrrerySessions {
             stdio_fallback: self.peer_stdio_fallback(),
             stdio_fallback_confirm_ms: None,
         });
+        // Off is a promise only when Codex's switch could be set; `on` promises nothing to keep out.
+        let switched = memory.is_some_and(|memory| memory.env.contains_key("CODEX_CONFIG"));
+        let off = options.agent.own_memory.unwrap_or(AgentOwnMemoryMode::Off) == AgentOwnMemoryMode::Off;
         let mut env = options.env;
         if let Some(memory) = memory.filter(|memory| !memory.env.is_empty()) {
             env.get_or_insert_default().extend(memory.env.clone());
@@ -258,6 +261,7 @@ impl OrrerySessions {
             relay_local_only: relay_local_only.or(options.relay_local_only),
             permission_files: Some(self.permission_files.clone()),
             protected_paths: Some(self.protected_paths.clone()),
+            codex_own_memory_off: options.codex_own_memory_off || (switched && off),
             ..options
         }
     }

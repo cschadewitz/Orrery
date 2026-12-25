@@ -137,7 +137,6 @@ pub struct RunSummaryView {
     /// (#179). False when the workflow is not registered at all. Absent on `runs.list`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workflow_pinned: Option<bool>,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     /// Present once the run has finished; `status` already accounts for it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -373,7 +372,6 @@ impl RunsListResult {
 pub struct ChildRunView {
     pub run_id: String,
     pub name: String,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<RunOutcome>,
@@ -436,7 +434,6 @@ pub struct StepView {
     pub attempt: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub iteration: Option<i64>,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting_on: Option<String>,
@@ -548,7 +545,6 @@ pub struct RunTraversalView {
     /// The step run this visit is - the id `runs.events({ stepRunId })` pages the output of.
     pub step_run_id: String,
     pub attempt: i64,
-    /// The step's status: `running`, or `waiting` while its turn is held for a person.
     pub status: DisplayStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<String>,
@@ -628,7 +624,6 @@ pub struct RunsGetResult {
     pub continuation: Option<RunsGetResultContinuation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provenance: Option<RunProvenance>,
-    /// The root's row, marked `dryRun`.
     pub run: RunSummaryView,
     pub workspace: Workspace,
     /// The run's variables, as the run detail panel shows them.

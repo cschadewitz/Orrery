@@ -7,7 +7,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{Clock, FakeClock, Json, OrreryError, Result, iso_from_ms, json};
+use orrery_base::{Clock, FakeClock, Json, OrreryError, Promise, Result, iso_from_ms, json};
 use orrery_contracts::agents::AgentRegistry;
 use orrery_coordinator::gateway::{CoordinatorApprovals, CoordinatorInvocation, CoordinatorInvoke, ReadApproval};
 use orrery_coordinator::host::{CoordinatorHost, CoordinatorHostConfig, CoordinatorHostOptions};
@@ -19,7 +19,9 @@ use orrery_hosts::LocalHost;
 use orrery_js::json::{from_value, to_value};
 use orrery_model::coordinator::CoordinatorThread;
 use orrery_model::features::{OnlyFeatures, only_features};
-use orrery_model::{AgentSpec, CoordinatorEvent, CoordinatorEventInput, LocalHost as LocalSpec, MutationActor};
+use orrery_model::{
+    AgentSpec, CoordinatorEvent, CoordinatorEventInput, CoordinatorEventType, LocalHost as LocalSpec, MutationActor,
+};
 use orrery_schema::Parse;
 use orrery_store::{
     CoordinatorDurableAppend, CoordinatorJournal, CoordinatorJournalOptions, InMemoryCoordinatorJournal,
@@ -132,6 +134,8 @@ pub struct TestJournal {
     /// What the journal says of a thread, instead of the state its events make.
     pub retold: RefCell<Option<Retold>>,
     pub purges: Cell<usize>,
+    /// The append that records a tool call returns only once this has: it is written by then.
+    pub holds_calls: RefCell<Option<Promise<()>>>,
 }
 
 impl TestJournal {
@@ -145,6 +149,7 @@ impl TestJournal {
             before_durable: RefCell::default(),
             retold: RefCell::default(),
             purges: Cell::new(0),
+            holds_calls: RefCell::default(),
         })
     }
 
@@ -161,6 +166,13 @@ impl TestJournal {
     pub fn work_again(&self) {
         *self.before_durable.borrow_mut() = None;
         *self.before_append.borrow_mut() = None;
+    }
+
+    async fn held(&self, event: &CoordinatorEvent) {
+        let held = self.holds_calls.borrow().clone();
+        if let Some(held) = held.filter(|_| event.payload.event_type() == CoordinatorEventType::ToolCalled) {
+            held.await;
+        }
     }
 
     pub fn flushed(&self) -> Vec<String> {
@@ -204,7 +216,9 @@ fn checked(check: &RefCell<Option<Check>>, input: &CoordinatorEventInput) -> Res
 impl CoordinatorJournal for TestJournal {
     async fn append(&self, thread_id: &str, input: CoordinatorEventInput) -> Result<CoordinatorEvent> {
         checked(&self.before_append, &input)?;
-        self.inner.append(thread_id, input).await
+        let event = self.inner.append(thread_id, input).await?;
+        self.held(&event).await;
+        Ok(event)
     }
     async fn append_durable(&self, thread_id: &str, input: CoordinatorEventInput) -> Result<CoordinatorDurableAppend> {
         checked(&self.before_durable, &input)?;
