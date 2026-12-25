@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use indexmap::IndexMap;
 use orrery_base::{Json, JsonObject};
+use orrery_model::PeerPresence;
 use serde::{Deserialize, Serialize};
 
 /// One MCP tool call the agent makes over MCP over ACP (#1853, #376): to a server Orrery declared
@@ -38,6 +39,10 @@ pub struct McpCall {
     /// is in its answer, so a test does not depend on which of two parallel sessions registered
     /// first. The last answer is the one logged.
     pub until_peer: Option<String>,
+    /// With `untilPeer`: repeat until that peer also has this presence. A message sent before a peer's
+    /// turn began goes with its prompt, by design, and its `inbox_wait` then finds nothing: a test whose
+    /// peer must take the message through its tools waits for `listening` before it sends.
+    pub until_presence: Option<PeerPresence>,
 }
 
 fn peers_server() -> String {
