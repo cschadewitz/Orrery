@@ -76,7 +76,7 @@ for (const crate of CRATES) {
     stale = true;
     if (!check) writeFileSync(path, source);
   }
-  console.log(`${crate}: ${paths.length} files`);
+  process.stdout.write(`${crate}: ${paths.length} files\n`);
 }
 for (const warning of new Set(types.warnings)) console.warn(warning);
 if (check && stale) {

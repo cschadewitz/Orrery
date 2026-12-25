@@ -34,6 +34,14 @@ macro_rules! string_enum {
             }
         }
 
+        impl ::std::str::FromStr for $name {
+            type Err = $crate::types::UnknownValue;
+
+            fn from_str(text: &str) -> ::std::result::Result<Self, Self::Err> {
+                Self::parse(text).ok_or($crate::types::UnknownValue(stringify!($name)))
+            }
+        }
+
         impl AsRef<str> for $name {
             fn as_ref(&self) -> &str {
                 self.as_str()
@@ -65,6 +73,18 @@ macro_rules! string_enum {
         }
     };
 }
+
+/// A string that is no value of the enum named here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnknownValue(pub &'static str);
+
+impl std::fmt::Display for UnknownValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "not a {}", self.0)
+    }
+}
+
+impl std::error::Error for UnknownValue {}
 
 /// Reads one of an enum's strings.
 pub fn string_value<'de, T, D: Deserializer<'de>>(

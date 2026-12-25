@@ -12,3 +12,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
+indexmap.workspace = true
+orrery-base.workspace = true
+orrery-js.workspace = true
+tokio.workspace = true

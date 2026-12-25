@@ -55,7 +55,7 @@ const VARIANTS = new Map([
 /** Event unions whose payload types stand without the union's name in front. */
 const PLAIN_PAYLOADS = new Set(["OrreryEvent"]);
 
-let instances = new WeakMap();
+const instances = new WeakMap();
 let nextInstance = 1;
 const instance = (value) => {
   let id = instances.get(value);

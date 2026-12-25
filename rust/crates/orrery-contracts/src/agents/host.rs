@@ -1,0 +1,364 @@
+//! Host abstraction: where an agent process runs and how Orrery reaches its files.
+//!
+//! ACP's stdio transport is newline-delimited JSON-RPC over a child process's stdin/stdout. That
+//! is exactly what `ssh -T host command` gives us, so a remote agent is "just" a differently
+//! spawned process. The only other thing the orchestrator needs from a host is file access, to
+//! pick up artifacts the agent wrote and to serve ACP `fs/*` requests.
+//!
+//! As in TypeScript, work that was started is not stopped by its caller going away: dropping the
+//! future of a `spawn_agent`, an `exec` or a write leaves it running to its end.
+
+use std::fmt;
+use std::rc::Rc;
+
+use async_trait::async_trait;
+use indexmap::IndexMap;
+use orrery_base::{OrreryError, Promise, Result};
+use tokio::io::{AsyncRead, AsyncWrite};
+
+use super::model::{AgentSpec, HostSpec, SecretSource};
+use super::owned_fs::{OwnedFsBinding, OwnedFsTarget};
+use crate::acp::MessageStream;
+
+/// How a process ended: one of the two is set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProcessExit {
+    pub code: Option<i32>,
+    pub signal: Option<Signal>,
+}
+
+/// A signal by its name, such as `SIGKILL` (`NodeJS.Signals`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Signal(&'static str);
+
+impl Signal {
+    pub const TERM: Signal = Signal("SIGTERM");
+    pub const KILL: Signal = Signal("SIGKILL");
+    pub const INT: Signal = Signal("SIGINT");
+    pub const HUP: Signal = Signal("SIGHUP");
+
+    pub fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+/// A process's stdin and stdout as they are.
+pub struct AgentStdio {
+    pub stdin: Box<dyn AsyncWrite + Unpin>,
+    pub stdout: Box<dyn AsyncRead + Unpin>,
+}
+
+/// One running agent process.
+pub trait AgentProcessHandle {
+    /// The ndjson ACP stream bound to the process's stdio. It is made when it is taken, and can
+    /// be taken once; a process whose stdio was taken with `stdio` has none.
+    fn stream(&self) -> Result<MessageStream>;
+
+    /// The process's stdin and stdout as they are, for an agent that does not speak ACP (the
+    /// Codex app-server driver, #1157). Taking them means the ACP `stream` is never made, and
+    /// making the stream first means they cannot be taken: one reader per stdout. `None` on a
+    /// handle that cannot give them.
+    fn stdio(&self) -> Option<Result<AgentStdio>> {
+        None
+    }
+
+    fn pid(&self) -> Option<u32>;
+
+    /// Settles once the process is gone. An error means its exit cannot be observed, which is not
+    /// evidence that it is gone.
+    fn exited(&self) -> Promise<Result<ProcessExit>>;
+
+    /// Last lines of stderr, for diagnostics when a handshake fails.
+    fn stderr_tail(&self) -> String;
+
+    /// Send `signal`, unless the process has already exited.
+    fn kill(&self, signal: Signal);
+
+    /// Each delivered secret's value by id, as the host read it to start this process (#336).
+    fn secret_values(&self) -> Option<Rc<IndexMap<String, String>>> {
+        None
+    }
+}
+
+/// One secret a host reads and delivers when it starts an agent (#336).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecretDelivery {
+    pub id: String,
+    pub source: SecretSource,
+    /// Agent environment variables it fills; may be empty when only MCP servers use it.
+    pub env: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SpawnAgentOptions {
+    pub cwd: String,
+    pub env: Option<IndexMap<String, String>>,
+    /// Secrets to read and deliver as part of starting the agent (#336). The host reads each one
+    /// where the agent will run, immediately before starting it, and returns the values on the
+    /// handle. A value is never put in a process argument list on either machine.
+    pub secrets: Option<Vec<SecretDelivery>>,
+    /// Variables the agent must not inherit from the host's environment (#336).
+    pub withheld_env: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ExecOptions {
+    pub cwd: Option<String>,
+    pub stdin: Option<String>,
+    pub timeout_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExecResult {
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+#[async_trait(?Send)]
+pub trait AgentHost {
+    fn id(&self) -> &str;
+    fn spec(&self) -> &HostSpec;
+    fn fs(&self) -> Rc<dyn HostFileSystem>;
+
+    async fn spawn_agent(&self, agent: &AgentSpec, options: SpawnAgentOptions) -> Result<Rc<dyn AgentProcessHandle>>;
+
+    /// Run a shell command on the host (used by workspace providers, e.g. `git worktree add`).
+    async fn exec(&self, command: &str, options: ExecOptions) -> Result<ExecResult>;
+
+    /// See [`ExecStatus`].
+    fn exec_status(&self) -> Option<&dyn ExecStatus> {
+        None
+    }
+
+    /// Join path segments using the host's conventions.
+    fn join_path(&self, parts: &[&str]) -> String;
+
+    /// True when `spawn_agent` honours `secrets` and `withheld_env` (#336). A host without it
+    /// cannot run a session that uses a secret reference.
+    fn delivers_secrets(&self) -> bool {
+        false
+    }
+}
+
+#[async_trait(?Send)]
+pub trait ExecStatus {
+    /// Run a shell command on the host for its exit status alone: its output is discarded rather
+    /// than collected, and it is killed at `timeout_ms`. `None` when it was killed or did not exit
+    /// normally. For probes that need only an answer (#336).
+    async fn exec_status(&self, command: &str, timeout_ms: i64) -> Result<Option<i32>>;
+}
+
+#[async_trait(?Send)]
+pub trait HostFileSystem {
+    /// The file's text. A host that can tell the file does not exist marks the error with
+    /// `mark_host_file_missing`; any other failure, including one it cannot classify, is unmarked.
+    async fn read_file(&self, path: &str) -> Result<String>;
+
+    async fn write_file(&self, path: &str, content: &str) -> Result<()>;
+
+    async fn exists(&self, path: &str) -> Result<bool>;
+
+    /// Existence of several paths at once, index-aligned with `paths`.
+    ///
+    /// Remote hosts pay a process (and a TCP handshake) per file-system call, so anything that
+    /// checks a set of paths repeatedly - the `artifact-present` watcher above all - should ask
+    /// once instead of once per path.
+    async fn exists_many(&self, paths: &[String]) -> Result<Vec<bool>>;
+
+    async fn mkdirp(&self, path: &str) -> Result<()>;
+
+    /// Reads and writes bound to a file's identity (#703): only a host whose files are this
+    /// machine's has them. Orrery's own file executor uses them for a local host and refuses a
+    /// local `fs/*` request on a host without them, since the binding cannot be established.
+    fn bound(&self) -> Option<&dyn BoundFs> {
+        None
+    }
+
+    /// Orrery's own `fs/*` I/O on a remote host, checked on that host (#1032): the path resolved
+    /// physically and contained in the session roots, and only an ordinary file read or written.
+    /// Not bound to a file's identity.
+    fn remote_owned(&self) -> Option<&dyn RemoteOwnedFs> {
+        None
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BoundReadOptions {
+    /// The opened file must have one hard link before it is read (a judged read, #701).
+    pub single_link: bool,
+    /// Never more than this many bytes are read; a larger file fails with `OwnedFsTooLarge`.
+    pub max_bytes: Option<i64>,
+}
+
+#[async_trait(?Send)]
+pub trait BoundFs {
+    async fn read(&self, binding: &OwnedFsBinding, options: BoundReadOptions) -> Result<String>;
+    /// Strict: an existing file, or a new one created bound to its checked directory.
+    async fn write(&self, binding: &OwnedFsBinding, content: &str) -> Result<()>;
+    /// Compatibility, best effort and outside the guarantee: a new file `write` cannot bind.
+    async fn write_compatibility(&self, binding: &OwnedFsBinding, content: &str) -> Result<()>;
+}
+
+/// A remote target. `bound` is set when the host's helper resolved it (#1032): the I/O is then
+/// bound to its binding, as on a local host, or refused when nothing could be bound (`Some(None)`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteOwnedTarget {
+    pub target: OwnedFsTarget,
+    pub bound: Option<Option<OwnedFsBinding>>,
+}
+
+#[async_trait(?Send)]
+pub trait RemoteOwnedFs {
+    /// Where `path` lands on the host, as `resolve_owned_fs_target` does locally. `None` when it
+    /// cannot be resolved there at all (a host with no SFTP subsystem and no helper): the path is
+    /// then used as written, as before #1032.
+    async fn resolve(&self, path: &str, roots: &[String]) -> Result<Option<RemoteOwnedTarget>>;
+
+    /// What a host with a helper adds.
+    fn helper(&self) -> Option<&dyn RemoteBoundFs> {
+        None
+    }
+
+    /// Read the resolved file; a missing one is marked with `mark_host_file_missing`.
+    async fn read(&self, io: &str) -> Result<String>;
+
+    /// Write the resolved file. `OwnedFsNotDispatched` and `OwnedFsFailedWithoutEffect` say
+    /// nothing changed; any other failure may have changed something.
+    async fn write(&self, io: &str, content: &str) -> Result<()>;
+}
+
+/// Bound I/O on a remote host, through a helper that runs there (#1032).
+#[async_trait(?Send)]
+pub trait RemoteBoundFs {
+    /// Whether `path` still reaches exactly what `binding` was made for.
+    async fn still_bound(&self, path: &str, binding: &OwnedFsBinding) -> Result<bool>;
+    async fn read_bound(&self, binding: &OwnedFsBinding, options: BoundReadOptions) -> Result<String>;
+    /// A new file is created through the checked directory.
+    async fn write_bound(&self, binding: &OwnedFsBinding, content: &str) -> Result<()>;
+}
+
+/// Attached to a `read_file` failure that means the file is positively not there. Each host
+/// decides that at its own file-system boundary and marks the error it already returns, so the
+/// error keeps its shape and nothing else (a failed spawn, a lost connection, a refused read) can
+/// be mistaken for absence by inspecting codes after the fact.
+#[derive(Clone, Copy, Debug)]
+struct HostFileMissing;
+
+/// Mark `error` as "this file does not exist", and return it.
+pub fn mark_host_file_missing(error: OrreryError) -> OrreryError {
+    error.attach(HostFileMissing)
+}
+
+/// Whether a host file-system call failed because the file is positively absent.
+pub fn is_host_file_missing(error: &OrreryError) -> bool {
+    error.attached::<HostFileMissing>().is_some()
+}
+
+impl fmt::Debug for dyn AgentHost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("AgentHost").field(&self.id()).finish()
+    }
+}
+
+/// A host that is another host with some of it changed (`Object.create(host)`): implement what
+/// differs, and the rest is the inner host's. Every `HostLayer` is an [`AgentHost`].
+#[async_trait(?Send)]
+pub trait HostLayer {
+    fn inner(&self) -> &Rc<dyn AgentHost>;
+
+    fn fs(&self) -> Rc<dyn HostFileSystem> {
+        self.inner().fs()
+    }
+
+    async fn spawn_agent(&self, agent: &AgentSpec, options: SpawnAgentOptions) -> Result<Rc<dyn AgentProcessHandle>> {
+        self.inner().spawn_agent(agent, options).await
+    }
+
+    async fn exec(&self, command: &str, options: ExecOptions) -> Result<ExecResult> {
+        self.inner().exec(command, options).await
+    }
+}
+
+#[async_trait(?Send)]
+impl<T: HostLayer> AgentHost for T {
+    fn id(&self) -> &str {
+        self.inner().id()
+    }
+    fn spec(&self) -> &HostSpec {
+        self.inner().spec()
+    }
+    fn fs(&self) -> Rc<dyn HostFileSystem> {
+        HostLayer::fs(self)
+    }
+    async fn spawn_agent(&self, agent: &AgentSpec, options: SpawnAgentOptions) -> Result<Rc<dyn AgentProcessHandle>> {
+        HostLayer::spawn_agent(self, agent, options).await
+    }
+    async fn exec(&self, command: &str, options: ExecOptions) -> Result<ExecResult> {
+        HostLayer::exec(self, command, options).await
+    }
+    fn exec_status(&self) -> Option<&dyn ExecStatus> {
+        self.inner().exec_status()
+    }
+    fn join_path(&self, parts: &[&str]) -> String {
+        self.inner().join_path(parts)
+    }
+    fn delivers_secrets(&self) -> bool {
+        self.inner().delivers_secrets()
+    }
+}
+
+/// A process handle that is another with some of it changed (`{ ...handle, stream }`): implement
+/// what differs, and the rest is the inner handle's. Every `ProcessLayer` is an
+/// [`AgentProcessHandle`].
+pub trait ProcessLayer {
+    fn inner(&self) -> &Rc<dyn AgentProcessHandle>;
+
+    fn stream(&self) -> Result<MessageStream> {
+        self.inner().stream()
+    }
+    fn stdio(&self) -> Option<Result<AgentStdio>> {
+        self.inner().stdio()
+    }
+    fn kill(&self, signal: Signal) {
+        self.inner().kill(signal);
+    }
+}
+
+impl<T: ProcessLayer> AgentProcessHandle for T {
+    fn stream(&self) -> Result<MessageStream> {
+        ProcessLayer::stream(self)
+    }
+    fn stdio(&self) -> Option<Result<AgentStdio>> {
+        ProcessLayer::stdio(self)
+    }
+    fn pid(&self) -> Option<u32> {
+        self.inner().pid()
+    }
+    fn exited(&self) -> Promise<Result<ProcessExit>> {
+        self.inner().exited()
+    }
+    fn stderr_tail(&self) -> String {
+        self.inner().stderr_tail()
+    }
+    fn kill(&self, signal: Signal) {
+        ProcessLayer::kill(self, signal);
+    }
+    fn secret_values(&self) -> Option<Rc<IndexMap<String, String>>> {
+        self.inner().secret_values()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_marked_error_says_the_file_is_missing() {
+        let error = OrreryError::plain("ENOENT: no such file or directory");
+        assert!(!is_host_file_missing(&error));
+        let marked = mark_host_file_missing(error);
+        assert!(is_host_file_missing(&marked.clone()));
+        assert_eq!(marked.message(), "ENOENT: no such file or directory");
+    }
+}
