@@ -1325,3 +1325,36 @@ it("writes no watched-machine choice while an update holds the app (#882)", asyn
   expect(await watch({}, "lab", true)).toMatchObject({ ok: true });
   expect(saved).toHaveBeenCalledExactlyOnceWith(["lab"]);
 });
+
+it("watches a saved HTTPS connection, counts it with the profiles, and stops when it is removed (#1811)", async () => {
+  directory = await mkdtemp(join(tmpdir(), "orrery-https-watch-ipc-"));
+  shell.userData = directory;
+  vi.stubEnv("ORRERY_EXPERIMENTAL", "tailnet-https");
+  const { PreferencesFile } = await import("../src/preferences/preferences-file.js");
+  const { RemoteProfiles } = await import("../src/main/remote-profiles.js");
+  const { MAX_WATCHED_MACHINES } = await import("../src/preferences/schema.js");
+  vi.spyOn(RemoteProfiles.prototype, "get").mockImplementation(
+    (id) => ({ id, name: id, destination: id, remotePort: 6722 }) as never,
+  );
+  vi.spyOn(RemoteProfiles.prototype, "observe").mockRejectedValue(new Error("offline"));
+  const file = new PreferencesFile(join(directory, "preferences.json"));
+  await import("../src/main/index.js");
+  const handler = (name: string) => shell.handlers.get(name)!;
+  const connection = (name: string) =>
+    handler("orrery:https.save")({}, { name, url: `https://${name}.example.com` }) as Promise<{
+      value: { id: string };
+    }>;
+  const lab = (await connection("lab")).value.id;
+  const other = (await connection("other")).value.id;
+  expect(await handler("orrery:fleet.watchHttps")({}, "missing", true)).toMatchObject({ ok: false });
+  expect(await handler("orrery:fleet.watchHttps")({}, lab, true)).toMatchObject({ ok: true });
+  for (let i = 1; i < MAX_WATCHED_MACHINES; i++)
+    expect(await handler("orrery:fleet.watch")({}, `profile-${i}`, true)).toMatchObject({ ok: true });
+  expect(await handler("orrery:fleet.watchHttps")({}, other, true)).toMatchObject({ ok: false });
+  expect(await handler("orrery:fleet.watch")({}, "one-more", true)).toMatchObject({ ok: false });
+  // Removing a watched connection frees its place, and a new one of the same name is not watched.
+  expect(await handler("orrery:https.remove")({}, lab)).toMatchObject({ ok: true });
+  expect(file.read().watchedHttps).toBeUndefined();
+  expect(await handler("orrery:fleet.watchHttps")({}, other, true)).toMatchObject({ ok: true });
+  expect(file.read().watchedHttps).toEqual([other]);
+});

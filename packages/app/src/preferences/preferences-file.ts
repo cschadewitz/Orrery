@@ -62,6 +62,15 @@ export class PreferencesFile {
     this.persist(next);
   }
 
+  /** The saved HTTPS connections the Machines surface watches (#1811). Main-only. */
+  saveWatchedHttps(ids: readonly string[]): void {
+    const next = { ...this.read() };
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) delete next.watchedHttps;
+    else next.watchedHttps = PreferencesSchema.shape.watchedHttps.unwrap().parse(unique);
+    this.persist(next);
+  }
+
   private persist(next: Preferences): void {
     mkdirSync(dirname(this.path), { recursive: true });
     const tmp = `${this.path}.${process.pid}.tmp`;

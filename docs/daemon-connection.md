@@ -80,8 +80,8 @@ credential, because the old host issued it. A connection that is in use cannot b
 another URL, removed, or have its credential replaced or forgotten; an import started before a
 change is refused. Removing a connection deletes the sealed credential on this computer only:
 revoke it on the host with `orrery auth revoke`. Saved connections live in
-`<userData>/https-daemons/` (`connections.json`, `credentials/`). The Machines surface does not
-watch them yet.
+`<userData>/https-daemons/` (`connections.json`, `credentials/`). The Machines surface can
+[watch them](#watching-several-daemons-882) beside SSH profiles.
 
 With the incubating `docker-images` flag on (`ORRERY_INCUBATING=docker-images` when the app
 starts; `tailnet-hosts` alone does not offer it), **Add a machine** also has **Running in
@@ -413,12 +413,14 @@ The app connects to one daemon at a time for everything it shows and writes: the
 beside it, so several daemons can be watched at once without the daemons talking to
 each other:
 
-- **What is watched.** Saved SSH profiles a person adds with **Watch a machine…**
-  (stored main-only as `watchedProfiles` in the preferences file, at most 16), and the
-  bundled daemon whenever the app has parked it because focus moved to another daemon.
+- **What is watched.** Saved SSH profiles and saved HTTPS connections (#1811, where
+  [those are offered](#saved-https-connections-1646)) a person adds with **Watch a
+  machine…** (stored main-only as `watchedProfiles` and `watchedHttps` in the preferences
+  file, at most 16 together), and the bundled daemon whenever the app has parked it because focus moved to another daemon.
   The focused daemon is always listed first.
 - **One connection each.** Every watched machine has its own client, push stream,
-  cursor and credential (a profile lease over its own `ssh -W` streams), managed in
+  cursor and credential (a profile lease over its own `ssh -W` streams, or the credential
+  sealed for an HTTPS connection's exact URL), managed in
   `packages/app/src/main/fleet.ts`. Each connection has a generation that every frame
   and read captures, and each identity seen on it a scope, so a late reply or frame
   from an old connection or another store is dropped instead of shown under this
@@ -428,15 +430,17 @@ each other:
   workspace id that the connection's `hello` verified. After a reopen it is held back
   until the new connection verifies that same workspace; a different or missing
   identity, a refused credential (`auth-failed` or an authentication error on a read)
-  or any change to the profile (edit, host key reset or credential import, all of
-  which raise its revision) drops it and its alerts at once.
+  or any change to the profile or HTTPS connection (edit, host key reset, or a credential
+  imported or forgotten, all of which raise its revision) drops it and its alerts at once.
 - **Watching changes nothing.** A watched profile is opened with
   `RemoteProfiles.observe`, never `open`: it uses the credential the profile already
   has, over host keys already pinned, and never issues, renews, replaces or revokes a
   credential, pins a key on first use or moves a legacy token. A profile that has never
-  signed in says so and waits; focusing it once signs in. A tunnel shared with the
+  signed in says so and waits; focusing it once signs in. An HTTPS connection uses only
+  its own imported credential, never the environment's; without one it says so and waits
+  for an import. A tunnel shared with the
   focused connection stops renewing once only watchers hold it. Saving the choice of
-  watched profiles is an app write: it runs under the app writer fence and is refused
+  watched machines is an app write: it runs under the app writer fence and is refused
   while setup, an update's preparation or native recovery holds the app.
 - **Read-only.** A watched connection only calls `hello`, `runs.list`, `inputs.list`
   and `subscribe`. Its rows name the work and do not open it. **Focus** goes through

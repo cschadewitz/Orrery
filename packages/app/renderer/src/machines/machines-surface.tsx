@@ -36,6 +36,7 @@ import type {
   FleetMachine,
   FleetRun,
   FleetSnapshot,
+  HttpsConnectionView,
   RemoteProfileView,
   TailnetPresenceView,
 } from "../../../src/daemon-connection.js";
@@ -114,9 +115,10 @@ function Machines({
 }: MachinesSurfaceProps & { bridge: DaemonConnectionBridge; fleet: FleetBridge }): JSX.Element {
   const snapshot = useFleet(fleet);
   const presence = useTailnetPresence(fleet);
-  const pools = usePools(bridge, fleet);
+  const pools = usePools(bridge);
   const resources = useHostResources(bridge);
   const [profiles, setProfiles] = useState<readonly RemoteProfileView[]>([]);
+  const [connections, setConnections] = useState<readonly HttpsConnectionView[]>([]);
   const [problem, setProblem] = useState<string>();
   const [focusing, setFocusing] = useState<string>();
 
@@ -132,22 +134,40 @@ function Machines({
     if (generation === listing.current) setProfiles(now ?? []);
     return now;
   }, [bridge]);
-  const loadProfiles = useCallback(() => {
+  const loadSaved = useCallback(() => {
     void listProfiles();
-  }, [listProfiles]);
+    // Only where they can be watched (#1811): with the saved HTTPS connections flag on.
+    if (bridge.https && fleet.watchHttps)
+      void bridge.https.list().then(setConnections, () => {
+        // The list keeps what it had; opening the menu asks again.
+      });
+  }, [bridge, fleet, listProfiles]);
   // Listed again when a machine appears, moves or changes state, and on a new connection, so a
   // profile edited elsewhere is seen with what it is now (and a report read under it dropped).
   const fleetShape = snapshot.machines.map((m) => `${m.key}\u0000${m.detail}\u0000${m.state}`).join("\n");
-  useEffect(loadProfiles, [loadProfiles, fleetShape, epoch]);
+  useEffect(loadSaved, [loadSaved, fleetShape, epoch]);
   const { agentsFor, check } = useHostAgents(bridge, snapshot.machines, profiles, epoch, listProfiles);
 
   const shown = useMemo(() => new Set(snapshot.machines.map((m) => m.key)), [snapshot]);
-  const unwatched = profiles.filter((profile) => !shown.has(`profile:${profile.id}`));
+  const unwatched = [
+    ...profiles.map((profile) => ({
+      id: `profile:${profile.id}`,
+      label: profile.name,
+      hintMachine: profile.destination,
+    })),
+    ...connections.map((connection) => ({
+      id: `https:${connection.id}`,
+      label: connection.name,
+      hintMachine: new URL(connection.url).host,
+    })),
+  ].filter((item) => !shown.has(item.id));
 
+  /** `key` is a machine's: `profile:<id>` or `https:<id>`. */
   const watch = useCallback(
-    async (id: string, watched: boolean) => {
-      const result = await fleet.watch(id, watched);
-      setProblem(result.ok ? undefined : result.message);
+    async (key: string, watched: boolean) => {
+      const id = key.slice(key.indexOf(":") + 1);
+      const result = await (key.startsWith("https:") ? fleet.watchHttps?.(id, watched) : fleet.watch(id, watched));
+      if (result) setProblem(result.ok ? undefined : result.message);
     },
     [fleet],
   );
@@ -165,10 +185,7 @@ function Machines({
     [bridge],
   );
 
-  const items: MenuItem[] = [
-    ...unwatched.map((profile) => ({ id: profile.id, label: profile.name, hintMachine: profile.destination })),
-    { id: "\u0000new", label: "New connection profile…" },
-  ];
+  const items: MenuItem[] = [...unwatched, { id: "\u0000new", label: "New connection profile…" }];
 
   return (
     <div className="orrery-machines">
@@ -180,14 +197,14 @@ function Machines({
           label="Watch a machine"
           items={items}
           onOpenChange={(open) => {
-            if (open) loadProfiles();
+            if (open) loadSaved();
           }}
           onChoose={(item) => {
             if (item.id === "\u0000new") bridge.show();
             else void watch(item.id, true);
           }}
           triggerClassName={`orrery-btn orrery-btn--sm ${textClass("caption")}`}
-          {...(unwatched.length === 0 ? { note: "Every saved connection profile is already on this screen." } : {})}
+          {...(unwatched.length === 0 ? { note: "Every saved connection is already on this screen." } : {})}
         >
           Watch a machine…
         </Menu>
@@ -215,7 +232,7 @@ function Machines({
             <MachineSection
               key={machine.key}
               machine={machine}
-              presence={presence[machineProfileId(machine) ?? ""]}
+              presence={presence[machine.key]}
               agents={agentsFor(machine)}
               onCheckAgents={() => {
                 const id = machineProfileId(machine);
@@ -227,8 +244,8 @@ function Machines({
               busy={focusing !== undefined}
               onFocus={() => void focus(machine)}
               onUnwatch={
-                machine.watched && machine.key.startsWith("profile:")
-                  ? () => void watch(machine.key.slice("profile:".length), false)
+                machine.watched && /^(?:profile|https):/.test(machine.key)
+                  ? () => void watch(machine.key, false)
                   : undefined
               }
               onOpenRun={onOpenRun}

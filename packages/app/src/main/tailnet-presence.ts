@@ -1,29 +1,36 @@
 /**
  * Tailnet presence for the Machines view (#1230): for each profile on the view's screen that is
- * bound to a tailnet node, whether that node is online, read from this computer's Tailscale client without opening
- * any ssh connection.
+ * bound to a tailnet node, and each saved HTTPS connection there whose URL names one (#1811),
+ * whether that node is online, read from this computer's Tailscale client without connecting to it.
  *
  * It reads only while some window shows the Machines view: the first watcher starts a read and
  * a modest interval, the last one leaving stops it. One read runs at a time. What it says is a
- * hint beside a machine; the connection state still comes from its SSH lease. With Tailscale not
- * running here, or the `tailnet-hosts` flag off, it says nothing. With no bound profile on screen it never asks.
+ * hint beside a machine; the connection state still comes from its own connection. With Tailscale not
+ * running here, or the flags off, it says nothing. With no such machine on screen it never asks.
  *
  * Electron-free, so its timing and watcher bookkeeping are a plain test.
  */
+import { isIP } from "node:net";
 import type { TailnetBinding, TailnetPresence, TailnetRead } from "@orrery/protocol/tailnet";
-import { tailnetPresence } from "@orrery/protocol/tailnet";
+import { tailnetNamePresence, tailnetPresence } from "@orrery/protocol/tailnet";
 
 /** How often the client is asked while the view is open. */
 export const PRESENCE_INTERVAL_MS = 30_000;
 
-/** Presence by profile id, for the profiles bound to a node. Empty when there is nothing to say. */
+/** Presence by machine key (`profile:<id>`, `https:<id>`). Empty when there is nothing to say. */
 export type PresenceSnapshot = Record<string, TailnetPresence>;
+
+/**
+ * How a machine on screen is found on the tailnet: by the node its profile is bound to, or, for a
+ * saved HTTPS connection, which has no binding, by the host name in its URL.
+ */
+export type PresenceBinding = { key: string } & ({ tailnet: TailnetBinding } | { host: string });
 
 export interface TailnetPresenceOptions {
   /** One read of the local tailnet (`readTailnet`); never throws. */
   read: () => Promise<TailnetRead>;
-  /** The profiles the view shows that are bound to a tailnet node, read fresh each time. */
-  bindings: () => readonly { id: string; tailnet: TailnetBinding }[];
+  /** The machines the view shows that may be on the tailnet, read fresh each time. */
+  bindings: () => readonly PresenceBinding[];
   /** Called with every new snapshot, for the watchers. */
   onChange: (snapshot: PresenceSnapshot) => void;
   intervalMs?: number;
@@ -38,11 +45,29 @@ export interface TailnetPresenceOptions {
 export function shownBindings(
   profiles: readonly { id: string; tailnet?: TailnetBinding | undefined }[],
   machineKeys: readonly string[],
-): { id: string; tailnet: TailnetBinding }[] {
+): PresenceBinding[] {
   const shown = new Set(machineKeys);
-  return profiles.flatMap((profile) =>
-    profile.tailnet && shown.has(`profile:${profile.id}`) ? [{ id: profile.id, tailnet: profile.tailnet }] : [],
-  );
+  return profiles.flatMap((profile) => {
+    const key = `profile:${profile.id}`;
+    return profile.tailnet && shown.has(key) ? [{ key, tailnet: profile.tailnet }] : [];
+  });
+}
+
+/**
+ * The saved HTTPS connections on the view's screen whose URL could name a tailnet machine (#1811):
+ * a full DNS name, never an address or a bare host name.
+ */
+export function shownHttpsBindings(
+  connections: readonly { id: string; url: string }[],
+  machineKeys: readonly string[],
+): PresenceBinding[] {
+  const shown = new Set(machineKeys);
+  return connections.flatMap((connection) => {
+    const key = `https:${connection.id}`;
+    if (!shown.has(key)) return [];
+    const host = new URL(connection.url).hostname;
+    return host.includes(".") && isIP(host) === 0 ? [{ key, host }] : [];
+  });
 }
 
 export class TailnetPresenceWatch {
@@ -55,7 +80,7 @@ export class TailnetPresenceWatch {
 
   constructor(private readonly o: TailnetPresenceOptions) {}
 
-  /** What is known now, only for the profiles shown now: never one that has left the screen. */
+  /** What is known now, only for the machines shown now: never one that has left the screen. */
   get snapshot(): PresenceSnapshot {
     this.prune();
     return this.current;
@@ -70,17 +95,17 @@ export class TailnetPresenceWatch {
     else if (before > 0 && this.watchers.size === 0) this.stop();
   }
 
-  /** The profiles on screen changed: read again now, while a window watches. */
+  /** The machines on screen changed: read again now, while a window watches. */
   refresh(): void {
-    // A profile that left the screen is dropped now, not when the next read finishes.
+    // A machine that left the screen is dropped now, not when the next read finishes.
     if (this.prune()) this.o.onChange(this.current);
     if (this.watchers.size > 0) void this.poll();
   }
 
-  /** Drop entries for profiles no longer shown. Whether anything was dropped. */
+  /** Drop entries for machines no longer shown. Whether anything was dropped. */
   private prune(): boolean {
-    const shown = new Set(this.o.bindings().map((binding) => binding.id));
-    const kept = Object.fromEntries(Object.entries(this.current).filter(([id]) => shown.has(id)));
+    const shown = new Set(this.o.bindings().map((binding) => binding.key));
+    const kept = Object.fromEntries(Object.entries(this.current).filter(([key]) => shown.has(key)));
     if (Object.keys(kept).length === Object.keys(this.current).length) return false;
     this.current = kept;
     return true;
@@ -105,7 +130,7 @@ export class TailnetPresenceWatch {
   }
 
   private async poll(): Promise<void> {
-    // With no bound profile on screen there is nothing to ask Tailscale.
+    // With no such machine on screen there is nothing to ask Tailscale.
     if (this.reading || this.o.bindings().length === 0) return;
     this.reading = true;
     const epoch = this.epoch;
@@ -114,7 +139,13 @@ export class TailnetPresenceWatch {
       if (epoch !== this.epoch || this.watchers.size === 0) return;
       const next: PresenceSnapshot = {};
       if (read.state === "running")
-        for (const { id, tailnet } of this.o.bindings()) next[id] = tailnetPresence(read.snapshot, tailnet);
+        for (const binding of this.o.bindings()) {
+          const presence =
+            "tailnet" in binding
+              ? tailnetPresence(read.snapshot, binding.tailnet)
+              : tailnetNamePresence(read.snapshot, binding.host);
+          if (presence) next[binding.key] = presence;
+        }
       if (JSON.stringify(next) === JSON.stringify(this.current)) return;
       this.current = next;
       this.o.onChange(next);
