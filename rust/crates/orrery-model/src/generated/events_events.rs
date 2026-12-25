@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/events/events.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -2159,3 +2160,19 @@ impl HumanAnswered {
         }
     }
 }
+
+/// `EventJournalCorrelationSchema`
+pub static EVENT_JOURNAL_CORRELATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 764);
+/// `MutationActorSchema`
+pub static MUTATION_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 765);
+/// `ToolCallBodySchema`
+pub static TOOL_CALL_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 766);
+/// `AgentUpdateSummarySchema`
+pub static AGENT_UPDATE_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 773);
+/// `OrreryEventSchema`
+pub static ORRERY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 966);
+orrery_schema::parsed!(EventJournalCorrelation, EVENT_JOURNAL_CORRELATION_SCHEMA);
+orrery_schema::parsed!(MutationActor, MUTATION_ACTOR_SCHEMA);
+orrery_schema::parsed!(ToolCallBody, TOOL_CALL_BODY_SCHEMA);
+orrery_schema::parsed!(AgentUpdateSummary, AGENT_UPDATE_SUMMARY_SCHEMA);
+orrery_schema::parsed!(OrreryEvent, ORRERY_EVENT_SCHEMA);

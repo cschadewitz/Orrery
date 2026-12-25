@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/lease-store.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -58,3 +59,7 @@ impl Lease {
         }
     }
 }
+
+/// `LeaseSchema`
+pub static LEASE_SCHEMA: Schema = Schema::at(&super::GRAPH, 40);
+orrery_schema::parsed!(Lease, LEASE_SCHEMA);

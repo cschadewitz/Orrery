@@ -18,6 +18,7 @@ pub mod continuation_admission;
 pub mod coordinator;
 pub mod elicitation;
 pub mod features;
+pub mod feedback_triggers;
 pub mod hooks;
 pub mod js;
 pub mod permission;
@@ -32,3 +33,5 @@ pub mod secrets;
 pub mod submission;
 pub mod workflow;
 pub mod workflow_inputs;
+
+pub mod refinements;

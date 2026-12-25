@@ -1,5 +1,6 @@
 //! Generated from packages/daemon/src/dashboard/facade.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -92,3 +93,24 @@ impl AgentsListed {
 pub struct AgentStatesAgents {
     pub state: AgentHealthState,
 }
+
+/// `HelloFacts`
+pub static HELLO_FACTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 3);
+/// `RunsTotal`
+pub static RUNS_TOTAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 4);
+/// `InputsWaiting`
+pub static INPUTS_WAITING_SCHEMA: Schema = Schema::at(&super::GRAPH, 5);
+/// `AgentStates`
+pub static AGENT_STATES_SCHEMA: Schema = Schema::at(&super::GRAPH, 8);
+/// `RunsListed`
+pub static RUNS_LISTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 22);
+/// `InputsListed`
+pub static INPUTS_LISTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 30);
+/// `AgentsListed`
+pub static AGENTS_LISTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 38);
+orrery_schema::parsed!(HelloFacts, HELLO_FACTS_SCHEMA);
+orrery_schema::parsed!(RunsTotal, RUNS_TOTAL_SCHEMA);
+orrery_schema::parsed!(AgentStates, AGENT_STATES_SCHEMA);
+orrery_schema::parsed!(RunsListed, RUNS_LISTED_SCHEMA);
+orrery_schema::parsed!(InputsListed, INPUTS_LISTED_SCHEMA);
+orrery_schema::parsed!(AgentsListed, AGENTS_LISTED_SCHEMA);

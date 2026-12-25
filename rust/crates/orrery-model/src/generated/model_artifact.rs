@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/model/artifact.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -411,3 +412,30 @@ impl StepReviewCommit {
         }
     }
 }
+
+/// `ArtifactKindSchema`
+pub static ARTIFACT_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 401);
+/// `ArtifactProvenanceSchema`
+pub static ARTIFACT_PROVENANCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 402);
+/// `ArtifactSchema`
+pub static ARTIFACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 404);
+/// `ArtifactValidationSchema`
+pub static ARTIFACT_VALIDATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 408);
+/// `ArtifactSpecSchema`
+pub static ARTIFACT_SPEC_SCHEMA: Schema = Schema::at(&super::GRAPH, 410);
+/// `ArtifactRefSchema`
+pub static ARTIFACT_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 412);
+/// `StepOutputSchema`
+pub static STEP_OUTPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 414);
+/// `StepReviewSchema`
+pub static STEP_REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 424);
+/// `StepCommandSchema`
+pub static STEP_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 427);
+orrery_schema::parsed!(ArtifactProvenance, ARTIFACT_PROVENANCE_SCHEMA);
+orrery_schema::parsed!(Artifact, ARTIFACT_SCHEMA);
+orrery_schema::parsed!(ArtifactValidation, ARTIFACT_VALIDATION_SCHEMA);
+orrery_schema::parsed!(ArtifactSpec, ARTIFACT_SPEC_SCHEMA);
+orrery_schema::parsed!(ArtifactRef, ARTIFACT_REF_SCHEMA);
+orrery_schema::parsed!(StepOutput, STEP_OUTPUT_SCHEMA);
+orrery_schema::parsed!(StepReview, STEP_REVIEW_SCHEMA);
+orrery_schema::parsed!(StepCommand, STEP_COMMAND_SCHEMA);

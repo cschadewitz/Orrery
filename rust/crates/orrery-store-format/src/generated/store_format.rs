@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/store-format.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -67,3 +68,7 @@ pub struct StoreFormatMarkerConvertedFrom {
     pub signature: String,
     pub at: String,
 }
+
+/// `MarkerSchema`
+pub static MARKER_SCHEMA: Schema = Schema::at(&super::GRAPH, 57);
+orrery_schema::parsed!(StoreFormatMarker, MARKER_SCHEMA);
