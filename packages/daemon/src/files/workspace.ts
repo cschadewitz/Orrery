@@ -25,7 +25,7 @@
  */
 import { isUtf8 } from "node:buffer";
 import { setTimeout as delay } from "node:timers/promises";
-import { binaryMediaTypeOfPath, isOrreryError, OrreryError, sha256 } from "@orrery/core";
+import { binaryMediaTypeOfPath, isOrreryError, OrreryError, sha256, type Workspace } from "@orrery/core";
 import type { AgentRegistry, WorkspaceCopy, WorkspaceReads } from "@orrery/agents";
 import { FILE_MAX_BYTES, isTextMediaType, OPAQUE_MEDIA_TYPE, type WorkspaceFileRef } from "@orrery/protocol";
 import type { Orchestrator } from "@orrery/engine";
@@ -62,7 +62,7 @@ const COPIES_PER_HOST = 2;
 const MAX_VERSIONS = 4096;
 
 /** A folder on a host. */
-interface Folder {
+export interface Folder {
   hostId: string;
   cwd: string;
   /** Whether a person chose it: then it may be a link. One Orrery made is a folder or is gone. */
@@ -288,8 +288,8 @@ function told(error: unknown): OrreryError {
   return new OrreryError("INTERNAL", "the workspace could not be read", undefined, { cause: error });
 }
 
-async function whatIsProtected(
-  source: WorkspaceFileSource,
+export async function whatIsProtected(
+  source: Pick<WorkspaceFileSource, "stores">,
   runId: string,
 ): Promise<{ needles: string[]; digest: string }> {
   const inputs = RUN_ID.test(runId) ? await source.stores().execution.getInputs(runId) : undefined;
@@ -298,7 +298,7 @@ async function whatIsProtected(
 }
 
 /** A run id comes from a client and becomes a file name in the store. */
-const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
+export const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * The folder a ref is about: the run's workspace, or the one the step's agent worked in, which a step
@@ -313,17 +313,24 @@ async function folderOf(source: WorkspaceFileSource, { runId, stepRunId }: Works
   });
   // The check before any read of what a run left (`requireArtifactReadable`): the state may be a kept one.
   await source.stores().events.readRange(runId, { limit: 1 });
-  const { hostId, cwd, repo, provider } = state.run.workspace;
-  // A run of the worktree provider without a work item works in the repository itself.
-  const own: Folder = { hostId, cwd, chosen: provider !== "git-worktree" || cwd === repo };
+  const own = folderOfRun(state.run.workspace);
   if (stepRunId === undefined) return own;
   if (!Object.hasOwn(state.steps, stepRunId)) throw new Refused("no-such-step");
   const opened = (await source.stores().events.read(runId)).findLast(
     (event) => event.type === "agent.session.opened" && event.payload.stepRunId === stepRunId,
   );
   if (opened?.type !== "agent.session.opened") return own;
-  const step = { hostId: opened.payload.hostId, cwd: opened.payload.cwd };
-  return step.cwd === cwd ? { ...own, ...step } : { ...step, chosen: false };
+  return folderOfStep(own, opened.payload);
+}
+
+export function folderOfRun({ hostId, cwd, repo, provider }: Workspace): Folder {
+  // A run of the worktree provider without a work item works in the repository itself.
+  return { hostId, cwd, chosen: provider !== "git-worktree" || cwd === repo };
+}
+
+/** Where a step's agent worked, from what its session was opened with. */
+export function folderOfStep(run: Folder, { hostId, cwd }: { hostId: string; cwd: string }): Folder {
+  return { hostId, cwd, chosen: cwd === run.cwd ? run.chosen : false };
 }
 
 /** What a file is said to be: by its name, and by whether its bytes are text. Nobody recorded a type. */
@@ -336,7 +343,7 @@ function declaredType(path: string, bytes: Buffer): string {
 }
 
 /** Runs at most `width` at a time; the rest wait their turn. */
-class Lane {
+export class Lane {
   private running = 0;
   private readonly waiting: (() => void)[] = [];
   constructor(private readonly width: number) {}
