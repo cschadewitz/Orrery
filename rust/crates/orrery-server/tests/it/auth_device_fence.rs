@@ -367,7 +367,13 @@ pub fn inventory() -> Vec<&'static str> {
 #[test]
 fn covers_every_method_the_daemon_answers_and_reserves_the_preflight_without_registering_it() {
     run(async {
-        let _flags = only_features(&["tailnet-hosts", "agent-ui", "coordinator", "coordinator-remote"]);
+        let _flags = only_features(&[
+            "tailnet-hosts",
+            "agent-ui",
+            "coordinator",
+            "coordinator-remote",
+            "remote-files",
+        ]);
         let world = harness().await;
         let config = tempfile::tempdir().unwrap();
         let mut sources = equipped(&world, config.path().to_str().unwrap());
@@ -381,6 +387,7 @@ fn covers_every_method_the_daemon_answers_and_reserves_the_preflight_without_reg
             "config.set",
             "agents.list",
             "secrets.list",
+            "files.read",
             "maintenance",
             "coordinator.send",
             "coordinator.relay.offer",

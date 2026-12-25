@@ -207,14 +207,17 @@ pub(crate) fn cut(text: &str, length: isize) -> String {
 pub fn target_of(params: Option<&Json>, extra: &[(&str, &str)]) -> Option<AuditTarget> {
     let mut out = AuditTarget::new();
     if let Some(params) = params {
-        for key in TARGET_KEYS {
-            match params.get(key) {
-                Some(Json::String(value)) => out.insert((*key).to_owned(), cut(value, 200)),
-                Some(value @ Json::Number(_)) => {
-                    out.insert((*key).to_owned(), cut(&orrery_js::json::stringify(value), 200))
-                }
-                _ => None,
-            };
+        // A file (#2534) is named by a ref, so the same ids in it count too.
+        for named in [Some(params), params.get("ref")].into_iter().flatten() {
+            for key in TARGET_KEYS {
+                match named.get(key) {
+                    Some(Json::String(value)) => out.insert((*key).to_owned(), cut(value, 200)),
+                    Some(value @ Json::Number(_)) => {
+                        out.insert((*key).to_owned(), cut(&orrery_js::json::stringify(value), 200))
+                    }
+                    _ => None,
+                };
+            }
         }
         // A standing-permission answer is recorded as such: which decision, never the answer text.
         if let Some(Json::String(decision)) = params.get("always").and_then(|always| always.get("decision")) {
