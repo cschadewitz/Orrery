@@ -23,11 +23,16 @@ use orrery_protocol::generated::operator_reads::{
     OperatorCollection, OperatorDiscoveryProtocol, OperatorPageParams, OperatorRow, OperatorTarget,
 };
 use orrery_reads::operator_read_model::{
-    ArtifactReads, BoundaryReads, DefinitionFor, EventCollections, LinkedDocuments, LiveInputs, OperatorCollections,
-    OperatorReadModel, OperatorReadOptions, event_snapshot, keyed_digest, operator_event_collections,
-    operator_generation_collections, operator_linked_document_collections, operator_pinned_graph,
+    AllowsRun, ArtifactReads, BoundaryReads, DefinitionFor, EventCollections, LinkedDocuments, LiveInputs,
+    OperatorCollections, OperatorReadModel, OperatorReadOptions, event_snapshot, keyed_digest,
+    operator_event_collections, operator_generation_collections, operator_linked_document_collections,
+    operator_pinned_graph,
+};
+use orrery_reads::operator_workspace_collections::{
+    list_agents, operator_agent_collections, operator_plan_collections,
 };
 use orrery_reads::read_model::{ListedDecision, ReadModel};
+use orrery_reads::{AgentModel, PlanModel};
 use orrery_schema::Parse as _;
 use orrery_store::{EventStore, LeaseStore};
 use orrery_sys::crypto::random_bytes;
@@ -57,8 +62,9 @@ pub struct OperatorSources {
     pub artifacts: Option<Rc<dyn ArtifactReads>>,
     /// Which decisions can be sent back now (`inputs.revise`).
     pub revision_boundaries: Option<ReadBoundaries>,
-    /// The workspace reads a coordinator needs (2.84, #1882): opened only with the `coordinator` flag on.
-    pub workspace: OperatorCollections,
+    /// The workspace reads a coordinator needs (2.84, #1882): paged only with the `coordinator` flag on.
+    pub agents: Option<Rc<AgentModel>>,
+    pub plans: Option<Rc<PlanModel>>,
 }
 
 impl OperatorSources {
@@ -73,7 +79,8 @@ impl OperatorSources {
             config_status: None,
             artifacts: None,
             revision_boundaries: None,
-            workspace: OperatorCollections::new(),
+            agents: None,
+            plans: None,
         }
     }
 }
@@ -122,9 +129,13 @@ pub(super) fn operator_reads(
         minor: PROTOCOL_VERSION.minor,
     };
     let runs = callers.authorizer.clone();
+    let allows_run: AllowsRun = Rc::new(move |principal, run_id| {
+        let (authorizer, principal, run_id) = (runs.clone(), principal.clone(), run_id.to_owned());
+        Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
+    });
     let (authorizer, table) = (callers.authorizer.clone(), table.clone());
     let options = OperatorReadOptions {
-        collections: collections(&operator, &callers, &key, coordinator_reads),
+        collections: collections(&operator, &allows_run, &key, coordinator_reads),
         generations: operator.generations.clone(),
         config_status: operator.config_status.clone(),
         artifacts: operator.artifacts.clone(),
@@ -136,10 +147,7 @@ pub(super) fn operator_reads(
             protocol,
             // Each call replaces this with its own caller.
             Rc::new(|| Box::pin(async { Err(auth_required()) })),
-            Rc::new(move |principal, run_id| {
-                let (authorizer, principal, run_id) = (runs.clone(), principal.clone(), run_id.to_owned());
-                Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
-            }),
+            allows_run,
             Rc::new(move |principal| {
                 let table = table.get();
                 let names = table.iter().flat_map(|table| table.keys()).map(String::as_str);
@@ -182,11 +190,10 @@ pub(super) fn operator_reads(
 
 fn collections(
     operator: &OperatorSources,
-    callers: &Rc<Callers>,
+    allows_run: &AllowsRun,
     key: &Rc<[u8]>,
     coordinator_reads: bool,
 ) -> OperatorCollections {
-    let runs = callers.authorizer.clone();
     let live = operator.live.clone().map(|live| {
         let key = key.clone();
         Rc::new(KeyedLive { live, key }) as _
@@ -194,10 +201,7 @@ fn collections(
     let mut collections = operator_event_collections(EventCollections {
         events: operator.events.clone(),
         leases: operator.leases.clone(),
-        allows_run: Rc::new(move |principal, run_id| {
-            let (authorizer, principal, run_id) = (runs.clone(), principal.clone(), run_id.to_owned());
-            Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
-        }),
+        allows_run: allows_run.clone(),
         live,
     });
     collections.extend(operator.generations.iter().flat_map(operator_generation_collections));
@@ -208,7 +212,11 @@ fn collections(
         collections.insert(OperatorCollection::Graph, graph);
     }
     if coordinator_reads {
-        collections.extend(operator.workspace.clone());
+        let agents = operator.agents.clone().map(list_agents);
+        collections.extend(agents.into_iter().flat_map(operator_agent_collections));
+        let plans = operator.plans.clone();
+        let plans = plans.map(|plans| operator_plan_collections(plans, allows_run.clone()));
+        collections.extend(plans.into_iter().flatten());
     }
     collections
 }

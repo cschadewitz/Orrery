@@ -7,6 +7,7 @@ pub mod agent_model;
 pub mod hook_trust;
 pub mod hook_trust_attention;
 pub mod operator_read_model;
+pub mod operator_workspace_collections;
 pub mod plan_model;
 pub mod read_model;
 pub mod run_detail;

@@ -41,6 +41,8 @@ pub fn operator_sources(app: &App, models: &Models, live: Option<Rc<dyn LiveInpu
             orchestrator: app.orchestrator.clone(),
             reads: models.reads.clone(),
         })),
+        agents: Some(models.agents.clone()),
+        plans: Some(models.plans.clone()),
         ..OperatorSources::new(events)
     }
 }
