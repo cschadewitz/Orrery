@@ -1,11 +1,13 @@
 //! Sessions with real processes, whose agents are the small Node programs in `agents/`, and with the
 //! scripted agent of `orrery-testkit`.
 
+mod ask_agent;
 mod claude_mode;
 mod common;
 mod context_recovery;
 mod elicitation;
 mod handshake;
+mod judged;
 mod live_input;
 mod local_servers;
 mod mcp_relay;

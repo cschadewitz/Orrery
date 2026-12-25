@@ -27,28 +27,33 @@ blob = "a740840758b838f002896443a3f934272f5779b7"
 
 [[source]]
 ts = "packages/agents/src/ask-agent/agent.ts"
-state = "todo"
+state = "ported"
 blob = "228b50e1acfb21d97cb219acb4d179ccc65fbb74"
+rust = ["rust/crates/orrery-acp/src/ask_agent/agent.rs"]
 
 [[source]]
 ts = "packages/agents/src/ask-agent/asker.ts"
-state = "todo"
+state = "ported"
 blob = "88f08d0ed9ad977e6cbcde2c84209362645fc28e"
+rust = ["rust/crates/orrery-acp/src/ask_agent/asker.rs"]
 
 [[source]]
 ts = "packages/agents/src/ask-agent/errors.ts"
-state = "todo"
+state = "ported"
 blob = "afde3e76955e20d3bfbaee18a42721df13e6eaf7"
+rust = ["rust/crates/orrery-acp/src/ask_agent/errors.rs"]
 
 [[source]]
 ts = "packages/agents/src/ask-agent/index.ts"
-state = "todo"
+state = "ported"
 blob = "9ca1c42d2beb7a8affa4c3f713368c2b0fd85447"
+rust = ["rust/crates/orrery-acp/src/ask_agent/mod.rs"]
 
 [[source]]
 ts = "packages/agents/src/ask-agent/routes.ts"
-state = "todo"
+state = "ported"
 blob = "b868cd256355bb835e09f96255c8d65eca8b9f9e"
+rust = ["rust/crates/orrery-acp/src/ask_agent/routes.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-mode.ts"

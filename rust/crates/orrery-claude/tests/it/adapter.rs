@@ -252,7 +252,7 @@ fn answers_an_in_process_mcp_servers_requests_errors_included() {
         let error = &text::parse(&s.turn().await).unwrap()["result"]["mcp_response"]["error"];
         assert_eq!(
             *error,
-            json!({ "code": -32001, "message": "MCP error -32001: refused here", "data": { "why": "a test" } })
+            json!({ "code": -32001, "message": "refused here", "data": { "why": "a test" } })
         );
         assert_eq!(notes.0.borrow()[0]["arguments"], json!({ "n": 1 }));
         s.close(&q).await;
@@ -419,6 +419,21 @@ fn an_adapter_that_dies_ends_the_query_and_claude_loses_its_input() {
         let _ = usage.await.unwrap();
         assert!(q.interrupt().await.is_err());
         s.process.exited().await;
+    });
+}
+
+/// The SDK starts Claude Code in the turn it is asked for a query. The adapter has to start first, and
+/// whoever closes the query meanwhile is told that no Claude Code is left.
+#[test]
+fn a_query_closed_before_its_adapter_runs_starts_no_claude_code() {
+    run(async {
+        let s = Session::new();
+        let log = s.cwd().join("stand-in.log");
+        let q = s.query(s.options(&[("STAND_IN_LOG", log.to_str().unwrap())]));
+        q.close();
+        s.ended().await;
+        assert!(!s.process.spawned());
+        assert!(!log.exists());
     });
 }
 

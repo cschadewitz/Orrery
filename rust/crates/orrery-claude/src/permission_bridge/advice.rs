@@ -321,3 +321,64 @@ pub(super) fn plan_of<'a>(tool_name: Option<&str>, tool_input: &'a Value) -> Opt
     }
     text_of(tool_input.get("plan")).filter(|plan| !orrery_js::string::trim(plan).is_empty())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use orrery_base::{OrreryError, json, silent_logger};
+    use orrery_js::json::from_value;
+
+    use super::*;
+    use crate::permission_bridge::ClaudeSdkPermissionBridgeOptions;
+
+    /// How often a judge is asked about a fetch taken to run inside the workspace.
+    async fn judged(remote_workspace: bool) -> u32 {
+        let turn = ClaudeSdkLiveTurn {
+            id: "turn-1".to_owned(),
+            signal: AbortSignal::never(),
+            step: None,
+        };
+        let (live, asked) = (turn.clone(), Rc::new(Cell::new(0)));
+        let live = Rc::new(move || Some(live.clone()));
+        let mut o = ClaudeSdkPermissionBridgeOptions::new("claude-sdk", "sess_x", "/ws", live, silent_logger());
+        let docs = json!({
+            "match": { "kind": "fetch" },
+            "network": { "hosts": ["docs.example.com"] },
+            "judge": { "criterion": "Reading public documentation." },
+        });
+        o.permissions = from_value(json!({ "default": "ask", "rules": [docs] })).unwrap();
+        let counted = asked.clone();
+        let judge: JudgePermission = Rc::new(move |_, _| {
+            counted.set(counted.get() + 1);
+            Box::pin(async { Err(OrreryError::plain("no view")) })
+        });
+        o.judge_permission = Some(judge.clone());
+        o.judge_kinds.network = Some(judge);
+        o.redact = Some(Rc::new(str::to_owned));
+        o.remote_workspace = remote_workspace;
+        let bridge = ClaudeSdkPermissionBridge::new(o);
+        let input = json!({ "url": "https://docs.example.com/guide", "prompt": "p" });
+        let call = bridge.describe("WebFetch", Some(&input)).unwrap();
+        let ask = Ask {
+            tool_input: &input,
+            context: &json!({}),
+            inside: true,
+            outside: false,
+            turn: &turn,
+        };
+        let policy = bridge.current_policy().await.unwrap();
+        bridge.advise(&policy, &call, &turn.signal, &ask).await.unwrap();
+        asked.get()
+    }
+
+    /// The hook takes no call on another machine to run inside the workspace, so only this test gets as far as the
+    /// check of the machine itself.
+    #[test]
+    fn asks_no_judge_about_a_fetch_of_claudes_on_another_machine() {
+        orrery_testkit::local(async {
+            assert_eq!(judged(false).await, 1);
+            assert_eq!(judged(true).await, 0);
+        });
+    }
+}

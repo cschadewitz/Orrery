@@ -4,6 +4,7 @@
 mod common;
 
 mod command_rules;
+mod judge_kinds;
 mod judged_advice;
 mod judged_lane;
 mod judged_network;
