@@ -5,9 +5,9 @@
 // packages/daemon/test/configuration-studio-integration.test.ts, and more, against the TypeScript daemon;
 // every call that it makes is noted, and the noted calls are the script. `scripts` are those of
 // packages/daemon/test/config-generation.test.ts, and more, written by hand.
-import { inspect, isDeepStrictEqual } from "node:util";
 import { ConfigurationStudio } from "../../../packages/app/renderer/src/config/configuration-studio.js";
-import { CONFIG, open, play } from "./activations.mjs";
+import { CONFIG, play } from "./activations.mjs";
+import { held, same, scripts } from "./app-editors.mjs";
 
 const PLAIN = "# retained source comment\nroles: {}\n";
 const TWO_AGENTS =
@@ -19,66 +19,6 @@ const insert = (path, index, value) => ({ kind: "insert", path, index, value });
 const PAUSE = set(["humanInput"], { mode: "pause" });
 const PROGRAM = set(["program"], {});
 const STORE = set(["storeDir"], "another-store");
-
-function same(actual, expected, what) {
-  if (!isDeepStrictEqual(actual, expected)) throw new Error(`${what}: ${inspect(actual)} and not ${inspect(expected)}`);
-}
-
-/** The editor over a daemon of its own, with every call that reaches the daemon noted. */
-async function editor(given) {
-  const daemon = await open(given);
-  const steps = [];
-  const told = [];
-  const ask = async (method, params = {}) => {
-    const { answer, step } = await daemon.call(method, params);
-    steps.push({ call: [method, daemon.told(params)] });
-    told.push(step);
-    return answer;
-  };
-  let epoch = 1;
-  const identity = { workspaceId: "workspace", instanceId: "daemon" };
-  const target = { ...identity, epoch };
-  // Only these ports are used by the editor's class.
-  const bridge = {
-    daemonConnection: { read: () => ({ identity, epoch }) },
-    connection: { read: () => ({ state: "live", methods: ["config.get", "config.set", "config.apply"] }) },
-    config: {
-      get: (params) => ask("config.get", params),
-      set: (params) => ask("config.set", params),
-      apply: (params) => ask("config.apply", params),
-    },
-  };
-  const { result: data } = await ask("config.get", { flatSchema: false });
-  return {
-    studio: new ConfigurationStudio(data, target, bridge, () => {}),
-    bridge,
-    data,
-    ask,
-    steps,
-    told,
-    async byHand(files) {
-      await daemon.put(files);
-      steps.push({ files });
-    },
-    /** The daemon is another one from now on. */
-    moveTarget() {
-      epoch += 1;
-      this.studio.freezeTarget();
-    },
-    /** The port of that name waits until it is let go. */
-    hold(port) {
-      const original = bridge.config[port];
-      let release;
-      const held = new Promise((resolve) => (release = resolve));
-      bridge.config[port] = async (params) => {
-        await held;
-        return original(params);
-      };
-      return release;
-    },
-    close: daemon.close,
-  };
-}
 
 /**
  * Each story leaves the editor in the `phase` it says, and by `outcome` when an apply was answered. One that
@@ -101,7 +41,7 @@ const STORIES = [
   },
   {
     name: "creates host, agent and role containers from a missing file and reports the required restart",
-    files: {},
+    given: { files: {} },
     phase: "saved",
     outcome: "restart-required",
     async story({ studio }) {
@@ -120,7 +60,7 @@ const STORIES = [
   },
   {
     name: "saves a Gemini CLI agent from the form's own edits, with values out of the review (#1364)",
-    files: config("agents: []\nworkspace:\n  provider: local\n  root: .\n"),
+    given: { files: config("agents: []\nworkspace:\n  provider: local\n  root: .\n") },
     phase: "saved",
     async story({ studio }) {
       studio.edit([insert(["agents"], 0, {})]);
@@ -134,9 +74,11 @@ const STORIES = [
   },
   {
     name: "binds an agent's variable to a declared secret and refuses a reference to an undeclared one (#1364)",
-    files: config(
-      "secrets:\n  gem:\n    host: local\n    provider: env\n    name: GEMINI_KEY\nagents:\n  - id: gemini\n    command: gemini\n",
-    ),
+    given: {
+      files: config(
+        "secrets:\n  gem:\n    host: local\n    provider: env\n    name: GEMINI_KEY\nagents:\n  - id: gemini\n    command: gemini\n",
+      ),
+    },
     phase: "blocked",
     async story({ studio }) {
       studio.edit([set(["agents", 0, "env"], {})]);
@@ -161,9 +103,10 @@ const STORIES = [
   {
     name: "retains edits made after an explicit discard-and-read began",
     phase: "editing",
-    async story({ studio, hold }) {
+    async story({ studio, bridge }) {
       studio.edit([PAUSE]);
-      const release = hold("get");
+      const [port, release] = held(bridge.config.get);
+      bridge.config.get = port;
       const reading = studio.readCurrent(true);
       studio.edit([PROGRAM]);
       release();
@@ -189,10 +132,11 @@ const STORIES = [
   {
     name: "retains a newer edit when an earlier reviewed save lands",
     phase: "blocked",
-    async story({ studio, hold }) {
+    async story({ studio, bridge }) {
       studio.edit([PAUSE]);
       await studio.validate();
-      const release = hold("set");
+      const [port, release] = held(bridge.config.set);
+      bridge.config.set = port;
       const saving = studio.save();
       studio.edit([PROGRAM]);
       release();
@@ -331,7 +275,8 @@ const STORIES = [
       same(studio.state.phase, "reviewed", "after validate");
       studio.editRaw("# raw newer\nroles: {}\n");
       await studio.save(true);
-      const release = f.hold("set");
+      const [port, release] = held(f.bridge.config.set);
+      f.bridge.config.set = port;
       const validating = studio.validate();
       f.moveTarget();
       same(studio.busy, false, "whether it is busy");
@@ -375,7 +320,7 @@ const STORIES = [
   {
     // The TypeScript's case stops at the edits. The validation shows what the daemon makes of them.
     name: "moves transient row identity with rows and nested collections, independently of domain IDs",
-    files: config(TWO_AGENTS),
+    given: { files: config(TWO_AGENTS) },
     phase: "saved",
     outcome: "restart-required",
     async story({ studio }) {
@@ -413,7 +358,7 @@ const STORIES = [
   {
     // The TypeScript's case gives the editor's functions errors of its own. These are the daemon's.
     name: "does not drop validation failures hidden by metadata",
-    files: config("agents:\n  - id: a\n    command: test-command\n    env: {TOKEN: private}\n"),
+    given: { files: config("agents:\n  - id: a\n    command: test-command\n    env: {TOKEN: private}\n") },
     phase: "blocked",
     async story({ studio }) {
       studio.switchMode("raw");
@@ -429,8 +374,7 @@ const STORIES = [
   // What the TypeScript's test does not have.
   {
     name: "save and apply as one act",
-    files: config(`${WORKER}roles: {}\n`),
-    started: true,
+    given: { files: config(`${WORKER}roles: {}\n`), started: true },
     phase: "active",
     outcome: "applied",
     async story({ studio }) {
@@ -523,8 +467,7 @@ const STORIES = [
   },
   {
     name: "edits that were reconciled are reviewed, saved and applied",
-    files: config(`${WORKER}roles: {}\n`),
-    started: true,
+    given: { files: config(`${WORKER}roles: {}\n`), started: true },
     phase: "active",
     outcome: "applied",
     async story({ studio, byHand }) {
@@ -539,8 +482,7 @@ const STORIES = [
   },
   {
     name: "raw text that is not YAML, and then a document that is",
-    files: config(`${WORKER}roles: {}\n`),
-    started: true,
+    given: { files: config(`${WORKER}roles: {}\n`), started: true },
     phase: "active",
     outcome: "applied",
     async story({ studio }) {
@@ -558,7 +500,7 @@ const STORIES = [
   },
   {
     name: "text of every kind goes through the review unchanged",
-    files: config("# schöne Grüße 👋\ntemplates:\n  - 'vorlagen/grün/*.md' # 🙂\n"),
+    given: { files: config("# schöne Grüße 👋\ntemplates:\n  - 'vorlagen/grün/*.md' # 🙂\n") },
     phase: "active",
     outcome: "applied",
     async story({ studio }) {
@@ -575,8 +517,7 @@ const STORIES = [
   },
   {
     name: "a file that goes back to what is active",
-    files: config(`${WORKER}roles: {}\n`),
-    started: true,
+    given: { files: config(`${WORKER}roles: {}\n`), started: true },
     phase: "active",
     outcome: "unchanged",
     async story({ studio, byHand }) {
@@ -590,8 +531,7 @@ const STORIES = [
   },
   {
     name: "an edit that says what is there already, and edits that come to nothing",
-    files: config(`${WORKER}roles: {}\n`),
-    started: true,
+    given: { files: config(`${WORKER}roles: {}\n`), started: true },
     phase: "blocked",
     async story({ studio }) {
       studio.edit([set(["roles", "reviewer"], "worker"), { kind: "remove", path: ["roles", "reviewer"] }]);
@@ -603,25 +543,28 @@ const STORIES = [
   },
 ];
 
-async function* told() {
-  for (const { name, files = config(PLAIN), started = false, silent = false, phase, outcome, story } of STORIES) {
-    const f = await editor({ files, started });
-    try {
-      await story(f);
-      same(f.studio.state.phase, phase, `${name}: the phase`);
-      if (outcome) same(f.studio.state.applyOutcome, outcome, `${name}: the outcome`);
-      same(f.steps.length === 1, silent, `${name}: whether it asks nothing`);
-      if (silent) continue;
-      const input = { files, started, steps: f.steps };
-      // The calls alone, without the editor, are answered as it was answered.
-      same(await play(input), f.told, `${name}: the answers`);
-      yield { name, input };
-    } catch (error) {
-      throw new Error(`${name}: ${error.message}`, { cause: error });
-    } finally {
-      await f.close();
-    }
-  }
+/** The editor over a daemon, for a story. */
+async function tell(daemon, { phase, outcome, story }) {
+  daemon.methods = ["config.get", "config.set", "config.apply"];
+  const { ask, target } = daemon;
+  // Only these ports are used by the editor's class.
+  const bridge = {
+    ...daemon.bridge,
+    config: {
+      get: (params) => ask("config.get", params),
+      set: (params) => ask("config.set", params),
+      apply: (params) => ask("config.apply", params),
+    },
+  };
+  const { result: data } = await ask("config.get", { flatSchema: false });
+  const f = { ...daemon, bridge, data, studio: new ConfigurationStudio(data, target, bridge, () => {}) };
+  f.moveTarget = () => {
+    daemon.move();
+    f.studio.freezeTarget();
+  };
+  await story(f);
+  same(f.studio.state.phase, phase, "the phase");
+  if (outcome) same(f.studio.state.applyOutcome, outcome, "the outcome");
 }
 
 const get = { call: ["config.get", { flatSchema: false }] };
@@ -853,4 +796,14 @@ const SCRIPTS = [
   },
 ];
 
-export default { studio: { run: play, cases: told }, scripts: { run: play, cases: SCRIPTS } };
+export default {
+  studio: {
+    run: play,
+    cases: () =>
+      scripts(
+        STORIES.map((story) => ({ given: { files: config(PLAIN) }, ...story })),
+        tell,
+      ),
+  },
+  scripts: { run: play, cases: SCRIPTS },
+};

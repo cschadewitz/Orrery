@@ -3,17 +3,20 @@
 // with generations that only say what a script tells them to; here what is saved really becomes active.
 // crates/orrery-server/tests/it/activations.rs plays the same scripts.
 //
-//   { files, started?, steps }
+//   { files, started?, numbered?, steps }
 //
 // `files` is the folder by path. The daemon starts from no configuration, as an app's first one does, or
 // from the file there is when it is `started`. A step is one of
 //
 //   { files }                 changes files as if by hand; `null` removes one
 //   { call: [method, params] }
+//   { provenance: workflow }  what a run of that workflow of the active generation is recorded to come from
 //
 // In the params "<active>" is the active generation, and "<saved>" the revision of the file as it is. In
 // params and answers "<generation N>" is the Nth generation that the engine kept, the first being the one
-// it started with.
+// it started with. A template's catalog has that id in its revisions, so a script about templates has its
+// digests `numbered`: "<digest N>" is the Nth that an answer gave, each answer's fields read in order of
+// their names. A time of now, which the history of a template has, is "<now>".
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -23,8 +26,13 @@ import { InMemoryWorkflowVersionStore } from "@orrery/store";
 import { parse } from "../../../packages/daemon/node_modules/yaml/dist/index.js";
 import { ConfigModel } from "../../../packages/daemon/src/config-model.js";
 import { ConfigurationGenerations } from "../../../packages/engine/src/configuration-generation.js";
+import { launchProvenance } from "../../../packages/engine/src/configuration-provenance.js";
 
 export const CONFIG = "orrery.config.yaml";
+export const TARGET = { workspaceId: "workspace", instanceId: "daemon" };
+const DIGEST = /\b[0-9a-f]{64}\b/g;
+const TIME = /\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g;
+const HOUR = 3_600_000;
 
 /** Every file below `root` by its path, but for the locks. */
 async function tree(root) {
@@ -50,7 +58,7 @@ function shorten({ schema, formSchema, ...result }) {
   return { ...result, schemas: [typeof schema, typeof formSchema] };
 }
 
-export async function open({ files, started = false }) {
+export async function open({ files, started = false, numbered = false }) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "orrery-vectors-")));
   const put = async (files) => {
     for (const [path, text] of Object.entries(files)) {
@@ -87,15 +95,43 @@ export async function open({ files, started = false }) {
   const heard = [];
   model.onChange((change) => heard.push(structuredClone(change)));
   // The methods that write are there for a daemon that drives runs. None of these asks its control model.
-  const context = { orreryVersion: "0.1.0-test", capabilities: ["runs.control"], config: model, control: {} };
+  const context = {
+    orreryVersion: "0.1.0-test",
+    capabilities: ["runs.control"],
+    identity: TARGET,
+    config: model,
+    control: {},
+  };
 
+  const digests = [];
+  /** Numbers the digests that a value has and no answer had before. */
+  const number = (value) => {
+    if (typeof value === "string") {
+      for (const [digest] of value.matchAll(DIGEST)) if (!digests.includes(digest)) digests.push(digest);
+    } else if (Array.isArray(value)) value.forEach(number);
+    else if (value !== null && typeof value === "object")
+      for (const key of Object.keys(value).sort()) {
+        number(key);
+        number(value[key]);
+      }
+  };
   const named = (text) =>
-    [...kept.keys()].reduce((text, id, index) => text.replaceAll(id, `<generation ${index + 1}>`), text);
+    [...kept.keys()]
+      .reduce((text, id, index) => text.replaceAll(id, `<generation ${index + 1}>`), text)
+      .replaceAll(dir, "<dir>")
+      .replace(DIGEST, (digest) => (digests.includes(digest) ? `<digest ${digests.indexOf(digest) + 1}>` : digest))
+      .replace(TIME, (time) => (Math.abs(Date.now() - Date.parse(time)) < HOUR ? "<now>" : time));
   /** A value with the names for what no two runs have the same. */
-  const told = (value) => JSON.parse(named(JSON.stringify(value)).replaceAll(dir, "<dir>"));
+  const told = (value) => JSON.parse(named(JSON.stringify(value)));
+  const answered = (value) => {
+    if (numbered) number(JSON.parse(JSON.stringify(value)));
+    return told(value);
+  };
   const resolved = async (params) => {
     const ids = [...kept.keys()];
-    const text = JSON.stringify(params).replace(/<generation (\d+)>/g, (_, count) => ids[count - 1]);
+    const text = JSON.stringify(params)
+      .replace(/<generation (\d+)>/g, (_, count) => ids[count - 1])
+      .replace(/<digest (\d+)>/g, (_, count) => digests[count - 1]);
     const active = generations.current.snapshot.id;
     return JSON.parse(text.replaceAll("<active>", active).replaceAll("<saved>", await revision()));
   };
@@ -117,7 +153,11 @@ export async function open({ files, started = false }) {
       const wrote = changes(seen, now);
       seen = now;
       const answer = ok ? { result: method === "config.get" ? shorten(result) : result } : { error };
-      return { answer: ok ? { ok, result } : { ok, error }, step: told({ ...answer, heard, wrote }) };
+      return { answer: ok ? { ok, result } : { ok, error }, step: answered({ ...answer, heard, wrote }) };
+    },
+    provenance(id) {
+      const { current } = generations;
+      return answered({ provenance: launchProvenance(current, current.workflows.get(id), {}, {}) });
     },
     close: () => rm(dir, { recursive: true, force: true }),
   };
@@ -127,8 +167,9 @@ export async function play({ steps, ...given }) {
   const daemon = await open(given);
   try {
     const out = [];
-    for (const { files, call } of steps) {
+    for (const { files, call, provenance } of steps) {
       if (files) await daemon.put(files);
+      else if (provenance) out.push(daemon.provenance(provenance));
       else out.push((await daemon.call(call[0], await daemon.resolved(call[1]))).step);
     }
     return out;

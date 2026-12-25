@@ -4,17 +4,19 @@
 //! methods for every kind of caller over generations that stand for these.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use orrery_admission::configuration_generation::{
     ConfigurationGenerations, GenerationAdmission, GenerationAssets, GenerationOptions, GenerationStore,
 };
+use orrery_admission::configuration_provenance::launch_provenance;
 use orrery_admission::launch::LaunchCheck;
 use orrery_auth::MethodContext;
-use orrery_base::{FakeClock, Json, Result, json};
+use orrery_base::{FakeClock, Json, JsonObject, Result, json};
 use orrery_config::config_model::ConfigChange;
 use orrery_config::{ConfigModel, ConfigModelOptions};
 use orrery_control::control::{ControlModel, ControlModelOptions};
@@ -22,8 +24,9 @@ use orrery_control::reads::ActiveGenerations;
 use orrery_core::template::load_templates;
 use orrery_core::workflow::load_workflows;
 use orrery_js::json::{parse, stringify, to_value};
+use orrery_js::{date, regexp};
 use orrery_model::OrreryConfig;
-use orrery_protocol::{ConfigDocument, DaemonCapability};
+use orrery_protocol::{ConfigDocument, DaemonCapability, HelloResultIdentity};
 use orrery_reads::ReadModel;
 use orrery_run::generation::GenerationMaterial;
 use orrery_run::orchestrator::StartRunOptions;
@@ -41,6 +44,9 @@ use crate::support::{request, run};
 use crate::world::bare_engine;
 
 const CONFIG: &str = "orrery.config.yaml";
+
+/// Files by their path, `None` for one that is not there.
+type Files = IndexMap<String, Option<String>>;
 
 /// The generations that the engine kept, in the order it kept them.
 #[derive(Default)]
@@ -76,11 +82,28 @@ struct Workspace {
     kept: Rc<Kept>,
     generations: Rc<ConfigurationGenerations>,
     model: Rc<ConfigModel>,
+    /// The digests of the answers in the order they were found, when they are numbered.
+    digests: Option<RefCell<IndexSet<String>>>,
+}
+
+/// How a daemon is started over a folder.
+#[derive(Default, Deserialize)]
+struct Given {
+    files: Files,
+    /// From the file there is, and not from no configuration.
+    #[serde(default)]
+    started: bool,
+    #[serde(default)]
+    numbered: bool,
 }
 
 impl Workspace {
-    /// The daemon starts from no configuration, or from the file there is when it is `started`.
-    async fn open(files: IndexMap<String, Option<String>>, started: bool) -> Self {
+    async fn open(given: Given) -> Self {
+        let Given {
+            files,
+            started,
+            numbered,
+        } = given;
         let dir = tempfile::tempdir().unwrap();
         put(dir.path(), files);
         let root = dir.path().to_str().unwrap().to_owned();
@@ -122,6 +145,7 @@ impl Workspace {
             kept,
             generations,
             model,
+            digests: numbered.then(RefCell::default),
         }
     }
 
@@ -140,6 +164,10 @@ impl Workspace {
             vec![RunsRead, RunsControl]
         };
         let mut sources = MethodSources::new("0.1.0-test", capabilities);
+        sources.identity = Some(HelloResultIdentity {
+            workspace_id: "workspace".to_owned(),
+            instance_id: "daemon".to_owned(),
+        });
         sources.reads = Some(reads.clone());
         sources.config = Some(self.model.clone());
         sources.control = (!read_only).then(|| {
@@ -163,20 +191,67 @@ impl Workspace {
         for (index, id) in self.kept.0.borrow().keys().enumerate() {
             text = text.replace(&format!("<generation {}>", index + 1), id);
         }
+        for (index, digest) in self
+            .digests
+            .iter()
+            .flat_map(|digests| digests.borrow().clone())
+            .enumerate()
+        {
+            text = text.replace(&format!("<digest {}>", index + 1), &digest);
+        }
         parse(&text).unwrap()
     }
 
     /// A value with the names for what no two runs have the same.
     fn told(&self, value: &Json) -> Json {
+        const HOUR: i64 = 3_600_000;
         let mut text = stringify(value).replace(self.dir.path().to_str().unwrap(), "<dir>");
         for (index, id) in self.kept.0.borrow().keys().enumerate() {
             text = text.replace(id, &format!("<generation {}>", index + 1));
         }
+        if let Some(digests) = &self.digests {
+            let mut digests = digests.borrow_mut();
+            number(value, &mut digests);
+            for (index, digest) in digests.iter().enumerate() {
+                text = text.replace(digest, &format!("<digest {}>", index + 1));
+            }
+            text = regexp!(r"\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", "g").replace_with(&text, |time| {
+                let recent = date::parse(time.text()).is_some_and(|at| (date::now() - at).abs() < HOUR);
+                if recent { "<now>" } else { time.text() }.to_owned()
+            });
+        }
         parse(&text).unwrap()
+    }
+
+    /// What a run of this workflow of the active generation is recorded to come from.
+    fn provenance(&self, workflow: &str) -> Json {
+        let (current, none) = (self.generations.current(), JsonObject::new());
+        let workflow = current.workflows.get(workflow).unwrap();
+        let provenance = launch_provenance(&current, workflow, &none, &none, None, false).unwrap();
+        self.told(&json!({ "provenance": to_value(&provenance) }))
     }
 }
 
-fn put(root: &Path, files: IndexMap<String, Option<String>>) {
+/// Numbers the digests that a value has and no answer had before, its fields read in order of their names.
+fn number(value: &Json, digests: &mut IndexSet<String>) {
+    match value {
+        Json::String(text) => {
+            for digest in regexp!(r"\b[0-9a-f]{64}\b", "g").match_all(text) {
+                digests.insert(digest.text().to_owned());
+            }
+        }
+        Json::Array(items) => items.iter().for_each(|item| number(item, digests)),
+        Json::Object(map) => {
+            for (key, value) in map.iter().collect::<BTreeMap<_, _>>() {
+                number(&key.as_str().into(), digests);
+                number(value, digests);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn put(root: &Path, files: Files) {
     for (path, text) in files {
         let at = root.join(path);
         match text {
@@ -252,21 +327,21 @@ fn changes(before: &Json, after: &Json) -> Json {
 
 #[derive(Deserialize)]
 struct Script {
-    files: IndexMap<String, Option<String>>,
-    #[serde(default)]
-    started: bool,
+    #[serde(flatten)]
+    given: Given,
     steps: Vec<Step>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Step {
-    Files(IndexMap<String, Option<String>>),
+    Files(Files),
     Call(String, Json),
+    Provenance(String),
 }
 
 async fn play(script: Script) -> Vec<Json> {
-    let workspace = Workspace::open(script.files, script.started).await;
+    let workspace = Workspace::open(script.given).await;
     let heard: Rc<RefCell<Vec<Json>>> = Rc::default();
     let listener = heard.clone();
     let _listening = workspace
@@ -281,6 +356,7 @@ async fn play(script: Script) -> Vec<Json> {
                 put(workspace.dir.path(), files);
                 seen = tree(workspace.dir.path());
             }
+            Step::Provenance(workflow) => told.push(workspace.provenance(&workflow)),
             Step::Call(method, params) => {
                 let text = stringify(&request(1, &method, workspace.resolved(&params)));
                 workspace.clock.advance(1000);
@@ -308,10 +384,10 @@ fn documents(told: &Json) -> Vec<String> {
 
 fn replay(group: &str) {
     let mut differences = Vec::new();
-    for case in load(&format!("config/activations.{group}")).cases() {
+    for case in load(group).cases() {
         let script: Json = case.input();
         let calls = script["steps"].as_array().unwrap().iter();
-        let calls = calls.filter_map(|step| step.get("call"));
+        let calls = calls.filter(|step| step.get("files").is_none());
         let recorded: Vec<Json> = case.answer.output();
         let told = run(play(case.input()));
         assert_eq!(recorded.len(), told.len(), "{}", case.name);
@@ -333,11 +409,18 @@ fn replay(group: &str) {
 /// packages/daemon/test/configuration-studio-integration.test.ts that makes any, and in more.
 #[test]
 fn what_the_apps_configuration_editor_asks_is_answered_as_the_typescript_answers_it() {
-    replay("studio");
+    replay("config/activations.studio");
 }
 
 /// Those of packages/daemon/test/config-generation.test.ts, and more.
 #[test]
 fn what_is_saved_becomes_active_as_it_does_in_the_typescript() {
-    replay("scripts");
+    replay("config/activations.scripts");
+}
+
+/// The calls that the app's prompt template editor makes in the cases of
+/// packages/daemon/test/template-authoring-integration.test.ts that go through it, and in more.
+#[test]
+fn what_the_apps_template_editor_asks_is_answered_as_the_typescript_answers_it() {
+    replay("config/authoring.stories");
 }
