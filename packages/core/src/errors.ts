@@ -154,6 +154,13 @@ export type OrreryErrorCode =
    */
   | "EVAL_INVALID"
   /**
+   * An experiment's journal refused (#2466): an event that does not apply to the experiment it is
+   * for, or a stored journal that is damaged. `details` has `reason` (`ExperimentRefusal`) and
+   * `experimentId`, and the `seq`, `type` and `trialId` of a refused event, or the `line` of a
+   * damaged journal and its `problem`, which never quotes the line.
+   */
+  | "EXPERIMENT_INVALID"
+  /**
    * A principal asked for a view's data more often than the daemon answers (#1968). Nothing was
    * read. Retryable: `details` has `retryable: true`, `retryAfterMs` (when one more call will be
    * answered) and `limit` (calls a minute).

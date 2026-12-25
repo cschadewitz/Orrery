@@ -144,6 +144,7 @@ import {
   MEMORY_BRIEF_BUDGET_TOKENS,
   featureEnabled,
   featureTurnOn,
+  EVALS_FLAG,
   setProcessOptIns,
   type OrreryConfig,
   type RunState,
@@ -196,6 +197,7 @@ import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
 import { DEVICES_HELP, DEVICES_USAGE, devicesCommand } from "./devices.js";
 import { PEERS_HELP, PEERS_USAGE, peersCommand } from "./peers.js";
 import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
+import { EVAL_HELP, EVAL_USAGE, evalCommand } from "./eval.js";
 import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
 import { HOOKS_HELP, HOOKS_USAGE, hooksCommand } from "./hooks.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
@@ -781,6 +783,10 @@ export const commands: Record<string, Command> = {
     usage: UI_USAGE,
     run: (ctx) => uiCommand(ctx, daemonAddress(ctx)),
   },
+  // Absent, not only refused, while `evals` is off: no release build lists or knows it (#2473).
+  ...(incubatingHelp(EVALS_FLAG, EVAL_HELP)
+    ? { eval: { help: EVAL_HELP, usage: EVAL_USAGE, run: (ctx: CommandContext) => evalCommand(ctx) } }
+    : {}),
   hooks: {
     help: HOOKS_HELP,
     usage: HOOKS_USAGE,
