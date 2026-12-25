@@ -28,7 +28,7 @@ use orrery_hooks::lifecycle::{
     GateFailure, LifecycleBus, LifecycleBusOptions, LifecycleProblem, LifecycleRegistry, LifecycleRegistryOptions,
     ObserverFailure,
 };
-use orrery_js::json::{from_value, to_value};
+use orrery_js::json::{from_value, stringify, to_value};
 use orrery_model::admission_retry::{AdmissionRetryFaults, RetryLimits};
 use orrery_model::{OrreryConfig, WorkspaceProviderConfig};
 use orrery_plan::{AdmissionStore, FileAdmissionStore, PlanDefaults, PlanService, PlanServiceOptions};
@@ -605,8 +605,9 @@ fn applied_assets(
 
 async fn saved_revision(file: &str, config: &OrreryConfig) -> Result<String> {
     let saved = fs::read_text(file).await?;
-    let same = parse_config(&parse_config_file(file, &saved)?).map_err(OrreryError::foreign)? == *config;
-    if !same {
+    let parsed = parse_config(&parse_config_file(file, &saved)?).map_err(OrreryError::foreign)?;
+    // As text, for the order of agents' roles, secrets and the like counts too.
+    if stringify(&parsed) != stringify(config) {
         return Err(OrreryError::new(
             ErrorCode::ConfigStale,
             "configuration changed during startup; restart bootstrap",

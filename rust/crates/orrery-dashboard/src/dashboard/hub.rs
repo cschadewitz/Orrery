@@ -770,7 +770,7 @@ impl DashboardHub {
         let read = {
             let (hub, member) = (hub.clone(), member.clone());
             move |cancel| async move {
-                let outcome = hub.relay_once(&member, kind, params, cancel).await;
+                let outcome = caught(hub.relay_once(&member, kind, params, cancel)).await;
                 hub.relaying.set(hub.relaying.get() - 1);
                 outcome
             }
@@ -885,6 +885,7 @@ impl Hub {
         let running = {
             let (hub, cancel, work) = (self.clone(), cancel.clone(), work(cancel.clone()));
             Promise::spawn(async move {
+                // A bug that a member's answer brings out costs that read, not the slot it holds.
                 let answer = caught(work).await;
                 hub.outstanding.borrow_mut().retain(|other| !Rc::ptr_eq(other, &cancel));
                 over.resolve(());
