@@ -44,6 +44,8 @@ import {
 } from "@orrery/protocol";
 import { fileStores } from "@orrery/store";
 import { Snapshots } from "@orrery/daemon";
+import { PreparedBodies } from "../src/files/prepared-bodies.js";
+import { workspaceFiles } from "../src/files/workspace.js";
 import { harness, type Harness, type Rpc } from "./security-harness.js";
 
 const SECRET = "sëcret-hunter2-value";
@@ -572,6 +574,21 @@ describe.skipIf(process.platform === "win32")("a workspace file on the daemon's 
     vi.spyOn(h.stores.events, "readRange").mockRejectedValue(new OrreryError("RUN_STATE", "history is withheld"));
     expect((await piece(file, 0)).body.error?.code).toBe("RUN_STATE");
     expect((await statOf("src/main.ts")).body.error?.code).toBe("RUN_STATE");
+  });
+
+  it("is not served to a call that cannot be written down", async () => {
+    const nothing = () => {
+      throw new Error("asked");
+    };
+    const resolver = workspaceFiles({
+      stores: nothing,
+      state: nothing,
+      hosts: nothing,
+      prepared: new PreparedBodies(),
+      options: { refuse: [], copies: new Snapshots(p("copies")) },
+    });
+    const file: WorkspaceFileRef = { kind: "workspace", runId: "run_1", path: "a" };
+    await expect(resolver(file, {})).rejects.toMatchObject({ code: "FILE_NOT_FOUND" });
   });
 
   it("is not served where the daemon was not told what to refuse, or has no contained read", async () => {
