@@ -16,8 +16,8 @@ use orrery_control::reads::ActiveGenerations;
 use orrery_guards::permissions::permission_policy_path;
 use orrery_model::{OrreryEvent, RunState};
 use orrery_protocol::handshake::HelloResultIdentity;
-use orrery_reads::ReadModel;
 use orrery_reads::agent_model::{AgentModel, AgentModelOptions, LearnedCap};
+use orrery_reads::{PlanModel, ReadModel};
 use orrery_run::orchestrator::OrchestratorControl;
 
 use crate::bootstrap::App;
@@ -28,6 +28,7 @@ const DRY_RUN_RETRY: Duration = Duration::from_secs(65);
 
 pub struct Models {
     pub reads: Rc<ReadModel>,
+    pub plans: Rc<PlanModel>,
     /// `--read-only` or not: listing health reads memory, and a ping opens an agent, shakes hands and
     /// closes without touching a run, a lease or a log.
     pub agents: Rc<AgentModel>,
@@ -49,6 +50,7 @@ impl Models {
     pub fn new(app: &App, loaded: &LoadedConfig, read_only: bool) -> Result<Models> {
         let orchestrator: Rc<dyn OrchestratorControl> = app.orchestrator.clone();
         let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
+        let plans = Rc::new(PlanModel::new(app.plan.clone(), orchestrator.clone(), None));
         let (pools, capacity) = (app.generations.clone(), app.remote_capacity.clone());
         let agents = Rc::new(AgentModel::new(AgentModelOptions {
             orchestrator: orchestrator.clone(),
@@ -96,6 +98,7 @@ impl Models {
         let engine = app.orchestrator.clone();
         Ok(Models {
             reads,
+            plans,
             agents,
             config,
             // Exactly the selection that a start is admitted on.
