@@ -102,7 +102,7 @@ rust = ["rust/crates/orrery-run/src/live_sessions.rs"]
 [[source]]
 ts = "packages/engine/src/orchestrator.ts"
 state = "ported"
-blob = "406e01a072c995edc2bd79a6c243ae064ac2f5df"
+blob = "9f95534598fb3402e7ddfb5a66657b8e022d7439"
 rust = ["rust/crates/orrery-engine/src/orchestrator/mod.rs", "rust/crates/orrery-engine/src/orchestrator/answer.rs", "rust/crates/orrery-engine/src/orchestrator/artifacts.rs", "rust/crates/orrery-engine/src/orchestrator/attach.rs", "rust/crates/orrery-engine/src/orchestrator/cancel.rs", "rust/crates/orrery-engine/src/orchestrator/capabilities.rs", "rust/crates/orrery-engine/src/orchestrator/claims.rs", "rust/crates/orrery-engine/src/orchestrator/continuation.rs", "rust/crates/orrery-engine/src/orchestrator/definitions.rs", "rust/crates/orrery-engine/src/orchestrator/fork.rs", "rust/crates/orrery-engine/src/orchestrator/gates.rs", "rust/crates/orrery-engine/src/orchestrator/interpret.rs", "rust/crates/orrery-engine/src/orchestrator/leases.rs", "rust/crates/orrery-engine/src/orchestrator/memory.rs", "rust/crates/orrery-engine/src/orchestrator/peers.rs", "rust/crates/orrery-engine/src/orchestrator/pool.rs", "rust/crates/orrery-engine/src/orchestrator/recovery.rs", "rust/crates/orrery-engine/src/orchestrator/session_callbacks.rs", "rust/crates/orrery-engine/src/orchestrator/session_pool.rs", "rust/crates/orrery-engine/src/orchestrator/sessions.rs", "rust/crates/orrery-engine/src/orchestrator/start.rs", "rust/crates/orrery-engine/src/orchestrator/state.rs", "rust/crates/orrery-engine/src/orchestrator/step_context.rs", "rust/crates/orrery-run/src/orchestrator.rs"]
 
 [[source]]
@@ -114,7 +114,7 @@ rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 [[source]]
 ts = "packages/engine/src/run-context.ts"
 state = "ported"
-blob = "f320027b1b29acd74fbbdd16c448d9d043354673"
+blob = "57efeb1258f0245355e7a427d3ff461b4af324cd"
 rust = ["rust/crates/orrery-run/src/run_context.rs"]
 
 [[source]]
@@ -590,7 +590,7 @@ rust = ["rust/crates/orrery-engine/tests/engine/permission_sidecar.rs"]
 [[test]]
 ts = "packages/engine/test/permissions.test.ts"
 state = "ported"
-blob = "08e4f27952d1de213f733e1b3615723a24ae751d"
+blob = "b51dc73d7132359827bc36efad876b103abf4a43"
 rust = ["rust/crates/orrery-engine/tests/engine/session_callbacks.rs"]
 
 [[test]]

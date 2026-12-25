@@ -64,10 +64,11 @@ use orrery_codex::codex_app_server_orrery_tools::{
     step_refusals,
 };
 use orrery_contracts::acp::{Notice, Plan, PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionUpdate};
-use orrery_contracts::agents::{AgentHost, LocalMcpCallContext, LocalMcpServer, TurnDeliverable};
-use orrery_guards::peer_tool_policy::bounded_peer_signal;
+use orrery_contracts::agents::{AgentHost, LocalMcpCallContext, LocalMcpServer, LocalMcpToolResult, TurnDeliverable};
+use orrery_guards::peer_tool_policy::{PeerToolPolicyRefusal, bounded_peer_signal};
 use orrery_js::json::{quote, to_value};
 use orrery_js::string::{len, slice, trim};
+use orrery_mcp::{call_local_mcp_tool, memory_tool_policy_refusal};
 use serde_json::{Map, Value};
 
 pub use self::read::OrreryReadOptions;
@@ -87,6 +88,8 @@ pub const CLAUDE_ORRERY_PLAN: &str = "mcp__orrery__update_plan";
 pub const CLAUDE_NATIVE_READ: &str = "Read";
 /// Claude's tool-use key in an MCP request's `_meta`.
 const TOOL_USE_META: &str = "claudecode/toolUseId";
+/// Keeps a tool in Claude's list from the start, never behind its ToolSearch (the SDK's `alwaysLoad`).
+const ALWAYS_LOAD_META: &str = "anthropic/alwaysLoad";
 
 /// Whether a file is there now, on the agent's host.
 pub type FileExists = Rc<dyn Fn(String) -> LocalBoxFuture<'static, Result<bool>>>;
@@ -112,12 +115,23 @@ pub struct OrreryPeerToolsOptions {
     pub bridge: Rc<ClaudeSdkPermissionBridge>,
 }
 
+/// Orrery's project memory tools on this route (#1815): the engine's `orrery-memory` server
+/// (`in_process_memory_server`), answered on the in-process `orrery` server as
+/// `mcp__orrery__memory_search`, … by Orrery's policy for each call (`authorize_memory_tool`). Always in
+/// Claude's tool list, never deferred behind its ToolSearch, as on the ACP route.
+pub struct OrreryMemoryToolsOptions {
+    pub server: Rc<dyn LocalMcpServer>,
+    pub bridge: Rc<ClaudeSdkPermissionBridge>,
+    pub logger: Rc<dyn Logger>,
+}
+
 /// The tools of the `orrery` server.
 #[derive(Default)]
 pub struct OrreryTools {
     pub read: Option<OrreryReadOptions>,
     pub step: Option<OrreryStepToolsOptions>,
     pub peers: Option<OrreryPeerToolsOptions>,
+    pub memory: Option<OrreryMemoryToolsOptions>,
 }
 
 /// Claude's view of Orrery's own tools: one in-process server, `orrery`, with the tools it is given.
@@ -143,6 +157,14 @@ impl SdkMcpTools for OrreryTools {
         // The peer tools (#376), as the node's grant lists them: `mcp__orrery__peer_send`, …
         if let Some(peers) = &self.peers {
             tools.extend(peers.server.tools().iter().map(to_value));
+        }
+        // The project memory tools (#1815) the owner opted in to: `mcp__orrery__memory_search`, …
+        if let Some(memory) = &self.memory {
+            tools.extend(memory.server.tools().iter().map(|tool| {
+                let mut listed = to_value(tool);
+                listed["_meta"] = json!({ ALWAYS_LOAD_META: true });
+                listed
+            }));
         }
         Ok(json!({ "tools": tools }))
     }
@@ -171,6 +193,11 @@ impl SdkMcpTools for OrreryTools {
                 .call(name, args, tool_use_id, &signal)
                 .await
                 .map_err(|error| thrown_in_tool(&error));
+        }
+        if let Some(memory) = &self.memory
+            && memory.server.tools().iter().any(|tool| tool.name == name)
+        {
+            return Ok(memory.call(name, args, tool_use_id, &signal).await);
         }
         let name = quote(&slice(name, 0, Some(64)));
         Ok(tool_failure(&format!("Orrery has no tool named {name}.")))
@@ -274,15 +301,48 @@ impl OrreryPeerToolsOptions {
             tool_call_id: tool_use_id.filter(|id| !id.is_empty()).map(str::to_owned),
             committing: None,
         };
-        let args = args.filter(|args| !args.is_null()).cloned();
-        let args = args.unwrap_or_else(|| json!({}));
-        let said = self.server.call(name, args, signal, context).await?;
-        let mut result = Map::from_iter([("content".to_owned(), to_value(&said.content))]);
-        if said.is_error == Some(true) {
-            result.insert("isError".to_owned(), true.into());
-        }
-        Ok(result.into())
+        let said = self.server.call(name, given(args), signal, context).await?;
+        Ok(tool_result(&said))
     }
+}
+
+impl OrreryMemoryToolsOptions {
+    async fn call(&self, name: &str, args: Option<&Value>, tool_use_id: Option<&str>, signal: &AbortSignal) -> Value {
+        let args = given(args);
+        let turn = self.bridge.live_turn();
+        // Decided, and recorded on the step, as on the ACP relay; outside a live turn it is refused.
+        let refused = self
+            .bridge
+            .authorize_memory_tool(name, &args, tool_use_id, signal)
+            .await;
+        if let Some(refused) = refused {
+            return tool_failure(refused);
+        }
+        // The turn it was asked in, never a later one; the server's deadline runs from here.
+        let now = self.bridge.live_turn().map(|now| now.id);
+        let Some(turn) = turn.filter(|turn| now.as_ref() == Some(&turn.id)) else {
+            return tool_failure(memory_tool_policy_refusal(PeerToolPolicyRefusal::NoTurn));
+        };
+        let ends = AbortSignal::any([signal, &turn.signal]);
+        let ends = bounded_peer_signal(&ends, self.server.timeout_ms());
+        let id = tool_use_id.filter(|id| !id.is_empty()).map(str::to_owned);
+        let said = call_local_mcp_tool(&self.server, name, args, &ends, Some(turn.id), id, &*self.logger).await;
+        tool_result(&said)
+    }
+}
+
+/// What Claude passed, `{}` when it passed nothing.
+fn given(args: Option<&Value>) -> Value {
+    let args = args.filter(|args| !args.is_null()).cloned();
+    args.unwrap_or_else(|| json!({}))
+}
+
+fn tool_result(said: &LocalMcpToolResult) -> Value {
+    let mut result = Map::from_iter([("content".to_owned(), to_value(&said.content))]);
+    if said.is_error == Some(true) {
+        result.insert("isError".to_owned(), true.into());
+    }
+    result.into()
 }
 
 impl OrreryStepToolsOptions {

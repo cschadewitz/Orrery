@@ -1,4 +1,5 @@
-//! What Orrery does itself for Claude: the files it reads (#1142) and its peer tools (#376).
+//! What Orrery does itself for Claude: the files it reads (#1142), its peer tools (#376) and its project
+//! memory tools (#1815).
 
 use std::rc::Rc;
 
@@ -6,17 +7,21 @@ use orrery_base::AbortSignal;
 use orrery_contracts::acp::{PermissionOption, PermissionOptionKind, RequestPermissionRequest};
 use orrery_contracts::agents::{FsAccess, OwnedFsBinding, PermissionRuleRecord};
 use orrery_guards::judged_lane::{JudgedLaneOptions, JudgedRuleRef, judged_allow_still_holds, judged_lane};
+use orrery_guards::memory_tool_names::ORRERY_MEMORY_SERVER;
 use orrery_guards::owned_fs_gate::{explain_fs_call, fs_tool_call, stricter_explanation};
 use orrery_guards::peer_tool_policy::{
     PeerToolPolicyOptions, PeerToolPolicyRefusal, PeerToolTurn, decide_peer_tool_call, peer_tool_policy_title,
 };
+use orrery_guards::peer_tools::ORRERY_PEERS_SERVER;
 use orrery_guards::permissions::{
     PermissionContext, PermissionEvalContext, permission_rule_record, resolve_permission,
 };
 use orrery_guards::policy_call::{PolicyCall, policy_call_from_acp};
+use orrery_mcp::memory_tool_policy_refusal;
 use orrery_model::PermissionDecision;
 use orrery_model::permission::{PermissionBasis, PermissionExplanation, PermissionPolicy};
 use orrery_sys::crypto::random_uuid;
+use serde_json::Value;
 
 use super::{AnswerNote, ClaudeSdkPermissionBridge, declined_with, denials};
 
@@ -280,15 +285,42 @@ impl ClaudeSdkPermissionBridge {
         tool_use_id: Option<&str>,
         signal: &AbortSignal,
     ) -> Option<&'static str> {
-        let title = peer_tool_policy_title(tool);
+        let decided = self.authorize_own_tool(ORRERY_PEERS_SERVER, tool, None, tool_use_id, signal);
+        decided.await.err().map(PeerToolPolicyRefusal::text)
+    }
+
+    /// Orrery's project memory tools (#1815): one call decided as `orrery-memory: <tool>`, the owner's
+    /// opt-in standing in for the default only. The refusal's fixed text, or `None` when it may run.
+    pub async fn authorize_memory_tool(
+        self: &Rc<Self>,
+        tool: &str,
+        args: &Value,
+        tool_use_id: Option<&str>,
+        signal: &AbortSignal,
+    ) -> Option<&'static str> {
+        let decided = self.authorize_own_tool(ORRERY_MEMORY_SERVER, tool, Some(args), tool_use_id, signal);
+        decided.await.err().map(memory_tool_policy_refusal)
+    }
+
+    async fn authorize_own_tool(
+        self: &Rc<Self>,
+        server: &str,
+        tool: &str,
+        raw_input: Option<&Value>,
+        tool_use_id: Option<&str>,
+        signal: &AbortSignal,
+    ) -> std::result::Result<(), PeerToolPolicyRefusal> {
+        let title = peer_tool_policy_title(tool, server);
         let note = |decision: String, rule| self.note(tool_use_id, &title, decision, rule);
         let Some(turn) = self.live_turn().filter(|_| !signal.aborted()) else {
             note("orrery:no-turn".to_owned(), None);
-            return Some(PeerToolPolicyRefusal::NoTurn.text());
+            return Err(PeerToolPolicyRefusal::NoTurn);
         };
         let asking = self.asking(&turn, signal);
-        let decided = decide_peer_tool_call(PeerToolPolicyOptions {
+        decide_peer_tool_call(PeerToolPolicyOptions {
+            server,
             tool,
+            raw_input,
             tool_call_id: tool_use_id,
             session_id: &self.o.session_id,
             policy: self.reload(),
@@ -301,7 +333,7 @@ impl ClaudeSdkPermissionBridge {
             ask: self.o.ask_permission.clone(),
             on_ask_failed: self.o.on_ask_failed.clone(),
             note: &note,
-        });
-        decided.await.err().map(PeerToolPolicyRefusal::text)
+        })
+        .await
     }
 }
