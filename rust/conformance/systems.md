@@ -43,16 +43,23 @@ What asks a daemon to close there is the end of its launcher (`ORRERY_STOP_WITH_
 `packages/cli/src/launcher-watch.ts`). So `compare.mjs` starts each `serve` through `cmd.exe` and ends that
 for SIGTERM, SIGINT and SIGHUP. For SIGKILL it ends the command line itself.
 
+The Rust daemon is a child of that command line, and Windows ends what Node started together with it. So the
+daemon looks itself whether the launcher still runs (`endsWith` in `ORRERY_DAEMON_HOST`,
+`packages/cli/src/rust-daemon.ts`), and the command line stays until the daemon has closed.
+
 ## Left out on Windows
 
 A scenario that cannot be played there says so with `needsPosix` (`compare/systems.mjs`), and `compare.mjs`
 prints `left <name>: <why>` and goes on. One that fails with the TypeScript daemon is a `FAILED` line, and
 the others still play. A new scenario that needs one of these says it too:
 
-- **Shell scripts**: `hooks`, `runs-hooked`, `two-records`, `wire-hooks` (their hooks), `wire-secrets`,
-  `wire-judge` (their ssh), `wire-session`, `wire-cli-peers` (their agents), and everything on
+- **Shell scripts**: `hooks`, `hook-answers`, `hook-deliveries`, `hook-gates`, `hook-tools`, `hooks-handover`,
+  `plugin-steps`, `runs-hooked`, `two-records`, `wire-hooks` (their hooks), `wire-secrets`, `wire-judge` (their
+  ssh), `wire-session`, `wire-cli-peers` (their agents), and everything on
   `coordinator.mjs`, where a script stands around the stand-in for Claude: `wire-cli`, `wire-memory`,
   `wire-peers` and all of `wire-coordinator*`.
+- **A script that starts as a program**: `claude`, `judge-agent`, `judge-agent-claude`, `judge-claude` (the
+  stand-ins for their agents).
 - **An sshd**: `wire-remotes`, `wire-fleet`, `wire-coordinator-linked`.
 - **Named pipes**: `two-holders`, `two-keys`, `two-leases`, `two-locks`, `two-starts`, `two-takeover` stop a
   daemon in the middle of its work at a pipe that it reads as a file.

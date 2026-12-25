@@ -8,7 +8,7 @@
  * file that it makes. The answers are in `did/<name>.json` of the directory it works in.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { letGo, wroteDown } from "./asking.mjs";
 
@@ -37,7 +37,7 @@ const always = [
 async function act({ ask, options, read, write, deliver, base64, call, params, wait, ...more }, index, prompt) {
   if (wait) return letGo(wait);
   if (deliver) {
-    const file = prompt.split(/[\s`]/).find((word) => word.endsWith(`/${deliver}`));
+    const file = prompt.split(/[\s`]/).find((word) => word !== deliver && basename(word) === deliver);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, base64, "base64");
     return file;

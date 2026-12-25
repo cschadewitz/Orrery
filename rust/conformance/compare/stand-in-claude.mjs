@@ -5,6 +5,7 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { needsPosix } from "./systems.mjs";
 
 const STAND_IN = fileURLToPath(
   new URL("../../../packages/agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url),
@@ -18,6 +19,7 @@ const DECIDED_MS = 600;
  * and, where that is empty, its prompt.
  */
 export function standInClaude(home) {
+  needsPosix("its agent is a script that starts as a program");
   const [transcripts, logs] = [join(home, "transcripts"), join(home, "claude-logs")];
   mkdirSync(transcripts);
   mkdirSync(logs);

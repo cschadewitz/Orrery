@@ -115,7 +115,9 @@ export async function session({ workspace, home, start, attempt, cli, record }) 
     await attempt(`serve ${args.join(" ")}`, [...here, ...args]);
 
   const at = new URL(`https://${lan}`);
-  const [made, key] = ["cert", "key"].map((part) => join(workspace, "auth", `dashboard-lan.${part}.pem`));
+  // Windows keeps the two in a directory of their own, which only their owner can open.
+  const auth = join(workspace, "auth", ...(process.platform === "win32" ? ["dashboard-lan"] : []));
+  const [made, key] = ["cert", "key"].map((part) => join(auth, `dashboard-lan.${part}.pem`));
   const open = async (args, by) => {
     const daemon = await start({ args: ["--dashboard", "--dashboard-lan", lan, ...args], by });
     await daemon.call("dashboard.status", {});
