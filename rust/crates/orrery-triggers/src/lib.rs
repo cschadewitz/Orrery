@@ -11,6 +11,7 @@ pub mod address_feedback_candidate;
 pub mod batcher;
 pub mod dispatcher;
 pub mod github;
+pub mod kepler;
 pub mod profile;
 pub mod publish;
 pub mod recovery;

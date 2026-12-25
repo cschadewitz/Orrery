@@ -14,25 +14,39 @@ const SKIP = new Set(["node_modules", "dist", "target"]);
 
 /** What a file does that starts a daemon, by how. */
 const STARTS = [
-  // In this process.
+  // In this process, `serve` called as a function included.
   ["in-process", /\bstartDaemon\(/],
-  // A process of its own, or the `serve` command as a function.
+  ["in-process", /\bcommands(?:\.serve\b|\[["']serve["']\])/],
+  // A process of its own.
   ["process", /\bstart(Test|Two)Daemons?\(|\bstart(Machines|Containers|Tailnet)\(/],
-  ["process", /\bcommands(?:\.serve\b|\[["']serve["']\])/],
   ["process", /["'`]serve["'`],/],
   ["process", /\bstartBundledDaemon\(/],
 ];
 /** Files whose `serve` is another program's, or that only name a daemon's parts. */
-const NOT_A_DAEMON = [
+export const NOT_A_DAEMON = [
   // `tailscale serve`.
   "packages/protocol/test/tailnet-ingress-version.test.ts",
+  "packages/cli/test/dashboard-serve-2010.test.ts",
   // Stand-ins for the CLI, the updater or a container runtime.
   "tools/test/bundled-daemon-probe.test.js",
   "tools/test/docker-compose-hardening.test.js",
   "tools/test/feed-arches.test.js",
   "tools/test/store-compat-rehearsal/rehearsal.test.js",
   "packages/app/test/daemon-process.test.ts",
+  "packages/app/test/revision-fixture.test.ts",
+  "packages/app/test/runtime-auth-startup.test.ts",
+  "packages/integrations/test/acp-diagnostic-privacy.test.ts",
   "packages/cli/test/typed-workspace-compatibility.test.ts",
+  // Parts of a fixture that starts one: its timeouts, reports and checksums.
+  "packages/integrations/test/fixture-helper-timeout.test.ts",
+  "packages/integrations/test/mcp-replay-diagnostics.test.ts",
+  "packages/integrations/test/operator-readiness-classification.test.ts",
+  "tools/test/native-mac-candidate-identity.test.js",
+  "tools/test/native-mac-identity.test.js",
+  "tools/test/native-mac-validator-integration.test.js",
+  "tools/test/packaged-mac-acceptance-packet.test.js",
+  "tools/test/packaged-mac-packaging-plan.test.js",
+  "tools/test/server-native-files.test.js",
   // A configuration that names an MCP server's command.
   "packages/engine/test/config-generation.test.ts",
   // The handover itself, with a stand-in for the Rust daemon.
