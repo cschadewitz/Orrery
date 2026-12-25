@@ -23,7 +23,7 @@ export interface EvalValidationContext {
 }
 
 /** What a workflow offers a suite: the questions it may ask a person, and the artifacts it says it makes. */
-interface Offers {
+export interface EvalOffers {
   /**
    * Question node id to the option ids of each question with that id, one set for each: a nested
    * graph may use an id again, and an answer goes to all of them.
@@ -34,8 +34,8 @@ interface Offers {
   partial: boolean;
 }
 
-function offersOf(definition: WorkflowDefinition): Offers {
-  const offers: Offers = { questions: new Map(), artifacts: new Set(), partial: false };
+export function evalOffersOf(definition: WorkflowDefinition): EvalOffers {
+  const offers: EvalOffers = { questions: new Map(), artifacts: new Set(), partial: false };
   const nested = (ref: SubworkflowRef | undefined): void => {
     if (!ref) return;
     if ("graph" in ref) walk(ref.graph.nodes);
@@ -66,6 +66,12 @@ function offersOf(definition: WorkflowDefinition): Offers {
   walk(definition.nodes);
   return offers;
 }
+
+/** The inputs a case gives a value that a suite, being a plain file, may not hold. A secret's id is no such value. */
+export const evalProtectedVars = (definition: WorkflowDefinition, vars: Record<string, unknown>): string[] =>
+  sensitiveInputNames(definition.inputSchema).filter(
+    (name) => Object.hasOwn(vars, name) && definition.inputSchema?.fields[name]?.type !== "secret",
+  );
 
 const artifactsRead = (grader: EvalGrader): string[] =>
   grader.type === "judge" ? grader.artifacts : "artifact" in grader ? [grader.artifact] : [];
@@ -113,7 +119,7 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
       error("target.template", `no prompt template is called "${template.template}"`);
     if (ctx.hasAgent && !ctx.hasAgent(template.agent)) error("target.agent", "no agent answers to this");
   }
-  const definitions = new Map<string, { definition: WorkflowDefinition; offers: Offers }>();
+  const definitions = new Map<string, { definition: WorkflowDefinition; offers: EvalOffers }>();
   const missing = new Set<string>();
   const definitionOf = (variant: EvalVariant, path: string) => {
     const own = variant.workflow;
@@ -134,7 +140,7 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
       missing.add(key);
       return undefined;
     }
-    const entry = { definition, offers: offersOf(definition) };
+    const entry = { definition, offers: evalOffersOf(definition) };
     definitions.set(key, entry);
     return entry;
   };
@@ -228,9 +234,8 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
       for (const issue of validation.errors) add("error", `cases.${i}.${issue.path}`, issue.message);
       for (const issue of validation.warnings) add("warn", `cases.${i}.${issue.path}`, issue.message);
       // A suite is a plain file and its journal keeps a copy, so neither may hold a protected value.
-      for (const name of sensitiveInputNames(definition.inputSchema))
-        if (Object.hasOwn(c.vars, name) && definition.inputSchema?.fields[name]?.type !== "secret")
-          add("error", `cases.${i}.vars.${name}`, "is a protected input, so its value cannot be written in a suite");
+      for (const name of evalProtectedVars(definition, c.vars))
+        add("error", `cases.${i}.vars.${name}`, "is a protected input, so its value cannot be written in a suite");
       const answers = evalAnswersFor(suite, c);
       for (const node of offers.questions.keys())
         if (!Object.hasOwn(answers, node))

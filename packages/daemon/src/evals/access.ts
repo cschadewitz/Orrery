@@ -71,6 +71,10 @@ export class EvalsCaller {
     if (!this.person || !this.is((principal) => principal.scope.runs === "all")) throw authForbidden();
   }
 
+  requirePermissions(...permissions: Permission[]): void {
+    if (!permissions.every((permission) => this.holds(permission))) throw authForbidden();
+  }
+
   requireRun(workflows: Workflows): void {
     this.requirePerson();
     if (!this.is((principal) => mayRunExperiment(principal, workflows))) throw authForbidden();

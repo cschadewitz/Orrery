@@ -581,6 +581,22 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "evals.start": { permission: "runs.start", resource: "none", audit: "mutation" },
   "evals.cancel": { permission: "runs.control", resource: "none", audit: "mutation" },
   "evals.regrade": { permission: "runs.start", resource: "none", audit: "mutation" },
+  // Writing a suite (#2476, 2.177), which is a file of the workspace's configuration.
+  "evals.suites.get": { permission: "config.write", additionalPermissions: ["config.read"], resource: "none" },
+  "evals.suites.choices": { permission: "config.write", additionalPermissions: ["config.read"], resource: "none" },
+  "evals.suites.check": { permission: "config.write", additionalPermissions: ["config.read"], resource: "none" },
+  "evals.suites.save": {
+    permission: "config.write",
+    additionalPermissions: ["config.read"],
+    resource: "none",
+    audit: "mutation",
+  },
+  "evals.cases.fromRun": {
+    permission: "runs.read",
+    additionalPermissions: ["artifacts.read"],
+    resource: "run",
+    param: "runId",
+  },
   // The hook reads (#1938, experimental flag `hooks`): answered only with the flag on. Workspace
   // configuration, like `config.get`; a view never carries a command, an address or hook output.
   "hooks.list": { permission: "config.read", resource: "none" },

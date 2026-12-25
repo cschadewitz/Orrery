@@ -26,7 +26,7 @@ const hello = (deployment: unknown) => ({
 
 describe("the container deployment (#1866)", () => {
   it("keeps the deployment boundary at 2.160", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 176 });
+    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 177 });
     expect(CONTAINER_DEPLOYMENT_SINCE).toEqual({ major: 2, minor: 160 });
   });
 

@@ -1189,8 +1189,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  *
  * 2.176 (#2474, evals; the same flag) adds the `evals.changed` notification, for a holder of
  * `runs.read` who may see the experiment. A 2.175 client drops it as a method it does not know.
+ *
+ * 2.177 (#2476, evals; the same flag) adds `evals.suites.get`, `evals.suites.choices`,
+ * `evals.suites.check` and `evals.suites.save` under `config.write`, and `evals.cases.fromRun` under
+ * `runs.read` and `artifacts.read`, for a person who writes a suite in a client. Absent on a
+ * `--read-only` daemon. An addition: ask `hello.methods`.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 176 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 177 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

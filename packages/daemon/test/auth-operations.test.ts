@@ -101,7 +101,7 @@ function everyAnsweredMethod(): string[] {
     triggers: present,
     intake: present,
     triggersControl: present,
-    evals: { service: { writable: true }, current: () => undefined } as never,
+    evals: { service: { writable: true }, suites: present, current: () => undefined } as never,
     uiData: present,
     // With the owner's acts (#1944), as a daemon with `control` has them, and a test source.
     hooks: { acting: true, testing: true } as never,

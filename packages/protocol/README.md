@@ -86,6 +86,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.174 | evals, behind the `evals` flag: the reads `evals.suites.list`, `evals.experiments.list`, `evals.experiments.get` (with the report) and `evals.trials.list`, under `runs.read` (#2474). 2.172 is assigned to #476 |
 | 2.175 | evals, behind the `evals` flag: `evals.plan`, `evals.start` and `evals.regrade` under `runs.start`, and `evals.cancel` under `runs.control`; absent on `--read-only`, and a person's alone (#2474) |
 | 2.176 | evals, behind the `evals` flag: the `evals.changed` notification (#2474) |
+| 2.177 | evals, behind the `evals` flag: `evals.suites.get`, `evals.suites.choices`, `evals.suites.check` and `evals.suites.save` under `config.write`, and `evals.cases.fromRun` under `runs.read` and `artifacts.read`; absent on `--read-only`, and a person's alone (#2476) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -425,6 +426,8 @@ The conditions use these words:
 | `evals.suites.list`, `evals.experiments.list`, `evals.experiments.get`, `evals.trials.list` | `runs.read` | an evals source, flag `evals` |
 | `evals.plan`, `evals.start`, `evals.regrade` | `runs.start`, and a person | writable, an evals source, flag `evals` |
 | `evals.cancel` | `runs.control`, and a person | writable, an evals source, flag `evals` |
+| `evals.suites.get`, `evals.suites.choices`, `evals.suites.check`, `evals.suites.save` | `config.write` and `config.read`, and a person | writable, a configuration directory, flag `evals` |
+| `evals.cases.fromRun` | `runs.read` and `artifacts.read`, and a person | writable, a configuration directory, flag `evals` |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
 | `ui.data.query` | `ui.data.read` | store, token, flag `agent-ui` |
@@ -3081,7 +3084,19 @@ lives in the daemon until the experiment has ended: if the daemon stops before t
 and asks the experiment's judges again, which costs money. It is refused with `REVISION_STALE` if
 one was graded since.
 
-**Who.** The four writes are a person's. The coordinator, a hook, a dashboard session, and a
+**Writing suites.** Added in **2.177** (#2476); `eval-suites.ts` has the schemas. A *document* is a
+suite as its file says it, with no default filled in, and may be unfinished. `evals.suites.get`
+answers one with the `revision` of the file's bytes. `evals.suites.check` says what is wrong with a
+document, by the path of the field, and what the workflows it names take, ask and make, so a client
+can check while a person types. `evals.suites.save` sends the whole document back with the revision
+it was read at, or `null` to make a new file. The daemon changes only what differs, so comments,
+order and layout stay; `REVISION_STALE` means someone else changed the file, and nothing was
+written. A document that is a suite is saved even when it has problems that stop it from running,
+which the answer's `view` lists, except that a value for a protected input is always refused.
+`evals.cases.fromRun` gives a finished run as an item for a document's `cases`, with the inputs it
+could not copy and why.
+
+**Who.** The writes, `evals.plan` and the methods of 2.177 are a person's. The coordinator, a hook, a dashboard session, and a
 credential that sees only the runs it started (the `client` preset: a bot, a trigger, another
 daemon) get `AUTH_FORBIDDEN`, whatever they hold. A phone's credential reaches none of `evals.*`.
 

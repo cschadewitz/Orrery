@@ -43,6 +43,7 @@ export * from "./triggers.js";
 export * from "./intake.js";
 export * from "./hooks.js";
 export * from "./evals.js";
+export * from "./eval-suites.js";
 export * from "./control.js";
 export * from "./recovery.js";
 export * from "./event-support.js";

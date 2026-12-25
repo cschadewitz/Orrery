@@ -168,20 +168,14 @@ export class ConfigModel {
     this.templates = new TemplateAuthoringService({
       baseDir: opts.configDir,
       readConfig: () => this.get(),
-      exclusive: async (command) => {
-        await mkdir(dirname(this.configFile), { recursive: true });
-        return withFileLock(`${this.configFile}.lock`, command, CONFIG_FILE_LOCK);
-      },
+      exclusive: (command) => this.exclusive(command),
       applyLocked: (params, recheck) => this.applyLocked(params, recheck),
       changed: () => this.announce("config"),
     });
     this.workflowDrafts = new WorkflowDraftService({
       baseDir: opts.configDir,
       readConfig: () => this.get(),
-      exclusive: async (command) => {
-        await mkdir(dirname(this.configFile), { recursive: true });
-        return withFileLock(`${this.configFile}.lock`, command, CONFIG_FILE_LOCK);
-      },
+      exclusive: (command) => this.exclusive(command),
       applyLocked: (params, recheck) => this.applyLocked(params, recheck),
       validationContext: () => {
         try {
@@ -217,6 +211,12 @@ export class ConfigModel {
         }
       }
     });
+  }
+
+  /** Run `command` as the only writer of the workspace's configuration: these documents, templates, workflows, suites. */
+  async exclusive<T>(command: () => Promise<T>): Promise<T> {
+    await mkdir(dirname(this.configFile), { recursive: true });
+    return withFileLock(`${this.configFile}.lock`, command, CONFIG_FILE_LOCK);
   }
 
   /** Where each document is. Public so `orrery serve` can say what it is serving. */

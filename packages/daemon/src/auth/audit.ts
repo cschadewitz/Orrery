@@ -116,6 +116,8 @@ const TARGET_KEYS = [
   // Evals (#2474): which experiment, of which suite.
   "experimentId",
   "suiteId",
+  // The suite file a save writes (#2476): a name in `evals/`, never a path.
+  "file",
 ] as const;
 
 export function targetOf(

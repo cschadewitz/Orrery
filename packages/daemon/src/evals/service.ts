@@ -671,31 +671,41 @@ export class EvalsService {
     return { prepared, shown: { suiteId, suiteRevision, trials, planRevision } };
   }
 
-  /** `validateEvalSuite` against what the workspace has now, for these suites. */
-  private async checker(suites: readonly EvalSuite[]): Promise<(suite: EvalSuite) => ValidationResult> {
+  /** What the workspace has now, which a suite is checked against. */
+  material() {
     const { orchestrator } = this.source;
-    const material = orchestrator.generations?.current;
-    const { workflows, agents, templates } = material ?? orchestrator;
-    const named = suites.flatMap(({ target, variants }) => [
-      ...("workflow" in target ? [{ id: target.workflow, version: target.version }] : []),
-      ...variants.flatMap((v) => (v.workflow ? [v.workflow] : [])),
-    ]);
-    const kept = new Map<string, WorkflowDefinition>();
-    for (const { id, version } of named) {
-      const definition = version === undefined ? undefined : await orchestrator.stores.workflows.get(id, version);
-      if (definition) kept.set(JSON.stringify([id, version]), definition);
-    }
+    const { workflows, agents, templates } = orchestrator.generations?.current ?? orchestrator;
+    return { workflows, agents, templates, versions: orchestrator.stores.workflows };
+  }
+
+  /** `validateEvalSuite` against what the workspace has now, for these suites. */
+  async checker(suites: readonly EvalSuite[]): Promise<(suite: EvalSuite) => ValidationResult> {
+    const { agents, templates } = this.material();
+    const workflow = await this.definitions(suites.flatMap(namedWorkflows));
     return (suite) =>
       validateEvalSuite(suite, {
-        workflow: (id, version) => {
-          const live = workflows.has(id) ? workflows.get(id) : undefined;
-          if (version === undefined) return live;
-          return kept.get(JSON.stringify([id, version])) ?? (live?.version === version ? live : undefined);
-        },
+        workflow,
         hasTemplate: (id) => templates.has(id),
         hasTemplatePack: (pack) => templates.packs().includes(pack),
         hasAgent: (selector) => agents.canResolve(selector),
       });
+  }
+
+  /** The definitions a launch of these would run. */
+  async definitions(
+    named: readonly { id: string; version?: string | undefined }[],
+  ): Promise<(id: string, version?: string) => WorkflowDefinition | undefined> {
+    const { workflows, versions } = this.material();
+    const kept = new Map<string, WorkflowDefinition>();
+    for (const { id, version } of named) {
+      const definition = version === undefined ? undefined : await versions.get(id, version);
+      if (definition) kept.set(JSON.stringify([id, version]), definition);
+    }
+    return (id, version) => {
+      const live = workflows.has(id) ? workflows.get(id) : undefined;
+      if (version === undefined) return live;
+      return kept.get(JSON.stringify([id, version])) ?? (live?.version === version ? live : undefined);
+    };
   }
 
   private warn(message: string, details: Record<string, unknown>, error: unknown): void {
@@ -705,6 +715,11 @@ export class EvalsService {
     });
   }
 }
+
+const namedWorkflows = ({ target, variants }: EvalSuite) => [
+  ...("workflow" in target ? [{ id: target.workflow, version: target.version }] : []),
+  ...variants.flatMap((v) => (v.workflow ? [v.workflow] : [])),
+];
 
 type Shown = Pick<EvalsPlanResult, "suiteId" | "suiteRevision" | "trials" | "planRevision">;
 

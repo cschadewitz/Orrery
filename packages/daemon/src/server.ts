@@ -123,6 +123,7 @@ import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
 import { intakeModel, type IntakeReadSource } from "./intake-model.js";
 import { triggersControl, type TriggersControlSource } from "./triggers-control.js";
 import { EvalsService, type EvalsSource } from "./evals/service.js";
+import { EvalSuitesService } from "./evals/suites.js";
 import {
   CoordinatorDispatchLapsed,
   CoordinatorGateway,
@@ -1434,7 +1435,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
       admissionClosed: () => maintenance.admissionClosed(),
     });
-    ctx.evals = { service, current };
+    const { config } = ctx;
+    const suites = config && new EvalSuitesService(opts.evalsSource, service, config);
+    ctx.evals = { service, ...(suites ? { suites } : {}), current };
   }
   if (opts.intakeSource && featureEnabled("feedback-triggers"))
     ctx.intake = intakeModel({
