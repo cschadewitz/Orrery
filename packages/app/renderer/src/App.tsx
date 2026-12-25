@@ -15,6 +15,8 @@ import { PrimaryPane } from "./chrome/primary-pane.js";
 import { PaneSplitter } from "./chrome/pane-splitter.js";
 import { DockedPanel } from "./chrome/docked-panel.js";
 import { useDock } from "./chrome/use-dock.js";
+import { fileLinkName, resolveFileLink } from "./files/file-link.js";
+import { followFileLink } from "./files/follow-file-link.js";
 import { useConnection } from "./chrome/use-connection.js";
 import { ConnectionBanner, MismatchDialog } from "./chrome/connection-banner.js";
 import { ReopenNotice } from "./first-run/reopen-notice.js";
@@ -233,6 +235,8 @@ export function App(): JSX.Element {
   const offered = useRef(surfaces);
   offered.current = surfaces;
   const heldLink = useRef<string | undefined>(undefined);
+  /* Counts the links to a file, so one that is still being checked gives way to a later one. */
+  const askedFile = useRef(0);
   /* A surface the daemon stopped offering (another daemon was focused, the flag went off) is
      not left on screen with no place in the rail: the app goes back to where it starts. */
   useEffect(() => {
@@ -295,6 +299,22 @@ export function App(): JSX.Element {
         showDock("coordinator");
         setCoordinatorThread(coordinator.threadId);
         setNotice(undefined);
+        return;
+      }
+      /* Nor does a file (#2541): it covers the dock, once it has passed what a click on it passes. */
+      const file = resolveFileLink(url);
+      if (file !== undefined) {
+        const asked = (askedFile.current += 1);
+        if (file === "malformed") setNotice({ kind: "unresolved", url: new URL(url).href });
+        else if (!live.current) {
+          heldLink.current = url;
+          setNotice({ kind: "offline", type: "file", id: fileLinkName(file) });
+        } else {
+          setNotice(undefined);
+          void followFileLink(file, () => askedFile.current === asked).then(
+            (text) => text !== undefined && setNotice({ kind: "unavailable", text }),
+          );
+        }
         return;
       }
       const next = resolveRoute(url);
