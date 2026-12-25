@@ -15,6 +15,7 @@ pub mod direct_admission;
 pub mod launch;
 mod program;
 pub mod recovery_preview;
+pub mod request_admission_event;
 pub mod revision;
 mod strict;
 

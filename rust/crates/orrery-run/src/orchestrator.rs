@@ -11,10 +11,10 @@ use crate::generation::{GenerationMaterial, Generations};
 use crate::live_input::{ExecutionActivity, LiveExecution};
 use crate::live_sessions::LiveSessions;
 use crate::model::{
-    AgentRegistry, AgentSession, CapabilityScope, EffectReviewDecision, ExecutionInputs, FileRestore, GitRefAllowance,
+    AgentRegistry, AgentSession, EffectReviewDecision, ExecutionInputs, FileRestore, GitRefAllowance,
     HumanInputRequest, Lease, MutationActor, OpenSessionOptions, OrreryConfigReview, RemoteDaemonSpec, RunCheckpoint,
     RunCollaboration, RunCoordinator, RunOrigin, RunOverrides, RunState, RunSummary, Stores, WorkItemClaim,
-    WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
+    WorkflowCapabilityScope, WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
 };
 use crate::run_context::RunContext;
 
@@ -65,7 +65,7 @@ pub struct InlineWorkflow {
     pub graph: Rc<WorkflowGraph>,
     pub id: String,
     pub version: Option<String>,
-    pub capabilities: Option<CapabilityScope>,
+    pub capabilities: Option<WorkflowCapabilityScope>,
 }
 
 #[derive(Clone)]

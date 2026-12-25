@@ -11,7 +11,7 @@ use hyper_util::rt::{TokioExecutor, TokioTimer};
 use orrery_base::{AbortSignal, Result};
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::sync::OnceCell;
 use url::Url;
@@ -40,7 +40,9 @@ impl HttpFetch {
     async fn connections(&self) -> Result<&Connections> {
         self.connections
             .get_or_try_init(|| async {
-                let roots = tokio::task::spawn_blocking(roots).await.map_err(FetchError::failed)?;
+                let roots = tokio::task::spawn_blocking(system_roots)
+                    .await
+                    .map_err(FetchError::failed)?;
                 #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
                 let provider = Arc::new(rustls::crypto::ring::default_provider());
                 let tls = rustls::ClientConfig::builder_with_provider(provider)
@@ -132,16 +134,21 @@ fn target(url: &Url) -> Result<Uri> {
     Ok(Uri::try_from(url.as_str()).map_err(FetchError::failed)?)
 }
 
-/// The system's certificate authorities, and those of `NODE_EXTRA_CA_CERTS`.
-fn roots() -> rustls::RootCertStore {
-    let mut roots = rustls::RootCertStore::empty();
-    roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-    if let Some(path) = std::env::var_os("NODE_EXTRA_CA_CERTS")
-        && let Ok(certificates) = CertificateDer::pem_file_iter(path)
-    {
-        roots.add_parsable_certificates(certificates.flatten());
-    }
-    roots
+/// The system's certificate authorities, and those of `NODE_EXTRA_CA_CERTS`. The first call reads them from
+/// disk.
+pub fn system_roots() -> Arc<rustls::RootCertStore> {
+    static ROOTS: OnceLock<Arc<rustls::RootCertStore>> = OnceLock::new();
+    let read = || {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+        if let Some(path) = std::env::var_os("NODE_EXTRA_CA_CERTS")
+            && let Ok(certificates) = CertificateDer::pem_file_iter(path)
+        {
+            roots.add_parsable_certificates(certificates.flatten());
+        }
+        Arc::new(roots)
+    };
+    ROOTS.get_or_init(read).clone()
 }
 
 struct Received {
