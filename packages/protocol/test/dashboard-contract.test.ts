@@ -143,7 +143,7 @@ describe("dashboard read contract v1: canonical packets", () => {
     // The fleet packet came with schema minor 2, in protocol 2.96 (#2012).
     expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(96);
     expect(packets.fleet!.schema).toEqual({ major: 1, minor: 2 });
-    // The files packet came with schema minor 4, in protocol 2.197 (#2547).
+    // The files packet came with schema minor 5, in protocol 2.197 (#2547).
     expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(197);
     expect(DASHBOARD_SCHEMA_MINOR).toBe(4);
   });

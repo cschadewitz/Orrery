@@ -1,5 +1,5 @@
 /**
- * The files of a run on the daemon dashboard (#2547, protocol 2.197, packet schema minor 4; both
+ * The files of a run on the daemon dashboard (#2547, protocol 2.197, packet schema minor 5; both
  * the `daemon-dashboard` and the `remote-files` flag): the rows of `dashboard.files` and the
  * address their bytes come from. `dashboard.ts` holds the packet around them.
  *

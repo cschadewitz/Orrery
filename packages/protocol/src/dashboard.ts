@@ -116,10 +116,11 @@ export const DASHBOARD_SCHEMA_MAJOR = 1;
 /**
  * The packet schema minor this build writes. Additions raise it: 1 added the `runs`, `run`,
  * `attention` and `agents` packets (#2005); 2 added the `fleet` packet (#2012); 3 added `member`
- * to the four row packets, on a read a hub relays to a member (#2012, protocol 2.97); 4 added the
+ * to the four row packets, on a read a hub relays to a member (#2012, protocol 2.97); 5 added the
  * `files` packet, and `files` to the session (#2547, protocol 2.197).
+ * 4 is assigned to the fleet (#2331).
  */
-export const DASHBOARD_SCHEMA_MINOR = 4;
+export const DASHBOARD_SCHEMA_MINOR = 5;
 /** The daemon protocol major a packet must report. */
 export const DASHBOARD_PROTOCOL_MAJOR = 2;
 

@@ -37,7 +37,7 @@ answered (its own `asOf` and `revision`, without its `context`). The `fleet-*` c
 state and the shapes a consumer must refuse: an overview on a member that never answered, a
 time on a refused one, a reason in free text, a member listed twice, more than 16.
 
-`files` came with protocol 2.197 (#2547) and says schema minor 4: a run's deliverables and what its
+`files` came with protocol 2.197 (#2547) and says schema minor 5: a run's deliverables and what its
 agents returned, each with a name, a type, a size and either an opaque `file` for the address of its
 bytes or the sentence in `omitted`. The `files-*` cases hold the list a hub relays (no `file`), and
 refuse an address on a file that is not sent, an address that is more than one plain path part, and a

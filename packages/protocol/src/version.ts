@@ -1217,7 +1217,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.197 (#2547, remote files; both the `daemon-dashboard` and the incubating `remote-files` flag)
- * adds `dashboard.files` and its `files` packet (dashboard-files.ts, packet schema minor 4): a run's
+ * adds `dashboard.files` and its `files` packet (dashboard-files.ts, packet schema minor 5): a run's
  * deliverables and the pictures and audio its agents returned, each with its name, type, size and
  * step, and either an opaque `file` or the sentence that says why it is not sent. The part needs
  * `artifacts.read`. The bytes are not RPC: a browser session gets them from
