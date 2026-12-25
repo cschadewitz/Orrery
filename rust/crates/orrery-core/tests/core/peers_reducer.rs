@@ -671,8 +671,8 @@ fn replays_a_non_default_retention_exactly_as_the_writer_held_it() {
     let empty = PeerScopeState::default();
     let whole = replay_peer_events(&j.events, &empty).unwrap();
     assert_eq!(whole, j.state);
-    let folded = fold_peer_events(|state, event| apply_peer_event(state, event, None), &j.events, &empty);
-    assert_eq!(folded.unwrap(), j.state);
+    let one_by_one = |state: PeerScopeState, event| apply_peer_event(&state, event, None);
+    assert_eq!(j.events.iter().try_fold(empty.clone(), one_by_one).unwrap(), j.state);
     for cut in 1..j.events.len() {
         let (first, rest) = j.events.split_at(cut);
         let half = replay_peer_events(first, &empty).unwrap();

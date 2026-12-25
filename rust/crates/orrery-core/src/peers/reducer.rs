@@ -78,25 +78,14 @@ macro_rules! each_event {
     };
 }
 
-/// `{ ...draft, seq }`: a writer proposes an event with any `seq`, and the store assigns it under
-/// its lock.
+/// An event before the journal assigns its `seq`, whose value here says nothing.
+pub type PeerEventDraft = PeerEvent;
+
+/// `{ ...draft, seq }`: the store assigns `seq` under its lock.
 #[must_use]
-pub fn with_peer_event_seq(mut event: PeerEvent, seq: i64) -> PeerEvent {
+pub fn with_peer_event_seq(mut event: PeerEventDraft, seq: i64) -> PeerEvent {
     each_event!(&mut event, body => body.seq = seq);
     event
-}
-
-/// Fold `events` onto `state` with `apply`.
-pub fn fold_peer_events<'a>(
-    mut apply: impl FnMut(&PeerScopeState, &PeerEvent) -> Result<PeerScopeState>,
-    events: impl IntoIterator<Item = &'a PeerEvent>,
-    state: &PeerScopeState,
-) -> Result<PeerScopeState> {
-    let mut next = state.clone();
-    for event in events {
-        next = apply(&next, event)?;
-    }
-    Ok(next)
 }
 
 /// Refuse an event that uses a reserved kind: a scope other than `run`, or a principal participant
