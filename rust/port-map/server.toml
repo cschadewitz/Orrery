@@ -46,13 +46,15 @@ blob = "b6a71af0f8b57bf99f000f99a343041edc43dcd0"
 
 [[source]]
 ts = "packages/daemon/src/auth/index.ts"
-state = "todo"
+state = "ported"
 blob = "c35ce0a6b5ad586cae05cb52f4ec5ad2ab282e9a"
+rust = ["rust/crates/orrery-auth/src/lib.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/judge-disclosure.ts"
-state = "todo"
+state = "ported"
 blob = "ab1e939eab3aa2fcc8669a7f7096dfa9fee8a3a2"
+rust = ["rust/crates/orrery-auth/src/judge_disclosure.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/link-proof.ts"
@@ -74,8 +76,9 @@ rust = ["rust/crates/orrery-auth/src/ownership.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/peer-authority.ts"
-state = "todo"
+state = "ported"
 blob = "5271e3b61569f099d92d53778b30f53737072a66"
+rust = ["rust/crates/orrery-auth/src/peer_authority.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/principal.ts"
@@ -91,8 +94,9 @@ rust = ["rust/crates/orrery-auth/src/resources.rs", "rust/crates/orrery-auth/src
 
 [[source]]
 ts = "packages/daemon/src/auth/secret-use.ts"
-state = "todo"
+state = "ported"
 blob = "c360549b76ba85f4d51dc4d0e2d80d6be7ac243b"
+rust = ["rust/crates/orrery-auth/src/secret_use.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/session-tokens.ts"
@@ -108,8 +112,9 @@ rust = ["rust/crates/orrery-auth/src/transport.rs"]
 
 [[source]]
 ts = "packages/daemon/src/daemon-identity.ts"
-state = "todo"
+state = "ported"
 blob = "786942b208c655e2fe5c631e4636c3e8b4359f76"
+rust = ["rust/crates/orrery-auth/src/daemon_identity.rs"]
 
 [[source]]
 ts = "packages/daemon/src/methods.ts"
@@ -256,8 +261,9 @@ blob = "b0cd37e35be51f6f42bbc2099c79732dddef6b84"
 
 [[test]]
 ts = "packages/daemon/test/fixtures/released-0.7-permission-reader.ts"
-state = "todo"
+state = "covered"
 blob = "10296b8a4ec3b88445f6a5fb958aed3b7607f535"
+note = "Runs in Node: rust/vectors/guards/permission-lifetime-rollback.rec.mjs records its answers."
 
 [[test]]
 ts = "packages/daemon/test/link-proof-2011.test.ts"

@@ -45,7 +45,7 @@ tokio = { workspace = true, features = ["test-util"] }
 rustix = { workspace = true, features = ["stdio"] }
 
 [[bin]]
-name = "pre-tool-hook-test-program"
-path = "tests/programs/pre_tool_hook.rs"
+name = "sidecar-writer-test-program"
+path = "tests/programs/sidecar_writer.rs"
 test = false
 doc = false

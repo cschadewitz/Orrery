@@ -218,18 +218,21 @@ rust = ["rust/crates/orrery-daemon/src/claude_sdk_fallback_offer.rs"]
 
 [[source]]
 ts = "packages/daemon/src/judge-agents.ts"
-state = "todo"
+state = "ported"
 blob = "bd212657867f061394dbbcb13730f48760638d23"
+rust = ["rust/crates/orrery-control/src/judge_agents.rs"]
 
 [[source]]
 ts = "packages/daemon/src/judge-budget.ts"
-state = "todo"
+state = "ported"
 blob = "d1ee8fb62199bc929d56758e4e78f28afc27a50a"
+rust = ["rust/crates/orrery-control/src/judge_budget.rs"]
 
 [[source]]
 ts = "packages/daemon/src/judge-status.ts"
-state = "todo"
+state = "ported"
 blob = "ad13f573c30530dba01a850db640640ac92ba00a"
+rust = ["rust/crates/orrery-control/src/judge_status.rs"]
 
 [[source]]
 ts = "packages/daemon/src/plain-rule-judge-session.ts"
@@ -494,8 +497,9 @@ blob = "f21ca19d8e0b1b70f86bf4ae5cd8dd5f2842b503"
 
 [[test]]
 ts = "packages/agents/test/judged-advice-1151.test.ts"
-state = "todo"
+state = "ported"
 blob = "1fde47ff092dc3eff643370ee0a2afe12136a878"
+rust = ["rust/crates/orrery-guards/tests/rules/judged_advice.rs", "rust/crates/orrery-judge/tests/it/classes.rs"]
 
 [[test]]
 ts = "packages/agents/test/judged-edit-session-701.test.ts"
@@ -504,13 +508,15 @@ blob = "ff96a30cc8b36fa22466b5d9e1da65becbbdd0fb"
 
 [[test]]
 ts = "packages/agents/test/judged-lane-702.test.ts"
-state = "todo"
+state = "ported"
 blob = "e5ffb7d96fbfb4b9896f9b5db553af5f138ff068"
+rust = ["rust/crates/orrery-guards/tests/rules/judged_lane.rs"]
 
 [[test]]
 ts = "packages/agents/test/judged-network-1184.test.ts"
-state = "todo"
+state = "ported"
 blob = "9ca2313ba99590f5fc9c0b2b1debcb267a6d7711"
+rust = ["rust/crates/orrery-guards/tests/rules/judged_network.rs", "rust/crates/orrery-judge/tests/it/classes.rs"]
 
 [[test]]
 ts = "packages/agents/test/judged-read-session-701.test.ts"
@@ -607,8 +613,9 @@ blob = "2a06e3be98900f912044df3938986095175dfff3"
 
 [[test]]
 ts = "packages/agents/test/saved-judged-rules-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "7e219a202d230b39a6f2e2c91dca98c50d7069fa"
+rust = ["rust/crates/orrery-guards/tests/rules/saved_judged_rules.rs"]
 
 [[test]]
 ts = "packages/daemon/test/effective-judged-rules-701.test.ts"
@@ -622,8 +629,9 @@ blob = "9c6bcd76c00b110f8e6b231657c776ec7bc8f5f3"
 
 [[test]]
 ts = "packages/daemon/test/judge-budget-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "56a64ce7d14ba6f2c3195f1e0372383cb984d037"
+rust = ["rust/crates/orrery-control/tests/judge_budget.rs"]
 
 [[test]]
 ts = "packages/daemon/test/judge-disclosure-701.test.ts"
