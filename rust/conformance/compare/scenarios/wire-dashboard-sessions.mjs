@@ -1,10 +1,12 @@
 /** Sessions of the dashboard: how many, how each ends, what a failed sign-in costs, and a daemon without them. */
 import { everyFeature } from "../features.mjs";
+import { needsAddresses } from "../systems.mjs";
 import { HELLO, auditOf, credentialsOf, editCredential } from "./wire-auth.mjs";
 import { pageOf } from "./wire-dashboard-browser.mjs";
 
 export const about = "the dashboard's sessions: the cap, ends of every kind, failed sign-ins, and where there are none";
 export const env = everyFeature;
+export const prepare = () => needsAddresses("127.0.1.1", ...Array.from({ length: 11 }, (_, i) => `127.0.1.${20 + i}`));
 
 const TTL = { ttlMs: 3_600_000 };
 

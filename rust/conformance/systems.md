@@ -75,8 +75,15 @@ still play. A new scenario that needs something of the lists below says it too: 
 - `two-windows` (`needsOtherThanMac`): the update window is provisioned with `diskutil info`, which answers for a
   volume's own folder and no other. The TypeScript does the same and is refused.
 
+- `wire-dashboard-browser`, `wire-dashboard-sessions`, `wire-dashboard-signin`, `wire-deployment` and `wire-session`
+  have clients at other addresses of this machine, and macOS has only 127.0.0.1 until somebody adds more
+  (`needsAddresses`). They are played after
+  `for last in 0.{2..6} 1.1 1.{20..30}; do sudo ifconfig lo0 alias 127.0.$last; done`.
+
 Played there, and not as on Linux:
 
+- `two-starts`: macOS has no identity of its start, so nothing proves that the holder of a lock is of an earlier
+  one, and that lock is left for a person.
 - `config-handover`, on Windows too: outside Linux nothing proves that the owner of the configuration's lock is
   dead, so a daemon does not take over what a killed one left, and the scenario clears it as a person would
   (docs/storage/file-locks.md).
