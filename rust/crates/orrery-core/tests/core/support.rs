@@ -61,3 +61,37 @@ pub fn artifact(id: &str) -> Value {
         "createdAt": "t",
     })
 }
+
+/// The repository, where the workflows, prompts and examples it ships are.
+pub fn repo_root() -> String {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+    let root = std::fs::canonicalize(root).expect("the repository");
+    root.to_str().expect("a path that is text").to_owned()
+}
+
+pub fn repo_file(path: &str) -> String {
+    std::fs::read_to_string(std::path::Path::new(&repo_root()).join(path)).expect(path)
+}
+
+/// A folder of a test, gone when the test ends.
+pub struct TempTree(tempfile::TempDir);
+
+impl TempTree {
+    pub fn new() -> Self {
+        Self(tempfile::tempdir().expect("a folder"))
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.path().to_str().expect("a path that is text")
+    }
+
+    pub fn join(&self, relative: &str) -> String {
+        orrery_base::node_path::join(&[self.as_str(), relative])
+    }
+
+    pub fn write(&self, relative: &str, text: impl AsRef<[u8]>) {
+        let path = self.0.path().join(relative);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+        std::fs::write(path, text).expect("a file");
+    }
+}

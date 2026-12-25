@@ -23,7 +23,9 @@ pub fn parse_workflow_document(text: &str, source_name: &str) -> Result<Value> {
     };
     parsed.map_err(|error| {
         let message = format!("cannot parse {source_name}: {}", error.message());
-        OrreryError::new(ErrorCode::WorkflowInvalid, message).with_cause(error)
+        OrreryError::new(ErrorCode::WorkflowInvalid, message)
+            .with_details(json!({}))
+            .with_cause(error)
     })
 }
 
