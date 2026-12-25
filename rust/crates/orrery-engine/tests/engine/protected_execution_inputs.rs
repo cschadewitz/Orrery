@@ -561,3 +561,19 @@ fn inherits_secret_values_and_sensitivity_through_an_undeclared_child() {
         no_secrets(&stores.events.read(child_id).await.unwrap());
     });
 }
+
+/// Not from the TypeScript tests: its engine keeps `undefined` in the event, and only its writers leave it out.
+#[test]
+fn a_sensitive_var_that_a_step_leaves_undefined_is_shown_as_any_other() {
+    local(async {
+        let dir = TempWorkspace::new();
+        let mut definition = definition("protected");
+        let set = json!({ "type": "set", "vars": { "token": "=vars.gone", "plain": "=vars.gone", "kept": 1 } });
+        definition.nodes.insert("probe".to_owned(), from_value(set).unwrap());
+        let engine = make(stores_in(&dir), [definition.clone()], idle(), None);
+        let state = engine.start_and_run(&definition.id, json!({ "token": TOKEN })).await;
+        let log = dir.read(&format!("runs/{}.jsonl", state.run.id));
+        assert!(log.contains(r#""vars":{"token":"[REDACTED]","kept":1}"#), "{log}");
+        no_secrets(&log);
+    });
+}
