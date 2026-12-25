@@ -24,6 +24,11 @@ state = "todo"
 blob = "fd58ec18914cc8eacbf734f9302279f1b78b3071"
 
 [[source]]
+ts = "packages/core/src/model/feedback-triggers.ts"
+state = "todo"
+blob = "a5d0429b78f84f9eda768e7b6edb4a7635abfee6"
+
+[[source]]
 ts = "packages/daemon/src/intake-model.ts"
 state = "todo"
 blob = "aa0908985ae0df930b2282a807ca4cd011860b13"
@@ -222,6 +227,26 @@ blob = "09ddc0f5a9596490248f9b5f6d48968e8ba79c35"
 ts = "packages/integrations/src/jev/validate.ts"
 state = "todo"
 blob = "f9df4ab9d686697aa99b80a649c0e9b608a1e8e1"
+
+[[source]]
+ts = "packages/protocol/src/intake.ts"
+state = "todo"
+blob = "ee30b5ec4cc0179df9973259ba30cbd08427a90c"
+
+[[source]]
+ts = "packages/protocol/src/triggers.ts"
+state = "todo"
+blob = "1e871ecd692219234a8bea14765f377da406c573"
+
+[[test]]
+ts = "packages/core/test/feedback-triggers-config-1852.test.ts"
+state = "todo"
+blob = "f951b5e3f422d0b0aba4d9a7fcb5671aa61b5d54"
+
+[[test]]
+ts = "packages/core/test/feedback-triggers.test.ts"
+state = "todo"
+blob = "12e86b96ed7911a4c09aaaf5139ee4b1b8ec8022"
 
 [[test]]
 ts = "packages/daemon/test/feedback-secret.test.ts"
@@ -422,3 +447,8 @@ blob = "aab6128470e193ce8d37e8738f9268d4c23ee0a7"
 ts = "packages/integrations/test/jev-restoration.test.ts"
 state = "todo"
 blob = "de0912ac8acefa7e75ee56bdec9960711d90feea"
+
+[[test]]
+ts = "packages/protocol/test/triggers-1852.test.ts"
+state = "todo"
+blob = "70c7c52f769b4a5c7b22be8afda2e402978d07a8"
