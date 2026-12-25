@@ -149,6 +149,7 @@ impl GenerationLaunch {
             origin: options.origin,
             coordinator: options.coordinator,
             collaboration: options.collaboration,
+            eval_trial: options.eval_trial,
             git_ref: options.git_ref,
             git_ref_object: options.git_ref_object,
             allowed_git_ref: options.allowed_git_ref,

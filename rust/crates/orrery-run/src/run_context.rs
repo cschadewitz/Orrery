@@ -260,6 +260,14 @@ impl RunContext {
         inputs.as_ref()?.vars.get(name).cloned()
     }
 
+    /// Whether the var `name` is kept out of the run's public record.
+    pub fn is_sensitive(&self, name: &str) -> bool {
+        let inputs = self.protected.inputs.borrow();
+        inputs
+            .as_ref()
+            .is_some_and(|inputs| inputs.sensitive_names.iter().any(|known| known == name))
+    }
+
     /// Promote before any exact child result returns; immutable admission vars are never rewritten.
     pub async fn inherit_sensitivity(&self, child: &ExecutionInputs) -> Result<()> {
         let _turn = self.sensitivity_update.lock().await;
@@ -408,7 +416,9 @@ impl RunContext {
             }
             let vars = &mut self.state.borrow_mut().run.vars;
             let at = vars.shift_remove_full(name).map_or(vars.len(), |(at, ..)| at);
-            self.public_projection.borrow_mut().run.vars.shift_remove(name);
+            if !self.is_sensitive(name) {
+                self.public_projection.borrow_mut().run.vars.shift_remove(name);
+            }
             hidden.push((at, name.clone()));
         }
     }

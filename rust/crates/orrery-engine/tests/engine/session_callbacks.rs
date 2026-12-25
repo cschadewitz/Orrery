@@ -15,6 +15,7 @@ use orrery_contracts::agents::{
     ElicitationAnswer, FsAccess, FsAuthorizationRecord, FsIoMode, FsOperationOutcome, JudgedDecision, JudgedKind,
     OpenSessionOptions, PermissionBasis, PermissionInfo, PermissionInvocation, PermissionRuleRecord,
 };
+use orrery_core::features::only_features;
 use orrery_engine::orchestrator::OrchestratorOptions;
 use orrery_js::json::{from_value, to_value};
 use orrery_model::elicitation::encode_elicitation_answer;
@@ -23,13 +24,13 @@ use orrery_run::human_input::{
     HumanAnswer, HumanInputKind, HumanInputPort, HumanInputQuery, auto_human_input, human_input_cancelled,
 };
 use orrery_run::live_input::{LiveExecution, LiveHumanInput};
-use orrery_run::orchestrator::Orchestrator as _;
+use orrery_run::orchestrator::{Orchestrator as _, StartRunOptions};
 use orrery_store::{Lease, LeaseRequest, LeaseStore};
 use orrery_testkit::{assert_includes, local, until};
 use pretty_assertions::assert_eq;
 
 use crate::sessions::{FailingEvents, Sessions, assert_completed, end_turn, engine, payloads, session};
-use crate::support::Engine;
+use crate::support::{Engine, starting};
 
 type Settle = Resolver<Result<Option<String>>>;
 
@@ -671,6 +672,45 @@ fn a_live_ask_names_the_turn_that_holds_it_and_ends_with_the_turn() {
         assert_eq!(asked.await["liveDecision"], identity);
         turn.abort("the turn ended");
         assert_completed(&done.await.unwrap());
+    });
+}
+
+/// An eval trial (#2471) has nobody to ask, neither the person at a live client nor the configured port.
+#[test]
+fn an_ask_of_an_eval_trial_goes_to_nobody() {
+    local(async {
+        let _on = only_features(&["evals"]);
+        let answers = Rc::new(RefCell::new(Vec::new()));
+        let given = answers.clone();
+        let sessions = turning(move |options| {
+            let given = given.clone();
+            async move {
+                let ask = options.ask_permission.unwrap();
+                let held = orrery_base::AbortController::new();
+                let live = ask(permission_request("tool-1"), Some(invocation(held.signal())), None).await?;
+                let plain = ask(permission_request("tool-2"), None, None).await?;
+                given.borrow_mut().extend([live, plain]);
+                Ok(())
+            }
+        });
+        let daemon = Rc::new(Daemon {
+            port: Rc::new(LiveHumanInput::new("daemon-1").unwrap()),
+            authority: orrery_base::AbortController::new(),
+        });
+        let engine = make(ONE_STEP, &sessions, "per-step", |options| {
+            options.live_input = Some(daemon);
+            options.human_input = Some(auto_human_input(Some("allow".to_owned())));
+        });
+        let options = StartRunOptions {
+            eval_trial: Some(crate::eval_trials::trial()),
+            ..starting("perm", json!({}))
+        };
+        let run_id = engine.orchestrator.start_run(options, None).await.unwrap();
+        assert_completed(&engine.orchestrator.run(&run_id).await.unwrap());
+        assert_eq!(answers.take(), [None, None]);
+        let requested = payloads(&engine, &run_id, OrreryEventType::HumanRequested).await;
+        assert_eq!(requested.len(), 2);
+        assert!(requested.iter().all(|ask| ask.get("liveDecision").is_none()));
     });
 }
 
