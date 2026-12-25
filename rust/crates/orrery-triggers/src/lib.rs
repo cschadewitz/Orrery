@@ -8,3 +8,8 @@
 pub mod generated;
 
 pub mod refinements;
+pub mod github;
+pub mod publish;
+
+#[cfg(test)]
+mod testing;
