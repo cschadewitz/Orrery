@@ -17,8 +17,8 @@ use crate::error::code_of;
 /// `fs.constants`.
 pub mod flags {
     pub use libc::{
-        O_APPEND, O_CREAT, O_DIRECTORY, O_DSYNC, O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_RDWR, O_SYNC, O_TRUNC,
-        O_WRONLY,
+        O_APPEND, O_CREAT, O_DIRECTORY, O_DSYNC, O_EXCL, O_NOCTTY, O_NOFOLLOW, O_NONBLOCK, O_RDONLY, O_RDWR, O_SYNC,
+        O_TRUNC, O_WRONLY,
     };
 }
 

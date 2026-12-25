@@ -14,6 +14,7 @@
 //! | `import { spawn } from "node:child_process"` | [`spawn`] |
 //! | `packages/store/src/file-lock.ts` | [`file_lock`], and [`identity`] for its boot and machine |
 //! | `packages/store/src/durable-file.ts` | [`durable_file`] |
+//! | `packages/store/src/protected-file.ts` | [`protected_file`] |
 //! | `packages/protocol/src/first-run-windows.ts` | [`first_run_windows`] |
 //! | `error.code === "ENOENT"` | [`NodeError::is`], and `OrreryError::is_errno` |
 #![allow(
@@ -30,8 +31,10 @@ pub mod first_run_windows;
 pub mod fs;
 pub mod identity;
 pub mod os;
+pub mod owned_fs_native;
 pub mod path;
 pub mod process;
+pub mod protected_file;
 pub mod spawn;
 #[cfg(windows)]
 mod windows;

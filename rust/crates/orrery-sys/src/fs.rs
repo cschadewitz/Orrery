@@ -62,6 +62,7 @@ impl OpenFlags {
     pub const DIRECTORY: Self = Self(flags::O_DIRECTORY);
     pub const NOFOLLOW: Self = Self(flags::O_NOFOLLOW);
     pub const NONBLOCK: Self = Self(flags::O_NONBLOCK);
+    pub const NOCTTY: Self = Self(flags::O_NOCTTY);
     pub const SYNC: Self = Self(flags::O_SYNC);
     pub const DSYNC: Self = Self(flags::O_DSYNC);
 

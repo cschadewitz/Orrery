@@ -3,35 +3,20 @@
 use std::time::Duration;
 
 use orrery_base::node_path::dirname;
-use orrery_base::{ErrorCode, NodeResult, OrreryError, Result};
+use orrery_base::{ErrorCode, OrreryError, Result};
 use orrery_js::json;
+use orrery_sys::crypto::{random, random_uuid, sha256_hex};
+use orrery_sys::fs::{self, Stat, WriteOptions};
+use orrery_sys::identity::liveness_domain;
 use serde_json::json;
-use sha2::{Digest, Sha256};
-use tokio::fs;
-
-use crate::file_stat::{FileStat, lstat, stat};
-
-/// sha256 of `bytes`, in hex.
-pub(crate) fn sha256_hex(bytes: impl AsRef<[u8]>) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
-
-/// `readFile(file)`, failing as it does: a directory opens, and then cannot be read.
-pub(crate) async fn read_file(file: &str) -> Result<Vec<u8>> {
-    use tokio::io::AsyncReadExt;
-    let mut bytes = Vec::new();
-    let mut open = fs::File::open(file).await.node("open", file)?;
-    open.read_to_end(&mut bytes).await.node_call("read")?;
-    Ok(bytes)
-}
 
 /// The content hash of a file as it is right now, `""` when it is not there: the same
 /// "revision" `config.get` reports, computed the same way, so the two can be compared at all.
 pub async fn revision_of(file: &str) -> Result<String> {
-    match read_file(file).await {
+    match fs::read_file(file).await {
         Ok(bytes) => Ok(sha256_hex(bytes)),
-        Err(error) if error.errno() == Some("ENOENT") => Ok(String::new()),
-        Err(error) => Err(error),
+        Err(error) if error.is("ENOENT") => Ok(String::new()),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -52,16 +37,16 @@ pub struct PolicyLock<'a> {
     lock: String,
     token: String,
     contents: String,
-    identity: FileStat,
+    identity: Stat,
 }
 
 impl PolicyLock<'_> {
     /// `checkOwnership`: fails when the lock is no longer the one this writer took.
     pub async fn check(&self) -> Result<()> {
         let ours = async {
-            let current = stat(&self.lock).await?;
-            let same = current.is_dir() && current.id == self.identity.id;
-            if !same || read_file(&self.token).await? != self.contents.as_bytes() {
+            let current = fs::stat(&self.lock).await?;
+            let same = current.is_directory() && same_entry(&current, &self.identity);
+            if !same || fs::read_file(&self.token).await? != self.contents.as_bytes() {
                 return Err(OrreryError::plain("ownership changed"));
             }
             Ok(())
@@ -103,7 +88,7 @@ pub async fn with_policy_lock<T>(
     run: impl AsyncFnOnce(&PolicyLock<'_>) -> Result<T>,
 ) -> Result<T> {
     let lock = format!("{file}.lock");
-    let nonce = random_uuid()?;
+    let nonce = random_uuid();
     let pid = std::process::id();
     let token = format!("{lock}/owner.{pid}.{nonce}.json");
     let contents = json::stringify(&if options.recover_dead_owner {
@@ -117,14 +102,13 @@ pub async fn with_policy_lock<T>(
     } else {
         json!({ "version": 1, "pid": pid, "nonce": nonce })
     });
-    let parent = dirname(file);
-    fs::create_dir_all(parent).await.node("mkdir", parent)?;
+    fs::mkdir_all(dirname(file)).await?;
     take(file, &lock, options).await?;
     // A crash before token publication leaves an empty directory, which also refuses takeover.
-    write_new_private(&token, &contents).await?;
+    fs::write_file_with(&token, contents.as_str(), WriteOptions::new_file(0o600)).await?;
     let held = PolicyLock {
         file,
-        identity: stat(&lock).await?,
+        identity: fs::stat(&lock).await?,
         lock,
         token,
         contents,
@@ -153,12 +137,9 @@ async fn take(file: &str, lock: &str, options: PolicyLockOptions) -> Result<()> 
     let mut backoff = 1.0_f64;
     loop {
         // Private to this user, so a lock this user's writers leave can be judged for recovery.
-        let mut directory = fs::DirBuilder::new();
-        #[cfg(unix)]
-        directory.mode(0o700);
-        match directory.create(lock).await.node("mkdir", lock) {
+        match fs::mkdir_mode(lock, 0o700).await {
             Ok(()) => return Ok(()),
-            Err(error) if error.errno() != Some("EEXIST") => return Err(error),
+            Err(error) if !error.is("EEXIST") => return Err(error.into()),
             Err(_) => {}
         }
         // A lock left by a plain sidecar writer that is provably gone is removed, and the mkdir
@@ -174,83 +155,27 @@ async fn take(file: &str, lock: &str, options: PolicyLockOptions) -> Result<()> 
             )
             .with_details(json!({ "file": file })));
         }
-        tokio::time::sleep(Duration::from_secs_f64(backoff * (1.0 + random_fraction()) / 1000.0)).await;
+        tokio::time::sleep(Duration::from_secs_f64(backoff * (1.0 + random()) / 1000.0)).await;
         backoff = (backoff * 2.0).min(32.0);
     }
 }
 
 /// Only the unlink winner for OUR exact unique token may remove the empty directory.
 async fn release(held: &PolicyLock<'_>) -> Result<()> {
-    match fs::remove_file(&held.token).await.node("unlink", &held.token) {
-        Ok(()) => fs::remove_dir(&held.lock).await.node("rmdir", &held.lock),
-        Err(error) if error.errno() == Some("ENOENT") => Ok(()),
-        Err(error) => Err(error),
+    match fs::unlink(&held.token).await {
+        Ok(()) => Ok(fs::rmdir(&held.lock).await?),
+        Err(error) if error.is("ENOENT") => Ok(()),
+        Err(error) => Err(error.into()),
     }
 }
 
-/// `writeFile(path, text, { flag: "wx", mode: 0o600 })`.
-async fn write_new_private(path: &str, text: &str) -> Result<()> {
-    use tokio::io::AsyncWriteExt;
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let mut file = options.open(path).await.node("open", path)?;
-    file.write_all(text.as_bytes()).await.node_call("write")?;
-    // `tokio::fs::File` reports the last write's failure here.
-    file.flush().await.node_call("write")
-}
-
-/// `randomUUID()`.
-pub(crate) fn random_uuid() -> Result<String> {
-    let mut bytes = [0_u8; 16];
-    getrandom::fill(&mut bytes).map_err(|error| OrreryError::plain(error.to_string()))?;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let text = hex::encode(bytes);
-    Ok(format!(
-        "{}-{}-{}-{}-{}",
-        &text[..8],
-        &text[8..12],
-        &text[12..16],
-        &text[16..20],
-        &text[20..]
-    ))
-}
-
-/// `Math.random()`, good enough to spread waiters.
-fn random_fraction() -> f64 {
-    getrandom::u32().map_or(0.5, |random| f64::from(random) / 4_294_967_296.0)
-}
-
-/// The domain a pid is meaningful in, positively established, or `None` (#1040 review): on Linux,
-/// this kernel boot (`/proc/sys/kernel/random/boot_id`) and this process's pid namespace
-/// (`/proc/self/ns/pid`, an inode unique within the boot). Two processes with the same domain
-/// see the same pids, so `kill(pid, 0)` in one says whether the other's pid is running. A
-/// machine id or host name does not establish that: two containers on one machine, or two
-/// machines sharing a workspace, see different pids under the same name. Anywhere this cannot
-/// be read (macOS, Windows, a Linux without `/proc`), there is no domain, and a lock left there
-/// is recovered by a person, as before.
-#[cfg(target_os = "linux")]
-fn liveness_domain() -> Option<&'static str> {
-    static DOMAIN: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
-        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
-        let boot = boot.trim();
-        let ns = std::fs::read_link("/proc/self/ns/pid").ok()?;
-        let ns = ns.to_str()?;
-        let inode = ns.strip_prefix("pid:[")?.strip_suffix(']')?;
-        let numbered = !inode.is_empty() && inode.bytes().all(|b| b.is_ascii_digit());
-        (is_uuid(boot) && numbered).then(|| format!("linux:{boot}:{ns}"))
-    });
-    DOMAIN.as_deref()
-}
-
-#[cfg(not(target_os = "linux"))]
-fn liveness_domain() -> Option<&'static str> {
-    None
+/// The very same file or directory.
+fn same_entry(a: &Stat, b: &Stat) -> bool {
+    a.dev == b.dev && a.ino == b.ino
 }
 
 /// 8-4-4-4-12 lowercase hex.
+#[cfg(target_os = "linux")]
 fn is_uuid(text: &str) -> bool {
     text.len() == 36
         && text.bytes().enumerate().all(|(at, byte)| match at {
@@ -293,8 +218,8 @@ async fn remove_dead_sidecar_lock(lock: &str) -> bool {
     };
     // Not ours to remove unless it is still the directory inspected above. Not empty, or gone:
     // somebody else's lock now, or nothing. Leave it.
-    if matches!(lstat(lock).await, Ok(now) if now.is_dir() && now.id == dir.id) {
-        let _ = fs::remove_dir(lock).await;
+    if matches!(fs::lstat(lock).await, Ok(now) if now.is_directory() && same_entry(&now, &dir)) {
+        let _ = fs::rmdir(lock).await;
     }
     true
 }
@@ -307,44 +232,41 @@ async fn remove_dead_sidecar_lock(_lock: &str) -> bool {
 
 /// Removes the token and returns the lock directory it was in, or `None` when any condition fails.
 #[cfg(target_os = "linux")]
-async fn remove_dead_token(lock: &str) -> Result<Option<FileStat>> {
+async fn remove_dead_token(lock: &str) -> Result<Option<Stat>> {
     let Some(domain) = liveness_domain() else {
         return Ok(None);
     };
     // The lock itself must be a plain directory, not a link or anything else, in a workspace
     // only this user's cooperating writers can change; later steps re-check its identity.
-    let dir = lstat(lock).await?;
-    if !dir.is_dir() || !trusted_workspace(lock, &dir).await? {
+    let dir = fs::lstat(lock).await?;
+    if !dir.is_directory() || !trusted_workspace(lock, &dir).await? {
         return Ok(None);
     }
-    let mut entries = fs::read_dir(lock).await.node("scandir", lock)?;
-    let (first, second) = (
-        entries.next_entry().await.node("scandir", lock)?,
-        entries.next_entry().await.node("scandir", lock)?,
-    );
-    let (Some(entry), None) = (first, second) else {
-        return Ok(None);
-    };
-    let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+    let names = fs::readdir(lock).await?;
+    let [name] = names.as_slice() else {
         return Ok(None);
     };
     let token = format!("{lock}/{name}");
-    let info = lstat(&token).await?;
-    if !info.is_file() || info.nlink != 1 || info.size > 4096 || !info.owned_privately() {
+    let info = fs::lstat(&token).await?;
+    if !info.is_file() || info.nlink != 1 || info.size > 4096 || !owned_privately(&info) {
         return Ok(None);
     }
-    let text = read_file(&token).await?;
-    let Some(pid) = sidecar_owner(&name, &text, domain) else {
+    let text = fs::read_file(&token).await?;
+    let Some(pid) = sidecar_owner(name, &text, domain) else {
         return Ok(None);
     };
     if pid == std::process::id() || process_alive(pid) {
         return Ok(None);
     }
-    let (dir_now, info_now) = (lstat(lock).await?, lstat(&token).await?);
-    if !dir_now.is_dir() || dir_now.id != dir.id || !info_now.is_file() || info_now.id != info.id {
+    let dir_now = fs::lstat(lock).await?;
+    if !dir_now.is_directory() || !same_entry(&dir_now, &dir) {
         return Ok(None);
     }
-    fs::remove_file(&token).await.node("unlink", &token)?;
+    let info_now = fs::lstat(&token).await?;
+    if !info_now.is_file() || !same_entry(&info_now, &info) {
+        return Ok(None);
+    }
+    fs::unlink(&token).await?;
     Ok(Some(dir))
 }
 
@@ -378,21 +300,26 @@ fn sidecar_owner(name: &str, text: &[u8], domain: &str) -> Option<u32> {
 /// Whether a process with this pid is running in this domain. A pid we may not signal is running.
 #[cfg(target_os = "linux")]
 fn process_alive(pid: u32) -> bool {
-    use rustix::process::{Pid, test_kill_process};
-    let Some(pid) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
+    let Ok(pid) = i32::try_from(pid) else {
         // `process.kill` refuses such a pid, which is not "no such process".
         return true;
     };
-    test_kill_process(pid) != Err(rustix::io::Errno::SRCH)
+    !matches!(orrery_sys::process::kill(pid, 0), Err(error) if error.is("ESRCH"))
+}
+
+/// Owned by this process's user and not writable by group or others; false with no uid (Windows).
+#[cfg(target_os = "linux")]
+fn owned_privately(info: &Stat) -> bool {
+    orrery_sys::process::getuid() == Some(info.uid) && info.mode & 0o022 == 0
 }
 
 /// Whether the lock sits in a trusted local workspace, where only cooperating writers of this user
 /// can change it: the sidecar's directory and the lock directory are both private to this user.
 #[cfg(target_os = "linux")]
-async fn trusted_workspace(lock: &str, dir: &FileStat) -> Result<bool> {
-    if !dir.owned_privately() {
+async fn trusted_workspace(lock: &str, dir: &Stat) -> Result<bool> {
+    if !owned_privately(dir) {
         return Ok(false);
     }
-    let parent = lstat(dirname(lock)).await?;
-    Ok(parent.is_dir() && parent.owned_privately())
+    let parent = fs::lstat(dirname(lock)).await?;
+    Ok(parent.is_directory() && owned_privately(&parent))
 }
