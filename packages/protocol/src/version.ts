@@ -1197,6 +1197,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
  */
 /**
+ * 2.188 (#2253, agent-designed views; experimental flag `agent-ui`) adds an optional `subject`
+ * (`{ idKind, id, workflowId? }`) to the `rows` of a `ui.data.query` answer: the one object every row belongs
+ * to, sent for `run.steps` (the run, with the `workflowId` it ran) and `workflow.nodes` (the workflow), so a client can open the
+ * step or the node a row names. The view spec is unchanged and no spec can name it. 2.180-2.182
+ * and 2.184-2.187 are assigned to other changes, so a daemon at 2.188 does not by that alone have them: a client
+ * reads `subject` and never gates on the minor. Landed after 2.200, so a daemon at 2.200 may not have it either.
+ * An addition.
+ */
+/**
  * 2.193 (#2534, remote files; incubating flag `remote-files`) adds `files.stat` and `files.read`,
  * both under `artifacts.read` and the visibility of the run a file belongs to. `files.stat` answers
  * what a file is (its name, media type, size and the hash of the version it would be sent as), or
