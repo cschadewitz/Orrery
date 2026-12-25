@@ -40,8 +40,8 @@ use orrery_auth::{
 };
 use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Result, SystemClock, json, system_clock};
 use orrery_config::SecretsReadModel;
-use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_control::admission_retry::AdmissionRetryModel;
+use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
@@ -544,6 +544,8 @@ fn lapsed_inputs(source: Rc<dyn LiveInputChangeSource>) -> ChangeFeed {
             announce(NotificationMethod::InputInvalidated, params);
         }))
     })
+}
+
 /// What admits work or answers for a credential works with token authentication alone.
 fn bind_callers(sources: &mut MethodSources, auth: &DaemonAuthOptions, authorizer: &Rc<Authorizer>, table: &LateTable) {
     let callers = auth.token().map(|token| {
