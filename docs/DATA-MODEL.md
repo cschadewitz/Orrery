@@ -181,6 +181,26 @@ until its owner resolves it; a revision that addresses it leaves it open. A view
 comments: past that the oldest resolved one is dropped, and a new one is refused while all are
 open.
 
+## Experiment and journal (`model/evals.ts`)
+
+Incubating behind the `evals` flag (#2463); the design is [ADR 0017](adr/0017-evals.md). An
+experiment (`exp_…`) is one execution of an eval suite. Its journal, `evals/<experimentId>.jsonl` on
+every backend, holds `experiment.created` (the whole suite, the pins and the trial plan),
+`trial.started`, `trial.finished`, `trial.graded` and `experiment.ended`, with a gap-free `seq` from
+0. `ExperimentFold` (`evals/reduce.ts`) folds it into `ExperimentState` and refuses an event that
+does not apply with `EXPERIMENT_INVALID`:
+
+- A trial starts once. Only one that finished as `not-run` may start again, with a new run id.
+- Only a trial whose run `finished` is graded. Each grading is a new `round`; earlier ones stay in
+  the journal.
+- An experiment ends with no trial running, and as `completed` only when every trial has a status.
+  After that only grades follow.
+
+`packages/store/src/experiment-store.ts` checks and writes each event under the log's lock and syncs
+it before it answers. An unfinished last line was never acknowledged, so it is left out. Any other
+line that does not fit is reason `damaged`: that experiment is refused as a whole and its file is
+left as it is.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |
@@ -332,6 +352,19 @@ answer, and only that answer, returns it as `simulatedPrompts` (`{ prompts: [{ r
 text, truncated? }], omitted }`). It is bounded in wire bytes: each text at most 64 KiB as
 UTF-8 JSON, cut at a character boundary, and the whole value at most 512 KiB, with visits past
 that counted in `omitted`. `runs.dryRunReport` and run views never carry it.
+
+### Store format: one-off workflows
+
+A one-off workflow (#2440, incubating flag `one-off-workflows`) runs a graph the coordinator wrote for
+one task. Two optional fields on the root run's `run.created` belong to it; the runs below do not
+repeat them, and both are absent on every other run and on every log written before them:
+
+- `oneOff` (`{ task, graphRevision }`): what the graph was written for, and the digest of the graph
+  as it was checked (`oneOffRevision` in `core/src/workflow/one-off.ts`). The run's `coordinator` record names the thread and
+  the approved action.
+- `turnLimit` (`{ max }`): the most agent turns the run and every run below it may take together.
+
+`Run` and `RunSummary` project both.
 
 ## Expression / template context
 

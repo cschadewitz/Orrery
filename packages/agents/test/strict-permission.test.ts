@@ -406,13 +406,9 @@ describe("retained review registration and completion", () => {
     const evaluation = await h.port.evaluate(actionFixture(), new AbortController().signal);
     if (evaluation.phase !== "needs-review") throw new Error("fixture");
     const request = { ...evaluation.review, [field]: "changed", approvedProjection: actionFixture().original };
-    await expect(
-      h.port.bindReview(
-        evaluation.pending,
-        request as Parameters<typeof h.port.bindReview>[1],
-        new AbortController().signal,
-      ),
-    ).rejects.toMatchObject({ code: "RUN_STATE" });
+    await expect(h.port.bindReview(evaluation.pending, request, new AbortController().signal)).rejects.toMatchObject({
+      code: "RUN_STATE",
+    });
     expect(h.authorizeProjection).not.toHaveBeenCalled();
   });
 
