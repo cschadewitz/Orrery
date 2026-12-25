@@ -46,13 +46,13 @@ const MINUTES = {
   "agent-commands": 3,
   "hook-answers": 3,
   "hook-tools": 3,
+  "runs-cut-off": 3,
   "tailnet-ingress": 3,
   "acp-random": 2.5,
   "coordinator-commands": 2.5,
   "hooks-random": 2.5,
   "judge-agent": 2.5,
   permissions: 2.5,
-  "runs-cut-off": 2.5,
   "wire-coordinator-link-issued": 2.5,
   "coordinator-crashes": 2,
   files: 2,
@@ -254,6 +254,10 @@ async function compared(name) {
   console.log(
     `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences (${time})`,
   );
+  // What neither daemon came to is the same with both, and says little.
+  const ranOut = ({ transcript }) => transcript.filter(({ value }) => value?.timedOut).map(({ step }) => step);
+  const never = new Set(ranOut(right));
+  for (const step of new Set(ranOut(left))) if (never.has(step)) console.log(`  never came with either: ${step}`);
   for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
   if (reordered.length > 0)
     console.log(

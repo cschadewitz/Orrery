@@ -67,8 +67,7 @@ export async function session({ workspace, start, clis }) {
   const late = sent.messages.find(({ deliveries }) => deliveries[0].state === "pending").messageId;
   await peers.does("cancel", late, "--run", runId);
   await peers.does("cancel", late, "--run", runId, "--json");
-  await daemon.until("runs.get", { runId }, ({ run }) => run.status === "paused", 20_000);
-  await daemon.must("runs.resume", { runId });
+  // The gate's branch was paused. Its parent worked on meanwhile, and goes on by itself (#2599).
   await daemon.until("runs.get", { runId }, ({ run }) => run.status === "succeeded", 20_000);
 
   const [{ messageId, sender }] = sent.messages;
