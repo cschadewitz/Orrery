@@ -1,0 +1,75 @@
+//! Makes file calls fail or wait, for tests. Only with the `faults` feature.
+//!
+//! What the TypeScript tests do by replacing a function of `node:fs`:
+//!
+//! ```
+//! use orrery_sys::fs::{faults, sync};
+//! use orrery_sys::NodeError;
+//!
+//! let _guard = faults::on(|call| {
+//!     (call.syscall == "rename" && call.path.ends_with("faults-doc.json")).then(|| NodeError::of("EPERM", "rename"))
+//! });
+//! assert!(sync::rename("faults-doc.json", "x").unwrap_err().is("EPERM"));
+//! ```
+//!
+//! A hook runs before the real call, on the thread that makes it, so it may also block until the test lets it
+//! go, or note the order of the calls. It sees the calls of every test in the program: look at the path.
+
+use std::path::Path;
+use std::sync::{Arc, PoisonError, RwLock};
+
+use crate::error::{NodeError, SysResult};
+
+/// A file call that is about to be made.
+#[derive(Clone, Debug)]
+pub struct Call<'a> {
+    /// Node's name for it: `open`, `mkdir`, `rename`, `unlink`, `utime`, and for an open file `read`,
+    /// `write`, `fsync`, `fstat`, `ftruncate`, `close`.
+    pub syscall: &'static str,
+    /// As it was given. For an open file, the path it was opened with.
+    pub path: &'a str,
+    /// Where a rename, link, symlink or copy goes.
+    pub dest: Option<&'a str>,
+}
+
+type Hook = Arc<dyn Fn(&Call<'_>) -> Option<NodeError> + Send + Sync>;
+
+static HOOKS: RwLock<Vec<Hook>> = RwLock::new(Vec::new());
+
+/// Takes the hook away again when it is dropped.
+#[must_use = "the hook goes when this does"]
+pub struct Guard(Hook);
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        HOOKS
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|hook| !Arc::ptr_eq(hook, &self.0));
+    }
+}
+
+/// Asks `hook` before every file call. An error it answers is what the call gives, and the call is not made.
+pub fn on(hook: impl Fn(&Call<'_>) -> Option<NodeError> + Send + Sync + 'static) -> Guard {
+    let hook: Hook = Arc::new(hook);
+    HOOKS.write().unwrap_or_else(PoisonError::into_inner).push(hook.clone());
+    Guard(hook)
+}
+
+pub(super) fn check(syscall: &'static str, path: &Path, dest: Option<&Path>) -> SysResult<()> {
+    // A copy, so that a hook may block, or make file calls of its own.
+    let hooks = HOOKS.read().unwrap_or_else(PoisonError::into_inner).clone();
+    if hooks.is_empty() {
+        return Ok(());
+    }
+    let (path, dest) = (path.to_string_lossy(), dest.map(Path::to_string_lossy));
+    let call = Call {
+        syscall,
+        path: &path,
+        dest: dest.as_deref(),
+    };
+    match hooks.iter().find_map(|hook| hook(&call)) {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}

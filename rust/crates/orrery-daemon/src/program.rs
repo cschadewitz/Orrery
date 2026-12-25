@@ -1,0 +1,132 @@
+//! Which part of the program an invocation runs, and how it reports errors, from
+//! packages/cli/src/main.ts.
+
+use std::ffi::OsString;
+use std::io::Write as _;
+use std::panic::PanicHookInfo;
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use orrery_base::{JsonObject, LogLevel, OrreryError, Result, console_logger, json};
+use tokio::task::LocalSet;
+
+use crate::args::{self, Args};
+use crate::launch::{Launch, blocking_stdio};
+use crate::serve;
+
+const USAGE: &str = "\
+orrery-daemon - the Orrery daemon
+
+usage: orrery-daemon serve [options]
+
+'orrery serve --help' lists the options.
+  --config <file>    orrery.config.yaml to use (default: nearest one upwards from cwd)
+  --cwd <dir>        working directory (default: process cwd)
+  --version          print the Orrery version and exit
+";
+
+/// What a command gets.
+pub struct Context {
+    pub launch: Launch,
+    pub cwd: String,
+    pub args: Args,
+}
+
+impl Context {
+    /// A line on standard output. A reader that went away is not an error of the daemon.
+    pub fn out(&self, line: &str) {
+        _ = writeln!(std::io::stdout().lock(), "{line}");
+    }
+
+    /// A line on standard error.
+    pub fn err(&self, line: &str) {
+        _ = writeln!(std::io::stderr().lock(), "{line}");
+    }
+}
+
+pub fn run(launch: Result<Launch>, words: impl Iterator<Item = OsString>) -> ExitCode {
+    blocking_stdio();
+    std::panic::set_hook(Box::new(report_panic));
+    match start(launch, words) {
+        Ok(code) => code,
+        Err(error) => {
+            report(&error);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn start(launch: Result<Launch>, words: impl Iterator<Item = OsString>) -> Result<ExitCode> {
+    let launch = launch?;
+    // Node reads arguments as UTF-8 and replaces what is not.
+    let args = args::parse(words.map(|word| word.to_string_lossy().into_owned()))?;
+    let Some(command) = args.positionals.first() else {
+        if args.flags.on("version") {
+            println!("{}", launch.version());
+            return Ok(ExitCode::SUCCESS);
+        }
+        if args.flags.on("help") {
+            print!("{USAGE}");
+            return Ok(ExitCode::SUCCESS);
+        }
+        eprint!("{USAGE}");
+        return Ok(ExitCode::FAILURE);
+    };
+    if args.flags.on("help") {
+        print!("{USAGE}");
+        return Ok(ExitCode::SUCCESS);
+    }
+    match command.as_str() {
+        "serve" => {
+            let cwd = match args.flags.text("cwd") {
+                Some(cwd) => cwd.to_owned(),
+                None => std::env::current_dir()
+                    .map_err(OrreryError::foreign)?
+                    .to_string_lossy()
+                    .into_owned(),
+            };
+            let context = Rc::new(Context { launch, cwd, args });
+            on_one_thread(serve::serve(context))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        other => {
+            eprint!("unknown command '{other}'\n\n{USAGE}");
+            Ok(ExitCode::FAILURE)
+        }
+    }
+}
+
+/// The daemon runs on this thread. Tokio's other threads only do blocking calls.
+fn on_one_thread<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(OrreryError::foreign)?;
+    let result = LocalSet::new().block_on(&runtime, work);
+    // A blocking call that never returns must not keep the process.
+    runtime.shutdown_background();
+    result
+}
+
+fn report(error: &OrreryError) {
+    if error.is_orrery() {
+        eprintln!("error [{}]: {}", error.code().as_str(), error.message());
+        if let Some(details) = error.details() {
+            eprintln!("{}", orrery_js::json::stringify_indent(details, 2));
+        }
+    } else {
+        eprint!("error: {}\n\n{USAGE}", error.message());
+    }
+}
+
+/// A panic is this program's uncaught exception: it ends the task it is in, and the daemon logs it
+/// and goes on serving, so one run's bug does not lapse the lease of every other run (#268).
+fn report_panic(info: &PanicHookInfo) {
+    let message = info.payload_as_str().unwrap_or("a panic without a message");
+    let place = info.location().map(ToString::to_string);
+    let base = JsonObject::from_iter([("component".to_owned(), "cli".into())]);
+    console_logger(LogLevel::Info).child(base).error(
+        "uncaught exception",
+        json!({ "error": { "code": "INTERNAL", "message": message, "place": place }, "serving": true }),
+    );
+}

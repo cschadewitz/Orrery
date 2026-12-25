@@ -60,48 +60,91 @@ blob = "576b403808abb724133208a217321662fb375019"
 
 [[source]]
 ts = "packages/core/src/expr/ast.ts"
-state = "todo"
+state = "ported"
 blob = "14a6514daacaf3f9b680a42c12fd7f25543d73e2"
+rust = ["rust/crates/orrery-core/src/expr/ast.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/coerce.ts"
-state = "todo"
+state = "ported"
 blob = "90ab88afc0b76f3a6cb06b1150fc594002f07449"
+rust = ["rust/crates/orrery-core/src/expr/coerce.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/evaluate.ts"
-state = "todo"
+state = "ported"
 blob = "fb28d075863146eaac3b36867007bc19888f8c12"
+rust = ["rust/crates/orrery-core/src/expr/evaluate.rs", "rust/crates/orrery-core/src/expr/value.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/index.ts"
-state = "todo"
+state = "ported"
 blob = "a8a27587232155c4cc0332fc6de4dabf4a620eba"
+rust = ["rust/crates/orrery-core/src/expr/mod.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/lexer.ts"
-state = "todo"
+state = "ported"
 blob = "0e698bcfaa61f30efa80f2a8c647d06fc1b58f27"
+rust = ["rust/crates/orrery-core/src/expr/lexer.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/parser.ts"
-state = "todo"
+state = "ported"
 blob = "ee8c1cf013bb0e0e6f3d257a07ad033af69581c4"
+rust = ["rust/crates/orrery-core/src/expr/parser.rs"]
 
 [[source]]
 ts = "packages/core/src/features.ts"
-state = "todo"
+state = "ported"
 blob = "cea08f290d8d87e0892de35bdff33fae2e621ad5"
+rust = ["rust/crates/orrery-core/src/features.rs"]
 
 [[source]]
 ts = "packages/core/src/ids.ts"
-state = "todo"
+state = "ported"
 blob = "adcad70b65431c27b1f6f7e370c65caaaef75304"
+rust = ["rust/crates/orrery-core/src/ids.rs"]
 
 [[source]]
 ts = "packages/core/src/index.ts"
 state = "todo"
 blob = "f65b86ec1ff29f880e8184b9ce918951b768a305"
+
+[[source]]
+ts = "packages/core/src/model/artifact.ts"
+state = "todo"
+blob = "8204c74a6487ecdbb5883979dab0716118024828"
+
+[[source]]
+ts = "packages/core/src/model/evals.ts"
+state = "todo"
+blob = "628b38e29098ecc396f08143475e8fc08551b96c"
+
+[[source]]
+ts = "packages/core/src/model/plan-events.ts"
+state = "todo"
+blob = "9771589c00b125f4917579ee88087ee650ac34b6"
+
+[[source]]
+ts = "packages/core/src/model/plan.ts"
+state = "todo"
+blob = "3d858aa089e608b8a9658a539849ed682bd06882"
+
+[[source]]
+ts = "packages/core/src/model/run.ts"
+state = "todo"
+blob = "a41ed048d38de101f4ce95cfef0254cc355c015c"
+
+[[source]]
+ts = "packages/core/src/model/workflow-inputs.ts"
+state = "todo"
+blob = "917f194a60340aa11da73d9a5ca703a61b954933"
+
+[[source]]
+ts = "packages/core/src/model/workflow.ts"
+state = "todo"
+blob = "49cf6af49cc3f1704eb7fde7948dbb9eeaa8763a"
 
 [[source]]
 ts = "packages/core/src/plan/decision-matrix.ts"
@@ -145,68 +188,81 @@ blob = "f146c84f3d5d999ed10980feb6891f31bfd6299f"
 
 [[source]]
 ts = "packages/core/src/release-assets.ts"
-state = "todo"
+state = "ported"
 blob = "4ea7bf1323a83eb2594a454587eba9a26e858bc9"
+rust = ["rust/crates/orrery-core/src/release_assets.rs"]
 
 [[source]]
 ts = "packages/core/src/template/deliverables.ts"
-state = "todo"
+state = "stub"
 blob = "8613aa8bf2338de5394ab7092380a7a1c7aa394e"
+rust = ["rust/crates/orrery-core/src/template/deliverables.rs"]
 
 [[source]]
 ts = "packages/core/src/template/index.ts"
-state = "todo"
+state = "ported"
 blob = "e1ecd881846fa23a2569006ca2b3e0981f1a631f"
+rust = ["rust/crates/orrery-core/src/template/mod.rs"]
 
 [[source]]
 ts = "packages/core/src/template/load.ts"
-state = "todo"
+state = "ported"
 blob = "5ffba983e5e9710fc63a1234188640a005bf09fb"
+rust = ["rust/crates/orrery-core/src/template/load.rs"]
 
 [[source]]
 ts = "packages/core/src/template/registry.ts"
-state = "todo"
+state = "stub"
 blob = "90b719d8e24ee423f4f44ef61a2852de47878a19"
+rust = ["rust/crates/orrery-core/src/template/registry.rs"]
 
 [[source]]
 ts = "packages/core/src/template/render.ts"
-state = "todo"
+state = "ported"
 blob = "7c3c9f760c88ee5c85e1c6abba19f73f8c8d54ee"
+rust = ["rust/crates/orrery-core/src/template/render.rs"]
 
 [[source]]
 ts = "packages/core/src/util/frontmatter.ts"
-state = "todo"
+state = "stub"
 blob = "ef4f97101ca005e2949162b66a425a4a7596d34a"
+rust = ["rust/crates/orrery-core/src/util/frontmatter.rs"]
 
 [[source]]
 ts = "packages/core/src/util/glob.ts"
-state = "todo"
+state = "ported"
 blob = "77ea7913e751552cc604258c6c8fd646618f57c4"
+rust = ["rust/crates/orrery-core/src/util/glob.rs", "rust/crates/orrery-core/src/util/minimatch.rs"]
 
 [[source]]
 ts = "packages/core/src/util/hash.ts"
-state = "todo"
+state = "ported"
 blob = "1b26f5a2842c0bb4cd8e77e36b6be0d2a0061e37"
+rust = ["rust/crates/orrery-core/src/util/hash.rs"]
 
 [[source]]
 ts = "packages/core/src/util/jsonl.ts"
-state = "todo"
+state = "ported"
 blob = "e7559be32a1147313bb34e44030754292b42b3c8"
+rust = ["rust/crates/orrery-core/src/util/jsonl.rs"]
 
 [[source]]
 ts = "packages/core/src/util/legacy-names.ts"
-state = "todo"
+state = "ported"
 blob = "e02c646c5c68f5540fcd1681a80f9f1a3c181693"
+rust = ["rust/crates/orrery-core/src/util/legacy_names.rs"]
 
 [[source]]
 ts = "packages/core/src/util/mermaid-text.ts"
-state = "todo"
+state = "ported"
 blob = "b1b30dc357aa4082b7409e31d6c63e55d6ce23fd"
+rust = ["rust/crates/orrery-core/src/util/mermaid_text.rs"]
 
 [[source]]
 ts = "packages/core/src/util/path-get.ts"
-state = "todo"
+state = "ported"
 blob = "4d864b3fc325ea1b5e23402d6899491ea18c0b08"
+rust = ["rust/crates/orrery-core/src/util/path_get.rs"]
 
 [[source]]
 ts = "packages/core/src/workflow/graph.ts"
@@ -237,6 +293,11 @@ blob = "da681ef6ed60e815764a0ac4eb5e7efc00abb7b9"
 ts = "packages/core/src/workflow/vars.ts"
 state = "todo"
 blob = "079f0abcb385fdf3b4aeb635e714df106d03b88d"
+
+[[source]]
+ts = "packages/daemon/src/plan-model.ts"
+state = "todo"
+blob = "410dd52c0b02786fd19e0580a0eb8581890bfb73"
 
 [[source]]
 ts = "packages/engine/src/plan/executors.ts"
@@ -293,30 +354,10 @@ ts = "packages/engine/src/program/work-items.ts"
 state = "todo"
 blob = "47b4119362fccb887f4c18809beb11177b2991ae"
 
-[[test]]
-ts = "packages/core/test/agent-diagnostics-1000.test.ts"
+[[source]]
+ts = "packages/protocol/src/plan.ts"
 state = "todo"
-blob = "8332c2d0e48368237891a93ba3577e9484fe8474"
-
-[[test]]
-ts = "packages/core/test/capabilities.test.ts"
-state = "todo"
-blob = "b911c5d5a0fc74365aea96aa2d4367bffdf21960"
-
-[[test]]
-ts = "packages/core/test/claude-sdk-caps-1138.test.ts"
-state = "todo"
-blob = "ef3f9009eb2f765343d71150504ab14fd57223ca"
-
-[[test]]
-ts = "packages/core/test/continuation-admission.test.ts"
-state = "todo"
-blob = "d475b76a20385d15d13e8cab23e35d8762988bec"
-
-[[test]]
-ts = "packages/core/test/elicitation-1133.test.ts"
-state = "todo"
-blob = "37140fc8ad21f838794c21dbf1dc8550d094847f"
+blob = "4a501a5a93ce627f2e6ab3c260215c707b4e606c"
 
 [[test]]
 ts = "packages/core/test/evals-from-run-2470.test.ts"
@@ -345,8 +386,9 @@ blob = "da0cdf282acc69a48acd3490a133a6b9b803976f"
 
 [[test]]
 ts = "packages/core/test/expr.test.ts"
-state = "todo"
+state = "ported"
 blob = "dd2796b45d4f1496f7be1b9d5253277501a831ab"
+rust = ["rust/crates/orrery-core/tests/core/expr.rs"]
 
 [[test]]
 ts = "packages/core/test/features.test.ts"
@@ -354,19 +396,10 @@ state = "todo"
 blob = "2416a7dc483fc321689adf3c8e0c1c6c04e0dc84"
 
 [[test]]
-ts = "packages/core/test/feedback-triggers-config-1852.test.ts"
-state = "todo"
-blob = "f951b5e3f422d0b0aba4d9a7fcb5671aa61b5d54"
-
-[[test]]
-ts = "packages/core/test/feedback-triggers.test.ts"
-state = "todo"
-blob = "12e86b96ed7911a4c09aaaf5139ee4b1b8ec8022"
-
-[[test]]
 ts = "packages/core/test/jsonl.test.ts"
-state = "todo"
+state = "ported"
 blob = "66fbc83bad188d1141a5579fad13dac785d68028"
+rust = ["rust/crates/orrery-core/tests/core/jsonl.rs"]
 
 [[test]]
 ts = "packages/core/test/legacy-names.test.ts"
@@ -394,39 +427,14 @@ state = "todo"
 blob = "c2d41d6221905d19ca0d9c277f977b1395bcfcc0"
 
 [[test]]
-ts = "packages/core/test/recovery.test.ts"
-state = "todo"
-blob = "500c66e69e708d62a7657f016ca15fdfdd23163a"
-
-[[test]]
 ts = "packages/core/test/reduce.test.ts"
 state = "todo"
 blob = "2d12baa652c5daf90836fb073f38b8e6ae5ccfc1"
 
 [[test]]
-ts = "packages/core/test/remote-pool-drain-1237.test.ts"
-state = "todo"
-blob = "52d260b7953b69c27df320a70246741e4b93fe17"
-
-[[test]]
-ts = "packages/core/test/remote-pool-edits-1233.test.ts"
-state = "todo"
-blob = "5244040a2783744d4abff540cdfe43cdf825d040"
-
-[[test]]
-ts = "packages/core/test/revision-input.test.ts"
-state = "todo"
-blob = "3897ade9e644a9f48619d139fdf3c22a4bd08d30"
-
-[[test]]
 ts = "packages/core/test/run-actor-365.test.ts"
 state = "todo"
 blob = "ecc3920252810f2281789d2c01edf91e2e13e013"
-
-[[test]]
-ts = "packages/core/test/secrets.test.ts"
-state = "todo"
-blob = "0f69972e351c8869c930897e7699e1928040eeb1"
 
 [[test]]
 ts = "packages/core/test/template-packs.test.ts"
@@ -435,18 +443,21 @@ blob = "f5e8cd9e468bad4bd86666b494099fbe3e736271"
 
 [[test]]
 ts = "packages/core/test/template-parser-linear.test.ts"
-state = "todo"
+state = "ported"
 blob = "11266f92b488c30a885bb126e81d7a61fe4451d4"
+rust = ["rust/crates/orrery-core/tests/core/template_parser_linear.rs"]
 
 [[test]]
 ts = "packages/core/test/template-rename-partial.test.ts"
-state = "todo"
+state = "ported"
 blob = "3f4d298484478b010b37120c13cbb3549c90bb58"
+rust = ["rust/crates/orrery-core/tests/core/template_rename_partial.rs"]
 
 [[test]]
 ts = "packages/core/test/template.test.ts"
-state = "todo"
+state = "ported"
 blob = "4c25e14dac653b098de38fd6e34eebe311546945"
+rust = ["rust/crates/orrery-core/tests/core/template.rs"]
 
 [[test]]
 ts = "packages/core/test/workflow-inputs.test.ts"
@@ -457,6 +468,21 @@ blob = "69401605e07bce81c90cb4f958f06a14fdb986a2"
 ts = "packages/core/test/workflow.test.ts"
 state = "todo"
 blob = "8e460fa99b9182fdbbf1359f261bcefe76ccd735"
+
+[[test]]
+ts = "packages/daemon/test/plan-fixture.ts"
+state = "todo"
+blob = "75f7ab28fb07aa137e8df7578cb0bcbca7576aae"
+
+[[test]]
+ts = "packages/daemon/test/plan-methods.test.ts"
+state = "todo"
+blob = "adb8e683bfc655ab1682c5704cf5ec4f8148b321"
+
+[[test]]
+ts = "packages/daemon/test/plan-scope-366.test.ts"
+state = "todo"
+blob = "209d2390a7e60a2c548222540b7102759dbde272"
 
 [[test]]
 ts = "packages/engine/test/admission-program-entrypoint.test.ts"

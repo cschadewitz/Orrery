@@ -12,12 +12,17 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
+orrery-contracts.workspace = true
+orrery-js.workspace = true
+orrery-run.workspace = true
 serde.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+orrery-testkit.workspace = true
 pretty_assertions.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

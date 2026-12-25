@@ -39,6 +39,11 @@ state = "todo"
 blob = "f7fb0cfe8e20692f8019cf71aecae186e414628f"
 
 [[source]]
+ts = "packages/core/src/model/remote-pool-edits.ts"
+state = "todo"
+blob = "2b952e480699b48e365266c99c2b87a1b8497116"
+
+[[source]]
 ts = "packages/daemon/src/delegation/capacity.ts"
 state = "todo"
 blob = "c448c920fdeae572343545d7cc8d001f83110323"
@@ -94,9 +99,19 @@ state = "todo"
 blob = "2cd507717ddaa198b66c44d67e0060e996e6ebdf"
 
 [[source]]
+ts = "packages/protocol/src/linked-daemons.ts"
+state = "todo"
+blob = "6462ef26a9d7b915d6e248415c8ef9ea3adee962"
+
+[[source]]
 ts = "packages/protocol/src/remote-access.ts"
 state = "todo"
 blob = "fa77e6061d71e89bc08d318e6b884a5ea83d8bf4"
+
+[[source]]
+ts = "packages/protocol/src/remotes.ts"
+state = "todo"
+blob = "1fe953ed066e084da6a4c4085dd090c75cdfe79f"
 
 [[source]]
 ts = "packages/protocol/src/tailnet.ts"
@@ -124,6 +139,16 @@ state = "todo"
 blob = "3cfd1588bb1fcb4d0db195394248814ce45f2a90"
 
 [[test]]
+ts = "packages/core/test/remote-pool-drain-1237.test.ts"
+state = "todo"
+blob = "52d260b7953b69c27df320a70246741e4b93fe17"
+
+[[test]]
+ts = "packages/core/test/remote-pool-edits-1233.test.ts"
+state = "todo"
+blob = "5244040a2783744d4abff540cdfe43cdf825d040"
+
+[[test]]
 ts = "packages/daemon/test/delegation-server-command-1207.test.ts"
 state = "todo"
 blob = "36c3d3d273bff773945c4b932850e54378a8cdc9"
@@ -132,6 +157,11 @@ blob = "36c3d3d273bff773945c4b932850e54378a8cdc9"
 ts = "packages/daemon/test/enrollment-purposes-2011.test.ts"
 state = "todo"
 blob = "fa39fa2e00171c9782196532820a1f5e65fe5156"
+
+[[test]]
+ts = "packages/daemon/test/host-workstreams.test.ts"
+state = "todo"
+blob = "e5b2d4b2663b0342792bd00f827ece950b9b54a0"
 
 [[test]]
 ts = "packages/daemon/test/pool-drain-edits-1237.test.ts"

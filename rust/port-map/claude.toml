@@ -199,9 +199,24 @@ state = "todo"
 blob = "ad13f573c30530dba01a850db640640ac92ba00a"
 
 [[source]]
+ts = "packages/daemon/src/plain-rule-judge-session.ts"
+state = "todo"
+blob = "8c021b0f7565cf66777ed07842a761ea303a0aa7"
+
+[[source]]
 ts = "packages/daemon/src/plain-rule-judge.ts"
 state = "todo"
 blob = "38400e367d6079a6aafab5d45e0fa2fe72d33de3"
+
+[[source]]
+ts = "packages/protocol/src/judge.ts"
+state = "todo"
+blob = "f30ff6e53fc843b4ad9c074440f05f0770c985f1"
+
+[[test]]
+ts = "packages/agents/test/claude-sdk-adapter.test.ts"
+state = "todo"
+blob = "ce14f3178cb3cf9f54a3542d203097a6b042ca66"
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-attestation-1124.test.ts"
