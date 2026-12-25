@@ -366,4 +366,3 @@ ts = "packages/store/test/store-format.test.ts"
 state = "ported"
 blob = "4704358e279da43ed102a824a3cdb59b163d6471"
 rust = ["rust/crates/orrery-store-format/tests/store_format/store_format.rs"]
-
