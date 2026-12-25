@@ -1429,6 +1429,12 @@ dependencies = [
 [[package]]
 name = "orrery-yaml"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-base",
+ "orrery-js",
+ "stacker",
+]
 
 [[package]]
 name = "p256"
