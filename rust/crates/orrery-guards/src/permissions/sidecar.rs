@@ -77,7 +77,11 @@ pub fn judged_policy_rule(rule: &JudgedPermissionRule, rule_id: String) -> Judge
 pub fn permission_policy_path(config_dir: &str) -> String {
     let [path, legacy] = permission_policy_paths(config_dir);
     let exists = |path: &str| std::path::Path::new(path).exists();
-    if !exists(&path) && exists(&legacy) { legacy } else { path }
+    if !exists(&path) && exists(&legacy) {
+        legacy
+    } else {
+        path
+    }
 }
 
 /// Every name the workspace sidecar may have in `config_dir`, current first: what an agent must
@@ -142,8 +146,12 @@ fn parse_policy_file_text(file: &str, text: &str) -> Result<PermissionPolicyFile
     let raw = json::parse(text).map_err(|error| {
         OrreryError::new(ErrorCode::ConfigInvalid, format!("{file}: {error}")).with_cause(OrreryError::foreign(error))
     })?;
-    PermissionPolicyFile::safe_parse(&raw)
-        .map_err(|issues| OrreryError::new(ErrorCode::ConfigInvalid, format!("{file}: {}", first(&issues, "invalid"))))
+    PermissionPolicyFile::safe_parse(&raw).map_err(|issues| {
+        OrreryError::new(
+            ErrorCode::ConfigInvalid,
+            format!("{file}: {}", first(&issues, "invalid")),
+        )
+    })
 }
 
 fn first<'a>(issues: &'a [Issue], otherwise: &'a str) -> &'a str {
@@ -323,7 +331,9 @@ pub async fn load_effective_permission_policy(
     for (file_index, file) in files.iter().enumerate() {
         match read_permission_policy_file_revision(file).await {
             Ok((doc, revision)) => {
-                let on_ignored = load.on_ignored.map(|heard| move |rule: &PermissionRule| heard(file, rule));
+                let on_ignored = load
+                    .on_ignored
+                    .map(|heard| move |rule: &PermissionRule| heard(file, rule));
                 let on_ignored = on_ignored.as_ref().map(|heard| heard as &dyn Fn(&PermissionRule));
                 let entries = permission_overlay_entries(&doc, agent_id, on_ignored, clock.now());
                 let mut overlay = Vec::with_capacity(entries.len());
@@ -667,7 +677,10 @@ pub async fn save_judged_rule(opts: SaveJudgedRuleOptions) -> Result<SaveJudgedR
     finish(async move { append_judged(&opts, rule).await }).await
 }
 
-async fn append_judged(opts: &SaveJudgedRuleOptions, rule: SidecarJudgedPermissionRule) -> Result<SaveJudgedRuleResult> {
+async fn append_judged(
+    opts: &SaveJudgedRuleOptions,
+    rule: SidecarJudgedPermissionRule,
+) -> Result<SaveJudgedRuleResult> {
     let wanted = until(rule.expires_at.as_deref());
     with_policy_lock(&opts.file, opts.lock.options(), async |lock| {
         authorized(opts.authorize.as_ref()).await?;

@@ -100,7 +100,9 @@ fn kind(meta: &Metadata) -> FileKind {
 
 /// `statSync`: links followed.
 pub fn stat_sync(path: &str) -> Result<FileStat> {
-    std::fs::metadata(path).node("stat", path).map(|meta| FileStat::of(&meta))
+    std::fs::metadata(path)
+        .node("stat", path)
+        .map(|meta| FileStat::of(&meta))
 }
 
 /// `lstatSync`: the entry itself.

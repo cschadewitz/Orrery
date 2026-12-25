@@ -20,15 +20,15 @@ use std::time::Duration;
 
 use orrery_base::{AbortController, AbortReason, AbortSignal, LocalBoxFuture, OrreryError, Result};
 use orrery_contracts::acp::PermissionOption;
+use orrery_contracts::agents::{
+    PermissionRequestDecision, PermissionRequestOption, PermissionRequestQuery, ToolHookCall, ToolHookDecision,
+    ToolHookEntry, ToolHookStricter, ToolHooks, ToolPreDecision, ToolPreQuery,
+};
 use orrery_model::permission::{PermissionBasis, PermissionExplanation};
 use orrery_model::permission_types::PermissionDecision;
 
 use crate::permissions::strictness;
 use crate::policy_call::PolicyCall;
-use crate::shapes::{
-    PermissionRequestAnswerDecision, PermissionRequestOption, PermissionRequestQuery, ToolHookCall,
-    ToolHookDecision, ToolHookEntry, ToolHookEntryDecision, ToolHooks, ToolPreQuery, ToolPreQueryDecision,
-};
 
 /// What `gate_tool_pre` made of a decision.
 #[derive(Debug, Clone, PartialEq)]
@@ -96,7 +96,7 @@ async fn within<T: 'static>(
     });
     let signal = controller.signal();
     let work = orrery_base::spawn(run(signal.clone()));
-    let limit = Duration::from_millis(u64::try_from(ms).unwrap_or(0));
+    let limit = Duration::from_millis(u64::try_from(ms).unwrap_or(0).max(1));
     tokio::select! {
         biased;
         _ = signal.wait() => Err(deadline()),
@@ -119,8 +119,8 @@ pub async fn gate_tool_pre(
 ) -> ToolPreGated {
     let before = explained.decision;
     let shown = match before {
-        PermissionDecision::Allow => ToolPreQueryDecision::Allow,
-        PermissionDecision::Ask => ToolPreQueryDecision::Ask,
+        PermissionDecision::Allow => ToolPreDecision::Allow,
+        PermissionDecision::Ask => ToolPreDecision::Ask,
         PermissionDecision::Deny => return ToolPreGated::unchanged(explained),
     };
     let Some(hooks) = hooks else {
@@ -158,6 +158,7 @@ pub async fn gate_tool_pre(
     let raised = answer
         .hooks
         .into_iter()
+        .flatten()
         .filter(|entry| strictness(entry_decision(entry)) > strictness(before))
         .take(8)
         .collect();
@@ -174,8 +175,8 @@ pub async fn gate_tool_pre(
 
 fn entry_decision(entry: &ToolHookEntry) -> PermissionDecision {
     match entry.decision {
-        ToolHookEntryDecision::Ask => PermissionDecision::Ask,
-        ToolHookEntryDecision::Deny => PermissionDecision::Deny,
+        ToolHookStricter::Ask => PermissionDecision::Ask,
+        ToolHookStricter::Deny => PermissionDecision::Deny,
     }
 }
 
@@ -218,12 +219,13 @@ pub async fn gate_permission_request(
         })
     });
     match asked.await {
-        Ok(answer) if answer.decision == PermissionRequestAnswerDecision::Deny => {
+        Ok(answer) if answer.decision == PermissionRequestDecision::Deny => {
             // An entry that says anything but `deny` makes the whole list one that cannot be recorded.
-            let named = answer.hooks.iter().all(|e| e.decision == ToolHookEntryDecision::Deny);
+            let named = answer.hooks.unwrap_or_default();
+            let recordable = named.iter().all(|entry| entry.decision == ToolHookStricter::Deny);
             PermissionRequestGated {
                 denied: true,
-                hooks: answer.hooks.into_iter().filter(|_| named).take(8).collect(),
+                hooks: named.into_iter().filter(|_| recordable).take(8).collect(),
             }
         }
         _ => PermissionRequestGated::default(),

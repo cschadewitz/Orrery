@@ -44,15 +44,14 @@ mod protected;
 mod resolve;
 mod sidecar;
 
-pub use protected::{
-    PathAccess, ProtectedPaths, existing_directory_within, physical_path_of, protected_path_for,
-};
-pub(crate) use protected::{path_segments, segments_within};
+pub use protected::{PathAccess, existing_directory_within, physical_path_of, protected_path_for};
+pub(crate) use protected::{realpath, segments_within, split_segments};
 pub use resolve::*;
 pub use sidecar::*;
 
 use std::borrow::Cow;
 
+use orrery_contracts::agents::ProtectedPaths;
 use orrery_js::regexp::RegExp;
 use orrery_model::command_words::{
     CommandPart, command_catches, mcp_tool_title, neutral_part, parse_command, parse_command_pattern,
@@ -218,9 +217,7 @@ impl Rules<'_> {
         first(PermissionDecision::Deny, false)
             .or_else(|| first(PermissionDecision::Ask, true))
             .or_else(|| first(PermissionDecision::Ask, false))
-            .unwrap_or_else(|| {
-                PermissionExplanation::new(PermissionDecision::Ask, PermissionBasis::CommandRestricted)
-            })
+            .unwrap_or_else(|| PermissionExplanation::new(PermissionDecision::Ask, PermissionBasis::CommandRestricted))
     }
 
     fn first_match(&self, part: Option<&CommandPart>, form: TitleForm<'_>, deny_only: bool) -> PermissionExplanation {
@@ -331,7 +328,11 @@ pub fn call_facts<'a>(call: &'a PolicyCall, ctx: Option<&'a PermissionEvalContex
         title_forms: &call.title_forms,
         title: &call.title,
         approximate: call.approximate,
-        paths: call.locations.iter().flat_map(|p| permission_path_forms(p, cwd)).collect(),
+        paths: call
+            .locations
+            .iter()
+            .flat_map(|p| permission_path_forms(p, cwd))
+            .collect(),
         // Both are false for a call with no locations, so `scope` never matches one (#140).
         all_inside: !call.locations.is_empty() && call.locations.iter().all(inside),
         any_outside: !call.locations.iter().all(inside),

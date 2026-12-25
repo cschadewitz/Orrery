@@ -61,9 +61,7 @@ impl PolicyLock<'_> {
         let ours = async {
             let current = stat(&self.lock).await?;
             let same = current.is_dir() && current.id == self.identity.id;
-            if !same
-                || read_file(&self.token).await? != self.contents.as_bytes()
-            {
+            if !same || read_file(&self.token).await? != self.contents.as_bytes() {
                 return Err(OrreryError::plain("ownership changed"));
             }
             Ok(())
@@ -362,9 +360,7 @@ fn sidecar_owner(name: &str, text: &[u8], domain: &str) -> Option<u32> {
     }
     let raw = json::parse_slice(text).ok()?;
     let owner = raw.as_object()?;
-    if owner.len() != 5
-        || owner.get("version")?.as_f64() != Some(1.0)
-        || owner.get("kind")?.as_str() != Some("sidecar")
+    if owner.len() != 5 || owner.get("version")?.as_f64() != Some(1.0) || owner.get("kind")?.as_str() != Some("sidecar")
     {
         return None;
     }

@@ -1,40 +1,28 @@
-//! Orrery's own files, and how a path is resolved to one.
+//! Orrery's own files (`ProtectedPaths`), which no permission rule can open to an agent (C4-01), and how
+//! a path is resolved to one.
+//!
+//! With no `workspace:` configured, a run's workspace is the config directory, and that holds
+//! what decides what an agent may do and who may answer it: the config, the permission
+//! sidecar, the store with its key, and `auth/` with an owner token. The default policy allows
+//! edits inside the workspace and the sidecar is re-read on every ask, so an agent that could
+//! write `{"match":{},"decision":"allow"}` into the sidecar would have every later `execute`
+//! approved without anybody being asked.
+//!
+//! So these are checked before the rules, and nothing overrides them — a configured rule, a
+//! sidecar rule, the defaults or `default: allow`. Changing them is a person's job, in the
+//! config or on the Config surface, never an agent's through a tool call. The ACP session
+//! checks its `fs/*` handlers against the same list. An agent's own native tools can still
+//! reach these files without asking Orrery at all; the answer to that is keeping the config
+//! directory out of every agent root (`workspace:`, `isolateRoots`), and for a hard boundary
+//! an operating-system one (ADR 0009).
 
 use orrery_base::node_path::{SEP, basename, dirname, is_absolute, join};
 use orrery_base::{NodeResult, OrreryError};
+use orrery_contracts::agents::ProtectedPaths;
 
 use super::PermissionEvalContext;
 use crate::file_stat::stat_sync;
 use crate::policy_call::PolicyCall;
-
-/// Orrery's own files, which no permission rule can open to an agent (C4-01).
-///
-/// With no `workspace:` configured, a run's workspace is the config directory, and that holds
-/// what decides what an agent may do and who may answer it: the config, the permission
-/// sidecar, the store with its key, and `auth/` with an owner token. The default policy allows
-/// edits inside the workspace and the sidecar is re-read on every ask, so an agent that could
-/// write `{"match":{},"decision":"allow"}` into the sidecar would have every later `execute`
-/// approved without anybody being asked.
-///
-/// So these are checked before the rules, and nothing overrides them — a configured rule, a
-/// sidecar rule, the defaults or `default: allow`. Changing them is a person's job, in the
-/// config or on the Config surface, never an agent's through a tool call. The ACP session
-/// checks its `fs/*` handlers against the same list. An agent's own native tools can still
-/// reach these files without asking Orrery at all; the answer to that is keeping the config
-/// directory out of every agent root (`workspace:`, `isolateRoots`), and for a hard boundary
-/// an operating-system one (ADR 0009).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ProtectedPaths {
-    /// An agent may read these, but never edit, write, move or delete them.
-    pub read_only: Vec<String>,
-    /// An agent may not touch these at all, reads included: credentials and key material.
-    pub no_access: Vec<String>,
-    /// Directories inside a read-only path that are the agent's after all, and so the policy's
-    /// to decide — the store's `work/` and `program/`, where Orrery's own workflows have agents
-    /// write their deliverables when the store sits in the workspace. Each is placed by its
-    /// parent, so a link standing in its place does not carry the rest of the store with it.
-    pub agent_areas: Vec<String>,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathAccess {
@@ -95,7 +83,10 @@ fn covering(full: &str, access: PathAccess, protected: &ProtectedPaths) -> Resul
     let targets = match access {
         PathAccess::Read => vec![path_segments(&physical_path(full, 0)?)],
         PathAccess::Remove => vec![path_segments(&entry_path(full)?)],
-        PathAccess::Write => vec![path_segments(&physical_path(full, 0)?), path_segments(&entry_path(full)?)],
+        PathAccess::Write => vec![
+            path_segments(&physical_path(full, 0)?),
+            path_segments(&entry_path(full)?),
+        ],
     };
     let forms = |root: &str| {
         Ok([
@@ -120,6 +111,7 @@ fn covering(full: &str, access: PathAccess, protected: &ProtectedPaths) -> Resul
     let areas = protected
         .agent_areas
         .iter()
+        .flatten()
         .map(|area| Ok(path_segments(&entry_path(area)?)))
         .collect::<Result<Vec<_>, Unresolvable>>()?;
     // An area exempts its enclosing store, never an explicit authority path inside it.

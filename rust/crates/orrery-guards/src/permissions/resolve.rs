@@ -6,14 +6,13 @@ use orrery_base::{AbortSignal, LocalBoxFuture, Result, finish};
 use orrery_contracts::acp::{
     PermissionOption, PermissionOptionKind, RequestPermissionRequest, RequestPermissionResponse,
 };
+use orrery_contracts::agents::{PermissionRuleRecord, PermissionRuleRecordJudge, ToolHookEntry, ToolHooks};
 use orrery_model::permission::{JudgedDecision, PermissionBasis, PermissionExplanation};
 use orrery_model::permission_types::PermissionDecision;
-use serde_json::{Map, Value, json};
 
 use super::{PermissionEvalContext, explain_permission};
 use crate::judged_lane::JudgedLane;
 use crate::policy_call::{PolicyCall, policy_call_from_acp};
-use crate::shapes::{ToolHookEntry, ToolHookEntryDecision, ToolHooks};
 use crate::tool_hooks::{ToolPreGated, gate_permission_request, gate_tool_pre, stricter_decision};
 
 /// Asks a person: the chosen option's id, or `None` to cancel. The second argument is what the judged
@@ -69,81 +68,6 @@ impl PermissionContext {
     }
 }
 
-/// The `rule` of an `agent.permission` event.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PermissionRuleRecord {
-    pub basis: PermissionBasis,
-    /// The hooks that made this decision stricter (#1939): ids and `ask` or `deny` only.
-    pub hooks: Vec<ToolHookEntry>,
-    pub layer: Option<&'static str>,
-    pub index: Option<usize>,
-    pub file: Option<usize>,
-    pub capped: bool,
-    pub judge: Option<JudgedRecord>,
-}
-
-/// What the event says about the judged lane (#702): the verdict, the reason code, which rule
-/// allowed by its id (`config:3`) and which judge decided. Not the rule's revision, which is a
-/// digest of its content, for the same reason the sidecar's is kept out (#702 review).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JudgedRecord {
-    pub verdict: String,
-    pub rule_id: Option<String>,
-    pub reason_code: Option<String>,
-    pub judge_config_ref: Option<String>,
-    pub kind: Option<&'static str>,
-    pub advisory: bool,
-}
-
-impl PermissionRuleRecord {
-    /// The record as the event has it, its keys in the order they are written there.
-    pub fn to_json(&self) -> Value {
-        let mut out = Map::new();
-        out.insert("basis".into(), json!(self.basis.as_str()));
-        if let Some(layer) = self.layer {
-            out.insert("layer".into(), json!(layer));
-        }
-        if let Some(index) = self.index {
-            out.insert("index".into(), json!(index));
-        }
-        if let Some(file) = self.file {
-            out.insert("file".into(), json!(file));
-        }
-        if self.capped {
-            out.insert("capped".into(), json!(true));
-        }
-        if let Some(judge) = &self.judge {
-            let mut said = Map::new();
-            said.insert("verdict".into(), json!(judge.verdict));
-            for (key, value) in [
-                ("ruleId", judge.rule_id.as_deref()),
-                ("reasonCode", judge.reason_code.as_deref()),
-                ("judgeConfigRef", judge.judge_config_ref.as_deref()),
-                ("kind", judge.kind),
-            ] {
-                if let Some(value) = value {
-                    said.insert(key.into(), json!(value));
-                }
-            }
-            if judge.advisory {
-                said.insert("advisory".into(), json!(true));
-            }
-            out.insert("judge".into(), Value::Object(said));
-        }
-        if !self.hooks.is_empty() {
-            let hooks = self.hooks.iter().map(|hook| {
-                let decision = match hook.decision {
-                    ToolHookEntryDecision::Ask => "ask",
-                    ToolHookEntryDecision::Deny => "deny",
-                };
-                json!({ "hookRef": hook.hook_ref, "hookId": hook.hook_id, "decision": decision })
-            });
-            out.insert("hooks".into(), hooks.collect());
-        }
-        Value::Object(out)
-    }
-}
-
 /// The `rule` an `agent.permission` event records for an explanation (#702). It never includes
 /// the sidecar `revision`: that is a deterministic digest of the whole permission file, and an
 /// ordinary event would carry it into every reader and export of the run log, where it could
@@ -154,18 +78,20 @@ pub fn permission_rule_record(explained: &PermissionExplanation) -> PermissionRu
     let named = |text: &Option<String>| text.clone().filter(|text| !text.is_empty());
     PermissionRuleRecord {
         basis: explained.basis,
-        hooks: Vec::new(),
-        layer: origin.map(|o| o.layer.as_str()),
-        index: origin.map(|o| o.index),
-        file: origin.and_then(|o| o.file),
-        capped: origin.is_some_and(|o| o.capped),
-        judge: explained.judged.as_ref().map(|judged| JudgedRecord {
+        hooks: None,
+        layer: origin.map(|o| o.layer),
+        index: origin.map(|o| o.index as i64),
+        file: origin.and_then(|o| o.file).map(|file| file as i64),
+        capped: origin.filter(|o| o.capped).map(|_| true),
+        // Not the judged rule's revision, which is a digest of its content, for the same reason the
+        // sidecar's is kept out (#702 review).
+        judge: explained.judged.as_ref().map(|judged| PermissionRuleRecordJudge {
             verdict: judged.verdict.clone(),
             rule_id: named(&judged.rule_id),
             reason_code: named(&judged.reason_code),
             judge_config_ref: named(&judged.judge_config_ref),
-            kind: judged.kind.map(|kind| kind.as_str()),
-            advisory: judged.advisory,
+            kind: judged.kind,
+            advisory: judged.advisory.then_some(true),
         }),
     }
 }
@@ -177,7 +103,7 @@ pub fn with_hooks(rule: PermissionRuleRecord, hooks: &[ToolHookEntry]) -> Permis
         return rule;
     }
     PermissionRuleRecord {
-        hooks: hooks.iter().take(8).cloned().collect(),
+        hooks: Some(hooks.iter().take(8).cloned().collect()),
         ..rule
     }
 }
@@ -228,7 +154,14 @@ pub async fn resolve_permission(
         Some(earlier) => raised_by(explained, earlier),
         None => {
             let id = ctx.request.tool_call.tool_call_id();
-            gate_tool_pre(ctx.tool_hooks.as_ref(), explained, decided, Some(id), ctx.signal.as_ref()).await
+            gate_tool_pre(
+                ctx.tool_hooks.as_ref(),
+                explained,
+                decided,
+                Some(id),
+                ctx.signal.as_ref(),
+            )
+            .await
         }
     };
     let record = permission_rule_record(&gated.explained);
