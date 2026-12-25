@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use orrery_base::{Listeners, LocalBoxFuture, OrreryError, Promise, Resolver, Result, Subscription};
 use orrery_contracts::agents::live_controls::LiveSessionControls;
 use orrery_contracts::agents::{
-    AgentSession, ConfigOptionValue, PromptInput, PromptOptions, SessionConfigOption, SessionUpdateEvent, Steering,
-    TurnResult, UpdateListener,
+    AgentSession, ConfigOptionValue, FileCheckpoints, PromptInput, PromptOptions, SessionConfigOption,
+    SessionUpdateEvent, Steering, TurnResult, UpdateListener,
 };
 
 type OnPrompt = Box<dyn Fn(PromptInput, PromptOptions) -> LocalBoxFuture<'static, Result<TurnResult>>>;
@@ -24,6 +24,7 @@ pub struct FakeSession {
     pub steering: Option<Rc<dyn Steering>>,
     /// The names of the local MCP servers it says it serves its agent.
     pub served_local_mcp_servers: Option<Vec<String>>,
+    pub file_checkpoints: Option<Rc<dyn FileCheckpoints>>,
     /// Answers a prompt. Without it a prompt fails.
     pub on_prompt: Option<OnPrompt>,
     /// The turn it says is running.
@@ -42,6 +43,7 @@ impl FakeSession {
             live_controls: None,
             steering: None,
             served_local_mcp_servers: None,
+            file_checkpoints: None,
             on_prompt: None,
             active_turn: RefCell::default(),
             updates: Listeners::new(),
@@ -93,6 +95,9 @@ impl AgentSession for FakeSession {
     }
     fn live_controls(&self) -> Option<Rc<dyn LiveSessionControls>> {
         self.live_controls.clone()
+    }
+    fn file_checkpoints(&self) -> Option<Rc<dyn FileCheckpoints>> {
+        self.file_checkpoints.clone()
     }
     async fn set_config_option(&self, _: &str, _: ConfigOptionValue) -> Result<Vec<SessionConfigOption>> {
         Ok(Vec::new())

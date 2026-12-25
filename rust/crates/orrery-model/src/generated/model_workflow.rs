@@ -1573,31 +1573,31 @@ pub static DECISION_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1687);
 /// `DecisionNodeSchema`
 pub static DECISION_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1690);
 /// `GateNodeSchema`
-pub static GATE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1694);
+pub static GATE_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1695);
 /// `SetNodeSchema`
-pub static SET_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1696);
+pub static SET_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1697);
 /// `EdgeSchema`
-pub static EDGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1697);
+pub static EDGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1698);
 /// `SubworkflowRefSchema`
-pub static SUBWORKFLOW_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1698);
+pub static SUBWORKFLOW_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1699);
 /// `LoopNodeSchema`
-pub static LOOP_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1699);
+pub static LOOP_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1700);
 /// `ParallelNodeSchema`
-pub static PARALLEL_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1700);
+pub static PARALLEL_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1701);
 /// `SubworkflowNodeSchema`
-pub static SUBWORKFLOW_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1702);
+pub static SUBWORKFLOW_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1703);
 /// `CustomNodeSchema`
-pub static CUSTOM_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1705);
+pub static CUSTOM_NODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1706);
 /// `NodeDefSchema`
-pub static NODE_DEF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1706);
+pub static NODE_DEF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1707);
 /// `WorkflowGraphSchema`
-pub static WORKFLOW_GRAPH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1707);
+pub static WORKFLOW_GRAPH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1708);
 /// `WorkflowCapabilityScopeSchema`
-pub static WORKFLOW_CAPABILITY_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1708);
+pub static WORKFLOW_CAPABILITY_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1709);
 /// `WorkflowUsageLimitsSchema`
-pub static WORKFLOW_USAGE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1709);
+pub static WORKFLOW_USAGE_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1710);
 /// `WorkflowDefinitionSchema`
-pub static WORKFLOW_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1710);
+pub static WORKFLOW_DEFINITION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1711);
 orrery_schema::parsed!(NodeBase, NODE_BASE_SCHEMA);
 orrery_schema::parsed!(StartNode, START_NODE_SCHEMA);
 orrery_schema::parsed!(EndNode, END_NODE_SCHEMA);

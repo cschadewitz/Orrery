@@ -4,6 +4,7 @@
 
 pub mod dry_run;
 pub mod executors;
+pub mod file_restore;
 mod pending;
 pub mod pool_draining;
 pub mod session_slots;

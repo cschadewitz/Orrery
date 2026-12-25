@@ -17,10 +17,10 @@
 {"k":"object","shape":[["total",10],["workspaces",11],["principals",11],["pending",12],["tombstones",14],["compacting",15]],"strict":1}
 {"k":"enum","v":["request.submit","run.admit","revision.submit","revision.replace","run.continue","run.recover","input.answer","run.cancel"]}
 {"k":"lazy","of":175}
-{"k":"lazy","of":177}
+{"k":"lazy","of":178}
 {"k":"record","key":5,"of":19}
 {"k":"optional","of":20,"oi":"optional","oo":1}
-{"k":"lazy","of":180}
+{"k":"lazy","of":181}
 {"k":"optional","of":22,"oi":"optional","oo":1}
 {"k":"enum","v":["claimed","bound","accepted"]}
 {"k":"object","shape":[["operationId",1],["workspaceId",5],["principalId",5],["kind",17],["command",18],["canonical",5],["binding",21],["result",23],["phase",24]],"strict":1}
@@ -72,11 +72,11 @@
 {"k":"literal","v":["outcome"]}
 {"k":"object","shape":[["type",71],["outcome",[0,1378]]],"strict":1}
 {"k":"tagged","tag":"type","of":[70,72],"v":[["intent",0],["outcome",1]]}
-{"k":"object","shape":[["type",69],["intent",[0,1949]]],"strict":1}
-{"k":"object","shape":[["type",71],["outcome",[0,1956]]],"strict":1}
+{"k":"object","shape":[["type",69],["intent",[0,1950]]],"strict":1}
+{"k":"object","shape":[["type",71],["outcome",[0,1957]]],"strict":1}
 {"k":"tagged","tag":"type","of":[74,75],"v":[["intent",0],["outcome",1]]}
-{"k":"object","shape":[["type",69],["intent",[0,1993]]],"strict":1}
-{"k":"object","shape":[["type",71],["outcome",[0,1996]]],"strict":1}
+{"k":"object","shape":[["type",69],["intent",[0,1994]]],"strict":1}
+{"k":"object","shape":[["type",71],["outcome",[0,1997]]],"strict":1}
 {"k":"tagged","tag":"type","of":[77,78],"v":[["intent",0],["outcome",1]]}
 {"k":"array","of":[0,1362]}
 {"k":"object","shape":[["version",8],["bindings",80]],"strict":1}
@@ -106,7 +106,7 @@
 {"k":"literal","v":["hook.delivery.opened"]}
 {"k":"object","shape":[["ref",91],["id",91]],"strict":1}
 {"k":"optional","of":91,"oi":"optional","oo":1}
-{"k":"optional","of":[0,1987],"oi":"optional","oo":1}
+{"k":"optional","of":[0,1988],"oi":"optional","oo":1}
 {"k":"optional","of":88,"oi":"optional","oo":1}
 {"k":"object","shape":[["type",105],["v",8],["seq",10],["at",90],["deliveryId",103],["hook",106],["event",102],["cursor",93],["runId",107],["stepRunId",107],["lifecycle",108],["skipped",109]],"strict":1}
 {"k":"literal","v":["hook.delivery.started"]}
@@ -167,7 +167,7 @@
 {"k":"literal","v":["orrery-user-memory-home"]}
 {"k":"string","checks":[{"c":"re","format":"regex","p":"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$","fl":""}]}
 {"k":"string","checks":[{"c":"min","n":1},{"c":"is","f":"store/src/user-memory-home.ts#UserMemoryHomeBackupSchema"}]}
-{"k":"array","of":[0,2157]}
+{"k":"array","of":[0,2158]}
 {"k":"object","shape":[["format",166],["version",8],["id",167],["owner",168],["events",169]],"strict":1}
 {"k":"number"}
 {"k":"null"}
@@ -175,7 +175,8 @@
 {"k":"record","key":5,"of":18}
 {"k":"union","of":[5,171,112,172,173,174]}
 {"k":"array","of":19}
-{"k":"union","of":[5,171,112,172,176,20]}
+{"k":"record","key":5,"of":19}
+{"k":"union","of":[5,171,112,172,176,177]}
 {"k":"array","of":22}
 {"k":"record","key":5,"of":22}
-{"k":"union","of":[5,171,112,172,178,179]}
+{"k":"union","of":[5,171,112,172,179,180]}

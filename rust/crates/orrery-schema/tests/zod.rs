@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use orrery_js::json::{self, Exotic, Value};
-use orrery_schema::{Function, Graph, RefineCtx, Schema, path};
+use orrery_schema::{Function, Graph, Io, RefineCtx, Schema, path};
 use sha2::{Digest, Sha256};
 
 fn digest(text: &str) -> String {
@@ -94,25 +94,31 @@ fn graph(krate: &str, lower: Vec<&'static Graph>) -> Option<&'static Graph> {
     Some(Box::leak(Box::new(Graph::new(krate, text, lower, functions))))
 }
 
-#[test]
-fn every_schema_answers_as_zod_does() {
-    let vectors = std::env::var_os("ORRERY_SCHEMA_VECTORS").map_or_else(|| folder("vectors/schema"), PathBuf::from);
+/// The graphs that a folder has a file for.
+fn graphs(vectors: &Path) -> Vec<(String, &'static Graph)> {
     let model = graph("orrery-model", Vec::new()).unwrap();
     let protocol = graph("orrery-protocol", vec![model]).unwrap();
-    let mut wrong = Vec::new();
-    let mut total = 0;
-    for entry in std::fs::read_dir(&vectors).unwrap() {
-        let file = entry.unwrap().path();
-        let krate = file.file_stem().unwrap().to_str().unwrap().to_owned();
+    let files = std::fs::read_dir(vectors).unwrap();
+    let crates = files.map(|entry| entry.unwrap().path().file_stem().unwrap().to_str().unwrap().to_owned());
+    let found = crates.filter_map(|krate| {
         let graph = match krate.as_str() {
             "orrery-model" => model,
             "orrery-protocol" => protocol,
-            other => match graph(other, vec![model, protocol]) {
-                Some(graph) => graph,
-                // orrery-sys is below the schemas, so it has none.
-                None => continue,
-            },
+            // orrery-sys is below the schemas, so it has none.
+            other => graph(other, vec![model, protocol])?,
         };
+        Some((krate, graph))
+    });
+    found.collect()
+}
+
+#[test]
+fn every_schema_answers_as_zod_does() {
+    let vectors = std::env::var_os("ORRERY_SCHEMA_VECTORS").map_or_else(|| folder("vectors/schema"), PathBuf::from);
+    let mut wrong = Vec::new();
+    let mut total = 0;
+    for (krate, graph) in graphs(&vectors) {
+        let file = vectors.join(format!("{krate}.jsonl"));
         for line in std::fs::read_to_string(&file).unwrap().lines() {
             let Value::Array(line) = json::parse(line).unwrap() else {
                 panic!("a line is a list")
@@ -138,6 +144,34 @@ fn every_schema_answers_as_zod_does() {
         }
     }
     assert!(total > 1_000, "only {total} values in {}", vectors.display());
+    wrong.sort_by_key(String::len);
+    let shown = wrong.iter().take(6).cloned().collect::<Vec<_>>().join("\n");
+    assert!(wrong.is_empty(), "{} of {total} differ\n{shown}", wrong.len());
+}
+
+#[test]
+fn every_schema_is_described_as_zod_does() {
+    let vectors =
+        std::env::var_os("ORRERY_JSON_SCHEMA_VECTORS").map_or_else(|| folder("vectors/json-schema"), PathBuf::from);
+    let mut wrong = Vec::new();
+    let mut total = 0;
+    for (krate, graph) in graphs(&vectors) {
+        for line in std::fs::read_to_string(vectors.join(format!("{krate}.jsonl")))
+            .unwrap()
+            .lines()
+        {
+            let line = json::parse(line).unwrap();
+            let schema = Schema::at(graph, line[0].as_u64().unwrap() as u32);
+            for (io, expected) in [(Io::Input, &line[1]), (Io::Output, &line[2])] {
+                total += 1;
+                let text = json::stringify(&schema.to_json_schema(io));
+                if *expected != text && *expected != digest(&text) {
+                    wrong.push(format!("{krate}:{} {io:?}\n  Zod  {expected}\n  Rust {text}", line[0]));
+                }
+            }
+        }
+    }
+    assert!(total > 1_000, "only {total} schemas in {}", vectors.display());
     wrong.sort_by_key(String::len);
     let shown = wrong.iter().take(6).cloned().collect::<Vec<_>>().join("\n");
     assert!(wrong.is_empty(), "{} of {total} differ\n{shown}", wrong.len());
