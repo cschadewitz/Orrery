@@ -2,18 +2,21 @@
 
 use std::collections::HashSet;
 
-use orrery_model::{HostSpec, OrreryConfig, WorkspaceProviderConfig};
+use orrery_model::OrreryConfig;
 use orrery_protocol::ConfigValidationError;
 
 pub fn config_reference_errors(config: &OrreryConfig) -> Vec<ConfigValidationError> {
     let mut errors = Vec::new();
     let mut error = |path: String, message: &str| {
-        errors.push(ConfigValidationError { path, message: message.to_owned() });
+        errors.push(ConfigValidationError {
+            path,
+            message: message.to_owned(),
+        });
     };
     let mut hosts = HashSet::new();
     let mut agents = HashSet::new();
     for (index, host) in config.hosts.iter().enumerate() {
-        if !hosts.insert(host.id().as_str()) {
+        if !hosts.insert(host.id()) {
             error(format!("hosts[{index}].id"), "Host ID is already configured.");
         }
     }
@@ -38,8 +41,11 @@ pub fn config_reference_errors(config: &OrreryConfig) -> Vec<ConfigValidationErr
             );
         }
     }
-    if !hosts.contains(config.workspace.host_id().as_str()) {
-        error("workspace.hostId".to_owned(), "Selected workspace host is not configured.");
+    if !hosts.contains(config.workspace.host_id()) {
+        error(
+            "workspace.hostId".to_owned(),
+            "Selected workspace host is not configured.",
+        );
     }
     errors
 }

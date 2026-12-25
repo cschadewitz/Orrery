@@ -11,6 +11,7 @@ pub mod config_references;
 pub mod config_schema;
 mod schemas;
 pub mod secrets_model;
+pub mod stand_in;
 pub mod template_authoring;
 pub mod template_methods;
 pub mod workflow_draft_methods;
@@ -22,7 +23,7 @@ pub use config_model::{ConfigChange, ConfigChangeKind, ConfigGenerationProvider,
 pub use secrets_model::{SecretsReadModel, SecretsSource};
 pub use template_authoring::TemplateAuthoringService;
 pub use template_methods::template_methods;
-pub use workflow_draft_methods::workflow_draft_methods;
+pub use workflow_draft_methods::{DryRunBound, DryRunControl, workflow_draft_methods};
 pub use workflow_drafts::{DraftCaller, WorkflowDraftService};
 pub use workflow_inputs::WorkflowInputsModel;
 pub use workflow_model::{workflow_summary_view, workflow_view};
@@ -30,8 +31,10 @@ pub use workflow_model::{workflow_summary_view, workflow_view};
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{LocalBoxFuture, Result};
+use orrery_base::{LocalBoxFuture, Result, Work, carry};
 use orrery_protocol::{ConfigApplyParams, ConfigApplyResult, ConfigGetResult};
+
+use stand_in::ValidationContext;
 
 /// A check that is made again at each point where it matters: the caller's current authority, or
 /// that what was read is still what is there.
@@ -52,10 +55,14 @@ pub trait ConfigHost {
 
     /// Runs `command` under the lock that every writer of the configuration takes. See
     /// [`exclusive`], which also gives back what the command made.
-    async fn exclusive<'a>(&'a self, command: LocalBoxFuture<'a, Result<()>>) -> Result<()>;
+    async fn exclusive(&self, command: Work<'_>) -> Result<()>;
 
     /// Activates a generation, for a caller that holds the lock. `recheck` runs around each step.
-    async fn apply_locked(&self, params: ConfigApplyParams, recheck: Option<Check>) -> Result<ConfigApplyResult>;
+    async fn apply_locked(
+        self: Rc<Self>,
+        params: ConfigApplyParams,
+        recheck: Option<Check>,
+    ) -> Result<ConfigApplyResult>;
 
     /// Says that the configuration document changed.
     async fn changed(&self) -> Result<()>;
@@ -72,21 +79,7 @@ pub trait ConfigHost {
 }
 
 /// Runs `command` under the configuration's lock.
-pub(crate) async fn exclusive<T>(host: &dyn ConfigHost, command: impl Future<Output = Result<T>>) -> Result<T> {
-    let mut made = None;
-    host.exclusive(Box::pin(async {
-        made = Some(command.await?);
-        Ok(())
-    }))
-    .await?;
-    made.ok_or_else(|| orrery_base::OrreryError::plain("the configuration lock ran nothing"))
-}
-
-/// `ValidationContext` of core's workflow checks. CORE's own replaces it when it lands.
-#[derive(Clone, Debug, Default)]
-pub struct ValidationContext {
-    pub workflow_ids: Option<Vec<String>>,
-    pub template_ids: Option<Vec<String>>,
-    pub agent_ids: Option<Vec<String>>,
-    pub roles: Option<Vec<String>>,
+#[expect(dead_code, reason = "authoring uses it as soon as its bodies are in")]
+pub(crate) async fn exclusive<T>(host: &dyn ConfigHost, command: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
+    carry(command, async |command| host.exclusive(command).await).await
 }

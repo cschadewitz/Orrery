@@ -1116,11 +1116,25 @@ dependencies = [
 name = "orrery-config"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "indexmap",
+ "orrery-auth",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-guards",
+ "orrery-js",
+ "orrery-model",
  "orrery-protocol",
  "orrery-schema",
+ "orrery-sys",
+ "orrery-testkit",
+ "orrery-yaml",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
