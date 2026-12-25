@@ -396,6 +396,10 @@ impl AgentSession for RestartingSession {
         self.whole.first.acp_session_id()
     }
 
+    fn forkable(&self) -> bool {
+        true
+    }
+
     /// How far the history of the Claude Code running now reaches.
     fn fork_point(&self) -> Option<String> {
         self.whole.current().fork_point()

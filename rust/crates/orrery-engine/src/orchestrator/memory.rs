@@ -150,7 +150,7 @@ impl Orchestrator {
             let (logger, run_id, step_run_id) = (logger.clone(), rc.id.clone(), step_run_id.clone());
             Box::pin(async move {
                 brief.await.unwrap_or_else(|error| {
-                    let about = json!({ "runId": run_id, "stepRunId": step_run_id, "error": describe_error(&error) });
+                    let about = json!({ "runId": run_id, "stepRunId": step_run_id, "error": error.message() });
                     logger.warn("memory brief not composed", about);
                     None
                 })
