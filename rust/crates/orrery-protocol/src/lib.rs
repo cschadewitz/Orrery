@@ -23,5 +23,19 @@ pub mod inputs;
 pub mod maintenance;
 pub mod request_submission;
 pub mod revision_input;
+pub mod agent_ui;
+pub mod agent_ui_catalog;
+pub mod agent_ui_example;
+pub mod agent_ui_limits;
+pub mod agent_ui_spec;
+pub mod live_sessions;
+
+pub use agent_ui::ui_catalog;
+pub use agent_ui_catalog::{UI_COMPONENTS, UI_DATA_SOURCES, ui_component, ui_data_source};
+pub use agent_ui_limits::{ui_inert_text, ui_text_problem};
+pub use agent_ui_spec::{
+    NewerMinor, UiReadNode, UiReadSpec, UiSpecIssue, ValidUiSpec, ui_nodes, ui_params_fit, ui_spec_sources,
+    validate_ui_spec,
+};
 pub use operator_tools::*;
 pub use session_tools::*;
