@@ -10,10 +10,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { rawTokens, THEMES } from "@orrery/design";
-import type { NotificationMessage } from "@orrery/protocol";
+import type { NotificationMessage, WorkflowView, WorkflowsGetParams, WorkflowsGetResult } from "@orrery/protocol";
+import type { BridgeResult } from "../../src/bridge.js";
 import { commandEntries } from "../src/palette/entries.js";
 import { nodeDomId } from "../src/workflow/workflow-canvas.js";
-import { AI_SDLC, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
+import { RUN_DETAILS } from "./fixtures.js";
+import { AI_SDLC, SDLC_V2, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 import { installDesignSystem, resolved, setTheme } from "./themes.js";
 import type { FakeBridge } from "./fake-bridge.js";
@@ -79,6 +81,27 @@ const stepChanged = (runId: string, stepRunId: string): NotificationMessage => (
 const nodes = (canvas: HTMLElement): HTMLElement[] => within(canvas).getAllByRole("option");
 const named = (canvas: HTMLElement, id: string): HTMLElement =>
   nodes(canvas).find((node) => node.id === nodeDomId(id))!;
+
+/**
+ * Answer `workflows.get` by hand: `respond` replies to the reads it knows, and the last read it
+ * left unanswered is resolved by the function this returns.
+ */
+function scriptGet(
+  bridge: FakeBridge,
+  respond: (params: WorkflowsGetParams, reply: (workflow: WorkflowView) => void) => void,
+): (workflow: WorkflowView) => void {
+  let pending: (workflow: WorkflowView) => void = () => {};
+  bridge.script({
+    "workflows.get": (params) =>
+      new Promise<BridgeResult<WorkflowsGetResult>>((resolve) => {
+        const reply = (workflow: WorkflowView): void =>
+          resolve({ ok: true, result: { workflow, asOf: "2026-03-01T09:00:00.000Z" } });
+        pending = reply;
+        respond(params, reply);
+      }),
+  });
+  return (workflow) => pending(workflow);
+}
 
 describe("the definition, with no run overlaid", () => {
   it("draws every one of ai-sdlc's sixteen nodes", async () => {
@@ -165,14 +188,158 @@ describe("a run overlaid", () => {
     expect(document.querySelectorAll(".orrery-edge--untaken").length).toBeGreaterThan(0);
   });
 
-  it("says the run is pinned, and says which definition is on screen instead", async () => {
-    await open("orrery://workflow/sdlc?run=run-parent");
-    // `run-parent` recorded v2; `sdlc` is at v3 on disk. The chip alone would leave a person
-    // believing they were looking at what ran, so the caption says what they are looking at.
-    await waitFor(() => expect(document.querySelector(".orrery-pinned")).toBeTruthy());
+  it("draws the version the run is pinned to, and says the file on disk is newer", async () => {
+    const canvas = await open("orrery://workflow/sdlc?run=run-parent");
+    // `run-parent` recorded v2; `sdlc` is at v3 on disk, which dropped `announce`.
+    expect(named(canvas, "announce")).toBeTruthy();
+    expect(named(canvas, "build").getAttribute("aria-label")).toContain("attempt 2");
+    expect(await screen.findByText("sdlc v2")).toBeTruthy();
     expect(document.querySelector(".orrery-pinned")!.textContent).toContain("pinned");
-    expect(screen.getByText(/pinned to v2\./)).toBeTruthy();
-    expect(screen.getByText(/The graph drawn is v3, the definition on disk/)).toBeTruthy();
+    expect(
+      screen.getByText("The graph drawn is v2, the version this run is pinned to. The definition on disk is v3."),
+    ).toBeTruthy();
+    expect(fake.calls.filter((c) => c.method === "workflows.get").map((c) => c.params)).toEqual([
+      { id: "sdlc" },
+      { id: "sdlc", version: "2" },
+    ]);
+  });
+
+  it("goes back to the definition on disk when the overlay is taken off", async () => {
+    await open("orrery://workflow/sdlc?run=run-parent");
+    fireEvent.click(await screen.findByRole("button", { name: "Overlay a run" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /No run/ }));
+    expect(await screen.findByText("sdlc v3")).toBeTruthy();
+    expect(named(screen.getByRole("listbox", { name: /graph$/ }), "announce")).toBeUndefined();
+    expect(document.querySelector(".orrery-pinned")).toBeNull();
+  });
+
+  it("never draws the definition on disk while the run's own version is still being read", async () => {
+    fake = installBridge({ deepLink: "orrery://workflow/sdlc?run=run-parent" });
+    teardown.push(fake.install());
+    h = harness();
+    teardown.push(h.dispose);
+    const answer = scriptGet(fake, ({ version }, reply) =>
+      version === undefined ? reply(WORKFLOW_VIEWS["sdlc"]!) : undefined,
+    );
+    renderChrome(h);
+    await waitFor(() => expect(fake.calls.filter((c) => c.method === "workflows.get")).toHaveLength(2));
+    expect(screen.queryByRole("listbox", { name: /graph$/ })).toBeNull();
+    expect(screen.getByText("Loading the version this run started on")).toBeTruthy();
+    await act(async () => answer(SDLC_V2));
+    expect(named(screen.getByRole("listbox", { name: /graph$/ }), "announce")).toBeTruthy();
+  });
+
+  it("draws the definition on disk, and says so, when the daemon has no copy of the run's version", async () => {
+    fake = installBridge({ deepLink: "orrery://workflow/sdlc?run=run-parent" });
+    teardown.push(fake.install());
+    fake.script({
+      "workflows.get": ({ version }) =>
+        version === undefined
+          ? { ok: true, result: { workflow: WORKFLOW_VIEWS["sdlc"]!, asOf: "2026-03-01T09:00:00.000Z" } }
+          : { ok: false, error: { code: "WORKFLOW_VERSION_NOT_FOUND", message: "neither stored nor on disk" } },
+    });
+    h = harness();
+    teardown.push(h.dispose);
+    renderChrome(h);
+    const canvas = await screen.findByRole("listbox", { name: /graph$/ });
+    expect(named(canvas, "announce")).toBeUndefined();
+    expect(named(canvas, "build").getAttribute("aria-label")).toContain("attempt 2");
+    expect(await screen.findByText("sdlc v3")).toBeTruthy();
+    expect(document.querySelector(".orrery-pinned")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "This run is pinned to v2, and the daemon has no copy of that version. The graph drawn is v3, the definition on disk.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("offers another try when the run's version could not be read for any other reason", async () => {
+    fake = installBridge({ deepLink: "orrery://workflow/sdlc?run=run-parent" });
+    teardown.push(fake.install());
+    let refuse = true;
+    fake.script({
+      "workflows.get": ({ version }) =>
+        version !== undefined && refuse
+          ? { ok: false, error: { code: "AUTH_FORBIDDEN", message: "Read refused." } }
+          : {
+              ok: true,
+              result: {
+                workflow: version === "2" ? SDLC_V2 : WORKFLOW_VIEWS["sdlc"]!,
+                asOf: "2026-03-01T09:00:00.000Z",
+              },
+            },
+    });
+    h = harness();
+    teardown.push(h.dispose);
+    renderChrome(h);
+    await screen.findByText(/pinned to v2, which could not be read: AUTH_FORBIDDEN/);
+    refuse = false;
+    const retry = screen.getByRole("button", { name: "Try again" });
+    act(() => retry.focus());
+    fireEvent.click(retry);
+    expect(await screen.findByText("sdlc v2")).toBeTruthy();
+    const canvas = screen.getByRole("listbox", { name: /graph$/ });
+    expect(named(canvas, "announce")).toBeTruthy();
+    // The button went with its sentence; focus is on the graph it asked for, not the page.
+    expect(document.activeElement).toBe(canvas);
+  });
+
+  it("draws a run whose workflow has no file any more, without the actions that need one", async () => {
+    fake = installBridge({ deepLink: "orrery://workflow/sdlc?run=run-parent" });
+    teardown.push(fake.install());
+    fake.script({
+      "workflows.get": ({ version }) =>
+        version === "2"
+          ? { ok: true, result: { workflow: { ...SDLC_V2, pinned: false }, asOf: "2026-03-01T09:00:00.000Z" } }
+          : { ok: false, error: { code: "WORKFLOW_NOT_FOUND", message: "workflow 'sdlc' not registered" } },
+    });
+    h = harness();
+    teardown.push(h.dispose);
+    renderChrome(h);
+    const canvas = await screen.findByRole("listbox", { name: /graph$/ });
+    expect(named(canvas, "announce")).toBeTruthy();
+    expect(await screen.findByText("sdlc v2")).toBeTruthy();
+    // Nothing on disk is newer, so nothing is pinned behind it.
+    expect(document.querySelector(".orrery-pinned")).toBeNull();
+    expect(
+      screen.getByText("The graph drawn is v2, the version this run started on. No definition is on disk."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Launch this workflow" })).toBeNull();
+    // Taking the run off would leave nothing to draw, so it is not offered.
+    fireEvent.click(screen.getByRole("button", { name: "Overlay a run" }));
+    expect(screen.queryByRole("menuitem", { name: /No run/ })).toBeNull();
+  });
+
+  it.each([
+    {
+      what: "another workflow's run",
+      run: { workflowId: "sdlc-item" },
+      note: "That run did not run this workflow, so its path is not drawn.",
+      path: false,
+    },
+    {
+      what: "a dry run of a draft",
+      run: { dryRun: { definitionRevision: "sha256:draft", draftRevision: 4 } },
+      note: "This is a dry run of a draft. The graph drawn is v3, the definition on disk.",
+      path: true,
+    },
+  ])("does not present $what as a kept version of this workflow", async ({ run, note, path }) => {
+    fake = installBridge({ deepLink: "orrery://workflow/sdlc?run=run-parent" });
+    teardown.push(fake.install());
+    const detail = RUN_DETAILS["run-parent"]!;
+    fake.script({ "runs.get": () => ({ ok: true, result: { ...detail, run: { ...detail.run, ...run } } }) });
+    h = harness();
+    teardown.push(h.dispose);
+    renderChrome(h);
+    const canvas = await screen.findByRole("listbox", { name: /graph$/ });
+    expect(await screen.findByText("sdlc v3")).toBeTruthy();
+    expect(named(canvas, "announce")).toBeUndefined();
+    expect(document.querySelector(".orrery-pinned")).toBeNull();
+    expect(document.querySelector(".orrery-node--untaken") !== null).toBe(path);
+    expect(screen.getByText(note)).toBeTruthy();
+    // Neither names a version of `sdlc` the daemon could have kept, so neither is asked for.
+    expect(fake.calls.filter((c) => c.method === "workflows.get").map((c) => c.params)).toEqual([{ id: "sdlc" }]);
   });
 
   it("does not claim a pin when the run is on the version on disk", async () => {

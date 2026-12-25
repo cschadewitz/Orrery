@@ -11,20 +11,20 @@
  *   visual editor (#181, `editor/workflow-editor.tsx`), which edits a draft and publishes
  *   only on an explicit, reviewed confirmation. The button is absent - not disabled - when
  *   this daemon has no draft methods, which is the file-mode rule (docs/design/40).
- * - **The version is said twice when it has to be.** A run is pinned to the workflow version
- *   it started with, and Orrery keeps no copy of that definition — so when the overlaid run's
- *   version is not the one on disk the header carries the `◷ pinned` chip *and* a caption
- *   saying the graph drawn is the current definition rather than the run's. Drawing an older
- *   graph is not an option the runtime offers (docs/design/70-workflow-editing.md:93-99), and
+ * - **With a run overlaid, the graph is the one that run started on.** A run is pinned to its
+ *   workflow version and Orrery keeps that definition (#179), so the viewer draws it and not the
+ *   file as it is now, and draws nothing until it has it. When the version on disk is another
+ *   one the header carries the `◷ pinned` chip and a caption names both. When the daemon has no
+ *   copy of the run's version the definition on disk is drawn and the caption says that instead:
  *   a chip on its own would leave a person believing they were looking at what ran.
  * - **The overlay picker lists runs of this workflow, filtered here.** `runs.list` has no
  *   `workflowId` parameter (`RunsListParams` — status, request, work item, parent, roots),
  *   so this is a filter over the page the daemon answered and the count says so. It is not a
  *   parameter this surface invented.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import type { ConnectionState } from "@orrery/design";
-import type { RunSummaryView, WorkflowNodeView } from "@orrery/protocol";
+import type { ProtocolError, RunSummaryView, WorkflowNodeView } from "@orrery/protocol";
 import { PaneSplitter } from "../chrome/pane-splitter.js";
 import { useMethodPresent } from "../chrome/use-connection.js";
 import {
@@ -43,7 +43,13 @@ import { WorkflowEditor } from "./editor/workflow-editor.js";
 import { findNode } from "./layout.js";
 import { WorkflowCanvas } from "./workflow-canvas.js";
 import { counted } from "../ui/count.js";
-import { indexTraversal, useWorkflow } from "./use-workflow.js";
+import {
+  indexTraversal,
+  useWorkflow,
+  type RunDefinition,
+  type WorkflowOverlay,
+  type WorkflowState,
+} from "./use-workflow.js";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
 import { launchUrl, workflowUrl, workflowsUrl } from "../route-table.js";
 import "./workflow.css";
@@ -74,7 +80,7 @@ export function WorkflowSurface({
   const [picked, setPicked] = useState<string | undefined>(runId);
   useEffect(() => setPicked(runId), [runId]);
 
-  const { state, overlay, overlayError, reload } = useWorkflow(workflowId, picked);
+  const { state, runDefinition, overlay, overlayError, reload } = useWorkflow(workflowId, picked);
   const notFound = state.phase === "error" && state.error.code === "WORKFLOW_NOT_FOUND";
   /* Set during render, not in an effect, so the frame that first finds the definition still
      renders the new-workflow branch (#1373). */
@@ -88,6 +94,8 @@ export function WorkflowSurface({
   const [selected, setSelected] = useState<string | undefined>(undefined);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const runs = useWorkflowRuns(workflowId);
+  const body = useRef<HTMLDivElement>(null);
+  const focusCanvas = useCallback(() => body.current?.querySelector<HTMLElement>("[role=listbox]")?.focus(), []);
 
   const toggleExpanded = useCallback((nodeId: string) => {
     setExpanded((open) => {
@@ -97,26 +105,39 @@ export function WorkflowSurface({
     });
   }, []);
 
+  /** The definition on disk, which is what Edit and Launch act on. */
   const workflow = state.phase === "ready" ? state.workflow : undefined;
-  const index = useMemo(() => (overlay ? indexTraversal(overlay.traversal) : undefined), [overlay]);
+  /** The definition the overlaid run started on, when the daemon has it. */
+  const ran = runDefinition?.phase === "ready" ? runDefinition.workflow : undefined;
+  /** What this screen is of: the run's own version while viewing one, else the file. */
+  const shown = editing ? workflow : (ran ?? workflow);
+  /* A run of another workflow has no path over this graph: its nodes only share names with it. */
+  const foreign = overlay !== undefined && overlay.run.workflowId !== workflowId;
+  const index = useMemo(
+    () => (overlay && !foreign ? indexTraversal(overlay.traversal) : undefined),
+    [overlay, foreign],
+  );
 
   /* Pinned is a comparison of two facts the daemon sent: the version the run recorded, and
-     the version of the definition on disk. Neither is derived and neither is guessed. */
-  const pinned = overlay !== undefined && workflow !== undefined && overlay.run.workflowVersion !== workflow.version;
+     the version of the definition on disk. Neither is derived and neither is guessed. A dry
+     run's version names a draft (#183), so there is nothing to compare. */
+  const runVersion =
+    ran?.version ?? (overlay && !foreign && !overlay.run.dryRun ? overlay.run.workflowVersion : undefined);
+  const pinned = runVersion !== undefined && workflow !== undefined && runVersion !== workflow.version;
 
   const crumbs = useMemo<readonly Crumb[]>(
-    () => (workflow ? [{ type: "workflow" as const, id: workflow.id, label: workflow.name, current: true }] : []),
-    [workflow],
+    () => (shown ? [{ type: "workflow" as const, id: shown.id, label: shown.name, current: true }] : []),
+    [shown],
   );
 
   /* Memoised, because it is handed up into the chrome's state: a fresh element on every
      render would be a fresh `onHeader` call on every render, which is a loop. */
   const actions = useMemo(
     () =>
-      workflow ? (
+      shown ? (
         <div className="orrery-wf__actions">
           {/* `ai-sdlc v11` — the version shown wherever a run's workflow is named. */}
-          <span className={`orrery-id ${textClass("mono-id")}`}>{`${workflow.id} v${workflow.version}`}</span>
+          <span className={`orrery-id ${textClass("mono-id")}`}>{`${shown.id} v${shown.version}`}</span>
           {pinned && !editing && (
             <span className={`orrery-pinned ${textClass("caption")}`}>
               <span aria-hidden="true">◷</span> pinned
@@ -125,6 +146,7 @@ export function WorkflowSurface({
           {editing ? (
             <Text style="caption">Editing a draft</Text>
           ) : (
+            workflow &&
             editable && (
               <Button size="sm" tone={hasDraft ? "primary" : "default"} onClick={() => setEditing(true)}>
                 {hasDraft ? "Continue editing" : "Edit"}
@@ -132,7 +154,7 @@ export function WorkflowSurface({
             )
           )}
           {/* After a publish, and any time after (#1373): Launch work with this workflow chosen. */}
-          {!editing && onOpen && window.orrery.guidedLaunch && (
+          {!editing && workflow && onOpen && window.orrery.guidedLaunch && (
             <Button size="sm" tone="ghost" onClick={() => onOpen(launchUrl(workflow.id))}>
               Launch this workflow
             </Button>
@@ -140,7 +162,7 @@ export function WorkflowSurface({
           {!editing && (
             <Menu
               label="Overlay a run"
-              items={runOptions(runs, picked)}
+              items={runOptions(runs, picked, workflow !== undefined)}
               onChoose={(item) => setPicked(item.id === NO_RUN ? undefined : item.id)}
               triggerClassName={`orrery-button orrery-button--ghost orrery-button--sm ${textClass("label")}`}
             >
@@ -149,7 +171,7 @@ export function WorkflowSurface({
           )}
         </div>
       ) : null,
-    [workflow, pinned, runs, picked, editing, editable, hasDraft, onOpen],
+    [workflow, shown, pinned, runs, picked, editing, editable, hasDraft, onOpen],
   );
 
   /* Handed up rather than drawn here: the object header is the chrome's, on every screen
@@ -183,7 +205,11 @@ export function WorkflowSurface({
       </div>
     );
   if (state.phase === "loading") return <StateView kind="loading" title="Loading the workflow" />;
-  if (state.phase === "error" || workflow === undefined) {
+  /* A run's graph is drawn without a file on disk: the workflow may have been deleted or renamed
+     since. So a failed definition read is final only once the run's own has nothing either. */
+  if (!editing && runDefinition?.phase === "loading")
+    return <StateView kind="loading" title="Loading the version this run started on" />;
+  if (shown === undefined) {
     const error = state.phase === "error" ? state.error : undefined;
     return connection === "live" ? (
       <StateView
@@ -243,9 +269,18 @@ export function WorkflowSurface({
     );
 
   /* Across the nested graphs too (#177): clicking a node inside an expanded `parallel` branch
-     selects it, and a lookup over `workflow.nodes` alone would leave the inspector saying
+     selects it, and a lookup over `shown.nodes` alone would leave the inspector saying
      "select a node" about the node just selected. One selection, wherever the node lives. */
-  const node = findNode(workflow, selected);
+  const node = findNode(shown, selected);
+
+  const drawnNote = noteOnGraph({ state, runDefinition, overlay, foreign, pinned });
+  /* A version the daemon does not have will not appear by asking again; any other refusal may
+     pass. A run that could not be read at all has its own sentence below. */
+  const retryable =
+    overlay !== undefined &&
+    runDefinition?.phase === "unavailable" &&
+    runDefinition.error !== undefined &&
+    !isVersionMissing(runDefinition.error);
 
   return (
     <div className="orrery-wf">
@@ -264,14 +299,8 @@ export function WorkflowSurface({
           </Text>
           {overlay && <StatusChip status={overlay.run.status} />}
         </span>
-        {pinned && overlay && (
-          /* Both facts, in words. The chip says the run is on an older version; this says
-             what is on screen instead, because Orrery cannot execute or produce an older
-             definition and a viewer that implied otherwise would be inventing one. */
-          <Text style="caption">
-            {`This run is pinned to v${overlay.run.workflowVersion}. The graph drawn is v${workflow.version}, the definition on disk — Orrery keeps no copy of the one that ran.`}
-          </Text>
-        )}
+        {drawnNote && <Text style="caption">{drawnNote}</Text>}
+        {retryable && <RetryRunDefinition onRetry={reload} onLeaveFocus={focusCanvas} />}
         {overlay?.unavailable === true && (
           <Text style="caption">This daemon does not send a run&rsquo;s path, so nothing is overlaid.</Text>
         )}
@@ -293,15 +322,15 @@ export function WorkflowSurface({
         </span>
       </div>
 
-      <div className="orrery-wf__body">
+      <div ref={body} className="orrery-wf__body">
         <WorkflowCanvas
-          workflow={workflow}
+          workflow={shown}
           overlay={index}
           selected={selected}
           onSelect={setSelected}
           expanded={expanded}
           onToggleExpanded={toggleExpanded}
-          label={`${workflow.name} graph`}
+          label={`${shown.name} graph`}
         />
         {/* The inspector's boundary (#276). It shares the docked panel's id, and so its
             remembered width: they are the same kind of column, which is the decision the
@@ -312,6 +341,69 @@ export function WorkflowSurface({
       </div>
     </div>
   );
+}
+
+/**
+ * Ask again for the run's version. The button goes away when the answer arrives, so if it still
+ * holds focus then, focus moves to the graph it was asking for rather than to the page.
+ */
+function RetryRunDefinition({ onRetry, onLeaveFocus }: { onRetry: () => void; onLeaveFocus: () => void }): JSX.Element {
+  const holder = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const element = holder.current;
+    return () => {
+      if (element?.contains(document.activeElement)) onLeaveFocus();
+    };
+  }, [onLeaveFocus]);
+  return (
+    <span ref={holder}>
+      <Button size="sm" onClick={onRetry}>
+        Try again
+      </Button>
+    </span>
+  );
+}
+
+const isVersionMissing = (error: ProtocolError): boolean =>
+  error.code === "WORKFLOW_VERSION_NOT_FOUND" || error.code === "WORKFLOW_NOT_FOUND";
+
+/**
+ * Which definition is on screen, in words, whenever "the one the run started on, which is also
+ * the one on disk" is not the whole answer.
+ */
+function noteOnGraph({
+  state,
+  runDefinition,
+  overlay,
+  foreign,
+  pinned,
+}: {
+  state: WorkflowState;
+  runDefinition: RunDefinition | undefined;
+  overlay: WorkflowOverlay | undefined;
+  foreign: boolean;
+  pinned: boolean;
+}): string | undefined {
+  if (runDefinition?.phase === "ready") {
+    const drawn = `The graph drawn is v${runDefinition.workflow.version}, the version this run`;
+    if (state.phase === "error")
+      return state.error.code === "WORKFLOW_NOT_FOUND"
+        ? `${drawn} started on. No definition is on disk.`
+        : `${drawn} started on. The definition on disk could not be read: ${state.error.code}.`;
+    return pinned && state.phase === "ready"
+      ? `${drawn} is pinned to. The definition on disk is v${state.workflow.version}.`
+      : undefined;
+  }
+  if (!overlay || state.phase !== "ready") return undefined;
+  if (foreign) return "That run did not run this workflow, so its path is not drawn.";
+  const onDisk = `The graph drawn is v${state.workflow.version}, the definition on disk.`;
+  if (overlay.run.dryRun) return `This is a dry run of a draft. ${onDisk}`;
+  const error = runDefinition?.phase === "unavailable" ? runDefinition.error : undefined;
+  if (!error) return undefined;
+  const version = `${pinned ? "This run is pinned to" : "This run started on"} v${overlay.run.workflowVersion}`;
+  return isVersionMissing(error)
+    ? `${version}, and the daemon has no copy of that version. ${onDisk}`
+    : `${version}, which could not be read: ${error.code}. ${onDisk}`;
 }
 
 /**
@@ -352,10 +444,11 @@ function useDraftPresence(
 /** The menu row for "no run at all", which is a choice and not an empty list. */
 const NO_RUN = " none";
 
-function runOptions(runs: readonly RunSummaryView[], picked: string | undefined): readonly MenuItem[] {
-  const rows: MenuItem[] = [
-    { id: NO_RUN, label: "No run — the definition only", ...(picked === undefined ? { hint: "shown" } : {}) },
-  ];
+function runOptions(runs: readonly RunSummaryView[], picked: string | undefined, onDisk: boolean): readonly MenuItem[] {
+  // Without a definition on disk, taking the run off would leave nothing to draw.
+  const rows: MenuItem[] = onDisk
+    ? [{ id: NO_RUN, label: "No run — the definition only", ...(picked === undefined ? { hint: "shown" } : {}) }]
+    : [];
   for (const run of runs) {
     rows.push({
       id: run.id,

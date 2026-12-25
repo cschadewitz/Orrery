@@ -77,6 +77,8 @@ describe("fixtures", () => {
     ClaimsListResultSchema.parse(await result(b.claims.list()));
     WorkflowsListResultSchema.parse(await result(b.workflows.list()));
     WorkflowsGetResultSchema.parse(await result(b.workflows.get({ id: "sdlc" })));
+    // The version a run started on, which the file has since moved past.
+    WorkflowsGetResultSchema.parse(await result(b.workflows.get({ id: "sdlc", version: "2" })));
     // A graph written inline inside `sdlc`'s `parallel`, by the id the engine gives it.
     WorkflowsGetResultSchema.parse(await result(b.workflows.get({ id: "sdlc::fanout::auth-ui" })));
     AgentsListResultSchema.parse(await result(b.agents.list()));

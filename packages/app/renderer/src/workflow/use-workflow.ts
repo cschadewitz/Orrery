@@ -1,6 +1,7 @@
 /**
- * The workflow viewer's data: one `workflows.get` for the graph, one `runs.get` for the run
- * overlaid on it, and pushes for everything after that.
+ * The workflow viewer's data: one `workflows.get` for the definition on disk, one `runs.get`
+ * for the run overlaid on it, one more `workflows.get` for the version that run started on, and
+ * pushes for everything after that.
  *
  * Three decisions worth knowing:
  *
@@ -14,12 +15,13 @@
  *   rather than a traversal, because the traversal is a projection `runs.get` computes and
  *   no notification carries. So a push means "ask once more", which is the one place this
  *   surface re-reads and is bounded by the pushes for one run.
- * - **The version a run is pinned to is a fact, and the definition drawn is a different
- *   fact.** Orrery records `workflowVersion` on the run but keeps no copy of that definition
- *   (`WorkflowView.versions`), so when they differ the viewer says both: the `◷ pinned` chip
- *   and a caption saying the graph on screen is the current definition rather than the one
- *   that ran. Asking `workflows.get` for the run's version would answer
- *   `WORKFLOW_NOT_FOUND`, and drawing an older graph would be inventing one (rule 12).
+ * - **The version a run is pinned to is a fact, and the definition on disk is a different
+ *   fact.** Orrery records `workflowVersion` on the run and keeps the definition each run
+ *   started on (#179), so the run's own graph is asked for by that version, always - even when
+ *   it is the version on disk, whose file may have been edited without a new version. It is read
+ *   once: what a run started on does not change. When the daemon has no copy (a run from before
+ *   versions were kept) the feed says so and the viewer says which definition it drew instead,
+ *   because presenting another graph as the run's would be inventing one (rule 12).
  */
 import { useCallback, useEffect, useState } from "react";
 import type { ProtocolError, RunSummaryView, RunTraversalView, WorkflowView } from "@orrery/protocol";
@@ -52,13 +54,24 @@ export interface WorkflowOverlay {
   unavailable: boolean;
 }
 
+/**
+ * The definition the overlaid run started on. `unavailable` with an `error` is a read the daemon
+ * refused; without one there was nothing to ask for: a dry run's version names a draft, never a
+ * definition the daemon serves (#183), and a run of another workflow has no version of this one.
+ */
+export type RunDefinition =
+  { phase: "loading" } | { phase: "ready"; workflow: WorkflowView } | { phase: "unavailable"; error?: ProtocolError };
+
 export interface WorkflowFeed {
+  /** The definition on disk. */
   state: WorkflowState;
+  /** The definition the overlaid run started on. Undefined when no run is asked for. */
+  runDefinition: RunDefinition | undefined;
   /** The overlaid run, once it has answered. Undefined while loading and when none is asked for. */
   overlay: WorkflowOverlay | undefined;
   /** Why the overlay could not be read — a run the daemon no longer has, most likely. */
   overlayError: ProtocolError | undefined;
-  /** Re-read both. The error state's retry, and what a person reaches for after a blip. */
+  /** Re-read all of it. The error state's retry, and what a person reaches for after a blip. */
   reload: () => void;
 }
 
@@ -70,6 +83,8 @@ export function useWorkflow(workflowId: string, runId?: string): WorkflowFeed {
   const [definitionRevision, setDefinitionRevision] = useState(0);
   const [overlay, setOverlay] = useState<WorkflowOverlay | undefined>(undefined);
   const [overlayError, setOverlayError] = useState<ProtocolError | undefined>(undefined);
+  /** The run's definition with the run it is for, so an answer is never shown for another run. */
+  const [recorded, setRecorded] = useState<{ runId: string; definition: RunDefinition } | undefined>(undefined);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
@@ -79,8 +94,7 @@ export function useWorkflow(workflowId: string, runId?: string): WorkflowFeed {
         ? { ...previous, refreshing: true, refreshError: undefined }
         : { phase: "loading" },
     );
-    // No `version`: only the version on disk can be returned, so asking for another is the
-    // one call guaranteed to fail (`WorkflowsGetParams`).
+    // No `version`: this is the definition on disk. The run's own is the read further down.
     void window.orrery.workflows.get({ id: workflowId }).then((result) => {
       if (!live) return;
       setState((previous) => {
@@ -155,6 +169,7 @@ export function useWorkflow(workflowId: string, runId?: string): WorkflowFeed {
       } else {
         setOverlay(undefined);
         setOverlayError(result.error);
+        setRecorded((previous) => keepReady(previous, runId, { phase: "unavailable", error: result.error }));
       }
     });
     return () => {
@@ -162,7 +177,44 @@ export function useWorkflow(workflowId: string, runId?: string): WorkflowFeed {
     };
   }, [runId, revision, attempt]);
 
-  return { state, overlay, overlayError, reload };
+  /* The definition the run started on, by the version it recorded. Keyed by those two facts and
+     not by the overlay, which is a new object on every push: a step moving does not re-read it. */
+  const run = overlay?.run.id === runId ? overlay?.run : undefined;
+  const runVersion = run?.workflowVersion;
+  const servable = run !== undefined && run.workflowId === workflowId && run.dryRun === undefined;
+  useEffect(() => {
+    if (runId === undefined || runVersion === undefined) return;
+    if (!servable) {
+      setRecorded({ runId, definition: { phase: "unavailable" } });
+      return;
+    }
+    let live = true;
+    void window.orrery.workflows.get({ id: workflowId, version: runVersion }).then((result) => {
+      if (!live) return;
+      setRecorded((previous) =>
+        result.ok
+          ? { runId, definition: { phase: "ready", workflow: result.result.workflow } }
+          : keepReady(previous, runId, { phase: "unavailable", error: result.error }),
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [workflowId, runId, runVersion, servable, attempt]);
+
+  const runDefinition: RunDefinition | undefined =
+    runId === undefined ? undefined : recorded?.runId === runId ? recorded.definition : { phase: "loading" };
+
+  return { state, runDefinition, overlay, overlayError, reload };
+}
+
+/** A failed re-read does not take away a definition already read for this run: it cannot change. */
+function keepReady(
+  previous: { runId: string; definition: RunDefinition } | undefined,
+  runId: string,
+  definition: RunDefinition,
+): { runId: string; definition: RunDefinition } {
+  return previous?.runId === runId && previous.definition.phase === "ready" ? previous : { runId, definition };
 }
 
 /**
