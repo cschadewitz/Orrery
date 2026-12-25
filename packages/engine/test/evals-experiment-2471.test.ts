@@ -1,0 +1,464 @@
+// Experiments over real runs (#2471): the scripted agent, a real repository, a file store and restarts.
+import { execFileSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import {
+  parseEvalSuite,
+  parseOrreryConfig,
+  parseWorkflow,
+  silentLogger,
+  TemplateRegistry,
+  WorkflowRegistry,
+  type EvalJudgeAsk,
+  type EvalSuite,
+} from "@orrery/core";
+import {
+  ConfigurationGenerations,
+  createExperiment as record,
+  GitWorktreeProvider,
+  LocalWorkspaceProvider,
+  Orchestrator,
+  prepareExperiment,
+  regradeEvalTrial,
+  runEvalExperiment,
+  type EvalEngine,
+  type HumanInputPort,
+} from "@orrery/engine";
+import { fileStores, JsonlExperimentJournal } from "@orrery/store";
+import { scriptedAgentSpec, type PlaybookInput } from "@orrery/testing";
+
+const dirs: string[] = [];
+beforeEach(() => void vi.stubEnv("ORRERY_INCUBATING", "evals"));
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+
+const actor = { principalId: "owner" };
+const never = new AbortController().signal;
+
+const gated = (version = "1") =>
+  parseWorkflow(`
+id: gated
+name: Gated
+version: '${version}'
+start: start
+nodes:
+  start: { type: start }
+  ok: { type: gate, question: Go on?, options: [go, halt] }
+  done: { type: end }
+  no: { type: end, outcome: failure }
+edges:
+  - { from: start, to: ok }
+  - { from: ok, to: done, when: "choice == 'go'" }
+  - { from: ok, to: no, when: "choice == 'halt'" }
+`);
+/** Its gate is asked by a child run. */
+const nested = parseWorkflow(`
+id: nested
+name: Nested
+version: '1'
+start: start
+nodes:
+  start: { type: start }
+  child: { type: subworkflow, workflow: gated }
+  done: { type: end }
+edges:
+  - { from: start, to: child }
+  - { from: child, to: done }
+`);
+const writes = parseWorkflow(`
+id: writes
+name: Writes
+version: '1'
+start: start
+nodes:
+  start: { type: start }
+  build:
+    type: agent
+    agent: { role: builder }
+    prompt: Write the note.
+    completion: { maxAttempts: 1 }
+    produces: [{ kind: note, path: ".orrery/note.md" }]
+  done: { type: end }
+edges:
+  - { from: start, to: build }
+  - { from: build, to: done }
+`);
+
+interface World {
+  engine: EvalEngine;
+  repo: string;
+  /** The same store and repository, as another process would open them. */
+  restart(changed?: { playbook?: PlaybookInput; store?: string }): Promise<World>;
+  asked: string[];
+}
+
+async function world(
+  options: { isolated?: boolean; playbook?: PlaybookInput; judge?: EvalJudgeAsk; dir?: string; store?: string } = {},
+): Promise<World> {
+  const { isolated = true, store = "store" } = options;
+  let { dir } = options;
+  if (!dir) {
+    dir = await mkdtemp(join(tmpdir(), "orrery-evals-"));
+    dirs.push(dir);
+    await mkdir(join(dir, "repo"));
+    git(join(dir, "repo"), "init", "-q", "-b", "main");
+    await writeFile(join(dir, "repo", "seed.txt"), "one");
+    git(join(dir, "repo"), "add", ".");
+    git(join(dir, "repo"), "commit", "-qm", "one");
+  }
+  const repo = join(dir, "repo");
+  const spec = (id: string, playbook: PlaybookInput) => ({
+    ...scriptedAgentSpec({
+      playbookJson: playbook,
+      stateFile: join(dir, `${id}.json`),
+      promptLog: join(dir, `${id}.log`),
+    }),
+    id,
+    permissions: { default: "ask" as const },
+  });
+  const cfg = parseOrreryConfig({
+    hosts: [{ id: "local", type: "local" }],
+    agents: [
+      spec("first", options.playbook ?? { kinds: { note: [{ body: "good note" }] } }),
+      spec("second", { kinds: { note: [{ body: "poor note" }] } }),
+      { id: "missing", command: join(dir, "no-such-agent"), hostId: "local" },
+    ],
+    roles: { builder: "first" },
+  });
+  const asked: string[] = [];
+  const person: HumanInputPort = {
+    ask: async (query) => {
+      asked.push(query.kind);
+      return query.options[0]?.id;
+    },
+  };
+  const stores = fileStores(join(dir, store));
+  const orchestrator = new Orchestrator({
+    stores,
+    agents: AgentRegistry.fromConfig(cfg),
+    workflows: new WorkflowRegistry().register(gated()).register(nested).register(writes),
+    templates: new TemplateRegistry(),
+    humanInput: person,
+    logger: silentLogger,
+    workspaceProvider: isolated
+      ? new GitWorktreeProvider({
+          host: new LocalHost({ id: "local", type: "local" }),
+          repo,
+          worktreeRoot: join(dir, "trees"),
+          isolateRoots: true,
+          allowedRefs: ["refs/heads/*"],
+        })
+      : new LocalWorkspaceProvider(repo),
+  });
+  const generations = new ConfigurationGenerations({
+    store: stores.execution,
+    workflows: stores.workflows,
+    loadAssets: async () => ({ workflows: [gated(), nested, writes], templates: [] }),
+    admission: {
+      validateStartRun: (opts, material) => orchestrator.validateStartRun(opts, material),
+      startRun: (opts, material) => orchestrator.startRun(opts, material),
+    },
+  });
+  await generations.initialize(cfg, "test");
+  orchestrator.generations = generations;
+  const journal = new JsonlExperimentJournal(join(dir, store));
+  const { judge } = options;
+  return {
+    engine: { orchestrator, generations, journal, ...(judge ? { judge: () => judge } : {}) },
+    repo,
+    asked,
+    restart: (changed) => world({ ...options, dir, ...changed }),
+  };
+}
+
+const createExperiment = async (engine: EvalEngine, s: EvalSuite) =>
+  record(engine, await prepareExperiment(engine, s, actor));
+const suite = (text: string): EvalSuite => parseEvalSuite(`id: s\n${text}`);
+const GATED = `
+target: { workflow: gated }
+cases: [{ id: a }]
+repeats: 1
+`;
+const WRITES = `
+target: { workflow: writes }
+cases: [{ id: a }]
+`;
+const run = async (w: World, s: EvalSuite, cancel: AbortSignal = never) => {
+  const { experimentId } = await createExperiment(w.engine, s);
+  return runEvalExperiment(w.engine, experimentId, { cancel });
+};
+
+describe.skipIf(process.platform !== "linux")("an experiment over real runs", () => {
+  it("runs two variants, three cases and two repeats to a complete set of grades", async () => {
+    const w = await world();
+    const state = await run(
+      w,
+      suite(`
+target: { workflow: writes }
+cases: [{ id: a }, { id: b }, { id: c }]
+variants: [{ id: old }, { id: new, overrides: { roles: { builder: second } } }]
+repeats: 2
+graders:
+  - { id: ended, type: outcome }
+  - { id: good, type: text, artifact: note, contains: good }
+limits: { concurrency: 3 }
+`),
+    );
+    expect(state.ended?.outcome).toBe("completed");
+    expect(state.trials).toHaveLength(12);
+    for (const trial of state.trials) {
+      expect(trial).toMatchObject({ status: "finished", outcome: "success", usage: { turns: 1, costComplete: false } });
+      expect(trial.grades.map((g) => g.verdict)).toEqual(["pass", trial.plan.variantId === "old" ? "pass" : "fail"]);
+    }
+    const runs = await Promise.all(state.trials.map((t) => w.engine.orchestrator.getState(t.runId!)));
+    expect(new Set(runs.map((r) => r.run.workspace.cwd)).size).toBe(12);
+    expect(runs[0]!.run.evalTrial).toMatchObject({ experimentId: state.experimentId, trialId: "a.old.1" });
+  });
+
+  it("keeps every trial on the commit and configuration it began with", async () => {
+    const w = await world();
+    const { experimentId, pins } = await createExperiment(
+      w.engine,
+      suite(`${WRITES}repeats: 1\ngraders: [{ id: ended, type: outcome }]`),
+    );
+    await writeFile(join(w.repo, "seed.txt"), "two");
+    git(w.repo, "commit", "-qam", "two");
+    // The same store under a configuration whose builder is now somebody else.
+    const later = await w.restart({ playbook: { kinds: { note: [{ body: "changed" }] } } });
+    const state = await runEvalExperiment(later.engine, experimentId, { cancel: never });
+    const { run: made } = await later.engine.orchestrator.getState(state.trials[0]!.runId!);
+    expect(made.workspace.rootProvisioning?.baseCommit).toBe(pins.commits?.base);
+    expect(git(w.repo, "rev-parse", "HEAD")).not.toBe(pins.commits?.base);
+    expect(made.provenance?.configGeneration).toBe(pins.configGeneration);
+  });
+
+  it("refuses before recording anything when trials cannot each have a checkout", async () => {
+    const w = await world({ isolated: false });
+    await expect(
+      createExperiment(w.engine, suite(GATED + "graders: [{ id: e, type: outcome }]")),
+    ).rejects.toMatchObject({
+      code: "EVAL_INVALID",
+      details: { issues: [{ path: "workspace" }] },
+    });
+    expect(await w.engine.journal.list()).toEqual([]);
+  });
+});
+
+describe("what a trial may ask", () => {
+  const shared = `${GATED}workspace: shared\ngraders: [{ id: ended, type: outcome }]\n`;
+
+  it("answers a gate as the suite says, and asks nobody", async () => {
+    const w = await world({ isolated: false });
+    const go = await run(w, suite(`${shared}answers: { ok: go }`));
+    expect(go.trials[0]).toMatchObject({ status: "finished", outcome: "success", grades: [{ verdict: "pass" }] });
+    const halt = await run(w, suite(`${shared}answers: { ok: halt }`));
+    expect(halt.trials[0]).toMatchObject({ status: "finished", outcome: "failure", grades: [{ verdict: "fail" }] });
+    expect(w.asked).toEqual([]);
+  });
+
+  it("stops at a gate the suite does not answer, and leaves no run going", async () => {
+    const w = await world({ isolated: false });
+    const state = await run(w, suite(shared));
+    expect(state.trials[0]).toMatchObject({ status: "needs-person", attempt: 1, round: 0 });
+    expect(state.trials[0]!.reason).toContain('"ok"');
+    expect((await w.engine.orchestrator.getState(state.trials[0]!.runId!)).run.status).toBe("cancelled");
+    expect(w.asked).toEqual([]);
+  });
+
+  it("holds to the same in a child run", async () => {
+    const w = await world({ isolated: false });
+    const child = shared.replace("workflow: gated", "workflow: nested");
+    const go = await run(w, suite(`${child}answers: { ok: go }`));
+    expect(go.trials[0]).toMatchObject({ status: "finished", outcome: "success" });
+    const left = await run(w, suite(child));
+    expect(left.trials[0]).toMatchObject({ status: "needs-person" });
+    expect(w.asked).toEqual([]);
+  });
+
+  it("stops when an agent asks for permission, whatever the suite answers", async () => {
+    const w = await world({
+      isolated: false,
+      playbook: { kinds: { note: [{ body: "good note", askPermission: true }] } },
+    });
+    const state = await run(
+      w,
+      suite(`${WRITES}repeats: 1\nworkspace: shared\ngraders: [{ id: ended, type: outcome }]`),
+    );
+    expect(state.trials[0]).toMatchObject({
+      status: "needs-person",
+      reason: "an agent asked for permission to use a tool",
+    });
+    expect(w.asked).toEqual([]);
+  });
+});
+
+describe("a trial whose agent cannot be used", () => {
+  it("is tried once more and counts for nobody", async () => {
+    const w = await world({ isolated: false });
+    const state = await run(
+      w,
+      suite(`${WRITES}repeats: 1
+workspace: shared
+variants: [{ id: old, overrides: { roles: { builder: missing } } }]
+graders: [{ id: ended, type: outcome }]`),
+    );
+    expect(state.trials[0]).toMatchObject({ status: "not-run", attempt: 2, round: 0 });
+    expect(state.ended?.outcome).toBe("completed");
+  });
+});
+
+describe("stopping and starting again", () => {
+  const slow: PlaybookInput = { kinds: { note: [{ body: "good note", delayMs: 60_000 }] } };
+  const one = suite(`${WRITES}repeats: 1\nworkspace: shared\ngraders: [{ id: ended, type: outcome }]`);
+  const working = async (w: World, experimentId: string) => {
+    for (;;) {
+      const runId = (await w.engine.journal.state(experimentId))!.trials[0]!.runId;
+      if (runId && (await w.engine.orchestrator.stores.events.readTypes(runId, ["agent.turn.started"])).length)
+        return runId;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+
+  it("cancelling ends the run that was going", async () => {
+    const w = await world({ isolated: false, playbook: slow });
+    const { experimentId } = await createExperiment(w.engine, one);
+    const cancel = new AbortController();
+    const going = runEvalExperiment(w.engine, experimentId, { cancel: cancel.signal });
+    const runId = await working(w, experimentId);
+    cancel.abort();
+    const state = await going;
+    expect(state.trials[0]!.status).toBe("cancelled");
+    expect(state.ended?.outcome).toBe("cancelled");
+    expect((await w.engine.orchestrator.getState(runId)).run.status).toBe("cancelled");
+  });
+
+  it("records a trial cut off in the middle of a step as unknown, and ends its run", async () => {
+    const w = await world({ isolated: false, playbook: slow });
+    const { experimentId } = await createExperiment(w.engine, one);
+    const stop = new AbortController();
+    const going = runEvalExperiment(w.engine, experimentId, { cancel: never, stop: stop.signal });
+    const runId = await working(w, experimentId);
+    // What a killed process leaves: a store in which the step started and never ended, and an old lease.
+    const left = join(w.repo, "..", "left");
+    await cp(join(w.repo, "..", "store"), left, { recursive: true });
+    await rm(join(left, "leases"), { recursive: true, force: true });
+    stop.abort();
+    expect((await going).ended).toBeUndefined();
+    await w.engine.orchestrator.cancel(runId);
+    const later = await w.restart({ store: "left" });
+    const state = await runEvalExperiment(later.engine, experimentId, { cancel: never });
+    expect(state.trials[0]).toMatchObject({ runId, attempt: 1, status: "unknown", round: 0 });
+    expect((await later.engine.orchestrator.getState(runId)).run.status).toBe("cancelled");
+    expect(state.ended?.outcome).toBe("completed");
+  });
+
+  it("starts the reserved run after a crash between the record and the launch", async () => {
+    const w = await world({ isolated: false });
+    const { experimentId } = await createExperiment(w.engine, one);
+    const runId = "run_00000000-0000-4000-8000-000000000001";
+    await w.engine.journal.append(experimentId, { type: "trial.started", trialId: "a.baseline.1", attempt: 1, runId });
+    const later = await w.restart();
+    const state = await runEvalExperiment(later.engine, experimentId, { cancel: never });
+    expect(state.trials[0]).toMatchObject({ runId, attempt: 1, status: "finished", outcome: "success" });
+    expect(await later.engine.orchestrator.listRuns()).toEqual([runId]);
+  });
+
+  it("does no work twice after a crash that followed the launch", async () => {
+    const w = await world({ isolated: false });
+    const { experimentId } = await createExperiment(w.engine, one);
+    // The journal dies as the trial's end is written, so its run is over and nothing says so.
+    const append = w.engine.journal.append.bind(w.engine.journal);
+    w.engine.journal.append = async (id, event) => {
+      if (event.type === "trial.finished") throw new Error("the process died");
+      return append(id, event);
+    };
+    await expect(runEvalExperiment(w.engine, experimentId, { cancel: never })).rejects.toThrow("the process died");
+    const later = await w.restart();
+    const state = await runEvalExperiment(later.engine, experimentId, { cancel: never });
+    const runId = state.trials[0]!.runId!;
+    expect(state.trials[0]).toMatchObject({ attempt: 1, status: "finished", round: 1 });
+    expect(await later.engine.orchestrator.listRuns()).toEqual([runId]);
+    expect(await later.engine.orchestrator.stores.events.readTypes(runId, ["agent.turn.started"])).toHaveLength(1);
+  });
+
+  it("is run by one caller at a time", async () => {
+    const w = await world({ isolated: false, playbook: slow });
+    const { experimentId } = await createExperiment(w.engine, one);
+    const cancel = new AbortController();
+    const going = runEvalExperiment(w.engine, experimentId, { cancel: cancel.signal });
+    await working(w, experimentId);
+    await expect(runEvalExperiment(w.engine, experimentId, { cancel: never })).rejects.toMatchObject({
+      code: "RUN_LEASED",
+    });
+    cancel.abort();
+    await going;
+  });
+});
+
+describe("judges", () => {
+  it("are named before anything is recorded, by the agent the configuration gives them", async () => {
+    const w = await world({ isolated: false });
+    const prepared = await prepareExperiment(
+      w.engine,
+      suite(`
+target: { workflow: writes }
+cases:
+  - id: a
+    graders: [{ id: own, type: judge, agent: second, rubric: Is it short?, artifacts: [note] }]
+variants: [{ id: old, overrides: { roles: { builder: second } } }]
+workspace: shared
+graders: [{ id: kind, type: judge, agent: { role: builder }, rubric: Is it kind?, artifacts: [note] }]
+`),
+      actor,
+    );
+    expect(prepared.judges).toEqual([
+      { graderId: "kind", agentId: "first", artifacts: ["note"] },
+      { graderId: "own", caseId: "a", agentId: "second", artifacts: ["note"] },
+    ]);
+    expect(await w.engine.journal.list()).toEqual([]);
+  });
+
+  it("sends one only the artifacts its grader names, and grades again without a run", async () => {
+    const sent: string[] = [];
+    let verdict = "fail";
+    const judge: EvalJudgeAsk = async (_agent, question) => {
+      sent.push(question.text);
+      return {
+        agentId: "first",
+        text: JSON.stringify({ verdict, score: null, reason: "because" }),
+        usage: { costs: [{ currency: "USD", amount: 0.5 }], costComplete: true },
+      };
+    };
+    const w = await world({ isolated: false, judge });
+    const state = await run(
+      w,
+      suite(`${WRITES}repeats: 1
+workspace: shared
+graders:
+  - { id: kind, type: judge, agent: { role: builder }, rubric: Is it kind?, artifacts: [note] }
+  - { id: ended, type: outcome }`),
+    );
+    expect(state.trials[0]!.grades.map((g) => [g.graderId, g.verdict])).toEqual([
+      ["kind", "fail"],
+      ["ended", "pass"],
+    ]);
+    expect(sent[0]).toContain("good note");
+    // Only what trials spent and judges cost: half a dollar for the one question so far.
+    expect(state.spent).toEqual([{ currency: "USD", amount: 0.5 }]);
+    verdict = "pass";
+    const again = await regradeEvalTrial(w.engine, state.experimentId, "a.baseline.1", { cancel: never });
+    expect(again.trials[0]).toMatchObject({ round: 2, grades: [{ verdict: "pass" }, { verdict: "pass" }] });
+    expect(await w.engine.orchestrator.listRuns()).toHaveLength(1);
+  });
+});

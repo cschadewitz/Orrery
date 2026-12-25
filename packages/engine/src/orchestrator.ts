@@ -69,6 +69,7 @@ import {
   silentLogger,
   systemClock,
   TemplateRegistry,
+  unlistedWorkflowKind,
   validateWorkflowInputs,
   WorkflowRegistry,
   capabilityManifestKey,
@@ -86,6 +87,7 @@ import {
   type RunOrigin,
   type RunCoordinator,
   type RunCollaboration,
+  type EvalTrial,
   type ResolvedNodeCollaboration,
   type ArtifactSpec,
   type Clock,
@@ -109,7 +111,9 @@ import {
   type GitRefAllowance,
 } from "@orrery/core";
 import {
+  EvalTrialSchema,
   featureEnabled,
+  featureTurnOn,
   PEER_LIMIT_CEILINGS,
   PEER_COLLABORATION_FLAG,
   resolveNodeCollaboration,
@@ -158,6 +162,7 @@ import {
   abortableHumanInput,
   askHumanInput,
   autoHumanInput,
+  PausingHumanInput,
   isHumanInputPending,
   type HumanInputPort,
 } from "./human-input.js";
@@ -440,6 +445,11 @@ export interface StartRunOptions {
   /** The parent's collaboration group a delegated run joins (#376); recorded on `run.created`. */
   collaboration?: RunCollaboration;
   /**
+   * Trusted in-process only, never accepted by a wire schema: the eval trial a root run is (#2465,
+   * incubating flag `evals`); recorded on `run.created`. A child run takes its parent's.
+   */
+  evalTrial?: EvalTrial;
+  /**
    * A named git ref (a fully qualified branch or tag) a root run works from (#883). The workspace
    * provider checks it before admission and fetches it into the run's own checkout; the run's
    * `workspace.rootProvisioning` records the ref and the commit it named.
@@ -457,6 +467,13 @@ export interface StartRunOptions {
    * a caller's field. A run is created from it only with `gitRefObject` equal to its object.
    */
   allowedGitRef?: GitRefAllowance;
+  /** Trusted in-process only: the commit an eval trial's own checkout starts from (#2471). */
+  baseCommit?: string;
+  /**
+   * Trusted in-process only, and only to check a launch: a definition Orrery wrote itself and has not
+   * recorded yet (#2472). `startRun` refuses it.
+   */
+  unrecorded?: WorkflowDefinition;
   /**
    * Launch vars to protect as if the workflow declared them `sensitive` (#363): a delegating
    * daemon names its prompt variable when the task holds a value its own run protects.
@@ -742,6 +759,11 @@ export class Orchestrator {
   readonly templates: TemplateRegistry;
   readonly executors: NodeExecutorRegistry;
   humanInput: HumanInputPort;
+  /**
+   * Run trees whose every question goes to a port of their own and never to a person (#2471): an
+   * eval trial's, by its root run. Neither the configured port nor live input is asked for them.
+   */
+  readonly treeHumanInput = new Map<string, HumanInputPort>();
   liveInput: OrchestratorOptions["liveInput"];
   workspaceProvider: WorkspaceProvider;
   sessionFactory: SessionFactory;
@@ -947,7 +969,21 @@ export class Orchestrator {
     // launch leaves no definition, workspace, run, agent or child behind.
     const def = opts.inline
       ? this.inlineDefinition(opts.inline.id, opts.inline.graph, opts.inline.version ?? "1", opts.inline.capabilities)
-      : await this.selectDefinition(opts.workflowId!, opts.workflowVersion, generation?.workflows);
+      : (opts.unrecorded ??
+        (await this.selectDefinition(opts.workflowId!, opts.workflowVersion, generation?.workflows)));
+    // One Orrery wrote for its own use starts only for that use (#2472), whoever names its id. A new
+    // kind is refused everywhere until its own start is let through here.
+    const unlisted = unlistedWorkflowKind(def.id);
+    if (
+      unlisted &&
+      !(unlisted === "eval-prompt" && opts.evalTrial) &&
+      !opts.unrecorded &&
+      !(generation?.workflows ?? this.generations?.current.workflows ?? this.workflows).has(def.id)
+    )
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `workflow '${def.id}' was made by Orrery for one use and starts no other way`,
+      );
     if (opts.expectedWorkflowRevision !== undefined && opts.expectedWorkflowRevision !== workflowRevision(def))
       throw new OrreryError(
         "WORKFLOW_INVALID",
@@ -1009,6 +1045,7 @@ export class Orchestrator {
 
   /** Create a run (emits run.created) without executing it. */
   async startRun(opts: StartRunOptions, supplied?: GenerationMaterial): Promise<string> {
+    if (opts.unrecorded) throw new OrreryError("RUN_STATE", "a workflow that is not recorded can only be checked");
     const associatedRequest = opts.requestId ? await this.stores.requests.get(opts.requestId) : undefined;
     const item = opts.workItemId ? await this.stores.workItems.get(opts.workItemId) : undefined;
     if (opts.requestId && !associatedRequest) throw new OrreryError("RUN_STATE", "associated Request is unavailable");
@@ -1020,6 +1057,7 @@ export class Orchestrator {
     // show up in their projections, nor touch a workspace.
     if (this.dryRun && (opts.requestId || opts.workItemId || opts.gitRef !== undefined || opts.admissionRunId))
       throw new OrreryError("NOT_SUPPORTED", "a dry run is bound to no Request, work item, git ref or admission");
+    if (opts.evalTrial) this.assertTrialLaunch(opts);
     const { definition: def, vars, generation, gitRefObject } = await this.validateStartRun(opts, supplied);
     const provenance = generation
       ? launchProvenance(generation, def, vars, opts.vars ?? {}, opts.overrides, opts.itemWorkflowSource)
@@ -1033,7 +1071,8 @@ export class Orchestrator {
       (!/^run_[a-f0-9-]{36}$/.test(opts.admissionRunId) ||
         !opts.actor ||
         opts.parentRunId ||
-        (!opts.directAdmissionId && !opts.requestAdmissionId) ||
+        // An eval trial's reservation is in its experiment's journal, and is no admission (#2471).
+        (!opts.directAdmissionId && !opts.requestAdmissionId && !opts.evalTrial) ||
         (opts.directAdmissionId && opts.requestAdmissionId))
     )
       throw new OrreryError("RUN_STATE", "Invalid reserved admission identity");
@@ -1060,6 +1099,8 @@ export class Orchestrator {
     const parentFirst = opts.parentRunId
       ? (await this.stores.events.readRange(opts.parentRunId, { limit: 1 }))[0]
       : undefined;
+    // Every run of an eval trial's tree is that trial's (#2465): the parent's log says so, not the caller.
+    const evalTrial = parentFirst?.type === "run.created" ? parentFirst.payload.evalTrial : opts.evalTrial;
     const parentInputs = opts.parentRunId ? await this.stores.execution.getInputs(opts.parentRunId) : undefined;
     if (parentFirst?.type === "run.created" && parentFirst.payload.executionInputsStored && !parentInputs)
       throw unavailable();
@@ -1121,7 +1162,10 @@ export class Orchestrator {
         parent: opts.parentRunId ? (await this.executionState(opts.parentRunId)).run.workspace : undefined,
         ...(opts.gitRef !== undefined ? { gitRef: opts.gitRef, gitRefObject } : {}),
         ...(opts.allowedGitRef !== undefined ? { allowedGitRef: opts.allowedGitRef } : {}),
+        ...(opts.baseCommit !== undefined ? { baseCommit: opts.baseCommit } : {}),
       }));
+    if (opts.baseCommit !== undefined && workspace.rootProvisioning?.baseCommit !== opts.baseCommit)
+      throw new OrreryError("RUN_STATE", "the workspace provider did not check out the commit this run was pinned to");
     // A provider that ignored the ref, or the pin, must not leave the run on some other checkout.
     if (
       opts.gitRef !== undefined &&
@@ -1150,6 +1194,7 @@ export class Orchestrator {
         ...(opts.coordinator ? { coordinator: { ...opts.coordinator } } : {}),
         ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
+        ...(evalTrial ? { evalTrial: { ...evalTrial } } : {}),
       },
     };
     await this.stores.events.append(
@@ -1160,6 +1205,22 @@ export class Orchestrator {
           : created,
     );
     return runId;
+  }
+
+  /**
+   * Refuse a launch that may not be an eval trial (#2465). Bound to no Request or work item: it
+   * would show up in their projections, and a Request that ends is learned from.
+   */
+  private assertTrialLaunch(opts: StartRunOptions): void {
+    // An attempt recovering a trial is that trial again, whatever the flag says by now.
+    if (!opts.checkpoint && !featureEnabled("evals"))
+      throw new OrreryError("NOT_SUPPORTED", `eval trials need ${featureTurnOn("evals")}`);
+    if (this.dryRun) throw new OrreryError("NOT_SUPPORTED", "a dry run is not an eval trial");
+    if (opts.parentRunId) throw new OrreryError("RUN_STATE", "a child run takes its parent's eval trial");
+    if (opts.requestId || opts.workItemId)
+      throw new OrreryError("NOT_SUPPORTED", "an eval trial is bound to no Request or work item");
+    if (!EvalTrialSchema.safeParse(opts.evalTrial).success)
+      throw new OrreryError("RUN_STATE", "the eval trial is malformed");
   }
 
   /**
@@ -1333,6 +1394,7 @@ export class Orchestrator {
             ...(source.run.requestId ? { requestId: source.run.requestId } : {}),
             ...(source.run.workItemId ? { workItemId: source.run.workItemId } : {}),
             ...(source.run.overrides ? { overrides: structuredClone(source.run.overrides) } : {}),
+            ...(source.run.evalTrial ? { evalTrial: { ...source.run.evalTrial } } : {}),
             ...(opts.admissionRunId ? { admissionRunId: opts.admissionRunId } : {}),
             ...(opts.directAdmissionId ? { directAdmissionId: opts.directAdmissionId } : {}),
             checkpoint: { runId, seed, inputs },
@@ -2964,9 +3026,10 @@ export class Orchestrator {
       templates: this.contextGenerations.get(rc)?.templates ?? this.templates,
       workflows: this.contextGenerations.get(rc)?.workflows ?? this.workflows,
       humanInput: abortableHumanInput(
-        this.contextGenerations.has(rc) && this.generationHumanInput
-          ? this.generationHumanInput(this.contextGenerations.get(rc)!)
-          : this.humanInput,
+        this.ownHumanInput(rc) ??
+          (this.contextGenerations.has(rc) && this.generationHumanInput
+            ? this.generationHumanInput(this.contextGenerations.get(rc)!)
+            : this.humanInput),
         rc.abort.signal,
       ),
       plan: this.plan,
@@ -2977,6 +3040,8 @@ export class Orchestrator {
           : undefined,
       // Memory is advice: a brief that cannot be composed (a home that will not open, say) leaves
       // the step without one rather than failing it, and says so in the daemon log.
+      // An eval trial (#2465) is given none, but a template that places `{{ memory }}` still renders.
+      ...(this.memoryBrief && rc.state.run.evalTrial ? { memoryBrief: async () => undefined } : {}),
       ...(this.memoryBrief && !this.memoryWithheld(rc)
         ? {
             memoryBrief: () =>
@@ -3850,13 +3915,6 @@ export class Orchestrator {
     ];
   }
 
-  /**
-   * Whether run `rc` is, or runs under, a memory consolidation (#1402): it gets no ordinary brief
-   * and no memory tools. What its agent is shown is kept in the run's record for the request's
-   * readers, who may hold no memory access, so it sees only the consolidation's own record and
-   * shareable notes (`shownNotes`), never what a brief or `memory_search` could add. Its launch
-   * vars or its working vars name the request; either withholds, and so does an ancestor's.
-   */
   /** Whether Orrery's project memory tools would be offered to a session of `rc` now (#1398). */
   private memoryToolsOffered(rc: RunContext): boolean {
     const source = this.memoryTools;
@@ -3865,7 +3923,19 @@ export class Orchestrator {
     return offered.search || offered.marks;
   }
 
+  /**
+   * Whether run `rc` gets no ordinary brief and no memory tools. Two kinds do not:
+   *
+   * - A run of an eval trial (#2465): what was learned before must not change its result, and
+   *   nothing is learned from it.
+   * - A run that is, or runs under, a memory consolidation (#1402). What its agent is shown is kept
+   *   in the run's record for the request's readers, who may hold no memory access, so it sees only
+   *   the consolidation's own record and shareable notes (`shownNotes`), never what a brief or
+   *   `memory_search` could add. Its launch vars or its working vars name the request; either
+   *   withholds, and so does an ancestor's.
+   */
   private memoryWithheld(rc: RunContext): boolean {
+    if (rc.state.run.evalTrial) return true;
     const seen = new Set<string>();
     for (let at: RunContext | undefined = rc; at && !seen.has(at.id);) {
       seen.add(at.id);
@@ -4373,7 +4443,8 @@ export class Orchestrator {
     // A denial at `session/new`, or a step the agent cannot take, is not the agent's health.
     let deniedAtDelivery = false;
     let pendingAsks = 0;
-    const humanInput = abortableHumanInput(this.humanInput, rc.abort.signal);
+    const ownInput = this.ownHumanInput(rc);
+    const humanInput = abortableHumanInput(ownInput ?? this.humanInput, rc.abort.signal);
     // Opening a session *is* the ACP handshake, so it is also where agent health comes from:
     // one that returns is a live agent, one that throws is a spawn or handshake that failed.
     // Nothing polls - health only ever reflects work a run asked for (#222).
@@ -4381,7 +4452,7 @@ export class Orchestrator {
     const liveBindingFor = (
       invocation: Parameters<NonNullable<OpenSessionOptions["askPermission"]>>[1],
     ): LiveInputBinding | undefined =>
-      this.liveInput && invocation
+      this.liveInput && invocation && !ownInput
         ? {
             identity: {
               instanceId: this.liveInput.port.instanceId,
@@ -5091,6 +5162,13 @@ export class Orchestrator {
       ...(sessionId ? { sessionId } : {}),
       error: describeError(error),
     });
+  }
+
+  private ownHumanInput(rc: RunContext): HumanInputPort | undefined {
+    const own = this.runAncestry(rc).find((runId) => this.treeHumanInput.has(runId));
+    if (own !== undefined) return this.treeHumanInput.get(own);
+    // A trial no experiment is running here, resumed by hand say, still asks nobody: it parks.
+    return rc.state.run.evalTrial ? new PausingHumanInput() : undefined;
   }
 
   /** This run and every run above it that this process is driving, nearest first. */

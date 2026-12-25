@@ -45,6 +45,10 @@ export class GitWorktreeProvider implements WorkspaceProvider {
     return new OwnedRootWorktree(this.o).checkRef(ref, allowedGitRef);
   }
 
+  baseCommit(): Promise<string> {
+    return new OwnedRootWorktree(this.o).baseCommit();
+  }
+
   async provision(input: ProvisionInput): Promise<Workspace> {
     const host = this.o.host;
     if (input.gitRef && (input.workItem || input.parent || !this.o.isolateRoots))

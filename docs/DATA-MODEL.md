@@ -181,6 +181,26 @@ until its owner resolves it; a revision that addresses it leaves it open. A view
 comments: past that the oldest resolved one is dropped, and a new one is refused while all are
 open.
 
+## Experiment and journal (`model/evals.ts`)
+
+Incubating behind the `evals` flag (#2463); the design is [ADR 0017](adr/0017-evals.md). An
+experiment (`exp_…`) is one execution of an eval suite. Its journal, `evals/<experimentId>.jsonl` on
+every backend, holds `experiment.created` (the whole suite, the pins and the trial plan),
+`trial.started`, `trial.finished`, `trial.graded` and `experiment.ended`, with a gap-free `seq` from
+0. `ExperimentFold` (`evals/reduce.ts`) folds it into `ExperimentState` and refuses an event that
+does not apply with `EXPERIMENT_INVALID`:
+
+- A trial starts once. Only one that finished as `not-run` may start again, with a new run id.
+- Only a trial whose run `finished` is graded. Each grading is a new `round`; earlier ones stay in
+  the journal.
+- An experiment ends with no trial running, and as `completed` only when every trial has a status.
+  After that only grades follow.
+
+`packages/store/src/experiment-store.ts` checks and writes each event under the log's lock and syncs
+it before it answers. An unfinished last line was never acknowledged, so it is left out. Any other
+line that does not fit is reason `damaged`: that experiment is refused as a whole and its file is
+left as it is.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |
@@ -345,6 +365,22 @@ repeat them, and both are absent on every other run and on every log written bef
 - `turnLimit` (`{ max }`): the most agent turns the run and every run below it may take together.
 
 `Run` and `RunSummary` project both.
+
+### Store format: eval trials
+
+An eval trial (#2465, incubating flag `evals`) is an ordinary run that an experiment started. What
+marks it is the optional `evalTrial` on its `run.created` (`{ experimentId, trialId, caseId,
+variantId, repeat }`), which every run below it carries too, taken from the parent's log. A
+checkpoint attempt of a trial carries its source's. `Run.evalTrial` and `RunSummary.evalTrial`
+project it. Only trusted in-process code sets it (`StartRunOptions.evalTrial`), on a root run bound
+to no Request or work item, and only with the flag on; the wire refuses it. `trialId` is not unique
+among runs: a trial that never ran properly may be tried again. Absent on every other run, and on
+every log written before it.
+
+A trial stays out of every store-wide list, count and search unless asked for (`evalTrials`, or
+naming the run). It is not out of what keeps a store safe: a daemon restart, a drain and a store
+upgrade see its runs like any other. It gets no project memory brief and no memory tools, and the
+memory consolidation nodes refuse to run in one, so nothing is learned from it.
 
 ## Expression / template context
 

@@ -304,6 +304,9 @@ async function launched(ctx: StepContext, source: MemoryConsolidationSource | un
 }
 
 async function record(ctx: StepContext, maybe: MemoryConsolidationSource | undefined) {
+  // An eval trial (#2465) reads no project memory and adds none, whatever workflow it tests.
+  if (ctx.run.state.run.evalTrial)
+    throw new OrreryError("NOT_SUPPORTED", "an eval trial does not read or write project memory");
   const admitted = ctx.admittedMemory?.();
   const { request, programRunId } = await launched(ctx, maybe, admitted);
   const source = maybe!;

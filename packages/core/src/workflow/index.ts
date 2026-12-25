@@ -20,4 +20,6 @@ export {
   type OneOffGraph,
   type OneOffPart,
 } from "./one-off.js";
+export { launchWorkItemProblem } from "./work-item.js";
 export { evaluateVars, varExpression } from "./vars.js";
+export { unlistedWorkflowId, unlistedWorkflowKind, type UnlistedWorkflowKind } from "./unlisted.js";

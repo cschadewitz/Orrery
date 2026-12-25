@@ -2,7 +2,8 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { bootstrap } from "../src/bootstrap.js";
 import { commands, type CommandContext } from "../src/commands/index.js";
 
 const dirs: string[] = [];
@@ -114,5 +115,50 @@ edges:
       .map((l) => JSON.parse(l) as { type: string; payload: Record<string, unknown> })
       .find((e) => e.type === "human.answered")!;
     expect(answered.payload).toMatchObject({ answer: "ship", note: "the staging soak is green again" });
+  });
+
+  it("leaves an eval trial's question and run out of the lists, and says how to list them (#2465)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-answer-trial-"));
+    dirs.push(dir);
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: [g.yaml]\ntemplates: []\n", "utf8");
+    await writeFile(
+      join(dir, "g.yaml"),
+      `
+id: g
+name: g
+start: s
+nodes:
+  s: { type: start }
+  gate: { type: gate, question: "Ship it?", options: [ship, hold] }
+  done: { type: end }
+edges:
+  - { from: s, to: gate }
+  - { from: gate, to: done }
+`,
+      "utf8",
+    );
+    vi.stubEnv("ORRERY_INCUBATING", "evals");
+    try {
+      const app = await bootstrap({ cwd: dir });
+      const evalTrial = { experimentId: "exp_1", trialId: "trial_1", caseId: "c", variantId: "baseline", repeat: 1 };
+      const { run } = await app.orchestrator.startAndRun({ workflowId: "g", evalTrial });
+      expect(run.status).toBe("paused");
+
+      const asked = ctx(dir, []);
+      expect(await commands.answer!.run(asked)).toBe(0);
+      expect(asked.lines).toEqual(["no open questions"]);
+
+      const errors: string[] = [];
+      const hidden = { ...ctx(dir, []), err: (l: string) => errors.push(l) };
+      expect(await commands.runs!.run(hidden)).toBe(0);
+      expect(hidden.lines).toEqual([]);
+      expect(errors).toEqual(["1 eval trial run not shown; add --eval-trials to list them"]);
+
+      const shown = ctx(dir, [], { "eval-trials": true });
+      await commands.runs!.run(shown);
+      expect(shown.lines.join()).toContain(run.id);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
