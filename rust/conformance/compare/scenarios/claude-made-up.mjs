@@ -199,15 +199,22 @@ export function prepare(workspace, home) {
   checkout(workspace, home);
 }
 
-const NOTES_KEPT = [
-  { kind: "convention", text: "Tabs, never spaces." },
-  { kind: "lesson", text: "Owls are quiet: żółć \u{1f980}.", why: "They were heard once.", topic: "owls" },
+/** An agent finds those that may be shared, and not the last. */
+const REMEMBERED = [
+  { kind: "convention", text: "Tabs, never spaces.", visibility: "shareable" },
+  {
+    kind: "lesson",
+    text: "Owls are quiet: żółć \u{1f980}.",
+    why: "They were heard once.",
+    topic: "owls",
+    visibility: "shareable",
+  },
   { kind: "rationale", text: "Two\nlines about tabs." },
 ];
 
 export async function session({ start, home, record }) {
   const daemon = await start();
-  for (const note of NOTES_KEPT) await daemon.must("memory.add", note);
+  for (const note of REMEMBERED) await daemon.must("memory.add", note);
   const { play } = runs({
     daemon: () => daemon,
     record,

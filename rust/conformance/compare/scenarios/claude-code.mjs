@@ -72,7 +72,13 @@ export async function session({ start: serve, workspace, home, record, transcrip
   /** What the model was sent since the last time. */
   const told = (what) => record(`the model at ${what}`, model.sent());
 
-  await daemon.must("memory.add", { kind: "lesson", text: "Owls are quiet.", why: "They were heard once." });
+  const visibility = "shareable";
+  await daemon.must("memory.add", {
+    kind: "lesson",
+    text: "Owls are quiet.",
+    why: "They were heard once.",
+    visibility,
+  });
   for (const route of ROUTES) {
     const turn = `${route}-turn`;
     const memory = (tool, input) => call(`mcp__${MEMORY[route]}__memory_${tool}`, input);
@@ -99,6 +105,7 @@ export async function session({ start: serve, workspace, home, record, transcrip
       "a write": call("Write", { file_path: join(workspace, `${route}.txt`), content: "written\n" }),
       "an MCP call": call("mcp__notes__look_up", { about: "owls" }),
       "a search of memory": memory("search", { query: "owls", limit: 2 }),
+      "a mark": memory("mark", { label: "a surprise", line: "The owl was loud." }),
       "a proposal": memory("propose", { kind: "lesson", text: "Some owls are loud.", topic: "owls" }),
     })) {
       await play(turn, text);

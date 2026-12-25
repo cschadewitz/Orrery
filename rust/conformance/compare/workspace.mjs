@@ -203,8 +203,11 @@ function withDecisions(events) {
         out.push(...waiting.splice(waiting.indexOf(one), 1));
     out.push(event);
   }
-  // Their numbers stay in their places.
-  const numbers = events.filter((event) => event?.type).map(({ seq }) => seq);
+  // Their numbers stay in their places. One that is missing, of an event that is not shown, comes after the
+  // decisions beside it: which of them is written first is a matter of speed as well.
+  const numbers = [];
+  for (const event of events)
+    if (event?.type) numbers.push(decided(event) && numbers.length > 0 ? numbers.at(-1) + 1 : event.seq);
   return [...out, ...waiting].map((event) => (event?.type ? { ...event, seq: numbers.shift() } : event));
 }
 
