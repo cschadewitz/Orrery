@@ -46,9 +46,6 @@ export class FakeDaemon {
   tamper: (offset: number, piece: Buffer) => Buffer | undefined = () => undefined;
   /** Cut the connection halfway through the answer to this piece. */
   cut: (offset: number) => boolean = () => false;
-  /** Other results by method name. */
-  readonly answers: Record<string, unknown> = {};
-
   private readonly identity = { workspaceId: randomUUID(), instanceId: randomUUID() };
   private readonly server = createServer((request, response) => void this.handle(request, response));
   private readonly sockets = new WebSocketServer({
@@ -177,7 +174,20 @@ export class FakeDaemon {
         data: (this.tamper(offset, piece) ?? piece).toString("base64"),
       };
     }
-    if (method in this.answers) return this.answers[method];
+    // How a client learns that its credential was accepted, not only that a daemon answered.
+    if (method === "operator.discover" && this.token)
+      return {
+        orreryVersion: "0.0.0-test",
+        orcaVersion: "0.0.0-test",
+        protocol: PROTOCOL_VERSION,
+        target: this.identity,
+        principalId: "tester",
+        authentication: "credential",
+        scope: { runs: "all", workflows: "*", permissions: [] },
+        operations: [],
+        collections: [],
+        asOf: new Date().toISOString(),
+      };
     throw new Refusal("PROTOCOL_METHOD", `Unknown method ${method}`);
   }
 }

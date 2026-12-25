@@ -4,6 +4,9 @@
  * given to, and stops when that window closes or leaves its page, when the connection changes, or
  * when the page releases it. Whoever asks with any other is told the same as for one that never
  * was.
+ *
+ * That ends what is answered, not what a page already has: a picture it loaded stays in its own
+ * memory, and the same page can show it again without asking.
  */
 import { randomBytes } from "node:crypto";
 import type { FileView } from "@orrery/protocol";
