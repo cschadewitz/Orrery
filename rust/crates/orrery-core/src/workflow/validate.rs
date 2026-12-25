@@ -11,16 +11,17 @@ use orrery_model::features::{feature_enabled, feature_turn_on};
 use orrery_model::revision_input::revision_capability_errors;
 use orrery_model::workflow::{Graph, ValidationIssue, ValidationResult};
 use orrery_model::{
-    AgentNode, AgentSelector, CapabilityScope, CompletionPolicyMode, DecisionNode, DecisionSource, GateNode,
-    LoopNode, LoopNodeMode, NodeCollaboration, NodeDef, ParallelNode, SubworkflowRef, WorkflowDefinition,
-    WorkflowInputSchema,
+    AgentNode, AgentSelector, CapabilityScope, CompletionPolicyMode, DecisionNode, DecisionSource, GateNode, LoopNode,
+    LoopNodeMode, NodeCollaboration, NodeDef, ParallelNode, SubworkflowRef, WorkflowDefinition, WorkflowInputSchema,
 };
 
 use super::graph::{outgoing, reachable};
 use super::vars::var_expression;
 use crate::expr::check_expression;
-use crate::peers::scope::PEER_COLLABORATION_FLAG;
 use crate::template::check_template;
+
+/// The experimental flag peer collaboration is behind (peers/scope.ts).
+const PEER_COLLABORATION_FLAG: &str = "peer-collaboration";
 
 /// One thing a plugin has to say about a custom node's fields. `path` is relative to the node
 /// (`.rubric`, `.questions.conflict`), the way the validator's own sub-paths are; a bare segment

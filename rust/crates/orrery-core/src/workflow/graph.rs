@@ -47,7 +47,11 @@ pub fn to_mermaid<'a>(graph: impl Into<Graph<'a>>, title: Option<&str>) -> Strin
     let graph = graph.into();
     let mut lines = Vec::new();
     if let Some(title) = title.filter(|title| !title.is_empty()) {
-        lines.extend(["---".to_owned(), format!("title: {}", mermaid_title(title)), "---".to_owned()]);
+        lines.extend([
+            "---".to_owned(),
+            format!("title: {}", mermaid_title(title)),
+            "---".to_owned(),
+        ]);
     }
     lines.push("flowchart TD".to_owned());
     let mut ids = mermaid_ids(graph.nodes.keys().map(String::as_str));

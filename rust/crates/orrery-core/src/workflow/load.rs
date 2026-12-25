@@ -5,8 +5,7 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 use orrery_base::{ErrorCode, OrreryError, Result, node_path};
 use orrery_js::json::{self, Value};
-use orrery_model::WorkflowDefinition;
-use orrery_schema::ZodError;
+use orrery_model::{WORKFLOW_DEFINITION_SCHEMA, WorkflowDefinition};
 use serde_json::json;
 
 use super::validate::{ValidationContext, validate_workflow};
@@ -18,7 +17,7 @@ use crate::util::yaml;
 /// `.json` source, YAML otherwise. `WORKFLOW_INVALID` when it does not parse.
 pub fn parse_workflow_document(text: &str, source_name: &str) -> Result<Value> {
     let parsed = if source_name.ends_with(".json") {
-        json::parse(text).map_err(OrreryError::from)
+        json::parse(text).map_err(OrreryError::foreign)
     } else {
         yaml::parse(text)
     };
@@ -31,7 +30,7 @@ pub fn parse_workflow_document(text: &str, source_name: &str) -> Result<Value> {
 /// `source_name` is only for messages, `<inline>` where there is no file.
 pub fn parse_workflow(text: &str, source_name: &str) -> Result<WorkflowDefinition> {
     let raw = parse_workflow_document(text, source_name)?;
-    read_definition(&raw).map_err(|error| {
+    WORKFLOW_DEFINITION_SCHEMA.read(&raw).map_err(|error| {
         let issues = error.issues.iter().map(|issue| {
             let path: Vec<String> = issue.path.iter().map(ToString::to_string).collect();
             json!({ "path": path.join("."), "message": issue.message })
@@ -40,11 +39,6 @@ pub fn parse_workflow(text: &str, source_name: &str) -> Result<WorkflowDefinitio
         OrreryError::new(ErrorCode::WorkflowInvalid, message)
             .with_details(json!({ "issues": issues.collect::<Vec<_>>() }))
     })
-}
-
-/// `WorkflowDefinitionSchema.safeParse(raw)`
-fn read_definition(_raw: &Value) -> std::result::Result<WorkflowDefinition, ZodError> {
-    todo!("SCHEMA: WorkflowDefinitionSchema")
 }
 
 pub fn load_workflow_file(file: &str, context: &ValidationContext<'_>) -> Result<WorkflowDefinition> {

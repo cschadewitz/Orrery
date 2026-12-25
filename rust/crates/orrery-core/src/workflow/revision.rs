@@ -94,6 +94,11 @@ pub fn inline_definition<'a>(
         version: version.to_owned(),
         capabilities: capabilities.cloned(),
         edges: graph.edges.to_vec(),
-        ..WorkflowDefinition::new(id.to_owned(), id.to_owned(), graph.start.to_owned(), graph.nodes.clone())
+        ..WorkflowDefinition::new(
+            id.to_owned(),
+            id.to_owned(),
+            graph.start.to_owned(),
+            graph.nodes.clone(),
+        )
     }
 }

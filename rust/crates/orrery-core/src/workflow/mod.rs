@@ -8,9 +8,7 @@ pub mod vars;
 
 pub use graph::{outgoing, reachable, to_mermaid};
 pub use load::{WorkflowRegistry, load_workflow_file, load_workflows, parse_workflow, parse_workflow_document};
-pub use orrery_model::workflow::{
-    Graph, ValidationIssue, ValidationResult, is_container_node, retry_budget,
-};
+pub use orrery_model::workflow::{Graph, ValidationIssue, ValidationResult, is_container_node, retry_budget};
 pub use orrery_model::workflow_inputs::{
     WorkflowInputsResult, redact_workflow_input_schema, sensitive_input_names, validate_workflow_inputs,
 };
