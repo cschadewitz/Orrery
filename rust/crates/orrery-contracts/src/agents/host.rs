@@ -13,34 +13,13 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
+pub use orrery_base::{ProcessExit, Signal};
 use orrery_base::{OrreryError, Promise, Result};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::model::{AgentSpec, HostSpec, SecretSource};
 use super::owned_fs::{OwnedFsBinding, OwnedFsTarget};
 use crate::acp::MessageStream;
-
-/// How a process ended: one of the two is set.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ProcessExit {
-    pub code: Option<i32>,
-    pub signal: Option<Signal>,
-}
-
-/// A signal by its name, such as `SIGKILL` (`NodeJS.Signals`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Signal(&'static str);
-
-impl Signal {
-    pub const TERM: Signal = Signal("SIGTERM");
-    pub const KILL: Signal = Signal("SIGKILL");
-    pub const INT: Signal = Signal("SIGINT");
-    pub const HUP: Signal = Signal("SIGHUP");
-
-    pub fn as_str(self) -> &'static str {
-        self.0
-    }
-}
 
 /// A process's stdin and stdout as they are.
 pub struct AgentStdio {
