@@ -62,9 +62,10 @@ const LEFT_OUT = /^\.orrery\/(work|program|compare|\.store-writers)\/|cursor\.js
 /**
  * What a daemon said, without what may differ: where in a file its JSON breaks (the fields of a document can
  * have another order), the port of one start among so many, and how often it met the same broken line, which
- * is how often a client asked.
+ * is how often a client asked. The run `open` and one that was started anew go on side by side, so what is
+ * said of the steps of `open` comes first.
  */
-function plain(value) {
+function plain(value, open) {
   const text = JSON.stringify(value)
     .replaceAll(/ at position \d+( \(line \d+ column \d+\))?/g, "")
     .replaceAll(/\b(127\.0\.0\.1):\d+/g, "$1");
@@ -74,6 +75,11 @@ function plain(value) {
       (line, index, all) =>
         !line.fields?.file || all.findIndex(({ fields }) => fields?.file === line.fields.file) === index,
     );
+  if (said?.stderr) {
+    const isStep = ({ fields }) => Boolean(fields?.runId && fields.node);
+    const steps = said.stderr.filter(isStep).sort((a, b) => (b.fields.runId === open) - (a.fields.runId === open));
+    said.stderr = said.stderr.map((line) => (isStep(line) ? steps.shift() : line));
+  }
   return said;
 }
 
@@ -175,5 +181,5 @@ export async function session({ start, record, transcript, workspace }) {
     record("the damaged file", left && after ? (left.equals(after) ? "as it was" : "changed") : `there: ${!!left}`);
   }
   rmSync(kept, { recursive: true });
-  for (const entry of transcript) entry.value = plain(entry.value);
+  for (const entry of transcript) entry.value = plain(entry.value, open);
 }
