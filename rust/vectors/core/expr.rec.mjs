@@ -1,6 +1,6 @@
 // What workflow expressions answer, over one context: expressions written by hand, and ones made up
 // from the grammar so that every operator and function meets every kind of value.
-import { checkExpression, evaluateExpression } from "@orrery/core";
+import { checkExpression, evaluateExpression, pathGet } from "@orrery/core";
 
 const CONTEXT = {
   n: 3,
@@ -162,8 +162,17 @@ function* broken({ random }) {
   }
 }
 
+const walked = [
+  ...["", ".", "n", "obj.a", "obj.b.c[1]", "obj.b.c.1", "obj.b.c[01]", "obj.10", "obj..a", ".obj.a.", "list[5].a"],
+  ...["list.length", "none.length", "list[4].length", "obj.b.c.length", "s.length", "obj.length", "list.length.a"],
+  ...["list.-1", "list[9]", "list.1.0", "nil.a", "missing.a", "obj.constructor", "list.__proto__", "n.a", "obj[d-e]"],
+  ...["obj.d-e", "list[4][1]", "list[4", "list]", "nums[ 1 ]", "list.Length", "list[5]a", "obj.b.c[length]"],
+].map((input) => ({ name: JSON.stringify(input), input }));
+
 export default {
   context: { run: () => CONTEXT, cases: [{ name: "context" }] },
   evaluate: { run: (source) => evaluateExpression(source, CONTEXT), cases: expressions },
   check: { run: checkExpression, cases: broken },
+  // A dotted path into an artifact's data.
+  path: { run: (path) => pathGet(CONTEXT, path), cases: walked },
 };

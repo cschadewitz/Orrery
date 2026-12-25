@@ -23,10 +23,13 @@ pub fn workflow_revision(definition: &WorkflowDefinition) -> String {
     format!("sha256:{}", sha256(&canonical_json_unbounded(&value)))
 }
 
-/// What a YAML file can hold and JSON cannot, such as `.nan`, is `null` in both copies.
+/// What a YAML file can hold and JSON cannot: `.nan` is `null`, and a date, a set or a map is an object
+/// without fields. The TypeScript digests a buffer's bytes as fields, but they are not known here.
 fn only_json(value: &mut Value) {
-    if Exotic::of(value).is_some() {
-        *value = Value::Null;
+    match Exotic::of(value) {
+        None => {}
+        Some(Exotic::Instance(_)) => *value = Value::Object(json::Map::new()),
+        Some(_) => *value = Value::Null,
     }
     match value {
         Value::Array(items) => items.iter_mut().for_each(only_json),

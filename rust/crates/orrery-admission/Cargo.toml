@@ -12,6 +12,8 @@ repository.workspace = true
 workspace = true
 
 [dev-dependencies]
+orrery-engine.workspace = true
+orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true

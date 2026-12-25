@@ -202,4 +202,8 @@ impl ExecutionActivity for RuntimeActivity {
         };
         RuntimeActivity::enter(self, reason, new_admission)
     }
+
+    fn identity(&self) -> *const () {
+        Rc::as_ptr(&self.0).cast()
+    }
 }

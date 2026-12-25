@@ -25,7 +25,7 @@ use std::rc::Rc;
 
 use orrery_base::{Clock, ErrorCode, Logger, OrreryError, Result, finish, silent_logger, system_clock};
 use orrery_core::ids::{IdPrefix, new_id_at};
-use orrery_core::plan::{SchedulingPolicyOverrides, SignalExtractor};
+use orrery_core::plan::SchedulingPolicyOverrides;
 use orrery_js::json::{Map, Value, json, to_value};
 use orrery_js::string::locale_compare;
 use orrery_model::{
@@ -39,7 +39,7 @@ use serde::Serialize;
 
 pub use decisions::{DecisionChoice, EvaluatedDecision};
 pub use dependencies::{DependencyStanding, Reconciled};
-pub use intake::{IngestedSignals, SignalSource};
+pub use intake::{IngestedSignals, SignalExtractor, SignalSource};
 pub(crate) use items::new_work_item;
 pub use items::{RegisterInput, RegisterResult, WorkItemChanges};
 pub use risks::RiskChanges;
@@ -219,6 +219,8 @@ impl PlanService {
     /// are never cut apart.
     async fn with_plan<T: 'static>(&self, plan_id: &str, work: impl Future<Output = Result<T>> + 'static) -> Result<T> {
         let lock = self.0.locks.borrow_mut().entry(plan_id.to_owned()).or_default().clone();
+        // An intake is a large future, and every task it is handed to would copy it over the stack.
+        let work = Box::pin(work);
         finish(async move {
             let _turn = lock.lock().await;
             work.await
