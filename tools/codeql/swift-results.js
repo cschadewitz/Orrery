@@ -9,13 +9,16 @@
 //     new queries reach unchanged code within a week. The newest run is considered first, so each
 //     scan of the same inputs supersedes the one before.
 //
-// Anything missing, unreadable or different means "scan". The reason is printed either way.
+// Anything missing, unreadable or different means "scan". The reason is printed either way. The
+// decision names the artifact by id and its SARIF by hash, and the job that reports the results
+// downloads that artifact and checks it again: a download that is not what was chosen fails the job.
 //
 //   node tools/codeql/swift-results.js record <dir> <digest> <codeql>   on main, beside the SARIF
 //   node tools/codeql/swift-results.js find <digest> <codeql>           on a pull request
+//   node tools/codeql/swift-results.js fetch <dir> <digest> <selected>  before reporting them
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,8 +96,16 @@ export function find({ digest, using, source, now = Date.now() }) {
     const id = artifact.workflow_run?.id;
     try {
       const run = source.run(id);
-      const why = runRefusal(run, now) ?? evidenceRefusal(source.files(run.id, artifact.name), { digest, using, run });
-      if (!why) return { run, refused };
+      let why = runRefusal(run, now);
+      if (!why) {
+        const files = source.files(artifact.id);
+        why = evidenceRefusal(files, { digest, using, run });
+        if (!why)
+          return {
+            selected: { artifact: artifact.id, run: run.id, commit: run.head_sha, sarif: sha256(files.sarif), using },
+            refused,
+          };
+      }
       refused.push(`run ${id}: ${why}`);
     } catch {
       refused.push(`run ${id}: its evidence could not be read`);
@@ -103,19 +114,36 @@ export function find({ digest, using, source, now = Date.now() }) {
   return { refused };
 }
 
+/** The SARIF of the artifact `selected` names. Throws unless it is exactly what the decision chose. */
+export function fetchSelected({ selected, digest, source }) {
+  const { artifact, run, commit, sarif, using } = selected;
+  if (![artifact, run, commit, sarif, using?.codeql, using?.queries].every(Boolean))
+    throw new Error("the decision does not name what it chose");
+  const files = source.files(artifact);
+  const why =
+    evidenceRefusal(files, { digest, using, run: { id: run, head_sha: commit } }) ??
+    (sha256(files.sarif) === sarif ? undefined : "its results are not the ones chosen");
+  if (why) throw new Error(`artifact ${artifact}: ${why}`);
+  return files.sarif;
+}
+
 /** GitHub, through `gh` with the job's own token. */
 function github(repository) {
-  const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
-  const api = (path) => JSON.parse(gh("api", `repos/${repository}/actions/${path}`));
+  const gh = (path) =>
+    execFileSync("gh", ["api", `repos/${repository}/actions/${path}`], {
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 60_000,
+    });
   return {
-    artifacts: (name) => api(`artifacts?per_page=100&name=${encodeURIComponent(name)}`).artifacts,
-    run: (id) => api(`runs/${id}`),
-    files: (id, name) => {
+    artifacts: (name) => JSON.parse(gh(`artifacts?per_page=100&name=${encodeURIComponent(name)}`)).artifacts,
+    run: (id) => JSON.parse(gh(`runs/${id}`)),
+    files: (id) => {
       const dir = mkdtempSync(join(tmpdir(), "orrery-codeql-swift-"));
       try {
-        gh("run", "download", String(id), "--repo", repository, "--name", name, "--dir", dir);
-        const evidence = JSON.parse(readFileSync(join(dir, EVIDENCE), "utf8"));
-        return { evidence, sarif: readFileSync(join(dir, SARIF)) };
+        const zip = join(dir, "artifact.zip");
+        writeFileSync(zip, gh(`artifacts/${id}/zip`));
+        const file = (name) => execFileSync("unzip", ["-p", zip, name], { maxBuffer: 64 * 1024 * 1024 });
+        return { evidence: JSON.parse(file(EVIDENCE)), sarif: file(SARIF) };
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -134,18 +162,25 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   } else if (command === "find" && args.length === 2) {
     const [digest, codeql] = args;
     const using = analyzer(codeql);
-    const { run, refused } = find({ digest, using, source: github(process.env.GITHUB_REPOSITORY) });
+    const { selected, refused } = find({ digest, using, source: github(process.env.GITHUB_REPOSITORY) });
     for (const line of refused) console.error(line);
     const policy = `CodeQL ${using.codeql}, Swift queries ${using.queries}, at most ${MAX_AGE_DAYS} days old`;
-    if (run) {
-      process.stdout.write(`run=${run.id}\n`);
-      process.stdout.write(`reason=reused main's results from run ${run.id} at ${run.head_sha} (${policy})\n`);
+    if (selected) {
+      process.stdout.write(`selected=${JSON.stringify(selected)}\n`);
+      process.stdout.write(`reason=reused main's results from run ${selected.run} at ${selected.commit} (${policy})\n`);
     } else {
       const why = refused.length ? refused[0] : "none saved";
       process.stdout.write(`reason=scanned: main has no results to reuse for these inputs (${why}; ${policy})\n`);
     }
+  } else if (command === "fetch" && args.length === 3) {
+    const [dir, digest, chosen] = args;
+    const source = github(process.env.GITHUB_REPOSITORY);
+    const sarif = fetchSelected({ selected: JSON.parse(chosen), digest, source });
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, SARIF), sarif);
   } else {
-    console.error("usage: node tools/codeql/swift-results.js record <dir> <digest> <codeql> | find <digest> <codeql>");
+    console.error("usage: swift-results.js record <dir> <digest> <codeql> | find <digest> <codeql>");
+    console.error("       swift-results.js fetch <dir> <digest> <selected>");
     process.exit(2);
   }
 }

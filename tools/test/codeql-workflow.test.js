@@ -6,14 +6,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inputsDigest, swiftInputs } from "../codeql/swift-inputs.js";
-import { analyzer, artifactName, find, MAX_AGE_DAYS, record } from "../codeql/swift-results.js";
+import { analyzer, artifactName, fetchSelected, find, MAX_AGE_DAYS, record } from "../codeql/swift-results.js";
 import { createGitFixture } from "./git-fixture.js";
 
 const { parse } = createRequire(new URL("../../packages/cli/package.json", import.meta.url))("yaml");
 const workflow = parse(readFileSync(resolve(".github/workflows/codeql.yml"), "utf8"));
 const { jobs } = workflow;
 const step = (job, name) => jobs[job].steps.find((s) => s.name === name);
-const SCAN = "needs.scope.outputs.run == ''";
+const SCAN = "needs.scope.outputs.selected == ''";
 
 /** Run a step's script as the runner would; returns its status and what it wrote to its files. */
 function runStep(job, name, env) {
@@ -116,7 +116,14 @@ describe("reusing main's Swift results", () => {
     const head_sha = String(id).padStart(40, "0");
     const env = { GITHUB_SHA: head_sha, GITHUB_RUN_ID: String(id) };
     return {
-      artifact: { name: artifactName(digest), expired: false, created_at, workflow_run: { id }, ...over.artifact },
+      artifact: {
+        id: id * 10,
+        name: artifactName(digest),
+        expired: false,
+        created_at,
+        workflow_run: { id },
+        ...over.artifact,
+      },
       run: {
         id,
         head_sha,
@@ -138,18 +145,18 @@ describe("reusing main's Swift results", () => {
     const source = {
       artifacts: () => scans.map((s) => s.artifact),
       run: (id) => of(id).run,
-      files: (id) => of(id).files,
+      files: (id) => of(id / 10).files,
     };
     return find({ digest, using, source, now });
   };
 
   it("takes a fresh, successful run of main for the same inputs and CodeQL", () => {
-    expect(look(scan(7, 1)).run).toMatchObject({ id: 7, head_sha: "7".padStart(40, "0") });
-    expect(look(scan(7, 1, { run: { event: "schedule" } })).run?.id).toBe(7);
+    expect(look(scan(7, 1)).selected).toMatchObject({ artifact: 70, run: 7, commit: "7".padStart(40, "0"), using });
+    expect(look(scan(7, 1, { run: { event: "schedule" } })).selected?.run).toBe(7);
   });
 
   it("takes the newest run, so a weekly rescan supersedes older results for the same inputs", () => {
-    expect(look(scan(1, 6), scan(3, 0.5), scan(2, 3)).run.id).toBe(3);
+    expect(look(scan(1, 6), scan(3, 0.5), scan(2, 3)).selected.run).toBe(3);
   });
 
   it.each([
@@ -170,12 +177,12 @@ describe("reusing main's Swift results", () => {
     ["another run's evidence", { evidence: { run: 8 } }],
     ["another commit's evidence", { evidence: { commit: "f".repeat(40) } }],
   ])("refuses %s, and falls back to an older run that qualifies", (_, over) => {
-    expect(look(scan(7, 1, over)).run).toBeUndefined();
-    expect(look(scan(7, 1, over), scan(5, 2)).run.id).toBe(5);
+    expect(look(scan(7, 1, over)).selected).toBeUndefined();
+    expect(look(scan(7, 1, over), scan(5, 2)).selected.run).toBe(5);
   });
 
   it("refuses results older than the limit", () => {
-    expect(look(scan(7, MAX_AGE_DAYS - 0.1)).run?.id).toBe(7);
+    expect(look(scan(7, MAX_AGE_DAYS - 0.1)).selected?.run).toBe(7);
     expect(look(scan(7, MAX_AGE_DAYS + 0.1))).toEqual({ refused: ["run 7: it is not from the last 7 days"] });
   });
 
@@ -184,6 +191,26 @@ describe("reusing main's Swift results", () => {
     unread.files = undefined;
     expect(look(unread)).toEqual({ refused: ["run 7: its evidence could not be read"] });
     expect(() => record({ sarif: '{"runs":[]}', digest, using, env: {}, xcode: "" })).toThrow("not a CodeQL result");
+  });
+
+  it("reports only the artifact it chose, checked again after the download", () => {
+    const chosen = scan(7, 1);
+    const { selected } = look(chosen);
+    const fetched = (files, over = {}) =>
+      fetchSelected({ selected: { ...selected, ...over }, digest, source: { files: () => files } });
+    expect(fetched(chosen.files)).toEqual(sarif);
+    const other = Buffer.from(JSON.stringify({ runs: [{ tool: { driver: { name: "CodeQL" } }, results: [{}] }] }));
+    const swapped = { sarif: other, evidence: { ...chosen.files.evidence } };
+    expect(() => fetched(swapped)).toThrow("not the ones it recorded");
+    // Consistent with itself, but not what was chosen.
+    const env = { GITHUB_SHA: selected.commit, GITHUB_RUN_ID: "7" };
+    const consistent = { sarif: other, evidence: record({ sarif: other, digest, using, env, xcode: "" }) };
+    expect(() => fetched(consistent)).toThrow("not the ones chosen");
+    expect(() => fetched(scan(5, 1).files)).toThrow("not its own");
+    expect(() => fetched(chosen.files, { sarif: undefined })).toThrow("does not name");
+    expect(() => fetchSelected({ selected, digest: "e".repeat(64), source: { files: () => chosen.files } })).toThrow(
+      "other inputs",
+    );
   });
 
   it("reads the version of CodeQL and of its bundled Swift queries, or refuses", () => {
@@ -241,15 +268,72 @@ describe("the CodeQL workflow", () => {
     expect(decide({}, "exit 1")).toContain("could not be looked up");
   });
 
+  it("follows one artifact from the decision to the report, and fails when the download is not it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "orrery-codeql-artifact-"));
+    try {
+      const digest = "d".repeat(64);
+      const commit = "a".repeat(40);
+      const zip = (name, results) => {
+        const sarif = JSON.stringify({ runs: [{ tool: { driver: { name: "CodeQL" } }, results }] });
+        const using = { codeql: "2.27.7", queries: "1.4.2" };
+        const env = { GITHUB_SHA: commit, GITHUB_RUN_ID: "7" };
+        writeFileSync(join(dir, "swift.sarif"), sarif);
+        writeFileSync(join(dir, "evidence.json"), JSON.stringify(record({ sarif, digest, using, env, xcode: "" })));
+        execFileSync("zip", ["-q", name, "swift.sarif", "evidence.json"], { cwd: dir });
+        return join(dir, name);
+      };
+      const created_at = new Date(Date.now() - 60_000).toISOString();
+      const run = {
+        id: 7,
+        head_sha: commit,
+        created_at,
+        path: ".github/workflows/codeql.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "success",
+        repository: { id: 1 },
+        head_repository: { id: 1 },
+      };
+      const artifact = { id: 70, name: artifactName(digest), expired: false, created_at, workflow_run: { id: 7 } };
+      const gh = (file) => `case "$2" in
+        */artifacts/70/zip) cat '${file}' ;;
+        */runs/7) echo '${JSON.stringify(run)}' ;;
+        */artifacts?*) echo '${JSON.stringify({ artifacts: [artifact] })}' ;;
+        *) exit 1 ;;
+      esac`;
+      const good = zip("good.zip", []);
+      const output = decide({}, gh(good));
+      expect(output).toMatch(/reason=reused main's results from run 7 at a{40} /);
+      const selected = /^selected=(.*)$/m.exec(output)[1];
+      const script = resolve("tools/codeql/swift-results.js");
+      const fetched = (file) => {
+        writeFileSync(join(dir, "gh"), `#!/bin/bash\n${gh(file)}\n`);
+        chmodSync(join(dir, "gh"), 0o755);
+        execFileSync(process.execPath, [script, "fetch", join(dir, "out"), digest, selected], {
+          env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r" },
+          stdio: "pipe",
+        });
+        return readFileSync(join(dir, "out/swift.sarif"), "utf8");
+      };
+      expect(JSON.parse(fetched(good)).runs[0].results).toEqual([]);
+      rmSync(join(dir, "out"), { recursive: true });
+      expect(() => fetched(zip("other.zip", [{ ruleId: "swift/other" }]))).toThrow("not the ones chosen");
+      expect(() => fetched("/no/such.zip")).toThrow();
+      expect(() => readFileSync(join(dir, "out/swift.sarif"))).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("scans Swift on a Mac unless the scope job named a run to reuse", () => {
-    expect(jobs.swift["runs-on"]).toBe("${{ needs.scope.outputs.run != '' && 'ubuntu-24.04' || 'macos-26' }}");
+    expect(jobs.swift["runs-on"]).toBe("${{ needs.scope.outputs.selected != '' && 'ubuntu-24.04' || 'macos-26' }}");
     const scanning = jobs.swift.steps.filter((s) => /codeql-action\/(init|autobuild|analyze)@/.test(s.uses ?? ""));
     expect(scanning.map((s) => s.if)).toEqual([SCAN, SCAN, SCAN]);
-    for (const name of ["Fetch main's results", "Report main's results for this commit"]) {
-      expect(step("swift", name).if).toBe("needs.scope.outputs.run != ''");
+    for (const name of ["Fetch main's results and check them again", "Report main's results for this commit"]) {
+      expect(step("swift", name).if).toBe("needs.scope.outputs.selected != ''");
       expect(step("swift", name)["continue-on-error"]).toBeUndefined();
     }
-    expect(step("swift", "Fetch main's results").with["run-id"]).toBe("${{ needs.scope.outputs.run }}");
   });
 
   it("keeps only main's full Swift results, for longer than they may be reused", () => {
