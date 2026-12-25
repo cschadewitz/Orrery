@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/hook-trust-store.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -152,3 +153,15 @@ impl Serialize for JournalEntryRevoke {
 impl JournalEntryRevoke {
     pub const OP: &'static str = "revoke";
 }
+
+/// `Digest`
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 128);
+/// `HookTrustRecordSchema`
+pub static HOOK_TRUST_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 131);
+/// `CheckpointSchema`
+pub static CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 133);
+/// `JournalEntrySchema`
+pub static JOURNAL_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 138);
+orrery_schema::parsed!(HookTrustRecord, HOOK_TRUST_RECORD_SCHEMA);
+orrery_schema::parsed!(Checkpoint, CHECKPOINT_SCHEMA);
+orrery_schema::parsed!(JournalEntry, JOURNAL_ENTRY_SCHEMA);

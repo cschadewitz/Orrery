@@ -95,10 +95,7 @@ impl LauncherWatch {
 
 /// The process that started this one.
 pub fn parent() -> i32 {
-    #[cfg(unix)]
-    return std::os::unix::process::parent_id().cast_signed();
-    #[cfg(windows)]
-    todo!("STORAGE: orrery_sys::process::parent")
+    orrery_sys::process::parent().cast_signed()
 }
 
 /// Wait until `port` can be listened on, or `wait` has passed: the caller's own listen then says

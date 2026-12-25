@@ -2,6 +2,7 @@
 //!
 //! Piece: HOOKS. See rust/PORTING.md.
 
+pub mod hook_runner;
 pub mod lifecycle;
 mod schemas;
 
@@ -9,3 +10,5 @@ mod schemas;
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod generated;
+
+pub mod refinements;

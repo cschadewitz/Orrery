@@ -15,15 +15,18 @@ workspace = true
 async-trait.workspace = true
 getrandom.workspace = true
 hex.workspace = true
+hmac.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
 orrery-contracts.workspace = true
-orrery-core.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+orrery-schema.workspace = true
 orrery-sys.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+subtle.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -33,9 +36,14 @@ futures-util.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
-serde.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(unix)'.dependencies]
-rustix.workspace = true
+rustix = { workspace = true, features = ["stdio"] }
+
+[[bin]]
+name = "pre-tool-hook-test-program"
+path = "tests/programs/pre_tool_hook.rs"
+test = false
+doc = false

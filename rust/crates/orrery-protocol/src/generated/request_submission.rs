@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/request-submission.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -245,3 +246,16 @@ impl Serialize for RequestsSubmitResultRecoverableFailureFailure {
 impl RequestsSubmitResultRecoverableFailureFailure {
     pub const RECOVERY: &'static str = "reconcile";
 }
+
+/// `RequestsSubmitParamsSchema`
+pub static REQUESTS_SUBMIT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2201);
+/// `RequestsAdmissionParamsSchema`
+pub static REQUESTS_ADMISSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2202);
+/// `RequestsAdmissionsParamsSchema`
+pub static REQUESTS_ADMISSIONS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2203);
+/// `RequestsSubmitResultSchema`
+pub static REQUESTS_SUBMIT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2211);
+orrery_schema::parsed!(RequestsSubmitParams, REQUESTS_SUBMIT_PARAMS_SCHEMA);
+orrery_schema::parsed!(RequestsAdmissionParams, REQUESTS_ADMISSION_PARAMS_SCHEMA);
+orrery_schema::parsed!(RequestsAdmissionsParams, REQUESTS_ADMISSIONS_PARAMS_SCHEMA);
+orrery_schema::parsed!(RequestsSubmitResult, REQUESTS_SUBMIT_RESULT_SCHEMA);

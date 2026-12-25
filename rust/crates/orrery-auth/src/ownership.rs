@@ -10,7 +10,6 @@ use orrery_base::{ErrorCode, OrreryError, Promise, Result, json};
 use serde::Deserialize;
 
 use crate::private_file::{self, write_private_file};
-use crate::stand_in::with_file_lock;
 
 /// Root run id to the principal that owns it.
 type Owners = IndexMap<String, String>;
@@ -121,7 +120,7 @@ impl OwnershipStore {
         // deliberately ignored even when a writer is queued in this process.
         check()?;
         let Some(file) = &self.0.file else { return Ok(()) };
-        with_file_lock(&private_file::lock_of(file), async || {
+        private_file::locked(file, async || {
             check()?;
             private_file::sync(file).map_err(|error| {
                 OrreryError::new(ErrorCode::StoreWrite, "run ownership durability could not be verified")
@@ -254,7 +253,7 @@ fn owner_with(durable: Option<String>, pending: Option<&Change>) -> Option<Strin
 impl Inner {
     async fn write(&self, file: &Path, change: &Rc<Change>) -> Result<()> {
         private_file::create_parent(file)?;
-        with_file_lock(&private_file::lock_of(file), async || {
+        private_file::locked(file, async || {
             let mut current = (*self.read_disk(true)?).clone();
             if change.remove {
                 if current.get(&change.run_id) == Some(&change.principal_id) {

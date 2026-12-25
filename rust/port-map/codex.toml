@@ -6,8 +6,9 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_account.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-asks.ts"
-state = "todo"
+state = "ported"
 blob = "fe053bc89a3ffe109b7e001665a9010cb56cb4b4"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_asks.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-client.ts"
@@ -35,13 +36,15 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_mcp.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-orrery-tools.ts"
-state = "todo"
+state = "ported"
 blob = "2663f3e1577b6fa2704271c1e75655e9ddd8317b"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_orrery_tools.rs", "rust/crates/orrery-codex/src/codex_app_server_orrery_tools/read_file.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-questions.ts"
-state = "todo"
+state = "ported"
 blob = "6ca010619228dca3630a3576f2271cbe2fd238fa"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_questions.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-remote.ts"
@@ -4868,13 +4871,15 @@ note = "generated; no Rust code names this type, tools/codex-protocol-rust.mjs a
 
 [[source]]
 ts = "packages/agents/src/peer-tool-policy.ts"
-state = "todo"
+state = "ported"
 blob = "0eeb68e35f7558b7231054870ebc1992a3192b18"
+rust = ["rust/crates/orrery-guards/src/peer_tool_policy.rs"]
 
 [[source]]
 ts = "packages/agents/src/peer-tools.ts"
-state = "todo"
+state = "ported"
 blob = "36b7e829a265e6c516af1cbf46a4851ee923b30c"
+rust = ["rust/crates/orrery-guards/src/peer_tools.rs"]
 
 [[source]]
 ts = "packages/agents/src/secrets.ts"
@@ -4894,8 +4899,9 @@ blob = "5e667f7e63ef7b8bdd999c02623a60d39e8d8a84"
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-asks-1159.test.ts"
-state = "todo"
+state = "ported"
 blob = "28559f6274901242f712f90a832022515c5a2f23"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_asks/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-client-1156.test.ts"
@@ -4916,18 +4922,22 @@ blob = "7318bd517e4f9479b5d8749f4388580c04d48f0a"
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-hook-1161.test.ts"
-state = "todo"
+state = "ported"
 blob = "e48c093d6ebdae3203c8ec097c42dda8de976384"
+rust = ["rust/crates/orrery-guards/tests/native_tool_hook_session.rs", "rust/crates/orrery-guards/tests/codex_pre_tool_hook.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-orrery-tools-1173.test.ts"
-state = "todo"
+state = "ported"
 blob = "f6329177ad557e004c271dbecb2cf76b76c8c885"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_orrery_tools/tests.rs"]
+note = "the case that opens a session without a recorder is with the session's tests"
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-questions-1170.test.ts"
-state = "todo"
+state = "ported"
 blob = "e86f221066fd912cebed3ee4b52de1b6b2415ec5"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_questions/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-real-1156.test.ts"
@@ -4969,13 +4979,15 @@ rust = ["rust/crates/orrery-guards/src/codex_image/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-policy-call-1155.test.ts"
-state = "todo"
+state = "ported"
 blob = "e0ac705658c01eff097c06561c45303d453b8916"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_asks/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-pre-tool-hook-705.test.ts"
-state = "todo"
+state = "ported"
 blob = "dace7ee74c91b6205c3dfa5550b9c898ee7b2253"
+rust = ["rust/crates/orrery-guards/tests/codex_pre_tool_hook.rs", "rust/crates/orrery-guards/tests/claude_pre_tool_hook.rs", "rust/crates/orrery-guards/tests/pre_tool_hook_program.rs"]
 
 [[test]]
 ts = "packages/agents/test/peer-tool-permissions-376.test.ts"
@@ -4984,8 +4996,9 @@ blob = "0b1a9fe4f37356d3b35455026dd61c87519c9725"
 
 [[test]]
 ts = "packages/agents/test/peer-tools.test.ts"
-state = "todo"
+state = "ported"
 blob = "99f1bbf6a95c66585f0fd4811b8997e1a3097fbf"
+rust = ["rust/crates/orrery-guards/tests/peer_tools.rs"]
 
 [[test]]
 ts = "packages/agents/test/secrets-336.test.ts"

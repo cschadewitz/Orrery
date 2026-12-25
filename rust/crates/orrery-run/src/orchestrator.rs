@@ -6,11 +6,14 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_base::{AbortSignal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result};
 
-use crate::generation::GenerationMaterial;
+use crate::generation::{GenerationMaterial, Generations};
+use crate::live_input::{ExecutionActivity, LiveExecution};
+use crate::live_sessions::LiveSessions;
 use crate::model::{
-    AgentSession, CapabilityScope, ExecutionInputs, GitRefAllowance, HumanInputRequest, Lease, MutationActor,
-    OpenSessionOptions, RemoteDaemonSpec, ReviewConfig, RunCheckpoint, RunCollaboration, RunCoordinator, RunOrigin,
-    RunOverrides, RunState, RunSummary, Stores, WorkItemClaim, WorkflowDefinition, WorkflowGraph, Workspace,
+    AgentRegistry, AgentSession, CapabilityScope, EffectReviewDecision, ExecutionInputs, FileRestore, GitRefAllowance,
+    HumanInputRequest, Lease, MutationActor, OpenSessionOptions, OrreryConfigReview, RemoteDaemonSpec, RunCheckpoint,
+    RunCollaboration, RunCoordinator, RunOrigin, RunOverrides, RunState, RunSummary, Stores, WorkItemClaim,
+    WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +30,7 @@ pub struct SessionOrigin {
     pub pool: Option<String>,
     /// Fails when the pool member picked for the session may no longer be used.
     pub check_pick: Option<Rc<dyn Fn() -> Result<()>>>,
-    pub review: Option<ReviewConfig>,
+    pub review: Option<OrreryConfigReview>,
     pub incoming: Option<Incoming>,
     pub signal: Option<AbortSignal>,
 }
@@ -236,6 +239,99 @@ pub trait Orchestrator {
     async fn peer_run_status(&self, run_id: &str) -> Result<PeerRunStatus>;
     async fn peer_artifact_visible(&self, artifact_id: &str, run_id: Option<&str>, viewer_run_id: Option<&str>)
     -> bool;
+}
+
+/// The `afterAnswer` of `answer`: runs once the answer is recorded, under the same lease.
+pub type AfterAnswer = BeforeAnswer;
+
+/// The answer to a parked question.
+#[derive(Clone, Default)]
+pub struct AnswerInput {
+    pub request_id: String,
+    pub answer: String,
+    /// The run to look in. `None` looks in every run.
+    pub run_id: Option<String>,
+    /// Free text the person wrote beside the answer. It is recorded on `human.answered` and nothing
+    /// reads it back.
+    pub note: Option<String>,
+    pub after_answer: Option<AfterAnswer>,
+    pub actor: Option<MutationActor>,
+    pub guard: AnswerGuard,
+}
+
+/// Who asks for an effect review or a file restore, and what they wrote.
+#[derive(Clone, Debug, Default)]
+pub struct ReviewOptions {
+    pub actor: Option<MutationActor>,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RestoreFilesOptions {
+    pub actor: Option<MutationActor>,
+    pub exclusive: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct RestoredFiles {
+    pub state: RunState,
+    pub restore: FileRestore,
+}
+
+/// Whether a run's pending questions are wanted: `include` of `pendingInputs`.
+pub type IncludeRun = Rc<dyn Fn(String) -> LocalBoxFuture<'static, Result<bool>>>;
+
+/// What the daemon's control and read models call besides [`Orchestrator`].
+#[async_trait(?Send)]
+pub trait OrchestratorControl: Orchestrator {
+    /// The identity this process holds run leases under.
+    fn lease_holder(&self) -> &str;
+    fn live_input(&self) -> Option<Rc<dyn LiveExecution>>;
+    fn live_sessions(&self) -> &Rc<LiveSessions>;
+    fn generations(&self) -> Option<Rc<dyn Generations>>;
+    fn agents(&self) -> Rc<AgentRegistry>;
+    /// The workflows a new run can start on: the current generation's, or the registry of a daemon
+    /// without generations.
+    fn workflows(&self) -> Rc<WorkflowRegistry>;
+    /// One of those by id, or the graph of an inline id (`parent::node`).
+    fn resolve_definition(&self, workflow_id: &str) -> Result<Rc<WorkflowDefinition>>;
+    fn runtime_activity(&self) -> Option<Rc<dyn ExecutionActivity>>;
+
+    async fn list_runs(&self) -> Result<Vec<String>>;
+    /// One summary for each run in the store, oldest first. It never replays a run's step or agent
+    /// events, so listing stays cheap as logs grow.
+    async fn list_run_summaries(&self) -> Result<Vec<RunSummary>>;
+    /// The questions waiting in `run_id` and its descendants, or in every run `include` takes.
+    async fn pending_inputs(&self, run_id: Option<&str>, include: Option<IncludeRun>)
+    -> Result<Vec<HumanInputRequest>>;
+
+    /// Record a person's answer in the log of a parked run. The run is not continued: call `resume`
+    /// afterwards.
+    async fn answer(&self, input: AnswerInput) -> Result<HumanInputRequest>;
+    /// Record an operator's review of a step attempt that may have acted and never reported an
+    /// outcome (#357).
+    async fn review_effect(
+        &self,
+        run_id: &str,
+        step_run_id: &str,
+        decision: EffectReviewDecision,
+        options: ReviewOptions,
+    ) -> Result<RunState>;
+    /// Put the files Claude's edit tools changed in an interrupted step back (#1139).
+    async fn restore_files(
+        &self,
+        run_id: &str,
+        step_run_id: &str,
+        options: RestoreFilesOptions,
+    ) -> Result<RestoredFiles>;
+
+    /// Who owns which work item. Optionally only the claims one run holds.
+    async fn list_claims(&self, run_id: Option<&str>) -> Result<Vec<HeldClaim>>;
+    /// Take a work item away from the run that claimed it.
+    async fn release_claim(&self, work_item_id: &str, force: bool) -> Result<HeldClaim>;
+    async fn list_leases(&self) -> Result<Vec<HeldRunLease>>;
+    /// Take a run's leases, and its descendants' unless `descendants` is false, from their holder.
+    async fn break_lease(&self, run_id: &str, force: bool, descendants: bool) -> Result<Vec<HeldRunLease>>;
 }
 
 /// `runLeaseResource`.

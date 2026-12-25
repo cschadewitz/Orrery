@@ -1,0 +1,328 @@
+//! A client, and daemons to point it at.
+
+use std::rc::Rc;
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use futures_util::stream::{SplitSink, SplitStream};
+use futures_util::{SinkExt, StreamExt};
+use http::{HeaderMap, Method, Request, StatusCode};
+use http_body_util::{BodyExt, Full};
+use hyper_util::rt::TokioIo;
+use orrery_auth::audit::MemoryAuditSink;
+use orrery_auth::credentials::{CredentialStore, IssueOptions};
+use orrery_auth::ownership::OwnershipStore;
+use orrery_auth::principal::PresetName;
+use orrery_auth::resources::{ResourceResolver, RunFacts};
+use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions};
+use orrery_auth::{DaemonAuthOptions, SubscriptionSource};
+use orrery_base::{FakeClock, Json, Result, Subscription, json};
+use orrery_model::OrreryEvent;
+use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION};
+use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
+use orrery_store::{EventFilter, EventRange, EventStore, InMemoryEventStore};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpStream;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
+
+/// Runs a test the way the daemon runs everything: on one thread, inside a `LocalSet`.
+pub fn run<T>(test: impl Future<Output = T>) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    tokio::task::LocalSet::new().block_on(&runtime, test)
+}
+
+pub struct Answered {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Bytes,
+}
+
+impl Answered {
+    pub fn json(&self) -> Json {
+        orrery_js::json::parse_slice(&self.body).unwrap()
+    }
+}
+
+/// One request on a connection of its own, to the address the daemon listens on.
+pub async fn fetch(
+    daemon: &DaemonHandle,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> Answered {
+    let stream = TcpStream::connect((daemon.host.as_str(), daemon.port)).await.unwrap();
+    let host = format!("{}:{}", daemon.host, daemon.port);
+    let mut all = vec![("host", host.as_str())];
+    all.extend(headers);
+    fetch_over(stream, method, path, &all, body).await
+}
+
+/// One request on this connection, which ends with it.
+pub async fn fetch_over(
+    stream: impl AsyncRead + AsyncWrite + Unpin + 'static,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> Answered {
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+        .await
+        .unwrap();
+    tokio::task::spawn_local(connection);
+    let mut request = Request::builder().method(method).uri(path);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = sender
+        .send_request(request.body(Full::new(Bytes::from(body.to_owned()))).unwrap())
+        .await
+        .unwrap();
+    let (head, body) = response.into_parts();
+    Answered {
+        status: head.status,
+        headers: head.headers,
+        body: body.collect().await.unwrap().to_bytes(),
+    }
+}
+
+pub async fn get(daemon: &DaemonHandle, path: &str) -> Answered {
+    fetch(daemon, Method::GET, path, &[], "").await
+}
+
+/// `POST /rpc` with one envelope, and the envelope it answers.
+pub async fn rpc(daemon: &DaemonHandle, envelope: &Json) -> Json {
+    let answered = fetch(daemon, Method::POST, "/rpc", &[], &orrery_js::json::stringify(envelope)).await;
+    assert_eq!(answered.status, 200);
+    answered.json()
+}
+
+pub fn request(id: impl Into<Json>, method: &str, params: Json) -> Json {
+    json!({ "kind": "request", "id": id.into(), "method": method, "params": params })
+}
+
+pub fn hello(id: impl Into<Json>) -> Json {
+    request(id, "hello", json!({ "client": "test/1", "protocol": PROTOCOL_VERSION }))
+}
+
+pub fn loopback() -> DaemonAuthOptions {
+    DaemonAuthOptions::LoopbackUnauthenticated(LoopbackAuthOptions::default())
+}
+
+/// Nothing to find: the daemon under test serves no store.
+pub struct NoResources;
+
+#[async_trait(?Send)]
+impl ResourceResolver for NoResources {
+    async fn run(&self, _run_id: &str) -> Result<Option<RunFacts>> {
+        Ok(None)
+    }
+    async fn input_run(&self, _request_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    async fn artifact_run(&self, _artifact_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    async fn claim_run(&self, _work_item_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    fn workflow_exists(&self, _workflow_id: &str) -> bool {
+        false
+    }
+}
+
+/// Token authentication, with what a test needs to issue a credential and to read the audit log.
+pub struct TokenAuth {
+    pub credentials: Rc<CredentialStore>,
+    pub audit: Rc<MemoryAuditSink>,
+}
+
+impl TokenAuth {
+    pub fn new() -> Self {
+        TokenAuth {
+            credentials: Rc::new(CredentialStore::in_memory().unwrap()),
+            audit: Rc::default(),
+        }
+    }
+
+    pub fn options(&self) -> DaemonAuthOptions {
+        DaemonAuthOptions::Token(TokenAuthOptions {
+            audit: Some(self.audit.clone()),
+            ..TokenAuthOptions::new(
+                self.credentials.clone(),
+                OwnershipStore::in_memory(),
+                Rc::new(NoResources),
+            )
+        })
+    }
+
+    pub async fn token(&self, principal: &str, preset: PresetName) -> String {
+        let options = IssueOptions {
+            principal: principal.to_owned(),
+            preset: Some(preset),
+            ..IssueOptions::default()
+        };
+        self.credentials.issue(options).await.unwrap().token
+    }
+
+    /// Why the last request was refused, and who sent it.
+    pub fn last(&self) -> (Option<String>, Option<String>) {
+        let records = self.audit.records.borrow();
+        let last = records.last().unwrap();
+        (last.reason.clone(), last.remote.clone())
+    }
+}
+
+pub fn sources() -> MethodSources {
+    MethodSources::new("0.1.0-test", vec![DaemonCapability::RunsRead])
+}
+
+/// A daemon without a store, on loopback without authentication.
+pub async fn bare() -> Rc<DaemonHandle> {
+    let mut sources = sources();
+    sources.store_dir = Some("/tmp/store".to_owned());
+    Rc::new(start_daemon(DaemonOptions::new(sources, loopback())).await.unwrap())
+}
+
+/// An empty in-memory event store, as the daemon's feed.
+pub struct Feed(pub InMemoryEventStore);
+
+impl Feed {
+    pub fn new() -> Rc<Self> {
+        Rc::new(Feed(InMemoryEventStore::new(Rc::new(FakeClock::new()))))
+    }
+
+    /// Append to the store the way an interpreter would; the daemon is subscribed to it.
+    pub async fn append(&self, event_type: &str, run_id: &str, payload: Json) -> i64 {
+        let input = json!({ "type": event_type, "runId": run_id, "payload": payload });
+        let input = orrery_js::json::from_value(input).unwrap();
+        self.0.append(input).await.unwrap().seq
+    }
+}
+
+#[async_trait(?Send)]
+impl SubscriptionSource for Feed {
+    fn subscribe(&self, listener: Rc<dyn Fn(&OrreryEvent)>, run_id: Option<&str>) -> Subscription {
+        self.0
+            .subscribe(listener, run_id.map(EventFilter::run).unwrap_or_default())
+    }
+
+    async fn events_range(&self, run_id: &str, after: Option<i64>) -> Result<Vec<OrreryEvent>> {
+        let range = EventRange {
+            after,
+            ..EventRange::default()
+        };
+        self.0.read_range(run_id, range).await
+    }
+}
+
+/// A client of the socket.
+pub struct Client {
+    sink: SplitSink<WebSocketStream<TcpStream>, Message>,
+    source: SplitStream<WebSocketStream<TcpStream>>,
+    next: i64,
+    /// Every notification so far, in the order they came.
+    pub notifications: Vec<Json>,
+}
+
+pub enum Arrived {
+    Response(Json),
+    Notification,
+    Closed(Option<(u16, String)>),
+}
+
+impl Client {
+    pub async fn open(daemon: &DaemonHandle) -> Client {
+        let url = daemon.socket_url.clone().unwrap();
+        let stream = TcpStream::connect((daemon.host.as_str(), daemon.port)).await.unwrap();
+        let (socket, _) = tokio_tungstenite::client_async(url, stream).await.unwrap();
+        let (sink, source) = socket.split();
+        Client {
+            sink,
+            source,
+            next: 1,
+            notifications: Vec::new(),
+        }
+    }
+
+    pub async fn send(&mut self, message: Message) {
+        self.sink.send(message).await.unwrap();
+    }
+
+    pub async fn next(&mut self) -> Arrived {
+        loop {
+            match self.source.next().await {
+                Some(Ok(Message::Text(text))) => {
+                    let message = orrery_js::json::parse(text.as_str()).unwrap();
+                    if message["kind"] == json!("response") {
+                        return Arrived::Response(message);
+                    }
+                    self.notifications.push(message);
+                    return Arrived::Notification;
+                }
+                Some(Ok(Message::Close(frame))) => {
+                    return Arrived::Closed(frame.map(|frame| (frame.code.into(), frame.reason.to_string())));
+                }
+                Some(Ok(_)) => {}
+                Some(Err(_)) | None => return Arrived::Closed(None),
+            }
+        }
+    }
+
+    pub async fn response(&mut self) -> Json {
+        loop {
+            match self.next().await {
+                Arrived::Response(message) => return message,
+                Arrived::Notification => {}
+                Arrived::Closed(frame) => panic!("closed: {frame:?}"),
+            }
+        }
+    }
+
+    pub async fn call(&mut self, method: &str, params: Json) -> Json {
+        let id = self.next;
+        self.next += 1;
+        let text = orrery_js::json::stringify(&request(id, method, params));
+        self.send(Message::text(text)).await;
+        let answer = self.response().await;
+        assert_eq!(answer["id"], json!(id));
+        answer
+    }
+
+    /// The subscription's id, and how many frames its replay sent.
+    pub async fn subscribe(&mut self, params: Json) -> (String, i64) {
+        let answer = self.call("subscribe", params).await;
+        assert_eq!(answer["ok"], json!(true), "{answer:?}");
+        let id = answer["result"]["subscriptionId"].as_str().unwrap().to_owned();
+        (id, answer["result"]["replayed"].as_i64().unwrap())
+    }
+
+    pub fn methods(&self) -> Vec<&str> {
+        self.notifications
+            .iter()
+            .map(|message| message["method"].as_str().unwrap())
+            .collect()
+    }
+
+    /// The params of the notifications of `method`, once there are `count` of them.
+    pub async fn wait_for(&mut self, method: &str, count: usize) -> Vec<Json> {
+        loop {
+            let matching = self
+                .notifications
+                .iter()
+                .filter(|message| message["method"] == json!(method));
+            let matching: Vec<Json> = matching.map(|message| message["params"].clone()).collect();
+            if matching.len() >= count {
+                return matching;
+            }
+            match self.next().await {
+                Arrived::Closed(frame) => panic!("closed: {frame:?}"),
+                Arrived::Notification | Arrived::Response(_) => {}
+            }
+        }
+    }
+}

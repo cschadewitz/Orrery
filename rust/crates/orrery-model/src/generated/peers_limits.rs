@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/peers/limits.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -127,3 +128,7 @@ pub struct PeerLimitsInput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steers_per_minute: Option<i64>,
 }
+
+/// `PeerLimitsSchema`
+pub static PEER_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1288);
+orrery_schema::parsed!(PeerLimitsInput, PEER_LIMITS_SCHEMA);

@@ -1,51 +1,22 @@
 //! Types that other pieces generate or port, under their own names, until they land. When a real one
 //! does, its stand-in goes and the name is re-exported from there.
 
-/// CORE and PEERS: packages/core/src/memory/{brief,search}.ts, packages/engine/src/memory/*.ts.
-pub const MEMORY_BRIEF_BUDGET_TOKENS: f64 = 1500.0;
-pub const MEMORY_SEARCH_LIMIT: i64 = 8;
-pub const MEMORY_SEARCH_MAX_LIMIT: i64 = 20;
-pub const MEMORY_SEARCH_MAX_QUERY_CHARS: usize = 500;
+use orrery_auth::Permission;
+use orrery_core::memory::MemorySessionPlace;
+use orrery_protocol::{
+    CoordinatorDaemonView, CoordinatorDaemonViewProtocol, LinkedDaemonViewLink, OperatorCollection, OperatorDiscovery,
+    THIS_DAEMON_ID,
+};
+
+/// PEERS, packages/engine/src/memory/service.ts.
 pub const MEMORY_PROPOSALS_PER_TURN: usize = 3;
-pub const MEMORY_PROPOSAL_TEXT_CHARS: usize = 1_000;
-pub const MEMORY_PROPOSAL_WHY_CHARS: usize = 500;
-
-/// CORE, packages/core/src/memory/brief.ts: an entry a brief or a search showed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemoryBriefEntry {
-    pub id: String,
-    pub revision: String,
-}
-
-/// CORE, packages/core/src/memory/brief.ts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemoryBrief {
-    pub text: String,
-    pub hash: String,
-    pub entries: Vec<MemoryBriefEntry>,
-}
-
-/// CORE, packages/core/src/memory/search.ts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemorySearchResult {
-    pub text: String,
-    pub entries: Vec<MemoryBriefEntry>,
-    pub omitted: i64,
-}
-
-/// CORE, packages/core/src/memory/scope.ts: where a session works.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemorySessionPlace {
-    pub workspace: String,
-    pub repo: Option<String>,
-}
 
 /// PEERS, packages/engine/src/memory/service.ts: the `memory:` settings.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemoryBriefConfig {
     pub repo: Option<String>,
     pub private_entries: Option<bool>,
-    pub brief_tokens: Option<f64>,
+    pub brief_tokens: Option<i64>,
     pub search: Option<bool>,
     pub marks: Option<bool>,
 }
@@ -55,7 +26,7 @@ pub struct MemoryBriefConfig {
 pub struct MemoryBriefScope {
     pub place: MemorySessionPlace,
     pub allow_private: bool,
-    pub budget_tokens: f64,
+    pub budget_tokens: i64,
     pub search: bool,
     pub marks: bool,
 }
@@ -65,7 +36,7 @@ pub(crate) fn brief_scope(
     workspace: &str,
     run: Option<&MemoryBriefConfig>,
     live: Option<&MemoryBriefConfig>,
-    default_budget: f64,
+    default_budget: i64,
 ) -> MemoryBriefScope {
     let repo = |config: Option<&MemoryBriefConfig>| config.and_then(|config| config.repo.clone());
     let both = |read: fn(&MemoryBriefConfig) -> Option<bool>| {
@@ -82,5 +53,54 @@ pub(crate) fn brief_scope(
         budget_tokens: budget(run).min(budget(live)),
         search: both(|config| config.search),
         marks: both(|config| config.marks),
+    }
+}
+
+/// SERVER, packages/protocol/src/operator-reads.ts: what a discovering client may call.
+pub(crate) fn discovered_operations(discovery: &OperatorDiscovery) -> &[String] {
+    discovery.all_operations.as_ref().unwrap_or(&discovery.operations)
+}
+
+/// SERVER, packages/daemon/src/operator-read-model.ts: the permission each operator collection needs
+/// (`OPERATOR_COLLECTION_PERMISSIONS`).
+pub(crate) fn operator_collection_permission(collection: OperatorCollection) -> Permission {
+    match collection {
+        OperatorCollection::Runs
+        | OperatorCollection::Steps
+        | OperatorCollection::Children
+        | OperatorCollection::Events
+        | OperatorCollection::Inputs
+        | OperatorCollection::Provenance => Permission::RunsRead,
+        OperatorCollection::Artifacts => Permission::ArtifactsRead,
+        OperatorCollection::Workflows | OperatorCollection::Graph => Permission::WorkflowsRead,
+        OperatorCollection::Choices => Permission::ConfigRead,
+        OperatorCollection::Agents => Permission::AgentsRead,
+        OperatorCollection::Requests
+        | OperatorCollection::Items
+        | OperatorCollection::Plans
+        | OperatorCollection::PlanItems
+        | OperatorCollection::Schedule => Permission::PlanRead,
+    }
+}
+
+/// SERVER, packages/protocol/src/linked-daemons.ts: this daemon's own row of `linkedDaemonsOf`, as
+/// the coordinator lists it. Its tools are the caller's to fill in.
+pub(crate) fn daemon_here(discovery: &OperatorDiscovery) -> CoordinatorDaemonView {
+    CoordinatorDaemonView {
+        id: THIS_DAEMON_ID.to_owned(),
+        name: "This daemon".to_owned(),
+        link: LinkedDaemonViewLink::Here,
+        reachable: true,
+        last_heard_at: Some(discovery.as_of.clone()),
+        checked_at: Some(discovery.as_of.clone()),
+        target: Some(discovery.target.clone()),
+        protocol: Some(CoordinatorDaemonViewProtocol {
+            major: discovery.protocol.major,
+            minor: discovery.protocol.minor,
+        }),
+        orrery_version: Some(discovery.orrery_version.clone()),
+        credential_expires_at: None,
+        tools: Vec::new(),
+        problem: None,
     }
 }

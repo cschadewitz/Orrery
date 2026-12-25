@@ -7,10 +7,9 @@ note = "the shared process functions are in agents/process.rs, and killIfRunning
 
 [[source]]
 ts = "packages/agents/src/hosts/local-host.ts"
-state = "stub"
+state = "ported"
 blob = "2a7a55e0d2bccee33782cd410e895fac40cf6eb2"
 rust = ["rust/crates/orrery-hosts/src/local_host.rs"]
-note = "bound I/O waits for orrery_guards::owned_fs_io"
 
 [[source]]
 ts = "packages/agents/src/hosts/registry.ts"
@@ -52,8 +51,9 @@ rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper.rs"]
 
 [[source]]
 ts = "packages/core/src/model/remote-pool-edits.ts"
-state = "todo"
+state = "not-needed"
 blob = "2b952e480699b48e365266c99c2b87a1b8497116"
+note = "only the CLI and the app plan these edits; the daemon takes the config they write"
 
 [[source]]
 ts = "packages/daemon/src/delegation/capacity.ts"
@@ -112,23 +112,29 @@ blob = "2cd507717ddaa198b66c44d67e0060e996e6ebdf"
 
 [[source]]
 ts = "packages/protocol/src/linked-daemons.ts"
-state = "todo"
+state = "ported"
 blob = "6462ef26a9d7b915d6e248415c8ef9ea3adee962"
+rust = ["rust/crates/orrery-protocol/src/linked_daemons.rs"]
 
 [[source]]
 ts = "packages/protocol/src/remote-access.ts"
-state = "todo"
+state = "ported"
 blob = "fa77e6061d71e89bc08d318e6b884a5ea83d8bf4"
+rust = ["rust/crates/orrery-protocol/src/remote_access.rs"]
+note = "in src/remote_access/. Only what a delegating daemon uses: the app's loopback listener, uploads, followed commands, standard input for a command, approval in a browser and credential slots stay in the app"
 
 [[source]]
 ts = "packages/protocol/src/remotes.ts"
-state = "todo"
+state = "ported"
 blob = "1fe953ed066e084da6a4c4085dd090c75cdfe79f"
+rust = ["rust/crates/orrery-protocol/src/remotes.rs"]
 
 [[source]]
 ts = "packages/protocol/src/tailnet.ts"
-state = "todo"
+state = "ported"
 blob = "7cfc3ea407b90efc10ec2e6ac8a9d9477ac32533"
+rust = ["rust/crates/orrery-protocol/src/tailnet.rs"]
+note = "the app's machine list, presence and pinning of advertised host keys stay in the app and the CLI"
 
 [[test]]
 ts = "packages/agents/test/hosts.test.ts"
@@ -157,13 +163,15 @@ rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
 
 [[test]]
 ts = "packages/core/test/remote-pool-drain-1237.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "52d260b7953b69c27df320a70246741e4b93fe17"
+note = "only the CLI and the app plan these edits; the daemon takes the config they write"
 
 [[test]]
 ts = "packages/core/test/remote-pool-edits-1233.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "5244040a2783744d4abff540cdfe43cdf825d040"
+note = "only the CLI and the app plan these edits; the daemon takes the config they write"
 
 [[test]]
 ts = "packages/daemon/test/delegation-server-command-1207.test.ts"
@@ -182,8 +190,9 @@ blob = "e5b2d4b2663b0342792bd00f827ece950b9b54a0"
 
 [[test]]
 ts = "packages/daemon/test/pool-drain-edits-1237.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "b7c99ef113b57fe8c76d8c0a841f6d35cdc0f3ff"
+note = "only the CLI and the app plan these edits; the daemon takes the config they write"
 
 [[test]]
 ts = "packages/daemon/test/remote-capacity.test.ts"
@@ -212,20 +221,26 @@ blob = "c23cd9d784812addb5190b9943e05ed66bc6ac4a"
 
 [[test]]
 ts = "packages/protocol/test/remote-access.test.ts"
-state = "todo"
+state = "ported"
 blob = "27988e64daa1e95f3562c56d88c70f630f5163a9"
+rust = ["rust/crates/orrery-protocol/src/remote_access/tests.rs", "rust/crates/orrery-protocol/tests/remote_access.rs", "rust/crates/orrery-protocol/tests/ssh_tunnel_live.rs"]
+note = "without the cases of what stays in the app"
 
 [[test]]
 ts = "packages/protocol/test/tailnet-https-flag-2448.test.ts"
-state = "todo"
+state = "ported"
 blob = "79c9383aa7c744f706132924854b38c139230c67"
+rust = ["rust/crates/orrery-protocol/tests/tailnet.rs"]
 
 [[test]]
 ts = "packages/protocol/test/tailnet-ingress-version.test.ts"
-state = "todo"
+state = "ported"
 blob = "4439b29a5462405eab2566910ddee8563128682c"
+rust = ["rust/crates/orrery-protocol/tests/tailnet.rs"]
 
 [[test]]
 ts = "packages/protocol/test/tailnet.test.ts"
-state = "todo"
+state = "ported"
 blob = "0f05c6812f9de6d5901cdaf735a12ed3f111d179"
+rust = ["rust/crates/orrery-protocol/tests/tailnet.rs"]
+note = "without the cases of what stays in the app and the CLI"

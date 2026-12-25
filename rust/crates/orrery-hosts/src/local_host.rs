@@ -13,9 +13,11 @@ use orrery_contracts::agents::{
     AgentHost, AgentProcess, AgentProcessHandle, BoundFs, BoundReadOptions, ExecOptions, ExecResult, HostFileSystem,
     OwnedFsBinding, SpawnAgentOptions, collect_child_process, mark_host_file_missing,
 };
+use orrery_guards::owned_fs_io::{read_bound, write_bound, write_compatibility};
 use orrery_sys::fs;
 
-use crate::secrets::{literal_env, secret_text, source_missing, source_not_text, trim_secret, without_withheld};
+use orrery_guards::secrets::{secret_text, source_missing, source_not_text, trim_secret, without_withheld};
+use orrery_model::secrets::literal_env;
 
 /// The file system of this machine.
 #[derive(Clone, Copy, Debug, Default)]
@@ -63,16 +65,16 @@ impl HostFileSystem for LocalFileSystem {
 
 #[async_trait(?Send)]
 impl BoundFs for LocalFileSystem {
-    async fn read(&self, _binding: &OwnedFsBinding, _options: BoundReadOptions) -> Result<String> {
-        todo!("GUARDS: orrery_guards::owned_fs_io::read_bound")
+    async fn read(&self, binding: &OwnedFsBinding, options: BoundReadOptions) -> Result<String> {
+        read_bound(binding, options).await
     }
 
-    async fn write(&self, _binding: &OwnedFsBinding, _content: &str) -> Result<()> {
-        todo!("GUARDS: orrery_guards::owned_fs_io::write_bound")
+    async fn write(&self, binding: &OwnedFsBinding, content: &str) -> Result<()> {
+        write_bound(binding, content).await
     }
 
-    async fn write_compatibility(&self, _binding: &OwnedFsBinding, _content: &str) -> Result<()> {
-        todo!("GUARDS: orrery_guards::owned_fs_io::write_compatibility")
+    async fn write_compatibility(&self, binding: &OwnedFsBinding, content: &str) -> Result<()> {
+        write_compatibility(binding, content).await
     }
 }
 
@@ -124,7 +126,7 @@ impl AgentHost for LocalHost {
             secret_env.extend(delivery.env.into_iter().map(|name| (name, value.clone())));
             values.insert(delivery.id, value);
         }
-        let mut env = without_withheld(process_env(), &options.withheld_env.unwrap_or_default());
+        let mut env = without_withheld(process_env(), options.withheld_env.as_deref());
         env.extend(literal_env(&agent.env));
         env.extend(options.env.unwrap_or_default());
         env.extend(secret_env);
@@ -172,8 +174,8 @@ pub async fn read_local_secret(id: &str, source: &SecretSource, host_id: &str) -
         SecretSource::File(SecretSourceFile { path }) => path,
     };
     let bytes = fs::read_file(path).await.map_err(|_| missing())?;
-    let text = secret_text(bytes).ok_or_else(|| source_not_text(id, source, host_id))?;
-    match trim_secret(&text) {
+    let text = secret_text(&bytes).ok_or_else(|| source_not_text(id, source, host_id))?;
+    match trim_secret(text) {
         "" => Err(missing()),
         value => Ok(value.to_owned()),
     }

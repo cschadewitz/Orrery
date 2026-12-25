@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/search.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -217,3 +218,23 @@ orrery_schema::string_enum! {
         Deadline = "deadline",
     }
 }
+
+/// `SearchKindSchema`
+pub static SEARCH_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1824);
+/// `SearchParamsSchema`
+pub static SEARCH_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1833);
+/// `Excerpt`
+pub static EXCERPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1834);
+/// `SearchEventHitSchema`
+pub static SEARCH_EVENT_HIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1838);
+/// `SearchArtifactHitSchema`
+pub static SEARCH_ARTIFACT_HIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1840);
+/// `SearchHitSchema`
+pub static SEARCH_HIT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1841);
+/// `SearchResultSchema`
+pub static SEARCH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1845);
+orrery_schema::parsed!(SearchParams, SEARCH_PARAMS_SCHEMA);
+orrery_schema::parsed!(SearchEventHit, SEARCH_EVENT_HIT_SCHEMA);
+orrery_schema::parsed!(SearchArtifactHit, SEARCH_ARTIFACT_HIT_SCHEMA);
+orrery_schema::parsed!(SearchHit, SEARCH_HIT_SCHEMA);
+orrery_schema::parsed!(SearchResult, SEARCH_RESULT_SCHEMA);
