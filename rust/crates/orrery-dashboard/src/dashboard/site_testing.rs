@@ -23,7 +23,8 @@ use orrery_base::{Json, JsonObject, LocalBoxFuture, Result, Subscription, json};
 use orrery_js::{date, json as js};
 use orrery_model::OrreryEvent;
 use orrery_protocol::envelope::{Message, ResponseMessage, ResponseMessageNotOk, ResponseMessageOk};
-use orrery_protocol::{HELLO_PARAMS_SCHEMA, PROTOCOL_VERSION, parse_message, wire_error};
+use orrery_protocol::{DASHBOARD_EVENTS_PATH, HELLO_PARAMS_SCHEMA, PROTOCOL_VERSION, parse_message, wire_error};
+use orrery_sys::crypto::sha256_hex;
 
 use super::daemon::{DashboardDaemon, DashboardDaemonOptions, mount_dashboard};
 use super::facade::DashboardIdentity;
@@ -53,6 +54,11 @@ pub const NEIGHBOUR: &str = "192.168.1.33";
 
 pub const SHELL: &str = "<!doctype html><html lang=\"en\"><head><title>Orrery dashboard</title></head></html>\n";
 pub const ASSET: &str = "assets/app.0123abcd.js";
+
+/// The design's policy, written out here rather than read from `headers.rs`, so a weakened policy in the
+/// source fails instead of moving the expectation with it.
+const PINNED_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; \
+    img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 pub fn lan_host() -> String {
     format!("{ADDRESS}:{LAN_PORT}")
@@ -136,7 +142,9 @@ pub struct Site {
     /// What reached the browser's rpc route's dispatch, by method.
     pub dispatched: Rc<RefCell<Vec<String>>>,
     /// Every reply so far.
-    pub replies: RefCell<Vec<(String, Reply)>>,
+    replies: RefCell<Vec<(String, Reply)>>,
+    /// Every token issued.
+    tokens: RefCell<Vec<String>>,
     methods: Rc<MethodTable>,
     runs: Rc<Runs>,
     feed: Rc<Feed>,
@@ -251,6 +259,7 @@ impl Site {
             ownership,
             dispatched,
             replies: RefCell::default(),
+            tokens: RefCell::default(),
             methods,
             runs,
             feed,
@@ -268,7 +277,9 @@ impl Site {
     }
 
     pub async fn issue_with(&self, options: IssueOptions) -> Issued {
-        self.credentials.issue(options).await.unwrap()
+        let issued = self.credentials.issue(options).await.unwrap();
+        self.tokens.borrow_mut().push(issued.token.clone());
+        issued
     }
 
     /// A run of `workflow_id`, that `owner` started.
@@ -338,6 +349,62 @@ impl Site {
     /// The audit records so far, as they are written.
     pub fn records(&self) -> Vec<AuditRecord> {
         self.audit.records.borrow().clone()
+    }
+
+    /// The newest record of `event`.
+    pub fn last_of(&self, event: AuditEvent) -> AuditRecord {
+        let mut records = self.records();
+        records.retain(|record| record.event == event);
+        records.pop().expect("a record")
+    }
+
+    /// An event stream `cookie`'s session opened.
+    pub async fn stream(&self, listener: DashboardListener, cookie: &str) -> Reading {
+        let ask = Ask::new(listener, "GET", DASHBOARD_EVENTS_PATH).cookie(cookie);
+        let answer = self.open(ask).await.expect("a route");
+        assert_eq!(answer.status(), 200, "{listener} events");
+        Reading::of(answer)
+    }
+
+    /// What holds of every answer and record so far: the strict policy on each, no way in from another
+    /// site, and no token, secret, cookie or hash of one anywhere but in the cookie itself.
+    pub fn sweep(&self) {
+        let replies = self.replies.borrow();
+        let mut hidden = Vec::new();
+        for token in self.tokens.borrow().iter() {
+            let secret = token.split('.').nth(2).unwrap();
+            hidden.extend([token.clone(), secret.to_owned(), sha256_hex(secret)]);
+        }
+        for value in replies.iter().flat_map(|(_, reply)| reply.cookies()) {
+            let value = value.split(';').next().unwrap().split_once('=').unwrap().1;
+            if !value.is_empty() {
+                hidden.extend([value.to_owned(), sha256_hex(value)]);
+            }
+        }
+        for (what, reply) in replies.iter().filter(|(_, reply)| !reply.headers.is_empty()) {
+            let is = |name: &str, value: &str| assert_eq!(reply.header(name), Some(value), "{name} of {what}");
+            is("content-security-policy", PINNED_CSP);
+            is("x-content-type-options", "nosniff");
+            is("referrer-policy", "no-referrer");
+            is("x-frame-options", "DENY");
+            is("cross-origin-opener-policy", "same-origin");
+            is("cross-origin-resource-policy", "same-origin");
+            let kept = reply.header("cache-control").unwrap();
+            let asset = what.contains("/assets/") && reply.status == 200;
+            assert!(asset || kept.starts_with("no-store"), "{what}: {kept}");
+            assert!(reply.header("strict-transport-security").is_none(), "{what}");
+            let named = |name: &http::HeaderName| name.as_str().starts_with("access-control-");
+            assert!(!reply.headers.keys().any(named), "{what}");
+            let mut headers = reply.headers.clone();
+            headers.remove("set-cookie");
+            let seen = format!("{}\n{headers:?}", reply.body);
+            assert!(!hidden.iter().any(|one| seen.contains(one)), "{what} echoes a secret");
+        }
+        let audited = js::stringify(&js::to_value(&self.records()));
+        assert!(
+            !hidden.iter().any(|one| audited.contains(one)),
+            "a record holds a secret"
+        );
     }
 
     pub fn last(&self) -> AuditRecord {

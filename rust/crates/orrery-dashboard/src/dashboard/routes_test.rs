@@ -785,3 +785,53 @@ fn a_slot_a_success_gives_back_is_anothers() {
         assert_eq!(daemon.runtime.sessions.size(), 3);
     });
 }
+
+// ---------------------------------------------------------------- the body's deadline, from dashboard-security-2016
+
+/// The address `Parked` asks from.
+const HERE: &str = "127.0.0.1";
+
+#[test]
+fn holds_a_trickling_sign_ins_slot_only_until_the_deadline_then_answers_408_and_counts_a_failure() {
+    local_paused(async {
+        let limits = SignInLimits {
+            per_address: 1,
+            ..SIGN_IN_LIMITS
+        };
+        let daemon = Parked::new(None, limits);
+        let deadline = Duration::from_millis(DASHBOARD_SESSION_LIMITS.body_deadline_ms as u64);
+        let (writer, body) = held_body();
+        writer.write("{\"credential\":\"");
+        let slow = daemon.send(sign_in(Main, "").streamed(body));
+        settle().await;
+        // The slow attempt holds the address's one slot: another sign-in waits, its body unread.
+        assert_eq!(daemon.runtime.sign_ins.retry_after(HERE), Some(1));
+        tokio::time::sleep(deadline - Duration::from_millis(1)).await;
+        assert!(!slow.is_settled());
+        let late = slow.await;
+        assert_eq!((late.status, late.header("connection")), (408, Some("close")));
+        // Settled as a failure: the address has used its one failure of the window.
+        let wait = daemon.runtime.sign_ins.retry_after(HERE).unwrap();
+        assert!((2..=60).contains(&wait), "{wait}");
+        assert!(!writer.write("x"));
+    });
+}
+
+#[test]
+fn answers_408_to_an_rpc_body_slower_than_the_deadline_with_nothing_dispatched() {
+    local_paused(async {
+        let daemon = Parked::new(None, SIGN_IN_LIMITS);
+        let token = daemon.issue("deadline").await.token;
+        let cookie = daemon.sign_in(&token).await;
+        assert_eq!(daemon.runtime.sign_ins.retry_after(HERE), None);
+        let (writer, body) = held_body();
+        writer.write("{\"kind\":\"request\",\"id\":1,");
+        let slow = daemon.send(rpc(Main, &cookie, "dashboard.session").streamed(body));
+        assert_eq!(slow.await.status, 408);
+        assert_eq!(daemon.calls.entered.get(), 0);
+        // A whole body on time is dispatched as before.
+        let quick = daemon.pending_read(&cookie).await;
+        daemon.calls.release();
+        assert_eq!(quick.await.status, 200);
+    });
+}

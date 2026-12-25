@@ -41,6 +41,8 @@ mod options_test;
 #[cfg(test)]
 mod rate_limit_test;
 #[cfg(test)]
+mod security_test;
+#[cfg(test)]
 mod sessions_test;
 #[cfg(test)]
 mod signin_test;
