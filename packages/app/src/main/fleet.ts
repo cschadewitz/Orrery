@@ -159,6 +159,8 @@ export interface FleetDeps {
   /** Alerts from every machine that is not focused; the focused one's come from its renderer. */
   onAlerts(update: AlertsUpdate): void;
   onError?: (message: string) => void;
+  /** The machine's daemon refused the credential. */
+  onRefused?: (target: FleetTarget) => void;
   now?: () => number;
   quietMs?: number;
   refreshDelayMs?: number;
@@ -614,6 +616,7 @@ export class Fleet {
     member.verified = undefined;
     member.reason = reason;
     this.forget(member);
+    this.deps.onRefused?.(member.target);
   }
 
   private machine(member: Member): FleetMachine {

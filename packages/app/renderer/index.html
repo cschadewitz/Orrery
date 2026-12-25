@@ -6,6 +6,9 @@
      The CSP here is the production one and it stays `default-src 'self'` with no
      `unsafe-inline`. The dev server rewrites it in memory — see `htmlPlugin` in
      ../vite.config.ts — and never touches this file.
+     `orrery-file:` is where the main process shows pictures, sound and video of a run (#2537):
+     an element may load it, a script cannot read it, and nothing answers it with the
+     `remote-files` flag off.
 
      `data-theme` lives on <html> as docs/design/60-implementation.md requires. It is not
      written here: src/main.tsx sets it from the persisted preference before React mounts,
@@ -15,7 +18,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: orrery-file:; media-src orrery-file:"
     />
     <title>Orrery</title>
   </head>

@@ -48,7 +48,11 @@ import {
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
 import { uiBindingHandlers } from "./ui-binding.js";
 import { RemoteProfiles } from "./remote-profiles.js";
+import { CredentialSetupRefusal } from "./remote-credentials.js";
+import { authenticationCode } from "../client/auth.js";
 import { HttpsConnections } from "./https-connections.js";
+import { AppFiles } from "./files/app-files.js";
+import { callingWindow, followWindow, registerFileScheme, serveFileScheme } from "./files/window-wiring.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
 import { ServerUpdater } from "./server-update.js";
 import { isUpdateAction, prepareDrafts } from "./update-ipc.js";
@@ -91,6 +95,8 @@ import {
   systemPreferences,
   clipboard,
   net,
+  protocol,
+  session,
   shell,
 } from "electron";
 import { rawTokens, type ThemeId } from "@orrery/design";
@@ -122,6 +128,7 @@ import {
 import { httpsConnectionsEnabled, setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
 import { connectionOffers, whileHttpsConnectionsOffered } from "./https-gate.js";
 import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
+import { remoteFilesEnabled } from "@orrery/protocol/remote-files";
 import {
   linuxServerRoot,
   restartInvocation,
@@ -522,8 +529,8 @@ deepLinks.offer(urlFromArgv(process.argv));
  * rather than only on the first ones: the app can be re-pointed at another store while it
  * runs, so "which daemon" has a new answer each time rather than a settled one.
  */
-function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
-  ipcMain.handle(channel, async (_event, params: P, epoch: number): Promise<BridgeResult<R>> => {
+function handle<P, R>(channel: string, run: (params: P, event: Electron.IpcMainInvokeEvent) => Promise<R>): void {
+  ipcMain.handle(channel, async (event, params: P, epoch: number): Promise<BridgeResult<R>> => {
     try {
       assertDispatchAllowed(channel);
       if (macUpdateWindows.active) throw new Error("Update window preparation is in progress");
@@ -534,7 +541,7 @@ function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
             callInConnection(workspace, epoch, () => {
               assertDispatchAllowed(channel);
               if (macUpdateWindows.active) throw new Error("Update window preparation is in progress");
-              return run(params);
+              return run(params, event);
             }),
           ),
         };
@@ -544,7 +551,7 @@ function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
       workspace.assertEpoch(epoch);
       assertDispatchAllowed(channel);
       if (macUpdateWindows.active) throw new Error("Update window preparation is in progress");
-      return { ok: true, result: await appWriters.run(() => run(params)) };
+      return { ok: true, result: await appWriters.run(() => run(params, event)) };
     } catch (e) {
       if (e instanceof DaemonClientError) return { ok: false, error: e.error };
       if (e instanceof BindingRefusal) return { ok: false, error: e.error };
@@ -1175,6 +1182,9 @@ const fleet = new Fleet({
     publishAlerts();
   },
   onError: (message) => console.error(message),
+  onRefused: (target) => {
+    if (target.kind === "profile") appFiles?.forgetProfile(target.id);
+  },
 });
 
 /** The focused daemon as the Machines surface names it. Its key matches a watched member's. */
@@ -1279,6 +1289,8 @@ function publishAlerts(): void {
  */
 /** Set once the menu and the coordinator relay exist (#1903): the workspace reports changes before. */
 let relayStarted = false;
+/** Files of runs (#2537), made below once everything they ask exists. */
+let appFiles: AppFiles | undefined;
 let rebuildMenu: (() => void) | undefined;
 const connection = new ConnectionMachine({
   hello: () => client().hello(`orrery-app/${app.getVersion()}`),
@@ -1295,6 +1307,7 @@ const connection = new ConnectionMachine({
   // authority the app no longer has, and the renderer's next report after a fresh hello
   // states them again (#882).
   onAuthority: (authority) => {
+    appFiles?.connectionChanged();
     if (authority !== focusedAlertsGrant) {
       focusedAlerts = { waiting: 0, items: [] };
       focusedAlertsGrant = undefined;
@@ -1480,7 +1493,15 @@ const workspace = new Workspace({
     const id = preferences.read().daemonProfile;
     return id && remoteProfiles.get(id) ? id : undefined;
   })(),
-  openProfile: (id, options) => remoteProfiles.open(id, options),
+  openProfile: async (id, options) => {
+    try {
+      return await remoteProfiles.open(id, options);
+    } catch (error) {
+      if (error instanceof CredentialSetupRefusal && ["credential-refused", "imported-refused"].includes(error.code))
+        appFiles?.forgetProfile(id);
+      throw error;
+    }
+  },
   urlCredential: async (url) => (httpsConnectionsEnabled() ? httpsConnections.credentialFor(url) : undefined),
   savedUrlHasCredential: (() => {
     const url = preferences.read().daemonUrl;
@@ -1501,6 +1522,7 @@ const workspace = new Workspace({
       publishAlerts();
     }
     send("orrery:daemon.target", target);
+    appFiles?.connectionChanged();
     syncFocus();
     refreshRelay();
     daemonRestartRef.current?.refresh();
@@ -1792,6 +1814,11 @@ ipcMain.handle("orrery:daemon.connect", async (event, target: unknown, epoch: nu
     });
     return { ok: true };
   } catch (error) {
+    // The refused target is not the one on screen, so nothing else hears about it.
+    if (authenticationCode(error)) {
+      if (typeof url === "string") appFiles?.forgetUrl(url);
+      else if (url) appFiles?.forgetProfile(url.profile);
+    }
     return { ok: false, message: connectionFailure(error) };
   }
 });
@@ -1899,6 +1926,7 @@ ipcMain.handle("orrery:profiles.save", (_event, input: unknown) =>
       const saved = remoteProfiles.save(input);
       // A renamed or re-pointed watched profile reconnects under its new name.
       refreshFleet();
+      appFiles?.savedChanged();
       return saved;
     };
     // A watched profile lets go of its tunnel while it is edited, then reconnects.
@@ -1912,6 +1940,7 @@ ipcMain.handle("orrery:profiles.remove", (_event, id: unknown) =>
     // Revokes the credential on the server first, when it can be reached (#875).
     const revoke = await fleet.whileReleased(valid, async () => {
       const outcome = await remoteProfiles.remove(valid);
+      appFiles?.savedChanged();
       const watched = preferences.read().watchedProfiles ?? [];
       if (watched.includes(valid)) preferences.saveWatchedProfiles(watched.filter((other) => other !== valid));
       refreshFleet();
@@ -1927,6 +1956,8 @@ ipcMain.handle("orrery:profiles.forgetHostKey", (_event, id: unknown) =>
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before forgetting this key.");
     return fleet.whileReleased(valid, () => {
       remoteProfiles.forgetHostKey(valid);
+      // Another key may be another server: what the last one gave is not kept for it.
+      appFiles?.forgetProfile(valid);
       refreshFleet();
       const view = remoteProfiles.describe(valid);
       if (!view) throw new ConnectionRefusal("That profile no longer exists.");
@@ -1940,6 +1971,7 @@ ipcMain.handle("orrery:profiles.useAutomaticSignIn", (_event, id: unknown) =>
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before changing its sign-in.");
     return fleet.whileReleased(valid, () => {
       const view = remoteProfiles.useAutomaticSignIn(valid);
+      appFiles?.forgetProfile(valid);
       refreshFleet();
       return view;
     });
@@ -1953,18 +1985,31 @@ function httpsResult<T>(run: () => T | Promise<T>): Promise<ProfileResult<T>> {
 }
 ipcMain.handle("orrery:https.list", () => (httpsConnectionsEnabled() ? httpsConnections.list() : []));
 ipcMain.handle("orrery:https.save", (_event, input: unknown) =>
-  httpsResult(() => appWriters.run(() => httpsConnections.save(input))),
+  httpsResult(() =>
+    appWriters.run(() => {
+      const saved = httpsConnections.save(input);
+      appFiles?.savedChanged();
+      return saved;
+    }),
+  ),
 );
 ipcMain.handle("orrery:https.remove", (_event, id: unknown) =>
   httpsResult(() =>
     appWriters.run(() => {
       httpsConnections.remove(ProfileIdSchema.parse(id));
+      appFiles?.savedChanged();
       return null;
     }),
   ),
 );
 ipcMain.handle("orrery:https.forgetCredential", (_event, id: unknown) =>
-  httpsResult(() => appWriters.run(() => httpsConnections.forgetCredential(ProfileIdSchema.parse(id)))),
+  httpsResult(() =>
+    appWriters.run(() => {
+      const forgotten = httpsConnections.forgetCredential(ProfileIdSchema.parse(id));
+      appFiles?.forgetUrl(forgotten.url);
+      return forgotten;
+    }),
+  ),
 );
 /** Main reads the file the person picks; the token goes from disk to the keychain slot only. */
 ipcMain.handle("orrery:https.importCredential", (event, id: unknown) =>
@@ -1988,7 +2033,12 @@ ipcMain.handle("orrery:https.importCredential", (event, id: unknown) =>
     } catch {
       throw new ConnectionRefusal("That file could not be read as a daemon credential.");
     }
-    return appWriters.run(() => httpsConnections.importCredential(ticket, token));
+    return appWriters.run(async () => {
+      const view = await httpsConnections.importCredential(ticket, token);
+      // It may be somebody else's: what the last one was given is not known to be theirs.
+      appFiles?.forgetUrl(view.url);
+      return view;
+    });
   }),
 );
 
@@ -2082,6 +2132,46 @@ ipcMain.on("orrery:https.enabled", (event) => {
 ipcMain.on("orrery:docker.enabled", (event) => {
   event.returnValue = connectionOffers().docker;
 });
+/* Files of runs (#2537, incubating flag `remote-files`): fetched and kept here, shown to the page
+   under addresses only this process can read. With the flag off nothing is fetched or shown: no
+   scheme, no folder, no handler but the flag's own. A folder left from when it was on still loses
+   the files of a connection that is removed, signed out or refused. */
+const remoteFiles = remoteFilesEnabled();
+const filesDir = join(app.getPath("userData"), "remote-files");
+const FilesReleaseSchema = z.object({ url: z.string().max(200) }).strict();
+ipcMain.on("orrery:files.enabled", (event) => {
+  event.returnValue = remoteFiles;
+});
+if (remoteFiles || existsSync(filesDir))
+  appFiles = new AppFiles({
+    dir: filesDir,
+    write: (work) => appWriters.run(work),
+    onError: (message, cause) => console.error(message, cause),
+    target: () => workspace.connectionTarget,
+    authority: () => connection.authority,
+    client,
+    // `versions` is there once a hello was accepted; a daemon from before `methods` lists none.
+    methods: () => (connection.current.versions ? (connection.current.methods ?? []) : undefined),
+    profile: (id) => remoteProfiles.get(id),
+    saved: () => ({
+      profiles: remoteProfiles.list().flatMap(({ id }) => remoteProfiles.get(id) ?? []),
+      urls: [
+        ...httpsConnections.list().map(({ url }) => url),
+        ...[preferences.read().daemonUrl, process.env.ORRERY_DAEMON_URL].filter((url) => typeof url === "string"),
+      ],
+    }),
+  });
+if (remoteFiles && appFiles) {
+  registerFileScheme(protocol);
+  const { files } = appFiles;
+  handle("orrery:files.open", (params: unknown, event) => files.open(callingWindow(event), params));
+  // Not through `handle`: an address can be given back whatever the connection does meanwhile.
+  ipcMain.handle("orrery:files.release", (event, params: unknown): BridgeResult<null> => {
+    const parsed = FilesReleaseSchema.safeParse(params);
+    if (parsed.success) files.release(callingWindow(event), parsed.data.url);
+    return { ok: true, result: null };
+  });
+}
 /** Windows whose end is already followed: each one's listeners are added once. */
 const presenceFollowed = new Set<number>();
 ipcMain.on("orrery:fleet.watchTailnetPresence", (event, on: unknown) => {
@@ -2348,6 +2438,8 @@ ipcMain.handle("orrery:profiles.importCredential", (event, id: unknown) =>
     }
     return fleet.whileReleased(valid, async () => {
       const view = await remoteProfiles.importCredential(valid, token, ticket);
+      // It may be somebody else's: what the last one was given is not known to be theirs.
+      appFiles?.forgetProfile(valid);
       refreshFleet();
       return view;
     });
@@ -2968,6 +3060,7 @@ function createWindow(): void {
       sandbox: true,
     },
   });
+  if (remoteFiles && appFiles) followWindow(win.webContents, appFiles.files);
   const diagnosticsWindowId = win.webContents.id;
   const advanceDiagnosticDocument = () => {
     diagnosticWindowGenerations.set(
@@ -3082,6 +3175,8 @@ if (!primary) {
     // Watched machines connect beside the focused one; none of them waits on it.
     fleetStarted = true;
     refreshFleet();
+    if (remoteFiles && appFiles) serveFileScheme(session.defaultSession, appFiles.files);
+    appFiles?.start();
     // Not awaited: the shell paints while the daemon starts, and a call that arrives in
     // that second or two waits on `workspace.ready()` rather than going to the wrong URL.
     const startupEpoch = workspace.connectionTarget.epoch;
@@ -3166,6 +3261,8 @@ app.on("will-quit", (event) => {
   agentSignIns.close();
   localSignIns.close();
   tailnetPresence.close();
+  // Unfinished files are removed; once the writers are paused, the next start removes them instead.
+  if (appFiles) appWriters.run(() => appFiles.close()).catch(() => undefined);
   void Promise.allSettled([workspaceClosed, fleet.close()]).finally(() =>
     remoteProfiles.close().catch(() => undefined),
   );

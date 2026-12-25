@@ -55,6 +55,9 @@ neighbour or the region the control belonged to:
   draft was editing — the policy panel's written grants, the Settings form's first section or the
   raw YAML.
 - **An armed row disarms** (Keep, `Esc`): focus goes back to the control that armed it.
+- **A file preview changes state** (**Try again**, **Show moving picture**, a picture that fails):
+  focus goes to the preview, which is named by its file; when the next version of an artifact has
+  no preview, to the panel, so `[` and `]` go on working (`useKeepFocus`, `renderer/src/ui/`).
 
 The move is made only if focus went with the control: focus a person moved somewhere else in
 the meantime stays where they put it.
@@ -192,7 +195,8 @@ in the bottom-right corner, under a minimap. They add **no key**, and that is th
 ## Reduced motion and other preferences
 
 `prefers-reduced-motion` drops every transition and replaces the running pulse with a static
-filled glyph. `prefers-contrast: more` is honoured by swapping `border-hairline` to
+filled glyph. A picture that may move is not drawn until it is asked for
+(`30-long-running-content.md`). `prefers-contrast: more` is honoured by swapping `border-hairline` to
 `border-control` and `ink-tertiary` to `ink-secondary`; no new palette is introduced. Theme
 follows `prefers-color-scheme` unless the person has chosen one explicitly.
 
@@ -242,6 +246,7 @@ changes, the check named beside it is the thing that has to change with it.
 | The graph canvases' view controls | `renderer/test/canvas-controls.test.tsx` — the buttons drive the keys' zoom, every control is named, the group is outside the canvas's scope, the minimap is `aria-hidden` with no tab stop, and fit and the toggles are keyless palette commands; `renderer/test/workflow-layout.test.ts` for which way the arrows point in each direction |
 | Resizing a pane | `renderer/test/pane-splitter.test.tsx` — the separator's role, range and arrow keys, the restore, and which boundaries the app offers at which width; `renderer/test/panes.test.ts` for the clamp. The real drag and the real cursor are `test/smoke/app-shell.spec.ts`, in an Electron window |
 | Screen readers and live regions | `a11y-sweep.test.tsx` — exactly one polite announcer across all surfaces, assertive cards, the output pane's `role="log"` with `aria-live="off"`; `renderer/test/announcements.test.ts` covers what the announcer says and, as much, what it stays silent about |
+| A file preview's names, focus and stillness | `renderer/test/file-preview.test.tsx`; in a real Chromium, `renderer/test/files-browser.spec.ts`, run by hand |
 | Reduced motion and preferences | The `prefers-reduced-motion` and `prefers-contrast: more` blocks in `components.css`. No automated check — see the gap below |
 | Everything, per surface | `AxeBuilder` over every surface in `SURFACE_IDS` — Attention, Runs, Plan, Workflows, Agents, Settings and Machines — in both themes in the smoke job, with the failing rule ids in the message |
 | The bundled faces | `test/smoke/type-proof.spec.ts` on Linux, macOS and Windows, against committed baselines |

@@ -29,6 +29,16 @@ import {
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
 import { UI_DATA_QUERY_METHOD, UiDataQueryResultSchema, type UiDataQueryParams } from "@orrery/protocol";
 import {
+  FILES_READ_METHOD,
+  FILES_STAT_METHOD,
+  FilesReadResultSchema,
+  FilesStatResultSchema,
+  type FilesReadParams,
+  type FilesReadResult,
+  type FilesStatParams,
+  type FilesStatResult,
+} from "@orrery/protocol";
+import {
   UI_FEEDBACK_ADD_METHOD,
   UI_FEEDBACK_LIST_METHOD,
   UI_FEEDBACK_RESOLVE_METHOD,
@@ -822,6 +832,16 @@ export class DaemonClient {
   /** One artifact's body, or the reason it is not being shown. */
   artifactsGet(params: Params<ArtifactsGetParams>): Promise<ArtifactsGetResult> {
     return this.call(ARTIFACTS_GET_METHOD, params, ArtifactsGetResultSchema);
+  }
+
+  /** What a file of a run is, or why it is not sent (#2533). Ask `hello.methods` first. */
+  filesStat(params: FilesStatParams, signal?: AbortSignal): Promise<FilesStatResult> {
+    return this.call(FILES_STAT_METHOD, params, FilesStatResultSchema, true, signal);
+  }
+
+  /** One piece of exactly the version `files.stat` described. */
+  filesRead(params: FilesReadParams, signal?: AbortSignal): Promise<FilesReadResult> {
+    return this.call(FILES_READ_METHOD, params, FilesReadResultSchema, true, signal);
   }
 
   /** Every workflow the daemon has registered, as rows for a picker or a viewer list (#174). */

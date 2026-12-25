@@ -17,7 +17,8 @@ const src = (name: string, module: string) => fileURLToPath(new URL(`../${name}/
 const pkg = (name: string) => src(name, "index");
 
 /** What `renderer/index.html` ships with, and what a packaged app must keep. */
-const PRODUCTION_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:";
+const PRODUCTION_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: orrery-file:; media-src orrery-file:";
 
 /**
  * The dev server's relaxation of it. `unsafe-inline` here buys HMR and React Refresh and
@@ -27,7 +28,8 @@ const DEV_CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  "img-src 'self' data: orrery-file:",
+  "media-src orrery-file:",
   "connect-src 'self' ws://localhost:* ws://127.0.0.1:* http://localhost:* http://127.0.0.1:*",
 ].join("; ");
 

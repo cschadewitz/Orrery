@@ -377,12 +377,16 @@ export interface ToolCallRowProps {
  * panel's open state are one controller held above every surface
  * (`renderer/src/artifacts/panel-context.tsx`), not a callback a parent has to hold.
  *
- * There is **no rendered/raw toggle**, and that is decided (#245, v0.5.0), not pending:
- * an artifact body is machine output (rule 8, mono means Orrery produced it) written by an
+ * There is **no rendered/raw toggle** for text, and that is decided (#245, v0.5.0), not pending:
+ * a text body is machine output (rule 8, mono means Orrery produced it) written by an
  * agent, so it is untrusted input, and rendering it would mean a sanitising markdown
  * dependency `packages/app` has chosen not to take. The body stays raw in `mono-log`; a
  * remote link or image in it is never fetched, because it is never turned into markup.
  * Reopening this means a new issue with the dependency named, not a toggle.
+ *
+ * A picture, a recording and a video are shown, by `FilePreview` (#2538). An SVG is a picture and
+ * text both, so it alone has a **Picture** / **Text** switch, and Text is the same raw body. Two
+ * versions compared are two previews side by side under one size control.
  */
 export interface ArtifactPanelProps {
   target: {
@@ -393,6 +397,31 @@ export interface ArtifactPanelProps {
     /** When set, the body renders as a diff against this version of the same name. */
     compareWith?: number;
   };
+}
+
+/**
+ * One file of a run, where it is named (built, #2538): a picture, a recording, a video, or a card
+ * with its name, type and size. In `packages/app/renderer/src/files`, and about files only: an
+ * artifact is one kind of `FileRef`, and a caller with another kind uses it unchanged.
+ *
+ * It owns the file's address: it opens it, and releases it when it goes, when `file` changes and
+ * when an answer comes after either. It says nothing for the first moments, then that it is
+ * loading; what cannot be shown is one sentence, with **Try again** when a retry can help.
+ *
+ * `orrery-file` is the box, `__bar` its name over its type and size, `__frame` the fixed height
+ * (`--file-frame-height`) the picture is contained in, so nothing moves when it arrives.
+ */
+export interface FilePreviewProps {
+  /** `FileRef` of `@orrery/protocol`. A new object with the same value is the same file. */
+  file: { kind: string };
+  /** What the caller knows already, shown until the daemon has described the file. */
+  name: string;
+  mediaType: string;
+  size?: number;
+  /** For a caller that draws one `PictureSizeControl` for several pictures. */
+  pictureSize?: "fit" | "actual";
+  /** The daemon has no `files.*` methods: show what was there before. Nothing is drawn here. */
+  onUnsupported(): void;
 }
 
 /**
