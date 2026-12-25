@@ -120,13 +120,13 @@ function statusRefusal(error: unknown): WorkspaceCopy {
 }
 
 /** The attributes of `path`, or undefined when the server says there is nothing; any other status is thrown. */
-const looked = (reply: Promise<SftpAttrs>): Promise<SftpAttrs | undefined> =>
+export const looked = (reply: Promise<SftpAttrs>): Promise<SftpAttrs | undefined> =>
   reply.catch((error: unknown) => {
     if (error instanceof SftpStatusError && error.status === SSH_FX_NO_SUCH_FILE) return undefined;
     throw error;
   });
 
-const within = (folder: string, path: string): boolean =>
+export const within = (folder: string, path: string): boolean =>
   path === folder || path.startsWith(folder.endsWith("/") ? folder : `${folder}/`);
 
 const sameFile = (a: SftpAttrs, b: SftpAttrs): boolean =>
@@ -149,7 +149,7 @@ export async function sftpWorkspaceCopy(
     const real = await sftpPhysicalPath(c, path);
     if (real === undefined) return refused("unreadable");
     if (real === root || !within(root, real)) return refused("outside");
-    if (await refusedByName(c, real, request.refuse)) return refused("protected");
+    if ((await refusedNames(c, request.refuse))(real)) return refused("protected");
     const before = await c.lstat(real);
     if (!isRegularFile(before)) return refused("not-a-file");
     handle = await c.open(real, SSH_FXF_READ);
@@ -174,17 +174,24 @@ export async function sftpWorkspaceCopy(
   }
 }
 
-/** Whether `real` is one of `refuse` or inside one, or the staged next version of one, by name. */
-async function refusedByName(c: SftpClient, real: string, refuse: readonly string[]): Promise<boolean> {
-  const checks = refuse.map(async (path) => {
-    const [at, beside] = await Promise.all([sftpPhysicalPath(c, path), sftpPhysicalPath(c, posix.dirname(path))]);
-    // A location this account cannot reach is not one it reached `real` through.
-    if (at !== undefined && within(at, real)) return true;
-    return (
-      beside !== undefined && real.startsWith(posix.join(beside, `${posix.basename(path)}.`)) && real.endsWith(".tmp")
+/**
+ * Whether a path is one of `refuse` or inside one, or the staged next version of one, by name. The
+ * locations are looked at once, before the first path.
+ */
+export async function refusedNames(c: SftpClient, refuse: readonly string[]): Promise<(real: string) => boolean> {
+  const places = await Promise.all(
+    refuse.map(async (path) => {
+      const [at, beside] = await Promise.all([sftpPhysicalPath(c, path), sftpPhysicalPath(c, posix.dirname(path))]);
+      return { at, staged: beside && posix.join(beside, `${posix.basename(path)}.`) };
+    }),
+  );
+  return (real) =>
+    places.some(
+      ({ at, staged }) =>
+        // A location this account cannot reach is not one it reached `real` through.
+        (at !== undefined && within(at, real)) ||
+        (staged !== undefined && real.startsWith(staged) && real.endsWith(".tmp")),
     );
-  });
-  return (await Promise.all(checks)).includes(true);
 }
 
 /** Every byte of the open file, in order, and their hash; undefined when there are not exactly `size`. */
