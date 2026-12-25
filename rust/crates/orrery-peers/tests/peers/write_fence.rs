@@ -104,7 +104,7 @@ fn runs_what_a_write_sets_off_for_others_outside_the_writing_calls_fence() {
         let live = Rc::new(Cell::new(true));
         let (ended, end) = Promise::with_resolver();
         let fenced = Rc::new(RefCell::new(Vec::new()));
-        let answered = Rc::new(RefCell::new(None));
+        let (asked, answered) = (Cell::new(false), Rc::new(RefCell::new(None)));
         let off = t.peers.service.on_change({
             let (fenced, answered) = (fenced.clone(), answered.clone());
             let (peers, a, b) = (t.peers.clone(), t.a.clone(), t.b.clone());
@@ -112,7 +112,7 @@ fn runs_what_a_write_sets_off_for_others_outside_the_writing_calls_fence() {
                 fenced.borrow_mut().push(peer_write_fence().is_some());
                 // Another participant's reply, set off by the change: not the fenced call's own.
                 // It lands only after the call's authority ended.
-                if answered.borrow().is_none() {
+                if !asked.replace(true) {
                     let (peers, a, b, ended) = (peers.clone(), a.clone(), b.clone(), ended.clone());
                     *answered.borrow_mut() = Some(start(async move {
                         let () = ended.await;
