@@ -281,7 +281,9 @@ async function alerts({ relay, phones, serve, record, outbox, journal, configure
   await daemon.until("runs.get", { runId }, settled);
 
   // Killed with the first alert on its way: it is sent once more, and all others are sent. Ended with the last one
-  // on its way, which nobody answers: how many others an ending daemon still sends is a matter of speed.
+  // on its way, which nobody answers and the next daemon sends again: how many others an ending daemon still sends is
+  // a matter of speed.
+  const failed = ["accepted", "created", "stubborn"];
   for (const [signal, name] of Object.entries({ SIGKILL: "accepted", SIGTERM: "own" })) {
     relay.expect(hex(name), ["silent"]);
     await admit("fails");
@@ -290,7 +292,7 @@ async function alerts({ relay, phones, serve, record, outbox, journal, configure
     await daemon.stop(signal);
     record(`after ${signal}`, states(journal()));
     daemon = await serve();
-    await noted(`started after ${signal}`, among("accepted", "created", "stubborn"));
+    await noted(`started after ${signal}`, among(...failed, name));
   }
 
   // Without its journal it tells once more of what still waits.
