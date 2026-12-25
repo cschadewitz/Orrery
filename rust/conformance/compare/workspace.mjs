@@ -164,11 +164,13 @@ const isNote = ({ type, payload }) =>
   type === "agent.permission" || (type === "hook.ran" && /^(tool\.pre|permission\.request)$/.test(payload.event));
 const isFile = ({ type }) => type?.startsWith("agent.fs.");
 const isApart = (line) => isNote(line) || isFile(line);
+const DRAWN = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/;
 function withNotesApart(lines) {
   if (!lines.some(isApart)) return { lines };
   const events = lines.filter((line) => line.type);
+  // The id of a command step's call is drawn: it says nothing of an order.
   const key = ({ payload: { event, hookRef, toolCallId, title, decision } }) =>
-    JSON.stringify([event, hookRef, toolCallId, title, decision]);
+    JSON.stringify([event, hookRef, toolCallId?.replace(DRAWN, "*"), title, decision]);
   const byCall = (a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
   const plain = ({ seq: _, ...event }) => event;
   return {

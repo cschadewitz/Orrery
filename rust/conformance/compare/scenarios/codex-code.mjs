@@ -7,20 +7,20 @@
  * stand-in of those suites, so no account is needed, and everything it is sent is compared: the prompts, the tools
  * that Codex has and what each of its calls came back with.
  */
-import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
-import { configure, runs, step, wait, workflowOf } from "../agents.mjs";
+import { runs, step, wait, workflowOf } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
 import {
   DELIVERABLE,
   REFUSED,
+  QUESTION,
   ROUTES,
-  agentsOf,
   escalated,
   letGo,
   patch,
   script,
+  setUp,
   shell,
   startModel,
 } from "../real-codex.mjs";
@@ -78,23 +78,8 @@ const REVIEWS = {
 
 export async function prepare(workspace, home) {
   model = await startModel();
-  // The code is beside the workspace: Codex refuses to work where it could write Orrery's own files.
-  const code = join(home, "code");
-  mkdirSync(code);
-  const at = { GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" };
-  const git = (...args) =>
-    execFileSync("git", args, {
-      cwd: code,
-      stdio: ["ignore", "pipe", "ignore"],
-      env: { PATH: process.env.PATH, HOME: home, ...at },
-    });
-  git("init", "-q", "-b", "main");
-  writeFileSync(join(code, "notes.txt"), "a line of notes\n");
-  git("add", ".");
-  git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init");
-  const sha = git("rev-parse", "HEAD").toString().trim();
   const only = (name, more) => workflowOf(`app-${name}`, { work: { type: "agent", agent: "app", ...more } });
-  configure(workspace, agentsOf(model, home), [
+  const workflows = (sha) => [
     ...ROUTES.flatMap(workflowsOf),
     ...Object.entries(COMMANDS).map(([name, run]) => only(`command-${name}`, { command: { run } })),
     ...Object.entries(REVIEWS).map(([name, review]) =>
@@ -105,32 +90,14 @@ export async function prepare(workspace, home) {
       two: step("app", { prompt: "Another way.", fork: { from: "one", at: "end" } }),
     }),
     ...["app-delegating", "acp-hooked", ...REFUSED].map((agent) => workflowOf(agent, { work: say(agent) })),
-  ]);
-  const config = join(workspace, "orrery.config.yaml");
-  writeFileSync(config, readFileSync(config, "utf8").replace(/^( {2}repo: ).*$/m, `$1${code}`));
+  ];
+  setUp({ model, workspace, home, workflows });
   // No agent has these tools unless the workspace's owner says so.
-  appendFileSync(config, "\nmemory:\n  search: true\n  marks: true\n");
+  appendFileSync(join(workspace, "orrery.config.yaml"), "\nmemory:\n  search: true\n  marks: true\n");
 }
 
 /** The server that Orrery's memory tools are on: its own in the daemon, or one relayed to the adapter. */
 const MEMORY = { app: "orrery", acp: "mcp__orrery-memory" };
-
-const QUESTION = {
-  tool: "request_user_input",
-  args: {
-    questions: [
-      {
-        id: "database",
-        header: "Database",
-        question: "Which database?",
-        options: [
-          { label: "Postgres (Recommended)", description: "Relational" },
-          { label: "SQLite", description: "Embedded" },
-        ],
-      },
-    ],
-  },
-};
 
 /** How Codex's reviewing model answers. */
 const FINDINGS = (home) => ({
@@ -157,20 +124,11 @@ const delegate = (...task) =>
 
 export async function session({ start: serve, home, record, transcript }) {
   let daemon = await serve();
-  const { begin, story, asked, answer, play } = runs({
+  const { begin, story, asked, answer, play, working } = runs({
     daemon: () => daemon,
     record,
     admission: (id, text) => ({ workflowId: id, ...(text !== undefined && { vars: { say: text } }) }),
   });
-  /** Done once the run's log says that its agent uses a tool. */
-  const working = async (runId) => {
-    const uses = ({ type, payload }) => type === "agent.update" && payload.update.kind === "tool_call";
-    for (let left = 300; left > 0; left--) {
-      const { result } = await daemon.call("runs.events", { runId }, { quiet: true });
-      if (result.events.some(uses)) return;
-      await wait(100);
-    }
-  };
   /** What the model was sent since the last time. */
   const told = (what) => record(`the model at ${what}`, model.sent());
 

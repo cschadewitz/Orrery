@@ -93,5 +93,30 @@ export function runs({ daemon, record, admission }) {
     }
     await story(runId);
   };
-  return { begin, story, asked, answer, play };
+  /** Done once the run's log says that its agent uses a tool. */
+  const working = async (runId) => {
+    const uses = ({ type, payload }) => type === "agent.update" && payload.update.kind === "tool_call";
+    for (let left = 300; left > 0; left--) {
+      const { result } = await daemon().call("runs.events", { runId }, { quiet: true });
+      if (result.events.some(uses)) return;
+      await wait(100);
+    }
+  };
+  /** The step of a run that does its work. */
+  const stepOf = async (runId) => {
+    const { result } = await daemon().call("runs.get", { runId }, { quiet: true });
+    return result.steps.find(({ nodeId }) => nodeId === "work").id;
+  };
+  /** A run whose step was cut off: nobody knows what that did before, so a person has to say. Then to its end. */
+  const runAgain = async (runId, meanwhile) => {
+    await daemon().call("runs.resume", { runId });
+    const decision = { decision: "run-again", note: "It did nothing." };
+    await daemon().call("runs.reviewEffect", { runId, stepRunId: await stepOf(runId), ...decision });
+    // Answered once the run is over.
+    const resumed = daemon().call("runs.resume", { runId }, { quiet: true });
+    await meanwhile?.();
+    record("a run that was cut off, resumed", await resumed);
+    await story(runId);
+  };
+  return { begin, story, asked, answer, play, working, stepOf, runAgain };
 }
