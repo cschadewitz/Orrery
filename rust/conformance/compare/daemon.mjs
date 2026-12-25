@@ -68,6 +68,15 @@ const withoutLateLooks = (lines) =>
 /** What an answer says of a run whose agent asked in its turn: the agent goes on by itself, at its own speed. */
 const GOES_ON = ["status", "waitingOn", "waitingSince", "waitingDetail"];
 
+/**
+ * Whether a command was refused because the daemon's own sweep was reading the list of admissions, which it does
+ * soon after its start. Either daemon waits 100 ms for that lock, and a machine whose disk stands still for that
+ * long says nothing about the daemon. Whoever asks again is served.
+ */
+const heldByItsOwnSweep = ({ body }) =>
+  body?.error?.code === "STORE_LOCK_TIMEOUT" &&
+  /[\\/]admission-retries[\\/]catalog\.lock$/.test(body.error.details?.path ?? "");
+
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
   const at = line.indexOf(" {");
@@ -363,18 +372,15 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
         "content-type": "application/json",
         ...(as === undefined ? authorization : as && { authorization: `Bearer ${as}` }),
       };
-      const answer = await exchange({
-        at,
-        headers,
-        patienceMs,
-        // How often a client polled must not show in the ids of what it asked next.
-        body: JSON.stringify({
-          kind: "request",
-          id: quiet ? "poll" : ++id,
-          method,
-          ...(params !== undefined && { params }),
-        }),
-      });
+      // How often a client polled must not show in the ids of what it asked next.
+      const asked = { kind: "request", id: quiet ? "poll" : ++id, method, ...(params !== undefined && { params }) };
+      const ask = () => exchange({ at, headers, patienceMs, body: JSON.stringify(asked) });
+      let answer = await ask();
+      for (let again = 0; again < 3 && heldByItsOwnSweep(answer); again++) {
+        console.log(`  asked again: ${method} came while the daemon itself held the list of admissions`);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        answer = await ask();
+      }
       if (method === "inputs.answer" && params?.live)
         for (const field of GOES_ON) delete answer.body?.result?.run?.[field];
       if (!quiet) record(`${method} ${shown(params)}`, inTurn(method, answer));

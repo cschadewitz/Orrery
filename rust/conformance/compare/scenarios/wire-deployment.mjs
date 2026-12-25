@@ -3,14 +3,18 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync,
 import { join } from "node:path";
 import { askLinkProof, linkProofNonce } from "../../../../packages/daemon/dist/auth/link-proof.js";
 import { everyFeature } from "../features.mjs";
-import { needsPosix } from "../systems.mjs";
+import { needsAddresses, needsPosix } from "../systems.mjs";
 import { HELLO, auditOf, credentialsOf, send, withWorkflows } from "./wire-auth.mjs";
 import { portFor } from "./wire-dashboard-lan.mjs";
 
 export const about = "trusted proxies, the sidecar's socket, allowed origins, the image it runs from, link proofs";
 export const env = everyFeature;
+/** Where the proxy asks from. */
+const PROXY = "127.0.0.2";
+
 export function prepare(workspace) {
   needsPosix("a proxy's socket needs file modes");
+  needsAddresses(PROXY);
   withWorkflows(workspace);
 }
 
@@ -118,7 +122,6 @@ export async function session({ start, attempt, workspace, home }) {
   await daemon.stop();
 
   // Behind a proxy only the proxy is spoken to, only as it says over https, and the client is who it names.
-  const PROXY = "127.0.0.2";
   const behind = { "x-forwarded-proto": "https", "x-forwarded-for": "198.51.100.1, 203.0.113.9" };
   const bearer = (token) => ({ authorization: `Bearer ${token}` });
   for (const host of ["127.0.0.1", "0.0.0.0"]) {
