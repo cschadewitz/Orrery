@@ -1,3 +1,4 @@
+use crate::ending::Connect;
 use crate::{Body, BodySource, Fetch, FetchError, Headers, Redirect, Request, Response, trusted_roots};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -9,13 +10,14 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
 use orrery_base::{AbortSignal, Result};
+use rustls::RootCertStore;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::OnceCell;
 use tokio::time::timeout;
 use url::Url;
 
-type Connections = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
+type Connections = Client<Connect<HttpsConnector<HttpConnector>>, Full<Bytes>>;
 
 /// How long Node keeps an idle connection, unless the server says otherwise.
 const KEEP_ALIVE: Duration = Duration::from_secs(4);
@@ -45,26 +47,7 @@ impl HttpFetch {
                 let roots = tokio::task::spawn_blocking(trusted_roots)
                     .await
                     .map_err(FetchError::failed)?;
-                #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
-                let provider = Arc::new(rustls::crypto::ring::default_provider());
-                let tls = rustls::ClientConfig::builder_with_provider(provider)
-                    .with_safe_default_protocol_versions()
-                    .map_err(FetchError::failed)?
-                    .with_root_certificates(roots)
-                    .with_no_client_auth();
-                let mut tcp = HttpConnector::new();
-                tcp.enforce_http(false);
-                tcp.set_nodelay(true);
-                tcp.set_connect_timeout(Some(CONNECT_TIMEOUT));
-                let connector = HttpsConnectorBuilder::new()
-                    .with_tls_config(tls)
-                    .https_or_http()
-                    .enable_http1()
-                    .wrap_connector(tcp);
-                Ok(Client::builder(TokioExecutor::new())
-                    .pool_idle_timeout(KEEP_ALIVE)
-                    .pool_timer(TokioTimer::new())
-                    .build(connector))
+                connections(roots)
             })
             .await
     }
@@ -122,6 +105,29 @@ impl HttpFetch {
             }),
         })
     }
+}
+
+fn connections(roots: Arc<RootCertStore>) -> Result<Connections> {
+    #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let tls = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(FetchError::failed)?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let mut tcp = HttpConnector::new();
+    tcp.enforce_http(false);
+    tcp.set_nodelay(true);
+    tcp.set_connect_timeout(Some(CONNECT_TIMEOUT));
+    let connector = HttpsConnectorBuilder::new()
+        .with_tls_config(tls)
+        .https_or_http()
+        .enable_http1()
+        .wrap_connector(tcp);
+    Ok(Client::builder(TokioExecutor::new())
+        .pool_idle_timeout(KEEP_ALIVE)
+        .pool_timer(TokioTimer::new())
+        .build(Connect(connector)))
 }
 
 /// What Node's `fetch` sends when the caller says nothing.

@@ -6,9 +6,7 @@
 //! ([`AgentAsker`]). An agent nobody asked for a while is stopped, and so is the one longest idle when
 //! another setup needs its place.
 //!
-//! From packages/daemon/src/judge-agents.ts, with the types of packages/agents/src/ask-agent/asker.ts
-//! that it needs. Those belong in `orrery_acp::ask_agent`: `open_agent_asker` takes them there when it
-//! is ported, and this module then uses them from there.
+//! From packages/daemon/src/judge-agents.ts.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -16,75 +14,39 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::future::join_all;
-use orrery_acp::ask_agent::{AgentAskFailed, AgentAskFailure};
+use orrery_acp::ask_agent::{
+    AgentAnswer, AgentAskFailed, AgentAskFailure, AgentAsker, AgentAskerOptions, AskOptions, open_agent_asker,
+};
 use orrery_base::{
     AbortController, AbortSignal, LocalBoxFuture, Logger, OrreryError, Promise, Result, json, silent_logger, spawn,
 };
+use orrery_claude::adapter::ClaudeAdapterProgram;
 use orrery_js::json::stringify;
 use orrery_judge::plain_rule_agent::{BeforeAsk, PlainRuleAgentService, PlainRuleAgentSetup};
-use orrery_model::AgentSpec;
-use serde_json::Value;
 use tokio::task::AbortHandle;
 use tokio::time::sleep;
 
-/// How an agent is started to be asked.
-pub struct AgentAskerOptions {
-    /// The configured agent; its `driver` chooses the route, ACP when it names none.
-    pub agent: AgentSpec,
-    /// A model the agent offers, by the id it offers it under. Default: the agent's own choice.
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    /// What the model is told before every question.
-    pub system: String,
-    /// The JSON Schema the answer is asked to match.
-    pub schema: Value,
-    /// `account: "plan"`: ask only a session that says it is on the person's plan, and never one on an
-    /// API key or one that cannot tell, as over ACP (`NotOnAPlan`). A person can sign in differently
-    /// between two questions, so every session is held to it, and the one a question goes to is looked
-    /// at again just before. Otherwise any sign-in will do.
-    pub on_a_plan: bool,
-    /// Cancels the first start. After that, `close` ends the asker.
-    pub signal: AbortSignal,
-    pub logger: Rc<dyn Logger>,
+/// One running agent, as the pool asks it: an [`AgentAsker`], and in tests a fake.
+pub trait RunningAgent {
+    /// As [`AgentAsker::ask`].
+    fn ask(&self, text: &str, options: AskOptions) -> Promise<std::result::Result<AgentAnswer, AgentAskFailed>>;
+    /// As [`AgentAsker::close`].
+    fn close(&self) -> Promise<()>;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AgentAskUsage {
-    /// Every input token the model read, cached ones included.
-    pub input_tokens: i64,
-    pub output_tokens: i64,
+impl RunningAgent for AgentAsker {
+    fn ask(&self, text: &str, options: AskOptions) -> Promise<std::result::Result<AgentAnswer, AgentAskFailed>> {
+        AgentAsker::ask(self, text, options)
+    }
+
+    fn close(&self) -> Promise<()> {
+        AgentAsker::close(self)
+    }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AgentAnswer {
-    /// The model's text, unchecked.
-    pub text: String,
-    /// Whether the session that answered had no tools of its own, as `AskedSession` says it.
-    pub own_tools_none: bool,
-    /// The session was already running when the question came.
-    pub warm: bool,
-    pub model: Option<String>,
-    pub usage: Option<AgentAskUsage>,
-}
+type Opened = std::result::Result<Rc<dyn RunningAgent>, AgentAskFailed>;
 
-/// One running agent.
-#[async_trait(?Send)]
-pub trait AgentAsker {
-    /// One question at a time. `before_send` gets the running session the question is about to be
-    /// handed to, in the same turn; a refusal there stops the question, and nothing is sent.
-    async fn ask(
-        &self,
-        text: &str,
-        signal: &AbortSignal,
-        before_send: BeforeAsk,
-    ) -> std::result::Result<AgentAnswer, AgentAskFailed>;
-    /// Ends a question still running, stops every process and removes their directories.
-    async fn close(&self);
-}
-
-type Opened = std::result::Result<Rc<dyn AgentAsker>, AgentAskFailed>;
-
-/// `openAgentAsker`.
+/// How an agent is started.
 pub type OpenAgentAsker = Rc<dyn Fn(AgentAskerOptions) -> LocalBoxFuture<'static, Opened>>;
 
 pub struct JudgeAgentsOptions {
@@ -95,19 +57,23 @@ pub struct JudgeAgentsOptions {
     /// next question.
     pub per_setup: usize,
     pub total: usize,
-    /// In the TypeScript only tests give one. It is required here until `open_agent_asker` is ported,
-    /// and is then the default.
+    /// The process that holds the Claude Agent SDK: without it an agent on that route does not start.
+    pub claude_adapter: Option<ClaudeAdapterProgram>,
+    /// [`open_agent_asker`]; only tests give another.
     pub open: OpenAgentAsker,
 }
 
-impl JudgeAgentsOptions {
-    pub fn new(open: OpenAgentAsker) -> Self {
+impl Default for JudgeAgentsOptions {
+    fn default() -> Self {
         Self {
             logger: silent_logger(),
             idle: Duration::from_secs(10 * 60),
             per_setup: 2,
             total: 4,
-            open,
+            claude_adapter: None,
+            open: Rc::new(|asked| {
+                Box::pin(async move { Ok(Rc::new(open_agent_asker(asked).await?) as Rc<dyn RunningAgent>) })
+            }),
         }
     }
 }
@@ -178,14 +144,13 @@ impl Pool {
     fn start(self: &Rc<Self>, key: String, setup: &PlainRuleAgentSetup) -> Rc<Entry> {
         let stop = AbortController::new();
         let opening = Promise::start((self.options.open)(AgentAskerOptions {
-            agent: setup.spec.clone(),
+            claude_adapter: self.options.claude_adapter.clone(),
             model: setup.model.clone(),
             effort: setup.effort.clone(),
-            system: setup.system.clone(),
-            schema: setup.schema.clone(),
             on_a_plan: setup.on_a_plan,
             signal: stop.signal(),
             logger: Rc::clone(&self.options.logger),
+            ..AgentAskerOptions::new(setup.spec.clone(), setup.system.as_str(), setup.schema.clone())
         }));
         let (asker, opened) = Promise::with_resolver();
         let entry = Rc::new(Entry {
@@ -258,7 +223,10 @@ impl Pool {
             _ = signal.wait() => Err(refuse(AgentAskFailure::Cancelled)),
         };
         let answer = match asker {
-            Ok(asker) => asker.ask(text, signal, before_send).await,
+            Ok(asker) => {
+                let (signal, before_send) = (Some(signal.clone()), Some(before_send));
+                asker.ask(text, AskOptions { signal, before_send }).await
+            }
             Err(failed) => Err(failed),
         };
         if self.holds(&entry) {
