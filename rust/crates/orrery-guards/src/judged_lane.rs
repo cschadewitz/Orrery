@@ -40,9 +40,10 @@ use orrery_contracts::agents::{
 };
 use orrery_js::{json, string};
 use orrery_model::permission::{
-    JudgedDecision, JudgedKind, JudgedPolicyRule, PermissionBasis, PermissionExplanation, PermissionPolicy,
+    JudgedAdviceKind, JudgedDecision, JudgedKind, JudgedPolicyRule, PermissionBasis, PermissionExplanation,
+    PermissionPolicy,
 };
-use orrery_model::permission_types::{JudgedAdviceKind, PermissionDecision, PermissionRuleMatch, ToolKind};
+use orrery_model::{PermissionDecision, PermissionRuleMatch, ToolKind};
 use serde_json::{Map, Value, json};
 
 use crate::permissions::{CallFacts, PermissionEvalContext, call_facts, explain_permission};

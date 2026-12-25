@@ -16,7 +16,10 @@ use orrery_model::permission::{
     PermissionDeriveRefusal, PermissionPolicy, PermissionRequestFacts, derive_permission_rules,
     is_wildcard_permission_rule, permission_policy_file_version,
 };
-use orrery_model::permission_types::{PermissionDecision, PermissionPolicyFile, PermissionRule};
+use orrery_model::{
+    OrreryConfig, PERMISSION_POLICY_FILE_SCHEMA, PermissionDecision, PermissionPolicyFile, PermissionRule,
+};
+use orrery_schema::Parse;
 
 use crate::common::*;
 
@@ -335,7 +338,7 @@ async fn allows_no_command_when_a_sidecar_that_might_hold_a_restriction_cannot_b
             ..Default::default()
         };
         let loaded = try_load("a", permissions.clone(), &[&file], hearing).await.unwrap();
-        assert_eq!(*unreadable.borrow(), [file.clone()]);
+        assert_eq!(*unreadable.borrow(), [file.as_str()]);
         // The configured allow comes ahead of the file, and still does not approve a command.
         assert_eq!(decided(&loaded, &run("npm test")), Ask);
         assert_eq!(decided(&loaded, &asks(json!({ "title": "npm test" }))), Ask);
@@ -345,6 +348,41 @@ async fn allows_no_command_when_a_sidecar_that_might_hold_a_restriction_cannot_b
         assert_eq!(decided(&repaired, &run("npm test")), Allow);
     })
     .await;
+}
+
+/// What the configuration's schema says of an agent with these `permissions`: its issues, if any.
+fn configuration(version: Option<i64>, permissions: Value) -> Result<(), String> {
+    let mut config = json!({
+        "agents": [{ "id": "a", "type": "acp", "command": "agent", "permissions": permissions }],
+    });
+    if let Some(version) = version {
+        config["version"] = json!(version);
+    }
+    OrreryConfig::parse(&config)
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
+#[test]
+fn refuses_a_config_that_pairs_command_rules_with_an_allow_for_commands_and_says_what_to_change() {
+    let restriction = || deny("git push");
+    let any_command = json!({ "match": { "kind": "execute" }, "decision": "allow" });
+    for permissions in [
+        json!({ "rules": [restriction()], "default": "allow" }),
+        json!({ "rules": [legacy_allow(), restriction()] }),
+        json!({ "rules": [kindless(), restriction()] }),
+        json!({ "rules": [restriction(), any_command] }),
+    ] {
+        let issues = configuration(Some(2), permissions).expect_err("a refusal");
+        assert!(issues.contains("cannot also allow shell commands"), "{issues}");
+    }
+    // What it needs instead: ask by default, and allows that name a kind other than execute.
+    let reads = json!({ "match": { "kind": "read", "scope": "workspace" }, "decision": "allow" });
+    let asking = json!({ "rules": [restriction(), reads], "default": "ask" });
+    assert_eq!(configuration(Some(2), asking), Ok(()));
+    // An untouched legacy policy is still accepted as it was.
+    let legacy = json!({ "rules": [legacy_allow()], "default": "allow" });
+    assert_eq!(configuration(Some(2), legacy), Ok(()));
 }
 
 /* -------------------------- where command rules may be written ----------------------------- */
@@ -361,9 +399,32 @@ fn ignores_every_command_allow_in_the_sidecar_and_keeps_a_deny() {
 #[test]
 fn writes_a_sidecar_with_a_command_rule_as_version_3_and_refuses_one_as_version_1() {
     let document = |version: i64| json!({ "version": version, "agents": { "a": { "rules": [deny("git push")] } } });
-    let read = PermissionPolicyFile::safe_parse(&document(3)).expect("a version 3 file");
+    let parsed = |version| PERMISSION_POLICY_FILE_SCHEMA.read::<PermissionPolicyFile>(&document(version));
+    let read = parsed(3).expect("a version 3 file");
     assert_eq!(permission_policy_file_version(&read.agents["a"].rules), 3);
-    assert!(PermissionPolicyFile::safe_parse(&document(1)).is_err());
+    assert!(parsed(1).is_err());
+}
+
+#[test]
+fn needs_config_version_2_for_a_command_rule_so_0_7_refuses_the_config() {
+    let permissions = || json!({ "rules": [deny("git push")] });
+    let issues = configuration(None, permissions()).expect_err("a refusal");
+    assert!(issues.contains("version: 2"), "{issues}");
+    assert_eq!(configuration(Some(2), permissions()), Ok(()));
+    assert_eq!(configuration(Some(2), json!({ "rules": [] })), Ok(()));
+}
+
+#[test]
+fn refuses_a_command_allow_in_the_config_at_any_version() {
+    let issues = configuration(Some(2), json!({ "rules": [allow("npm *")] })).expect_err("a refusal");
+    assert!(issues.contains("can deny or ask, not allow"), "{issues}");
+}
+
+#[test]
+fn refuses_a_command_rule_that_is_not_a_pattern() {
+    let rules = |command: &str| json!({ "rules": [{ "match": { "command": command }, "decision": "deny" }] });
+    assert!(configuration(Some(2), rules("a && b")).is_err());
+    assert_eq!(configuration(Some(2), rules("git push")), Ok(()));
 }
 
 /* -------------------------- saving a command rule from an answer --------------------------- */

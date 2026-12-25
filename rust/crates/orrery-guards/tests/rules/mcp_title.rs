@@ -17,7 +17,7 @@ use orrery_model::permission::{
     PermissionBasis, PermissionDeriveRefusal, PermissionExplanation, PermissionPolicy, PermissionRequestFacts,
     derive_permission_rules,
 };
-use orrery_model::permission_types::{PermissionDecision, PermissionRule};
+use orrery_model::{PermissionDecision, PermissionRule};
 
 use crate::common::*;
 

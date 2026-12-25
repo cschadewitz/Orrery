@@ -28,7 +28,7 @@ use orrery_model::permission::{
     DEFAULT_PERMISSION_POLICY, JudgedPolicyRule, PermissionBasis, PermissionDeriveRefusal, PermissionExplanation,
     PermissionPolicy,
 };
-use orrery_model::permission_types::{PermissionDecision, PermissionRuleMatch, ToolKind};
+use orrery_model::{PermissionDecision, PermissionRuleMatch, ToolKind};
 
 use crate::common::*;
 

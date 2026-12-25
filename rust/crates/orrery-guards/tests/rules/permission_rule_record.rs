@@ -13,6 +13,7 @@ use orrery_guards::permissions::{
 };
 use orrery_guards::policy_call::policy_call_from_acp;
 use orrery_js::json::to_value;
+use orrery_model::PermissionDecision;
 use orrery_model::permission::{
     DEFAULT_PERMISSION_POLICY, PermissionBasis, PermissionExplanation, PermissionPolicy, PermissionRuleLayer,
     PermissionRuleOrigin,
@@ -38,7 +39,7 @@ fn explained(policy: &PermissionPolicy, tool_call: Value, cwd: Option<&str>) -> 
     explain_permission(policy, &call, cwd.map(within).as_ref())
 }
 
-fn by_rule(decision: orrery_model::permission_types::PermissionDecision, index: usize) -> PermissionExplanation {
+fn by_rule(decision: PermissionDecision, index: usize) -> PermissionExplanation {
     PermissionExplanation {
         rule_index: Some(index),
         ..PermissionExplanation::new(decision, PermissionBasis::Rule)
