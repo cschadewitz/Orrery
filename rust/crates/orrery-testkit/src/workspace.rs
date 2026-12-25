@@ -1,0 +1,98 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use tempfile::TempDir;
+
+/// A directory that is deleted with the value. Its path is the real one, without links, because
+/// the daemon compares paths.
+pub struct TempWorkspace {
+    path: PathBuf,
+    _dir: TempDir,
+}
+
+impl TempWorkspace {
+    pub fn new() -> Self {
+        let dir = tempfile::Builder::new()
+            .prefix("orrery-test-")
+            .tempdir()
+            .expect("a temporary directory");
+        TempWorkspace {
+            path: dir.path().canonicalize().expect("its real path"),
+            _dir: dir,
+        }
+    }
+
+    /// A workspace with this `orrery.config.yaml`.
+    pub fn with_config(yaml: &str) -> Self {
+        let workspace = Self::new();
+        workspace.write("orrery.config.yaml", yaml);
+        workspace
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn join(&self, relative: &str) -> PathBuf {
+        self.path.join(relative)
+    }
+
+    /// Write a file, and make the directories it is in.
+    pub fn write(&self, relative: &str, text: &str) -> PathBuf {
+        let file = self.join(relative);
+        fs::create_dir_all(file.parent().expect("a directory")).expect("directories");
+        fs::write(&file, text).expect("a file");
+        file
+    }
+
+    pub fn read(&self, relative: &str) -> String {
+        fs::read_to_string(self.join(relative)).unwrap_or_else(|error| panic!("{relative}: {error}"))
+    }
+
+    /// Every file and directory below `relative`, sorted, as paths from it.
+    pub fn list(&self, relative: &str) -> Vec<String> {
+        let root = self.join(relative);
+        let mut found = Vec::new();
+        let mut open = vec![root.clone()];
+        while let Some(dir) = open.pop() {
+            for entry in fs::read_dir(&dir).expect("a directory") {
+                let entry = entry.expect("an entry");
+                found.push(
+                    entry
+                        .path()
+                        .strip_prefix(&root)
+                        .expect("below the root")
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+                if entry.file_type().expect("its type").is_dir() {
+                    open.push(entry.path());
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+}
+
+impl Default for TempWorkspace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_lists_and_cleans_up() {
+        let workspace = TempWorkspace::with_config("version: 1\n");
+        workspace.write("a/b.txt", "b");
+        assert_eq!(workspace.list("."), ["a", "a/b.txt", "orrery.config.yaml"]);
+        assert_eq!(workspace.read("a/b.txt"), "b");
+        let path = workspace.path().to_owned();
+        drop(workspace);
+        assert!(!path.exists());
+    }
+}

@@ -1,7 +1,8 @@
 [[source]]
 ts = "packages/cli/src/admission-execution-authority.ts"
-state = "todo"
+state = "not-needed"
 blob = "6e6156c63e3dc0276b3fef48df3ecddad42a43b0"
+note = "Bound by local submission authorities only, which serve has none of."
 
 [[source]]
 ts = "packages/cli/src/bootstrap.ts"
@@ -25,13 +26,15 @@ blob = "234ecaa00a12b167f6c9cb69f1ec12b3dd3654ca"
 
 [[source]]
 ts = "packages/cli/src/config-store-dir.ts"
-state = "todo"
+state = "not-needed"
 blob = "2e587efa938c7575f4f37e02a5ae1cc0869a446e"
+note = "Only 'orrery store sqlite convert' writes storeDir."
 
 [[source]]
 ts = "packages/cli/src/continuation-recovery-log.ts"
-state = "todo"
+state = "ported"
 blob = "d7250bb3955b9373d211dcad154330787f3b14db"
+rust = ["rust/crates/orrery-daemon/src/recovery_log.rs"]
 
 [[source]]
 ts = "packages/cli/src/desktop-carryover.ts"
@@ -45,23 +48,27 @@ blob = "4bd457336114014c6a5216297ab9b26d81980699"
 
 [[source]]
 ts = "packages/cli/src/first-run-recovery-fence.ts"
-state = "todo"
+state = "ported"
 blob = "95c4b5acbd40100156708e9b8a923520028e788b"
+rust = ["rust/crates/orrery-daemon/src/first_run_recovery.rs"]
 
 [[source]]
 ts = "packages/cli/src/launcher-watch.ts"
-state = "todo"
+state = "ported"
 blob = "35e024a6e75a386d45b83571df4591f764691117"
+rust = ["rust/crates/orrery-daemon/src/launcher_watch.rs"]
 
 [[source]]
 ts = "packages/cli/src/local-secret-use.ts"
-state = "todo"
+state = "not-needed"
 blob = "748c4780d2eeb79c5780d62bff883a81d3b2d680"
+note = "serve sets the daemon's own secret and capability checks before any run starts."
 
 [[source]]
 ts = "packages/cli/src/local-submission-authority.ts"
-state = "todo"
+state = "not-needed"
 blob = "86899212d6b13f2d5032636d858db368fb1bba04"
+note = "Local CLI commands and the ACP facade admit through it; serve admits through its own credentials."
 
 [[source]]
 ts = "packages/cli/src/managed-deployment.ts"
@@ -80,8 +87,9 @@ blob = "ad75053d141c977d4852401f165fffd90958e9ad"
 
 [[source]]
 ts = "packages/cli/src/typed-workspace-gate.ts"
-state = "todo"
+state = "ported"
 blob = "553e9679d1411d57a38f8c769fb1c0146e49234e"
+rust = ["rust/crates/orrery-daemon/src/typed_workspace.rs"]
 
 [[source]]
 ts = "packages/cli/src/update-bootstrap.ts"
@@ -90,8 +98,9 @@ blob = "ddf759e52cd10387a7debb3a8554e93f2a81d1c0"
 
 [[source]]
 ts = "packages/cli/src/version.ts"
-state = "todo"
+state = "ported"
 blob = "439092685593e8da09410eccaa297c67b2bff50a"
+rust = ["rust/crates/orrery-daemon/build.rs", "rust/crates/orrery-daemon/src/launch.rs"]
 
 [[source]]
 ts = "packages/core/src/errors.ts"
@@ -111,8 +120,45 @@ state = "ported"
 blob = "6e7383c0743e861016d00c1c4c8ae57255d5eb4d"
 rust = ["rust/crates/orrery-base/src/logger.rs"]
 
+[[source]]
+ts = "packages/protocol/src/closed-first-run-inspection.ts"
+state = "todo"
+blob = "2db11808d96b35b8baae1312032caaec8dab23c1"
+
+[[source]]
+ts = "packages/protocol/src/update-go-back.ts"
+state = "not-needed"
+blob = "2e5ca7d7779e6c2a533caadbb7b0f6f4c5c5f097"
+note = "Only the desktop app uses it."
+
+[[source]]
+ts = "packages/protocol/src/update-handoff.ts"
+state = "todo"
+blob = "d3979cba5620222ce0c3fd57760c3602176e01eb"
+
+[[source]]
+ts = "packages/protocol/src/update-window.ts"
+state = "todo"
+blob = "345f09aadbf1cce12a4c7025bd88ca38b2cea714"
+
 [[test]]
 ts = "packages/core/test/describe-error.test.ts"
 state = "ported"
 blob = "fc7b31bffbbf04eb4741d3b4380d55eac8189a1a"
 rust = ["rust/crates/orrery-base/src/error.rs"]
+
+[[test]]
+ts = "packages/protocol/test/update-go-back.test.ts"
+state = "not-needed"
+blob = "3141a74425a3dba3cf671ab31c71cdfb8ddbebeb"
+note = "Only the desktop app uses what it tests."
+
+[[test]]
+ts = "packages/protocol/test/update-handoff.test.ts"
+state = "todo"
+blob = "690e259a069dfcf534245483a7b58d01b4d02508"
+
+[[test]]
+ts = "packages/protocol/test/update-window.test.ts"
+state = "todo"
+blob = "29e1aee93939834fa1358e7c9e9bf6aa0d6292c0"

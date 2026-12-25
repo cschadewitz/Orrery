@@ -55,8 +55,9 @@ blob = "93aa90587a3a987f971fac733a5305ff5102cf57"
 
 [[source]]
 ts = "packages/engine/src/admission-retry.ts"
-state = "todo"
+state = "stub"
 blob = "d250dcb63c7f098cb209ada965956b97bd7149a9"
+rust = ["rust/crates/orrery-admission/src/admission_retry.rs"]
 
 [[source]]
 ts = "packages/engine/src/capabilities.ts"
