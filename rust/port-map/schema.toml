@@ -228,8 +228,9 @@ blob = "a9b5e0a5268a116bf487277fa7b6bf18745cbf1a"
 
 [[test]]
 ts = "packages/protocol/test/one-off-2440.test.ts"
-state = "todo"
+state = "ported"
 blob = "7eb2a24dd94e760d9154eb03272a61cc7023760e"
+rust = ["rust/crates/orrery-protocol/tests/one_off.rs"]
 
 [[test]]
 ts = "packages/protocol/test/run-follower.test.ts"
