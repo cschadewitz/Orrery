@@ -213,7 +213,10 @@ impl EventStore for JsonlEventStore {
                 return Ok(None);
             }
             let event = logs.parse_line(run_id, line, parse)?;
-            Ok(event.filter(|event| matches_range(event, &range)))
+            match event {
+                Some(event) if matches_range(&event, &range)? => Ok(Some(event)),
+                _ => Ok(None),
+            }
         };
         let mut out = Vec::new();
         let enough = |out: &Vec<_>| range.limit.is_some_and(|limit| out.len() as i64 >= limit);

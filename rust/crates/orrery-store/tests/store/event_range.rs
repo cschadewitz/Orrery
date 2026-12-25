@@ -57,9 +57,9 @@ async fn fill(store: &dyn EventStore) {
     }
 }
 
-fn step_run_id_is(step: &'static str) -> Option<Rc<dyn Fn(&OrreryEvent) -> bool>> {
+fn step_run_id_is(step: &'static str) -> Option<EventTest> {
     Some(Rc::new(move |event| {
-        orrery_js::json::to_value(event).pointer("/payload/stepRunId") == Some(&json!(step))
+        Ok(orrery_js::json::to_value(event).pointer("/payload/stepRunId") == Some(&json!(step)))
     }))
 }
 
@@ -79,7 +79,7 @@ fn slice(all: &[OrreryEvent], range: &EventRange) -> Vec<OrreryEvent> {
         .filter(|event| {
             !range.cost_updates_only || event.event_type() != OrreryEventType::AgentUpdate || has_cost(event)
         })
-        .filter(|event| range.matches.as_ref().is_none_or(|matches| matches(event)))
+        .filter(|event| range.matches.as_ref().is_none_or(|matches| matches(event).unwrap()))
         .cloned()
         .collect();
     if let Some(before) = range.before {

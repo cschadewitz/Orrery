@@ -252,7 +252,7 @@ impl ReadModel {
             limit: Some(params.limit + 1),
             types: params.types.clone().filter(|types| !types.is_empty()),
             matches: params.step_run_id.clone().map(|id| {
-                Rc::new(move |event: &orrery_model::OrreryEvent| step_run_id_of(event) == Some(&*id)) as Rc<_>
+                Rc::new(move |event: &orrery_model::OrreryEvent| Ok(step_run_id_of(event) == Some(&*id))) as Rc<_>
             }),
             ..EventRange::default()
         };
