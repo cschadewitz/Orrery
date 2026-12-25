@@ -191,6 +191,8 @@ describe("a Codex app-server item", () => {
         { type: "input_text", text: "kept out as before" },
         { type: "input_image", image_url: `data:image/png;base64,${PICTURE}` },
         { type: "input_image", file_id: "file_1" },
+        { type: "input_image", image_url: "https://example.test/a.png?token=t" },
+        null,
         { type: "input_audio", audio_url: `data:audio/mpeg;base64,${SOUND}` },
       ],
     });
@@ -199,7 +201,9 @@ describe("a Codex app-server item", () => {
       { data: PICTURE, mediaType: "image/png" },
       { data: SOUND, mediaType: "audio/mpeg" },
     ]);
-    expect(event.summary.result!.text).not.toContain("kept out");
+    expect(event.summary.result!.text).toBe(
+      '[{"type":"input_image","image_url":"[image]"},{"type":"input_audio","audio_url":"[audio]"}]',
+    );
     expect(completed({ type: "functionCallOutput", output: "only text" })).toEqual({
       sessionUpdate: "tool_call_update",
       toolCallId: "c1",
