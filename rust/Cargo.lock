@@ -1576,6 +1576,7 @@ dependencies = [
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
+ "pretty_assertions",
  "rcgen",
  "rustls",
  "serde",
