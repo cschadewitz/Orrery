@@ -6,14 +6,13 @@ use std::process::Stdio;
 use std::rc::Rc;
 use std::time::Duration;
 
-use futures_util::FutureExt;
-use futures_util::future::LocalBoxFuture;
 use indexmap::IndexMap;
-use serde_json::{Map, Value, json};
+use orrery_base::{AbortController, AbortListener, LocalBoxFuture, Promise, Resolver, json, spawn};
+use orrery_js::json as text;
+use serde_json::{Map, Value};
 use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::spawn_local;
+use tokio::sync::mpsc;
 
 use super::frames;
 use super::options::{
@@ -22,7 +21,6 @@ use super::options::{
 };
 use super::relay::ClaudeRelay;
 use crate::process::{OwnedClaudeProcess, Signal, SpawnOptions, SpawnRefused, own_group};
-use crate::shim::{AbortController, AbortListener, AbortSignal, json as text};
 
 /// The messages this client speaks. An adapter of another version answers nothing.
 const PROTOCOL: u64 = 1;
@@ -82,14 +80,14 @@ struct Client {
     can_use_tool: CanUseTool,
     on_user_dialog: Option<OnUserDialog>,
     mcp_servers: IndexMap<String, SdkMcpServer>,
-    calls: RefCell<HashMap<u64, oneshot::Sender<Result<Value, SdkError>>>>,
+    calls: RefCell<HashMap<u64, Resolver<Result<Value, SdkError>>>>,
     next_call: Cell<u64>,
     asks: RefCell<HashMap<u64, AbortController>>,
     events: RefCell<Events>,
     /// Whether the query has ended: nothing comes after its end.
     ended: Cell<bool>,
-    parked: watch::Sender<Option<Result<(), SdkError>>>,
-    claimed: watch::Sender<Option<Result<Claim, SdkError>>>,
+    parked: Resolver<Result<(), SdkError>>,
+    claimed: Resolver<Result<Claim, SdkError>>,
     /// Set once the adapter has gone.
     over: Cell<bool>,
     closing: Cell<bool>,
@@ -100,7 +98,9 @@ struct Client {
 /// the query's failure. `prompt` messages go through [`Query::prompt`].
 pub fn query(program: &ClaudeAdapterProgram, options: SdkOptions) -> Query {
     let (client, options, callbacks) = connect(program, options);
-    client.out.message(&json!({ "op": "query", "options": options, "callbacks": callbacks }));
+    client
+        .out
+        .message(&json!({ "op": "query", "options": options, "callbacks": callbacks }));
     Query(client)
 }
 
@@ -118,15 +118,15 @@ pub async fn prewarm(
         "callbacks": callbacks,
         "initializeTimeoutMs": initialize_timeout_ms,
     }));
-    let mut parked = client.parked.subscribe();
-    let parked = parked.wait_for(Option::is_some).await.map(|r| r.clone());
-    match parked {
-        Ok(Some(Ok(()))) => Ok(SpareProcess { client, taken: Cell::new(false) }),
-        Ok(Some(Err(error))) => {
+    match client.parked.promise().await {
+        Ok(()) => Ok(SpareProcess {
+            client,
+            taken: Cell::new(false),
+        }),
+        Err(error) => {
             client.close();
             Err(error)
         }
-        _ => Err(SdkError::adapter_gone()),
     }
 }
 
@@ -187,24 +187,23 @@ fn connect(program: &ClaudeAdapterProgram, options: SdkOptions) -> (Rc<Client>, 
         asks: RefCell::default(),
         events: RefCell::new(Events::Kept(Vec::new())),
         ended: Cell::new(false),
-        parked: watch::Sender::new(None),
-        claimed: watch::Sender::new(None),
+        parked: Promise::with_resolver().1,
+        claimed: Promise::with_resolver().1,
         over: Cell::new(false),
         closing: Cell::new(false),
         abort_listener: RefCell::new(None),
     });
     let out = client.out.clone();
-    *client.abort_listener.borrow_mut() =
-        Some(options.abort.signal().on_abort(move || out.message(&json!({ "op": "abort" }))));
+    *client.abort_listener.borrow_mut() = Some(options.abort.on_abort(move |_| out.message(&json!({ "op": "abort" }))));
     match start(program) {
         Ok((child, stdin, stdout)) => {
-            spawn_local(write_frames(stdin, queued));
-            spawn_local(run(client.clone(), child, stdout));
+            spawn(write_frames(stdin, queued));
+            spawn(run(client.clone(), child, stdout));
         }
         Err(_) => {
             // The caller has not seen the query yet: it learns of this as of any later failure.
             let client = client.clone();
-            spawn_local(async move { client.gone() });
+            spawn(async move { client.gone() });
         }
     }
     (client, Value::Object(options.plain), Value::Object(callbacks))
@@ -245,7 +244,9 @@ async fn run(client: Rc<Client>, mut child: Child, stdout: ChildStdout) {
             }
             continue;
         }
-        let Ok(message) = text::parse_slice(&payload) else { break };
+        let Ok(message) = text::parse_slice(&payload) else {
+            break;
+        };
         if client.received(message).is_none() {
             break;
         }
@@ -275,7 +276,11 @@ impl Client {
                     command: take("command")?.as_str()?.to_owned(),
                     args: strings(&take("args")?)?,
                     cwd: take("cwd").and_then(|cwd| cwd.as_str().map(Into::into)),
-                    env: env.as_object()?.iter().map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect::<Option<_>>()?,
+                    env: env
+                        .as_object()?
+                        .iter()
+                        .map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                        .collect::<Option<_>>()?,
                 });
             }
             "stdinEnd" => {
@@ -293,35 +298,29 @@ impl Client {
             "message" => self.emit(QueryEvent::Message(take("message")?)),
             "end" => self.emit(QueryEvent::End),
             "failed" => self.emit(QueryEvent::Failed(SdkError::from_json(&take("error")?))),
-            "parked" => {
-                self.parked.send_replace(Some(Ok(())));
-            }
-            "prewarmFailed" => {
-                self.parked.send_replace(Some(Err(SdkError::from_json(&take("error")?))));
-            }
-            "claimed" => {
-                let claim = Claim {
-                    session_id: take("sessionId")?.as_str()?.to_owned(),
-                    cwd: take("cwd")?.as_str()?.to_owned(),
-                    parked_ms: take("parkedMs").and_then(|ms| ms.as_f64()),
-                };
-                self.claim_settled(Ok(claim));
-            }
-            "claimFailed" => self.claim_settled(Err(SdkError::from_json(&take("error")?))),
+            "parked" => self.parked.resolve(Ok(())),
+            "prewarmFailed" => self.parked.resolve(Err(SdkError::from_json(&take("error")?))),
+            // The first answer stands: the adapter also reports a claim the SDK would not even send.
+            "claimed" => self.claimed.resolve(Ok(Claim {
+                session_id: take("sessionId")?.as_str()?.to_owned(),
+                cwd: take("cwd")?.as_str()?.to_owned(),
+                parked_ms: take("parkedMs").and_then(|ms| ms.as_f64()),
+            })),
+            "claimFailed" => self.claimed.resolve(Err(SdkError::from_json(&take("error")?))),
             "result" => {
                 let result = match take("error") {
                     Some(error) => Err(SdkError::from_json(&error)),
                     None => Ok(take("value").unwrap_or_default()),
                 };
                 if let Some(call) = self.calls.borrow_mut().remove(&id?) {
-                    let _ = call.send(result);
+                    call.resolve(result);
                 }
             }
             "ask" => self.asked(id?, m)?,
             "cancel" => {
                 let ask = self.asks.borrow().get(&id?).cloned();
                 if let Some(ask) = ask {
-                    ask.abort();
+                    ask.abort_default();
                 }
             }
             _ => return None,
@@ -342,17 +341,6 @@ impl Client {
         }
     }
 
-    /// The first answer stands: the adapter also reports a claim the SDK would not even send.
-    fn claim_settled(&self, claim: Result<Claim, SdkError>) {
-        self.claimed.send_if_modified(|settled| {
-            let first = settled.is_none();
-            if first {
-                *settled = Some(claim);
-            }
-            first
-        });
-    }
-
     fn asked(self: &Rc<Self>, id: u64, mut m: Value) -> Option<()> {
         let ended = AbortController::new();
         let signal = ended.signal();
@@ -361,28 +349,28 @@ impl Client {
             "hook" => {
                 let hook = self.hooks.get(take("hook")?.as_str()?.parse::<usize>().ok()?)?;
                 let tool_use_id = take("toolUseId").and_then(|id| id.as_str().map(str::to_owned));
-                hook(take("input")?, tool_use_id, signal).map(Ok).boxed_local()
+                answered(hook(take("input")?, tool_use_id, signal))
             }
             "canUseTool" => {
                 let tool_name = take("toolName")?.as_str()?.to_owned();
-                (self.can_use_tool)(tool_name, take("input")?, take("context")?, signal).map(Ok).boxed_local()
+                answered((self.can_use_tool)(tool_name, take("input")?, take("context")?, signal))
             }
-            "dialog" => (self.on_user_dialog.as_ref()?)(take("request")?, signal).map(Ok).boxed_local(),
+            "dialog" => answered((self.on_user_dialog.as_ref()?)(take("request")?, signal)),
             "mcp" => {
                 let server = self.mcp_servers.get(take("server")?.as_str()?)?.tools.clone();
                 let params = take("params");
                 if take("method")?.as_str()? == "tools/call" {
                     let params = params?;
-                    async move { server.call(params, signal).await }.boxed_local()
+                    Box::pin(async move { server.call(params, signal).await })
                 } else {
-                    async move { server.list(params, signal).await }.boxed_local()
+                    Box::pin(async move { server.list(params, signal).await })
                 }
             }
             _ => return None,
         };
         self.asks.borrow_mut().insert(id, ended);
         let client = self.clone();
-        spawn_local(async move {
+        spawn(async move {
             let answer = match answer.await {
                 Ok(value) => json!({ "op": "answer", "id": id, "value": value }),
                 Err(McpError { code, message, data }) => {
@@ -421,10 +409,11 @@ impl Client {
             return Err(SdkError::adapter_gone());
         }
         let id = self.next_call.replace(self.next_call.get() + 1);
-        let (sender, answered) = oneshot::channel();
-        self.calls.borrow_mut().insert(id, sender);
-        self.out.message(&json!({ "op": "call", "id": id, "method": method, "args": args }));
-        answered.await.unwrap_or_else(|_| Err(SdkError::adapter_gone()))
+        let (answered, answer) = Promise::with_resolver();
+        self.calls.borrow_mut().insert(id, answer);
+        self.out
+            .message(&json!({ "op": "call", "id": id, "method": method, "args": args }));
+        answered.await
     }
 
     fn close(self: &Rc<Self>) {
@@ -434,7 +423,7 @@ impl Client {
         self.out.message(&json!({ "op": "close" }));
         // The SDK sees Claude Code out over its pipes, so the adapter stays until it has gone.
         let client = self.clone();
-        spawn_local(async move {
+        spawn(async move {
             if client.process.spawned() {
                 let _ = tokio::time::timeout(CLOSE_GRACE, client.process.exited()).await;
             }
@@ -453,23 +442,29 @@ impl Client {
         }
         let asks: Vec<AbortController> = self.asks.borrow_mut().drain().map(|(_, ask)| ask).collect();
         for ask in asks {
-            ask.abort();
+            ask.abort_default();
         }
-        self.calls.borrow_mut().clear();
-        self.parked.send_if_modified(|parked| {
-            let waiting = parked.is_none();
-            if waiting {
-                *parked = Some(Err(SdkError::adapter_gone()));
-            }
-            waiting
-        });
-        self.claim_settled(Err(SdkError::adapter_gone()));
+        let calls: Vec<_> = self.calls.borrow_mut().drain().map(|(_, call)| call).collect();
+        for call in calls {
+            call.resolve(Err(SdkError::adapter_gone()));
+        }
+        self.parked.resolve(Err(SdkError::adapter_gone()));
+        self.claimed.resolve(Err(SdkError::adapter_gone()));
         self.emit(QueryEvent::Failed(SdkError::adapter_gone()));
     }
 }
 
+/// A callback that cannot fail, as the answer to an ask.
+fn answered(answer: LocalBoxFuture<'static, Value>) -> LocalBoxFuture<'static, Result<Value, McpError>> {
+    Box::pin(async move { Ok(answer.await) })
+}
+
 fn strings(values: &Value) -> Option<Vec<String>> {
-    values.as_array()?.iter().map(|v| v.as_str().map(str::to_owned)).collect()
+    values
+        .as_array()?
+        .iter()
+        .map(|v| v.as_str().map(str::to_owned))
+        .collect()
 }
 
 /// A running session: the SDK's `Query`, and its streaming input.
@@ -567,16 +562,11 @@ impl SpareProcess {
     }
 
     /// Settles with what the spare answered the claim.
-    pub async fn claimed(&self) -> Result<Claim, SdkError> {
-        let mut claimed = self.client.claimed.subscribe();
-        let claimed = claimed.wait_for(Option::is_some).await.map(|c| c.clone());
-        claimed.ok().flatten().unwrap_or_else(|| Err(SdkError::adapter_gone()))
+    pub fn claimed(&self) -> Promise<Result<Claim, SdkError>> {
+        self.client.claimed.promise()
     }
 
     pub fn close(&self) {
         self.client.close();
     }
 }
-
-#[allow(unused)]
-fn _signal_is_used(_: AbortSignal) {}

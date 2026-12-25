@@ -4,4 +4,3 @@
 
 pub mod adapter;
 pub mod process;
-mod shim;

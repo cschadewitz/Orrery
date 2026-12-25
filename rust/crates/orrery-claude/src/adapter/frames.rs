@@ -17,7 +17,12 @@ pub fn frame(kind: u8, payload: &[u8]) -> io::Result<Vec<u8>> {
     let length = u32::try_from(payload.len())
         .ok()
         .filter(|_| payload.len() <= MAX_PAYLOAD_BYTES)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "a message too large for the Claude adapter"))?;
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a message too large for the Claude adapter",
+            )
+        })?;
     let mut out = Vec::with_capacity(HEADER_BYTES + payload.len());
     out.extend_from_slice(&length.to_be_bytes());
     out.push(kind);
@@ -60,6 +65,9 @@ mod tests {
     #[tokio::test]
     async fn a_length_no_message_has_is_refused_before_it_is_read() {
         let mut input: &[u8] = &[0xff, 0xff, 0xff, 0xff, JSON, 1];
-        assert_eq!(read_frame(&mut input).await.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            read_frame(&mut input).await.unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 }

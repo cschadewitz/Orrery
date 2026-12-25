@@ -13,13 +13,12 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
-futures-util.workspace = true
-getrandom.workspace = true
-hex.workspace = true
 indexmap.workspace = true
-regex.workspace = true
+orrery-base.workspace = true
+orrery-contracts.workspace = true
+orrery-guards.workspace = true
+orrery-js.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 tokio.workspace = true
 
 [target.'cfg(unix)'.dependencies]

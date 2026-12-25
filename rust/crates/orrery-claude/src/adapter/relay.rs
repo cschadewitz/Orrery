@@ -3,11 +3,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use futures_util::future::{LocalBoxFuture, Shared};
-use serde_json::json;
+use orrery_base::{Promise, json, spawn};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Notify, mpsc};
-use tokio::task::spawn_local;
 
 use super::client::Outbox;
 use super::frames;
@@ -34,10 +32,13 @@ impl ClaudeRelay {
     pub(super) fn start(pipes: ClaudePipes, out: Outbox) -> Self {
         let pace = Rc::new(Pace::default());
         let (input, queued) = mpsc::unbounded_channel();
-        spawn_local(write_input(pipes.stdin, queued, out.clone()));
-        spawn_local(read_output(pipes.stdout, pace.clone(), out.clone()));
-        spawn_local(report_exit(pipes.exit, out));
-        Self { input: Cell::new(Some(input)), pace }
+        spawn(write_input(pipes.stdin, queued, out.clone()));
+        spawn(read_output(pipes.stdout, pace.clone(), out.clone()));
+        spawn(report_exit(pipes.exit, out));
+        Self {
+            input: Cell::new(Some(input)),
+            pace,
+        }
     }
 
     pub(super) fn input(&self, bytes: Vec<u8>) {
@@ -54,7 +55,9 @@ impl ClaudeRelay {
 
     /// The SDK took `bytes` of the output.
     pub(super) fn taken(&self, bytes: usize) {
-        self.pace.on_the_way.set(self.pace.on_the_way.get().saturating_sub(bytes));
+        self.pace
+            .on_the_way
+            .set(self.pace.on_the_way.get().saturating_sub(bytes));
         self.pace.taken.notify_one();
     }
 }
@@ -69,7 +72,11 @@ async fn write_input(
             stdin.write_all(&bytes).await?;
             stdin.flush().await
         };
-        let op = if written.await.is_ok() { "stdinWritten" } else { "stdinFailed" };
+        let op = if written.await.is_ok() {
+            "stdinWritten"
+        } else {
+            "stdinFailed"
+        };
         out.message(&json!({ "op": op }));
     }
     let _ = stdin.shutdown().await;
@@ -88,7 +95,7 @@ async fn read_output(mut stdout: Box<dyn AsyncRead + Unpin>, pace: Rc<Pace>, out
     out.message(&json!({ "op": "stdoutEnd" }));
 }
 
-async fn report_exit(exit: Shared<LocalBoxFuture<'static, Exit>>, out: Outbox) {
+async fn report_exit(exit: Promise<Exit>, out: Outbox) {
     let Exit { code, signal } = exit.await;
     out.message(&json!({ "op": "childExit", "code": code, "signal": signal }));
 }

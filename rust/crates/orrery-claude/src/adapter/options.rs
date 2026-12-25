@@ -5,12 +5,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use futures_util::future::LocalBoxFuture;
 use indexmap::IndexMap;
+use orrery_base::{AbortSignal, LocalBoxFuture};
 use serde_json::{Map, Value};
 
 use crate::process::OwnedClaudeProcess;
-use crate::shim::{AbortController, AbortSignal};
 
 /// How the adapter is started: Node, the adapter's script, and what Node needs around it (Orrery
 /// Desktop runs its own Electron as Node, which takes a variable). The rest of its environment is
@@ -32,7 +31,10 @@ pub struct SdkError {
 
 impl SdkError {
     pub(super) fn named(name: &str) -> Self {
-        Self { name: name.to_owned(), code: None }
+        Self {
+            name: name.to_owned(),
+            code: None,
+        }
     }
 
     /// The adapter ended, or never started, with this still unanswered.
@@ -42,7 +44,10 @@ impl SdkError {
 
     pub(super) fn from_json(error: &Value) -> Self {
         let text = |key: &str| error.get(key).and_then(Value::as_str).map(str::to_owned);
-        Self { name: text("name").unwrap_or_else(|| "Error".to_owned()), code: text("code") }
+        Self {
+            name: text("name").unwrap_or_else(|| "Error".to_owned()),
+            code: text("code"),
+        }
     }
 }
 
@@ -73,7 +78,11 @@ pub struct HookMatcher {
 impl HookMatcher {
     /// A matcher for every tool whose failure lets the action go ahead.
     pub fn observing(hook: HookCallback) -> Self {
-        Self { matcher: None, blocks_on_failure: false, hooks: vec![hook] }
+        Self {
+            matcher: None,
+            blocks_on_failure: false,
+            hooks: vec![hook],
+        }
     }
 }
 
@@ -106,7 +115,8 @@ pub struct SdkOptions {
     pub dialogs: Option<(Vec<String>, OnUserDialog)>,
     /// By the name Claude knows each server under.
     pub mcp_servers: IndexMap<String, SdkMcpServer>,
-    pub abort: AbortController,
+    /// `abortController`: aborting it ends the query at once.
+    pub abort: AbortSignal,
     /// Where `spawnClaudeCodeProcess` starts Claude Code.
     pub process: Rc<OwnedClaudeProcess>,
 }

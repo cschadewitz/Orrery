@@ -17,12 +17,10 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::rc::Rc;
 
-use futures_util::future::{FutureExt, LocalBoxFuture, Shared};
-use serde_json::json;
+use orrery_base::{ErrorCode, OrreryError, Promise, Resolver, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::process::{Child, Command};
-
-use crate::shim::{OrreryError, OrreryErrorCode};
+use tokio::sync::mpsc;
 
 /// What the SDK asks to be started.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,7 +61,7 @@ pub struct Started {
     pub stdin: Box<dyn AsyncWrite + Unpin>,
     pub stdout: Box<dyn AsyncRead + Unpin>,
     /// Settles once the process has been reaped.
-    pub exit: LocalBoxFuture<'static, Exit>,
+    pub exit: Promise<Exit>,
     /// Never called once `exit` has settled.
     pub kill: Rc<dyn Fn(Signal)>,
 }
@@ -83,8 +81,7 @@ pub struct OwnedClaudeProcess {
     on_sdk_abort: Option<Box<dyn Fn()>>,
     child: RefCell<Option<RunningChild>>,
     spawned: Cell<bool>,
-    exit_observed: Rc<Cell<bool>>,
-    exited: tokio::sync::watch::Sender<bool>,
+    exited: Resolver<()>,
 }
 
 struct RunningChild {
@@ -96,7 +93,7 @@ struct RunningChild {
 pub struct ClaudePipes {
     pub stdin: Box<dyn AsyncWrite + Unpin>,
     pub stdout: Box<dyn AsyncRead + Unpin>,
-    pub exit: Shared<LocalBoxFuture<'static, Exit>>,
+    pub exit: Promise<Exit>,
 }
 
 pub struct OwnedClaudeProcessOptions {
@@ -121,8 +118,7 @@ impl OwnedClaudeProcess {
             on_sdk_abort: o.on_sdk_abort,
             child: RefCell::new(None),
             spawned: Cell::new(false),
-            exit_observed: Rc::new(Cell::new(false)),
-            exited: tokio::sync::watch::Sender::new(false),
+            exited: Promise::with_resolver().1,
         })
     }
 
@@ -130,57 +126,54 @@ impl OwnedClaudeProcess {
     pub fn spawn(&self, s: SpawnOptions) -> Result<ClaudePipes, SpawnRefused> {
         if self.spawned.get() {
             return Err(SpawnRefused::Refused(OrreryError::new(
-                OrreryErrorCode::AgentProtocol,
+                ErrorCode::AgentProtocol,
                 "the Claude Agent SDK asked to start a second claude for one session",
             )));
         }
         if s.command != self.executable {
             return Err(SpawnRefused::Refused(
                 OrreryError::new(
-                    OrreryErrorCode::AgentProtocol,
+                    ErrorCode::AgentProtocol,
                     "the Claude Agent SDK asked to start a program other than the checked claude",
                 )
                 .with_details(json!({ "executable": self.executable })),
             ));
         }
         self.spawned.set(true);
-        let s = SpawnOptions { cwd: s.cwd.or_else(|| self.cwd.clone()), ..s };
+        let s = SpawnOptions {
+            cwd: s.cwd.or_else(|| self.cwd.clone()),
+            ..s
+        };
         let started = match &self.remote {
             Some(launch) => launch(s),
             None => spawn_local_claude(s, &self.agent_id),
         };
         let started = started.map_err(|e| {
             // A spawn that failed has no process to wait for.
-            self.mark_exited();
+            self.exited.resolve(());
             SpawnRefused::NotStarted(e)
         })?;
-        *self.child.borrow_mut() = Some(RunningChild { pid: started.pid, kill: started.kill });
-        let exit = started.exit.shared();
-        let exited = self.exited.clone();
-        let observed = self.exit_observed.clone();
-        tokio::task::spawn_local({
-            let exit = exit.clone();
+        *self.child.borrow_mut() = Some(RunningChild {
+            pid: started.pid,
+            kill: started.kill,
+        });
+        orrery_base::spawn({
+            let (exit, exited) = (started.exit.clone(), self.exited.clone());
             async move {
                 exit.await;
-                observed.set(true);
-                exited.send_replace(true);
+                exited.resolve(());
             }
         });
-        Ok(ClaudePipes { stdin: started.stdin, stdout: started.stdout, exit })
-    }
-
-    fn mark_exited(&self) {
-        self.exit_observed.set(true);
-        self.exited.send_replace(true);
+        Ok(ClaudePipes {
+            stdin: started.stdin,
+            stdout: started.stdout,
+            exit: started.exit,
+        })
     }
 
     /// Settles once the process has exited (or a start that failed left none).
-    pub fn exited(&self) -> impl Future<Output = ()> + 'static {
-        let mut exited = self.exited.subscribe();
-        async move {
-            // The sender lives in the exit task or in this process: an error means neither does.
-            let _ = exited.wait_for(|gone| *gone).await;
-        }
+    pub fn exited(&self) -> Promise<()> {
+        self.exited.promise()
     }
 
     /// The process id, once started.
@@ -195,13 +188,13 @@ impl OwnedClaudeProcess {
 
     /// Whether its exit has been seen.
     pub fn exit_observed(&self) -> bool {
-        self.exit_observed.get()
+        self.exited.is_settled()
     }
 
     /// Signal Claude Code's own process only; nothing when it never started or has exited.
     pub fn kill(&self, signal: Signal) {
         // Once its exit is reaped this signals nothing, so a reused pid is safe.
-        if self.exit_observed.get() {
+        if self.exited.is_settled() {
             return;
         }
         let kill = self.child.borrow().as_ref().map(|c| c.kill.clone());
@@ -280,43 +273,47 @@ pub(crate) fn started(command: &mut Command) -> Result<Started, NotStarted> {
         return Err(NotStarted("EPIPE".to_owned()));
     };
     let pid = child.id();
-    let (kill, killed) = tokio::sync::mpsc::unbounded_channel();
+    let (kill, asked) = mpsc::unbounded_channel();
     Ok(Started {
         pid,
         stdin: Box::new(stdin),
         stdout: Box::new(stdout),
-        exit: reap(child, killed).boxed_local(),
-        kill: Rc::new(move |signal| {
-            #[cfg(unix)]
-            if let Some(pid) = pid
-                && !kill.is_closed()
-            {
-                signal_unix(pid, signal, false);
-            }
-            // Windows ends a process through its handle, which `reap` holds.
-            #[cfg(windows)]
-            let _ = kill.send(signal);
-            #[cfg(unix)]
-            let _ = &kill;
-        }),
+        exit: Promise::spawn(reap(child, asked)),
+        kill: Rc::new(move |signal| signal_one(&kill, pid, signal)),
     })
 }
 
-/// Waits for the process, whose handle it owns. The channel closes with the wait, so nothing
-/// signals the pid once it is reaped and may be another process's.
-async fn reap(mut child: Child, mut killed: tokio::sync::mpsc::UnboundedReceiver<Signal>) -> Exit {
+/// Signals the process itself. The channel closes as its exit is reaped, so the pid is never one
+/// another process has since been given.
+#[cfg(unix)]
+fn signal_one(reaped: &mpsc::UnboundedSender<Signal>, pid: Option<u32>, signal: Signal) {
+    if let Some(pid) = pid.filter(|_| !reaped.is_closed()) {
+        signal_unix(pid, signal, false);
+    }
+}
+
+/// Windows ends a process through its handle, which `reap` holds.
+#[cfg(windows)]
+fn signal_one(kill: &mpsc::UnboundedSender<Signal>, _pid: Option<u32>, signal: Signal) {
+    let _ = kill.send(signal);
+}
+
+async fn reap(mut child: Child, mut asked: mpsc::UnboundedReceiver<Signal>) -> Exit {
     let status = loop {
         tokio::select! {
             biased;
             status = child.wait() => break status,
-            Some(_) = killed.recv() => {
+            Some(_) = asked.recv() => {
                 let _ = child.start_kill();
             }
         }
     };
-    killed.close();
+    asked.close();
     match status {
-        Ok(status) => Exit { code: status.code(), signal: exit_signal(&status) },
+        Ok(status) => Exit {
+            code: status.code(),
+            signal: exit_signal(&status),
+        },
         Err(_) => Exit::default(),
     }
 }
@@ -364,14 +361,20 @@ pub(crate) fn signal_name(signal: i32) -> String {
 #[cfg(unix)]
 pub(crate) fn signal_unix(pid: u32, signal: Signal, group: bool) {
     use rustix::process::{Pid, Signal as S, kill_process, kill_process_group};
-    let Some(pid) = i32::try_from(pid).ok().and_then(Pid::from_raw) else { return };
+    let Some(pid) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
+        return;
+    };
     let signal = match signal {
         Signal::Int => S::INT,
         Signal::Term => S::TERM,
         Signal::Kill => S::KILL,
     };
     // An error is ESRCH: the process or the group is already gone.
-    let _ = if group { kill_process_group(pid, signal) } else { kill_process(pid, signal) };
+    let _ = if group {
+        kill_process_group(pid, signal)
+    } else {
+        kill_process(pid, signal)
+    };
 }
 
 /// Node's name for a start that failed.
