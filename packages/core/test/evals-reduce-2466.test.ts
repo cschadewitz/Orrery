@@ -215,6 +215,22 @@ describe("an experiment folded from its journal", () => {
     expect(refusal(created, ended("cancelled"), ended("cancelled"))).toBe("ended");
   });
 
+  it("starts nothing once somebody asked it to stop, and lets what is running end", () => {
+    const cancelling = (principalId: string): EvalEventInput => ({
+      type: "experiment.cancelling",
+      actor: { principalId },
+    });
+    expect(refusal(created, cancelling("a"), started(ONE, "run_1"))).toBe("cancelling");
+    const state = fold(
+      ...[created, started(ONE, "run_1"), cancelling("a"), cancelling("b")],
+      ...[finished(ONE, { status: "cancelled" }), ended("cancelled")],
+    );
+    // The first to ask is who it was.
+    expect(state.cancelling).toEqual({ at: at(2), actor: { principalId: "a" } });
+    expect(state.ended?.outcome).toBe("cancelled");
+    expect(refusal(created, ended("cancelled"), cancelling("a"))).toBe("ended");
+  });
+
   it("refuses a second creation, anything before the first, and a plan that is not the suite's", () => {
     expect(refusal(created, created)).toBe("exists");
     expect(refusal(started(ONE, "run_1"))).toBe("missing");

@@ -16,8 +16,8 @@
 import { isDeepStrictEqual } from "node:util";
 import type * as acp from "@agentclientprotocol/sdk";
 import type { McpToolClaim } from "@orrery/core";
-import type { CommandAction } from "./codex-protocol/0.171.0/v2/CommandAction.js";
-import type { FileUpdateChange } from "./codex-protocol/0.171.0/v2/FileUpdateChange.js";
+import type { CommandAction } from "./codex-protocol/0.180.0/v2/CommandAction.js";
+import type { FileUpdateChange } from "./codex-protocol/0.180.0/v2/FileUpdateChange.js";
 import type { PolicyCall, PolicyCallContext, PolicyCommandAction } from "./policy-call.js";
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -460,7 +460,7 @@ const stringList = (v: unknown) =>
 const ACCESS_MODES = new Set(["read", "write", "deny"]);
 const ENTRY_PATH_TYPES = new Set(["path", "glob_pattern", "special"]);
 
-/** Whether a permissions ask's profile has the shape Codex 0.171.0 documents for it. */
+/** Whether a permissions ask's profile has the shape Codex 0.180.0 documents for it. */
 function grantProfileShape(v: unknown): v is Record<string, unknown> {
   if (!isObject(v)) return false;
   const net = v.network;
@@ -520,7 +520,7 @@ function grantCall(p: Record<string, unknown>): PolicyCall | undefined {
 
 /**
  * Codex's id for the environment on the machine it runs on: every command ask the pinned Codex
- * (0.171.0) sends for a local command names it. Anything else, absent and null included, is
+ * (0.180.0) sends for a local command names it. Anything else, absent and null included, is
  * not positive evidence of this machine, whose filesystem Orrery's protected-path and rule
  * checks read, so it is not decided as one.
  */
