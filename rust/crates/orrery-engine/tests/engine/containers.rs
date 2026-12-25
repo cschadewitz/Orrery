@@ -886,3 +886,28 @@ fn cancelling_a_run_that_is_not_live_closes_its_open_step_too() {
         assert_eq!(lab.engine.types(&run_id).await, before);
     });
 }
+
+#[test]
+fn a_bug_in_a_node_fails_its_step_and_the_run_as_an_exception_does_in_typescript() {
+    local(async {
+        let bug = Custom::new("custom:bug", async |_| panic!("no such field"));
+        let source = "
+id: bug
+name: bug
+start: s
+nodes:
+  s: { type: start }
+  bug: { type: 'custom:bug' }
+  done: { type: end }
+edges: [{ from: s, to: bug }, { from: bug, to: done }]
+";
+        let engine = Engine::with([workflow(source)], |options| options.executors = Some(executors([bug])));
+        let state = engine.start_and_run("bug", json!({})).await;
+        assert_eq!(state.run.status, RunStatus::Failed);
+        let error = state.run.error.unwrap();
+        assert_eq!(
+            (&*error.code, &*error.message),
+            ("INTERNAL", "a bug in Orrery: no such field")
+        );
+    });
+}

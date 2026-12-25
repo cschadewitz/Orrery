@@ -1,5 +1,10 @@
-//! The audit trail's hooks (#1145). From packages/agents/test/claude-sdk-audit-1145.test.ts, the parts that
-//! need no session.
+//! The audit trail of a Claude Agent SDK session (#1145): observe-only hooks for tool results, denials, config
+//! changes, watched files, subagents, prompts and compactions, reported beside the pre-tool hook's telemetry
+//! lines, only when the agent keeps tool calls. From packages/agents/test/claude-sdk-audit-1145.test.ts.
+//!
+//! Two things that file does cannot be done here. A listener returns nothing, so none can throw. And a `Value`
+//! has no reads to count: that the hook path leaves an output alone shows in its time and in nothing being
+//! reported yet, and where the walk stops is `bounded_report_value`'s own test in `orrery-model`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -183,6 +188,23 @@ fn answers_nothing_whatever_the_event_holds() {
 }
 
 #[test]
+fn takes_the_sessions_secret_values_out_of_every_text() {
+    const SECRET: &str = "s3cr3t-value-1145";
+    run(async {
+        let Audited { audit, reports } = audited(Some(SECRET));
+        let denied = json!({
+            "tool_name": "Bash", "tool_input": {}, "tool_use_id": "d", "reason": format!("no {SECRET}"),
+        });
+        fire(&audit.hooks, "PermissionDenied", denied).await;
+        audit.flush();
+        let got: Vec<Value> = reports.borrow().iter().map(written).collect();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0]["reason"], "no [REDACTED]");
+        assert!(!stringify(&got).contains(SECRET));
+    });
+}
+
+#[test]
 fn registers_no_hook_at_all_with_neither_reports_nor_notices_wanted() {
     let audit = claude_sdk_audit_hooks(ClaudeSdkAuditOptions {
         report: None,
@@ -248,6 +270,26 @@ fn a_notice_holds_fixed_text_and_safe_categories_only_with_diagnostics_off() {
             json!({ "sessionUpdate": "notice", "severity": "info", "title": "Claude Code's user settings changed" })
         );
     });
+}
+
+#[test]
+fn a_notice_names_a_built_in_tool_and_anything_else_only_by_category() {
+    let notice = |event: &str, mut input: Value| {
+        input["hook_event_name"] = json!(event);
+        claude_sdk_audit_notice(&input)
+    };
+    let denied = |tool: &str| {
+        let input = json!({ "tool_name": tool, "tool_input": {}, "tool_use_id": "d", "reason": "r" });
+        notice("PermissionDenied", input).unwrap().title
+    };
+    assert_eq!(denied("Write"), "Claude Code denied a call to Write");
+    assert_eq!(denied("mcp__srv__tool"), "Claude Code denied a call to an MCP tool");
+    assert_eq!(denied("SomethingNew"), "Claude Code denied a call to a tool");
+    let elsewhere = notice("ConfigChange", json!({ "source": "elsewhere" }));
+    assert_eq!(elsewhere.unwrap().title, "Claude Code's settings changed");
+    for event in ["PostToolUse", "PreCompact", "UserPromptSubmit", "SubagentStart"] {
+        assert_eq!(notice(event, json!({})), None, "{event}");
+    }
 }
 
 /// A dummy secret JSON writes differently: a quote, a backslash and a newline.
@@ -348,4 +390,139 @@ fn keeps_a_results_record_but_leaves_its_output_out_as_busy_when_too_many_output
         assert_eq!(last["outputOmitted"], to_value(&ReportOmission::Busy));
         assert_eq!(written(&reports[0])["output"], json!({ "i": 0 }));
     });
+}
+
+/// A session's audit trail, over the stand-in.
+#[cfg(unix)]
+mod session {
+    use orrery_contracts::agents::AgentSession;
+    use orrery_model::HookTelemetryLine;
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+    use crate::stand::{Heard, Stand, is_uuid, stand, turn};
+    use crate::support::agent;
+
+    const SECRET: &str = "s3cr3t-value-1145";
+    const LOG: &str = "stand-in.log";
+
+    /// A session that may do anything, and keeps its tool calls or does not.
+    async fn open(s: &Stand, keep: bool) -> Rc<dyn AgentSession> {
+        s.open_with(&[("STAND_IN_LOG", &s.dir.join(LOG))], |o| {
+            let permissions = json!({ "default": "allow", "rules": [] });
+            o.agent = agent(json!({ "cancelGraceMs": 2_000, "permissions": permissions }));
+            o.tool_call_telemetry = keep;
+            o.secret_values = vec![SECRET.to_owned()];
+        })
+        .await
+    }
+
+    /// The hooks Claude Code called, none of which was answered with anything.
+    #[track_caller]
+    fn hooks_answered_nothing(s: &Stand) -> Vec<Value> {
+        let called = s.log(LOG).into_iter().filter(|line| line.contains_key("hook"));
+        called
+            .map(|mut line| {
+                assert_eq!(line["answer"], json!({}));
+                line.remove("hook").unwrap()
+            })
+            .collect()
+    }
+
+    /// The lines of the session's pre-tool hook, from now on.
+    fn telemetry_of(session: &Rc<dyn AgentSession>) -> Rc<RefCell<Vec<HookTelemetryLine>>> {
+        let lines: Rc<RefCell<Vec<HookTelemetryLine>>> = Rc::default();
+        let into = lines.clone();
+        let source = session.hook_telemetry().expect("its telemetry");
+        source.attach(Rc::new(move |more| {
+            into.borrow_mut().extend(more);
+            Box::pin(std::future::ready(Ok(())))
+        }));
+        lines
+    }
+
+    #[test]
+    fn pairs_every_tool_calls_pre_tool_line_with_its_result_and_reports_the_rest_of_the_turn() {
+        stand(async |s| {
+            let session = open(s, true).await;
+            let pre = telemetry_of(&session);
+            let reports: Rc<RefCell<Vec<Value>>> = Rc::default();
+            let into = reports.clone();
+            let _listening = session
+                .on_report(Box::new(move |report| into.borrow_mut().push(written(report))))
+                .expect("its reports");
+            turn(&session, &format!("audit {SECRET}")).await.unwrap();
+            session.close().await.unwrap();
+
+            let reports = reports.take();
+            let pre: Vec<_> = pre.take().into_iter().map(|line| line.tool_use_id).collect();
+            assert_eq!(pre, [Some("au1".to_owned()), Some("au2".to_owned())]);
+            let results = reports.iter().filter(|report| report["kind"] == "tool-result");
+            let results: Vec<_> = results.map(|r| json!([r["toolUseId"], r["outcome"]])).collect();
+            assert_eq!(results, [json!(["au1", "succeeded"]), json!(["au2", "failed"])]);
+            let kinds: Vec<_> = reports.iter().map(|report| &report["kind"]).collect();
+            assert_eq!(
+                kinds,
+                [
+                    "prompt-submitted",
+                    "tool-result",
+                    "tool-result",
+                    "permission-denied",
+                    "config-change",
+                    "file-changed",
+                    "subagent",
+                    "subagent",
+                    "compaction",
+                    "compaction",
+                ]
+            );
+            let changed = reports.iter().find(|report| report["kind"] == "config-change").unwrap();
+            assert_eq!(changed["source"], "project_settings");
+            assert_eq!(changed["path"], s.dir.join(".claude/settings.json"));
+            // Every report is of the turn under way, by Orrery's id for it.
+            let id = reports[0]["turnId"].as_str().expect("a turn");
+            assert!(is_uuid(id), "{id}");
+            assert!(reports.iter().all(|report| report["turnId"] == id));
+            // Secret values never leave the session in a report.
+            assert!(!stringify(&reports).contains(SECRET));
+            assert_eq!(hooks_answered_nothing(s).len(), reports.len());
+        });
+    }
+
+    #[test]
+    fn without_kept_tool_calls_observes_only_what_the_timeline_shows_and_offers_no_reports() {
+        stand(async |s| {
+            let session = open(s, false).await;
+            assert!(session.on_report(Box::new(|_| {})).is_none());
+            let heard = Heard::of(&session);
+            turn(&session, &format!("audit {SECRET}")).await.unwrap();
+            assert_eq!(
+                hooks_answered_nothing(s),
+                ["PermissionDenied", "ConfigChange", "PostCompact"]
+            );
+            let texts: Vec<_> = heard
+                .summaries("notice")
+                .into_iter()
+                .map(|notice| notice.text)
+                .collect();
+            assert_eq!(
+                texts,
+                [
+                    "Claude Code denied a call to Bash. Claude Code refused this call itself, before Orrery was asked.",
+                    "Claude Code's project settings changed",
+                    "Claude Code compacted the conversation. Compaction was asked for.",
+                ]
+                .map(|text| Some(text.to_owned()))
+            );
+            // Nothing the stand-in supplied reaches the timeline: no reason, no path, no part of the secret.
+            let events = heard.events();
+            let notices = events.iter().filter(|event| event.summary.kind == "notice");
+            let shown: String = notices
+                .map(|event| format!("{}{}", stringify(&event.summary), stringify(&event.raw)))
+                .collect();
+            for part in [&SECRET[..6], "classifier", s.dir.path()] {
+                assert!(!shown.contains(part), "{part} is in {shown}");
+            }
+        });
+    }
 }

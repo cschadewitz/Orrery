@@ -63,6 +63,13 @@ impl ClaudeRelay {
     }
 }
 
+/// The adapter is gone: Claude Code's output is read to its end, so that nothing it writes blocks it.
+impl Drop for ClaudeRelay {
+    fn drop(&mut self) {
+        self.pace.taken.notify_one();
+    }
+}
+
 async fn write_input(mut stdin: ChildStdin, mut queued: mpsc::UnboundedReceiver<Vec<u8>>, out: Outbox) {
     while let Some(bytes) = queued.recv().await {
         let written = async {

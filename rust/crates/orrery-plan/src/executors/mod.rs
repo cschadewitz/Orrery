@@ -201,6 +201,16 @@ struct PlanWatch {
     _abort: orrery_base::AbortListener,
 }
 
+/// The delay `setTimeout` uses: outside 1 to 2^31 - 1 ms it is 1 ms. A poll interval over the limit then looks
+/// at the plan all the time, and still gives up when its own limit has come.
+fn timer_delay(ms: i64) -> u64 {
+    if (1..=i64::from(i32::MAX)).contains(&ms) {
+        ms.unsigned_abs()
+    } else {
+        1
+    }
+}
+
 /// Watch the plan journal for something that may change the schedule.
 ///
 /// Start the watch *before* reading the plan, never after: a journal entry that lands while the scheduler is
@@ -238,7 +248,7 @@ fn watch_plan(
     PlanWatch {
         woken,
         _changes: journal.subscribe(Rc::new(wake), Some(plan_id)),
-        _timer: Timeout::new(ms.try_into().unwrap_or(0), move || timer.resolve(())),
+        _timer: Timeout::new(timer_delay(ms), move || timer.resolve(())),
         _abort: ctx.signal().on_abort(move |_| abort.resolve(())),
     }
 }
