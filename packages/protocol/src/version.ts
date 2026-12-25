@@ -1180,6 +1180,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * them. An addition.
  */
 /**
+ * 2.183 (#2380) adds the optional `reads` to `hello`'s params: the protocol whose replies the client
+ * can parse, which is its own build's `PROTOCOL_VERSION`. `protocol` cannot say it, because clients
+ * offer the oldest daemon they work with (`CLIENT_PROTOCOL`, 2.0), so a container deployment (2.160)
+ * was withheld from every one of them. `reads` never takes part in the negotiation, and an older
+ * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
+ */
+/**
  * 2.193 (#2534, remote files; incubating flag `remote-files`) adds `files.stat` and `files.read`,
  * both under `artifacts.read` and the visibility of the run a file belongs to. `files.stat` answers
  * what a file is (its name, media type, size and the hash of the version it would be sent as), or
@@ -1301,12 +1308,20 @@ export function daemonRelation(
   return undefined;
 }
 
-/** What a client puts in `hello`: its own version, and its fallback while a window is open. */
+/**
+ * What a client puts in `hello`: the version it offers, its fallback while a window is open, and
+ * the version whose replies this build can parse (`reads`, #2380).
+ */
 export function helloOffer(window: ProtocolWindow = CLIENT_PROTOCOL_WINDOW): {
   protocol: ProtocolVersion;
   fallback?: ProtocolVersion;
+  reads: ProtocolVersion;
 } {
-  return window.previous ? { protocol: window.current, fallback: window.previous } : { protocol: window.current };
+  return {
+    protocol: window.current,
+    ...(window.previous ? { fallback: window.previous } : {}),
+    reads: PROTOCOL_VERSION,
+  };
 }
 
 /** The daemon's refusal sentence: what the client spoke and what this daemon accepts. */

@@ -881,9 +881,11 @@ export const hello: Method<HelloParams, HelloResult> = {
       });
     }
     /* A container deployment (2.160) would fail an older client's whole parse (#1866). The
-       daemon answers in its own version, so the reader is the client's: the version it offered
-       that the answer is compatible with, which is the schema it parses the answer with. */
-    const reader = offered.find((client) => isCompatible(client, negotiated.protocol)) ?? params.protocol;
+       daemon answers in its own version, so the reader is the client's: the version it says it
+       reads (2.183, #2380). A client that does not say is taken at the version it offered that
+       the answer is compatible with. */
+    const reader =
+      params.reads ?? offered.find((client) => isCompatible(client, negotiated.protocol)) ?? params.protocol;
     const deployment = ctx.deployment ? deploymentForReader(ctx.deployment, reader) : undefined;
     return {
       protocol: negotiated.protocol,
