@@ -61,11 +61,14 @@ export const logsOf = (home) => {
   files.sort((a, b) => statSync(a).birthtimeMs - statSync(b).birthtimeMs);
   return files.map((file) => readFileSync(file, "utf8").split("\n").filter(Boolean));
 };
+const by = (key) => (a, b) => (key(a) < key(b) ? -1 : 1);
+
 /**
- * The same without the ids that the SDK draws for its requests: they are numbered. What the stand-in notes about
- * a server's tools goes last, because it may get the answer together with its prompt. One that is only looked at, by
- * `agents.ping`, is closed at once: whether it still hears of any tools is a matter of speed. `rust-daemon` and the
- * variables that chose a daemon are known to differ.
+ * The same without the ids that the SDK draws for its requests: they are numbered. What the stand-in hears and notes
+ * about a server's tools goes last. It asks for them as it starts, so whether the answer or its prompt comes first is
+ * a matter of speed, and means nothing: a real Claude Code asks no model before it has them. One that is only looked
+ * at, by `agents.ping`, is closed at once, and may not hear of them at all. `rust-daemon` and the variables that chose
+ * a daemon are known to differ.
  */
 export const told = (lines) => {
   const ids = new Map();
@@ -80,7 +83,9 @@ export const told = (lines) => {
     if (id) entry.in.request_id = ids.get(id);
     return entry;
   });
-  const [tools, heard] = [entries.filter(({ sdkTools }) => sdkTools), entries.filter(({ sdkTools }) => !sdkTools)];
-  if (heard.some((entry) => entry.in?.type === "user")) return [...heard, ...tools];
-  return heard.filter((entry) => entry.in?.type !== "control_response");
+  const tools = entries.filter(({ sdkTools }) => sdkTools).sort(by(({ sdkTools }) => sdkTools.server));
+  const answers = entries.filter((entry) => entry.in?.type === "control_response").slice(0, tools.length);
+  const heard = entries.filter((entry) => !tools.includes(entry) && !answers.includes(entry));
+  if (!heard.some((entry) => entry.in?.type === "user")) return heard;
+  return [...heard, ...answers.sort(by((entry) => entry.in.response.request_id)), ...tools];
 };

@@ -22,6 +22,10 @@ impl fmt::Display for PluginError {
 
 impl std::error::Error for PluginError {}
 
+/// The number by which the host knows what was thrown there: a plugin whose call fails with it gets that very
+/// thing, with its class and all that was put on it.
+struct Was(u64);
+
 /// The error the host described. A description that makes no sense is an error too, never a success.
 pub fn read_error(described: &Json) -> OrreryError {
     let text = |name: &str| described.get(name).and_then(Json::as_str).unwrap_or_default();
@@ -38,6 +42,10 @@ pub fn read_error(described: &Json) -> OrreryError {
             name: text("name").to_owned(),
             message: text("message").to_owned(),
         }),
+    };
+    let error = match described.get("was").and_then(Json::as_u64) {
+        Some(number) => error.attach(Was(number)),
+        None => error,
     };
     match described.get("missing") {
         Some(Json::Bool(true)) => mark_host_file_missing(error),
@@ -73,6 +81,9 @@ pub fn write_error(error: &OrreryError) -> Json {
     if is_host_file_missing(error) {
         described["missing"] = Json::Bool(true);
     }
+    if let Some(Was(number)) = error.attached() {
+        described["was"] = json!(number);
+    }
     described
 }
 
@@ -93,7 +104,7 @@ mod tests {
 
     #[test]
     fn other_errors_keep_their_class_name_and_thrown_values_their_type() {
-        let described = json!({ "kind": "error", "name": "TypeError", "message": "x is not a function" });
+        let described = json!({ "kind": "error", "name": "TypeError", "message": "x is not a function", "was": 7 });
         assert_eq!(write_error(&read_error(&described)), described);
         let thrown = read_error(&json!({ "kind": "thrown", "type": "string", "text": "stop" }));
         assert!(!thrown.is_orrery());

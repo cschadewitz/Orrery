@@ -57,7 +57,11 @@ async function hooks(session, daemon) {
   }
   await logs("--hook daemon/note --limit 1 --json");
   await logs("--state skipped --json");
-  await lines("revoke daemon/fail", "logs --state nothing", "logs --run none");
+  await lines("revoke daemon/fail");
+  // Its fourth try comes after 16 seconds, and finds it no longer trusted.
+  const over = ({ deliveries }) => deliveries.every(({ state }) => state !== "pending" && state !== "running");
+  await until("hooks.deliveries.list", { runId, hookRef: "daemon/fail" }, over, 30_000);
+  await lines("logs --state nothing", "logs --run none");
   const { events } = await must("runs.events", { runId }, { quiet: true });
   const { seq } = events.find(({ type }) => type === "run.finished") ?? events.at(-1);
   await test(`daemon/note --from-run ${runId} --seq ${seq} --yes`);

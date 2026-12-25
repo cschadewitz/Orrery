@@ -709,8 +709,7 @@ fn refuses_a_ref_when_its_remote_does_not_answer_in_time_or_cannot_be_reached() 
     local(async {
         let r = RefFixture::new(&[FEATURE]);
         let slow = r.f.path(&["slow-upload-pack"]);
-        fs::write(&slow, "#!/bin/sh\nsleep 5\n").unwrap();
-        fs::set_permissions(&slow, fs::Permissions::from_mode(0o755)).unwrap();
+        orrery_testkit::write_program(&slow, "#!/bin/sh\nsleep 5\n");
         git(&r.f.repo, &["config", "remote.origin.uploadpack", &slow]);
         let hung = GitWorktreeProvider::new(GitWorktreeProviderOptions {
             remote_timeout_ms: Some(300),

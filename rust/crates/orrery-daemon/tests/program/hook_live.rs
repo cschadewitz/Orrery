@@ -456,6 +456,15 @@ fn a_hooks_continue_lets_the_call_run_only_where_its_end_is_verified() {
     }
 }
 
+/// This machine as an SSH host with Claude Code. Orrery starts it only on a Linux one (`supported.sh`).
+fn ssh_host() -> Option<LoopbackSshd> {
+    if cfg!(target_os = "linux") {
+        LoopbackSshd::start()
+    } else {
+        None
+    }
+}
+
 /// One run whose agent is on an SSH host, where it reads `path`; the hook, which is shown all it may be,
 /// denies it. Both ends are on this machine: only `claude` runs under sshd.
 async fn read_on_the_ssh_host(sshd: &LoopbackSshd, remote: &TempWorkspace, path: &str) -> Ran {
@@ -476,7 +485,7 @@ async fn read_on_the_ssh_host(sshd: &LoopbackSshd, remote: &TempWorkspace, path:
 
 #[test]
 fn a_hook_for_an_agent_on_an_ssh_host_runs_here_with_paths_relative_to_the_workspace_there() {
-    let Some(sshd) = LoopbackSshd::start() else { return };
+    let Some(sshd) = ssh_host() else { return };
     local(async {
         let remote = TempWorkspace::new();
         remote.write("src/a.ts", "");
@@ -511,7 +520,7 @@ fn a_hook_for_an_agent_on_an_ssh_host_runs_here_with_paths_relative_to_the_works
 
 #[test]
 fn a_path_outside_the_ssh_hosts_workspace_is_shown_as_outside_even_to_a_hook_that_sees_all() {
-    let Some(sshd) = LoopbackSshd::start() else { return };
+    let Some(sshd) = ssh_host() else { return };
     local(async {
         let (remote, elsewhere) = (TempWorkspace::new(), TempWorkspace::new());
         let outside = elsewhere.join("notes.txt").to_str().unwrap().to_owned();

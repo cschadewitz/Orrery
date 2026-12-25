@@ -593,37 +593,37 @@ impl From<HookSkipReason> for SettledReason {
 }
 
 /// `HookDeliveryStateSchema`
-pub static HOOK_DELIVERY_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
+pub static HOOK_DELIVERY_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 89);
 /// `HookSkipReasonSchema`
-pub static HOOK_SKIP_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 88);
+pub static HOOK_SKIP_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 90);
 /// `HookFailureReasonSchema`
-pub static HOOK_FAILURE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 89);
+pub static HOOK_FAILURE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 91);
 /// `Iso`
-pub static ISO_SCHEMA: Schema = Schema::at(&super::GRAPH, 90);
+pub static ISO_SCHEMA: Schema = Schema::at(&super::GRAPH, 92);
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 91);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 93);
 /// `HookJournalCursorSchema`
-pub static HOOK_JOURNAL_CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 93);
+pub static HOOK_JOURNAL_CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 95);
 /// `HookAttemptOutcomeSchema`
-pub static HOOK_ATTEMPT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 101);
+pub static HOOK_ATTEMPT_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 103);
 /// `ObserveEventSchema`
-pub static OBSERVE_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 102);
+pub static OBSERVE_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 104);
 /// `deliveryId`
-pub static DELIVERY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 103);
+pub static DELIVERY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 105);
 /// `attempt`
-pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 104);
+pub static ATTEMPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 106);
 /// `OpenedSchema`
-pub static OPENED_SCHEMA: Schema = Schema::at(&super::GRAPH, 110);
+pub static OPENED_SCHEMA: Schema = Schema::at(&super::GRAPH, 112);
 /// `StartedSchema`
-pub static STARTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
+pub static STARTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 115);
 /// `RetriedSchema`
-pub static RETRIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 117);
+pub static RETRIED_SCHEMA: Schema = Schema::at(&super::GRAPH, 119);
 /// `SettledSchema`
-pub static SETTLED_SCHEMA: Schema = Schema::at(&super::GRAPH, 123);
+pub static SETTLED_SCHEMA: Schema = Schema::at(&super::GRAPH, 125);
 /// `ReopenedSchema`
-pub static REOPENED_SCHEMA: Schema = Schema::at(&super::GRAPH, 126);
+pub static REOPENED_SCHEMA: Schema = Schema::at(&super::GRAPH, 128);
 /// `HookJournalRecordSchema`
-pub static HOOK_JOURNAL_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 127);
+pub static HOOK_JOURNAL_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 129);
 orrery_schema::parsed!(HookJournalCursor, HOOK_JOURNAL_CURSOR_SCHEMA);
 orrery_schema::parsed!(HookAttemptOutcome, HOOK_ATTEMPT_OUTCOME_SCHEMA);
 orrery_schema::parsed!(Opened, OPENED_SCHEMA);
