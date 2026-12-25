@@ -11,10 +11,18 @@ import FoundationNetworking
 
 public final class URLSessionHTTP: NSObject, HTTPExchanging, URLSessionTaskDelegate, @unchecked Sendable {
     private let maxBodyBytes: Int
+    private let stopsWhenCancelled: Bool
     private var session: URLSession!
 
-    public init(timeout: TimeInterval = 15, maxBodyBytes: Int = MobileContract.packetBytes + MobileWire.envelopeAllowance) {
+    /// `stopsWhenCancelled`: end the request when the task that waits for it is cancelled. Only for
+    /// calls that change nothing, such as the pieces of a file: a command that was sent must still
+    /// hear its answer.
+    public init(
+        timeout: TimeInterval = 15, maxBodyBytes: Int = MobileContract.packetBytes + MobileWire.envelopeAllowance,
+        stopsWhenCancelled: Bool = false
+    ) {
         self.maxBodyBytes = maxBodyBytes
+        self.stopsWhenCancelled = stopsWhenCancelled
         super.init()
         session = URLSession(configuration: Self.configuration(timeout: timeout), delegate: self, delegateQueue: nil)
     }
@@ -44,6 +52,16 @@ public final class URLSessionHTTP: NSObject, HTTPExchanging, URLSessionTaskDeleg
         urlRequest.httpBody = Data(request.body)
         urlRequest.httpShouldHandleCookies = false
         for (name, value) in request.headers { urlRequest.setValue(value, forHTTPHeaderField: name) }
+        guard stopsWhenCancelled else { return try await send(urlRequest, nil) }
+        let running = RunningTask()
+        return try await withTaskCancellationHandler {
+            try await send(urlRequest, running)
+        } onCancel: {
+            running.cancel()
+        }
+    }
+
+    private func send(_ urlRequest: URLRequest, _ running: RunningTask?) async throws -> HTTPReply {
         let maxBodyBytes = self.maxBodyBytes
         return try await withCheckedThrowingContinuation { continuation in
             let task = session.dataTask(with: urlRequest) { data, response, error in
@@ -64,6 +82,7 @@ public final class URLSessionHTTP: NSObject, HTTPExchanging, URLSessionTaskDeleg
                 continuation.resume(returning: HTTPReply(status: http.statusCode, url: http.url, body: [UInt8](body)))
             }
             task.resume()
+            running?.set(task)
         }
     }
 
@@ -88,5 +107,28 @@ public final class URLSessionHTTP: NSObject, HTTPExchanging, URLSessionTaskDeleg
         }
         #endif
         completionHandler(.cancelAuthenticationChallenge, nil)
+    }
+}
+
+/// The request under way, so a cancellation can reach it: whichever of the two comes second acts.
+private final class RunningTask: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: URLSessionTask?
+    private var cancelled = false
+
+    func set(_ task: URLSessionTask) {
+        let late = lock.withLock {
+            self.task = task
+            return cancelled
+        }
+        if late { task.cancel() }
+    }
+
+    func cancel() {
+        let task = lock.withLock {
+            cancelled = true
+            return self.task
+        }
+        task?.cancel()
     }
 }
