@@ -6,7 +6,7 @@
  * orchestrator's seam will set it; here a wrapping executor does it. A participant revoked during
  * its turn (its owner lost `peers.use`, #1856) gets no inbox turn, and its step still completes.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AgentRegistry, LocalHost, type AgentSession, type PromptOptions } from "@orrery/agents";
 import {
   AgentSpecSchema,
@@ -202,6 +202,22 @@ describe("checkpoint delivery in an agent step", () => {
     expect(await states()).toEqual(["undeliverable"]);
     const rx = (await service.participants(peerRunScopeId("run_ROOT"))).find((p) => p.participant.label === "rx")!;
     expect(rx.participant).toMatchObject({ state: "closed", closeReason: "revoked" });
+  });
+
+  it("gives no inbox turn past the run's turn limit (#2443), and keeps the message waiting", async () => {
+    vi.stubEnv("ORRERY_INCUBATING", "one-off-workflows");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "coordinator");
+    try {
+      const { send, delivery, states } = await setup();
+      const sessions = fakeSessions(() => send("during the turn"));
+      const { orchestrator } = orchestrate(sessions.factory, delivery);
+      const state = await orchestrator.startAndRun({ workflowId: "peers", turnLimit: { max: 1 } });
+      expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
+      expect(sessions.prompts).toHaveLength(1);
+      expect(await states()).toEqual(["pending"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("still refuses a checkpoint claim for a participant closed for any other reason", async () => {

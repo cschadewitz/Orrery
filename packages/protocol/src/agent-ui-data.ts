@@ -69,7 +69,7 @@ export type UiSubject = z.infer<typeof UiSubjectSchema>;
 
 export const UiRowsDataSchema = z.object({
   fields: Fields,
-  /** As the daemon read it, never as the spec wrote it. Absent from most sources and from a daemon before 2.188. */
+  /** As the daemon read it, never as the spec wrote it. Absent from most sources and from a daemon without 2.188. */
   subject: UiSubjectSchema.optional(),
   items: z.array(UiRowSchema).max(UI_LIMITS.rows),
   /** How many rows match for this caller, before the row limit: what `$count` shows. */

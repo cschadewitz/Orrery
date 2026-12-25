@@ -108,6 +108,18 @@ export class SftpStatusError extends Error {
   }
 }
 
+/** A read past its byte limit, by the size the server reported or by what it went on to send. */
+export class SftpReadLimitError extends SftpStatusError {
+  constructor(
+    message: string,
+    /** The size the server reported, when that is what was over. */
+    readonly size?: number,
+  ) {
+    super(SSH_FX_FAILURE, message);
+    this.name = "SftpReadLimitError";
+  }
+}
+
 /** The channel went away (process exit, stream error, malformed packet) with requests outstanding. */
 export class SftpConnectionError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
@@ -531,18 +543,43 @@ export async function readAll(c: SftpClient, path: string, maxBytes = MAX_READ_B
 }
 
 /**
+ * Every byte of a file, or an error (#2535). Where `readAll` takes whatever the server sends up
+ * to end of file, this holds the result to the size the server reports for the open file, so a
+ * file cut or grown while it was read is never taken for the whole one.
+ */
+export async function readExact(
+  c: SftpClient,
+  path: string,
+  { maxBytes, signal }: { maxBytes: number; signal?: AbortSignal },
+): Promise<Buffer> {
+  const handle = await c.open(path, SSH_FXF_READ);
+  try {
+    const attrs = await c.fstat(handle);
+    if (attrs.size === undefined)
+      throw new SftpStatusError(SSH_FX_FAILURE, "the server did not report the file's size");
+    const bytes = await readOpened(c, handle, attrs, maxBytes, signal);
+    if (bytes.length !== attrs.size)
+      throw new SftpStatusError(SSH_FX_FAILURE, `got ${bytes.length} of the ${attrs.size} bytes the host reported`);
+    return bytes;
+  } finally {
+    c.close(handle).catch(() => {});
+  }
+}
+
+/**
  * Read all of an open `handle`, `attrs.size` as the hint, never buffering more than `maxBytes`.
- * The caller closes the handle.
+ * The caller closes the handle. After `signal` aborts no further piece is asked for.
  */
 export async function readOpened(
   c: SftpClient,
   handle: Buffer,
   attrs: SftpAttrs,
   maxBytes = MAX_READ_BYTES,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
   const hint = attrs.size !== undefined && Number.isSafeInteger(attrs.size) && attrs.size >= 0 ? attrs.size : 0;
   if (hint > maxBytes)
-    throw new SftpStatusError(SSH_FX_FAILURE, `file is ${hint} bytes, over the ${maxBytes}-byte read limit`);
+    throw new SftpReadLimitError(`file is ${hint} bytes, over the ${maxBytes}-byte read limit`, hint);
   const slices: Buffer[][] = [];
   let eofAt = Infinity;
   let nextSlice = 0;
@@ -560,14 +597,14 @@ export async function readOpened(
       const parts: Buffer[] = [];
       let got = 0;
       while (got < CHUNK && start + got < eofAt && !stopped()) {
+        signal?.throwIfAborted();
         const data = await c.read(handle, start + got, CHUNK - got);
         if (data === null || data.length === 0) {
           eofAt = Math.min(eofAt, start + got);
           break;
         }
         received += data.length;
-        if (received > maxBytes)
-          throw new SftpStatusError(SSH_FX_FAILURE, `file is over the ${maxBytes}-byte read limit`);
+        if (received > maxBytes) throw new SftpReadLimitError(`file is over the ${maxBytes}-byte read limit`);
         parts.push(data);
         got += data.length;
       }

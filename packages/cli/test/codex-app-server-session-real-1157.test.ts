@@ -4,7 +4,7 @@
  * protocol workflow sets it, with ORRERY_CODEX_ADAPTER for the ACP route; skipped otherwise):
  *
  * - one turn with a command, a patch and a message reports the same sequence of session
- *   updates the ACP route (codex-acp 2.9.0 over the same Codex and the same script) reports;
+ *   updates the ACP route (codex-acp 2.18.0 over the same Codex and the same script) reports;
  * - cancelling during a running command ends the turn as cancelled.
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";

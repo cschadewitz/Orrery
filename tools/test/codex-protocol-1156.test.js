@@ -18,7 +18,7 @@ import {
   withExtensions,
 } from "../codex-protocol.mjs";
 
-const PINNED = "0.171.0";
+const PINNED = "0.180.0";
 const checkedIn = join(PROTOCOL_ROOT, PINNED);
 const scratch = mkdtempSync(join(tmpdir(), "orrery-1156-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));

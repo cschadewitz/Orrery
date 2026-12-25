@@ -24,6 +24,7 @@ import {
   type TailnetPeer,
   type TailnetSnapshot,
   tailnetLoginOrigins,
+  tailnetNamePresence,
   tailnetPresence,
 } from "../src/tailnet.js";
 
@@ -228,6 +229,14 @@ describe("readTailnet", () => {
     expect(ran).toBe(false);
   });
 
+  it("reads for saved HTTPS connections with `tailnet-https` alone, and for nothing else (#1811)", async () => {
+    const features = { env: { ORRERY_EXPERIMENTAL: "tailnet-https" } };
+    const options = { features, platform: "linux" as const, exists: () => true, run: exited(status([])) };
+    expect(await readTailnet(options)).toEqual({ state: "off" });
+    expect(await readTailnet({ ...options, https: true })).toMatchObject({ state: "running" });
+    expect(await readTailnet({ ...options, https: true, features: { env: {} } })).toEqual({ state: "off" });
+  });
+
   it("runs only the fixed install path with status --json", async () => {
     const calls: [string, readonly string[]][] = [];
     const read = await readTailnet({
@@ -370,6 +379,15 @@ describe("tailnetPresence (#1230)", () => {
       name: "off.example-tailnet.ts.net",
       lastSeen: "2026-11-26T18:04:05Z",
     });
+  });
+
+  it("finds a saved HTTPS connection's machine by name, and says nothing about a name it does not have (#1811)", () => {
+    expect(tailnetNamePresence(snapshot, "Build-1.example-tailnet.ts.net")).toMatchObject({ kind: "online" });
+    expect(tailnetNamePresence(snapshot, "off.example-tailnet.ts.net")).toMatchObject({
+      kind: "offline",
+      lastSeen: "2026-11-26T18:04:05Z",
+    });
+    expect(tailnetNamePresence(snapshot, "orrery.example.com")).toBeUndefined();
   });
 
   it("never reports another node holding the name as this machine", () => {

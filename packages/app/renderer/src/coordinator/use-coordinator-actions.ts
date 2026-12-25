@@ -37,7 +37,12 @@
  * - *Pushed, not polled.* `coordinator.changed` reads the list again; it carries nothing to show.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { COORDINATOR_ACTIONS_LIST_MAX, type CoordinatorActionDetailView, type ProtocolError } from "@orrery/protocol";
+import {
+  COORDINATOR_ACTIONS_LIST_MAX,
+  coordinatorDecisionRefused,
+  type CoordinatorActionDetailView,
+  type ProtocolError,
+} from "@orrery/protocol";
 import { useAuthority, useConnection, useSubscriptionGeneration, useWritability } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import {
@@ -99,8 +104,6 @@ const NO_IDS: ReadonlySet<string> = new Set();
 const NO_DECIDED: ReadonlyMap<string, CoordinatorActionDetailView> = new Map();
 
 const say = (error: ProtocolError): string => `${error.code}: ${error.message}`;
-const notFound = (error: ProtocolError): boolean =>
-  error.code === "COORDINATOR_INVALID" && error.details?.["reason"] === "not-found";
 
 export function useCoordinatorActions(): CoordinatorActions {
   const connection = useConnection();
@@ -278,11 +281,14 @@ export function useCoordinatorActions(): CoordinatorActions {
                       ? "Not decided: it expired first. Expired actions never run."
                       : reason === "not-pending"
                         ? "Already decided."
-                        : `Not decided: ${answer.error.message}.`,
+                        : coordinatorDecisionRefused(answer.error)
+                          ? `Not decided: ${answer.error.message}.`
+                          : `Not known whether this was decided, or started. Check it in its thread before you do it another way. ${answer.error.message}`,
             },
           });
-          // Decided elsewhere, expired, changed, or its thread hidden now: what is listed moves.
-          if (reason !== undefined || notFound(answer.error)) reload();
+          // Decided elsewhere, expired, changed, its thread hidden now, or decided by this very call
+          // whose answer was lost (#2445): what is listed moves.
+          reload();
           return;
         }
         const after = answer.result.action;

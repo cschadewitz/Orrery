@@ -1005,6 +1005,19 @@ describe("watched profiles preference (#882)", () => {
     file.saveWatchedProfiles([]);
     expect(file.read()).not.toHaveProperty("watchedProfiles");
   });
+
+  it("keeps the watched HTTPS connections as a list of their own (#1811)", () => {
+    const file = new PreferencesFile(join(mkdtempSync(join(tmpdir(), "orrery-prefs-")), "preferences.json"));
+    file.saveWatchedProfiles(["lab"]);
+    file.saveWatchedHttps(["lab", "ingress", "lab"]);
+    file.write({ theme: "dark", watchedHttps: ["evil"] });
+    file.saveDaemonUrl("https://lab.example.com");
+    expect(file.read()).toMatchObject({ watchedProfiles: ["lab"], watchedHttps: ["lab", "ingress"] });
+    expect(() => file.saveWatchedHttps(["../etc"])).toThrow();
+    file.saveWatchedHttps([]);
+    expect(file.read()).not.toHaveProperty("watchedHttps");
+    expect(file.read().watchedProfiles).toEqual(["lab"]);
+  });
 });
 
 describe("automatic sign-in (#875)", () => {

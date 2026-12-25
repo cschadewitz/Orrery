@@ -3,9 +3,9 @@
  *
  * `./workspace.ts` owns exactly one daemon: the **focused** one, the only target any write,
  * draft or resource call goes to. This module owns every other daemon on screen — the
- * saved SSH profiles a person chose to watch, and the bundled daemon the workspace parked
+ * saved SSH profiles and HTTPS connections a person chose to watch, and the bundled daemon the workspace parked
  * when focus moved to a remote one. Each watched machine is a {@link Member} with its own
- * client, push stream, cursor, credential (a profile lease) and two fences:
+ * client, push stream, cursor, credential (a profile lease, or an HTTPS connection's sealed credential) and two fences:
  *
  * - `generation` counts this member's connections. It goes up when the member is opened,
  *   closed or suspended because it became the focused target, and every stream callback and
@@ -102,7 +102,7 @@ export interface FleetClient extends FleetReader {
   }): { close(): void; readonly lastSeq?: number | undefined };
 }
 
-/** A machine to watch: a saved SSH profile, or this computer's parked bundled daemon. */
+/** A machine to watch: a saved SSH profile or HTTPS connection, or this computer's parked bundled daemon. */
 export type FleetTarget =
   | {
       kind: "profile";
@@ -116,10 +116,19 @@ export type FleetTarget =
        */
       revision: number;
     }
+  | {
+      /** A saved HTTPS connection (#1811). */
+      kind: "https";
+      id: string;
+      name: string;
+      url: string;
+      /** The connection's revision in `HttpsConnections`: moves on every edit or credential change. */
+      revision: number;
+    }
   | { kind: "bundled"; url: string; tokenFile?: string | undefined; workspace: string };
 
 export function fleetKey(target: FleetTarget): string {
-  return target.kind === "profile" ? `profile:${target.id}` : "bundled";
+  return target.kind === "bundled" ? "bundled" : `${target.kind}:${target.id}`;
 }
 
 /** One open connection to a watched machine. Released when the member closes. */
@@ -479,8 +488,8 @@ export class Fleet {
 
   /**
    * Replace the set of watched machines. Members still wanted keep their connection; new
-   * ones open; dropped ones close. A profile that changed in any way (its revision rises on an
-   * edit, a reset host key or an imported credential) reopens and drops what it showed.
+   * ones open; dropped ones close. A profile or HTTPS connection that changed in any way (its
+   * revision rises on an edit, a reset host key or an imported credential) reopens and drops what it showed.
    */
   setTargets(targets: readonly FleetTarget[]): void {
     if (this.closed) return;
@@ -563,15 +572,15 @@ export class Fleet {
         name: focused.name,
         detail: focused.detail,
         focused: true,
-        watched: Boolean(watched && watched.target.kind === "profile"),
+        watched: Boolean(watched && watched.target.kind !== "bundled"),
         state: focused.state,
         ...(focused.state === "live" || focused.state === "file" ? {} : { staleSince: focused.since }),
         ...(work ? { work } : {}),
         ...(watched?.slots ? { slots: watched.slots } : {}),
       });
     }
-    const ordered = [...this.members.values()].sort((a, b) =>
-      a.target.kind === b.target.kind ? 0 : a.target.kind === "bundled" ? -1 : 1,
+    const ordered = [...this.members.values()].sort(
+      (a, b) => Number(b.target.kind === "bundled") - Number(a.target.kind === "bundled"),
     );
     for (const member of ordered) {
       if (member.suspended) continue;
@@ -621,11 +630,16 @@ export class Fleet {
     const shown = this.shown(member);
     return {
       key: member.key,
-      name: target.kind === "profile" ? target.name : "This computer",
-      detail: target.kind === "profile" ? `ssh ${target.destination}` : "Bundled daemon",
+      name: target.kind === "bundled" ? "This computer" : target.name,
+      detail:
+        target.kind === "profile"
+          ? `ssh ${target.destination}`
+          : target.kind === "https"
+            ? target.url
+            : "Bundled daemon",
       focused: false,
-      request: target.kind === "profile" ? { profile: target.id } : null,
-      watched: target.kind === "profile",
+      request: target.kind === "profile" ? { profile: target.id } : target.kind === "https" ? target.url : null,
+      watched: target.kind !== "bundled",
       state: this.stateOf(member),
       ...(member.wentQuietAt !== undefined && member.link !== "live"
         ? { staleSince: new Date(member.wentQuietAt).toISOString() }
