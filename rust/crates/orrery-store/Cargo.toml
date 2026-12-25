@@ -31,3 +31,5 @@ tokio.workspace = true
 futures-util.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
+orrery-model.workspace = true
+orrery-schema.workspace = true

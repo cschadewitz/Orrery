@@ -5,8 +5,8 @@
 //! From packages/agents/src/config-options.ts.
 
 use super::model::{
-    SessionConfigOption, SessionConfigOptionBoolean, SessionConfigOptionSelect, SessionConfigSelectGroup,
-    SessionConfigSelectOption, SessionConfigSelectOptions,
+    SessionConfigOption, SessionConfigOptionBoolean, SessionConfigOptionSelect, SessionConfigOptionSelectOptions,
+    SessionConfigSelectGroup, SessionConfigSelectOption,
 };
 use crate::acp;
 
@@ -47,9 +47,9 @@ pub fn normalize_config_option(option: &acp::SessionConfigOption) -> SessionConf
                 current_value: current_value.clone(),
                 options: match options {
                     acp::SessionConfigSelectOptions::Flat(options) => {
-                        SessionConfigSelectOptions::Flat(options.iter().map(select_option).collect())
+                        SessionConfigOptionSelectOptions::Options(options.iter().map(select_option).collect())
                     }
-                    acp::SessionConfigSelectOptions::Grouped(groups) => SessionConfigSelectOptions::Grouped(
+                    acp::SessionConfigSelectOptions::Grouped(groups) => SessionConfigOptionSelectOptions::Groups(
                         groups
                             .iter()
                             .map(|group| SessionConfigSelectGroup {
@@ -80,7 +80,7 @@ pub fn normalize_session_config(
         description: None,
         category: Some("mode".to_owned()),
         current_value: modes.current_mode_id.clone(),
-        options: SessionConfigSelectOptions::Flat(
+        options: SessionConfigOptionSelectOptions::Options(
             modes
                 .available_modes
                 .iter()
