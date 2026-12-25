@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use orrery_base::{OrreryError, Result, json, node_path};
+use orrery_base::{ErrorCode, Json, OrreryError, Result, json, node_path};
 use orrery_js::date;
 use orrery_model::OrreryEvent;
 use orrery_store::{EntryKind, PosixPrivateCopy, PrivateCopyBackend};
@@ -293,4 +293,42 @@ impl<F: Fn(&str, EntryKind) -> bool> PrivateCopyBackend for Privacy<F> {
         self.verified.borrow_mut().push((kind, path.to_owned()));
         Ok((self.private)(path, kind))
     }
+}
+
+/// A typed value from what TypeScript writes as an object literal.
+#[track_caller]
+pub fn typed<T: serde::de::DeserializeOwned>(raw: Json) -> T {
+    orrery_js::json::from_value(raw).unwrap()
+}
+
+#[track_caller]
+pub fn assert_code<T: std::fmt::Debug>(result: Result<T>, code: ErrorCode) -> OrreryError {
+    let error = result.unwrap_err();
+    assert!(error.is(code.clone()), "expected {}, got {error:?}", code.as_str());
+    error
+}
+
+/// A `STORE_FORMAT` error with this `details.reason`, whether the store format refused or its database.
+#[track_caller]
+pub fn assert_refused<T>(result: Result<T>, reason: &str) -> OrreryError {
+    let Err(error) = result else {
+        panic!("not refused as {reason}");
+    };
+    assert!(error.is(ErrorCode::StoreFormat), "{error:?}");
+    assert_eq!(error.detail("reason"), Some(&json!(reason)), "{error:?}");
+    error
+}
+
+/// This test program again, running only the test `name` with this role: another process.
+pub fn child(name: &str, role: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", name, "--nocapture"])
+        .env("ORRERY_TEST_ROLE", role);
+    command
+}
+
+/// What [`child`] was given, in the child; `None` in the test run itself.
+pub fn child_role() -> Option<String> {
+    std::env::var("ORRERY_TEST_ROLE").ok()
 }

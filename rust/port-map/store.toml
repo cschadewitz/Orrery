@@ -407,28 +407,33 @@ rust = ["rust/crates/orrery-store/tests/store/intake_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-crasher.ts"
-state = "todo"
+state = "ported"
 blob = "da5ea2d95b10e1c8b90f41ad84d0a199e8e63314"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_recovery.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-store-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "0282dcfd9a20d010061e27f783919786cb2184be"
+rust = ["rust/crates/orrery-store-format/tests/store_format/switch_fixture.rs", "rust/crates/orrery-store-format/tests/store_format/sqlite_fixture.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-switch-back-crasher.ts"
-state = "todo"
+state = "ported"
 blob = "fed27fe8334b0c3ee5cead54098524fd88a083f0"
+rust = ["rust/crates/orrery-store-format/tests/store_format/switch_fixture.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-switch-crasher.ts"
-state = "todo"
+state = "ported"
 blob = "03ac4737d1c7f3346503a2c681f22bc06c8485c3"
+rust = ["rust/crates/orrery-store-format/tests/store_format/switch_fixture.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-writer.ts"
-state = "todo"
+state = "ported"
 blob = "2fb1c6782879edf774fba540c1d7b0b866699774"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_store.rs"]
 
 [[test]]
 ts = "packages/store/test/hook-interpreter-1934.test.ts"
@@ -518,8 +523,10 @@ blob = "f48a2bda13bf9c2e0d2ec097aa440e51262921de"
 
 [[test]]
 ts = "packages/store/test/store-backend.test.ts"
-state = "todo"
+state = "ported"
 blob = "4a81ecfc2f6e6695a8b5c2d9969d48d6e2ef152d"
+rust = ["rust/crates/orrery-store/tests/store/store_writers.rs", "rust/crates/orrery-store-format/tests/store_format/store_backend.rs"]
+note = "restoring a backup stays in TypeScript: the daemon never does it"
 
 [[test]]
 ts = "packages/store/test/store-dir-migration.test.ts"
