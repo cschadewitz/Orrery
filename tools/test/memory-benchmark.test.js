@@ -2173,7 +2173,7 @@ describe("memory benchmark: the report", () => {
     expect(two).toMatch(/^\| t \/ \S+ \| 1 of 1 \| 0 of 2 \|$/m);
     expect(two).toContain("- agent-memory: seed 1 50.0%, seed 2 50.0%");
     expect(two).toContain("| agent-memory | 0 of 2 | 0 | 0 | 0 | 50.0% | 50.0% to 50.0% |");
-    expect(two).not.toContain("Runs were lost");
+    expect(summarize([report(), missed(1)])).not.toContain("not a full comparison");
     // An arm that lost its last graded request to the clock is not better for it: the loss is said
     // by arm, beside the first tries, and the request is no longer one that came out the same.
     const hung = (seed, reason) =>
@@ -2190,7 +2190,16 @@ describe("memory benchmark: the report", () => {
     const lossy = summarize([report(), hung(1, "timeout"), hung(2, "request-error")]);
     expect(lossy).toContain("| no-memory | 0 of 1 | 0 | 0 | 0 | 100.0% | 100.0% to 100.0% |");
     expect(lossy).toMatch(/^\| agent-memory \| 2 of 2 \| 1 \| 1 \| \d \| n\/a \| 0\.0% to 100\.0% \|$/m);
-    expect(lossy).toContain("**Runs were lost**");
+    // Which pairs of a task and seed are not whole is said by name, and a report with one is
+    // said not to be a full comparison: here no run of seed 2 has a partner either.
+    expect(lossy).toContain("**This is not a full comparison**: 2 of 2 pairs of a task and seed lack a complete run");
+    expect(lossy).toContain(
+      "- t / seed 1: no complete run of agent-memory\n- t / seed 2: no complete run of no-memory, agent-memory",
+    );
+    expect(lossy).toContain("No pair is whole, so nothing is compared.");
+    const half = summarize([report(), missed(1), hung(2, "timeout")]);
+    expect(half).toContain("1 of 2 pairs of a task and seed lack a complete run");
+    expect(half).toContain("First try over the whole pairs alone (1): no-memory 100.0%, agent-memory 50.0%.");
     expect(lossy).toContain("0 of 2 graded requests came out the same");
     expect(lossy).toMatch(/^\| t \/ \S+ \| 1 of 1 \| 0 of 0, 2 lost \|$/m);
     expect(lossy).toContain("- agent-memory: seed 1 n/a, 2 lost, seed 2 n/a, 2 lost");

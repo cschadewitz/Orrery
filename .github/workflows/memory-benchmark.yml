@@ -58,17 +58,27 @@ name: Memory benchmark
 # most, inside the days this job asks for its artifact to be kept.
 #
 # Started by hand with `smoke` (#1400), the job runs the plan of a smoke run (plan.js
-# `--smoke`): the two baselines on the whole suite with one seed, on claude-code only, with only the
-# anthropic proxy started and its spend ceiling at most $21 (no smoke runs without the
-# anthropic key), so tasks that changed are seen against the hosted models for some dollars before the
-# schedule pays for them. A run started by hand never counts toward the gate.
+# `--smoke`): Orrery's two arms on two tasks with one seed, on claude-code only, with only the
+# anthropic proxy started and its spend ceiling at most $15 (no smoke runs without the
+# anthropic key), so a new arm is seen working against the hosted models for a few dollars before the
+# schedule pays for it. A run started by hand never counts toward the gate.
+#
+# Started by hand with `baselines` (#1389), it runs the plan of a baseline comparison (plan.js
+# `--baselines`): the two baselines on the whole suite with one seed, on claude-code only, with
+# only the anthropic proxy started and its spend ceiling at most $21. It is a choice of its own
+# and no default. Each such run spends, and is asked of whoever pays for it first. Asked for
+# both, the job ends before a proxy is started.
 on:
   schedule:
     - cron: "17 9 1 * *"
   workflow_dispatch:
     inputs:
       smoke:
-        description: "Run the smoke plan (the two baselines, every task, one seed, ceiling at most $21) instead of the whole plan"
+        description: "Run the smoke plan (Orrery's arms, two tasks, one seed, ceiling at most $15) instead of the whole plan"
+        type: boolean
+        default: false
+      baselines:
+        description: "Run the baseline comparison (the two baselines, every task, one seed, ceiling at most $21) instead of the whole plan"
         type: boolean
         default: false
 
@@ -228,6 +238,7 @@ jobs:
           ORRERY_MEMORY_BENCH_OPENAI_API_KEY: ${{ secrets.ORCA_MEMORY_BENCH_OPENAI_API_KEY }}
           CEILING_MICRO_USD: ${{ vars.ORRERY_MEMORY_BENCH_CEILING_MICRO_USD }}
           SMOKE: ${{ inputs.smoke == true }}
+          BASELINES: ${{ inputs.baselines == true }}
         run: |
           set -euo pipefail
           anthropic_key="${ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY:-}"
@@ -236,17 +247,30 @@ jobs:
           d="$RUNNER_TEMP/proxies"
           mkdir -m 700 "$d"
           could="$(< "$RUNNER_TEMP/could.txt")"
-          # A smoke run is Claude's alone: only the anthropic proxy is started, so the one ceiling
-          # below is all the run can spend, and it is the environment's or $21, whichever is lower.
+          # A smoke run and a baseline comparison are Claude's alone: only the anthropic proxy is
+          # started, so the one ceiling below is all the run can spend, and it is the environment's
+          # or the kind's own, whichever is lower: $15 for a smoke, $21 for a comparison.
           # Not less: the proxy reserves a call's worst case before it forwards it, and one Claude
-          # call's is about $10.56 (prices.json), so $21 leaves about $10.44 of spend for the smoke.
+          # call's is about $10.56 (prices.json), so $15 leaves about $4.44 of spend for the two
+          # tasks of a smoke, and $21 about $10.44 for the 24 runs of a comparison.
           providers=(anthropic openai)
-          if [[ "$SMOKE" == "true" ]]; then
+          kind=""
+          if [[ "$SMOKE" == "true" && "$BASELINES" == "true" ]]; then
+            echo "a smoke run and a baseline comparison were both asked for: it is one or the other"
+            exit 1
+          elif [[ "$SMOKE" == "true" ]]; then
+            kind="a smoke run"
+            most=15
+          elif [[ "$BASELINES" == "true" ]]; then
+            kind="a baseline comparison"
+            most=21
+          fi
+          if [[ -n "$kind" ]]; then
             providers=(anthropic)
-            echo "a smoke run: only the anthropic proxy is started"
-            if [[ "${CEILING_MICRO_USD:-}" =~ ^[1-9][0-9]{0,11}$ ]] && (( CEILING_MICRO_USD > 21000000 )); then
-              CEILING_MICRO_USD=21000000
-              echo "a smoke run: its spend ceiling is \$21"
+            echo "$kind: only the anthropic proxy is started"
+            if [[ "${CEILING_MICRO_USD:-}" =~ ^[1-9][0-9]{0,11}$ ]] && (( CEILING_MICRO_USD > most * 1000000 )); then
+              CEILING_MICRO_USD=$(( most * 1000000 ))
+              echo "$kind: its spend ceiling is \$$most"
             fi
           fi
           # The ceiling is the job's total, never each proxy's: first which proxies are started,
@@ -306,12 +330,14 @@ jobs:
         shell: bash
         env:
           SMOKE: ${{ inputs.smoke == true }}
+          BASELINES: ${{ inputs.baselines == true }}
         run: |
           set -euo pipefail
           started="$(< "$RUNNER_TEMP/started.txt")"
-          smoke=()
-          [[ "$SMOKE" == "true" ]] && smoke=(--smoke)
-          node tools/benchmarks/memory/plan.js --providers "$started" "${smoke[@]}" --job "$RUNNER_TEMP/job.json" \
+          kind=()
+          [[ "$SMOKE" == "true" ]] && kind+=(--smoke)
+          [[ "$BASELINES" == "true" ]] && kind+=(--baselines)
+          node tools/benchmarks/memory/plan.js --providers "$started" "${kind[@]}" --job "$RUNNER_TEMP/job.json" \
             --out "$RUNNER_TEMP/plan.json" | tee "$RUNNER_TEMP/plan.txt"
 
       # A control of the question the next step asks of the plan. The plan names this job, so

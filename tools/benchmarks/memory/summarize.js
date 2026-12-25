@@ -122,6 +122,20 @@ export function apart(runs) {
         }
       }
     }
+    // A pair is one task and seed: what the arms are compared on. It is whole where every arm has
+    // a complete run of it.
+    const pairs = new Map();
+    for (const run of of) {
+      const pair = `${run.key.task} / seed ${run.key.seed}`;
+      if (!pairs.has(pair)) pairs.set(pair, new Map());
+      if (run.status === "complete") pairs.get(pair).set(run.key.arm, run);
+    }
+    const wholePairs = [...pairs.values()].filter((done) => done.size === arms.length);
+    const partial = [...pairs].filter(([, done]) => done.size < arms.length);
+    const overWhole = (arm) => {
+      const graded = wholePairs.flatMap((done) => done.get(arm).requests.filter((each) => each.graded));
+      return pct(graded.filter((each) => each.firstTry).length, graded.length);
+    };
     const lost = ({ lost }) => (lost ? `, ${num(lost)} lost` : "");
     const alike = [...rows.values()].filter((row) => {
       const counts = [...row.values()];
@@ -148,9 +162,19 @@ export function apart(runs) {
         );
       }),
       "",
-      ...([...whole.values()].some((each) => each.incomplete)
+      ...(partial.length
         ? [
-            "**Runs were lost**, and a graded request of a lost run is no first try and no miss. Two arms are told apart here only where their last columns do not overlap: a request that hung or was cut off says nothing for or against an arm's memory.",
+            `**This is not a full comparison**: ${num(partial.length)} of ${num(pairs.size)} pairs of a task and seed lack a complete run in at least one arm.`,
+            "",
+            ...partial.map(
+              ([pair, done]) => `- ${pair}: no complete run of ${arms.filter((arm) => !done.has(arm)).join(", ")}`,
+            ),
+            "",
+            wholePairs.length
+              ? `First try over the whole pairs alone (${num(wholePairs.length)}): ${arms.map((arm) => `${arm} ${overWhole(arm)}`).join(", ")}.`
+              : "No pair is whole, so nothing is compared.",
+            "",
+            "A graded request of a lost run is no first try and no miss. Two arms are told apart here only where their last columns do not overlap: a request that hung or was cut off says nothing for or against an arm's memory.",
             "",
           ]
         : []),
