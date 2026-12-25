@@ -14,8 +14,10 @@ use orrery_base::{
     AbortController, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, Logger, OrreryError, Promise, Result, Work,
     json,
 };
+use orrery_core::events::{apply_event, latest_step_for_node, reduce_run};
+use orrery_core::is_terminal_status;
 use orrery_js::{json as js, regexp, string};
-use orrery_model::{Run, RunStatus};
+use orrery_model::Run;
 use orrery_store::{EventRange, ExecutionSensitivity, protected_needles, redact_execution_value};
 
 use crate::execution_inputs::execution_logger;
@@ -24,7 +26,7 @@ use crate::model::{
     Artifact, EventDraft, ExecutionInputs, Lease, MutationActor, OrreryEvent, OrreryEventPayload, OrreryEventType,
     Request, RunState, Stores, WorkItem, WorkflowDefinition, Workspace,
 };
-use crate::pending::{apply_event, execution_events, latest_step_for_node, reduce_run, unavailable};
+use crate::pending::{execution_events, unavailable};
 use crate::step::ResolvedArtifact;
 
 /// Container steps whose children are fan-out branches, not a sequence (both run on `FanOut`). A
@@ -38,11 +40,6 @@ fn is_branch_event(event: OrreryEventType) -> bool {
         event,
         OrreryEventType::ChildSpawned | OrreryEventType::ChildFinished | OrreryEventType::BranchSkipped
     )
-}
-
-/// Run statuses a child can no longer leave on its own.
-fn is_finished(status: RunStatus) -> bool {
-    matches!(status, RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled)
 }
 
 /// Keeps the work items a run stands for in step with it. The plan writes them; the run only says
@@ -512,7 +509,7 @@ impl RunContext {
         let mut earlier = Vec::new();
         // Everything from this run on was spawned after it.
         for link in step.children.iter().take_while(|link| link.run_id != run.id) {
-            if !link.status.is_some_and(is_finished) {
+            if !link.status.is_some_and(is_terminal_status) {
                 continue;
             }
             let state = match self.load_state(&link.run_id).await {

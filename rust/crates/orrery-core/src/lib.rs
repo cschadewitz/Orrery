@@ -24,4 +24,3 @@ pub use canonical_json::{canonical_json, canonical_json_unbounded};
 pub use workflow_revision::{
     INLINE_SEP, inline_definition, inline_workflow_definition, is_terminal, is_terminal_status, workflow_revision,
 };
-pub mod coordinator;
