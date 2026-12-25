@@ -60,22 +60,19 @@ pub struct Fixture {
     pub workspace: String,
     /// The copy the trust store pinned.
     pub pinned: String,
-    _dir: TempDir,
+    /// Where all of them are.
+    pub base: String,
+    _dir: Option<TempDir>,
     _flag: OnlyFeatures,
 }
 
 impl Fixture {
     pub fn new() -> Self {
         let dir = TempDir::new().unwrap();
-        let base = dir.path().canonicalize().unwrap().to_str().unwrap().to_owned();
+        let base = dir.path().canonicalize().unwrap();
         let fixture = Fixture {
-            store_dir: format!("{base}/store"),
-            config_dir: format!("{base}/config"),
-            workspace: format!("{base}/workspace"),
-            pinned: format!("{base}/pinned-notify"),
-
-            _dir: dir,
-            _flag: only_features(&["hooks"]),
+            _dir: Some(dir),
+            ..Self::over(base.to_str().unwrap())
         };
         fs::create_dir_all(format!("{}/hooks", fixture.config_dir)).unwrap();
         fs::create_dir_all(&fixture.workspace).unwrap();
@@ -86,6 +83,19 @@ impl Fixture {
         .unwrap();
         fixture.pin("#!/bin/sh\ncat > /dev/null\n");
         fixture
+    }
+
+    /// The directories another process made under `base`, and removes.
+    pub fn over(base: &str) -> Self {
+        Fixture {
+            store_dir: format!("{base}/store"),
+            config_dir: format!("{base}/config"),
+            workspace: format!("{base}/workspace"),
+            pinned: format!("{base}/pinned-notify"),
+            base: base.to_owned(),
+            _dir: None,
+            _flag: only_features(&["hooks"]),
+        }
     }
 
     /// Make `body` the pinned program, and return its digest.
