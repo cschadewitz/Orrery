@@ -40,3 +40,10 @@ export function countedOf(shown: number, total: number, one: string, many = `${o
   const all = counted(total, one, many);
   return shown === total ? all : unit(unit(shown, "of"), all);
 }
+
+/** A whole number of bytes in words: "812 bytes", "3.4 KB". */
+export function bytesInWords(bytes: number): string {
+  if (bytes < 1000) return bytes === 1 ? "1 byte" : `${bytes} bytes`;
+  const kb = bytes / 1000;
+  return kb < 1000 ? `${kb.toFixed(1)} KB` : `${(kb / 1000).toFixed(1)} MB`;
+}
