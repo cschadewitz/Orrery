@@ -305,15 +305,15 @@ rust_passed = 6
 file = "packages/cli/test/discovery-every-flag.test.ts"
 how = "process"
 node = 1
-rust = "failing"
-rust_passed = 0
+rust = "passing"
+rust_passed = 1
 
 [[suite]]
 file = "packages/cli/test/hooks-serve-1950.test.ts"
 how = "process"
 node = 4
-rust = "failing"
-rust_passed = 1
+rust = "passing"
+rust_passed = 4
 
 [[suite]]
 file = "packages/cli/test/hooks-two-daemons-1947.test.ts"
