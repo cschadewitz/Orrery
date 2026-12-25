@@ -25,6 +25,7 @@ All values are invented. No packet was captured from a daemon, an account or a m
 | `attention` | `dashboard.attention` |
 | `agents` | `dashboard.agents` |
 | `fleet` | `dashboard.fleet` (a hub only) |
+| `files` | `dashboard.files` (with the `remote-files` flag on too) |
 
 `session` and `overview` are as protocol 2.92 introduced them (packet schema minor 0). The four
 row packets came with 2.93 and say schema minor 1; a daemon on 2.93 says minor 1 on all six.
@@ -36,11 +37,17 @@ answered (its own `asOf` and `revision`, without its `context`). The `fleet-*` c
 state and the shapes a consumer must refuse: an overview on a member that never answered, a
 time on a refused one, a reason in free text, a member listed twice, more than 16.
 
+`files` came with protocol 2.197 (#2547) and says schema minor 4: a run's deliverables and what its
+agents returned, each with a name, a type, a size and either an opaque `file` for the address of its
+bytes or the sentence in `omitted`. The `files-*` cases hold the list a hub relays (no `file`), and
+refuse an address on a file that is not sent, an address that is more than one plain path part, and a
+preview that would render markup.
+
 ## Section states
 
 Every part of the overview (`runs`, `attention`, `sessions`, `agents`, `host`) and every part of
 a row packet (`runs.runs`, `run.run`, `run.attention`, `attention.attention`, `agents.agents`,
-`agents.sessions`, `agents.liveSessions`) says how it stands:
+`agents.sessions`, `agents.liveSessions`, `files.files`) says how it stands:
 
 | State | Meaning | What a screen shows |
 | --- | --- | --- |

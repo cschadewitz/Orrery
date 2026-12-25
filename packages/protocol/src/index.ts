@@ -77,6 +77,7 @@ export * from "./host-resource-fixtures.js";
 export * from "./operator-host-resources.js";
 export * from "./read-projections.js";
 export * from "./dashboard.js";
+export * from "./dashboard-files.js";
 export * from "./dashboard-sessions.js";
 export * from "./dashboard-signin.js";
 export * from "./templates.js";

@@ -74,8 +74,8 @@ interface Case {
   expectation: string;
 }
 
-/** The kinds that carry rows (#2005), each with its own parts. */
-const ROW_KINDS = ["runs", "run", "attention", "agents"] as const;
+/** The kinds that carry rows (#2005, and `files` of #2547), each with its own parts. */
+const ROW_KINDS = ["runs", "run", "attention", "agents", "files"] as const;
 
 const packets: Record<string, Json> = await fixture("packets");
 const cases: Case[] = await fixture("cases");
@@ -138,11 +138,14 @@ describe("dashboard read contract v1: canonical packets", () => {
     expect(packets.overview!.data.daemon.protocol).toEqual({ major: 2, minor: 92 });
     // The row packets came with schema minor 1, in protocol 2.93.
     expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(93);
-    for (const kind of ROW_KINDS) expect(packets[kind]!.schema, kind).toEqual({ major: 1, minor: 1 });
+    for (const kind of ROW_KINDS)
+      expect(packets[kind]!.schema, kind).toEqual({ major: 1, minor: kind === "files" ? 4 : 1 });
     // The fleet packet came with schema minor 2, in protocol 2.96 (#2012).
     expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(96);
-    expect(DASHBOARD_SCHEMA_MINOR).toBe(3);
     expect(packets.fleet!.schema).toEqual({ major: 1, minor: 2 });
+    // The files packet came with schema minor 4, in protocol 2.197 (#2547).
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(197);
+    expect(DASHBOARD_SCHEMA_MINOR).toBe(4);
   });
 
   it("states every part of each row packet, and names the grant each needs", () => {
@@ -317,6 +320,7 @@ describe("dashboard read contract v1: cases.json", () => {
       ["run-step-unknown-field", "run"],
       ["attention-item-unknown-field", "attention"],
       ["agents-unknown-field", "agents"],
+      ["files-row-unknown-field", "files"],
     ] as const) {
       const parsed = decode(named(id));
       expect(parsed, id).toEqual({ ok: true, value: packets[kind] });
