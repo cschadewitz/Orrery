@@ -101,6 +101,30 @@ describe("isolated native worker client", () => {
     expect(await denied).toBe("permission-denied");
     io.close();
   });
+  it("asks for CPU and memory without a path, and refuses a reply of another kind", async () => {
+    const worker = new FakeWorker(),
+      io = createNativeResourceIo([], () => worker);
+    const cpu = io.cpu(),
+      memory = io.memory(),
+      swapped = io.cpu();
+    expect(worker.requests).toEqual([
+      { id: 1, operation: "cpu" },
+      { id: 2, operation: "memory" },
+      { id: 3, operation: "cpu" },
+    ]);
+    const counters = { total: 10, idle: 5, logicalCores: 2 },
+      reading = { totalBytes: 10, availableBytes: 5, freeBytes: null };
+    worker.reply({ id: 1, ok: true, value: counters });
+    worker.reply({ id: 2, ok: true, value: reading });
+    worker.reply({ id: 3, ok: true, value: reading });
+    expect(await cpu).toEqual(counters);
+    expect(await memory).toEqual(reading);
+    await expect(swapped).rejects.toMatchObject({ code: "INVALID_SOURCE" });
+    const unsupported = io.memory().catch((error) => failureReason(error));
+    worker.reply({ id: 4, ok: false, code: "UNSUPPORTED_SOURCE" });
+    expect(await unsupported).toBe("unsupported-source");
+    io.close();
+  });
   it("rejects oversized bootstrap/request paths before creating a worker", async () => {
     const factory = vi.fn(() => new FakeWorker());
     expect(() => createNativeResourceIo(["x".repeat(4097)], factory)).toThrow();
@@ -173,7 +197,9 @@ describe("synchronous worker adapters with mocked files", () => {
       bytes.writeUInt32BE(8192, word);
     }
     const read = vi.fn(async () => bytes);
-    const sources = nodeHostResourceSources({ io: { read, storage: vi.fn(), close: vi.fn() } });
+    const sources = nodeHostResourceSources({
+      io: { read, storage: vi.fn(), cpu: vi.fn(), memory: vi.fn(), close: vi.fn() },
+    });
     expect(await sources.pageSize()).toBe(8192);
     expect(read).toHaveBeenCalledWith("/proc/self/auxv");
     for (const method of Object.values(sync)) expect(method).not.toHaveBeenCalled();
