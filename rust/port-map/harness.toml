@@ -975,8 +975,9 @@ blob = "b2b3c82ca773d36087df9fc5df8623a43f4c540e"
 
 [[test]]
 ts = "packages/cli/test/memory-command-1397.test.ts"
-state = "todo"
+state = "covered"
 blob = "680ee61f1188d376a14d6543030ae9b27a3fce32"
+note = "the command stays TypeScript; scenario agent-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/memory-serve-e2e-1397.test.ts"
@@ -1016,8 +1017,9 @@ blob = "abd067b7e9ff7a126f1c8adebf6d07f72cc5e4ed"
 
 [[test]]
 ts = "packages/cli/test/peers-command-377.test.ts"
-state = "todo"
+state = "covered"
 blob = "114b4058c55fd700b86cef6d2020a8014edd2f14"
+note = "the command stays TypeScript; scenario agent-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/peers-live-1856.test.ts"
@@ -1314,8 +1316,9 @@ blob = "ad21958110d50356ab6549bec62109bdf059cb44"
 
 [[test]]
 ts = "packages/cli/test/ui-command-1973.test.ts"
-state = "todo"
+state = "covered"
 blob = "0d56063dbd50a582d0e218e31a199dac7a72c63b"
+note = "the command stays TypeScript; scenario agent-commands of compare.mjs runs it against the Rust daemon"
 
 [[test]]
 ts = "packages/cli/test/update-bootstrap.test.ts"

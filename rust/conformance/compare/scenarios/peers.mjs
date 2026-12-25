@@ -134,6 +134,9 @@ export async function run(daemon) {
     list.participants.some((one) => one.label === label && one.presence === value);
   const first = await until("peers.participants.list", { runId }, presence("answers", "listening"));
   const { result: asked } = await until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0);
+  // Within half a second of the last one, a change of presence is told at the end of that time: which of
+  // the changes after it come before that would be chance.
+  await new Promise((resolve) => setTimeout(resolve, 750));
   await must("inputs.answer", { requestId: asked.inputs[0].id, optionId: "yes" });
 
   // The question and its answer are received; the thanks wait for someone who no longer reads.

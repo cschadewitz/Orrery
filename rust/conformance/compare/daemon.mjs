@@ -138,11 +138,23 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     },
     /** Run another command of the TypeScript command line and record what it printed. */
     async cli(args, more) {
-      const process = run([...args, "--cwd", workspace], more, "node");
-      const end = await process.exited;
-      const { stdout, stderr } = process.output;
-      record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(stdout), stderr: stderr.split("\n") });
-      return process.output.stdout;
+      const [stdout] = await this.clis([args], more);
+      return stdout;
+    },
+    /**
+     * The same with several that change nothing, all at once. They are recorded in their order here, with
+     * what they printed as `said` puts it: a part of an id is not known for one when the runs are compared.
+     */
+    async clis(commands, more, said = (text) => text) {
+      const ended = await Promise.all(
+        commands.map(async (args) => {
+          const process = run([...args, "--cwd", workspace], more, "node");
+          return { args, end: await process.exited, ...process.output };
+        }),
+      );
+      for (const { args, end, stdout, stderr } of ended)
+        record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(said(stdout)), stderr: stderr.split("\n") });
+      return ended.map(({ stdout }) => stdout);
     },
     /** End whatever a scenario that failed, or was interrupted, left running. */
     close() {

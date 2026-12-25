@@ -423,6 +423,7 @@ rust_passed = 6
 file = "packages/cli/test/memory-command-1397.test.ts"
 how = "inside"
 node = 7
+stands = "Its subject is the command, which stays as it is. `agent-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/memory-serve-e2e-1397.test.ts"
@@ -442,6 +443,7 @@ rust_passed = 3
 file = "packages/cli/test/peers-command-377.test.ts"
 how = "inside"
 node = 12
+stands = "Its subject is the command, which stays as it is. `agent-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/peers-live-1856.test.ts"
@@ -565,6 +567,7 @@ node = 11
 file = "packages/cli/test/ui-command-1973.test.ts"
 how = "inside"
 node = 7
+stands = "Its subject is the command, which stays as it is. `agent-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/update-bootstrap.test.ts"
