@@ -6,18 +6,18 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_auth::method::{ConfigurationAccess, IdCheck, Method, MethodContext, MethodTable};
+use orrery_auth::method::{ConfigurationAccess, IdCheck, Method, MethodContext, MethodTable, params_of};
 use orrery_base::{ErrorCode, OrreryError, Result};
 use orrery_model::MutationActor;
 use orrery_model::WorkflowDefinition;
 use orrery_protocol::generated::templates::Identity;
+use orrery_protocol::generated::workflow_drafts::WORKFLOW_DRAFT_METHOD_CONTRACTS;
 use orrery_protocol::{
-    WORKFLOW_DRAFT_METHOD_CONTRACTS, WorkflowDeleteParams, WorkflowDraftCreateParams, WorkflowDraftDryRunParams,
-    WorkflowDraftDryRunResult, WorkflowDraftMethodWorkflowDraftsApplyParams,
-    WorkflowDraftMethodWorkflowDraftsDiscardResult, WorkflowDraftMethodWorkflowDraftsListNewParams,
-    WorkflowDraftMethodWorkflowDraftsPublishParams, WorkflowRenameParams,
+    WorkflowDeleteParams, WorkflowDraftCreateParams, WorkflowDraftDryRunParams, WorkflowDraftDryRunResult,
+    WorkflowDraftMethodWorkflowDraftsApplyParams, WorkflowDraftMethodWorkflowDraftsDiscardResult,
+    WorkflowDraftMethodWorkflowDraftsListNewParams, WorkflowDraftMethodWorkflowDraftsPublishParams,
+    WorkflowRenameParams,
 };
-use orrery_schema::Schema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -174,13 +174,6 @@ pub fn workflow_draft_methods(
     table
 }
 
-/// The schema of a method's params.
-fn params_of(name: &str) -> Schema {
-    WORKFLOW_DRAFT_METHOD_CONTRACTS
-        .get(&format!("{name}/params"))
-        .expect("every method here is in the contracts")
-}
-
 struct Adder<'a> {
     table: &'a mut MethodTable,
     authoring: &'a Rc<Authoring>,
@@ -195,17 +188,20 @@ impl Adder<'_> {
         Fut: Future<Output = Result<R>> + 'static,
     {
         let (authoring, handle) = (self.authoring.clone(), Rc::new(handle));
-        let method = Method::new(&params_of(name), move |params: P, ctx| {
-            let (service, handle) = (service(&authoring, &ctx), handle.clone());
-            async move { handle(service?, params).await }
-        });
+        let method = Method::new(
+            &params_of(&WORKFLOW_DRAFT_METHOD_CONTRACTS, name),
+            move |params: P, ctx| {
+                let (service, handle) = (service(&authoring, &ctx), handle.clone());
+                async move { handle(service?, params).await }
+            },
+        );
         self.table.insert(name.to_owned(), method);
     }
 
     fn dry_run(&mut self, control: Rc<dyn DryRunControl>) {
         let authoring = self.authoring.clone();
         let method = Method::new(
-            &params_of("workflowDrafts.dryRun"),
+            &params_of(&WORKFLOW_DRAFT_METHOD_CONTRACTS, "workflowDrafts.dryRun"),
             move |params: WorkflowDraftDryRunParams, ctx| {
                 let (authoring, control) = (authoring.clone(), control.clone());
                 async move {
