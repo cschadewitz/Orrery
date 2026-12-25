@@ -5,21 +5,14 @@
  * `claude` is the stand-in the TypeScript suites use. Everything it is started with and everything it is told
  * goes into a log of its own, so what the daemons say to Claude Code is compared as well as what they answer.
  */
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { checkout, configure, runs, step, wait, workflowOf } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
+import { logsOf, standInClaude, told } from "../stand-in-claude.mjs";
 
 export const about = "agents of the Claude Agent SDK driver, from their turns to a restart";
 export const env = everyFeature;
-
-const STAND_IN = fileURLToPath(
-  new URL("../../../../packages/agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url),
-);
-
-const LATE_MS = 120;
-const DECIDED_MS = 600;
 
 const workflow = (id, nodes) => workflowOf(`claude-${id}`, nodes);
 
@@ -74,37 +67,7 @@ const RULES = {
 };
 
 export function prepare(workspace, home) {
-  const [transcripts, logs] = [join(home, "transcripts"), join(home, "claude-logs")];
-  mkdirSync(transcripts);
-  mkdirSync(logs);
-  // Programs of their own, not shell scripts: what a process runs must not change while a daemon reads its image.
-  const program = (name, ...script) => {
-    const file = join(home, name);
-    writeFileSync(file, [`#!${process.execPath}`, ...script, ""].join("\n"), { mode: 0o755 });
-    return file;
-  };
-  const version = 'if (process.argv[2] === "--version") { console.log("2.1.357 (Claude Code)"); process.exit(0); }';
-  const signedIn = { loggedIn: true, authMethod: "oauth_token", apiProvider: "firstParty" };
-  const claude = program(
-    "claude",
-    version,
-    `if (process.argv[2] === "auth") { console.log(${JSON.stringify(JSON.stringify(signedIn))}); process.exit(0); }`,
-    `const { Transform } = require("node:stream");`,
-    `const { readFileSync } = require("node:fs");`,
-    `const { randomUUID } = require("node:crypto");`,
-    `const script = ${JSON.stringify(join(home, "script"))};`,
-    `if (readFileSync(script, "utf8")) process.env.STAND_IN_SCRIPT_FILE = script;`,
-    `process.env.STAND_IN_INIT_SDK = "1";`,
-    `process.env.STAND_IN_TRANSCRIPTS = ${JSON.stringify(transcripts)};`,
-    `process.env.STAND_IN_LOG = ${JSON.stringify(`${logs}/`)} + randomUUID() + ".jsonl";`,
-    // It hears everything a little late, as a model takes its time, and an answer to what it asked later still:
-    // a daemon writes down what it decided while Claude goes on, and a run that ends before that loses the line.
-    `const ms = (chunk) => (chunk.includes("control_response") ? ${DECIDED_MS} : ${LATE_MS});`,
-    `const late = new Transform({ transform: (chunk, _, done) => setTimeout(done, ms(chunk), undefined, chunk) });`,
-    `Object.defineProperty(process, "stdin", { value: process.stdin.pipe(late) });`,
-    `import(${JSON.stringify(STAND_IN)});`,
-  );
-  const signedOut = program("claude-signed-out", version, `console.log('{"loggedIn":false}');`, "process.exit(1);");
+  const { claude, signedOut } = standInClaude(home);
   const agent = (id, more = {}) => ({
     id,
     name: `Claude ${id}`,
@@ -139,34 +102,6 @@ export function prepare(workspace, home) {
   // A fork gets a checkout of its own.
   checkout(workspace, home);
 }
-
-/** What each Claude Code was started with and told, in the order they started. */
-const logsOf = (home) => {
-  const dir = join(home, "claude-logs");
-  const files = readdirSync(dir).map((name) => join(dir, name));
-  files.sort((a, b) => statSync(a).birthtimeMs - statSync(b).birthtimeMs);
-  return files.map((file) => readFileSync(file, "utf8").split("\n").filter(Boolean));
-};
-/**
- * The same without the ids that the SDK draws for its requests: they are numbered. What the stand-in notes about
- * a server's tools goes last, because it may get the answer together with its prompt. `rust-daemon` and the
- * variables that chose a daemon are known to differ.
- */
-const told = (lines) => {
-  const ids = new Map();
-  const entries = lines.map((line) => {
-    const entry = JSON.parse(line);
-    if (entry.env) {
-      for (const name of ["ORRERY_DAEMON_IMPL", "ORRERY_DAEMON_BIN", "ORRERY_PANIC_LOG"]) delete entry.env[name];
-      entry.env.ORRERY_INCUBATING = entry.env.ORRERY_INCUBATING?.replace(/,?rust-daemon/, "");
-    }
-    const id = entry.in?.type === "control_request" && entry.in.request_id;
-    if (id) ids.set(id, `request ${ids.size + 1}`);
-    if (id) entry.in.request_id = ids.get(id);
-    return entry;
-  });
-  return [...entries.filter(({ sdkTools }) => !sdkTools), ...entries.filter(({ sdkTools }) => sdkTools)];
-};
 
 export async function session({ start: serve, workspace, home, record }) {
   let daemon = await serve();
