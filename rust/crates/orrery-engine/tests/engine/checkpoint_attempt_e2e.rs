@@ -4,7 +4,7 @@
 
 use orrery_admission::checkpoint_attempts::{CheckpointAttempt, checkpoint_attempts};
 use orrery_base::{ErrorCode, json};
-use orrery_model::{EffectReviewDecision, RunCheckpoint, RunOutcome, RunState, RunStatus, StepRun};
+use orrery_model::{EffectReviewDecision, RunOutcome, RunState, RunStatus, StepOrigin, StepRun};
 use orrery_run::orchestrator::{CheckpointAttemptOptions, Orchestrator as _, OrchestratorControl as _, ReviewOptions};
 use orrery_testkit::{assert_includes, local};
 use pretty_assertions::assert_eq;
@@ -53,11 +53,11 @@ fn refuses_until_the_failed_step_is_reviewed_then_reuses_everything_up_to_the_ch
         let attempts = async || checkpoint_attempts(&*o.stores().execution, source_id).await.unwrap();
         let events = async |run_id: &str| o.stores().events.read(run_id).await.unwrap().len();
         let build = step(&source, "build");
-        assert_eq!(build.dispatched, Some(true));
+        assert!(build.dispatched);
 
         // The build may have changed the workspace: no checkpoint may run it again unreviewed.
         let refused = o.start_checkpoint_attempt(of(None)).await.unwrap_err();
-        assert_eq!(refused.code(), ErrorCode::RecoveryBlocked);
+        assert_eq!(*refused.code(), ErrorCode::RecoveryBlocked);
         assert_eq!(refused.details().unwrap()["blockers"], json!(["effect-unreviewed"]));
         assert_eq!(attempts().await, []);
 
@@ -76,12 +76,12 @@ fn refuses_until_the_failed_step_is_reviewed_then_reuses_everything_up_to_the_ch
         assert_eq!(attempts().await, [first]);
         // Another attempt while this one has not finished would share its workspace.
         let refused = o.start_checkpoint_attempt(of(None)).await.unwrap_err();
-        assert_eq!(refused.code(), ErrorCode::RunState);
+        assert_eq!(*refused.code(), ErrorCode::RunState);
 
         let attempt = o.run(&attempt_id).await.unwrap();
         assert_eq!(attempt.run.status, RunStatus::Completed, "{:?}", attempt.run.error);
         assert_eq!(attempt.run.outcome, Some(RunOutcome::Success));
-        let checkpoint = RunCheckpoint {
+        let checkpoint = StepOrigin {
             run_id: source_id.to_owned(),
             step_run_id: bump.id.clone(),
         };
