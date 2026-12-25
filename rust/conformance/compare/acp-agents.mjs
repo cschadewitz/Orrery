@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const AGENT = fileURLToPath(new URL("acp-agent.mjs", import.meta.url));
+/** The program that they all run. */
+export const AGENT = fileURLToPath(new URL("acp-agent.mjs", import.meta.url));
 
 /** An agent step that `id` does. */
 export const step = (id, more = {}) => ({ type: "agent", agent: { id }, prompt: `Be the agent that ${id}.`, ...more });

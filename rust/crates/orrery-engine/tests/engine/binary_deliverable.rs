@@ -138,6 +138,9 @@ impl ArtifactStore for WatchedArtifacts {
     async fn bytes(&self, id: &str) -> Result<Vec<u8>> {
         self.inner.bytes(id).await
     }
+    async fn body_identity(&self, artifact: &Artifact) -> Result<Option<String>> {
+        self.inner.body_identity(artifact).await
+    }
     async fn list(&self, query: ArtifactQuery) -> Result<Vec<Artifact>> {
         self.inner.list(query).await
     }

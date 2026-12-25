@@ -1,7 +1,16 @@
 // What the guards for Cline, Copilot CLI and OpenCode make of a launch, a setting, a question and a prompt.
 // Most cases are one that passes with a few things in it changed. The Rust test asks for many more by their
 // number (`seeded`).
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -53,11 +62,21 @@ function directories(root, path) {
   }
 }
 
-/** Puts `entries` under `root`, one after another. What cannot be made is left out, in both languages. */
+/** Whether `path` or a directory above it, up to `root`, is a link. */
+function throughLink(root, path) {
+  if (path === root) return false;
+  return throughLink(root, dirname(path)) || lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+}
+
+/**
+ * Puts `entries` under `root`, one after another. What cannot be made is left out, in both languages, and so is what
+ * would be made through a link of an earlier entry: that one may lead out of `root`, to /etc/hosts for example.
+ */
 function place(root, entries) {
   for (const { path, kind, mode, text } of entries)
     try {
       const at = join(root, path);
+      if (throughLink(root, at)) continue;
       directories(root, dirname(at));
       if (kind === "directory") directories(root, at);
       else if (kind === "link") symlinkSync(text.replace("<dir>", root), at);

@@ -117,9 +117,15 @@ fn start(launch: Result<Launch>, words: Vec<OsString>) -> Result<ExitCode> {
     }
 }
 
+/// How many calls block side by side: four times what Node's pool has. None of them waits for another.
+/// Tokio would take 512, and each thread that a burst starts stays, with the memory its allocator keeps
+/// for it, for as long as the daemon's sweeps give it something to do.
+const BLOCKING_THREADS: usize = 16;
+
 /// The daemon runs on this thread. Tokio's other threads only do blocking calls.
 fn on_one_thread<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
     let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(BLOCKING_THREADS)
         .enable_all()
         .build()
         .map_err(OrreryError::foreign)?;

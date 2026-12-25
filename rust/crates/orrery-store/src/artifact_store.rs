@@ -19,6 +19,7 @@ use orrery_model::Artifact;
 use orrery_sys::fs::{self, OpenFlags};
 use orrery_sys::{NodeError, SysResult, SysResultExt as _};
 
+use crate::body_identity::body_identity;
 use crate::files::{READ_TO_SYNC, scratch_tag, sync_directories};
 use crate::jsonl_log::JsonlLogDir;
 use crate::schemas::parse;
@@ -54,6 +55,10 @@ pub trait ArtifactStore {
     async fn content(&self, id: &str) -> Result<String>;
     /// The body exactly as it was put, byte for byte.
     async fn bytes(&self, id: &str) -> Result<Vec<u8>>;
+    /// What tells the body the store holds for `artifact` now from any other, without reading it;
+    /// `None` when it holds none. A caller that keeps what `bytes` gave it asks this before it
+    /// uses that again (#2534): the index can still name a body that is gone.
+    async fn body_identity(&self, artifact: &Artifact) -> Result<Option<String>>;
     async fn list(&self, query: ArtifactQuery) -> Result<Vec<Artifact>>;
 }
 
@@ -183,6 +188,15 @@ impl ArtifactStore for InMemoryArtifactStore {
         let artifact = held.index.get(id);
         let bytes = artifact.and_then(|artifact| held.blobs.get(&artifact.content_hash));
         bytes.cloned().ok_or_else(|| not_in_store(id))
+    }
+
+    async fn body_identity(&self, Artifact { content_hash, .. }: &Artifact) -> Result<Option<String>> {
+        Ok(self
+            .0
+            .borrow()
+            .blobs
+            .contains_key(content_hash)
+            .then(|| content_hash.clone()))
     }
 
     async fn list(&self, query: ArtifactQuery) -> Result<Vec<Artifact>> {
@@ -323,6 +337,10 @@ impl ArtifactStore for FileArtifactStore {
             })?;
         verify_blob(&artifact, &bytes)?;
         Ok(bytes)
+    }
+
+    async fn body_identity(&self, artifact: &Artifact) -> Result<Option<String>> {
+        body_identity(&blob_path(&self.blobs, artifact)?).await
     }
 
     async fn list(&self, query: ArtifactQuery) -> Result<Vec<Artifact>> {

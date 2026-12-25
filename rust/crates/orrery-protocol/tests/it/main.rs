@@ -3,6 +3,7 @@
 
 mod container_deployment_1866;
 mod event_support_1401;
+mod files_2534;
 mod legacy_wire;
 mod peers;
 mod protocol;

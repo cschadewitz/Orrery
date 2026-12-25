@@ -47,6 +47,7 @@ pub fn ended_process() -> u32 {
 /// });
 /// ```
 pub fn local<T>(test: impl Future<Output = T>) -> T {
+    may_open_as_many_files_as_the_daemon();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -58,12 +59,20 @@ pub fn local<T>(test: impl Future<Output = T>) -> T {
 /// so a test of a long wait takes no time. Not for tests with real files, sockets or processes:
 /// the clock jumps while those are still busy.
 pub fn local_paused<T>(test: impl Future<Output = T>) -> T {
+    may_open_as_many_files_as_the_daemon();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .start_paused(true)
         .build()
         .expect("a runtime");
     LocalSet::new().block_on(&runtime, on_the_heap(test))
+}
+
+/// The daemon raises this limit as it starts. macOS begins with 256, which one test that keeps many connections open
+/// takes from all that run beside it.
+fn may_open_as_many_files_as_the_daemon() {
+    #[cfg(unix)]
+    orrery_sys::process::raise_open_file_limit();
 }
 
 /// `block_on` hands its future down through several frames by value, and that of a test which starts a

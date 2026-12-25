@@ -169,17 +169,23 @@ fn refuses_a_file_link_that_leads_outside_the_workspace() {
 #[test]
 fn refuses_anything_whose_real_path_leaves_the_workspace() {
     let world = World::new();
-    let outside = |location: &str| refuses(world.check("read", &[location]), Refusal::OutsideWorkspace);
-    outside(&world.at("outside/passwd"));
-    outside("../outside/passwd");
+    let is = |location: &str, refusal| assert_eq!(world.check("read", &[location]), Err(refusal), "{location}");
+    is(&world.at("outside/passwd"), Refusal::OutsideWorkspace);
+    is("../outside/passwd", Refusal::OutsideWorkspace);
     // A linked directory, then `..` taken from where the link leads.
     world.link_directory("outside", "ws/linkdir");
-    outside("linkdir/passwd");
+    is("linkdir/passwd", Refusal::OutsideWorkspace);
     world.base.mkdir("outside/deep");
     world.link_directory("outside/deep", "ws/deeplink");
-    outside("deeplink/../passwd");
+    // Windows, and so Node there, takes `..` from the text before it follows a link: that is `ws/passwd`.
+    let through_link = if cfg!(windows) {
+        Refusal::Missing
+    } else {
+        Refusal::OutsideWorkspace
+    };
+    is("deeplink/../passwd", through_link);
     // A prefix that only looks like the workspace.
-    outside(&world.base.write("ws-evil/x", "x"));
+    is(&world.base.write("ws-evil/x", "x"), Refusal::OutsideWorkspace);
 }
 
 #[test]

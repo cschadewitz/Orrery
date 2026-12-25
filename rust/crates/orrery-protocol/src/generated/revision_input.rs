@@ -434,39 +434,39 @@ impl RevisionResultInProgress {
 }
 
 /// `id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 245);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 247);
 /// `json`
-pub static JSON_SCHEMA: Schema = Schema::at(&super::GRAPH, 246);
+pub static JSON_SCHEMA: Schema = Schema::at(&super::GRAPH, 248);
 /// `RevisionPayloadSchema`
-pub static REVISION_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 255);
+pub static REVISION_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 257);
 /// `RevisionTargetSchema`
-pub static REVISION_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 256);
+pub static REVISION_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 258);
 /// `PendingRevisionTargetSchema`
-pub static PENDING_REVISION_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 257);
+pub static PENDING_REVISION_TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 259);
 /// `RevisionCommandSchema`
-pub static REVISION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 259);
+pub static REVISION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 261);
 /// `ReplacePendingRevisionCommandSchema`
-pub static REPLACE_PENDING_REVISION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 260);
+pub static REPLACE_PENDING_REVISION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 262);
 /// `RevisionStateSchema`
-pub static REVISION_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 261);
+pub static REVISION_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 263);
 /// `RevisionReceiptSchema`
-pub static REVISION_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 262);
+pub static REVISION_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 264);
 /// `RevisionCapabilitySchema`
-pub static REVISION_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 268);
+pub static REVISION_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 270);
 /// `RevisionBoundaryViewSchema`
-pub static REVISION_BOUNDARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 269);
+pub static REVISION_BOUNDARY_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 271);
 /// `PendingRevisionViewSchema`
-pub static PENDING_REVISION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 274);
+pub static PENDING_REVISION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 276);
 /// `retry`
-pub static RETRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 277);
+pub static RETRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 279);
 /// `InputsReviseParamsSchema`
-pub static INPUTS_REVISE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 278);
+pub static INPUTS_REVISE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 280);
 /// `InputsReplaceRevisionParamsSchema`
-pub static INPUTS_REPLACE_REVISION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 279);
+pub static INPUTS_REPLACE_REVISION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 281);
 /// `InputsRevisionPendingParamsSchema`
-pub static INPUTS_REVISION_PENDING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 280);
+pub static INPUTS_REVISION_PENDING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 282);
 /// `RevisionResultSchema`
-pub static REVISION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 283);
+pub static REVISION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 285);
 orrery_schema::parsed!(RevisionPayload, REVISION_PAYLOAD_SCHEMA);
 orrery_schema::parsed!(RevisionTarget, REVISION_TARGET_SCHEMA);
 orrery_schema::parsed!(PendingRevisionTarget, PENDING_REVISION_TARGET_SCHEMA);
