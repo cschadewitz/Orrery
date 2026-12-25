@@ -1072,8 +1072,8 @@ rust_passed = 2
 file = "packages/integrations/test/mcp-operator-production-recovery.test.ts"
 how = "process"
 node = 12
-rust = "failing"
-rust_passed = 10
+rust = "passing"
+rust_passed = 12
 
 [[suite]]
 file = "packages/integrations/test/mcp-root-worktree.test.ts"
