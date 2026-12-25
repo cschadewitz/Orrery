@@ -2,6 +2,7 @@
 
 mod agent_detect;
 mod agent_model;
+mod eval_trials;
 mod mcp_operator_reads;
 mod operations_history;
 mod operations_view;

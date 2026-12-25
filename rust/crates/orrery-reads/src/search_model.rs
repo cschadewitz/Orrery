@@ -37,6 +37,7 @@ use orrery_protocol::{
 };
 use orrery_store::{ArtifactQuery, EventRange};
 
+use crate::eval_trials::is_eval_trial;
 use crate::read_model::{ReadModel, step_run_id_of};
 
 const EVERYTHING: SearchScope = SearchScope {
@@ -146,7 +147,9 @@ impl ReadModel {
             }
         };
         let mut scanned_runs = 0;
-        let truncated = match self.scan_runs(&scan, &runs, events, artifacts, &mut scanned_runs).await {
+        let store_wide = params.run_id.is_none();
+        let scanned = self.scan_runs(&scan, &runs, store_wide, (events, artifacts), &mut scanned_runs);
+        let truncated = match scanned.await {
             Ok(()) => None,
             Err(error) => match error.attached::<Stop>() {
                 Some(Stop(why)) => Some(*why),
@@ -165,13 +168,17 @@ impl ReadModel {
         &self,
         scan: &Rc<Scan>,
         runs: &[String],
-        events: bool,
-        artifacts: bool,
+        store_wide: bool,
+        (events, artifacts): (bool, bool),
         scanned_runs: &mut i64,
     ) -> Result<()> {
         for run_id in runs {
             scan.check()?;
             if self.orc.stores().events.last_seq(run_id).await?.is_none() {
+                continue;
+            }
+            // Store-wide, an eval trial (#2465) is no answer: a suite's hundred alike runs would crowd out the real one.
+            if store_wide && is_eval_trial(&*self.orc.stores().events, run_id).await? {
                 continue;
             }
             *scanned_runs += 1;
