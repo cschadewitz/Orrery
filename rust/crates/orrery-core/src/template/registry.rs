@@ -13,32 +13,11 @@
 use indexmap::{IndexMap, IndexSet};
 use orrery_base::{ErrorCode, JsonObject, OrreryError};
 use orrery_js::string::{compare, trim};
-use serde::{Deserialize, Serialize};
+pub use orrery_model::PromptTemplate;
+use orrery_schema::Parse as _;
 use serde_json::{Value, json};
 
 use crate::util::frontmatter::parse_front_matter;
-
-fn first_version() -> String {
-    "1".to_owned()
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PromptTemplate {
-    pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(default = "first_version")]
-    pub version: String,
-    #[serde(default)]
-    pub requires: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub produces: Option<String>,
-    pub body: String,
-    #[serde(default)]
-    pub meta: JsonObject,
-}
 
 pub fn parse_prompt_template(text: &str, fallback_id: Option<&str>) -> Result<PromptTemplate, OrreryError> {
     let doc = parse_front_matter(text)?;
@@ -57,7 +36,7 @@ pub fn parse_prompt_template(text: &str, fallback_id: Option<&str>) -> Result<Pr
     }
     fields.insert("body".to_owned(), trim(&doc.body).into());
     fields.insert("meta".to_owned(), Value::Object(meta));
-    orrery_js::json::from_value(Value::Object(fields)).map_err(|error| {
+    PromptTemplate::parse(&Value::Object(fields)).map_err(|error| {
         let name = match &id {
             Some(Value::String(id)) => id,
             _ => fallback_id.unwrap_or("[invalid id]"),

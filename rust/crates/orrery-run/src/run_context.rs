@@ -336,27 +336,35 @@ impl RunContext {
         written
     }
 
-    /// Append an event under the run's lease. The write is boxed: the interpreter emits in many places,
-    /// and with each write's state in its own the walk of one graph took a quarter of a thread's stack.
-    pub async fn emit(&self, event: impl Into<EventDraft>) -> Result<OrreryEvent> {
+    /// Append an event under the run's lease.
+    ///
+    /// The future is boxed, here and below: an event is large, and a function that writes a dozen of
+    /// them would hold each on its stack.
+    pub fn emit(&self, event: impl Into<EventDraft>) -> LocalBoxFuture<'_, Result<OrreryEvent>> {
         let event = event.into();
-        Box::pin(self.with_ownership(async || self.emit_owned(event).await)).await
+        Box::pin(self.with_ownership(async || self.emit_owned(event).await))
     }
 
     /// `emit(event, prepare)`: `prepare` runs first, under the same lease.
-    pub async fn emit_prepared(&self, event: impl Into<EventDraft>, prepare: Work<'_>) -> Result<OrreryEvent> {
+    pub fn emit_prepared<'a>(
+        &'a self,
+        event: impl Into<EventDraft>,
+        prepare: Work<'a>,
+    ) -> LocalBoxFuture<'a, Result<OrreryEvent>> {
         let event = event.into();
         Box::pin(self.with_ownership(async || {
             prepare().await?;
             self.emit_owned(event).await
         }))
-        .await
     }
 
     /// `emit` for a caller that already holds the lease through `with_ownership`: live answers and
     /// their standing write share one mutex.
-    pub async fn emit_owned(&self, event: impl Into<EventDraft>) -> Result<OrreryEvent> {
-        let mut input = event.into();
+    pub fn emit_owned(&self, event: impl Into<EventDraft>) -> LocalBoxFuture<'_, Result<OrreryEvent>> {
+        Box::pin(self.append(event.into()))
+    }
+
+    async fn append(&self, mut input: EventDraft) -> Result<OrreryEvent> {
         // A secret value never reaches the log, nor the interpreter's own projection (#336). Keys
         // are structure (ids, field names), so only values are rewritten. A payload that cannot be
         // read back afterwards had a secret where the event has its structure: it is not written.

@@ -1,0 +1,18 @@
+{"case":"\" \"","input":" ","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}
+{"case":"\"'a'\"","input":"'a'","output":[{"kind":"workflow","path":"at.nodes.each.forEach.workflow","nodeId":"each","workflowId":"a"}]}
+{"case":"\" \\\"a b\\\" \"","input":" \"a b\" ","output":[{"kind":"workflow","path":"at.nodes.each.forEach.workflow","nodeId":"each","workflowId":"a b"}]}
+{"case":"\"'a\\\"\"","input":"'a\"","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}
+{"case":"\"'a\"","input":"'a","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}
+{"case":"\"a'\"","input":"a'","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}
+{"case":"\"''\"","input":"''","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}
+{"case":"\"'a' 'b'\"","input":"'a' 'b'","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}
+{"case":"\"'a\\\\'b'\"","input":"'a\\'b'","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}
+{"case":"\"'a' + 'b'\"","input":"'a' + 'b'","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}
+{"case":"\" 'a'\\n\"","input":" 'a'\n","output":[{"kind":"workflow","path":"at.nodes.each.forEach.workflow","nodeId":"each","workflowId":"a"}]}
+{"case":"\"'\"","input":"'","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}
+{"case":"\"'é\\n'\"","input":"'é\n'","output":[{"kind":"workflow","path":"at.nodes.each.forEach.workflow","nodeId":"each","workflowId":"é\n"}]}
+{"case":"\"᠎'a'\"","input":"᠎'a'","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}
+{"case":"\"﻿'a'\"","input":"﻿'a'","output":[{"kind":"workflow","path":"at.nodes.each.forEach.workflow","nodeId":"each","workflowId":"a"}]}
+{"case":"\"`a`\"","input":"`a`","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}
+{"case":"\"'😀'\"","input":"'😀'","output":[{"kind":"workflow","path":"at.nodes.each.forEach.workflow","nodeId":"each","workflowId":"😀"}]}
+{"case":"\"a\"","input":"a","output":[{"kind":"choice","path":"at.nodes.each.forEach.workflow","nodeId":"each"}]}

@@ -26,7 +26,7 @@ use setup::{
     workspace, write,
 };
 
-mod setup;
+pub mod setup;
 #[cfg(unix)]
 mod ssh;
 

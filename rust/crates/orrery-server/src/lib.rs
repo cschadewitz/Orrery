@@ -16,7 +16,7 @@ mod ws;
 pub use methods::{LoggedRuns, MethodSources, TriggerSources, methods_for, peer_bridge};
 pub use server::{
     CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource, DaemonHandle,
-    DaemonOptions, DashboardLan, OperatorSources, PeerPrincipalSource, PeersSource, ProxySocketOptions,
+    DaemonOptions, DashboardLan, OperatorSources, PeerPrincipalSource, PeersSource, ProxySocketOptions, RuntimeIdle,
     TailnetIngressOptions, dispatch, start_daemon,
 };
 pub use session_rpc::SessionRpcOptions;

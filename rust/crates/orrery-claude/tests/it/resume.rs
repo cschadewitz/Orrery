@@ -8,7 +8,6 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
 
 use orrery_base::{AbortController, ErrorCode, OrreryError, json};
 use orrery_claude::session::ClaudeSdkSessionOptions;
@@ -16,6 +15,7 @@ use orrery_contracts::agents::{
     AgentSession, PromptOptions, SessionContinuity, SessionContinuityMode, SessionContinuityReason, startup_termination,
 };
 use orrery_sys::crypto::random_uuid;
+use orrery_testkit::until;
 use pretty_assertions::assert_eq;
 
 use crate::stand::{Stand, history, is_uuid, shown, stand};
@@ -229,7 +229,7 @@ fn does_not_fall_back_when_the_open_is_cancelled_while_resuming() {
             o.startup_timeout_ms = 5_000;
         });
         let abort = async {
-            tokio::time::sleep(Duration::from_millis(600)).await;
+            until(|| !s.argv(LOG).is_empty()).await;
             stop.abort_default();
         };
         let (error, ()) = tokio::join!(opening, abort);

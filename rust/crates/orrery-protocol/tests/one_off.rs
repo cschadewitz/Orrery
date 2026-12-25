@@ -1,8 +1,12 @@
 //! From packages/protocol/test/one-off-2440.test.ts: the one-off workflow shapes a client reads.
 
+use orrery_core::workflow::{OneOffCheckContext, OneOffPart, check_one_off_workflow, one_off_parts};
+use orrery_model::{CheckOneOffWorkflowArgs, WorkflowDefinition};
 use orrery_protocol::one_off::*;
 use orrery_protocol::{COORDINATOR_ONE_OFF_ACTION_ARGS_SCHEMA, RUN_SUMMARY_VIEW_SCHEMA};
+use orrery_schema::Parse as _;
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 fn example() -> Value {
     orrery_js::json::parse(ONE_OFF_ACTION_EXAMPLE).unwrap()
@@ -25,6 +29,44 @@ fn the_example_fits_its_schema_and_an_action() {
     assert_eq!(args, example());
     let bytes = orrery_js::json::stringify(&args).len() as i64;
     assert!(bytes < orrery_model::COORDINATOR_ACTION_ARGS_MAX);
+}
+
+/// The example is one the check accepts, with facts for exactly the parts of its graph.
+#[test]
+fn the_example_says_what_the_check_finds() {
+    let args = example();
+    let checked = check_one_off_workflow(
+        &CheckOneOffWorkflowArgs::parse(&json!({ "graph": args["graph"], "inputs": args["inputs"] })).unwrap(),
+        &OneOffCheckContext::new(
+            |id| {
+                let plain = json!({ "id": id, "name": id, "start": "s", "nodes": { "s": { "type": "start" } } });
+                Some(Arc::new(WorkflowDefinition::parse(&plain).unwrap()))
+            },
+            |_| true,
+            |_| true,
+        ),
+    );
+    let result = orrery_js::json::to_value(&checked.validation);
+    assert_eq!(result, json!({ "ok": true, "errors": [], "warnings": [] }));
+    let parts = one_off_parts(&checked.checked.unwrap().graph, "graph");
+    let stated = |list: &str| -> Vec<Value> {
+        let facts = args["checked"][list].as_array().unwrap();
+        facts.iter().map(|fact| fact["path"].clone()).collect()
+    };
+    let (mut agents, mut runs, mut questions) = (Vec::new(), Vec::new(), Vec::new());
+    for part in &parts {
+        match part {
+            OneOffPart::Agent { path, .. } => agents.push(json!(path)),
+            OneOffPart::Workflow { path, .. } => runs.push(json!(path)),
+            OneOffPart::Question { path, automatic, .. } => {
+                questions.push(json!({ "path": path, "automatic": orrery_js::json::to_value(automatic) }));
+            }
+            OneOffPart::Choice { .. } => {}
+        }
+    }
+    assert_eq!(stated("agents"), agents);
+    assert_eq!(stated("runs"), runs);
+    assert_eq!(args["checked"]["questions"], Value::Array(questions));
 }
 
 #[test]

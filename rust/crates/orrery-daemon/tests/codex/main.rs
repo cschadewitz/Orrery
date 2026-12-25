@@ -1,6 +1,7 @@
 //! The Codex app-server driver against the real pinned Codex and the model stand-in.
 //!
-//! From the codex-app-server-*-real-*.test.ts suites of packages/cli/test.
+//! From the codex-app-server-*-real-*.test.ts suites of packages/cli/test and packages/agents/test, and
+//! the evidence suites of #1165.
 
 mod callbacks;
 mod support;
@@ -8,6 +9,7 @@ mod support;
 mod account;
 mod apps;
 mod asks;
+mod client;
 mod command;
 mod config;
 mod exec_gate;
@@ -16,6 +18,7 @@ mod fork;
 mod hook;
 #[cfg(unix)]
 mod image;
+mod installed_evidence;
 mod mcp;
 mod orrery_tools;
 mod questions;
@@ -30,3 +33,4 @@ mod ssh;
 mod sshd;
 mod subagents;
 mod untrusted;
+mod wire;
