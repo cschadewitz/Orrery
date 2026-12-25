@@ -2,15 +2,17 @@
  * Files of a finished run, from a real daemon to the artifact panel (#2533): the built CLI's store
  * and its `files.*` reads (#2534), the app's fetcher (#2537) and `FilePreview` (#2538), with the
  * `remote-files` flag on in both processes and nothing stood in for between them. The bytes went into
- * the store as an agent's deliverables (`files-daemon.ts`).
+ * the store as an agent's deliverables (`files-daemon.ts`). Then what a person does with such a file
+ * (#2542): of that, only the system's opener, save dialog and drag are stand-ins, which note the
+ * path they were given.
  *
  * `remote-files.spec.ts` has what needs a daemon that is slow, wrong or cut off.
  *
  * Prerequisite: `pnpm run build`.
  */
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   test,
@@ -37,7 +39,11 @@ const HOSTILE = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400
   <style>@import url("http://${ELSEWHERE}/style.css");</style>
   <a href="http://${ELSEWHERE}/link"><rect width="640" height="400" fill="#0b6a63"/></a>
 </svg>`;
+/** An agent's program under a picture's name, which its workflow says is a picture. */
+const PROGRAM = Buffer.from("MZ\x90\x00 a program");
 const NOTES = "# Findings\n\nThe <b>second</b> run is faster.\n";
+/** What the main process handed to the system, in the main process. */
+type Seen = { seen: { opened: string[]; dragged: string[] } };
 type OrreryWindow = Window & { orrery: OrreryBridge; ran?: string; policy?: string[] };
 
 test.describe.configure({ mode: "serial" });
@@ -49,6 +55,8 @@ let page: Page;
 let token: string;
 let credential: Awaited<ReturnType<FilesDaemon["credential"]>>;
 let artifacts: Map<string, ArtifactView>;
+let downloads: string;
+let plot: Buffer;
 const requests: string[] = [];
 
 test.beforeAll(async () => {
@@ -57,6 +65,7 @@ test.beforeAll(async () => {
     { name: "demo.webm" },
     { name: "diagram.svg", mediaType: "image/svg+xml" },
     { name: "notes.md", mediaType: "text/markdown" },
+    { name: "photo.png", mediaType: "image/png" },
   ]);
   userData = await mkdtemp(join(tmpdir(), "orrery-files-daemon-"));
   const tokenFile = join(userData, "app.token");
@@ -80,11 +89,24 @@ test.beforeAll(async () => {
       seen.push(`${event.violatedDirective} ${event.blockedURI}`),
     );
   });
+  downloads = join(userData, "their-downloads");
+  await mkdir(downloads);
+  await app.evaluate(({ app, dialog, shell, BrowserWindow }, downloads) => {
+    const seen: Seen["seen"] = { opened: [], dragged: [] };
+    Object.assign(globalThis, { seen });
+    app.setPath("downloads", downloads);
+    Object.assign(shell, { openPath: (path: string) => Promise.resolve((seen.opened.push(path), "")) });
+    Object.assign(dialog, { showSaveDialog: () => Promise.resolve({ canceled: true, filePath: "" }) });
+    const { webContents } = BrowserWindow.getAllWindows()[0]!;
+    Object.assign(webContents, { startDrag: ({ file }: { file: string }) => void seen.dragged.push(file) });
+  }, downloads);
+  plot = noisePng(300, 200);
   ({ artifacts } = await daemon.make([
-    { name: "plot.png", bytes: noisePng(300, 200) },
+    { name: "plot.png", bytes: plot },
     { name: "demo.webm", bytes: await encodeVideo(page, SECONDS) },
     { name: "diagram.svg", bytes: Buffer.from(HOSTILE) },
     { name: "notes.md", bytes: Buffer.from(NOTES) },
+    { name: "photo.png", bytes: PROGRAM },
   ]));
   await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Runs" }).click();
   await page.locator(".orrery-runs__tree .orrery-tree-row").first().click();
@@ -174,7 +196,7 @@ test("the page gets an address for a file and never a host, a path or a credenti
     },
     [...artifacts.values()].map(({ id }) => id),
   );
-  expect(answers.map((answer) => answer.ok && answer.result.state)).toEqual(["ready", "ready", "ready", "ready"]);
+  expect(answers.map((answer) => answer.ok && answer.result.state)).toEqual(Array(5).fill("ready"));
   const { host } = new URL(daemon.url);
   const said = JSON.stringify(answers);
   for (const secret of [token, host, daemon.dir]) expect(said).not.toContain(secret);
@@ -185,6 +207,95 @@ test("the page gets an address for a file and never a host, a path or a credenti
   for (const url of files) expect(url).toMatch(/^orrery-file:\/\/file\/[\w-]{43}$/);
   expect(requests.some((url) => url.includes(host) || url.includes(token))).toBe(false);
   // The page's policy let the panel's elements load and had nothing to refuse.
+  expect(await page.evaluate(() => (window as unknown as OrreryWindow).policy)).toEqual([]);
+});
+
+const handedOver = () => app.evaluate(() => (globalThis as unknown as Seen).seen);
+
+test("a file is saved to Downloads under a free name, whole, and never over another", async () => {
+  const panel = await openArtifact("plot.png");
+  const save = panel.getByRole("button", { name: "Save to Downloads" });
+  await save.click();
+  await expect(panel.getByText("Saved to Downloads as plot.png.")).toBeVisible();
+  await save.click();
+  await expect(panel.getByText("Saved to Downloads as plot (1).png.")).toBeVisible();
+  expect((await readdir(downloads)).sort()).toEqual(["plot (1).png", "plot.png"]);
+  for (const name of await readdir(downloads)) expect(await readFile(join(downloads, name))).toEqual(plot);
+  // The dialog that is cancelled.
+  await panel.getByRole("button", { name: "Save as…" }).click();
+  await expect(panel.getByRole("button", { name: "Save as…" })).not.toHaveAttribute("aria-disabled");
+  expect(await readdir(downloads)).toHaveLength(2);
+  // The text of an artifact, which the panel shows without opening its file.
+  const text = await openArtifact("notes.md");
+  await text.getByRole("button", { name: "Save to Downloads" }).click();
+  await expect(text.getByText("Saved to Downloads as notes.md.")).toBeVisible();
+  expect(await readFile(join(downloads, "notes.md"), "utf8")).toBe(NOTES);
+});
+
+test("a picture opens as a read-only copy, and is copied as a picture", async () => {
+  const panel = await openArtifact("plot.png");
+  await panel.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(panel.getByText("Opened a read-only copy.")).toBeVisible();
+  const { opened } = await handedOver();
+  expect(opened).toHaveLength(1);
+  expect(basename(opened[0]!)).toBe("plot.png");
+  expect(dirname(dirname(opened[0]!))).toBe(join(userData, "opened-files"));
+  expect(await readFile(opened[0]!)).toEqual(plot);
+
+  await panel.getByRole("button", { name: "Copy the picture" }).click();
+  await expect(panel.getByText("Copied the picture.")).toBeVisible();
+  const copied = await app.evaluate(async ({ clipboard, nativeImage }) => {
+    const [item] = await clipboard.read();
+    const picture = await item!.getType("image/png");
+    return nativeImage.createFromBuffer(Buffer.from(await picture.arrayBuffer())).getSize();
+  });
+  expect(copied).toEqual({ width: 300, height: 200 });
+});
+
+test("a program that calls itself a picture can be saved and not opened", async () => {
+  const panel = await openArtifact("photo.png");
+  await expect(panel.locator("img")).toHaveCount(0);
+  await expect(panel.getByText("This kind of file can be saved but not opened from here.")).toBeVisible();
+  const open = panel.getByRole("button", { name: "Open", exact: true });
+  await expect(open).toHaveAttribute("aria-disabled", "true");
+  await open.click({ force: true });
+  // The page asking for it all the same is told the same.
+  const answer = await page.evaluate(
+    (artifactId) =>
+      (window as unknown as OrreryWindow).orrery.files!.actions!.run({
+        action: "open",
+        file: { ref: { kind: "artifact", artifactId } },
+      }),
+    artifacts.get("photo.png")!.id,
+  );
+  expect(answer).toEqual({
+    ok: true,
+    result: { state: "failed", detail: "This kind of file can be saved but not opened from here." },
+  });
+  expect((await handedOver()).opened).toHaveLength(1);
+  await panel.getByRole("button", { name: "Save to Downloads" }).click();
+  await expect(panel.getByText("Saved to Downloads as photo.png.")).toBeVisible();
+  expect(await readFile(join(downloads, "photo.png"))).toEqual(PROGRAM);
+});
+
+test("a pointer drags the file itself out of the window, from its handle and from its picture", async () => {
+  const panel = await openArtifact("plot.png");
+  for (const [index, from] of [
+    panel.getByRole("button", { name: "Drag out" }),
+    panel.getByRole("img", { name: "plot.png" }),
+  ].entries()) {
+    await from.hover();
+    await expect(from).toHaveAttribute("draggable", "true");
+    const box = (await from.boundingBox())!;
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 40, { steps: 5 });
+    await expect.poll(async () => (await handedOver()).dragged.length).toBe(index + 1);
+    await page.mouse.up();
+  }
+  for (const path of (await handedOver()).dragged) {
+    expect(basename(path)).toBe("plot.png");
+    expect(await readFile(path)).toEqual(plot);
+  }
   expect(await page.evaluate(() => (window as unknown as OrreryWindow).policy)).toEqual([]);
 });
 
