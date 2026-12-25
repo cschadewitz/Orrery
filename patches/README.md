@@ -1,6 +1,6 @@
 # ACP diagnostic payload protection
 
-`@agentclientprotocol__sdk@2.8.0.patch` removes peer-controlled arguments from two
+`@agentclientprotocol__sdk@2.16.0.patch` removes peer-controlled arguments from two
 SDK stderr diagnostics in `dist/core/jsonrpc.js`: failed notifications and unknown
 response IDs. (SDK 2.x already narrows the notification log to method, error code and
 error message; the patch keeps Orrery's stricter fixed string.) The fixed
@@ -23,6 +23,7 @@ When upgrading the SDK, port this patch to the new version (or confirm an upstre
 equivalent), update the lockfile, and pass the regression above before removing the old
 mapping. Do not enable unused-patch allowances merely to make an upgrade install. The
 1.8.0 patch targeted `dist/jsonrpc.js`; it was ported to 2.8.0 when the SDK moved to 2.x
-(replacing Dependabot PR #799).
+(replacing Dependabot PR #799), and to 2.16.0 with the same two edits. 2.16.0 adds no
+stderr diagnostic that 2.8.0 did not have.
 
 Evidence and limits: [8 November investigation](../docs/archive/reviews/2026-11-08-acp-diagnostic-privacy.md).

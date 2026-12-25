@@ -31,7 +31,7 @@
     "@orrery/store": "workspace:*",
     "@orrery/agents": "workspace:*",
     "@orrery/engine": "workspace:*",
-    "@agentclientprotocol/sdk": "^2.8.0",
+    "@agentclientprotocol/sdk": "^2.16.0",
     "zod": "^4.6.7",
     "@orrery/protocol": "workspace:*",
     "@modelcontextprotocol/server": "2.6.0"
