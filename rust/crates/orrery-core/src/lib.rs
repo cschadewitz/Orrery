@@ -18,5 +18,6 @@ pub mod release_assets;
 pub mod template;
 pub mod ui_view;
 pub mod util;
+pub mod workflow;
 
 pub use canonical_json::{canonical_json, canonical_json_unbounded};

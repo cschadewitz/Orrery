@@ -1175,7 +1175,9 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-run",
  "orrery-schema",
+ "orrery-store",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
@@ -1322,12 +1324,27 @@ dependencies = [
 name = "orrery-control"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "indexmap",
  "orrery-admission",
+ "orrery-auth",
+ "orrery-base",
+ "orrery-config",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-engine",
+ "orrery-guards",
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-run",
  "orrery-schema",
+ "orrery-store",
+ "orrery-testkit",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

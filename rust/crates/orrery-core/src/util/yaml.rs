@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::expr::JsValue;
 
 /// `parse(text)`.
-pub(crate) fn parse(text: &str) -> Result<Value, OrreryError> {
+pub fn parse(text: &str) -> Result<Value, OrreryError> {
     orrery_yaml::parse(text)
 }
 
