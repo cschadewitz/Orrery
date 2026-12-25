@@ -40,7 +40,7 @@ note = "re-exports only; each crate's lib.rs has its own"
 [[source]]
 ts = "packages/daemon/src/operator-read-model.ts"
 state = "ported"
-blob = "1e4f8a82b20496d875de12821dbfb445e26510b3"
+blob = "ebaee8d21f260ad2b654ae9ea7de43888d42e410"
 rust = ["rust/crates/orrery-reads/src/operator_read_model/mod.rs", "rust/crates/orrery-reads/src/operator_read_model/events.rs", "rust/crates/orrery-reads/src/operator_read_model/generation.rs", "rust/crates/orrery-reads/src/operator_read_model/documents.rs", "rust/crates/orrery-reads/src/operator_read_model/preflight.rs"]
 
 [[source]]
