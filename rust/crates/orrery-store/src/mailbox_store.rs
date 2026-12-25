@@ -5,9 +5,10 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::Result;
+use orrery_model::PeerEvent;
 
 use crate::memory_store::WriteGuard;
-use crate::pending::{PeerEvent, PeerEventDraft, PeerLimits, PeerScopeState};
+use crate::pending::{PeerEventDraft, PeerLimits, PeerScopeState};
 
 /// The directory under a store root that holds mailbox journals.
 pub const MAILBOX_JOURNAL_DIR: &str = "peers";
