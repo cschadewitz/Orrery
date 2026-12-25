@@ -12,3 +12,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+indexmap.workspace = true
+orrery-js.workspace = true
+orrery-model.workspace = true
+orrery-schema.workspace = true
+serde.workspace = true
+serde_json.workspace = true
