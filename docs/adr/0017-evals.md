@@ -24,8 +24,10 @@ running a set of cases against several versions, grading the results and compari
   the kind the template `produces`, or `result`. Its id is reserved
   (`packages/core/src/workflow/unlisted.ts`), and the orchestrator starts it only as an eval trial.
   A value the template reads and a case leaves out is an error, unless the template asks first
-  whether it is there. A case gives `vars`, and through them a work item. A template that needs
-  another step's artifact cannot be tested yet, and the check names the artifact.
+  whether it is there. Where only the run can say which branch is taken, both are checked. The check
+  renders within the bounds of a template preview. No variant's pack may name another kind than the
+  template does. A case gives `vars`, and through them a work item. A template that needs another
+  step's artifact cannot be tested yet, and the check names the artifact.
 - **An experiment is pinned and journaled.** One append-only log per experiment under
   `<store>/evals/`, a new directory, so no store format changes. The first event holds the whole
   suite, the trial plan, and the revisions it runs against. A later edit changes nothing already

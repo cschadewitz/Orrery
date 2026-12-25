@@ -69,6 +69,32 @@ describe("the values a case has to give", () => {
     ["a value behind a branch that is taken", "{{#if vars.a}}{{ vars.b }}{{/if}}", { a: 1 }, ["cases.0.vars.b"]],
     ["a fallback that is missing too", "{{ default(vars.a, vars.b) }}", {}, ["cases.0.vars.b"]],
     ["a work item", "{{ workItem.title }}", {}, ["cases.0.vars.workItem.title"]],
+    [
+      "a branch only the run decides",
+      "{{#if run.parent}}{{ vars.a }}{{else}}{{ vars.b }}{{/if}}",
+      {},
+      ["cases.0.vars.a", "cases.0.vars.b"],
+    ],
+    [
+      "one the run decides with the case",
+      "{{#if vars.on && step.attempt > 1}}{{ vars.a }}{{/if}}",
+      { on: 1 },
+      ["cases.0.vars.a"],
+    ],
+    ["one the run decides inside a value", "{{ workspace.branch == 'x' ? vars.a : 'b' }}", {}, ["cases.0.vars.a"]],
+    [
+      "one for when the run has nothing",
+      "{{ run.parent || vars.a }}{{ default(memory, vars.b) }}",
+      {},
+      ["cases.0.vars.a", "cases.0.vars.b"],
+    ],
+    [
+      "one inside a list the run has",
+      "{{#each deliverables as d, i}}{{#if i}}{{ vars.a }}{{/if}}{{ d.path }}{{/each}}",
+      {},
+      ["cases.0.vars.a"],
+    ],
+    ["one the run chooses", "{{ vars.by[workspace.branch] }}", { by: { branch: "x" } }, ["cases.0.vars.by.?"]],
     ["the same value read twice", "{{ vars.diff }}{{ vars.diff }}", {}, ["cases.0.vars.diff"]],
   ])("reports %s", (_name, body, vars, expected) => {
     expect(paths(body, vars)).toEqual(expected);
@@ -81,6 +107,16 @@ describe("the values a case has to give", () => {
     ["one with a fallback", "{{ vars.a || 'none' }}{{ default(vars.b, 'none') }}", {}],
     ["one that is compared", "{{ vars.a == 'x' ? 'yes' : 'no' }}", {}],
     ["what a run supplies", "{{ workspace.cwd }}{{ run.id }}{{ memory }}{{ now }}", {}],
+    [
+      "a branch the case rules out",
+      "{{#if run.parent && vars.on}}{{ vars.a }}{{/if}}{{ (vars.on && now) ? vars.a : 'b' }}",
+      { on: false },
+    ],
+    [
+      "a case's own value called what a run's is",
+      "{{#each vars.xs as run}}{{#if run.a}}{{ vars.a }}{{/if}}{{/each}}",
+      { xs: [{ a: 0 }] },
+    ],
     ["an empty list", "{{#each vars.files as f}}{{ f.path }}{{/each}}", { files: [] }],
   ])("accepts %s", (_name, body, vars) => {
     expect(paths(body, vars)).toEqual([]);
@@ -115,6 +151,14 @@ describe("the values a case has to give", () => {
     expect(errors[1]!.message).toContain('"strict/review"');
   });
 
+  it("stops at the bounds a preview has, and quotes nothing", () => {
+    const { errors } = check("{{ vars.big }}", { big: "private".repeat(40_000) });
+    expect(errors.map((e) => e.path)).toEqual(["cases.0"]);
+    expect(errors[0]!.message).toMatch(/output bound exceeded$/);
+    const each = "{{#each vars.xs as a}}{{#each vars.xs as b}}.{{/each}}{{/each}}";
+    expect(check(each, { xs: Array.from({ length: 1_000 }, () => 1) }).errors[0]!.message).toMatch(/operation bound/);
+  });
+
   it("refuses a template that cannot be rendered", () => {
     expect(check("{{> nowhere }}").errors).toEqual([
       { path: "cases.0", message: expect.stringContaining("partial 'nowhere' not found") as string },
@@ -146,6 +190,23 @@ describe("a prompt's variants and graders", () => {
       "variants.1.overrides.templatePack",
       "variants.1.overrides.roles.builder",
     ]);
+  });
+
+  it("refuses a pack whose template makes something else, and takes one that does not say", () => {
+    const packed = (produces: string) => {
+      const registry = templates("Hi");
+      registry.registerSource(`---\nid: strict/review\n${produces}\n---\nHello`);
+      const s = suite({}, "variants: [{ id: a }, { id: b, overrides: { templatePack: strict } }]");
+      return validateEvalSuite(s, { templates: registry }).errors;
+    };
+    expect(packed("produces: plan")).toEqual([
+      {
+        path: "variants.1.overrides.templatePack",
+        message: 'its template "strict/review" produces "plan", but the trials of "review" make "review"',
+      },
+    ]);
+    expect(packed("produces: review")).toEqual([]);
+    expect(packed("name: Strict")).toEqual([]);
   });
 
   it("warns of a grader that reads an artifact the prompt does not make, and refuses an answer", () => {

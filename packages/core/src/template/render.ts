@@ -26,9 +26,23 @@ export interface RenderOptions extends EvalOptions {
   /** Optional authoring bounds; ordinary runtime rendering retains its existing behavior. */
   maxOutputLength?: number;
   maxOperations?: number;
-  /** Told of each expression about to be evaluated, with the values in scope there. */
-  onExpression?: (src: string, scope: Record<string, unknown>, use: "value" | "condition") => void;
+  /**
+   * Told of each expression about to be evaluated, with the values in scope there. For a check that
+   * renders without a run's real values: answering `"unknown"` renders both branches of an `{{#if}}`,
+   * and the body of an `{{#each}}` once more with `UNKNOWN_ITEM`.
+   */
+  onExpression?: (
+    src: string,
+    scope: Record<string, unknown>,
+    use: "value" | "condition" | "list",
+  ) => "unknown" | undefined;
 }
+
+/** The bounds for rendering a template outside a run: a preview, or a check of what it reads. */
+export const TEMPLATE_AUTHORING_BOUNDS = Object.freeze({ maxOutputLength: 262_144, maxOperations: 100_000 });
+
+/** Stands for an item, and its index, of a list that only a run has. */
+export const UNKNOWN_ITEM: Readonly<Record<string, never>> = Object.freeze({});
 
 type Node =
   | { t: "text"; s: string }
@@ -238,19 +252,25 @@ function renderNodes(
         append(formatValue(evaluateExpression(n.src, ctx, opts)));
         break;
       case "if":
-        opts.onExpression?.(n.cond, ctx, "condition");
+        if (opts.onExpression?.(n.cond, ctx, "condition") === "unknown") {
+          append(renderNodes(n.then, ctx, opts, depth, budget));
+          append(renderNodes(n.else, ctx, opts, depth, budget));
+          break;
+        }
         append(renderNodes(truthy(evaluateExpression(n.cond, ctx, opts)) ? n.then : n.else, ctx, opts, depth, budget));
         break;
       case "each": {
-        opts.onExpression?.(n.src, ctx, "value");
+        const unknown = opts.onExpression?.(n.src, ctx, "list") === "unknown";
         const items = evaluateExpression(n.src, ctx, opts);
         const arr = Array.isArray(items) ? items : items && typeof items === "object" ? Object.entries(items) : [];
-        arr.forEach((item, i) => {
+        const body = (item: unknown, i: unknown) => {
           consume();
           const scope: Record<string, unknown> = { ...ctx, [n.itemVar]: item };
           if (n.indexVar) scope[n.indexVar] = i;
           append(renderNodes(n.body, scope, opts, depth, budget));
-        });
+        };
+        arr.forEach(body);
+        if (unknown) body(UNKNOWN_ITEM, UNKNOWN_ITEM);
         break;
       }
       case "partial": {
