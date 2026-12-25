@@ -31,7 +31,9 @@ use orrery_model::permission::{
     PermissionRuleLayer, derive_permission_rules, effective_permission_policy, is_wildcard_permission_rule,
     workspace_relative_path,
 };
-use orrery_model::permission_types::{PermissionDecision, PermissionPolicyFile, PermissionRule, SidecarPermissionRule};
+use orrery_model::{
+    PERMISSION_POLICY_FILE_SCHEMA, PermissionDecision, PermissionPolicyFile, PermissionRule, SidecarPermissionRule,
+};
 
 const WS: &str = "/w/orrery";
 
@@ -99,8 +101,8 @@ fn paths_of(doc: &PermissionPolicyFile, agent: &str) -> Vec<String> {
     rules
         .iter()
         .map(|rule| match rule {
-            SidecarPermissionRule::Recorded(rule) => rule.r#match.path.clone().unwrap_or_default(),
-            SidecarPermissionRule::Judged(_) => panic!("a judged rule"),
+            SidecarPermissionRule::GrantedFor(rule) => rule.r#match.path.clone().unwrap_or_default(),
+            SidecarPermissionRule::SidecarJudgedPermissionRule(_) => panic!("a judged rule"),
         })
         .collect()
 }
@@ -327,7 +329,7 @@ fn layers_configured_rules_first_and_takes_the_default_from_configuration_only()
     let written =
         rules(json!([{ "match": { "kind": "execute", "titlePattern": "^rm -rf build$" }, "decision": "allow" }]));
     let policy = effective_permission_policy(&config, &[&written]);
-    assert_eq!(Some(&policy.rules[0]), config.rules[0].typed());
+    assert_eq!(Some(policy.rules[0].clone()), config.rules[0].typed());
     // The configured deny is reached first and wins, even though the sidecar allows it.
     assert_eq!(
         decide_permission(&policy, &call("execute", "rm -rf build", &[]), None),
@@ -348,7 +350,7 @@ fn layers_configured_rules_first_and_takes_the_default_from_configuration_only()
 }
 
 fn document(value: Value) -> PermissionPolicyFile {
-    PermissionPolicyFile::safe_parse(&value).expect("a sidecar")
+    PERMISSION_POLICY_FILE_SCHEMA.read(&value).expect("a sidecar")
 }
 
 #[test]

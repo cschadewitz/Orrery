@@ -51,9 +51,9 @@ use orrery_base::{JsonObject, OrreryError};
 use orrery_contracts::agents::ProtectedPaths;
 use orrery_js::json::{parse, stringify};
 use orrery_js::{date, regexp};
+use orrery_model::permission::ConfiguredPermissionPolicy;
 use orrery_model::permission::PermissionBasis;
-use orrery_model::permission_types::{ConfiguredPermissionPolicy, PermissionDecision, ToolKind};
-use orrery_model::{HookTelemetryDecision, HookTelemetryLine};
+use orrery_model::{HookTelemetryDecision, HookTelemetryLine, PERMISSION_POLICY_SCHEMA, PermissionDecision, ToolKind};
 use orrery_sys::fs::{WriteOptions, read_file, read_text, write_file_with};
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -304,7 +304,10 @@ pub fn parse_claude_hook_context(raw: &Value) -> HookResult<ClaudeHookContext> {
     let Some(workspace_cwd) = text("workspaceCwd").filter(|cwd| is_absolute(cwd)) else {
         return wrong("hook context workspaceCwd must be an absolute path");
     };
-    let Some(permissions) = raw.get("permissions").and_then(ConfiguredPermissionPolicy::safe_parse) else {
+    let permissions = raw
+        .get("permissions")
+        .map(|permissions| PERMISSION_POLICY_SCHEMA.read(permissions));
+    let Some(Ok(permissions)) = permissions else {
         return wrong("hook context permissions are invalid");
     };
     let permission_files = string_array(raw.get("permissionFiles"), "permissionFiles")?;

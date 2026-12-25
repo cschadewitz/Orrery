@@ -11,13 +11,20 @@ use serde_json::Value;
 use crate::command_words::{
     McpToolClaim, command_catches, mcp_tool_title, neutral_part, parse_command, parse_command_pattern, quote_word,
 };
-use crate::permission_types::{
-    ConfiguredPermissionPolicy, ConfiguredPermissionRule, JudgedAdviceKind, JudgedMcpTool, JudgedNetwork,
-    JudgedPermissionRule, PermissionDecision, PermissionRule, PermissionRuleMatch, PermissionRuleMatchScope,
-    SidecarJudgedPermissionRule, SidecarPermissionRule, ToolKind,
+use crate::model_agent::{ConfiguredPermissionRule, ConfiguredPermissionRuleDecision};
+use crate::{
+    JudgedMcpTool, JudgedNetwork, JudgedPermissionRule, PermissionDecision, PermissionRule, PermissionRuleMatch,
+    PermissionRuleMatchScope, SidecarJudgedPermissionRule, SidecarPermissionRule, SidecarPermissionRuleGrantedFor,
+    ToolKind,
 };
 use orrery_js::{date, regexp::RegExp, string};
 use orrery_schema::{RefineCtx, path};
+
+/// What a judged rule without a tool call advises on (`JudgedAdviceKind`).
+pub use crate::generated::JudgedPermissionRuleAdvice as JudgedAdviceKind;
+/// A policy as *written*: `default` may be absent, meaning nobody chose a fallthrough. What
+/// `PERMISSION_POLICY_SCHEMA` reads.
+pub use crate::generated::PermissionPolicy as ConfiguredPermissionPolicy;
 
 /// Longest criterion a judged rule may carry, in characters.
 pub const JUDGED_CRITERION_MAX: usize = 2_048;
@@ -26,13 +33,6 @@ pub const JUDGED_CRITERION_MAX: usize = 2_048;
 pub const JUDGED_NETWORK_HOST_MAX: usize = 253;
 
 impl JudgedAdviceKind {
-    pub const ALL: [Self; 4] = [
-        Self::OutsidePaths,
-        Self::Plans,
-        Self::Elicitations,
-        Self::IncomingPrompts,
-    ];
-
     /// The judge class (and so wire format and disclosure grant) for the advice kind
     /// (`JUDGED_ADVICE_CLASSES`).
     pub fn class(self) -> JudgedKind {
@@ -45,19 +45,39 @@ impl JudgedAdviceKind {
     }
 }
 
+impl From<&ConfiguredPermissionRuleDecision> for PermissionRule {
+    fn from(rule: &ConfiguredPermissionRuleDecision) -> Self {
+        Self {
+            r#match: rule.r#match.clone(),
+            decision: rule.decision,
+        }
+    }
+}
+
+/// A recorded grant without its provenance.
+impl From<&SidecarPermissionRuleGrantedFor> for PermissionRule {
+    fn from(rule: &SidecarPermissionRuleGrantedFor) -> Self {
+        Self {
+            r#match: rule.r#match.clone(),
+            decision: rule.decision,
+        }
+    }
+}
+
 impl ConfiguredPermissionRule {
     /// The rule when it is judged (#702).
     pub fn judged(&self) -> Option<&JudgedPermissionRule> {
         match self {
-            Self::Judged(rule) => Some(rule),
-            Self::Typed(_) => None,
+            Self::JudgedPermissionRule(rule) => Some(rule),
+            Self::Decision(_) => None,
         }
     }
 
-    pub fn typed(&self) -> Option<&PermissionRule> {
+    /// The rule when it is a typed one.
+    pub fn typed(&self) -> Option<PermissionRule> {
         match self {
-            Self::Judged(_) => None,
-            Self::Typed(rule) => Some(rule),
+            Self::JudgedPermissionRule(_) => None,
+            Self::Decision(rule) => Some(rule.into()),
         }
     }
 }
@@ -66,15 +86,15 @@ impl SidecarPermissionRule {
     /// The row when it is a saved judged rule (#701).
     pub fn judged(&self) -> Option<&SidecarJudgedPermissionRule> {
         match self {
-            Self::Judged(rule) => Some(rule),
-            Self::Recorded(_) => None,
+            Self::SidecarJudgedPermissionRule(rule) => Some(rule),
+            Self::GrantedFor(_) => None,
         }
     }
 
     pub fn expires_at(&self) -> Option<&str> {
         match self {
-            Self::Judged(rule) => rule.expires_at.as_deref(),
-            Self::Recorded(rule) => rule.expires_at.as_deref(),
+            Self::SidecarJudgedPermissionRule(rule) => rule.expires_at.as_deref(),
+            Self::GrantedFor(rule) => rule.expires_at.as_deref(),
         }
     }
 }
@@ -416,13 +436,13 @@ pub fn permission_policy_file_version<'a>(rules: impl IntoIterator<Item = &'a Si
     for rule in rules {
         match rule {
             // A judged rule is version 4 whatever else the file holds (#701).
-            SidecarPermissionRule::Judged(_) => return PERMISSION_JUDGED_VERSION,
+            SidecarPermissionRule::SidecarJudgedPermissionRule(_) => return PERMISSION_JUDGED_VERSION,
             // A command rule read by a release that does not know `command` would lose it and keep
             // the rest, and `{kind: execute}` alone is every command: so it is version 3 too.
-            SidecarPermissionRule::Recorded(r) if r.expires_at.is_some() || r.r#match.command.is_some() => {
+            SidecarPermissionRule::GrantedFor(r) if r.expires_at.is_some() || r.r#match.command.is_some() => {
                 version = PERMISSION_LIFETIME_VERSION;
             }
-            SidecarPermissionRule::Recorded(_) => {}
+            SidecarPermissionRule::GrantedFor(_) => {}
         }
     }
     version
@@ -446,7 +466,7 @@ pub fn layer_permission_policies(
     let typed = configured.rules.iter().filter_map(ConfiguredPermissionRule::typed);
     PermissionPolicy {
         default: configured.default.unwrap_or(DEFAULT_PERMISSION_POLICY.default),
-        rules: typed.chain(overlays.iter().copied().flatten()).cloned().collect(),
+        rules: typed.chain(overlays.iter().copied().flatten().cloned()).collect(),
         ..PermissionPolicy::default()
     }
 }
