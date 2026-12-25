@@ -65,6 +65,33 @@ fn a_written_schema_answers_as_in_zod() {
     assert!(wrong.is_empty(), "{} of {total} differ\n{shown}", wrong.len());
 }
 
+/// What Zod 4.6.7 said of limits that no length can have, and of a property that no object can: each line is a
+/// written schema, a value, and the value read or the issues.
+const ODD: &str = r##"
+[{"type":"string","maxLength":-1},"",[{"origin":"string","code":"too_big","maximum":-1,"inclusive":true,"path":[],"message":"Too big: expected string to have <=-1 characters"}]]
+[{"type":"string","maxLength":2.5},"abc",[{"origin":"string","code":"too_big","maximum":2.5,"inclusive":true,"path":[],"message":"Too big: expected string to have <=2.5 characters"}]]
+[{"type":"string","maxLength":2.5},"ab","ab"]
+[{"type":"string","minLength":2.5},"ab",[{"origin":"string","code":"too_small","minimum":2.5,"inclusive":true,"path":[],"message":"Too small: expected string to have >=2.5 characters"}]]
+[{"type":"string","minLength":-3},"",""]
+[{"type":"array","items":{"type":"string"},"maxItems":-1},[],[{"origin":"array","code":"too_big","maximum":-1,"inclusive":true,"path":[],"message":"Too big: expected array to have <=-1 items"}]]
+[{"type":"array","items":{"type":"string"},"maxItems":1.5},[1,2],[{"origin":"array","code":"too_big","maximum":1.5,"inclusive":true,"path":[],"message":"Too big: expected array to have <=1.5 items"}]]
+[{"type":"array","items":{"type":"string"},"minItems":1e+30},["a"],[{"origin":"array","code":"too_small","minimum":1e+30,"inclusive":true,"path":[],"message":"Too small: expected array to have >=1e+30 items"}]]
+[{"type":"object","properties":{"__proto__":{"type":"string"},"a":{"type":"string"}},"required":["__proto__","a"],"additionalProperties":false},{"__proto__":5,"a":"x"},{"a":"x"}]
+[{"type":"object","properties":{"__proto__":{"type":"string"}},"required":["__proto__"]},{},{}]
+"##;
+
+#[test]
+fn odd_limits_and_names_answer_as_in_zod() {
+    for line in ODD.trim().lines() {
+        let line = json::parse(line).unwrap();
+        let answer = match from_json_schema(&line[0]).unwrap().safe_parse(&line[1]) {
+            Ok(value) => value,
+            Err(error) => json::parse(&error.to_string()).unwrap(),
+        };
+        assert_eq!(answer, line[2], "{line}");
+    }
+}
+
 #[test]
 fn a_schema_can_hold_itself_but_not_be_itself() {
     let tree = json!({

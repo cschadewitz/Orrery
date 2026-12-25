@@ -212,8 +212,8 @@ fn optional(schema: Schema) -> Schema {
 }
 
 /// `z.string().min(least)`
-fn text_of(least: u64) -> Schema {
-    Schema::build(Node::new(Kind::String).with_checks([Rule::MinLength(least)]))
+fn text_of(least: u32) -> Schema {
+    Schema::build(Node::new(Kind::String).with_checks([Rule::MinLength(least.into())]))
 }
 
 /// The label a purpose's issued credential carries on the remote: unique to the issuing request.
@@ -244,7 +244,7 @@ fn purpose_enrollment_schema(purpose: EnrollmentPurpose) -> Schema {
         Kind::Undefined
     });
     let enrolled_by = match purpose {
-        EnrollmentPurpose::Coordinator => enrolled_by.with_checks([Rule::MinLength(1), Rule::MaxLength(256)]),
+        EnrollmentPurpose::Coordinator => enrolled_by.with_checks([Rule::MinLength(1.0), Rule::MaxLength(256.0)]),
         _ => enrolled_by,
     };
     ENROLLMENT_SCHEMA

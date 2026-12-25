@@ -45,5 +45,10 @@ mod tests {
             ETXTBSY EXDEV
         }
         assert_eq!(system_code(0), "UNKNOWN");
+        // Node's words for a full quota, which libuv has no name for.
+        let full = NodeError::new(&std::io::Error::from_raw_os_error(libc::EDQUOT), "write");
+        let code = format!("Unknown system error -{}", libc::EDQUOT);
+        assert_eq!((full.code, full.errno_number()), (&*code, -libc::EDQUOT));
+        assert_eq!(full.to_string(), format!("{code}: {code}, write"));
     }
 }

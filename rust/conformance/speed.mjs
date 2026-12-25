@@ -150,18 +150,16 @@ async function serve({ workspace, home }, impl) {
   };
 }
 
-/** Submit `count` runs, some at a time, and wait until the last has succeeded. */
+/**
+ * Submit `count` runs one after the other, and wait until the last has succeeded. They run side by side. Requests
+ * that come at the same time are refused with STORE_LOCK_TIMEOUT once one of them waits for more than 100 ms.
+ */
 async function submit(daemon, count, title) {
   const started = [];
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: 4 }, async () => {
-      while (next < count) {
-        const name = `${title} ${next++}`;
-        started.push((await daemon.must("requests.submit", { title: name, body: name, workflowId: "speed" })).run.id);
-      }
-    }),
-  );
+  for (let next = 0; next < count; next++) {
+    const name = `${title} ${next}`;
+    started.push((await daemon.must("requests.submit", { title: name, body: name, workflowId: "speed" })).runId);
+  }
   const open = new Set(started);
   while (open.size > 0) {
     for (const runId of open) {

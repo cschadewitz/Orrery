@@ -294,13 +294,15 @@ pub(super) fn codex_startup_failure(
                 "attempted to stop it but did not see it exit"
             }
         ),
-        Some(ProcessExit { code: Some(code), .. }) => {
-            format!("exited with code {code} before Orrery's handshake finished")
-        }
-        Some(ProcessExit { signal, .. }) => {
-            let by = signal.map_or_else(|| "a signal".to_owned(), |signal| signal.to_string());
-            format!("was stopped by {by} before Orrery's handshake finished")
-        }
+        Some(exit) => match exit.exit_code() {
+            Some(code) => format!("exited with code {code} before Orrery's handshake finished"),
+            None => {
+                let by = exit
+                    .signal
+                    .map_or_else(|| "a signal".to_owned(), |signal| signal.to_string());
+                format!("was stopped by {by} before Orrery's handshake finished")
+            }
+        },
     };
     let why = known.as_ref().map_or_else(
         || {
@@ -319,7 +321,7 @@ pub(super) fn codex_startup_failure(
     details.insert("exited".into(), exit.is_some().into());
     match exit {
         Some(exit) => {
-            details.insert("exitCode".into(), json!(exit.code));
+            details.insert("exitCode".into(), json!(exit.exit_code()));
             details.insert("signal".into(), json!(exit.signal.map(|signal| signal.to_string())));
         }
         None => {

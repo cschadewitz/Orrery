@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use orrery_base::{AbortController, AbortSignal, LocalBoxFuture, OrreryError, Promise, Result, json};
+use orrery_base::{AbortController, AbortSignal, LocalBoxFuture, OrreryError, Promise, Result, caught, json};
 use orrery_model::{RunStatus, StepWaiting};
 
 use crate::model::RunState;
@@ -72,7 +72,7 @@ impl FanOut {
         let (running, first_failure) = (self.running.clone(), self.first_failure.clone());
         let work = body(stop.signal());
         orrery_base::spawn(async move {
-            if let Err(error) = work.await {
+            if let Err(error) = caught(work).await {
                 first_failure.borrow_mut().get_or_insert(error);
                 halt(&halted, &stop, "a branch threw");
             }
