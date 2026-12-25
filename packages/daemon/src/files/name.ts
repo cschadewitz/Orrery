@@ -38,6 +38,13 @@ const EXTENSIONS: Readonly<Record<string, readonly string[]>> = {
   "text/csv": ["csv"],
 };
 
+/** The first type above whose files have this name's extension, or undefined. What a name says, no more. */
+export function mediaTypeOfName(name: string): string | undefined {
+  const extension = extensionOf(name)?.toLowerCase();
+  if (extension === undefined) return undefined;
+  return Object.keys(EXTENSIONS).find((type) => EXTENSIONS[type]!.includes(extension));
+}
+
 /** Room for a suffix a client adds, inside the 255 bytes most file systems allow. */
 const MAX_NAME_BYTES = 200;
 

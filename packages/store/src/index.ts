@@ -76,3 +76,4 @@ export * from "./hook-pinned-program.js";
 export * from "./hook-interpreter.js";
 // Hooks (#1937, experimental flag `hooks`): the hook journal of observe deliveries.
 export * from "./hook-journal.js";
+export { replaceFile } from "./durable-file.js";

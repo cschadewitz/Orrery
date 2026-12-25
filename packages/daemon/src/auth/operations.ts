@@ -9,6 +9,7 @@
  * cannot be reached by anyone until somebody decides who may call it. Reads are not exempt
  * and neither is anything that "only" reports a capability.
  */
+import type { FileRef } from "@orrery/protocol";
 import type { MobilePermission, Permission } from "./principal.js";
 
 /**
@@ -55,6 +56,13 @@ export interface OperationSpec {
   permission: Permission | null;
   /** Additional operation grants, all required before parameter diagnostics and discovery. */
   additionalPermissions?: readonly Permission[];
+  /**
+   * For `file` (#2539): everything a ref of each kind needs, in place of `permission`, which names
+   * the grant of the kinds every release knows. Before the params are read the caller must hold all
+   * a kind needs, for at least one kind; then all of the kind it named. Every kind is listed, so a
+   * new one does not compile without its grants, and one that is not listed is refused.
+   */
+  refPermissions?: Readonly<Record<FileRef["kind"], readonly Permission[]>>;
   resource: ResourceKind;
   /** For `workflow`: which param names the workflow. */
   param?: string;
@@ -107,6 +115,16 @@ export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
 
 /** The method string reserved by #330 for preflight validation of launch inputs. */
 export const WORKFLOWS_VALIDATE_INPUTS_OPERATION = "workflows.validateInputs";
+
+/**
+ * What reading each kind of file needs. What a run recorded is the artifact grant's; a file in its
+ * workspace, which nobody chose to record, needs a grant of its own beside seeing the run (#2539).
+ */
+const FILE_REF_PERMISSIONS: NonNullable<OperationSpec["refPermissions"]> = {
+  artifact: ["artifacts.read"],
+  media: ["artifacts.read"],
+  workspace: ["runs.read", "files.read"],
+};
 
 export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "scopedPermissions.review": {
@@ -219,8 +237,8 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "artifacts.get": { permission: "artifacts.read", resource: "artifact" },
   // A run's files as bytes (#2534, incubating flag `remote-files`): answered only with the flag on.
   // Every piece is a call of its own, so each is authorized as it is asked for.
-  "files.stat": { permission: "artifacts.read", resource: "file" },
-  "files.read": { permission: "artifacts.read", resource: "file" },
+  "files.stat": { permission: "artifacts.read", refPermissions: FILE_REF_PERMISSIONS, resource: "file" },
+  "files.read": { permission: "artifacts.read", refPermissions: FILE_REF_PERMISSIONS, resource: "file" },
   "workflows.list": { permission: "workflows.read", resource: "workflow-list" },
   "workflows.get": { permission: "workflows.read", resource: "workflow", param: "id" },
   [WORKFLOWS_VALIDATE_INPUTS_OPERATION]: {

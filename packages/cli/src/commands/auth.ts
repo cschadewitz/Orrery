@@ -26,7 +26,9 @@ import {
   CapabilityGrantSchema,
   type DisclosureGrant,
   DisclosureGrantSchema,
-  ownerPresetPermissions,
+  FILE_PERMISSIONS,
+  presetPermissions,
+  REMOTE_FILES_FLAG,
   PEER_PERMISSIONS,
   PermissionSchema,
 } from "@orrery/daemon";
@@ -343,6 +345,8 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
             "CONFIG_INVALID",
             `--permission ${name} needs ${featureTurnOn(PEER_COLLABORATION_FLAG)}`,
           );
+        if (FILE_PERMISSIONS.includes(parsed.data) && !featureEnabled(REMOTE_FILES_FLAG))
+          throw new OrreryError("CONFIG_INVALID", `--permission ${name} needs ${featureTurnOn(REMOTE_FILES_FLAG)}`);
         return parsed.data;
       });
       if (exact && preset === "owner")
@@ -370,7 +374,7 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
             ? {
                 permissions: [
                   ...new Set([
-                    ...(preset === "owner" ? ownerPresetPermissions() : PRESETS[preset].permissions),
+                    ...(preset === "coordinator" ? PRESETS.coordinator.permissions : presetPermissions(preset)),
                     ...added,
                   ]),
                 ],
@@ -399,7 +403,7 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
               ? "expired"
               : "active";
           ctx.out(
-            `${c.id} ${c.principal} ${state} workflows=${c.scope.workflows === "*" ? "*" : c.scope.workflows.join(",")} runs=${c.scope.runs}${c.scope.plans === undefined ? "" : ` plans=${c.scope.plans === "*" ? "*" : c.scope.plans.join(",")}`}${c.secrets === undefined ? "" : ` secrets=${c.secrets === "*" ? "*" : c.secrets.map((g) => `${g.secret}(${g.provider})@${g.host}`).join(",")}`}${c.capabilities === undefined ? "" : ` capabilities=${c.capabilities === "*" ? "mcpServer:*" : c.capabilities.map(grantLabel).join(",")}`}${c.disclosures === undefined ? "" : ` judge-disclosures=${c.disclosures.map((d) => d.destination).join(",")}`}${c.peerPermissions?.length ? " peers" : ""}${c.expiresAt ? ` expires=${c.expiresAt}` : ""}${c.label ? ` label=${c.label}` : ""}`,
+            `${c.id} ${c.principal} ${state} workflows=${c.scope.workflows === "*" ? "*" : c.scope.workflows.join(",")} runs=${c.scope.runs}${c.scope.plans === undefined ? "" : ` plans=${c.scope.plans === "*" ? "*" : c.scope.plans.join(",")}`}${c.secrets === undefined ? "" : ` secrets=${c.secrets === "*" ? "*" : c.secrets.map((g) => `${g.secret}(${g.provider})@${g.host}`).join(",")}`}${c.capabilities === undefined ? "" : ` capabilities=${c.capabilities === "*" ? "mcpServer:*" : c.capabilities.map(grantLabel).join(",")}`}${c.disclosures === undefined ? "" : ` judge-disclosures=${c.disclosures.map((d) => d.destination).join(",")}`}${c.peerPermissions?.length ? " peers" : ""}${c.filePermissions?.length ? " files" : ""}${c.expiresAt ? ` expires=${c.expiresAt}` : ""}${c.label ? ` label=${c.label}` : ""}`,
           );
         }
       return 0;

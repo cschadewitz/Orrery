@@ -79,6 +79,8 @@ import {
   OwnedHelperUnavailableError,
   ownedHelperCommand,
 } from "./ssh-owned-helper.js";
+import { helperWorkspaceCopy } from "./ssh-workspace-read.js";
+import type { WorkspaceCopy, WorkspaceReads } from "../workspace-read.js";
 
 /** How long to stay on the per-command path after the SFTP subsystem could not be started. */
 export const SFTP_RETRY_MS = 60_000;
@@ -141,6 +143,7 @@ export class SshHost implements AgentHost {
           });
     const fs = this.sftpFs ?? execFs;
     fs.remoteOwned = sshRemoteOwned(this, this.helper, this.sftpFs?.sftpOwned, execFs);
+    fs.workspace = sshWorkspaceReads(this, this.helper);
     this.fs = fs;
   }
 
@@ -420,8 +423,42 @@ function sshRemoteOwned(
   };
 }
 
+/** A run's workspace files on this host (#2539): through the helper, and not at all where it cannot run. */
+function sshWorkspaceReads(host: SshHost, helper: OwnedHelper | undefined): WorkspaceReads {
+  const noWay: WorkspaceCopy = {
+    outcome: "unsupported",
+    detail: "files of a workspace are read only from an SSH host that is Linux and has python3",
+  };
+  return {
+    copy: async (request, give) => {
+      // What the caller does with a piece fails for its own reasons, which are not the host's.
+      let own: { error: unknown } | undefined;
+      const write = (piece: Uint8Array) =>
+        give(piece).catch((error: unknown) => {
+          own = { error };
+          throw error;
+        });
+      try {
+        if (!helper || helper.unavailable) return noWay;
+        return (await helperWorkspaceCopy(helper, request, write)) ?? noWay;
+      } catch (e) {
+        if (own) throw own.error;
+        if (e instanceof OwnedHelperUnavailableError) return noWay;
+        // Without the path: where it leads on the host is not the caller's to learn.
+        throw new OrreryError(
+          "AGENT_TRANSPORT",
+          "the SSH host did not answer a read of the workspace",
+          { hostId: host.id },
+          { cause: e },
+        );
+      }
+    },
+  };
+}
+
 class SshFileSystem implements HostFileSystem {
   remoteOwned?: RemoteOwnedFs;
+  workspace?: WorkspaceReads;
   constructor(
     private readonly host: SshHost,
     /** How long a byte read waits without a byte, as long as SFTP waits for one answer. */
@@ -512,7 +549,9 @@ class SftpFileSystem implements HostFileSystem {
 
   /** Set by `SshHost`: the helper first, then `sftpOwned`. */
   remoteOwned?: RemoteOwnedFs;
-  /** Orrery's own `fs/*` I/O, path-checked on the host over SFTP (#1032, `ssh-owned-fs.ts`). */
+  /** Set by `SshHost`: the helper, or nothing. */
+  workspace?: WorkspaceReads;
+
   readonly sftpOwned: RemoteOwnedFs = {
     resolve: async (path, roots) => {
       try {

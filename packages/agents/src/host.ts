@@ -13,6 +13,7 @@ import * as acp from "@agentclientprotocol/sdk";
 import type { AgentSpec, HostSpec, SecretSource } from "@orrery/core";
 import type { OwnedFsTarget } from "./owned-fs-gate.js";
 import type { OwnedFsBinding } from "./owned-fs-io.js";
+import type { WorkspaceReads } from "./workspace-read.js";
 
 /** A child spawned with `stdio: ["pipe", "pipe", "pipe"]`: all three streams present. */
 export type PipedChildProcess = ChildProcessByStdio<Writable, Readable, Readable>;
@@ -143,6 +144,11 @@ export interface HostFileSystem {
    * Not bound to a file's identity (`ssh-owned-fs.ts` says what is not covered).
    */
   readonly remoteOwned?: RemoteOwnedFs;
+  /**
+   * Reads one file of a run's workspace whole, and shows it to be in that workspace (#2539,
+   * `workspace-read.ts`). A host without it has no contained read, and none is served from it.
+   */
+  readonly workspace?: WorkspaceReads;
 }
 
 /**
