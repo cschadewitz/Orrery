@@ -9,13 +9,19 @@ use futures_util::{SinkExt, StreamExt};
 use http::{HeaderMap, Method, Request, StatusCode};
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
-use orrery_auth::transport::LoopbackAuthOptions;
+use orrery_auth::audit::MemoryAuditSink;
+use orrery_auth::credentials::{CredentialStore, IssueOptions};
+use orrery_auth::ownership::OwnershipStore;
+use orrery_auth::principal::PresetName;
+use orrery_auth::resources::{ResourceResolver, RunFacts};
+use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions};
 use orrery_auth::{DaemonAuthOptions, SubscriptionSource};
 use orrery_base::{FakeClock, Json, Result, Subscription, json};
 use orrery_model::OrreryEvent;
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION};
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
 use orrery_store::{EventFilter, EventRange, EventStore, InMemoryEventStore};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -41,7 +47,7 @@ impl Answered {
     }
 }
 
-/// One request on a connection of its own.
+/// One request on a connection of its own, to the address the daemon listens on.
 pub async fn fetch(
     daemon: &DaemonHandle,
     method: Method,
@@ -49,17 +55,26 @@ pub async fn fetch(
     headers: &[(&str, &str)],
     body: &str,
 ) -> Answered {
-    let stream = tokio::net::TcpStream::connect((daemon.host.as_str(), daemon.port))
-        .await
-        .unwrap();
+    let stream = TcpStream::connect((daemon.host.as_str(), daemon.port)).await.unwrap();
+    let host = format!("{}:{}", daemon.host, daemon.port);
+    let mut all = vec![("host", host.as_str())];
+    all.extend(headers);
+    fetch_over(stream, method, path, &all, body).await
+}
+
+/// One request on this connection, which ends with it.
+pub async fn fetch_over(
+    stream: impl AsyncRead + AsyncWrite + Unpin + 'static,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> Answered {
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .unwrap();
     tokio::task::spawn_local(connection);
-    let mut request = Request::builder()
-        .method(method)
-        .uri(path)
-        .header("host", format!("{}:{}", daemon.host, daemon.port));
+    let mut request = Request::builder().method(method).uri(path);
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
@@ -96,6 +111,70 @@ pub fn hello(id: impl Into<Json>) -> Json {
 
 pub fn loopback() -> DaemonAuthOptions {
     DaemonAuthOptions::LoopbackUnauthenticated(LoopbackAuthOptions::default())
+}
+
+/// Nothing to find: the daemon under test serves no store.
+pub struct NoResources;
+
+#[async_trait(?Send)]
+impl ResourceResolver for NoResources {
+    async fn run(&self, _run_id: &str) -> Result<Option<RunFacts>> {
+        Ok(None)
+    }
+    async fn input_run(&self, _request_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    async fn artifact_run(&self, _artifact_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    async fn claim_run(&self, _work_item_id: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    fn workflow_exists(&self, _workflow_id: &str) -> bool {
+        false
+    }
+}
+
+/// Token authentication, with what a test needs to issue a credential and to read the audit log.
+pub struct TokenAuth {
+    pub credentials: Rc<CredentialStore>,
+    pub audit: Rc<MemoryAuditSink>,
+}
+
+impl TokenAuth {
+    pub fn new() -> Self {
+        TokenAuth {
+            credentials: Rc::new(CredentialStore::in_memory().unwrap()),
+            audit: Rc::default(),
+        }
+    }
+
+    pub fn options(&self) -> DaemonAuthOptions {
+        DaemonAuthOptions::Token(TokenAuthOptions {
+            audit: Some(self.audit.clone()),
+            ..TokenAuthOptions::new(
+                self.credentials.clone(),
+                OwnershipStore::in_memory(),
+                Rc::new(NoResources),
+            )
+        })
+    }
+
+    pub async fn token(&self, principal: &str, preset: PresetName) -> String {
+        let options = IssueOptions {
+            principal: principal.to_owned(),
+            preset: Some(preset),
+            ..IssueOptions::default()
+        };
+        self.credentials.issue(options).await.unwrap().token
+    }
+
+    /// Why the last request was refused, and who sent it.
+    pub fn last(&self) -> (Option<String>, Option<String>) {
+        let records = self.audit.records.borrow();
+        let last = records.last().unwrap();
+        (last.reason.clone(), last.remote.clone())
+    }
 }
 
 pub fn sources() -> MethodSources {

@@ -24,15 +24,21 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use orrery_base::{AbortSignal, Clock, OrreryError, Promise, Result, SystemClock, iso_from_ms};
-use orrery_js::regexp;
+use orrery_js::{json, regexp};
+use serde::Serialize;
 
 use crate::operator_host_resources::{HostResourceReadSource, SourceResult};
-use crate::wire::host_resources::{
-    BackingId, CapacityRelation, HOST_RESOURCE_LIMITS, HostResourceSnapshot, MetricValue, ResourceCapability,
-    ResourceCpu, ResourceMetric, ResourcePrecision, ResourceReason, ResourceSource, ResourceStorage,
-    ResourceStorageValue, ResourceSwapActivity, STORAGE_ROLES, StorageBacking, StorageRole, is_uuid, resource_warnings,
+use orrery_protocol::generated::host_resources::{HOST_RESOURCE_SNAPSHOT_SCHEMA, STORAGE_SCHEMA};
+use orrery_protocol::host_resources::{
+    BackingId, CapacityRelation, HOST_RESOURCE_LIMITS, HostResourceSnapshot, ResourceCapability, ResourceCpu,
+    ResourceMetric, ResourcePrecision, ResourceReason, ResourceSource, ResourceStorage, ResourceStorageValue,
+    ResourceSwapActivity, StorageBacking, StorageRole, is_uuid, resource_warnings,
 };
 use parsers::{CpuCounters, SwapCounters, available_memory, cpu_counters, swap_counters, swap_memory};
+
+const STORAGE_ROLES: [StorageRole; 3] = [StorageRole::Store, StorageRole::Workspace, StorageRole::Temp];
+const SNAPSHOT_BYTES: usize = HOST_RESOURCE_LIMITS.snapshot_bytes as usize;
+const SOURCE_BYTES: usize = HOST_RESOURCE_LIMITS.source_bytes as usize;
 
 /// Both clocks a collection is timed by, in milliseconds.
 pub trait CollectorClock {
@@ -95,10 +101,11 @@ fn unavailable<T>(source: ResourceSource, reason: ResourceReason) -> ResourceMet
 trait Metric {
     fn invalidate(&mut self, reason: ResourceReason);
     fn grow_older(&mut self, elapsed: f64);
-    fn valid(&self) -> bool;
+    /// Whether the snapshot's schema takes this metric as its `key`.
+    fn fits(&self, key: &str) -> bool;
 }
 
-impl<T: MetricValue + Clone> Metric for ResourceMetric<T> {
+impl<T: Serialize + Clone> Metric for ResourceMetric<T> {
     fn invalidate(&mut self, reason: ResourceReason) {
         *self = unavailable(self.source(), reason);
     }
@@ -135,27 +142,27 @@ impl<T: MetricValue + Clone> Metric for ResourceMetric<T> {
         }
     }
 
-    fn valid(&self) -> bool {
-        ResourceMetric::valid(self)
+    fn fits(&self, key: &str) -> bool {
+        let schema = HOST_RESOURCE_SNAPSHOT_SCHEMA.field(key);
+        schema.is_some_and(|schema| schema.accepts(&json::to_value(self)))
     }
 }
 
-/// `bootId`, `cpu`, `cpuLimit`, `memory`, `memoryLimit`, `swap` and `swapActivity`.
-fn machine_metrics(snapshot: &mut HostResourceSnapshot) -> [&mut dyn Metric; 7] {
+fn machine_metrics(snapshot: &mut HostResourceSnapshot) -> [(&'static str, &mut dyn Metric); 7] {
     [
-        &mut snapshot.boot_id,
-        &mut snapshot.cpu,
-        &mut snapshot.cpu_limit,
-        &mut snapshot.memory,
-        &mut snapshot.memory_limit,
-        &mut snapshot.swap,
-        &mut snapshot.swap_activity,
+        ("bootId", &mut snapshot.boot_id),
+        ("cpu", &mut snapshot.cpu),
+        ("cpuLimit", &mut snapshot.cpu_limit),
+        ("memory", &mut snapshot.memory),
+        ("memoryLimit", &mut snapshot.memory_limit),
+        ("swap", &mut snapshot.swap),
+        ("swapActivity", &mut snapshot.swap_activity),
     ]
 }
 
 /// Every metric but the workstreams, one `elapsed` older.
 fn grow_older(snapshot: &mut HostResourceSnapshot, elapsed: f64) {
-    for metric in machine_metrics(snapshot) {
+    for (_, metric) in machine_metrics(snapshot) {
         metric.grow_older(elapsed);
     }
     for disk in &mut snapshot.storage {
@@ -315,7 +322,7 @@ impl HostResourceCollector {
 }
 
 fn invalidate_clock(snapshot: &mut HostResourceSnapshot, wall: f64) {
-    for metric in machine_metrics(snapshot) {
+    for (_, metric) in machine_metrics(snapshot) {
         metric.invalidate(ResourceReason::ClockDiscontinuity);
     }
     for disk in &mut snapshot.storage {
@@ -501,13 +508,13 @@ impl Collector {
             workstreams: unavailable(ResourceSource::RuntimeOwnership, ResourceReason::NotAuthorized),
             warnings: Vec::new(),
         };
-        for metric in machine_metrics(&mut snapshot) {
-            if !metric.valid() {
+        for (key, metric) in machine_metrics(&mut snapshot) {
+            if !metric.fits(key) {
                 metric.invalidate(ResourceReason::InvalidSource);
             }
         }
         for disk in &mut snapshot.storage {
-            if !disk.measurement.valid() {
+            if !STORAGE_SCHEMA.accepts(&json::to_value(disk)) {
                 disk.measurement = unavailable(ResourceSource::NodeStatfs, ResourceReason::InvalidSource);
             }
         }
@@ -542,7 +549,7 @@ impl Collector {
         }
         snapshot.warnings = resource_warnings(&snapshot);
         snapshot.check()?;
-        if orrery_js::json::stringify(&snapshot).len() > HOST_RESOURCE_LIMITS.snapshot_bytes {
+        if orrery_js::json::stringify(&snapshot).len() > SNAPSHOT_BYTES {
             return Err(OrreryError::plain("snapshot coverage limit"));
         }
         *self.cached.borrow_mut() = Some(snapshot.clone());
@@ -555,7 +562,7 @@ impl Collector {
 
 async fn read(sources: &dyn HostResourceSources, path: &str) -> Reading<String> {
     let text = sources.read(path).await?;
-    if text.len() > HOST_RESOURCE_LIMITS.source_bytes {
+    if text.len() > SOURCE_BYTES {
         return Err(SourceError::InvalidSource.into());
     }
     Ok(text)

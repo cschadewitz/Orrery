@@ -10,7 +10,7 @@ use super::native_io::{
     NativeIoValue,
 };
 use super::sources::{StorageReading, is_plain_name};
-use crate::wire::host_resources::StorageBacking;
+use orrery_protocol::host_resources::StorageBacking;
 
 const FIXED_READS: [&str; 7] = [
     "/proc/stat",
@@ -147,8 +147,8 @@ pub(super) fn run_native_io_worker(
 
 #[cfg(test)]
 mod tests {
+    use super::super::SOURCE_BYTES;
     use super::*;
-    use crate::wire::host_resources::HOST_RESOURCE_LIMITS;
 
     fn execute(operation: NativeIoOperation, path: &str, paths: &[String]) -> Result<NativeIoValue, NativeIoCode> {
         let request = NativeIoRequest {
@@ -156,7 +156,7 @@ mod tests {
             operation,
             path: path.to_owned(),
         };
-        let response = execute_native_request(&request, paths, HOST_RESOURCE_LIMITS.source_bytes);
+        let response = execute_native_request(&request, paths, SOURCE_BYTES);
         assert_eq!(response.id, 1);
         response.result
     }
