@@ -16,43 +16,23 @@
 //!   read and write (`CONFIG_INVALID`) until it is fixed. Nothing is skipped.
 //! - **Readers never write.** `list` and `get` read the file as it stands; they create nothing.
 
-use orrery_base::{ErrorCode, Json, OrreryError, Result, finish, json};
+use orrery_base::{ErrorCode, OrreryError, Result, finish, json};
 use orrery_js::json as js;
 use orrery_model::FeedbackBinding;
-use orrery_model::feedback_triggers::{
-    refine_feedback_argument, refine_feedback_argv, refine_feedback_binding as refine_binding,
-};
-use orrery_schema::{RefineCtx, path as at};
+use orrery_schema::Parse as _;
 use orrery_sys::durable_file::{create_durable, replace_file, sync_directory};
 use orrery_sys::file_lock::{FileLockOptions, with_file_lock};
 use orrery_sys::fs::{self, RmOptions};
 use orrery_sys::{SysResultExt as _, crypto, path, process};
 
 use crate::generated::feedback_binding_store::File;
-use crate::refined::{issues, refined};
+use crate::schemas::check;
 
 /// The bindings file's name inside the workspace's `auth/` directory.
 pub const FEEDBACK_BINDINGS_FILE: &str = "feedback-bindings.json";
 
 fn invalid(message: impl AsRef<str>) -> OrreryError {
     OrreryError::new(ErrorCode::ConfigInvalid, message)
-}
-
-/// `FeedbackBindingSchema`: the binding's own rules, and those of its commands.
-fn refine_feedback_binding(binding: &Json, ctx: &mut RefineCtx) {
-    let prepare = binding.get("prepare").map(|argv| (at!["prepare"].to_vec(), argv));
-    let verify = binding.get("verify").and_then(Json::as_array).into_iter().flatten();
-    let verify = verify.enumerate().map(|(i, argv)| (at!["verify", i].to_vec(), argv));
-    for (path, argv) in prepare.into_iter().chain(verify) {
-        let args = argv.as_array().map_or(&[][..], Vec::as_slice);
-        if !args.iter().all(refine_feedback_argument) {
-            ctx.add_issue(path.clone(), "an argument holds no NUL");
-        }
-        if args.is_empty() || !refine_feedback_argv(argv) {
-            ctx.add_issue(path, "the command is named");
-        }
-    }
-    refine_binding(binding, ctx);
 }
 
 enum Op {
@@ -88,7 +68,7 @@ fn position(bindings: &[FeedbackBinding], binding_id: &str, expected_revision: i
 fn decide(bindings: &mut Vec<FeedbackBinding>, op: Op) -> Result<Option<FeedbackBinding>> {
     match op {
         Op::Create(binding) => {
-            let binding = refined(*binding, refine_feedback_binding)?;
+            let binding = check(&*binding)?;
             if binding.revision != 1 {
                 return Err(invalid("a new binding starts at revision 1"));
             }
@@ -126,7 +106,7 @@ fn decide(bindings: &mut Vec<FeedbackBinding>, op: Op) -> Result<Option<Feedback
                 revision: current.revision + 1,
                 ..change(current.clone())
             };
-            let next = refined(changed, refine_feedback_binding)?;
+            let next = check(&changed)?;
             for (key, same) in [
                 ("bindingId", next.binding_id == current.binding_id),
                 ("provider", next.provider == current.provider),
@@ -175,13 +155,10 @@ impl FileFeedbackBindingStore {
             invalid("the feedback bindings file is not valid JSON; every binding is refused until it is fixed")
                 .with_cause(error)
         })?;
-        let current = parsed.get("version").is_some_and(|version| version == File::VERSION);
-        let file = js::from_value::<File>(parsed).ok().filter(|_| current);
-        let valid = |b: &FeedbackBinding| issues(b, refine_feedback_binding).is_empty();
-        let bindings = file.map(|file| file.bindings).filter(|all| all.iter().all(valid));
-        bindings.ok_or_else(|| {
+        let file = File::parse(&parsed).map_err(|_| {
             invalid("the feedback bindings file holds an invalid binding; every binding is refused until it is fixed")
-        })
+        })?;
+        Ok(file.bindings)
     }
 
     pub async fn get(&self, binding_id: &str) -> Result<Option<FeedbackBinding>> {

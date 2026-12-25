@@ -50,6 +50,7 @@ orrery-ui.workspace = true
 orrery-yaml.workspace = true
 serde.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

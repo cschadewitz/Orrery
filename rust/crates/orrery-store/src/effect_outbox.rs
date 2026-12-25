@@ -36,7 +36,7 @@ use orrery_model::{
     HookHttpEffectOutcome, HookHttpEffectOutcomeOutcome, HookMcpEffectIntent, HookMcpEffectOutcome,
     HookMcpEffectOutcomeOutcome,
 };
-use serde::de::DeserializeOwned;
+use orrery_schema::Parse as _;
 use serde::{Serialize, Serializer};
 
 use crate::durable_inbox::{
@@ -49,14 +49,14 @@ pub const EFFECT_OUTBOX_DIR: &str = "effects";
 
 /// What every intent the outbox keeps has. When it was made (`createdAt`) is not part of what makes
 /// two intents the same.
-pub trait EffectIntent: Clone + Serialize + DeserializeOwned + 'static {
+pub trait EffectIntent: Clone + Serialize + 'static {
     fn effect_id(&self) -> &str;
     fn kind(&self) -> &str;
 }
 
 /// What every outcome the outbox keeps has. When it was decided (`at`) is not part of what makes two
 /// outcomes the same.
-pub trait EffectOutcome: Clone + Serialize + DeserializeOwned + 'static {
+pub trait EffectOutcome: Clone + Serialize + 'static {
     fn effect_id(&self) -> &str;
     fn kind(&self) -> &str;
     fn outcome(&self) -> EffectOutcomeKind;
@@ -147,27 +147,6 @@ pub struct RecordedOutcome<O> {
 
 /// How many times an `uncertain` record re-checks after another writer moved the outbox.
 const UNCERTAIN_ATTEMPTS: usize = 8;
-
-/// The schema of an outbox's items, from its intent and outcome types.
-pub fn effect_record_schema<I: EffectIntent, O: EffectOutcome>(raw: Json) -> Result<EffectRecord<I, O>> {
-    let Json::Object(mut fields) = raw else {
-        return Err(OrreryError::plain("an effect record is an object"));
-    };
-    let kind = fields.shift_remove("type");
-    let record = match kind.as_ref().and_then(Json::as_str) {
-        Some("intent") => fields
-            .shift_remove("intent")
-            .map(|intent| js::from_value(intent).map(EffectRecord::Intent)),
-        Some("outcome") => fields
-            .shift_remove("outcome")
-            .map(|outcome| js::from_value(outcome).map(EffectRecord::Outcome)),
-        _ => None,
-    };
-    match record {
-        Some(record) if fields.is_empty() => record.map_err(OrreryError::foreign),
-        _ => Err(OrreryError::plain("an effect record is an intent or an outcome")),
-    }
-}
 
 /// A record's digest without `time`, the field a retry changes.
 fn digest_without<T: Serialize>(record: &T, time: &str) -> String {
@@ -449,7 +428,11 @@ impl EffectOutcome for FeedbackEffectOutcome {
 
 /// The item schema of the feedback-trigger outbox, for the inbox it is built on.
 pub fn feedback_effect_record_schema(raw: Json) -> Result<FeedbackEffectRecord> {
-    effect_record_schema(raw)
+    use crate::generated::FeedbackEffectRecord::{Intent, Outcome};
+    Ok(match crate::generated::FeedbackEffectRecord::parse(&raw)? {
+        Intent(record) => EffectRecord::Intent(record.intent),
+        Outcome(record) => EffectRecord::Outcome(record.outcome),
+    })
 }
 
 /// One outbox per enrolled repository, by its provider id (never its name).
@@ -504,7 +487,11 @@ impl EffectOutcome for HookHttpEffectOutcome {
 
 /// The item schema of the hooks' outbox, for the inbox it is built on.
 pub fn hook_http_effect_record_schema(raw: Json) -> Result<HookHttpEffectRecord> {
-    effect_record_schema(raw)
+    use crate::generated::HookHttpEffectRecord::{Intent, Outcome};
+    Ok(match crate::generated::HookHttpEffectRecord::parse(&raw)? {
+        Intent(record) => EffectRecord::Intent(record.intent),
+        Outcome(record) => EffectRecord::Outcome(record.outcome),
+    })
 }
 
 /// One outbox per hook journal (`hook_journal_id`): the effects of the deliveries that journal
@@ -516,14 +503,18 @@ pub fn hook_outbox_id(journal_id: &str) -> &str {
 /// The directory under a store root that holds `mcp` hooks' effect outboxes (#1943).
 pub const HOOK_MCP_EFFECT_OUTBOX_DIR: &str = "hook-mcp-effects";
 
-/// The item schema of the `mcp` hooks' outbox, for the inbox it is built on.
-pub fn hook_mcp_effect_record_schema(raw: Json) -> Result<HookMcpEffectRecord> {
-    effect_record_schema(raw)
-}
-
 pub type HookMcpEffectRecord = EffectRecord<HookMcpEffectIntent, HookMcpEffectOutcome>;
 pub type HookMcpEffectView = EffectView<HookMcpEffectIntent, HookMcpEffectOutcome>;
 pub type HookMcpEffectOutbox = EffectOutbox<HookMcpEffectIntent, HookMcpEffectOutcome>;
+
+/// The item schema of the `mcp` hooks' outbox, one per hook journal (`hook_outbox_id`).
+pub fn hook_mcp_effect_record_schema(raw: Json) -> Result<HookMcpEffectRecord> {
+    use crate::generated::HookMcpEffectRecord::{Intent, Outcome};
+    Ok(match crate::generated::HookMcpEffectRecord::parse(&raw)? {
+        Intent(record) => EffectRecord::Intent(record.intent),
+        Outcome(record) => EffectRecord::Outcome(record.outcome),
+    })
+}
 
 impl EffectIntent for HookMcpEffectIntent {
     fn effect_id(&self) -> &str {
