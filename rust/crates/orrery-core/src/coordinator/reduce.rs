@@ -68,6 +68,7 @@ use std::collections::HashSet;
 use indexmap::IndexMap;
 use orrery_base::{ErrorCode, JsonObject, OrreryError, Result};
 use orrery_model::coordinator::*;
+use orrery_model::*;
 
 /// A thread as far as its journal has been folded.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -140,10 +141,10 @@ struct Step<'a> {
 
 impl Step<'_> {
     fn refuse<const N: usize>(self, message: impl std::fmt::Display, details: [(&str, &str); N]) -> OrreryError {
-        let (seq, kind) = (self.event.seq, self.event.body.r#type());
+        let (seq, kind) = (self.event.seq, self.event.event_type());
         let mut fields = JsonObject::new();
         fields.insert("seq".to_owned(), seq.into());
-        fields.insert("type".to_owned(), kind.into());
+        fields.insert("type".to_owned(), kind.as_str().into());
         for (name, value) in details {
             fields.insert(name.to_owned(), value.into());
         }
@@ -157,14 +158,14 @@ impl Step<'_> {
     /// Only the thread's owner writes this.
     fn owner(self, thread: &CoordinatorThread) -> Result<()> {
         match &self.event.origin {
-            CoordinatorOrigin::Person { principal } if *principal == thread.owner => Ok(()),
+            CoordinatorOrigin::Person(CoordinatorOriginPerson { principal }) if *principal == thread.owner => Ok(()),
             _ => Err(self.refuse("only the thread's owner writes this", [])),
         }
     }
 
     fn owner_or_daemon(self, thread: &CoordinatorThread) -> Result<()> {
         match self.event.origin {
-            CoordinatorOrigin::Daemon => Ok(()),
+            CoordinatorOrigin::Daemon(_) => Ok(()),
             _ => self.owner(thread),
         }
     }
@@ -190,9 +191,9 @@ impl Step<'_> {
     fn as_turn_session(self, thread: &CoordinatorThread, turn_id: &str) -> Result<()> {
         let session = &self.in_running_turn(thread, turn_id)?.session_id;
         match &self.event.origin {
-            CoordinatorOrigin::Agent {
+            CoordinatorOrigin::Agent(CoordinatorOriginAgent {
                 session_id: Some(own), ..
-            } if own == session => Ok(()),
+            }) if own == session => Ok(()),
             _ => Err(self.refuse(
                 format!("turn {turn_id} belongs to session {session}"),
                 [("turnId", turn_id)],
@@ -250,7 +251,7 @@ impl Step<'_> {
     }
 
     /// How many of `times` fall in the rate window that ends now.
-    fn in_window<'t>(self, times: impl IntoIterator<Item = &'t String>) -> Result<usize> {
+    fn in_window<'t>(self, times: impl IntoIterator<Item = &'t String>) -> Result<i64> {
         let mut count = 0;
         for time in times {
             if self.time(time, "a time")? > self.now()? - COORDINATOR_RATE_WINDOW_MS {
@@ -280,21 +281,22 @@ fn deadline(value: Option<&String>) -> &str {
 }
 
 fn apply(state: &mut CoordinatorThreadState, event: &CoordinatorEvent) -> Result<()> {
-    use CoordinatorEventBody as Body;
+    use CoordinatorEventPayload as Body;
     let step = Step { event };
     let at = &event.at;
     if event.seq != state.next_seq {
         return Err(step.refuse(format!("expected sequence number {}", state.next_seq), []));
     }
 
-    let opening = match &event.body {
+    let opening = match &event.payload {
         Body::ThreadOpened(p) => Some((&p.thread_id, &p.owner, &p.title, None)),
-        Body::ThreadRedacted(CoordinatorThreadRedactedPayload::ThreadOpened {
-            thread_id,
-            owner,
-            purged_at,
-            ..
-        }) => Some((thread_id, owner, &None, Some(purged_at))),
+        Body::ThreadRedacted(CoordinatorEventThreadRedacted::ThreadOpened(
+            CoordinatorEventThreadRedactedThreadOpened {
+                thread_id,
+                owner,
+                purged_at,
+            },
+        )) => Some((thread_id, owner, &None, Some(purged_at))),
         _ => None,
     };
     if let Some((thread_id, owner, title, purged_at)) = opening {
@@ -302,7 +304,7 @@ fn apply(state: &mut CoordinatorThreadState, event: &CoordinatorEvent) -> Result
             return Err(step.refuse(format!("thread {} is already open", thread.id), []));
         }
         if purged_at.is_none()
-            && !matches!(&event.origin, CoordinatorOrigin::Person { principal } if principal == owner)
+            && !matches!(&event.origin, CoordinatorOrigin::Person(CoordinatorOriginPerson { principal }) if principal == owner)
         {
             return Err(step.refuse("a thread is opened by the person who owns it", []));
         }
@@ -320,7 +322,7 @@ fn apply(state: &mut CoordinatorThreadState, event: &CoordinatorEvent) -> Result
     if thread.status == CoordinatorThreadStatus::Closed {
         return Err(step.refuse(format!("thread {} is closed", thread.id), []));
     }
-    if matches!(event.body, Body::ThreadRedacted(_)) != thread.purged_at.is_some() {
+    if matches!(event.payload, Body::ThreadRedacted(_)) != thread.purged_at.is_some() {
         return Err(step.refuse(
             if thread.purged_at.is_some() {
                 "a purged thread holds only redacted events"
@@ -331,7 +333,7 @@ fn apply(state: &mut CoordinatorThreadState, event: &CoordinatorEvent) -> Result
         ));
     }
 
-    match &event.body {
+    match &event.payload {
         Body::ThreadOpened(_) => {}
         Body::ThreadRenamed(p) => {
             step.owner_or_daemon(thread)?;
@@ -701,7 +703,7 @@ fn close(step: Step<'_>, thread: &mut CoordinatorThread) -> Result<()> {
     Ok(())
 }
 
-fn turn_started(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorTurnStartedPayload) -> Result<()> {
+fn turn_started(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventTurnStarted) -> Result<()> {
     step.by("daemon")?;
     let turn_id = p.turn_id.as_str();
     if let Some(running) = &thread.running_turn {
@@ -780,7 +782,7 @@ fn turn_started(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorT
     Ok(())
 }
 
-fn tool_result(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorToolResultPayload) -> Result<()> {
+fn tool_result(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventToolResult) -> Result<()> {
     use CoordinatorActionStatus as Status;
     use CoordinatorToolOutcome as Outcome;
     step.by("daemon")?;
@@ -842,7 +844,7 @@ fn tool_result(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorTo
     Ok(())
 }
 
-fn action_proposed(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorActionProposedPayload) -> Result<()> {
+fn action_proposed(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventActionProposed) -> Result<()> {
     step.by("daemon")?;
     let (action_id, call_id) = (p.action_id.as_str(), p.call_id.as_str());
     let call = step.call(thread, call_id)?;
@@ -882,7 +884,7 @@ fn action_proposed(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinat
             tool: p.tool.clone(),
             effect: p.effect,
             args_digest: p.args_digest.clone(),
-            args: p.args.clone(),
+            args: p.args.as_ref().map(|args| args.clone().into_iter().collect()),
             daemon: p.daemon.clone(),
             expires_at: p.expires_at.clone(),
             status: CoordinatorActionStatus::Proposed,
@@ -908,7 +910,7 @@ fn action_proposed(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinat
     Ok(())
 }
 
-fn action_decided(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorActionDecidedPayload) -> Result<()> {
+fn action_decided(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventActionDecided) -> Result<()> {
     use CoordinatorActionDecision::{Approved, Expired};
     let at = &step.event.at;
     let action_id = p.action_id.as_str();
@@ -1058,7 +1060,7 @@ fn action_decided(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinato
             Expired => CoordinatorActionStatus::Expired,
         };
         action.decided_at = Some(at.clone());
-        if let CoordinatorOrigin::Person { principal } = &step.event.origin {
+        if let CoordinatorOrigin::Person(CoordinatorOriginPerson { principal }) = &step.event.origin {
             action.decided_by = Some(principal.clone());
         }
         // A mandate's decision is its approver's, given earlier (#1894).
@@ -1078,7 +1080,7 @@ fn action_decided(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinato
     Ok(())
 }
 
-fn action_executed(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorActionExecutedPayload) -> Result<()> {
+fn action_executed(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventActionExecuted) -> Result<()> {
     step.by("daemon")?;
     let action_id = p.action_id.as_str();
     let of_action = [("actionId", action_id)];
@@ -1134,7 +1136,7 @@ fn action_executed(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinat
     Ok(())
 }
 
-fn mandate_granted(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorMandateGrantedPayload) -> Result<()> {
+fn mandate_granted(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventMandateGranted) -> Result<()> {
     step.by("daemon")?;
     let (mandate_id, action_id) = (p.mandate_id.as_str(), p.action_id.as_str());
     let of_action = [("actionId", action_id)];
@@ -1167,7 +1169,7 @@ fn mandate_granted(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinat
         .values()
         .filter(|m| m.status == CoordinatorActiveStatus::Active)
         .count();
-    if active >= COORDINATOR_MANDATES_ACTIVE_MAX {
+    if active as i64 >= COORDINATOR_MANDATES_ACTIVE_MAX {
         return Err(step.refuse(
             format!("a thread holds at most {COORDINATOR_MANDATES_ACTIVE_MAX} active mandates"),
             of_mandate,
@@ -1219,7 +1221,7 @@ fn mandate_granted(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinat
     Ok(())
 }
 
-fn mandate_used(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorMandateUsedPayload) -> Result<()> {
+fn mandate_used(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventMandateUsed) -> Result<()> {
     step.by("daemon")?;
     let (mandate_id, action_id) = (p.mandate_id.as_str(), p.action_id.as_str());
     let of_both = [("actionId", action_id), ("mandateId", mandate_id)];
@@ -1261,7 +1263,7 @@ fn mandate_used(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorM
     Ok(())
 }
 
-fn watch_set(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWatchSetPayload) -> Result<()> {
+fn watch_set(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventWatchSet) -> Result<()> {
     step.by("daemon")?;
     let (watch_id, call_id, turn_id) = (p.watch_id.as_str(), p.call_id.as_str(), p.turn_id.as_str());
     let of_call = [("callId", call_id)];
@@ -1292,7 +1294,7 @@ fn watch_set(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWatc
         .values()
         .filter(|w| w.status == CoordinatorActiveStatus::Active)
         .collect();
-    if active.len() >= COORDINATOR_WATCHES_ACTIVE_MAX {
+    if active.len() as i64 >= COORDINATOR_WATCHES_ACTIVE_MAX {
         return Err(step.refuse(
             format!("a thread holds at most {COORDINATOR_WATCHES_ACTIVE_MAX} active watches"),
             of_watch,
@@ -1345,8 +1347,8 @@ fn watch_set(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWatc
     Ok(())
 }
 
-fn watch_link(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWatchLinkPayload) -> Result<()> {
-    use CoordinatorWatchLinkState::Reachable;
+fn watch_link(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventWatchLink) -> Result<()> {
+    use CoordinatorEventWatchLinkState::Reachable;
     step.by("daemon")?;
     let watch_id = p.watch_id.as_str();
     let of_watch = [("watchId", watch_id)];
@@ -1374,7 +1376,7 @@ fn watch_link(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWat
     Ok(())
 }
 
-fn watch_fired(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWatchFiredPayload) -> Result<()> {
+fn watch_fired(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventWatchFired) -> Result<()> {
     step.by("daemon")?;
     let (watch_id, fire_id) = (p.watch_id.as_str(), p.fire_id.as_str());
     let of_watch = [("watchId", watch_id)];
@@ -1416,7 +1418,7 @@ fn watch_fired(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWa
     Ok(())
 }
 
-fn watch_ended(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWatchEndedPayload) -> Result<()> {
+fn watch_ended(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventWatchEnded) -> Result<()> {
     use CoordinatorWatchEndReason as Reason;
     let watch_id = p.watch_id.as_str();
     let of_watch = [("watchId", watch_id)];
@@ -1451,7 +1453,7 @@ fn watch_ended(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWa
                 return Err(step.refuse(format!("watch {watch_id} is on this daemon"), of_watch));
             }
             if p.reason == Reason::Unreachable
-                && watch.link.as_ref().map(|link| link.state) != Some(CoordinatorWatchLinkState::Unreachable)
+                && watch.link.as_ref().map(|link| link.state) != Some(CoordinatorEventWatchLinkState::Unreachable)
             {
                 return Err(step.refuse(format!("watch {watch_id} was not recorded unreachable"), of_watch));
             }
@@ -1465,7 +1467,7 @@ fn watch_ended(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWa
     Ok(())
 }
 
-fn watch_withheld(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWatchWithheldPayload) -> Result<()> {
+fn watch_withheld(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventWatchWithheld) -> Result<()> {
     step.by("daemon")?;
     let (watch_id, fire_id) = (p.watch_id.as_str(), p.fire_id.as_str());
     let watch = step.watch(thread, watch_id)?;
@@ -1501,7 +1503,7 @@ fn watch_withheld(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinato
     Ok(())
 }
 
-fn user_notified(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorUserNotifiedPayload) -> Result<()> {
+fn user_notified(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorEventUserNotified) -> Result<()> {
     step.by("daemon")?;
     let call_id = p.call_id.as_str();
     let of_call = [("callId", call_id)];
