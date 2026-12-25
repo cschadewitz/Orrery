@@ -70,5 +70,5 @@ pub struct StoreFormatMarkerConvertedFrom {
 }
 
 /// `MarkerSchema`
-pub static MARKER_SCHEMA: Schema = Schema::at(&super::GRAPH, 57);
+pub static MARKER_SCHEMA: Schema = Schema::at(&super::GRAPH, 21);
 orrery_schema::parsed!(StoreFormatMarker, MARKER_SCHEMA);

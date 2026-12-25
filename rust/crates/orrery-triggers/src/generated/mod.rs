@@ -4,7 +4,6 @@ pub mod github_read_client;
 pub mod github_write_client;
 pub mod jev_node;
 pub mod jev_restoration;
-pub mod mcp_contracts;
 pub mod triggers_address_feedback;
 pub mod triggers_address_feedback_candidate;
 pub mod triggers_publish_evidence;
@@ -17,7 +16,6 @@ pub use jev_node::{
     JevQuestionNoulCriteria, JevQuestionScore,
 };
 pub use jev_restoration::{JevCredentialBinding, JevRestorationDescriptor, JevRestorationDescriptorDefaults};
-pub use mcp_contracts::MCP_OPERATIONS;
 pub use triggers_address_feedback::{
     ADDRESS_FEEDBACK_ITEM_SCHEMA, ADDRESS_FEEDBACK_LAUNCH_SCHEMA, ADDRESS_FEEDBACK_PAYLOAD_SCHEMA, AddressFeedbackItem,
     AddressFeedbackLaunch, AddressFeedbackPayload, AddressFeedbackPayloadIssueComment, AddressFeedbackPayloadReview,
@@ -40,4 +38,10 @@ pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
 #[test]
 fn a_type_holds_what_its_schema_accepts() {
     orrery_schema::types::check(&GRAPH, typed::TYPES);
+}
+
+#[cfg(test)]
+#[test]
+fn its_functions_answer_as_in_typescript() {
+    orrery_schema::types::answers(&GRAPH);
 }

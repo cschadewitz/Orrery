@@ -8,14 +8,14 @@
 pub mod generated;
 pub mod batcher;
 pub mod dispatcher;
+
 pub mod github;
 pub mod profile;
 pub mod publish;
 pub mod recovery;
 pub mod router;
 pub mod trusted_command;
+pub mod refinements;
 
 #[cfg(test)]
 mod testing;
-
-pub mod refinements;
