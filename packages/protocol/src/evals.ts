@@ -150,7 +150,7 @@ export type EvalCountsView = z.infer<typeof EvalCountsViewSchema>;
  *
  * - `starter-credential`: the credential it was started with has ended, or no longer allows it. An
  *   experiment the command line started has none, so this daemon leaves it to the command line.
- * - `another-process`: another Orrery process is running it.
+ * - `another-process`: another Orrery process is running it, or still has a run of one of its trials.
  * - `maintenance`: the daemon is taking no new work, because an update is waiting for it.
  * - `read-only`: this daemon only reads the workspace.
  * - `stopped`: running it failed, as the daemon's log says, or this daemon was started without
@@ -281,6 +281,10 @@ export const EvalReportViewSchema = z
         .strict(),
     ),
     judging: EvalCostViewSchema,
+    /**
+     * What agents and judges reported and the journal recorded. Not a bill: a judge's reply lost when
+     * the daemon stopped can have been charged without being here, and is asked for again.
+     */
     spent: CostsSchema,
   })
   .strict();
@@ -390,7 +394,11 @@ const Shown = {
   suiteRevision: Digest,
   /** How many trials it plans. */
   trials: z.number().int().positive().max(EVAL_LIMITS.trials),
-  /** Of the rest the person sees: the workflow versions, and the judges with their agents and models. */
+  /**
+   * Of the rest: the workflow versions, the judges with their agents and models, and the
+   * configuration they all come from. Any configuration applied since, or a daemon started since,
+   * makes it stale, also when nothing the person was shown looks different.
+   */
   planRevision: Digest,
 };
 

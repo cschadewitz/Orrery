@@ -1,0 +1,47 @@
+# CPU and memory readings on real Windows and macOS machines (#1819). The rest of the suite runs on
+# Linux, where these sources are only simulated. Runs only when the readings themselves change.
+name: Host resources native
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - packages/daemon/src/host-resources/**
+      - packages/daemon/test/host-resources-mount.test.ts
+      - .github/workflows/host-resources-native.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-resources-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: host resources native (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Compile the packages (the collector starts the compiled worker)
+        run: pnpm exec tsc -b tsconfig.build.json
+
+      - name: Read this machine
+        run: pnpm exec vitest run packages/daemon/test/host-resources-mount.test.ts

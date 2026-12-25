@@ -66,7 +66,7 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-const workflow = (id: string) =>
+const workflow = (id: string, more = "") =>
   parseWorkflow(`
 id: ${id}
 name: ${id}
@@ -79,7 +79,7 @@ nodes:
     agent: { role: builder }
     prompt: Write the note.
     completion: { maxAttempts: 1 }
-    produces: [{ kind: note, path: ".orrery/note.md" }]
+    produces: [{ kind: note, path: ".orrery/note.md" }${more}]
   done: { type: end }
 edges:
   - { from: start, to: build }
@@ -106,8 +106,11 @@ interface Options {
   readOnly?: boolean;
   noAuth?: boolean;
   judge?: EvalJudgeAsk;
+  judgeWith?: EvalsSource["judge"];
   pickUp?: boolean;
   credentials?: CredentialStore;
+  /** More of the judge's environment, which nothing in a plan shows. */
+  criticEnv?: Record<string, string>;
   /** The first agent is given this configured secret. */
   secret?: boolean;
 }
@@ -134,22 +137,27 @@ async function setup(options: Options = {}) {
     permissions: { default: "allow" as const },
   });
   const first = agent("first", options.playbook ?? QUICK);
+  const critic = agent("critic", QUICK);
   const cfg = parseOrreryConfig({
     hosts: [{ id: "local", type: "local" }],
     ...(options.secret ? { secrets: { token: { host: "local", provider: "env", name: "ORRERY_EVALS_TOKEN" } } } : {}),
     agents: [
       options.secret ? { ...first, env: { ...first.env, TOKEN: { secret: "token" } } } : first,
       agent("second", { kinds: { note: [{ body: "poor note" }] } }),
-      { ...agent("critic", QUICK), defaultModel: "strict-1" },
+      { ...critic, env: { ...critic.env, ...options.criticEnv }, defaultModel: "strict-1" },
     ],
     roles: { builder: "first", critic: "critic" },
   });
   const stores = fileStores(join(dir, "store"));
-  const workflows = [workflow("writes"), workflow("other")];
+  const workflows = [
+    workflow("writes"),
+    workflow("other"),
+    workflow("pair", ', { kind: diary, path: ".orrery/diary.md" }'),
+  ];
   const orchestrator = new Orchestrator({
     stores,
     agents: AgentRegistry.fromConfig(cfg),
-    workflows: new WorkflowRegistry().register(workflows[0]!).register(workflows[1]!),
+    workflows: workflows.reduce((all, one) => all.register(one), new WorkflowRegistry()),
     templates: new TemplateRegistry(),
     logger: silentLogger,
     workspaceProvider: new LocalWorkspaceProvider(join(dir, "repo")),
@@ -190,6 +198,7 @@ async function setup(options: Options = {}) {
     configDir: dir,
     tickMs: 50,
     ...(options.judge ? { judge: () => options.judge! } : {}),
+    ...(options.judgeWith ? { judge: options.judgeWith } : {}),
     ...(options.pickUp !== undefined ? { pickUp: options.pickUp } : {}),
   };
   const reads = new ReadModel({ orchestrator });
@@ -426,6 +435,27 @@ describe("evals.start", () => {
     expect(await w.orchestrator.listRuns()).toEqual([]);
   });
 
+  it("starts nothing once a judge's agent runs another way under the same name and model", async () => {
+    const w = await setup();
+    const { token } = await w.issue("laptop", "owner");
+    await w.write(
+      "one.yaml",
+      `${suite("one")}  - { id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artifacts: [note] }\n`,
+    );
+    const before = await w.plan(token, "one");
+    const params = await shown(w.call, token, "one");
+    await w.close();
+    // An agent's own settings change only with a restart of the daemon.
+    const next = await setup({ dir: w.dir, credentials: w.credentials, criticEnv: { ACCOUNT: "another" } });
+    expect((await next.plan(token, "one")).judges).toEqual(before.judges);
+    expect((await next.call(token, "evals.start", params)).error).toMatchObject({
+      code: "REVISION_STALE",
+      details: { changed: ["planRevision"] },
+    });
+    expect(await next.journal.list()).toEqual([]);
+    expect(await next.orchestrator.listRuns()).toEqual([]);
+  });
+
   it("answers a repeated start with the experiment it made", async () => {
     const w = await setup();
     const { token } = await w.issue("laptop", "owner");
@@ -619,6 +649,56 @@ describe("an experiment outlives what started it", () => {
     expect(after.trials.every((t) => t.status !== undefined)).toBe(true);
   });
 
+  it("waits while another process still has the run of a trial, and then goes on", async () => {
+    const w = await setup({ playbook: SLOW });
+    const { token } = await w.issue("laptop", "owner");
+    await w.write("one.yaml", suite("one", "writes", 1));
+    const { experimentId } = await w.start(token, "one");
+    const { runId } = await working(w, experimentId);
+    await w.close();
+    // The first orchestrator is still driving that run, as a process slow to stop would be.
+    const next = await setup({ dir: w.dir, credentials: w.credentials });
+    const started = async () => (await next.journal.read(experimentId)).length;
+    const before = await started();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect((await next.get(token, experimentId)).experiment).toMatchObject({
+      state: "running",
+      held: "another-process",
+    });
+    expect(await started()).toBe(before);
+    await w.orchestrator.cancel(runId);
+    const { experiment } = await ended(next, token, experimentId);
+    expect(experiment.state).toBe("completed");
+    expect((await next.journal.state(experimentId))!.trials[0]!.runId).toBe(runId);
+  });
+
+  it("stays cancelled when the daemon stops before the cancel has finished", async () => {
+    const w = await setup({ playbook: SLOW });
+    const { token } = await w.issue("laptop", "owner");
+    const other = await w.issue("desk", "operator");
+    await w.write("one.yaml", suite("one"));
+    const { experimentId } = await w.start(token, "one");
+    await working(w, experimentId);
+    // Nothing after the cancel itself reaches the journal, as when the process ends there.
+    const append = w.journal.append.bind(w.journal);
+    vi.spyOn(w.journal, "append").mockImplementation(async (id, event) => {
+      if (event.type !== "experiment.cancelling") throw new Error("the process is gone");
+      return await append(id, event);
+    });
+    const answer = await w.call(other.token, "evals.cancel", { experimentId });
+    expect(answer.result).toMatchObject({ experiment: { state: "running", cancelling: true } });
+    expect((await w.journal.read(experimentId)).at(-1)!.type).toBe("experiment.cancelling");
+    await w.close();
+
+    const next = await setup({ dir: w.dir, credentials: w.credentials });
+    const { experiment } = await ended(next, token, experimentId);
+    expect(experiment.state).toBe("cancelled");
+    const events = await next.journal.read(experimentId);
+    expect(events.filter((e) => e.type === "trial.started")).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ type: "experiment.ended", actor: { principalId: "desk" } });
+    expect(await next.orchestrator.listRuns()).toHaveLength(1);
+  });
+
   it("is held once its starter's credential ends, and nobody else's authority runs it", async () => {
     const w = await setup({ pickUp: false });
     const { token, credential } = await w.issue("laptop", "owner");
@@ -661,6 +741,28 @@ describe("an experiment outlives what started it", () => {
   });
 });
 
+it("launches no trial whose starter lost access after it was recorded as started", async () => {
+  const w = await setup();
+  const { token, credential } = await w.issue("laptop", "owner");
+  const other = await w.issue("desk", "owner");
+  await w.write("one.yaml", suite("one"));
+  const append = w.journal.append.bind(w.journal);
+  vi.spyOn(w.journal, "append").mockImplementation(async (id, event) => {
+    const appended = await append(id, event);
+    if (event.type === "trial.started") await w.credentials.revoke(credential.id);
+    return appended;
+  });
+  const { experimentId } = await w.start(token, "one");
+  await until(async () => (await w.get(other.token, experimentId)).experiment.held === "starter-credential");
+  const runs = await w.orchestrator.listRuns();
+  expect(runs).toHaveLength(1);
+  expect((await w.orchestrator.getState(runs[0]!)).run.status).toBe("cancelled");
+  expect(await w.orchestrator.stores.events.readTypes(runs[0]!, ["agent.turn.started"])).toEqual([]);
+  // It never ran, so it may still be run once access is back.
+  const { trials } = (await w.journal.state(experimentId))!;
+  expect(trials.map((t) => t.status)).toEqual(["not-run", undefined, undefined, undefined]);
+});
+
 describe("a trial whose agent is given a configured secret", () => {
   const secretUses = (w: Awaited<ReturnType<typeof setup>>) =>
     w.audit.records.filter((r) => r.event === "secret.use").map((r) => [r.outcome, r.actor?.principal]);
@@ -691,14 +793,79 @@ describe("a trial whose agent is given a configured secret", () => {
   });
 });
 
+describe("a model judge", () => {
+  const judged = (target: string) => `
+id: one
+target: { workflow: ${target} }
+cases: [{ id: a, description: The case, expected: A good note }]
+repeats: 1
+workspace: shared
+graders: [{ id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artifacts: [note] }]
+`;
+  const passes = { agentId: "critic", usage: { costs: [], costComplete: false } };
+
+  it("is the one the plan named, and is sent the artifacts it named and no other", async () => {
+    const asked: { agentId: string; model: string | undefined; text: string }[] = [];
+    const w = await setup({
+      playbook: { kinds: { note: [{ body: "good note" }], diary: [{ body: "dear diary" }] } },
+      judgeWith: (material) => async (selector, question, options) => {
+        const { agent } = material.agents.resolve(selector);
+        await options.beforeSend?.();
+        asked.push({ agentId: agent.id, model: agent.defaultModel, text: question.text });
+        return { ...passes, text: JSON.stringify({ verdict: "pass", score: null, reason: "because" }) };
+      },
+    });
+    const { token } = await w.issue("laptop", "owner");
+    await w.write("one.yaml", judged("pair"));
+    const [shownJudge, ...others] = (await w.plan(token, "one")).judges;
+    expect(others).toEqual([]);
+    const { experimentId } = await w.start(token, "one");
+    expect((await ended(w, token, experimentId)).experiment.counts).toMatchObject({ passed: 1 });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ agentId: shownJudge!.agentId, model: shownJudge!.model });
+    const sent = JSON.parse(asked[0]!.text) as { artifacts: { name: string }[] };
+    expect(sent.artifacts.map((a) => a.name)).toEqual(shownJudge!.artifacts);
+    expect(Object.keys(sent).sort()).toEqual(["artifacts", "case", "expected"]);
+    expect(asked[0]!.text).not.toContain("dear diary");
+  });
+
+  it("is sent nothing once the starter's credential has ended", async () => {
+    let sent = 0;
+    const w = await setup({
+      judge: async (_agent, _question, { beforeSend }) => {
+        await beforeSend?.();
+        sent++;
+        return { ...passes, text: JSON.stringify({ verdict: "pass", score: null, reason: "because" }) };
+      },
+    });
+    const { token, credential } = await w.issue("laptop", "owner");
+    const other = await w.issue("desk", "owner");
+    await w.write("one.yaml", judged("writes"));
+    const append = w.journal.append.bind(w.journal);
+    vi.spyOn(w.journal, "append").mockImplementation(async (id, event) => {
+      const appended = await append(id, event);
+      if (event.type === "trial.finished") await w.credentials.revoke(credential.id);
+      return appended;
+    });
+    const { experimentId } = await w.start(token, "one");
+    await until(async () => (await w.get(other.token, experimentId)).experiment.held === "starter-credential");
+    expect(sent).toBe(0);
+    expect((await w.journal.state(experimentId))!.trials[0]).toMatchObject({ status: "finished", round: 0 });
+  });
+});
+
 describe("evals.regrade", () => {
   it("asks the judges again once, from the round the person saw", async () => {
     let verdict = "fail";
-    const judge: EvalJudgeAsk = async () => ({
-      agentId: "critic",
-      text: JSON.stringify({ verdict, score: null, reason: "because" }),
-      usage: { costs: [], costComplete: false },
-    });
+    let asked = 0;
+    const judge: EvalJudgeAsk = async () => {
+      asked++;
+      return {
+        agentId: "critic",
+        text: JSON.stringify({ verdict, score: null, reason: "because" }),
+        usage: { costs: [], costComplete: false },
+      };
+    };
     const w = await setup({ judge });
     const { token } = await w.issue("laptop", "owner");
     await w.write(
@@ -715,6 +882,13 @@ graders: [{ id: kind, type: judge, agent: { role: critic }, rubric: Kind?, artif
     const { experimentId } = await w.start(token, "one");
     expect((await ended(w, token, experimentId)).experiment.counts).toMatchObject({ failed: 1 });
     verdict = "pass";
+    // Another owner sees all of it, but was never shown its judges.
+    const other = await w.issue("desk", "owner");
+    expect(
+      (await w.call(other.token, "evals.regrade", { experimentId, trials: [{ trialId: "a.baseline.1", round: 1 }] }))
+        .error?.code,
+    ).toBe("AUTH_FORBIDDEN");
+    expect(asked).toBe(1);
     const again = (trialId: string, round: number) =>
       w.call(token, "evals.regrade", { experimentId, trials: [{ trialId, round }] });
     expect((await again("a.baseline.9", 1)).error).toMatchObject({ details: { reason: "trial" } });

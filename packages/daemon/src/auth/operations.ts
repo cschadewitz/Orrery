@@ -20,6 +20,8 @@ import type { MobilePermission, Permission } from "./principal.js";
  * - `workflow`: `params[param]` names a workflow the caller's scope must include.
  * - `workflow-list`, `artifact`, `artifact-list`, `input-list`, `claim-list`: lists and lookups
  *   with their own filtering.
+ * - `file`: `params.ref` (a `FileRef`, #2534) names a record of a run the caller must be able to
+ *   see; what the ref's kind says decides which run that is.
  * - `input`: a gate decision - the exact pending request and the run it belongs to.
  * - `claim`: the run holding a claim on `params.workItemId`.
  * - `subscription`: the socket's own subscribe/unsubscribe; notifications are gated one by one.
@@ -38,6 +40,7 @@ export type ResourceKind =
   | "workflow-list"
   | "artifact"
   | "artifact-list"
+  | "file"
   | "input"
   | "input-list"
   | "claim"
@@ -214,6 +217,10 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "claims.list": { permission: "runs.read", resource: "claim-list" },
   "artifacts.list": { permission: "artifacts.read", resource: "artifact-list" },
   "artifacts.get": { permission: "artifacts.read", resource: "artifact" },
+  // A run's files as bytes (#2534, incubating flag `remote-files`): answered only with the flag on.
+  // Every piece is a call of its own, so each is authorized as it is asked for.
+  "files.stat": { permission: "artifacts.read", resource: "file" },
+  "files.read": { permission: "artifacts.read", resource: "file" },
   "workflows.list": { permission: "workflows.read", resource: "workflow-list" },
   "workflows.get": { permission: "workflows.read", resource: "workflow", param: "id" },
   [WORKFLOWS_VALIDATE_INPUTS_OPERATION]: {

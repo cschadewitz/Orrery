@@ -111,6 +111,7 @@ export * from "./hooks/gate-hooks.js";
 export * from "./hooks/test-run.js";
 export * from "./hooks/run-scope.js";
 export {
+  cancelEvalExperiment,
   createExperiment,
   prepareExperiment,
   regradeEvalTrial,

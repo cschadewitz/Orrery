@@ -1,0 +1,27 @@
+/**
+ * The two file reads (#2534, protocol 2.193), for a daemon whose `remote-files` flag is on. Both only
+ * read, so a `--read-only` daemon answers them too.
+ */
+import {
+  FILES_READ_METHOD,
+  FILES_STAT_METHOD,
+  FilesReadParamsSchema,
+  FilesStatParamsSchema,
+  type FilesReadParams,
+  type FilesStatParams,
+} from "@orrery/protocol";
+import type { MethodTable } from "../methods.js";
+import type { FilesModel } from "./model.js";
+
+export function fileMethods(files: FilesModel): MethodTable {
+  return {
+    [FILES_STAT_METHOD]: {
+      params: FilesStatParamsSchema,
+      handle: (params: FilesStatParams) => files.stat(params.ref),
+    },
+    [FILES_READ_METHOD]: {
+      params: FilesReadParamsSchema,
+      handle: (params: FilesReadParams) => files.read(params),
+    },
+  };
+}

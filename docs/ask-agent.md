@@ -6,7 +6,7 @@ that is already installed and signed in (Claude Code, Codex, any ACP agent), and
 [eval's judge](#how-an-evals-judge-uses-it) use that instead of an API key.
 
 **Status.** The question part is `@orrery/agents/ask-agent`. The rule judge uses it when a config names an
-agent as the judge. The eval judge is behind the incubating flag `evals`, and nothing starts one yet.
+agent as the judge. The eval judge is behind the incubating flag `evals`, and no command starts one yet.
 
 ## What it does
 

@@ -33,7 +33,7 @@ const codexEntry = {
   id: "codex",
   name: "Codex",
   command: `${ROOT}/current/runtime/bin/node`,
-  args: [`${ROOT}/agents/codex/0.171.0/files/node_modules/@agentclientprotocol/codex-acp/dist/index.js`],
+  args: [`${ROOT}/agents/codex/0.180.0/files/node_modules/@agentclientprotocol/codex-acp/dist/index.js`],
   env: { CODEX_HOME: `${ROOT}/agents/codex/home` },
 };
 const AGENTS: HostAgentView[] = [
@@ -54,7 +54,7 @@ const AGENTS: HostAgentView[] = [
   {
     agent: "codex",
     name: "Codex",
-    version: "0.171.0",
+    version: "0.180.0",
     installed: true,
     signedIn: "yes",
     signIn: "device-code",
@@ -187,7 +187,7 @@ describe("agents on a managed server, in Machines", () => {
     const rows = within(group("Alpha")).getAllByRole("listitem");
     expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
       "sign-in unknown, Claude Code (claude), Claude Code · claude · version 0.2.0",
-      "signed in, Codex (codex), Codex · codex · version 0.171.0",
+      "signed in, Codex (codex), Codex · codex · version 0.180.0",
       "not installed, GitHub Copilot CLI (copilot), GitHub Copilot CLI · copilot",
     ]);
     // The word and the glyph, never colour alone.
@@ -374,7 +374,7 @@ describe("agents on a managed server, in Machines", () => {
       within(group("Alpha"))
         .getAllByRole("listitem")
         .map((row) => row.getAttribute("aria-label")),
-    ).toEqual(["signed in, Codex (codex), Codex · codex · version 0.171.0"]);
+    ).toEqual(["signed in, Codex (codex), Codex · codex · version 0.180.0"]);
     // The older one answers last, with the profile as it was then: neither its profiles nor its
     // report may replace the newer ones.
     await act(async () => {
@@ -385,7 +385,7 @@ describe("agents on a managed server, in Machines", () => {
       within(group("Alpha"))
         .getAllByRole("listitem")
         .map((row) => row.getAttribute("aria-label")),
-    ).toEqual(["signed in, Codex (codex), Codex · codex · version 0.171.0"]);
+    ).toEqual(["signed in, Codex (codex), Codex · codex · version 0.180.0"]);
     expect(hostAgents).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(/Checking its agents/)).toBeNull();
   });
