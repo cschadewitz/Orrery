@@ -1,7 +1,6 @@
 /** Project memory (the `project-memory` flag): the notes a person keeps, and the brief an agent gets. */
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
-import { wait } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
 import { prepare as gated } from "./work.mjs";
 
@@ -15,12 +14,7 @@ export function prepare(workspace) {
 }
 
 export async function run(daemon) {
-  const { until } = daemon;
-  // Entries are listed by the millisecond in which they were made, and those of the same one by their random ids.
-  const [call, must] = [daemon.call, daemon.must].map((ask) => async (method, params) => {
-    await wait(2);
-    return ask(method, params);
-  });
+  const { call, must, until } = daemon;
   await call("hello", { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" });
   await call("memory.list", {});
   await call("memory.digest", {});

@@ -7,7 +7,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { step, wait, workflowOf } from "../agents.mjs";
+import { step, workflowOf } from "../agents.mjs";
 import { issue } from "../command-line.mjs";
 import { everyFeature } from "../features.mjs";
 import { reworded } from "../memory-agent.mjs";
@@ -224,8 +224,6 @@ async function play(session, daemon, { dice, steps, people, learner, memory }) {
     );
 
   for (let i = 0; i < steps; i++) {
-    // Entries of one millisecond are listed by their random ids.
-    await wait(2);
     const roll = upTo(99);
     if (roll < 30) await request();
     else if (roll < 50) await add();
