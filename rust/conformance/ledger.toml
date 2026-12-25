@@ -1212,6 +1212,7 @@ rust_passed = 11
 file = "tools/test/auth-negative-probe.test.js"
 how = "inside"
 node = 26
+stands = "Its subject is the tool, which stays as it is. Its cases of a real daemon, with the tool itself: `credential_probe` of `crates/orrery-daemon/tests/serve.rs`."
 
 [[suite]]
 file = "tools/test/demo-seed.test.js"
