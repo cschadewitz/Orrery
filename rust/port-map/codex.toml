@@ -5023,6 +5023,7 @@ blob = "c6c5f78ff6c66a338cc0c80a80b3af3203c8b18e"
 
 [[test]]
 ts = "packages/agents/test/secrets-ssh-native-336.test.ts"
-state = "todo"
+state = "ported"
 blob = "1fbbe19d8cd15c17ed4d5536850e0b248ff4d7f0"
+rust = ["rust/crates/orrery-daemon/tests/codex/secrets_ssh.rs", "rust/crates/orrery-daemon/tests/codex/sshd.rs"]
 
