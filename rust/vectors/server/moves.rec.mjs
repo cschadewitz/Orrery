@@ -41,6 +41,8 @@ const answered = {
 };
 
 const forget = (runId, owner = "alice") => ({ forget: [runId, owner] });
+/** All that alice sees and that does not hang on `run-alice`. */
+const besides = ["run-secret", "run-legacy", "run-actors", "run-dry"];
 const at = (runId, letter, what) => ({ at: [runId, letter], ...what });
 /** In each attempt at a list, which begins with the list of all runs, one run is taken from the caller. */
 const attempts = (runIds, letter) => runIds.flatMap((runId) => [at("*", "i", {}), at(runId, letter, forget(runId))]);
@@ -51,6 +53,14 @@ const LISTS = [
   ["artifacts.list", { limit: 3 }],
 ];
 const lists = LISTS.map((call) => ({ call }));
+
+/** The searches a restricted caller may make: each is of one run, and `hidden` is in none of them. */
+const looks = [
+  { query: "needle", runId: "run-alice" },
+  { query: "needle", runId: "run-alice", limit: 1 },
+  { query: "needle", runId: "run-alice", kinds: ["artifact"] },
+  { query: "hidden", runId: "run-alice" },
+].map((params) => ({ call: ["search", params] }));
 
 const dryRuns = ["exclude", "include", "only"];
 /** The runs a restricted caller sees, by offset, by cursor and at once, beside the owner's of the same store. */
@@ -115,6 +125,28 @@ const SCRIPTS = {
   "a run changes hands while artifacts.list is read": {
     caller: "alice",
     steps: [{ during: [at("run-memory", "f", forget("run-alice"))] }, { call: LISTS[3] }, { call: LISTS[3] }],
+  },
+  // The one run the caller sees, and its children, are taken away: there is no row, no total and no cursor
+  // left of what was read before that.
+  "the last run of a caller changes hands": {
+    caller: "alice",
+    steps: [
+      ...besides.map((runId) => forget(runId)),
+      { call: ["runs.list", { limit: 1 }] },
+      { during: [at("run-alice", "t", forget("run-alice"))] },
+      { call: ["runs.list", { limit: 1 }] },
+      { record: ["run-alice", "alice"] },
+      { during: [at("run-alice", "a", forget("run-alice"))] },
+      { call: LISTS[1] },
+      { record: ["run-alice", "alice"] },
+      { during: [at("run-alice", "t", forget("run-alice"))] },
+      { call: LISTS[2] },
+      { record: ["run-alice", "alice"] },
+      // Looked up again each time, and after the runs with an owner.
+      { during: [at("run-none", "f", forget("run-alice"))] },
+      { call: ["artifacts.list", { limit: 1 }] },
+      ...lists,
+    ],
   },
   // Three attempts, and nothing of any of them is shown.
   "a run changes hands under every attempt of runs.list": {
@@ -312,6 +344,34 @@ const SCRIPTS = {
       { call: ["runs.get", { runId: "run-alice" }] },
       { call: LISTS[1] },
       { call: LISTS[2] },
+    ],
+  },
+  // What others do later is not in the answer, in how far the search got, or in what was read for it.
+  "a search beside newer runs of others": {
+    caller: "alice",
+    steps: [
+      ...looks,
+      { crowd: 12 },
+      created("run-newest", { actor: { principalId: "bob" }, vars: { needle: "hidden" } }),
+      { record: ["run-newest", "bob"] },
+      ...Array.from({ length: 50 }, (_, i) => ({
+        append: {
+          type: "run.failed",
+          runId: "run-newest",
+          payload: { error: { code: "X", message: `hidden needle ${i}` } },
+        },
+      })),
+      ...looks,
+      // Named, a hidden run answers as one that is not there.
+      ...["run-newest", "run-hidden-001", "run-nowhere"].map((runId) => ({
+        call: ["search", { query: "hidden", runId }],
+      })),
+      { call: ["search", { query: "needle" }] },
+      { issue: "bob" },
+      { call: ["search", { query: "needle", runId: "run-newest", limit: 2 }], as: "bob" },
+      { issue: "owner" },
+      { call: ["search", { query: "needle", limit: 2 }], as: "owner" },
+      { call: ["search", { query: "hidden", kinds: ["artifact"], limit: 2 }], as: "owner" },
     ],
   },
   // The two leases of the store end, one after the other.

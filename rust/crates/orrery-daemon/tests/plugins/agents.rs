@@ -1,0 +1,144 @@
+//! A run with an agent step that a plugin takes part in: the agent, a real ACP process, is on the plugin's
+//! host, its permission requests go to the plugin's port, and the plugin's gates are asked about its
+//! prompts and the end of its step.
+
+use orrery_base::json;
+use orrery_js::json::stringify;
+use orrery_testkit::until;
+
+use crate::installation::{Installation, TELL, admit, events, node, repository, run, with_plugins};
+
+const WORKFLOW: &str = "id: tiny
+name: Tiny
+start: s
+nodes:
+  s: { type: start }
+  work:
+    type: agent
+    agent: scripted
+    prompt: Write the note.
+    produces: [{ kind: note, path: note.md }]
+  done: { type: end }
+edges:
+  - { from: s, to: work }
+  - { from: work, to: done }
+";
+
+/// Its host starts agents as the daemon's own does. It asks for one more turn after the first.
+const PLUGIN: &str = r#"
+class Theirs extends LocalHost {
+  async spawnAgent(agent, options) {
+    const handle = await super.spawnAgent(agent, options);
+    tell("spawned", { agent: agent.id, pid: handle.pid });
+    void handle.exited.then(() => tell("exited", handle.pid));
+    return handle;
+  }
+}
+let ends = 0;
+const answers = {
+  "prompt.pre": () => ({ context: "Mind the freeze." }),
+  "step.completing": () => (++ends === 1 ? { decision: "retry", reason: "Say who wrote it." } : undefined),
+  "tool.pre": () => ({ decision: "deny" }),
+};
+export default {
+  name: "test",
+  register(api) {
+    api.agents.addHost(new Theirs({ id: "theirs", type: "local" }));
+    api.setHumanInput({
+      async ask({ kind, question, options }) {
+        tell("asked", { kind, question, options: options.map(({ id }) => id) });
+        return "allow";
+      },
+    });
+    for (const [name, answer] of Object.entries(answers))
+      api.lifecycle.gate(name, (event) => (tell("gates", event), answer()), { id: name.replace(".", "-") });
+  },
+};
+"#;
+
+/// An installation whose one agent is the TypeScript's scripted agent, on the plugin's host.
+fn installation() -> Installation {
+    let file = |path: &str| repository().join(path).to_string_lossy().into_owned();
+    let import = format!(
+        "import {{ LocalHost }} from {};",
+        json!(file("packages/agents/src/index.ts"))
+    );
+    let files = Installation::new(&format!("{import}{TELL}{PLUGIN}"), WORKFLOW);
+    let note = |body: &str| json!({ "askPermission": true, "body": body });
+    let playbook = json!({ "kinds": { "note": [note("one"), note("two")] } });
+    let args = [
+        "--import".to_owned(),
+        file("node_modules/tsx/dist/loader.mjs"),
+        file("packages/testing/src/scripted-agent/main.ts"),
+        "--log".to_owned(),
+        files.files.join("prompts").to_string_lossy().into_owned(),
+    ];
+    let agent = json!({
+        "id": "scripted",
+        "hostId": "theirs",
+        "command": node(),
+        "args": args,
+        "env": { "ORRERY_PLAYBOOK_JSON": stringify(&playbook), "TSX_TSCONFIG_PATH": file("tsconfig.json") },
+        "permissions": { "default": "ask" },
+    });
+    files.set("agents", json!([agent]));
+    files
+}
+
+#[test]
+fn a_plugins_host_port_and_gates_serve_the_agent_of_a_run() {
+    with_plugins(&["hooks"], async || {
+        let files = installation();
+        let app = files.boot().await;
+        let id = admit(&app, "tiny").await;
+        assert_eq!(run(&app, &id).await, "completed");
+
+        // One process of the plugin's host had both turns, and ended with the step.
+        let spawned = files.told("spawned");
+        assert_eq!(spawned.len(), 1);
+        assert_eq!(spawned[0]["agent"], "scripted");
+        until(|| files.told("exited") == [spawned[0]["pid"].clone()]).await;
+
+        // The plugin's port allowed the write of each turn.
+        let asked = files.told("asked");
+        assert_eq!(asked.len(), 2);
+        for asked in &asked {
+            assert_eq!(asked["kind"], "permission");
+            assert_eq!(asked["options"], json!(["allow", "deny"]));
+            let question = asked["question"].as_str().unwrap();
+            assert!(
+                question.starts_with("Write ") && question.ends_with("/note.md"),
+                "{question}"
+            );
+        }
+        let log = events(&app, &id).await;
+        let decided = log.iter().filter(|event| event["type"] == "agent.permission");
+        let decided = Vec::from_iter(decided.map(|event| &event["payload"]["decision"]));
+        assert_eq!(decided, ["ask:allow_once", "ask:allow_once"]);
+
+        // Its gate at `tool.pre` may be registered, but as in the TypeScript nothing asks it: a tool call
+        // is decided with the owner's configured hooks only.
+        let gates = files.told("gates");
+        assert!(gates.iter().all(|event| event["runId"] == json!(id)));
+        let gates = Vec::from_iter(gates.iter().map(|event| &event["name"]));
+        assert_eq!(
+            gates,
+            ["prompt.pre", "step.completing", "prompt.pre", "step.completing"]
+        );
+
+        // What the gates said reached the agent, and not the run's log.
+        let prompts = files.told("prompts");
+        let prompts = Vec::from_iter(prompts.iter().map(|prompt| prompt["text"].as_str().unwrap()));
+        let [first, second] = prompts[..] else {
+            panic!("{} prompts", prompts.len())
+        };
+        assert!(first.contains("Mind the freeze.") && second.contains("Mind the freeze."));
+        assert!(!first.contains("Say who wrote it.") && second.contains("Say who wrote it."));
+        let log = stringify(&json!(log));
+        assert!(
+            !log.contains("Mind the freeze.") && !log.contains("Say who wrote it."),
+            "{log}"
+        );
+        app.close().await;
+    });
+}

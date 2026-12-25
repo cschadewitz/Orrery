@@ -51,11 +51,10 @@ pub struct HookHolder {
 }
 
 impl HookHolder {
-    /// This very program.
-    pub fn own() -> std::io::Result<Self> {
-        let file = std::env::current_exe()?;
-        Ok(HookHolder {
-            file: file.to_string_lossy().into_owned(),
+    /// This very program; `None` when the system cannot name its file.
+    pub fn own() -> Option<Self> {
+        Some(HookHolder {
+            file: orrery_sys::process::exec_path()?.to_owned(),
             args: vec![HOOK_HOLDER_ARGUMENT.to_owned()],
         })
     }

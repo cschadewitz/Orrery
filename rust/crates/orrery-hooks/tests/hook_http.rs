@@ -670,3 +670,139 @@ fn refuses_an_envelope_for_another_delivery() {
         assert_eq!(sink.connections.get(), 0);
     });
 }
+
+/// Not in the TypeScript suite: what Node's own parser takes and refuses, each asked of Node 24.
+mod an_answer_is_read_as_strictly_as_node_reads_it {
+    use super::*;
+
+    const DENY: &str = r#"{"decision":"deny"}"#;
+
+    /// What a gate makes of each of `answers`, sent whole and in one write.
+    fn each(answers: &[&str], check: impl Fn(&str, &HookHttpResult)) {
+        local(async {
+            for said in answers {
+                let bytes = said.as_bytes().to_vec();
+                let sink = Sink::new(Rc::new(move || Some(bytes.clone()))).await;
+                check(said, &send(Event::ToolPre, &sink.url).await);
+            }
+        });
+    }
+
+    fn refused(answers: &[&str]) {
+        each(answers, |said, result| {
+            assert_eq!(result.failure, Some(Failure::ConnectionLost), "{said:?}: {result:?}");
+            assert_eq!(result.sent, Sent::Unknown, "{said:?}");
+            assert_eq!((result.http_status, result.response_bytes), (None, None), "{said:?}");
+            assert_eq!(result.decision, Decision::Deny, "{said:?}");
+        });
+    }
+
+    fn a_yes(answers: &[&str]) {
+        each(answers, |said, result| {
+            assert_eq!(result.outcome, Outcome::Ok, "{said:?}: {result:?}");
+            assert_eq!(result.sent, Sent::Answered, "{said:?}");
+        });
+    }
+
+    #[test]
+    fn more_than_line_ends_after_it() {
+        refused(&[
+            &format!("HTTP/1.1 204 No Content\r\n\r\n{DENY}"),
+            &format!("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n{DENY}"),
+            &format!("HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 0\r\n\r\n{DENY}"),
+            "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{} ",
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\nx",
+            // More than hyper takes from the socket at once.
+            &format!(
+                "HTTP/1.1 200 OK\r\ncontent-length: 30000\r\n\r\n{}x",
+                " ".repeat(30_000)
+            ),
+            // Node takes this one: a second answer, to no request.
+            "HTTP/1.1 204 No Content\r\n\r\nHTTP/1.1 204 No Content\r\n\r\n",
+        ]);
+        a_yes(&[
+            "HTTP/1.1 204 No Content\r\n\r\n\r\n",
+            "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}\r\n\r\n",
+            "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}\n",
+        ]);
+    }
+
+    #[test]
+    fn a_length_told_twice_or_in_two_ways() {
+        refused(&[
+            "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nContent-Length: 2\r\n\r\n{}",
+            "HTTP/1.1 200 OK\r\ncontent-length: 2, 2\r\n\r\n{}",
+            "HTTP/1.1 200 OK\r\ncontent-length: +2\r\n\r\n{}",
+            "HTTP/1.1 200 OK\r\ncontent-length: \r\n\r\n{}",
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\ncontent-length: 2\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+            "HTTP/1.1 200 OK\r\ncontent-length: 2\r\ntransfer-encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+            "HTTP/1.1 100 Continue\r\ncontent-length: 0\r\ncontent-length: 0\r\n\r\nHTTP/1.1 204 No Content\r\n\r\n",
+            // Not `response-over-bound`: the head comes first.
+            "HTTP/1.1 200 OK\r\ncontent-length: 99999\r\ncontent-length: 99999\r\n\r\n{}",
+        ]);
+        a_yes(&["HTTP/1.1 200 OK\r\ncontent-length: 2 \r\n\r\n{}"]);
+    }
+
+    #[test]
+    fn a_line_of_the_head_or_of_a_chunk_that_ends_in_a_bare_lf() {
+        refused(&[
+            "HTTP/1.1 204 No Content\n\n",
+            "HTTP/1.1 204 No Content\r\n\n",
+            "HTTP/1.1 200 OK\ncontent-length: 2\r\n\r\n{}",
+            "HTTP/1.1 200 OK\r\ncontent-length: 2\n\r\n{}",
+            "HTTP/1.1 100 Continue\n\nHTTP/1.1 204 No Content\r\n\r\n",
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n2\n{}\r\n0\r\n\r\n",
+        ]);
+        a_yes(&[
+            "\nHTTP/1.1 204 No Content\r\n\r\n",
+            "\r\nHTTP/1.1 204 No Content\r\n\r\n",
+        ]);
+    }
+
+    #[test]
+    fn interim_answers_are_passed_over_and_only_the_size_bounds_a_head() {
+        let many: String = (0..150).map(|at| format!("x-{at}: 1\r\n")).collect();
+        let small = "a:\r\n".repeat(3_900);
+        a_yes(&[
+            "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nlink: a\r\n\r\nHTTP/1.1 204 No Content\r\n\r\n",
+            &format!("HTTP/1.1 204 No Content\r\n{many}\r\n"),
+            &format!("HTTP/1.1 204 No Content\r\n{small}\r\n"),
+        ]);
+        let large = "x".repeat(17_000);
+        refused(&[&format!("HTTP/1.1 204 No Content\r\na: {large}\r\n\r\n")]);
+    }
+
+    /// Each byte in a read of its own.
+    #[test]
+    fn however_the_answer_arrives() {
+        local(async {
+            for (said, failure) in [
+                (
+                    "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}",
+                    None,
+                ),
+                (
+                    "HTTP/1.1 200 OK\r\ncontent-length: 2\n\r\n{}",
+                    Some(Failure::ConnectionLost),
+                ),
+            ] {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let url = format!("http://127.0.0.1:{}/hook", listener.local_addr().unwrap().port());
+                orrery_base::spawn(async move {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    socket.set_nodelay(true).unwrap();
+                    for byte in said.bytes() {
+                        // The runner closes the connection on what it refuses.
+                        if socket.write_all(&[byte]).await.is_err() {
+                            return;
+                        }
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                    let _ = socket.read_to_end(&mut Vec::new()).await;
+                });
+                let result = send(Event::ToolPre, &url).await;
+                assert_eq!(result.failure, failure, "{said:?}: {result:?}");
+            }
+        });
+    }
+}

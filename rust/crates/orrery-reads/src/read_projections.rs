@@ -44,8 +44,11 @@ use std::cmp::Ordering;
 use indexmap::IndexMap;
 use orrery_base::{OrreryError, Result};
 use orrery_js::number::{MAX_SAFE_INTEGER, is_safe_integer};
-use orrery_js::{date, regexp, string};
-use orrery_protocol::dashboard::ListCompleteness;
+use orrery_js::{date, json, regexp, string};
+use orrery_protocol::dashboard::{
+    DASHBOARD_AGENT_SCHEMA, DASHBOARD_ATTENTION_ITEM_SCHEMA, DASHBOARD_LIVE_SESSION_SCHEMA, DASHBOARD_RUN_SCHEMA,
+    ListCompleteness,
+};
 use orrery_protocol::{
     AgentHealthState, DashboardAgent, DashboardAgentRef, DashboardAgentSessions, DashboardAttentionItem,
     DashboardLiveSession, DashboardRun, DashboardRunCurrentStep, DashboardRunDelegatedBy, DashboardRunStep,
@@ -54,6 +57,7 @@ use orrery_protocol::{
     ProjectionAttentionItemLifetime, ProjectionAttentionItemOwner, ProjectionAttentionItemSource,
     ProjectionAttentionItemState, ProjectionCompleteness, ProjectionFailure, ProjectionRunDetailCompleteness,
 };
+use orrery_schema::Schema;
 use serde::Serialize;
 
 pub use crate::generated::read_projections::{
@@ -91,7 +95,7 @@ impl RowBudget {
 
     /// Whether `row` still fits, and if so that it is now counted.
     pub fn take(&mut self, row: &impl Serialize) -> bool {
-        let cost = orrery_js::json::stringify(row).len() as i64 + 1;
+        let cost = json::stringify(row).len() as i64 + 1;
         if cost > self.left {
             return false;
         }
@@ -198,6 +202,13 @@ impl<T> ChangeCoalescer<T> {
     fn forget(&mut self, now: f64) {
         self.released.retain(|_, at| now - *at < self.interval_ms);
     }
+}
+
+/// `row` once its wire schema has taken it. One that does not fit is the error of the part that it stands
+/// in, not of the whole packet.
+fn fits<T: Serialize>(row: T, schema: &Schema) -> Result<T> {
+    schema.parse(&json::to_value(&row))?;
+    Ok(row)
 }
 
 /// An instant as the wire carries it: UTC, from a timestamp a read model wrote.
@@ -317,7 +328,7 @@ struct RowParts {
 }
 
 fn row(run: &RunFacts, position: &RunFactsOperations, parts: RowParts) -> Result<DashboardRun> {
-    Ok(DashboardRun {
+    let row = DashboardRun {
         run_id: run.id.clone(),
         workflow_id: run.workflow_id.clone(),
         status: run.status,
@@ -341,7 +352,8 @@ fn row(run: &RunFacts, position: &RunFactsOperations, parts: RowParts) -> Result
             step_run_id: origin.step_run_id.clone(),
         }),
         failure: failure_of(run.error.as_ref()),
-    })
+    };
+    fits(row, &DASHBOARD_RUN_SCHEMA)
 }
 
 /// A run as a list shows it, or `None` for a row the list read returned without its last event: the
@@ -441,7 +453,7 @@ fn omitted_evidence() -> ProjectionAttentionItemEvidence {
 pub fn attention_input(input: &InputFacts) -> Result<DashboardAttentionItem> {
     use InputFactsLiveState as Live;
     let live = input.live.as_ref().map(|live| live.state);
-    Ok(DashboardAttentionItem {
+    let row = DashboardAttentionItem {
         source: match input.kind {
             InputKind::Permission => ProjectionAttentionItemSource::Permission,
             _ => ProjectionAttentionItemSource::Gate,
@@ -470,14 +482,15 @@ pub fn attention_input(input: &InputFacts) -> Result<DashboardAttentionItem> {
             host_id: Some(agent.host_id.clone()),
         }),
         failure: None,
-    })
+    };
+    fits(row, &DASHBOARD_ATTENTION_ITEM_SCHEMA)
 }
 
 /// A failed run as an attention item: it will not proceed until a person looks at it.
 pub fn attention_failure(run: &RunFacts) -> Result<DashboardAttentionItem> {
     let last = run.operations.as_ref().map(|operations| &operations.last_activity_at);
     let opened_at = run.finished_at.as_ref().or(last).unwrap_or(&run.created_at);
-    Ok(DashboardAttentionItem {
+    let row = DashboardAttentionItem {
         source: ProjectionAttentionItemSource::Failure,
         run_id: run.id.clone(),
         step_run_id: None,
@@ -491,7 +504,8 @@ pub fn attention_failure(run: &RunFacts) -> Result<DashboardAttentionItem> {
         node_id: None,
         agent: None,
         failure: failure_of(run.error.as_ref()),
-    })
+    };
+    fits(row, &DASHBOARD_ATTENTION_ITEM_SCHEMA)
 }
 
 /// Where an open ask sits in the attention order, which is `inputs.list`'s: longest waiting first,
@@ -513,7 +527,7 @@ pub fn agent_row(agent: &AgentFacts, slots: Option<&AgentSlotFacts>) -> Result<D
     roles.truncate(PROJECTION_MAX_PAGE_SIZE as usize);
     let name = agent.name.as_deref().map(public_title);
     let name = name.map(|name| string::slice(&name, 0, Some(PROJECTION_NAME_LENGTH as isize)));
-    Ok(DashboardAgent {
+    let row = DashboardAgent {
         agent_id: agent.id.clone(),
         name: name.filter(|name| !name.is_empty()),
         kind: match agent.kind.as_deref() {
@@ -541,7 +555,8 @@ pub fn agent_row(agent: &AgentFacts, slots: Option<&AgentSlotFacts>) -> Result<D
                 })
             })
             .transpose()?,
-    })
+    };
+    fits(row, &DASHBOARD_AGENT_SCHEMA)
 }
 
 /// The steps of one run that are in progress on an agent: each opened a session and has not
@@ -553,14 +568,15 @@ pub fn live_sessions(detail: &RunDetailFacts, hosts: &AgentHosts) -> Result<Vec<
         if !matches!(step.status, DisplayStatus::Running | DisplayStatus::Waiting) {
             continue;
         }
-        rows.push(DashboardLiveSession {
+        let row = DashboardLiveSession {
             agent: agent_ref(agent_id, hosts),
             run_id: detail.run.id.clone(),
             step_run_id: step.id.clone(),
             node_id: step.node_id.clone(),
             status: step.status,
             since: instant(step.started_at.as_ref().unwrap_or(&step.scheduled_at))?,
-        });
+        };
+        rows.push(fits(row, &DASHBOARD_LIVE_SESSION_SCHEMA)?);
     }
     Ok(rows)
 }
