@@ -140,8 +140,11 @@ export async function session({ start, cli, record }) {
   await paused(daemon, runId);
   const [gate] = waiting.result.inputs;
 
+  // The demo's runs are named by their time. One that was asked for has a random name, and runs are listed by name.
+  const older = { workflowId: "ai-sdlc" };
   const reads = [
-    ["list_runs", { limit: 2 }],
+    ["list_runs", { ...older, limit: 2 }],
+    ["list_runs", { workflowId: "wire-gate" }],
     ["list_steps", { runId }],
     ["list_children", { runId }],
     ["get_events", { runId, limit: 3 }],
@@ -163,10 +166,10 @@ export async function session({ start, cli, record }) {
   ];
   for (const by of ["operator", "client", "another", "planner"])
     for (const [name, args] of reads) await given[by].use(name, { target, ...args });
-  const page = await given.operator.use("list_runs", { target, limit: 1 });
+  const page = await given.operator.use("list_runs", { target, ...older, limit: 1 });
   const cursor = page.nextCursor ?? "none";
-  await given.operator.use("list_runs", { target, limit: 1, cursor });
-  await given.viewer.use("list_runs", { target, limit: 1, cursor });
+  await given.operator.use("list_runs", { target, ...older, limit: 1, cursor });
+  await given.viewer.use("list_runs", { target, ...older, limit: 1, cursor });
   for (const args of [
     { target, limit: 0 },
     { target, cursor: "none" },
@@ -268,7 +271,7 @@ export async function session({ start, cli, record }) {
   editCredential(daemon.workspace, people.operator.id, (credential) => (credential.permissions = ["runs.read"]));
   await given.operator.tools("the operator was narrowed, and keeps what it began with");
   await given.operator.use("get_configuration_status", { target });
-  await given.operator.use("list_runs", { target, limit: 1 });
+  await given.operator.use("list_runs", { target, ...older, limit: 1 });
   await given.operator.use("cancel_run", { target, runId, reason: "No." });
   await revoke(people.client.id);
   await given.client.use("list_runs", { target });
@@ -317,7 +320,7 @@ export async function session({ start, cli, record }) {
   const { token } = people.owner;
   const plain = toolsOf(daemon, token, { flags: {} });
   await plain.tools("an owner's tools with nothing turned on");
-  await plain.use("list_runs", { target, limit: 1 });
+  await plain.use("list_runs", { target, ...older, limit: 1 });
   await plain.use("list_agents", { target });
   plain.close();
   const flagged = toolsOf(daemon, token);
