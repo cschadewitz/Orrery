@@ -2,10 +2,7 @@
 //! Arguments come from an agent, so they are untrusted and bounded by their schemas. None names a
 //! sender: the engine binds every call to the calling session's participant and generation.
 
-use super::PeerToolName;
-
-/// In the order the tools are listed.
-pub const PEER_TOOL_NAMES: &[PeerToolName] = PeerToolName::ALL;
+use orrery_model::PeerToolName;
 
 pub fn is_peer_tool_name(name: &str) -> bool {
     PeerToolName::parse(name).is_some()

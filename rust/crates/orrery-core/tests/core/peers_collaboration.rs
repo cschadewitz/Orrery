@@ -3,6 +3,7 @@
 
 use orrery_base::{Json, json};
 use orrery_core::peers::*;
+use orrery_model::*;
 use pretty_assertions::assert_eq;
 
 /// `PeerCollaborationConfigSchema.parse`: a group's bound is 8 unless it says otherwise.

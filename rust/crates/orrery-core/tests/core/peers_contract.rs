@@ -4,6 +4,7 @@
 use orrery_base::{ErrorCode, Json, OrreryError, json};
 use orrery_core::ids::{IdPrefix, new_id};
 use orrery_core::peers::*;
+use orrery_model::*;
 use pretty_assertions::assert_eq;
 
 fn scope() -> String {
@@ -113,7 +114,7 @@ fn input(limits: Json) -> PeerLimitsInput {
 
 #[test]
 fn defaults_to_the_conservative_values_and_lets_a_node_only_lower_the_workspaces() {
-    assert_eq!(resolve_peer_limits(None, None), PEER_LIMIT_DEFAULTS);
+    assert_eq!(resolve_peer_limits(None, None), PeerLimits::DEFAULTS);
     let limits = resolve_peer_limits(
         Some(&input(json!({ "mailboxDepth": 10 }))),
         Some(&input(json!({ "mailboxDepth": 100, "sendsPerMinute": 5 }))),
@@ -165,9 +166,9 @@ fn folds_with_the_applier_it_is_given_from_the_empty_state() {
     let empty = PeerScopeState::default();
     let state = fold_peer_events(
         |current, event| {
-            seen.borrow_mut().push(peer_event_seq(event));
+            seen.borrow_mut().push(event.seq());
             Ok(PeerScopeState {
-                next_seq: peer_event_seq(event) + 1,
+                next_seq: event.seq() + 1,
                 ..current.clone()
             })
         },
@@ -196,7 +197,7 @@ fn a_token_lives_ten_minutes() {
 
 #[test]
 fn names_five_tools() {
-    let names: Vec<_> = PEER_TOOL_NAMES.iter().map(|name| name.as_str()).collect();
+    let names: Vec<_> = PeerToolName::ALL.iter().map(|name| name.as_str()).collect();
     assert_eq!(
         names,
         ["peers_list", "peer_send", "inbox_read", "inbox_wait", "inbox_ack"]

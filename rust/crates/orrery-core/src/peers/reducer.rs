@@ -10,9 +10,10 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 
-use super::participant::{PEER_SUPPORTED_BINDING_KINDS, PEER_SUPPORTED_DELIVERY_MODES, PeerBindingKind, binding_kind};
-use super::scope::{PEER_SUPPORTED_SCOPE_KINDS, scope_kind};
-use super::{PeerBinding, PeerDelivery, PeerDeliveryMode, PeerEnvelope, PeerEvent, PeerParticipant, PeerScope};
+use orrery_model::{
+    PEER_SUPPORTED_BINDING_KINDS, PEER_SUPPORTED_DELIVERY_MODES, PEER_SUPPORTED_SCOPE_KINDS, PeerBinding, PeerDelivery,
+    PeerDeliveryMode, PeerEnvelope, PeerEvent, PeerParticipant, PeerScope,
+};
 
 /// One message and its deliveries, by recipient.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,25 +58,6 @@ pub struct PeerScopeState {
     pub last_at: Option<String>,
 }
 
-/// `event.type`.
-pub fn peer_event_type(event: &PeerEvent) -> &'static str {
-    match event {
-        PeerEvent::ScopeOpened(_) => "scope.opened",
-        PeerEvent::ParticipantRegistered(_) => "participant.registered",
-        PeerEvent::ParticipantGeneration(_) => "participant.generation",
-        PeerEvent::ParticipantClosed(_) => "participant.closed",
-        PeerEvent::MessageAdmitted(_) => "message.admitted",
-        PeerEvent::MessageClaimed(_) => "message.claimed",
-        PeerEvent::MessageClaimLapsed(_) => "message.claim-lapsed",
-        PeerEvent::MessageReceived(_) => "message.received",
-        PeerEvent::MessageAcknowledged(_) => "message.acknowledged",
-        PeerEvent::MessageCancelled(_) => "message.cancelled",
-        PeerEvent::MessageExpired(_) => "message.expired",
-        PeerEvent::MessageUndeliverable(_) => "message.undeliverable",
-        PeerEvent::MessageFailed(_) => "message.failed",
-    }
-}
-
 macro_rules! each_event {
     ($event:expr, $body:ident => $out:expr) => {
         match $event {
@@ -94,16 +76,6 @@ macro_rules! each_event {
             PeerEvent::MessageFailed($body) => $out,
         }
     };
-}
-
-/// `event.seq`.
-pub fn peer_event_seq(event: &PeerEvent) -> i64 {
-    each_event!(event, body => body.seq)
-}
-
-/// `event.at`.
-pub fn peer_event_at(event: &PeerEvent) -> &str {
-    each_event!(event, body => &body.at)
 }
 
 /// `{ ...draft, seq }`: a writer proposes an event with any `seq`, and the store assigns it under
@@ -134,26 +106,26 @@ pub fn fold_peer_events<'a>(
 /// implemented (#1890).
 pub fn assert_peer_event_supported(event: &PeerEvent) -> Result<()> {
     let refuse = |what: String| {
-        let (seq, kind) = (peer_event_seq(event), peer_event_type(event));
+        let (seq, kind) = (event.seq(), event.r#type());
         Err(OrreryError::new(
             ErrorCode::PeerUnsupported,
             format!("peer journal #{seq} ({kind}): {what} is reserved"),
         )
         .with_details(json!({ "seq": seq, "type": kind })))
     };
-    let mode_supported = |mode: PeerDeliveryMode| PEER_SUPPORTED_DELIVERY_MODES.contains(&mode);
+    let mode_supported = |mode: PeerDeliveryMode| PEER_SUPPORTED_DELIVERY_MODES.contains(&mode.as_str());
     match event {
         PeerEvent::ScopeOpened(event) => {
-            let kind = scope_kind(&event.scope);
+            let kind = event.scope.kind();
             if !PEER_SUPPORTED_SCOPE_KINDS.contains(&kind) {
                 return refuse(format!("scope kind \"{kind}\""));
             }
         }
         PeerEvent::ParticipantRegistered(event) => {
             let participant = &event.participant;
-            let kind: PeerBindingKind = binding_kind(&participant.binding);
+            let kind = participant.binding.kind();
             if !PEER_SUPPORTED_BINDING_KINDS.contains(&kind) {
-                return refuse(format!("binding kind \"{}\"", kind.as_str()));
+                return refuse(format!("binding kind \"{kind}\""));
             }
             if let PeerBinding::Principal(principal) = &participant.binding
                 && principal.thread_id.is_none()

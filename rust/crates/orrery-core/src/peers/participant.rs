@@ -5,45 +5,11 @@
 //! Authority never comes from anything here. A participant's identity is its binding, which the
 //! engine verifies for every call; `attempt`, `label` and `role` are attributes for people to read.
 
-use super::{PeerBinding, PeerDeliveryMode, PeerParticipant};
-
-/// `PeerBinding["kind"]`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PeerBindingKind {
-    Step,
-    Principal,
-}
-
-impl PeerBindingKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            PeerBindingKind::Step => "step",
-            PeerBindingKind::Principal => "principal",
-        }
-    }
-}
-
-/// The binding kinds this release implements. Any other is reserved and refused.
-pub const PEER_SUPPORTED_BINDING_KINDS: &[PeerBindingKind] = &[PeerBindingKind::Step, PeerBindingKind::Principal];
-
-pub const PEER_SUPPORTED_DELIVERY_MODES: &[PeerDeliveryMode] = &[
-    PeerDeliveryMode::Tools,
-    PeerDeliveryMode::Checkpoint,
-    PeerDeliveryMode::None,
-    PeerDeliveryMode::Pull,
-];
-
-/// `binding.kind`.
-pub fn binding_kind(binding: &PeerBinding) -> PeerBindingKind {
-    match binding {
-        PeerBinding::Step(_) => PeerBindingKind::Step,
-        PeerBinding::Principal(_) => PeerBindingKind::Principal,
-    }
-}
+use orrery_model::{PeerBinding, PeerParticipant};
 
 /// `participant.binding.kind === "principal"`.
 pub fn is_principal(participant: &PeerParticipant) -> bool {
-    binding_kind(&participant.binding) == PeerBindingKind::Principal
+    matches!(participant.binding, PeerBinding::Principal(_))
 }
 
 /// `participant.binding.kind === "step" ? participant.binding.runId : undefined`.

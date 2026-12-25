@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 
+use orrery_model::{PeerDelivery, PeerDeliveryState, PeerParticipant, PeerPriority};
+
 use super::delivery::is_live_peer_delivery;
 use super::reducer::{PeerIdempotencyRecord, PeerMessageRecord, PeerScopeState};
 use super::time::ms;
-use super::{PeerDelivery, PeerDeliveryState, PeerParticipant, PeerPriority};
 
 #[derive(Clone, Debug)]
 pub struct PeerQueuedDelivery {

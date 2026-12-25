@@ -25,25 +25,22 @@ use std::sync::Arc;
 
 use indexmap::{IndexMap, IndexSet};
 use orrery_base::{ErrorCode, Json, OrreryError, Result, iso_from_ms, json};
-
-use super::delivery::{is_live_peer_delivery, is_terminal_peer_delivery};
-use super::envelope::peer_body_bytes;
-use super::participant::is_principal;
-use super::queries::held_key;
-use super::reducer::{
-    PeerIdempotencyRecord, PeerMessageRecord, PeerScopeState, assert_peer_event_supported, peer_event_at,
-    peer_event_seq, peer_event_type,
-};
-use super::scope::scope_id;
-use super::time::ms;
-use super::{
+use orrery_model::{
     PEER_LIMIT_DEFAULTS, PeerAction, PeerCancelledBy, PeerClaim, PeerCloseReason, PeerDeliveredVia, PeerDelivery,
     PeerDeliveryMode, PeerDeliveryState, PeerEvent, PeerEventMessageAcknowledged, PeerEventMessageAdmitted,
     PeerEventMessageCancelled, PeerEventMessageClaimLapsed, PeerEventMessageClaimed, PeerEventMessageExpired,
     PeerEventMessageFailed, PeerEventMessageReceived, PeerEventMessageUndeliverable, PeerEventParticipantClosed,
-    PeerEventParticipantGeneration, PeerEventParticipantRegistered, PeerLimits, PeerParticipant, PeerParticipantState,
-    PeerScope, PeerUndeliverableReason,
+    PeerEventParticipantGeneration, PeerEventParticipantRegistered, PeerParticipant, PeerParticipantState, PeerScope,
+    PeerUndeliverableReason,
 };
+
+use super::PeerLimits;
+use super::delivery::{is_live_peer_delivery, is_terminal_peer_delivery};
+use super::envelope::peer_body_bytes;
+use super::participant::is_principal;
+use super::queries::held_key;
+use super::reducer::{PeerIdempotencyRecord, PeerMessageRecord, PeerScopeState, assert_peer_event_supported};
+use super::time::ms;
 
 /// The edges a delivery may take. `pending → claimed` is a claim, `claimed → pending` a lapse (or a
 /// generation advance), `claimed → received` a confirmation, `received → acknowledged` an ack; the
@@ -59,7 +56,7 @@ pub fn peer_delivery_transitions(state: PeerDeliveryState) -> &'static [PeerDeli
 }
 
 fn refusal(code: ErrorCode, event: &PeerEvent, what: &str, details: Json) -> OrreryError {
-    let (seq, kind) = (peer_event_seq(event), peer_event_type(event));
+    let (seq, kind) = (event.seq(), event.r#type());
     let mut fields = json!({ "seq": seq, "type": kind });
     if let (Json::Object(fields), Json::Object(details)) = (&mut fields, details) {
         fields.extend(details);
@@ -253,7 +250,7 @@ pub fn replay_peer_events<'a>(
 fn apply_to_draft(draft: &mut Draft, event: &PeerEvent, limits: Option<&PeerLimits>) -> Result<()> {
     let invalid = |what: &str, details: Json| Err(refusal(ErrorCode::PeerInvalid, event, what, details));
     assert_peer_event_supported(event)?;
-    let (seq, at) = (peer_event_seq(event), peer_event_at(event));
+    let (seq, at) = (event.seq(), event.at());
     let next_seq = draft.state.next_seq;
     if seq != next_seq {
         return invalid(&format!("expected seq {next_seq}"), json!({ "expectedSeq": next_seq }));
@@ -336,7 +333,7 @@ impl Rules<'_> {
 
     fn registered(&mut self, event: &PeerEventParticipantRegistered) -> Result<()> {
         let participant = &event.participant;
-        if participant.scope_id != scope_id(&self.scope) {
+        if participant.scope_id != self.scope.scope_id() {
             return self.invalid("the participant belongs to another scope");
         }
         if let Some(existing) = self.draft.participant(&participant.participant_id) {
@@ -424,7 +421,7 @@ impl Rules<'_> {
 
     fn admitted(&mut self, event: &PeerEventMessageAdmitted) -> Result<()> {
         let (envelope, deliveries) = (&event.envelope, &event.deliveries);
-        if envelope.scope_id != scope_id(&self.scope) {
+        if envelope.scope_id != self.scope.scope_id() {
             return self.invalid("the message belongs to another scope");
         }
         if self.draft.message(&envelope.message_id).is_some() {

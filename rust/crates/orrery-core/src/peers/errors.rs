@@ -7,21 +7,8 @@
 //! - **A limit is named.** `PEER_LIMIT` carries `details.limit`, the limit's name.
 
 use orrery_base::ErrorCode;
-
-pub const PEER_ERROR_CODES: &[ErrorCode] = &[
-    ErrorCode::PeerUnavailable,
-    ErrorCode::PeerForbidden,
-    ErrorCode::PeerNotFound,
-    ErrorCode::PeerStale,
-    ErrorCode::PeerClosed,
-    ErrorCode::PeerLimit,
-    ErrorCode::PeerIdempotencyConflict,
-    ErrorCode::PeerState,
-    ErrorCode::PeerUnsupported,
-    ErrorCode::PeerInvalid,
-    ErrorCode::PeerTokenInvalid,
-];
+use orrery_model::PEER_ERROR_CODES;
 
 pub fn is_peer_error_code(code: &ErrorCode) -> bool {
-    PEER_ERROR_CODES.contains(code)
+    PEER_ERROR_CODES.contains(&code.as_str())
 }

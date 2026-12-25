@@ -3,6 +3,7 @@
 use orrery_base::{Json, json};
 use orrery_core::peers::*;
 use orrery_js::json::to_value;
+use orrery_model::*;
 use orrery_vectors::Answer;
 use serde::Deserialize;
 

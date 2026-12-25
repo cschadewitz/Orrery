@@ -4,6 +4,7 @@
 use orrery_base::{ErrorCode, Json, Result, json};
 use orrery_core::ids::{IdPrefix, keyed_id};
 use orrery_core::peers::*;
+use orrery_model::*;
 use pretty_assertions::assert_eq;
 
 const T0: i64 = 1_796_860_800_000;
@@ -76,9 +77,8 @@ impl Journal {
         assert!(is_peer_error_code(error.code()), "{error:?}");
         PEER_ERROR_CODES
             .iter()
-            .find(|code| *code == error.code())
+            .find(|code| **code == error.code().as_str())
             .unwrap()
-            .as_str()
     }
     fn delivery(&self, n: i64, recipient: &str) -> &PeerDelivery {
         &self.state.messages[&msg(n)].deliveries[recipient]
@@ -202,7 +202,7 @@ fn team(limits: PeerLimits) -> Journal {
     journal
 }
 fn defaults() -> PeerLimits {
-    PEER_LIMIT_DEFAULTS
+    PeerLimits::DEFAULTS
 }
 
 #[test]

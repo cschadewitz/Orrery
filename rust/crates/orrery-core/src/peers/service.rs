@@ -12,13 +12,14 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{AbortSignal, Result, Subscription};
-
-use super::reducer::PeerMessageRecord;
-use super::{
+use orrery_model::{
     PeerAction, PeerArtifactRef, PeerAttempt, PeerBinding, PeerBridgedOrigin, PeerCloseReason, PeerDeliveredVia,
-    PeerDeliveryMode, PeerDeliveryState, PeerIntent, PeerLimits, PeerMessageKind, PeerParticipant, PeerPresence,
-    PeerPriority, PeerScope,
+    PeerDeliveryMode, PeerDeliveryState, PeerIntent, PeerMessageKind, PeerParticipant, PeerPresence, PeerPriority,
+    PeerScope,
 };
+
+use super::PeerLimits;
+use super::reducer::PeerMessageRecord;
 
 /// The verified caller of a participant operation: the engine's binding, never the agent's word.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

@@ -7,8 +7,10 @@
 
 use indexmap::IndexMap;
 
+use orrery_model::{NodeCollaboration, NodeCollaborationGroup, PeerAction, PeerCollaborationConfig};
+
+use super::PeerLimits;
 use super::limits::resolve_peer_limits;
-use super::{NodeCollaboration, NodeCollaborationGroup, PeerAction, PeerCollaborationConfig, PeerLimits};
 
 /// A node's collaboration as the resolver settled it: what the participant registers with.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,8 +36,8 @@ pub struct CollaborationIssue {
 /// A node's group selection as a list, in the order written.
 pub fn node_collaboration_groups(node: &NodeCollaboration) -> Vec<String> {
     match &node.group {
-        NodeCollaborationGroup::One(group) => vec![group.clone()],
-        NodeCollaborationGroup::Many(groups) => groups.clone(),
+        NodeCollaborationGroup::String(group) => vec![group.clone()],
+        NodeCollaborationGroup::List(groups) => groups.clone(),
     }
 }
 
@@ -52,8 +54,8 @@ pub fn resolve_node_collaboration(
     let mut max_participants = IndexMap::new();
     for (i, group) in groups.iter().enumerate() {
         let path = match node.group {
-            NodeCollaborationGroup::One(_) => ".group".to_owned(),
-            NodeCollaborationGroup::Many(_) => format!(".group.{i}"),
+            NodeCollaborationGroup::String(_) => ".group".to_owned(),
+            NodeCollaborationGroup::List(_) => format!(".group.{i}"),
         };
         match (config, config.and_then(|config| config.groups.get(group))) {
             (_, Some(known)) => {

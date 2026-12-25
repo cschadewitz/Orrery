@@ -10,8 +10,8 @@ use std::collections::HashSet;
 use orrery_base::json;
 use sha2::{Digest as _, Sha256};
 
-use super::{PeerArtifactRef, PeerIntent, PeerMessageKind, PeerPriority};
 use crate::ids::{IdPrefix, keyed_id};
+use orrery_model::{PeerArtifactRef, PeerIntent, PeerMessageKind, PeerPriority};
 
 /// The scope of the `run` kind: one root run and every run under it.
 pub fn peer_run_scope_id(root_run_id: &str) -> String {
