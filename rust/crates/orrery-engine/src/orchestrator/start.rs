@@ -40,6 +40,8 @@ struct Launch<'a> {
     options: &'a StartRunOptions,
     definition: &'a Arc<WorkflowDefinition>,
     vars: &'a IndexMap<String, Json>,
+    /// The names of `vars` and, in their places, those of the vars that are `undefined`.
+    names: &'a [String],
     run_id: &'a str,
     generation: Option<&'a Rc<GenerationMaterial>>,
     /// The sealed inputs this launch takes over: its checkpoint's, or its parent's.
@@ -319,11 +321,13 @@ impl Orchestrator {
         let checkpoint = options.checkpoint.as_ref();
         let inherited = checkpoint.and_then(|checkpoint| checkpoint.inputs.clone());
         let hidden = |name: &String| definition.input_schema.is_none() && options.undefined_vars.contains(name);
+        let names: Vec<String> = vars.keys().cloned().collect();
         let vars: IndexMap<String, Json> = vars.into_iter().filter(|(name, _)| !hidden(name)).collect();
         let launch = Launch {
             options: &options,
             definition: &definition,
             vars: &vars,
+            names: &names,
             run_id: &run_id,
             generation: generation.as_ref(),
             inherited: inherited.or(parent_inputs),
@@ -550,7 +554,7 @@ impl Orchestrator {
             }
             redact_execution_value(&value, &secrets, true)
         });
-        let names: Vec<&String> = launch.vars.keys().filter(|name| !name.is_empty()).collect();
+        let names: Vec<&String> = launch.names.iter().filter(|name| !name.is_empty()).collect();
         let mut asked = JsonObject::from_iter([
             ("inputNames".to_owned(), json!(names)),
             (

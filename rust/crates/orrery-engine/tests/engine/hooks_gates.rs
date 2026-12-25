@@ -142,6 +142,22 @@ fn a_hook_that_blocks_run_admit_refuses_the_launch_and_nothing_of_the_run_is_wri
 }
 
 #[test]
+fn a_hook_at_run_admit_hears_of_a_var_that_the_launch_leaves_undefined() {
+    local(async {
+        let programs = Programs::answering(|_| answered(HookDecisionValue::Block, None));
+        let gate = programs.admission(json!({ "id": "freeze", "event": "run.admit" }));
+        let open = GATED.replace("inputSchema:\n  fields:\n    token: { type: string, sensitive: true }\n", "");
+        let harness = harness(&open, json!([]), Some(gate));
+        let mut options = starting("gated", json!({ "first": 1, "later": null, "last": 2 }));
+        options.undefined_vars = vec!["later".to_owned()];
+        let refused = harness.orchestrator.start_run(options, None).await.unwrap_err();
+        assert!(refused.is(ErrorCode::HookRefused), "{refused:?}");
+        let envelope = programs.envelopes().remove(0);
+        assert_eq!(envelope["payload"]["inputNames"], json!(["first", "later", "last"]));
+    });
+}
+
+#[test]
 fn a_hook_that_fails_at_run_admit_refuses_the_launch_by_its_name_and_the_fixed_failure_code() {
     local(async {
         let programs = Programs::answering(|_| observed());
