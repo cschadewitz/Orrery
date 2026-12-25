@@ -959,6 +959,7 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-js",
+ "orrery-schema",
  "regex",
  "regress",
  "serde",
@@ -995,6 +996,12 @@ dependencies = [
 [[package]]
 name = "orrery-schema"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-js",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-server"

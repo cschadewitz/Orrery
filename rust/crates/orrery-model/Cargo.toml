@@ -18,6 +18,7 @@ orrery-js.workspace = true
 async-trait.workspace = true
 orrery-js.workspace = true
 indexmap.workspace = true
+orrery-schema.workspace = true
 orrery-base.workspace = true
 regex.workspace = true
 regress.workspace = true
