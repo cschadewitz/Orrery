@@ -35,7 +35,7 @@ use std::time::Duration;
 
 use http::{HeaderName, HeaderValue, Response, StatusCode, header};
 use orrery_auth::audit::AuditTransport;
-use orrery_auth::changes::{ChangeFeed, PeersChangeSource, SubscriptionSource};
+use orrery_auth::changes::SubscriptionSource;
 use orrery_auth::guard::SubscribeScope;
 use orrery_auth::transport::{Admitted, LEGACY_SOCKET_PROTOCOL, SOCKET_PROTOCOL};
 use orrery_auth::{Authorizer, MethodContext, MethodTable, Principal, RequestMeta, TransportGate, bind_principal};
@@ -54,22 +54,19 @@ use orrery_protocol::subscriptions::{
 use orrery_protocol::{
     COORDINATOR_RELAY_OFFER_METHOD, COORDINATOR_RELAY_RESULT_METHOD, MOBILE_CLOSE_CODES, Message, parse_message,
 };
+use orrery_ui::peers_model::PeersModel;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
+use crate::change_feeds::{Viewer, change_feeds};
 use crate::http::{HttpRequest, Reply, full_body, send_json};
+use crate::methods::MethodSources;
 use crate::server::dispatch::{dispatch_request, fail, fail_unasked, published, refusal_of, succeed};
 use crate::subscriptions::{Subscription, SubscriptionOptions};
 use crate::ws::{BadHandshake, WebSocket, read_handshake, serve};
 
 /// Close code for a connection whose credential stopped being valid. Application range, after HTTP 401.
 pub const CLOSE_AUTH_INVALID: u16 = 4401;
-
-/// Who listens on a connection, as the credential says at that moment; `None` once it may not.
-pub type Listener = Rc<dyn Fn() -> Option<Principal>>;
-
-/// A change feed as one listener hears it. A feed that belongs to nobody ignores who it is.
-pub type ListenerFeed = Rc<dyn Fn(Listener) -> ChangeFeed>;
 
 pub struct SocketOptions {
     pub methods: Rc<MethodTable>,
@@ -80,13 +77,9 @@ pub struct SocketOptions {
     pub gate: Rc<TransportGate>,
     /// Authorizes each request and each notification.
     pub authorizer: Rc<Authorizer>,
-    /// The app relays (#1903), which a connection may offer itself as one of.
-    pub relays: Option<CoordinatorRelays>,
-    /// What a store-wide subscription hears besides the run logs.
-    pub feeds: Vec<ListenerFeed>,
-    /// Peer collaboration's invalidations (#377), present only with the flag on. Each frame names a root
-    /// run and is gated like a run notification.
-    pub peers: Option<Rc<dyn PeersChangeSource>>,
+    /// The daemon's models: what a store-wide subscriber hears beside the runs, and the app relays
+    /// (#1903), which a connection may offer itself as one of.
+    pub models: Rc<MethodSources>,
     /// Overridable so a test can close the agent-output batch window by hand.
     pub batch_ms: Option<u64>,
 }
@@ -286,7 +279,7 @@ impl Connection {
             subscription.stop();
         }
         // An app relay (#1903) ends with the connection, or with its credential.
-        if let Some(relays) = &self.endpoint.opts.relays {
+        if let Some(relays) = &self.endpoint.opts.models.coordinator_relays {
             relays.closed(&self.relay);
         }
         if let Some(timer) = self.revalidating.take() {
@@ -318,12 +311,6 @@ impl Connection {
                 None
             }
         }
-    }
-
-    /// Who listens, for the feeds. It holds the connection no longer than the connection lasts.
-    fn listener(self: &Rc<Self>) -> Listener {
-        let me = Rc::downgrade(self);
-        Rc::new(move || me.upgrade()?.current())
     }
 
     /// The connection has ended.
@@ -361,7 +348,11 @@ impl Connection {
             return self.respond(&fail(request.id, wire_error(&refusal)));
         }
         // The app relay (#1903, 2.90): the connection's own, answered only where the table holds it.
-        let relays = opts.relays.clone().filter(|_| opts.methods.contains_key(method));
+        let relays = opts
+            .models
+            .coordinator_relays
+            .clone()
+            .filter(|_| opts.methods.contains_key(method));
         match (method, relays) {
             (COORDINATOR_RELAY_OFFER_METHOD, Some(relays)) => {
                 orrery_base::spawn(self.clone().offer_relay(relays, who, request));
@@ -442,6 +433,8 @@ impl Connection {
             ..params
         };
         let gated = self.clone().gated(silent);
+        let connection = Rc::downgrade(&self);
+        let viewer: Viewer = Rc::new(move || connection.upgrade()?.current());
         let id = format!("sub-{}", NEXT_SUBSCRIPTION_ID.fetch_add(1, Ordering::Relaxed));
         let subscription = Subscription::new(SubscriptionOptions {
             id: id.clone(),
@@ -454,8 +447,10 @@ impl Connection {
                     let _ = gated.send(Frame::Notification(message));
                 }
             }),
-            changes: opts.feeds.iter().map(|feed| feed(self.listener())).collect(),
-            peers: opts.peers.clone(),
+            changes: change_feeds(&opts.models, &viewer),
+            // Peer collaboration's invalidations (#377), present only with the flag on. Each frame names a
+            // root run and is gated like a run notification.
+            peers: opts.models.peers.as_ref().map(PeersModel::changes),
             live_inputs: None,
             batch_ms: opts.batch_ms,
         });

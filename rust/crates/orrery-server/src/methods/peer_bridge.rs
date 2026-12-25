@@ -64,7 +64,7 @@ pub fn add(table: &mut MethodTable, model: &Rc<PeerBridgeModel>) {
 pub struct LoggedRuns(pub Rc<dyn SubscriptionSource>);
 
 impl LoggedRuns {
-    async fn created(&self, run_id: &str) -> Result<Option<RunCreated>> {
+    pub(crate) async fn created(&self, run_id: &str) -> Result<Option<RunCreated>> {
         let first = self.0.events_range(run_id, None, Some(1)).await?.into_iter().next();
         Ok(first.and_then(|event| match event.payload {
             OrreryEventPayload::RunCreated(created) => Some(created),

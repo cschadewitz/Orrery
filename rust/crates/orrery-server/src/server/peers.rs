@@ -4,13 +4,13 @@
 
 use std::rc::Rc;
 
-use orrery_auth::SubscriptionSource;
 use orrery_auth::principal::peer_participation_enabled;
 use orrery_base::Result;
 use orrery_core::features::feature_enabled;
 use orrery_core::peers::PeerService;
 use orrery_delegation::peer_bridge_remote::PeerBridgeModel;
 use orrery_model::PEER_COLLABORATION_FLAG;
+use orrery_model::coordinator::CoordinatorThreadStatus;
 use orrery_store::CoordinatorJournal;
 use orrery_ui::peers_methods::PeerSteer;
 use orrery_ui::peers_model::{PeerRunFacts, PeerRunLookup, PeersModel, PeersModelOptions, peers_model};
@@ -100,4 +100,12 @@ fn participants(
         }),
         group_bound: principals.group_bound,
     })
+}
+
+async fn open_thread_owner(threads: &dyn CoordinatorJournal, thread_id: &str) -> Result<Option<String>> {
+    let thread = threads.state(thread_id).await?.thread;
+    let open = thread.filter(|thread| {
+        thread.status == CoordinatorThreadStatus::Open && thread.purged_at.as_deref().is_none_or(str::is_empty)
+    });
+    Ok(open.map(|thread| thread.owner))
 }

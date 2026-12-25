@@ -19,7 +19,7 @@ mod secrets;
 
 use std::rc::Rc;
 
-use orrery_auth::{Method, MethodTable, Principal, SubscriptionSource};
+use orrery_auth::{Method, MethodTable, SubscriptionSource};
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_config::{ConfigModel, WorkflowInputsModel};
 use orrery_control::control::ControlModel;
@@ -30,7 +30,6 @@ use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_delegation::peer_bridge_remote::PeerBridgeModel;
 use orrery_delegation::remotes_model::RemotesModel;
 use orrery_js::json;
-use orrery_model::MutationActor;
 use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
     DaemonCapability, Deployment, HELLO_METHOD, HELLO_PARAMS_SCHEMA, HelloParams, HelloResultIdentity, StoreStatus,
@@ -56,8 +55,6 @@ use orrery_ui::peers_principal::PrincipalPeersModel;
 pub use peer_bridge::LoggedRuns;
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
-
-use crate::socket::ListenerFeed;
 
 /// What this daemon can answer from: the long-lived half of the TypeScript's `MethodContext`, whose
 /// other half belongs to one call and is [`orrery_auth::MethodContext`]. An absent model leaves its
@@ -162,27 +159,6 @@ impl MethodSources {
             maintenance: None,
             source: None,
         }
-    }
-
-    /// What changes outside the run logs, for one listener on a store-wide subscription.
-    pub fn feeds(&self) -> Vec<ListenerFeed> {
-        let mut feeds: Vec<ListenerFeed> = Vec::new();
-        // Project memory's change seam (#1397), and only the changes this caller may see: read as each
-        // lands, so a narrowed grant counts.
-        if let Some(memory) = self.memory.clone() {
-            feeds.push(Rc::new(move |listener| {
-                memory.changes_for(Rc::new(move || listener().map(|now| actor_of(&now))))
-            }));
-        }
-        feeds
-    }
-}
-
-fn actor_of(principal: &Principal) -> MutationActor {
-    MutationActor {
-        principal_id: principal.id.clone(),
-        credential_id: principal.credential_id.clone().filter(|id| !id.is_empty()),
-        via: None,
     }
 }
 

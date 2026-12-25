@@ -12,13 +12,12 @@ use async_trait::async_trait;
 use orrery_auth::audit::{AuditEvent, AuditOutcome, AuditRecord, MemoryAuditSink};
 use orrery_auth::credentials::{CredentialStore, IssueOptions, Issued};
 use orrery_auth::ownership::OwnershipStore;
-use orrery_auth::peer_authority::{
-    credential_peer_authority, loopback_peer_authority, peer_audit_sink, peer_live_audit_sink,
-};
+use orrery_auth::peer_authority::{loopback_peer_authority, peer_audit_sink, peer_authority, peer_live_audit_sink};
 use orrery_auth::principal::{
     Grant, Permission, Principal, PrincipalKind, ResourceScope, RunScope, every_capability, unrestricted,
 };
 use orrery_auth::resources::{ResourceResolver, RunFacts};
+use orrery_auth::secret_use::CredentialAuthority;
 use orrery_base::{ErrorCode, Result, system_clock};
 use orrery_core::peers::{
     PeerCaller, PeerClaimOptions, PeerRegistration, PeerSendInput, PeerService, peer_run_scope_id,
@@ -93,12 +92,8 @@ impl Fixture {
         let credentials = Rc::new(CredentialStore::in_memory().unwrap());
         let ownership = OwnershipStore::in_memory();
         let audit = Rc::new(MemoryAuditSink::default());
-        let authorize = credential_peer_authority(
-            Rc::new(Runs),
-            ownership.clone(),
-            credentials.clone(),
-            Some(audit.clone()),
-        );
+        let authority = CredentialAuthority::new(Rc::new(Runs), ownership.clone(), credentials.clone());
+        let authorize = peer_authority(authority, Some(audit.clone()));
         Fixture {
             credentials,
             ownership,

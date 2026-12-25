@@ -17,6 +17,7 @@
 
 mod coordinator;
 pub(crate) mod dispatch;
+mod peers;
 mod routes;
 
 use std::cell::RefCell;
@@ -24,6 +25,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
 use orrery_auth::ownership::OwnershipStore;
@@ -52,6 +54,7 @@ use coordinator::MountedCoordinator;
 pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
+pub use peers::{PeerPrincipalSource, PeersSource};
 use routes::{LinkProofRoute, Listener, Routes};
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
@@ -88,6 +91,8 @@ pub struct DaemonOptions {
     pub maintenance: MaintenanceOptions,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
     pub coordinator: Option<CoordinatorSource>,
+    /// Peer collaboration (#373): mounted only while the experimental `peer-collaboration` flag is on.
+    pub peers: Option<PeersSource>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -120,6 +125,7 @@ impl DaemonOptions {
             session_tools: None,
             secrets: None,
             coordinator: None,
+            peers: None,
             maintenance: MaintenanceOptions::default(),
             methods: None,
             batch_ms: None,
@@ -220,14 +226,6 @@ impl ResourceResolver for NoResources {
     }
 }
 
-/// One opaque daemon boot identity, shared by every transport.
-pub fn create_daemon_identity(workspace_id: &str) -> Result<HelloResultIdentity> {
-    Ok(HelloResultIdentity {
-        workspace_id: workspace_id.to_owned(),
-        instance_id: orrery_sys::crypto::random_uuid(),
-    })
-}
-
 /// The caller as its credential says it is now, when it still holds the permission.
 fn current_principal(auth: DaemonAuthOptions) -> CurrentPrincipal {
     Rc::new(move |ctx, permission| {
@@ -285,7 +283,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     if sources.identity.is_none()
         && let Some(workspace_id) = &options.workspace_id
     {
-        sources.identity = Some(create_daemon_identity(workspace_id)?);
+        sources.identity = Some(create_daemon_identity(workspace_id));
     }
     if let (Some(identity), Some(workspace_id)) = (&sources.identity, &options.workspace_id)
         && identity.workspace_id != *workspace_id
@@ -302,9 +300,14 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         let current = current_principal(auth.clone());
         sources.secrets = Some(SecretsRead { model, current });
     }
+    let threads = match &options.coordinator {
+        Some(CoordinatorSource::Service(service)) => Some(service.journal.clone()),
+        _ => None,
+    };
     let coordinator = MountedCoordinator::mount(options.coordinator, sources.source.clone());
     sources.coordinator.clone_from(&coordinator.model);
     sources.coordinator_relays.clone_from(&coordinator.relays);
+    peers::mount(options.peers, &mut sources, threads);
     // The app relay's credential (#1903): the desktop app obtains, with its own credential, the
     // coordinator credential its relay carries for a remote coordinator. Only with token authentication
     // and a workspace identity, and with both the `coordinator` and the incubating `coordinator-remote`
@@ -342,7 +345,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             source,
             gate: gate.clone(),
             authorizer: authorizer.clone(),
-            relays: sources.coordinator_relays.clone(),
+            models: sources.clone(),
             batch_ms: options.batch_ms,
         }))
     };

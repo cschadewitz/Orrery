@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use orrery_base::{Json, OrreryError, Promise, Result};
+use orrery_base::{Json, NodeResult as _, OrreryError, Promise, Result};
 use serde::Serialize;
 
 use crate::principal::{Principal, PrincipalKind};
@@ -312,5 +312,5 @@ impl AuditSink for FileAuditSink {
 fn append(file: &Path, line: &str) -> Result<()> {
     private_file::open_append(file)?
         .write_all(line.as_bytes())
-        .map_err(OrreryError::foreign)
+        .node_call("write")
 }
