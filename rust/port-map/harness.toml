@@ -625,6 +625,11 @@ blob = "3934195ffe04b22d4896b1e1f3632b65abf269bc"
 note = "a case with a paid model; what the daemon allows and records of the same questions is in orrery-coordinator/tests/daemon/injection.rs and tests/calls/views.rs, with a scripted one"
 
 [[test]]
+ts = "packages/cli/test/coordinator-one-off-2445.test.ts"
+state = "todo"
+blob = "2fe9e635c288cbec450ab267b2960036a977334c"
+
+[[test]]
 ts = "packages/cli/test/coordinator-topology-1902.test.ts"
 state = "covered"
 blob = "dece5bc9dc2b73adc67404b7789aa67550ddf99f"
