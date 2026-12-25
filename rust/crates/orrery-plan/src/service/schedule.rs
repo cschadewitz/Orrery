@@ -5,12 +5,12 @@ use std::collections::{HashSet, VecDeque};
 use indexmap::IndexMap;
 use orrery_base::Result;
 use orrery_core::events::reduce_run;
+use orrery_core::is_terminal_status;
 use orrery_core::plan::{
     CompactSchedule, Schedule, ScheduleInput, SchedulingPolicyOverrides, compact_schedule, compute_schedule,
     explain_work_item,
 };
 use orrery_js::json::Value;
-use orrery_core::is_terminal_status;
 use orrery_model::{
     DEPENDENCY_START_PHASE, DependencyStatus, DependencyTarget, DependencyType, PlanEventScheduleComputed, PlanOrigin,
     StepStatus, WorkItem, WorkItemStatus,

@@ -11,11 +11,8 @@ pub mod dispatcher;
 pub mod github;
 pub mod publish;
 pub mod recovery;
-pub mod router;
-
-pub mod github;
-pub mod publish;
 pub mod refinements;
+pub mod router;
 
 #[cfg(test)]
 mod testing;
