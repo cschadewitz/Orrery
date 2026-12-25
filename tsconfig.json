@@ -15,6 +15,8 @@
       "@orrery/testing/child-bundle": ["./packages/testing/src/child-bundle.ts"],
       "@orrery/testing/bare-remote": ["./packages/testing/src/bare-remote.ts"],
       "@orrery/testing/fake-github": ["./packages/testing/src/fake-github.ts"],
+      "@orrery/testing/fake-tracker": ["./packages/testing/src/fake-tracker.ts"],
+      "@orrery/testing/tracker-conformance": ["./packages/testing/src/tracker-conformance.ts"],
       "@orrery/testing/two-daemons": ["./packages/testing/src/two-daemons.ts"],
       "@orrery/testing/tailnet-machines": ["./packages/testing/src/tailnet-machines.ts"],
       "@orrery/testing/two-machines": ["./packages/testing/src/two-machines.ts"],
