@@ -9,8 +9,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::events::{HookEventName, is_hook_fixed_event, is_hook_gate_event};
+use super::events::{is_hook_fixed_event, is_hook_gate_event};
 use super::names;
+use crate::{HookEventName, HookOnFailure};
 
 names! {
     /// Every decision value any event takes. `allow` is not one, on purpose.
@@ -22,14 +23,6 @@ names! {
         Retry = "retry",
         Fail = "fail",
         Hold = "hold",
-    }
-}
-
-names! {
-    /// What a gate hook may say about its own failure. Refused on observe events and fixed gates.
-    HookOnFailure {
-        Block = "block",
-        Continue = "continue",
     }
 }
 

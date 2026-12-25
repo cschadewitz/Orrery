@@ -15,6 +15,7 @@ repository = "https://github.com/cschadewitz/orrery"
 # Every third-party dependency is declared here once, so twenty people adding crates do not fight
 # over versions. Add a line here, then use `foo.workspace = true` in the crate.
 [workspace.dependencies]
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
 async-trait = "0.1.92"
 base64 = "0.23.1"
 bytes = "1.12.2"

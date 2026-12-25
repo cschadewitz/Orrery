@@ -5,12 +5,18 @@
 //! Piece: CORE. See rust/PORTING.md.
 
 pub mod canonical_json;
+pub mod coordinator;
+pub mod events;
 pub mod expr;
-pub mod features;
+pub use orrery_model::{config, features};
 pub mod hooks;
 pub mod ids;
+// pub mod plan;
+pub mod memory;
+pub mod peers;
 pub mod release_assets;
 pub mod template;
+pub mod ui_view;
 pub mod util;
 pub mod workflow_revision;
 

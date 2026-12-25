@@ -16,7 +16,7 @@
 
 use orrery_js::string::{is_space, len, trim, trim_start};
 
-use crate::expr::parser::{stack_exceeded, with_stack};
+use crate::expr::parser::stack_exceeded;
 use crate::expr::{EvalOptions, JsValue, check_expression, evaluate_expression, truthy};
 use orrery_base::{ErrorCode, OrreryError};
 
@@ -32,8 +32,9 @@ pub struct RenderOptions<'a> {
     pub max_operations: Option<u64>,
 }
 
-/// How deeply blocks may nest before rendering gives up, as Node does when its stack runs out.
-const MAX_BLOCK_NESTING: u32 = 3_000;
+/// How deeply blocks may nest before rendering gives up, as Node does when its stack runs out (at about
+/// 3,000). Lower than there, so that it fits the smallest stack a thread of ours has.
+const MAX_BLOCK_NESTING: u32 = 200;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Node {
@@ -53,16 +54,23 @@ enum Node {
     },
 }
 
-/// A block's content. Dropping it never recurses deeper than the stack allows, however deeply a
-/// client nested its blocks.
+/// A block's content. Blocks can nest as deeply as a text is long, so they are dropped from the outside
+/// in, without recursion.
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Nodes(Vec<Node>);
 
 impl Drop for Nodes {
     fn drop(&mut self) {
-        if !self.0.is_empty() {
-            let nodes = std::mem::take(&mut self.0);
-            with_stack(|| drop(nodes));
+        let mut rest = std::mem::take(&mut self.0);
+        while let Some(mut node) = rest.pop() {
+            match &mut node {
+                Node::If { then, otherwise, .. } => {
+                    rest.append(&mut then.0);
+                    rest.append(&mut otherwise.0);
+                }
+                Node::Each { body, .. } => rest.append(&mut body.0),
+                Node::Text(_) | Node::Partial(_) | Node::Expr(_) => {}
+            }
         }
     }
 }
@@ -405,7 +413,7 @@ impl Renderer<'_> {
         if nesting > MAX_BLOCK_NESTING {
             return Err(stack_exceeded());
         }
-        with_stack(|| self.render_nodes(nodes, ctx, depth, nesting + 1))
+        self.render_nodes(nodes, ctx, depth, nesting + 1)
     }
 
     fn render_nodes(&mut self, nodes: &Nodes, ctx: &JsValue, depth: u32, nesting: u32) -> Result<String, OrreryError> {
@@ -545,12 +553,12 @@ pub fn template_references(body: &str) -> Result<Vec<String>, OrreryError> {
                 Node::Expr(src) => check(src)?,
                 Node::If { cond, then, otherwise } => {
                     check(cond)?;
-                    with_stack(|| walk(then, partials, nesting + 1))?;
-                    with_stack(|| walk(otherwise, partials, nesting + 1))?;
+                    walk(then, partials, nesting + 1)?;
+                    walk(otherwise, partials, nesting + 1)?;
                 }
                 Node::Each { src, body, .. } => {
                     check(src)?;
-                    with_stack(|| walk(body, partials, nesting + 1))?;
+                    walk(body, partials, nesting + 1)?;
                 }
             }
         }
