@@ -227,7 +227,14 @@ impl RetryAuthority for SubmissionCaller {
     }
 
     async fn authorize(&self, command: &Json) -> Result<()> {
-        let command = from_value(command.clone()).map_err(OrreryError::foreign)?;
+        let mut command = command.clone();
+        // A compacted claim (#399) keeps only the fields that grants are about, not the Request's text.
+        if let Some(fields) = command.as_object_mut() {
+            for text in ["title", "body"] {
+                fields.entry(text).or_insert_with(|| "".into());
+            }
+        }
+        let command = from_value(command).map_err(OrreryError::foreign)?;
         self.0.authorize(&command).await
     }
 }

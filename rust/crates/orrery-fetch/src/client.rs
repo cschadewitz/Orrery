@@ -14,6 +14,7 @@ use rustls::pki_types::pem::PemObject;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::sync::OnceCell;
+use tokio::time::timeout;
 use url::Url;
 
 type Connections = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
@@ -21,6 +22,9 @@ type Connections = Client<HttpsConnector<HttpConnector>, Full<Bytes>>;
 /// How long Node keeps an idle connection, unless the server says otherwise.
 const KEEP_ALIVE: Duration = Duration::from_secs(4);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long Node waits for an answer to begin, and then for each next part of its body: undici's
+/// `headersTimeout` and `bodyTimeout`, which its `fetch` leaves as they are.
+const SILENCE: Duration = Duration::from_secs(300);
 const MAX_REDIRECTS: usize = 20;
 
 /// `fetch` over HTTP/1.1, which is all Node's own speaks by default.
@@ -93,9 +97,10 @@ impl HttpFetch {
         }
         let connections = self.connections().await?;
         let answer = signal
-            .race(connections.request(request))
+            .race(timeout(SILENCE, connections.request(request)))
             .await
             .map_err(|reason| reason.to_error())?
+            .map_err(|_| FetchError::failed("Headers Timeout Error"))?
             .map_err(FetchError::failed)?;
         let (head, body) = answer.into_parts();
         let headers = head
@@ -162,12 +167,13 @@ impl BodySource for Received {
         loop {
             let frame = self
                 .signal
-                .race(self.body.frame())
+                .race(timeout(SILENCE, self.body.frame()))
                 .await
-                .map_err(|reason| reason.to_error())?;
+                .map_err(|reason| reason.to_error())?
+                .map_err(|_| FetchError::terminated("Body Timeout Error"))?;
             match frame {
                 None => return Ok(None),
-                Some(Err(error)) => return Err(FetchError::failed(error).into()),
+                Some(Err(error)) => return Err(FetchError::terminated(error).into()),
                 // Trailers are not part of the body.
                 Some(Ok(frame)) => {
                     if let Ok(data) = frame.into_data() {
@@ -191,6 +197,7 @@ impl Fetch for HttpFetch {
             signal,
         } = request;
         signal.check()?;
+        // Node's message goes on with the URL. That would tell the password to every log.
         if !url.username().is_empty() || url.password().is_some() {
             return Err(FetchError::new("Request cannot be constructed from a URL that includes credentials").into());
         }

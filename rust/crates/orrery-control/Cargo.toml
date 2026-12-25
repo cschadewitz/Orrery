@@ -12,6 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dev-dependencies]
+orrery-plan.workspace = true
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
 
