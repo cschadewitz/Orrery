@@ -171,6 +171,17 @@ export default defineConfig({
       use: { trace: "off", video: "off", screenshot: "off" },
     },
     {
+      // The daemon dashboard's page following live daemons (#2252, #2013): `pnpm run dashboard:live`.
+      // A run that changes, and a hub's member that stops and restarts behind a loopback sshd;
+      // packages/cli/test/dashboard-live has the details.
+      name: "dashboard-live",
+      testDir: here("../../../cli/test/dashboard-live"),
+      testMatch: "*.spec.ts",
+      outputDir: here("../../../../test-results/dashboard-live"),
+      // The page signs in with a credential; never record requests.
+      use: { trace: "off", video: "off", screenshot: "off" },
+    },
+    {
       name: "linux-native",
       testDir: here("../native-linux"),
       testMatch: "*.spec.ts",

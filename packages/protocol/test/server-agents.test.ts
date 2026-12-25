@@ -266,7 +266,7 @@ describe("Claude Code on the server: the person signs it in", () => {
               root,
               status: [
                 { agent: "claude", versions: ["0.109.1"], others: [], signedIn: "unknown", ...extra },
-                { agent: "codex", versions: ["0.171.0"], others: [], signedIn: "no", ...extra },
+                { agent: "codex", versions: ["0.180.0"], others: [], signedIn: "no", ...extra },
               ],
             })}`,
           }),
