@@ -155,7 +155,7 @@ fn admitting_the_read(place: &Place, policy: &str) -> (OpenCodexAppServerSession
     options.agent = place.agent(json!({ "permissions": { "default": policy, "rules": [] } }));
     options.orrery_tools = Some(CodexOfferedOrreryTools {
         read: true,
-        peers: None,
+        ..CodexOfferedOrreryTools::default()
     });
     let recording = seen.clone();
     options.record_fs_operation = Some(Rc::new(move |record| {

@@ -153,7 +153,9 @@ impl Decide {
         let live = self.live.clone();
         let failed = self.failed_asks.clone();
         let decided = local(decide_peer_tool_call(PeerToolPolicyOptions {
+            server: "orrery-peers",
             tool: "peers_list",
+            raw_input: None,
             tool_call_id: Some("call_1"),
             session_id: "sess",
             policy,

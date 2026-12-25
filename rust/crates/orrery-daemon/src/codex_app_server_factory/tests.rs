@@ -396,13 +396,19 @@ fn carries_the_agents_own_mcp_servers_to_the_session() {
 }
 
 /// One of the engine's own MCP servers.
-struct Served(LocalMcpServerInfo);
+struct Served(LocalMcpServerInfo, Vec<LocalMcpTool>);
 
-fn server(name: &str) -> Rc<dyn LocalMcpServer> {
-    Rc::new(Served(LocalMcpServerInfo {
+fn server(name: &str, tools: &[&str]) -> Rc<dyn LocalMcpServer> {
+    let tool = |name: &&str| LocalMcpTool {
+        name: (*name).to_owned(),
+        description: (*name).to_owned(),
+        input_schema: json!({ "type": "object" }).as_object().unwrap().clone(),
+    };
+    let info = LocalMcpServerInfo {
         name: name.to_owned(),
         version: "0".to_owned(),
-    }))
+    };
+    Rc::new(Served(info, tools.iter().map(tool).collect()))
 }
 
 #[async_trait(?Send)]
@@ -414,7 +420,7 @@ impl LocalMcpServer for Served {
         &self.0
     }
     fn tools(&self) -> &[LocalMcpTool] {
-        &[]
+        &self.1
     }
     async fn call(&self, _: &str, _: Value, _: AbortSignal, _: LocalMcpCallContext) -> Result<LocalMcpToolResult> {
         unreachable!("not called")
@@ -425,7 +431,7 @@ impl LocalMcpServer for Served {
 fn offers_the_peer_tools_of_a_participant_only_with_their_feature_on() {
     // #376: of the TypeScript's mapping, which no test there covers.
     let served = |o: &mut OpenSessionOptions| {
-        o.local_mcp_servers = Some(vec![server("orrery-memory"), server(ORRERY_PEERS_SERVER)]);
+        o.local_mcp_servers = Some(vec![server("orrery-memory", &[]), server(ORRERY_PEERS_SERVER, &[])]);
     };
     let peers = |options: OpenCodexAppServerSessionOptions| {
         let peers = options.orrery_tools.expect("Orrery's step tools").peers;
@@ -437,6 +443,35 @@ fn offers_the_peer_tools_of_a_participant_only_with_their_feature_on() {
     let _on = only_features(&[PEER_COLLABORATION_FLAG]);
     assert_eq!(peers(mapped(served)).as_deref(), Some(ORRERY_PEERS_SERVER));
     assert_eq!(peers(mapped(|_| {})), None);
+}
+
+#[test]
+fn gives_an_ordinary_session_the_project_memory_tools_the_engine_offers_and_a_code_review_none() {
+    // #1815
+    let offered = |o: &mut OpenSessionOptions| {
+        o.local_mcp_servers = Some(vec![
+            server("orrery-memory", &["memory_search", "other"]),
+            server("elsewhere", &["memory_search"]),
+        ]);
+    };
+    // Only Orrery's own server, and only its memory tools.
+    let memory = mapped(offered).orrery_tools.unwrap().memory.unwrap();
+    assert_eq!(memory.name(), "orrery-memory");
+    let tools: Vec<&str> = memory.tools().iter().map(|tool| tool.name.as_str()).collect();
+    assert_eq!(tools, ["memory_search"]);
+    let review = mapped(|o| {
+        offered(o);
+        o.read_only = true;
+    });
+    assert!(review.orrery_tools.is_none());
+    // A server the agent configures under the name keeps it, as on the ACP route.
+    let own = json!([{ "name": "orrery-memory", "command": "m", "args": [], "env": {} }]);
+    let own = mapped(|o| {
+        offered(o);
+        o.agent = agent(json!({ "mcpServers": own }));
+    });
+    let given = own.orrery_tools.unwrap();
+    assert!(given.memory.is_none() && given.peers.is_none());
 }
 
 /// Maps each session's options as the factory does for this driver, and answers with a session that
