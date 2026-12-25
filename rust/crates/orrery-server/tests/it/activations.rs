@@ -186,7 +186,6 @@ impl Workspace {
 
     /// A value with the names for what no two runs have the same.
     fn told(&self, value: &Json) -> Json {
-        const HOUR: i64 = 3_600_000;
         let mut text = stringify(value).replace(self.dir.path().to_str().unwrap(), "<dir>");
         for (index, id) in self.kept.0.borrow().keys().enumerate() {
             text = text.replace(id, &format!("<generation {}>", index + 1));
