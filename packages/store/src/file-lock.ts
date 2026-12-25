@@ -3,6 +3,7 @@ import {
   chmodSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   renameSync,
@@ -339,7 +340,12 @@ const claimPrefix = (path: string, options: FileLockOptions) =>
 const claimPath = (path: string, options: FileLockOptions) =>
   join(dirname(path), `${claimPrefix(path, options)}${randomUUID()}.lock`);
 
-/** The unfilled directory at `path`, as a string that no other directory ever shares, or why there is none. */
+/**
+ * The unfilled directory at `path`, as a string that tells it from the next one there, or why there
+ * is none. Two may share it where a filesystem gives an inode out again at once and Linux, before
+ * 6.13, stamps times by the tick. A contender may then fill a live one's directory, which that one
+ * finds filled when it renames, so the lock still has one holder ({@link take}).
+ */
 async function unfilled(path: string): Promise<{ id: string } | "absent" | "other"> {
   try {
     const info = await lstat(path, { bigint: true });
@@ -412,9 +418,10 @@ async function take(
       // is still in place.
       if (["EEXIST", "ENOTEMPTY"].includes(codeOf(error) ?? "")) {
         // A mounted filesystem that never replaces a directory, so there the rename alone is
-        // exclusive, as on Windows.
-        rmdirSync(path);
+        // exclusive, as on Windows. Or, rarely, another contender filled ours: `unfilled` cannot
+        // always tell it from the one before it. Then neither step takes the lock, and it is waited for.
         try {
+          rmdirSync(path);
           renameSync(claim, path);
         } catch (refused) {
           if (["EEXIST", "ENOTEMPTY"].includes(codeOf(refused) ?? "")) return false;
@@ -430,6 +437,11 @@ async function take(
       } catch {
         await rmdir(path).catch(() => undefined);
         throw error;
+      }
+      // Two that took the directory for theirs both write, then both look, so at least one gives way.
+      if (readdirSync(path).length > 1) {
+        discard(path, token);
+        return false;
       }
       discard(claim, token);
     }

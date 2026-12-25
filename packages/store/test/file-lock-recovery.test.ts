@@ -125,6 +125,35 @@ it.skipIf(process.platform === "win32")("still locks where every rename of a dir
   }),
 );
 
+it.skipIf(process.platform === "win32").each([
+  ["another contender's token is in it", undefined],
+  ["that is seen only once its own token is there too", "EPERM"],
+])("waits when its new directory was filled first, and %s (#2491)", (_, refusal) =>
+  inFolder(async (dir, lock) => {
+    const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
+    const other = `owner.${process.pid}.other.json`;
+    let released = false;
+    vi.mocked(renameSync).mockImplementation((from, to) => {
+      if (to === lock && !released && !actual.existsSync(join(lock, other))) {
+        actual.chmodSync(lock, 0o700);
+        const holder = { pid: process.pid, host: hostname(), at: Date.now() };
+        actual.writeFileSync(join(lock, other), JSON.stringify(holder));
+        setTimeout(() => {
+          released = true;
+          actual.rmSync(lock, { recursive: true });
+        }, 50);
+      }
+      if (refusal && !released) throw failure(refusal);
+      actual.renameSync(from, to);
+    });
+    const held = await withFileLock(lock, async () => ({ released, names: await readdir(lock) }));
+    expect(held.released).toBe(true);
+    expect(held.names).toHaveLength(1);
+    expect(held.names).not.toContain(other);
+    expect(await readdir(dir)).toEqual([]);
+  }),
+);
+
 it("on Windows never publishes part of a lock while the claim stays open (#2491)", () =>
   inFolder(async (dir, lock) => {
     const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
