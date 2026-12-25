@@ -12,3 +12,6 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+indexmap.workspace = true
+orrery-base.workspace = true
+orrery-model.workspace = true

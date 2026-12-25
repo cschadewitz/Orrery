@@ -577,6 +577,11 @@ version = "0.0.0"
 [[package]]
 name = "orrery-core"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-base",
+ "orrery-model",
+]
 
 [[package]]
 name = "orrery-daemon"
@@ -651,6 +656,7 @@ name = "orrery-model"
 version = "0.0.0"
 dependencies = [
  "indexmap",
+ "orrery-js",
  "regex",
  "regress",
  "serde",

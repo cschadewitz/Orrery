@@ -12,6 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+orrery-js.workspace = true
 indexmap.workspace = true
 regex.workspace = true
 regress.workspace = true
