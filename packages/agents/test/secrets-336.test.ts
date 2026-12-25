@@ -54,10 +54,14 @@ const local = () => new LocalHost({ id: "local", type: "local" });
 const agent = (env: object, mcpServers: object[] = []) =>
   AgentSpecSchema.parse({ id: "claude", command: "claude", env, mcpServers });
 
-/** A node agent that writes the named variables to `out`, then echoes the first line it is sent. */
+/**
+ * A node agent that writes the named variables to `out`, then echoes the first line it is sent.
+ * The file is renamed into place: `waitFor` returns as soon as `out` exists, so it must be complete.
+ */
 const envReporter = (out: string, names: string[]) =>
   `const pick = Object.fromEntries(${JSON.stringify(names)}.map((n) => [n, process.env[n] ?? null]));` +
-  `require("node:fs").writeFileSync(${JSON.stringify(out)}, JSON.stringify(pick));` +
+  `const fs = require("node:fs"); fs.writeFileSync(${JSON.stringify(`${out}.tmp`)}, JSON.stringify(pick));` +
+  `fs.renameSync(${JSON.stringify(`${out}.tmp`)}, ${JSON.stringify(out)});` +
   `require("node:readline").createInterface({ input: process.stdin }).once("line", (l) => { process.stdout.write(l + "\\n"); });`;
 
 async function firstMessage(proc: AgentProcessHandle): Promise<unknown> {
