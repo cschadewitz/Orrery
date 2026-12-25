@@ -129,6 +129,15 @@ export interface StepContext {
   readonly admittedMemory?:
     (() => { readonly memory?: import("@orrery/core").OrreryConfig["memory"] } | undefined) | undefined;
 
+  /**
+   * Keeps the pictures and audio an agent returned (#2536) and answers what the update that held
+   * them says of them; it never rejects. Set only while the incubating flag `remote-files` is on;
+   * unset, the log has a note where each was.
+   */
+  readonly keepMedia?:
+    | ((items: readonly import("@orrery/agents").AgentMediaItem[]) => Promise<import("../run-media.js").KeptMedia>)
+    | undefined;
+
   /** Append an event for this run (id/seq/at assigned by the store). */
   emit<E extends OrreryEventInput>(event: Omit<E, "runId">): Promise<void>;
   /** Expression/template context for this step. */

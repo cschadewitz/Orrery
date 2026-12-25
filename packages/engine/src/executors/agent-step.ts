@@ -233,6 +233,12 @@ class UpdateRecorder {
     // than per chunk, and it notifies nobody - see `AgentHealthTracker.touch`.
     this.ctx.agents.health.touch(this.agentId);
     const s = e.summary;
+    if (e.media && this.ctx.keepMedia) {
+      // An event of its own, also within a message: it names what came at this point (#2536).
+      void this.flush();
+      this.append(s, e.media);
+      return;
+    }
     if (s.kind === "agent_message_chunk" || s.kind === "agent_thought_chunk") {
       if (this.bufferKind && this.bufferKind !== s.kind) void this.flush();
       this.bufferKind = s.kind;
@@ -256,15 +262,17 @@ class UpdateRecorder {
     await this.flush();
     return this.failure;
   }
-  private append(update: AgentUpdateSummary): void {
+  private append(update: AgentUpdateSummary, media?: SessionUpdateEvent["media"]): void {
     this.tail = this.tail.then(async () => {
       // Once one append has failed the step is finished either way; queueing more writes
       // against a store that is already refusing them only multiplies the log lines.
       if (this.failure !== undefined) return;
       try {
+        // Stored first: an event never names bytes that are not there.
+        const kept = media && (await this.ctx.keepMedia?.(media));
         await this.ctx.emit({
           type: "agent.update",
-          payload: { stepRunId: this.ctx.step.id, sessionId: this.sessionId, update },
+          payload: { stepRunId: this.ctx.step.id, sessionId: this.sessionId, update: { ...update, ...kept } },
         });
       } catch (e) {
         this.failure = e;
