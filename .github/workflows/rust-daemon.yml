@@ -3,9 +3,9 @@
 #
 #   crates     formatting, Clippy and tests of every crate on Linux, Windows and macOS, and the order
 #              in which the crates may use each other.
-#   agents     the tests of the daemon's crate that start the real Codex and Claude Code, both at the
+#   agents     the tests that start the real Codex and Claude Code and the agents that speak ACP, all at the
 #              versions Orrery is pinned to, with a stand-in for each model and no key. Then the existing
-#              suites that need them, and the same runs of both on both daemons, as in `scenarios`.
+#              suites that need them, and the same runs of each on both daemons, as in `scenarios`.
 #   recorded   what the Rust was made from still matches the TypeScript: the generated types and the
 #              test vectors. TypeScript that changed since it was ported ("drift") is a warning on a
 #              pull request, whose author may not know the port, and a failure of the nightly run.
@@ -15,6 +15,9 @@
 #   build      the program that the jobs below run, built once for each system as a release would build it.
 #   scenarios  the same requests to both daemons on copies of one store: every answer, message and
 #              file must be the same (rust/conformance/compare.mjs).
+#   handover   one daemon goes on where the other one stopped or was killed, in both directions: runs,
+#              machines that work for each other, feedback triggers, and both writing one store at the same
+#              time. On Linux, when the other systems are asked for too.
 #   suites     the existing suites that start a daemon, with the Rust one in its place
 #              (rust/conformance/ledger.toml). A suite fails if its daemon was TypeScript after all.
 #              The ledger's numbers are Linux's, and no other workflow runs most of these suites
@@ -170,7 +173,7 @@ jobs:
           ORRERY_REQUIRE_INSTALLED_AGENTS: 1
 
   agents:
-    name: the real Codex and Claude Code
+    name: the real agents
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -220,6 +223,10 @@ jobs:
           add claude-adapter "@agentclientprotocol/claude-agent-acp@$CLAUDE_ADAPTER_VERSION"
           add peers-adapter "@agentclientprotocol/claude-agent-acp@$PEERS_ADAPTER_VERSION"
           add claude-other "@anthropic-ai/claude-agent-sdk-linux-x64@$OTHER_CLAUDE_SDK_VERSION"
+          # The agents that Orrery reaches over ACP: the first three as verified, the others as qualified.
+          add acp opencode-linux-x64@1.19.4 @github/copilot-linux-x64@1.0.114 @cline/cli-linux-x64@3.0.75 \
+            @google/gemini-cli@0.70.0 pi-acp@0.0.35 @earendil-works/pi-coding-agent@1.6.0
+          acp=$RUNNER_TEMP/acp/node_modules
           chmod +x "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude" \
             "$RUNNER_TEMP/peers-adapter/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
           test "$("$RUNNER_TEMP/codex/$codex" --version)" = "codex-cli $CODEX_VERSION"
@@ -232,6 +239,12 @@ jobs:
             echo "ORRERY_CLAUDE_ADAPTER=$RUNNER_TEMP/claude-adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
             echo "ORRERY_PEERS_ACP_AGENT=$RUNNER_TEMP/peers-adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
             echo "ORRERY_CLAUDE_OTHER_RUNTIME=$RUNNER_TEMP/claude-other/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
+            echo "ORRERY_OPENCODE_BIN=$acp/opencode-linux-x64/bin/opencode"
+            echo "ORRERY_COPILOT_CLI=$acp/@github/copilot-linux-x64/copilot"
+            echo "ORRERY_CLINE_BIN=$acp/@cline/cli-linux-x64/bin/cline"
+            echo "ORRERY_GEMINI_CLI=$acp/@google/gemini-cli/bundle/gemini.js"
+            echo "ORRERY_PI_ACP=$acp/pi-acp/dist/index.js"
+            echo "ORRERY_PI=$acp/.bin/pi"
           } >> "$GITHUB_ENV"
       # Both agents run commands in a bubblewrap sandbox, which needs user namespaces: Ubuntu 24.04 keeps
       # them behind AppArmor, and this machine is thrown away.
@@ -258,7 +271,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo test --locked -p orrery-daemon --test claude
-          cargo test --locked -p orrery-acp --test it -- ask_agent::acceptance
+          cargo test --locked -p orrery-acp --test it -- acceptance
       # The TypeScript suites that start these agents, on the Rust daemon that the tests were built with. The
       # shares of `suites` leave them out for want of the programs.
       - name: Existing suites on the Rust daemon
@@ -290,9 +303,10 @@ jobs:
           failed=0
           wait "$claude" || failed=1
           wait "$codex" || failed=1
+          play acp opencode copilot-cli cline gemini-cli pi || failed=1
           cat "$RUNNER_TEMP"/side-by-side-*.log
           # A scenario whose program is missing is not played, and is no failure of its own.
-          test "$(cat "$RUNNER_TEMP"/side-by-side-*.log | grep -c '^same ')" = 4 || failed=1
+          test "$(cat "$RUNNER_TEMP"/side-by-side-*.log | grep -c '^same ')" = 9 || failed=1
           exit "$failed"
 
   recorded:
@@ -471,6 +485,10 @@ jobs:
           # Who comes through `tailscale serve` a daemon asks this path alone. The scenario tailnet-ingress says
           # what it answers.
           sudo install -m 755 rust/conformance/compare/tailscale/tailscale /usr/bin/tailscale
+      # Clients at other addresses of this machine. Linux and Windows have all of 127.0.0.0/8.
+      - name: Add loopback addresses
+        if: runner.os == 'macOS'
+        run: for last in 0.{2..6} 1.1 1.{20..30}; do sudo ifconfig lo0 alias "127.0.$last"; done
       - run: pnpm run build
       # The Rust daemon has them built in. Without them the TypeScript one falls back to other ways, and
       # the two would differ. Desktop releases and the Windows server bundle carry them.
@@ -513,6 +531,64 @@ jobs:
           program=$(ls "$RUNNER_TEMP"/daemon/orrery-daemon*)
           chmod +x "$program"
           node rust/conformance/compare.mjs --bin "$program" --share "$SHARE"
+
+  handover:
+    name: one daemon goes on where the other stopped
+    needs: [systems, build]
+    if: ${{ !cancelled() && needs.systems.outputs.desktop == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - name: Install what the sandboxes and the other machines need
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends openssh-server bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm run build
+      - name: Install the Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ hashFiles('rust/Cargo.lock') }}
+          enableCrossOsArchive: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: orrery-daemon-ubuntu-24.04
+          path: ${{ runner.temp }}/daemon
+      # One after another: each looks at what a daemon was doing when it ended, and a busy machine changes that.
+      - name: Runs
+        run: |
+          set -euo pipefail
+          chmod +x "$RUNNER_TEMP/daemon/orrery-daemon"
+          node rust/conformance/runs-takeover.mjs --bin "$RUNNER_TEMP/daemon/orrery-daemon"
+      - name: Machines that work for each other
+        if: ${{ !cancelled() }}
+        run: node rust/conformance/delegation-takeover.mjs --bin "$RUNNER_TEMP/daemon/orrery-daemon"
+      - name: Both on one store at the same time
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          (cd rust && cargo build --locked -p orrery-store --example shared_store)
+          node --import tsx rust/conformance/shared-store.mjs
+      - name: Feedback triggers
+        if: ${{ !cancelled() }}
+        run: node --import tsx rust/conformance/feedback-takeover.mjs
 
   suites:
     name: existing suites on the Rust daemon (${{ matrix.os }}, ${{ matrix.share }})
