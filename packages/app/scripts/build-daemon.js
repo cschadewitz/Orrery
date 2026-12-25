@@ -78,9 +78,11 @@ const result = await build({
   // else, so imported as-is it would parse, export `main`, and exit 0 having served
   // nothing. Calling `main()` explicitly is the honest way to say "this file is a program".
   stdin: {
-    contents: ['import { main } from "./main.js";', "process.exitCode = await main(process.argv.slice(2));", ""].join(
-      "\n",
-    ),
+    contents: [
+      'import { main } from "./main.js";',
+      "process.exitCode = await main(process.argv.slice(2), { program: true });",
+      "",
+    ].join("\n"),
     resolveDir: cliDist,
     sourcefile: "orrery-daemon.mjs",
   },
