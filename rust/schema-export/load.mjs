@@ -4,8 +4,8 @@
  * The packages are bundled with esbuild, so there is one Zod and every module runs once. A plugin
  * adds to each source file: a registration of its top-level names, and a wrapper around each function
  * given to `refine`, `superRefine`, `transform`, `preprocess` and `error`, which records where the
- * function is, a hash of its source, and what it takes from the functions around it. The Rust port of that function is found by that name, and the hash
- * says when the TypeScript has changed since.
+ * function is, a hash of its source, and what it takes from the functions around it. The Rust port of
+ * that function is found by that name, and the hash says when the TypeScript has changed since.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
@@ -44,12 +44,24 @@ export const FILES = PACKAGES.flatMap((name) => [...sourceFiles(join(ROOT, "pack
 
 export const sha = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
+/** Schemas that a function makes for its caller, added to a file as a table so that the graph has them. */
+const MADE = new Map([
+  [
+    "packages/core/src/hooks/scope.ts",
+    `
+/** The hooks one scope may declare, by scope. */
+export const HOOK_LIST_SCHEMAS = Object.fromEntries(HOOK_SCOPES.map((scope) => [scope, hookListSchema(scope)]));
+`,
+  ],
+]);
+
 const sources = new Map();
 /** The syntax tree of a source file, by its path from the root of the repository. */
 export function syntax(file) {
   let tree = sources.get(file);
   if (tree === undefined) {
-    tree = ts.createSourceFile(file, readFileSync(join(ROOT, file), "utf8"), ts.ScriptTarget.Latest, true);
+    const text = readFileSync(join(ROOT, file), "utf8") + (MADE.get(file) ?? "");
+    tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     sources.set(file, tree);
   }
   return tree;
