@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/memory/consolidate.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -276,3 +277,12 @@ impl Serialize for ConsolidationCandidateConfirm {
 impl ConsolidationCandidateConfirm {
     pub const ACTION: &'static str = "confirm";
 }
+
+/// `ConsolidationCitationSchema`
+pub static CONSOLIDATION_CITATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2353);
+/// `citations`
+pub static CITATIONS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2354);
+/// `ConsolidationCandidateSchema`
+pub static CONSOLIDATION_CANDIDATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2365);
+orrery_schema::parsed!(ConsolidationCitation, CONSOLIDATION_CITATION_SCHEMA);
+orrery_schema::parsed!(ConsolidationCandidate, CONSOLIDATION_CANDIDATE_SCHEMA);

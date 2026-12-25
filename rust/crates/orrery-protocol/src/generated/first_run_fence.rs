@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/first-run-fence.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -57,3 +58,15 @@ impl FirstRunWriter {
     pub const VERSION: i64 = 1;
     pub const CONTRACT: &'static str = "kernel-lifetime-v1";
 }
+
+/// `digest`
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1547);
+/// `FenceDirectorySchema`
+pub static FENCE_DIRECTORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1548);
+/// `FenceBootSchema`
+pub static FENCE_BOOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1549);
+/// `WriterSchema`
+pub static WRITER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1551);
+orrery_schema::parsed!(FenceDirectory, FENCE_DIRECTORY_SCHEMA);
+orrery_schema::parsed!(FenceBoot, FENCE_BOOT_SCHEMA);
+orrery_schema::parsed!(FirstRunWriter, WRITER_SCHEMA);

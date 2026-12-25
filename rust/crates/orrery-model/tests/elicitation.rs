@@ -5,9 +5,9 @@
 
 use orrery_js::json;
 use orrery_model::elicitation::{
-    ELICITATION_DECLINE, ElicitationAnswer, ElicitationForm, elicitation_form, elicitation_of,
-    encode_elicitation_answer, parse_elicitation_answer,
+    ElicitationAnswer, elicitation_form, elicitation_of, encode_elicitation_answer, parse_elicitation_answer,
 };
+use orrery_model::{ELICITATION_DECLINE, ElicitationForm};
 use orrery_vectors::Answer;
 use serde_json::{Value, json};
 

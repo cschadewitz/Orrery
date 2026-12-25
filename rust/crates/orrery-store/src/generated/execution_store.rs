@@ -1,6 +1,7 @@
 //! Generated from packages/store/src/execution-store.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -76,3 +77,16 @@ impl Payload {
         }
     }
 }
+
+/// `SensitivitySchema`
+pub static SENSITIVITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 44);
+/// `ExecutionInputsSchema`
+pub static EXECUTION_INPUTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 47);
+/// `OverlaySchema`
+pub static OVERLAY_SCHEMA: Schema = Schema::at(&super::GRAPH, 48);
+/// `PayloadSchema`
+pub static PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 50);
+orrery_schema::parsed!(ExecutionSensitivity, SENSITIVITY_SCHEMA);
+orrery_schema::parsed!(ExecutionInputs, EXECUTION_INPUTS_SCHEMA);
+orrery_schema::parsed!(Overlay, OVERLAY_SCHEMA);
+orrery_schema::parsed!(Payload, PAYLOAD_SCHEMA);

@@ -45,7 +45,8 @@ use crate::principal::{
     plan_allowed, plans_restricted, runs_unrestricted,
 };
 use crate::resources::{ResourceResolver, RunAccess, RunAccessKind};
-use crate::stand_in::{ActorVia, feature_enabled};
+use orrery_core::features::feature_enabled;
+use orrery_model::ActorVia;
 
 use target::{operation_target, refused_gate_target};
 

@@ -62,7 +62,7 @@ use crate::guard::{Authorizer, RequestMeta};
 use crate::ownership::OwnershipStore;
 use crate::principal::{Principal, local_principal};
 use crate::resources::ResourceResolver;
-use crate::stand_in::ProtocolError;
+use orrery_protocol::ProtocolError;
 
 /// The subprotocol a socket client offers, and the daemon selects.
 pub const SOCKET_PROTOCOL: &str = "orrery.v1";

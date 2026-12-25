@@ -1,5 +1,7 @@
 //! Generated from packages/protocol/src/status.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
+
 pub const DISPLAY_STATUSES: &[&str] = &[
     "running",
     "waiting",
@@ -23,3 +25,6 @@ orrery_schema::string_enum! {
         Stale = "stale",
     }
 }
+
+/// `DisplayStatusSchema`
+pub static DISPLAY_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 6);

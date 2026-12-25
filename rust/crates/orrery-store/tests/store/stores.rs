@@ -4,9 +4,11 @@ use std::rc::Rc;
 use futures_util::future::join_all;
 use orrery_base::{FakeClock, json, system_clock};
 use orrery_model::{OrreryEvent, OrreryEventInput, OrreryEventType};
-use orrery_store::{EventFilter, EventStore, InMemoryEventStore, JsonlEventStore};
+use orrery_store::{
+    ArtifactQuery, ArtifactStore, EventFilter, EventStore, FileArtifactStore, InMemoryEventStore, JsonlEventStore,
+};
 
-use crate::support::{TempDir, capture, read, run_created, run_started, typed, write};
+use crate::support::{TempDir, artifact_with, capture, read, run_created, run_started, typed, write};
 
 mod events {
     use pretty_assertions::assert_eq;
@@ -168,6 +170,26 @@ mod events {
         assert_eq!(store.append(run_started("run_x")).await.unwrap().seq, 1);
         assert_eq!(seqs(&store, "run_x").await, [0, 1]);
     }
+}
+
+#[tokio::test(flavor = "local")]
+async fn file_artifact_store_persists_content_by_hash_and_lists_by_query() {
+    let dir = TempDir::new();
+    let open = || FileArtifactStore::new(dir.path(), None);
+    let store = open();
+    let spec = artifact_with("art_1", b"hello", json!({ "kind": "spec", "createdAt": "t" }));
+    store.put(spec, b"hello".to_vec()).await.unwrap();
+    assert_eq!(open().content("art_1").await.unwrap(), "hello");
+    let of_kind = async |kind: &str| {
+        let query = ArtifactQuery {
+            kind: Some(kind.to_owned()),
+            ..Default::default()
+        };
+        let found = store.list(query).await.unwrap();
+        found.into_iter().map(|own| own.id).collect::<Vec<_>>()
+    };
+    assert_eq!(of_kind("spec").await, ["art_1"]);
+    assert!(of_kind("plan").await.is_empty());
 }
 
 mod documents {

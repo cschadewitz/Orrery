@@ -1,5 +1,6 @@
 //! Generated from packages/core/src/events/hook-ran.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -157,3 +158,18 @@ orrery_schema::string_enum! {
         Deny = "deny",
     }
 }
+
+/// `HookRefSchema`
+pub static HOOK_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 380);
+/// `HookRanIdSchema`
+pub static HOOK_RAN_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 381);
+/// `HookRanEventNameSchema`
+pub static HOOK_RAN_EVENT_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 382);
+/// `HookReasonCodeSchema`
+pub static HOOK_REASON_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 383);
+/// `HookRanPayloadSchema`
+pub static HOOK_RAN_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 398);
+/// `HookStricterEntrySchema`
+pub static HOOK_STRICTER_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 400);
+orrery_schema::parsed!(HookRanPayload, HOOK_RAN_PAYLOAD_SCHEMA);
+orrery_schema::parsed!(HookStricterEntry, HOOK_STRICTER_ENTRY_SCHEMA);

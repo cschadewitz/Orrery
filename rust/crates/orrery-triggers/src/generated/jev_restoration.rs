@@ -1,5 +1,6 @@
 //! Generated from packages/integrations/src/jev/restoration.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -68,3 +69,14 @@ impl JevRestorationDescriptorDefaults {
         Self { model: None, base_url }
     }
 }
+
+/// `digest`
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 123);
+/// `label`
+pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 124);
+/// `bindingSchema`
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 126);
+/// `descriptorSchema`
+pub static DESCRIPTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 133);
+orrery_schema::parsed!(JevCredentialBinding, BINDING_SCHEMA);
+orrery_schema::parsed!(JevRestorationDescriptor, DESCRIPTOR_SCHEMA);

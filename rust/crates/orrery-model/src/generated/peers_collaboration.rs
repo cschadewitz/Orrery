@@ -1,6 +1,7 @@
 //! Generated from packages/core/src/peers/collaboration.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -95,3 +96,13 @@ impl<'de> Deserialize<'de> for NodeCollaborationGroup {
         Err(types::no_variant("NodeCollaborationGroup"))
     }
 }
+
+/// `PeerGroupConfigSchema`
+pub static PEER_GROUP_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1297);
+/// `PeerCollaborationConfigSchema`
+pub static PEER_COLLABORATION_CONFIG_SCHEMA: Schema = Schema::at(&super::GRAPH, 1301);
+/// `NodeCollaborationSchema`
+pub static NODE_COLLABORATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1305);
+orrery_schema::parsed!(PeerGroupConfig, PEER_GROUP_CONFIG_SCHEMA);
+orrery_schema::parsed!(PeerCollaborationConfig, PEER_COLLABORATION_CONFIG_SCHEMA);
+orrery_schema::parsed!(NodeCollaboration, NODE_COLLABORATION_SCHEMA);

@@ -2,6 +2,8 @@
 
 use indexmap::IndexMap;
 use orrery_js::regexp::RegExp;
+use orrery_schema::Schema;
+use orrery_schema::SchemaTable;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -698,3 +700,102 @@ impl TemplateHistoryResultEntries {
         }
     }
 }
+
+/// `identity`
+pub static IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 2399);
+/// `revision`
+pub static REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2400);
+/// `text`
+pub static TEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2401);
+/// `TemplateDiagnosticSchema`
+pub static TEMPLATE_DIAGNOSTIC_SCHEMA: Schema = Schema::at(&super::GRAPH, 2403);
+/// `TemplateCatalogSchema`
+pub static TEMPLATE_CATALOG_SCHEMA: Schema = Schema::at(&super::GRAPH, 2417);
+/// `TemplateReadParamsSchema`
+pub static TEMPLATE_READ_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2418);
+/// `TemplateCandidateSchema`
+pub static TEMPLATE_CANDIDATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2419);
+/// `TemplateReviewSchema`
+pub static TEMPLATE_REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2421);
+/// `TemplatePreviewParamsSchema`
+pub static TEMPLATE_PREVIEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2427);
+/// `TemplatePreviewSchema`
+pub static TEMPLATE_PREVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2428);
+/// `TemplateSaveParamsSchema`
+pub static TEMPLATE_SAVE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2429);
+/// `TemplateSaveResultSchema`
+pub static TEMPLATE_SAVE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2431);
+/// `TemplateVariantParamsSchema`
+pub static TEMPLATE_VARIANT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2432);
+/// `TemplateVariantResultSchema`
+pub static TEMPLATE_VARIANT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2433);
+/// `TemplateCreateParamsSchema`
+pub static TEMPLATE_CREATE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2437);
+/// `TemplateCreateResultSchema`
+pub static TEMPLATE_CREATE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2438);
+/// `TemplateDeleteParamsSchema`
+pub static TEMPLATE_DELETE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2439);
+/// `TemplateDeleteResultSchema`
+pub static TEMPLATE_DELETE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2440);
+/// `TemplateRenameParamsSchema`
+pub static TEMPLATE_RENAME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2441);
+/// `TemplateRenameResultSchema`
+pub static TEMPLATE_RENAME_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2442);
+/// `TemplatePublicationParamsSchema`
+pub static TEMPLATE_PUBLICATION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2443);
+/// `TemplateAssignmentParamsSchema`
+pub static TEMPLATE_ASSIGNMENT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2444);
+/// `TemplateAssignmentResultSchema`
+pub static TEMPLATE_ASSIGNMENT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2445);
+/// `TemplateHistoryParamsSchema`
+pub static TEMPLATE_HISTORY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2446);
+/// `TemplateHistoryResultSchema`
+pub static TEMPLATE_HISTORY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2452);
+/// `TEMPLATE_METHOD_CONTRACTS`
+pub static TEMPLATE_METHOD_CONTRACTS: SchemaTable = SchemaTable::new(&[
+    ("templates.get/params", &super::GRAPH, 2418),
+    ("templates.get/result", &super::GRAPH, 2417),
+    ("templates.validate/params", &super::GRAPH, 2419),
+    ("templates.validate/result", &super::GRAPH, 2421),
+    ("templates.preview/params", &super::GRAPH, 2427),
+    ("templates.preview/result", &super::GRAPH, 2428),
+    ("templates.variant/params", &super::GRAPH, 2432),
+    ("templates.variant/result", &super::GRAPH, 2433),
+    ("templates.create/params", &super::GRAPH, 2437),
+    ("templates.create/result", &super::GRAPH, 2438),
+    ("templates.save/params", &super::GRAPH, 2429),
+    ("templates.save/result", &super::GRAPH, 2431),
+    ("templates.assign/params", &super::GRAPH, 2444),
+    ("templates.assign/result", &super::GRAPH, 2445),
+    ("templates.publish/params", &super::GRAPH, 2443),
+    ("templates.publish/result", &super::GRAPH, 441),
+    ("templates.history/params", &super::GRAPH, 2446),
+    ("templates.history/result", &super::GRAPH, 2452),
+    ("templates.delete/params", &super::GRAPH, 2439),
+    ("templates.delete/result", &super::GRAPH, 2440),
+    ("templates.rename/params", &super::GRAPH, 2441),
+    ("templates.rename/result", &super::GRAPH, 2442),
+]);
+orrery_schema::parsed!(Identity, IDENTITY_SCHEMA);
+orrery_schema::parsed!(TemplateDiagnostic, TEMPLATE_DIAGNOSTIC_SCHEMA);
+orrery_schema::parsed!(TemplateCatalog, TEMPLATE_CATALOG_SCHEMA);
+orrery_schema::parsed!(TemplateReadParams, TEMPLATE_READ_PARAMS_SCHEMA);
+orrery_schema::parsed!(TemplateSourceCandidate, TEMPLATE_CANDIDATE_SCHEMA);
+orrery_schema::parsed!(TemplateSourceReview, TEMPLATE_REVIEW_SCHEMA);
+orrery_schema::parsed!(TemplatePreviewParams, TEMPLATE_PREVIEW_PARAMS_SCHEMA);
+orrery_schema::parsed!(TemplatePreview, TEMPLATE_PREVIEW_SCHEMA);
+orrery_schema::parsed!(TemplateSaveParams, TEMPLATE_SAVE_PARAMS_SCHEMA);
+orrery_schema::parsed!(TemplateSaveResult, TEMPLATE_SAVE_RESULT_SCHEMA);
+orrery_schema::parsed!(TemplateVariantParams, TEMPLATE_VARIANT_PARAMS_SCHEMA);
+orrery_schema::parsed!(TemplateVariantResult, TEMPLATE_VARIANT_RESULT_SCHEMA);
+orrery_schema::parsed!(TemplateCreateParams, TEMPLATE_CREATE_PARAMS_SCHEMA);
+orrery_schema::parsed!(TemplateCreateResult, TEMPLATE_CREATE_RESULT_SCHEMA);
+orrery_schema::parsed!(TemplateDeleteParams, TEMPLATE_DELETE_PARAMS_SCHEMA);
+orrery_schema::parsed!(TemplateDeleteResult, TEMPLATE_DELETE_RESULT_SCHEMA);
+orrery_schema::parsed!(TemplateRenameParams, TEMPLATE_RENAME_PARAMS_SCHEMA);
+orrery_schema::parsed!(TemplateRenameResult, TEMPLATE_RENAME_RESULT_SCHEMA);
+orrery_schema::parsed!(TemplatePublicationParams, TEMPLATE_PUBLICATION_PARAMS_SCHEMA);
+orrery_schema::parsed!(TemplateAssignmentParams, TEMPLATE_ASSIGNMENT_PARAMS_SCHEMA);
+orrery_schema::parsed!(TemplateAssignmentResult, TEMPLATE_ASSIGNMENT_RESULT_SCHEMA);
+orrery_schema::parsed!(TemplateHistoryParams, TEMPLATE_HISTORY_PARAMS_SCHEMA);
+orrery_schema::parsed!(TemplateHistoryResult, TEMPLATE_HISTORY_RESULT_SCHEMA);
