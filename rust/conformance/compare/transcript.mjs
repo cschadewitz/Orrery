@@ -32,6 +32,8 @@ const NEW = new RegExp(
     String.raw`(?<=\/spares\/spare-)(?<spare>[A-Za-z0-9]{6})\b`,
     // The stand-in model numbers its answers, those included that Claude Code asks for beside its turns.
     String.raw`(?<=\btoolu_)(?<call>\d+)\b`,
+    // Copilot CLI counts the tokens of its prompt itself, and the ids in that are other ones each time.
+    String.raw`(?<tokens>\b\d{1,3},\d{3})(?= of 128,000 context tokens used)`,
     // What a killed process leaves is named by its id.
     String.raw`(?<=(?:\.store-writers\/|\/owner\.))(?<process>\d+)(?=\.)`,
     String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
@@ -129,6 +131,7 @@ class Comparison {
   #twins(token, other) {
     if (token.kind !== other.kind) return false;
     if (token.kind === "time") return token.value === other.value || this.#sameMoment(token.value, other.value);
+    if (token.kind === "tokens") return true;
     const known = this.#left.get(token.value);
     const back = this.#right.get(other.value);
     if (known === undefined && back === undefined) {

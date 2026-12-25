@@ -134,6 +134,18 @@ a change to the dashboard's gate, to pairing or to what a phone may do.
 `phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
 waits a minute before a phone hears of it.
 
+`opencode`, `copilot-cli` and `cline` play the real agents, with a stand-in for their model, and are left out where
+the variable is not set that names the program (`needs`). It has to be the version Orrery has verified:
+
+```sh
+npm install --prefix /tmp/agents --no-save --ignore-scripts \
+  opencode-linux-x64@1.19.4 @github/copilot-linux-x64@1.0.114 @cline/cli-linux-x64@3.0.75
+export ORRERY_OPENCODE_BIN=/tmp/agents/node_modules/opencode-linux-x64/bin/opencode
+export ORRERY_COPILOT_CLI=/tmp/agents/node_modules/@github/copilot-linux-x64/copilot
+export ORRERY_CLINE_BIN=/tmp/agents/node_modules/@cline/cli-linux-x64/bin/cline
+node rust/conformance/compare.mjs opencode copilot-cli cline
+```
+
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
 steady first (one branch at a time, a wait for a state instead of a moment). Where the TypeScript daemon

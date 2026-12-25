@@ -264,8 +264,23 @@ function withNamesLate(events) {
   return out;
 }
 
+/**
+ * Events of a run, with the settings of a session before its name: Copilot CLI sends the two at the start of a turn,
+ * and in either order.
+ */
+function withSettingsFirst(events) {
+  const out = [...events];
+  const kind = (event) => event?.type === "agent.update" && event.payload?.update?.kind;
+  for (let i = 0; i + 1 < out.length; i++)
+    if (kind(out[i]) === "session_info_update" && kind(out[i + 1]) === "config_option_update") {
+      const [name, settings] = [out[i], out[i + 1]];
+      out.splice(i, 2, { ...settings, seq: name.seq }, { ...name, seq: settings.seq });
+    }
+  return out;
+}
+
 /** Events of a run without what is a matter of speed in their order. */
-export const inOrder = (events) => withNamesLate(withDecisions(withQuestionsLast(events)));
+export const inOrder = (events) => withSettingsFirst(withNamesLate(withDecisions(withQuestionsLast(events))));
 
 /** What a file holds that both daemons must agree on. */
 function content(file, text) {
