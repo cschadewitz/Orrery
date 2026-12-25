@@ -45,6 +45,14 @@ describe("authenticated daemon connection transaction", () => {
     expect(r.activate).toHaveBeenCalledWith(hello);
     expect(r.dispose).not.toHaveBeenCalled();
   });
+  it("passes Sign in again to this connect only, and never saves it (#2378)", async () => {
+    const r = rig();
+    await r.manager.connect({ profile: "lab", signInAgain: true });
+    expect(r.deps.prepare).toHaveBeenLastCalledWith({ profile: "lab", signInAgain: true }, "saved");
+    expect(r.save).toHaveBeenLastCalledWith({ profile: "lab" });
+    await r.manager.connect({ profile: "lab" });
+    expect(r.deps.prepare).toHaveBeenLastCalledWith({ profile: "lab" }, "saved");
+  });
   it.each(["AUTH_REQUIRED", "AUTH_INVALID", "AUTH_FORBIDDEN", "PROTOCOL_VERSION"] as const)(
     "preserves old target and saved value on %s",
     async (code) => {

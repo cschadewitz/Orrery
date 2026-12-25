@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Real shell routing, persistent drafts, permission review and exact protected recovery wiring. */
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { OrreryBridge } from "../../src/bridge.js";
 import type { GuidedLaunchSnapshot } from "../../src/guided-launch-bridge.js";
@@ -8,6 +8,11 @@ import type { LaunchReview, RetainedLaunch } from "../../src/configuration-launc
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import type { DiagnosticsStatus } from "../../src/diagnostics-contract.js";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_TASK } from "../../src/first-run-sample.js";
+import { App } from "../src/App.js";
+import { ConnectionBoundary } from "../src/daemon-connection/boundary.js";
+import type { LaunchDraft } from "../src/guided-launch/contracts.js";
+import { draftHasEdits } from "../src/guided-launch/launch-context.js";
+import { CONFIGURED_ROOT } from "../src/guided-launch/production-bindings.js";
 import { hasUpdateDrafts } from "../src/update-drafts.js";
 import { launchUrl, resolveRoute } from "../src/route-table.js";
 import { fakeBridge } from "./fake-bridge.js";
@@ -39,6 +44,8 @@ function setup({
   choices = false,
   requestInput = false,
   another = false,
+  boundary = false,
+  remote = false,
 } = {}) {
   const workflowId = sample ? FIRST_RUN_SAMPLE.id : "safe-fixture";
   const workflowRevision = sample ? FIRST_RUN_SAMPLE.revision : "digest-1";
@@ -85,48 +92,57 @@ function setup({
           ],
         }
       : {}),
-    checkout: {
-      state: "verified",
-      target: { ...target.identity!, epoch: target.epoch },
-      configGeneration: "generation-1",
-      evidenceId: "root-1",
-      profile: "prepared-local",
-      repository: "/synthetic/project",
-      cwd: "/synthetic/project",
-      branch: "prepared",
-      baseCommit: "fixture-base",
-      asOf: "2026-10-08T00:00:00Z",
-    },
-    workflows: catalogMissing
-      ? []
-      : [
-          {
-            id: workflowId,
-            name: "Safe fixture",
-            version: "1",
-            revision: workflowRevision,
-            inputSchema: {
-              fields: {
-                task: { type: "string", required: true },
-                count: { type: "integer" },
-                enabled: { type: "boolean" },
-                token: { type: "string", sensitive: true },
-                ...(requestInput ? { request: { type: "object", required: true } } : {}),
+    ...(remote
+      ? {
+          elsewhere: "lab (orrery@build-host)",
+          workflowsReason: "This sign-in may not read this daemon's launch configuration.",
+        }
+      : {}),
+    checkout: remote
+      ? { state: "unavailable", reason: "Launch work only launches on this computer's own Orrery daemon." }
+      : {
+          state: "verified",
+          target: { ...target.identity!, epoch: target.epoch },
+          configGeneration: "generation-1",
+          evidenceId: "root-1",
+          profile: "prepared-local",
+          repository: "/synthetic/project",
+          cwd: "/synthetic/project",
+          branch: "prepared",
+          baseCommit: "fixture-base",
+          asOf: "2026-10-08T00:00:00Z",
+        },
+    workflows:
+      catalogMissing || remote
+        ? []
+        : [
+            {
+              id: workflowId,
+              name: "Safe fixture",
+              version: "1",
+              revision: workflowRevision,
+              inputSchema: {
+                fields: {
+                  task: { type: "string", required: true },
+                  count: { type: "integer" },
+                  enabled: { type: "boolean" },
+                  token: { type: "string", sensitive: true },
+                  ...(requestInput ? { request: { type: "object", required: true } } : {}),
+                },
               },
             },
-          },
-          ...(another
-            ? [
-                {
-                  id: "other-flow",
-                  name: "Other flow",
-                  version: "1",
-                  revision: "digest-2",
-                  inputSchema: { fields: {} },
-                },
-              ]
-            : []),
-        ],
+            ...(another
+              ? [
+                  {
+                    id: "other-flow",
+                    name: "Other flow",
+                    version: "1",
+                    revision: "digest-2",
+                    inputSchema: { fields: {} },
+                  },
+                ]
+              : []),
+          ],
   });
   let retainedReview: LaunchReview | undefined;
   let catalogMissing = false;
@@ -261,7 +277,15 @@ function setup({
   teardown.push(fake.install());
   const h = harness("darwin", bridge.preferences);
   teardown.push(h.dispose);
-  renderChrome(h);
+  if (boundary)
+    render(
+      <h.Providers>
+        <ConnectionBoundary bridge={bridge.daemonConnection}>
+          <App />
+        </ConnectionBoundary>
+      </h.Providers>,
+    );
+  else renderChrome(h);
   return {
     fake,
     h,
@@ -484,6 +508,63 @@ describe("mounted guided launch route", () => {
     expect(f.diagnostics.setEnabled).not.toHaveBeenCalled();
     expect(f.diagnostics.prepareExport).not.toHaveBeenCalled();
   });
+  it.each<[string, () => void]>([
+    ["only opened", () => {}],
+    [
+      "opened with a workflow chosen",
+      () => {
+        fireEvent.click(screen.getByRole("button", { name: "Workflow" }));
+        fireEvent.click(screen.getByRole("menuitem", { name: /Safe fixture/ }));
+      },
+    ],
+    [
+      "opened with new work started",
+      () => fireEvent.click(screen.getByRole("button", { name: "Start explicit new work" })),
+    ],
+  ])("reconnects after a server restart without a question when the form was %s (#2426)", async (_, touch) => {
+    const f = setup({ boundary: true });
+    await openLaunch();
+    await screen.findByRole("heading", { name: "Launch work" });
+    await screen.findByRole("button", { name: "Workflow" });
+    touch();
+    const activate = vi.spyOn(f.bridge.daemonConnection!, "activate");
+    f.reconnect();
+    await waitFor(() => expect(activate).toHaveBeenCalledWith(2));
+    expect(screen.queryByRole("dialog", { name: "Daemon changed" })).toBeNull();
+  });
+  it("asks before a server restart discards a launch form with real edits (#2426)", async () => {
+    const f = setup({ boundary: true });
+    await enter();
+    const activate = vi.spyOn(f.bridge.daemonConnection!, "activate");
+    f.reconnect();
+    expect(await screen.findByRole("dialog", { name: "Daemon changed" })).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(/^task/).value).toBe("Make a safe change");
+    expect(activate).not.toHaveBeenCalled();
+  });
+  it("keeps a deliberately chosen launch mode until the person discards it (#2426)", async () => {
+    const f = setup({ boundary: true });
+    await openLaunch();
+    fireEvent.click(await screen.findByRole("button", { name: "Launch mode" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Submit a Request" }));
+    const activate = vi.spyOn(f.bridge.daemonConnection!, "activate");
+    f.reconnect();
+    expect(await screen.findByRole("dialog", { name: "Daemon changed" })).toBeTruthy();
+    expect(screen.getByLabelText(/^Request title/)).toBeTruthy();
+    expect(activate).not.toHaveBeenCalled();
+  });
+  // The app offers one workspace root today, so another cannot be picked in the mounted form.
+  it("counts another workspace root as an edit, and the starting mode, root and workflow as none (#2426)", () => {
+    const draft = {
+      mode: "direct",
+      rootId: CONFIGURED_ROOT,
+      workflowId: "safe-fixture",
+      vars: {},
+      title: "",
+      body: "",
+    };
+    expect(draftHasEdits(draft as LaunchDraft, {})).toBe(false);
+    expect(draftHasEdits({ ...draft, rootId: "other-project" } as LaunchDraft, {})).toBe(true);
+  });
   it("binds Request title/body to the guarded Request command and navigates from its distinct accepted receipt", async () => {
     const f = setup();
     await enter();
@@ -663,6 +744,51 @@ describe("mounted guided launch route", () => {
     await waitFor(() => expect(railButton("Agents").getAttribute("aria-current")).toBe("page"));
     expect(screen.queryByRole("searchbox", { name: "Filter runs" })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(railButton("Agents")));
+  });
+  it("on another daemon, says it only launches here and hands over the palette's start (#2425)", async () => {
+    const f = setup({ remote: true });
+    f.bridge.admissionIntents = {
+      start: async (workflowId) => f.bridge.runs.start({ workflowId }),
+      list: async () => ({ ok: true, result: [] }),
+      abandon: async () => ({ ok: true, result: { abandoned: false } }),
+    };
+    await openLaunch();
+    await screen.findByText("Launch work only launches on this computer's own daemon");
+    expect(screen.getByText(/You are connected to lab \(orrery@build-host\)/)).toBeTruthy();
+    expect(screen.getByText("This sign-in may not read this daemon's launch configuration.")).toBeTruthy();
+    // The reason is text on the page, and each disabled button carries it too.
+    expect(screen.getByText(/^Preview and Launch are not available\. Launch work only launches/)).toBeTruthy();
+    for (const name of ["Preview launch", "Launch"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(button.title).toContain("only launches on this computer's own Orrery daemon");
+    }
+    // The empty workflow menu opens and says why, rather than opening on nothing.
+    fireEvent.click(screen.getByRole("button", { name: "Workflow" }));
+    expect(screen.getByRole("menu", { name: "Workflow" }).textContent).toContain("This sign-in may not read");
+    fireEvent.keyDown(document.activeElement ?? window, { key: "Escape", code: "Escape" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Start from the palette" }));
+    const palette = await screen.findByRole("dialog", { name: "Command palette" });
+    const query = within(palette).getByRole<HTMLInputElement>("combobox", { name: "Command palette" });
+    expect(query.value).toBe("Start or recover a run");
+    fireEvent.keyDown(query, { key: "Enter" });
+    const menu = await screen.findByRole("menu", { name: "Which workflow?" });
+    fireEvent.click(within(menu).getAllByRole("menuitem")[0]!);
+    await waitFor(() => expect(f.fake.calls.some((call) => call.method === "runs.start")).toBe(true));
+  });
+  it("says what is still missing before a local launch: a workflow, a preview, the permission review (#2425)", async () => {
+    setup({ prepared: true });
+    await openLaunch();
+    await screen.findByRole("heading", { name: "Launch work" });
+    expect(screen.queryByText("Launch work only launches on this computer's own daemon")).toBeNull();
+    expect(screen.getByText(/^Preview and Launch are not available\. Choose a supported workflow/)).toBeTruthy();
+    await enter();
+    expect(screen.getByText(/^Launch is not available yet\. Preview the exact command/)).toBeTruthy();
+    await preview();
+    expect(screen.getByText(/^Launch is not available yet\. Confirm the permission review/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed/ }));
+    expect(screen.queryByText(/not available/)).toBeNull();
   });
   it("offers setup and palette navigation before handshake without enabling capture or launch", async () => {
     const f = setup({ disconnected: true });

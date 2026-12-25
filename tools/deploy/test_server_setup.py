@@ -502,6 +502,31 @@ class ServerSetupTests(unittest.TestCase):
         (self.bin / "orrery").write_text("#!/usr/bin/python3\nimport orrery\norrery.main()\n")
         self.assertEqual(self.run_setup()[0], 0)
 
+    def test_a_login_without_a_runtime_directory_takes_only_the_accounts_own(self):
+        # What Tailscale SSH leaves on Ubuntu: a session and its directory, but no variable.
+        own = self.tmp / str(os.getuid())
+        for script in (setup_module, release):
+            def adopted(**environment):
+                with patch.dict(os.environ, environment):
+                    for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
+                        if name not in environment:
+                            os.environ.pop(name, None)
+                    script.adopt_runtime_dir(str(self.tmp))
+                    return os.environ.get("XDG_RUNTIME_DIR")
+
+            with self.subTest(script=script.__name__):
+                self.assertIsNone(adopted())
+                own.mkdir(mode=0o700)
+                self.assertEqual(adopted(), str(own))
+                self.assertEqual(adopted(XDG_RUNTIME_DIR="/set"), "/set")
+                self.assertIsNone(adopted(DBUS_SESSION_BUS_ADDRESS="unix:path=/set"))
+                own.chmod(0o755)
+                self.assertIsNone(adopted())
+                own.rmdir()
+                own.symlink_to(self.home)
+                self.assertIsNone(adopted())
+                own.unlink()
+
     def test_a_failed_first_setup_leaves_no_current_link_or_enabled_unit(self):
         self.healthy = False
         self.set_linger(False)

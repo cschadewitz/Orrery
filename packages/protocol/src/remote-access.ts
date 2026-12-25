@@ -74,6 +74,8 @@ const KEY_PATH = /^(?:\/|[A-Za-z]:[\\/])[^"\r\n\0]{1,1023}$/;
  * nothing can be injected. No backslash (an escape to sh): Windows paths use `/`.
  */
 const REMOTE_WORD = /^[A-Za-z0-9._:/-]{1,1024}$/;
+/** Where an upload is written: an absolute path on a Linux server, as one remote word. */
+const UPLOAD_PATH = /^\/[A-Za-z0-9._/-]{1,1023}$/;
 /** An absolute path on the server, as one remote word (`C:/…` on Windows). */
 const SERVER_PATH = /^(?:\/|[A-Za-z]:\/)[A-Za-z0-9._/-]{0,1023}$/;
 /** The server's Orrery CLI: a command name on its PATH, or an absolute path such as a managed wrapper. */
@@ -179,7 +181,8 @@ export type TunnelRefusalCode =
   | "tailnet-unavailable"
   | "tailnet-moved"
   | "tailnet-offline"
-  | "approval-timeout";
+  | "approval-timeout"
+  | "approval-needed";
 
 const REFUSAL_MESSAGES: Record<TunnelRefusalCode, string> = {
   "ssh-missing":
@@ -204,6 +207,8 @@ const REFUSAL_MESSAGES: Record<TunnelRefusalCode, string> = {
     "The machine this profile was set up for is no longer on your tailnet, or its name now belongs to a different machine. Orrery will not connect to another machine in its place: pick the machine from your tailnet again.",
   "tailnet-offline": "The machine this profile connects to is offline on your tailnet.",
   "approval-timeout": "The login was not approved in time. Connect again and approve it in your browser when asked.",
+  "approval-needed":
+    "This machine's tailnet policy asks you to approve the login in your browser (Tailscale SSH check mode), and nobody can be asked here. Approve one yourself from this computer, as the same account: connect to the machine in the desktop app, or run `tailscale ssh` to it. Then try again. For unattended use, your tailnet policy needs an `accept` rule for this machine.",
 };
 
 export class TunnelRefusal extends Error {
@@ -300,13 +305,14 @@ export interface SshTunnelOptions {
   /**
    * Called when a hop's login waits for the person's approval in a browser (Tailscale SSH check
    * mode, #1228), with the link to show them. That hop then waits up to `approvalTimeoutMs`
-   * instead of its ordinary timeout. Without it, such a login times out as before.
+   * instead of its ordinary timeout. Without it nobody can be asked, so the tunnel
+   * refuses `approval-needed` at once instead of waiting out its timeout.
    */
   onLoginApproval?: (url: string) => void;
   /**
    * The control planes whose approval pages are passed on, as https origins: the default is
    * Tailscale's own (`TAILSCALE_LOGIN_ORIGINS`). A banner naming any other origin is the
-   * server's untrusted text, never an approval link. Only with `onLoginApproval`.
+   * server's untrusted text, never an approval link, and leaves the ordinary timeout.
    */
   approvalOrigins?: readonly string[];
   /** How long a login may wait for approval once its link was shown. Default 10 minutes. */
@@ -496,11 +502,31 @@ export class RemoteCommandRefused extends Error {
   override readonly name = "RemoteCommandRefused";
 }
 
-/** The argv for running `command` on the hop's server instead of forwarding (see `hopArgs`). */
-export function commandArgs(hop: HopSpec, command: readonly string[]): string[] {
+/** Refuse a command with a word a shell could read as anything but itself (see `REMOTE_WORD`). */
+export function assertRemoteCommand(command: readonly string[]): void {
   if (!command.length) throw new RemoteCommandRefused("No remote command");
   for (const word of command)
     if (!REMOTE_WORD.test(word)) throw new RemoteCommandRefused("A remote command word has unsupported characters");
+}
+
+/** The argv for running `command` on the hop's server instead of forwarding (see `hopArgs`). */
+export function commandArgs(hop: HopSpec, command: readonly string[]): string[] {
+  assertRemoteCommand(command);
+  return remoteArgs(hop, command);
+}
+
+/**
+ * The argv for the one command whose words `commandArgs` refuses: `upload`'s, with fixed flags and
+ * a checked destination. `dd` reads the standard input it was given; `cp /dev/stdin` opens it
+ * again, which fails over Tailscale SSH, where root owns that pipe.
+ */
+export function uploadArgs(hop: HopSpec, remotePath: string): string[] {
+  if (!UPLOAD_PATH.test(remotePath) || remotePath.split("/").includes(".."))
+    throw new RemoteCommandRefused("An upload goes to an absolute path on the server");
+  return remoteArgs(hop, ["dd", "bs=64K", "status=none", `of=${remotePath}`]);
+}
+
+function remoteArgs(hop: HopSpec, command: readonly string[]): string[] {
   const args = hopArgs({ ...hop, stdio: "-" });
   const w = args.indexOf("-W");
   return [...args.slice(0, w), ...args.slice(w + 2), ...command];
@@ -794,6 +820,14 @@ export class SshTunnel {
    * written once and closed; otherwise the command reads an empty standard input.
    */
   async exec(command: readonly string[], timeoutMs = 60_000, input?: string | Readable): Promise<RemoteResult> {
+    return this.execArgs((hop) => commandArgs(hop, command), timeoutMs, input);
+  }
+
+  private async execArgs(
+    argsFor: (hop: HopSpec) => string[],
+    timeoutMs: number,
+    input?: string | Readable,
+  ): Promise<RemoteResult> {
     if (this.closed || !this.hops) throw new TunnelRefusal("closed");
     if (!this.jumpUp()) throw new TunnelRefusal("unreachable");
     const hop = this.hops.daemon;
@@ -801,7 +835,7 @@ export class SshTunnel {
     // host, that is already pinned. The pin is read once, into the arguments ssh gets.
     // Only through sealed pins: every hop pinned, and checked against the tunnel's own copies.
     if (this.sealedKeys === undefined) throw new TunnelRefusal("host-key-missing");
-    const args = commandArgs(hop, command);
+    const args = argsFor(hop);
     if (!args.includes("StrictHostKeyChecking=yes")) throw new TunnelRefusal("host-key-missing");
     let child: ChildProcess;
     try {
@@ -819,17 +853,19 @@ export class SshTunnel {
       const stdout: Buffer[] = [];
       let size = 0;
       let waitingApproval = false;
-      const expire = () => {
+      const refuse = (refusal: TunnelRefusal) => {
         failed = true;
-        reject(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
+        clearTimeout(timer);
+        reject(refusal);
         child.kill();
       };
+      const expire = () => refuse(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
       let timer = setTimeout(expire, timeoutMs);
       const approval = this.approvalWatch((ms) => {
         waitingApproval = true;
         clearTimeout(timer);
         timer = setTimeout(expire, Math.max(ms, timeoutMs));
-      });
+      }, refuse);
       child.stdout?.on("data", (chunk: Buffer) => {
         size += chunk.length;
         if (size <= REMOTE_OUTPUT_LIMIT) stdout.push(chunk);
@@ -890,15 +926,15 @@ export class SshTunnel {
   }
 
   /**
-   * Copy a local file to `remotePath` on the server of an open tunnel (#1234): `cp /dev/stdin
-   * <path>`, fed from the file, through the same sealed pins as `exec`. The path is one remote
-   * word, so nothing in it is read by a shell. Rejects unless the copy exited 0; the caller checks
-   * what arrived (by digest), since a copy that ran is not proof of what it wrote.
+   * Copy a local file to `remotePath`, an absolute path on the Linux server of an open tunnel
+   * (#1234), through the same sealed pins as `exec` (see `uploadArgs`). Rejects unless the copy
+   * exited 0; the caller checks what arrived (by digest), since a copy that ran is not proof of
+   * what it wrote.
    */
   async upload(localPath: string, remotePath: string, timeoutMs = 30 * 60_000): Promise<void> {
     const source = createReadStream(localPath);
     try {
-      const result = await this.exec(["cp", "/dev/stdin", remotePath], timeoutMs, source);
+      const result = await this.execArgs((hop) => uploadArgs(hop, remotePath), timeoutMs, source);
       if (result.code !== 0) throw new TunnelRefusal("ssh-failed");
     } finally {
       source.destroy();
@@ -1009,15 +1045,23 @@ export class SshTunnel {
 
   /**
    * Watch one hop's ssh for a login approval link (#1228). On the first one: tell the caller,
-   * and give the hop `approvalTimeoutMs` from now instead of what was left of its timeout.
+   * and give the hop `approvalTimeoutMs` from now instead of what was left of its timeout. With
+   * no one to tell (a daemon's delegation), refuse it instead.
    */
-  private approvalWatch(rearm: (ms: number) => void): (line: string) => boolean {
+  private approvalWatch(
+    rearm: (ms: number) => void,
+    refuse: (refusal: TunnelRefusal) => void,
+  ): (line: string) => boolean {
     let shown = false;
     return (line) => {
-      if (shown || !this.options.onLoginApproval) return false;
+      if (shown) return false;
       const url = loginApprovalUrl(line, this.options.approvalOrigins ?? TAILSCALE_LOGIN_ORIGINS);
       if (!url) return false;
       shown = true;
+      if (!this.options.onLoginApproval) {
+        refuse(new TunnelRefusal("approval-needed"));
+        return true;
+      }
       rearm(this.options.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS);
       this.options.onLoginApproval(url);
       return true;
@@ -1185,16 +1229,17 @@ export class SshTunnel {
       }),
     };
     let waitingApproval = false;
-    const expire = () => {
-      settle(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
+    const refuse = (refusal: TunnelRefusal) => {
+      settle(refusal);
       child.kill();
     };
+    const expire = () => refuse(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
     let timer = setTimeout(expire, this.options.readyTimeoutMs ?? 30_000);
     const approval = this.approvalWatch((ms) => {
       waitingApproval = true;
       clearTimeout(timer);
       timer = setTimeout(expire, ms);
-    });
+    }, refuse);
     this.streams.add(stream);
     let tail = "";
     watchLines(child, (line) => {
@@ -1305,16 +1350,17 @@ export class SshTunnel {
         else resolve();
       };
       let waitingApproval = false;
-      const expire = () => {
-        settle(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
+      const refuse = (refusal: TunnelRefusal) => {
+        settle(refusal);
         child.kill();
       };
+      const expire = () => refuse(new TunnelRefusal(waitingApproval ? "approval-timeout" : "timeout"));
       let timer = setTimeout(expire, this.options.readyTimeoutMs ?? 30_000);
       const approval = this.approvalWatch((ms) => {
         waitingApproval = true;
         clearTimeout(timer);
         timer = setTimeout(expire, ms);
-      });
+      }, refuse);
       watchLines(child, (line) => {
         tail = (tail + line + "\n").slice(-STDERR_TAIL);
         if (!settled && approval(line)) return;
@@ -1568,6 +1614,21 @@ export class CredentialStorageUnavailable extends Error {
   }
 }
 
+/**
+ * The keychain is available, and still did not open the stored credential (#2378). Usually it was
+ * sealed under another key, as after the app's settings folder moved with the rename, or its file
+ * is damaged; but the platform does not say, so the same bytes may open later. A diagnosis to show
+ * and retry, never a reason to replace or revoke the credential without the person asking.
+ */
+export class CredentialUnreadable extends Error {
+  override readonly name = "CredentialUnreadable";
+  constructor() {
+    super(
+      "The credential saved on this computer could not be read. Connect again to retry, sign in again, or import a credential.",
+    );
+  }
+}
+
 /** Header-safe bearer token, the same alphabet the daemon client accepts. */
 const TOKEN = /^[A-Za-z0-9._~-]{16,4096}$/;
 
@@ -1605,10 +1666,12 @@ export class CredentialBindingMismatch extends Error {
 export class CredentialSlots {
   /** Linux with the asynchronous calls: never touch the synchronous ones, which block. */
   readonly asynchronous: boolean;
+  /** The sealed bytes that did not open when last read, per slot; other bytes are another credential. */
+  private readonly broken = new Map<string, Buffer>();
   constructor(
     private readonly dir: string,
     private readonly cipher: SecretCipher,
-    platform: NodeJS.Platform = process.platform,
+    private readonly platform: NodeJS.Platform = process.platform,
   ) {
     this.asynchronous =
       platform === "linux" &&
@@ -1682,25 +1745,79 @@ export class CredentialSlots {
       rest = plain.slice(expected.length);
     }
     const token = rest.trim();
-    if (!TOKEN.test(token)) throw new Error("Invalid stored profile credential");
+    // Readable, but sealed for an endpoint: never taken as a bare token.
+    if (rest.startsWith(BOUND_PREFIX)) throw new Error("Invalid stored profile credential");
+    // Opened to something that is no token: another key's bytes, where the cipher does not check them.
+    if (!TOKEN.test(token)) throw new CredentialUnreadable();
     return token;
+  }
+
+  /** `error` from reading `sealed`, after remembering bytes that did not open. */
+  private noting(id: string, sealed: Buffer, error: unknown): unknown {
+    if (error instanceof CredentialUnreadable) this.broken.set(id, sealed);
+    return error;
+  }
+
+  /** `token`, read from slot `id` just now: whatever was remembered about it no longer holds. */
+  private opened(id: string, token: string): string {
+    this.broken.delete(id);
+    return token;
+  }
+
+  /**
+   * Whether slot `id` did not open when last tried (#2378), for showing it only. Windows
+   * tries it here, since DPAPI never prompts. Elsewhere opening the keychain can prompt, so it is
+   * known only once a connect has tried: never a reason to skip a read.
+   */
+  unreadable(id: string, binding?: string): boolean {
+    try {
+      if (this.platform === "win32") this.readSync(id, binding);
+      const sealed = this.sealed(id);
+      return sealed !== undefined && this.broken.get(id)?.equals(sealed) === true;
+    } catch (error) {
+      return error instanceof CredentialUnreadable;
+    }
   }
 
   async read(id: string, binding?: string): Promise<string | undefined> {
     if (!this.asynchronous) return this.readSync(id, binding);
     const sealed = this.sealed(id);
     if (sealed === undefined) return undefined;
-    // Orrery only ever writes a credential with a keyring key, so anything else is not its own.
-    if (!keyringCiphertext(sealed)) throw new Error("Invalid stored profile credential");
-    await this.assertAvailableAsync();
-    let plain: string;
     try {
-      plain = (await this.cipher.decryptStringAsync!(sealed)).result;
-    } catch {
-      // The keyring did not hand over Orrery's key (a cancelled prompt, a locked keyring).
-      throw new CredentialStorageUnavailable();
+      // Orrery only ever writes a credential with a keyring key, so anything else is not its own.
+      if (!keyringCiphertext(sealed)) throw new CredentialUnreadable();
+      await this.assertAvailableAsync();
+      return this.opened(id, this.token(await this.openAsync(sealed), binding));
+    } catch (error) {
+      throw this.noting(id, sealed, error);
     }
-    return this.token(plain, binding);
+  }
+
+  /**
+   * Decrypt with the keyring. A failure does not say why, so to pick what to tell the person the
+   * keyring is asked to seal something. If it cannot, or not with the kind of key these bytes
+   * name, its key was not handed over (a cancelled prompt, a locked keyring). If it can, the
+   * bytes are tried once more, in case it was unlocked in between. That still proves nothing
+   * about why they did not open, so `CredentialUnreadable` is only ever a diagnosis.
+   */
+  private async openAsync(sealed: Buffer): Promise<string> {
+    const open = async () => (await this.cipher.decryptStringAsync!(sealed)).result;
+    try {
+      return await open();
+    } catch {
+      let probe: Buffer;
+      try {
+        probe = await this.cipher.encryptStringAsync!("orrery");
+      } catch {
+        throw new CredentialStorageUnavailable();
+      }
+      if (!probe.subarray(0, 3).equals(sealed.subarray(0, 3))) throw new CredentialStorageUnavailable();
+    }
+    try {
+      return await open();
+    } catch {
+      throw new CredentialUnreadable();
+    }
   }
 
   /**
@@ -1712,7 +1829,18 @@ export class CredentialSlots {
     const sealed = this.sealed(id);
     if (sealed === undefined) return undefined;
     this.assertAvailable();
-    return this.token(this.cipher.decryptString(sealed), binding);
+    try {
+      let plain: string;
+      try {
+        plain = this.cipher.decryptString(sealed);
+      } catch {
+        // The keychain says it is available, and did not open these bytes: why is not known.
+        throw new CredentialUnreadable();
+      }
+      return this.opened(id, this.token(plain, binding));
+    } catch (error) {
+      throw this.noting(id, sealed, error);
+    }
   }
 
   /** Seal `token` in slot `id`; with a `binding`, it only opens for that binding (see `plain`). */
@@ -1765,6 +1893,7 @@ export class CredentialSlots {
   }
 
   remove(id: string): void {
+    this.broken.delete(id);
     rmSync(this.file(id), { force: true });
   }
 }

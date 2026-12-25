@@ -18,6 +18,10 @@ export interface CommandPaletteController {
   /** The scopes focus was in when the palette opened, innermost first. */
   scopes: readonly ShortcutScope[];
   openPalette: () => void;
+  /** What the query field starts with this time: a screen that points at one command opens on it. */
+  initialQuery: string;
+  /** Open the palette already searching for `query` (#2425). */
+  openPaletteAt: (query: string) => void;
   close: () => void;
 }
 
@@ -28,11 +32,14 @@ export function useCommandPalette(): CommandPaletteController {
   /* Where focus was. A ref: restoring it must not depend on having re-rendered since. */
   const returnTo = useRef<Element | null>(null);
 
-  const openPalette = useCallback(() => {
+  const [initialQuery, setInitialQuery] = useState("");
+  const openPaletteAt = useCallback((query: string) => {
     returnTo.current = document.activeElement;
     setScopes(scopesFrom(document.activeElement));
+    setInitialQuery(query);
     setOpen(true);
   }, []);
+  const openPalette = useCallback(() => openPaletteAt(""), [openPaletteAt]);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -57,5 +64,5 @@ export function useCommandPalette(): CommandPaletteController {
   // The palette is a transient layer, so Esc closes it and only it.
   useTransientLayer(open, { name: "command-palette", close });
 
-  return { open, scopes, openPalette, close };
+  return { open, scopes, initialQuery, openPalette, openPaletteAt, close };
 }

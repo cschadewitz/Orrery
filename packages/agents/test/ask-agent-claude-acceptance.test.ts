@@ -12,7 +12,7 @@
  * - no transcript is kept, and no process or directory is left.
  */
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -27,6 +27,14 @@ const SENTINEL = "SENTINEL-persons-own-setting";
 interface Call {
   name: string;
   input: Record<string, unknown>;
+}
+
+/** Every file under `dir` with its text; none when there is no such directory. */
+async function filesUnder(dir: string): Promise<{ path: string; text: string }[]> {
+  if (!existsSync(dir)) return [];
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  const files = entries.filter((e) => !e.isDirectory()).map((e) => join(e.parentPath, e.name));
+  return Promise.all(files.map(async (path) => ({ path, text: await readFile(path, "utf8") })));
 }
 
 describe.runIf(CLAUDE !== undefined && process.platform !== "win32")("asking a real Claude Code one question", () => {
@@ -145,8 +153,12 @@ describe.runIf(CLAUDE !== undefined && process.platform !== "win32")("asking a r
       await asker.close();
     }
     expect(existsSync(marker)).toBe(false);
-    // Transcripts would be under `projects/`.
-    expect(await readdir(config)).not.toContain("projects");
+    // Transcripts would be under `projects/`. Claude Code 2.1.357 can leave that directory empty
+    // (seen in CI), so what counts is that it holds no file, and that no file anywhere has the text.
+    expect(await filesUnder(join(config, "projects"))).toEqual([]);
+    const kept = await filesUnder(config);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.filter((f) => /QUESTION-[12]|You judge one thing/.test(f.text)).map((f) => f.path)).toEqual([]);
   }, 60_000);
 
   it.each<[string, () => Call]>([

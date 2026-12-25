@@ -107,6 +107,7 @@ export interface PaletteChoice {
 export interface ShortcutPicker {
   /** The accessible name of the menu, and the line above it. */
   label: string;
+  /** Rejects with a sentence when the choices cannot be read; the palette shows it in their place. */
   load: () => Promise<readonly PaletteChoice[]>;
   choose: (id: string) => void;
   /** What the palette says when `load` answers nothing at all. A sentence, not a shrug. */

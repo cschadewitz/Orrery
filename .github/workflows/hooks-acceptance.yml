@@ -300,7 +300,7 @@ jobs:
     timeout-minutes: 30
     env:
       # The pinned pair claude-sdk-acceptance.yml verifies (CLAUDE_SDK_VERIFIED_PAIRS).
-      CLAUDE_CODE_VERSION: 2.1.346
+      CLAUDE_CODE_VERSION: 2.1.357
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
