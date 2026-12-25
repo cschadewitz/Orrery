@@ -16,7 +16,9 @@ import { z } from "zod";
 import {
   ActorViaSchema,
   EvalTrialSchema,
+  RunOneOffSchema,
   RunOutcomeSchema,
+  RunTurnLimitSchema,
   WorkspaceSchema,
   OrreryEventSchema,
 } from "@orrery/core/schemas";
@@ -182,6 +184,14 @@ export const RunSummaryViewSchema = z.object({
    * real run, listed only when asked for (`runs.list` `evalTrials`).
    */
   evalTrial: EvalTrialSchema.optional(),
+  /**
+   * Protocol 2.179 (#2440, incubating flag `one-off-workflows`): the root run of a one-off workflow,
+   * with the task it was written for and its graph's digest. Its `workflowId` names no saved
+   * workflow, and nothing but a new approval starts it again.
+   */
+  oneOff: RunOneOffSchema.optional(),
+  /** Protocol 2.179 (#2443): the most agent turns this run and the runs below it may take. */
+  turnLimit: RunTurnLimitSchema.optional(),
   /**
    * Protocol 2.14 (#365): the verified principal that started this run, from its
    * `run.created`. Absent when nobody authenticated started it (a run the CLI ran in process,
