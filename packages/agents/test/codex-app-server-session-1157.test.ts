@@ -4731,7 +4731,7 @@ describe("live controls and diagnostics (#1181)", () => {
 
     it("lists them over every page, cleaned and without the session's secrets, and stops one it lists", async () => {
       const pages = [
-        { data: [ROW("1000", "npm\u001b run dev"), ROW("../x", "bad id"), ROW(7, "no id")], nextCursor: "p2" },
+        { data: [ROW("1000", "npm\u001b run dev")], nextCursor: "p2" },
         { data: [ROW("1001", `curl -H 'k: s3cret-value-1652' ${"x".repeat(300)}`)], nextCursor: null },
       ];
       const s = scriptedHost({
@@ -4761,7 +4761,18 @@ describe("live controls and diagnostics (#1181)", () => {
     });
 
     it("says so when Codex does not list them, and does not report that none runs", async () => {
-      for (const answer of [{ data: "no" }, { data: [], nextCursor: "again" }]) {
+      const rows = [ROW("1", "sleep 9")];
+      for (const answer of [
+        { data: "no", nextCursor: null },
+        // Never ends, or does not say whether more follow.
+        { data: rows, nextCursor: "again" },
+        { data: rows, nextCursor: 7 },
+        { data: rows, nextCursor: "" },
+        { data: rows },
+        // A command runs that Orrery cannot name.
+        { data: [...rows, ROW("../x", "bad id")], nextCursor: null },
+        { data: [...rows, ROW(7, "no id")], nextCursor: null },
+      ]) {
         const s = scriptedHost({ ...BASE, [LIST]: () => answer });
         const session = await open(s.host, { orreryTools: {} });
         const d = await session.liveControls!.diagnostics();

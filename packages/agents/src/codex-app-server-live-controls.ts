@@ -149,14 +149,16 @@ export function codexLiveHooks(answer: unknown): LiveHook[] {
 /**
  * One page of `thread/backgroundTerminals/list` (#1652): each command still running in a terminal
  * of the thread, by the id that stops it. The command is a label, cleaned, cut, and with the
- * session's secrets taken out by `hide`; its output is never asked for. Bad rows left out.
+ * session's secrets taken out by `hide`; its output is never asked for. A row without a usable id
+ * fails the whole list: leaving it out would say that a command that may be running is not.
  */
 export function codexLiveTerminals(answer: unknown, hide: (text: string) => string): LiveTask[] {
   if (!isObject(answer) || !Array.isArray(answer.data))
     throw new Error("Codex's list of background terminals is not one");
   const out: LiveTask[] = [];
   for (const row of answer.data as unknown[]) {
-    if (!isObject(row) || typeof row.processId !== "string" || !TERMINAL_ID.test(row.processId)) continue;
+    if (!isObject(row) || typeof row.processId !== "string" || !TERMINAL_ID.test(row.processId))
+      throw new Error("Codex's list of background terminals has a row without a usable id");
     const command = typeof row.command === "string" ? codexLabel(hide(row.command), MAX_DESCRIPTION) : undefined;
     out.push({ taskId: row.processId, type: "terminal", ...(command ? { description: command } : {}) });
   }

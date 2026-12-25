@@ -4441,7 +4441,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       );
       terminals.push(...codexLiveTerminals(answer, (text) => redactSecretValues(text, values)));
       const next = isObject(answer) ? answer.nextCursor : undefined;
-      if (typeof next !== "string" || !next) return terminals;
+      // Only null ends the list. Anything else that is no cursor leaves it unknown whether more follow.
+      if (next === null) return terminals;
+      if (typeof next !== "string" || !next)
+        throw new Error("Codex's list of background terminals has no valid cursor");
       cursor = next;
     }
     throw new Error("Codex's list of background terminals has no end");
