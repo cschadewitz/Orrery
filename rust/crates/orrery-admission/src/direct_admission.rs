@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{AsyncLocal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result, json};
-use orrery_core::canonical_json_unbounded;
+use orrery_core::{canonical_json, canonical_json_unbounded};
 use orrery_js::json::{self, to_value};
 use orrery_js::string::slice;
 use orrery_model::admission_retry::{
@@ -416,7 +416,8 @@ impl AdmitRun {
         let authority = self.authority()?;
         if material.actor.principal_id != authority.actor().principal_id
             || material.workspace_id != authority.workspace_id()
-            || !same(&material.command, command)
+            // Refused, not compared, past the bounds of a command: only a call without a key gets here with one.
+            || canonical_json(&to_value(&material.command))? != canonical_json(&to_value(command))?
             || command.git_ref.is_some() != material.git_ref_object.is_some()
             || !self.allowance_bound(&material, command)?
         {

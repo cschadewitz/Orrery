@@ -11,7 +11,8 @@ use orrery_admission::admission_execution::read_admission_execution_status;
 use orrery_base::{AbortSignal, ErrorCode, Json, Result, json};
 use orrery_core::hooks::{HookDecisionValue, HookEventName};
 use orrery_hooks::lifecycle::{GateDecidedBy, GateVerdict, LifecycleGateRunner, RawLifecycleEvent};
-use orrery_js::json::{from_value, parse};
+use orrery_js::json::{from_value, parse, to_value};
+use orrery_model::admission_retry::RetryOptions;
 use orrery_model::submission::DirectAdmissionCommand;
 use orrery_model::{OrreryEventType, RunOrigin, RunStatus, Workspace};
 use orrery_run::orchestrator::StartRunOptions;
@@ -269,6 +270,35 @@ fn refuses_a_reservation_that_names_another_binding_even_with_the_root_created()
         f.tap.restore();
         is_recoverable(&f.reconcile(operation_id(&first)).await, "RUN_STATE");
         assert_eq!(f.generation_record(&policy_of(run_id(&first))).await, None);
+    });
+}
+
+/// Without a key nothing measures a command before its run is made. The run then stands there unaccepted.
+/// The TypeScript has no test of it; `compare.mjs admissions` shows the same from both daemons.
+#[test]
+fn does_not_accept_a_command_past_its_bounds() {
+    local(async {
+        let nested = (0..40).fold(json!("the end"), |deep, _| json!([deep]));
+        for value in [nested, json!("x".repeat(300_000))] {
+            let f = fixture().await;
+            let large = DirectAdmissionCommand {
+                vars: json!({ "large": value }).as_object().cloned(),
+                ..command()
+            };
+            let refused = f.admit(&large, "intent").await.unwrap_err();
+            assert!(refused.is(ErrorCode::WorkflowInputInvalid), "{refused}");
+            assert_eq!(f.runs().await, [""; 0]);
+            let admitted = f
+                .service
+                .direct
+                .admit_run(&large, RetryOptions::default(), f.owner.clone());
+            let first = to_value(&admitted.await.unwrap());
+            is_recoverable(&first, "RUN_STATE");
+            let id = run_id(&first);
+            assert_eq!(f.runs().await, [id]);
+            assert_eq!(f.generation_record(&policy_of(id)).await, None);
+            is_recoverable(&f.reconcile(operation_id(&first)).await, "RUN_STATE");
+        }
     });
 }
 
