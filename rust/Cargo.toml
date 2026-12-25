@@ -20,6 +20,7 @@ aho-corasick = "1.1.5"
 async-trait = "0.1.92"
 base64 = "0.23.1"
 bytes = "1.12.2"
+crc32fast = "1.5.0"
 fancy-regex = "0.22.0"
 futures-util = "0.3.34"
 getrandom = { version = "0.4.4", features = ["std"] }
@@ -33,6 +34,7 @@ hyper-rustls = { version = "0.27.11", default-features = false, features = ["htt
 hyper-util = { version = "0.1.22", features = ["tokio", "server", "client", "http1", "http2"] }
 icu_collator = "2.4.1"
 icu_locale_core = "2.4.0"
+if-addrs = "0.16.0"
 ignore = "0.4.35"
 indexmap = { version = "2.15.0", features = ["serde"] }
 ipnet = "2.12.3"

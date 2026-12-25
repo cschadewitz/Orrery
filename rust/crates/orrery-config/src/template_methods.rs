@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use orrery_auth::method::{ConfigurationAccess, Method, MethodContext, MethodTable};
+use orrery_auth::method::{ConfigurationAccess, Method, MethodContext, MethodTable, params_of};
 use orrery_base::{ErrorCode, OrreryError, Result};
-use orrery_protocol::generated::templates::Identity;
+use orrery_protocol::generated::templates::{Identity, TEMPLATE_METHOD_CONTRACTS};
 use orrery_protocol::{
     TemplateAssignmentParams, TemplateCreateParams, TemplateDeleteParams, TemplateHistoryParams, TemplatePreviewParams,
     TemplatePublicationParams, TemplateReadParams, TemplateRenameParams, TemplateSaveParams, TemplateSourceCandidate,
@@ -13,7 +13,6 @@ use orrery_protocol::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::stand_in::unchecked_params;
 use crate::{Check, ConfigModel, TemplateAuthoringService};
 
 /// What the authoring methods answer from. Without a workspace identity, or without configuration
@@ -166,7 +165,7 @@ impl Adder<'_> {
         Fut: Future<Output = Result<R>> + 'static,
     {
         let (authoring, handle) = (self.authoring.clone(), Rc::new(handle));
-        let method = Method::new(unchecked_params, move |params: P, ctx| {
+        let method = Method::new(&params_of(&TEMPLATE_METHOD_CONTRACTS, name), move |params: P, ctx| {
             let (service, handle) = (authoring.service(&ctx), handle.clone());
             async move { handle(service?, params).await }
         });

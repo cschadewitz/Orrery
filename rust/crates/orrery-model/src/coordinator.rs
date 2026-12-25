@@ -9,7 +9,8 @@
 //! redaction.
 
 use indexmap::IndexMap;
-use orrery_js::{date, regexp};
+use orrery_js::{date, json, regexp, string};
+use orrery_schema::{Function, RefineCtx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -588,103 +589,81 @@ pub fn coordinator_mandate_covers(
 
 // ------------------------------------------------------------------------------------- schemas
 
-/// Until the generated schemas parse these, their checks by hand. `read` is `safeParse`: `None` is
-/// any refusal.
-mod checks {
-    use orrery_js::{regexp, string};
-    use serde_json::{Map, Value};
-
-    use super::*;
-
-    fn target(id: &str) -> bool {
-        (1..=256).contains(&string::code_point_len(id)) && regexp!(r"^[^\s*?]+$").test(id)
-    }
-
-    fn distinct<T: PartialEq>(items: &[T]) -> bool {
-        items.iter().enumerate().all(|(i, x)| !items[..i].contains(x))
-    }
-
-    fn targets(ids: &[String], max: usize) -> bool {
-        ids.len() <= max && ids.iter().all(|id| target(id)) && distinct(ids)
-    }
-
-    /// JavaScript's one number type: `3.0` is an integer.
-    fn whole(args: &Map<String, Value>) -> Value {
-        let mut args = args.clone();
-        for value in args.values_mut() {
-            if let Some(number) = value.as_f64()
-                && number.fract() == 0.0
-                && number.abs() < 9e15
-            {
-                *value = Value::from(number as i64);
+/// The functions the schemas of packages/core/src/model/coordinator.ts call.
+pub static FUNCTIONS: &[Function] = &[
+    Function::is(
+        "core/src/model/coordinator.ts#CoordinatorActionArgsSchema",
+        "8f9e55e6e5d8dea0",
+        |args| string::byte_len(&json::stringify(args)) as i64 <= COORDINATOR_ACTION_ARGS_MAX,
+    ),
+    Function::is("core/src/model/coordinator.ts#distinct", "54c9e847ed79c5c2", distinct),
+    Function::issues(
+        "core/src/model/coordinator.ts#checkScope",
+        "badee5dae5167839",
+        check_scope,
+    ),
+    Function::issues(
+        "core/src/model/coordinator.ts#CoordinatorWatchRunArgsSchema",
+        "1b5902124e0aebce",
+        |args, ctx| {
+            let off = args.get("off") == Some(&Value::Bool(true));
+            if off == args.get("until").is_some() {
+                ctx.add_issue(["until"], "name the conditions to watch, or off, not both");
             }
-        }
-        Value::Object(args)
-    }
+            if off && args.get("expiresInMinutes").is_some() {
+                ctx.add_issue(["expiresInMinutes"], "turning a watch off takes no time");
+            }
+        },
+    ),
+    Function::issues(
+        "core/src/model/coordinator.ts#CoordinatorNotifyLinkSchema",
+        "c87f42e366331b12",
+        |link, ctx| {
+            let step = link.get("kind").and_then(Value::as_str) == Some("step");
+            if step != link.get("runId").is_some() {
+                ctx.add_issue(["runId"], "a step link names its run; no other link does");
+            }
+        },
+    ),
+];
 
-    /// Whether a scope's targets fit its tools: each tool has something to act on, and nothing is
-    /// named for no tool.
-    fn scope_fits(tools: &[CoordinatorMandateScopeTools], workflows: &[String], runs: &[String]) -> bool {
-        use CoordinatorMandateScopeTools::{StartWorkflow, SubmitRequest};
-        let admits = |t: &CoordinatorMandateScopeTools| matches!(t, StartWorkflow | SubmitRequest);
-        let workflow_tools = tools.iter().any(admits);
-        let run_tools = !tools.iter().all(admits);
-        // A run tool may act on the runs the mandate's own admissions start, so naming none is
-        // allowed then.
-        (1..=6).contains(&tools.len())
-            && distinct(tools)
-            && targets(workflows, 20)
-            && targets(runs, 50)
-            && workflow_tools != workflows.is_empty()
-            && !(run_tools && runs.is_empty() && !workflow_tools)
-            && (run_tools || runs.is_empty())
-    }
+/// Whether no item of the list is there twice.
+fn distinct(list: &Value) -> bool {
+    let list = list.as_array().map(Vec::as_slice).unwrap_or_default();
+    list.iter().enumerate().all(|(i, item)| !list[..i].contains(item))
+}
 
-    impl CoordinatorMandateRequest {
-        pub fn read(args: &Map<String, Value>) -> Option<Self> {
-            let mut read: Self = serde_json::from_value(whole(args)).ok()?;
-            read.summary = string::trim(&read.summary).to_owned();
-            ((1..=500).contains(&string::code_point_len(&read.summary))
-                && scope_fits(&read.tools, &read.workflows, &read.runs)
-                && (1..=200).contains(&read.max_actions)
-                && (1..=10_080).contains(&read.expires_in_minutes))
-            .then_some(read)
-        }
+/// Whether a scope's targets fit its tools: each tool has something to act on, and nothing is named
+/// for no tool.
+fn check_scope(scope: &Value, ctx: &mut RefineCtx) {
+    let list = |key| {
+        scope
+            .get(key)
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    };
+    let names = |tools: &[&str]| {
+        list("tools")
+            .iter()
+            .any(|tool| tool.as_str().is_some_and(|tool| tools.contains(&tool)))
+    };
+    let (workflow_tools, run_tools) = (
+        names(COORDINATOR_MANDATE_WORKFLOW_TOOLS),
+        names(COORDINATOR_MANDATE_RUN_TOOLS),
+    );
+    let (workflows, runs) = (!list("workflows").is_empty(), !list("runs").is_empty());
+    if workflow_tools && !workflows {
+        ctx.add_issue(["workflows"], "a workflow tool needs the workflows it may admit");
     }
-
-    impl CoordinatorWatchRunArgs {
-        pub fn read(args: &Map<String, Value>) -> Option<Self> {
-            let read: Self = serde_json::from_value(whole(args)).ok()?;
-            let conditions = |until: &Vec<_>| (1..=3).contains(&until.len()) && distinct(until);
-            let off = read.off;
-            (target(&read.run_id)
-                && read.until.as_ref().is_none_or(conditions)
-                && args.get("off") != Some(&Value::Bool(false))
-                && read.expires_in_minutes.is_none_or(|m| (1..=1440).contains(&m))
-                && off != read.until.is_some()
-                && !(off && read.expires_in_minutes.is_some()))
-            .then_some(read)
-        }
+    // A run tool may act on the runs the mandate's own admissions start, so naming none is allowed then.
+    if run_tools && !runs && !workflow_tools {
+        ctx.add_issue(["runs"], "a run tool needs the runs it may act on");
     }
-
-    impl CoordinatorNotifyUserArgs {
-        pub fn read(args: &Map<String, Value>) -> Option<Self> {
-            let mut read: Self = serde_json::from_value(Value::Object(args.clone())).ok()?;
-            read.title = string::trim(&read.title).to_owned();
-            read.body = read.body.map(|body| string::trim(&body).to_owned());
-            let link = |link: &CoordinatorNotifyLink| {
-                target(&link.id)
-                    && link.run_id.as_deref().is_none_or(target)
-                    && (link.kind == CoordinatorNotifyLinkKind::Step) == link.run_id.is_some()
-            };
-            ((1..=120).contains(&string::code_point_len(&read.title))
-                && !read.title.contains(['\r', '\n'])
-                && read
-                    .body
-                    .as_ref()
-                    .is_none_or(|body| (1..=2_000).contains(&string::code_point_len(body)))
-                && read.link.as_ref().is_none_or(link))
-            .then_some(read)
-        }
+    if !workflow_tools && workflows {
+        ctx.add_issue(["workflows"], "workflows are named only for a workflow tool");
+    }
+    if !run_tools && runs {
+        ctx.add_issue(["runs"], "runs are named only for a run tool");
     }
 }

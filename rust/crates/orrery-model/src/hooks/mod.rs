@@ -6,9 +6,11 @@
 //! Piece: HOOKS.
 
 pub mod canonical;
+pub mod command_handler;
 pub mod decision;
 pub mod decision_schema;
 pub mod definition;
+pub mod delivery;
 pub mod events;
 pub mod http_url;
 pub mod issue_path;
@@ -21,9 +23,11 @@ pub mod tool_handlers;
 pub mod variables;
 
 pub use canonical::*;
+pub use command_handler::*;
 pub use decision::*;
 pub use decision_schema::*;
 pub use definition::*;
+pub use delivery::*;
 pub use events::*;
 pub use http_url::*;
 pub use issue_path::*;

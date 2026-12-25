@@ -2,9 +2,24 @@
 //! daemon's `main` does first, then the programs of packages/agents/test/fixtures/hook-output-guard.
 
 fn main() {
+    stuck_recorder();
     orrery_guards::pre_tool_hook_program::run_if_asked();
     #[cfg(unix)]
     fixture();
+}
+
+/// A recorder whose every write hangs for good, as a stuck file system would have it (#1000): it says
+/// its process id in the file the variable names, then nothing more.
+fn stuck_recorder() {
+    let Some(marker) = std::env::var_os("ORRERY_TEST_STUCK_RECORDER") else {
+        return;
+    };
+    if std::env::args().any(|arg| arg == "--record-telemetry") {
+        std::fs::write(marker, std::process::id().to_string()).expect("written");
+        loop {
+            std::thread::park();
+        }
+    }
 }
 
 #[cfg(unix)]
