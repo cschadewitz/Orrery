@@ -280,8 +280,9 @@ blob = "12e86b96ed7911a4c09aaaf5139ee4b1b8ec8022"
 
 [[test]]
 ts = "packages/daemon/test/feedback-secret.test.ts"
-state = "todo"
+state = "ported"
 blob = "859a677d79be242ade17e4b67f82e397ff96a6ba"
+rust = ["rust/crates/orrery-auth/src/feedback_secret/tests.rs"]
 
 [[test]]
 ts = "packages/daemon/test/feedback-trigger-admission.test.ts"

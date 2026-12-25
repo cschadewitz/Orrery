@@ -14,6 +14,7 @@ pub mod credentials;
 pub mod devices;
 pub mod engine;
 pub mod errors;
+pub mod feedback_secret;
 pub mod guard;
 pub mod link_proof;
 pub mod method;

@@ -36,8 +36,9 @@ rust = ["rust/crates/orrery-auth/src/errors.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/feedback-secret.ts"
-state = "todo"
+state = "ported"
 blob = "b4c970bebef3539a13ca83d0217ef240409fb331"
+rust = ["rust/crates/orrery-auth/src/feedback_secret.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/guard.ts"
