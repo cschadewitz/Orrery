@@ -23,6 +23,7 @@ use orrery_run::step::{
     ChildTarget, NodeExecutor, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepOutcome,
     StepSession, StepSessionOptions,
 };
+use orrery_store::{Lease, LeaseRequest};
 use orrery_testkit::Lines;
 
 use crate::support::Fixture;
@@ -160,6 +161,19 @@ impl Bench {
         bench.work = work;
         bench.schedule(2).await;
         Rc::new(bench)
+    }
+
+    /// Take the run's lease, under which it writes from now on.
+    pub async fn takes_its_lease(&self) -> Lease {
+        let request = LeaseRequest {
+            resource: format!("run:{}", self.run.id),
+            holder: "bench".to_owned(),
+            ttl_ms: None,
+            note: None,
+        };
+        let lease = self.stores.leases.acquire(request).await.unwrap();
+        self.run.lease.replace(Some(lease.clone()));
+        lease
     }
 
     pub fn cancel(&self) {

@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 use std::error::Error as StdError;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::io;
@@ -215,6 +216,45 @@ pub fn process_env() -> Vec<(String, String)> {
         .collect()
 }
 
+/// The variables without which Windows programs do not start or find their own system. From libuv's
+/// `required_vars`.
+const REQUIRED_ENV: [&str; 11] = [
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "LOGONSERVER",
+    "PATH",
+    "SYSTEMDRIVE",
+    "SYSTEMROOT",
+    "TEMP",
+    "USERDOMAIN",
+    "USERNAME",
+    "USERPROFILE",
+    "WINDIR",
+];
+
+/// What a child started with an environment of its own gets beside it: on Windows, as from libuv, those
+/// of this process's variables that a program cannot do without and `given` does not name. Nothing
+/// elsewhere.
+pub fn required_env<'a>(given: impl IntoIterator<Item = &'a OsStr>) -> Vec<(&'static str, OsString)> {
+    if cfg!(windows) {
+        required_beside(given, |name| std::env::var_os(name))
+    } else {
+        Vec::new()
+    }
+}
+
+fn required_beside<'a>(
+    given: impl IntoIterator<Item = &'a OsStr>,
+    own: impl Fn(&str) -> Option<OsString>,
+) -> Vec<(&'static str, OsString)> {
+    let given: Vec<&OsStr> = given.into_iter().collect();
+    REQUIRED_ENV
+        .into_iter()
+        .filter(|name| !given.iter().any(|given| given.eq_ignore_ascii_case(name)))
+        .filter_map(|name| Some((name, own(name)?)))
+        .collect()
+}
+
 pub type ChildStdin = Box<dyn AsyncWrite + Unpin>;
 pub type ChildOutput = Box<dyn AsyncRead + Unpin>;
 
@@ -282,6 +322,7 @@ impl ChildProcess {
         }
         if let Some(env) = &options.env {
             command.env_clear();
+            command.envs(required_env(env.iter().map(|(name, _)| name.as_ref())));
             command.envs(child_env(env));
         }
         command.stdin(options.stdin);
@@ -586,6 +627,31 @@ mod tests {
         let mut text = String::new();
         child.take_stdout().unwrap().read_to_string(&mut text).await.unwrap();
         text
+    }
+
+    #[test]
+    fn an_environment_of_its_own_is_completed_with_what_windows_programs_need() {
+        let own = |name: &str| (name != "LOGONSERVER").then(|| OsString::from(format!("own {name}")));
+        let names = |given: &[&str]| -> Vec<&str> {
+            let added = required_beside(given.iter().map(OsStr::new), own);
+            assert!(added.iter().all(|(name, value)| *value == *format!("own {name}")));
+            added.into_iter().map(|(name, _)| name).collect()
+        };
+        assert_eq!(
+            names(&["OTHER", "Path", "systemroot"]),
+            [
+                "HOMEDRIVE",
+                "HOMEPATH",
+                "SYSTEMDRIVE",
+                "TEMP",
+                "USERDOMAIN",
+                "USERNAME",
+                "USERPROFILE",
+                "WINDIR"
+            ]
+        );
+        assert_eq!(names(&[]).len(), 10);
+        assert_eq!(required_env([]).is_empty(), !cfg!(windows));
     }
 
     #[test]

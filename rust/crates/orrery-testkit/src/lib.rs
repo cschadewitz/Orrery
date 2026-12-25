@@ -4,14 +4,18 @@
 //! Piece: LEAD. See rust/PORTING.md. Add here what a second crate's tests need too.
 
 pub mod agents;
+pub mod bare_remote;
 pub mod claims;
+pub mod fake_github;
 mod logger;
 mod matching;
-mod scripted;
+pub mod scripted_agent;
 mod session;
 mod workspace;
 
 use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::time::Duration;
 
 use tokio::task::LocalSet;
@@ -19,7 +23,7 @@ use tokio::time::{Instant, sleep};
 
 pub use logger::{Line, Lines};
 pub use matching::assert_includes;
-pub use scripted::{ScriptedAgent, repository};
+pub use scripted_agent::{ScriptedAgent, ScriptedAgents};
 pub use session::FakeSession;
 pub use workspace::TempWorkspace;
 
@@ -35,7 +39,7 @@ pub fn local<T>(test: impl Future<Output = T>) -> T {
         .enable_all()
         .build()
         .expect("a runtime");
-    LocalSet::new().block_on(&runtime, test)
+    LocalSet::new().block_on(&runtime, on_the_heap(test))
 }
 
 /// `local` with Tokio's clock stopped. It jumps to the next timer whenever nothing else can run,
@@ -47,7 +51,19 @@ pub fn local_paused<T>(test: impl Future<Output = T>) -> T {
         .start_paused(true)
         .build()
         .expect("a runtime");
-    LocalSet::new().block_on(&runtime, test)
+    LocalSet::new().block_on(&runtime, on_the_heap(test))
+}
+
+/// `block_on` hands its future down through several frames by value, and that of a test which starts a
+/// daemon has more than 100 KB: a test thread's 2 MB of stack is for the code under test.
+fn on_the_heap<T>(test: impl Future<Output = T>) -> Pin<Box<impl Future<Output = T>>> {
+    Box::pin(test)
+}
+
+/// The repository's checkout.
+pub fn repository() -> PathBuf {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    here.ancestors().nth(3).expect("the repository").to_owned()
 }
 
 /// Let every task that can run now run, as awaiting an already resolved promise does a few times

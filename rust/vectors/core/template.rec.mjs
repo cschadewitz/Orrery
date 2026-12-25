@@ -2,6 +2,7 @@
 import {
   checkTemplate,
   composeAgentPrompt,
+  parsePromptTemplate,
   renamePartial,
   renderDeliverablesBlock,
   renderTemplate,
@@ -134,7 +135,44 @@ const each = [
   "each items as item",
 ];
 
+const fronts = [
+  "id: x",
+  "id: x\nname: X\ndescription: d\nversion: '2'\nrequires: [intent, spec]\nproduces: plan\nauthor: me\ntags: [a]",
+  "name: X",
+  "",
+  "[]",
+  "id: x\nproduces:",
+  "id: x\nname:",
+  "id: x\ndescription: null",
+  "id: x\nversion:",
+  "id: x\nrequires:",
+  "id: ''",
+  "id:",
+  "id: 5",
+  "id: [x]",
+  "id: .nan",
+  "id: x\nversion: 2",
+  "id: x\nversion: 1.0\nrequires: [1, a, null]",
+  "id: x\nrequires: intent\nname: true",
+  "id: 5\nname: 2024-01-01\nversion: {}\nproduces: []",
+  "id: x\nname: !!timestamp 2024-01-01\nversion: .inf",
+  "id: x\nmeta: 1\nbody: other",
+  "!!timestamp 2024-01-01",
+  ".nan",
+];
+
 export default {
+  // A template file: its front matter, and what is said of one that is refused.
+  file: {
+    run: ({ text, id }) => parsePromptTemplate(text, id),
+    *cases() {
+      for (const front of fronts)
+        for (const id of [undefined, "from/path"]) yield { input: { text: `---\n${front}\n---\n\n Body\n`, id } };
+      yield { input: { text: "no front matter", id: "a" } };
+      yield { input: { text: "no front matter" } };
+      yield { input: { text: "no id", id: "" } };
+    },
+  },
   context: { run: () => ({ context: CONTEXT, partials: PARTIALS, data: DATA }), cases: [{ name: "context" }] },
   render: {
     run: render(CONTEXT),

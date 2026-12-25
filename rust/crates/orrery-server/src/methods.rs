@@ -19,6 +19,7 @@ mod reads;
 mod remotes;
 mod row;
 mod secrets;
+mod triggers;
 mod ui;
 
 use std::rc::Rc;
@@ -57,6 +58,10 @@ use orrery_reads::agent_model::AgentModel;
 use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+use orrery_store::PlanJournal;
+use orrery_triggers::intake_model::IntakeModel;
+use orrery_triggers::triggers_control::TriggersControl;
+use orrery_triggers::triggers_model::TriggersModel;
 use orrery_ui::data::UiDataMethodsOptions;
 use orrery_ui::memory_methods::memory_methods;
 use orrery_ui::memory_model::MemoryModel;
@@ -68,6 +73,7 @@ pub use operator_reads::OperatorReads;
 pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
+pub use triggers::TriggerSources;
 
 /// What this daemon can answer from: the long-lived half of the TypeScript's `MethodContext`, whose
 /// other half belongs to one call and is [`orrery_auth::MethodContext`]. An absent model leaves its
@@ -95,6 +101,8 @@ pub struct MethodSources {
     pub reads: Option<Rc<ReadModel>>,
     /// The plan projections, `ReadModel.plans` in the TypeScript. Present when the daemon serves a plan.
     pub plans: Option<Rc<PlanModel>>,
+    /// The plan journal, whose entries become `plan.changed`: `planSource` in the TypeScript.
+    pub plan_changes: Option<Rc<dyn PlanJournal>>,
     /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
     pub secrets: Option<SecretsRead>,
     /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
@@ -151,6 +159,13 @@ pub struct MethodSources {
     /// A view's data (#1968), present beside `ui`: where `ui.data.query` reads a stored revision, the
     /// per-principal rate limit, and the guarded table each binding is read through as the caller.
     pub ui_data: Option<Rc<UiDataMethodsOptions>>,
+    /// Feedback triggers' reads (#1852), present only with `feedback-triggers` on and the stores wired:
+    /// [`TriggerSources::mount`] fills this in, and the two below.
+    pub triggers: Option<Rc<TriggersModel>>,
+    /// The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired.
+    pub intake: Option<Rc<IntakeModel>>,
+    /// `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`.
+    pub triggers_control: Option<Rc<TriggersControl>>,
     /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
     /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
     pub peer_bridge: Option<Rc<PeerBridgeModel>>,
@@ -179,6 +194,7 @@ impl MethodSources {
             capabilities,
             reads: None,
             plans: None,
+            plan_changes: None,
             secrets: None,
             remotes: None,
             control: None,
@@ -200,6 +216,9 @@ impl MethodSources {
             coordinator_relay_credentials: None,
             ui: None,
             ui_data: None,
+            triggers: None,
+            intake: None,
+            triggers_control: None,
             peer_bridge: None,
             dashboard: None,
             live_inputs: None,
@@ -272,6 +291,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(reads) = &sources.operator_reads {
         operator_reads::add(&mut table, reads);
     }
+    triggers::add(&mut table, sources);
     if let Some(model) = &sources.plans {
         plan::add(&mut table, model);
     }

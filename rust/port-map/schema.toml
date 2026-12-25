@@ -37,7 +37,7 @@ blob = "5e380fa07d993ba35f3b97ad5e278ab9b3f6ce99"
 ts = "packages/daemon/src/operator-sessions.ts"
 state = "ported"
 blob = "b4b15b2a80bdc2a70271bce62c5778fe3e677cb6"
-rust = ["rust/crates/orrery-control/src/operator_sessions.rs", "rust/crates/orrery-server/src/methods/operator_commands.rs"]
+rust = ["rust/crates/orrery-control/src/operator_sessions.rs", "rust/crates/orrery-server/src/methods/operator.rs"]
 
 [[source]]
 ts = "packages/daemon/src/operator-workspace-collections.ts"
@@ -231,8 +231,9 @@ blob = "a9b5e0a5268a116bf487277fa7b6bf18745cbf1a"
 
 [[test]]
 ts = "packages/protocol/test/one-off-2440.test.ts"
-state = "todo"
+state = "ported"
 blob = "7eb2a24dd94e760d9154eb03272a61cc7023760e"
+rust = ["rust/crates/orrery-protocol/tests/one_off.rs"]
 
 [[test]]
 ts = "packages/protocol/test/run-follower.test.ts"

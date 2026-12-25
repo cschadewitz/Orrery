@@ -1,6 +1,7 @@
 //! What a step may fork, and the roles it may hand its agent, decided before any session opens. From
 //! packages/engine/test/claude-sdk-fork-1140.test.ts and claude-sdk-subagents-1141.test.ts, with an
 //! `agent` node type that writes a session's events where the TypeScript tests start a stand-in.
+//! claude_sdk_fork.rs and claude_sdk_subagents.rs start the stand-in.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,8 +24,9 @@ use pretty_assertions::assert_eq;
 
 use crate::preflight::registry;
 use crate::support::{Custom, Engine, completed, executors, workflow};
+use crate::typed_output::errors;
 
-const FORKING: &str = r#"
+pub const FORKING: &str = r#"
 id: forking
 name: Forking
 start: s
@@ -42,6 +44,31 @@ edges:
   - { from: reviewStart, to: reviewEnd }
   - { from: reviewEnd, to: e }
 "#;
+
+/// impl has a dummy secret of its own. The reviews have no grant, so they must not inherit impl's context.
+pub fn secretive() -> String {
+    FORKING
+        .replace(
+            "id: forking",
+            "id: forking\ninputSchema:\n  fields:\n    token: { type: secret, required: true }",
+        )
+        .replace(
+            r#"prompt: "hello impl""#,
+            r#"prompt: "hello impl", secretEnv: { DEPLOY_TOKEN: token }"#,
+        )
+}
+
+/// The step `again` forks the session of reviewEnd, itself a fork.
+pub fn nested() -> String {
+    let again =
+        r#"  again: { type: agent, agent: { role: coder }, prompt: "history", fork: { from: reviewEnd, at: end } }"#;
+    FORKING
+        .replace("  e: { type: end }", &format!("{again}\n  e: {{ type: end }}"))
+        .replace(
+            "  - { from: reviewEnd, to: e }",
+            "  - { from: reviewEnd, to: again }\n  - { from: again, to: e }",
+        )
+}
 
 /// What the played agents were given, and how many turns each session has had.
 #[derive(Default)]
@@ -190,14 +217,14 @@ impl Lab {
     }
 }
 
-fn of<'a>(state: &'a RunState, node_id: &str) -> &'a StepRun {
+pub fn of<'a>(state: &'a RunState, node_id: &str) -> &'a StepRun {
     let mut steps = state.steps.values();
     steps.find(|step| step.node_id == node_id).expect(node_id)
 }
 
 /// That the run ended at `node_id`, refused with this.
 #[track_caller]
-fn assert_refused(state: &RunState, node_id: &str, code: ErrorCode, why: &str) {
+pub fn assert_refused(state: &RunState, node_id: &str, code: ErrorCode, why: &str) {
     assert_eq!(state.run.status, RunStatus::Failed);
     let error = of(state, node_id).error.as_ref().expect("an error");
     assert_eq!(error.code, code.as_str(), "{}", error.message);
@@ -261,18 +288,8 @@ fn opens_no_fork_while_forking_is_still_incubating() {
 #[test]
 fn holds_a_fork_whose_copied_history_carries_a_secret_the_forking_step_is_not_given() {
     let _on = only_features(&["session-fork"]);
-    // impl had a dummy secret of its own; review has no grant, so it must not inherit impl's context.
-    let secretive = FORKING
-        .replace(
-            "id: forking",
-            "id: forking\ninputSchema:\n  fields:\n    token: { type: secret, required: true }",
-        )
-        .replace(
-            r#"prompt: "hello impl""#,
-            r#"prompt: "hello impl", secretEnv: { DEPLOY_TOKEN: token }"#,
-        );
     local(async {
-        let lab = Lab::new(&secretive, worktree);
+        let lab = Lab::new(&secretive(), worktree);
         let state = lab.run(json!({ "token": "deploy-a" })).await;
         // impl's secret inputs gave it a session of its own, so forking at its start copies nothing:
         // that step opens a fresh session.
@@ -333,16 +350,8 @@ fn holds_a_fork_whose_copied_history_had_other_servers_or_a_protected_prompt() {
 #[test]
 fn holds_a_fork_of_a_session_that_was_itself_forked_whose_inherited_history_it_cannot_check() {
     let _on = only_features(&["session-fork"]);
-    let again =
-        r#"  again: { type: agent, agent: { role: coder }, prompt: "history", fork: { from: reviewEnd, at: end } }"#;
-    let nested = FORKING
-        .replace("  e: { type: end }", &format!("{again}\n  e: {{ type: end }}"))
-        .replace(
-            "  - { from: reviewEnd, to: e }",
-            "  - { from: reviewEnd, to: again }\n  - { from: again, to: e }",
-        );
     local(async {
-        let lab = Lab::new(&nested, worktree);
+        let lab = Lab::new(&nested(), worktree);
         let state = lab.run(json!({})).await;
         assert_refused(
             &state,
@@ -353,6 +362,30 @@ fn holds_a_fork_of_a_session_that_was_itself_forked_whose_inherited_history_it_c
         // reviewStart and reviewEnd forked impl; the nested fork was never opened.
         assert_eq!(lab.forked(), ["reviewStart", "reviewEnd"]);
     });
+}
+
+#[test]
+fn checks_fork_from_when_the_workflow_is_validated() {
+    for (from, why) in [
+        ("ghost", "fork references unknown node 'ghost'"),
+        ("a", "a step cannot fork its own session"),
+        ("g", "fork.from 'g' is not an agent node"),
+    ] {
+        let errors = errors(&format!(
+            r#"
+id: bad
+name: Bad
+start: s
+nodes:
+  s: {{ type: start }}
+  a: {{ type: agent, agent: {{ role: coder }}, prompt: "x", fork: {{ from: {from} }} }}
+  g: {{ type: gate, question: "ok?", options: [yes] }}
+  e: {{ type: end }}
+edges: [{{ from: s, to: a }}, {{ from: a, to: e }}]
+"#
+        ));
+        assert!(errors.iter().any(|error| error == why), "{errors:?}");
+    }
 }
 
 fn delegating(role: &str) -> String {

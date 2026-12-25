@@ -62,8 +62,9 @@ pub struct OperatorSources {
     pub artifacts: Option<Rc<dyn ArtifactReads>>,
     /// Which decisions can be sent back now (`inputs.revise`).
     pub revision_boundaries: Option<ReadBoundaries>,
-    /// The workspace reads a coordinator needs (2.84, #1882): paged only with the `coordinator` flag on.
+    /// The `agents` collection (2.84, #1882), paged only with the `coordinator` flag on.
     pub agents: Option<Rc<AgentModel>>,
+    /// The `plans`, `planItems` and `schedule` collections (2.84), likewise.
     pub plans: Option<Rc<PlanModel>>,
 }
 
@@ -211,12 +212,12 @@ fn collections(
         let graph = operator_pinned_graph(operator.events.clone(), definition_for.clone(), active);
         collections.insert(OperatorCollection::Graph, graph);
     }
+    // The workspace reads a coordinator needs (2.84, #1882): wired only with the flag on.
     if coordinator_reads {
-        let agents = operator.agents.clone().map(list_agents);
-        collections.extend(agents.into_iter().flat_map(operator_agent_collections));
-        let plans = operator.plans.clone();
-        let plans = plans.map(|plans| operator_plan_collections(plans, allows_run.clone()));
-        collections.extend(plans.into_iter().flatten());
+        let agents = operator.agents.iter().cloned();
+        collections.extend(agents.flat_map(|agents| operator_agent_collections(list_agents(agents))));
+        let plans = operator.plans.iter().cloned();
+        collections.extend(plans.flat_map(|plans| operator_plan_collections(plans, allows_run.clone())));
     }
     collections
 }

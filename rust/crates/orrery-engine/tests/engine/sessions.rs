@@ -83,7 +83,7 @@ pub fn end_turn() -> Result<TurnResult> {
 }
 
 /// What a prompt says, as text.
-fn said(input: &PromptInput) -> String {
+pub fn said(input: &PromptInput) -> String {
     match input {
         PromptInput::Text(text) => text.clone(),
         PromptInput::Blocks(blocks) => orrery_js::json::stringify(&to_value(blocks)),
@@ -92,7 +92,11 @@ fn said(input: &PromptInput) -> String {
 
 /// The agents of a configuration, on this machine.
 pub fn agents(agents: Json) -> Rc<AgentRegistry> {
-    let config = parse_orrery_config(&json!({ "agents": agents })).unwrap();
+    agents_with_secrets(agents, json!({}))
+}
+
+pub fn agents_with_secrets(agents: Json, secrets: Json) -> Rc<AgentRegistry> {
+    let config = parse_orrery_config(&json!({ "agents": agents, "secrets": secrets })).unwrap();
     let config = AgentRegistryConfig {
         hosts: config.hosts,
         agents: config.agents,

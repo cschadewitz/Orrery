@@ -448,7 +448,7 @@ async fn setup(setup: Setup) -> World {
     let approvals = setup.approvals;
     let mut options = DaemonOptions::new(sources, auth);
     options.workspace_id = Some(WORKSPACE.to_owned());
-    options.operator = Some(OperatorSources::new(orchestrator.stores().events.clone()));
+    options.operator = Some(OperatorSources::new(stores.events.clone()));
     options.coordinator = Some(CoordinatorSource::Service(Box::new(CoordinatorServiceSource {
         host: Some(CoordinatorHostOptions {
             session_factory: Rc::new(Factory(script.clone())),

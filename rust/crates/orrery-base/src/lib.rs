@@ -34,7 +34,7 @@ pub use exec_file::{ExecFailure, ExecFile, ExecFileError, ExecOutput};
 pub use listeners::{Listeners, Subscription};
 pub use logger::{LogLevel, Logger, console_logger, console_logger_to, silent_logger};
 pub use node_error::{NodeError, NodeResult};
-pub use promise::{Promise, Resolver, finish};
+pub use promise::{Promise, Resolver, caught, finish};
 pub use string_decoder::StringDecoder;
 pub use timeout::Timeout;
 pub use work::{LocalBoxFuture, Work, carry};
