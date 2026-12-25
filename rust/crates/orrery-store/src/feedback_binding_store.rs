@@ -175,9 +175,11 @@ impl FileFeedbackBindingStore {
             invalid("the feedback bindings file is not valid JSON; every binding is refused until it is fixed")
                 .with_cause(error)
         })?;
-        let bindings = js::from_value::<File>(parsed).ok().map(|file| file.bindings);
+        let current = parsed.get("version").is_some_and(|version| version == File::VERSION);
+        let file = js::from_value::<File>(parsed).ok().filter(|_| current);
         let valid = |b: &FeedbackBinding| issues(b, refine_feedback_binding).is_empty();
-        bindings.filter(|bindings| bindings.iter().all(valid)).ok_or_else(|| {
+        let bindings = file.map(|file| file.bindings).filter(|all| all.iter().all(valid));
+        bindings.ok_or_else(|| {
             invalid("the feedback bindings file holds an invalid binding; every binding is refused until it is fixed")
         })
     }
