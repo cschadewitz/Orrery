@@ -121,13 +121,15 @@ rust = ["rust/crates/orrery-admission/src/capabilities/mod.rs", "rust/crates/orr
 
 [[source]]
 ts = "packages/engine/src/checkpoint-admission.ts"
-state = "todo"
+state = "ported"
 blob = "50e7cbf22f7150fd93053156ce1c461b2331e7ab"
+rust = ["rust/crates/orrery-admission/src/checkpoint_admission.rs"]
 
 [[source]]
 ts = "packages/engine/src/checkpoint-attempt.ts"
-state = "todo"
+state = "ported"
 blob = "fee794c341616356cc92e24a3e53fb0eb88946ef"
+rust = ["rust/crates/orrery-admission/src/checkpoint_attempt.rs"]
 
 [[source]]
 ts = "packages/engine/src/configuration-generation.ts"
@@ -160,8 +162,9 @@ blob = "befb6e5bdffbda9e1183bf46e412553a3b94fcaf"
 
 [[source]]
 ts = "packages/engine/src/recovery-preview.ts"
-state = "todo"
+state = "ported"
 blob = "7a584d494e486e0c2f0ff47cd172b4890f6a8bf5"
+rust = ["rust/crates/orrery-admission/src/recovery_preview.rs"]
 
 [[source]]
 ts = "packages/engine/src/revision-delivery.ts"
@@ -676,3 +679,4 @@ blob = "249a2bbb8c7e5543da6ac45a1c50fc9d418e1907"
 ts = "packages/protocol/test/revision-input.test.ts"
 state = "todo"
 blob = "297d325c4ba1db41078232132e7dfd9b0d503fc3"
+

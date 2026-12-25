@@ -511,8 +511,9 @@ blob = "c7a77ca6949c4b4c86bfc307569df75166f80c3b"
 
 [[test]]
 ts = "packages/engine/test/recovery-preview.test.ts"
-state = "todo"
+state = "ported"
 blob = "31e4fb0fab50c93fb93f4f08835711d7826bcca6"
+rust = ["rust/crates/orrery-admission/tests/recovery_preview.rs"]
 
 [[test]]
 ts = "packages/engine/test/released-work-item.test.ts"
@@ -693,3 +694,4 @@ blob = "7e442427984b7609c6dd7b0fb6630d4fd921bc3a"
 ts = "packages/engine/test/workflow-pinning.test.ts"
 state = "todo"
 blob = "09ea0f3cd80b1dd56026ed441de4b6f56cc33491"
+

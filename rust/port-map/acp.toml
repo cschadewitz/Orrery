@@ -382,3 +382,4 @@ note = "covered by agent_ui_spec::tests, with vectors recorded from TypeScript a
 ts = "packages/protocol/test/agent-ui-views.test.ts"
 state = "todo"
 blob = "6831b325055fb9dbf2c7f9e7dfcc7dd22a66cb21"
+
