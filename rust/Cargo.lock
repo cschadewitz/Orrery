@@ -627,6 +627,7 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-js",
+ "orrery-vectors",
  "pretty_assertions",
  "regex",
  "serde",

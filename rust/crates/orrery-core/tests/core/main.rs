@@ -2,6 +2,8 @@
 
 mod expr;
 mod features;
+#[cfg(unix)]
+mod glob;
 mod jsonl;
 mod legacy_names;
 mod template;

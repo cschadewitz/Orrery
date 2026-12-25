@@ -221,8 +221,12 @@ pub struct FeatureContext<'a> {
 
 impl FeatureContext<'_> {
     fn var(&self, name: &str) -> String {
-        match self.env {
-            Some(read) => read(name).unwrap_or_default(),
+        if let Some(read) = self.env {
+            return read(name).unwrap_or_default();
+        }
+        match SCOPED.with_borrow(Clone::clone) {
+            Some(only) if name == "ORRERY_INCUBATING" => only.keys().map(String::as_str).collect::<Vec<_>>().join(","),
+            Some(_) => String::new(),
             None => std::env::var_os(name)
                 .map(|value| value.to_string_lossy().into_owned())
                 .unwrap_or_default(),
@@ -364,7 +368,7 @@ pub fn feature_warning(name: &str) -> &'static str {
 static PROCESS_OPT_INS: LazyLock<RwLock<Arc<OptIns>>> = LazyLock::new(RwLock::default);
 
 thread_local! {
-    /// What [`scoped_opt_ins`] put in place of the process's opt-ins on this thread.
+    /// The flags [`only_features`] turned on for this thread.
     static SCOPED: RefCell<Option<Arc<OptIns>>> = const { RefCell::new(None) };
 }
 
@@ -379,24 +383,31 @@ fn process_opt_ins() -> Arc<OptIns> {
         .unwrap_or_else(|| PROCESS_OPT_INS.read().unwrap_or_else(PoisonError::into_inner).clone())
 }
 
-/// Until the guard is dropped, this thread sees `names` as the process's opt-ins. For tests: they run
-/// side by side in one process, where TypeScript's each had a process, and an environment, to itself.
-pub fn scoped_opt_ins<'a>(names: impl IntoIterator<Item = &'a str>) -> ScopedOptIns {
-    let opt_ins: OptIns = names.into_iter().map(|name| (name.to_owned(), true)).collect();
-    ScopedOptIns {
+/// Until the guard is dropped, exactly these flags (and the stable ones) are on for this thread,
+/// whatever their stage, the environment and the process's opt-ins. For tests: they run side by side
+/// in one process, where each TypeScript test file had a process, and an environment, to itself.
+pub fn only_features(names: &[&str]) -> OnlyFeatures {
+    let opt_ins: OptIns = names
+        .iter()
+        .map(|name| {
+            must(REGISTRY.get(name));
+            ((*name).to_owned(), true)
+        })
+        .collect();
+    OnlyFeatures {
         before: SCOPED.replace(Some(Arc::new(opt_ins))),
         _thread: std::marker::PhantomData,
     }
 }
 
-#[must_use = "the opt-ins end when this is dropped"]
-pub struct ScopedOptIns {
+#[must_use = "the flags go back when this is dropped"]
+pub struct OnlyFeatures {
     before: Option<Arc<OptIns>>,
     /// Not `Send`: it restores the thread it was made on.
     _thread: std::marker::PhantomData<*const ()>,
 }
 
-impl Drop for ScopedOptIns {
+impl Drop for OnlyFeatures {
     fn drop(&mut self) {
         SCOPED.set(self.before.take());
     }
@@ -405,6 +416,16 @@ impl Drop for ScopedOptIns {
 /// Whether the product feature `name` is on in this process (see the stages above).
 pub fn feature_enabled(name: &str) -> bool {
     feature_enabled_in(name, &FeatureContext::default())
+}
+
+/// [`feature_enabled`] by the environment alone: what the process answers before it has read a
+/// configuration.
+pub fn feature_enabled_by_env(name: &str) -> bool {
+    let context = FeatureContext {
+        opt_ins: Some(&OptIns::new()),
+        ..Default::default()
+    };
+    feature_enabled_in(name, &context)
 }
 
 /// [`feature_enabled`] in `context`. Without `opt_ins` there, an experimental flag reads the opt-ins

@@ -3,8 +3,8 @@
 
 use orrery_core::features::{
     FEATURES, FeatureContext, FeatureFlag, FeatureRegistry, FeatureStage, OptIns, experimental_opt_ins,
-    experimental_warnings_turned_on, feature_choice, feature_enabled_in, feature_turn_on, feature_warning, features_at,
-    scoped_opt_ins,
+    experimental_warnings_turned_on, feature_choice, feature_enabled, feature_enabled_by_env, feature_enabled_in,
+    feature_turn_on, feature_warning, features_at, only_features,
 };
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
@@ -244,7 +244,7 @@ fn keeps_remote_use_of_the_coordinator_incubating_1902() {
     assert!(on(name, &[("ORRERY_INCUBATING", name)]) && on(name, INCUBATING_ALL));
     // Neither the owner's opt-in nor the experimental switch reaches it.
     assert!(!on(name, &[("ORRERY_EXPERIMENTAL", name)]) && !on_by_opt_in(name));
-    let _opted_in = scoped_opt_ins([name]);
+    let _opted_in = only_features(&[name]);
     assert!(!on(name, NONE));
 }
 
@@ -285,7 +285,7 @@ fn names_the_warned_flags_a_change_turns_on_and_nothing_already_on_or_without_a_
 
 #[test]
 fn reads_the_processs_opt_ins_when_the_caller_passes_none_and_never_over_the_callers_own() {
-    let opted_in = scoped_opt_ins(["tailnet-hosts"]);
+    let opted_in = only_features(&["tailnet-hosts"]);
     assert!(on("tailnet-hosts", NONE) && !on("codex-app-server", NONE));
     assert!(!within(NONE, Some(&OptIns::new()), |context| feature_enabled_in(
         "tailnet-hosts",
@@ -300,6 +300,20 @@ fn reads_the_processs_opt_ins_when_the_caller_passes_none_and_never_over_the_cal
     );
     drop(opted_in);
     assert!(!on("tailnet-hosts", NONE));
-    let _incubating = scoped_opt_ins(["docker-images"]);
+    let _incubating = only_features(&["docker-images"]);
     assert!(!on("docker-images", NONE) && !on("tailnet-hosts", NONE));
+}
+
+#[test]
+fn a_test_can_turn_exactly_some_flags_on_for_its_own_thread() {
+    let flags = only_features(&["hooks", "evals"]);
+    assert!(feature_enabled("hooks") && feature_enabled("evals"));
+    assert!(!feature_enabled("coordinator") && !feature_enabled("session-fork"));
+    // Opt-ins do not count before a configuration is read.
+    assert!(!feature_enabled_by_env("hooks") && feature_enabled_by_env("evals"));
+    std::thread::spawn(|| assert!(!feature_enabled("hooks")))
+        .join()
+        .unwrap();
+    drop(flags);
+    assert!(!feature_enabled("hooks"));
 }

@@ -57,7 +57,7 @@ pub fn release_assets_in(
             return Ok(path.clone());
         }
         match &release {
-            Some(release) => Ok(path.replace(RELEASE_PLACEHOLDER, &release.to_string_lossy())),
+            Some(release) => Ok(path.replace(RELEASE_PLACEHOLDER, release)),
             None => Err(OrreryError::plain(
                 "ORRERY_RELEASE must name a concrete managed release",
             )),
