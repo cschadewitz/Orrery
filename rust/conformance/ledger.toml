@@ -475,7 +475,7 @@ note = "With a real Claude Code whose model is the suite's stand-in, on either d
 [[suite]]
 file = "packages/cli/test/peers-native-1856.test.ts"
 how = "process"
-needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_PEERS_ACP_AGENT"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_PEERS_ACP_AGENT, the version that peers-native.yml pins: a newer one offers MCP over ACP"
 node = 1
 rust = "passing"
 rust_passed = 1
