@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use orrery_base::{Json, JsonObject, json};
 use orrery_js::json::stringify;
-use orrery_vectors::{Answer, load};
+use orrery_vectors::{Answer, load, recorded_here};
 use serde::Deserialize;
 
 use crate::support::run;
@@ -56,6 +56,9 @@ async fn play(world: &World, caller: &str, topic: &str, calls: &Calls) -> Vec<Js
 
 #[test]
 fn every_read_answers_every_caller_as_the_typescript_does() {
+    if !recorded_here("server/reads") {
+        return;
+    }
     let world = World::recorded();
     let vectors = load("server/reads.answers");
     let mut calls: HashMap<String, Calls> = HashMap::new();

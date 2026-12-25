@@ -126,6 +126,7 @@ async fn serve_store(
 ) -> Result<()> {
     let app = bootstrap(loaded, &context.launch, store, logger).await?;
     let served = serve_app(context, update, launcher, loaded, store, &app).await;
+    app.stopping();
     settled_within(EXIT_GRACE).await;
     app.close().await;
     served

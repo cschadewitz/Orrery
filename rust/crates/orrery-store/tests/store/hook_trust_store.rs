@@ -46,7 +46,7 @@ mod posix {
     impl Host {
         fn new() -> Self {
             let dir = TempDir::new();
-            let base = std::fs::canonicalize(dir.path()).unwrap().to_str().unwrap().to_owned();
+            let base = orrery_testkit::real_path(dir.path()).to_str().unwrap().to_owned();
             std::fs::create_dir_all(format!("{base}/config/hooks")).unwrap();
             std::fs::create_dir(format!("{base}/workspace")).unwrap();
             Host {

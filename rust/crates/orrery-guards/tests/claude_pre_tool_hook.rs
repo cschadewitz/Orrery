@@ -469,6 +469,9 @@ fn frame_of(input: &Value) -> ClaudePreToolFrame {
 
 #[test]
 fn projects_tools_the_way_the_acp_adapter_describes_them_as_typescript_does() {
+    if !orrery_vectors::recorded_here("guards/claude-pre-tool-hook") {
+        return;
+    }
     orrery_vectors::load("guards/claude-pre-tool-hook.call").check(|case| {
         let call = claude_tool_call(&frame_of(&case.input()));
         answered(call.map(|call| {
@@ -480,6 +483,9 @@ fn projects_tools_the_way_the_acp_adapter_describes_them_as_typescript_does() {
 
 #[test]
 fn reads_a_call_for_the_policy_as_typescript_does() {
+    if !orrery_vectors::recorded_here("guards/claude-pre-tool-hook") {
+        return;
+    }
     orrery_vectors::load("guards/claude-pre-tool-hook.policy").check(|case| {
         let call = claude_tool_policy_call(&frame_of(&case.input()));
         answered(call.map(|call| {

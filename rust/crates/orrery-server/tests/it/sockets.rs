@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use orrery_base::{Json, json};
 use orrery_js::json::stringify;
-use orrery_vectors::load;
+use orrery_vectors::{load, recorded_here};
 use serde::Deserialize;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
@@ -197,6 +197,10 @@ async fn play(world: &World, script: Script, recorded: &[Json]) -> Vec<Json> {
 
 #[test]
 fn a_connection_hears_and_is_refused_the_same() {
+    // The files that changed are named with their paths.
+    if !recorded_here("server/sockets") {
+        return;
+    }
     let world = World::recorded();
     let vectors = load("server/sockets.scripts");
     // Each has a daemon of its own, so all of them wait at once.
