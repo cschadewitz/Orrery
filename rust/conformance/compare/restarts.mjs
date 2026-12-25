@@ -73,7 +73,7 @@ const settled = ({ run }) =>
   ["succeeded", "failed", "cancelled"].includes(run.status) && run.operations.owner === undefined;
 
 /** `by` names what serves in each of the three turns: "node", or nothing for the daemon under comparison. */
-export async function play({ workspace, start }, by) {
+export async function play({ workspace, start, record }, by) {
   const hello = (daemon) => daemon.call("hello", { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" });
   const submit = async (daemon, workflowId, title) =>
     (await daemon.must("requests.submit", { title, body: "Across a restart.", workflowId })).runId;
@@ -115,6 +115,16 @@ export async function play({ workspace, start }, by) {
     return runId;
   };
 
+  /**
+   * Record whether the daemon left agents behind, and end those: one that waits in its turn has the lock
+   * on the state of them all, which the next agent needs.
+   */
+  const noAgents = async (when) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const { status } = spawnSync("pkill", ["-KILL", "-f", join(workspace, "demo-playbook.yaml")]);
+    record(`agents left ${when}`, status === 0);
+  };
+
   const first = await start({ by: by[0] });
   await hello(first);
   const kept = await submit(first, "asks", "kept waiting");
@@ -125,8 +135,7 @@ export async function play({ workspace, start }, by) {
   const { runId: child } = await asked(first, [kept, refused], true);
   const slow = await cutOff(first, "cut off");
   await first.stop("SIGKILL");
-  // As when the computer went down. The agent would still have the lock on its state, which the next needs.
-  spawnSync("pkill", ["-KILL", "-f", join(workspace, "demo-playbook.yaml")]);
+  await noAgents("after SIGKILL");
 
   playbookWith(workspace, {});
   const second = await start({ by: by[1] });
@@ -154,6 +163,7 @@ export async function play({ workspace, start }, by) {
   await story(second, slow);
   const stopped = await cutOff(second, "stopped in time");
   await second.stop("SIGTERM");
+  await noAgents("after SIGTERM");
 
   const third = await start({ by: by[2] });
   await hello(third);
