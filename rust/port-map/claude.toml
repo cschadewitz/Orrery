@@ -283,8 +283,9 @@ blob = "148734a224543624c66ff9079032e4b46b6743a7"
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-caps-1138.test.ts"
-state = "todo"
+state = "ported"
 blob = "b737271e4dccd1ab215e3e936d46fa9d0e581260"
+rust = ["rust/crates/orrery-claude/tests/it/caps.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-dependency-1120.test.ts"
@@ -335,13 +336,15 @@ blob = "0eb676e70659b3f9329d160ce4347a2b85c21e7d"
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-live-controls-1144.test.ts"
-state = "todo"
+state = "ported"
 blob = "087eed87e17135a7a7138b9102158c20a3a94d0e"
+rust = ["rust/crates/orrery-claude/tests/it/live_controls.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-live-steer-1854.test.ts"
-state = "todo"
+state = "ported"
 blob = "b2ca484d9d096c4b40affc4a2ca318d7fd0a76ee"
+rust = ["rust/crates/orrery-claude/tests/it/live_steer.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-mcp-1125.test.ts"
@@ -422,8 +425,9 @@ blob = "a8a6237d8953048263512bfe641ea7a2176a03f8"
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-subagents-1141.test.ts"
-state = "todo"
+state = "ported"
 blob = "733ae133a00ead0b75146375f346520f1864bbd9"
+rust = ["rust/crates/orrery-claude/tests/it/subagents.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-tool-hooks-1939.test.ts"
@@ -437,13 +441,15 @@ blob = "d95dd54dfe706d32f3682d63f25c5d5b3aeca64d"
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-typed-result-1137.test.ts"
-state = "todo"
+state = "ported"
 blob = "09ed8b7e50d35f8c51c39af444c07570159d4ecb"
+rust = ["rust/crates/orrery-claude/tests/it/typed_result.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-usage-1127.test.ts"
-state = "todo"
+state = "ported"
 blob = "6455c3c42dcf20224ca5cca42fc333891cfafff3"
+rust = ["rust/crates/orrery-claude/tests/it/usage.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-windows-1803.test.ts"
@@ -624,3 +630,4 @@ blob = "b80467784426d0bc28cc8b77d7670c06c2a4194f"
 ts = "packages/daemon/test/save-judged-rule-701.test.ts"
 state = "todo"
 blob = "a5d8afd7ba1a1af2a32705f2b5299e17f8bf24a2"
+
