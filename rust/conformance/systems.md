@@ -72,20 +72,19 @@ prints `left <name>: <why>` and goes on. One that fails with the TypeScript daem
 the others still play. A new scenario that needs one of these says it too:
 
 - **Shell scripts**: `hooks`, `hook-answers`, `hook-deliveries`, `hook-gates`, `hook-tools`, `hooks-handover`,
-  `plugin-steps`, `runs-hooked`, `two-records`, `wire-hooks` (their hooks), `wire-secrets`, `wire-judge` (their
-  ssh), `wire-session`, `wire-cli-peers` (their agents), and everything on
-  `coordinator.mjs`, where a script stands around the stand-in for Claude: `wire-cli`, `wire-memory`,
-  `wire-peers` and all of `wire-coordinator*`.
-- **A script that starts as a program**: `claude`, `claude-made-up`, `judge-agent`, `judge-agent-claude`,
-  `judge-claude` (the stand-ins for their agents).
+  `plugin-steps`, `runs-hooked`, `two-records`, `wire-hooks`. They are the programs of hooks, and
+  Orrery runs none on Windows yet (#2073).
+- **The judge**, which keeps no budget on Windows yet (#701): `judge`, `judge-setup`, `judge-agent`,
+  `judge-agent-claude`, `judge-claude`.
 - **An sshd**: `wire-remotes`, `wire-fleet`, `wire-coordinator-linked`.
 - **Named pipes**: `two-holders`, `two-keys`, `two-leases`, `two-locks`, `two-starts`, `two-takeover` stop a
   daemon in the middle of its work at a pipe that it reads as a file.
 - **File modes**: `wire-deployment`, for the socket that only its user may open.
 - **A store on SQLite**: `two-sqlite`, `two-visits-sqlite`, and any other scenario with `compare.mjs --sqlite`. Orrery converts no store on Windows yet (#947).
 
-The scripts are the largest part. As Node programs (`interpreter: process.execPath`) they would run on
-Windows too.
+A script that has to start as a program is no reason: `writeScript` (`compare/stand-in-program.mjs`) writes one for
+Node, and on Windows puts beside it the small program that starts it there (`compare/shebang.rs`, which that
+function has `rustc` build). The stand-ins for Claude, for a judge's agent and for ssh are written so.
 
 `mixed.mjs` plays only on Linux and macOS, because most of its stories need those pipes.
 
