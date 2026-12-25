@@ -339,6 +339,7 @@ node_skipped = 1
 [[suite]]
 file = "packages/cli/test/coordinator-one-off-2445.test.ts"
 how = "inside"
+node = 10
 
 [[suite]]
 file = "packages/cli/test/coordinator-topology-1902.test.ts"
@@ -457,7 +458,7 @@ note = "With a real Claude Code and a real Codex whose models are the suite's st
 [[suite]]
 file = "packages/cli/test/one-off-start-2444.test.ts"
 how = "inside"
-node = 20
+node = 21
 
 [[suite]]
 file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
