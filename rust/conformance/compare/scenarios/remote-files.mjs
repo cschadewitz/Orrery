@@ -4,7 +4,7 @@
  * type, name and content that is treated in a way of its own. Then who may read them, what a protected value does
  * to them, and what is answered once a file changed or went away between two pieces.
  *
- * `FILES_SEED=<n>` makes up others, `FILES=<n>` more.
+ * `ORRERY_COMPARE_SEED=<n>` makes up other files, `FILES=<n>` more of them.
  */
 import { createHash } from "node:crypto";
 import {
@@ -20,13 +20,13 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fileStores } from "../../../../packages/store/dist/index.js";
-import { seeded } from "../seeded.mjs";
+import { chance } from "../chance.mjs";
 
 export const about = "a run's files in pieces: what is sent, under which name and type, to whom, and what is withheld";
 export const env = { ORRERY_INCUBATING: "remote-files" };
 
 const AGENT = fileURLToPath(new URL("../asking-agent.mjs", import.meta.url));
-const [SEED, COUNT] = [Number(process.env.FILES_SEED ?? 1), Number(process.env.FILES ?? 60)];
+const COUNT = Number(process.env.FILES ?? 60);
 const HELLO = { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" };
 const MIB = 1_048_576;
 /** `FILE_MAX_BYTES`. */
@@ -456,7 +456,7 @@ export async function session({ start, cli, workspace, record }) {
 
   // ---------------------------------------------------------------- who may read
 
-  const demo = (await daemon.must("artifacts.list", { limit: 200 })).artifacts.find(({ kind }) => kind === "spec");
+  const [demo] = (await daemon.must("artifacts.list", { kind: "spec" })).artifacts;
   const shotOf = ({ made }) => made.find(({ name }) => name === "shot");
   const targets = {
     "her shot": shotOf(hers),
@@ -484,20 +484,20 @@ export async function session({ start, cli, workspace, record }) {
     "😀",
     "line\nbreak",
   );
-  const { chance, upTo, pick } = seeded(SEED);
+  const { below, one, maybe } = chance();
   const WORDS = [
     ...["a", "b", "c", "ab", "abc", "abcab", "abcabc", "4711", "47", "11", "true", "tru", "TRUE", "é", "e", "\u0301"],
     ...["😀", "😁", "key", "ke", "a.b*c", "axbbc", "deep", "line\n", "break", "line\nbreak", "[REDACTED]", "null"],
     ...[PHRASE, PHRASE.slice(0, 7), PHRASE.slice(7), " ", "\n", "/", ".md"],
   ];
-  const says = (most) => Array.from({ length: upTo(most) }, () => pick(WORDS)).join("");
+  const says = (most) => Array.from({ length: below(most + 1) }, () => one(WORDS)).join("");
   for (let i = 0; i < COUNT; i++) {
-    const body = chance(0.2) ? bytes(PNG, text(says(6))) : text(says(40));
-    const mediaType = pick(["text/plain", "text/markdown", "application/json", "image/png", "a/b", "image/svg+xml"]);
-    const path = chance(0.3) ? `/w/${says(3)}` : undefined;
-    const file = await stat(await put(his.runId, says(4), body, { mediaType, path }), pick([owner, bob]));
+    const body = maybe(0.2) ? bytes(PNG, text(says(6))) : text(says(40));
+    const mediaType = one(["text/plain", "text/markdown", "application/json", "image/png", "a/b", "image/svg+xml"]);
+    const path = maybe(0.3) ? `/w/${says(3)}` : undefined;
+    const file = await stat(await put(his.runId, says(4), body, { mediaType, path }), one([owner, bob]));
     if (file)
-      for (let j = 0; j < 2; j++) await piece(file, upTo(file.size + 1), 1 + upTo(file.size), pick([owner, bob]));
+      for (let j = 0; j < 2; j++) await piece(file, below(file.size + 2), 1 + below(file.size + 1), one([owner, bob]));
   }
   // Values where the daemon goes from one part of a long text to the next, and characters that are cut there.
   for (const [named, start] of [
