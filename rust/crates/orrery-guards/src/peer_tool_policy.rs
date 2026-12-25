@@ -17,8 +17,8 @@ use std::time::Duration;
 use orrery_base::{AbortSignal, OrreryError, json};
 use orrery_contracts::acp::{PermissionOption, PermissionOptionKind, RequestPermissionRequest, ToolCallUpdate};
 use orrery_contracts::agents::{AskPermission, PermissionInvocation, PermissionRuleRecord};
+use orrery_model::PermissionDecision;
 use orrery_model::permission::{PermissionBasis, PermissionPolicy};
-use orrery_model::permission_types::PermissionDecision;
 use orrery_sys::crypto::random_uuid;
 
 use crate::judged_lane::ReloadPolicy;

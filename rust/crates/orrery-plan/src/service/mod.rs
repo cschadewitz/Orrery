@@ -38,6 +38,7 @@ use serde::Serialize;
 pub use decisions::{DecisionChoice, EvaluatedDecision};
 pub use dependencies::{DependencyStanding, Reconciled};
 pub use intake::{IngestedSignals, SignalSource};
+pub(crate) use items::new_work_item;
 pub use items::{RegisterInput, RegisterResult, WorkItemChanges};
 pub use risks::RiskChanges;
 pub use schedule::{ScheduleOptions, UpstreamArtifact, UpstreamContext};
