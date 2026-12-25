@@ -84,8 +84,9 @@ rust = ["rust/crates/orrery-control/src/operator_mutations.rs"]
 
 [[source]]
 ts = "packages/daemon/src/plan-control.ts"
-state = "todo"
+state = "ported"
 blob = "bcbd07d6dfd316c8e1c3561e1fdf14944a7a64e5"
+rust = ["rust/crates/orrery-control/src/plan_control.rs", "rust/crates/orrery-server/src/methods/plan.rs"]
 
 [[source]]
 ts = "packages/daemon/src/request-submission.ts"
@@ -412,7 +413,7 @@ rust = ["rust/crates/orrery-control/tests/it/operator_answer_question_1133.rs"]
 [[test]]
 ts = "packages/daemon/test/operator-command-retry.test.ts"
 state = "ported"
-blob = "9bc69f171db053c870fdc4f0cb9de41fd20a2619"
+blob = "fc79eb26d9e63592df405e6dbf50d38c0e14eecc"
 rust = ["rust/crates/orrery-control/tests/it/operator_commands.rs"]
 note = "the model's cases; the wire cases run in the suite with the Rust daemon"
 
