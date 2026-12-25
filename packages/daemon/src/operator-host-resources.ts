@@ -10,6 +10,7 @@ import {
   WorkstreamSummarySchema,
   OperatorHostResourcesResultSchema,
   advanceResourceSnapshot,
+  hostResourcesForReader,
   composeResourceSnapshot,
   type ResourceSnapshotProvenance,
   type HostResourceSnapshot,
@@ -252,7 +253,9 @@ export class HostResourceReadModel {
       } catch {
         throw invalid();
       }
-      const result = OperatorHostResourcesResultSchema.safeParse(composed);
+      const result = OperatorHostResourcesResultSchema.safeParse(
+        hostResourcesForReader(composed, parsed.data.protocol),
+      );
       if (!result.success || Buffer.byteLength(JSON.stringify(result.data)) > HOST_RESOURCE_LIMITS.snapshotBytes)
         throw invalid();
       const fence = () => {

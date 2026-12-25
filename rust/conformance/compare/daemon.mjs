@@ -38,9 +38,9 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
   const running = new Set();
-  const run = (args, more = {}, daemon = true) => {
+  const run = (args, more = {}, by = impl) => {
     const own = { ...env, ...more };
-    const rust = daemon && impl !== "node";
+    const rust = by !== "node";
     const incubating = [own.ORRERY_INCUBATING, rust ? "rust-daemon" : undefined].filter(Boolean).join(",");
     const child = spawn(process.execPath, [CLI, ...args], {
       cwd: workspace,
@@ -92,9 +92,12 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     home,
     transcript,
     record,
-    /** Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. */
-    async start({ args = [], env: more } = {}) {
-      const process = run(["serve", "--port", "0", "--cwd", workspace, ...args], more);
+    /**
+     * Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. `by` "node" is
+     * the TypeScript daemon whichever is under comparison.
+     */
+    async start({ args = [], env: more, by } = {}) {
+      const process = run(["serve", "--port", "0", "--cwd", workspace, ...args], more, by);
       if (!(await settles(process))) {
         process.child.kill("SIGKILL");
         await process.exited;
@@ -115,7 +118,7 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     },
     /** Run another command of the TypeScript command line and record what it printed. */
     async cli(args, more) {
-      const process = run([...args, "--cwd", workspace], more, false);
+      const process = run([...args, "--cwd", workspace], more, "node");
       const end = await process.exited;
       const { stdout, stderr } = process.output;
       record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(stdout), stderr: stderr.split("\n") });
