@@ -223,7 +223,8 @@ impl Orchestrator {
         // attach - or for a `get_state` or `cancel` in this process - to reuse.
         let attached = Attached::default();
         let held = self.take_run_lease(run_id, &summary.workflow_id, &attached).await?;
-        let driven = self.drive_leased(run_id, recovery, &held, &attached).await;
+        // The lease is given back whatever happens: kept, it would be renewed for as long as we live.
+        let driven = caught(self.drive_leased(run_id, recovery, &held, &attached)).await;
         self.end_execution(run_id, &held).await.and(driven)
     }
 

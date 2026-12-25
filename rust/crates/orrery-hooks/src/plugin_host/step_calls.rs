@@ -489,6 +489,8 @@ impl StepCall {
             // Also when the host is gone: nobody waits for the child then.
             signal: Some(self.signal.clone()),
             overrides,
+            // JSON has no `undefined`: such a var of a plugin's step is not in the call.
+            undefined_vars: Vec::new(),
         };
         Ok(Some(to_value(&self.ctx.run_child(target, options).await?)))
     }

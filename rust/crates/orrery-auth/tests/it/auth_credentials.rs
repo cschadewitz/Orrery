@@ -17,9 +17,11 @@ use orrery_auth::credentials::{
     CredentialError, CredentialFailure, CredentialInfo, CredentialRecord, CredentialRefusal, CredentialStore, Expiry,
     HeldCredentials, IssueOptions, Issued, new_credential_id, parse_token, write_private_file,
 };
+use orrery_auth::devices::DeviceRegistry;
+use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::PresetName;
-use orrery_base::{Clock, FakeClock, OrreryError, Result, SystemClock, iso_from_ms, json};
-use orrery_js::json::{from_value, parse, stringify_indent, to_value};
+use orrery_base::{Clock, FakeClock, Json, OrreryError, Result, SystemClock, iso_from_ms, json};
+use orrery_js::json::{from_value, parse, stringify, stringify_indent, to_value};
 use orrery_sys::file_lock::{FileLockOptions, with_file_lock};
 use pretty_assertions::{assert_eq, assert_ne};
 use tempfile::TempDir;
@@ -396,6 +398,46 @@ fn fails_closed_on_a_damaged_file_and_refuses_to_start_on_one() {
         assert_eq!(refused(&store, &token).reason, CredentialFailure::Unavailable);
         assert_credential_error(&CredentialStore::open(&file).err().unwrap());
     });
+}
+
+/// serde reads a list as an object's fields in their order. Zod does not, and so a list opens no store and
+/// grants nothing.
+#[test]
+fn takes_no_list_for_an_object_in_the_files_that_say_who_may_do_what() {
+    let dir = dir();
+    let file = dir.path().join("file.json");
+    let digest = "a".repeat(64);
+    let record = json!({
+        "id": "AAAAAAAAAAAA",
+        "principal": "ci",
+        "secretSha256": digest,
+        "permissions": ["runs.read"],
+        "scope": { "workflows": "*", "runs": "all" },
+        "createdAt": "2026-12-25T00:00:00.000Z",
+    });
+    let mut listed = record.clone();
+    listed["scope"] = json!(["*", "all"]);
+    let credentials = |text: &Json| {
+        fs::write(&file, stringify(text)).unwrap();
+        CredentialStore::open(&file).map(drop)
+    };
+    credentials(&json!({ "version": 1, "credentials": [record] })).unwrap();
+    let refused = credentials(&json!({ "version": 1, "credentials": [listed] })).unwrap_err();
+    assert_credential_error(&refused);
+    assert!(
+        refused
+            .message()
+            .starts_with("the credentials file is not valid: [\n  {\n"),
+        "{}",
+        refused.message()
+    );
+    credentials(&json!([1, []])).unwrap_err();
+
+    fs::write(&file, "[1,[],[]]").unwrap();
+    DeviceRegistry::open(&file).err().unwrap();
+    fs::write(&file, "[1,{}]").unwrap();
+    let ownership = OwnershipStore::open(&file);
+    ownership.and_then(|ownership| ownership.owner("run")).unwrap_err();
 }
 
 // ------------------------------------------------------------ issue's guard

@@ -548,11 +548,6 @@ pub fn codex_file_diff_reports(item: &Value, turn_id: Option<&str>) -> Vec<Agent
         .collect()
 }
 
-/// What the model is told when a person sends guidance into its turn (#1174).
-pub fn person_guidance(text: &str) -> String {
-    format!("A person sent you this guidance while you work: {text}")
-}
-
 /// What the model is told when a person declined an ask and wrote why (#1174).
 pub fn decline_note(title: &str, note: &str) -> String {
     let mut out = "A person declined ".to_owned();

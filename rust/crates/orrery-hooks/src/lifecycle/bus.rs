@@ -33,7 +33,7 @@ use std::rc::{Rc, Weak};
 
 use indexmap::IndexMap;
 use orrery_base::{OrreryError, Promise, Resolver, Result, Subscription};
-use orrery_model::{MemoryEvent, OrreryEvent, PlanEvent};
+use orrery_model::{OrreryEvent, PlanEvent};
 use orrery_store::{EventFilter, EventRange, EventStore, MemoryJournal, PlanJournal};
 
 use super::cursor::{LifecycleCursor, LifecycleDelivery, LifecycleLog, LifecycleSourceKind};
@@ -46,7 +46,6 @@ use super::plan_records::map_plan_event;
 use super::replay::{LifecycleReplaySources, replay_lifecycle};
 use super::run_events::{RunLifecycleFold, map_run_event};
 use super::subscription::{LifecycleConsumer, LifecycleSubscription, LifecycleSubscriptionOptions};
-use crate::schemas::typed;
 
 /// Something the bus could not do: a record it could not map or read, an event its schema refused.
 #[derive(Debug, Clone, Default)]
@@ -348,21 +347,11 @@ impl LifecycleBus {
         self.wake();
     }
 
-    fn run_record(&self, event: &orrery_model::OrreryEvent) {
+    fn run_record(&self, event: &OrreryEvent) {
         let own = &self.0;
         if own.closed.get() {
             return;
         }
-        let event: OrreryEvent = match typed(event) {
-            Ok(event) => event,
-            Err(cause) => {
-                return self.problem(LifecycleProblem {
-                    message: "a run's record could not be read".to_owned(),
-                    cause: Some(cause),
-                    ..LifecycleProblem::default()
-                });
-            }
-        };
         let run_id = &event.run_id;
         let known = own.runs.borrow_mut().shift_remove(run_id);
         let Some(state) = known else {
@@ -387,7 +376,7 @@ impl LifecycleBus {
             return;
         }
         if event.seq == folded + 1 {
-            self.apply_run(run_id, &state, &event);
+            self.apply_run(run_id, &state, event);
         } else {
             self.load_run(run_id, state);
         }
@@ -434,7 +423,6 @@ impl LifecycleBus {
                 .borrow_mut()
                 .get_or_insert_with(|| RunLifecycleFold::new(run_id));
             for record in records {
-                let record: OrreryEvent = typed(&record)?;
                 if record.seq <= state.folded().unwrap_or(-1) {
                     continue;
                 }
@@ -494,22 +482,10 @@ impl LifecycleBus {
         }
     }
 
-    fn plan_record(&self, event: &orrery_model::PlanEvent) {
-        if self.0.closed.get() {
-            return;
-        }
-        match typed::<PlanEvent>(event) {
-            Ok(event) => self.publish(
-                LifecycleSourceKind::Plan,
-                &event.plan_id,
-                event.seq,
-                map_plan_event(&event),
-            ),
-            Err(cause) => self.problem(LifecycleProblem {
-                message: "a plan's record could not be read".to_owned(),
-                cause: Some(cause),
-                ..LifecycleProblem::default()
-            }),
+    fn plan_record(&self, event: &PlanEvent) {
+        if !self.0.closed.get() {
+            let events = map_plan_event(event);
+            self.publish(LifecycleSourceKind::Plan, &event.plan_id, event.seq, events);
         }
     }
 
@@ -572,7 +548,6 @@ impl LifecycleBus {
         silent: bool,
     ) -> Result<()> {
         for record in journal.read(journal_id).await? {
-            let record: MemoryEvent = typed(&record)?;
             let events = {
                 let mut folds = state.folds.borrow_mut();
                 let fold = folds

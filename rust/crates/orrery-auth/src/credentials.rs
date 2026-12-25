@@ -23,17 +23,22 @@ use std::rc::Rc;
 
 use indexmap::IndexSet;
 use orrery_base::{Clock, OrreryError, Result, json, system_clock};
+use orrery_schema::Schema;
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 
+use crate::generated::auth_credentials::CREDENTIAL_FILE_SCHEMA;
+use crate::generated::{
+    CAPABILITY_GRANT_SCHEMA, DEVICE_BINDING_SCHEMA, DISCLOSURE_GRANT_SCHEMA, FEEDBACK_SECRET_GRANT_SCHEMA,
+    RESOURCE_SCOPE_SCHEMA, SECRET_GRANT_SCHEMA,
+};
 use crate::link_proof::{LinkProofInput, LinkProver, link_proof};
 use crate::parse::present;
 use crate::principal::{
-    COORDINATOR_PERMISSIONS, CapabilityGrant, CapabilityGrantEntry, DEVICE_ADMIN_PERMISSIONS, DeviceBinding,
-    DisclosureGrant, FeedbackSecretGrant, Grant, HOOK_PERMISSIONS, JUDGE_DISCLOSURE_REQUEST_SCHEMAS,
-    MEMORY_PERMISSIONS, MobilePermission, OneCapability, PEER_PARTICIPATE_PERMISSIONS, PEER_PERMISSIONS,
-    PLAN_PERMISSIONS, Permission, PresetName, Principal, PrincipalKind, ResourceScope, SecretGrant,
+    COORDINATOR_PERMISSIONS, CapabilityGrant, DEVICE_ADMIN_PERMISSIONS, DeviceBinding, DisclosureGrant,
+    FeedbackSecretGrant, HOOK_PERMISSIONS, MEMORY_PERMISSIONS, MobilePermission, PEER_PARTICIPATE_PERMISSIONS,
+    PEER_PERMISSIONS, PLAN_PERMISSIONS, Permission, PresetName, Principal, PrincipalKind, ResourceScope, SecretGrant,
     TRIGGER_PERMISSIONS, True, UI_PERMISSIONS, WORKSPACE_PERMISSIONS, coordinator_preset_permissions, is_unrestricted,
     owner_preset_permissions, peer_participation_enabled, plans_restricted,
 };
@@ -51,10 +56,6 @@ fn base64url(text: &str, length: usize) -> bool {
         && text
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
-fn lower_hex(text: &str, length: usize) -> bool {
-    text.len() == length && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// 1-64 letters, digits and `. _ @ -`, starting with a letter or digit.
@@ -173,52 +174,6 @@ fn known_ui_permissions<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Op
 }
 
 impl CredentialRecord {
-    /// What `CredentialRecordSchema` checks beyond the shape.
-    fn check(&self) -> std::result::Result<(), String> {
-        let only = |field: &str, held: &Option<Vec<Permission>>, allowed: &[Permission]| match held {
-            Some(held) if !held.iter().all(|p| allowed.contains(p)) => Err(format!("{field}: Invalid option")),
-            _ => Ok(()),
-        };
-        if !base64url(&self.id, 12) {
-            return Err("id: Invalid string".to_owned());
-        }
-        if !principal_name(&self.principal) {
-            return Err("principal: Invalid string".to_owned());
-        }
-        if self
-            .label
-            .as_ref()
-            .is_some_and(|label| orrery_js::string::code_point_len(label) > 200)
-        {
-            return Err("label: Too big: expected string to have <=200 characters".to_owned());
-        }
-        if !lower_hex(&self.secret_sha256, 64) {
-            return Err("secretSha256: Invalid string".to_owned());
-        }
-        only("planPermissions", &self.plan_permissions, PLAN_PERMISSIONS)?;
-        only("memoryPermissions", &self.memory_permissions, MEMORY_PERMISSIONS)?;
-        only("devicePermissions", &self.device_permissions, DEVICE_ADMIN_PERMISSIONS)?;
-        only("peerPermissions", &self.peer_permissions, PEER_PERMISSIONS)?;
-        only(
-            "participatePermissions",
-            &self.participate_permissions,
-            PEER_PARTICIPATE_PERMISSIONS,
-        )?;
-        only(
-            "coordinatorPermissions",
-            &self.coordinator_permissions,
-            COORDINATOR_PERMISSIONS,
-        )?;
-        only("triggerPermissions", &self.trigger_permissions, TRIGGER_PERMISSIONS)?;
-        only("hookPermissions", &self.hook_permissions, HOOK_PERMISSIONS)?;
-        check_scope(&self.scope)?;
-        self.device.as_ref().map_or(Ok(()), check_device)?;
-        self.secrets.as_ref().map_or(Ok(()), check_secrets)?;
-        self.capabilities.as_ref().map_or(Ok(()), check_capabilities)?;
-        self.disclosures.as_ref().map_or(Ok(()), check_disclosures)?;
-        self.feedback_secrets.as_ref().map_or(Ok(()), check_feedback_secrets)
-    }
-
     /// `!!record.revokedAt`: an empty one is a live record's, wherever it is asked.
     fn revoked(&self) -> bool {
         self.revoked_at.as_ref().is_some_and(|at| !at.is_empty())
@@ -330,138 +285,23 @@ pub struct CredentialInfo {
     pub bootstrap: Option<True>,
 }
 
-type Checked = std::result::Result<(), String>;
-
-fn check(holds: bool, what: &str) -> Checked {
-    if holds {
-        Ok(())
-    } else {
-        Err(format!("{what}: Invalid string"))
-    }
-}
-
-/// `/^[A-Za-z0-9][A-Za-z0-9._-]*$/`: how the configuration names a secret, a server or a skill.
-fn catalog_id(text: &str) -> bool {
-    let mut bytes = text.bytes();
-    bytes.next().is_some_and(|b| b.is_ascii_alphanumeric())
-        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-}
-
-fn digest(text: &str, prefix: &str, length: usize) -> bool {
-    text.strip_prefix(prefix).is_some_and(|hex| lower_hex(hex, length))
-}
-
-pub(crate) fn check_scope(scope: &ResourceScope) -> Checked {
-    let named = |grant: &Grant<String>| {
-        grant
-            .listed()
-            .is_none_or(|names| names.iter().all(|name| !name.is_empty()))
-    };
-    check(named(&scope.workflows), "scope.workflows")?;
-    check(scope.plans.as_ref().is_none_or(named), "scope.plans")
-}
-
-/// `/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/`.
-pub(crate) fn enrollment_id(text: &str) -> bool {
-    let mut bytes = text.bytes();
-    bytes.next().is_some_and(|b| b.is_ascii_alphanumeric())
-        && (8..=64).contains(&text.len())
-        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-}
-
-fn check_device(device: &DeviceBinding) -> Checked {
-    check(enrollment_id(&device.enrollment_id), "device.enrollmentId")
-}
-
-fn check_secrets(grant: &SecretGrant) -> Checked {
-    for entry in grant.listed().unwrap_or_default() {
-        check(catalog_id(&entry.secret), "secrets.secret")?;
-        check(!entry.host.is_empty(), "secrets.host")?;
-        check(digest(&entry.binding, "h1:", 32), "secrets.binding")?;
-        check(
-            entry.destination.as_ref().is_none_or(|d| !d.is_empty()),
-            "secrets.destination",
-        )?;
-        check(
-            entry.source.as_ref().is_none_or(|s| digest(s, "s1:", 32)),
-            "secrets.source",
-        )?;
-        // A grant for a judge names what it is for, where it goes and where it is read, or none of them.
-        let judge = [
-            entry.purpose.is_some(),
-            entry.destination.is_some(),
-            entry.source.is_some(),
-        ];
-        check(judge.iter().all(|held| *held == judge[0]), "secrets.purpose")?;
-    }
-    Ok(())
-}
-
-fn check_capabilities(grant: &CapabilityGrant) -> Checked {
-    for entry in grant.listed().unwrap_or_default() {
-        match entry {
-            CapabilityGrantEntry::Any(_) => {}
-            CapabilityGrantEntry::One(OneCapability::McpServer {
-                id,
-                host,
-                binding,
-                definition,
-            }) => {
-                check(catalog_id(id), "capabilities.id")?;
-                check(!host.is_empty(), "capabilities.host")?;
-                check(digest(binding, "h1:", 32), "capabilities.binding")?;
-                check(digest(definition, "m1:", 32), "capabilities.definition")?;
-            }
-            CapabilityGrantEntry::One(OneCapability::Skill { id, digest: content }) => {
-                check(catalog_id(id), "capabilities.id")?;
-                check(digest(content, "sha256:", 64), "capabilities.digest")?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn check_disclosures(grant: &DisclosureGrant) -> Checked {
-    for entry in grant {
-        let length = orrery_js::string::code_point_len(&entry.destination);
-        check((1..=2048).contains(&length), "disclosures.destination")?;
-        check(
-            digest(&entry.provider_version, "plain-rule-provider/v1:sha256:", 64),
-            "disclosures.providerVersion",
-        )?;
-        check(
-            JUDGE_DISCLOSURE_REQUEST_SCHEMAS.contains(&entry.request_schema.as_str()),
-            "disclosures.requestSchema",
-        )?;
-    }
-    Ok(())
-}
-
-fn check_feedback_secrets(grant: &FeedbackSecretGrant) -> Checked {
-    for entry in grant {
-        check(catalog_id(&entry.secret), "feedbackSecrets.secret")?;
-        check(!entry.host.is_empty(), "feedbackSecrets.host")?;
-        check(digest(&entry.binding, "h1:", 32), "feedbackSecrets.binding")?;
-        check(!entry.destination.is_empty(), "feedbackSecrets.destination")?;
-        check(digest(&entry.source, "s1:", 32), "feedbackSecrets.source")?;
-    }
-    Ok(())
-}
-
 #[derive(Deserialize)]
 struct CredentialFile {
-    version: i64,
     credentials: Vec<CredentialRecord>,
 }
 
-fn parse_file(text: &str) -> std::result::Result<Vec<CredentialRecord>, String> {
-    let value = orrery_js::json::parse(text).map_err(|e| e.to_string())?;
-    let file: CredentialFile = orrery_js::json::from_value(value).map_err(|e| e.to_string())?;
-    if file.version != 1 {
-        return Err("version: Invalid input: expected 1".to_owned());
-    }
-    file.credentials.iter().try_for_each(CredentialRecord::check)?;
+fn parse_file(text: &str) -> Result<Vec<CredentialRecord>> {
+    let value = orrery_js::json::parse(text).map_err(OrreryError::foreign)?;
+    let value = CREDENTIAL_FILE_SCHEMA.parse(&value)?;
+    let file: CredentialFile = orrery_js::json::from_value(value).map_err(OrreryError::foreign)?;
     Ok(file.credentials)
+}
+
+/// `Schema.parse(grant)`: what its type does not say of a grant, such as the form of a digest.
+fn checked<T: Serialize>(schema: &Schema, grant: Option<&T>) -> Result<()> {
+    grant.map_or(Ok(()), |grant| {
+        schema.parse(&orrery_js::json::to_value(grant)).map(drop)
+    })
 }
 
 /// Why a credential was refused - for the audit log only. Every one of these is the same
@@ -776,7 +616,7 @@ impl CredentialStore {
         let mobile = unique(opts.mobile_permissions.as_deref().unwrap_or_default());
         let device = opts.device;
         if let Some(device) = &device {
-            check_device(device).map_err(OrreryError::plain)?;
+            checked(&DEVICE_BINDING_SCHEMA, Some(device))?;
             // A device credential is only ever what the mobile table lets it be.
             if opts.preset.is_some()
                 || !permissions.is_empty()
@@ -803,7 +643,7 @@ impl CredentialStore {
                 return Err(credential_error("a credential needs at least one permission"));
             }
         }
-        check_scope(&scope).map_err(OrreryError::plain)?;
+        checked(&RESOURCE_SCOPE_SCHEMA, Some(&scope))?;
         let planned = plans_restricted(&scope);
         if !is_unrestricted(&scope) {
             // A scope that names its plans may hold the plan grants, for those plans only (#366).
@@ -880,22 +720,10 @@ impl CredentialStore {
             .filter(|p| !apart.iter().any(|group| group.contains(p)))
             .collect();
         let some = |grants: Vec<Permission>| (!grants.is_empty()).then_some(grants);
-        secrets
-            .as_ref()
-            .map_or(Ok(()), check_secrets)
-            .map_err(OrreryError::plain)?;
-        capabilities
-            .as_ref()
-            .map_or(Ok(()), check_capabilities)
-            .map_err(OrreryError::plain)?;
-        disclosures
-            .as_ref()
-            .map_or(Ok(()), check_disclosures)
-            .map_err(OrreryError::plain)?;
-        feedback_secrets
-            .as_ref()
-            .map_or(Ok(()), check_feedback_secrets)
-            .map_err(OrreryError::plain)?;
+        checked(&SECRET_GRANT_SCHEMA, secrets.as_ref())?;
+        checked(&CAPABILITY_GRANT_SCHEMA, capabilities.as_ref())?;
+        checked(&DISCLOSURE_GRANT_SCHEMA, disclosures.as_ref())?;
+        checked(&FEEDBACK_SECRET_GRANT_SCHEMA, feedback_secrets.as_ref())?;
 
         let id = new_credential_id()?;
         let secret = orrery_js::buffer::to_base64url(&private_file::random::<32>()?);
@@ -1204,9 +1032,7 @@ impl CredentialStore {
         if self.seen.borrow().as_ref() == Some(&stamp) && !self.broken.get() {
             return Ok(());
         }
-        let parsed = private_file::read(file)
-            .map_err(|e| e.message().to_owned())
-            .and_then(|text| parse_file(&text));
+        let parsed = private_file::read(file).and_then(|text| parse_file(&text));
         match parsed {
             Ok(records) => {
                 self.records.replace(records);
@@ -1214,13 +1040,14 @@ impl CredentialStore {
                 self.broken.set(false);
                 Ok(())
             }
-            Err(message) => {
+            Err(error) => {
                 self.broken.set(true);
                 self.seen.take();
                 // The message names the file and the problem; it can never contain a secret, which the
                 // file does not hold.
                 Err(credential_error(format!(
-                    "the credentials file is not valid: {message}"
+                    "the credentials file is not valid: {}",
+                    error.message()
                 )))
             }
         }
