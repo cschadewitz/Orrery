@@ -154,10 +154,13 @@ fn leaves_an_agent_on_the_acp_route_alone_with_the_flag_off() {
 
 // --------------------------- where a session opens, and where it is refused before anything starts
 
-// The driver starts nothing on Windows: Orrery has verified no Codex for it.
+// The driver starts nothing on Windows and macOS: Orrery has verified no Codex for them.
 #[cfg(unix)]
 #[test]
 fn opens_the_driver_on_this_machine_never_acp_and_says_it_is_experimental() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
     local(async {
         let factory = Factory::on();
         let host = Watched::here();

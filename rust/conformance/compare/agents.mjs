@@ -69,8 +69,13 @@ export function runs({ daemon, record, admission }) {
   /** What a run did, once it has ended. */
   const story = async (runId) => {
     await daemon().until("runs.get", { runId }, settled);
-    const answer = await daemon().call("runs.events", { runId }, { quiet: true });
-    record("runs.events", inOrder(answer.result.events));
+    const events = [];
+    for (let page = { hasMore: true }; page.hasMore;) {
+      const params = { runId, limit: 500, after: page.nextCursor };
+      page = (await daemon().call("runs.events", params, { quiet: true })).result;
+      events.push(...page.events);
+    }
+    record("runs.events", inOrder(events));
   };
   /** What a run asks: the first of it, or what it asks next. */
   const asked = async (runId, before) => {

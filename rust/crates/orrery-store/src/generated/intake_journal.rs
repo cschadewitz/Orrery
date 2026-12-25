@@ -291,19 +291,19 @@ pub struct IntakeCheckpointPrs {
 }
 
 /// `StoredObservationSchema`
-pub static STORED_OBSERVATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 140);
+pub static STORED_OBSERVATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 142);
 /// `IntakeCheckpointSchema`
-pub static INTAKE_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 145);
+pub static INTAKE_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 147);
 /// `StoredCheckpointSchema`
-pub static STORED_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 147);
+pub static STORED_CHECKPOINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 149);
 /// `IntakeBaselineSchema`
-pub static INTAKE_BASELINE_SCHEMA: Schema = Schema::at(&super::GRAPH, 149);
+pub static INTAKE_BASELINE_SCHEMA: Schema = Schema::at(&super::GRAPH, 151);
 /// `StoredBaselineSchema`
-pub static STORED_BASELINE_SCHEMA: Schema = Schema::at(&super::GRAPH, 151);
+pub static STORED_BASELINE_SCHEMA: Schema = Schema::at(&super::GRAPH, 153);
 /// `StoredAdoptionSchema`
-pub static STORED_ADOPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 153);
+pub static STORED_ADOPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 155);
 /// `IntakeRecordSchema`
-pub static INTAKE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 154);
+pub static INTAKE_RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 156);
 orrery_schema::parsed!(StoredObservation, STORED_OBSERVATION_SCHEMA);
 orrery_schema::parsed!(IntakeCheckpoint, INTAKE_CHECKPOINT_SCHEMA);
 orrery_schema::parsed!(StoredCheckpoint, STORED_CHECKPOINT_SCHEMA);

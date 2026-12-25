@@ -93,8 +93,13 @@ class Daemon {
     return new Promise((resolve, reject) => this.waiting.set(id, { resolve, reject }));
   }
 
-  /** The error that a call is answered with. */
+  /** The error that a call is answered with, without the number it is known by. */
   async refusal(method: string, params: object = {}): Promise<object> {
+    const { was: _was, ...refused } = (await this.thrown(method, params)) as { was?: number };
+    return refused;
+  }
+
+  async thrown(method: string, params: object): Promise<object> {
     const answer = await this.call(method, params).then(
       (value) => ({ value }),
       (error: unknown) => (error instanceof WireFailure ? error.wire : Promise.reject(error as Error)),
@@ -862,6 +867,19 @@ describe("a plugin's executor", () => {
     expect(daemon.calls[0]!.params["extra"]).toEqual({ itemId: "i" });
   });
 
+  it("gets back what its own check of an artifact threw", async () => {
+    daemon.answers = {
+      "ctx.recordArtifact": async (_params, call) => {
+        const refused = await daemon.thrown("artifact.check", { ctx: 7, call, stored: "text" });
+        throw new WireFailure(refused);
+      },
+    };
+    expect(
+      await execute(`const odd = { odd: true };
+      return ctx.recordArtifact({ name: "a" }, "text", { check: () => { throw odd; } }).catch((error) => error === odd);`),
+    ).toBe(true);
+  });
+
   it("hears that its step is cancelled, and is still answered for", async () => {
     const cancel = new AbortController();
     const answered = execute(
@@ -1015,6 +1033,13 @@ describe("a plugin's executor", () => {
     [
       { kind: "orrery", code: "RUN_STATE", message: "no", details: { a: 1 } },
       { orrery: true, code: "RUN_STATE", details: { a: 1 }, name: "OrreryError", message: "no", missing: false },
+    ],
+    [
+      { kind: "orrery", code: "HUMAN_INPUT_PENDING", message: "waiting for a human: Go?" },
+      {
+        ...{ orrery: false, code: "HUMAN_INPUT_PENDING", name: "HumanInputPending", missing: false },
+        message: "waiting for a human: Go?",
+      },
     ],
     [
       { kind: "error", name: "RangeError", message: "far" },
@@ -1277,7 +1302,7 @@ describe("a plugin's agent host", () => {
     daemon.bytes(1, "");
     await until(() =>
       expect(daemon.notified("process.exited")).toEqual([
-        { process: 1, error: { kind: "error", name: "Error", message: "lost the machine" } },
+        { process: 1, error: { kind: "error", name: "Error", message: "lost the machine", was: 1 } },
       ]),
     );
   });

@@ -26,7 +26,7 @@ import { compareRuns } from "./compare/transcript.mjs";
 import { contents } from "./compare/workspace.mjs";
 import { cases, isJson, rests, TooSlow } from "./faults/cases.mjs";
 import { Clock, Disk } from "./faults/machine.mjs";
-import { panicLog, panics, unported } from "./program.mjs";
+import { panics, unported } from "./program.mjs";
 import { ends, story } from "./runs-takeover/cases.mjs";
 import { inOrder } from "./runs-takeover/order.mjs";
 import { letFinish, writeWorkspace } from "./runs-takeover/workspace.mjs";
@@ -167,7 +167,7 @@ async function play(kase, where, pair, tries = 4) {
   const serve = async (language) => {
     const session = openSession({
       ...{ impl: language === "node" ? "node" : binary, workspace, home, transcript, without },
-      ...{ env: { ...kase.env, ...clock?.env }, through: kase.through?.(workspace), panicLog: panicLog(panicDir) },
+      ...{ env: { ...kase.env, ...clock?.env }, through: kase.through?.(workspace), notes: panicDir },
     });
     open.add(session);
     sessions.push(session);

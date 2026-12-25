@@ -25,6 +25,8 @@ pub(super) struct GenerationLaunch {
     definition: Arc<WorkflowDefinition>,
     workflow: WorkflowIdentity,
     recorded_request_id: Option<String>,
+    /// Whether `definition` is one that Orrery wrote and has not recorded (#2472).
+    unrecorded: bool,
 }
 
 fn invalid(message: &str) -> OrreryError {
@@ -37,6 +39,7 @@ impl GenerationLaunch {
         selection: LaunchSelection,
         material: Rc<GenerationMaterial>,
         recorded_request_id: Option<String>,
+        unrecorded: Option<Arc<WorkflowDefinition>>,
     ) -> Result<Self> {
         let id = selection.workflow_id.or_else(|| match selection.purpose {
             LaunchPurpose::Request => Some(material.snapshot.config.program.workflow.clone()),
@@ -49,9 +52,11 @@ impl GenerationLaunch {
             true => Some(material.workflows.get(&id)?.clone()),
             false => None,
         };
-        let definition = match &selection.workflow_version {
-            None => live,
-            Some(version) => match options.workflows.get(&id, version).await? {
+        let is_unrecorded = unrecorded.is_some();
+        let definition = match (unrecorded, &selection.workflow_version) {
+            (Some(unrecorded), _) => Some(unrecorded),
+            (None, None) => live,
+            (None, Some(version)) => match options.workflows.get(&id, version).await? {
                 Some(kept) => Some(Arc::new(kept)),
                 None => live.filter(|live| live.version == *version),
             },
@@ -86,6 +91,7 @@ impl GenerationLaunch {
             material,
             definition,
             recorded_request_id,
+            unrecorded: is_unrecorded,
         })
     }
 
@@ -134,6 +140,7 @@ impl GenerationLaunch {
             workflow_id: Some(self.workflow.id.clone()),
             workflow_version: Some(self.workflow.version.clone()),
             expected_workflow_revision: Some(self.workflow.revision.clone()),
+            unrecorded: self.unrecorded.then(|| self.definition.clone()),
             actor: options.actor,
             vars,
             item_workflow_from_config,
@@ -150,6 +157,8 @@ impl GenerationLaunch {
             coordinator: options.coordinator,
             collaboration: options.collaboration,
             eval_trial: options.eval_trial,
+            one_off: options.one_off,
+            turn_limit: options.turn_limit,
             git_ref: options.git_ref,
             git_ref_object: options.git_ref_object,
             allowed_git_ref: options.allowed_git_ref,

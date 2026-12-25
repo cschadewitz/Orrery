@@ -53,5 +53,5 @@ pub struct UsageFileDeclined {
 }
 
 /// `UsageFileSchema`
-pub static USAGE_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 56);
+pub static USAGE_FILE_SCHEMA: Schema = Schema::at(&super::GRAPH, 58);
 orrery_schema::parsed!(UsageFile, USAGE_FILE_SCHEMA);
