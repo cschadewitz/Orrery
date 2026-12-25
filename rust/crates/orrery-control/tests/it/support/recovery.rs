@@ -28,7 +28,7 @@ use orrery_protocol::{
     RunsReviewEffectResult,
 };
 use orrery_reads::read_model::ReadModel;
-use orrery_run::orchestrator::{Orchestrator, StartRunOptions};
+use orrery_run::orchestrator::{Orchestrator, StartRunOptions, checkpoint_attempt_key};
 use orrery_run::step::{NodeExecutor, StepContext, StepOutcome};
 use orrery_schema::Parse;
 use orrery_store::{FileExecutionStore, FileRetryClaimStore, memory_stores};
@@ -247,7 +247,7 @@ pub async fn fixture(principal: &str) -> Fixture {
         authorize_workflow: Seam::default(),
         workflows_authorized: RefCell::default(),
     });
-    runs.admission_execution.replace(Some(caller.clone()));
+    runs.engine.admission_execution.set(Some(caller.clone()));
     let sealed = Rc::new(FileExecutionStore::new(&dir.path().to_string_lossy()));
     let claims = Rc::new(Claims {
         claims: claim_store(&dir, sealed),
@@ -380,11 +380,20 @@ impl Fixture {
     /// operation and the reserved run.
     pub async fn interrupted(&self) -> (String, String) {
         self.review("run-again", None).await.unwrap();
-        self.runs
-            .started
-            .once(async |_, _| Err(OrreryError::plain("interrupted")));
+        let puts = &self.stores.execution.put_generation;
+        let reservation = checkpoint_attempt_key(self.run_id(), 1);
+        puts.always(move |key, put| {
+            let reserved = key == reservation;
+            async move {
+                put.await?;
+                match reserved {
+                    true => Err(OrreryError::plain("interrupted")),
+                    false => Ok(()),
+                }
+            }
+        });
         let first = self.recover(self.run_id(), "k1", None).await.unwrap();
-        self.runs.started.restore();
+        puts.restore();
         match first {
             RunsRecoverResult::RunsRecoverReceipt(RunsRecoverReceipt::RecoverableFailure(failure)) => {
                 (failure.operation_id, failure.run_id.unwrap())

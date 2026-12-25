@@ -542,7 +542,9 @@ impl Inner {
 
     /// The other side's id for `message_id`: from memory, else from what the journals record.
     async fn translate(&self, message_id: Option<&str>) -> Result<Option<String>> {
-        let Some(message_id) = message_id else { return Ok(None) };
+        let Some(message_id) = message_id.filter(|id| !id.is_empty()) else {
+            return Ok(None);
+        };
         let known = self.known(message_id);
         if known.is_some() || self.recalled.replace(true) {
             return Ok(known);

@@ -46,7 +46,7 @@ use orrery_ui::memory_model::{MemoryModel, MemoryModelOptions, memory_model};
 use orrery_ui::memory_people::memory_people;
 use pretty_assertions::assert_eq;
 
-use crate::support::{hello, request, rpc_as, run};
+use crate::support::{Client, hello, request, rpc_as, run};
 
 const WORKSPACE: &str = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const REPO: &str = "https://github.com/acme/widgets";
@@ -575,6 +575,43 @@ fn a_change_is_pushed_to_a_store_wide_subscription_naming_no_entry_and_only_to_a
         }
         subscription.stop();
         service.close();
+    });
+}
+
+#[test]
+fn a_change_tells_a_shared_only_reader_nothing_of_a_persons_own_entries_and_of_a_shared_one() {
+    run(async {
+        let rig = Rig::setup(PLAIN).await;
+        let mut owner = Client::open_as(&rig.daemon, &rig.tokens.owner).await;
+        owner.subscribe(json!({})).await;
+        let mut reader = Client::open_as(&rig.daemon, &rig.tokens.reader).await;
+        reader.subscribe(json!({})).await;
+
+        let own = json!({ "kind": "preference", "text": "Mine.", "owner": "user" });
+        let mine = entry(rig.owner("memory.add", own).await);
+        entry(rig.owner("memory.pin", json!({ "id": mine["id"] })).await);
+        let still = json!({ "id": mine["id"], "kind": "preference", "text": "Still mine.", "owner": "user" });
+        let replaced = entry(rig.owner("memory.supersede", still).await);
+        let forgot = rig.owner("memory.forget", json!({ "id": replaced["id"] })).await;
+        assert_eq!(forgot["ok"], json!(true));
+        // An add, a pin, a replacement, and a forget with its purge: five changes, all the owner's own.
+        assert_eq!(owner.wait_for("memory.changed", 5).await.len(), 5);
+
+        entry(
+            rig.owner("memory.add", json!({ "kind": "convention", "text": "Shared." }))
+                .await,
+        );
+        let told = owner.wait_for("memory.changed", 6).await;
+        assert_eq!(told.len(), 6);
+        // Frames on a connection keep their order, so the reader's first frame is the shared add:
+        // none of the five before it reached them, not even as a time.
+        let seen = reader.wait_for("memory.changed", 1).await;
+        let [frame] = seen.as_slice() else { panic!("{seen:?}") };
+        let mut keys: Vec<&String> = frame.as_object().unwrap().keys().collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["at", "subscriptionId"]);
+        assert_eq!(frame["at"], told[5]["at"]);
+        rig.close().await;
     });
 }
 

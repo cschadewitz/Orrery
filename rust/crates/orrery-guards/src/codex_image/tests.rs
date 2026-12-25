@@ -61,9 +61,9 @@ mod verified_images {
 
     #[test]
     fn keeps_one_digest_per_version_and_platform() {
-        let pinned = pin(pin(CODEX_VERIFIED_IMAGES, "0.171.0").unwrap(), "linux-x64").unwrap();
+        let pinned = pin(pin(CODEX_VERIFIED_IMAGES, "0.180.0").unwrap(), "linux-x64").unwrap();
         assert!(is_digest(pinned));
-        assert_eq!(codex_version_for_image(pinned, "linux-x64"), Some("0.171.0"));
+        assert_eq!(codex_version_for_image(pinned, "linux-x64"), Some("0.180.0"));
         assert_eq!(codex_version_for_image(pinned, "darwin-arm64"), None);
         assert_eq!(codex_version_for_image(&"0".repeat(64), "linux-x64"), None);
         assert_eq!(codex_image_target_for("linux", "x64"), "linux-x64");
@@ -164,6 +164,12 @@ mod own_child {
         );
         let missing = file_image_identity(&root.at("missing"), 1_000, None).await.unwrap_err();
         assert!(missing.starts_with("it cannot be read (ENOENT"), "{missing}");
+        // Any other code is told in Node's words too.
+        let out_of_files = std::io::Error::from_raw_os_error(24);
+        assert_eq!(
+            super::super::reason(&out_of_files, "open", Some("/x")),
+            "EMFILE: too many open files, open '/x'"
+        );
     }
 }
 
@@ -345,7 +351,7 @@ mod bounded {
         stopped.cancel();
         let package = check_codex_package(
             &root.at("bin/codex"),
-            "0.171.0",
+            "0.180.0",
             "linux-x64",
             Some(&stopped),
             CODEX_VERIFIED_PACKAGE_FILES,

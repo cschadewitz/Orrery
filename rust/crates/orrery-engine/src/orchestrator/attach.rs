@@ -6,7 +6,7 @@ use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 
 use orrery_admission::admission_execution::prepare_admission_execution;
-use orrery_base::{ErrorCode, JsonObject, OrreryError, Promise, Result, caught, describe_error, json, spawn};
+use orrery_base::{ErrorCode, InFlight, JsonObject, OrreryError, Promise, Result, caught, describe_error, json, spawn};
 use orrery_core::events::is_terminal;
 use orrery_core::is_terminal_status;
 use orrery_core::workflow::workflow_revision;
@@ -60,12 +60,14 @@ impl Orchestrator {
         let (driven, resolver) = Promise::with_resolver();
         self.running.borrow_mut().insert(run_id.to_owned(), driven.clone());
         let (own, run_id) = (self.own(), run_id.to_owned());
+        let in_flight = InFlight::new();
         spawn(async move {
             let state = caught(drive).await;
             own.running.borrow_mut().remove(&run_id);
             own.live.borrow_mut().shift_remove(&run_id);
             drop(activity);
             resolver.resolve(state);
+            drop(in_flight);
         });
         Ok(driven)
     }
@@ -223,7 +225,8 @@ impl Orchestrator {
         // attach - or for a `get_state` or `cancel` in this process - to reuse.
         let attached = Attached::default();
         let held = self.take_run_lease(run_id, &summary.workflow_id, &attached).await?;
-        let driven = self.drive_leased(run_id, recovery, &held, &attached).await;
+        // The lease is given back whatever happens: kept, it would be renewed for as long as we live.
+        let driven = caught(self.drive_leased(run_id, recovery, &held, &attached)).await;
         self.end_execution(run_id, &held).await.and(driven)
     }
 

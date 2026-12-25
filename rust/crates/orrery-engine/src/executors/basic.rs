@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, json};
-use orrery_core::expr::{JsValue, coerce_workflow_string};
+use orrery_core::expr::{JsObject, JsValue, coerce_workflow_string};
 use orrery_model::{
     ArtifactRef, ArtifactSpec, ArtifactValidation, CompletionPolicy, CompletionPolicyMode, DecisionNode,
     DecisionResolved, DecisionSource, DecisionSourceAgent, DecisionSourceArtifact, EndNode, GateNode, GateOption,
@@ -18,7 +18,7 @@ use orrery_run::step::{NodeExecutor, StepContext, StepOutcome};
 use super::agent_step::{AgentTurnOutcome, AgentTurnSpec, run_agent_turn};
 use super::artifact_field::artifact_field_get;
 use super::seams::StepSeams;
-use super::{node_vars, wrong_node};
+use super::{json_vars, node_vars, wrong_node};
 
 pub struct StartExecutor;
 
@@ -69,11 +69,12 @@ impl NodeExecutor for SetExecutor {
         let NodeDef::Set(node) = &*node else {
             return Err(wrong_node(&node, "set"));
         };
-        let vars = node_vars(&*ctx, &node.vars).await?;
+        let (vars, undefined) = json_vars(&node_vars(&*ctx, &node.vars).await?);
         let set = VarsSet {
             vars: vars.clone().into_iter().collect(),
         };
         ctx.emit(set.into()).await?;
+        ctx.run().hide_vars(&undefined);
         Ok(StepOutcome::completed_data(vars))
     }
 }
@@ -124,7 +125,7 @@ pub async fn ask_human(ctx: &Rc<dyn StepContext>, question: &str, options: &[Gat
 /// id: the choice a source produced, `defaultOption`, `autoOption`, the `when: choice ==
 /// '<option>'` on an outgoing edge, and the recorded `human.answered.answer`. The label is
 /// for a person to read and may be reworded without invalidating any of them.
-fn option_ids(options: &[GateOption]) -> Vec<String> {
+pub(crate) fn option_ids(options: &[GateOption]) -> Vec<String> {
     options.iter().map(|option| option.id.clone()).collect()
 }
 
@@ -233,7 +234,7 @@ async fn from_agent(ctx: &Rc<dyn StepContext>, node: &DecisionNode, source: &Dec
             max_attempts: 1,
             timeout_ms: None,
         },
-        vars: JsonObject::from_iter([("options".to_owned(), json!(ids))]),
+        vars: JsObject::from_iter([("options".into(), JsValue::from(&json!(ids)))]),
         fork: None,
         output: None,
         subagents: Vec::new(),

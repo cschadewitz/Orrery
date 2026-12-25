@@ -1,5 +1,4 @@
-//! Request submission and the program service, over a stand-in for the orchestrator that starts runs
-//! as orrery-engine's does and ends them without a node.
+//! Request submission and the program service, over the orchestrator of orrery-engine.
 
 mod engine;
 mod faults;

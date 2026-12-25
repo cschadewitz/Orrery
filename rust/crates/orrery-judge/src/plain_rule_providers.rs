@@ -29,7 +29,7 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use indexmap::IndexMap;
-use orrery_base::{AbortSignal, OrreryError, json};
+use orrery_base::{AbortSignal, JsonObject, OrreryError, json};
 use orrery_js::json::{parse, stringify};
 use orrery_js::{number, regexp, string};
 use orrery_sys::crypto::sha256_hex;
@@ -371,34 +371,33 @@ pub fn plain_rule_system_prompt(action_class: PlainRuleActionClass) -> String {
 }
 
 /// The closed output schema both providers are held to.
-pub static PLAIN_RULE_OUTPUT_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+pub static PLAIN_RULE_OUTPUT_SCHEMA: LazyLock<JsonObject> = LazyLock::new(|| {
     let reason_codes: Vec<&str> = PLAIN_RULE_REASONS
         .iter()
         .flat_map(|(_, codes)| codes.iter().map(|code| code.as_str()))
         .collect();
-    json!({
+    let verdict = json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["schema", "requestId", "verdicts"],
+        "required": ["ruleId", "ruleRevision", "verdict", "reasonCode"],
         "properties": {
-            "schema": { "type": "string", "enum": [PLAIN_RULE_VERDICT_SCHEMA] },
-            "requestId": { "type": "string" },
-            "verdicts": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["ruleId", "ruleRevision", "verdict", "reasonCode"],
-                    "properties": {
-                        "ruleId": { "type": "string" },
-                        "ruleRevision": { "type": "string" },
-                        "verdict": { "type": "string", "enum": ["covered", "not-covered", "unsure"] },
-                        "reasonCode": { "type": "string", "enum": reason_codes },
-                    },
-                },
-            },
+            "ruleId": { "type": "string" },
+            "ruleRevision": { "type": "string" },
+            "verdict": { "type": "string", "enum": ["covered", "not-covered", "unsure"] },
+            "reasonCode": { "type": "string", "enum": reason_codes },
         },
-    })
+    });
+    let properties = json!({
+        "schema": { "type": "string", "enum": [PLAIN_RULE_VERDICT_SCHEMA] },
+        "requestId": { "type": "string" },
+        "verdicts": { "type": "array", "items": verdict },
+    });
+    JsonObject::from_iter([
+        ("type".to_owned(), json!("object")),
+        ("additionalProperties".to_owned(), json!(false)),
+        ("required".to_owned(), json!(["schema", "requestId", "verdicts"])),
+        ("properties".to_owned(), properties),
+    ])
 });
 
 /// Drops whitespace outside JSON strings, keeping strings byte for byte.

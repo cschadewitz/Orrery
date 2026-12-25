@@ -5,6 +5,7 @@
 
 use http::Method;
 use orrery_auth::credentials::{CredentialStore, IssueOptions};
+use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::principal::{Grant, Permission, PresetName, ResourceScope, RunScope};
 use orrery_base::{Json, json};
 use orrery_dashboard::dashboard::options::DashboardListener::{self, Main};
@@ -20,6 +21,7 @@ use tempfile::TempDir;
 use super::ask::{Ask, BOTH, INGRESS_ORIGIN, LINUX, cookie_of, private_dir};
 use crate::dashboard::{RPC, SHELL, WORKSPACE, dashboard_on, flag_on};
 use crate::harness::{Harness, harness_with};
+use crate::host_readings::HostReadings;
 use crate::support::{Answered, hello, request, run};
 
 /// The harness's daemon with the dashboard on every listener this system has but the local network's.
@@ -31,11 +33,18 @@ struct Deployed {
 
 impl Deployed {
     async fn start() -> Self {
+        Self::on("healthy").await
+    }
+
+    /// On the machine that this host resource fixture describes.
+    async fn on(machine: &'static str) -> Self {
         let _flag = flag_on();
         let dir = private_dir();
         let listeners = if LINUX { BOTH } else { &[Main] };
         let h = harness_with(|_, options| {
-            options.workspace_id = Some(WORKSPACE.to_owned());
+            let identity = create_daemon_identity(WORKSPACE);
+            options.host_resources = Some(HostReadings::of_machine(machine, &identity));
+            options.sources.identity = Some(identity);
             options.dashboard = Some(DashboardOptions {
                 ingress_origin: Some(INGRESS_ORIGIN.to_owned()),
                 ..dashboard_on(listeners)
@@ -134,17 +143,47 @@ fn the_dashboard_preset_may_see_host_resources_and_the_viewers_may_not() {
     run(async {
         let deployed = Deployed::start().await;
         let browser = deployed.browser_token().await;
-        let forbidden = json!({ "state": "forbidden" });
-        // This daemon has no host telemetry to show, and nothing else keeps it from the browser.
-        let permitted = json!({ "state": "unavailable", "reason": "no-source" });
         for &listener in deployed.listeners {
-            for (token, host) in [(&deployed.h.tokens.viewer, &forbidden), (&browser, &permitted)] {
+            for (token, host) in [(&deployed.h.tokens.viewer, "forbidden"), (&browser, "ok")] {
                 let cookie = cookie_of(&deployed.sign_in(listener, token).await);
                 let session = deployed.read(listener, &cookie, "dashboard.session").await;
-                assert_eq!(session["sections"]["host"], host["state"], "{listener}");
+                assert_eq!(session["sections"]["host"], host, "{listener}");
                 let overview = deployed.read(listener, &cookie, "dashboard.overview").await;
-                assert_eq!(&overview["host"], host, "{listener}");
+                assert_eq!(overview["host"]["state"], host, "{listener}");
             }
+        }
+    });
+}
+
+/// #1819: the page reads a source it does not know; any other caller says which protocol it reads.
+#[test]
+fn a_windows_machines_cpu_and_memory_reach_the_page_and_a_caller_that_names_2_200() {
+    run(async {
+        let deployed = Deployed::on("windows").await;
+        let token = deployed.browser_token().await;
+        for &listener in deployed.listeners {
+            let cookie = cookie_of(&deployed.sign_in(listener, &token).await);
+            let host = deployed.read(listener, &cookie, "dashboard.overview").await["host"].clone();
+            assert_eq!(host["value"]["cpu"]["source"], "node-os-cpus", "{listener}");
+            assert_eq!(host["value"]["memory"]["source"], "node-os-memory", "{listener}");
+        }
+        for (protocol, status, capabilities) in [
+            (json!({}), "unsupported", json!(["storage"])),
+            (
+                json!({ "protocol": { "major": 2, "minor": 199 } }),
+                "unsupported",
+                json!(["storage"]),
+            ),
+            (
+                json!({ "protocol": { "major": 2, "minor": 200 } }),
+                "available",
+                json!(["cpu", "memory", "storage"]),
+            ),
+        ] {
+            let packet = deployed.h.result(&token, "dashboard.overview", protocol.clone()).await;
+            let host = &packet["data"]["host"]["value"];
+            assert_eq!(host["cpu"]["status"], status, "{protocol}");
+            assert_eq!(host["capabilities"], capabilities, "{protocol}");
         }
     });
 }

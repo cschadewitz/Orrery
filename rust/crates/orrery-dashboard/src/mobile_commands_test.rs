@@ -2,7 +2,8 @@
 //! and cancels a run over the file retry journal, the file device registry, the file credentials and
 //! the file run store, each confirmed with its enrolled confirmation key over the daemon's nonce and
 //! authorized by the device's own credential alone, and nothing else. Launch is refused. The cases
-//! about `devices.setPolicy`, `devices.setMode`, `mobile.session` and `hello` need the daemon.
+//! about `devices.setPolicy`, `devices.setMode`, `mobile.session` and `hello` need the daemon: they are
+//! in orrery-server's tests/it/mobile/commands.rs, with every case below once more through it.
 
 use std::cell::Cell;
 use std::ops::Deref;
@@ -307,11 +308,11 @@ impl Fixture {
     }
 
     async fn answers(&self, run: &ParkedRun) -> Vec<Json> {
-        self.engine.events_of(&run.run_id, "human.answered").await
+        self.events_of(&run.run_id, "human.answered").await
     }
 
     async fn cancels(&self, run: &ParkedRun) -> usize {
-        self.engine.events_of(&run.run_id, "run.cancelled").await.len()
+        self.events_of(&run.run_id, "run.cancelled").await.len()
     }
 }
 
@@ -436,8 +437,9 @@ fn answers_a_durable_gate_once_replays_the_receipt_and_refuses_a_changed_body_un
         assert_eq!(answers[0]["payload"]["answer"], "approve");
         // The engine is told the person and the device's credential; the public log names the person.
         assert_eq!(answers[0]["payload"]["actor"], json!({ "principalId": "owner" }));
-        let actor = json!([{ "principalId": "owner", "credentialId": phone.credential_id }]);
-        assert_eq!(to_value(&*f.engine.answered_by.borrow()), actor);
+        let protected = f.protected_events_of(&run.run_id, "human.answered").await;
+        let actor = json!({ "principalId": "owner", "credentialId": phone.credential_id });
+        assert_eq!(protected[0]["payload"]["actor"], actor);
         // The same submission again: the original receipt, and still one answer.
         matches(
             &f.submit(&phone, &params).await.unwrap(),

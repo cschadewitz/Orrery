@@ -28,11 +28,11 @@ use orrery_contracts::agents::tool_hooks::{
 };
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
 use orrery_core::hooks::HookDecisionValue;
-use orrery_daemon::hook_dispatch_serve::ToolHookSessionScope;
 use orrery_daemon::hook_trust_serve::daemon_hook_trust;
+use orrery_engine::orchestrator::ToolHookSessionScope;
 use orrery_hooks::hook_runner::{HookContainmentRefusal, HookContainmentRefusalCode};
 use orrery_hooks::lifecycle::{GateVerdict, LifecycleEventIds, gate_event};
-use orrery_model::{HookEventName, StepRun};
+use orrery_model::{AgentSpec, HookEventName, PermissionPolicy, StepRun};
 use orrery_protocol::{HookTestRecorded, HooksTestParams};
 use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin};
 use orrery_run::run_context::{RunContext, RunContextDeps};
@@ -230,8 +230,7 @@ fn a_run_is_asked_about_with_the_hooks_of_the_generation_it_was_admitted_under()
     });
 }
 
-/// The deny of an agent's call by `guard` waits for the engine to drive runs. What is here already is
-/// the answer for a run that this process does not drive.
+/// Where an agent opens its session, its gate answers for a run that this process does not drive.
 #[test]
 fn a_tool_call_of_a_run_that_is_not_driven_here_is_denied() {
     local(async {
@@ -248,11 +247,12 @@ fn a_tool_call_of_a_run_that_is_not_driven_here_is_denied() {
             load_state: Rc::new(|_| Box::pin(async { Err(OrreryError::plain("no other run")) })),
             work_items: Rc::new(daemon.app.plan.clone()),
         };
-        let gate = daemon.dispatch.tool_gate(ToolHookSessionScope {
+        let gate_for = orchestrator.tool_hooks.get().unwrap();
+        let gate = gate_for(ToolHookSessionScope {
             rc: RunContext::load("run-1", definition, deps).await.unwrap(),
-            agent_id: "scripted".to_owned(),
+            agent: Rc::new(AgentSpec::new("scripted".to_owned(), PermissionPolicy::default())),
             host_id: "local".to_owned(),
-            host_type: "local".to_owned(),
+            host_type: "local",
             cwd: daemon.app.config_dir.clone(),
             step: Rc::new(|| -> StepRun { unreachable!("no context is made for a run that is not driven") }),
         });
@@ -267,7 +267,12 @@ fn a_tool_call_of_a_run_that_is_not_driven_here_is_denied() {
             },
             decision: ToolPreDecision::Allow,
         };
-        let answer = gate.unwrap().tool_pre(query, AbortSignal::never()).await.unwrap();
+        let answer = gate
+            .unwrap()
+            .unwrap()
+            .tool_pre(query, AbortSignal::never())
+            .await
+            .unwrap();
         assert_eq!(answer.decision, ToolHookDecision::Deny);
         let guard = ToolHookEntry {
             hook_ref: "daemon/guard".to_owned(),
@@ -365,7 +370,7 @@ fn with_the_flag_off_nothing_of_hooks_is_made() {
         assert!(app.lifecycle.is_none());
         assert!(daemon_hook_trust(&app, &store_dir).unwrap().is_none());
         assert!(app.orchestrator.lifecycle_gates.get().is_none());
-        app.close();
+        app.close().await;
         for directory in HOOK_FILES {
             assert!(
                 !host.workspace.join(&format!(".orrery/{directory}")).exists(),

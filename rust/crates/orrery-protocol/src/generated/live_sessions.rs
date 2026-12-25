@@ -692,35 +692,35 @@ impl SessionDeliveryUnknown {
 }
 
 /// `Id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1740);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1741);
 /// `Label`
-pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1741);
+pub static LABEL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1742);
 /// `LivePermissionModeSchema`
-pub static LIVE_PERMISSION_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1742);
+pub static LIVE_PERMISSION_MODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1743);
 /// `LiveSessionControlSchema`
-pub static LIVE_SESSION_CONTROL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1759);
+pub static LIVE_SESSION_CONTROL_SCHEMA: Schema = Schema::at(&super::GRAPH, 1760);
 /// `LiveSessionControlKindSchema`
-pub static LIVE_SESSION_CONTROL_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1760);
+pub static LIVE_SESSION_CONTROL_KIND_SCHEMA: Schema = Schema::at(&super::GRAPH, 1761);
 /// `LiveSessionDiagnosticsSchema`
-pub static LIVE_SESSION_DIAGNOSTICS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1785);
+pub static LIVE_SESSION_DIAGNOSTICS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1786);
 /// `LiveSessionViewSchema`
-pub static LIVE_SESSION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1787);
+pub static LIVE_SESSION_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1788);
 /// `RunsLiveSessionParamsSchema`
-pub static RUNS_LIVE_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1788);
+pub static RUNS_LIVE_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1789);
 /// `RunsLiveSessionResultSchema`
-pub static RUNS_LIVE_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1790);
+pub static RUNS_LIVE_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1791);
 /// `RunsControlSessionParamsSchema`
-pub static RUNS_CONTROL_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1791);
+pub static RUNS_CONTROL_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1792);
 /// `SessionNotDeliverableReasonSchema`
-pub static SESSION_NOT_DELIVERABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1792);
+pub static SESSION_NOT_DELIVERABLE_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1793);
 /// `SessionAlternativeSchema`
-pub static SESSION_ALTERNATIVE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1793);
+pub static SESSION_ALTERNATIVE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1794);
 /// `SessionNotDeliverableSchema`
-pub static SESSION_NOT_DELIVERABLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1797);
+pub static SESSION_NOT_DELIVERABLE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1798);
 /// `SessionDeliverySchema`
-pub static SESSION_DELIVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1803);
+pub static SESSION_DELIVERY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1804);
 /// `RunsControlSessionResultSchema`
-pub static RUNS_CONTROL_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1805);
+pub static RUNS_CONTROL_SESSION_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1806);
 orrery_schema::parsed!(LiveSessionControlParam, LIVE_SESSION_CONTROL_SCHEMA);
 orrery_schema::parsed!(LiveSessionDiagnosticsView, LIVE_SESSION_DIAGNOSTICS_SCHEMA);
 orrery_schema::parsed!(LiveSessionView, LIVE_SESSION_VIEW_SCHEMA);

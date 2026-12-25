@@ -486,53 +486,53 @@ impl MobilePushFailedPayloadApsAlert {
 }
 
 /// `PushToken`
-pub static PUSH_TOKEN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1556);
+pub static PUSH_TOKEN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1557);
 /// `FcmToken`
-pub static FCM_TOKEN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1557);
+pub static FCM_TOKEN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1558);
 /// `Topic`
-pub static TOPIC_SCHEMA: Schema = Schema::at(&super::GRAPH, 1558);
+pub static TOPIC_SCHEMA: Schema = Schema::at(&super::GRAPH, 1559);
 /// `AndroidApplicationId`
-pub static ANDROID_APPLICATION_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1559);
+pub static ANDROID_APPLICATION_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1560);
 /// `MobilePushEnvironmentSchema`
-pub static MOBILE_PUSH_ENVIRONMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1560);
+pub static MOBILE_PUSH_ENVIRONMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1561);
 /// `MobilePushProviderSchema`
-pub static MOBILE_PUSH_PROVIDER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1561);
+pub static MOBILE_PUSH_PROVIDER_SCHEMA: Schema = Schema::at(&super::GRAPH, 1562);
 /// `MobilePushApnsRegisterParamsSchema`
-pub static MOBILE_PUSH_APNS_REGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1564);
+pub static MOBILE_PUSH_APNS_REGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1565);
 /// `MobilePushFcmRegisterParamsSchema`
-pub static MOBILE_PUSH_FCM_REGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1566);
+pub static MOBILE_PUSH_FCM_REGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1567);
 /// `MobilePushRegisterParamsSchema`
-pub static MOBILE_PUSH_REGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1567);
+pub static MOBILE_PUSH_REGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1568);
 /// `MobilePushRegisterResultSchema`
-pub static MOBILE_PUSH_REGISTER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1568);
+pub static MOBILE_PUSH_REGISTER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1569);
 /// `MobilePushUnregisterParamsSchema`
-pub static MOBILE_PUSH_UNREGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1569);
+pub static MOBILE_PUSH_UNREGISTER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1570);
 /// `MobilePushUnregisterResultSchema`
-pub static MOBILE_PUSH_UNREGISTER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1570);
+pub static MOBILE_PUSH_UNREGISTER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1571);
 /// `MobilePushHintSchema`
-pub static MOBILE_PUSH_HINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1571);
+pub static MOBILE_PUSH_HINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1572);
 /// `Thread`
-pub static THREAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1572);
+pub static THREAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1573);
 /// `Category`
-pub static CATEGORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1573);
+pub static CATEGORY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1574);
 /// `MobilePushWaitingPayloadSchema`
-pub static MOBILE_PUSH_WAITING_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1580);
+pub static MOBILE_PUSH_WAITING_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1581);
 /// `MobilePushFailedPayloadSchema`
-pub static MOBILE_PUSH_FAILED_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1585);
+pub static MOBILE_PUSH_FAILED_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1586);
 /// `MobilePushPayloadSchema`
-pub static MOBILE_PUSH_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1586);
+pub static MOBILE_PUSH_PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1587);
 /// `MobilePushFcmWaitingDataSchema`
-pub static MOBILE_PUSH_FCM_WAITING_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1588);
+pub static MOBILE_PUSH_FCM_WAITING_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1589);
 /// `MobilePushFcmFailedDataSchema`
-pub static MOBILE_PUSH_FCM_FAILED_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1590);
+pub static MOBILE_PUSH_FCM_FAILED_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1591);
 /// `MobilePushFcmDataSchema`
-pub static MOBILE_PUSH_FCM_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1591);
+pub static MOBILE_PUSH_FCM_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 1592);
 /// `MobilePushErrorClassSchema`
-pub static MOBILE_PUSH_ERROR_CLASS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1592);
+pub static MOBILE_PUSH_ERROR_CLASS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1593);
 /// `MobilePushErrorReasonSchema`
-pub static MOBILE_PUSH_ERROR_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1593);
+pub static MOBILE_PUSH_ERROR_REASON_SCHEMA: Schema = Schema::at(&super::GRAPH, 1594);
 /// `DevicePushHealthSchema`
-pub static DEVICE_PUSH_HEALTH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1598);
+pub static DEVICE_PUSH_HEALTH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1599);
 orrery_schema::parsed!(MobilePushApnsRegisterParams, MOBILE_PUSH_APNS_REGISTER_PARAMS_SCHEMA);
 orrery_schema::parsed!(MobilePushFcmRegisterParams, MOBILE_PUSH_FCM_REGISTER_PARAMS_SCHEMA);
 orrery_schema::parsed!(MobilePushRegisterParams, MOBILE_PUSH_REGISTER_PARAMS_SCHEMA);

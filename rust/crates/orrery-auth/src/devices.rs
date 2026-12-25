@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 
-use crate::credentials::{check_scope, enrollment_id};
+use crate::generated::auth_devices::DEVICE_FILE_SCHEMA;
 use crate::parse::present;
 use crate::principal::ResourceScope;
 use crate::private_file::{self, write_private_file};
@@ -199,98 +199,23 @@ pub struct DeviceFile {
     pub pairings: Vec<PairingRecord>,
 }
 
-fn need(holds: bool, what: &str) -> std::result::Result<(), String> {
-    if holds {
-        Ok(())
-    } else {
-        Err(format!("{what}: Invalid input"))
-    }
-}
-
 impl DeviceFile {
-    fn parse(text: &str) -> std::result::Result<DeviceFile, String> {
+    fn parse(text: &str) -> Result<DeviceFile> {
         #[derive(Deserialize)]
-        struct Versioned {
-            version: i64,
+        struct Listed {
             devices: Vec<DeviceRecord>,
             pairings: Vec<PairingRecord>,
         }
-        let value = orrery_js::json::parse(text).map_err(|e| e.to_string())?;
-        let Versioned {
-            version,
-            devices,
-            pairings,
-        } = orrery_js::json::from_value(value).map_err(|e| e.to_string())?;
-        need(version == 1, "version")?;
-        let file = DeviceFile { devices, pairings };
-        file.check()?;
-        Ok(file)
+        let value = orrery_js::json::parse(text).map_err(OrreryError::foreign)?;
+        let value = DEVICE_FILE_SCHEMA.parse(&value)?;
+        let Listed { devices, pairings } = orrery_js::json::from_value(value).map_err(OrreryError::foreign)?;
+        Ok(DeviceFile { devices, pairings })
     }
 
-    /// What `DeviceFileSchema` checks beyond the shape.
-    fn check(&self) -> std::result::Result<(), String> {
-        let some = |text: &String| !text.is_empty();
-        let some_if = |text: &Option<String>| text.as_ref().is_none_or(some);
-        for device in &self.devices {
-            need(enrollment_id(&device.enrollment_id), "enrollmentId")?;
-            need(some(&device.principal), "principal")?;
-            need(some(&device.credential_id), "credentialId")?;
-            need(some(&device.device_key), "deviceKey")?;
-            need(some_if(&device.confirm_key), "confirmKey")?;
-            check_scope(&device.scope)?;
-            for launch in device.policy.launch.iter().flatten() {
-                let named = some(&launch.workflow_id) && some(&launch.workflow_revision);
-                need(named && some_if(&launch.workflow_version), "policy.launch")?;
-            }
-            need(some(&device.policy_revision), "policyRevision")?;
-            need(
-                device.renewal.as_ref().is_none_or(|renewal| some(&renewal.nonce)),
-                "renewal.nonce",
-            )?;
-            for command in device.commands.iter().flatten() {
-                let DeviceCommandRecord {
-                    command_id,
-                    kind,
-                    digest,
-                    nonce,
-                    presentation_revision,
-                    ..
-                } = command;
-                need(
-                    [command_id, kind, digest, nonce, presentation_revision]
-                        .into_iter()
-                        .all(some),
-                    "commands",
-                )?;
-            }
-        }
-        for pairing in &self.pairings {
-            need(enrollment_id(&pairing.pairing_id), "pairingId")?;
-            need(enrollment_id(&pairing.enrollment_id), "enrollmentId")?;
-            need(some(&pairing.principal), "principal")?;
-            need(some(&pairing.credential_id), "credentialId")?;
-            check_scope(&pairing.scope)?;
-            let counts = [
-                pairing.failed_claims,
-                pairing.failed_confirms,
-                pairing.failed_deliveries,
-            ];
-            need(counts.iter().all(|count| *count >= 0), "failedClaims")?;
-            need(
-                pairing.delivery.as_ref().is_none_or(|delivery| some(&delivery.nonce)),
-                "delivery.nonce",
-            )?;
-            let keyed = |device: &ClaimedDevice| some(&device.key) && some_if(&device.confirm_key);
-            need(pairing.device.as_ref().is_none_or(keyed), "device.key")?;
-        }
-        Ok(())
-    }
-
-    fn text(&self) -> String {
+    fn value(&self) -> Json {
         let devices = orrery_js::json::to_value(&self.devices);
         let pairings = orrery_js::json::to_value(&self.pairings);
-        let file = json!({ "version": 1, "devices": devices, "pairings": pairings });
-        format!("{}\n", orrery_js::json::stringify_indent(&file, 2))
+        json!({ "version": 1, "devices": devices, "pairings": pairings })
     }
 }
 
@@ -349,10 +274,9 @@ impl DeviceRegistry {
             }
         };
         // The message names the problem; the file holds no secret it could repeat.
-        DeviceFile::parse(&text).map_err(|message| {
-            OrreryError::foreign(DeviceRegistryError(format!(
-                "the device registry is not valid: {message}"
-            )))
+        DeviceFile::parse(&text).map_err(|error| {
+            let message = format!("the device registry is not valid: {}", error.message());
+            OrreryError::foreign(DeviceRegistryError(message))
         })
     }
 
@@ -363,9 +287,11 @@ impl DeviceRegistry {
         let run = async || {
             let mut draft = self.read()?;
             let result = change(&mut draft).await?;
-            draft.check().map_err(OrreryError::plain)?;
+            let next = DEVICE_FILE_SCHEMA.parse(&draft.value())?;
             match &self.0 {
-                Kept::File(file) => write_private_file(file, &draft.text())?,
+                Kept::File(file) => {
+                    write_private_file(file, &format!("{}\n", orrery_js::json::stringify_indent(&next, 2)))?;
+                }
                 Kept::Memory { file, .. } => {
                     file.replace(draft);
                 }

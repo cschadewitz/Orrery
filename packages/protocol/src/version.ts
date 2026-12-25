@@ -1186,7 +1186,19 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * was withheld from every one of them. `reads` never takes part in the negotiation, and an older
  * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 183 };
+/**
+ * 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
+ * `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
+ * `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a
+ * closed shape, so they are sent only to a client that asks with the new optional
+ * `operator.hostResources` parameter `protocol` at 2.200 or later; anyone else is told, as before,
+ * that the platform is unsupported. `dashboard.overview` takes the same parameter for a hub's read
+ * of a member. A daemon without the parameter refuses it, so a daemon that takes it lists the two
+ * methods in the new optional `hostReadingMethods` of `hello` and `operator.discover`, and a client
+ * sends it only then, never on the strength of a minor. 2.184-2.199 are assigned to other changes, so
+ * a daemon at 2.200 does not by that alone have them. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 200 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

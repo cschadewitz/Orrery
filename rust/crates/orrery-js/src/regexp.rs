@@ -6,22 +6,33 @@
 
 use crate::SyntaxError;
 use crate::string;
-use regress::{Match, Regex};
+use regress::Match;
 use std::borrow::Cow;
 use std::fmt;
+use std::sync::{Arc, LazyLock};
+
+mod engine;
+mod folding;
+mod tokens;
+
+use engine::Engine;
 
 /// A compiled pattern. There is no `lastIndex`: `test` and `exec` always start where they are told.
 #[derive(Clone)]
 pub struct RegExp {
     source: String,
     flags: String,
-    regex: Regex,
-    unicode: bool,
+    engine: Engine,
+    /// With the `i` flag, the same pattern for a text with a letter that the engine wrongly joins with
+    /// another.
+    apart: Option<Arc<Apart>>,
     /// The pattern names half of a character, which only units can match.
     halves: bool,
     global: bool,
     sticky: bool,
 }
+
+type Apart = LazyLock<Option<Engine>, Box<dyn FnOnce() -> Option<Engine> + Send + Sync>>;
 
 /// What `exec` gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,7 +42,8 @@ pub struct RegExpMatch {
     /// Where the match begins and ends in the text's bytes, for slicing it in Rust.
     pub bytes: std::ops::Range<usize>,
     groups: Vec<Option<String>>,
-    names: Vec<(String, usize)>,
+    /// Every named group, with its place where it took part.
+    names: Vec<(String, Option<usize>)>,
     end: usize,
 }
 
@@ -58,7 +70,7 @@ impl RegExpMatch {
         self.names
             .iter()
             .filter(|(group, _)| group == name)
-            .find_map(|(_, index)| self.get(*index))
+            .find_map(|(_, index)| self.get((*index)?))
     }
 }
 
@@ -94,9 +106,14 @@ impl RegExp {
         let invalid =
             |reason: &str| SyntaxError::new(format!("Invalid regular expression: /{pattern}/{flags}: {reason}"));
         let unicode = seen.contains(['u', 'v']);
-        let elements = elements(pattern, unicode);
-        let regex = Regex::from_unicode(elements.iter().copied(), flags)
-            .map_err(|error| invalid(reason(pattern, &error.text)))?;
+        let elements = tokens::clamped(elements(pattern, unicode), seen.contains('v'));
+        let engine = Engine::new(&elements, &seen).map_err(|error| invalid(reason(pattern, &error.text)))?;
+        let mut apart = None;
+        if seen.contains('i') && !unicode {
+            let (elements, flags) = (elements.clone(), seen.clone());
+            let compile = move || Engine::new(&folding::kept_apart(&elements)?, &flags).ok();
+            apart = Some(Arc::new(Apart::new(Box::new(compile))));
+        }
         if repeats_an_assertion(pattern) {
             return Err(invalid("Nothing to repeat"));
         }
@@ -105,8 +122,8 @@ impl RegExp {
         Ok(Self {
             source: pattern.to_owned(),
             flags: sorted.into_iter().collect(),
-            regex,
-            unicode,
+            engine,
+            apart,
             halves: elements.iter().any(|element| (0xd800..0xe000).contains(element)) || escapes_a_half(pattern),
             global: seen.contains('g'),
             sticky: seen.contains('y'),
@@ -232,19 +249,24 @@ impl RegExp {
         parts
     }
 
+    /// The compiled pattern for this text.
+    fn engine_for(&self, text: &str) -> &Engine {
+        let apart = self
+            .apart
+            .as_ref()
+            .filter(|_| (!text.is_ascii() && text.contains(folding::alone)) || folding::may_name_one(&self.source));
+        apart.and_then(|apart| apart.as_ref().as_ref()).unwrap_or(&self.engine)
+    }
+
     fn matches<'a>(&'a self, text: &'a str, from: usize) -> Box<dyn Iterator<Item = RegExpMatch> + 'a> {
+        let engine = self.engine_for(text);
         let wide = self.halves || (!text.is_ascii() && text.chars().any(|char| u32::from(char) > 0xffff));
         let found: Box<dyn Iterator<Item = RegExpMatch> + 'a> = if wide {
             let units = string::units(text);
             if from > units.len() {
                 return Box::new(std::iter::empty());
             }
-            let found: Vec<Match> = if self.unicode {
-                self.regex.find_from_utf16(&units, from).collect()
-            } else {
-                self.regex.find_from_ucs2(&units, from).collect()
-            };
-            Box::new(found.into_iter().map(move |found| {
+            Box::new(engine.in_units(&units, from).into_iter().map(move |found| {
                 let group = |range: std::ops::Range<usize>| string::from_units(&units[range]);
                 let bytes = string::byte_offset(text, found.start())..string::byte_offset(text, found.end());
                 capture(&found, found.start(), found.end(), bytes, group)
@@ -253,7 +275,7 @@ impl RegExp {
             if from > string::len(text) {
                 return Box::new(std::iter::empty());
             }
-            let found = self.regex.find_from(text, string::byte_offset(text, from));
+            let found = engine.in_text(text, string::byte_offset(text, from));
             Box::new(found.map(move |found| {
                 let index = string::len(&text[..found.start()]);
                 let end = index + string::len(&text[found.range()]);
@@ -282,10 +304,9 @@ fn capture(
     let groups: Vec<Option<std::ops::Range<usize>>> = found.groups().collect();
     let names = found
         .named_groups()
-        .filter_map(|(name, range)| {
-            let range = range?;
-            let index = groups.iter().skip(1).position(|group| group.as_ref() == Some(&range))? + 1;
-            Some((name.to_owned(), index))
+        .map(|(name, range)| {
+            let place = |range| groups.iter().skip(1).position(|group| group.as_ref() == Some(&range));
+            (name.to_owned(), range.and_then(place).map(|at| at + 1))
         })
         .collect();
     RegExpMatch {
@@ -518,6 +539,15 @@ macro_rules! regexp {
 #[cfg(test)]
 mod tests {
     use super::RegExp;
+
+    #[test]
+    fn a_named_group_that_took_no_part_is_replaced_by_nothing() {
+        let named = RegExp::new("(?<a>x)|y", "g").unwrap();
+        assert_eq!(named.replace("xy", "[$<a>|$<b>]"), "[x|][|]");
+        // Without any named group, `$<` stands for itself.
+        let plain = RegExp::new("(x)|y", "g").unwrap();
+        assert_eq!(plain.replace("xy", "[$<a>]"), "[$<a>][$<a>]");
+    }
 
     #[test]
     fn refuses_a_bad_pattern_in_v8s_words() {

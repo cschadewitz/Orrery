@@ -5,4 +5,6 @@ mod local_host;
 mod mcp_server_command;
 #[cfg(unix)]
 mod secret_delivery;
+#[cfg(unix)]
+mod secrets;
 mod vectors;

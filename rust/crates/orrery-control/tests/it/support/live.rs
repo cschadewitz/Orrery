@@ -6,25 +6,25 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, Json, OrreryError, Promise, Result, json};
+use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::live_controls::{
     LiveControlScope, LiveSessionControl, LiveSessionControlKind, LiveSessionControlOutcome, LiveSessionControls,
     LiveSessionDiagnostics,
 };
+use orrery_contracts::agents::{AgentSession, OpenSessionOptions, TurnResult};
 use orrery_control::control::ControlModel;
-use orrery_engine::executors::builtin_executors;
 use orrery_model::RunState;
 use orrery_protocol::{
     CONTROL_METHODS, ProtocolVersion, RUNS_CONTROL_SESSION_METHOD, RUNS_LIVE_SESSION_METHOD, RunsControlSessionParams,
     RunsControlSessionResult, RunsLiveSessionParams, event_support,
 };
 use orrery_run::human_input::PausingHumanInput;
-use orrery_run::orchestrator::Orchestrator;
+use orrery_run::orchestrator::{Orchestrator, SessionFactory, SessionOrigin};
 use orrery_schema::Parse;
 use orrery_store::memory_stores;
 use orrery_testkit::{FakeSession, assert_includes};
 use pretty_assertions::assert_eq;
 
-use super::agent::Agent;
 use super::code;
 use super::people::actor;
 use super::runs::{Runs, of_type, options, workflow};
@@ -88,6 +88,31 @@ impl LiveSessionControls for Controls {
     }
 }
 
+/// An agent whose turns last until the test ends them.
+struct Claude {
+    controls: Option<Rc<dyn LiveSessionControls>>,
+    entered: Latch,
+    end: Latch,
+}
+
+#[async_trait(?Send)]
+impl SessionFactory for Claude {
+    async fn open(&self, options: OpenSessionOptions, _: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
+        let mut session = FakeSession::new("sess_live", &options.agent.id);
+        session.live_controls = self.controls.clone();
+        let (entered, end) = (self.entered.clone(), self.end.clone());
+        session.on_prompt = Some(Box::new(move |_, _| {
+            let (entered, end) = (entered.clone(), end.clone());
+            Box::pin(async move {
+                entered.release();
+                end.wait().await;
+                Ok(TurnResult::new(StopReason::EndTurn, 1))
+            })
+        }));
+        Ok(Rc::new(session))
+    }
+}
+
 /// A run of `work` whose agent step is in its turn.
 pub struct Live {
     orchestrator: Rc<Runs>,
@@ -104,30 +129,15 @@ impl Live {
     pub async fn running(kinds: Option<Json>, diagnostics: Json) -> Self {
         let (applied, started, end_turn) = (Applied::default(), Latch::new(), Latch::new());
         let (log, entered, end) = (applied.clone(), started.clone(), end_turn.clone());
-        let agent = Agent::new(move |turn| {
-            let (entered, end) = (entered.clone(), end.clone());
-            let controls = kinds.clone().map(|kinds| {
-                Rc::new(Controls {
-                    kinds: orrery_js::json::from_value(kinds).unwrap(),
-                    diagnostics: orrery_js::json::from_value(diagnostics.clone()).unwrap(),
-                    applied: log.clone(),
-                }) as Rc<dyn LiveSessionControls>
-            });
-            async move {
-                let mut session = FakeSession::new("sess_live", "claude");
-                session.live_controls = controls;
-                let turn_ends = async {
-                    entered.release();
-                    end.wait().await;
-                };
-                turn.with_session(Rc::new(session), turn_ends).await;
-                Ok(())
-            }
+        let controls = kinds.map(|kinds| {
+            Rc::new(Controls {
+                kinds: orrery_js::json::from_value(kinds).unwrap(),
+                diagnostics: orrery_js::json::from_value(diagnostics).unwrap(),
+                applied: log,
+            }) as Rc<dyn LiveSessionControls>
         });
         let mut options = options(memory_stores(None), [workflow(WORK)]);
-        let executors = builtin_executors();
-        executors.register(agent);
-        options.executors = Some(Rc::new(executors));
+        options.session_factory = Rc::new(Claude { controls, entered, end });
         options.human_input = Some(Rc::new(PausingHumanInput));
         let orchestrator = Runs::new(options);
         let run_id = orchestrator.start("work", None).await.unwrap();

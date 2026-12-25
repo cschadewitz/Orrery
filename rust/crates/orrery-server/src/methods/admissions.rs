@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use orrery_auth::{Method, MethodContext, MethodTable};
-use orrery_base::{Json, JsonObject, OrreryError, Result};
+use orrery_base::{Json, JsonObject, OrreryError, Result, json};
 use orrery_control::admission_retry::{
     AdmissionAuthorities, AdmissionRetryModel, check_admission_scope, new_admission_fence,
 };
@@ -116,7 +116,10 @@ pub fn add_requests(table: &mut MethodTable, model: &Rc<RequestSubmissionModel>,
         with & REQUESTS_ADMISSIONS_PARAMS_SCHEMA,
         source,
         "requests.admissions",
-        |(model, callers), RequestsAdmissionsParams {}, call| model.list(callers.submission(&call)?).await
+        |(model, callers), RequestsAdmissionsParams {}, call| {
+            let admissions = model.list(callers.submission(&call)?).await?;
+            Ok(json!({ "admissions": admissions }))
+        }
     );
 }
 

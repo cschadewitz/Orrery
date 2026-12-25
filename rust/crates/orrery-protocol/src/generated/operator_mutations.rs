@@ -379,7 +379,6 @@ impl Receipt {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorCommandStatusParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub command: OperatorCommandStatusParamsCommand,
     pub idempotency_key: String,
@@ -444,7 +443,6 @@ impl From<OperatorCommandStatusResultResolved> for OperatorCommandStatusResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Lookup {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub operation_id: String,
 }
@@ -452,7 +450,6 @@ pub struct Lookup {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContinuationLookup {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub continuation_id: String,
 }
@@ -505,7 +502,6 @@ impl From<AdmittedInProgress> for Admitted {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorMutationOperatorSubmitRequestParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub command: OperatorRequestCommand,
     pub retry: Retry,
@@ -563,9 +559,7 @@ impl From<OperatorMutationOperatorSubmitRequestResultInProgress> for OperatorMut
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorMutationOperatorAdmitRunParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
-    /// The approved call's command, as `start_workflow` took it.
     pub command: OperatorDirectCommand,
     pub retry: Retry,
 }
@@ -623,7 +617,6 @@ impl From<OperatorMutationOperatorAdmitRunResultInProgress> for OperatorMutation
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OperatorMutationOperatorCancelParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub run_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -646,7 +639,6 @@ impl OperatorMutationOperatorCancelParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorMutationOperatorAnswerParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub decision: Decision,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -666,7 +658,6 @@ impl OperatorMutationOperatorAnswerParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorMutationOperatorContinueRunParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub command: ContinuationCommand,
     pub retry: Retry,
@@ -674,7 +665,6 @@ pub struct OperatorMutationOperatorContinueRunParams {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OperatorMutationOperatorReviseParams {
-    /// The store the bundled daemon serves, from its `hello` identity on the app's own connection.
     pub target: OperatorTarget,
     pub command: RevisionCommand,
     pub retry: Retry,
@@ -1182,62 +1172,62 @@ impl OperatorMutationOperatorAdmitRunResultInProgress {
 }
 
 /// `id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 721);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 722);
 /// `target`
 pub static TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 629);
 /// `retry`
-pub static RETRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 722);
+pub static RETRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 723);
 /// `OperatorDirectCommandSchema`
-pub static OPERATOR_DIRECT_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 723);
+pub static OPERATOR_DIRECT_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 724);
 /// `OperatorRequestCommandSchema`
-pub static OPERATOR_REQUEST_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 724);
+pub static OPERATOR_REQUEST_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 725);
 /// `failure`
-pub static FAILURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 725);
+pub static FAILURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 726);
 /// `direct`
-pub static DIRECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 730);
+pub static DIRECT_SCHEMA: Schema = Schema::at(&super::GRAPH, 731);
 /// `request`
-pub static REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 734);
+pub static REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 735);
 /// `PresentationRevisionSchema`
-pub static PRESENTATION_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 735);
+pub static PRESENTATION_REVISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 736);
 /// `decision`
-pub static DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 742);
+pub static DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 743);
 /// `OperatorCommandOutcomeSchema`
-pub static OPERATOR_COMMAND_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 745);
+pub static OPERATOR_COMMAND_OUTCOME_SCHEMA: Schema = Schema::at(&super::GRAPH, 746);
 /// `receipt`
-pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 747);
+pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 748);
 /// `OperatorCommandStatusParamsSchema`
-pub static OPERATOR_COMMAND_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 749);
+pub static OPERATOR_COMMAND_STATUS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 750);
 /// `OperatorCommandStatusResultSchema`
-pub static OPERATOR_COMMAND_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 753);
+pub static OPERATOR_COMMAND_STATUS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 754);
 /// `lookup`
-pub static LOOKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 754);
+pub static LOOKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 755);
 /// `continuationLookup`
-pub static CONTINUATION_LOOKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 755);
+pub static CONTINUATION_LOOKUP_SCHEMA: Schema = Schema::at(&super::GRAPH, 756);
 /// `admitted`
-pub static ADMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 759);
+pub static ADMITTED_SCHEMA: Schema = Schema::at(&super::GRAPH, 760);
 /// `OperatorMutationContracts`
 pub static OPERATOR_MUTATION_CONTRACTS: SchemaTable = SchemaTable::new(&[
-    ("operator.submitRequest/params", &super::GRAPH, 760),
-    ("operator.submitRequest/result", &super::GRAPH, 762),
-    ("operator.admitRun/params", &super::GRAPH, 763),
-    ("operator.admitRun/result", &super::GRAPH, 765),
-    ("operator.admission/params", &super::GRAPH, 754),
-    ("operator.admission/result", &super::GRAPH, 759),
-    ("operator.reconcileAdmission/params", &super::GRAPH, 754),
-    ("operator.reconcileAdmission/result", &super::GRAPH, 759),
-    ("operator.cancel/params", &super::GRAPH, 767),
-    ("operator.cancel/result", &super::GRAPH, 747),
-    ("operator.answer/params", &super::GRAPH, 768),
-    ("operator.answer/result", &super::GRAPH, 747),
-    ("operator.commandStatus/params", &super::GRAPH, 749),
-    ("operator.commandStatus/result", &super::GRAPH, 753),
-    ("operator.continueRun/params", &super::GRAPH, 769),
-    ("operator.continueRun/result", &super::GRAPH, 720),
-    ("operator.continuation/params", &super::GRAPH, 755),
-    ("operator.continuation/result", &super::GRAPH, 717),
-    ("operator.reconcileContinuation/params", &super::GRAPH, 755),
-    ("operator.reconcileContinuation/result", &super::GRAPH, 717),
-    ("operator.revise/params", &super::GRAPH, 770),
+    ("operator.submitRequest/params", &super::GRAPH, 761),
+    ("operator.submitRequest/result", &super::GRAPH, 763),
+    ("operator.admitRun/params", &super::GRAPH, 764),
+    ("operator.admitRun/result", &super::GRAPH, 766),
+    ("operator.admission/params", &super::GRAPH, 755),
+    ("operator.admission/result", &super::GRAPH, 760),
+    ("operator.reconcileAdmission/params", &super::GRAPH, 755),
+    ("operator.reconcileAdmission/result", &super::GRAPH, 760),
+    ("operator.cancel/params", &super::GRAPH, 768),
+    ("operator.cancel/result", &super::GRAPH, 748),
+    ("operator.answer/params", &super::GRAPH, 769),
+    ("operator.answer/result", &super::GRAPH, 748),
+    ("operator.commandStatus/params", &super::GRAPH, 750),
+    ("operator.commandStatus/result", &super::GRAPH, 754),
+    ("operator.continueRun/params", &super::GRAPH, 770),
+    ("operator.continueRun/result", &super::GRAPH, 721),
+    ("operator.continuation/params", &super::GRAPH, 756),
+    ("operator.continuation/result", &super::GRAPH, 718),
+    ("operator.reconcileContinuation/params", &super::GRAPH, 756),
+    ("operator.reconcileContinuation/result", &super::GRAPH, 718),
+    ("operator.revise/params", &super::GRAPH, 771),
     ("operator.revise/result", &super::GRAPH, 278),
 ]);
 orrery_schema::parsed!(Retry, RETRY_SCHEMA);

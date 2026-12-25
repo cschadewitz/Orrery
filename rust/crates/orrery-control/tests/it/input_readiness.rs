@@ -1,11 +1,15 @@
 //! From packages/daemon/test/input-readiness.test.ts: the engine opens the request before durable
-//! declaration makes its step readable. The declaration is `crate::support::runs::drive::declaration`; what the
-//! engine's revision runtime reads back of it (`readBoundaries`) has its test with that runtime.
+//! declaration makes its step readable.
 
 use std::rc::Rc;
 
+use async_trait::async_trait;
+use orrery_admission::revision::delivery::RevisionDeliveryAuthority;
+use orrery_admission::revision::input::BoundaryStatus;
+use orrery_admission::revision::runtime::{RevisionRuntime, RevisionRuntimeOptions};
+use orrery_admission::revision::seam::RevisionStepRuntime;
 use orrery_auth::notifications::notifications_for;
-use orrery_base::{Json, Promise, json, silent_logger, system_clock};
+use orrery_base::{Json, Promise, Result, json, silent_logger, system_clock};
 use orrery_core::events::reduce_run;
 use orrery_model::*;
 use orrery_protocol::{InputsListParams, InputsListResult};
@@ -20,7 +24,6 @@ use orrery_testkit::{TempWorkspace, assert_includes, local};
 use pretty_assertions::assert_eq;
 
 use crate::support::continuations::directory;
-use crate::support::runs::drive::{NoWorkItems, declaration};
 use crate::support::runs::{Runs, options, workflow};
 use crate::support::seam::Latch;
 
@@ -46,6 +49,16 @@ edges:
   - {from: gate, to: end, when: \"choice == 'done'\"}
   - {from: agent, to: end}
 ";
+
+/// `authorizeExecution: async () => {}`
+struct Authorized;
+
+#[async_trait(?Send)]
+impl RevisionDeliveryAuthority for Authorized {
+    async fn authorize(&self, _: &str) -> Result<()> {
+        Ok(())
+    }
+}
 
 async fn append(stores: &Stores, kind: &str, payload: Json) {
     let event = json!({ "runId": "run", "type": kind, "payload": payload });
@@ -78,7 +91,6 @@ fn an_input_opened_read_is_empty_until_the_exact_declared_gate_emits_step_waitin
         });
         append(&stores, "run.created", created).await;
         append(&stores, "run.started", json!({})).await;
-        let gate = definition.nodes["gate"].clone();
         let orchestrator = Runs::new(options((*stores).clone(), [definition.clone()]));
         let read = stores.clone();
         let deps = RunContextDeps {
@@ -92,7 +104,7 @@ fn an_input_opened_read_is_empty_until_the_exact_declared_gate_emits_step_waitin
                     reduce_run(&execution_events(events, &*stores.execution).await?)
                 })
             }),
-            work_items: Rc::new(NoWorkItems),
+            work_items: Rc::new(orchestrator.engine.plan.clone()),
         };
         let rc = RunContext::load("run", definition.into(), deps).await.unwrap();
         let lease = LeaseRequest {
@@ -124,7 +136,15 @@ fn an_input_opened_read_is_empty_until_the_exact_declared_gate_emits_step_waitin
         };
 
         let (entered, release) = (Latch::new(), Latch::new());
-        let declare = declaration(&rc, &step, &gate).unwrap();
+        let adapter = RevisionRuntime::new(RevisionRuntimeOptions {
+            stores: stores.clone(),
+            authorize_execution: Rc::new(Authorized),
+            clock: None,
+            stale: None,
+        });
+        let adapter = adapter.unwrap();
+        let gate = rc.state.borrow().steps[&step].clone();
+        let declare = adapter.for_step(&rc, &gate).declare_revision.unwrap();
         let (reached, go, emitting) = (entered.clone(), release.clone(), rc.clone());
         let mut ask = AskHumanInput::new(
             Rc::new(PausingHumanInput),
@@ -180,8 +200,18 @@ fn an_input_opened_read_is_empty_until_the_exact_declared_gate_emits_step_waitin
             &listed.inputs[0],
             json!({ "id": requested.request_id, "runId": "run", "stepRunId": "gate-step" }),
         );
+        // Complete protected metadata is observable without borrowing execution ownership.
+        let boundaries = adapter.read_boundaries("run").await.unwrap();
+        assert_eq!(boundaries.len(), 1);
+        let target = &boundaries[0].target;
+        assert_eq!(
+            [&target.run_id, &target.step_run_id, &target.request_id],
+            ["run", "gate-step", &listed.inputs[0].id]
+        );
+        assert_eq!(boundaries[0].status, BoundaryStatus::Waiting);
         assert_eq!(guard().await, Some(lease.guarded_id.clone()));
         rc.emit(RunPaused { reason: None }).await.unwrap();
+        assert_eq!(adapter.read_boundaries("run").await.unwrap(), boundaries);
         assert_eq!(page().await.inputs[0].id, requested.request_id);
         assert_eq!(guard().await, Some(lease.guarded_id.clone()));
         stores.leases.release(&lease).await.unwrap();

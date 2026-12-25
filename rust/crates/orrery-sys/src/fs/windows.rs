@@ -4,7 +4,7 @@
 //! has no file ids, and reads a link's own data differently. Where libuv calls `ntdll`, this calls the
 //! documented function over it, which gives the same answer and the same error numbers.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{FromRawHandle, IntoRawHandle, OwnedHandle};
@@ -926,7 +926,8 @@ fn list(directory: HANDLE, mut each: impl FnMut(Listed<'_>)) -> Result<(), Win32
     }
 }
 
-fn entries(path: &Path) -> Result<Vec<(OsString, FileKind)>, Code> {
+/// The entries whose names `keep` takes, in the order in which Windows lists them.
+fn entries(path: &Path, mut keep: impl FnMut(&OsStr) -> bool) -> Result<Vec<(OsString, FileKind)>, Code> {
     let directory = create_file(
         &namespaced(path),
         FILE_LIST_DIRECTORY | SYNCHRONIZE,
@@ -937,6 +938,10 @@ fn entries(path: &Path) -> Result<Vec<(OsString, FileKind)>, Code> {
     .map_err(code)?;
     let mut entries = Vec::new();
     list(raw(&directory), |entry| {
+        let name = OsString::from_wide(entry.name);
+        if !keep(&name) {
+            return;
+        }
         let attributes = entry.info.FileAttributes;
         let kind = if attributes & FILE_ATTRIBUTE_DEVICE != 0 {
             FileKind::CharacterDevice
@@ -947,7 +952,7 @@ fn entries(path: &Path) -> Result<Vec<(OsString, FileKind)>, Code> {
         } else {
             FileKind::File
         };
-        entries.push((OsString::from_wide(entry.name), kind));
+        entries.push((name, kind));
     })
     // A handle that is no directory.
     .map_err(|error| {
@@ -960,8 +965,8 @@ fn entries(path: &Path) -> Result<Vec<(OsString, FileKind)>, Code> {
     Ok(entries)
 }
 
-pub fn scandir(path: &Path) -> Result<Vec<DirEntry>, Code> {
-    let entries = entries(path)?;
+pub fn scandir(path: &Path, mut keep: impl FnMut(&str) -> bool) -> Result<Vec<DirEntry>, Code> {
+    let entries = entries(path, |name| keep(&name.to_string_lossy()))?;
     Ok(entries
         .into_iter()
         .map(|(name, kind)| DirEntry {
@@ -972,7 +977,7 @@ pub fn scandir(path: &Path) -> Result<Vec<DirEntry>, Code> {
 }
 
 pub fn raw_names(path: &Path) -> Result<Vec<OsString>, Code> {
-    Ok(entries(path)?.into_iter().map(|(name, _)| name).collect())
+    Ok(entries(path, |_| true)?.into_iter().map(|(name, _)| name).collect())
 }
 
 pub fn copy_file(from: &Path, to: &Path, exclusive: bool) -> Result<(), Code> {

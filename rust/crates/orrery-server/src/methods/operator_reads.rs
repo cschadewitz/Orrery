@@ -35,7 +35,7 @@ static NO_PARAMS: LazyLock<Schema> = LazyLock::new(|| strict_object(Vec::new()))
 static CONFIG_PARAMS: LazyLock<Schema> =
     LazyLock::new(|| strict_object(vec![("target".to_owned(), OPERATOR_TARGET_SCHEMA.clone())]));
 /// Collection routing is authorized inside the model before its schema diagnostics.
-static ANY_PARAMS: LazyLock<Schema> = LazyLock::new(|| Schema::build(Node::new(Kind::Unknown)));
+pub(super) static ANY_PARAMS: LazyLock<Schema> = LazyLock::new(|| Schema::build(Node::new(Kind::Unknown)));
 
 pub fn add(table: &mut MethodTable, operator: &OperatorReads) {
     for name in &operator.methods {

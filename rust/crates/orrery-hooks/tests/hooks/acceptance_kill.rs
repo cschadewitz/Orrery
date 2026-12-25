@@ -9,7 +9,6 @@
 
 use std::cell::RefCell;
 use std::fs;
-use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::rc::Rc;
@@ -31,7 +30,9 @@ use tokio::process::{Child, Command};
 
 use crate::harness::*;
 use crate::http_hooks::{anywhere_here, effect_ends, first_then, http_outbox, sent};
-use crate::processes::{SIGKILL, Where, node, read_json};
+#[cfg(unix)]
+use crate::processes::SIGKILL;
+use crate::processes::{Where, node, read_json};
 use crate::sink::{Received, Sink};
 use crate::support::*;
 
@@ -180,7 +181,10 @@ impl Daemons<'_> {
 /// Kill a daemon as a power cut or the OOM killer would: no handler runs.
 async fn kill(mut daemon: Child) {
     daemon.start_kill().unwrap();
-    assert_eq!(daemon.wait().await.unwrap().signal(), Some(SIGKILL));
+    let ended = daemon.wait().await.unwrap();
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::process::ExitStatusExt::signal(&ended), Some(SIGKILL));
+    assert!(!ended.success());
 }
 
 async fn deliveries(fixture: &Fixture) -> Vec<HookDelivery> {

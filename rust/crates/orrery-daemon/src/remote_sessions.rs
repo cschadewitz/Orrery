@@ -143,7 +143,48 @@ fn remote_changed_record(change: RemoteChange, at: String) -> DaemonLifecycleRec
 
 #[cfg(test)]
 mod tests {
+    use orrery_base::{json, silent_logger};
+    use orrery_core::features::only_features;
+    use orrery_model::PEER_COLLABORATION_FLAG;
+    use orrery_store::StoreBackend;
+    use orrery_testkit::{TempWorkspace, local};
+
     use super::*;
+    use crate::bootstrap::bootstrap;
+    use crate::config_file::parse_config;
+    use crate::launch::Launch;
+    use crate::peers::Peers;
+    use crate::store_opening::StoreOpening;
+
+    /// The bridge itself is tested with the delegated session (orrery-delegation).
+    #[test]
+    fn a_daemon_that_serves_peers_bridges_delegated_steps_into_them() {
+        let _on = only_features(&[PEER_COLLABORATION_FLAG]);
+        local(async {
+            let dir = TempWorkspace::new();
+            let config = json!({ "storeDir": "store", "workflows": [], "templates": [] });
+            let loaded = LoadedConfig {
+                config: parse_config(&config).unwrap(),
+                config_dir: dir.path().to_str().unwrap().to_owned(),
+                config_file: None,
+            };
+            let store = StoreOpening {
+                backend: StoreBackend::File,
+                read_only: false,
+                writer: None,
+                registration: None,
+                status: None,
+            };
+            let app = bootstrap(&loaded, &Launch::default(), &store, silent_logger()).await;
+            let app = app.unwrap();
+            let bridged = || app.remote_sessions.daemon.peers.borrow().is_some();
+            assert!(Peers::start(&app, None, true).await.unwrap().is_none());
+            assert!(!bridged(), "a read-only daemon serves no peers");
+            let peers = Peers::start(&app, None, false).await.unwrap().unwrap();
+            assert!(bridged());
+            peers.stop().await;
+        });
+    }
 
     fn record(state: RemoteState, reason_code: Option<&str>) -> DaemonLifecycleRecord {
         let change = RemoteChange {

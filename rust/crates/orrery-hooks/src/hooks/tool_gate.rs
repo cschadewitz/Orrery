@@ -25,6 +25,9 @@
 //! redaction after the runner's own, cut to `HOOK_LIMITS.note_chars`, at most 8, and only from a
 //! hook whose answer was taken (a verified end, a whole `http` answer). A deny carries none.
 //!
+//! Paths in a remote call's title are replaced as they are. The TypeScript daemon's `replaceAll` gives a `$`
+//! in the path that is put in a meaning of its own, which is not what the title should show.
+//!
 //! Constructed only with the flag on; with it off the constructor refuses.
 
 use std::cell::RefCell;

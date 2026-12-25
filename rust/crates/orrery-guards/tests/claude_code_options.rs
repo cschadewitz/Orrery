@@ -10,9 +10,9 @@ use orrery_contracts::acp::Implementation;
 use orrery_contracts::agents::{ProtectedPaths, SessionMeta, SessionMetaContext};
 use orrery_guards::claude_code_options::{
     ClaudeSdkSettingsWhere, claude_code_options, claude_code_session_meta, claude_sandbox_availability,
-    claude_sandbox_requested, claude_sandbox_write_paths_problem, claude_sdk_setting_options, with_claude_code_options,
+    claude_sandbox_requested, claude_sdk_setting_options, with_claude_code_options,
 };
-use orrery_model::{AGENT_SPEC_SCHEMA, AgentSpecClaudeCode, ClaudeSandboxRules};
+use orrery_model::{AGENT_SPEC_SCHEMA, AgentSpecClaudeCode};
 use orrery_testkit::local;
 use orrery_vectors::Answer;
 use serde::Deserialize;
@@ -198,16 +198,19 @@ fn an_agent_that_is_not_the_claude_adapter_or_does_not_say_is_refused() {
     });
 }
 
-fn write_paths(paths: &[&str]) -> ClaudeSandboxRules {
-    ClaudeSandboxRules {
-        write_paths: Some(paths.iter().map(|&path| path.to_owned()).collect()),
-        ..Default::default()
-    }
-}
-
 #[cfg(unix)]
 #[test]
 fn write_paths_that_are_lie_inside_or_hold_protected_paths_are_refused_links_followed() {
+    use orrery_guards::claude_code_options::claude_sandbox_write_paths_problem;
+    use orrery_model::ClaudeSandboxRules;
+
+    fn write_paths(paths: &[&str]) -> ClaudeSandboxRules {
+        ClaudeSandboxRules {
+            write_paths: Some(paths.iter().map(|&path| path.to_owned()).collect()),
+            ..Default::default()
+        }
+    }
+
     let dir = tempfile::tempdir().expect("a directory");
     let dir = std::fs::canonicalize(dir.path()).expect("its real path");
     let at = |name: &str| dir.join(name).to_str().expect("a UTF-8 path").to_owned();

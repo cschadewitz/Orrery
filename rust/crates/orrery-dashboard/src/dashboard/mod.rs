@@ -37,9 +37,13 @@ mod hub_testing;
 #[cfg(test)]
 mod lan_certificate_test;
 #[cfg(test)]
+mod lan_live_test;
+#[cfg(test)]
 mod lan_test;
 #[cfg(test)]
 mod options_test;
+#[cfg(test)]
+mod owner_approval_test;
 #[cfg(test)]
 mod rate_limit_test;
 #[cfg(test)]

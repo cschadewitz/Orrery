@@ -12,11 +12,12 @@ use orrery_contracts::agents::session::{
 };
 use orrery_hooks::hook_telemetry_ingest::{
     AttachAgentReportsOptions, AttachedAgentReports, HOOK_TELEMETRY_DRAIN_MS, TelemetryRecordOptions,
-    agent_report_records, attach_agent_reports, bounded_report_value,
+    agent_report_records, attach_agent_reports,
 };
 use orrery_hooks::hooks::HookEnvelopeRedaction;
 use orrery_js::json::{self as js, Exotic};
 use orrery_js::{date, string};
+use orrery_model::tool_telemetry::bounded_report_value;
 use orrery_model::{AGENT_REPORT_INGRESS, AGENT_REPORT_LIMITS, AgentReportBuffer, ReportOmission};
 use orrery_store::ToolTelemetryStore;
 use orrery_sys::crypto::sha256_hex;
@@ -436,7 +437,7 @@ fn a_reported_value_is_bounded_together_and_holds_plain_data_only() {
     let chars = AGENT_REPORT_INGRESS.chars as usize;
     let depth = AGENT_REPORT_INGRESS.depth;
     let nested = |levels: i64| (0..levels).fold(json!(1), |inner, _| json!([inner]));
-    let omitted = |value: Json| bounded_report_value(&value).err().map(|omitted| omitted.omitted);
+    let omitted = |value: Json| bounded_report_value(value).err();
     assert_eq!(omitted(nested(depth)), None);
     assert_eq!(omitted(nested(depth + 1)), Some(ReportOmission::TooDeep));
     // A string's characters are UTF-16 units; a list takes one for each item, a key its own and one more.

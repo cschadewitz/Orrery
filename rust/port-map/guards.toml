@@ -32,7 +32,7 @@ rust = ["rust/crates/orrery-guards/src/claude_acp_title.rs"]
 [[source]]
 ts = "packages/agents/src/claude-pre-tool-hook.ts"
 state = "ported"
-blob = "52ff33f71cc73f378690a51cd65af00a7177ad46"
+blob = "d88de6c495a91d41339437a84b68a6443a8aecc3"
 rust = ["rust/crates/orrery-guards/src/claude_pre_tool_hook.rs"]
 
 [[source]]
@@ -96,7 +96,7 @@ rust = ["rust/crates/orrery-guards/src/memory_tool_names.rs"]
 [[source]]
 ts = "packages/agents/src/native-tool-hook-session.ts"
 state = "ported"
-blob = "874cdbfbc3b950aeea9676729e72bacdd3c756c9"
+blob = "75958702169c400e51ded1fc8bc6fd25e4c800f7"
 rust = ["rust/crates/orrery-guards/src/native_tool_hook_session.rs", "rust/crates/orrery-guards/src/native_tool_hook_session/codex.rs", "rust/crates/orrery-guards/src/native_tool_hook_session/process.rs"]
 
 [[source]]
@@ -253,7 +253,7 @@ rust = ["rust/crates/orrery-guards/tests/claude_pre_tool_hook.rs", "rust/crates/
 [[test]]
 ts = "packages/agents/test/codex-exec-gate-1026.test.ts"
 state = "not-needed"
-blob = "5e582be7b2d17d91deb799113457f15c450301f1"
+blob = "7b98f0c6befab3d24b8c4ce5b9ad9791e3cccac0"
 note = "Tests the Codex exec gate, which is in unreached.txt."
 
 [[test]]
@@ -522,6 +522,12 @@ blob = "20bd48c751a30377ec5b6d3951f60ca427578565"
 rust = ["rust/crates/orrery-guards/tests/rules/verified_targets.rs", "rust/crates/orrery-judge/tests/it/judge.rs"]
 
 [[test]]
+ts = "packages/cli/test/plain-rule-judge-activated-701.test.ts"
+state = "ported"
+blob = "26172965265d33506c6777f1518853b7974cbbeb"
+rust = ["rust/crates/orrery-daemon/tests/judge_activated.rs"]
+
+[[test]]
 ts = "packages/core/test/permission-paths.test.ts"
 state = "ported"
 blob = "6ad266cf65651a41b055ef66dab0b1cf78d0174c"
@@ -547,8 +553,9 @@ note = "Checks which TypeScript files import the unreached owned read mount; non
 
 [[test]]
 ts = "packages/daemon/test/judge-agents-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "9c6bcd76c00b110f8e6b231657c776ec7bc8f5f3"
+rust = ["rust/crates/orrery-control/tests/judge_agents.rs", "rust/crates/orrery-control/tests/plain_rule_judge.rs"]
 
 [[test]]
 ts = "packages/daemon/test/judge-budget-701.test.ts"
@@ -570,13 +577,15 @@ rust = ["rust/crates/orrery-auth/tests/it/judge_secret_grant.rs"]
 
 [[test]]
 ts = "packages/daemon/test/judge-status-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "8a712402660a1400c8afe80e6fcea721bbe05d80"
+rust = ["rust/crates/orrery-control/tests/judge_status.rs", "rust/crates/orrery-server/tests/it/judge_status.rs"]
 
 [[test]]
 ts = "packages/daemon/test/owned-root-attachment.test.ts"
-state = "todo"
+state = "ported"
 blob = "a8698ef2d314713691ea47cf1cf8149baf13a701"
+rust = ["rust/crates/orrery-daemon/tests/owned_root_attachment.rs"]
 
 [[test]]
 ts = "packages/daemon/test/peers-authority-375.test.ts"
@@ -610,8 +619,9 @@ note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/daemon/test/secret-use-authority-336.test.ts"
-state = "todo"
+state = "ported"
 blob = "3691dece28761bebb10b3763b9e20e9b4a7723af"
+rust = ["rust/crates/orrery-auth/tests/it/secret_use_authority.rs", "rust/crates/orrery-engine/tests/engine/secret_use_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/standing-preview-1021.test.ts"

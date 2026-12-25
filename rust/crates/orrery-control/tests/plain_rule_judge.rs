@@ -10,7 +10,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use orrery_acp::ask_agent::{AgentAskAccount, AgentAskFailed, AskStep, AskedSession, ask_failure};
 use orrery_auth::audit::{AuditEvent, AuditOutcome, AuditRecord, AuditSink};
 use orrery_auth::credentials::{CredentialStore, IssueOptions, Issued};
 use orrery_auth::ownership::OwnershipStore;
@@ -23,7 +22,7 @@ use orrery_contracts::agents::{
     AgentHost, AgentSession, JudgeKinds, JudgePermission, OpenSessionOptions, PlainRuleAction, PlainRuleCandidate,
     PlainRuleJudgeInput, PlainRuleOutcome, PlainRuleRestrictions, PlainRuleVerdict,
 };
-use orrery_control::judge_agents::{AgentAnswer, AgentAsker, JudgeAgents, JudgeAgentsOptions};
+use orrery_control::judge_agents::{JudgeAgents, JudgeAgentsOptions};
 use orrery_control::judge_budget::{
     JudgeBudgetUnavailableReason, OwnerJudgeBudget, QualifiedJudgeBudget, QualifiedJudgeBudgetReason,
 };
@@ -44,7 +43,7 @@ use orrery_model::{
     AGENT_SPEC_SCHEMA, AgentSpec, HostSpec, LocalHost as LocalSpec, OrreryConfigReview, SecretsConfig, SshHost,
 };
 use orrery_run::orchestrator::{CancelledBeforeOpen, SessionFactory, SessionOrigin};
-use orrery_testkit::{FakeSession, local, local_paused, settle};
+use orrery_testkit::{FakeSession, TempWorkspace, local, local_paused, settle};
 use pretty_assertions::assert_eq;
 use tokio::time::Instant;
 
@@ -888,61 +887,51 @@ fn a_key_whose_grant_is_revoked_after_its_use_was_allowed_is_not_sent() {
     });
 }
 
-/// An agent that answers every rule as covered, with tools of its own and an account it cannot name, as
-/// over ACP. `log` gets each question.
-struct StandIn {
-    log: Rc<RefCell<Vec<String>>>,
-}
+/// An ACP agent that answers every rule as covered; `ASK_LOG` gets each question.
+const STAND_IN: &str = r#"
+import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const out = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  if (m.method === "initialize") return out({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } });
+  if (m.method === "session/new") return out({ id: m.id, result: { sessionId: "s" } });
+  if (m.method !== "session/prompt") return;
+  const text = m.params.prompt[0].text;
+  appendFileSync(process.env.ASK_LOG, JSON.stringify(text) + "\n");
+  const { requestId, rules } = JSON.parse(text.split("\n").at(-1));
+  const verdicts = rules.map((r) => ({ ruleId: r.id, ruleRevision: r.revision, verdict: "covered", reasonCode: "matches-criterion" }));
+  const answer = JSON.stringify({ schema: "orca-plain-rule-verdict/v1", requestId, verdicts }); // rename-keep: judge wire format
+  const update = { sessionUpdate: "agent_message_chunk", content: { type: "text", text: answer } };
+  out({ method: "session/update", params: { sessionId: "s", update } });
+  out({ id: m.id, result: { stopReason: "end_turn" } });
+});
+"#;
 
-#[async_trait(?Send)]
-impl AgentAsker for StandIn {
-    async fn ask(
-        &self,
-        text: &str,
-        _signal: &AbortSignal,
-        before_send: BeforeAsk,
-    ) -> std::result::Result<AgentAnswer, AgentAskFailed> {
-        let session = AskedSession {
-            own_tools_none: false,
-            account: AgentAskAccount::Unknown,
-        };
-        before_send(&session).map_err(|error| ask_failure("other", error, AskStep::Answer))?;
-        self.log.borrow_mut().push(text.to_owned());
-        Ok(AgentAnswer {
-            text: covering(text.lines().last().unwrap()),
-            own_tools_none: false,
-            warm: true,
-            model: None,
-            usage: None,
-        })
-    }
-
-    async fn close(&self) {}
-}
-
-/// "a judge on an ACP agent, end to end" of judge-agents-701.test.ts, but for the ACP agent's process and
-/// its connection: the agent is a stand-in behind `JudgeAgents`.
+/// "a judge on an ACP agent, end to end" of judge-agents-701.test.ts.
 #[test]
-fn a_judge_on_a_stand_in_agent_is_prepared_under_the_owners_grant_asks_the_agent_and_only_advises() {
+fn a_judge_on_an_acp_agent_is_prepared_under_the_owners_grant_asks_the_agent_and_only_advises() {
     local(async {
-        let agent = json!({ "id": "other", "command": "agent", "args": ["--ask"], "env": { "ASK_LOG": "log" } });
+        let dir = TempWorkspace::new();
+        dir.write("log", "");
+        let (script, log) = (dir.write("agent.mjs", STAND_IN), dir.join("log"));
+        let agent = json!({ "id": "other", "command": "node", "args": [script], "env": { "ASK_LOG": log } });
         let agent: AgentSpec = AGENT_SPEC_SCHEMA.read(&agent).unwrap();
-        let log: Rc<RefCell<Vec<String>>> = Rc::default();
-        let started: Rc<RefCell<Vec<AgentSpec>>> = Rc::default();
-        let agents = JudgeAgents::new(JudgeAgentsOptions::new({
-            let (log, started) = (Rc::clone(&log), Rc::clone(&started));
-            Rc::new(move |asked| {
-                started.borrow_mut().push(asked.agent);
-                let asker = StandIn { log: Rc::clone(&log) };
-                Box::pin(async move { Ok(Rc::new(asker) as Rc<dyn AgentAsker>) })
-            })
-        }));
+        let asked = || dir.read("log").lines().count();
+        let started = Rc::new(Cell::new(0));
+        let mut options = JudgeAgentsOptions::default();
+        let (open, starts) = (options.open.clone(), started.clone());
+        options.open = Rc::new(move |asked| {
+            starts.set(starts.get() + 1);
+            open(asked)
+        });
+        let agents = JudgeAgents::new(options);
         let on_agent = json!({
             "provider": { "kind": "acp", "agent": "other", "billing": "unverified" },
             "limits": { "timeoutMs": 20_000 },
         });
         let mut configured = config(json!({ "enabled": true, "judge": on_agent }));
-        configured.agents.push(agent.clone());
+        configured.agents.push(agent);
         let setup = |grants| Setup {
             config: configured.clone(),
             agents: Some(Rc::new(agents.clone())),
@@ -953,7 +942,7 @@ fn a_judge_on_a_stand_in_agent_is_prepared_under_the_owners_grant_asks_the_agent
         // Without the owner's grant no judge is prepared, and no agent started.
         let ungranted = setup(Vec::new()).make().await;
         assert_eq!(said(ungranted.prepare().await), "disclosure-grant-missing");
-        assert_eq!(started.borrow().len(), 0);
+        assert_eq!(started.get(), 0);
 
         let made = setup(vec![PlainRuleActionClass::Read]).make().await;
         let prepared = made.prepare_for(|session| session.secrets = None).await;
@@ -964,17 +953,11 @@ fn a_judge_on_a_stand_in_agent_is_prepared_under_the_owners_grant_asks_the_agent
             Some("config:0".to_owned()),
         );
         assert_eq!(ask(&prepared.judge).await, advised);
-        assert_eq!(log.borrow().len(), 1);
+        assert_eq!(asked(), 1);
         // Revoked: the agent is still running, and is asked nothing.
         assert!(made.credentials.revoke(&made.issued.credential.id).await.unwrap());
         assert_eq!(ask(&prepared.judge).await, REFUSED);
-        assert_eq!(log.borrow().len(), 1);
-        let started = started.take();
-        let starts: Vec<_> = started
-            .iter()
-            .map(|it| (&it.id, &it.command, &it.args, &it.env))
-            .collect();
-        assert_eq!(starts, [(&agent.id, &agent.command, &agent.args, &agent.env)]);
+        assert_eq!(asked(), 1);
         agents.close().await;
     });
 }

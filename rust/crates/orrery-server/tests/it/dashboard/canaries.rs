@@ -1,19 +1,20 @@
 //! The canary cases of `packages/daemon/test/dashboard-reads-2004.test.ts` and
-//! `dashboard-reads-2005.test.ts`: nothing a run, an ask, an agent, an artifact, an error or the
-//! configuration holds reaches a dashboard reply.
+//! `dashboard-reads-2005.test.ts`: nothing a run, an ask, an agent, an artifact, an error, the
+//! configuration or the host collector holds reaches a dashboard reply.
 
+use orrery_auth::principal::PresetName;
 use orrery_base::{Json, json};
 use orrery_core::util::hash::sha256;
 use orrery_js::json::{from_value, stringify};
 use orrery_protocol::{
     DASHBOARD_AGENTS_METHOD, DASHBOARD_ATTENTION_METHOD, DASHBOARD_FLEET_METHOD, DASHBOARD_METHODS,
-    DASHBOARD_RUN_METHOD, DASHBOARD_RUNS_METHOD,
+    DASHBOARD_OVERVIEW_METHOD, DASHBOARD_RUN_METHOD, DASHBOARD_RUNS_METHOD,
 };
 use orrery_testkit::assert_includes;
 use pretty_assertions::assert_eq;
 
 use super::flag_on;
-use super::reads_fixture::{Live, Populated, canary, column, ok, populated, rows, spawn_failed, text};
+use super::reads_fixture::{Boot, Collector, Live, Populated, canary, column, ok, populated, rows, spawn_failed, text};
 use crate::support::{Client, run};
 
 /// Agent output, an artifact, and two runs that failed: one with a path and an error's text beside its
@@ -107,6 +108,7 @@ async fn is_covered(h: &Live, owner: &str, ask: &str, failing: &str, worded: &st
     assert_includes(ok(&overview["runs"]), counts);
     assert_eq!(*ok(&overview["attention"]), json!({ "waiting": 6 }));
     assert_includes(ok(&overview["agents"]), json!({ "health": { "down": 2 } }));
+    ok(&overview["host"]);
 }
 
 #[test]
@@ -157,6 +159,25 @@ fn nothing_planted_in_the_store_the_agents_or_the_configuration_reaches_a_dashbo
                 assert!(!stringify(reply).contains(token));
             }
         }
+        h.close().await;
+    });
+}
+
+#[test]
+fn a_collectors_error_is_a_fixed_word() {
+    run(async {
+        let _flag = flag_on();
+        let h = Live::start(Boot {
+            collector: Collector::Failing,
+            ..Boot::default()
+        })
+        .await;
+        let owner = h.issue("owner", PresetName::Owner).await;
+        let reply = h.rpc(&owner, DASHBOARD_OVERVIEW_METHOD, json!({})).await.json();
+        let busy = json!({ "state": "unavailable", "reason": "busy" });
+        assert_eq!(reply["result"]["data"]["host"], busy);
+        holds_nothing_planted(&reply);
+        assert!(!stringify(&reply).contains("EACCES"), "{reply}");
         h.close().await;
     });
 }

@@ -8,8 +8,8 @@ use orrery_base::{Listeners, LocalBoxFuture, OrreryError, Promise, Resolver, Res
 use orrery_contracts::agents::live_controls::LiveSessionControls;
 use orrery_contracts::agents::{
     AgentOwnMemoryRecord, AgentSession, CommandOptions, CommandResult, CommandRunner, ConfigOptionValue,
-    FileCheckpoints, PromptInput, PromptOptions, SessionConfigOption, SessionPromptCapabilities, SessionUpdateEvent,
-    Steering, TurnResult, UpdateListener,
+    FileCheckpoints, HookTelemetrySource, PromptInput, PromptOptions, SessionConfigOption, SessionPromptCapabilities,
+    SessionUpdateEvent, Steering, TurnResult, UpdateListener,
 };
 
 type OnPrompt = Box<dyn Fn(PromptInput, PromptOptions) -> LocalBoxFuture<'static, Result<TurnResult>>>;
@@ -27,10 +27,14 @@ pub struct FakeSession {
     /// The names of the local MCP servers it says it serves its agent.
     pub served_local_mcp_servers: Option<Vec<String>>,
     pub file_checkpoints: Option<Rc<dyn FileCheckpoints>>,
+    /// What its own hook says of each tool call. It is finished when the session closes.
+    pub hook_telemetry: Option<Rc<dyn HookTelemetrySource>>,
     /// Answers a prompt. Without it a prompt fails.
     pub on_prompt: Option<OnPrompt>,
     /// Runs a command. Without it the session cannot run one.
     pub on_command: Option<OnCommand>,
+    /// Hears a cancel.
+    pub on_cancel: Option<Box<dyn Fn()>>,
     /// Answers a close. The session is then closed only by `disconnect`.
     pub on_close: Option<Box<dyn Fn() -> Result<()>>>,
     /// How often it was closed.
@@ -60,8 +64,10 @@ impl FakeSession {
             steering: None,
             served_local_mcp_servers: None,
             file_checkpoints: None,
+            hook_telemetry: None,
             on_prompt: None,
             on_command: None,
+            on_cancel: None,
             on_close: None,
             closes: Cell::new(0),
             terminated: None,
@@ -156,14 +162,23 @@ impl AgentSession for FakeSession {
     fn file_checkpoints(&self) -> Option<Rc<dyn FileCheckpoints>> {
         self.file_checkpoints.clone()
     }
+    fn hook_telemetry(&self) -> Option<Rc<dyn HookTelemetrySource>> {
+        self.hook_telemetry.clone()
+    }
     async fn set_config_option(&self, _: &str, _: ConfigOptionValue) -> Result<Vec<SessionConfigOption>> {
         Ok(Vec::new())
     }
     async fn cancel(&self) -> Result<()> {
+        if let Some(on_cancel) = &self.on_cancel {
+            on_cancel();
+        }
         Ok(())
     }
     async fn close(&self) -> Result<()> {
         self.closes.set(self.closes.get() + 1);
+        if let Some(telemetry) = &self.hook_telemetry {
+            telemetry.finish().await;
+        }
         if let Some(on_close) = &self.on_close {
             return on_close();
         }

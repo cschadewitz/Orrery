@@ -251,7 +251,7 @@ pub async fn hook_containment() -> HookContainmentChoice {
 
 #[cfg(target_os = "linux")]
 async fn probe_this_host(kind: HookContainmentKind) -> HookContainmentProbe {
-    let holder = super::holder::HookHolder::own().map_err(|error| format!("Orrery cannot find itself: {error}"))?;
+    let holder = super::holder::HookHolder::own().ok_or("Orrery cannot find its own program")?;
     match kind {
         HookContainmentKind::Cgroup => super::cgroup::probe_hook_cgroup(super::cgroup::own_hook_cgroup(), holder),
         HookContainmentKind::PidNamespace => {

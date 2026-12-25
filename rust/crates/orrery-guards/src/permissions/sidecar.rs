@@ -147,7 +147,9 @@ fn parse_policy_file_text(file: &str, text: &str) -> Result<PermissionPolicyFile
         return Ok(empty_policy_file());
     }
     let raw = json::parse(text).map_err(|error| {
-        OrreryError::new(ErrorCode::ConfigInvalid, format!("{file}: {error}")).with_cause(OrreryError::foreign(error))
+        OrreryError::new(ErrorCode::ConfigInvalid, format!("{file}: {error}"))
+            .with_details(json!({}))
+            .with_cause(OrreryError::foreign(error))
     })?;
     PERMISSION_POLICY_FILE_SCHEMA.read(&raw).map_err(|error| {
         OrreryError::new(

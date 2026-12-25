@@ -11,7 +11,11 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+mod devices;
+mod hooks;
 mod inputs;
+mod judge;
+mod mobile;
 mod operator;
 mod operator_reads;
 mod peer_bridge;
@@ -25,6 +29,7 @@ mod ui;
 
 use std::rc::Rc;
 
+use orrery_auth::method::Handler;
 use orrery_auth::{Method, MethodTable, SubscriptionSource};
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_config::{ConfigModel, WorkflowInputsModel};
@@ -49,6 +54,7 @@ use orrery_protocol::handshake::{
     DaemonCapability, Deployment, HELLO_METHOD, HELLO_PARAMS_SCHEMA, HelloParams, HelloResultIdentity, StoreStatus,
     announced_capabilities, deployment_for_reader,
 };
+use orrery_protocol::host_resources::host_reading_methods_of;
 use orrery_protocol::legacy_wire::{LEGACY_VERSION_FIELD, VERSION_FIELD};
 use orrery_protocol::subscriptions::{
     SUBSCRIBE_METHOD, SUBSCRIBE_PARAMS_SCHEMA, UNSUBSCRIBE_METHOD, UNSUBSCRIBE_PARAMS_SCHEMA,
@@ -75,6 +81,10 @@ use orrery_ui::view_service::UiViewService;
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 use crate::revisions::{CallerRevisions, RevisionSources};
 
+pub use devices::Devices;
+pub use hooks::{ActingOnHooks, HookMethods};
+pub use judge::{JudgeKeyCheck, JudgeStatusRead, JudgeStatusSource};
+pub use mobile::Mobile;
 pub use operator_reads::OperatorReads;
 pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
@@ -113,9 +123,16 @@ pub struct MethodSources {
     pub plan_changes: Option<Rc<dyn PlanJournal>>,
     /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
     pub secrets: Option<SecretsRead>,
+    /// `judge.status` (#701), answered for the caller's current principal. The server makes it from
+    /// `DaemonOptions::judge_status`.
+    pub judge_status: Option<JudgeStatusRead>,
     /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
     /// write its workspace.
     pub remotes: Option<RemotesModel>,
+    /// Hooks (#1938, protocol 2.130), present only while the `hooks` flag is on: the reads under
+    /// `config.read`, so a `--read-only` daemon answers them too, and the owner's acts (#1944) where this
+    /// daemon has `control`. The server makes it from `DaemonOptions::hooks`.
+    pub hooks: Option<HookMethods>,
     /// The writing half. Present means this daemon drives runs - it advertises `runs.control`, answers
     /// the control methods, and holds a lease on every run it touches. Absent is `orrery serve
     /// --read-only`: the methods are not in the table and not in `hello.methods`.
@@ -136,7 +153,14 @@ pub struct MethodSources {
     pub submission_workspace_id: Option<String>,
     /// How an admitted run is driven, shown in `runs.get`. Token authentication only.
     pub admission_execution_source: Option<AdmissionExecutionSource>,
-    /// The operator reads. The server makes them from `DaemonOptions::operator`. Their commands
+    /// `operator.hostResources` (#490): the daemon's own machine. The server makes it from
+    /// `DaemonOptions::host_resources`; never a collector constructed by the method table.
+    pub host_resource_read: Option<Handler>,
+    /// Device pairing (#472). The server makes it from `DaemonOptions::devices`.
+    pub devices: Option<Devices>,
+    /// What a paired phone reads and does (#472). The server makes it from `DaemonOptions::devices`.
+    pub mobile: Option<Mobile>,
+    /// The operator reads. The server makes it from `DaemonOptions::operator`. Their commands
     /// (`operator.admitRun` and the rest) are offered beside them.
     pub operator_reads: Option<OperatorReads>,
     /// How an operator command calls this table. The server fills it in.
@@ -215,7 +239,9 @@ impl MethodSources {
             plan_control: None,
             plan_changes: None,
             secrets: None,
+            judge_status: None,
             remotes: None,
+            hooks: None,
             control: None,
             request_submissions: None,
             admission_retries: None,
@@ -224,6 +250,9 @@ impl MethodSources {
             revision_sources: None,
             submission_workspace_id: None,
             admission_execution_source: None,
+            host_resource_read: None,
+            devices: None,
+            mobile: None,
             operator_reads: None,
             operator_mutations: None,
             callers: None,
@@ -285,7 +314,7 @@ impl MethodSources {
 }
 
 /// What a daemon with these sources answers. `hello.methods` is this table's keys, so a method this
-/// daemon will not answer is a method it does not advertise.
+/// daemon will not answer is a method it does not advertise. The rows stand in the TypeScript's order.
 pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     let mut table = MethodTable::new();
     table.insert(HELLO_METHOD.to_owned(), hello(sources.clone()));
@@ -295,12 +324,24 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(secrets) = &sources.secrets {
         secrets::add(&mut table, secrets);
     }
+    if let Some(status) = &sources.judge_status {
+        judge::add(&mut table, status);
+    }
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);
     }
     ui::add(&mut table, sources);
+    if let Some(hooks) = &sources.hooks {
+        hooks::add(&mut table, hooks, sources.control.is_some());
+    }
     if let Some(model) = &sources.memory {
         table.extend(memory_methods(model, sources.control.is_some()));
+    }
+    if let Some(devices) = &sources.devices {
+        devices::add(&mut table, devices);
+    }
+    if let Some(mobile) = &sources.mobile {
+        mobile::add(&mut table, mobile);
     }
     if let Some(model) = &sources.peers {
         table.extend(peers_methods(PeersMethodSources {
@@ -329,10 +370,17 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.coordinator {
         coordinator::add(&mut table, model, sources.control.is_some());
     }
+    triggers::add(&mut table, sources);
+    if let Some(read) = &sources.host_resource_read {
+        let method = Method {
+            params: operator_reads::ANY_PARAMS.clone(),
+            handle: read.clone(),
+        };
+        table.insert("operator.hostResources".to_owned(), method);
+    }
     if let Some(reads) = &sources.operator_reads {
         operator_reads::add(&mut table, reads);
     }
-    triggers::add(&mut table, sources);
     if let Some(model) = &sources.plans {
         plan::add(&mut table, model);
     }
@@ -461,7 +509,14 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
     put(&mut hello, "sessionSlots", session_slots.as_ref());
     put(&mut hello, "capabilities", Some(&capabilities(sources)));
     let methods = methods_for(sources);
-    put(&mut hello, "methods", Some(&methods.keys().collect::<Vec<_>>()));
+    let methods: Vec<&str> = methods.keys().map(String::as_str).collect();
+    put(&mut hello, "methods", Some(&methods));
+    let host_readings = host_reading_methods_of(&methods);
+    put(
+        &mut hello,
+        "hostReadingMethods",
+        Some(&host_readings).filter(|names| !names.is_empty()),
+    );
     if sources.control.is_some() && sources.admissions().is_some() {
         let fields = admissions::admit_fields(sources.bridges_collaboration());
         put(&mut hello, "admitFields", Some(&fields));
@@ -502,8 +557,12 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
         reads.is_some_and(|reads| reads.methods.contains(name))
     };
     let commands = operator::mutations(sources);
-    let reads = OPERATOR_METHODS.iter().copied().filter(mounted);
-    let operator = commands.keys().map(String::as_str).chain(reads).filter_map(capability);
+    let host = sources.host_resource_read.as_ref().map(|_| "operator.hostResources");
+    let reads = (OPERATOR_METHODS.iter().copied()).filter(|name| *name != "operator.hostResources" && mounted(name));
+    let operator = (commands.keys().map(String::as_str))
+        .chain(host)
+        .chain(reads)
+        .filter_map(capability);
     let admits = control && sources.admissions().is_some();
     let continues = sources.continuations().is_some();
     let revises = sources.revisions().is_some();

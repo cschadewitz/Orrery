@@ -2,20 +2,10 @@
 //! shows the children its reused steps had as history, but owns none of them. Asking the attempt for
 //! its pending inputs never reaches a child of the source.
 
-use std::rc::Rc;
-
-use crate::support::checkpoint::{Runs, fails, step};
-use async_trait::async_trait;
-use orrery_base::{OrreryError, Result, json, system_clock};
-use orrery_core::template::TemplateRegistry;
-use orrery_core::workflow::{WorkflowRegistry, parse_workflow};
-use orrery_engine::orchestrator::OrchestratorOptions;
+use crate::support::checkpoint::{Runs, step};
+use orrery_base::json;
 use orrery_model::{RunState, RunStatus, StepRun};
-use orrery_run::model::{AgentRegistry, AgentSession, OpenSessionOptions};
-use orrery_run::orchestrator::{
-    CheckpointAttemptOptions, Orchestrator, OrchestratorControl, SessionFactory, SessionOrigin, StartRunOptions,
-};
-use orrery_store::memory_stores;
+use orrery_run::orchestrator::{CheckpointAttemptOptions, Orchestrator, OrchestratorControl, StartRunOptions};
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
@@ -27,7 +17,7 @@ start: s
 nodes:
   s: { type: start }
   sub: { type: subworkflow, workflow: child }
-  b: { type: "custom:fail" }
+  b: { type: "custom:flaky" }
   e: { type: end, outcome: success }
 edges: [{ from: s, to: sub }, { from: sub, to: b }, { from: b, to: e }]
 "#;
@@ -62,7 +52,7 @@ async fn start(runs: &Runs, workflow: &str) -> RunState {
 }
 
 /// An attempt from the subworkflow step of this run, as it was created.
-async fn attempt(runs: &Rc<Runs>, run_id: &str) -> RunState {
+async fn attempt(runs: &Runs, run_id: &str) -> RunState {
     let options = CheckpointAttemptOptions {
         run_id: run_id.to_owned(),
         checkpoint: Some("sub".to_owned()),
@@ -74,25 +64,9 @@ async fn attempt(runs: &Rc<Runs>, run_id: &str) -> RunState {
     runs.get_state(&attempt).await.unwrap()
 }
 
-struct NoAgents;
-
-#[async_trait(?Send)]
-impl SessionFactory for NoAgents {
-    async fn open(&self, _: OpenSessionOptions, _: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
-        Err(OrreryError::plain("nothing here opens a session"))
-    }
-}
-
-/// How many questions of this run and its children wait, as the engine itself finds them.
+/// How many questions of this run and its children wait.
 async fn pending(runs: &Runs, run_id: &str) -> usize {
-    let engine = orrery_engine::orchestrator::Orchestrator::new(OrchestratorOptions::new(
-        (**runs.stores()).clone(),
-        Rc::new(AgentRegistry::new(system_clock())),
-        Rc::new(WorkflowRegistry::default()),
-        Rc::new(TemplateRegistry::default()),
-        Rc::new(NoAgents),
-    ));
-    engine.pending_inputs(Some(run_id), None).await.unwrap().len()
+    runs.pending_inputs(Some(run_id), None).await.unwrap().len()
 }
 
 fn history(step: &StepRun) -> Vec<&str> {
@@ -103,8 +77,7 @@ fn history(step: &StepRun) -> Vec<&str> {
 #[test]
 fn keeps_the_sources_children_out_of_the_attempts_ownership() {
     local(async {
-        let workflows = [PARENT, CHILD, WAITER].map(|text| parse_workflow(text, "<inline>").unwrap());
-        let runs = Runs::new(memory_stores(None), workflows, fails(usize::MAX));
+        let runs = Runs::new([PARENT, CHILD, WAITER], usize::MAX);
         let source = start(&runs, "parent").await;
         assert_eq!(source.run.status, RunStatus::Failed);
         let sub = step(&source, "sub");

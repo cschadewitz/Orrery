@@ -861,6 +861,31 @@ mod an_attempt_is_launched_only_when_this_dispatcher_newly_claimed_it {
     }
 }
 
+/// Not in the TypeScript suite: there a bug throws, and ends no more than this either.
+#[test]
+fn a_bug_met_while_one_hook_runs_stops_that_hook_alone() {
+    local(async {
+        let fixture = Fixture::new();
+        let runner = Runner::new();
+        let answers = runner.answering(|request, _| {
+            assert_ne!(request.hook_id, "first", "a bug");
+            verified()
+        });
+        let mut first = notify(json!("run.started"));
+        first.r#ref = "user:first".to_owned();
+        first.definition.id = "first".to_owned();
+        let hooks = vec![first, notify(json!("run.started"))];
+        let harness = Setup::new(&fixture, hooks, answers).build().await;
+        harness.accept(Event::RunStarted).await;
+        harness.dispatcher.settled().await;
+        let ends: Vec<_> = harness.journaled().await;
+        let ends: Vec<_> = ends.iter().map(end).collect();
+        // The one it broke stays as a daemon that died there would leave it: the next one delivers it again.
+        assert_eq!(ends, [("running", None, 1), ("succeeded", None, 1)]);
+        harness.dispatcher.close().await;
+    });
+}
+
 #[test]
 fn keeps_no_secret_stdout_stderr_or_message_in_the_journal_or_the_problem_reports() {
     local(async {

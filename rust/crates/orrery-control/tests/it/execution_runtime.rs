@@ -7,7 +7,7 @@ use std::rc::Rc;
 use orrery_admission::admission_execution::*;
 use orrery_auth::credentials::{IssueOptions, Issued};
 use orrery_auth::principal::{Permission, PresetName, RunScope};
-use orrery_base::{AbortSignal, ErrorCode, OrreryError, Promise, json};
+use orrery_base::{AbortSignal, ErrorCode, OrreryError, Promise, Result, json};
 use orrery_control::control::AnswerCall;
 use orrery_control::execution_runtime::DaemonExecutionRuntime;
 use orrery_model::*;
@@ -24,6 +24,7 @@ use crate::support::code;
 use crate::support::people::{self, People, Responder, Resumer, actor_of, granted, scope};
 use crate::support::runs::{Runs, of_type, options, request, workflow};
 use crate::support::runtime::{Attachments, control, runtime};
+use crate::support::seam::Latch;
 use crate::support::stores::Watched;
 
 const VISIBLE: &str = "
@@ -624,5 +625,146 @@ fn first_attachment_rechecks_revocation_after_durable_ownership_verification() {
         let refused = authorizing.await.unwrap_err();
         assert!(refused.is(ErrorCode::RunState), "{refused:?}");
         assert!(refused.message().contains("resume explicitly"), "{}", refused.message());
+    });
+}
+
+/// The run's own credential is revoked, and its principal has these new ones.
+async fn revoked<const N: usize>(f: &Fixture) -> [Issued; N] {
+    f.people.revoke(&f.original).await;
+    let mut issued = Vec::new();
+    for _ in 0..N {
+        issued.push(f.people.issue(alice()).await);
+    }
+    issued.try_into().unwrap()
+}
+
+/// Takes the run up with this authority. What it executes ends with `result`.
+async fn taken_up(f: &Fixture, run_id: &str, by: &Rc<Resumer>, result: Result<RunState>) -> Result<RunState> {
+    let operation = Box::new(|| Box::pin(async { result }) as _);
+    f.runtime
+        .with_resume_authority(run_id, Some(by.clone()), operation)
+        .await
+}
+
+#[test]
+fn refuses_an_authority_that_another_attachment_overtook_while_it_was_asked() {
+    local(async {
+        let f = fixture(alice()).await;
+        let id = f.root().await;
+        let [current] = revoked(&f).await;
+        let (asked, answer) = (Latch::new(), Latch::new());
+        let late = Resumer::new(actor_of(&current));
+        let (reached, go) = (asked.clone(), answer.clone());
+        late.authorize.always(move |_, _| {
+            let (reached, go) = (reached.clone(), go.clone());
+            async move {
+                reached.release();
+                go.wait().await;
+                Ok(())
+            }
+        });
+        let (runtime, run) = (f.runtime.clone(), id.clone());
+        let checking = Promise::spawn(async move { runtime.check_resume_authority(&run, Some(late)).await });
+        asked.wait().await;
+        let paused = f.orchestrator.get_state(&id).await.unwrap();
+        let (runtime, run) = (f.runtime.clone(), id.clone());
+        let overtaken = async || {
+            answer.release();
+            assert_eq!(code(checking.clone().await), "RUN_LEASED");
+            Ok(paused)
+        };
+        let operation = Box::new(|| Box::pin(overtaken()) as _);
+        let first = Resumer::new(actor_of(&current));
+        runtime
+            .with_resume_authority(&run, Some(first), operation)
+            .await
+            .unwrap();
+    });
+}
+
+#[test]
+fn a_failed_attachment_gives_the_earlier_renewal_back() {
+    local(async {
+        let f = fixture(alice()).await;
+        let id = f.root().await;
+        let [first, second] = revoked(&f).await;
+        let (earlier, later) = (Resumer::new(actor_of(&first)), Resumer::new(actor_of(&second)));
+        let paused = f.orchestrator.get_state(&id).await.unwrap();
+        taken_up(&f, &id, &earlier, Ok(paused)).await.unwrap();
+        f.runtime.prepare_execution(&id).await.unwrap();
+        f.runtime.release_execution(&id);
+        // The second takes over only while the first may not start runs.
+        let grants = |permissions: &[&str]| {
+            f.people
+                .amend(&first.credential.id, json!({ "permissions": permissions }))
+        };
+        grants(&["runs.read"]);
+        let failed = taken_up(&f, &id, &later, Err(OrreryError::plain("interrupted"))).await;
+        assert_eq!(failed.unwrap_err().message(), "interrupted");
+        assert_eq!(later.authorize.count(), 1);
+        f.refused(&id).await;
+        grants(&["runs.start", "runs.read", "runs.control", "inputs.answer"]);
+        let asked = earlier.authorize.count();
+        f.runtime.prepare_execution(&id).await.unwrap();
+        assert_eq!((earlier.authorize.count(), later.authorize.count()), (asked + 1, 1));
+        assert!(!f.signal(&id).aborted());
+    });
+}
+
+#[test]
+fn a_renewed_authority_that_fails_to_answer_is_told_apart_from_one_that_was_revoked_meanwhile() {
+    for revoked_meanwhile in [false, true] {
+        local(async {
+            let f = fixture(alice()).await;
+            let id = f.root().await;
+            let [current] = revoked(&f).await;
+            let authority = Resumer::new(actor_of(&current));
+            let paused = f.orchestrator.get_state(&id).await.unwrap();
+            taken_up(&f, &id, &authority, Ok(paused)).await.unwrap();
+            let credentials = f.people.credentials.clone();
+            authority.authorize.always(move |_, _| {
+                let (credentials, id) = (credentials.clone(), current.credential.id.clone());
+                async move {
+                    if revoked_meanwhile {
+                        assert!(credentials.revoke(&id).await?);
+                    }
+                    Err(OrreryError::plain("the authority is unavailable"))
+                }
+            });
+            let refused = f.runtime.prepare_execution(&id).await.unwrap_err();
+            assert!(f.signal(&id).aborted());
+            if revoked_meanwhile {
+                assert!(refused.is(ErrorCode::RunState));
+                assert_includes(&refused.details(), json!({ "executionResumeRequired": true }));
+            } else {
+                assert_eq!(refused.message(), "the authority is unavailable");
+            }
+        });
+    }
+}
+
+#[test]
+fn the_creation_marker_alone_refuses_a_run_without_its_protected_origin() {
+    local(async {
+        let f = fixture(alice()).await;
+        let legacy = f.orchestrator.start("visible", None).await.unwrap();
+        assert!(f.stores.stores.execution.get_inputs(&legacy).await.unwrap().is_none());
+        f.runtime.prepare_execution(&legacy).await.unwrap();
+        substitute(&f, |event| created(event).execution_inputs_stored = true);
+        f.refused(&legacy).await;
+    });
+}
+
+#[test]
+fn first_attachment_refuses_a_policy_of_the_other_kind_of_admission() {
+    local(async {
+        let permissions = [Permission::RunsStart, Permission::PlanWrite];
+        let f = fixture(granted("alice", &permissions, scope("*", RunScope::All))).await;
+        for (id, request) in [(f.root().await, false), (f.request_run().await, true)] {
+            f.runtime.prepare_execution(&id).await.unwrap();
+            f.runtime.authorize(&admission_policy(&f, &id, request)).await.unwrap();
+            let other = f.runtime.authorize(&admission_policy(&f, &id, !request)).await;
+            assert_eq!(code(other), "RUN_STATE", "admitted as a Request: {request}");
+        }
     });
 }

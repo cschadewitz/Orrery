@@ -51,6 +51,7 @@ use orrery_guards::permissions::{
     permission_policy_path, replace_permission_policy_file, save_judged_rule,
 };
 use orrery_js::json as js;
+use orrery_js::string::to_utf8;
 use orrery_model::permission::{
     ConfiguredPermissionPolicy, effective_permission_policy, is_wildcard_permission_rule, permission_rule_expired,
 };
@@ -260,7 +261,9 @@ impl ConfigModel {
     ///
     /// `flat_schema` is true unless the client asks to skip the flat schema.
     pub async fn get(&self, authorize: Option<Check>, flat_schema: bool) -> Result<ConfigGetResult> {
-        self.documents.get(authorize.as_ref(), flat_schema).await
+        let mut view = self.documents.get(authorize.as_ref(), flat_schema).await?;
+        view.config = on_the_wire(view.config);
+        Ok(view)
     }
 
     /// `config.set`: write one document, or say why it cannot be written.
@@ -290,7 +293,9 @@ impl ConfigModel {
         authorize_judged: Option<Check>,
     ) -> Result<ConfigSetResult> {
         let documents = self.documents.clone();
-        finish(async move { documents.set(params, authorize, authorize_judged).await }).await
+        let mut done = finish(async move { documents.set(params, authorize, authorize_judged).await }).await?;
+        done.document = on_the_wire(done.document);
+        Ok(done)
     }
 
     /// `permissions.saveJudgedRule` (protocol 2.12, #701): save a plain-language rule a person
@@ -326,7 +331,7 @@ impl ConfigModel {
 
     /// One document as it is on disk. A file that is not there is `exists: false`, not an error.
     pub async fn read(&self, document: ConfigDocument) -> Result<ConfigDocumentView> {
-        self.documents.read(document).await
+        Ok(on_the_wire(self.documents.read(document).await?))
     }
 }
 
@@ -398,7 +403,7 @@ impl Documents {
             Some(generations) => Some(generations.effective_config()),
             None => configuration_value(&config),
         };
-        let capabilities = effective_capabilities(active.as_ref());
+        let capabilities = effective_capabilities(active.as_ref())?;
         let effective = match &self.generations {
             Some(generations) => self.effective(Some(&generations.effective_config()), permissions.parsed.as_ref()),
             None => self.effective(config.parsed.as_ref(), permissions.parsed.as_ref()),
@@ -432,7 +437,7 @@ impl Documents {
             let text = next_text(&current, &params)?;
             let parsed = safe_parse(params.document, &text);
             let capabilities = match (params.document, &parsed) {
-                (ConfigDocument::Config, Some(parsed)) => effective_capabilities(Some(parsed)),
+                (ConfigDocument::Config, Some(parsed)) => effective_capabilities(Some(parsed))?,
                 _ => None,
             };
             let errors = validate(params.document, &text);
@@ -442,7 +447,7 @@ impl Documents {
                     revision: sha256(&text),
                     text,
                     // A text that does not parse keeps what the file on disk had, as the view it is spread from does.
-                    parsed: parsed.or(current.parsed),
+                    parsed: parsed.or_else(|| on_the_wire(current.clone()).parsed),
                     document: current.document,
                     path: current.path,
                 },
@@ -884,7 +889,9 @@ fn next_config_text(current: &ConfigDocumentView, params: &ConfigSetParams) -> R
     if !current.exists || orrery_js::string::trim(&current.text).is_empty() {
         let mut out = Json::Object(JsonObject::new());
         for entry in patch {
-            set_in_plain(&mut out, &split_path(&entry.path)?, entry.value.as_ref());
+            let path = split_path(&entry.path)?;
+            refuse_deep(&path, entry.value.as_ref(), DEEPEST)?;
+            set_in_plain(&mut out, &path, entry.value.as_ref())?;
         }
         return Ok(orrery_yaml::stringify(&out));
     }
@@ -895,7 +902,11 @@ fn next_config_text(current: &ConfigDocumentView, params: &ConfigSetParams) -> R
             None => {
                 doc.delete_in(&path)?;
             }
-            Some(value) => doc.set_in(&path, doc.create_node(value))?,
+            // As it is and not as a node, so that a scalar keeps the comment and the quotes of the one before.
+            Some(value) => {
+                refuse_deep(&path, Some(value), DEEPEST)?;
+                doc.set_in(&path, value.clone())?;
+            }
         }
     }
     Ok(doc.write()?)
@@ -917,7 +928,9 @@ fn next_sidecar_text(current: &ConfigDocumentView, params: &ConfigSetParams) -> 
         .filter(|base| base.is_object() || base.is_array())
         .unwrap_or_else(|| Json::Object(JsonObject::new()));
     for entry in params.patch.as_deref().unwrap_or_default() {
-        set_in_plain(&mut out, &split_path(&entry.path)?, entry.value.as_ref());
+        let path = split_path(&entry.path)?;
+        refuse_deep(&path, entry.value.as_ref(), DEEPEST_SIDECAR)?;
+        set_in_plain(&mut out, &path, entry.value.as_ref())?;
     }
     Ok(format!("{}\n", js::stringify_indent(&out, 2)))
 }
@@ -1101,6 +1114,25 @@ fn parse_document(document: ConfigDocument, text: &str) -> Result<Json> {
     }
 }
 
+/// A view as `JSON.stringify` writes it. The value that the schema is asked about knows a date, bytes or a set
+/// by its class alone, so where the text holds one it is read again for what JSON makes of it.
+fn on_the_wire(mut view: ConfigDocumentView) -> ConfigDocumentView {
+    fn holds_instance(value: &Json) -> bool {
+        match value {
+            Json::Array(items) => items.iter().any(holds_instance),
+            Json::Object(_) if matches!(js::Exotic::of(value), Some(js::Exotic::Instance(_))) => true,
+            Json::Object(map) => map.values().any(holds_instance),
+            _ => false,
+        }
+    }
+    if view.parsed.as_ref().is_some_and(holds_instance)
+        && let Ok(value) = orrery_yaml::parse_value(&view.text)
+    {
+        view.parsed = value.to_json();
+    }
+    view
+}
+
 /// `parsed` is best-effort: a file that does not parse still has `text`, which is what an editor shows.
 fn safe_parse(document: ConfigDocument, text: &str) -> Option<Json> {
     parse_document(document, text).ok()
@@ -1154,30 +1186,57 @@ fn key_text(key: &Key) -> String {
     }
 }
 
+/// How long a patch may make a list, as orrery-yaml has it for a document it edits.
+const LONGEST_LIST: usize = 1_000_000;
+
+/// How deep a patched document may be nested: a little more than orrery-yaml reads of a text, and all that is
+/// read of a sidecar. The TypeScript gives up with the same words, for a configuration a few levels before this.
+const DEEPEST: usize = 800;
+const DEEPEST_SIDECAR: usize = js::MAX_DEPTH;
+
+/// Fails for a value that would be deeper than `deepest` at the end of `path`. Without this check a path of many
+/// thousand names would end the process, which writes and drops a document level by level.
+fn refuse_deep(path: &[Key], value: Option<&Json>, deepest: usize) -> Result<()> {
+    fn depth(value: &Json) -> usize {
+        match value {
+            Json::Array(items) => 1 + items.iter().map(depth).max().unwrap_or(0),
+            Json::Object(map) => 1 + map.values().map(depth).max().unwrap_or(0),
+            _ => 0,
+        }
+    }
+    if path.len() + value.map_or(0, depth) > deepest {
+        return Err(OrreryError::plain("Maximum call stack size exceeded"));
+    }
+    Ok(())
+}
+
 /// `set_in`/`delete_in` for a plain object, for the two cases with no YAML document to edit.
-fn set_in_plain(target: &mut Json, path: &[Key], value: Option<&Json>) {
+fn set_in_plain(target: &mut Json, path: &[Key], value: Option<&Json>) -> Result<()> {
     let Some((last, parents)) = path.split_last() else {
-        return;
+        return Ok(());
     };
     let mut node = target;
     for (index, key) in parents.iter().enumerate() {
-        let empty = || match path[index + 1] {
+        let empty = match path[index + 1] {
             Key::Number(_) => Json::Array(Vec::new()),
             Key::String(_) => Json::Object(JsonObject::new()),
         };
         let key = key_text(key);
         let holds_more = plain_member(node, &key).is_some_and(|next| next.is_object() || next.is_array());
         if !holds_more {
-            put_member(node, &key, empty());
+            put_member(node, &key, empty)?;
         }
-        let Some(next) = plain_member(node, &key) else { return };
+        let Some(next) = plain_member(node, &key) else {
+            return Ok(());
+        };
         node = next;
     }
     let last = key_text(last);
     match value {
-        Some(value) => put_member(node, &last, value.clone()),
+        Some(value) => put_member(node, &last, value.clone())?,
         None => remove_member(node, &last),
     }
+    Ok(())
 }
 
 fn plain_member<'a>(node: &'a mut Json, key: &str) -> Option<&'a mut Json> {
@@ -1190,7 +1249,7 @@ fn plain_member<'a>(node: &'a mut Json, key: &str) -> Option<&'a mut Json> {
 
 /// `node[key] = value`. An array is written past its end with `null` between, which is how both JSON
 /// and YAML write the holes JavaScript leaves; a name that is no index is on neither's paper.
-fn put_member(node: &mut Json, key: &str, value: Json) {
+fn put_member(node: &mut Json, key: &str, value: Json) -> Result<()> {
     match node {
         Json::Object(map) => {
             let fresh = !map.contains_key(key);
@@ -1200,16 +1259,20 @@ fn put_member(node: &mut Json, key: &str, value: Json) {
             }
         }
         Json::Array(list) => {
-            let Some(index) = js::array_index(key).map(|index| index as usize) else {
-                return;
+            let Some(at) = js::array_index(key).map(|index| index as usize) else {
+                return Ok(());
             };
-            if index >= list.len() {
-                list.resize(index + 1, Json::Null);
+            if at >= LONGEST_LIST {
+                return Err(OrreryError::plain("Invalid array length"));
             }
-            list[index] = value;
+            if at >= list.len() {
+                list.resize(at + 1, Json::Null);
+            }
+            list[at] = value;
         }
         _ => {}
     }
+    Ok(())
 }
 
 fn remove_member(node: &mut Json, key: &str) {
@@ -1230,7 +1293,7 @@ fn remove_member(node: &mut Json, key: &str) {
 async fn write_atomically(file: &str, text: &str, authorize: impl AsyncFn() -> Result<()>) -> Result<()> {
     let tmp = format!("{file}.{}.tmp", std::process::id());
     let written = async {
-        fs::write_file(&tmp, text).await?;
+        fs::write_file(&tmp, to_utf8(text).into_owned()).await?;
         authorize().await?;
         fs::rename(&tmp, file).await?;
         Ok(())

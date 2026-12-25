@@ -16,7 +16,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { HOW, load, problems, save } from "./ledger.mjs";
 import { ownerOf } from "./owners.mjs";
@@ -33,6 +33,7 @@ const { values: flags, positionals } = parseArgs({
     state: { type: "string" },
     impl: { type: "string", default: "rust" },
     bin: { type: "string" },
+    lead: { type: "string" },
     workers: { type: "string" },
     share: { type: "string" },
     record: { type: "boolean", default: false },
@@ -165,11 +166,11 @@ async function vitest(suites, env, work) {
   return results;
 }
 
-/** Run one Playwright project. */
+/** Run one suite of a Playwright project. */
 async function playwright(suite, env, work) {
-  const report = join(work, `playwright-${suite.project}.json`);
+  const report = join(work, `playwright-${basename(suite.file)}.json`);
   const args = ["exec", "playwright", "test", "--config", "rust/conformance/playwright.config.mjs"];
-  args.push(`--project=${suite.project}`, "--trace", "off", "--reporter=list,json");
+  args.push(suite.file, `--project=${suite.project}`, "--trace", "off", "--reporter=list,json");
   const own = { ...env, ORRERY_CONFORMANCE_SUITE: suite.file, PLAYWRIGHT_JSON_OUTPUT_NAME: report };
   if (process.platform === "linux" && !process.env.DISPLAY)
     await exits("xvfb-run", ["-a", "--server-args=-screen 0 1600x1200x24", "pnpm", ...args], own);
@@ -213,7 +214,7 @@ function startsBySuite(log) {
   const starts = new Map();
   for (const entry of notes.filter((n) => n.start)) {
     const suite = entry.suite ?? entry.ancestors?.map((pid) => workers.get(pid)).find(Boolean) ?? "(unknown)";
-    const own = starts.get(suite) ?? { process: 0, rust: 0, typescript: [] };
+    const own = starts.get(suite) ?? { process: 0, rust: 0, node: 0, typescript: [] };
     if (entry.start === "typescript") own.typescript.push(entry.args.join(" "));
     else own[entry.start]++;
     starts.set(suite, own);
@@ -221,17 +222,35 @@ function startsBySuite(log) {
   return starts;
 }
 
-/** Whether a Docker daemon answers here. */
-let docker;
-const hasDocker = () => (docker ??= spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0);
+/** The app's Linux package, and an account that Chromium's sandbox accepts. */
+const installedApp = () =>
+  process.platform === "linux" &&
+  process.getuid() !== 0 &&
+  existsSync(process.env.ORRERY_NATIVE_EXECUTABLE ?? "/opt/Orrery/orrery-desktop");
+/** What a suite can need that some machines have, each with whether this one does. Asked once. */
+const HAVE = {
+  docker: () => spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0,
+  "the installed app": installedApp,
+  "the installed app and a newer package": () =>
+    installedApp() && Boolean(process.env.ORRERY_NATIVE_CURRENT_DEB && process.env.ORRERY_NATIVE_NEXT_DEB),
+};
+const has = (need) => {
+  if (typeof HAVE[need] === "function") HAVE[need] = HAVE[need]();
+  // A program that a variable names (a real agent) is here once the variable is set.
+  return HAVE[need] ?? (need.match(/\bORRERY_\w+/g) ?? []).every((name) => process.env[name]);
+};
 
 async function run() {
   const impl = flags.impl;
   if (impl !== "node" && impl !== "rust") throw new Error("--impl is node or rust");
+  // One daemon of each kind: a result of its own, which the ledger has no place for.
+  const { lead } = flags;
+  if (lead && (!["node", "rust"].includes(lead) || impl !== "rust" || flags.record))
+    throw new Error("--lead is node or rust, without --impl and --record");
   const able = chosen().filter((suite) => suite.how !== "inside" || (impl === "node" && named.length > 0));
-  // A suite whose tests never ran for want of something (a paid key), or that needs the Docker this
-  // machine does not have, runs when it is named.
-  const lacks = (suite) => suite.needs && (!suite.node || (suite.needs === "docker" && !hasDocker()));
+  // A suite whose tests never ran for want of something (a paid key), or that needs what this machine
+  // does not have (Docker), runs when it is named.
+  const lacks = (suite) => suite.needs && (!suite.node || !has(suite.needs));
   const lacking = named.length > 0 ? [] : able.filter(lacks);
   const suites = shareOf(
     able.filter((suite) => !lacking.includes(suite)),
@@ -250,15 +269,18 @@ async function run() {
   }
   // Skipping is a choice of the machine, so say what this one lacks instead of passing without it.
   env.ORRERY_REQUIRE_SSHD ??= process.platform === "linux" ? "1" : "";
+  // Chromium refuses its sandbox to root, which a container's only account often is.
+  if (process.getuid?.() === 0) env.ORRERY_SMOKE_NO_SANDBOX ??= "1";
   let stop = () => {};
   if (impl === "rust") {
     const binary = flags.bin ?? process.env.ORRERY_DAEMON_BIN ?? join(ROOT, "rust/target/debug/orrery-daemon");
-    if (!existsSync(binary)) throw new Error(`${binary} is missing: cargo build -p orrery-daemon`);
+    if (!existsSync(binary)) throw new Error(`${binary} is missing: cargo build -p orrery-daemon --features faults`);
     env.ORRERY_DAEMON_IMPL = "rust";
     env.ORRERY_CONFORMANCE_BIN = join(process.cwd(), relative(process.cwd(), binary));
     env.ORRERY_DAEMON_BIN = env.ORRERY_CONFORMANCE_BIN;
     env.ORRERY_INCUBATING = [env.ORRERY_INCUBATING, "rust-daemon"].filter(Boolean).join(",");
-    stop = watchTypeScriptDaemons(log);
+    if (lead) env.ORRERY_CONFORMANCE_LEAD = lead;
+    else stop = watchTypeScriptDaemons(log);
   }
   const results = new Map();
   try {
@@ -269,7 +291,7 @@ async function run() {
       const dir = dirOf(work, suite.file);
       const own =
         impl === "rust"
-          ? { ...env, ORRERY_DAEMON_BIN: witness(env.ORRERY_DAEMON_BIN, { suite: suite.file, log, dir }) }
+          ? { ...env, ORRERY_DAEMON_BIN: witness(env.ORRERY_DAEMON_BIN, { suite: suite.file, log, dir, lead }) }
           : env;
       const result = suite.how === "browser" ? await playwright(suite, own, work) : await script(suite, own);
       if (result) results.set(suite.file, result);
@@ -281,7 +303,7 @@ async function run() {
   let bad = 0;
   for (const suite of suites) {
     const result = results.get(suite.file) ?? { passed: 0, failed: 1, skipped: 0, failures: ["it did not run"] };
-    const started = starts.get(suite.file) ?? { process: 0, rust: 0, typescript: [] };
+    const started = starts.get(suite.file) ?? { process: 0, rust: 0, node: 0, typescript: [] };
     let waits = [];
     if (impl === "rust") {
       const noted = panics(dirOf(work, suite.file));
@@ -289,6 +311,7 @@ async function run() {
       for (const { message, place } of noted)
         if (!unported(message)) result.failures.push(`the daemon panicked at ${place}: ${message}`);
       if (started.rust === 0) result.failures.push("it never started the Rust daemon");
+      if (lead && started.node === 0) result.failures.push("it never started the TypeScript daemon beside it");
       for (const args of started.typescript) result.failures.push(`it ran the TypeScript daemon: ${args}`);
       const missing = (suite.node ?? 0) - result.passed - result.failed;
       if (missing > 0) result.failures.push(`${missing} tests that pass on the TypeScript daemon did not run`);

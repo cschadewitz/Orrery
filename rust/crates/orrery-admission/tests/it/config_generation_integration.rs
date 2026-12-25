@@ -6,17 +6,18 @@ use std::cell::RefCell;
 use std::fs;
 use std::rc::Rc;
 
-use crate::support::checkpoint::{PlayCustom, Runs, object};
+use crate::support::checkpoint::{Runs, object};
+use async_trait::async_trait;
 use orrery_admission::configuration_generation::{ConfigurationGenerations, GenerationAssets, GenerationOptions};
 use orrery_admission::launch::{LaunchSelection, Launches};
-use orrery_base::{ErrorCode, json};
+use orrery_base::{ErrorCode, JsonObject, Result, json};
 use orrery_core::config::parse_orrery_config;
-use orrery_core::events::pending_human_inputs;
 use orrery_core::template::parse_prompt_template;
 use orrery_core::workflow::parse_workflow;
 use orrery_js::json::{from_value, stringify};
-use orrery_model::{AgentSelector, AgentSelectorRole, OrreryConfig, OrreryEventInput, RunStatus, WorkflowDefinition};
-use orrery_run::orchestrator::{Orchestrator, StartRunOptions};
+use orrery_model::{AgentSelector, AgentSelectorRole, OrreryConfig, RunStatus, VarsSet, WorkflowDefinition};
+use orrery_run::orchestrator::{AnswerGuard, AnswerInput, Orchestrator, OrchestratorControl, StartRunOptions};
+use orrery_run::step::{NodeExecutor, StepContext, StepOutcome};
 use orrery_store::{Stores, file_stores, memory_stores};
 use orrery_testkit::{TempWorkspace, local};
 use pretty_assertions::assert_eq;
@@ -77,36 +78,49 @@ fn config(agent: &str) -> OrreryConfig {
 
 /// A daemon over these stores.
 struct Daemon {
-    runs: Rc<Runs>,
+    runs: Runs,
     generations: Rc<ConfigurationGenerations>,
     /// The agent and the template that each `custom:trace` node ran with.
     traces: Rc<RefCell<Vec<String>>>,
 }
 
-async fn make(stores: Stores, role: &str, body: &str) -> Daemon {
-    let traces: Rc<RefCell<Vec<String>>> = Rc::default();
-    let seen = traces.clone();
-    let trace: PlayCustom = Rc::new(move |rc| {
-        let generation = rc.generation.borrow().clone().expect("the run's configuration");
+/// `custom:trace`: tells the configuration it runs under, and records what must not stay readable.
+#[derive(Default)]
+struct Trace(Rc<RefCell<Vec<String>>>);
+
+#[async_trait(?Send)]
+impl NodeExecutor for Trace {
+    fn node_type(&self) -> &str {
+        "custom:trace"
+    }
+
+    async fn execute(&self, ctx: Rc<dyn StepContext>) -> Result<StepOutcome> {
         let builder = AgentSelector::Role(AgentSelectorRole { role: "builder".into() });
-        let agent = &generation.agents.resolve(&builder).unwrap().agent.id;
-        let template = &generation.templates.get("prompt").unwrap().body;
-        seen.borrow_mut().push(format!("{agent}:{template}"));
+        let agent = ctx.agents().resolve(&builder)?.agent.id.clone();
+        let template = ctx.templates().get("prompt")?.body.clone();
+        self.0.borrow_mut().push(format!("{agent}:{template}"));
         let found = json!({
-            "type": "vars.set",
-            "runId": rc.id,
-            "payload": { "vars": {
-                "output": "credential-canary",
-                "ordinary": "acp mcp 1",
-                "configuredArgs": "arg-credential-canary mcp-credential-canary",
-            } },
+            "output": "credential-canary",
+            "ordinary": "acp mcp 1",
+            "configuredArgs": "arg-credential-canary mcp-credential-canary",
         });
-        let found: OrreryEventInput = from_value(found).unwrap();
-        Box::pin(async move { rc.emit(found.payload).await.map(|_| Ok(())) })
-    });
-    let runs = Runs::new(stores, workflows(), trace);
+        ctx.emit(
+            VarsSet {
+                vars: from_value(found).unwrap(),
+            }
+            .into(),
+        )
+        .await?;
+        Ok(StepOutcome::completed_data(JsonObject::new()))
+    }
+}
+
+async fn make(stores: Stores, role: &str, body: &str) -> Daemon {
+    let trace = Trace::default();
+    let traces = trace.0.clone();
+    let runs = Runs::over(stores, [PARENT, CHILD], Rc::new(trace));
     let stores = runs.stores();
-    let admission: Rc<dyn Orchestrator> = runs.clone();
+    let admission: Rc<dyn Orchestrator> = runs.orchestrator.clone();
     let template = parse_prompt_template(&format!("---\nid: prompt\n---\n{body}"), None).unwrap();
     let options = GenerationOptions {
         store: Rc::new(stores.execution.clone()),
@@ -126,7 +140,7 @@ async fn make(stores: Stores, role: &str, body: &str) -> Daemon {
     };
     let generations = ConfigurationGenerations::boot(options, &config(role), role, None).await;
     let generations = Rc::new(generations.unwrap());
-    runs.generations.replace(Some(generations.clone()));
+    runs.generations.set(Some(generations.clone()));
     Daemon {
         runs,
         generations,
@@ -145,11 +159,19 @@ async fn pinned_restart_retains_roles_and_templates_in_children(open: impl Fn() 
     let run_id = captured.start_run(options).await.unwrap();
     let parked = first.runs.run(&run_id).await.unwrap();
     assert_eq!(parked.run.status, RunStatus::Paused);
-    let asked = pending_human_inputs(&parked)[0];
+    let input = first.runs.pending_inputs(Some(&run_id), None).await.unwrap().remove(0);
 
     let second = make(open(), "b", "new template").await;
-    let answered = json!({ "stepRunId": asked.step_run_id, "requestId": asked.id, "answer": "go" });
-    second.runs.append(&run_id, "human.answered", answered).await;
+    let answer = AnswerInput {
+        request_id: input.id,
+        answer: "go".to_owned(),
+        run_id: Some(run_id.clone()),
+        note: None,
+        after_answer: None,
+        actor: None,
+        guard: AnswerGuard::default(),
+    };
+    second.runs.answer(answer).await.unwrap();
     let result = second.runs.resume(&run_id).await.unwrap();
     assert_eq!(result.run.status, RunStatus::Completed);
     assert_eq!(*second.traces.borrow(), ["a:old template"]);

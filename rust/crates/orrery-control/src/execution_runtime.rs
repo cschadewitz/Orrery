@@ -10,6 +10,7 @@ use indexmap::IndexMap;
 use orrery_admission::admission_execution::{
     AdmissionExecutionBinding, AdmissionExecutionBindingKind, AdmissionExecutionPolicy, AdmissionExecutionRuntime,
 };
+use orrery_admission::revision::delivery::RevisionDeliveryAuthority;
 use orrery_auth::credentials::CredentialStore;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{Permission, Principal, holds, workflow_allowed};
@@ -338,6 +339,13 @@ impl AdmissionExecutionRuntime for DaemonExecutionRuntime {
             return Err(resume_required());
         }
         Ok(())
+    }
+}
+
+#[async_trait(?Send)]
+impl RevisionDeliveryAuthority for DaemonExecutionRuntime {
+    async fn authorize(&self, run_id: &str) -> Result<()> {
+        self.authorize_execution(run_id).await
     }
 }
 

@@ -17,9 +17,10 @@
 //! only while the flag is on, so with it off the methods are not in the table at all and answer as
 //! unknown methods do.
 //!
-//! The views here hold what the protocol's schemas name. TypeScript spreads a turn's `fires` and an
-//! action's `held`, `delivery` and `notified` into its views too, where every client's schema drops
-//! them.
+//! The views here hold what the protocol's schemas name. TypeScript spreads a turn's `fires`, a call
+//! result's `coveredBy` and an action's `held`, `delivery` and `notified` into its views too, where
+//! every client's schema drops them. They count towards the bytes of a page there, so a thread that has
+//! them can be cut into pages at another item; following the cursor gives every item either way.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::HashMap;

@@ -1,29 +1,30 @@
 //! Production revision sources cross real authenticated transports without exposing protected journal
 //! fields. From packages/daemon/test/revision-production-transport.test.ts.
-//!
-//! `createRevisionRuntime` of the engine is not ported: [`Revisions`] stands in for it, and says what it
-//! leaves out. The case "does not let a held authenticated observational read take the writer lease" is
-//! about that runtime, and is not here. Neither is what the cases ask `operator.discover`, which is not
-//! ported either.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_admission::admission_retry::RegisteredRetryClaims;
 use orrery_admission::revision::input::{
-    BoundaryStatus, RevisionBoundary, RevisionHandoffState, RevisionInputServices, RevisionRecord, with_run,
+    BoundaryStatus, RevisionBoundary, RevisionHandoffState, RevisionInputServices, RevisionJournal, RevisionRecord,
+    RevisionServiceOptions, RevisionWork, with_run,
 };
+use orrery_admission::revision::runtime::{RevisionRuntime, RevisionRuntimeOptions};
+use orrery_admission::revision::seam::RevisionStepRuntime as _;
 use orrery_auth::credentials::{CredentialStore, IssueOptions, Issued};
 use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{Grant, PresetName, ResourceScope, RunScope};
 use orrery_auth::transport::TokenAuthOptions;
 use orrery_auth::{DaemonAuthOptions, EngineSource, Permission};
-use orrery_base::{ErrorCode, Json, OrreryError, Result, Work, json, system_clock};
+use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result, Work, json, silent_logger, system_clock};
 use orrery_control::control::{ControlModel, ControlModelOptions};
+use orrery_control::execution_runtime::{DaemonExecutionRuntime, ExecutionRuntimeOptions};
+use orrery_core::events::reduce_run;
 use orrery_core::template::TemplateRegistry;
 use orrery_core::workflow::{parse_workflow, workflow_revision};
 use orrery_engine::orchestrator::{Orchestrator as Engine, OrchestratorOptions};
@@ -31,26 +32,29 @@ use orrery_js::json::{from_value, stringify, to_value};
 use orrery_model::admission_retry::*;
 use orrery_model::revision_input::RevisionState;
 use orrery_model::{
-    MutationActor, NodeDef, OrreryEvent, OrreryEventPayload, RevisionCapabilityPayload, WorkflowDefinition,
+    GateOption, MutationActor, OrreryEvent, OrreryEventInput, OrreryEventPayload, RevisionCapabilityPayload, RunState,
+    WorkflowDefinition,
 };
 use orrery_protocol::{
     DaemonCapability, INPUTS_LIST_PARAMS_SCHEMA, PENDING_REVISIONS_DISCOVERY_SCHEMA, PROTOCOL_VERSION,
 };
 use orrery_reads::ReadModel;
+use orrery_run::human_input::{HumanInputKind, HumanInputQuery};
 use orrery_run::model::{AgentRegistry, WorkflowRegistry};
+use orrery_run::run_context::{RunContext, RunContextDeps, WorkItemProjectionSink};
 use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, OperatorSources, RevisionSources, start_daemon};
 use orrery_store::admission_retry_store::{FileRetryClaimStore, RetryClaimStoreOptions};
-use orrery_store::{LeaseRequest, Stores, file_stores};
+use orrery_store::{LeaseRequest, Stores, execution_events, file_stores};
 use orrery_sys::crypto::random_uuid;
 use orrery_testkit::assert_includes;
 use tempfile::TempDir;
+use tokio_tungstenite::tungstenite::Message;
 
 use super::input_revision_restriction::append;
-use super::revision_journal::Revisions;
 use super::security_harness::{issue, rewrite_credential};
-use super::support::{loopback, run};
-use super::transports::{BOTH, Calls, Transport};
-use super::watched_stores::{Watch, Watched, watch};
+use super::support::{Client, loopback, request, run};
+use super::transports::{BOTH, Calls, Transport, refusal, result};
+use super::watched_stores::{Held, Watch, Watched, watch};
 use super::workspace_app::NoAgents;
 
 const REQUIRED: [Permission; 3] = [Permission::RunsRead, Permission::InputsAnswer, Permission::RunsControl];
@@ -104,7 +108,7 @@ impl Boundaries {
         self.answer.replace(Some(Rc::new(answer)));
     }
 
-    async fn of(&self, revisions: &Revisions, run_id: &str) -> Result<Vec<RevisionBoundary>> {
+    async fn of(&self, revisions: &RevisionRuntime, run_id: &str) -> Result<Vec<RevisionBoundary>> {
         self.asked.borrow_mut().push(run_id.to_owned());
         if let Some(failure) = self.failures.borrow_mut().pop_front() {
             return Err(failure);
@@ -158,6 +162,27 @@ impl RetryClaimStore for Claims {
     }
 }
 
+/// A journal of the runtime, and how often the service went to it.
+struct Journal {
+    own: Rc<dyn RevisionJournal>,
+    entered: Cell<usize>,
+}
+
+impl Journal {
+    fn new(own: Rc<dyn RevisionJournal>) -> Rc<Self> {
+        let entered = Cell::new(0);
+        Rc::new(Journal { own, entered })
+    }
+}
+
+#[async_trait(?Send)]
+impl RevisionJournal for Journal {
+    async fn with_run(&self, run_id: &str, work: RevisionWork<'_>) -> Result<()> {
+        self.entered.set(self.entered.get() + 1);
+        self.own.with_run(run_id, work).await
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Mode {
     #[default]
@@ -174,7 +199,10 @@ struct Served {
     watched: Watched,
     credentials: Rc<CredentialStore>,
     ownership: OwnershipStore,
-    revisions: Rc<Revisions>,
+    execution: Rc<DaemonExecutionRuntime>,
+    revisions: RevisionRuntime,
+    journal: Rc<Journal>,
+    read_journal: Rc<Journal>,
     claims: Rc<Claims>,
     boundaries: Rc<Boundaries>,
     daemon: DaemonHandle,
@@ -216,7 +244,22 @@ async fn serve(directory: &TempDir, mode: Mode) -> Served {
     let stores = orrery_run::orchestrator::Orchestrator::stores(&*engine).clone();
     let credentials = Rc::new(CredentialStore::open(credentials_file(directory)).unwrap());
     let ownership = OwnershipStore::open(directory.path().join("ownership.json")).unwrap();
-    let revisions = Revisions::new(&stores);
+    let execution = DaemonExecutionRuntime::new(ExecutionRuntimeOptions {
+        instance_id: "revision-transport".to_owned(),
+        workspace_id: None,
+        orchestrator: engine.clone(),
+        credentials: credentials.clone(),
+        ownership: ownership.clone(),
+        revalidate_ms: None,
+    });
+    let execution = Rc::new(execution.unwrap());
+    let revisions = RevisionRuntime::new(RevisionRuntimeOptions {
+        stores: stores.clone(),
+        authorize_execution: execution.clone(),
+        clock: None,
+        stale: None,
+    });
+    let revisions = revisions.unwrap();
     let claims = FileRetryClaimStore::new(RetryClaimStoreOptions {
         store_dir: store_dir.to_owned(),
         execution: stores.execution.clone(),
@@ -233,7 +276,18 @@ async fn serve(directory: &TempDir, mode: Mode) -> Served {
         Rc::new(AdmissionRetryFaults),
     ));
     let fenced = revisions.fence_retries(retries.clone());
-    let services = Rc::new(RevisionInputServices::new(revisions.service_options(), fenced));
+    let (journal, read_journal) = (
+        Journal::new(revisions.journal()),
+        Journal::new(revisions.read_journal()),
+    );
+    let options = RevisionServiceOptions {
+        journal: journal.clone(),
+        read_journal: Some(read_journal.clone()),
+        assert_retry_fence: Some(revisions.assert_retry_fence()),
+        stale: Rc::new(|| OrreryError::new(ErrorCode::RevisionStale, "stale")),
+        now: None,
+    };
+    let services = Rc::new(RevisionInputServices::new(options, fenced));
     services.register(&retries).unwrap();
     let boundaries = Rc::new(Boundaries::default());
     let reads = Rc::new(ReadModel::new(engine.clone(), None));
@@ -283,9 +337,21 @@ async fn serve(directory: &TempDir, mode: Mode) -> Served {
         watched,
         credentials,
         ownership,
+        execution,
         revisions,
+        journal,
+        read_journal,
         claims,
         boundaries,
+    }
+}
+
+struct NoWorkItems;
+
+#[async_trait(?Send)]
+impl WorkItemProjectionSink for NoWorkItems {
+    async fn project(&self, _: &Stores, _: &RunState, _: &str, _: &str) -> Result<()> {
+        Ok(())
     }
 }
 
@@ -293,14 +359,9 @@ async fn serve(directory: &TempDir, mode: Mode) -> Served {
 async fn declare(served: &Served, run_id: &str, principal: Option<&str>, parent: Option<&str>) -> RevisionBoundary {
     let stores = &served.stores;
     let mut definition = definition();
-    let NodeDef::Gate(gate) = &definition.nodes["gate"] else {
-        panic!("gate missing");
-    };
-    let capability = gate.revision.clone().unwrap();
     if parent.is_some() {
         definition.id = "private-child".to_owned();
     }
-    let revision = workflow_revision(&definition);
     stores.workflows.put(&definition).await.unwrap();
     let mut created = json!({
         "workflowId": definition.id,
@@ -310,7 +371,11 @@ async fn declare(served: &Served, run_id: &str, principal: Option<&str>, parent:
         "workspace": { "hostId": "local", "cwd": "/tmp" },
         "provenance": {
             "configGeneration": "PRIVATE-GENERATION",
-            "workflow": { "id": definition.id, "version": definition.version, "revision": revision },
+            "workflow": {
+                "id": definition.id,
+                "version": definition.version,
+                "revision": workflow_revision(&definition),
+            },
             "inputs": [],
             "selections": [],
         },
@@ -325,45 +390,79 @@ async fn declare(served: &Served, run_id: &str, principal: Option<&str>, parent:
         served.ownership.record(run_id, principal).unwrap();
         served.ownership.flush(run_id).await.unwrap();
     }
+    park(served, run_id, Arc::new(definition)).await;
+    served.revisions.read_boundaries(run_id).await.unwrap().remove(0)
+}
+
+/// Drive the run to its gate under a lease, as its interpreter does.
+async fn park(served: &Served, run_id: &str, definition: Arc<WorkflowDefinition>) {
+    let stores = &served.stores;
+    let read = stores.clone();
+    let deps = RunContextDeps {
+        stores: stores.clone(),
+        clock: system_clock(),
+        logger: silent_logger(),
+        load_state: Rc::new(move |run_id| {
+            let stores = read.clone();
+            Box::pin(async move {
+                let events = stores.events.read(&run_id).await?;
+                reduce_run(&execution_events(events, &*stores.execution).await?)
+            })
+        }),
+        work_items: Rc::new(NoWorkItems),
+    };
+    let rc = RunContext::load(run_id, definition, deps).await.unwrap();
+    let request = LeaseRequest {
+        resource: format!("run:{run_id}"),
+        holder: random_uuid(),
+        ..LeaseRequest::default()
+    };
+    let lease = stores.leases.acquire(request).await.unwrap();
+    rc.lease.replace(Some(lease.clone()));
+    let emit = async |kind: &str, payload: Json| {
+        let event: OrreryEventInput = from_value(json!({ "runId": run_id, "type": kind, "payload": payload })).unwrap();
+        rc.emit(event.payload).await.unwrap();
+    };
     let (step, ask) = (format!("{run_id}-gate"), format!("{run_id}-ask"));
     let scheduled = json!({ "stepRunId": step, "nodeId": "gate", "nodeType": "gate", "attempt": 1 });
-    append(stores, run_id, "step.scheduled", scheduled).await;
-    append(stores, run_id, "step.started", json!({ "stepRunId": step })).await;
+    emit("step.scheduled", scheduled).await;
+    emit("step.started", json!({ "stepRunId": step, "inputArtifactIds": [] })).await;
+    let options = [("changes", "Changes"), ("done", "Done")];
+    let query = HumanInputQuery {
+        run_id: run_id.to_owned(),
+        step_run_id: step.clone(),
+        request_id: ask,
+        kind: HumanInputKind::Decision,
+        question: "Continue?".to_owned(),
+        options: options
+            .map(|(id, label)| GateOption::new(id.to_owned(), label.to_owned()))
+            .to_vec(),
+        permission_options: None,
+        elicitation: None,
+        context: JsonObject::new(),
+        presentation: RefCell::default(),
+        signal: None,
+        answer_note: RefCell::default(),
+        live: RefCell::default(),
+        on_note: None,
+    };
     let requested = json!({
-        "requestId": ask,
+        "requestId": query.request_id,
         "stepRunId": step,
         "kind": "decision",
-        "question": "Continue?",
-        "options": [{ "id": "changes", "label": "Changes" }, { "id": "done", "label": "Done" }],
+        "question": query.question,
+        "options": query.options,
         "context": {},
     });
-    append(stores, run_id, "human.requested", requested).await;
-    let boundary = json!({
-        "target": {
-            "runId": run_id,
-            "stepRunId": step,
-            "requestId": ask,
-            "destinationId": random_uuid(),
-            "expectedRevision": random_uuid(),
-        },
-        "capability": capability,
-        "destinationDescription": "agent",
-        "attemptId": format!("step_{}", random_uuid()),
-        "generationId": "PRIVATE-GENERATION",
-        "workflowRevision": revision,
-        "status": "waiting",
-    });
-    let boundary = from_value(boundary).unwrap();
-    served.revisions.declare(boundary).await.unwrap();
-    append(
-        stores,
-        run_id,
-        "step.waiting",
-        json!({ "stepRunId": step, "on": "human" }),
-    )
-    .await;
-    append(stores, run_id, "run.paused", json!({})).await;
-    served.revisions.read_boundaries(run_id).await.unwrap().remove(0)
+    emit("human.requested", requested).await;
+    let gate = rc.state.borrow().steps[&step].clone();
+    let declare_revision = served.revisions.for_step(&rc, &gate).declare_revision;
+    declare_revision.expect("a gate that takes corrections")(Rc::new(query))
+        .await
+        .unwrap();
+    emit("step.waiting", json!({ "stepRunId": step, "on": "human" })).await;
+    emit("run.paused", json!({})).await;
+    stores.leases.release(&lease).await.unwrap();
 }
 
 async fn fixture() -> Fixture {
@@ -542,6 +641,7 @@ impl Fixture {
 
     async fn close(&self) {
         self.served.daemon.close().await.unwrap();
+        self.served.execution.close();
     }
 }
 
@@ -569,6 +669,12 @@ fn omits_revision_methods_without_a_real_authenticated_writable_composition() {
                 let refused = f.refused(method, &json!({})).await;
                 assert_eq!(refused, json!("PROTOCOL_METHOD"), "{method} with {mode:?}");
             }
+            if has(&hello["methods"], "operator.discover") {
+                let discovery = f.ok("operator.discover", &json!({})).await;
+                for method in REVISION_METHODS {
+                    assert!(!has(&discovery["operations"], method), "{method} with {mode:?}");
+                }
+            }
             let page = f.ok("inputs.list", &json!({})).await;
             for input in page["inputs"].as_array().unwrap() {
                 assert!(input.get("revision").is_none(), "{input:?}");
@@ -590,6 +696,11 @@ fn discovers_and_projects_only_safe_boundaries_of_owned_roots() {
                 assert!(has(&hello["methods"], method), "{method}");
                 assert!(has(&hello["capabilities"], method), "{method}");
             }
+            let discovery = calls.ok("operator.discover", &json!({})).await;
+            for method in REVISION_METHODS {
+                assert!(has(&discovery["operations"], method), "{method}");
+            }
+            assert_eq!(discovery["principalId"], json!("alice"));
             let page = calls.ok("inputs.list", &json!({})).await;
             let inputs = page["inputs"].as_array().unwrap();
             let mut runs: Vec<_> = inputs.iter().map(|input| input["runId"].as_str().unwrap()).collect();
@@ -647,6 +758,10 @@ fn authenticates_before_mutation_schemas_and_hides_the_projection_without_both_g
                     assert_eq!(refused["code"], json!("AUTH_FORBIDDEN"), "{method}");
                 }
                 assert!(has(&hello["methods"], "inputs.revisionPending"));
+                let discovery = calls.ok("operator.discover", &json!({})).await;
+                for method in ["inputs.revise", "inputs.replaceRevision"] {
+                    assert!(!has(&discovery["operations"], method), "{method}");
+                }
                 let page = calls.ok("inputs.list", &json!({})).await;
                 assert_eq!(length(&page["inputs"]), 2);
                 for input in page["inputs"].as_array().unwrap() {
@@ -674,8 +789,8 @@ fn commits_and_replays_through_real_protected_claims_then_rechecks_current_autho
             let first = resolved(calls.ok("inputs.revise", &f.params).await);
             assert_eq!(first["replayed"], json!(false));
             let revision_id = first["result"]["revisionId"].as_str().unwrap();
-            let journal = &*f.served.revisions.journal;
-            let record = with_run(journal, "owned", async |tx| tx.record(revision_id).await);
+            let journal = f.served.revisions.journal();
+            let record = with_run(&*journal, "owned", async |tx| tx.record(revision_id).await);
             let actor = MutationActor {
                 principal_id: "alice".to_owned(),
                 credential_id: Some(f.alice.credential.id.clone()),
@@ -864,13 +979,13 @@ fn rejects_a_changed_current_principal_before_protected_revision_access() {
                 owned()
             };
             let (file, id) = (credentials_file(&f.directory), f.alice.credential.id.clone());
-            let entered = f.served.revisions.entered();
+            let entered = f.served.journal.entered.get();
             f.served.watched.events.once(move || async move {
                 rewrite_credential(&file, &id, |record| record["principal"] = json!("owner"));
                 Ok(())
             });
             assert_eq!(f.refused(method, &params).await, json!("AUTH_FORBIDDEN"), "{method}");
-            assert_eq!(f.served.revisions.entered(), entered);
+            assert_eq!(f.served.journal.entered.get(), entered);
             assert_eq!(f.asked(), [] as [&str; 0]);
             f.close().await;
         });
@@ -901,11 +1016,11 @@ fn rechecks_root_ownership_before_cached_replay_and_protected_boundary_projectio
         f.revise().await;
         f.served.ownership.forget("owned", "alice").unwrap();
         f.served.ownership.flush("owned").await.unwrap();
-        let entered = f.served.revisions.entered();
+        let entered = f.served.journal.entered.get();
         assert_eq!(f.refused("inputs.revise", &f.params).await, json!("RUN_NOT_FOUND"));
         let page = f.ok("inputs.list", &json!({})).await;
         assert_includes(&page, json!({ "inputs": [], "waiting": 0 }));
-        assert_eq!(f.served.revisions.entered(), entered);
+        assert_eq!(f.served.journal.entered.get(), entered);
         assert_eq!(f.asked(), [] as [&str; 0]);
         f.close().await;
     });
@@ -988,8 +1103,8 @@ fn discovers_only_the_current_replacement_separate_from_unanswered_input_counts(
 /// Hand the pending correction to an agent, and say how that ended.
 async fn deliver(f: &Fixture, accepted: &Json, delivery: RevisionHandoffState, state: RevisionState) {
     let revision_id = accepted["result"]["revisionId"].as_str().unwrap();
-    let journal = &*f.served.revisions.journal;
-    let delivered = with_run(journal, "owned", async |tx| {
+    let journal = f.served.revisions.journal();
+    let delivered = with_run(&*journal, "owned", async |tx| {
         let record = tx.record(revision_id).await?.unwrap();
         let mut claimed = RevisionRecord {
             delivery: RevisionHandoffState::Claimed,
@@ -1160,10 +1275,10 @@ fn caps_protected_metadata_reads_before_collecting_an_oversized_batch_and_report
             })
             .collect();
         f.served.boundaries.answer(move || Ok(batch.clone()));
-        let observed = f.served.revisions.observed();
+        let observed = f.served.read_journal.entered.get();
         let page = f.ok("inputs.list", &owned()).await;
         // Each target that is looked at takes one observation of its own.
-        assert_eq!(f.served.revisions.observed() - observed, 50);
+        assert_eq!(f.served.read_journal.entered.get() - observed, 50);
         let limited = json!({ "incomplete": true, "reason": "limit" });
         assert_includes(&page["pendingRevisions"], limited);
         assert_eq!(length(&page["pendingRevisions"]["items"]), 1);
@@ -1256,6 +1371,66 @@ fn refuses_fresh_input_that_is_stale_or_too_long_before_consuming_its_retry_key(
     }
 }
 
+/// A read that observes the run holds no lease of it: a correction goes through meanwhile, and the read,
+/// whose observation is then out of date, is refused.
+#[test]
+fn does_not_let_a_held_authenticated_observational_read_take_the_writer_lease() {
+    for transport in BOTH {
+        run(async {
+            let f = fixture().await;
+            let held = Held::default();
+            let own = held.clone();
+            f.served.watched.observed.once(move || async move {
+                own.entered.release();
+                own.finish.passed().await;
+                Ok(())
+            });
+            let (refused, accepted) = match transport {
+                Transport::Http => {
+                    let mut reading = f.open(transport, &f.alice).await;
+                    let run = owned();
+                    let correct = async {
+                        held.entered.passed().await;
+                        assert!(f.served.stores.leases.get("run:owned").await.unwrap().is_none());
+                        let accepted = f.revise().await;
+                        held.finish.release();
+                        accepted
+                    };
+                    tokio::join!(reading.refused("inputs.list", &run), correct)
+                }
+                // Both over one connection, which answers the correction first.
+                Transport::Socket => {
+                    let mut client = Client::open_as(&f.served.daemon, &f.alice.token).await;
+                    let ask = async |client: &mut Client, id: i64, method: &str, params: &Json| {
+                        let call = stringify(&request(id, method, params.clone()));
+                        client.send(Message::text(call)).await;
+                    };
+                    ask(&mut client, 1, "inputs.list", &owned()).await;
+                    held.entered.passed().await;
+                    assert!(f.served.stores.leases.get("run:owned").await.unwrap().is_none());
+                    ask(&mut client, 2, "inputs.revise", &f.params).await;
+                    let revised = client.response().await;
+                    assert_eq!(revised["id"], json!(2));
+                    held.finish.release();
+                    let read = client.response().await;
+                    assert_eq!(read["id"], json!(1));
+                    (refusal(read), resolved(result(revised)))
+                }
+            };
+            assert_eq!(refused["code"], json!("RUN_STATE"), "{refused:?}");
+            let mut calls = f.open(transport, &f.alice).await;
+            let again = resolved(calls.ok("inputs.revise", &f.params).await);
+            assert_eq!(again["operationId"], accepted["operationId"]);
+            let target = json!({ "target": pending_target(&accepted) });
+            let pending = calls.ok("inputs.revisionPending", &target).await;
+            assert_eq!(pending["payload"], f.params["command"]["payload"]);
+            assert_eq!(f.decisions().await, 1);
+            drop(calls);
+            f.close().await;
+        });
+    }
+}
+
 #[test]
 fn rechecks_current_authority_after_the_final_observational_snapshot() {
     for transport in BOTH {
@@ -1280,13 +1455,10 @@ fn the_operator_revision_alias_uses_the_real_protected_service() {
         run(async {
             let f = fixture().await;
             let mut calls = f.open(transport, &f.alice).await;
-            let hello = calls.ok("hello", &hello()).await;
-            assert!(has(&hello["methods"], "operator.revise"));
+            let discovery = calls.ok("operator.discover", &json!({})).await;
+            assert!(has(&discovery["operations"], "operator.revise"));
             let mut params = f.params.clone();
-            params["target"] = json!({
-                "workspaceId": hello["identity"]["workspaceId"],
-                "instanceId": hello["identity"]["instanceId"],
-            });
+            params["target"] = discovery["target"].clone();
             let accepted = resolved(calls.ok("operator.revise", &params).await);
             assert_eq!(accepted["replayed"], json!(false));
             assert_eq!(calls.ok("operator.revise", &params).await, replay_of(&accepted));

@@ -8,6 +8,7 @@ use orrery_auth::notifications::plan_change_kinds_for;
 use orrery_auth::{ChangeFeed, Principal};
 use orrery_base::{Clock, SystemClock, json};
 use orrery_config::ConfigModel;
+use orrery_control::hooks_model::HooksModel;
 use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_coordinator::coordinator_model::{CoordinatorChange, CoordinatorChangeSource};
 use orrery_js::json::to_value;
@@ -36,6 +37,8 @@ pub fn change_feeds(sources: &MethodSources, viewer: &Viewer, sign_ins: Option<&
             .map(|coordinator| coordinator_threads(coordinator.changes_for(acting(viewer)))),
         // Feedback triggers (#1852).
         sources.triggers.as_ref().map(|triggers| triggers.changes()),
+        // Hooks (#1938).
+        sources.hooks.as_ref().map(|hooks| hooks_changed(&hooks.model)),
         // A person's own views (#1967): only changes to views this caller owns.
         sources.ui.as_ref().map(|views| {
             let viewer = viewer.clone();
@@ -64,6 +67,14 @@ pub fn lapsed_inputs(source: Rc<dyn LiveInputChangeSource>) -> ChangeFeed {
             let params = json!({ "runId": target.run_id, "target": target, "at": SystemClock.iso_now() });
             announce(NotificationMethod::InputInvalidated, params);
         }))
+    })
+}
+
+/// Names no hook and has nothing to replay: `hooks.list` is the answer.
+fn hooks_changed(model: &Rc<HooksModel>) -> ChangeFeed {
+    let model = model.clone();
+    Rc::new(move |announce| {
+        model.on_change(move |change| announce(NotificationMethod::HooksChanged, json!({ "at": change.at })))
     })
 }
 

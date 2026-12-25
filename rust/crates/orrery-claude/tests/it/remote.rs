@@ -115,6 +115,8 @@ fn runs_a_turn_with_claude_started_there_in_that_directory_with_none_of_the_daem
         // The SDK's own variables cross; the session's environment is what Orrery set.
         assert_eq!(there["STAND_IN_LOG"], json!(s.dir.join(LOG)));
         assert_eq!(m.ssh_log().len(), 3);
+        // Each `ssh` leads a session of its own, out of reach of a signal to the daemon's terminal.
+        assert_eq!(m.read("leads.log"), "0\n0\n0\n");
     });
 }
 

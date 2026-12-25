@@ -28,7 +28,17 @@ const NEW = new RegExp(
     String.raw`(?<=\bbrowser-(?:main|tailnet-ingress|lan)-)(?<browser>[A-Za-z0-9_-]{8})(?![0-9A-Za-z_-])`,
     // A peer scope's file is named by its id in small letters.
     String.raw`(?<=\bpsc_)(?<scope>[0-9a-hjkmnp-tv-z]{26})(?![0-9A-Za-z])`,
-    String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]):)(?<port>\d{2,5})\b`,
+    // Where a spare Claude Code waits for a session.
+    String.raw`(?<=\/spares\/spare-)(?<spare>[A-Za-z0-9]{6})\b`,
+    // The stand-in model numbers its answers, those included that Claude Code asks for beside its turns.
+    String.raw`(?<=\btoolu_)(?<call>\d+)\b`,
+    // What a killed process leaves is named by its id.
+    String.raw`(?<=(?:\.store-writers\/|\/owner\.))(?<process>\d+)(?=\.)`,
+    String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
+    // The SHA-256 of a certificate, as a browser shows it.
+    String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
+    // The process that owns a run, that said it writes to the store, or that serves the dashboard.
+    String.raw`(?<=\borrery-serve@[\w.-]+:|\.store-writers\/|\(pid )(?<pid>\d+)\b`,
   ].join("|"),
   "g",
 );
@@ -48,7 +58,7 @@ function pieces(text) {
 
 /** Numbers that belong to this run, by key. Both daemons must still give a number. */
 const MEASURED =
-  /^(pid|processId|port|(waiting|duration|elapsed|uptime|latency|roundTrip|age|interval)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
+  /^(pid|processId|port|(waiting|waited|duration|elapsed|uptime|latency|roundTrip|age|interval|ready|parked)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
 
 /**
  * The host as it was sampled. Its rates exist from the second sample on, and a caller that asks while
@@ -71,6 +81,12 @@ const IDS = {
   code: /^\d{6}$/,
 };
 
+/**
+ * Lists that are sorted by the random ids in them, by key. The order of one daemon's says nothing of the
+ * other's, so they are compared last, when the files named by these ids have shown which are twins.
+ */
+const SORTED = /^sensitivityRefs$/;
+
 /** The credential id in a token. */
 const idOf = (token) => ({ kind: "id", value: token.split(".")[1] });
 
@@ -81,6 +97,7 @@ class Comparison {
   #right = new Map();
   /** The paired ids that only a key or a token showed to be ids. */
   #short = new Map();
+  #sorted = [];
   differences = [];
   /** `{ path, left, right }` for each object with the same keys in another order. */
   reordered = [];
@@ -168,7 +185,8 @@ class Comparison {
       if (left !== right && !MEASURED.test(key ?? "")) this.#differ(path, left, right);
     } else if (Array.isArray(left) && Array.isArray(right)) {
       if (left.length !== right.length) return this.#differ(`${path}.length`, left, right);
-      left.forEach((item, i) => this.values(`${path}[${i}]`, item, right[i]));
+      if (SORTED.test(key ?? "")) this.#sorted.push({ path, left, right });
+      else left.forEach((item, i) => this.values(`${path}[${i}]`, item, right[i]));
     } else if (
       left &&
       right &&
@@ -185,6 +203,13 @@ class Comparison {
         return this.#differ(`${path} keys`, a.join(" "), b.join(" "));
       a.forEach((name, i) => this.values(`${path}.${name}`, left[name], right[reordered ? twins[i] : b[i]], name));
     } else if (left !== right) this.#differ(path, left, right);
+  }
+
+  sortedLists() {
+    for (const { path, left, right } of this.#sorted) {
+      const twins = left.map((value) => this.twinOf(value)).sort();
+      if (twins.some((value, i) => value !== right[i])) this.#differ(path, left, right);
+    }
   }
 }
 
@@ -258,6 +283,7 @@ export function compareRuns(left, right, before) {
   const comparison = new Comparison([left, right]);
   compareSteps(comparison, left.transcript, right.transcript);
   compareFiles(comparison, left.files, right.files, before);
+  comparison.sortedLists();
   const orders = new Map(comparison.reordered.map((one) => [`${one.left}\n${one.right}`, one]));
   return { differences: comparison.differences, reordered: [...orders.values()] };
 }

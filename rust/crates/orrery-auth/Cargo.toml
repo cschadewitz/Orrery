@@ -41,10 +41,9 @@ url.workspace = true
 
 [dev-dependencies]
 orrery-acp.workspace = true
-orrery-contracts.workspace = true
-orrery-hosts.workspace = true
-orrery-judge.workspace = true
+orrery-engine.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
+orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true

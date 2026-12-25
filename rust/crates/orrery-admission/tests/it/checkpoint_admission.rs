@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use crate::support::checkpoint::{Interrupt, Runs, fails, object, reuse};
+use crate::support::checkpoint::{Interrupt, Runs, object, reuse};
 use async_trait::async_trait;
 use orrery_admission::admission_execution::{
     AdmissionExecutionBinding, AdmissionExecutionBindingActor, AdmissionExecutionBindingKind, AdmissionExecutionPolicy,
@@ -22,14 +22,13 @@ use orrery_core::workflow::parse_workflow;
 use orrery_js::json::stringify;
 use orrery_model::admission_retry::{AdmissionRetryFaults, RetryOptions, RetryResult};
 use orrery_model::submission::RunAdmissionVerifier;
-use orrery_model::{MutationActor, OrreryEventType, RunState, RunStatus, WorkflowDefinition};
+use orrery_model::{MutationActor, OrreryEventType, RunState, RunStatus};
 use orrery_run::orchestrator::{Orchestrator, StartRunOptions};
-use orrery_store::{FileExecutionStore, FileRetryClaimStore, RetryClaimStoreOptions, Stores, memory_stores};
+use orrery_store::{FileExecutionStore, FileRetryClaimStore, RetryClaimStoreOptions, Stores};
 use orrery_testkit::{TempWorkspace, local};
 use pretty_assertions::assert_eq;
 
-fn definition() -> WorkflowDefinition {
-    let text = r#"
+const FLOW: &str = r#"
 id: flow
 name: Flow
 version: "1"
@@ -41,12 +40,10 @@ start: s
 nodes:
   s: { type: start }
   a: { type: set, vars: { reached: a } }
-  b: { type: "custom:once" }
+  b: { type: "custom:flaky" }
   e: { type: end, outcome: success }
 edges: [{ from: s, to: a }, { from: a, to: b }, { from: b, to: e }]
 "#;
-    parse_workflow(text, "<inline>").unwrap()
-}
 
 /// A caller, and the durable record of which runs are theirs.
 struct Authority {
@@ -108,7 +105,7 @@ impl AdmissionExecutionRuntime for Authority {
 type Started = RetryResult<CheckpointAdmissionResult>;
 
 struct Fixture {
-    runs: Rc<Runs>,
+    runs: Runs,
     service: CheckpointAdmissionService,
     owner: Rc<Authority>,
     source: RunState,
@@ -117,15 +114,15 @@ struct Fixture {
 
 async fn fixture() -> Fixture {
     let dir = TempWorkspace::new();
-    let runs = Runs::new(memory_stores(None), [definition()], fails(1));
+    let runs = Runs::new([FLOW], 1);
     let stores = runs.stores();
-    let admission: Rc<dyn Orchestrator> = runs.clone();
+    let admission: Rc<dyn Orchestrator> = runs.orchestrator.clone();
     let options = GenerationOptions {
         store: Rc::new(stores.execution.clone()),
         workflows: stores.workflows.clone(),
         load_assets: Rc::new(|_| {
             let assets = GenerationAssets {
-                workflows: vec![definition()],
+                workflows: vec![parse_workflow(FLOW, "<inline>").unwrap()],
                 ..GenerationAssets::default()
             };
             Box::pin(async { Ok(assets) })
@@ -140,9 +137,9 @@ async fn fixture() -> Fixture {
     let generations = ConfigurationGenerations::boot(options, &config, "t", None)
         .await
         .unwrap();
-    runs.generations.replace(Some(Rc::new(generations)));
+    runs.generations.set(Some(Rc::new(generations)));
     let owner = authority(&runs, "owner", Some("credential-test"));
-    runs.admission_execution.replace(Some(owner.clone()));
+    runs.admission_execution.set(Some(owner.clone()));
 
     let store_dir = dir.path().to_str().unwrap().to_owned();
     let claims = FileRetryClaimStore::new(RetryClaimStoreOptions {
@@ -153,7 +150,7 @@ async fn fixture() -> Fixture {
         lock_timeout_ms: None,
     });
     let claims = RegisteredRetryClaims::new(Rc::new(claims.unwrap()), Rc::new(AdmissionRetryFaults));
-    let service = CheckpointAdmissionService::new(runs.clone(), Rc::new(claims)).unwrap();
+    let service = CheckpointAdmissionService::new(runs.orchestrator.clone(), Rc::new(claims)).unwrap();
     let source = StartRunOptions {
         workflow_id: Some("flow".to_owned()),
         vars: Some(object(json!({ "token": "secret-token-1" }))),
@@ -205,9 +202,8 @@ impl Fixture {
 
     /// `startAttempt` that is stopped at `at`, and the run it had reserved.
     async fn interrupted(&self, at: Interrupt) -> (Started, String) {
-        self.runs.interrupt.set(Some(at));
+        self.runs.interrupt(at);
         let first = self.start("k1").await.unwrap();
-        assert_eq!(self.runs.interrupt.get(), None);
         let Some(CheckpointAdmissionResult::RecoverableFailure {
             run_id: Some(run_id), ..
         }) = first.result()

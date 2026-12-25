@@ -13,9 +13,9 @@ use orrery_protocol::{ConfigApplyResult, WorkflowDraftPublishResult, WorkflowDra
 use orrery_sys::fs;
 use orrery_yaml::{Document, ParseOptions};
 
-use super::activation::{Failed, Undo};
 use super::files::{DraftsFolder, WorkflowSource, layout_file_text};
 use super::target::next_workflow_version;
+use super::undo::{Failed, Undo};
 use super::{
     DraftCaller, DraftRevision, Drafts, MAX_TEXT, base_changed, count_errors, file_exists, instance_of,
     pending_templates, unregistered,
@@ -23,7 +23,7 @@ use super::{
 use crate::generated::workflow_drafts::DraftRecord;
 use crate::refusals::{invalid, plural, stale};
 use crate::source_files::{atomic_source, if_present, present, read_bounded};
-use crate::{Check, exclusive};
+use crate::{Check, activate, exclusive};
 
 const PUBLISHING: Failed = Failed {
     what: "Publishing",
@@ -215,12 +215,12 @@ impl Drafts {
         atomic_source(&planned.layout_path, &layout.after, layout.before.is_none()).await?;
         written.layout = true;
         let recheck: Check = {
-            let (write, path, text) = (caller.write.clone(), source.path.clone(), Rc::new(review.text.clone()));
+            let (write, path, reviewed) = (caller.write.clone(), source.path.clone(), sha256(&review.text));
             Rc::new(move || {
-                let (write, path, text) = (write.clone(), path.clone(), text.clone());
+                let (write, path, reviewed) = (write.clone(), path.clone(), reviewed.clone());
                 Box::pin(async move {
                     write().await?;
-                    if read_bounded(&path, MAX_TEXT).await? == *text {
+                    if sha256(&read_bounded(&path, MAX_TEXT).await?) == reviewed {
                         Ok(())
                     } else {
                         Err(stale("The workflow file changed during publication."))
@@ -228,8 +228,14 @@ impl Drafts {
                 })
             })
         };
-        self.activate(revision, generation, recheck, "the published workflow")
-            .await
+        activate(
+            &self.options.host,
+            revision,
+            generation,
+            recheck,
+            "the published workflow",
+        )
+        .await
     }
 
     async fn restore(

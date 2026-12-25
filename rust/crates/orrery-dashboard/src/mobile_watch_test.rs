@@ -1,6 +1,6 @@
 //! From packages/daemon/test/mobile-watch.test.ts: the feed alone and the buckets alone. What it
-//! checks of `mobile.watch`, `mobile.renew` and the socket over a running daemon belongs with the
-//! daemon that serves them.
+//! checks of `mobile.watch`, `mobile.renew` and the socket over a running daemon is in orrery-server's
+//! tests/it/mobile/watch.rs.
 //!
 //! What is held here: invalidations for one collection and run are coalesced to one per window; a
 //! device revoked while a change is being authorized gets nothing and loses the feed; a run outside

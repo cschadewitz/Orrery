@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, Result, json};
+use orrery_base::{ErrorCode, Result, caught, json};
 use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::{AgentSession, CodeReviewTarget, PromptOptions, TurnResult};
 use orrery_core::util::hash::sha256;
@@ -67,7 +67,8 @@ pub async fn run_review_turn(
         let recorder = recorder.clone();
         session.on_update(Box::new(move |event| recorder.handle(event)))
     };
-    let outcome = reviewed(ctx, agent, review, completion, &*session, &recorder).await;
+    // The session closes even after a bug, or its agent and its place would be kept for good.
+    let outcome = caught(reviewed(ctx, agent, review, completion, &*session, &recorder)).await;
     drop(updates);
     release().await?;
     outcome

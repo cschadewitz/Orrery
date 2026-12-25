@@ -1,4 +1,4 @@
-//! Asking through Codex's app-server, scripted in this process: it answers as a stock Codex 0.171.0 does, and
+//! Asking through Codex's app-server, scripted in this process: it answers as a stock Codex 0.180.0 does, and
 //! plays each turn as the test says.
 
 use std::cell::RefCell;
@@ -230,7 +230,7 @@ impl HostLayer for ScriptedHost {
 fn stock_answer(method: &str, cwd: &str) -> Result<Value, i64> {
     Ok(match method {
         "initialize" => json!({
-            "userAgent": "orrery/0.171.0 (test)",
+            "userAgent": "orrery/0.180.0 (test)",
             "codexHome": "/h/.codex",
             "platformFamily": "unix",
             "platformOs": "linux",
@@ -304,9 +304,9 @@ fn config_read() -> Value {
     })
 }
 
-/// The verified Codex 0.171.0 build for linux-x64 (#1162).
+/// The verified Codex 0.180.0 build for linux-x64 (#1162).
 fn pinned_image() -> ImageIdentity {
-    let sha256 = pin(CODEX_VERIFIED_IMAGES, "0.171.0").and_then(|targets| pin(targets, "linux-x64"));
+    let sha256 = pin(CODEX_VERIFIED_IMAGES, "0.180.0").and_then(|targets| pin(targets, "linux-x64"));
     ImageIdentity {
         sha256: sha256.expect("a pinned build").to_owned(),
         dev: 64769,
@@ -363,7 +363,7 @@ fn asks_on_a_throwaway_read_only_thread_and_takes_only_the_final_answer() {
         assert_eq!(asker.route(), AgentAskRoute::CodexAppServer);
         assert!(!asker.own_tools_none());
         let identity = AgentAskerIdentity {
-            version: Some("0.171.0".to_owned()),
+            version: Some("0.180.0".to_owned()),
             model: Some("gpt-5.5".to_owned()),
             effort: Some("low".to_owned()),
             account: AgentAskAccount::Plan,

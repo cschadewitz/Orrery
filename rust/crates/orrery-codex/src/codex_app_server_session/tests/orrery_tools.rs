@@ -94,3 +94,35 @@ fn refuses_to_open_a_session_that_admits_the_read_without_its_record() {
         assert!(s.spawns().is_empty());
     });
 }
+
+#[test]
+fn refuses_a_plan_that_came_with_the_end_of_its_turn() {
+    local(async {
+        let plan = |id: i64, turn_id: &str| {
+            let params = json!({
+                "threadId": "thr_1",
+                "turnId": turn_id,
+                "callId": "call_1",
+                "namespace": "orrery",
+                "tool": "update_plan",
+                "arguments": { "entries": [{ "content": "one", "status": "pending" }] },
+            });
+            json!({ "id": id, "method": "item/tool/call", "params": params })
+        };
+        let s = scripted(playing(|_, _| {}, "none"));
+        let session = open(&s, |o| o.orrery_tools = offered()).await.unwrap();
+        let updates = Updates::of(&session);
+        let turn = prompt(&session, "go");
+        started(&s.peer(), 1).await;
+        s.peer().say(plan(71, "turn_1"));
+        assert_eq!(s.peer().replied(71).await["success"], true);
+        assert_eq!(updates.kind("plan").len(), 1);
+        let end = json!({ "id": "turn_1", "status": "completed", "error": null });
+        let end = json!({ "method": "turn/completed", "params": { "threadId": "thr_1", "turn": end } });
+        s.peer().say_line(&format!("{}\n{end}", plan(72, "turn_1")));
+        turn.await.unwrap();
+        assert_eq!(s.peer().replied(72).await["success"], false);
+        assert_eq!(updates.kind("plan").len(), 1);
+        session.close().await.unwrap();
+    });
+}

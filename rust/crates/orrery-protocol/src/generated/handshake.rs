@@ -418,6 +418,12 @@ pub struct HelloResult {
     /// lists it here, never on the strength of a protocol minor alone. Protocol 2.6: `origin`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub admit_fields: Option<Vec<String>>,
+    /// The methods of this daemon that take the optional `protocol` parameter naming the protocol the
+    /// caller reads the host snapshot in (#1819): `operator.hostResources` and `dashboard.overview`.
+    /// Named for the same reason as `admitFields`: those params are strict, so a client sends the
+    /// parameter only to a method listed here, never on the strength of a protocol minor. Protocol 2.200.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_reading_methods: Option<Vec<String>>,
     /// The store this daemon serves and whether the app may switch it to SQLite (#339). Protocol 2.7.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub store: Option<StoreStatus>,
@@ -438,6 +444,7 @@ impl HelloResult {
             session_slots: None,
             deployment: None,
             admit_fields: None,
+            host_reading_methods: None,
             store: None,
         }
     }
@@ -529,29 +536,29 @@ pub struct HelloResultIdentity {
 }
 
 /// `HelloParamsSchema`
-pub static HELLO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1849);
+pub static HELLO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1850);
 /// `DaemonCapabilitySchema`
-pub static DAEMON_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1850);
+pub static DAEMON_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1851);
 /// `ReadCapabilitiesSchema`
-pub static READ_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 1853);
+pub static READ_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 1854);
 /// `ServerPathSchema`
-pub static SERVER_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1854);
+pub static SERVER_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1855);
 /// `ServerRingSchema`
-pub static SERVER_RING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1855);
+pub static SERVER_RING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1856);
 /// `ManagedDeploymentSchema`
-pub static MANAGED_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1858);
+pub static MANAGED_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1859);
 /// `ContainerImageSchema`
-pub static CONTAINER_IMAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1859);
+pub static CONTAINER_IMAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1860);
 /// `ImageDigestSchema`
-pub static IMAGE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1860);
+pub static IMAGE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1861);
 /// `ContainerDeploymentSchema`
-pub static CONTAINER_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1863);
+pub static CONTAINER_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1864);
 /// `DeploymentSchema`
-pub static DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1864);
+pub static DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1865);
 /// `StoreStatusSchema`
-pub static STORE_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1873);
+pub static STORE_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1874);
 /// `HelloResultSchema`
-pub static HELLO_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1880);
+pub static HELLO_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1881);
 orrery_schema::parsed!(HelloParams, HELLO_PARAMS_SCHEMA);
 orrery_schema::parsed!(ManagedDeployment, MANAGED_DEPLOYMENT_SCHEMA);
 orrery_schema::parsed!(ContainerDeployment, CONTAINER_DEPLOYMENT_SCHEMA);

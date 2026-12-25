@@ -2,8 +2,7 @@
 //! transport and guard, HTTP and the socket, with the stub service over a thread journal in memory.
 //! Synthetic credentials only.
 //!
-//! From packages/daemon/test/coordinator-methods-1880.test.ts, but for the `coordinator.changed` frames
-//! two of its cases listen to: this daemon's socket does not push them yet.
+//! From packages/daemon/test/coordinator-methods-1880.test.ts.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -21,8 +20,8 @@ use orrery_model::features::only_features;
 use orrery_model::{CoordinatorEvent, CoordinatorEventInput, MutationActor};
 use orrery_protocol::PROTOCOL_VERSION;
 use orrery_protocol::generated::coordinator::{
-    COORDINATOR_METHODS, COORDINATOR_READ_METHODS, COORDINATOR_THREAD_PAGE_BYTES, COORDINATOR_WRITE_METHODS,
-    CoordinatorThreadResult, CoordinatorThreadView, CoordinatorThreadsListResult,
+    COORDINATOR_CHANGED, COORDINATOR_METHODS, COORDINATOR_READ_METHODS, COORDINATOR_THREAD_PAGE_BYTES,
+    COORDINATOR_WRITE_METHODS, CoordinatorThreadResult, CoordinatorThreadView, CoordinatorThreadsListResult,
 };
 use orrery_schema::Parse;
 use orrery_server::CoordinatorSource;
@@ -30,7 +29,7 @@ use orrery_store::{
     CoordinatorDurableAppend, CoordinatorJournal, CoordinatorJournalOptions, CoordinatorLog,
     InMemoryCoordinatorJournal, JsonlCoordinatorJournal,
 };
-use orrery_testkit::local;
+use orrery_testkit::{local, until};
 use pretty_assertions::assert_eq;
 
 use crate::daemon::{Answer, Daemon, Parts, hello, refused};
@@ -242,6 +241,15 @@ fn an_owner_opens_a_thread_and_reads_it_back_over_http_and_the_socket() {
         assert_eq!(ids(&listed), [id.as_str()]);
         assert_eq!(listed.total, 1);
 
+        let changed = || socket.heard(COORDINATOR_CHANGED);
+        assert_includes(
+            &changed(),
+            json!([
+                { "threadId": id, "seq": 0, "status": "open" },
+                { "threadId": id, "seq": 1, "status": "open" },
+            ]),
+        );
+
         let closed = s.owner("coordinator.threads.close", json!({ "threadId": id })).await;
         assert_includes(&thread_of(closed), json!({ "status": "closed" }));
         // Idempotent: a closed thread is answered as it is.
@@ -251,6 +259,11 @@ fn an_owner_opens_a_thread_and_reads_it_back_over_http_and_the_socket() {
             .owner("coordinator.send", json!({ "threadId": id, "text": "again" }))
             .await;
         assert_eq!(refused(&late), ("COORDINATOR_INVALID", Some("closed")));
+        until(|| {
+            let last = changed().pop().unwrap();
+            last["threadId"] == json!(id) && last["status"] == json!("closed")
+        })
+        .await;
 
         let open = s.owner("coordinator.threads.list", json!({ "status": "open" })).await;
         assert_eq!(open.unwrap()["threads"], json!([]));
@@ -287,8 +300,17 @@ fn one_principals_threads_answer_another_as_threads_that_do_not_exist() {
     local(async {
         let _on = coordinator_on();
         let s = setup().await;
+        let listener = s.daemon.socket(&s.other).await;
+        listener.call("subscribe", json!({})).await.unwrap();
         let id = s.open().await;
         assert_kept_from_the_other(&s, &id).await;
+        let mine = json!({ "threadId": id, "text": "only mine" });
+        s.owner("coordinator.send", mine).await.unwrap();
+        // The other principal hears nothing of a thread that is not theirs: its own thread's frame, sent
+        // after the owner's write, is the first and only one it hears.
+        let theirs = thread_of(listener.call("coordinator.threads.open", json!({})).await).id;
+        until(|| !listener.heard(COORDINATOR_CHANGED).is_empty()).await;
+        assert_includes(&listener.heard(COORDINATOR_CHANGED), json!([{ "threadId": theirs }]));
         s.daemon.close().await;
     });
 }

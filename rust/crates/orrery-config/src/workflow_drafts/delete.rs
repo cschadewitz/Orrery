@@ -8,13 +8,13 @@ use orrery_core::workflow::parse_workflow;
 use orrery_protocol::{ConfigApplyResult, WorkflowDeleteParams, WorkflowDeleteResult};
 use orrery_sys::fs;
 
-use super::activation::{Failed, Undo};
-use super::files::{DraftsFolder, WorkflowSource, config_of};
+use super::files::{DraftsFolder, WorkflowSource};
 use super::references::{deletable, workflow_refs};
+use super::undo::{Failed, Undo};
 use super::{DraftCaller, Drafts, MAX_TEXT};
 use crate::refusals::{invalid, stale};
 use crate::source_files::{if_present, present, read_bounded};
-use crate::{Check, exclusive};
+use crate::{Check, activate, config_of, exclusive};
 
 const DELETING: Failed = Failed {
     what: "Deleting",
@@ -102,7 +102,7 @@ impl Drafts {
             let recheck = still_gone(caller.write.clone(), source.path.clone());
             let (revision, generation) = (config.config.revision, generation.active_generation);
             let refused = "the configuration without this workflow";
-            self.activate(revision, generation, recheck, refused).await
+            activate(&self.options.host, revision, generation, recheck, refused).await
         }
         .await;
         let apply: ConfigApplyResult = match activated {

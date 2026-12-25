@@ -7,7 +7,7 @@ use orrery_base::{ErrorCode, JsonObject, OrreryError, json};
 use orrery_contracts::acp::{RequestPermissionRequest, SessionUpdate};
 use orrery_contracts::agents::{
     AgentReport, AgentReportInput, CodeReviewTarget, PermissionBasis, PermissionRuleLayer, PermissionRuleRecord,
-    PermissionRuleRecordJudge,
+    PermissionRuleRecordJudge, person_guidance,
 };
 use orrery_js::json::{number, stringify, to_value};
 use orrery_testkit::local;

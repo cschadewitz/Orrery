@@ -100,8 +100,14 @@ export default {
     cases: [
       [],
       [{ node: "loop" }],
-      [{ node: "fan", branch: "a" }, { node: "each", forEach: true }],
-      [{ node: "fan", branch: "" }, { node: "x", branch: "b", forEach: true }],
+      [
+        { node: "fan", branch: "a" },
+        { node: "each", forEach: true },
+      ],
+      [
+        { node: "fan", branch: "" },
+        { node: "x", branch: "b", forEach: true },
+      ],
     ].map((input) => ({ input })),
   },
   presentation: {

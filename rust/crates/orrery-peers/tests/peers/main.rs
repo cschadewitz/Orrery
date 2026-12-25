@@ -13,4 +13,6 @@ mod recovery;
 mod runs;
 mod service;
 mod tool_handlers;
+mod tools_relay;
+mod tools_routes;
 mod write_fence;

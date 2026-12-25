@@ -101,7 +101,6 @@ pub type AddressFeedbackLaunch = FeedbackDispatchIntentCommandVars;
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddressFeedbackPayloadReview {
-    /// The provider's numeric id for the review or comment.
     pub native_id: i64,
     pub state: FeedbackReviewState,
     pub body: String,
@@ -125,7 +124,6 @@ impl AddressFeedbackPayloadReview {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddressFeedbackPayloadReviewComment {
-    /// The provider's numeric id for the review or comment.
     pub native_id: i64,
     pub review_id: Option<i64>,
     pub in_reply_to_id: Option<i64>,
@@ -171,7 +169,6 @@ impl AddressFeedbackPayloadReviewComment {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddressFeedbackPayloadIssueComment {
-    /// The provider's numeric id for the review or comment.
     pub native_id: i64,
     pub body: String,
 }

@@ -97,7 +97,11 @@ impl Session {
             }
             self.list_mcp_servers(&c).await
         };
-        let hooks = c.request_within("hooks/list", json!({ "threadId": self.thread_id() }), LIVE_PART_MS);
+        // Asked for as the join gets to it, so the three go out in the order they stand here.
+        let hooks = async {
+            let thread = json!({ "threadId": self.thread_id() });
+            c.request_within("hooks/list", thread, LIVE_PART_MS).await
+        };
         let (models, servers, hooks) = tokio::join!(self.list_models(&c), servers, hooks);
         let mut unavailable = Vec::new();
         for (failed, part) in [
@@ -328,7 +332,7 @@ impl LiveSettingsCheckpoint for Checkpoint {
             session.config_options.borrow_mut().clone_from(&self.config_options);
             session.logger().info(
                 "Codex model and effort put back for the next step",
-                known(json!({ "model": self.model, "effort": self.effort })),
+                json!({ "model": self.model, "effort": self.effort }),
             );
         }
         // Guidance the step queued and never sent is its own: the next step does not get it.

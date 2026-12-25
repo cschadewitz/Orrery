@@ -6,19 +6,22 @@ use orrery_core::util::hash::sha256;
 use orrery_core::workflow::parse_workflow;
 use orrery_js::{json as js, string};
 use orrery_model::OrreryConfig;
-use orrery_model::config::parse_orrery_config;
+
+use orrery_protocol::DraftLayout;
 use orrery_protocol::generated::workflow_drafts::{WorkflowDraftViewCreated, WorkflowDraftViewCreatedTemplates};
-use orrery_protocol::{ConfigGetResult, DraftLayout};
 use orrery_sys::file_lock::{FileLockOptions, with_file_lock};
 use orrery_sys::fs;
 
-use super::target::{covered_by, managed, slashed};
+use super::target::{covered_by, managed};
 use super::{Drafts, MAX_DRAFT_BYTES, MAX_TEXT, NEW_BASE_REVISION, NEW_BASE_VERSION};
+use crate::config_of;
 use crate::generated::workflow_drafts::{
     DRAFT_RECORD_SCHEMA, DraftRecord, DraftRecordTemplates, LAYOUT_FILE_SCHEMA, LayoutFile,
 };
 use crate::refusals::{invalid, stale};
-use crate::source_files::{atomic_source, if_present, names_in, present, read_bounded};
+use crate::source_files::{
+    Unwritable, atomic_source, if_present, names_in, present, read_bounded, slashed, stays_inside, writable,
+};
 
 const DRAFTS_DIR: &str = ".drafts";
 const LAYOUT_DIR: &str = ".layout";
@@ -63,11 +66,6 @@ pub(super) enum DraftsFolder {
     Expect,
 }
 
-/// The configuration of a view, with its defaults.
-pub(super) fn config_of(view: &ConfigGetResult) -> Result<OrreryConfig> {
-    parse_orrery_config(view.config.parsed.as_ref().unwrap_or(&js::Value::Null))
-}
-
 pub(super) fn empty_layout() -> DraftLayout {
     DraftLayout {
         graphs: Default::default(),
@@ -86,11 +84,6 @@ pub(super) fn layout_file_text(workflow_id: &str, layout: &DraftLayout) -> Strin
 /// The layout in a layout file, whoever's it is. `None` when the file is not one.
 pub(super) fn parse_layout_file(text: &str) -> Option<LayoutFile> {
     LAYOUT_FILE_SCHEMA.read(&js::parse(text).ok()?).ok()
-}
-
-/// Whether a relative path stays below what it is relative to.
-fn stays_inside(relative: &str) -> bool {
-    relative != ".." && !relative.starts_with(&format!("..{}", node_path::SEP)) && !node_path::is_absolute(relative)
 }
 
 impl Drafts {
@@ -308,16 +301,11 @@ impl Drafts {
     }
 
     pub(super) async fn writable(&self, path: &str) -> Result<()> {
-        let base = fs::realpath(self.base_dir()).await?;
-        let folder = node_path::dirname(path);
-        let parent = fs::realpath(folder).await?;
-        if !stays_inside(&node_path::relative(&base, &parent)) {
-            return Err(invalid("The workflow must live inside the configuration directory."));
-        }
-        if parent != node_path::resolve(&[folder]) {
-            return Err(invalid("The workflow directory traverses a symlink."));
-        }
-        Ok(())
+        let refusals = Unwritable {
+            outside: "The workflow must live inside the configuration directory.",
+            linked: "The workflow directory traverses a symlink.",
+        };
+        writable(self.base_dir(), path, refusals).await
     }
 
     pub(super) fn drafts_dir(&self, source: &WorkflowSource) -> String {

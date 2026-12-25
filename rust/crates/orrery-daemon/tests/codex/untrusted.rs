@@ -1,4 +1,4 @@
-//! The approval policy Orrery offers a Codex app-server session (#1269). Codex 0.171.0 refuses
+//! The approval policy Orrery offers a Codex app-server session (#1269). Codex 0.180.0 refuses
 //! `approval_policy = "untrusted"` at startup:
 //!
 //! - Orrery cannot be asked for `untrusted` itself: the TypeScript refuses such a session before it

@@ -4,6 +4,7 @@
 mod ask_agent;
 mod claude_mode;
 mod codex_app_server_driver_1154;
+mod codex_session_title;
 mod common;
 mod context_recovery;
 mod elicitation;
@@ -19,6 +20,8 @@ mod permission_lifetime;
 mod probing;
 mod providers;
 mod scripted_agent;
+#[cfg(unix)]
+mod secrets;
 mod secrets_336;
 mod session;
 mod stable_boundary;

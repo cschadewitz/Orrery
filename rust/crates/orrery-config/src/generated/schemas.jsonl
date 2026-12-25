@@ -1,9 +1,9 @@
 {"names":{},"functions":{}}
 {"k":"string"}
-{"k":"object","shape":[["text",1],["layout",[1,2337]]]}
+{"k":"object","shape":[["text",1],["layout",[1,2338]]]}
 {"k":"literal","v":[1]}
 {"k":"number","checks":[{"c":"int"},{"c":"gte","n":0}]}
-{"k":"object","shape":[["version",1],["revision",1],["text",1],["layout",[1,2337]]]}
+{"k":"object","shape":[["version",1],["revision",1],["text",1],["layout",[1,2338]]]}
 {"k":"array","of":2}
 {"k":"object","shape":[["path",1]]}
 {"k":"optional","of":7,"oi":"optional","oo":1}
@@ -11,5 +11,5 @@
 {"k":"object","shape":[["id",1],["path",1],["text",9]]}
 {"k":"array","of":10}
 {"k":"optional","of":11,"oi":"optional","oo":1}
-{"k":"object","shape":[["v",3],["workflowId",1],["owner",1],["createdAt",1],["updatedAt",1],["revision",4],["base",5],["text",1],["layout",[1,2337]],["past",6],["future",6],["created",8],["templates",12]]}
-{"k":"object","shape":[["v",3],["workflowId",1],["graphs",[1,2336]]]}
+{"k":"object","shape":[["v",3],["workflowId",1],["owner",1],["createdAt",1],["updatedAt",1],["revision",4],["base",5],["text",1],["layout",[1,2338]],["past",6],["future",6],["created",8],["templates",12]]}
+{"k":"object","shape":[["v",3],["workflowId",1],["graphs",[1,2337]]]}

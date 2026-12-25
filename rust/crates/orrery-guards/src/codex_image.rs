@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use indexmap::{IndexMap, IndexSet};
+use orrery_base::NodeError;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, sleep_until};
@@ -41,12 +42,12 @@ pub type PackagePins<'a> = &'a [(&'a str, &'a [(&'a str, PackageFiles<'a>)])];
 
 /// The SHA-256 of each verified Codex native binary, by Codex version, then by `<platform>-<arch>`.
 pub const CODEX_VERIFIED_IMAGES: VerifiedImages<'static> = &[(
-    "0.171.0",
+    "0.180.0",
     &[
-        // @openai/codex-linux-x64@0.171.0, vendor/x86_64-unknown-linux-musl/bin/codex.
+        // @openai/codex-linux-x64@0.180.0, vendor/x86_64-unknown-linux-musl/bin/codex.
         (
             "linux-x64",
-            "b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0",
+            "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b",
         ),
     ],
 )];
@@ -59,21 +60,21 @@ pub const CODEX_VERIFIED_IMAGES: VerifiedImages<'static> = &[(
 /// itself against a digest built into the pinned binary). The voice host and its libraries are
 /// not pinned: the app-server route does not use voice.
 pub const CODEX_VERIFIED_PACKAGE_FILES: PackagePins<'static> = &[(
-    "0.171.0",
+    "0.180.0",
     &[(
         "linux-x64",
         &[
             (
                 "codex-package.json",
-                "2e6a51972124359dbff670b008845d778dbf43d3cc9882c220a7e7f09f1a545d",
+                "483e76d2b50a58bb69bb053526a20cf718af0f83d4fea300a24993f97854b4e5",
             ),
             (
                 "bin/codex-code-mode-host",
-                "f49bd4f0c0cc73cf1ec3a719009e07ce5b6e100520d023c760cc203fb37e5c6f",
+                "9bfdaf2e6b076332cef23bc463e7546688400a5cb2ea9ccce45d31c0be907012",
             ),
             (
                 "codex-path/rg",
-                "e62198eb19b136b88c330af83647b5a962cb99b6b1f066758568f12de1974849",
+                "a60f4ad2206cb0234c077d9789231fd8a0f9895ff2e2dbbb3d2c944dc14b2613",
             ),
             (
                 "codex-resources/bwrap",
@@ -694,21 +695,16 @@ pub async fn check_codex_preflight(
 
 /// The message Node gives a failed filesystem call, which these reasons quote.
 fn reason(error: &io::Error, call: &str, path: Option<&str>) -> String {
-    use io::ErrorKind as K;
-    let (code, text) = match error.kind() {
-        K::NotFound => ("ENOENT", "no such file or directory"),
-        // Node tells EPERM from EACCES; the standard library gives both this kind.
-        K::PermissionDenied if error.raw_os_error() == Some(1) => ("EPERM", "operation not permitted"),
-        K::PermissionDenied => ("EACCES", "permission denied"),
-        K::NotADirectory => ("ENOTDIR", "not a directory"),
-        K::IsADirectory => ("EISDIR", "illegal operation on a directory"),
-        K::InvalidFilename => ("ENAMETOOLONG", "name too long"),
-        _ => return error.to_string(),
-    };
-    match path {
-        Some(path) => format!("{code}: {text}, {call} '{path}'"),
-        None => format!("{code}: {text}, {call}"),
+    // An error with a text of its own is not a system call's.
+    if error.get_ref().is_some() {
+        return error.to_string();
     }
+    let failed = NodeError::new(error, call);
+    match path {
+        Some(path) => failed.on(path),
+        None => failed,
+    }
+    .to_string()
 }
 
 #[cfg(all(test, target_os = "linux"))]

@@ -41,6 +41,8 @@ use orrery_daemon::bootstrap::{App, bootstrap_on};
 use orrery_daemon::config_file::{LoadedConfig, parse_config};
 use orrery_daemon::launch::Launch;
 use orrery_daemon::models::execution_runtime;
+use orrery_daemon::store_opening::settle_store;
+use orrery_daemon::update_bootstrap::UpdateBootstrap;
 use orrery_model::admission_retry::{RetryLookup, RetryOptions, RetryResult};
 use orrery_model::submission::{DirectAdmissionAuthority, DirectAdmissionCommand, DirectAdmissionResult};
 use orrery_model::{
@@ -89,6 +91,8 @@ pub struct FeedbackDaemonOptions {
     pub holder: Option<String>,
     /// Give the trusted nodes this host's bound verify inputs (see the module comment); it must offer them.
     pub is_bound: bool,
+    /// The directories bound verify inputs hold beside the system's. This world's verify vector needs none.
+    pub toolchain: Vec<String>,
     pub agent: ScriptedEdit,
     /// The profile digest as the daemon would compute it now (a changed one suspends the binding).
     pub profile_digest: Option<Rc<dyn Fn() -> String>>,
@@ -165,6 +169,8 @@ pub struct FeedbackDaemon {
     executing: Rc<Cell<usize>>,
     runtime: Rc<DaemonExecutionRuntime>,
     admissions: Rc<AdmissionRetryModel>,
+    /// As a writer of the store.
+    registration: StoreWriterHold,
     _listening: Subscription,
 }
 
@@ -192,6 +198,11 @@ fn loaded_config(world: &FeedbackWorldFacts) -> LoadedConfig {
 
 impl FeedbackDaemon {
     pub async fn open(world: &FeedbackWorldFacts, options: FeedbackDaemonOptions) -> Self {
+        // On the heap: a test's thread has a small stack.
+        Box::pin(Self::compose(world, options)).await
+    }
+
+    async fn compose(world: &FeedbackWorldFacts, options: FeedbackDaemonOptions) -> Self {
         let at = options.at.clone().unwrap_or_else(|| Rc::new(|_| {}));
         let fence = options
             .fence
@@ -199,13 +210,17 @@ impl FeedbackDaemon {
         let holder = options.holder.clone().unwrap_or_else(|| format!("daemon-{fence}"));
         let loaded = loaded_config(world);
         let store_dir = loaded.store_dir();
+        let launch = Launch::default();
+        let update = UpdateBootstrap::new(&launch);
+        let opening = settle_store(&loaded, &launch, &update, &*silent_logger())
+            .await
+            .unwrap();
+        assert_eq!(opening.backend, StoreBackend::File);
         let open = || {
             let stores = file_stores(&store_dir, None, Some(silent_logger()))?;
             Ok(observed_stores(stores, &at))
         };
-        let app = bootstrap_on(open, &loaded, &Launch::default(), silent_logger())
-            .await
-            .unwrap();
+        let app = bootstrap_on(open, &loaded, &launch, silent_logger()).await.unwrap();
         let auth = open_auth_directory(Path::new(&world.auth_dir())).unwrap();
         let bindings = Rc::new(FileFeedbackBindingStore::for_config_dir(&world.config_dir));
         let identity = HelloResultIdentity {
@@ -345,7 +360,7 @@ impl FeedbackDaemon {
                 changed: Some(Rc::new(move |change| changed.changed(change))),
                 // What binds verify inputs on this host, which `serve` gives only where it is configured.
                 verify_isolation: match options.is_bound {
-                    true => Some(Rc::new(bound_verify_inputs().await)),
+                    true => Some(Rc::new(bound_verify_inputs(&options.toolchain).await)),
                     false => None,
                 },
                 base_url: Some(world.github_url.clone()),
@@ -398,6 +413,7 @@ impl FeedbackDaemon {
             executing,
             runtime,
             admissions,
+            registration: opening.registration.unwrap(),
             _listening: listening,
         }
     }
@@ -464,7 +480,8 @@ impl FeedbackDaemon {
     }
 
     async fn pass(&self) -> Passed {
-        match self.pipeline.cycle().await.unwrap() {
+        // On the heap, as in `open`: what a run needs of the stack comes on top of this.
+        match Box::pin(self.pipeline.cycle()).await.unwrap() {
             FeedbackPipelineCycle::Ran {
                 sealed,
                 dispatched,
@@ -484,7 +501,7 @@ impl FeedbackDaemon {
     /// The first moves the new observations into lanes; past the debounce the second seals and
     /// dispatches; once the run settled the third recovers its lane to publishing and publishes it.
     pub async fn cycle(&self) -> Cycled {
-        let tick = self.intake.tick().await.unwrap();
+        let tick = Box::pin(self.intake.tick()).await.unwrap();
         self.pass().await;
         // Past the debounce, and past the poller's next scan of the source.
         self.advance(120_000);
@@ -513,6 +530,7 @@ impl FeedbackDaemon {
         self.pipeline.close().await;
         self.admissions.close().await;
         self.runtime.close();
+        self.registration.release().unwrap();
     }
 }
 
@@ -554,17 +572,16 @@ fn check_resume_authority(runtime: &Rc<DaemonExecutionRuntime>) -> ExecuteRun {
     })
 }
 
-/// What this host offers to bind verify inputs, through the production function; `None` when nothing. The
-/// verify vector needs no toolchain beyond the system's directories.
-pub async fn feedback_verify_offer() -> Option<FeedbackVerifyIsolation> {
-    system_feedback_verify_isolation(&[]).await.unwrap()
+/// What this host offers to bind verify inputs, through the production function; `None` when nothing.
+pub async fn feedback_verify_offer(toolchain: &[String]) -> Option<FeedbackVerifyIsolation> {
+    system_feedback_verify_isolation(toolchain).await.unwrap()
 }
 
 /// Whether the cases that push run here: the host offers bound verify inputs, or the run requires them.
 /// Asked once, on a thread of its own, so that a test may ask inside its runtime or before it.
 pub fn pushes_here() -> bool {
     static OFFERED: OnceLock<bool> = OnceLock::new();
-    let ask = || std::thread::spawn(|| local(feedback_verify_offer()).is_some()).join();
+    let ask = || std::thread::spawn(|| local(feedback_verify_offer(&[])).is_some()).join();
     let is_offered = *OFFERED.get_or_init(|| ask().unwrap());
     let is_required = std::env::var("ORRERY_REQUIRE_VERIFY_ISOLATION").is_ok_and(|required| required == "1");
     if !is_offered && !is_required {
@@ -573,8 +590,8 @@ pub fn pushes_here() -> bool {
     is_offered || is_required
 }
 
-async fn bound_verify_inputs() -> FeedbackVerifyIsolation {
-    let offer = feedback_verify_offer().await;
+async fn bound_verify_inputs(toolchain: &[String]) -> FeedbackVerifyIsolation {
+    let offer = feedback_verify_offer(toolchain).await;
     offer.expect("this host offers no bound verify inputs (Linux with a usable system bubblewrap)")
 }
 

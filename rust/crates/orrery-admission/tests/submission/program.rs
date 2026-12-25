@@ -12,7 +12,7 @@ use orrery_model::submission::SubmissionService as _;
 use orrery_model::{OrreryEventType, RequestStatus};
 use orrery_plan::{AdmissionState, AdmissionStore as _};
 use orrery_run::orchestrator::Orchestrator as _;
-use orrery_store::Document;
+use orrery_store::{Document, memory_stores};
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 use tokio::sync::Notify;
@@ -184,10 +184,8 @@ fn without_a_submission_provider_a_request_is_created_and_updated_at_one_time_be
     local(async {
         let f = Fixture::new().await;
         let clock = FakeClock::new();
-        let engine = Rc::new(Engine::new(f.stores.clone(), Rc::new(Ticking(clock.clone()))));
-        for workflow in f.engine.workflows() {
-            engine.register(workflow);
-        }
+        let ticking = Rc::new(Ticking(clock.clone()));
+        let engine = Engine::new(memory_stores(None), ticking, f.engine.workflows());
         let program = ProgramService::new(engine, ProgramOptions::default()).unwrap();
         let started = clock.now();
         let submitted = command(json!({}));

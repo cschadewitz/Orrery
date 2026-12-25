@@ -136,7 +136,9 @@ impl Orchestrator {
             let cancelled = RunCancelled {
                 reason: reason.filter(|reason| !reason.is_empty()).map(str::to_owned),
                 actor: actor.cloned(),
-                command_id: guard.and_then(|guard| guard.command_id.clone()),
+                command_id: guard
+                    .and_then(|guard| guard.command_id.clone())
+                    .filter(|id| !id.is_empty()),
             };
             self.close_run(run_id, &fresh, cancelled).await
         })

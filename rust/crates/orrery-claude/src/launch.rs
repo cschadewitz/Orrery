@@ -44,7 +44,7 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::attestation::VerifyInstall;
 use crate::js::text_of;
-use crate::process::{kill_group, spawn_in_own_group};
+use crate::process::{exit_code, kill_group, spawn_in_own_group};
 
 /// Environment variables by name, in the order they were given.
 pub type Env = IndexMap<String, String>;
@@ -626,7 +626,7 @@ pub fn parse_auth_status(stdout: &str) -> Option<Map<String, Value>> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BoundedResult {
     /// The exit code, when the process exited on its own.
-    pub code: Option<i32>,
+    pub code: Option<i64>,
     pub signal: Option<String>,
     /// Standard output, only when the process completed within the cap. Standard error is never
     /// read.
@@ -795,7 +795,7 @@ async fn bounded(child: ChildProcess, deadline: Instant, signal: Option<AbortSig
         }
     }
     if let Some(exit) = exited.peek() {
-        out.code = exit.code;
+        out.code = exit.code.map(exit_code);
         out.signal = exit.signal.map(|signal| signal.to_string());
     }
     if settle_at.is_none() {

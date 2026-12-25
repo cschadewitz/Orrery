@@ -20,9 +20,18 @@ pub use parse::MAX_DEPTH;
 ///
 /// Two differences, both on input no caller sends: nesting past [`MAX_DEPTH`] is a syntax error, and
 /// a number too large for a double reads as `null` (JavaScript reads `Infinity`, which it writes
-/// back as `null`).
+/// back as `null`). Where a check tells the two apart, use [`parse_finite`].
 pub fn parse(text: &str) -> Result<Value, SyntaxError> {
-    parse::parse(text)
+    parse::parse(text).map(|(value, _)| value)
+}
+
+/// [`parse`] for a peer whose `null` means "there is none": a number too large for a double, which
+/// JavaScript's checks refuse as `Infinity`, is a syntax error rather than that `null`.
+pub fn parse_finite(text: &str) -> Result<Value, SyntaxError> {
+    match parse::parse(text)? {
+        (value, true) => Ok(value),
+        (_, false) => Err(SyntaxError::new("Number out of range in JSON")),
+    }
 }
 
 /// `JSON.parse(buffer.toString("utf8"))`.

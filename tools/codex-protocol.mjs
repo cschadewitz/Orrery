@@ -88,7 +88,7 @@ export const EXPERIMENTAL_TYPE_FILES = [
   "v2/Thread.ts",
 ];
 
-/** The Codex version a binary reports (`codex-cli 0.171.0`). */
+/** The Codex version a binary reports (`codex-cli 0.180.0`). */
 export function codexVersion(codex) {
   const r = spawnSync(codex, ["--version"], { encoding: "utf8" });
   const m = /^codex-cli (\d+\.\d+\.\d+)\s*$/.exec(r.stdout ?? "");

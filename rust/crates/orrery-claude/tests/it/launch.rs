@@ -12,6 +12,7 @@ use orrery_base::{AbortController, ErrorCode, OrreryError, json};
 use orrery_claude::launch::*;
 use orrery_contracts::agents::{AgentSpec, OpenSessionOptions};
 use orrery_hosts::LocalHost;
+use orrery_js::string::from_units;
 use orrery_model::AGENT_SPEC_SCHEMA;
 use orrery_testkit::until;
 use pretty_assertions::assert_eq;
@@ -574,5 +575,20 @@ fn writes_a_programs_input_and_closes_it() {
         .await;
         assert!(result.completed());
         assert_eq!(result.stdout, "héllo");
+    });
+}
+
+#[test]
+fn gives_a_program_half_a_pair_as_node_writes_it() {
+    run(async {
+        let half = from_units(&[0xD800]);
+        let options = RunBounded {
+            cwd: "/".to_owned(),
+            env: env([("HALF", &half)]),
+            timeout_ms: 5_000,
+            ..RunBounded::default()
+        };
+        let result = run_bounded("/bin/sh", &["-c", r#"printf '%s' "$1|$HALF""#, "sh", &half], options).await;
+        assert_eq!(result.stdout, "\u{FFFD}|\u{FFFD}");
     });
 }

@@ -15,6 +15,9 @@ use super::yaml;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FrontMatterDocument {
     pub data: JsonObject,
+    /// `data` as `JSON.stringify` writes it, for what is stored or hashed: the text of a `!!timestamp`,
+    /// where `data` holds an [`Exotic`] that says only that it is a date.
+    pub json: JsonObject,
     pub body: String,
 }
 
@@ -36,19 +39,22 @@ fn split(text: &str) -> Option<(&str, &str)> {
 pub fn parse_front_matter(text: &str) -> Result<FrontMatterDocument, OrreryError> {
     let Some((yaml, body)) = split(text) else {
         return Ok(FrontMatterDocument {
-            data: JsonObject::new(),
             body: text.to_owned(),
+            ..FrontMatterDocument::default()
         });
     };
-    let value = yaml::parse(yaml)?;
+    let value = orrery_yaml::parse_value(yaml)?;
+    let written = value.to_json();
+    let value = value.into_json();
     // A date or a set is an object without fields.
     let plain = Exotic::of(&value).is_none();
-    let data = match value {
-        Value::Object(data) if plain => data,
-        _ => JsonObject::new(),
+    let (data, json) = match (value, written) {
+        (Value::Object(data), Some(Value::Object(json))) if plain => (data, json),
+        _ => Default::default(),
     };
     Ok(FrontMatterDocument {
         data,
+        json,
         body: body.to_owned(),
     })
 }
@@ -62,12 +68,21 @@ pub fn serialize_front_matter(data: &JsonObject, body: &str) -> String {
 
 /// Try JSON first (for `.json` artifacts), then front matter.
 pub fn extract_structured_data(text: &str, media_type: Option<&str>) -> Result<JsonObject, OrreryError> {
+    json_data(text, media_type).map_or_else(|| Ok(parse_front_matter(text)?.data), Ok)
+}
+
+/// [`extract_structured_data`] as an event keeps it: [`FrontMatterDocument::json`].
+pub fn extract_structured_json(text: &str, media_type: Option<&str>) -> Result<JsonObject, OrreryError> {
+    json_data(text, media_type).map_or_else(|| Ok(parse_front_matter(text)?.json), Ok)
+}
+
+fn json_data(text: &str, media_type: Option<&str>) -> Option<JsonObject> {
     if (media_type == Some("application/json") || trim_start(text).starts_with('{'))
         && let Ok(Value::Object(data)) = orrery_js::json::parse(text)
     {
-        return Ok(data);
+        return Some(data);
     }
-    Ok(parse_front_matter(text)?.data)
+    None
 }
 
 #[cfg(test)]
@@ -100,6 +115,25 @@ mod tests {
         }
         assert_eq!(parts("---\n\n---\nx"), (json!({}), "x".into()));
         assert_eq!(parts("---\n- 1\n---\nx"), (json!({}), "x".into()));
+    }
+
+    #[test]
+    fn keeps_what_json_has_no_form_for_as_json_writes_it() {
+        let text = "---\nat: !!timestamp 2024-01-01\nbytes: !!binary aGk=\nkeys: !!set { a }\nn: .nan\nplain: 2024-01-01\n---\n";
+        let written = json!({
+            "at": "2024-01-01T00:00:00.000Z",
+            "bytes": { "type": "Buffer", "data": [104, 105] },
+            "keys": {},
+            "n": null,
+            "plain": "2024-01-01",
+        });
+        assert_eq!(Value::Object(extract_structured_json(text, None).unwrap()), written);
+        let data = extract_structured_data(text, None).unwrap();
+        assert_eq!(Exotic::of(&data["at"]), Some(Exotic::Instance("Date".into())));
+        assert_eq!(
+            parse_front_matter("---\n!!timestamp 2024-01-01\n---\n").unwrap().json,
+            JsonObject::new()
+        );
     }
 
     #[test]

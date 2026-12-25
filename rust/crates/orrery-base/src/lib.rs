@@ -10,6 +10,7 @@ pub mod clock;
 pub mod error;
 pub mod error_code;
 pub mod exec_file;
+pub mod in_flight;
 pub mod listeners;
 pub mod logger;
 pub mod node_error;
@@ -17,6 +18,7 @@ pub mod node_path;
 pub mod promise;
 pub mod string_decoder;
 pub mod timeout;
+pub mod turn;
 pub mod work;
 
 pub use abort::{AbortController, AbortListener, AbortReason, AbortSignal};
@@ -31,12 +33,14 @@ pub use error::{
 };
 pub use error_code::ErrorCode;
 pub use exec_file::{ExecFailure, ExecFile, ExecFileError, ExecOutput};
+pub use in_flight::InFlight;
 pub use listeners::{Listeners, Subscription};
 pub use logger::{LogLevel, Logger, console_logger, console_logger_to, silent_logger};
-pub use node_error::{NodeError, NodeResult};
+pub use node_error::{NodeError, NodeResult, ThrownCode};
 pub use promise::{Promise, Resolver, caught, finish};
 pub use string_decoder::StringDecoder;
-pub use timeout::Timeout;
+pub use timeout::{Timeout, timer_delay};
+pub use turn::next_turn;
 pub use work::{LocalBoxFuture, Work, carry};
 
 /// The JSON value everything passes around. Read and write its text with `orrery_js::json`.

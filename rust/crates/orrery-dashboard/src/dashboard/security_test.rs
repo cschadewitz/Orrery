@@ -1070,7 +1070,7 @@ fn answers_a_request_to_ask_without_reading_its_body() {
             assert!(began.elapsed() < Duration::from_millis(DEADLINE_MS));
         }
         assert_eq!(site.waiting_codes().await.len(), 3);
-        assert!(DASHBOARD_SIGNIN_LIMITS.max_waiting > 3);
+        const { assert!(DASHBOARD_SIGNIN_LIMITS.max_waiting > 3) };
         site.sweep();
     });
 }

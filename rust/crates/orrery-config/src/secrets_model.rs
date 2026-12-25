@@ -15,7 +15,7 @@ use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_contracts::agents::host::AgentHost;
 use orrery_contracts::agents::registry::AgentRegistry;
 use orrery_guards::secrets::{secret_host_binding, secret_source_binding};
-use orrery_model::secrets::{secret_purpose, secret_source};
+use orrery_model::secrets::{SecretPurpose, secret_purpose, secret_source};
 use orrery_model::{HostSpec, SecretDefinition};
 use orrery_protocol::{
     SecretReferenceView, SecretReferenceViewProvider, SecretsCheckResult, SecretsCheckResultReason as Reason,
@@ -103,7 +103,6 @@ impl SecretsReadModel {
                         SecretDefinition::Env(_) => SecretProvider::Env,
                         SecretDefinition::File(_) => SecretProvider::File,
                     };
-                    let purpose = secret_purpose(&secret).map(|_| ReviewJudge::ReviewJudge);
                     let source = secret
                         .destination()
                         .map(|_| secret_source_binding(&secret_source(&secret)));
@@ -115,7 +114,8 @@ impl SecretsReadModel {
                             // A judge grant (#701) shows its secret only while it is pinned to the granted
                             // destination, for the judge's purpose, and read from the granted source.
                             && entry.destination.as_deref() == secret.destination()
-                            && entry.purpose == purpose
+                            && entry.purpose.map(|ReviewJudge::ReviewJudge| SecretPurpose::ReviewJudge)
+                                == secret_purpose(&secret)
                             && entry.source == source
                     })
                 }

@@ -14,6 +14,7 @@ mod reads_fixture;
 mod restricted;
 mod rows;
 mod serving;
+mod sessions;
 mod signin;
 mod watch;
 

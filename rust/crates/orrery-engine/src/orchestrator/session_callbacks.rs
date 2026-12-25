@@ -91,7 +91,7 @@ impl SessionCallbacks {
         // delegated worker; the session offers them only to an agent that takes relayed servers.
         if self.agent.r#type != AgentType::OrreryDaemon {
             let own = self.clone();
-            let session_id = Rc::new(move || own.session_id.get().cloned().unwrap_or_default());
+            let session_id = Rc::new(move || own.session_id());
             let engine = &self.engine;
             let mut servers = engine.memory_tool_servers(&self.rc, &self.agent.id, &self.current, session_id);
             // And the step's peer tools (#373, #376): a seat that answers once the participant registered.

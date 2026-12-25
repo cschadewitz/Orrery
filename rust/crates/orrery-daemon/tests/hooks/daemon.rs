@@ -378,6 +378,6 @@ impl Daemon {
 
     pub async fn stop(self) {
         self.dispatch.close().await;
-        self.app.close();
+        self.app.close().await;
     }
 }

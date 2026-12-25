@@ -15,6 +15,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use http::Method as Verb;
 use orrery_auth::credentials::{IssueOptions, Issued};
+use orrery_auth::devices::DeviceRegistry;
 use orrery_auth::operations::{OPERATIONS, WORKFLOWS_VALIDATE_INPUTS_OPERATION, mobile_operation, operation};
 use orrery_auth::principal::{DeviceAudience, DeviceBinding, MobilePermission, Permission, PresetName, unrestricted};
 use orrery_auth::transport::TokenAuthOptions;
@@ -33,8 +34,7 @@ use orrery_js::json::{stringify, to_value};
 use orrery_protocol::DaemonCapability;
 use orrery_protocol::devices::{
     DEVICE_METHODS, DEVICE_PAIRING_METHODS, DEVICES_LIST_PARAMS_SCHEMA, DEVICES_PAIR_CLAIM_PARAMS_SCHEMA,
-    DEVICES_PAIR_STATUS_PARAMS_SCHEMA, PairingDelivery, PairingProof, pairing_delivery_proof_message,
-    pairing_proof_message,
+    DEVICES_PAIR_STATUS_PARAMS_SCHEMA,
 };
 use orrery_protocol::generated::mobile::MOBILE_METHODS;
 use orrery_protocol::generated::mobile_push::MOBILE_PUSH_METHODS;
@@ -44,28 +44,28 @@ use orrery_reads::agent_model::{AgentModel, AgentModelOptions};
 use orrery_run::model::{AgentSession, OpenSessionOptions};
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 use orrery_server::methods::SecretsRead;
-use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, TailnetIngressOptions, methods_for, start_daemon};
+use orrery_server::{
+    DaemonHandle, DaemonOptions, DevicesSource, MethodSources, TailnetIngressOptions, methods_for, start_daemon,
+};
 use orrery_store::InMemoryCoordinatorJournal;
-use p256::ecdsa::signature::Signer as _;
-use p256::ecdsa::{Signature, SigningKey};
-use p256::pkcs8::EncodePublicKey as _;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 
+use crate::phone::{Phone, text};
 use crate::security_harness::{Harness, harness};
 use crate::support::{Answered, Arrived, Client, fetch, hello, refused_upgrade, request, run};
 
-const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
+pub const WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
 const ENDPOINT: &str = "https://daemon.example.test";
 
 /// Parameters no method's schema accepts: a denial that mentions them was decided too late.
-fn unparseable() -> Json {
+pub fn unparseable() -> Json {
     json!({ "__fence": ["not", "a", "valid", "param"], "runId": 7 })
 }
 
 /// A listener of the daemon that `/rpc` is called on.
 #[derive(Clone, Copy)]
-enum Listener {
+pub enum Listener {
     Main,
     #[cfg(target_os = "linux")]
     Ingress,
@@ -190,7 +190,7 @@ impl Fence {
     }
 
     /// A daemon with what its sources answer, as `orrery serve` has. The pairing cases call the real
-    /// device methods, so `equipped` has to have the devices model (`devices-model.ts`) for them.
+    /// device methods.
     async fn as_served() -> Fence {
         Fence::serving(false).await
     }
@@ -223,6 +223,12 @@ impl Fence {
                 socket_path: format!("{config}/ingress.sock"),
                 app_capability: None,
             }),
+            devices: Some(DevicesSource {
+                registry: Rc::new(DeviceRegistry::open(dir.path().join("devices.json")).unwrap()),
+                push_file: Some(dir.path().join("device-push.json")),
+                outbox_file: None,
+                push: None,
+            }),
             methods: every.then(|| every_method(equipped(&world, config), &ran)),
             ..DaemonOptions::new(equipped(&world, config), auth)
         });
@@ -246,24 +252,8 @@ impl Fence {
         device(&self.world, "sweep-enrollment", grants).await
     }
 
-    async fn post(&self, on: Listener, token: &str, method: &str, params: Json) -> Answered {
-        let bearer = format!("Bearer {token}");
-        let body = stringify(&request(1, method, params));
-        let headers = [("authorization", bearer.as_str())];
-        match on {
-            Listener::Main => fetch(&self.daemon, Verb::POST, "/rpc", &headers, &body).await,
-            #[cfg(target_os = "linux")]
-            Listener::Ingress => {
-                let socket = self.daemon.ingress_socket.as_ref().unwrap();
-                let stream = tokio::net::UnixStream::connect(socket).await.unwrap();
-                let headers = [headers[0], ("host", "localhost"), ("x-forwarded-proto", "https")];
-                crate::support::fetch_over(stream, Verb::POST, "/rpc", &headers, &body).await
-            }
-        }
-    }
-
     async fn call(&self, on: Listener, token: &str, method: &str, params: Json) -> Json {
-        self.post(on, token, method, params).await.json()
+        post(&self.daemon, on, token, method, params).await.json()
     }
 
     async fn rpc(&self, token: &str, method: &str, params: Json) -> Json {
@@ -272,24 +262,13 @@ impl Fence {
 
     /// The status of an answer, for a token that is no longer accepted.
     async fn status(&self, token: &str, method: &str, params: Json) -> u16 {
-        self.post(Listener::Main, token, method, params).await.status.as_u16()
+        let answered = post(&self.daemon, Listener::Main, token, method, params).await;
+        answered.status.as_u16()
     }
 
-    /// Everything a denied call could have moved: runs, their events, credentials. That none reached the
-    /// device registry is in `ran`.
+    /// That no denied call reached the device registry is in `ran`.
     async fn journals(&self) -> Json {
-        let runs = self.rpc(&self.world.tokens.owner, "runs.list", json!({})).await;
-        assert_eq!(runs["ok"], json!(true), "{runs}");
-        let ids = &self.world.runs;
-        let mut events = Vec::new();
-        for id in [&ids.alice, &ids.bob, &ids.legacy] {
-            events.push(self.world.stores.events.read(id).await.unwrap().len());
-        }
-        json!({
-            "runs": runs["result"]["runs"],
-            "events": events,
-            "credentials": to_value(&self.world.credentials.list()),
-        })
+        journals(&self.world).await
     }
 
     /// The audit records with this `event`, from the `from`th on.
@@ -298,6 +277,39 @@ impl Fence {
         records.retain(|record| record["event"] == event);
         records.split_off(from)
     }
+}
+
+/// `POST /rpc` on a listener of `daemon`.
+pub async fn post(daemon: &DaemonHandle, on: Listener, token: &str, method: &str, params: Json) -> Answered {
+    let bearer = format!("Bearer {token}");
+    let body = stringify(&request(1, method, params));
+    let headers = [("authorization", bearer.as_str())];
+    match on {
+        Listener::Main => fetch(daemon, Verb::POST, "/rpc", &headers, &body).await,
+        #[cfg(target_os = "linux")]
+        Listener::Ingress => {
+            let socket = daemon.ingress_socket.as_ref().unwrap();
+            let stream = tokio::net::UnixStream::connect(socket).await.unwrap();
+            let headers = [headers[0], ("host", "localhost"), ("x-forwarded-proto", "https")];
+            crate::support::fetch_over(stream, Verb::POST, "/rpc", &headers, &body).await
+        }
+    }
+}
+
+/// Everything a denied call could have moved: runs, their events, credentials.
+pub async fn journals(world: &Harness) -> Json {
+    let runs = world.rpc(&world.tokens.owner, "runs.list", json!({})).await;
+    assert_eq!(runs["ok"], json!(true), "{runs}");
+    let ids = &world.runs;
+    let mut events = Vec::new();
+    for id in [&ids.alice, &ids.bob, &ids.legacy] {
+        events.push(world.stores.events.read(id).await.unwrap().len());
+    }
+    json!({
+        "runs": runs["result"]["runs"],
+        "events": events,
+        "credentials": to_value(&world.credentials.list()),
+    })
 }
 
 /// An owner issued from the bare preset list and `more`.
@@ -311,11 +323,11 @@ async fn owner_with(world: &Harness, more: &[Permission]) -> Issued {
     world.credentials.issue(options).await.unwrap()
 }
 
-async fn device_owner(world: &Harness) -> Issued {
+pub async fn device_owner(world: &Harness) -> Issued {
     owner_with(world, &[Permission::DevicesManage]).await
 }
 
-async fn device(world: &Harness, enrollment_id: &str, grants: &[MobilePermission]) -> Issued {
+pub async fn device(world: &Harness, enrollment_id: &str, grants: &[MobilePermission]) -> Issued {
     let options = IssueOptions {
         principal: "owner".to_owned(),
         scope: Some(unrestricted()),
@@ -331,18 +343,18 @@ async fn device(world: &Harness, enrollment_id: &str, grants: &[MobilePermission
 }
 
 #[track_caller]
-fn assert_code(reply: &Json, code: &str, what: &str) {
+pub fn assert_code(reply: &Json, code: &str, what: &str) {
     assert_eq!(reply["ok"], json!(false), "{what}: {reply}");
     assert_eq!(reply["error"]["code"], json!(code), "{what}: {reply}");
 }
 
 #[track_caller]
-fn assert_forbidden(reply: &Json, what: &str) {
+pub fn assert_forbidden(reply: &Json, what: &str) {
     assert_code(reply, "AUTH_FORBIDDEN", what);
     assert_eq!(reply["error"]["message"], json!("not permitted"), "{what}");
 }
 
-fn inventory() -> Vec<&'static str> {
+pub fn inventory() -> Vec<&'static str> {
     let mut names: Vec<_> = OPERATIONS.iter().map(|(name, _)| *name).collect();
     names.sort_unstable();
     names
@@ -515,13 +527,13 @@ fn refuses_the_mobile_methods_to_a_credential_that_is_not_a_devices_whatever_it_
     });
 }
 
-fn listed(hello: &Json) -> BTreeSet<&str> {
+pub fn listed(hello: &Json) -> BTreeSet<&str> {
     let methods = hello["result"]["methods"].as_array();
     let methods = methods.unwrap_or_else(|| panic!("{hello}"));
     methods.iter().filter_map(Json::as_str).collect()
 }
 
-fn hello_params() -> Json {
+pub fn hello_params() -> Json {
     hello(1)["params"].clone()
 }
 
@@ -544,68 +556,6 @@ fn tells_hello_callers_about_the_device_methods_only_when_they_may_call_them() {
 }
 
 // ------------------------------------------------------------ pairing over /rpc
-
-/// A phone: a P-256 key, its SPKI encoding and pairing proofs signed with it. From
-/// packages/daemon/test/device-fixture.ts.
-struct Phone {
-    key: SigningKey,
-    /// SubjectPublicKeyInfo, DER, base64: what `devices.pairClaim` takes.
-    device_key: String,
-}
-
-impl Phone {
-    /// Each `seed` is another phone.
-    fn new(seed: u8) -> Phone {
-        let key = SigningKey::from_slice(&[seed; 32]).unwrap();
-        let der = key.verifying_key().to_public_key_der().unwrap();
-        Phone {
-            device_key: orrery_js::buffer::to_base64(der.as_bytes()),
-            key,
-        }
-    }
-
-    fn sign(&self, message: &str) -> String {
-        let signature: Signature = self.key.sign(message.as_bytes());
-        orrery_js::buffer::to_base64(signature.to_der().as_bytes())
-    }
-
-    /// A well-formed claim for `payload`.
-    fn claim(&self, payload: &Json) -> Json {
-        let proof = pairing_proof_message(&PairingProof {
-            pairing_id: text(&payload["pairingId"]),
-            workspace_id: text(&payload["workspaceId"]),
-            endpoint: text(&payload["endpoint"]),
-            confirm_key: None,
-        });
-        json!({
-            "pairingId": payload["pairingId"],
-            "workspaceId": payload["workspaceId"],
-            "deviceKey": self.device_key,
-            "deviceName": "Casey's iPhone",
-            "platform": "ios",
-            "appVersion": "1.0.0",
-            "proof": self.sign(&proof),
-        })
-    }
-
-    /// The delivery proof that answers a `confirmed` status: this key's signature over the confirmed
-    /// pairing's challenge.
-    fn answer(&self, status: &Json) -> String {
-        let status = &status["result"];
-        assert_eq!(status["state"], json!("confirmed"), "{status}");
-        self.sign(&pairing_delivery_proof_message(&PairingDelivery {
-            pairing_id: text(&status["pairingId"]),
-            enrollment_id: text(&status["enrollmentId"]),
-            workspace_id: WORKSPACE,
-            nonce: text(&status["challenge"]["nonce"]),
-        }))
-    }
-}
-
-#[track_caller]
-fn text(value: &Json) -> &str {
-    value.as_str().unwrap_or_else(|| panic!("not a string: {value}"))
-}
 
 #[track_caller]
 fn assert_ok(reply: &Json) {

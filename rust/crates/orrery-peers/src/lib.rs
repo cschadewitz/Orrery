@@ -10,7 +10,6 @@ pub mod lifecycle;
 pub mod live_delivery;
 mod page;
 pub mod peer_tools_handlers;
-mod pending;
 pub mod presence;
 pub mod refusals;
 pub mod runtime;

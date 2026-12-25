@@ -224,6 +224,10 @@ mod tests {
     #[test]
     fn a_path_is_written_as_the_form_writes_it() {
         assert_eq!(dotted_path(&path!["hosts", 1, "transport"]), "hosts[1].transport");
+        assert_eq!(
+            dotted_path(&path!["agents", 0, "permissions", "rules", 2, "decision"]),
+            "agents[0].permissions.rules[2].decision"
+        );
         assert_eq!(dotted_path(&[]), "");
         assert_eq!(dotted_path(&path![0, "a", 2, 3]), "[0].a[2][3]");
     }

@@ -70,9 +70,9 @@ import {
   type ProtectedPaths,
 } from "./permissions.js";
 import type { TurnDeliverable } from "./session.js";
-import type { DynamicToolCallResponse } from "./codex-protocol/0.171.0/v2/DynamicToolCallResponse.js";
-import type { DynamicToolSpec } from "./codex-protocol/0.171.0/v2/DynamicToolSpec.js";
-import type { JsonValue } from "./codex-protocol/0.171.0/serde_json/JsonValue.js";
+import type { DynamicToolCallResponse } from "./codex-protocol/0.180.0/v2/DynamicToolCallResponse.js";
+import type { DynamicToolSpec } from "./codex-protocol/0.180.0/v2/DynamicToolSpec.js";
+import type { JsonValue } from "./codex-protocol/0.180.0/serde_json/JsonValue.js";
 
 /** The namespace Codex shows Orrery's tools under, as the Claude route's in-process server is named. */
 export const CODEX_ORRERY_NAMESPACE = "orrery";

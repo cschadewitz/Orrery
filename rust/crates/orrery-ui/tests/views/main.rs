@@ -14,3 +14,4 @@ mod ui_security_1975_store;
 mod ui_security_fixture;
 mod ui_tools_wire_1973;
 mod ui_views_1967;
+mod view_service;

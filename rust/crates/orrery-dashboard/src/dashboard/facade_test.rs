@@ -566,8 +566,36 @@ fn the_host_part_carries_the_callers_snapshot_as_operator_host_resources_answers
         assert!(OPERATOR_HOST_RESOURCES_RESULT_SCHEMA.accepts(host(&packet)));
         assert_eq!(host(&packet)["daemonInstanceId"], INSTANCE);
         assert_eq!(host(&packet)["sequence"], 1);
-        let target = json!({ "target": { "workspaceId": WORKSPACE, "instanceId": INSTANCE } });
-        assert_eq!(f.script.asked("operator.hostResources"), [target]);
+        let target = json!({ "workspaceId": WORKSPACE, "instanceId": INSTANCE });
+        let asked = json!({ "target": target, "protocol": PROTOCOL_VERSION });
+        assert_eq!(f.script.asked("operator.hostResources"), [asked]);
+    });
+}
+
+#[test]
+fn the_host_part_sends_a_windows_machines_cpu_and_memory_to_its_own_page_and_to_a_hub_that_reads_them() {
+    local(async {
+        let f = facade();
+        f.daemon
+            .sample
+            .set(|sample| *sample = to_value(&host_resource_fixture("windows")));
+        let older = f.full().await;
+        assert_eq!(
+            host(&older)["cpu"],
+            json!({ "status": "unsupported", "source": "linux-proc-stat", "reason": "unsupported-platform" })
+        );
+        assert_eq!(host(&older)["capabilities"], json!(["storage"]));
+        let asked = json!({ "protocol": PROTOCOL_VERSION });
+        let hub = f.packet(DASHBOARD_OVERVIEW_METHOD, asked).await;
+        assert_eq!(host(&hub)["memory"]["status"], "available");
+        assert_eq!(host(&hub)["memory"]["value"]["freeBytes"], Json::Null);
+        // What each is told differs, so neither may answer the other's `since`.
+        assert_ne!(hub["revision"], older["revision"]);
+        f.script.page.set(true);
+        let page = f.full().await;
+        assert_eq!(host(&page)["cpu"]["status"], "available");
+        assert_eq!(host(&page)["cpu"]["source"], "node-os-cpus");
+        assert_eq!(f.script.made("operator.hostResources"), 1);
     });
 }
 

@@ -1,49 +1,71 @@
 //! The functions of packages/core/src/model/tool-telemetry.ts: bounding what an agent reported before
 //! anything else is done with it, and cutting a text field as it is stored.
 
+use std::borrow::Borrow;
+
+use orrery_js::json::Exotic;
 use orrery_js::string;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::{AGENT_REPORT_INGRESS, ReportOmission, TelemetryText};
 
-/// `value` when it is within [`AGENT_REPORT_INGRESS`], or why it was left out (#1145). The walk stops as
-/// soon as a bound is passed, so its cost is bounded by the bounds, never by the value.
-///
-/// The TypeScript also replaces what is not plain JSON data. A `Value` holds nothing else.
-pub fn bounded_report_value(value: Value) -> Result<Value, ReportOmission> {
-    fn charge(budget: &mut i64, cost: usize) -> Result<(), ReportOmission> {
-        *budget -= cost as i64;
-        if *budget < 0 {
+/// `value` as plain JSON data within [`AGENT_REPORT_INGRESS`], or why it was left out (#1145). The walk
+/// copies as it goes and stops as soon as a bound is passed, so its cost is bounded by the bounds, never
+/// by the value. Anything that is not plain data (a class instance, a non-finite number) is replaced by a
+/// short marker, so that serializing the result yields exactly what redaction saw.
+pub fn bounded_report_value(value: impl Borrow<Value>) -> Result<Value, ReportOmission> {
+    Budget(AGENT_REPORT_INGRESS.chars).visit(value.borrow(), 0)
+}
+
+/// The characters a reported value may still take.
+struct Budget(i64);
+
+impl Budget {
+    fn spend(&mut self, chars: usize) -> Result<(), ReportOmission> {
+        self.0 -= chars as i64;
+        if self.0 < 0 {
             Err(ReportOmission::TooLarge)
         } else {
             Ok(())
         }
     }
-    fn visit(value: &Value, depth: i64, budget: &mut i64) -> Result<(), ReportOmission> {
+
+    fn visit(&mut self, value: &Value, depth: i64) -> Result<Value, ReportOmission> {
         if depth > AGENT_REPORT_INGRESS.depth {
             return Err(ReportOmission::TooDeep);
         }
-        match value {
-            Value::String(text) => charge(budget, string::len(text)),
-            Value::Array(items) => {
-                charge(budget, items.len())?;
-                items.iter().try_for_each(|item| visit(item, depth + 1, budget))
-            }
-            Value::Object(fields) => fields.iter().try_for_each(|(key, field)| {
-                // Charged before the field is visited, so a wide object stops at the bound.
-                charge(budget, string::len(key) + 1)?;
-                visit(field, depth + 1, budget)
-            }),
-            Value::Null | Value::Bool(_) | Value::Number(_) => Ok(()),
+        if let Some(exotic) = Exotic::of(value) {
+            return Ok(match exotic {
+                Exotic::Undefined => Value::Null,
+                Exotic::NaN | Exotic::Infinity | Exotic::NegativeInfinity => "[non-finite number]".into(),
+                Exotic::Instance(_) => "[not plain data]".into(),
+            });
         }
+        match value {
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
+            Value::String(text) => self.spend(string::len(text))?,
+            Value::Array(items) => {
+                self.spend(items.len())?;
+                let items = items.iter().map(|item| self.visit(item, depth + 1));
+                return items.collect::<Result<_, _>>().map(Value::Array);
+            }
+            Value::Object(fields) => {
+                let mut copy = Map::new();
+                // Key by key, charged before each is visited, so a wide object stops at the bound.
+                for (key, field) in fields {
+                    self.spend(string::len(key) + 1)?;
+                    copy.insert(key.clone(), self.visit(field, depth + 1)?);
+                }
+                return Ok(Value::Object(copy));
+            }
+        }
+        Ok(value.clone())
     }
-    visit(&value, 0, &mut { AGENT_REPORT_INGRESS.chars })?;
-    Ok(value)
 }
 
 /// A string within [`AGENT_REPORT_INGRESS`], or its omission: checked by length only.
-pub fn bounded_report_text(value: String) -> Result<String, ReportOmission> {
-    if string::len(&value) as i64 > AGENT_REPORT_INGRESS.chars {
+pub fn bounded_report_text<T: AsRef<str>>(value: T) -> Result<T, ReportOmission> {
+    if string::len(value.as_ref()) as i64 > AGENT_REPORT_INGRESS.chars {
         Err(ReportOmission::TooLarge)
     } else {
         Ok(value)

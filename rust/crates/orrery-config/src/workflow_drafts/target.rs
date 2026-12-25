@@ -8,6 +8,7 @@ use orrery_yaml::{Document, ParseOptions};
 
 use super::NEW_BASE_VERSION;
 use crate::refusals::invalid;
+use crate::source_files::slashed;
 
 /// The next version a publish writes. Trailing digits count up (`1` → `2`, `1.4` → `1.5`,
 /// `v3` → `v4`); a version with none gains `.1`. Publication needs a new version - a recorded
@@ -43,11 +44,6 @@ fn relative_pattern(pattern: &str, base_dir: &str) -> Option<String> {
     let normal = normal.strip_prefix("./").unwrap_or(&normal);
     let outside = normal == ".." || normal.starts_with("../") || node_path::posix::is_absolute(normal);
     (!outside).then(|| normal.to_owned())
-}
-
-/// A native path with `/` between its parts.
-pub(super) fn slashed(path: &str) -> String {
-    path.replace(node_path::SEP, "/")
 }
 
 /// Whether a configured pattern registers the file at `path` (relative, `/`-separated).

@@ -3,4 +3,4 @@
 use orrery_schema::Schema;
 
 /// `digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1555);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1556);

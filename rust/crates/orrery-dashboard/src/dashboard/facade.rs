@@ -64,6 +64,7 @@ use orrery_js::json::{self, stringify, to_value};
 use orrery_js::{buffer, date};
 use orrery_protocol::host_resources::{
     HOST_RESOURCE_LIMITS, HostResourceSnapshot, ResourceCompletion, compose_resource_snapshot,
+    host_resources_for_reader,
 };
 use orrery_protocol::*;
 use orrery_reads::read_projections::{
@@ -141,6 +142,12 @@ pub trait DashboardCalls {
     /// `None`: the credential's.
     fn limit_key(&self, _invocation: &MethodContext) -> Option<String> {
         None
+    }
+    /// Whether the caller is the dashboard's own page. It reads a host source or a missing figure it does
+    /// not know, so it is sent the host part as it is; any other caller is sent the one its `protocol`
+    /// reads (#1819).
+    fn is_page(&self, _invocation: &MethodContext) -> bool {
+        false
     }
 }
 
@@ -409,10 +416,10 @@ impl HostPart {
         {
             return Ok(aged(&held.snapshot, elapsed(held)));
         }
-        let target = json!({ "target": source.identity });
+        let asked = json!({ "target": source.identity, "protocol": PROTOCOL_VERSION });
         let read = source
             .calls
-            .read(OPERATOR_HOST_RESOURCES_METHOD, target, invocation)
+            .read(OPERATOR_HOST_RESOURCES_METHOD, asked, invocation)
             .await;
         match read.and_then(without_workstream_counts) {
             Ok(snapshot) => {
@@ -464,6 +471,28 @@ fn aged(snapshot: &HostResourceSnapshot, elapsed_ms: f64) -> Json {
         Some(value) => ok(&value),
         None => unavailable(DashboardUnavailableReason::Failed),
     }
+}
+
+/// The host `part` in the shape that `reader` reads. `None`: it is sent as it is.
+fn host_for_reader(part: &Json, reader: Option<&ProtocolVersion>) -> Option<Json> {
+    let host = part.get("value").filter(|_| part["state"] == "ok")?;
+    let snapshot: HostResourceSnapshot = match json::from_value(host.clone()) {
+        Ok(snapshot) => snapshot,
+        // Every part was checked against the snapshot's schema when it was read.
+        Err(_) => return Some(unavailable(DashboardUnavailableReason::Failed)),
+    };
+    let own = host_resources_for_reader(snapshot.clone(), reader);
+    (own != snapshot).then(|| ok(&own))
+}
+
+/// `member` with its host part in the shape a caller that names no protocol reads.
+fn member_for_earlier_reader(mut member: FleetMember) -> FleetMember {
+    if let Some(overview) = &mut member.overview
+        && let Some(host) = host_for_reader(&overview.data["host"], None)
+    {
+        Rc::make_mut(&mut overview.data)["host"] = host;
+    }
+    member
 }
 
 /// The caller's snapshot as the dashboard carries it: the closed shape `operator.hostResources`
@@ -834,7 +863,12 @@ impl Facade {
             if !self.source.calls.answers(OPERATOR_HOST_RESOURCES_METHOD) {
                 return Ok(unavailable(DashboardUnavailableReason::NoSource));
             }
-            self.host.read(&self.source, &principal, invocation).await
+            let measured = self.host.read(&self.source, &principal, invocation).await?;
+            let own = match self.source.calls.is_page(invocation) {
+                true => None,
+                false => host_for_reader(&measured, params.protocol.as_ref()),
+            };
+            Ok::<_, OrreryError>(own.unwrap_or(measured))
         };
         let (runs, attention, agents, machine) = join4(runs, attention, agents, machine).await;
         let data = json!({
@@ -1445,11 +1479,18 @@ impl Facade {
         let principal = self.admitted(invocation)?;
         let reader = self.source.fleet.as_ref().ok_or_else(broken)?;
         let context = self.context_of(&principal);
-        let members: Vec<FleetMember> = reader
-            .fleet()
-            .into_iter()
-            .map(|member| self.member_for(&principal, &context, member))
-            .collect();
+        // A member's host part is held as this build reads it. The dashboard's own page is sent that; any
+        // other caller has no way to say it reads the later sources, so it is sent the earlier shape (#1819).
+        let page = self.source.calls.is_page(invocation);
+        let members = reader.fleet().into_iter().map(|member| {
+            let member = if page {
+                member
+            } else {
+                member_for_earlier_reader(member)
+            };
+            self.member_for(&principal, &context, member)
+        });
+        let members: Vec<FleetMember> = members.collect();
         // Each member's state, why, its release, its overview's revision as this caller sees it (never
         // the member's own) and the state of each part: the discrete things this reader would see
         // change. Times are not in it.

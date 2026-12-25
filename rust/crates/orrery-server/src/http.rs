@@ -28,6 +28,7 @@ use orrery_auth::IncomingRequest;
 use orrery_base::node_error::{NodeError, code_of, message_of};
 use orrery_base::{AbortController, AbortSignal, LocalBoxFuture, Result, finish};
 use orrery_js::regexp;
+use orrery_sys::os::interface_id;
 use serde::Serialize;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
@@ -228,11 +229,11 @@ pub fn listen_error(error: &io::Error, address: &str) -> orrery_base::OrreryErro
     NodeError::with_message(code, "listen", format!("listen {code}: {} {address}", message_of(code))).into()
 }
 
-/// An address in Node's words: a port that the system was to choose is not said.
-fn described(address: &SocketAddr) -> String {
-    match address.port() {
-        0 => address.ip().to_string(),
-        port => format!("{}:{port}", address.ip()),
+/// [`listen_error`] for a port of an address. Node leaves out a port that it was not asked for.
+pub fn listen_error_at(error: &io::Error, address: impl fmt::Display, port: u16) -> orrery_base::OrreryError {
+    match port {
+        0 => listen_error(error, &address.to_string()),
+        port => listen_error(error, &format!("{address}:{port}")),
     }
 }
 
@@ -246,8 +247,9 @@ pub async fn listen_tcp(host: &str, port: u16) -> Result<TcpListener> {
             let message = format!("getaddrinfo ENOTFOUND {host}");
             NodeError::with_message("ENOTFOUND", "getaddrinfo", message)
         })?;
-    let listener = TcpListener::bind(address).await;
-    listener.map_err(|error| listen_error(&error, &described(&address)))
+    TcpListener::bind(address)
+        .await
+        .map_err(|error| listen_error_at(&error, address.ip(), port))
 }
 
 /// A listener on a Unix socket, whose file goes when it closes, as Node's does.
@@ -287,6 +289,16 @@ pub enum Acceptor {
     Unix(UnixSocket),
 }
 
+/// `socket.remoteAddress`: a link-local peer's address names the interface it was reached on.
+fn remote_address(peer: SocketAddr) -> String {
+    match peer {
+        SocketAddr::V6(peer) if peer.ip().is_unicast_link_local() && peer.scope_id() > 0 => {
+            format!("{}%{}", peer.ip(), interface_id(peer.scope_id()))
+        }
+        _ => peer.ip().to_string(),
+    }
+}
+
 impl Acceptor {
     /// `server.address().port`.
     pub fn port(&self) -> Option<u16> {
@@ -304,7 +316,7 @@ impl Acceptor {
                 let (stream, peer) = listener.accept().await?;
                 // Node's `noDelay`. A socket that has already gone fails here, and again when it is read.
                 let _ = stream.set_nodelay(true);
-                Ok((Box::new(stream), Some(peer.ip().to_string())))
+                Ok((Box::new(stream), Some(remote_address(peer))))
             }
             #[cfg(unix)]
             Acceptor::Unix(socket) => {

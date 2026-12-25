@@ -57,7 +57,9 @@ mod script;
 
 use std::cell::{Cell, RefCell};
 use std::io::Cursor;
+use std::pin::Pin;
 use std::rc::Rc;
+use std::task::{Context, Poll, Waker, ready};
 use std::time::Duration;
 
 use indexmap::IndexMap;
@@ -68,7 +70,7 @@ use orrery_base::{
 use orrery_contracts::acp::MessageStream;
 use orrery_contracts::agents::{AgentProcessHandle, AgentStdio, SshTransport, StderrTail};
 use serde_json::Value;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream};
 use tokio::time::{Instant, MissedTickBehavior};
 
 pub use report::{
@@ -79,6 +81,7 @@ pub use report::{
 pub use script::{CodexSshScriptOptions, codex_ssh_env_input, codex_ssh_remote_script, codex_ssh_stop_script};
 
 use crate::json::quote;
+use crate::start::start;
 
 /// The prefix of every line the remote shell reports before Codex speaks.
 pub const CODEX_SSH_REPORT: &str = "Orrery-CODEX-SSH";
@@ -299,10 +302,86 @@ fn start_exit(o: &CodexSshLaunchOptions, exit: ProcessExit, target: &str) -> Orr
     }
 }
 
+/// What the relay has passed on of what was written to it.
+#[derive(Default)]
+struct Relayed {
+    /// Bytes on their way.
+    waiting: Cell<usize>,
+    /// Why the relay stopped: the write to ssh that failed.
+    failed: RefCell<Option<std::io::Error>>,
+    flushing: RefCell<Option<Waker>>,
+}
+
+impl Relayed {
+    fn passed_on(&self, bytes: usize) {
+        self.waiting.set(self.waiting.get().saturating_sub(bytes));
+        self.wake();
+    }
+
+    fn fail(&self, error: std::io::Error) {
+        *self.failed.borrow_mut() = Some(error);
+        self.wake();
+    }
+
+    fn wake(&self) {
+        if let Some(flushing) = self.flushing.take() {
+            flushing.wake();
+        }
+    }
+
+    fn failure(&self) -> std::io::Result<()> {
+        match &*self.failed.borrow() {
+            None => Ok(()),
+            Some(error) => Err(match error.raw_os_error() {
+                Some(number) => std::io::Error::from_raw_os_error(number),
+                None => error.kind().into(),
+            }),
+        }
+    }
+}
+
+/// The input of the relay. What is written to it is flushed once ssh has it, so a line that could not
+/// be sent fails for the one who sent it, and the session hears of the broken connection at once.
+struct RelayInput {
+    lines: DuplexStream,
+    relayed: Rc<Relayed>,
+}
+
+impl AsyncWrite for RelayInput {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<std::io::Result<usize>> {
+        self.relayed.failure()?;
+        let written = ready!(Pin::new(&mut self.lines).poll_write(cx, bytes))?;
+        self.relayed.waiting.set(self.relayed.waiting.get() + written);
+        Poll::Ready(Ok(written))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        self.relayed.failure()?;
+        if self.relayed.waiting.get() == 0 {
+            return Poll::Ready(Ok(()));
+        }
+        *self.relayed.flushing.borrow_mut() = Some(cx.waker().clone());
+        Poll::Pending
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.lines).poll_shutdown(cx)
+    }
+}
+
 /// `with_heartbeat` (#1130): a writer that forwards Orrery's lines to `stdin` and, while it is
 /// between lines, adds the heartbeat, until the input or the connection ends.
-fn with_heartbeat(mut stdin: ChildStdin, interval_ms: u32, ended: Promise<ProcessExit>) -> impl AsyncWrite + Unpin {
+fn with_heartbeat(
+    mut stdin: impl AsyncWrite + Unpin + 'static,
+    interval_ms: u32,
+    ended: Promise<ProcessExit>,
+) -> impl AsyncWrite + Unpin {
     let (writer, mut lines) = tokio::io::duplex(64 * 1024);
+    let relayed = Rc::new(Relayed::default());
+    let input = RelayInput {
+        lines: writer,
+        relayed: relayed.clone(),
+    };
     orrery_base::spawn(async move {
         let every = Duration::from_millis(u64::from(interval_ms.max(1)));
         let mut beat = tokio::time::interval_at(Instant::now() + every, every);
@@ -316,7 +395,11 @@ fn with_heartbeat(mut stdin: ChildStdin, interval_ms: u32, ended: Promise<Proces
                 read = lines.read(&mut buffer) => match read {
                     Ok(n) if n > 0 => {
                         at_line_start = buffer[n - 1] == b'\n';
-                        write(&mut stdin, &buffer[..n]).await
+                        let written = write(&mut stdin, &buffer[..n]).await;
+                        if written.is_ok() {
+                            relayed.passed_on(n);
+                        }
+                        written
                     }
                     _ => break,
                 },
@@ -324,17 +407,17 @@ fn with_heartbeat(mut stdin: ChildStdin, interval_ms: u32, ended: Promise<Proces
                     write(&mut stdin, format!("{CODEX_SSH_PING}\n").as_bytes()).await
                 }
             };
-            if written.is_err() {
-                return;
+            if let Err(error) = written {
+                return relayed.fail(error);
             }
         }
         // The input ended, so the connection's does too. It may be gone already.
         let _ = stdin.shutdown().await;
     });
-    writer
+    input
 }
 
-async fn write(stdin: &mut ChildStdin, bytes: &[u8]) -> std::io::Result<()> {
+async fn write(stdin: &mut (impl AsyncWrite + Unpin), bytes: &[u8]) -> std::io::Result<()> {
     stdin.write_all(bytes).await?;
     stdin.flush().await
 }
@@ -380,7 +463,8 @@ impl Launch {
             return attempt.clone();
         }
         let launch = self.clone();
-        let attempt = Promise::spawn(async move {
+        // The host is asked before this returns: a caller that kills and goes has asked.
+        let attempt = start(async move {
             let stopped = codex_ssh_stop(&*launch.options.host, &launch.token).await;
             launch.attempt.borrow_mut().take();
             if stopped.is_ok() {
@@ -389,7 +473,9 @@ impl Launch {
             launch.settle();
             stopped
         });
-        *self.attempt.borrow_mut() = Some(attempt.clone());
+        if !attempt.is_settled() {
+            *self.attempt.borrow_mut() = Some(attempt.clone());
+        }
         attempt
     }
 
@@ -419,7 +505,11 @@ impl Launch {
         let bound = tokio::select! {
             // What the host said before it went counts.
             biased;
-            bound = self.converse(&input, &mut stdout, &mut accepted, pins, package_paths) => bound,
+            stdin = async {
+                self.converse(&input, &mut stdout, &mut accepted, pins, package_paths).await?;
+                // Within the limit too: a host that never read its input would hold this for good.
+                Ok(input.into_inner().await)
+            } => stdin,
             exit = self.ssh_exited.clone() => {
                 let target = accepted.as_ref().map_or("unknown", |a: &CodexSshAccepted| a.target.as_str());
                 Err(start_exit(&self.options, exit, target))
@@ -429,9 +519,9 @@ impl Launch {
             }
         };
         match (bound, accepted) {
-            (Ok(()), Some(accepted)) => {
+            (Ok(stdin), Some(accepted)) => {
                 let interval_ms = self.options.heartbeat.unwrap_or(CODEX_SSH_HEARTBEAT).interval_ms;
-                let stdin = with_heartbeat(input.into_inner().await, interval_ms, self.ssh_exited.clone());
+                let stdin = with_heartbeat(stdin, interval_ms, self.ssh_exited.clone());
                 *self.stdio.borrow_mut() = Some(AgentStdio {
                     stdin: Box::new(stdin),
                     stdout: Box::new(stdout.into_rest()),
@@ -443,8 +533,7 @@ impl Launch {
                 let error = bound
                     .err()
                     .unwrap_or_else(|| self.failure(ErrorCode::Internal, "was bound before it was accepted"));
-                // The connection's input ends; what else it says is read and dropped.
-                drop(input);
+                // The connection's input ended with `input`; what else it says is read and dropped.
                 self.settle_ready.resolve(Err(error));
                 let _ = tokio::io::copy(&mut stdout.into_rest(), &mut tokio::io::sink()).await;
             }

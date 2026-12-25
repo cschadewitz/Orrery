@@ -9,8 +9,12 @@ use super::native_io::{
     NativeIoCode, NativeIoOperation, NativeIoRequest, NativeIoRequests, NativeIoResponse, NativeIoResponses,
     NativeIoValue,
 };
+use super::node_os::{read_os_cpu, read_os_memory};
+use super::parsers::{CpuCounters, Parsed, SourceError};
 use super::sources::{StorageReading, is_plain_name};
-use orrery_protocol::host_resources::StorageBacking;
+use orrery_protocol::host_resources::{ResourceMemory, StorageBacking};
+use orrery_sys::error::{SysResult, code_of};
+use orrery_sys::fs::sync as fs;
 
 const FIXED_READS: [&str; 7] = [
     "/proc/stat",
@@ -49,7 +53,7 @@ fn bounded_bytes(mut source: impl Read, source_bytes: usize) -> Result<Vec<u8>, 
             Ok(0) => break,
             Ok(count) => offset += count,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(code(&error)),
+            Err(error) => return Err(code(code_of(&error))),
         }
     }
     if offset > source_bytes {
@@ -59,12 +63,22 @@ fn bounded_bytes(mut source: impl Read, source_bytes: usize) -> Result<Vec<u8>, 
     Ok(bytes)
 }
 
-fn code(error: &io::Error) -> NativeIoCode {
-    match (error.kind(), error.raw_os_error()) {
-        (io::ErrorKind::NotFound, _) => NativeIoCode::Enoent,
-        (io::ErrorKind::PermissionDenied, Some(1)) => NativeIoCode::Eperm,
-        (io::ErrorKind::PermissionDenied, _) => NativeIoCode::Eacces,
+/// What a caller is told of an error with Node's `code`.
+fn code(code: &str) -> NativeIoCode {
+    match code {
+        "ENOENT" => NativeIoCode::Enoent,
+        "EACCES" => NativeIoCode::Eacces,
+        "EPERM" => NativeIoCode::Eperm,
         _ => NativeIoCode::SourceFailed,
+    }
+}
+
+/// What a caller is told of a source that was read and cannot be used.
+fn unusable(error: SourceError) -> NativeIoCode {
+    match error {
+        SourceError::UnsupportedSource => NativeIoCode::UnsupportedSource,
+        SourceError::SourceFailed => NativeIoCode::SourceFailed,
+        SourceError::InvalidSource | SourceError::ScopeUnverified => NativeIoCode::InvalidSource,
     }
 }
 
@@ -102,30 +116,24 @@ fn storage_reading(stats: &FileSystemStats) -> Result<StorageReading, NativeIoCo
     })
 }
 
-#[cfg(unix)]
-fn file_system_stats(path: &Path) -> io::Result<FileSystemStats> {
-    use std::os::unix::fs::MetadataExt;
-    let stats = rustix::fs::statfs(path)?;
-    #[allow(clippy::unnecessary_cast, reason = "these fields differ in width between platforms")]
+fn file_system_stats(path: &Path) -> SysResult<FileSystemStats> {
+    let stats = fs::statfs(path)?;
     Ok(FileSystemStats {
-        kind: stats.f_type as u64,
-        block_size: stats.f_bsize as u64,
-        blocks: stats.f_blocks as u64,
-        available_blocks: stats.f_bavail as u64,
-        device: std::fs::metadata(path)?.dev(),
+        kind: stats.kind,
+        block_size: stats.block_size,
+        blocks: stats.blocks,
+        available_blocks: stats.available_blocks,
+        device: fs::stat(path)?.dev,
     })
-}
-
-#[cfg(windows)]
-fn file_system_stats(_path: &Path) -> io::Result<FileSystemStats> {
-    todo!("DASHBOARD: GetDiskFreeSpaceW and the volume's serial number, through orrery-sys")
 }
 
 /// The system calls of the worker.
 trait NativeFiles {
     type Source: Read;
     fn open(&self, path: &Path) -> io::Result<Self::Source>;
-    fn file_system_stats(&self, path: &Path) -> io::Result<FileSystemStats>;
+    fn file_system_stats(&self, path: &Path) -> SysResult<FileSystemStats>;
+    fn cpu(&self) -> Parsed<CpuCounters>;
+    fn memory(&self) -> Parsed<ResourceMemory>;
 }
 
 struct SystemFiles;
@@ -135,8 +143,14 @@ impl NativeFiles for SystemFiles {
     fn open(&self, path: &Path) -> io::Result<File> {
         File::open(path)
     }
-    fn file_system_stats(&self, path: &Path) -> io::Result<FileSystemStats> {
+    fn file_system_stats(&self, path: &Path) -> SysResult<FileSystemStats> {
         file_system_stats(path)
+    }
+    fn cpu(&self) -> Parsed<CpuCounters> {
+        read_os_cpu()
+    }
+    fn memory(&self) -> Parsed<ResourceMemory> {
+        read_os_memory()
     }
 }
 
@@ -146,20 +160,21 @@ fn execute_native_request(
     storage_paths: &[String],
     source_bytes: usize,
 ) -> NativeIoResponse {
-    let path = Path::new(&request.path);
     let refused = Err(NativeIoCode::InvalidSource);
-    let result = match request.operation {
-        _ if request.path.len() > 4096 => refused,
-        NativeIoOperation::Read if !allowed_read(&request.path) => refused,
-        NativeIoOperation::Read => files
-            .open(path)
-            .map_err(|error| code(&error))
+    let result = match &request.operation {
+        NativeIoOperation::Cpu => files.cpu().map_err(unusable).map(NativeIoValue::Cpu),
+        NativeIoOperation::Memory => files.memory().map_err(unusable).map(NativeIoValue::Memory),
+        NativeIoOperation::Read(path) | NativeIoOperation::Storage(path) if path.len() > 4096 => refused,
+        NativeIoOperation::Read(path) if !allowed_read(path) => refused,
+        NativeIoOperation::Read(path) => files
+            .open(Path::new(path))
+            .map_err(|error| code(code_of(&error)))
             .and_then(|source| bounded_bytes(source, source_bytes))
             .map(NativeIoValue::Bytes),
-        NativeIoOperation::Storage if !storage_paths.contains(&request.path) => refused,
-        NativeIoOperation::Storage => files
-            .file_system_stats(path)
-            .map_err(|error| code(&error))
+        NativeIoOperation::Storage(path) if !storage_paths.contains(path) => refused,
+        NativeIoOperation::Storage(path) => files
+            .file_system_stats(Path::new(path))
+            .map_err(|error| code(error.code))
             .and_then(|stats| storage_reading(&stats))
             .map(NativeIoValue::Storage),
     };
@@ -188,19 +203,36 @@ mod tests {
 
     use super::super::SOURCE_BYTES;
     use super::*;
+    use orrery_sys::NodeError;
 
     /// Files the test makes up, and what the worker asked of them.
-    #[derive(Default)]
     struct FakeFiles {
         /// What a file holds, or the errno and the text its opening fails with.
         source: Vec<u8>,
         denied: Option<fn() -> io::Error>,
         stats: Option<FileSystemStats>,
+        /// Why the machine's CPU and memory cannot be used.
+        unusable: SourceError,
         opened: RefCell<Vec<String>>,
         measured: RefCell<Vec<String>>,
         /// The length each read asked for.
         reads: Rc<RefCell<Vec<usize>>>,
         closed: Rc<Cell<usize>>,
+    }
+
+    impl Default for FakeFiles {
+        fn default() -> Self {
+            FakeFiles {
+                source: Vec::new(),
+                denied: None,
+                stats: None,
+                unusable: SourceError::InvalidSource,
+                opened: RefCell::default(),
+                measured: RefCell::default(),
+                reads: Rc::default(),
+                closed: Rc::default(),
+            }
+        }
     }
 
     struct FakeFile {
@@ -235,22 +267,27 @@ mod tests {
                 closed: self.closed.clone(),
             })
         }
-        fn file_system_stats(&self, path: &Path) -> io::Result<FileSystemStats> {
+        fn file_system_stats(&self, path: &Path) -> SysResult<FileSystemStats> {
             self.measured.borrow_mut().push(path.to_string_lossy().into_owned());
-            self.stats.ok_or_else(|| io::ErrorKind::NotFound.into())
+            self.stats.ok_or_else(|| NodeError::of("ENOENT", "statfs"))
+        }
+        fn cpu(&self) -> Parsed<CpuCounters> {
+            Err(self.unusable)
+        }
+        fn memory(&self) -> Parsed<ResourceMemory> {
+            Err(self.unusable)
         }
     }
 
     fn execute(
         files: &impl NativeFiles,
-        operation: NativeIoOperation,
+        operation: fn(String) -> NativeIoOperation,
         path: &str,
         paths: &[&str],
     ) -> Result<NativeIoValue, NativeIoCode> {
         let request = NativeIoRequest {
             id: 1,
-            operation,
-            path: path.to_owned(),
+            operation: operation(path.to_owned()),
         };
         let paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
         let response = execute_native_request(files, &request, &paths, SOURCE_BYTES);
@@ -362,6 +399,26 @@ mod tests {
     }
 
     #[test]
+    fn says_why_the_machines_cpu_and_memory_cannot_be_used() {
+        for (unusable, code) in [
+            (SourceError::InvalidSource, NativeIoCode::InvalidSource),
+            (SourceError::UnsupportedSource, NativeIoCode::UnsupportedSource),
+            (SourceError::SourceFailed, NativeIoCode::SourceFailed),
+        ] {
+            let files = FakeFiles {
+                unusable,
+                ..FakeFiles::default()
+            };
+            for operation in [NativeIoOperation::Cpu, NativeIoOperation::Memory] {
+                let request = NativeIoRequest { id: 7, operation };
+                let response = execute_native_request(&files, &request, &[], SOURCE_BYTES);
+                assert_eq!((response.id, response.result), (7, Err(code)));
+            }
+            assert!(files.opened.borrow().is_empty() && files.measured.borrow().is_empty());
+        }
+    }
+
+    #[test]
     fn reads_and_misses_real_files() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("source");
@@ -370,18 +427,35 @@ mod tests {
         assert_eq!(read(64), Ok(vec![b'a'; 64]));
         assert_eq!(read(63), Err(NativeIoCode::InvalidSource));
         let missing = SystemFiles.open(&dir.path().join("none")).unwrap_err();
-        assert_eq!(code(&missing), NativeIoCode::Enoent);
+        assert_eq!(code(code_of(&missing)), NativeIoCode::Enoent);
     }
 
-    #[cfg(unix)]
     #[test]
     fn reads_the_file_system_a_configured_path_is_on() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_string_lossy();
-        let read = execute(&SystemFiles, NativeIoOperation::Storage, &path, &[&path]);
-        let Ok(NativeIoValue::Storage(reading)) = read else {
-            panic!("not a reading: {read:?}")
+        let read = |path: &str| execute(&SystemFiles, NativeIoOperation::Storage, path, &[path]);
+        let measured = read(&path);
+        let Ok(NativeIoValue::Storage(reading)) = measured else {
+            panic!("not a reading: {measured:?}")
         };
         assert!(reading.total_bytes > 0 && reading.available_bytes <= reading.total_bytes);
+        assert_eq!(reading.device, fs::stat(dir.path()).unwrap().dev.to_string());
+        if cfg!(windows) {
+            // Windows does not say which file system it is.
+            assert_eq!(reading.backing, StorageBacking::Unknown);
+        }
+        // A file is on the file system of the directory it is in.
+        let file = dir.path().join("file");
+        std::fs::write(&file, "x").unwrap();
+        let Ok(NativeIoValue::Storage(beside)) = read(&file.to_string_lossy()) else {
+            panic!("not a reading of a file")
+        };
+        assert_eq!(
+            (beside.total_bytes, beside.device),
+            (reading.total_bytes, reading.device)
+        );
+        let missing = dir.path().join("none");
+        assert_eq!(read(&missing.to_string_lossy()), Err(NativeIoCode::Enoent));
     }
 }

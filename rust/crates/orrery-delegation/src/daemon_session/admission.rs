@@ -21,7 +21,7 @@ use crate::receipts::{
     DelegationReceipt, DelegationReceiptOutcome as Outcome, DelegationReceiptState as State, ReceiptConflict,
     delegation_key,
 };
-use crate::remote_client::RemoteFault;
+use crate::remote_client::{RemoteFault, js_string};
 
 type BeforeAdmit = Rc<dyn Fn() -> Result<()>>;
 
@@ -406,7 +406,7 @@ impl Session {
                 signal: None,
             };
             if let Err(error) = self.settle_cancel(receipt, &bound).await {
-                let fields = json!({ "profile": self.remote.profile, "error": error.to_js_string() });
+                let fields = json!({ "profile": self.remote.profile, "error": js_string(&error) });
                 let logger = &self.logger;
                 logger.warn("delegation sweep could not settle a cancelled admission", fields);
             }

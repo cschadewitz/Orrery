@@ -477,14 +477,17 @@ mod ingress {
             served.assert_untouched(TailnetIngress).await;
             served.assert_mounted(Main).await;
 
-            // On its own beside a `main` that could not carry it.
-            let proxied = Setup {
-                proxied: true,
-                ..on_ingress(&[TailnetIngress])
-            };
-            let served = proxied.start().await.unwrap();
-            served.assert_untouched(Main).await;
-            served.assert_mounted(TailnetIngress).await;
+            // On its own beside a `main` that could not carry it: behind a proxy, and bound off loopback.
+            for host in [None, Some("0.0.0.0")] {
+                let proxied = Setup {
+                    host,
+                    proxied: true,
+                    ..on_ingress(&[TailnetIngress])
+                };
+                let served = proxied.start().await.unwrap();
+                served.assert_untouched(Main).await;
+                served.assert_mounted(TailnetIngress).await;
+            }
         });
     }
 

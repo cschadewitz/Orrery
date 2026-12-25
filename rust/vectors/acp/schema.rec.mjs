@@ -8,7 +8,15 @@ const blocks = [
   { type: "text", text: "héllo", annotations, ...meta },
   { type: "image", data: "aGk=", mimeType: "image/png", uri: "file:///a.png" },
   { type: "audio", data: "aGk=", mimeType: "audio/wav", annotations: null },
-  { type: "resource_link", name: "a", uri: "file:///a", size: 12, title: "A", description: null, mimeType: "text/plain" },
+  {
+    type: "resource_link",
+    name: "a",
+    uri: "file:///a",
+    size: 12,
+    title: "A",
+    description: null,
+    mimeType: "text/plain",
+  },
   { type: "resource", resource: { uri: "file:///a", text: "x", mimeType: "text/plain" }, ...meta },
   { type: "resource", resource: { uri: "file:///a", blob: "aGk=" } },
 ];
@@ -23,7 +31,10 @@ const toolCall = {
     { type: "diff", path: "/a", oldText: null, newText: "b", ...meta },
     { type: "terminal", terminalId: "t1" },
   ],
-  locations: [{ path: "/a", line: 3 }, { path: "/b", line: null, ...meta }],
+  locations: [
+    { path: "/a", line: 3 },
+    { path: "/b", line: null, ...meta },
+  ],
   rawInput: { command: "ls", 7: "seven", n: 1.5 },
   rawOutput: null,
   ...meta,
@@ -36,7 +47,10 @@ const configOptions = [
     category: "model",
     type: "select",
     currentValue: "a",
-    options: [{ value: "a", name: "A", description: "first" }, { value: "b", name: "B", ...meta }],
+    options: [
+      { value: "a", name: "A", description: "first" },
+      { value: "b", name: "B", ...meta },
+    ],
   },
   {
     type: "select",
@@ -64,7 +78,10 @@ const updates = [
   },
   {
     sessionUpdate: "available_commands_update",
-    availableCommands: [{ name: "a", description: "A", input: { hint: "h" } }, { name: "b", description: "B", input: null }],
+    availableCommands: [
+      { name: "a", description: "A", input: { hint: "h" } },
+      { name: "b", description: "B", input: null },
+    ],
   },
   { sessionUpdate: "current_mode_update", currentModeId: "plan" },
   { sessionUpdate: "config_option_update", configOptions },
@@ -80,10 +97,16 @@ const form = {
   description: "Why",
   properties: {
     text: { type: "string", title: "T", minLength: 1, maxLength: 5, pattern: "a", format: "email", default: "a" },
-    one: { type: "string", oneOf: [{ const: "a", title: "A" }, { const: "b", title: "B", description: "bee" }] },
+    one: {
+      type: "string",
+      oneOf: [
+        { const: "a", title: "A" },
+        { const: "b", title: "B", description: "bee" },
+      ],
+    },
     old: { type: "string", enum: ["a", "b"] },
     number: { type: "number", minimum: 0.5, maximum: 3, default: 1 },
-    10: { type: "integer", minimum: 1, maximum: 9007199254740993, default: 2 },
+    10: { type: "integer", minimum: 1, maximum: 9007199254740992, default: 2 },
     yes: { type: "boolean", default: false, ...meta },
     many: { type: "array", items: { type: "string", enum: ["a"] }, minItems: 0, maxItems: 2, default: ["a"] },
     some: { type: "array", items: { anyOf: [{ const: "a", title: "A" }] } },
@@ -116,7 +139,24 @@ const bases = {
   ],
 };
 
-const JUNK = [undefined, null, true, 0, -1, 1.5, 4294967296, 9007199254740994, "", "text", "form", "string", [], [null, 3], {}, { type: "text" }];
+const JUNK = [
+  undefined,
+  null,
+  true,
+  0,
+  -1,
+  1.5,
+  4294967296,
+  9007199254740994,
+  "",
+  "text",
+  "form",
+  "string",
+  [],
+  [null, 3],
+  {},
+  { type: "text" },
+];
 
 /** `value` with one thing in it, wherever it is, removed, replaced or joined by an unknown field. */
 function change(value, random) {

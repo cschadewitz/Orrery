@@ -1,6 +1,6 @@
 //! Reading and replacing the files that authoring owns: workflows, templates, drafts and layouts.
 
-use orrery_base::Result;
+use orrery_base::{Result, node_path};
 use orrery_js::string::to_utf8;
 use orrery_sys::crypto::random_uuid;
 use orrery_sys::fs::{self, WriteOptions};
@@ -59,6 +59,36 @@ pub(crate) fn if_present<T>(found: Result<T>) -> Result<Option<T>> {
 pub(crate) async fn present(path: &str) -> Result<bool> {
     let stat = fs::lstat(path).await.map_err(Into::into);
     Ok(if_present(stat)?.is_some())
+}
+
+/// A native path with `/` between its parts.
+pub(crate) fn slashed(path: &str) -> String {
+    path.replace(node_path::SEP, "/")
+}
+
+/// Whether a relative path stays below what it is relative to.
+pub(crate) fn stays_inside(relative: &str) -> bool {
+    relative != ".." && !relative.starts_with(&format!("..{}", node_path::SEP)) && !node_path::is_absolute(relative)
+}
+
+/// What [`writable`] refuses a path with.
+pub(crate) struct Unwritable {
+    pub outside: &'static str,
+    pub linked: &'static str,
+}
+
+/// Refuses a path whose folder is not in the configuration directory, or is reached through a link.
+pub(crate) async fn writable(base_dir: &str, path: &str, refusals: Unwritable) -> Result<()> {
+    let base = fs::realpath(base_dir).await?;
+    let folder = node_path::dirname(path);
+    let parent = fs::realpath(folder).await?;
+    if !stays_inside(&node_path::relative(&base, &parent)) {
+        return Err(invalid(refusals.outside));
+    }
+    if parent != node_path::resolve(&[folder]) {
+        return Err(invalid(refusals.linked));
+    }
+    Ok(())
 }
 
 /// The names in a folder, or none when there is no folder.

@@ -5,10 +5,6 @@
 //! sessions the routes run on. `start_daemon` makes one [`DashboardDaemon`], adds its methods to the
 //! table, gives it the guarded table back, and asks it about every path under `/dashboard/`.
 
-#[cfg(test)]
-#[path = "daemon_test.rs"]
-mod tests;
-
 use std::cell::{OnceCell, RefCell};
 use std::rc::{Rc, Weak};
 
@@ -453,6 +449,10 @@ impl DashboardCalls for GuardedCalls {
         call.plan_scope = None;
         call.plan_run_visible = None;
         (method.handle)(method.params.parse(&params)?, call).await
+    }
+
+    fn is_page(&self, invocation: &MethodContext) -> bool {
+        principal_of(invocation).is_some_and(|bound| bound.meta.transport == AuditTransport::Dashboard)
     }
 }
 

@@ -136,6 +136,7 @@ async fn pending_subscribe() -> Pending {
         dashboard_watches: None,
         dashboard_sign_ins: None,
         batch_ms: None,
+        mobile_interval_ms: None,
     });
     let acceptor = Acceptor::Tcp(listen_tcp("127.0.0.1", 0).await.unwrap());
     let url = format!("ws://127.0.0.1:{}/socket", acceptor.port().unwrap());

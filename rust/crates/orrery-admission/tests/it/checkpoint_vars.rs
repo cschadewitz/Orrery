@@ -2,12 +2,10 @@
 //! started from a step its source itself reused takes the vars as they stood when that step completed
 //! in the run that ran it, not the vars the source was seeded with at its own (later) checkpoint.
 
-use crate::support::checkpoint::{Runs, fails, reuse, step, steps};
+use crate::support::checkpoint::{Runs, reuse, step, steps};
 use orrery_base::json;
-use orrery_core::workflow::parse_workflow;
 use orrery_model::{RunStatus, StepOrigin};
 use orrery_run::orchestrator::{CheckpointAttemptOptions, Orchestrator, StartRunOptions};
-use orrery_store::memory_stores;
 use orrery_testkit::local;
 use pretty_assertions::assert_eq;
 
@@ -38,8 +36,7 @@ fn attempt(run_id: &str, checkpoint: Option<&str>) -> CheckpointAttemptOptions {
 #[test]
 fn reads_an_earlier_reused_checkpoints_vars_from_the_attempt_that_ran_it() {
     local(async {
-        let definition = parse_workflow(FLOW, "<inline>").unwrap();
-        let runs = Runs::new(memory_stores(None), [definition], fails(2));
+        let runs = Runs::new([FLOW], 2);
         let options = StartRunOptions {
             workflow_id: Some("flow".to_owned()),
             ..StartRunOptions::default()

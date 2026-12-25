@@ -11,15 +11,22 @@
 //! Windows has no process groups and no signals (#1803). Every stop, `kill_group` included, ends
 //! Claude Code's own process at once; what it started can keep running. A feature that needs all of
 //! it gone is refused on Windows (`host_grants`).
+//!
+//! Windows does not end a process's children with it. When the daemon dies there, Claude Code
+//! normally ends because `orrery_sys::spawn` puts a child that is not `detached` in a job object,
+//! as Node does, which ends it when the daemon's process goes. It goes on without the job if Windows
+//! refuses it, so this is not a guarantee: nothing may rely on Claude Code being gone after the
+//! daemon crashed.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::rc::Rc;
 
 use orrery_base::child_process::{
-    ChildOutput, ChildParts, ChildProcess, ChildStdin, ProcessExit, Signal, SpawnError, StdinPipe,
+    ChildOutput, ChildParts, ChildProcess, ChildStdin, ProcessExit, Signal, SpawnError, StdinPipe, process_env,
 };
 use orrery_base::{ErrorCode, OrreryError, Promise, Resolver, json};
+use orrery_js::string;
 use orrery_sys::spawn::{self, ChildExit, ChildStream};
 
 /// What the SDK asks to be started.
@@ -205,18 +212,40 @@ pub(crate) fn spawn_in_own_group(
 ) -> Result<ChildProcess, SpawnError> {
     let options = spawn::SpawnOptions {
         cwd: cwd.map(Into::into),
-        env: Some(
-            env.into_iter()
-                .map(|(name, value)| (name.into(), value.into()))
-                .collect::<Vec<(OsString, OsString)>>(),
-        ),
         stdin,
-        stderr: ChildStream::Ignore,
         detached: cfg!(not(windows)),
-        windows_hide: true,
         ..spawn::SpawnOptions::default()
     };
-    let child = spawn::spawn(file, args.iter().map(AsRef::as_ref), options).map_err(|error| SpawnError {
+    start(file, args, env, options)
+}
+
+/// `spawn(file, args, { detached: true, windowsHide: true })`, with this process's own environment.
+pub(crate) fn spawn_detached(file: &str, args: &[impl AsRef<str>]) -> Result<ChildProcess, SpawnError> {
+    let options = spawn::SpawnOptions {
+        detached: true,
+        ..spawn::SpawnOptions::default()
+    };
+    start(file, args, process_env(), options)
+}
+
+fn start(
+    file: &str,
+    args: &[impl AsRef<str>],
+    env: impl IntoIterator<Item = (String, String)>,
+    options: spawn::SpawnOptions,
+) -> Result<ChildProcess, SpawnError> {
+    let env = env
+        .into_iter()
+        .map(|(name, value)| (name.into(), string::to_utf8(&value).into_owned().into()))
+        .collect::<Vec<(OsString, OsString)>>();
+    let options = spawn::SpawnOptions {
+        env: Some(env),
+        stderr: ChildStream::Ignore,
+        windows_hide: true,
+        ..options
+    };
+    let args = args.iter().map(|arg| string::to_utf8(arg.as_ref()).into_owned());
+    let child = spawn::spawn(file, args, options).map_err(|error| SpawnError {
         code: error.code,
         file: file.to_owned(),
     })?;
@@ -255,6 +284,15 @@ fn exit_of(exit: ChildExit, sent: Option<Signal>) -> ProcessExit {
             code: exit.code,
             signal: exit.signal.and_then(Signal::from_number),
         },
+    }
+}
+
+/// An exit code as Node gives it. Windows' are unsigned: a crash there is `3221225477`.
+pub(crate) fn exit_code(code: i32) -> i64 {
+    if cfg!(windows) {
+        i64::from(code.cast_unsigned())
+    } else {
+        i64::from(code)
     }
 }
 

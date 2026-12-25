@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 
 use crate::json::{nullable_string, text};
 
-/// The title the ACP route gives a file change (codex-acp 2.9.0), so both routes read alike.
+/// The title the ACP route gives a file change (codex-acp 2.18.0), so both routes read alike.
 const FILE_CHANGE_TITLE: &str = "Editing files";
 
 /// `item[name]` where it is a list.
@@ -546,11 +546,6 @@ pub fn codex_file_diff_reports(item: &Value, turn_id: Option<&str>) -> Vec<Agent
             })
         })
         .collect()
-}
-
-/// What the model is told when a person sends guidance into its turn (#1174).
-pub fn person_guidance(text: &str) -> String {
-    format!("A person sent you this guidance while you work: {text}")
 }
 
 /// What the model is told when a person declined an ask and wrote why (#1174).

@@ -23,4 +23,8 @@ mod preflight;
 mod recovery_preview;
 mod revision_input;
 mod revision_input_journal;
+mod revision_pending_boundary;
+mod revision_receipt_recovery;
+mod revision_runtime;
+mod revision_runtime_retry;
 mod skills;

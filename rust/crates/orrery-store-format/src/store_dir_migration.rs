@@ -9,6 +9,7 @@
 //!
 //! Any failure leaves the old directory exactly as it was, and the store is opened there.
 
+use std::io::Write as _;
 use std::rc::Rc;
 
 use orrery_base::{ErrorCode, OrreryError, Result, finish, json, node_path};
@@ -63,7 +64,8 @@ pub async fn adopt_legacy_store_dir(store_dir: &str, options: AdoptLegacyStoreDi
 async fn adopt(store_dir: String, options: AdoptLegacyStoreDirOptions) -> Result<String> {
     let warn = |message: String| match &options.warn {
         Some(warn) => warn(&message),
-        None => eprintln!("{message}"),
+        // A closed standard error must not stop the start.
+        None => _ = writeln!(std::io::stderr(), "{message}"),
     };
     if options.legacy_dir.is_none() && node_path::basename(&store_dir) != STORE_DIR_NAME {
         return Ok(store_dir);

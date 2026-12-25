@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{AsyncLocal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Result, json};
-use orrery_core::canonical_json_unbounded;
+use orrery_core::{canonical_json, canonical_json_unbounded};
 use orrery_js::json::{self, to_value};
 use orrery_js::string::slice;
 use orrery_model::admission_retry::{
@@ -116,9 +116,10 @@ fn read_command(command: &Json) -> Result<DirectAdmissionCommand> {
     json::from_value(command.clone()).map_err(|_| unavailable())
 }
 
-/// Two parts of a record that hold the same.
-fn same<T: Serialize>(a: &T, b: &T) -> bool {
-    canonical_json_unbounded(&to_value(a)) == canonical_json_unbounded(&to_value(b))
+/// Two parts of a record that hold the same. One over the bounds of a retry command (256 KiB, depth
+/// 32) is refused rather than compared.
+fn same<T: Serialize>(a: &T, b: &T) -> Result<bool> {
+    Ok(canonical_json(&to_value(a))? == canonical_json(&to_value(b))?)
 }
 
 fn launch_options(
@@ -257,7 +258,7 @@ impl AdmitRun {
         let sync = events.event_sync().ok_or_else(unavailable)?;
         let original = sync.synchronize_event(&first).await?;
         match &original.payload {
-            OrreryEventPayload::RunCreated(created) if records(created, binding, material) => Ok(true),
+            OrreryEventPayload::RunCreated(created) if records(created, binding, material)? => Ok(true),
             _ => Err(unavailable()),
         }
     }
@@ -416,7 +417,7 @@ impl AdmitRun {
         let authority = self.authority()?;
         if material.actor.principal_id != authority.actor().principal_id
             || material.workspace_id != authority.workspace_id()
-            || !same(&material.command, command)
+            || !same(&material.command, command)?
             || command.git_ref.is_some() != material.git_ref_object.is_some()
             || !self.allowance_bound(&material, command)?
         {
@@ -490,7 +491,7 @@ impl AdmitRun {
         let launch = self.launches.restore_direct_launch(recorded).await?;
         if !launch.takes_reserved_run_ids()
             || launch.generation_id() != material.generation_id
-            || *launch.workflow() != material.workflow
+            || !same(launch.workflow(), &material.workflow)?
         {
             return Err(unavailable());
         }
@@ -516,10 +517,10 @@ impl AdmitRun {
 }
 
 /// Whether a run's authenticated creation is the one this admission reserved.
-fn records(root: &RunCreated, binding: &Binding, material: &Material) -> bool {
+fn records(root: &RunCreated, binding: &Binding, material: &Material) -> Result<bool> {
     let command = &material.command;
     let provisioned = root.workspace.root_provisioning.as_ref();
-    root.direct_admission_id.as_ref() == Some(&binding.admission_id)
+    Ok(root.direct_admission_id.as_ref() == Some(&binding.admission_id)
         && root
             .actor
             .as_ref()
@@ -529,11 +530,11 @@ fn records(root: &RunCreated, binding: &Binding, material: &Material) -> bool {
         && root.parent_run_id.as_ref().is_none_or(String::is_empty)
         && root.request_id == command.request_id
         && root.work_item_id == command.work_item_id
-        && same(&root.origin, &command.origin)
-        && same(&root.coordinator, &command.coordinator)
-        && same(&root.collaboration, &command.collaboration)
+        && same(&root.origin, &command.origin)?
+        && same(&root.coordinator, &command.coordinator)?
+        && same(&root.collaboration, &command.collaboration)?
         && provisioned.and_then(|root| root.r#ref.as_ref()) == command.git_ref.as_ref()
-        && provisioned.and_then(|root| root.ref_object.as_ref()) == material.git_ref_object.as_ref()
+        && provisioned.and_then(|root| root.ref_object.as_ref()) == material.git_ref_object.as_ref())
 }
 
 #[async_trait(?Send)]

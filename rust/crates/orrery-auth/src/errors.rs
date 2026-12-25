@@ -143,10 +143,28 @@ pub fn plan_not_found(id_or_key: &str) -> OrreryError {
     OrreryError::new(ErrorCode::PlanNotFound, format!("plan '{id_or_key}' not found"))
 }
 
-/// `codeOf(e)`: the wire code of any failure, `INTERNAL` for one without a code of its own.
+/// `codeOf(e)`: the wire code of any failure, or the code of the system call that failed (`EACCES`).
+/// `INTERNAL` for one without a code of its own.
 pub fn code_of(error: &OrreryError) -> String {
     match ProtocolFault::of(error) {
         Some(fault) => fault.code.as_str().to_owned(),
-        None => error.code().as_str().to_owned(),
+        None => error.errno().unwrap_or_else(|| error.code().as_str()).to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use orrery_base::NodeResult as _;
+
+    use super::*;
+
+    #[test]
+    fn a_failure_has_its_own_code_where_it_has_one() {
+        let unreadable = std::fs::read("/nowhere/at/all")
+            .node("open", "/nowhere/at/all")
+            .unwrap_err();
+        assert_eq!(code_of(&unreadable), "ENOENT");
+        assert_eq!(code_of(&plan_not_found("one")), "PLAN_NOT_FOUND");
+        assert_eq!(code_of(&OrreryError::plain("a bug")), "INTERNAL");
     }
 }

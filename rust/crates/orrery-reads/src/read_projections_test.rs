@@ -85,4 +85,9 @@ fn asks_wait_longest_first_and_then_by_id() {
     assert_eq!(compare_inputs(late, early), Ordering::Greater);
     assert_eq!(compare_inputs(early, (early.0, "a")), Ordering::Greater);
     assert_eq!(compare_inputs(early, early), Ordering::Equal);
+    // What is no date has a place too: a sort may panic over an order that contradicts itself.
+    let never = ("soon", "c");
+    assert_eq!(compare_inputs(never, late), Ordering::Less);
+    assert_eq!(compare_inputs(never, early), Ordering::Less);
+    assert_eq!(compare_inputs(never, ("never", "b")), Ordering::Greater);
 }

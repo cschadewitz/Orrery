@@ -1,6 +1,6 @@
 //! #701 `judge.status`: where the plain-language rule judge's setup stands, for the app's setup
 //! checklist. Read-only: no key, no value, no budget created. From
-//! packages/daemon/test/judge-status-701.test.ts, whose cases over RPC need the server.
+//! packages/daemon/test/judge-status-701.test.ts, whose cases over RPC are in orrery-server's tests.
 
 use std::ffi::OsString;
 

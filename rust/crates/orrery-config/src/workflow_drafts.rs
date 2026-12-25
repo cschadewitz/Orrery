@@ -50,9 +50,8 @@ use crate::generated::workflow_drafts::{
 };
 use crate::refusals::{invalid, plural, stale};
 use crate::source_files::{MAX_TEXT, names_in, present, read_bounded};
-use crate::{Check, ConfigHost};
+use crate::{Check, ConfigHost, config_of};
 
-mod activation;
 mod delete;
 mod files;
 pub mod findings;
@@ -62,8 +61,9 @@ mod publish;
 pub mod references;
 mod rename;
 pub mod target;
+mod undo;
 
-use files::{DraftsFolder, WorkflowSource, config_of, empty_layout};
+use files::{DraftsFolder, WorkflowSource, empty_layout};
 use findings::{is_custom_type, validate_draft};
 use operations::apply_operations;
 use target::{TEMPLATE_KIND, WORKFLOW_KIND, blank_workflow, copy_workflow, covered_by, create_target};
@@ -180,6 +180,8 @@ impl WorkflowDraftService {
         let workflow_id = params.workflow_id.clone();
         self.mutate(params, caller, move |record| {
             let next = apply_operations(&record.text, &record.layout, &ops, &workflow_id)?;
+            // A pin moved from 0 to -0.3 stays where it is. In TypeScript `-0` is another place than `0`,
+            // and an undo step that changes nothing is kept for it.
             if next.text == record.text && next.layout == record.layout {
                 return Ok(None);
             }

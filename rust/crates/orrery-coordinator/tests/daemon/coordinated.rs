@@ -34,6 +34,8 @@ pub struct Service {
     pub journal: Rc<dyn CoordinatorJournal>,
     /// The service's clock. A journal has a clock of its own: give both the same.
     pub clock: Rc<dyn Clock>,
+    /// What else the suite's service has, set on its source just before the daemon takes it.
+    pub with: Option<Box<dyn FnOnce(&mut CoordinatorServiceSource)>>,
 }
 
 impl Service {
@@ -54,6 +56,7 @@ impl Service {
                 CoordinatorJournalOptions::default(),
             )),
             clock: system_clock(),
+            with: None,
         }
     }
 
@@ -68,13 +71,17 @@ impl Service {
             logger: None,
         };
         let section = self.section;
-        CoordinatorSource::Service(Box::new(CoordinatorServiceSource {
+        let mut source = CoordinatorServiceSource {
             host: Some(host),
             clock: self.clock,
             update_interval_ms: Some(5),
             cancel_grace_ms: Some(200),
             ..CoordinatorServiceSource::new(self.journal, Rc::new(move || Some(section.clone())))
-        }))
+        };
+        if let Some(with) = self.with {
+            with(&mut source);
+        }
+        CoordinatorSource::Service(Box::new(source))
     }
 }
 

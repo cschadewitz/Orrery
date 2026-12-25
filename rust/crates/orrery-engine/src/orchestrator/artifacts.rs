@@ -2,7 +2,7 @@
 
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_core::ids::IdPrefix;
-use orrery_core::util::frontmatter::extract_structured_data;
+use orrery_core::util::frontmatter::extract_structured_json;
 use orrery_core::util::hash::sha256;
 use orrery_js::json::{stringify, stringify_indent};
 use orrery_js::string;
@@ -113,7 +113,7 @@ impl Orchestrator {
             version,
             produced_by,
             parents: extra.parents.unwrap_or_default(),
-            data: extract_structured_data(&content, Some(&media_type))?
+            data: extract_structured_json(&content, Some(&media_type))?
                 .into_iter()
                 .collect(),
             media_type,

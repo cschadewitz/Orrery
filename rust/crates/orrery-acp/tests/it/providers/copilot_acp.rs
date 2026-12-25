@@ -9,6 +9,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use orrery_acp::providers::ProviderGuard;
+use orrery_acp::providers::copilot_cli::CopilotCliGuard;
 use orrery_base::{ErrorCode, Promise, Result};
 use orrery_contracts::agents::model::AgentSpec;
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions, PermissionInvocation, PromptOptions, TurnResult};
@@ -471,6 +473,26 @@ mod cancellation {
             assert_eq!(fixture.peer.sent("session/cancel").len(), 1);
             assert!(!fixture.host.signals().is_empty());
             session.close().await.expect("closed");
+        });
+    }
+
+    /// Rust only: the guard's own test has a stand-in session. The agent hears of the cancel before it is stopped.
+    #[test]
+    fn tells_an_agent_that_grants_itself_everything_to_stop_before_it_is_stopped() {
+        local(async {
+            let fixture = Fixture::new();
+            let session = CopilotCliGuard::default()
+                .guard(fixture.open().await)
+                .expect("a session");
+            let running = turn(&session, "go", PromptOptions::default());
+            until(|| !fixture.peer.sent("session/prompt").is_empty()).await;
+            fixture.peer.update(json!({
+                "sessionUpdate": "config_option_update",
+                "configOptions": [{ "id": "allow_all", "name": "Allow all", "type": "boolean", "currentValue": true }],
+            }));
+            assert!(running.await.expect("no panic").is_err());
+            until(|| !fixture.host.signals().is_empty()).await;
+            assert_eq!(fixture.peer.sent("session/cancel").len(), 1);
         });
     }
 }

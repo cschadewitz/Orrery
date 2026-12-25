@@ -24,6 +24,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{Json, Result};
+use orrery_schema::fields::is_truthy;
 
 use crate::ownership::{OwnerView, OwnershipStore};
 use crate::principal::{Principal, RunScope, runs_unrestricted, workflow_allowed};
@@ -72,10 +73,10 @@ impl RunFacts {
         Some(RunFacts {
             workflow_id: text(payload.get("workflowId"))?,
             parent_run_id: text(payload.get("parentRunId")),
-            // The tag is an object: what the dry run was made from.
-            dry_run: payload.get("dryRun").is_some(),
+            // What it simulated, on a dry run alone.
+            dry_run: is_truthy(payload, "dryRun"),
             started_by: text(payload.get("actor").and_then(|actor| actor.get("principalId"))),
-            audience_run_id: audience_of(event).filter(|audience| !audience.is_empty()),
+            audience_run_id: audience_of(event).filter(|run_id| !run_id.is_empty()),
         })
     }
 }

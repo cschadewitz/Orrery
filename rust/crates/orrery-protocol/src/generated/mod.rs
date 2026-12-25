@@ -712,10 +712,11 @@ pub use operator_tools::{
     OPERATOR_TOOL_APPROVALS, OPERATOR_TOOL_AUDIENCES, OPERATOR_TOOL_DRAFT_APPROVALS, OPERATOR_TOOL_EFFECTS,
     OPERATOR_TOOL_FLAGS, OperatorOperationsCreateWorkflowDraftInput, OperatorOperationsDaemonsInput,
     OperatorOperationsDiscoverInput, OperatorOperationsDryRunReportInput, OperatorOperationsDryRunWorkflowDraftInput,
-    OperatorOperationsEditWorkflowDraftInput, OperatorOperationsPeersAckInput, OperatorOperationsPeersInboxInput,
-    OperatorOperationsPeersJoinInput, OperatorOperationsPeersSendInput, OperatorOperationsPublishWorkflowDraftInput,
-    OperatorOperationsResumeInput, OperatorOperationsReviewWorkflowDraftInput, OperatorOperationsWorkflowDraftInput,
-    UI_METHODS_WITHOUT_A_TOOL, UI_OWNER_ONLY_METHODS, UI_SPEC_COMMAND_ROOM_BYTES,
+    OperatorOperationsEditWorkflowDraftInput, OperatorOperationsHostResourcesInput, OperatorOperationsPeersAckInput,
+    OperatorOperationsPeersInboxInput, OperatorOperationsPeersJoinInput, OperatorOperationsPeersSendInput,
+    OperatorOperationsPublishWorkflowDraftInput, OperatorOperationsResumeInput,
+    OperatorOperationsReviewWorkflowDraftInput, OperatorOperationsWorkflowDraftInput, UI_METHODS_WITHOUT_A_TOOL,
+    UI_OWNER_ONLY_METHODS, UI_SPEC_COMMAND_ROOM_BYTES,
 };
 pub use peers::{
     PEER_BRIDGE_CALLER_SCHEMA, PEER_BRIDGE_HANDED_MESSAGE_SCHEMA, PEER_BRIDGE_PARTICIPANT_SCHEMA, PEER_CONTROL_METHODS,

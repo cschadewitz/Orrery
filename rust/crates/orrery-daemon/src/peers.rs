@@ -61,6 +61,7 @@ impl Peers {
         let Some(runtime) = create_peer_runtime(runtime_options(app, auth_dir, &tokens, &address)?)? else {
             return Ok(None);
         };
+        app.remote_sessions.bridge_into(Rc::new(runtime.service.clone()));
         let recovered = runtime.start().await?;
         if recovered.swept > 0 || recovered.closed > 0 {
             app.logger.info(
@@ -228,8 +229,10 @@ fn sweep_failure(error: &OrreryError, scope_id: &str) -> orrery_base::Json {
 
 /// How this process starts the shim: this program again.
 fn this_program() -> Result<String> {
-    let program = std::env::current_exe().map_err(OrreryError::foreign)?;
-    Ok(program.to_string_lossy().into_owned())
+    let program = orrery_sys::process::exec_path();
+    program
+        .map(str::to_owned)
+        .ok_or_else(|| OrreryError::plain("Orrery cannot find its own program"))
 }
 
 /// An operator's guidance into a step's running turn.

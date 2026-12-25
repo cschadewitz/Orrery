@@ -38,6 +38,10 @@ fn writes_numbers_as_javascript_does() {
     assert_eq!(parse("1.0").unwrap(), json!(1));
     assert_eq!(parse("-0").unwrap(), json!(0));
     assert_eq!(parse("1e999").unwrap(), Value::Null);
+    // Only the caller that must tell it from a `null` is told.
+    assert_eq!(parse_finite(r#"[1e308,null]"#).unwrap(), json!([1e308, null]));
+    let refused = parse_finite(r#"[{"a":-1e999}]"#).unwrap_err();
+    assert_eq!(refused.message, "Number out of range in JSON");
 }
 
 #[test]

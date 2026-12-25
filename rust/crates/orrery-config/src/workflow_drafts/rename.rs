@@ -10,14 +10,14 @@ use orrery_protocol::{ConfigApplyResult, DraftLayout, WorkflowRenameParams, Work
 use orrery_sys::fs;
 use orrery_yaml::{Document, ParseOptions, path};
 
-use super::activation::{Failed, Undo};
-use super::files::{DraftsFolder, WorkflowSource, config_of, empty_layout, layout_file_text, parse_layout_file};
+use super::files::{DraftsFolder, WorkflowSource, empty_layout, layout_file_text, parse_layout_file};
 use super::references::{renamable, rewrite_refs, workflow_refs};
 use super::target::covered_by;
+use super::undo::{Failed, Undo};
 use super::{DraftCaller, Drafts, MAX_TEXT, file_exists};
 use crate::refusals::{invalid, stale};
 use crate::source_files::{atomic_source, if_present, present, read_bounded};
-use crate::{Check, exclusive};
+use crate::{Check, activate, config_of, exclusive};
 
 const RENAMING: Failed = Failed {
     what: "Renaming",
@@ -191,8 +191,14 @@ impl Drafts {
             let saved = self.options.host.read_config().await?;
             let recheck = self.still_written(caller.write.clone(), moves.written.clone());
             let refused = "the renamed workflow";
-            self.activate(saved.config.revision, generation.active_generation, recheck, refused)
-                .await
+            activate(
+                &self.options.host,
+                saved.config.revision,
+                generation.active_generation,
+                recheck,
+                refused,
+            )
+            .await
         }
         .await;
         match renamed {

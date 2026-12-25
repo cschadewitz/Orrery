@@ -123,7 +123,6 @@ pub struct RiskMatrixInput {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RiskMatrixConfig {
     pub scale: i64,
-    /// Minimum score for each level above `low`.
     pub thresholds: RiskThresholds,
 }
 
@@ -234,7 +233,6 @@ orrery_schema::string_enum! {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DecisionCriterion {
-    /// Stable key within the plan (e.g. "token-leak"); agents refer to risks by key.
     pub key: String,
     pub name: String,
     /// Relative importance; any positive number, normalised at evaluation time.
@@ -260,7 +258,6 @@ impl DecisionCriterion {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DecisionOption {
-    /// Stable key within the plan (e.g. "token-leak"); agents refer to risks by key.
     pub key: String,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -318,7 +315,6 @@ pub struct DecisionMatrixResult {
 pub struct Decision {
     pub id: String,
     pub plan_id: String,
-    /// Stable key within the plan (e.g. "token-leak"); agents refer to risks by key.
     pub key: String,
     pub title: String,
     pub question: String,
@@ -592,7 +588,6 @@ orrery_schema::string_enum! {
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     pub id: String,
-    /// Stable key within the plan (e.g. "token-leak"); agents refer to risks by key.
     pub key: String,
     pub name: String,
     pub description: String,
@@ -707,7 +702,6 @@ impl From<DependencyRefObject> for StoredDependencyRef {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RiskInput {
-    /// Stable key within the plan (e.g. "token-leak"); agents refer to risks by key.
     pub key: String,
     pub title: String,
     pub description: String,
@@ -756,7 +750,6 @@ impl RiskInput {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DecisionInput {
-    /// Stable key within the plan (e.g. "token-leak"); agents refer to risks by key.
     pub key: String,
     pub title: String,
     pub question: String,

@@ -610,48 +610,60 @@ rust = ["rust/crates/orrery-admission/tests/submission/requests.rs", "rust/crate
 
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/baseline.test.ts"
-state = "todo"
+state = "ported"
 blob = "cb1edd16090892e42c07bfc834e44b91223f2ddd"
+rust = ["rust/crates/orrery-daemon/tests/plugins/restarts.rs", "rust/crates/orrery-daemon/tests/plugins/generations.rs", "rust/crates/orrery-daemon/tests/plugins/runs.rs", "rust/crates/orrery-run/src/live_input/tests.rs"]
+note = "callbacks that cannot be restored are in generations.rs, the old permission callback in live_input/tests.rs; the case about commit pins of the TypeScript change is not needed"
 
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/corrected-contract-jev.test.ts"
-state = "todo"
+state = "ported"
 blob = "8ab005f1d1a5563c6101f0d7654ff880ad6ac1f8"
+rust = ["rust/crates/orrery-daemon/tests/plugins/jev.rs", "rust/crates/orrery-daemon/tests/plugins/restoration.rs", "rust/crates/orrery-daemon/tests/plugins/restarts.rs", "rust/crates/orrery-daemon/tests/plugins/release.rs"]
+note = "a plugin that replaces a method of the plan service is refused at the start (release.rs)"
 
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/corrected-contract.test.ts"
-state = "todo"
+state = "ported"
 blob = "ba5d15a177fce4c1c0c68a6b9b0c0d76825b7111"
+rust = ["rust/crates/orrery-daemon/tests/plugins/restoration.rs", "rust/crates/orrery-daemon/tests/plugins/release.rs", "rust/crates/orrery-daemon/tests/plugins/jev.rs"]
+note = "the trusted verifier is an installed release: this daemon takes no injected one, and a release that names a plugin twice is refused by plugin-release.ts"
 
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/fixture.ts"
-state = "todo"
+state = "ported"
 blob = "31fd288c8b2a7dc9c31c67f8cb257c39ad2c317e"
+rust = ["rust/crates/orrery-daemon/tests/plugins/installation.rs", "rust/crates/orrery-daemon/tests/plugins/restarts.rs", "rust/crates/orrery-daemon/tests/plugins/jev.rs"]
 
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/harness.ts"
-state = "todo"
+state = "not-needed"
 blob = "f677fb4c7d78cb53d7e1fa713c51cc3f4022534d"
+note = "forks one process for each step; the Rust tests start an App for each, with a plugin host of its own"
 
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/launch.ts"
-state = "todo"
+state = "not-needed"
 blob = "21a721cabe3fd18bc95b938eeffc6075554cd9c0"
+note = "bundles worker.ts"
 
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/matrix.ts"
-state = "todo"
+state = "not-needed"
 blob = "b6575e24911008b8ca7d9d167d8df4df83edb100"
+note = "a ledger of the TypeScript change's review"
 
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/support.ts"
-state = "todo"
+state = "ported"
 blob = "7bac1ef55b5fd9688b8d6faf1119cf765ef3e0e4"
+rust = ["rust/crates/orrery-daemon/tests/plugins/restarts.rs"]
 
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/worker.ts"
-state = "todo"
+state = "not-needed"
 blob = "f6d6686d553f985925a0363b80405a36136f9c3b"
+note = "the process that harness.ts forks"
 
 [[test]]
 ts = "packages/engine/test/run-lease.test.ts"
