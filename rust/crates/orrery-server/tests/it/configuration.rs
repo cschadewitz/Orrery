@@ -146,7 +146,7 @@ impl ConfigGenerationProvider for Generations {
 }
 
 /// Every file below a folder by its path, but for the locks.
-fn tree(root: &Path) -> Json {
+pub fn tree(root: &Path) -> Json {
     fn walk(root: &Path, folder: &Path, files: &mut Vec<(String, Json)>) {
         for entry in std::fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
