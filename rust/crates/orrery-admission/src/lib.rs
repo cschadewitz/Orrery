@@ -3,3 +3,4 @@
 //! Piece: ADMISSION. See rust/PORTING.md.
 
 pub mod admission_retry;
+pub mod capabilities;

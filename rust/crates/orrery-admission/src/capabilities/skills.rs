@@ -1,12 +1,9 @@
 //! Reading a skill from the daemon's disk, within bounds, for its digest or for delivery.
 
-use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{self, Read};
-use std::path::{Path, PathBuf};
-
-use orrery_base::node_path::path;
-use orrery_base::{NodeError, OrreryError};
 use orrery_js::{buffer, string, uri};
+use orrery_sys::fs::sync::{self, File};
+use orrery_sys::fs::{OpenFlags, Stat};
+use orrery_sys::{NodeError, path, process};
 use sha2::{Digest, Sha256};
 
 /// A skill larger than this is refused rather than hashed: skills are instructions, not data.
@@ -74,7 +71,7 @@ impl Default for ReadSkillOptions<'_> {
 
 enum Failure {
     Refused(SkillRefusal),
-    Io(io::Error),
+    Io(NodeError),
 }
 
 impl From<SkillRefusal> for Failure {
@@ -83,8 +80,8 @@ impl From<SkillRefusal> for Failure {
     }
 }
 
-impl From<io::Error> for Failure {
-    fn from(error: io::Error) -> Self {
+impl From<NodeError> for Failure {
+    fn from(error: NodeError) -> Self {
         Failure::Io(error)
     }
 }
@@ -129,7 +126,7 @@ pub fn read_skill_files(
             })
         }
         Err(Failure::Refused(refusal)) => Err(refusal),
-        Err(Failure::Io(error)) => Err(SkillRefusal::new(match NodeError::new(&error, "").code {
+        Err(Failure::Io(error)) => Err(SkillRefusal::new(match error.code {
             "ENOENT" => format!("skill path '{skill_path}' does not exist"),
             "ELOOP" => linked(skill_path),
             code => format!("skill path '{skill_path}' cannot be read ({code})"),
@@ -153,36 +150,37 @@ impl Walk<'_> {
     fn top(&mut self, configured: &str) -> Walked<()> {
         let skill_path = self.skill_path;
         let refuse = |error: String| Err(Failure::Refused(SkillRefusal::new(error)));
-        let named = fs::symlink_metadata(configured)?;
-        if named.is_symlink() {
+        let named = sync::lstat(configured)?;
+        if named.is_symbolic_link() {
             return refuse(linked(skill_path));
         }
-        let mut root = PathBuf::from(configured);
+        let mut root = configured.to_owned();
         if self.options.anchored {
             if cfg!(windows) {
                 return refuse(format!(
                     "skill '{skill_path}' cannot be delivered from a Windows daemon: Orrery cannot read it safely there"
                 ));
             }
-            root = fs::canonicalize(configured)?;
-            if !os::trusted_ancestors(root.parent().unwrap_or(&root))? {
+            root = sync::realpath(configured)?;
+            if !trusted_ancestors(path::dirname(&root))? {
                 return refuse(format!(
                     "skill '{skill_path}' is under a directory that someone other than root or the daemon's account can change, so it cannot be delivered"
                 ));
             }
-            if named.is_dir() && !os::walks_descriptors() {
+            if named.is_directory() && !walks_descriptors() {
                 return refuse(format!(
                     "skill '{skill_path}' is a directory, which Orrery can deliver safely only from a Linux daemon; use a single-file skill here"
                 ));
             }
         }
-        let top = fs::symlink_metadata(&root)?;
-        if !os::same_object(&top, &named) {
+        let top = sync::lstat(&root)?;
+        if !same_object(&top, &named) {
             return Err(self.changed(""));
         }
         if top.is_file() {
-            self.read_file(&root, path::basename(configured), &top)
-        } else if top.is_dir() {
+            let name = path::relative(&path::resolve(&[configured, ".."]), configured);
+            self.read_file(&root, &name.replace(path::SEP, "/"), &top)
+        } else if top.is_directory() {
             self.visit(&root, "", &top)
         } else {
             Err(self.irregular())
@@ -230,11 +228,12 @@ impl Walk<'_> {
         Ok(())
     }
 
-    fn read_file(&mut self, at: &Path, rel: &str, found: &Metadata) -> Walked<()> {
+    fn read_file(&mut self, at: &str, rel: &str, found: &Stat) -> Walked<()> {
         self.count()?;
-        let file = os::open_file(at)?;
-        let opened = file.metadata()?;
-        if !opened.is_file() || !os::same_object(&opened, found) {
+        // Without waiting: a FIFO put in the file's place would block the open.
+        let file = sync::open(at, OpenFlags::RDONLY | OpenFlags::NOFOLLOW | OpenFlags::NONBLOCK)?;
+        let opened = file.stat()?;
+        if !opened.is_file() || !same_object(&opened, found) {
             return Err(self.changed(rel));
         }
         self.bytes += (self.options.metadata_bytes)(rel);
@@ -242,11 +241,7 @@ impl Walk<'_> {
             return Err(self.too_large());
         };
         // Bounded by the budget, never by what the file says its size is.
-        let mut bytes = Vec::new();
-        file.take(budget as u64 + 1).read_to_end(&mut bytes)?;
-        if bytes.len() > budget {
-            return Err(self.too_large());
-        }
+        let bytes = read_bounded(&file, budget)?.ok_or_else(|| self.too_large())?;
         self.bytes += bytes.len();
         self.files.push(SkillFile {
             rel: rel.to_owned(),
@@ -255,20 +250,25 @@ impl Walk<'_> {
         Ok(())
     }
 
-    fn visit(&mut self, at: &Path, rel: &str, found: &Metadata) -> Walked<()> {
+    fn visit(&mut self, at: &str, rel: &str, found: &Stat) -> Walked<()> {
         self.count()?;
         // Held open for the walk: on Linux the listing and what is below it go through it.
-        let open = os::open_dir(at)?;
+        // Windows has no such flags, and TypeScript opens no directory there.
+        let open = match OpenFlags::DIRECTORY {
+            OpenFlags(0) => None,
+            flag => Some(sync::open(at, OpenFlags::RDONLY | flag | OpenFlags::NOFOLLOW)?),
+        };
         if let Some(open) = &open
-            && !os::same_object(&open.metadata()?, found)
+            && !same_object(&open.stat()?, found)
         {
             return Err(self.changed(rel));
         }
-        let dir = os::through(open.as_ref(), at);
+        let dir = open.as_ref().map_or_else(|| at.to_owned(), |open| through(open, at));
         // Listed one entry at a time, and never past what the entry budget has left.
         let mut names = Vec::new();
-        for entry in fs::read_dir(&dir)? {
-            names.push(entry?.file_name().to_string_lossy().into_owned());
+        let listing = |error: std::io::Error| NodeError::new(&error, "opendir");
+        for entry in std::fs::read_dir(&dir).map_err(listing)? {
+            names.push(entry.map_err(listing)?.file_name().to_string_lossy().into_owned());
             if self.entries + names.len() > self.options.max_entries {
                 return Err(self.too_many());
             }
@@ -280,12 +280,12 @@ impl Walk<'_> {
             } else {
                 format!("{rel}/{name}")
             };
-            let child = dir.join(&name);
-            let stat = fs::symlink_metadata(&child)?;
-            if stat.is_symlink() {
+            let child = path::join(&[&dir, &name]);
+            let stat = sync::lstat(&child)?;
+            if stat.is_symbolic_link() {
                 return Err(SkillRefusal::new(linked(&child_rel)).into());
             }
-            if stat.is_dir() {
+            if stat.is_directory() {
                 self.visit(&child, &child_rel, &stat)?;
             } else if stat.is_file() {
                 self.read_file(&child, &child_rel, &stat)?;
@@ -297,95 +297,68 @@ impl Walk<'_> {
     }
 }
 
-#[cfg(unix)]
-mod os {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-
-    use super::*;
-
-    fn open(at: &Path, flags: rustix::fs::OFlags) -> io::Result<File> {
-        OpenOptions::new()
-            .read(true)
-            .custom_flags(flags.bits().cast_signed())
-            .open(at)
-    }
-
-    pub(super) fn open_file(at: &Path) -> io::Result<File> {
-        // Without waiting: a FIFO put in a file's place would block the open.
-        open(at, rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
-    }
-
-    pub(super) fn open_dir(at: &Path) -> io::Result<Option<File>> {
-        open(at, rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::DIRECTORY).map(Some)
-    }
-
-    /// The same filesystem object, by device and inode.
-    pub(super) fn same_object(a: &Metadata, b: &Metadata) -> bool {
-        a.dev() == b.dev() && a.ino() == b.ino()
-    }
-
-    /// Linux only: `/proc/self/fd/<fd>` names the very directory an open descriptor holds, so a
-    /// walk through it is `openat`: renaming or replacing a directory on the path after it was
-    /// opened cannot move the walk elsewhere.
-    pub(super) fn walks_descriptors() -> bool {
-        cfg!(target_os = "linux") && Path::new("/proc/self/fd").exists()
-    }
-
-    pub(super) fn through(open: Option<&File>, at: &Path) -> PathBuf {
-        use std::os::fd::AsRawFd;
-        match open {
-            Some(open) if walks_descriptors() => format!("/proc/self/fd/{}", open.as_raw_fd()).into(),
-            _ => at.to_owned(),
+/// At most `budget` bytes of `file`, or `None` once there would be more.
+fn read_bounded(file: &File, budget: usize) -> Result<Option<Vec<u8>>, NodeError> {
+    let mut bytes = Vec::new();
+    let mut chunk = vec![0; budget.saturating_add(1).min(64 * 1024)];
+    loop {
+        let read = file.read(&mut chunk, None)?;
+        if read == 0 {
+            return Ok(Some(bytes));
         }
-    }
-
-    /// Whether no one but root or the daemon's own account can replace anything at `dir` or above
-    /// it: each directory up to `/` is owned by one of them and writable by neither group nor
-    /// others, unless it is sticky (like `/tmp`), where others cannot rename or remove what they
-    /// do not own.
-    pub(super) fn trusted_ancestors(dir: &Path) -> io::Result<bool> {
-        let uid = rustix::process::getuid().as_raw();
-        for at in dir.ancestors() {
-            let info = fs::symlink_metadata(at)?;
-            if !info.is_dir() || (info.uid() != 0 && info.uid() != uid) {
-                return Ok(false);
-            }
-            if info.mode() & 0o022 != 0 && info.mode() & 0o1000 == 0 {
-                return Ok(false);
-            }
+        bytes.extend_from_slice(&chunk[..read]);
+        if bytes.len() > budget {
+            return Ok(None);
         }
-        Ok(true)
     }
 }
 
-#[cfg(windows)]
-mod os {
-    use super::*;
+/// The same filesystem object, by device and inode.
+fn same_object(a: &Stat, b: &Stat) -> bool {
+    a.dev == b.dev && a.ino == b.ino
+}
 
-    pub(super) fn open_file(at: &Path) -> io::Result<File> {
-        OpenOptions::new().read(true).open(at)
-    }
+/// Linux only: `/proc/self/fd/<fd>` names the very directory an open descriptor holds, so a walk
+/// through it is `openat`: renaming or replacing a directory on the path after it was opened
+/// cannot move the walk elsewhere.
+fn walks_descriptors() -> bool {
+    cfg!(target_os = "linux") && sync::exists("/proc/self/fd")
+}
 
-    /// Node has no flag for a directory there, so TypeScript opens none.
-    pub(super) fn open_dir(_: &Path) -> io::Result<Option<File>> {
-        Ok(None)
-    }
-
-    // TODO(ADMISSION): compare volume and file index once orrery-sys has them (STORAGE).
-    pub(super) fn same_object(_: &Metadata, _: &Metadata) -> bool {
-        false
-    }
-
-    pub(super) fn walks_descriptors() -> bool {
-        false
-    }
-
-    pub(super) fn through(_: Option<&File>, at: &Path) -> PathBuf {
+#[cfg(unix)]
+fn through(open: &File, at: &str) -> String {
+    use std::os::fd::AsRawFd;
+    if walks_descriptors() {
+        format!("/proc/self/fd/{}", open.as_std().as_raw_fd())
+    } else {
         at.to_owned()
     }
+}
 
-    pub(super) fn trusted_ancestors(_: &Path) -> io::Result<bool> {
-        Ok(false)
+#[cfg(not(unix))]
+fn through(_: &File, at: &str) -> String {
+    at.to_owned()
+}
+
+/// Whether no one but root or the daemon's own account can replace anything at `dir` or above it:
+/// each directory up to `/` is owned by one of them and writable by neither group nor others,
+/// unless it is sticky (like `/tmp`), where others cannot rename or remove what they do not own.
+fn trusted_ancestors(dir: &str) -> Result<bool, NodeError> {
+    let uid = process::getuid();
+    let mut at = dir;
+    loop {
+        let info = sync::lstat(at)?;
+        if !info.is_directory() || (info.uid != 0 && Some(info.uid) != uid) {
+            return Ok(false);
+        }
+        if info.mode & 0o022 != 0 && info.mode & 0o1000 == 0 {
+            return Ok(false);
+        }
+        let above = path::dirname(at);
+        if above == at {
+            return Ok(true);
+        }
+        at = above;
     }
 }
 

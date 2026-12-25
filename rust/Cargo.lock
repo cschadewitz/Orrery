@@ -525,8 +525,12 @@ dependencies = [
  "orrery-core",
  "orrery-js",
  "orrery-model",
+ "orrery-sys",
  "orrery-testkit",
+ "orrery-vectors",
  "pretty_assertions",
+ "sha2",
+ "tempfile",
  "tokio",
 ]
 
@@ -600,6 +604,7 @@ version = "0.0.0"
 dependencies = [
  "orrery-base",
  "orrery-js",
+ "orrery-vectors",
 ]
 
 [[package]]
