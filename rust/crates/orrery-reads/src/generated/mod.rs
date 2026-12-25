@@ -2,8 +2,27 @@
 
 pub mod protected_scoped_permission_owner;
 pub mod read_projections;
+pub mod scoped_permission_bridge;
+#[cfg(test)]
+mod typed;
 
 pub use read_projections::{
-    AgentFacts, AgentSlotFacts, AgentSlotFactsInUse, AgentSlotFactsLimits, InputFacts, InputFactsAgent, InputFactsLive,
-    InputFactsLiveState, RunDetailFacts, RunFacts, RunFactsDryRun, RunFactsOperations, RunFactsOrigin, StepFacts,
+    AGENT_FACTS_SCHEMA, AGENT_SLOT_FACTS_SCHEMA, AgentFacts, AgentSlotFacts, AgentSlotFactsInUse, AgentSlotFactsLimits,
+    INPUT_FACTS_SCHEMA, InputFacts, InputFactsAgent, InputFactsLive, InputFactsLiveState, RUN_DETAIL_FACTS_SCHEMA,
+    RUN_FACTS_SCHEMA, RunDetailFacts, RunFacts, RunFactsDryRun, RunFactsOperations, RunFactsOrigin, STEP_FACTS_SCHEMA,
+    StepFacts,
 };
+
+/// Every schema of this crate's TypeScript.
+pub static GRAPH: orrery_schema::Graph = orrery_schema::Graph::new(
+    "orrery-reads",
+    include_str!("schemas.jsonl"),
+    &[&orrery_model::generated::GRAPH, &orrery_protocol::generated::GRAPH],
+    crate::refinements::FUNCTIONS,
+);
+
+#[cfg(test)]
+#[test]
+fn a_type_holds_what_its_schema_accepts() {
+    orrery_schema::types::check(&GRAPH, typed::TYPES);
+}

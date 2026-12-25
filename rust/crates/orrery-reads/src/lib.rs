@@ -12,3 +12,5 @@ pub use read_model::{AgentSessionRef, ListScope, ReadModel, agent_sessions_by_st
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod generated;
+
+pub mod refinements;

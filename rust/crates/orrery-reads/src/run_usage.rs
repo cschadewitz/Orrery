@@ -77,7 +77,10 @@ struct SessionSpend {
 
 impl SessionSpend {
     fn mark(&self) -> Mark {
-        Mark { totals: self.totals.clone(), complete: !self.owing }
+        Mark {
+            totals: self.totals.clone(),
+            complete: !self.owing,
+        }
     }
 }
 
@@ -206,7 +209,12 @@ struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Kept { fold: RunUsageFold::default(), seq: -1, count: 0, excluded: None }
+        Kept {
+            fold: RunUsageFold::default(),
+            seq: -1,
+            count: 0,
+            excluded: None,
+        }
     }
 }
 
@@ -227,7 +235,12 @@ impl RunUsageReader {
     }
 
     pub fn with_limit(read_range: ReadRange, limit: usize) -> Self {
-        RunUsageReader { read_range, limit, kept: RefCell::default(), turns: RefCell::default() }
+        RunUsageReader {
+            read_range,
+            limit,
+            kept: RefCell::default(),
+            turns: RefCell::default(),
+        }
     }
 
     /// What was reported up to and including `last_seq`, or `None` past the limit.
@@ -260,18 +273,30 @@ impl RunUsageReader {
         if last_seq > seq {
             let limit = self.limit - count + 1;
             let query = || EventRange {
-                types: Some(USAGE_EVENT_TYPES.iter().map(|r#type| r#type.as_str().to_owned()).collect()),
+                types: Some(
+                    USAGE_EVENT_TYPES
+                        .iter()
+                        .map(|r#type| r#type.as_str().to_owned())
+                        .collect(),
+                ),
                 cost_updates_only: true,
                 limit: Some(limit as i64),
                 ..EventRange::default()
             };
-            let since = EventRange { since: Some(seq), before: Some(last_seq + 1), ..query() };
+            let since = EventRange {
+                since: Some(seq),
+                before: Some(last_seq + 1),
+                ..query()
+            };
             let mut events = (self.read_range)(run_id.to_owned(), since).await?;
             let mut excluded = None;
             if events.len() == limit {
                 // That was the newest of them. Read the oldest instead, once per kept run: the last one
                 // is the first past the limit, and every snapshot before it still has its figure.
-                let after = EventRange { after: Some(seq), ..query() };
+                let after = EventRange {
+                    after: Some(seq),
+                    ..query()
+                };
                 events = (self.read_range)(run_id.to_owned(), after).await?;
                 excluded = events.pop().map(|event| event.seq);
             }

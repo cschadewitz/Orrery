@@ -38,7 +38,6 @@ use orrery_run::orchestrator::OrchestratorControl;
 
 pub use inputs::presentation_revision;
 pub use pass::{AgentSessionRef, agent_sessions_by_step};
-pub(crate) use views::step_run_id_of;
 
 use crate::run_usage::RunUsageReader;
 use pass::Pass;

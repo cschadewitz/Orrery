@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/memory.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -359,3 +360,56 @@ pub type MemoryRejectParams = MemoryGetParams;
 pub type MemoryUndoParams = MemoryGetParams;
 
 pub type MemoryDeclinePinParams = MemoryGetParams;
+
+/// `MemoryEntryViewSchema`
+pub static MEMORY_ENTRY_VIEW_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 2115);
+/// `EntryId`
+pub static ENTRY_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1963);
+/// `MemoryListParamsSchema`
+pub static MEMORY_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1966);
+/// `MemoryListResultSchema`
+pub static MEMORY_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1968);
+/// `MemoryGetParamsSchema`
+pub static MEMORY_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1969);
+/// `MemoryEntryResultSchema`
+pub static MEMORY_ENTRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1970);
+/// `MemoryPlaceKindParamSchema`
+pub static MEMORY_PLACE_KIND_PARAM_SCHEMA: Schema = Schema::at(&super::GRAPH, 1971);
+/// `MemoryAddParamsSchema`
+pub static MEMORY_ADD_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1980);
+/// `MemorySupersedeParamsSchema`
+pub static MEMORY_SUPERSEDE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1981);
+/// `MemoryLevelParamsSchema`
+pub static MEMORY_LEVEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1984);
+/// `MemoryForgetParamsSchema`
+pub static MEMORY_FORGET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1985);
+/// `MemoryForgetResultSchema`
+pub static MEMORY_FORGET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1986);
+/// `IsoTime`
+pub static ISO_TIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1987);
+/// `MemoryDigestParamsSchema`
+pub static MEMORY_DIGEST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1989);
+/// `MemoryDigestResultSchema`
+pub static MEMORY_DIGEST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1999);
+/// `MemoryAcceptParamsSchema`
+pub static MEMORY_ACCEPT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2001);
+/// `MemoryRejectParamsSchema`
+pub static MEMORY_REJECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2002);
+/// `MemoryUndoParamsSchema`
+pub static MEMORY_UNDO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2003);
+/// `MemoryDeclinePinParamsSchema`
+pub static MEMORY_DECLINE_PIN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2004);
+/// `MemoryDeclinePinResultSchema`
+pub static MEMORY_DECLINE_PIN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2005);
+orrery_schema::parsed!(MemoryListParams, MEMORY_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(MemoryListResult, MEMORY_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(MemoryGetParams, MEMORY_GET_PARAMS_SCHEMA);
+orrery_schema::parsed!(MemoryEntryResult, MEMORY_ENTRY_RESULT_SCHEMA);
+orrery_schema::parsed!(MemoryAddParams, MEMORY_ADD_PARAMS_SCHEMA);
+orrery_schema::parsed!(MemorySupersedeParams, MEMORY_SUPERSEDE_PARAMS_SCHEMA);
+orrery_schema::parsed!(MemoryLevelParams, MEMORY_LEVEL_PARAMS_SCHEMA);
+orrery_schema::parsed!(MemoryForgetResult, MEMORY_FORGET_RESULT_SCHEMA);
+orrery_schema::parsed!(MemoryDigestParams, MEMORY_DIGEST_PARAMS_SCHEMA);
+orrery_schema::parsed!(MemoryDigestResult, MEMORY_DIGEST_RESULT_SCHEMA);
+orrery_schema::parsed!(MemoryAcceptParams, MEMORY_ACCEPT_PARAMS_SCHEMA);
+orrery_schema::parsed!(MemoryDeclinePinResult, MEMORY_DECLINE_PIN_RESULT_SCHEMA);

@@ -1,6 +1,8 @@
 //! Generated from packages/protocol/src/mobile.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
+use orrery_schema::SchemaTable;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1478,3 +1480,131 @@ orrery_schema::string_enum! {
         NotAdmitted = "not-admitted",
     }
 }
+
+/// `id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2006);
+/// `name`
+pub static NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2007);
+/// `count`
+pub static COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2008);
+/// `instant`
+pub static INSTANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2009);
+/// `cursor`
+pub static CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 2010);
+/// `MobileContextSchema`
+pub static MOBILE_CONTEXT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2011);
+/// `MobileCompletenessSchema`
+pub static MOBILE_COMPLETENESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2012);
+/// `MobileSessionDataSchema`
+pub static MOBILE_SESSION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2021);
+/// `MobileRunSchema`
+pub static MOBILE_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 2027);
+/// `MobileRunsDataSchema`
+pub static MOBILE_RUNS_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2030);
+/// `attentionLifetime`
+pub static ATTENTION_LIFETIME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2031);
+/// `attentionState`
+pub static ATTENTION_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2032);
+/// `MobileAttentionItemSchema`
+pub static MOBILE_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2035);
+/// `MobileGenericAttentionItemSchema`
+pub static MOBILE_GENERIC_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 2037);
+/// `MobileAttentionDataSchema`
+pub static MOBILE_ATTENTION_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2040);
+/// `MobileArtifactDataSchema`
+pub static MOBILE_ARTIFACT_DATA_SCHEMA: Schema = Schema::at(&super::GRAPH, 2042);
+/// `MobileSessionPacketSchema`
+pub static MOBILE_SESSION_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2044);
+/// `MobileRunsPacketSchema`
+pub static MOBILE_RUNS_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2045);
+/// `MobileAttentionPacketSchema`
+pub static MOBILE_ATTENTION_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2046);
+/// `MobileArtifactPacketSchema`
+pub static MOBILE_ARTIFACT_PACKET_SCHEMA: Schema = Schema::at(&super::GRAPH, 2047);
+/// `MobileSessionParamsSchema`
+pub static MOBILE_SESSION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2048);
+/// `MobileRunsParamsSchema`
+pub static MOBILE_RUNS_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2051);
+/// `MobileRunParamsSchema`
+pub static MOBILE_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2052);
+/// `MobileAttentionParamsSchema`
+pub static MOBILE_ATTENTION_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2053);
+/// `MobileArtifactParamsSchema`
+pub static MOBILE_ARTIFACT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2054);
+/// `MobileInvalidatedParamsSchema`
+pub static MOBILE_INVALIDATED_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2057);
+/// `MobileWatchParamsSchema`
+pub static MOBILE_WATCH_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2058);
+/// `MobileWatchResultSchema`
+pub static MOBILE_WATCH_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2059);
+/// `signature`
+pub static SIGNATURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2060);
+/// `MobileRenewParamsSchema`
+pub static MOBILE_RENEW_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2062);
+/// `MobileRenewResultSchema`
+pub static MOBILE_RENEW_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2069);
+/// `commandField`
+pub static COMMAND_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 2070);
+/// `commandValue`
+pub static COMMAND_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2071);
+/// `commandFields`
+pub static COMMAND_FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2072);
+/// `MobileCommandIdSchema`
+pub static MOBILE_COMMAND_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2073);
+/// `commandSignature`
+pub static COMMAND_SIGNATURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2074);
+/// `MobileCatalogParamsSchema`
+pub static MOBILE_CATALOG_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2081);
+/// `MobileCatalogResultSchema`
+pub static MOBILE_CATALOG_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2086);
+/// `MobileCommandPrepareParamsSchema`
+pub static MOBILE_COMMAND_PREPARE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2087);
+/// `MobileCommandPresentationSchema`
+pub static MOBILE_COMMAND_PRESENTATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2095);
+/// `MobileCommandSubmitParamsSchema`
+pub static MOBILE_COMMAND_SUBMIT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2096);
+/// `MobileCommandGetParamsSchema`
+pub static MOBILE_COMMAND_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2097);
+/// `MobileCommandAttributionSchema`
+pub static MOBILE_COMMAND_ATTRIBUTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2099);
+/// `MobileCommandReceiptSchema`
+pub static MOBILE_COMMAND_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2105);
+/// `MOBILE_COMMAND_SHAPES`
+pub static MOBILE_COMMAND_SHAPES: SchemaTable = SchemaTable::new(&[
+    ("answer/target", &super::GRAPH, 2075),
+    ("answer/payload", &super::GRAPH, 2076),
+    ("cancel/target", &super::GRAPH, 2077),
+    ("cancel/payload", &super::GRAPH, 2078),
+    ("launch/target", &super::GRAPH, 2079),
+    ("launch/payload", &super::GRAPH, 2080),
+]);
+orrery_schema::parsed!(MobileContext, MOBILE_CONTEXT_SCHEMA);
+orrery_schema::parsed!(MobileSessionData, MOBILE_SESSION_DATA_SCHEMA);
+orrery_schema::parsed!(MobileRun, MOBILE_RUN_SCHEMA);
+orrery_schema::parsed!(MobileRunsData, MOBILE_RUNS_DATA_SCHEMA);
+orrery_schema::parsed!(MobileAttentionItem, MOBILE_ATTENTION_ITEM_SCHEMA);
+orrery_schema::parsed!(MobileGenericAttentionItem, MOBILE_GENERIC_ATTENTION_ITEM_SCHEMA);
+orrery_schema::parsed!(MobileAttentionData, MOBILE_ATTENTION_DATA_SCHEMA);
+orrery_schema::parsed!(MobileArtifactData, MOBILE_ARTIFACT_DATA_SCHEMA);
+orrery_schema::parsed!(MobileSessionPacket, MOBILE_SESSION_PACKET_SCHEMA);
+orrery_schema::parsed!(MobileRunsPacket, MOBILE_RUNS_PACKET_SCHEMA);
+orrery_schema::parsed!(MobileAttentionPacket, MOBILE_ATTENTION_PACKET_SCHEMA);
+orrery_schema::parsed!(MobileArtifactPacket, MOBILE_ARTIFACT_PACKET_SCHEMA);
+orrery_schema::parsed!(MobileSessionParams, MOBILE_SESSION_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileRunsParams, MOBILE_RUNS_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileRunParams, MOBILE_RUN_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileAttentionParams, MOBILE_ATTENTION_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileArtifactParams, MOBILE_ARTIFACT_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileInvalidatedParams, MOBILE_INVALIDATED_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileWatchParams, MOBILE_WATCH_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileWatchResult, MOBILE_WATCH_RESULT_SCHEMA);
+orrery_schema::parsed!(MobileRenewParams, MOBILE_RENEW_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileRenewResult, MOBILE_RENEW_RESULT_SCHEMA);
+orrery_schema::parsed!(MobileCatalogParams, MOBILE_CATALOG_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileCatalogResult, MOBILE_CATALOG_RESULT_SCHEMA);
+orrery_schema::parsed!(MobileCommandPrepareParams, MOBILE_COMMAND_PREPARE_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileCommandPresentation, MOBILE_COMMAND_PRESENTATION_SCHEMA);
+orrery_schema::parsed!(MobileCommandSubmitParams, MOBILE_COMMAND_SUBMIT_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileCommandGetParams, MOBILE_COMMAND_GET_PARAMS_SCHEMA);
+orrery_schema::parsed!(MobileCommandAttribution, MOBILE_COMMAND_ATTRIBUTION_SCHEMA);
+orrery_schema::parsed!(MobileCommandReceipt, MOBILE_COMMAND_RECEIPT_SCHEMA);

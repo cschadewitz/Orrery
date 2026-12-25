@@ -25,8 +25,8 @@ use async_trait::async_trait;
 use orrery_auth::errors::{auth_invalid, auth_required};
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::resources::{PlanName, ResourceResolver, RunFacts};
-use orrery_auth::transport::{security_error, validate_deployment, validate_ingress};
-use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds};
+use orrery_auth::transport::{security_error, validate_deployment};
+use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate};
 use orrery_base::{ErrorCode, OrreryError, Promise, Result};
 use orrery_protocol::HelloResultIdentity;
 
@@ -216,6 +216,10 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         return Err(security_error(
             "the tailnet ingress and the proxy socket are one listener: give one of them",
         ));
+    }
+
+    if options.tailnet_ingress.is_some() || options.proxy_socket.is_some() {
+        todo!("SERVER: the ingress socket")
     }
 
     let mut sources = options.sources;

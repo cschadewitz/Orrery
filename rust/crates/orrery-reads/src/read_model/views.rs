@@ -2,14 +2,19 @@
 
 use std::collections::HashSet;
 
-use orrery_model::{Artifact, ErrorInfo, OrreryEvent, OrreryEventPayload as Payload, RunState, WorkItem, WorkflowDefinition};
+use orrery_model::{
+    Artifact, ErrorInfo, OrreryEvent, OrreryEventPayload as Payload, RunState, WorkItem, WorkflowDefinition,
+};
 use orrery_protocol::generated::runs::RunTraversalViewViaEdge;
 use orrery_protocol::{ArtifactView, RunTraversalView, ViewError, WorkItemView, display_status_for_step};
 
 use super::facts::filled;
 
 pub(super) fn view_error(error: &ErrorInfo) -> ViewError {
-    ViewError::new(error.code.clone(), error.message.clone())
+    ViewError {
+        code: error.code.clone(),
+        message: error.message.clone(),
+    }
 }
 
 pub(super) fn artifact_view(artifact: &Artifact) -> ArtifactView {
@@ -28,7 +33,12 @@ pub(super) fn artifact_view(artifact: &Artifact) -> ArtifactView {
 }
 
 pub(super) fn work_item_view(item: &WorkItem) -> WorkItemView {
-    WorkItemView::new(item.id.clone(), item.slug.clone(), item.title.clone(), item.status.as_str().to_owned())
+    WorkItemView {
+        id: item.id.clone(),
+        slug: item.slug.clone(),
+        title: item.title.clone(),
+        status: item.status.as_str().to_owned(),
+    }
 }
 
 /// The step run a log entry is about, when it is about one. Every step-scoped event carries
@@ -121,7 +131,10 @@ pub(super) fn traversal_view(state: &RunState, def: Option<&WorkflowDefinition>)
             status: display_status_for_step(step.status, step.waiting_on.as_deref()),
             started_at: step.started_at.clone(),
             ended_at: step.completed_at.clone(),
-            via_edge: via.map(|from| RunTraversalViewViaEdge::new(from.to_owned(), step.node_id.clone())),
+            via_edge: via.map(|from| RunTraversalViewViaEdge {
+                from: from.to_owned(),
+                to: step.node_id.clone(),
+            }),
             child_run_ids: (!step.child_run_ids.is_empty()).then(|| step.child_run_ids.clone()),
         });
         previous = Some(&step.node_id);

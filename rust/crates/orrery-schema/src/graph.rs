@@ -33,7 +33,8 @@ struct Read {
 
 #[derive(Default)]
 struct Index {
-    names: HashMap<String, u32>,
+    /// A line, or `[graph, line]` for another name of a schema in a lower graph.
+    names: HashMap<String, Value>,
     functions: Vec<(String, String)>,
 }
 
@@ -66,7 +67,10 @@ impl Graph {
             for function in self.functions.iter().copied().flatten() {
                 functions.insert(function.name, function);
             }
-            let index = lines.first().map(|line| Index::from(json_line(line))).unwrap_or_default();
+            let index = lines
+                .first()
+                .map(|line| Index::from(json_line(line)))
+                .unwrap_or_default();
             Read {
                 index,
                 lines,
@@ -82,10 +86,18 @@ impl Graph {
         read.nodes[id].get_or_init(|| Node::read(self, json_line(read.lines[id])))
     }
 
+    /// The schema at a place as the exporter writes it.
+    fn schema(&'static self, place: &Value) -> Schema {
+        let line = |id: &Value| id.as_u64().unwrap_or_default() as u32;
+        match place {
+            Value::Array(far) => Schema::at(self.lower[line(&far[0]) as usize], line(&far[1])),
+            near => Schema::at(self, line(near)),
+        }
+    }
+
     /// The schema a file exports under this name, such as `RunSchema`.
     pub fn find(&'static self, name: &str) -> Option<Schema> {
-        let id = *self.read().index.names.get(name)?;
-        Some(Schema::at(self, id))
+        Some(self.schema(self.read().index.names.get(name)?))
     }
 
     pub(crate) fn function(&self, name: &str) -> Option<&'static Function> {
@@ -110,7 +122,22 @@ impl Graph {
         out
     }
 
-    /// Every node, for a test that reads them all.
+    /// Reads every schema, and panics with the names of the functions that are not written. For a test.
+    pub fn check(&'static self) {
+        for schema in self.all() {
+            schema.node();
+        }
+        let unwritten = self.unwritten();
+        assert!(
+            unwritten.is_empty(),
+            "{}: {} functions that the schemas call:\n  {}",
+            self.name,
+            unwritten.len(),
+            unwritten.join("\n  ")
+        );
+    }
+
+    /// Every node.
     pub fn all(&'static self) -> impl Iterator<Item = Schema> {
         (1..self.read().lines.len() as u32).map(move |id| Schema::at(self, id))
     }
@@ -134,9 +161,7 @@ impl From<Map<String, Value>> for Index {
     fn from(mut line: Map<String, Value>) -> Self {
         let mut index = Self::default();
         if let Some(Value::Object(names)) = line.remove("names") {
-            for (name, id) in names {
-                index.names.insert(name, id.as_u64().unwrap_or_default() as u32);
-            }
+            index.names.extend(names);
         }
         if let Some(Value::Object(functions)) = line.remove("functions") {
             for (name, hash) in functions {
@@ -210,7 +235,10 @@ impl Schema {
     pub fn read<T: serde::de::DeserializeOwned>(&self, value: &Value) -> Result<T, ZodError> {
         let value = self.safe_parse(value)?;
         json::from_value(value).map_err(|error| {
-            let message = format!("{} does not hold what its schema accepts: {error}", std::any::type_name::<T>());
+            let message = format!(
+                "{} does not hold what its schema accepts: {error}",
+                std::any::type_name::<T>()
+            );
             ZodError::custom([] as [Segment; 0], message)
         })
     }
@@ -360,7 +388,11 @@ pub enum Rest {
 
 impl Object {
     pub fn new(shape: Vec<(String, Schema)>, rest: Rest) -> Self {
-        let index = shape.iter().enumerate().map(|(at, (key, _))| (key.clone(), at)).collect();
+        let index = shape
+            .iter()
+            .enumerate()
+            .map(|(at, (key, _))| (key.clone(), at))
+            .collect();
         Self { shape, rest, index }
     }
 
@@ -389,14 +421,28 @@ pub enum Rule {
     MinLength(u64),
     MaxLength(u64),
     Length(u64),
-    AtLeast { limit: f64, inclusive: bool },
-    AtMost { limit: f64, inclusive: bool },
+    AtLeast {
+        limit: f64,
+        inclusive: bool,
+    },
+    AtMost {
+        limit: f64,
+        inclusive: bool,
+    },
     Integer,
-    Pattern { format: String, regexp: RegExp },
-    Url { protocol: Option<RegExp> },
+    Pattern {
+        format: String,
+        regexp: RegExp,
+    },
+    Url {
+        protocol: Option<RegExp>,
+    },
     Trim,
     /// `refine`. The path is where its issue is.
-    Is { call: Call, path: Vec<Segment> },
+    Is {
+        call: Call,
+        path: Vec<Segment>,
+    },
     /// `superRefine`
     Issues(Call),
 }
@@ -442,11 +488,7 @@ impl Reader {
     }
 
     fn schema(&self, id: &Value) -> Schema {
-        let line = |id: &Value| id.as_u64().unwrap_or_default() as u32;
-        match id {
-            Value::Array(far) => Schema::at(self.graph.lower[line(&far[0]) as usize], line(&far[1])),
-            near => Schema::at(self.graph, line(near)),
-        }
+        self.graph.schema(id)
     }
 
     fn of(&mut self) -> Schema {

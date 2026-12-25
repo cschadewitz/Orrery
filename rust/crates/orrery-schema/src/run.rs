@@ -26,13 +26,13 @@ struct Payload<'v> {
 static UNDEFINED: LazyLock<Value> = LazyLock::new(|| Exotic::Undefined.into_value());
 
 pub(crate) fn parse(schema: &Schema, value: Option<&Value>) -> Result<Value, ZodError> {
-    let out = run(schema, Payload::new(defined(value).map(Cow::Borrowed)));
-    if out.issues.is_empty() {
-        // Only a schema that accepts `undefined` can give it.
-        return Ok(out.value.map_or_else(|| UNDEFINED.clone(), Cow::into_owned));
+    let mut payload = Payload::new(defined(value));
+    run(schema, &mut payload);
+    if payload.issues.is_empty() {
+        return Ok(payload.into_value());
     }
     Err(ZodError {
-        issues: out.issues.into_iter().map(RawIssue::finish).collect(),
+        issues: payload.issues.into_iter().map(RawIssue::finish).collect(),
     })
 }
 
@@ -41,20 +41,17 @@ fn defined(value: Option<&Value>) -> Option<&Value> {
 }
 
 impl<'v> Payload<'v> {
-    fn new(value: Option<Cow<'v, Value>>) -> Self {
+    fn new(value: Option<&'v Value>) -> Self {
         Self {
-            value,
+            value: value.map(Cow::Borrowed),
             issues: Vec::new(),
             aborted: false,
         }
     }
 
-    fn into_owned<'any>(self) -> Payload<'any> {
-        Payload {
-            value: self.value.map(|value| Cow::Owned(value.into_owned())),
-            issues: self.issues,
-            aborted: self.aborted,
-        }
+    /// The value, for a place that cannot be left out: an item of a list.
+    fn into_value(self) -> Value {
+        self.value.map_or_else(|| UNDEFINED.clone(), Cow::into_owned)
     }
 
     /// What `payload.value` is to a function.
@@ -67,25 +64,25 @@ impl<'v> Payload<'v> {
         self.aborted || stops(&self.issues)
     }
 
-    fn refuse(mut self, node: &Node, detail: Detail<RawIssue>) -> Self {
+    #[inline(never)]
+    fn refuse(&mut self, node: &Node, detail: Detail<RawIssue>) {
         let mut issue = RawIssue::new(detail);
         issue.message = message(&[node.error.as_ref()], self.seen());
         if issue.message.is_none() && matches!(issue.detail, Detail::InvalidType { .. }) {
             issue.received = received(self.value.as_deref());
         }
         self.issues.push(issue);
-        self
     }
 
-    fn refuse_type(self, node: &Node, expected: &'static str) -> Self {
-        self.refuse(
-            node,
-            Detail::InvalidType {
-                expected,
-                received: None,
-                format: None,
-            },
-        )
+    #[inline(never)]
+    fn refuse_type(&mut self, node: &Node, expected: &'static str) {
+        let detail = Detail::InvalidType {
+            expected,
+            code_first: matches!(node.kind, Kind::Tagged { .. }),
+            received: None,
+            format: None,
+        };
+        self.refuse(node, detail);
     }
 }
 
@@ -137,131 +134,117 @@ fn object_of(value: &Value) -> Option<&Map<String, Value>> {
     }
 }
 
-fn run<'v>(schema: &Schema, payload: Payload<'v>) -> Payload<'v> {
+/// Runs a schema. The value in the payload becomes the schema's result.
+///
+/// A schema can hold itself, so this goes as deep as the value does: [`json::MAX_DEPTH`] lists in lists, with
+/// two or three schemas for each. That takes under 2 MB of stack, because the functions on the way are kept
+/// apart: together they would each time need the room of the largest.
+fn run(schema: &Schema, payload: &mut Payload<'_>) {
     let node = schema.node();
-    let mut out = run_kind(node, payload);
-    if !node.checks.is_empty() {
-        run_checks(node, &mut out);
-    }
-    out
-}
-
-/// Runs a schema that makes a value of its own from a borrowed one.
-fn made<'v>(payload: Payload<'v>, make: impl FnOnce(&Value, &mut Vec<RawIssue>) -> Value) -> Payload<'v> {
-    let Payload {
-        value,
-        mut issues,
-        aborted,
-    } = payload;
-    let value = value.map(|value| Cow::Owned(make(&value, &mut issues)));
-    Payload { value, issues, aborted }
-}
-
-fn run_kind<'v>(node: &Node, mut payload: Payload<'v>) -> Payload<'v> {
-    let value = payload.value.as_deref();
     match &node.kind {
-        Kind::String => match value {
-            Some(Value::String(_)) => payload,
-            _ => payload.refuse_type(node, "string"),
-        },
-        Kind::Number => run_number(node, payload),
-        Kind::Boolean => match value {
-            Some(Value::Bool(_)) => payload,
-            _ => payload.refuse_type(node, "boolean"),
-        },
-        Kind::Null => match value {
-            Some(Value::Null) => payload,
-            _ => payload.refuse_type(node, "null"),
-        },
-        Kind::Undefined => match value {
-            None => payload,
-            _ => payload.refuse_type(node, "undefined"),
-        },
-        Kind::Unknown | Kind::Custom => payload,
-        Kind::Never => payload.refuse_type(node, "never"),
-        Kind::Literal(values) | Kind::Enum(values) => {
-            if value.is_some_and(|value| values.iter().any(|option| same(option, value))) {
-                return payload;
-            }
-            let values = values.clone();
-            payload.refuse(node, Detail::InvalidValue { values })
-        }
+        Kind::Lazy(of) => run(of, payload),
         Kind::Array(of) => run_array(node, of, payload),
-        Kind::Object(object) => match value.and_then(object_of) {
-            Some(_) => made(payload, |value, issues| run_object(node, object, value, issues)),
-            None => payload.refuse_type(node, "object"),
-        },
-        Kind::Record { key, value: of, keys } => match value {
-            Some(Value::Object(_)) if value.and_then(Exotic::of).is_none() => made(payload, |value, issues| {
-                let run = Record { node, key, of, keys };
-                run.run(value, issues)
-            }),
-            _ => payload.refuse_type(node, "record"),
-        },
-        Kind::Union(options) => match options.as_slice() {
-            [only] => run(only, payload),
-            _ => run_union(node, options, payload),
-        },
+        Kind::Object(object) => run_object(node, object, payload),
+        Kind::Record { key, value: of, keys } => run_record(node, &Record { node, key, of, keys }, payload),
+        Kind::Union(options) => run_union(node, options, payload),
         Kind::Tagged { tag, of, options } => {
-            let Some(object) = value.and_then(object_of) else {
-                return payload.refuse_type(node, "object");
-            };
-            let found = defined(object.get(tag));
-            let found = found.and_then(|found| options.iter().find(|(option, _)| same(option, found)));
-            if let Some((_, at)) = found {
-                return run(&of[*at], payload);
+            if let Some(at) = find_tag(node, tag, options, payload) {
+                run(&of[at], payload);
             }
-            let detail = Detail::NoMatchingTag {
-                tag: tag.clone(),
-                options: options.iter().map(|(value, _)| value.clone()).collect(),
-            };
-            let mut out = payload.refuse(node, detail);
-            if let Some(issue) = out.issues.last_mut() {
-                issue.path.push(Segment::Key(tag.clone()));
-            }
-            out
         }
-        Kind::Both(left, right) => run_both(left, right, payload),
-        Kind::Tuple(items) => match value {
-            Some(Value::Array(_)) => run_tuple(node, items, payload),
-            _ => payload.refuse_type(node, "tuple"),
-        },
+        Kind::Both(left, right) => run_both([left, right], payload),
+        Kind::Tuple(items) => run_tuple(node, items, payload),
         Kind::Optional(of) => {
             if payload.value.is_some() {
-                return run(of, payload);
+                run(of, payload);
+            } else if of.node().absent == Absent::Filled {
+                fill(of, payload);
             }
-            if of.node().absent == Absent::Filled {
-                let filled = run(of, Payload::new(None));
-                payload.value = filled.value.filter(|_| filled.issues.is_empty());
-            }
-            payload
         }
-        Kind::Nullable(of) => match value {
-            Some(Value::Null) => payload,
-            _ => run(of, payload),
-        },
-        Kind::Default { of, value: default } => {
+        Kind::Nullable(of) => {
+            if payload.value.as_deref() != Some(&Value::Null) {
+                run(of, payload);
+            }
+        }
+        Kind::Default { of, value } => {
             if payload.value.is_some() {
-                payload = run(of, payload);
+                run(of, payload);
             }
             if payload.value.is_none() {
-                payload.value = Some(Cow::Owned(default.clone()));
+                payload.value = Some(Cow::Owned(value.clone()));
             }
-            payload
         }
         Kind::Pipe(from, to) => {
-            let mut left = run(from, payload);
-            let strays = |issue: &RawIssue| matches!(issue.detail, Detail::UnrecognizedKeys { .. });
-            if !left.issues.iter().all(strays) {
-                left.aborted = true;
-                return left;
+            run(from, payload);
+            let stray = |issue: &RawIssue| matches!(issue.detail, Detail::UnrecognizedKeys { .. });
+            payload.aborted = !payload.issues.iter().all(stray);
+            if !payload.aborted {
+                run(to, payload);
             }
-            left.aborted = false;
-            run(to, left)
         }
         Kind::Transform(call) => run_transform(node, call, payload),
-        Kind::Lazy(of) => run(of, payload),
+        _ => run_leaf(node, payload),
     }
+    if !node.checks.is_empty() {
+        run_checks(node, payload);
+    }
+}
+
+/// A schema without others in it.
+#[inline(never)]
+fn run_leaf(node: &Node, payload: &mut Payload<'_>) {
+    let value = payload.value.as_deref();
+    let (fits, expected) = match &node.kind {
+        Kind::String => (matches!(value, Some(Value::String(_))), "string"),
+        Kind::Number => return run_number(node, payload),
+        Kind::Boolean => (matches!(value, Some(Value::Bool(_))), "boolean"),
+        Kind::Null => (matches!(value, Some(Value::Null)), "null"),
+        Kind::Undefined => (value.is_none(), "undefined"),
+        Kind::Never => (false, "never"),
+        Kind::Literal(values) | Kind::Enum(values) => {
+            if !value.is_some_and(|value| values.iter().any(|option| same(option, value))) {
+                let values = values.clone();
+                payload.refuse(node, Detail::InvalidValue { values });
+            }
+            return;
+        }
+        _ => return,
+    };
+    if !fits {
+        payload.refuse_type(node, expected);
+    }
+}
+
+/// The value that a schema has for a property that is not there. Its issues are dropped.
+#[inline(never)]
+fn fill(of: &Schema, payload: &mut Payload<'_>) {
+    let mut filled = Payload::new(None);
+    run(of, &mut filled);
+    if filled.issues.is_empty() {
+        payload.value = filled.value.map(|value| Cow::Owned(value.into_owned()));
+    }
+}
+
+/// Which option of a discriminated union the value's tag picks. Its issue is in the payload if none.
+#[inline(never)]
+fn find_tag(node: &Node, tag: &str, options: &[(Value, usize)], payload: &mut Payload<'_>) -> Option<usize> {
+    let Some(object) = payload.value.as_deref().and_then(object_of) else {
+        payload.refuse_type(node, "object");
+        return None;
+    };
+    let found = defined(object.get(tag));
+    if let Some((_, at)) = found.and_then(|found| options.iter().find(|(option, _)| same(option, found))) {
+        return Some(*at);
+    }
+    let detail = Detail::NoMatchingTag {
+        tag: tag.to_owned(),
+        options: options.iter().map(|(value, _)| value.clone()).collect(),
+    };
+    payload.refuse(node, detail);
+    if let Some(issue) = payload.issues.last_mut() {
+        issue.path.push(Segment::from(tag));
+    }
+    None
 }
 
 /// `===`, for the values a literal can have.
@@ -273,7 +256,8 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn run_number<'v>(node: &Node, mut payload: Payload<'v>) -> Payload<'v> {
+#[inline(never)]
+fn run_number(node: &Node, payload: &mut Payload<'_>) {
     let received = match payload.value.as_deref() {
         Some(Value::Number(n)) => {
             // Code can give a whole number as a float. Text never does, and the types expect an integer.
@@ -283,7 +267,7 @@ fn run_number<'v>(node: &Node, mut payload: Payload<'v>) -> Payload<'v> {
             {
                 payload.value = Some(Cow::Owned(json::number(float)));
             }
-            return payload;
+            return;
         }
         Some(value) => match Exotic::of(value) {
             Some(Exotic::NaN) => Some("NaN"),
@@ -293,48 +277,63 @@ fn run_number<'v>(node: &Node, mut payload: Payload<'v>) -> Payload<'v> {
         },
         None => None,
     };
-    payload.refuse(
-        node,
-        Detail::InvalidType {
-            expected: "number",
-            received,
-            format: None,
-        },
-    )
+    let detail = Detail::InvalidType {
+        expected: "number",
+        code_first: false,
+        received,
+        format: None,
+    };
+    payload.refuse(node, detail);
 }
 
-fn prefixed(segment: &Segment, issues: Vec<RawIssue>) -> impl Iterator<Item = RawIssue> {
-    issues.into_iter().map(move |mut issue| {
+/// Moves the issues of a part to those of the whole.
+#[inline(never)]
+fn move_issues(part: &mut Payload<'_>, segment: &Segment, issues: &mut Vec<RawIssue>) {
+    issues.extend(part.issues.drain(..).map(|mut issue| {
         issue.path.insert(0, segment.clone());
         issue
-    })
+    }));
 }
 
-fn run_array<'v>(node: &Node, of: &Schema, mut payload: Payload<'v>) -> Payload<'v> {
+#[inline(never)]
+fn run_array(node: &Node, of: &Schema, payload: &mut Payload<'_>) {
     let Some(Value::Array(items)) = payload.value.as_deref() else {
-        return payload.refuse_type(node, "array");
+        payload.refuse_type(node, "array");
+        return;
     };
-    let past = node.caps.iter().find(|at| {
-        let limit = node.checks[**at].rule.max_length();
-        limit.is_some_and(|limit| items.len() as u64 > limit)
-    });
-    if let Some(at) = past {
+    if is_past_cap(node, items.len()) {
+        refuse_past_cap(node, items.len(), payload);
+        return;
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let mut part = Payload::new(defined(Some(item)));
+        run(of, &mut part);
+        if !part.issues.is_empty() {
+            move_issues(&mut part, &Segment::Index(index), &mut payload.issues);
+        }
+        out.push(part.into_value());
+    }
+    payload.value = Some(Cow::Owned(Value::Array(out)));
+}
+
+fn is_past_cap(node: &Node, length: usize) -> bool {
+    let limits = node.caps.iter().filter_map(|at| node.checks[*at].rule.max_length());
+    limits.min().is_some_and(|limit| length as u64 > limit)
+}
+
+/// `capSize`: a list that is too long is refused before its items are read.
+#[inline(never)]
+fn refuse_past_cap(node: &Node, length: usize, payload: &mut Payload<'_>) {
+    let past = node.caps.iter().map(|at| &node.checks[*at]);
+    let mut past = past.filter(|check| check.rule.max_length().is_some_and(|limit| length as u64 > limit));
+    if let Some(check) = past.next() {
         let start = payload.issues.len();
-        apply(node, &node.checks[*at], &mut payload);
+        apply(node, check, payload);
         if let Some(issue) = payload.issues.get_mut(start) {
             issue.go_on = Some(false);
         }
-        return payload;
     }
-    made(payload, |value, issues| {
-        let items = value.as_array().map(Vec::as_slice).unwrap_or_default();
-        let out = items.iter().enumerate().map(|(index, item)| {
-            let result = run(of, Payload::new(defined(Some(item)).map(Cow::Borrowed)));
-            issues.extend(prefixed(&Segment::Index(index), result.issues));
-            result.value.map_or_else(|| UNDEFINED.clone(), Cow::into_owned)
-        });
-        Value::Array(out.collect())
-    })
 }
 
 /// The object that is being made, with what `handlePropertyResult` needs.
@@ -344,64 +343,86 @@ struct Properties<'a> {
 }
 
 impl Properties<'_> {
+    #[inline(never)]
     fn read(&mut self, key: &str, of: &Schema, issues: &mut Vec<RawIssue>) {
         let there = self.input.get(key);
         let Node { absent, optional, .. } = of.node();
         if there.is_none() && *optional && *absent == Absent::Allowed {
             return;
         }
-        let result = run(of, Payload::new(defined(there).map(Cow::Borrowed)));
-        let failed = !result.issues.is_empty();
+        let mut part = Payload::new(defined(there));
+        run(of, &mut part);
+        let failed = !part.issues.is_empty();
         if failed {
             if there.is_none() && *optional && *absent != Absent::Refused {
                 return;
             }
-            issues.extend(prefixed(&Segment::from(key), result.issues));
+            move_issues(&mut part, &Segment::from(key), issues);
         }
         if there.is_none() && *absent == Absent::Refused {
             if !failed {
-                let mut issue = RawIssue::new(Detail::Missing);
-                issue.path.push(Segment::from(key));
-                issues.push(issue);
+                push_missing(key, issues);
             }
             return;
         }
-        if let Some(value) = result.value {
+        if let Some(value) = part.value {
             self.out.insert(key.to_owned(), value.into_owned());
         }
     }
 }
 
-fn run_object(node: &Node, object: &Object, value: &Value, issues: &mut Vec<RawIssue>) -> Value {
-    let input = object_of(value).unwrap_or(&NO_PROPERTIES);
+#[inline(never)]
+fn push_missing(key: &str, issues: &mut Vec<RawIssue>) {
+    let mut issue = RawIssue::new(Detail::Missing);
+    issue.path.push(Segment::from(key));
+    issues.push(issue);
+}
+
+#[inline(never)]
+fn run_object(node: &Node, object: &Object, payload: &mut Payload<'_>) {
+    let Some(input) = payload.value.as_deref().and_then(object_of) else {
+        payload.refuse_type(node, "object");
+        return;
+    };
     let mut properties = Properties {
         input,
         out: Map::with_capacity(object.shape.len().min(input.len() + 4)),
     };
     for (key, of) in &object.shape {
-        properties.read(key, of, issues);
+        properties.read(key, of, &mut payload.issues);
     }
-    let others = || input.keys().filter(|key| object.field(key).is_none());
     match &object.rest {
         Rest::Dropped => {}
-        Rest::Refused => refuse_keys(node, others().cloned().collect(), value, issues),
+        Rest::Refused => {
+            let others = input.keys().filter(|key| object.field(key).is_none());
+            refuse_keys(
+                node,
+                others.cloned().collect(),
+                payload.value.as_deref(),
+                &mut payload.issues,
+            );
+        }
         Rest::Read(of) => {
-            for key in others().filter(|key| *key != "__proto__") {
-                properties.read(key, of, issues);
+            for key in input
+                .keys()
+                .filter(|key| object.field(key).is_none() && *key != "__proto__")
+            {
+                properties.read(key, of, &mut payload.issues);
             }
             json::order_index_keys(&mut properties.out);
         }
     }
-    Value::Object(properties.out)
+    payload.value = Some(Cow::Owned(Value::Object(properties.out)));
 }
 
 /// Keys that a value should not have. The value itself is as it should be, so its checks still run.
-fn refuse_keys(node: &Node, keys: Vec<String>, value: &Value, issues: &mut Vec<RawIssue>) {
+#[inline(never)]
+fn refuse_keys(node: &Node, keys: Vec<String>, value: Option<&Value>, issues: &mut Vec<RawIssue>) {
     if keys.is_empty() {
         return;
     }
     let mut issue = RawIssue::new(Detail::UnrecognizedKeys { keys });
-    issue.message = message(&[node.error.as_ref()], value);
+    issue.message = message(&[node.error.as_ref()], value.unwrap_or(&UNDEFINED));
     issue.go_on = Some(true);
     issues.push(issue);
 }
@@ -423,50 +444,74 @@ fn property(value: Option<&Value>) -> String {
     }
 }
 
-impl Record<'_> {
-    fn run(&self, value: &Value, issues: &mut Vec<RawIssue>) -> Value {
-        let input = object_of(value).unwrap_or(&NO_PROPERTIES);
-        let mut out = Map::with_capacity(input.len());
-        let mut unknown = Vec::new();
-        if let Keys::All(keys) = self.keys {
-            for key in keys {
-                let name = property(Some(key));
-                let result = run(self.key, Payload::new(Some(Cow::Borrowed(key))));
-                if !result.issues.is_empty() {
-                    issues.push(self.bad_key(result.issues, key));
-                    continue;
-                }
-                self.read(&name, property(result.value.as_deref()), input, &mut out, issues);
-            }
-            let others = input.keys().filter(|key| !keys.iter().any(|known| property(Some(known)) == **key));
-            unknown.extend(others.cloned());
-        } else {
-            for name in input.keys().filter(|name| *name != "__proto__") {
-                let key = Value::String(name.clone());
-                let mut result = run(self.key, Payload::new(Some(Cow::Borrowed(&key))));
-                if !result.issues.is_empty()
-                    && NUMERIC.test(name)
-                    && let Ok(number) = name.parse::<f64>()
-                {
-                    let retry = run(self.key, Payload::new(Some(Cow::Owned(json::number(number)))));
-                    if retry.issues.is_empty() {
-                        result = retry;
-                    }
-                }
-                if result.issues.is_empty() {
-                    self.read(name, property(result.value.as_deref()), input, &mut out, issues);
-                } else if matches!(self.keys, Keys::Known) {
-                    unknown.push(name.clone());
-                } else {
-                    issues.push(self.bad_key(result.issues, &key));
-                }
+#[inline(never)]
+fn run_record(node: &Node, record: &Record<'_>, payload: &mut Payload<'_>) {
+    let input = match payload.value.as_deref() {
+        Some(value @ Value::Object(input)) if Exotic::of(value).is_none() => input,
+        _ => {
+            payload.refuse_type(node, "record");
+            return;
+        }
+    };
+    let mut out = Map::with_capacity(input.len());
+    let mut unknown = Vec::new();
+    if let Keys::All(keys) = record.keys {
+        for key in keys {
+            if let Some(as_key) = record.key(key, &mut unknown, &mut payload.issues) {
+                record.read(&property(Some(key)), as_key, input, &mut out, &mut payload.issues);
             }
         }
-        refuse_keys(self.node, unknown, value, issues);
-        json::order_index_keys(&mut out);
-        Value::Object(out)
+        let others = input
+            .keys()
+            .filter(|key| !keys.iter().any(|known| property(Some(known)) == **key));
+        unknown.extend(others.cloned());
+    } else {
+        for name in input.keys().filter(|name| *name != "__proto__") {
+            let key = Value::String(name.clone());
+            if let Some(as_key) = record.key(&key, &mut unknown, &mut payload.issues) {
+                record.read(name, as_key, input, &mut out, &mut payload.issues);
+            }
+        }
+    }
+    refuse_keys(node, unknown, payload.value.as_deref(), &mut payload.issues);
+    json::order_index_keys(&mut out);
+    payload.value = Some(Cow::Owned(Value::Object(out)));
+}
+
+impl Record<'_> {
+    /// The key that the key's schema makes of one, or an issue.
+    #[inline(never)]
+    fn key(&self, key: &Value, unknown: &mut Vec<String>, issues: &mut Vec<RawIssue>) -> Option<String> {
+        let mut payload = Payload::new(Some(key));
+        run(self.key, &mut payload);
+        if !payload.issues.is_empty()
+            && let Value::String(name) = key
+            && NUMERIC.test(name)
+            && let Ok(number) = name.parse::<f64>()
+        {
+            // A name that is a number can stand for the number.
+            let number = json::number(number);
+            let mut retry = Payload::new(Some(&number));
+            run(self.key, &mut retry);
+            if retry.issues.is_empty() {
+                return Some(property(retry.value.as_deref()));
+            }
+        }
+        if payload.issues.is_empty() {
+            return Some(property(payload.value.as_deref()));
+        }
+        if matches!(self.keys, Keys::Known) {
+            unknown.push(property(Some(key)));
+            return None;
+        }
+        let mut issue = RawIssue::new(Detail::InvalidKey { issues: payload.issues });
+        issue.message = message(&[self.node.error.as_ref()], key);
+        issue.path.push(Segment::Key(property(Some(key))));
+        issues.push(issue);
+        None
     }
 
+    #[inline(never)]
     fn read(
         &self,
         name: &str,
@@ -478,60 +523,69 @@ impl Record<'_> {
         if key == "__proto__" {
             return;
         }
-        let result = run(self.of, Payload::new(defined(input.get(name)).map(Cow::Borrowed)));
-        issues.extend(prefixed(&Segment::from(name), result.issues));
-        if let Some(value) = result.value {
+        let mut part = Payload::new(defined(input.get(name)));
+        run(self.of, &mut part);
+        if !part.issues.is_empty() {
+            move_issues(&mut part, &Segment::from(name), issues);
+        }
+        if let Some(value) = part.value {
             out.insert(key, value.into_owned());
         }
-    }
-
-    fn bad_key(&self, issues: Vec<RawIssue>, key: &Value) -> RawIssue {
-        let mut issue = RawIssue::new(Detail::InvalidKey { issues });
-        issue.message = message(&[self.node.error.as_ref()], key);
-        issue.path.push(Segment::Key(property(Some(key))));
-        issue
     }
 }
 
 static NUMERIC: LazyLock<&RegExp> = LazyLock::new(|| orrery_js::regexp!(r"^-?\d+(?:\.\d+)?$"));
 
-fn run_union<'v>(node: &Node, options: &[Schema], payload: Payload<'v>) -> Payload<'v> {
-    let Payload { value, issues, aborted } = payload;
+#[inline(never)]
+fn run_union(node: &Node, options: &[Schema], payload: &mut Payload<'_>) {
+    if let [only] = options {
+        run(only, payload);
+        return;
+    }
     // An option reads the value where it is. One that was made on the way is copied out at the end.
-    match value {
-        None => try_options(node, options, None, issues, aborted),
-        Some(Cow::Borrowed(value)) => try_options(node, options, Some(value), issues, aborted),
-        Some(Cow::Owned(value)) => try_options(node, options, Some(&value), issues, aborted).into_owned(),
+    match payload.value.take() {
+        None => try_options(node, options, None, payload),
+        Some(Cow::Borrowed(value)) => try_options(node, options, Some(value), payload),
+        Some(Cow::Owned(value)) => {
+            let mut inner = Payload {
+                value: None,
+                issues: std::mem::take(&mut payload.issues),
+                aborted: payload.aborted,
+            };
+            try_options(node, options, Some(&value), &mut inner);
+            payload.issues = inner.issues;
+            payload.aborted = inner.aborted;
+            payload.value = inner.value.map(|value| Cow::Owned(value.into_owned()));
+        }
     }
 }
 
-fn try_options<'v>(
-    node: &Node,
-    options: &[Schema],
-    value: Option<&'v Value>,
-    issues: Vec<RawIssue>,
-    aborted: bool,
-) -> Payload<'v> {
-    let mut failed = Vec::with_capacity(options.len());
+#[inline(never)]
+fn try_options<'v>(node: &Node, options: &[Schema], value: Option<&'v Value>, payload: &mut Payload<'v>) {
+    let mut failed = Vec::new();
     for option in options {
-        let result = run(option, Payload::new(value.map(Cow::Borrowed)));
+        let mut result = Payload::new(value);
+        run(option, &mut result);
         if result.issues.is_empty() {
-            return result;
+            *payload = result;
+            return;
         }
         failed.push(result);
     }
+    refuse_union(node, value, failed, payload);
+}
+
+#[inline(never)]
+fn refuse_union<'v>(node: &Node, value: Option<&'v Value>, mut failed: Vec<Payload<'v>>, payload: &mut Payload<'v>) {
     // One option that found nothing worse than a failed refinement is the one that was meant.
     let mut close = failed.iter().enumerate().filter(|(_, result)| !result.is_aborted());
     if let (Some((at, _)), None) = (close.next(), close.next()) {
-        return failed.swap_remove(at);
+        *payload = failed.swap_remove(at);
+        return;
     }
-    let payload = Payload {
-        value: value.map(Cow::Borrowed),
-        issues,
-        aborted,
-    };
+    payload.value = value.map(Cow::Borrowed);
     let errors = failed.into_iter().map(|result| result.issues).collect();
-    payload.refuse(node, Detail::InvalidUnion { errors })
+    payload.refuse(node, Detail::InvalidUnion { errors });
 }
 
 /// Which sides of an intersection refuse a key. Only one that both refuse is an issue.
@@ -593,37 +647,29 @@ impl Strays {
     }
 }
 
-fn run_both<'v>(left: &Schema, right: &Schema, payload: Payload<'v>) -> Payload<'v> {
-    let Payload {
-        value,
-        mut issues,
-        aborted,
-    } = payload;
+#[inline(never)]
+fn run_both(sides: [&Schema; 2], payload: &mut Payload<'_>) {
     let mut strays = Strays::default();
-    let mut sides = [left, right].into_iter().enumerate().map(|(side, of)| {
-        let result = run(of, Payload::new(value.as_deref().map(Cow::Borrowed)));
-        for issue in result.issues {
-            issues.extend(strays.take(issue, side));
+    let mut values = [None, None];
+    for (side, of) in sides.into_iter().enumerate() {
+        let mut part = Payload::new(payload.value.as_deref());
+        run(of, &mut part);
+        for issue in part.issues {
+            payload.issues.extend(strays.take(issue, side));
         }
-        result.value.map(Cow::into_owned)
-    });
-    let (left, right) = (sides.next().flatten(), sides.next().flatten());
-    drop(sides);
-    strays.finish(&mut issues);
+        values[side] = part.value.map(Cow::into_owned);
+    }
+    strays.finish(&mut payload.issues);
+    let [left, right] = values;
     match merge(left, right, &mut Vec::new()) {
-        Ok(merged) => Payload {
-            value: merged.map(Cow::Owned),
-            issues,
-            aborted,
-        },
-        Err(path) => {
-            // Zod throws here if there are no other issues: the two schemas made different values.
-            if !aborted && !stops(&issues) {
-                let path = json::stringify(&path);
-                issues.push(RawIssue::custom(format!("Unmergable intersection. Error path: {path}")));
-            }
-            Payload { value, issues, aborted }
+        Ok(merged) => payload.value = merged.map(Cow::Owned),
+        // Zod throws here if there are no other issues: the two schemas made different values.
+        Err(path) if !payload.is_aborted() => {
+            let path = json::stringify(&path);
+            let message = format!("Unmergable intersection. Error path: {path}");
+            payload.issues.push(RawIssue::custom(message));
         }
+        Err(_) => {}
     }
 }
 
@@ -666,7 +712,12 @@ fn merge(a: Option<Value>, b: Option<Value>, path: &mut Vec<Segment>) -> Result<
     }
 }
 
-fn run_tuple<'v>(node: &Node, items: &[Schema], payload: Payload<'v>) -> Payload<'v> {
+#[inline(never)]
+fn run_tuple(node: &Node, items: &[Schema], payload: &mut Payload<'_>) {
+    let Some(Value::Array(input)) = payload.value.as_deref() else {
+        payload.refuse_type(node, "tuple");
+        return;
+    };
     // Past these, every item can be absent from the input, and from the result.
     let after = |keeps: fn(&Node) -> bool| {
         let last = items.iter().rposition(|item| keeps(item.node()));
@@ -674,75 +725,62 @@ fn run_tuple<'v>(node: &Node, items: &[Schema], payload: Payload<'v>) -> Payload
     };
     let needed = after(|node| node.absent == Absent::Refused);
     let kept = after(|node| !node.optional);
-    let length = payload.seen().as_array().map_or(0, Vec::len);
+    let length = input.len();
     let size = |too_big, limit: usize| Detail::Size {
         origin: "array",
+        origin_last: true,
         too_big,
         limit: Value::from(limit),
         inclusive: true,
         exact: false,
     };
     if length < needed {
-        let mut out = payload.refuse(node, size(false, needed));
-        out.value = Some(Cow::Owned(Value::Array(Vec::new())));
-        return out;
+        payload.refuse(node, size(false, needed));
+        payload.value = Some(Cow::Owned(Value::Array(Vec::new())));
+        return;
     }
-    let payload = if length > items.len() {
-        payload.refuse(node, size(true, items.len()))
-    } else {
-        payload
-    };
-    made(payload, |value, issues| {
-        let input = value.as_array().map(Vec::as_slice).unwrap_or_default();
-        let mut out: Vec<Option<Value>> = Vec::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let can_end = index >= input.len() && index >= kept;
-            if can_end && item.node().absent == Absent::Allowed {
+    let mut out: Vec<Option<Value>> = Vec::with_capacity(items.len());
+    let mut issues = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let can_end = index >= length && index >= kept;
+        if can_end && item.node().absent == Absent::Allowed {
+            break;
+        }
+        let mut part = Payload::new(defined(input.get(index)));
+        run(item, &mut part);
+        if !part.issues.is_empty() {
+            if can_end {
                 break;
             }
-            let result = run(item, Payload::new(defined(input.get(index)).map(Cow::Borrowed)));
-            if !result.issues.is_empty() {
-                if can_end {
-                    break;
-                }
-                issues.extend(prefixed(&Segment::Index(index), result.issues));
-            }
-            out.push(result.value.map(Cow::into_owned));
+            move_issues(&mut part, &Segment::Index(index), &mut issues);
         }
-        while out.len() > input.len() && items[out.len() - 1].node().optional && out.last() == Some(&None) {
-            out.pop();
-        }
-        let out = out.into_iter().map(|value| value.unwrap_or_else(|| UNDEFINED.clone()));
-        Value::Array(out.collect())
-    })
+        out.push(part.value.map(Cow::into_owned));
+    }
+    while out.len() > length && items[out.len() - 1].node().optional && out.last() == Some(&None) {
+        out.pop();
+    }
+    if length > items.len() {
+        payload.refuse(node, size(true, items.len()));
+    }
+    payload.issues.append(&mut issues);
+    let out = out.into_iter().map(|value| value.unwrap_or_else(|| UNDEFINED.clone()));
+    payload.value = Some(Cow::Owned(Value::Array(out.collect())));
 }
 
-fn run_transform<'v>(node: &Node, call: &Call, payload: Payload<'v>) -> Payload<'v> {
-    let Payload {
-        value,
-        mut issues,
-        aborted,
-    } = payload;
-    let value = value.map_or_else(|| UNDEFINED.clone(), Cow::into_owned);
-    let value = match call.body() {
-        Some(Body::Transform(transform)) => {
-            let input = value.clone();
-            let mut ctx = RefineCtx::with(&call.given, None);
-            let out = transform(value, &mut ctx);
-            add_issues(ctx, &[node.error.as_ref()], &input, &mut issues);
-            out
-        }
-        _ => {
-            issues.push(call.unwritten());
-            value
-        }
+#[inline(never)]
+fn run_transform(node: &Node, call: &Call, payload: &mut Payload<'_>) {
+    let Some(Body::Transform(transform)) = call.body() else {
+        payload.issues.push(call.unwritten());
+        return;
     };
-    let value = Some(value).filter(|value| defined(Some(value)).is_some());
-    Payload {
-        value: value.map(Cow::Owned),
-        issues,
-        aborted,
-    }
+    let input = payload.seen().clone();
+    let value = payload.value.take().map_or_else(|| UNDEFINED.clone(), Cow::into_owned);
+    let mut ctx = RefineCtx::with(&call.given, None);
+    let value = transform(value, &mut ctx);
+    add_issues(ctx, &[node.error.as_ref()], &input, &mut payload.issues);
+    payload.value = Some(value)
+        .filter(|value| defined(Some(value)).is_some())
+        .map(Cow::Owned);
 }
 
 /// Moves the issues of a function, and gives a message to those it left without.
@@ -753,6 +791,7 @@ fn add_issues(ctx: RefineCtx, messages: &[Option<&Message>], input: &Value, issu
     }));
 }
 
+#[inline(never)]
 fn run_checks(node: &Node, payload: &mut Payload<'_>) {
     let mut aborted = payload.is_aborted();
     for check in &node.checks {
@@ -779,16 +818,27 @@ fn length(value: &Value) -> Option<(f64, bool)> {
         Value::Array(items) => Some((items.len() as f64, false)),
         Value::Object(map) => {
             let own = map.get("length").and_then(|own| defined(Some(own)))?;
-            let own = match own {
-                Value::Null => 0.0,
-                Value::Bool(own) => f64::from(u8::from(*own)),
-                Value::Number(own) => own.as_f64().unwrap_or(f64::NAN),
-                Value::String(own) => number::from_string(own),
-                Value::Array(_) | Value::Object(_) => f64::NAN,
-            };
-            Some((own, false))
+            Some((to_number(own), false))
         }
         _ => None,
+    }
+}
+
+/// `Number(value)`
+fn to_number(value: &Value) -> f64 {
+    match value {
+        Value::Null => 0.0,
+        Value::Bool(value) => f64::from(u8::from(*value)),
+        Value::Number(value) => value.as_f64().unwrap_or(f64::NAN),
+        Value::String(value) => number::from_string(value),
+        // A list goes by its text, so one item stands for itself.
+        Value::Array(items) => match items.as_slice() {
+            [] => 0.0,
+            [Value::Bool(_)] => f64::NAN,
+            [one] => to_number(one),
+            _ => f64::NAN,
+        },
+        Value::Object(_) => f64::NAN,
     }
 }
 
@@ -815,6 +865,7 @@ fn apply(node: &Node, check: &Check, payload: &mut Payload<'_>) {
             if !number::is_integer(value) {
                 let mut issue = RawIssue::new(Detail::InvalidType {
                     expected: "int",
+                    code_first: false,
                     received: None,
                     format: Some("safeint"),
                 });
@@ -915,6 +966,7 @@ fn failed_size(value: &Value, min: Option<u64>, max: Option<u64>) -> Option<Deta
             Value::String(_) => "string",
             _ => "unknown",
         },
+        origin_last: false,
         too_big: if exact { length > limit_float } else { max.is_some() },
         limit: Value::from(limit),
         inclusive: true,
@@ -925,6 +977,7 @@ fn failed_size(value: &Value, min: Option<u64>, max: Option<u64>) -> Option<Deta
 fn number_size(too_big: bool, limit: f64, inclusive: bool) -> Detail<RawIssue> {
     Detail::Size {
         origin: "number",
+        origin_last: false,
         too_big,
         limit: json::number(limit),
         inclusive,

@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/remotes.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -514,3 +515,50 @@ pub type LinkProofCredentialId = String;
 
 /// 32 random bytes, base64url: the asker's nonce, and the shape of the proof.
 pub type LinkProofValue = String;
+
+/// `RemotesBindingParamsSchema`
+pub static REMOTES_BINDING_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1928);
+/// `Binding`
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1929);
+/// `RemotesListParamsSchema`
+pub static REMOTES_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1930);
+/// `Fingerprint`
+pub static FINGERPRINT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1931);
+/// `RemoteEnrollmentViewSchema`
+pub static REMOTE_ENROLLMENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1936);
+/// `RemoteEnrollmentPurposeSchema`
+pub static REMOTE_ENROLLMENT_PURPOSE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1937);
+/// `RemotePurposeEnrollmentViewSchema`
+pub static REMOTE_PURPOSE_ENROLLMENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1941);
+/// `LinkProofCredentialIdSchema`
+pub static LINK_PROOF_CREDENTIAL_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1942);
+/// `LinkProofValueSchema`
+pub static LINK_PROOF_VALUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1943);
+/// `LinkProofResultSchema`
+pub static LINK_PROOF_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1944);
+/// `RemoteViewSchema`
+pub static REMOTE_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1948);
+/// `RemotesListResultSchema`
+pub static REMOTES_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1950);
+/// `RemotesEnrollParamsSchema`
+pub static REMOTES_ENROLL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1955);
+/// `RemotesEnrollResultSchema`
+pub static REMOTES_ENROLL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1956);
+/// `RemotesBindingResultSchema`
+pub static REMOTES_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1957);
+/// `RemoteTailnetSchema`
+pub static REMOTE_TAILNET_SCHEMA: Schema = Schema::at(&super::GRAPH, 1960);
+/// `RemotesTailnetBindingResultSchema`
+pub static REMOTES_TAILNET_BINDING_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1962);
+orrery_schema::parsed!(RemotesBindingParams, REMOTES_BINDING_PARAMS_SCHEMA);
+orrery_schema::parsed!(RemotesListParams, REMOTES_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(RemoteEnrollmentView, REMOTE_ENROLLMENT_VIEW_SCHEMA);
+orrery_schema::parsed!(RemotePurposeEnrollmentView, REMOTE_PURPOSE_ENROLLMENT_VIEW_SCHEMA);
+orrery_schema::parsed!(LinkProofResult, LINK_PROOF_RESULT_SCHEMA);
+orrery_schema::parsed!(RemoteView, REMOTE_VIEW_SCHEMA);
+orrery_schema::parsed!(RemotesListResult, REMOTES_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(RemotesEnrollParams, REMOTES_ENROLL_PARAMS_SCHEMA);
+orrery_schema::parsed!(RemotesEnrollResult, REMOTES_ENROLL_RESULT_SCHEMA);
+orrery_schema::parsed!(RemotesBindingResult, REMOTES_BINDING_RESULT_SCHEMA);
+orrery_schema::parsed!(RemoteTailnet, REMOTE_TAILNET_SCHEMA);
+orrery_schema::parsed!(RemotesTailnetBindingResult, REMOTES_TAILNET_BINDING_RESULT_SCHEMA);

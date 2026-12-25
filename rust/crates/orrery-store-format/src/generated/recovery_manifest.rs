@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/recovery-manifest.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -210,3 +211,35 @@ orrery_schema::string_enum! {
         RecoveryDisabled = "RECOVERY_DISABLED",
     }
 }
+
+/// `token`
+pub static TOKEN_SCHEMA: Schema = Schema::at(&super::GRAPH, 1);
+/// `candidate`
+pub static CANDIDATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2);
+/// `relativePath`
+pub static RELATIVE_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 3);
+/// `classification`
+pub static CLASSIFICATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 4);
+/// `RecoveryComponentSchema`
+pub static RECOVERY_COMPONENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 6);
+/// `RecoveryReferenceSchema`
+pub static RECOVERY_REFERENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 7);
+/// `access`
+pub static ACCESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 11);
+/// `fileIdentity`
+pub static FILE_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 13);
+/// `RecoveryEntrySchema`
+pub static RECOVERY_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 18);
+/// `identity`
+pub static IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 20);
+/// `RecoveryRootSchema`
+pub static RECOVERY_ROOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 24);
+/// `RecoveryManifestSchema`
+pub static RECOVERY_MANIFEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 37);
+orrery_schema::parsed!(RecoveryComponent, RECOVERY_COMPONENT_SCHEMA);
+orrery_schema::parsed!(RecoveryReference, RECOVERY_REFERENCE_SCHEMA);
+orrery_schema::parsed!(Access, ACCESS_SCHEMA);
+orrery_schema::parsed!(FileIdentity, FILE_IDENTITY_SCHEMA);
+orrery_schema::parsed!(RecoveryEntry, RECOVERY_ENTRY_SCHEMA);
+orrery_schema::parsed!(RecoveryRoot, RECOVERY_ROOT_SCHEMA);
+orrery_schema::parsed!(RecoveryManifest, RECOVERY_MANIFEST_SCHEMA);

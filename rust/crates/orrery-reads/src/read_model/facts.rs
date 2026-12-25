@@ -62,7 +62,14 @@ fn standing(status: StepStatus) -> Progress {
 }
 
 fn progress_of(steps: impl Iterator<Item = Progress>) -> RunProgressView {
-    let mut progress = RunProgressView::new(0, 0, 0, 0, 0, 0);
+    let mut progress = RunProgressView {
+        attempts: 0,
+        completed: 0,
+        failed: 0,
+        active: 0,
+        waiting: 0,
+        skipped: 0,
+    };
     for step in steps {
         progress.attempts += 1;
         *match step {

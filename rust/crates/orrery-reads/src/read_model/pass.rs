@@ -5,10 +5,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use orrery_base::Result;
-use orrery_model::{OrreryEvent, OrreryEventPayload as Payload, OrreryEventType, Request, RunStatus, RunSummary, WorkItem};
+use orrery_model::{
+    OrreryEvent, OrreryEventPayload as Payload, OrreryEventType, Request, RunStatus, RunSummary, WorkItem,
+};
 use orrery_protocol::generated::runs::{
-    RunOperationsViewFacets, RunOperationsViewOwner, RunSummaryViewCheckpoint, RunSummaryViewCoordinator,
-    RunSummaryViewCancelledBy, RunSummaryViewCoordinatorAttribution, RunSummaryViewDryRun, RunSummaryViewOrigin,
+    RunOperationsViewFacets, RunOperationsViewOwner, RunSummaryViewCancelledBy, RunSummaryViewCheckpoint,
+    RunSummaryViewCoordinator, RunSummaryViewCoordinatorAttribution, RunSummaryViewDryRun, RunSummaryViewOrigin,
     RunSummaryViewStartedBy,
 };
 use orrery_protocol::{
@@ -45,13 +47,21 @@ pub async fn agent_sessions_by_step(
     orc: &dyn OrchestratorControl,
     run_id: &str,
 ) -> Result<HashMap<String, AgentSessionRef>> {
-    let opened = orc.stores().events.read_types(run_id, &[OrreryEventType::AgentSessionOpened]).await?;
+    let opened = orc
+        .stores()
+        .events
+        .read_types(run_id, &[OrreryEventType::AgentSessionOpened])
+        .await?;
     Ok(opened
         .into_iter()
         .filter_map(|event| match event.payload {
             Payload::AgentSessionOpened(session) => Some((
                 session.step_run_id,
-                AgentSessionRef { agent_id: session.agent_id, host_id: session.host_id, model: session.model },
+                AgentSessionRef {
+                    agent_id: session.agent_id,
+                    host_id: session.host_id,
+                    model: session.model,
+                },
             )),
             _ => None,
         })
@@ -127,7 +137,9 @@ impl<'a> Pass<'a> {
             Some(by_step) => by_step,
             None => {
                 let by_step = Rc::new(agent_sessions_by_step(self.orc, run_id).await?);
-                self.agent_sessions.borrow_mut().insert(run_id.to_owned(), by_step.clone());
+                self.agent_sessions
+                    .borrow_mut()
+                    .insert(run_id.to_owned(), by_step.clone());
                 by_step
             }
         };
@@ -140,7 +152,11 @@ impl<'a> Pass<'a> {
             return Ok(known.clone());
         }
         let events = self.orc.stores().events.read_types(run_id, &LIST_EVENT_TYPES).await?;
-        let facts = if events.is_empty() { None } else { Some(Rc::new(run_facts(&events)?)) };
+        let facts = if events.is_empty() {
+            None
+        } else {
+            Some(Rc::new(run_facts(&events)?))
+        };
         self.facts.borrow_mut().insert(run_id.to_owned(), facts.clone());
         Ok(facts)
     }
@@ -184,7 +200,12 @@ impl<'a> Pass<'a> {
             return Ok(None);
         };
         let listed = EventRange {
-            types: Some(LIST_EVENT_TYPES.iter().map(|r#type| r#type.as_str().to_owned()).collect()),
+            types: Some(
+                LIST_EVENT_TYPES
+                    .iter()
+                    .map(|r#type| r#type.as_str().to_owned())
+                    .collect(),
+            ),
             before: Some(last.seq + 1),
             ..EventRange::default()
         };
@@ -209,8 +230,19 @@ impl<'a> Pass<'a> {
         progress: RunProgressView,
         child_runs: i64,
     ) -> Result<Option<RunOperationsView>> {
-        let at = EventRange { before: Some(last_seq + 1), limit: Some(1), ..EventRange::default() };
-        let last = self.orc.stores().events.read_range(run_id, at).await?.into_iter().next();
+        let at = EventRange {
+            before: Some(last_seq + 1),
+            limit: Some(1),
+            ..EventRange::default()
+        };
+        let last = self
+            .orc
+            .stores()
+            .events
+            .read_range(run_id, at)
+            .await?
+            .into_iter()
+            .next();
         let Some(last) = last.filter(|event| event.seq == last_seq) else {
             return Ok(None);
         };
@@ -226,13 +258,11 @@ impl<'a> Pass<'a> {
         last: &OrreryEvent,
         progress: RunProgressView,
     ) -> Result<RunOperationsView> {
-        let owner = self.lease(run_id).await?.map(|held| {
-            RunOperationsViewOwner::new(
-                held.lease.holder.clone(),
-                held.lease.host.clone(),
-                held.lease.acquired_at.clone(),
-                held.lapsed,
-            )
+        let owner = self.lease(run_id).await?.map(|held| RunOperationsViewOwner {
+            holder: held.lease.holder.clone(),
+            host: held.lease.host.clone(),
+            since: held.lease.acquired_at.clone(),
+            lapsed: held.lapsed,
         });
         Ok(RunOperationsView {
             last_seq: last.seq,
@@ -241,17 +271,24 @@ impl<'a> Pass<'a> {
             owner,
             usage: None,
             // The daemon measures neither host load nor usage per run: said, never zeroed (#340).
-            facets: RunOperationsViewFacets::new(
-                UnavailableFacet::new(UnavailableFacetReason::NotCollected),
-                UnavailableFacet::new(UnavailableFacetReason::NotCollected),
-            ),
+            facets: RunOperationsViewFacets {
+                host: UnavailableFacet {
+                    reason: UnavailableFacetReason::NotCollected,
+                },
+                usage: UnavailableFacet {
+                    reason: UnavailableFacetReason::NotCollected,
+                },
+            },
         })
     }
 
     /// The work item a run advances, the request behind it, and what to call the run.
     pub async fn naming(&self, summary: &RunSummary) -> Result<Naming> {
         if let Some(item) = self.work_item(summary.work_item_id.as_deref()).await? {
-            return Ok(Naming { name: item.title.clone(), work_item: Some(work_item_view(&item)) });
+            return Ok(Naming {
+                name: item.title.clone(),
+                work_item: Some(work_item_view(&item)),
+            });
         }
         let request = self.request(summary.request_id.as_deref()).await?;
         Ok(Naming {
@@ -266,7 +303,11 @@ impl<'a> Pass<'a> {
             waiting_on: facts.waiting_on(),
             lease_lapsed: self.lease_lapsed(&facts.summary).await?,
         };
-        Ok(display_status_for_run(facts.summary.status, facts.summary.outcome, context))
+        Ok(display_status_for_run(
+            facts.summary.status,
+            facts.summary.outcome,
+            context,
+        ))
     }
 
     pub async fn run_view(&self, facts: &RunFacts) -> Result<RunSummaryView> {
@@ -294,10 +335,10 @@ impl<'a> Pass<'a> {
         view.finished_at = summary.completed_at.clone();
         view.duration_ms = elapsed(summary.started_at.as_deref(), ended);
         view.parent_run_id = filled(summary.parent_run_id.as_ref());
-        view.checkpoint = summary
-            .checkpoint
-            .as_ref()
-            .map(|at| RunSummaryViewCheckpoint::new(at.run_id.clone(), at.step_run_id.clone()));
+        view.checkpoint = summary.checkpoint.as_ref().map(|at| RunSummaryViewCheckpoint {
+            run_id: at.run_id.clone(),
+            step_run_id: at.step_run_id.clone(),
+        });
         view.origin = summary.origin.as_ref().map(|origin| RunSummaryViewOrigin {
             workspace_id: origin.workspace_id.clone(),
             run_id: origin.run_id.clone(),

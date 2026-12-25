@@ -2,7 +2,10 @@
 //! owned-fs-703.test.ts.
 
 use orrery_contracts::agents::model::{AgentSpec, LocalHost as LocalSpec};
-use orrery_contracts::agents::{AgentHost, ExecOptions, SpawnAgentOptions, is_host_file_missing};
+use orrery_contracts::agents::{
+    AgentHost, BoundReadOptions, ExecOptions, OwnedFsNotDispatched, SpawnAgentOptions, is_host_file_missing,
+};
+use orrery_guards::owned_fs_io::bind_owned_fs;
 use orrery_hosts::LocalHost;
 use orrery_testkit::{TempWorkspace, local};
 
@@ -71,6 +74,30 @@ fn a_command_that_cannot_be_started_is_a_transport_error_that_names_the_agent() 
             "cannot spawn agent 'ghost' (orrery-no-such-agent): spawn orrery-no-such-agent ENOENT"
         );
         assert_eq!(error.detail("agentId").and_then(|id| id.as_str()), Some("ghost"));
+    });
+}
+
+#[test]
+fn reads_and_writes_the_very_file_it_was_bound_to() {
+    local(async {
+        let dir = TempWorkspace::new();
+        let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+        dir.write("a", "mine");
+        let fs = local_host().fs();
+        let bound = fs.bound().unwrap();
+        let a = bind_owned_fs(&path("a")).unwrap();
+        assert_eq!(bound.read(&a, BoundReadOptions::default()).await.unwrap(), "mine");
+        bound.write(&a, "new").await.unwrap();
+        assert_eq!(dir.read("a"), "new");
+        let below = bind_owned_fs(&path("made/for/it")).unwrap();
+        bound.write_compatibility(&below, "deep").await.unwrap();
+        assert_eq!(dir.read("made/for/it"), "deep");
+
+        dir.write("other", "not mine");
+        std::fs::rename(path("other"), path("a")).unwrap();
+        let error = bound.write(&a, "lost").await.unwrap_err();
+        assert!(error.downcast_ref::<OwnedFsNotDispatched>().is_some(), "{error:?}");
+        assert_eq!(dir.read("a"), "not mine");
     });
 }
 

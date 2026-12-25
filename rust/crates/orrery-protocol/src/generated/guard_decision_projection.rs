@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/guard-decision-projection.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -1402,3 +1403,31 @@ pub struct InputObservations {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<ObservedFact>,
 }
+
+/// `safeReference`
+pub static SAFE_REFERENCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1677);
+/// `privateRef`
+pub static PRIVATE_REF_SCHEMA: Schema = Schema::at(&super::GRAPH, 1678);
+/// `timestamp`
+pub static TIMESTAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1679);
+/// `authorityStamp`
+pub static AUTHORITY_STAMP_SCHEMA: Schema = Schema::at(&super::GRAPH, 1680);
+/// `binding`
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1681);
+/// `verdict`
+pub static VERDICT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1692);
+/// `review`
+pub static REVIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1695);
+/// `coverage`
+pub static COVERAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1704);
+/// `observedFact`
+pub static OBSERVED_FACT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1709);
+/// `inputSchema`
+pub static INPUT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1736);
+orrery_schema::parsed!(GuardSafeReference, SAFE_REFERENCE_SCHEMA);
+orrery_schema::parsed!(AuthorityStamp, AUTHORITY_STAMP_SCHEMA);
+orrery_schema::parsed!(Binding, BINDING_SCHEMA);
+orrery_schema::parsed!(Verdict, VERDICT_SCHEMA);
+orrery_schema::parsed!(Review, REVIEW_SCHEMA);
+orrery_schema::parsed!(Coverage, COVERAGE_SCHEMA);
+orrery_schema::parsed!(Input, INPUT_SCHEMA);

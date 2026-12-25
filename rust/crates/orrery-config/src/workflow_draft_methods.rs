@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_auth::method::{ConfigurationAccess, IdCheck, Method, MethodContext, MethodTable};
-use orrery_model::MutationActor;
 use orrery_base::{ErrorCode, OrreryError, Result};
+use orrery_model::MutationActor;
 use orrery_model::WorkflowDefinition;
 use orrery_protocol::generated::templates::Identity;
 use orrery_protocol::{

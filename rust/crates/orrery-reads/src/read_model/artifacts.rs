@@ -112,7 +112,10 @@ impl ReadModel {
         if artifact.size > params.max_bytes {
             answer.omitted = Some(ArtifactOmitted {
                 reason: ArtifactOmittedReason::TooLarge,
-                detail: format!("{} bytes, past the {} this call asked for", artifact.size, params.max_bytes),
+                detail: format!(
+                    "{} bytes, past the {} this call asked for",
+                    artifact.size, params.max_bytes
+                ),
             });
             return Ok(answer);
         }
@@ -133,7 +136,7 @@ impl ReadModel {
         // A body that held a protected value is sent redacted; say so, with this daemon's checksum
         // of the bytes it sent. That checksum lets a copy be checked against what was sent; it is
         // not evidence that the redaction was complete.
-        let content_hash = hex::encode(Sha256::digest(&bytes));
+        let content_hash = hex::encode(Sha256::digest(bytes.as_bytes()));
         if content_hash != artifact.content_hash {
             answer.redacted = Some(ArtifactsGetResultRedacted { size, content_hash });
         }
@@ -159,9 +162,13 @@ impl ReadModel {
         let found = match params.version {
             Some(version) => versions.into_iter().find(|artifact| artifact.version == version),
             // The first of the newest.
-            None => versions
-                .into_iter()
-                .reduce(|best, artifact| if artifact.version > best.version { artifact } else { best }),
+            None => versions.into_iter().reduce(|best, artifact| {
+                if artifact.version > best.version {
+                    artifact
+                } else {
+                    best
+                }
+            }),
         };
         found.ok_or_else(|| {
             let run_id = params.run_id.as_deref().unwrap_or("undefined");
@@ -183,7 +190,10 @@ impl ReadModel {
     /// with RUN_STATE when the run's sensitive history still needs migration. Every artifact
     /// read goes through it first, even one addressed by artifact ID.
     async fn require_artifact_readable(&self, artifact: &Artifact) -> Result<()> {
-        let first = EventRange { limit: Some(1), ..EventRange::default() };
+        let first = EventRange {
+            limit: Some(1),
+            ..EventRange::default()
+        };
         self.orc
             .stores()
             .events

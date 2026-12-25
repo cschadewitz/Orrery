@@ -73,8 +73,8 @@ fn stored_input_definition(root: WorkflowDefinition, workflow_id: &str) -> Optio
         graph = Some(&body.graph);
     }
     let Some(graph) = graph.cloned() else { return Some(root) };
-    let mut definition = WorkflowDefinition::new(workflow_id.to_owned(), graph.start, graph.nodes);
-    definition.name = workflow_id.to_owned();
+    let mut definition =
+        WorkflowDefinition::new(workflow_id.to_owned(), workflow_id.to_owned(), graph.start, graph.nodes);
     definition.version = root.version;
     definition.edges = graph.edges;
     Some(definition)
@@ -154,7 +154,11 @@ impl ReadModel {
             };
             inputs.push(self.input_view(&pass, request, &state).await?);
         }
-        inputs.sort_by(|a, b| b.waiting_ms.cmp(&a.waiting_ms).then_with(|| locale_compare(&a.id, &b.id)));
+        inputs.sort_by(|a, b| {
+            b.waiting_ms
+                .cmp(&a.waiting_ms)
+                .then_with(|| locale_compare(&a.id, &b.id))
+        });
         Ok(InputsListResult {
             waiting: inputs.len() as i64,
             inputs,
@@ -181,7 +185,10 @@ impl ReadModel {
             return Err(unavailable());
         }
         let (workflow_id, workflow_version) = (&created.workflow_id, &created.workflow_version);
-        let root_id = workflow_id.split(INLINE_WORKFLOW_SEPARATOR).next().unwrap_or(workflow_id);
+        let root_id = workflow_id
+            .split(INLINE_WORKFLOW_SEPARATOR)
+            .next()
+            .unwrap_or(workflow_id);
         let root = self.orc.stores().workflows.get(root_id, workflow_version).await?;
         let definition = root
             .filter(|root| root.version == *workflow_version)
@@ -252,12 +259,7 @@ impl ReadModel {
         })
     }
 
-    async fn input_view(
-        &self,
-        pass: &Pass<'_>,
-        request: HumanInputRequest,
-        state: &RunState,
-    ) -> Result<OpenInputView> {
+    async fn input_view(&self, pass: &Pass<'_>, request: HumanInputRequest, state: &RunState) -> Result<OpenInputView> {
         let facts = facts_from_state(state, |_| None);
         let live = match &request.live_decision {
             Some(identity) => {
@@ -311,7 +313,7 @@ impl ReadModel {
                 .agents()
                 .host(&session.host_id)
                 .ok()
-                .and_then(|host| AgentHostType::parse(&host.spec().r#type)),
+                .and_then(|host| AgentHostType::parse(host.spec().r#type())),
         });
         // What each "always" would write, bound to this ask and agent (#702). Only with an
         // agent: a rule is written for one, and a preview that named none could not be checked.
@@ -319,7 +321,9 @@ impl ReadModel {
             let preview = |decision| standing_rule_preview(&request, state, &session.agent_id, decision);
             let allow = preview(StandingDecision::Allow);
             let deny = preview(StandingDecision::Deny);
-            allow.zip(deny).map(|(allow, deny)| OpenInputViewStanding { allow, deny })
+            allow
+                .zip(deny)
+                .map(|(allow, deny)| OpenInputViewStanding { allow, deny })
         });
         Ok(OpenInputView {
             revision: None,

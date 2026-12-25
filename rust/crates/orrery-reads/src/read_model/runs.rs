@@ -26,7 +26,10 @@ use super::{INLINE_WORKFLOW_SEPARATOR, ListScope, ReadModel, page, visible_ids};
 use crate::stand_in::{PreviewRecoveryOptions, dry_run_definition, dry_run_report, preview_recovery};
 
 fn place(view: &RunSummaryView) -> RunsListPlace<'_> {
-    RunsListPlace { created_at: &view.created_at, id: &view.id }
+    RunsListPlace {
+        created_at: &view.created_at,
+        id: &view.id,
+    }
 }
 
 /// Whether a row read later still passes the filters that can change after a run starts.
@@ -166,9 +169,8 @@ impl ReadModel {
         };
         let traversal = traversal_view(&state, definition.as_deref());
         let mut artifacts: Vec<_> = state.artifacts.values().collect();
-        artifacts.sort_by(|a, b| {
-            locale_compare(&a.created_at, &b.created_at).then_with(|| locale_compare(&a.id, &b.id))
-        });
+        artifacts
+            .sort_by(|a, b| locale_compare(&a.created_at, &b.created_at).then_with(|| locale_compare(&a.id, &b.id)));
         Ok(RunsGetResult {
             admission_execution: None,
             continuation: None,
@@ -303,7 +305,10 @@ impl ReadModel {
         for claim in &held {
             claims.push(self.claim_view(&pass, claim).await?);
         }
-        Ok(ClaimsListResult { claims, as_of: pass.as_of })
+        Ok(ClaimsListResult {
+            claims,
+            as_of: pass.as_of,
+        })
     }
 
     /// The run's definition at the version it recorded, or nothing when neither the file nor the
@@ -333,6 +338,16 @@ impl ReadModel {
             None => pass.now(),
         };
         let result = step.result.as_ref();
+        let skipped_branches = step
+            .skipped_branches
+            .iter()
+            .map(|skipped| SkippedBranchView {
+                branch: skipped.branch.clone(),
+                reason: SkippedBranchViewReason::parse(skipped.reason.as_str())
+                    .expect("the two reasons are one schema"),
+                work_item_id: filled(skipped.work_item_id.as_ref()),
+            })
+            .collect();
         let mut view = StepView::new(
             step.id.clone(),
             step.run_id.clone(),
@@ -341,23 +356,15 @@ impl ReadModel {
             step.attempt,
             display_status_for_step(step.status, step.waiting_on.as_deref()),
             step.scheduled_at.clone(),
+            step.input_artifact_ids.clone(),
+            result.map(|result| result.artifact_ids.clone()).unwrap_or_default(),
+            self.child_views(pass, &step.children).await?,
+            skipped_branches,
         );
-        view.input_artifact_ids = step.input_artifact_ids.clone();
-        view.output_artifact_ids = result.map(|result| result.artifact_ids.clone()).unwrap_or_default();
-        view.children = self.child_views(pass, &step.children).await?;
-        view.skipped_branches = step
-            .skipped_branches
-            .iter()
-            .map(|skipped| SkippedBranchView {
-                branch: skipped.branch.clone(),
-                reason: SkippedBranchViewReason::parse(skipped.reason.as_str()).expect("the two reasons are one schema"),
-                work_item_id: filled(skipped.work_item_id.as_ref()),
-            })
-            .collect();
-        view.reused_from = step
-            .reused_from
-            .as_ref()
-            .map(|from| StepViewReusedFrom::new(from.run_id.clone(), from.step_run_id.clone()));
+        view.reused_from = step.reused_from.as_ref().map(|from| StepViewReusedFrom {
+            run_id: from.run_id.clone(),
+            step_run_id: from.step_run_id.clone(),
+        });
         view.forked_from = step.forked_from.as_ref().map(|from| StepViewForkedFrom {
             step_run_id: from.step_run_id.clone(),
             point: from
@@ -446,4 +453,3 @@ impl ReadModel {
         })
     }
 }
-

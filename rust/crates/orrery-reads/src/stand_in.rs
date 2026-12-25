@@ -11,8 +11,8 @@
 use std::rc::Rc;
 
 use orrery_base::Result;
-use orrery_model::{HumanInputRequest, RunState, WorkflowDefinition};
-use orrery_protocol::{DryRunReport, RecoveryAssessment, StandingRulePreview};
+use orrery_model::{DryRunReport, HumanInputRequest, RecoveryAssessment, RunState, WorkflowDefinition};
+use orrery_protocol::StandingRulePreview;
 use orrery_run::orchestrator::OrchestratorControl;
 use orrery_store::Stores;
 
@@ -27,6 +27,7 @@ pub async fn dry_run_report(_orc: &dyn OrchestratorControl, _run_id: &str) -> Re
     todo!("ADMISSION: dry_run_report")
 }
 
+#[expect(dead_code, reason = "nothing reads them until the preview is there")]
 pub struct PreviewRecoveryOptions<'a> {
     pub checkpoint: Option<&'a str>,
     pub principal_id: Option<&'a str>,

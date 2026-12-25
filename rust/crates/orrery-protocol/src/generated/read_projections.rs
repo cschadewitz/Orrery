@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/read-projections.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -375,3 +376,40 @@ impl From<ProjectionGenericAttentionItem> for ProjectionAttentionPageItems {
         Self::ProjectionGenericAttentionItem(value)
     }
 }
+
+/// `ProjectionIdSchema`
+pub static PROJECTION_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 884);
+/// `ProjectionNameSchema`
+pub static PROJECTION_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 885);
+/// `ProjectionCountSchema`
+pub static PROJECTION_COUNT_SCHEMA: Schema = Schema::at(&super::GRAPH, 886);
+/// `ProjectionInstantSchema`
+pub static PROJECTION_INSTANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 887);
+/// `ProjectionCursorSchema`
+pub static PROJECTION_CURSOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 888);
+/// `ProjectionCompletenessSchema`
+pub static PROJECTION_COMPLETENESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 889);
+/// `ProjectionLimitsSchema`
+pub static PROJECTION_LIMITS_SCHEMA: Schema = Schema::at(&super::GRAPH, 894);
+/// `ProjectionFailureSchema`
+pub static PROJECTION_FAILURE_SCHEMA: Schema = Schema::at(&super::GRAPH, 896);
+/// `ProjectionRunStepSchema`
+pub static PROJECTION_RUN_STEP_SCHEMA: Schema = Schema::at(&super::GRAPH, 897);
+/// `ProjectionRunSchema`
+pub static PROJECTION_RUN_SCHEMA: Schema = Schema::at(&super::GRAPH, 904);
+/// `ProjectionRunsPageSchema`
+pub static PROJECTION_RUNS_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 907);
+/// `ProjectionAttentionItemSchema`
+pub static PROJECTION_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 915);
+/// `ProjectionGenericAttentionItemSchema`
+pub static PROJECTION_GENERIC_ATTENTION_ITEM_SCHEMA: Schema = Schema::at(&super::GRAPH, 917);
+/// `ProjectionAttentionPageSchema`
+pub static PROJECTION_ATTENTION_PAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 920);
+orrery_schema::parsed!(ProjectionLimits, PROJECTION_LIMITS_SCHEMA);
+orrery_schema::parsed!(ProjectionFailure, PROJECTION_FAILURE_SCHEMA);
+orrery_schema::parsed!(ProjectionRunStep, PROJECTION_RUN_STEP_SCHEMA);
+orrery_schema::parsed!(ProjectionRun, PROJECTION_RUN_SCHEMA);
+orrery_schema::parsed!(ProjectionRunsPage, PROJECTION_RUNS_PAGE_SCHEMA);
+orrery_schema::parsed!(ProjectionAttentionItem, PROJECTION_ATTENTION_ITEM_SCHEMA);
+orrery_schema::parsed!(ProjectionGenericAttentionItem, PROJECTION_GENERIC_ATTENTION_ITEM_SCHEMA);
+orrery_schema::parsed!(ProjectionAttentionPage, PROJECTION_ATTENTION_PAGE_SCHEMA);
