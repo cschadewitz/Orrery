@@ -18,7 +18,8 @@
  *
  * Not here: a real tailnet or a second physical machine (the tailnet-bound link is
  * `remote-tailnet-binding-1229` with a stand-in resolver, not run between daemons yet), Windows or
- * macOS members, and the Fleet screen in a real browser.
+ * macOS members. The Fleet screen in a browser, over a member's stop and restart, is
+ * `dashboard-live/live.spec.ts` (`pnpm run dashboard:live`).
  *
  * Skipped where sshd is not installed, unless `ORRERY_REQUIRE_SSHD=1` (the two-daemons CI job
  * sets it), which makes a missing sshd fail. Needs `pnpm run build`: it runs the compiled CLI.
