@@ -242,7 +242,15 @@ class Comparison {
     } else if (typeof left === "number" && typeof right === "number") {
       if (left !== right && !MEASURED.test(key ?? "")) this.#differ(path, left, right);
     } else if (Array.isArray(left) && Array.isArray(right)) {
-      if (left.length !== right.length) return this.#differ(`${path}.length`, left, right);
+      if (left.length !== right.length) {
+        // From where they part: of a long list no more than the beginning is shown.
+        const alike = (item, i) =>
+          i < right.length && masked(JSON.stringify([item])) === masked(JSON.stringify([right[i]]));
+        const parts = left.findIndex((item, i) => !alike(item, i));
+        const from = parts < 0 ? left.length : parts;
+        const lengths = `${path}.length (${left.length} and ${right.length}), from [${from}]`;
+        return this.#differ(lengths, left.slice(from), right.slice(from));
+      }
       if (SORTED.test(key ?? "")) this.#sorted.push({ path, left, right });
       else if (ofReceivers(key, left) && ofReceivers(key, right) && inOrder(left) && inOrder(right))
         left.forEach((item, i) => {
