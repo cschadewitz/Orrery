@@ -45,6 +45,31 @@ impl TempWorkspace {
         file
     }
 
+    /// Write a program for `/bin/sh` and make it executable. Another process writes it: were it
+    /// open for writing here, a child that another test starts at that moment would hold it open,
+    /// and running it would fail with "text file busy".
+    #[cfg(unix)]
+    pub fn script(&self, relative: &str, text: &str) -> PathBuf {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        let file = self.join(relative);
+        fs::create_dir_all(file.parent().expect("a directory")).expect("directories");
+        let mut writer = Command::new("/bin/sh")
+            .args(["-c", r#"cat > "$0" && chmod 755 "$0""#])
+            .arg(&file)
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("a shell");
+        let mut stdin = writer.stdin.take().expect("its input");
+        stdin
+            .write_all(format!("#!/bin/sh\n{text}\n").as_bytes())
+            .expect("a program");
+        drop(stdin);
+        assert!(writer.wait().expect("the shell's exit").success());
+        file
+    }
+
     pub fn read(&self, relative: &str) -> String {
         fs::read_to_string(self.join(relative)).unwrap_or_else(|error| panic!("{relative}: {error}"))
     }

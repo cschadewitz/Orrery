@@ -1,6 +1,9 @@
 //! Schemas that code picks by a name it has at run time.
 
+use orrery_js::json::Value;
+
 use crate::graph::{Graph, Schema};
+use crate::issue::ZodError;
 
 /// A table such as `HOOK_DECISION_SCHEMAS`, with a schema for each hook event.
 ///
@@ -25,13 +28,18 @@ impl SchemaTable {
     }
 }
 
-/// Gives a generated type a `parse`, which checks a value with the type's schema and reads it.
+/// A generated type that has a schema of its own: `Run::parse(&value)?`.
+pub trait Parse: Sized {
+    /// The value as this type, if its schema accepts it.
+    fn parse(value: &Value) -> Result<Self, ZodError>;
+}
+
+/// Connects a generated type to its schema.
 #[macro_export]
 macro_rules! parsed {
     ($type:ident, $schema:ident) => {
-        impl $type {
-            /// The value as this type, if its schema accepts it.
-            pub fn parse(value: &::serde_json::Value) -> ::std::result::Result<Self, $crate::ZodError> {
+        impl $crate::Parse for $type {
+            fn parse(value: &::serde_json::Value) -> ::std::result::Result<Self, $crate::ZodError> {
                 $schema.read(value)
             }
         }

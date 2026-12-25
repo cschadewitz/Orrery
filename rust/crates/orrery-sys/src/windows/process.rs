@@ -2,12 +2,13 @@
 
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 
+use windows_sys::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, STILL_ACTIVE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE,
-    PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+    GetCurrentProcess, GetExitCodeProcess, OpenProcess, PROCESS_BASIC_INFORMATION, PROCESS_QUERY_INFORMATION,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
 
 use super::{last_error, raw};
@@ -94,4 +95,24 @@ pub fn kill(pid: i32, signal: i32) -> Result<(), &'static str> {
         }
         _ => Err("ENOSYS"),
     }
+}
+
+/// `uv_os_getppid`.
+pub fn parent() -> u32 {
+    let mut info = PROCESS_BASIC_INFORMATION::default();
+    // SAFETY: `info` is a live local of the type and size that this class fills in, the length may be null,
+    // and the process handle is a constant.
+    let status = unsafe {
+        NtQueryInformationProcess(
+            GetCurrentProcess(),
+            ProcessBasicInformation,
+            (&raw mut info).cast(),
+            size_of::<PROCESS_BASIC_INFORMATION>() as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    if status < 0 {
+        return u32::MAX;
+    }
+    info.InheritedFromUniqueProcessId as u32
 }

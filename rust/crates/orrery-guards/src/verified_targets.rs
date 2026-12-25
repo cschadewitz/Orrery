@@ -35,9 +35,10 @@
 use orrery_base::Result;
 use orrery_base::node_path::{SEP, dirname, is_absolute, relative};
 use orrery_contracts::agents::ProtectedPaths;
+use orrery_sys::fs::{Stat, sync};
 
-use crate::file_stat::{FileId, FileStat, stat_sync};
-use crate::permissions::{PathAccess, protected_path_for, realpath, segments_within, split_segments};
+use crate::file_stat::FileId;
+use crate::permissions::{PathAccess, protected_path_for, segments_within, split_segments};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlainRuleTargetRefusal {
@@ -88,8 +89,8 @@ pub struct PlainRuleTargets {
 pub trait PlainRuleTargetIo {
     /// The real path, every link followed, as the file system spells it. Fails when missing.
     fn realpath(&self, path: &str) -> Result<String>;
-    /// Fails when missing. `id` identifies the file; `nlink` counts its hard links.
-    fn stat(&self, path: &str) -> Result<FileStat>;
+    /// Fails when missing. `dev` and `ino` identify the file; `nlink` counts its hard links.
+    fn stat(&self, path: &str) -> Result<Stat>;
 }
 
 /// The daemon's own file system.
@@ -98,11 +99,11 @@ pub struct SystemTargetIo;
 
 impl PlainRuleTargetIo for SystemTargetIo {
     fn realpath(&self, path: &str) -> Result<String> {
-        realpath(path)
+        Ok(sync::realpath_native(path)?)
     }
 
-    fn stat(&self, path: &str) -> Result<FileStat> {
-        stat_sync(path)
+    fn stat(&self, path: &str) -> Result<Stat> {
+        Ok(sync::stat(path)?)
     }
 }
 
@@ -124,13 +125,13 @@ fn real(io: &dyn PlainRuleTargetIo, path: &str) -> Result<Option<String>, Refusa
     Ok(Some(resolved))
 }
 
-fn stat(io: &dyn PlainRuleTargetIo, path: &str) -> Result<FileStat, Refusal> {
+fn stat(io: &dyn PlainRuleTargetIo, path: &str) -> Result<Stat, Refusal> {
     io.stat(path).map_err(|_| Refusal::Unverifiable)
 }
 
 /// The identity of an existing file. Any failure, absence included, is unverifiable: the caller knows it exists.
 fn identity(io: &dyn PlainRuleTargetIo, path: &str) -> Result<FileId, Refusal> {
-    stat(io, path)?.identity().ok_or(Refusal::Unverifiable)
+    FileId::of(&stat(io, path)?).ok_or(Refusal::Unverifiable)
 }
 
 /// The identities of every real ancestor of `path`, nearest first, up to the file system root. All must answer.
@@ -174,7 +175,7 @@ pub fn verify_plain_rule_targets(
         .ok_or(Refusal::NoWorkspace)?;
     let protected = protected_paths.ok_or(Refusal::NoProtectedPaths)?;
     let root = real(io, workspace)?.ok_or(Refusal::NoWorkspace)?;
-    if !stat(io, &root)?.is_dir() {
+    if !stat(io, &root)?.is_directory() {
         return Err(Refusal::NoWorkspace);
     }
     let root_id = identity(io, &root)?;

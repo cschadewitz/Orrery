@@ -13,7 +13,9 @@ use std::pin::pin;
 use std::process::ExitStatus;
 use std::rc::Rc;
 
+use orrery_js::string;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::sync::mpsc;
 
 use crate::error::OrreryError;
 use crate::node_error::code_of;
@@ -194,6 +196,9 @@ pub struct SpawnOptions {
     pub stderr: Stdio,
     /// `windowsHide`: no console window for the child. Nothing elsewhere.
     pub windows_hide: bool,
+    /// `detached`: the child leads a process group of its own, so a signal to this process's group
+    /// (Ctrl-C in a terminal) does not reach it.
+    pub detached: bool,
 }
 
 /// `process.env`, as strings.
@@ -245,7 +250,7 @@ impl ChildProcess {
         options: &SpawnOptions,
     ) -> std::result::Result<ChildProcess, SpawnError> {
         let mut command = tokio::process::Command::new(file);
-        command.args(args.iter().map(AsRef::as_ref));
+        command.args(args.iter().map(|arg| string::to_utf8(arg.as_ref()).into_owned()));
         Self::start(file, command, options)
     }
 
@@ -282,10 +287,24 @@ impl ChildProcess {
         command.stdin(options.stdin);
         command.stdout(options.stdout);
         command.stderr(options.stderr);
+        #[cfg(unix)]
+        if options.detached {
+            command.process_group(0);
+        }
         #[cfg(windows)]
-        if options.windows_hide {
+        {
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
+            // A detached child has no console at all, and Windows ignores the last flag beside it.
+            let mut flags = 0;
+            if options.detached {
+                flags |= DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+            }
+            if options.windows_hide {
+                flags |= CREATE_NO_WINDOW;
+            }
+            command.creation_flags(flags);
         }
         let mut child = command.spawn().map_err(|error| SpawnError::new(file, &error))?;
         let pid = child.id();
@@ -424,6 +443,42 @@ pub fn end_stdin(stdin: Option<ChildStdin>, data: Vec<u8>) {
             let _ = stdin.shutdown().await;
         }
     });
+}
+
+/// `child.stdin` as a stream that queues: [`write`](Self::write) returns at once, and what is
+/// written is sent in order. A child that is gone, or does not read, is not an error here; its exit
+/// says so. Dropping the queue ends the stream once everything in it is sent.
+pub struct StdinQueue {
+    queued: mpsc::UnboundedSender<Vec<u8>>,
+    sending: tokio::task::AbortHandle,
+}
+
+impl StdinQueue {
+    pub fn new(stdin: Option<ChildStdin>) -> Self {
+        let (queued, mut queue) = mpsc::unbounded_channel::<Vec<u8>>();
+        let sending = crate::async_local::spawn(async move {
+            let Some(mut stdin) = stdin else { return };
+            while let Some(data) = queue.recv().await {
+                if stdin.write_all(&data).await.is_err() {
+                    return;
+                }
+            }
+            let _ = stdin.shutdown().await;
+        });
+        StdinQueue {
+            queued,
+            sending: sending.abort_handle(),
+        }
+    }
+
+    pub fn write(&self, data: impl Into<Vec<u8>>) {
+        let _ = self.queued.send(data.into());
+    }
+
+    /// Close the stream now, without what is still queued.
+    pub fn destroy(&self) {
+        self.sending.abort();
+    }
 }
 
 /// On Windows names that differ only by case are one variable, and Node keeps the first in order.
@@ -590,6 +645,27 @@ mod tests {
                 assert!(child.is_running());
                 child.kill(Signal::KILL);
                 assert_eq!(child.exited().await, ProcessExit::signal(Signal::KILL));
+            })
+            .await;
+        }
+
+        #[tokio::test]
+        async fn sends_what_is_queued_in_order_and_then_ends_the_stream() {
+            local(async {
+                let none: &[&str] = &[];
+                let child = ChildProcess::spawn("cat", none, &SpawnOptions::default()).unwrap();
+                let stdin = StdinQueue::new(child.take_stdin());
+                stdin.write("one ");
+                stdin.write("two");
+                drop(stdin);
+                assert_eq!(output_of(&child).await, "one two");
+                assert_eq!(child.exited().await, ProcessExit::code(0));
+
+                let child = ChildProcess::spawn("cat", none, &SpawnOptions::default()).unwrap();
+                let stdin = StdinQueue::new(child.take_stdin());
+                stdin.destroy();
+                stdin.write("dropped");
+                assert_eq!(output_of(&child).await, "");
             })
             .await;
         }

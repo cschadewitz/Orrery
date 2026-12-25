@@ -90,7 +90,7 @@ fn every_event_has_its_kind_bounds_context_and_decisions() {
             ],
             "hasRun": hook_event_has_run(event),
             "scopes": HookScope::ALL.iter().filter(|scope| hook_scope_sees_event(**scope, event)).collect::<Vec<_>>(),
-            "fields": HOOK_TEMPLATE_FIELDS.iter().map(|field| match hook_template_field_presence(event, *field) {
+            "fields": HookTemplateField::ALL.iter().map(|field| match hook_template_field_presence(event, *field) {
                 HookTemplateFieldPresence::Always => "always",
                 HookTemplateFieldPresence::Sometimes => "sometimes",
                 HookTemplateFieldPresence::Never => "never",

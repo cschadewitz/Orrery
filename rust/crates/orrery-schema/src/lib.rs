@@ -18,4 +18,4 @@ pub mod types;
 pub use function::{Body, Call, Function, Given, RefineCtx};
 pub use graph::{Absent, Check, Graph, Keys, Kind, Message, Node, Object, Rest, Rule, Schema};
 pub use issue::{Detail, Issue, Segment, ZodError, dot_path};
-pub use table::SchemaTable;
+pub use table::{Parse, SchemaTable};
