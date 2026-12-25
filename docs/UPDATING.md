@@ -1227,7 +1227,8 @@ killed command leaves it, and it can be deleted.
 
 - The archive and its store are only read, so this works for a store refused as `NEWER` or
   `INTERRUPTED`.
-- The destination must not exist, and other accounts must not be able to change the folder it goes in.
+- The destination must not exist or be inside any store, marked or not, and other accounts must not
+  be able to change the folder it goes in.
 - A store that had a format marker gets one naming the backup's format; an unmarked store stays
   unmarked. The backup's `format-backup.json` is not restored.
 - Messages in releases before this command do not name it, and some suggest restoring the backup

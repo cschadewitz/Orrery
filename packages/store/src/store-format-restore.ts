@@ -39,6 +39,7 @@ import {
   type PrivateCopyBackend,
 } from "./store-format-carryover.js";
 import { STORE_FORMAT_FILE } from "./store-backend.js";
+import { STORE_WRITERS_DIR } from "./store-writers.js";
 import { STORE_FORMAT_HISTORY, StoreFormatError, type StoreFormatMarker } from "./store-format.js";
 
 export interface RestoredBackup {
@@ -88,6 +89,53 @@ function layout(archive: ArchiveListing, refuse: (why: string) => never): { dirs
   return { dirs, files };
 }
 
+/** Store entries whose names alone say whose they are: one is enough. */
+const STORE_ONLY = [
+  STORE_FORMAT_FILE,
+  STORE_FORMAT_BACKUP_DIR,
+  STORE_WRITERS_DIR,
+  ".workspace-identified",
+  "workspace-identity",
+  "private-execution",
+  "private-workflows",
+  "metadata.sqlite",
+  "work-items.json",
+  "request-admissions.json",
+  "admission-retries",
+  "continuation-locators",
+];
+/** Collections every release writes at the store's root; a project may have one such file, not two. */
+const COLLECTIONS = ["requests.json", "plans.json", "dependencies.json", "risks.json", "decisions.json"];
+/** Folders a project may have as well, with the records only Orrery writes in them. */
+const RECORDS: readonly [folder: string, record: RegExp][] = [
+  ["runs", /^run_.+\.jsonl$/],
+  ["plans", /^plan_.+\.jsonl$/],
+  ["leases", /^run_.+\.json$/],
+  ["claims", /^wi_.+\.json$/],
+];
+
+/**
+ * Whether `dir` is the root of a store any release wrote. Releases before 0.7 left no marker and
+ * no workspace identity (0.6.0's demo store has neither), so what a store holds is looked at too.
+ * A folder that cannot be read is an error, never "not a store".
+ */
+async function isStoreRoot(dir: string): Promise<boolean> {
+  if ([".orrery", ".orca"].includes(basename(dir).toLowerCase())) return true; // rename-keep: stores set up before the rename
+  for (const name of STORE_ONLY) if (await present(join(dir, name))) return true;
+  let collections = 0;
+  for (const name of COLLECTIONS) if (await present(join(dir, name))) collections++;
+  if (collections > 1) return true;
+  for (const [folder, record] of RECORDS) {
+    if (!(await present(join(dir, folder)))) continue;
+    const names = await readdir(join(dir, folder)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOTDIR" || error.code === "ENOENT") return [];
+      throw error;
+    });
+    if (names.some((name) => record.test(name))) return true;
+  }
+  return (await present(join(dir, "artifacts", "blobs"))) && (await present(join(dir, "artifacts", "index.jsonl")));
+}
+
 /** Refuses a destination that exists, has no parent folder, or is inside a store. */
 async function newDestination(destination: string): Promise<string> {
   const refuse = (why: string) => new OrreryError("CONFIG_INVALID", `${why} Nothing was restored.`);
@@ -100,8 +148,10 @@ async function newDestination(destination: string): Promise<string> {
     throw refuse(`${dirname(wanted)} does not exist: a backup is restored into a new folder inside an existing one.`);
   }
   for (let at = parent; ; at = dirname(at)) {
-    if ((await present(join(at, STORE_FORMAT_FILE))) || (await present(join(at, STORE_FORMAT_BACKUP_DIR))))
-      throw refuse(`${wanted} is inside the store ${at}: choose a new folder outside it.`);
+    const inside = await isStoreRoot(at).catch((error: unknown) => {
+      throw refuse(`Cannot tell whether ${at} is a store: ${(error as Error).message}.`);
+    });
+    if (inside) throw refuse(`${wanted} is inside the store ${at}: choose a new folder outside it.`);
     if (dirname(at) === at) break;
   }
   const target = join(parent, basename(wanted));

@@ -3,7 +3,7 @@
  * all. Runs on any platform, as store-format-windows-slots.test.ts does; what Windows assigns to
  * the restored entries is checked on NTFS by packages/cli/native-probe/store-carryover-probe.ts.
  */
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -293,6 +293,56 @@ describe("restoring a Windows store-format backup (#1797)", () => {
       });
     expect(await readdir(join(root, "taken"))).toEqual([]);
     expect((await readdir(root)).sort()).toEqual([".orrery", "taken"]);
+  });
+
+  it("refuses a folder inside another store, also one no release has marked", async () => {
+    const { root, archive } = await carried();
+    // The backup copied away from its own store, as onto another disk.
+    const copy = join(root, "copied.zip");
+    await cp(archive, copy);
+    const other = join(root, "other");
+    const refusedIn = async (parent: string) => {
+      const before = await contents(other);
+      await expect(restoreFormatBackup(copy, join(parent, "restored"), options), parent).rejects.toMatchObject({
+        code: "CONFIG_INVALID",
+        message: expect.stringContaining(`inside the store ${other}`),
+      });
+      expect(await contents(other)).toEqual(before);
+      await rm(other, { recursive: true });
+    };
+
+    // The store 0.6.0 wrote: no marker, no backups, no workspace identity.
+    await cp(join(import.meta.dirname, "../../app/test/fixtures/store-v0.6.0/store"), other, { recursive: true });
+    await expect(lstat(join(other, ".workspace-identified"))).rejects.toMatchObject({ code: "ENOENT" });
+    await refusedIn(join(other, "work"));
+
+    // Each thing an early store may hold on its own.
+    for (const files of [
+      [".workspace-identified"],
+      ["workspace-identity/id"],
+      ["private-execution/.execution-key"],
+      ["work-items.json"],
+      ["requests.json", "plans.json"],
+      ["runs/run_old.jsonl"],
+      ["plans/plan_old.jsonl"],
+      ["leases/run_old.json"],
+      ["claims/wi_old.json"],
+      ["artifacts/index.jsonl", "artifacts/blobs/0"],
+    ]) {
+      for (const file of files) {
+        await mkdir(dirname(join(other, file)), { recursive: true });
+        await writeFile(join(other, file), "");
+      }
+      await refusedIn(other);
+    }
+
+    // A project with folders of the same names is not one: a restore goes beside its store.
+    for (const file of ["runs/1.log", "plans/q3.md", "artifacts/app.zip", "plans.json"]) {
+      await mkdir(dirname(join(other, file)), { recursive: true });
+      await writeFile(join(other, file), "");
+    }
+    await restoreFormatBackup(copy, join(other, "restored"), options);
+    expect(await readFile(join(other, "restored", "private-execution", "payload"), "utf8")).toBe("opaque");
   });
 
   it("is what a refused store's message points to, and works from that store's backup", async () => {
