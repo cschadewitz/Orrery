@@ -307,6 +307,9 @@ pub struct Orchestrator {
     /// reservation is released when the step lets its session go, or at once when no session opened.
     /// Set by `orrery serve` with consolidation wired.
     pub consolidation_budget: Setting<Option<ConsolidationBudget>>,
+    /// See [`OrchestratorOptions::revision_runtime`]. The daemon makes it once it has the authority that a
+    /// correction is delivered under, and before anything drives a run.
+    pub revision_runtime: Setting<Option<Rc<dyn RevisionStepRuntime>>>,
 
     stores: Rc<Stores>,
     pub agents: Rc<AgentRegistry>,
@@ -316,7 +319,6 @@ pub struct Orchestrator {
     pub plan: PlanService,
     clock: Rc<dyn Clock>,
     pub(crate) logger: Rc<dyn Logger>,
-    revision_runtime: Option<Rc<dyn RevisionStepRuntime>>,
     remote_session_cap: Option<Rc<dyn Fn(&str) -> Option<i64>>>,
     delegated_member: Option<Rc<dyn Fn(&str, &str) -> Result<Option<String>>>>,
     remote_pools: Option<Rc<dyn Fn() -> Option<Vec<RemotePoolSpec>>>>,
@@ -408,6 +410,7 @@ impl Orchestrator {
                 memory_brief: Setting::new(None),
                 memory_tools: Setting::new(None),
                 consolidation_budget: Setting::new(None),
+                revision_runtime: Setting::new(options.revision_runtime),
                 stores,
                 agents: options.agents,
                 workflows: options.workflows,
@@ -416,7 +419,6 @@ impl Orchestrator {
                 plan,
                 clock,
                 logger,
-                revision_runtime: options.revision_runtime,
                 remote_session_cap: options.remote_session_cap,
                 delegated_member: options.delegated_member,
                 remote_pools: options.remote_pools,

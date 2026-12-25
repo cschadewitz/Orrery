@@ -154,7 +154,7 @@ impl Orchestrator {
                 return Err(OrreryError::new(ErrorCode::WorkflowInvalid, message));
             };
             let node = Rc::new(node.clone());
-            let reserved = match &self.revision_runtime {
+            let reserved = match self.revision_runtime.get() {
                 Some(revisions) => revisions.reserve_step(rc, &node_id).await?,
                 None => None,
             };

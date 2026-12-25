@@ -32,6 +32,7 @@ pub mod program;
 pub mod proxy_socket;
 pub mod recovery_log;
 pub mod remote_sessions;
+pub mod revisions;
 pub mod serve;
 pub mod serve_dashboard;
 pub mod session_factory;

@@ -22,8 +22,8 @@ use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, 
 use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl};
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, TriggerSources,
-    start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, OperatorSources, ProxySocketOptions, RuntimeIdle,
+    TailnetIngressOptions, TriggerSources, start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
@@ -49,6 +49,7 @@ use crate::peers::Peers;
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::{proxy_socket_request, start_namespace_preflight};
+use crate::revisions::revision_sources;
 use crate::serve_dashboard::{announce_dashboard, dashboard_parts};
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
@@ -195,6 +196,10 @@ async fn serve_app(
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
     };
+    let revisions = match &live {
+        Some(live) => Some(revision_sources(app, live)?),
+        None => None,
+    };
     let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live)).map(Rc::new);
     let continuations = match &live {
         Some(live) => Some(continuation_admissions(app, &store_dir, live)?),
@@ -252,6 +257,7 @@ async fn serve_app(
         operator_commands: models.writes.as_ref().map(|writes| writes.operator_commands.clone()),
         submission_workspace_id: Some(identity.workspace_id.clone()),
         live_inputs: live.as_ref().map(|live| live.port().clone() as _),
+        revision_sources: revisions.clone(),
         ..MethodSources::new(context.launch.version(), capabilities)
     };
     let feedback = TriggerSources {
@@ -267,11 +273,10 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
-        operator: Some(operator_sources(
-            app,
-            &models,
-            live.as_ref().map(|live| live.port().clone() as _),
-        )),
+        operator: Some(OperatorSources {
+            revision_boundaries: revisions.map(|revisions| revisions.read_boundaries),
+            ..operator_sources(app, &models, live.as_ref().map(|live| live.port().clone() as _))
+        }),
         runtime_idle: live.as_ref().map(|live| RuntimeIdle {
             runtime: live.clone(),
             orchestrator: app.orchestrator.clone(),
