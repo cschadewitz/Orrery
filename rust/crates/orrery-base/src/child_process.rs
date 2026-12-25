@@ -336,6 +336,16 @@ impl ChildProcess {
         self.0.stderr.borrow_mut().take()
     }
 
+    /// Give a stream back, for whoever takes it next: `stdout.unshift(rest)` is a reader that starts
+    /// with `rest`.
+    pub fn put_stdin(&self, stdin: ChildStdin) {
+        *self.0.stdin.borrow_mut() = Some(stdin);
+    }
+
+    pub fn put_stdout(&self, stdout: ChildOutput) {
+        *self.0.stdout.borrow_mut() = Some(stdout);
+    }
+
     /// The `exit` event. Output may still be on its way: `close` is this and the end of both
     /// output streams.
     pub fn exited(&self) -> Promise<ProcessExit> {
