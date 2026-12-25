@@ -67,7 +67,7 @@ struct DosTime {
 fn dos_time(mtime: Option<i64>) -> DosTime {
     let local = mtime
         .and_then(|ms| Timestamp::from_millisecond(ms).ok())
-        .map(|at| at.to_zoned(TimeZone::system()).datetime())
+        .map(|at| at.to_zoned_datetime(TimeZone::system()).datetime())
         .filter(|local| local.year() >= 1980);
     let Some(local) = local else {
         return DosTime {
@@ -492,8 +492,7 @@ pub(crate) fn read_archive_in(
         if u16_at(&local, 8)? != 0 {
             return Err(damaged(format!("archive entry {name} is compressed")));
         }
-        let mut position =
-            i128::from(offset) + 30 + i128::from(u16_at(&local, 26)?) + i128::from(u16_at(&local, 28)?);
+        let mut position = i128::from(offset) + 30 + i128::from(u16_at(&local, 26)?) + i128::from(u16_at(&local, 28)?);
         let (mut hash, mut check) = (Sha256::new(), Hasher::new());
         let mut buffer = vec![0; CHUNK];
         let what = format!("archive entry {name}");
