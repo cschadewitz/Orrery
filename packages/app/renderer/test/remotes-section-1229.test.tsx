@@ -195,6 +195,52 @@ describe("#1229 Remote daemons from the tailnet", () => {
     expect(screen.queryByRole("form", { name: "Add a remote from your tailnet" })).toBeNull();
   });
 
+  it("makes the first pool and the agent that delegates to it, without YAML", async () => {
+    const before = studio.value;
+    studio.value = { agents: [{ id: "builders" }] };
+    try {
+      show({ flag: true });
+      fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Add from your tailnet" })));
+      const form = screen.getByRole("form", { name: "Add a remote from your tailnet" });
+      fireEvent.change(await waitFor(() => within(form).getByLabelText(/Machine on your tailnet/)), {
+        target: { value: "nBuild1" },
+      });
+      const type = (label: RegExp, value: string) =>
+        fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+      const add = () => within(form).getByRole("button", { name: "Add to configuration" });
+      type(/Add to pool/, "new pool");
+      expect(within(form).getByLabelText<HTMLInputElement>(/^New pool/).value).toBe("builders");
+      type(/^New pool/, "");
+      expect(add().getAttribute("title")).toMatch(/new pool's name/);
+      type(/^New pool/, "builders");
+      type(/^Workflow to run there/, "build");
+      // The agent takes the pool's name unless told otherwise, and another agent has it here.
+      expect(add().getAttribute("title")).toMatch(/Another agent has the id builders/);
+      type(/^Agent id/, "remote-builder");
+      fireEvent.click(add());
+      await waitFor(() =>
+        expect(studio.edits).toMatchObject([
+          { kind: "set", path: ["remotes"], value: [{ id: "build-1" }] },
+          { kind: "set", path: ["pools"], value: [{ id: "builders", remotes: ["build-1"] }] },
+          {
+            kind: "insert",
+            path: ["agents"],
+            index: 1,
+            value: {
+              id: "remote-builder",
+              type: "orrery-daemon",
+              pool: "builders",
+              workflow: "build",
+              sessionMode: "per-step",
+            },
+          },
+        ]),
+      );
+    } finally {
+      studio.value = before;
+    }
+  });
+
   it("refuses a server moved off the picked machine, and a duplicate id", async () => {
     show({ flag: true });
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Add from your tailnet" })));

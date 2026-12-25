@@ -57,6 +57,27 @@ cannot disturb it; a short promotion pull request turns it on in the release tha
 - **Promotion.** One pull request moves the flag to `experimental` or `stable`, runs `promote`,
   carries the release bump label, and takes the milestone of the release that turns it on.
 
+## When a feature is stable
+
+A flag moves from `experimental` to `stable` when all of these hold (#2448). The tracking issue
+lists each one with its evidence, and says what the stable version does not cover.
+
+1. **It has worked for real.** The whole flow ran on every platform it claims, from a signed
+   release, and the run is recorded.
+2. **CI runs the real thing.** A stand-in does not count for the software the feature depends on,
+   and a scheduled run tries that software's new releases.
+3. **Failures are handled.** Each expected failure is refused safely and says what to do next.
+4. **No open bug breaks the main flow.**
+5. **We can keep its shape.** Its configuration keys and protocol methods are ones we will stay
+   compatible with, and upgrading and going back are both safe.
+6. **It needs no YAML.** A person can do all of it from the app.
+7. **Its security notes were reviewed** against the code that ships.
+8. **The user guide covers it** as an ordinary feature, with its limits.
+9. **It has had time.** At least one minor release carried it as experimental, with no breaking
+   change since.
+
+A part that cannot meet these yet gets a flag of its own instead of holding back the rest.
+
 ## Nobody has to watch
 
 **Workstream report** (`workstream-report.yml`) runs weekly and edits one issue labelled

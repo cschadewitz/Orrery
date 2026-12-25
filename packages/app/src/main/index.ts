@@ -345,7 +345,7 @@ const remoteProfiles = new RemoteProfiles({
 
 /**
  * Saved HTTPS connections (#1646): a daemon's https URL and the credential issued for this app,
- * sealed like a profile's. Only with the `tailnet-hosts` flag, like the ingress they reach, or
+ * sealed like a profile's. Only with the `tailnet-https` flag, like the ingress they reach, or
  * the incubating `docker-images` flag, for a containerized daemon's proxy socket (#1863).
  */
 const httpsConnections = new HttpsConnections({
@@ -1936,7 +1936,7 @@ ipcMain.handle("orrery:profiles.useAutomaticSignIn", (_event, id: unknown) =>
     });
   }),
 );
-/* Saved HTTPS connections (#1646): only with the `tailnet-hosts` flag, or the incubating
+/* Saved HTTPS connections (#1646): only with the `tailnet-https` flag, or the incubating
    `docker-images` flag (#1863). Connecting to one is `daemon.connect` with its URL; the
    credential is found by that URL in main. */
 function httpsResult<T>(run: () => T | Promise<T>): Promise<ProfileResult<T>> {

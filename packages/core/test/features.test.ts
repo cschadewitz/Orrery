@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   FEATURES,
   experimentalOptIns,
+  featureChoice,
   experimentalWarningsTurnedOn,
   featureEnabled,
   featureRegistry,
@@ -204,9 +205,10 @@ describe("the coordinator flag (ADR 0014)", () => {
 });
 
 describe("experimental opt-ins in the configuration", () => {
-  it("reads only true values under the experimental section", () => {
+  it("reads only booleans under the experimental section, keeping an explicit off", () => {
     expect(experimentalOptIns({ experimental: { "claude-agent-sdk": true, "codex-app-server": false } })).toEqual({
       "claude-agent-sdk": true,
+      "codex-app-server": false,
     });
     expect(experimentalOptIns({})).toEqual({});
     expect(experimentalOptIns(undefined)).toEqual({});
@@ -253,6 +255,14 @@ describe("tailnet hosts (#1225) and the opt-ins a process starts with", () => {
     expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(true);
     expect(featureEnabled("codex-app-server", { env: {} })).toBe(false);
     expect(featureEnabled("tailnet-hosts", { env: {}, optIns: {} })).toBe(false);
+    // What the owner said, which a stage never answers for them.
+    expect(featureChoice("tailnet-hosts", { env: {} })).toBe(true);
+    expect(featureChoice("codex-app-server", { env: {} })).toBeUndefined();
+    expect(featureChoice("tailnet-hosts", { env: {}, optIns: { "tailnet-hosts": false } })).toBe(false);
+    setProcessOptIns({ "tailnet-hosts": false });
+    expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(false);
+    expect(featureChoice("tailnet-hosts", { env: {} })).toBe(false);
+    expect(() => featureChoice("tailnet-host", { env: {} })).toThrow(/unknown feature flag/);
     setProcessOptIns({ "docker-images": true });
     expect(featureEnabled("docker-images", { env: {} })).toBe(false);
     expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(false);

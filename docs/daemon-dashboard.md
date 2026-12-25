@@ -259,7 +259,7 @@ Listing needs `config.read` (`dashboard.sessions.list`) and revoking needs `conf
 The page can ride the daemon's tailnet HTTPS ingress, the same Unix socket `tailscale serve`
 proxies to. Nothing new listens. Set up the ingress first as
 [Running across machines](MULTI-MACHINE.md#reaching-a-linux-host-without-ssh-https-ingress)
-describes: Linux only, the experimental `tailnet-hosts` flag (`experimental: { tailnet-hosts:
+describes: Linux only, the experimental `tailnet-https` flag (`experimental: { tailnet-https:
 true }` in the workspace's `orrery.config.yaml`), a vetted `tailscaled` release, MagicDNS and HTTPS
 certificates on for the tailnet, and a tailnet policy that lets only the devices you choose reach
 port 443 on the host.

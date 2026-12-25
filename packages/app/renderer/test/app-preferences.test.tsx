@@ -188,6 +188,30 @@ describe("app preferences are a short list (#1359)", () => {
     expect(setsOf()).toEqual([]);
   });
 
+  it("shows tailnet HTTPS as on when Tailnet hosts brings it, and turns it off by name (#2448)", async () => {
+    await window.orrery.preferences.write({ experimental: { "tailnet-hosts": true } });
+    renderConfig();
+    const section = await screen.findByRole("region", { name: "App preferences" });
+    const https = () => within(section).getByRole("button", { name: /^Tailnet HTTPS/ });
+    const hosts = () => within(section).getByRole("button", { name: /^Tailnet hosts/ });
+    expect(https().textContent).toBe("On");
+    expect(https().getAttribute("aria-pressed")).toBe("true");
+    expect(within(section).getByText(/^On because Tailnet hosts is on\./)).toBeTruthy();
+
+    fireEvent.click(https());
+    await waitFor(() => expect(https().textContent).toBe("Off"));
+    expect(hosts().textContent).toBe("On");
+    expect(within(section).queryByText(/^On because Tailnet hosts/)).toBeNull();
+    expect(window.orrery.preferences.read().experimental).toEqual({ "tailnet-hosts": true, "tailnet-https": false });
+
+    fireEvent.click(https());
+    await waitFor(() => expect(https().textContent).toBe("On"));
+    // Chosen by name now: it stays when Tailnet hosts is turned off.
+    fireEvent.click(hosts());
+    await waitFor(() => expect(hosts().textContent).toBe("Off"));
+    expect(https().textContent).toBe("On");
+  });
+
   it("switches automatic updates through the updater's own state, as the palette row does", async () => {
     let state: UpdateSnapshot = { phase: "idle", current: "0.8.2", automatic: true };
     const listeners = new Set<(next: UpdateSnapshot) => void>();
