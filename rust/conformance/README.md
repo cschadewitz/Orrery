@@ -12,6 +12,10 @@ node rust/conformance/run.mjs run --record packages/cli/test/peers-presence-2254
 node rust/conformance/run.mjs run --impl node <file>       # the same suite on the TypeScript daemon
 ```
 
+A suite whose tests need something no machine here has (`needs`, such as a paid key) is named and left out
+unless you name it. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
+runs everything that way.
+
 A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the
 ledger is that number, so a test that is skipped or lost counts as a failure. A suite whose daemon reached a
 `todo!` is `stopped`, even if its tests passed, and `waits_for` names each one with its piece. `summary` ends
@@ -24,7 +28,6 @@ with those, the ones that stop most suites first.
 | `process` | The suite starts `orrery serve` as a program, or calls the `serve` command. |
 | `browser` | A Playwright project whose fixture does. |
 | `script` | A Python or Node script that does; `command` runs it. |
-| `bridge` | The suite calls `startDaemon` in its own process, and the bridge can serve it from a program. |
 | `inside` | The suite calls `startDaemon` with objects no other program can hold. Its Rust tests stand for it, and its state here is the port map's. |
 
 ## Which daemon really ran

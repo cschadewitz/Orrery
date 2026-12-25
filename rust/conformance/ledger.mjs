@@ -12,7 +12,6 @@ export const LEDGER = fileURLToPath(new URL("ledger.toml", import.meta.url));
 /** How a suite reaches its daemon. */
 export const HOW = {
   process: "starts `orrery serve` as a program",
-  bridge: "calls `startDaemon`; the bridge can serve it from a program instead",
   inside: "calls `startDaemon` with objects no other program can hold; its Rust tests stand for it",
   browser: "Playwright, with a daemon as a program",
   script: "a script outside Vitest",

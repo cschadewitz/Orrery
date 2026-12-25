@@ -10,8 +10,8 @@
  *   node rust/conformance/run.mjs run [filters] [file...]    run suites with the Rust daemon
  *
  * Filters: `--piece SERVER`, `--how process`, `--state failing`. For `run`: `--impl node` runs the
- * TypeScript daemon, `--bin <path>` another build of the Rust one, `--workers <n>`, and `--record`
- * writes the results into the ledger.
+ * TypeScript daemon, `--bin <path>` another build of the Rust one, `--workers <n>`, `--share 2/4` the
+ * second quarter of the suites, and `--record` writes the results into the ledger.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -22,6 +22,7 @@ import { HOW, load, problems, save } from "./ledger.mjs";
 import { ownerOf } from "./owners.mjs";
 import { portState, standIn } from "./port-map.mjs";
 import { panics, unported, watchTypeScriptDaemons, witness } from "./program.mjs";
+import { shareOf } from "./share.mjs";
 import { daemonSuites, NOT_A_DAEMON, ROOT } from "./suites.mjs";
 
 const { values: flags, positionals } = parseArgs({
@@ -33,6 +34,7 @@ const { values: flags, positionals } = parseArgs({
     impl: { type: "string", default: "rust" },
     bin: { type: "string" },
     workers: { type: "string" },
+    share: { type: "string" },
     record: { type: "boolean", default: false },
   },
 });
@@ -222,7 +224,15 @@ function startsBySuite(log) {
 async function run() {
   const impl = flags.impl;
   if (impl !== "node" && impl !== "rust") throw new Error("--impl is node or rust");
-  const suites = chosen().filter((suite) => suite.how !== "inside" || (impl === "node" && named.length > 0));
+  const able = chosen().filter((suite) => suite.how !== "inside" || (impl === "node" && named.length > 0));
+  // A suite whose tests never ran for want of something (a paid key) runs when it is named.
+  const lacking = named.length > 0 ? [] : able.filter((suite) => suite.needs && !suite.node);
+  const suites = shareOf(
+    able.filter((suite) => !lacking.includes(suite)),
+    flags.share,
+    // Rough: a browser suite starts the app for each test, which takes longer than most tests do.
+    (suite) => (suite.node ?? 1) + (suite.how === "browser" ? 20 : 1),
+  );
   if (suites.length === 0) return console.log("No suite to run.");
   const work = mkdtempSync(join(tmpdir(), "orrery-conformance-"));
   const log = join(work, "starts.jsonl");
@@ -247,7 +257,7 @@ async function run() {
   const results = new Map();
   try {
     const under = (...hows) => suites.filter((suite) => hows.includes(suite.how));
-    const inVitest = under("process", "bridge", "inside");
+    const inVitest = under("process", "inside");
     if (inVitest.length > 0) for (const [file, result] of await vitest(inVitest, env, work)) results.set(file, result);
     for (const suite of under("browser", "script")) {
       const dir = dirOf(work, suite.file);
@@ -299,6 +309,7 @@ async function run() {
     console.log(`FAIL a TypeScript daemon of no known suite: ${args}`);
   }
   writeFileSync(join(work, "results.json"), JSON.stringify(Object.fromEntries(results), undefined, 2));
+  for (const { file, needs } of lacking) console.log(`left ${file}: it needs ${needs}`);
   console.log(`${suites.length - bad} of ${suites.length} suites good. Notes and reports: ${work}`);
   if (flags.record) {
     const updated = new Map(suites.map((suite) => [suite.file, suite]));
