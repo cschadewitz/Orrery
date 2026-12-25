@@ -15,6 +15,7 @@ mod operator_sessions;
 mod peer_bridge;
 mod plan_changed;
 mod plan_scope;
+mod protected_inputs;
 mod protocol_window;
 mod save_judged_rule;
 mod security_deployment;
