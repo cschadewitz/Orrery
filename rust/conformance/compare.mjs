@@ -43,6 +43,9 @@ const MINUTES = {
   "damaged-store": 3.5,
   "wire-fleet": 3.5,
   "agent-commands": 3,
+  "hook-answers": 3,
+  "hook-tools": 3,
+  "tailnet-ingress": 3,
   "acp-random": 2.5,
   "coordinator-commands": 2.5,
   "hooks-random": 2.5,
@@ -159,6 +162,19 @@ async function play(scenario, impl) {
   return result;
 }
 
+/**
+ * On Windows a program that ends may hold its directory for a moment longer. What it holds for good stays, and
+ * says nothing about the scenarios.
+ */
+function tidy() {
+  try {
+    rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (error) {
+    if (process.platform !== "win32") throw error;
+    console.log(`left behind ${work}: ${error.message}`);
+  }
+}
+
 const short = (value) => {
   const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "nothing");
   return text.length > 300 ? `${text.slice(0, 300)}…` : text;
@@ -169,6 +185,15 @@ function keep(name, side, result) {
   mkdirSync(join(work, name), { recursive: true });
   writeFileSync(join(work, name, `${side}.json`), JSON.stringify(result, undefined, 2));
 }
+
+/** What `one` was refused and `other` was not, with the reason: all that follows may differ for that alone. */
+const refusals = (one, other) =>
+  one.transcript.flatMap(({ step, value }, i) => {
+    const { step: beside, value: answered } = other.transcript[i] ?? {};
+    return step === beside && value?.body?.ok === false && answered?.body?.ok === true
+      ? [`${step}: ${JSON.stringify(value.body.error)}`]
+      : [];
+  });
 
 /** Plays the scenario `name` on both daemons and tells what differs. Whether nothing did. */
 async function compared(name) {
@@ -188,11 +213,20 @@ async function compared(name) {
     console.log(`not played ${name}: it needs a store in files, because ${scenario.inFiles}`);
     return true;
   }
-  const began = Date.now();
+  let began = Date.now();
   const seconds = (since) => Math.round((Date.now() - since) / 1_000);
+  // The TypeScript daemon is the measure. Where it could not go on by chance, as with a file that another
+  // program holds on Windows, there is nothing to compare with yet, and it plays once more.
+  const measure = () =>
+    play(scenario, "node").catch((error) => {
+      if (error instanceof NotRust || error instanceof Left) throw error;
+      console.log(`once more ${name}, for the TypeScript daemon alone broke off: ${error.message}`);
+      began = Date.now();
+      return play(scenario, "node");
+    });
   let left;
   try {
-    left = await play(scenario, "node");
+    left = await measure();
   } catch (error) {
     if (!(error instanceof Left)) {
       if (flags.dir) keep(name, "left", { transcript: session?.transcript });
@@ -222,6 +256,9 @@ async function compared(name) {
       `  ${reordered.length} orders of the same keys: fine for the fields of a type, not for the entries of a map`,
     );
   if (flags.orders) for (const { path, left: a, right: b } of reordered) console.log(`  ${path}\n    ${a}\n    ${b}`);
+  for (const refused of refusals(right, left).slice(0, 5))
+    console.log(`  refused by ${other === "node" ? "the second" : "Rust"} alone: ${refused}`);
+  for (const refused of refusals(left, right).slice(0, 5)) console.log(`  refused by TypeScript alone: ${refused}`);
   for (const { path, left: a, right: b } of differences.slice(0, Number(flags.show)))
     console.log(
       `  ${path}\n    TypeScript  ${short(a)}\n    ${other === "node" ? "again       " : "Rust        "}${short(b)}`,
@@ -243,7 +280,6 @@ try {
     if (!same) failed++;
   }
 } finally {
-  // On Windows a program that ends may hold its directory for a moment longer.
-  if (!flags.dir) rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  if (!flags.dir) tidy();
 }
 if (failed > 0) process.exitCode = 1;

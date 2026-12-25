@@ -272,7 +272,7 @@ class Comparison {
       const reordered = twins.every((name) => Object.hasOwn(right, name)) && twins.some((name, i) => name !== b[i]);
       if (a.length === b.length && reordered) this.reordered.push({ path, left: a.join(" "), right: b.join(" ") });
       else if (a.length !== b.length || !a.every((name, i) => this.text(name, b[i])))
-        return this.#differ(`${path} keys`, a.join(" ") + refusal(left), b.join(" ") + refusal(right));
+        return this.#differ(`${path} keys`, a.join(" "), b.join(" "));
       a.forEach((name, i) => this.values(`${path}.${name}`, left[name], right[reordered ? twins[i] : b[i]], name));
     } else if (left !== right) this.#differ(path, left, right);
   }
@@ -294,9 +294,6 @@ class Comparison {
     }
   }
 }
-
-/** Why a daemon refused, where the other one did not: it is gone with the machine unless it is told here. */
-const refusal = ({ error }) => (error ? ` ${JSON.stringify(error)}` : "");
 
 /** `text` with everything that may be new on each run replaced by its kind. */
 const masked = (text) =>

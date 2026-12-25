@@ -3,14 +3,18 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync,
 import { join } from "node:path";
 import { askLinkProof, linkProofNonce } from "../../../../packages/daemon/dist/auth/link-proof.js";
 import { everyFeature } from "../features.mjs";
-import { needsPosix } from "../systems.mjs";
+import { needsAddresses, needsPosix } from "../systems.mjs";
 import { HELLO, auditOf, credentialsOf, send, withWorkflows } from "./wire-auth.mjs";
 import { portFor } from "./wire-dashboard-lan.mjs";
 
 export const about = "trusted proxies, the sidecar's socket, allowed origins, the image it runs from, link proofs";
 export const env = everyFeature;
+/** Where the proxy asks from. */
+const PROXY = "127.0.0.2";
+
 export function prepare(workspace) {
   needsPosix("a proxy's socket needs file modes");
+  needsAddresses(PROXY);
   withWorkflows(workspace);
 }
 
@@ -118,7 +122,6 @@ export async function session({ start, attempt, workspace, home }) {
   await daemon.stop();
 
   // Behind a proxy only the proxy is spoken to, only as it says over https, and the client is who it names.
-  const PROXY = "127.0.0.2";
   const behind = { "x-forwarded-proto": "https", "x-forwarded-for": "198.51.100.1, 203.0.113.9" };
   const bearer = (token) => ({ authorization: `Bearer ${token}` });
   for (const host of ["127.0.0.1", "0.0.0.0"]) {
@@ -180,27 +183,39 @@ export async function session({ start, attempt, workspace, home }) {
   symlinkSync(socketPath, join(dir, "link.sock"));
   await attempt("a sidecar's socket where a link is", [...here, join(dir, "link.sock")]);
   const own = join(dir, "own.sock");
-  daemon = await start({ args: ["--proxy-socket", own] });
-  const log = logOf(daemon);
-  record("its socket may be opened by", (lstatSync(own).mode & 0o777).toString(8));
-  const caddy = { "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.10", host: "orrery.example.test" };
-  const token = bearer(laptop.token);
-  for (const [step, headers] of [
-    ["with a credential", { ...token, ...caddy }],
-    ["over http", { ...token, ...caddy, "x-forwarded-proto": "http" }],
-    ["without a credential", caddy],
-    ["through a funnel", { ...token, ...caddy, "tailscale-funnel-request": "?1" }],
-    ["with a header of the tailnet", { ...token, ...caddy, "tailscale-app-capabilities": "{}" }],
-    ["from a page", { ...token, ...caddy, origin: "https://orrery.example.test" }],
-  ]) {
-    const answer = await send({ socketPath: own }, { headers: { ...JSON_TYPE, ...headers }, body: HELLO_BODY }).answer;
-    record(`the sidecar ${step}`, { ...answer, body: { ok: answer.body?.ok, error: answer.body?.error } });
+  // No daemon opens it on another system.
+  if (process.platform !== "linux") await attempt("a sidecar's socket", [...here, own]);
+  else {
+    daemon = await start({ args: ["--proxy-socket", own] });
+    const log = logOf(daemon);
+    record("its socket may be opened by", (lstatSync(own).mode & 0o777).toString(8));
+    const caddy = { "x-forwarded-proto": "https", "x-forwarded-for": "192.0.2.10", host: "orrery.example.test" };
+    const token = bearer(laptop.token);
+    for (const [step, headers] of [
+      ["with a credential", { ...token, ...caddy }],
+      ["over http", { ...token, ...caddy, "x-forwarded-proto": "http" }],
+      ["without a credential", caddy],
+      ["through a funnel", { ...token, ...caddy, "tailscale-funnel-request": "?1" }],
+      ["with a header of the tailnet", { ...token, ...caddy, "tailscale-app-capabilities": "{}" }],
+      ["from a page", { ...token, ...caddy, origin: "https://orrery.example.test" }],
+    ]) {
+      const answer = await send({ socketPath: own }, { headers: { ...JSON_TYPE, ...headers }, body: HELLO_BODY })
+        .answer;
+      record(`the sidecar ${step}`, { ...answer, body: { ok: answer.body?.ok, error: answer.body?.error } });
+    }
+    await proof("over the sidecar's socket", { ...asking(laptop.id), ...caddy }, { connect: { socketPath: own } });
+    await log("a sidecar");
+    await attempt("a second one at the socket of the first", [
+      "--port",
+      "0",
+      "--cwd",
+      workspace,
+      "--proxy-socket",
+      own,
+    ]);
+    await daemon.stop();
+    record("its socket is gone with it", !existsSync(own));
   }
-  await proof("over the sidecar's socket", { ...asking(laptop.id), ...caddy }, { connect: { socketPath: own } });
-  await log("a sidecar");
-  await attempt("a second one at the socket of the first", ["--port", "0", "--cwd", workspace, "--proxy-socket", own]);
-  await daemon.stop();
-  record("its socket is gone with it", !existsSync(own));
 
   // What it says of the image it runs from, and to whom.
   const digest = `sha256:${"0f".repeat(32)}`;
