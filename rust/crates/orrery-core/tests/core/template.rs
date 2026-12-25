@@ -72,3 +72,16 @@ fn round_trips_the_deliverables_block() {
         [item]
     );
 }
+
+/// Node runs out of stack at some depth and throws; the same text must not end the daemon.
+#[test]
+fn refuses_blocks_nested_too_deeply() {
+    let nested = |n: usize| format!("{}x{}", "{{#if yes}}".repeat(n), "{{/if}}".repeat(n));
+    let context = JsValue::from(&json!({ "yes": true }));
+    let render = |body: &str| render_template(body, &context, &RenderOptions::default());
+    assert_eq!(render(&nested(200)).unwrap(), "x");
+    assert_eq!(
+        render(&nested(50_000)).unwrap_err().to_string(),
+        "Maximum call stack size exceeded"
+    );
+}

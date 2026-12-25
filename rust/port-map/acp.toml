@@ -114,11 +114,6 @@ state = "todo"
 blob = "2d6bbd0636a9c334129ecaad91bba8ea9a24d814"
 
 [[source]]
-ts = "packages/core/src/model/capabilities.ts"
-state = "todo"
-blob = "3afdcd42d87673a940ab9909f67187895b767e34"
-
-[[source]]
 ts = "packages/core/src/model/elicitation.ts"
 state = "ported"
 blob = "5bc28fa0a54c5b82cac7c8e87555bf2beeab0bba"
@@ -238,11 +233,6 @@ blob = "93efb331c816a7b641a935c5921b741f8b2efef3"
 ts = "packages/core/test/agent-diagnostics-1000.test.ts"
 state = "todo"
 blob = "8332c2d0e48368237891a93ba3577e9484fe8474"
-
-[[test]]
-ts = "packages/core/test/capabilities.test.ts"
-state = "todo"
-blob = "b911c5d5a0fc74365aea96aa2d4367bffdf21960"
 
 [[test]]
 ts = "packages/core/test/claude-sdk-caps-1138.test.ts"

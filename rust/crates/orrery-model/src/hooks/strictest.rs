@@ -9,7 +9,7 @@
 use orrery_base::{OrreryError, Result};
 
 use super::decision::{HookDecisionValue, hook_decision_order};
-use super::events::HookEventName;
+use crate::HookEventName;
 
 /// `decision`'s place in `event`'s chain: 0 for `continue`, higher is stricter.
 pub fn hook_decision_rank(event: HookEventName, decision: HookDecisionValue) -> Result<usize> {
