@@ -89,7 +89,10 @@ fn escalates_to_sigkill_when_the_wedged_agent_ignores_sigterm_too() {
         let (session, host) = wedged(&[("IGNORE_TERM", "1")], 200, Some(200)).await;
         let error = session.prompt("go".into(), within(50)).await.unwrap_err();
         assert!(error.is(ErrorCode::AgentTransport), "{error:?}");
-        let exit = settled(5_000, host.process().exited()).await.expect("it exits").unwrap();
+        let exit = settled(5_000, host.process().exited())
+            .await
+            .expect("it exits")
+            .unwrap();
         assert_eq!(exit.signal.map(|signal| signal.as_str()), Some("SIGKILL"));
         session.close().await.unwrap();
     });
@@ -237,7 +240,10 @@ fn lands_an_unsolicited_config_option_update_in_the_cache_and_emits_it_as_an_upd
         session.prompt("go".into(), PromptOptions::default()).await.unwrap();
         assert_eq!(json_of(&session.config_options()), grouped);
         let seen = seen.borrow();
-        let update = seen.iter().find(|summary| summary.kind == "config_option_update").unwrap();
+        let update = seen
+            .iter()
+            .find(|summary| summary.kind == "config_option_update")
+            .unwrap();
         assert_eq!(update.text.as_deref(), Some("config options: model=opus"));
         session.close().await.unwrap();
     });
@@ -334,8 +340,8 @@ impl Logged {
 
     /// The open fails with the denial itself, and the agent is gone.
     async fn denied(&self, nth: usize, resume: Option<&str>) {
-        let denial = OrreryError::new(ErrorCode::ConfigInvalid, "not granted")
-            .with_details(json!({ "reason": "unauthorized" }));
+        let denial =
+            OrreryError::new(ErrorCode::ConfigInvalid, "not granted").with_details(json!({ "reason": "unauthorized" }));
         let error = self.open(Some((nth, denial)), resume).await.err().expect("a refusal");
         assert!(error.is(ErrorCode::ConfigInvalid), "{error:?}");
         assert_eq!(error.message(), "not granted");
@@ -374,7 +380,10 @@ fn asks_again_before_the_session_new_that_follows_a_failed_session_load() {
     local(async {
         let agent = Logged::new();
         let session = agent.open(None, Some("earlier")).await.unwrap();
-        assert_eq!(*agent.seen.borrow(), [vec!["initialize"], vec!["initialize", "session/load"]]);
+        assert_eq!(
+            *agent.seen.borrow(),
+            [vec!["initialize"], vec!["initialize", "session/load"]]
+        );
         assert_eq!(agent.methods(), ["initialize", "session/load", "session/new"]);
         session.close().await.unwrap();
     });

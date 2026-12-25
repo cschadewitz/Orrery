@@ -1103,6 +1103,7 @@ dependencies = [
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
+ "rustix",
  "serde",
  "serde_json",
  "tokio",

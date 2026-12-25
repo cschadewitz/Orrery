@@ -34,3 +34,6 @@ url.workspace = true
 orrery-hosts.workspace = true
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+rustix.workspace = true

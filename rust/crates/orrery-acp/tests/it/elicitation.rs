@@ -49,7 +49,9 @@ async fn ask(request: Value, says: Option<Says>, env: &[(&str, &str)]) -> (Vec<A
     let heard = said.clone();
     let _hears = session.on_update(Box::new(move |event| {
         if let SessionUpdate::AgentMessageChunk(chunk) = &event.raw {
-            heard.borrow_mut().push_str(json_of(&chunk.content)["text"].as_str().unwrap());
+            heard
+                .borrow_mut()
+                .push_str(json_of(&chunk.content)["text"].as_str().unwrap());
         }
     }));
     session.prompt("go".into(), PromptOptions::default()).await.unwrap();
@@ -177,10 +179,16 @@ fn puts_codexs_question_to_the_asker_required_fields_and_all() {
         let (asked, reply) = ask(codex_question(false), Some(Some(answer.clone())), &[]).await;
         let form = json_of(&asked[0].form);
         let fields = form["fields"].as_array().unwrap();
-        let fields: Vec<_> = fields.iter().map(|f| json!([f["key"], f["kind"], f["required"]])).collect();
+        let fields: Vec<_> = fields
+            .iter()
+            .map(|f| json!([f["key"], f["kind"], f["required"]]))
+            .collect();
         assert_eq!(
             fields,
-            [json!(["target", "choice", true]), json!(["target__note", "text", false])]
+            [
+                json!(["target", "choice", true]),
+                json!(["target__note", "text", false])
+            ]
         );
         assert_eq!(reply["result"], answer);
     });

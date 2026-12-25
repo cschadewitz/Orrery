@@ -4,6 +4,7 @@
 mod common;
 mod elicitation;
 mod local_servers;
+mod mcp_relay;
 mod permission_lifetime;
 mod session;
 mod stable_boundary;

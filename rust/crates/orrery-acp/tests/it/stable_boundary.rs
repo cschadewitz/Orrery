@@ -61,7 +61,13 @@ async fn open(
     let sent = Sent::default();
     let seen = sent.clone();
     let host = ScriptedHost::new(move |script| {
-        play(script, capabilities.clone(), updates.clone(), result.clone(), seen.clone())
+        play(
+            script,
+            capabilities.clone(),
+            updates.clone(),
+            result.clone(),
+            seen.clone(),
+        )
     });
     let agent = agent(json!({ "id": "stable-boundary", "command": "never-spawned" }));
     let mut options = OpenSessionOptions::new(host, agent, CWD);

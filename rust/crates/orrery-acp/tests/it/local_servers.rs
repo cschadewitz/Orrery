@@ -161,12 +161,17 @@ impl Setup {
         options.cwd = dir.path().to_str().unwrap().to_owned();
         options.handshake_timeout_ms = Some(10_000);
         options.relay_mcp_servers = Some(self.relay);
-        let servers = self.servers.into_iter().map(|server| Rc::new(server) as Rc<dyn LocalMcpServer>);
+        let servers = self
+            .servers
+            .into_iter()
+            .map(|server| Rc::new(server) as Rc<dyn LocalMcpServer>);
         options.local_mcp_servers = Some(servers.collect());
         options.ask_permission = self.ask_permission;
         let recorded: Rc<RefCell<Vec<(String, String)>>> = Rc::default();
         let record = recorded.clone();
-        options.on_permission = Some(Rc::new(move |info| record.borrow_mut().push((info.title, info.decision))));
+        options.on_permission = Some(Rc::new(move |info| {
+            record.borrow_mut().push((info.title, info.decision))
+        }));
         Opened {
             session: open(options).await,
             dir,
@@ -200,12 +205,19 @@ impl Opened {
     /// What came of `calls` to every server, in one turn.
     async fn turn(&self, calls: &[Value]) -> Vec<Value> {
         let calls = Value::from(calls.to_vec()).to_string();
-        self.session.prompt(calls.into(), PromptOptions::default()).await.unwrap();
+        self.session
+            .prompt(calls.into(), PromptOptions::default())
+            .await
+            .unwrap();
         self.read("results.json").await.as_array().unwrap().clone()
     }
 
     fn decisions(&self) -> Vec<String> {
-        self.recorded.borrow().iter().map(|(_, decision)| decision.clone()).collect()
+        self.recorded
+            .borrow()
+            .iter()
+            .map(|(_, decision)| decision.clone())
+            .collect()
     }
 
     async fn close(self) {
@@ -242,7 +254,10 @@ fn are_declared_by_name_only_described_and_answered_in_the_turn_even_where_the_p
         let given = opened.given().await;
         assert!(given[0]["serverId"].is_string());
         let id = &given[0]["serverId"];
-        assert_eq!(given, json!([{ "type": "acp", "name": "orrery-memory", "serverId": id }]));
+        assert_eq!(
+            given,
+            json!([{ "type": "acp", "name": "orrery-memory", "serverId": id }])
+        );
         let listed = opened.read("list.json").await;
         assert_eq!(
             listed[0],
@@ -253,10 +268,17 @@ fn are_declared_by_name_only_described_and_answered_in_the_turn_even_where_the_p
                 "instructions": "Orrery's project memory.",
             })
         );
-        let tools = listed[1]["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap());
+        let tools = listed[1]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap());
         assert_eq!(tools.collect::<Vec<_>>(), ["memory_search", "slow", "boom"]);
         assert_eq!(opened.turn(&[call("memory_search")]).await, [found()]);
-        assert_eq!(*calls.borrow(), [json!({ "tool": "memory_search", "args": { "query": "lint" } })]);
+        assert_eq!(
+            *calls.borrow(),
+            [json!({ "tool": "memory_search", "args": { "query": "lint" } })]
+        );
         let recorded = ("orrery-memory: memory_search".to_owned(), "mcp:orrery".to_owned());
         assert_eq!(*opened.recorded.borrow(), [recorded]);
         opened.close().await;
@@ -291,7 +313,8 @@ fn puts_memory_search_to_a_person(answer: PermissionOptionKind) {
         let asked: Rc<RefCell<Vec<String>>> = Rc::default();
         let told = asked.clone();
         setup.ask_permission = Some(Rc::new(move |request, _, _| {
-            told.borrow_mut().push(request.tool_call.title().unwrap_or_default().to_owned());
+            told.borrow_mut()
+                .push(request.tool_call.title().unwrap_or_default().to_owned());
             let option = request.options.iter().find(|option| option.kind == answer);
             let option = option.map(|option| option.option_id.clone());
             Box::pin(async { Ok(option) })
@@ -338,9 +361,15 @@ fn gives_no_other_local_tool_on_any_server_the_exception_the_policy_decides_it()
         for answer in &answers[1..] {
             refused(answer, "policy says deny");
         }
-        assert_eq!(*calls.borrow(), [json!({ "tool": "memory_search", "args": { "query": "lint" } })]);
+        assert_eq!(
+            *calls.borrow(),
+            [json!({ "tool": "memory_search", "args": { "query": "lint" } })]
+        );
         let recorded = opened.recorded.borrow().clone();
-        let recorded: Vec<_> = recorded.iter().map(|(title, decision)| (&**title, &**decision)).collect();
+        let recorded: Vec<_> = recorded
+            .iter()
+            .map(|(title, decision)| (&**title, &**decision))
+            .collect();
         assert_eq!(
             recorded,
             [
@@ -406,7 +435,9 @@ fn refuses_a_call_outside_the_turn_and_records_it() {
 #[test]
 fn answers_a_tool_error_for_a_tool_that_fails_or_runs_out_of_time_and_the_turn_goes_on() {
     local(async {
-        let opened = Setup::new(vec![Server::new(Kind::Memory, &Calls::default())]).open().await;
+        let opened = Setup::new(vec![Server::new(Kind::Memory, &Calls::default())])
+            .open()
+            .await;
         let answers = opened
             .turn(&[call("slow"), call("boom"), call("memory_search"), call("nope")])
             .await;

@@ -31,7 +31,10 @@ fn invalidates_the_old_callback(mode: Mode) {
         let decisions: Rc<RefCell<Vec<String>>> = Rc::default();
         let source = "permission-lifetime";
         let spec = json!({ "permissions": { "default": "ask" }, "cancelGraceMs": 1000 });
-        let mut options = options(&Here::new(), node_agent("permission-lifetime-fixture", source, &[], spec));
+        let mut options = options(
+            &Here::new(),
+            node_agent("permission-lifetime-fixture", source, &[], spec),
+        );
         let asked = waits.clone();
         options.ask_permission = Some(Rc::new(move |_, invocation, _| {
             let (answered, answer) = Promise::with_resolver();
@@ -64,7 +67,11 @@ fn invalidates_the_old_callback(mode: Mode) {
         }
 
         let prompted = session.clone();
-        let next = spawn(async move { prompted.prompt("new synthetic turn".into(), PromptOptions::default()).await });
+        let next = spawn(async move {
+            prompted
+                .prompt("new synthetic turn".into(), PromptOptions::default())
+                .await
+        });
         until(|| waits.borrow().len() == 2).await;
         let mut both = waits.take().into_iter();
         let (old, current) = (both.next().unwrap(), both.next().unwrap());

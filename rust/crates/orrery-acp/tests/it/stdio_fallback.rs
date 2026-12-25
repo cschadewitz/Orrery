@@ -81,7 +81,10 @@ impl LocalMcpServer for PeersServer {
 impl PeersServer {
     fn new(ready: bool) -> Rc<Self> {
         let args = ["/opt/orrery/cli.js", "mcp", "--toolset", "peers"];
-        let env = [("ORRERY_DAEMON_URL", "http://127.0.0.1:1"), ("ORRERY_SESSION_TOKEN", TOKEN)];
+        let env = [
+            ("ORRERY_DAEMON_URL", "http://127.0.0.1:1"),
+            ("ORRERY_SESSION_TOKEN", TOKEN),
+        ];
         Rc::new(PeersServer {
             info: LocalMcpServerInfo {
                 name: "orrery-peers".to_owned(),
@@ -90,7 +93,10 @@ impl PeersServer {
             asked: Cell::new(0),
             stand_in: Rc::new(StandIn {
                 args: args.map(str::to_owned).to_vec(),
-                env: env.map(|(name, value)| (name.to_owned(), value.to_owned())).into_iter().collect(),
+                env: env
+                    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                    .into_iter()
+                    .collect(),
                 ready,
                 released: Cell::new(0),
             }),
@@ -125,7 +131,10 @@ struct Opened {
 fn with_peers(case: Case, dir: &TempWorkspace) -> (OpenSessionOptions, Rc<PeersServer>) {
     let playbook = json!({ "mcpOverAcp": case.mcp_over_acp }).to_string();
     let log = dir.join("sessions.jsonl");
-    let env = [("ORRERY_PLAYBOOK_JSON", &*playbook), ("ORRERY_SESSION_LOG", log.to_str().unwrap())];
+    let env = [
+        ("ORRERY_PLAYBOOK_JSON", &*playbook),
+        ("ORRERY_SESSION_LOG", log.to_str().unwrap()),
+    ];
     let server = PeersServer::new(case.ready);
     let mut options = options(&Here::new(), scripted_agent(&env, &[]));
     options.cwd = dir.path().to_str().unwrap().to_owned();
@@ -224,7 +233,10 @@ fn relays_to_an_agent_with_mcp_over_acp_and_never_asks_for_the_stand_in() {
         assert_eq!(opened.server.asked.get(), 0);
         assert_eq!(opened.served, ["orrery-peers"]);
         assert_eq!(opened.given.len(), 1);
-        assert_eq!((&opened.given[0]["name"], &opened.given[0]["type"]), (&json!("orrery-peers"), &json!("acp")));
+        assert_eq!(
+            (&opened.given[0]["name"], &opened.given[0]["type"]),
+            (&json!("orrery-peers"), &json!("acp"))
+        );
     });
 }
 
