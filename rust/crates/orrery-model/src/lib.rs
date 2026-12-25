@@ -3,6 +3,9 @@
 //! Piece: SCHEMA. See rust/PORTING.md.
 
 pub mod command_words;
+mod feedback_triggers;
 pub mod js;
 pub mod permission;
 pub mod permission_types;
+
+pub use feedback_triggers::*;
