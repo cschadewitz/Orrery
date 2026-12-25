@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use orrery_base::{OrreryError, Result};
 use orrery_js::json as js_json;
+use orrery_js::{regexp, string};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -345,6 +346,18 @@ fn is_local(kind: u64) -> bool {
     LOCAL_VOLUMES.contains(&kind)
 }
 
+/// The device in `df -P`'s answer for one path. `diskutil info` takes a disk, a device or a mount point and
+/// refuses any other folder, so the folder's own device has to be found first. A network share or an automount
+/// has no `/dev/disk` and is refused.
+fn fence_device(df: &str) -> Result<String> {
+    let line = string::trim_end(df).rsplit('\n').next().unwrap_or_default();
+    let found = regexp!(r"^(\/dev\/disk\d+(?:s\d+)*)\s").exec(line);
+    let device = found.as_ref().and_then(|found| found.get(1));
+    device
+        .map(str::to_owned)
+        .ok_or_else(|| unavailable("First-run fence volume unavailable"))
+}
+
 /// Local single-host volumes only. Overlay permits disposable Linux reference tests.
 pub fn assert_fence_volume(path: &str) -> Result<()> {
     if cfg!(windows) {
@@ -353,7 +366,8 @@ pub fn assert_fence_volume(path: &str) -> Result<()> {
     let local = if cfg!(target_os = "linux") {
         is_local(fs::statfs(path)?.kind)
     } else if cfg!(target_os = "macos") {
-        is_internal_apfs(&macos_command("/usr/sbin/diskutil", &["info", "-plist", path])?)
+        let device = fence_device(&macos_command("/bin/df", &["-P", path])?)?;
+        is_internal_apfs(&macos_command("/usr/sbin/diskutil", &["info", "-plist", &device])?)
     } else {
         false
     };

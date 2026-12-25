@@ -104,8 +104,7 @@ impl Fixture {
     }
 }
 
-/// Whether a folder can be entered or enrolled on this machine. On macOS none can, in TypeScript either: `diskutil`,
-/// which is asked whether the volume is a local one, fails for a folder that is not the volume itself.
+/// Whether a folder can be entered or enrolled on this machine. A Mac may keep it on a disk that is not its own.
 pub(crate) fn takes_folders() -> bool {
     if !cfg!(target_os = "macos") {
         return true;

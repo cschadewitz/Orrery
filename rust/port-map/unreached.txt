@@ -2,7 +2,7 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 48159 of 295702 lines.
+# 48174 of 296123 lines.
 
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
@@ -444,20 +444,21 @@ packages/protocol/src/agent-ui-catalog.ts
     UiFieldTypeSchema  110
     UiIdKindSchema  147
     UiDataShapeSchema  151
-    UI_DATA_SOURCE_IDS  684
+    UI_DATA_SOURCE_IDS  694
 packages/protocol/src/agent-ui-data.ts
     UiCellValueSchema  33-38
     UiResultFieldSchema  45-48
     Fields  51
     UiRowSchema  53
-    UiRowsDataSchema  56-63
-    UiRecordDataSchema  66
-    UiGroupsDataSchema  69-75
-    UI_BINDING_STATES  78
-    UiBindingResultSchema  81-99
-    UiDataQueryResultSchema  114-120
-    isOneOf  135-136
-    readUiCell  142-172
+    UiSubjectSchema  62-67
+    UiRowsDataSchema  70-79
+    UiRecordDataSchema  82
+    UiGroupsDataSchema  85-91
+    UI_BINDING_STATES  94
+    UiBindingResultSchema  97-115
+    UiDataQueryResultSchema  130-136
+    isOneOf  151-152
+    readUiCell  158-188
 packages/protocol/src/agent-ui-spec.ts
     UiNodeSchema  170
     UiViewSpecSchema  201
@@ -655,8 +656,8 @@ packages/protocol/src/files.ts
     FilesReadResultSchema  93-100
 packages/protocol/src/first-run-fence.ts
     legacyWindowsFenceBoot  130-132
-    observeFirstRunFence  235-260
-    assertNoUnownedFirstRunMutation  486-501
+    observeFirstRunFence  247-272
+    assertNoUnownedFirstRunMutation  498-513
 packages/protocol/src/first-run-windows.ts
     serverOwnedFsAddon  31-33
     windowsBoot  134-159
@@ -898,16 +899,18 @@ packages/protocol/src/subscriptions.ts
     SubscribeResultSchema  610-615
     UnsubscribeResultSchema  621-624
 packages/protocol/src/tailnet.ts
-    dockerImagesEnabled  90-92
-    httpsConnectionsEnabled  100-102
-    hostKeyFingerprint  225-228
-    tailnetPresence  467-477
-    findTailnetPeer  525-531
-    advertisedEnrollmentKeys  547-585
-    bindingFor  588-590
-    checkAdvertisedHostKey  606-609
-    AdvertisedPinRefused  612-614
-    writeAdvertisedPin  623-656
+    dockerImagesEnabled  91-93
+    httpsConnectionsEnabled  101-103
+    hostKeyFingerprint  226-229
+    tailnetPresence  471-480
+    tailnetNamePresence  487-490
+    peerPresence  492-495
+    findTailnetPeer  543-549
+    advertisedEnrollmentKeys  565-603
+    bindingFor  606-608
+    checkAdvertisedHostKey  624-627
+    AdvertisedPinRefused  630-632
+    writeAdvertisedPin  641-674
 packages/protocol/src/triggers.ts
     TRIGGERS_READ_METHODS  51
     ObjectId  80
@@ -959,7 +962,7 @@ packages/store/src/feedback-binding-store.ts
     newFeedbackBindingId  55-57
     InMemoryFeedbackBindingStore  193-222
 packages/store/src/file-lock.ts
-    parseLockHolder  494-502
+    parseLockHolder  796-804
 packages/store/src/hook-journal.ts
     HookDeliveryStateSchema  83
     InMemoryHookJournal  767-796
@@ -1010,14 +1013,14 @@ packages/store/src/store-format-carryover.ts
     storeSnapshotSignature  299
     storeMatchesSignature  306-314
 packages/store/src/store-format.ts
-    carryStoreForward  475-479
+    carryStoreForward  484-488
 packages/store/src/ui-view-store.ts
     InMemoryUiViewJournal  290-312
 packages/store/src/user-memory-home.ts
     UserMemoryHomeBackupSchema  223-232
     restoreUserMemoryHome  253-315
 packages/store/src/workspace-identity.ts
-    renewWorkspaceIdentity  31-33
+    renewWorkspaceIdentity  37-39
 
 # Tests that import nothing the daemon reaches: do not port them either.
 

@@ -9,6 +9,7 @@ mod agent_lock_files;
 #[path = "../../../orrery-store/tests/conformance/mod.rs"]
 mod conformance;
 mod database_identity;
+mod interrupted_start;
 #[cfg(unix)]
 mod memory_journal_compat;
 mod sqlite_checkpoint;

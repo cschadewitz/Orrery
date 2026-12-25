@@ -1,4 +1,4 @@
-//! From `packages/store/test/file-lock-*.test.ts`.
+//! From `packages/store/test/file-lock-*.test.ts` and, for the lock itself, `interrupted-start-2491.test.ts`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -8,6 +8,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use orrery_base::Promise;
 use tempfile::TempDir;
 
+use super::claim::marked;
 use super::*;
 use crate::fs::faults;
 use crate::identity::{boot_tag, machine_tag_of, windows_boot_tag};
@@ -121,6 +122,13 @@ impl Dir {
         details["holder"].clone()
     }
 
+    /// What is beside the lock and the lock itself, sorted.
+    fn names(&self) -> Vec<String> {
+        let mut names = fs::sync::readdir(self.dir.path()).unwrap();
+        names.sort();
+        names
+    }
+
     async fn taken(&self, here: &Place, options: &FileLockOptions) {
         let written = lock_at(here, &self.lock, options, async |_| Ok("written")).await;
         assert_eq!(written.unwrap(), "written");
@@ -132,6 +140,26 @@ impl Dir {
 fn matches(expected: &Value, given: &Value) {
     for (key, value) in expected.as_object().unwrap() {
         assert_eq!(&given[key], value, "{key} of {given}");
+    }
+}
+
+/// Something one thread waits for and another says.
+#[derive(Default)]
+struct Signal(Mutex<bool>, Condvar);
+
+impl Signal {
+    fn say(&self) {
+        *self.0.lock().unwrap() = true;
+        self.1.notify_all();
+    }
+
+    /// Not for ever: when a test fails before it says so, that failure is what should be seen.
+    fn wait(&self) {
+        let said = self.0.lock().unwrap();
+        let _said = self
+            .1
+            .wait_timeout_while(said, Duration::from_secs(30), |said| !*said)
+            .unwrap();
     }
 }
 
@@ -748,10 +776,10 @@ mod sharing {
             fs::sync::write_file(&dir.lock, &contents).unwrap();
             let refused = Arc::new(AtomicU32::new(0));
             let _once = {
-                let (refused, lock) = (refused.clone(), dir.lock.clone());
+                let (refused, beside) = (refused.clone(), dir.dir.path().to_string_lossy().into_owned());
                 faults::on(move |call| {
-                    let first = call.syscall == "mkdir" && call.path == lock && refused.fetch_add(1, SeqCst) == 0;
-                    first.then(|| NodeError::of(code, "mkdir"))
+                    let claim = call.syscall == "mkdir" && call.path.starts_with(&beside);
+                    (claim && refused.fetch_add(1, SeqCst) == 0).then(|| NodeError::of(code, "mkdir"))
                 })
             };
             let windows = Place {
@@ -760,11 +788,12 @@ mod sharing {
             };
             let error = dir.shut_out(&windows, &wait(0)).await;
             assert!(error.is(ErrorCode::StoreLockTimeout), "{error:?}");
-            assert_eq!(refused.load(SeqCst), 1);
             assert_eq!(fs::sync::read_text(&dir.lock).unwrap(), contents);
-            // Once the actual holder releases, the same caller may proceed normally.
+            // Once the actual holder releases, the same caller may proceed normally, and a claim that Windows
+            // refuses for a moment is only made again.
             fs::sync::unlink(&dir.lock).unwrap();
             dir.taken(&windows, &wait(1_000)).await;
+            assert_eq!(refused.load(SeqCst), 2);
         }
     }
 
@@ -790,21 +819,6 @@ mod sharing {
 
 mod recovery {
     use super::*;
-
-    /// Something one thread waits for and another says.
-    #[derive(Default)]
-    struct Signal(Mutex<bool>, Condvar);
-
-    impl Signal {
-        fn say(&self) {
-            *self.0.lock().unwrap() = true;
-            self.1.notify_all();
-        }
-
-        fn wait(&self) {
-            let _said = self.1.wait_while(self.0.lock().unwrap(), |said| !*said).unwrap();
-        }
-    }
 
     /// Holds back the first two removals of the dead token: the first until the second arrives, and the
     /// second until a successor holds the lock.
@@ -872,11 +886,525 @@ mod recovery {
     }
 }
 
+/// Where a rename does less than it does on this machine's own disk (#2491).
+mod renames {
+    use super::*;
+
+    fn windows() -> Place {
+        Place {
+            windows: true,
+            ..here()
+        }
+    }
+
+    /// Every rename in this directory answers what `answer` says of where it goes.
+    fn renames(dir: &Dir, answer: impl Fn(&str) -> Option<&'static str> + Send + Sync + 'static) -> faults::Guard {
+        let beside = dir.dir.path().to_string_lossy().into_owned();
+        faults::on(move |call| {
+            let to = call
+                .dest
+                .filter(|_| call.syscall == "rename" && call.path.starts_with(&beside));
+            Some(NodeError::of(answer(to?)?, "rename"))
+        })
+    }
+
+    #[tokio::test]
+    async fn publishes_with_one_rename_where_a_rename_never_replaces_a_directory() {
+        let dir = Dir::new();
+        let _never_replacing = renames(&dir, |to| fs::sync::exists(to).then_some("EEXIST"));
+        with_file_lock(&dir.lock, &wait(1_000), async |_| {
+            assert_eq!(dir.names(), ["catalog.lock"]);
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert!(dir.is_empty());
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn still_locks_where_every_rename_of_a_directory_is_refused() {
+        let dir = Dir::new();
+        let _refused = renames(&dir, |_| Some("EPERM"));
+        with_file_lock(&dir.lock, &wait(1_000), async |held| {
+            held.still_held().await?;
+            assert_eq!(dir.names(), ["catalog.lock"]);
+            assert_eq!(fs::sync::stat(&dir.lock)?.mode & 0o1700, 0o700);
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert!(dir.is_empty());
+    }
+
+    /// Another contender takes the new directory for one that was left, and puts its token there first.
+    #[cfg(unix)]
+    async fn waits_when_its_new_directory_was_filled_first(refusal: Option<&'static str>) {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+
+        let dir = Dir::new();
+        let (lock, released) = (dir.lock.clone(), Arc::new(AtomicBool::new(false)));
+        let holder = json!({ "pid": process::pid(), "host": here().hostname, "at": date::now() });
+        let filled = {
+            let released = released.clone();
+            faults::on(move |call| {
+                if call.syscall != "rename" || call.dest != Some(lock.as_str()) || released.load(SeqCst) {
+                    return None;
+                }
+                let other = path::join(&[&lock, "owner.1.0123.json"]);
+                if !fs::sync::exists(&other) {
+                    fs::sync::chmod(&lock, 0o700).unwrap();
+                    fs::sync::write_file(&other, js_json::stringify(&holder)).unwrap();
+                    let (lock, released) = (lock.clone(), released.clone());
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(50));
+                        released.store(true, SeqCst);
+                        std::fs::remove_dir_all(lock).unwrap();
+                    });
+                }
+                refusal.map(|code| NodeError::of(code, "rename"))
+            })
+        };
+        let names = with_file_lock(&dir.lock, &wait(5_000), async |held| {
+            assert!(released.load(SeqCst));
+            held.still_held().await?;
+            Ok(fs::sync::readdir(&dir.lock)?)
+        })
+        .await
+        .unwrap();
+        drop(filled);
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert_ne!(names[0], "owner.1.0123.json");
+        assert!(dir.is_empty());
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn waits_when_another_contenders_token_is_in_its_new_directory() {
+        waits_when_its_new_directory_was_filled_first(None).await;
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn gives_way_when_it_sees_another_token_beside_its_own() {
+        waits_when_its_new_directory_was_filled_first(Some("EPERM")).await;
+    }
+
+    /// Two ended processes, then an ended one and one whose record was cut off while it was written.
+    #[tokio::test]
+    async fn never_clears_a_lock_with_two_owner_records_and_says_how_to() {
+        let dead = js_json::stringify(&json!({ "pid": DEAD_PID, "host": here().hostname, "at": 1 }));
+        for second in [dead.as_str(), ""] {
+            let dir = Dir::left("owner.1.a.json", &dead);
+            fs::sync::write_file(path::join(&[&dir.lock, "owner.2.b.json"]), second).unwrap();
+            let refused = dir.shut_out(&here(), &wait(50)).await;
+            assert!(refused.is(ErrorCode::StoreLockTimeout), "{refused:?}");
+            let lock = &dir.lock;
+            assert_eq!(
+                refused.message(),
+                format!(
+                    "lock {lock} still held after 50ms. It holds 2 entries instead of one owner record, so its holder \
+                     cannot be told and it is never cleared: a power loss may have interrupted several processes taking \
+                     it. Do not remove any of them while a process they name may be running. Stop every Orrery process \
+                     that uses this store, on every machine, then remove that whole lock directory and try again \
+                     (docs/storage/file-locks.md, \"Recovering a lock by hand\")"
+                )
+            );
+            let mut left = fs::sync::readdir(lock).unwrap();
+            left.sort();
+            assert_eq!(left, ["owner.1.a.json", "owner.2.b.json"]);
+            assert_eq!(fs::sync::readdir(dir.dir.path()).unwrap(), ["catalog.lock"]);
+            // What the message asks for is enough.
+            std::fs::remove_dir_all(lock).unwrap();
+            with_file_lock(lock, &wait(5_000), async |held| held.still_held().await)
+                .await
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn on_windows_never_publishes_part_of_a_lock_while_the_claim_stays_open() {
+        let dir = Dir::new();
+        let _open = renames(&dir, |_| Some("EPERM"));
+        let error = dir.shut_out(&windows(), &wait(100)).await;
+        assert!(error.is(ErrorCode::StoreLockTimeout), "{error:?}");
+        // Nothing for a later start to wait on: neither the lock nor the claim.
+        assert!(dir.is_empty());
+    }
+
+    /// What only Rust can do: the contender is dropped while it waits.
+    #[tokio::test]
+    async fn on_windows_a_dropped_contender_takes_its_claim_with_it() {
+        let dir = Dir::new();
+        let _open = renames(&dir, |_| Some("EPERM"));
+        let (place, options) = (windows(), wait(60_000));
+        let waiting = lock_at(&place, &dir.lock, &options, async |_| Ok(()));
+        let dropped = tokio::time::timeout(Duration::from_millis(40), waiting).await;
+        assert!(dropped.is_err());
+        dropped::until(|| dir.is_empty()).await;
+    }
+
+    #[tokio::test]
+    async fn on_windows_a_lock_whose_token_stays_open_is_released_in_two_steps() {
+        let dir = Dir::new();
+        let _open = {
+            let lock = dir.lock.clone();
+            renames(&dir, move |to| (to != lock).then_some("EBUSY"))
+        };
+        dir.taken(&windows(), &wait(1_000)).await;
+    }
+
+    #[test]
+    fn knows_a_directory_of_this_protocol_from_any_an_older_release_can_make() {
+        // An older release's mode is 0777 less the umask, whatever that is, and setgid if inherited.
+        for umask in 0..=0o777 {
+            for inherited in [0, 0o2000] {
+                let mode = (0o777 & !umask) | inherited;
+                for (uid, platform) in [(0, "linux"), (1000, "linux"), (0, "darwin")] {
+                    assert!(!marked(mode, uid, platform), "{mode:o} {uid} {platform}");
+                }
+            }
+        }
+        assert!(marked(0o1500, 0, "linux"));
+        assert!(marked(0o500, 1000, "darwin"));
+        assert!(!marked(0o700, 1000, "darwin"));
+        assert!(!marked(0o1500, 1000, "win32"));
+    }
+}
+
+#[cfg(unix)]
+mod an_empty_lock_directory {
+    use super::claim::UNFILLED_MODE;
+    use super::*;
+
+    /// The mode this build gives a lock it has not filled yet; macOS drops the sticky bit.
+    const UNFILLED: u32 = if cfg!(target_os = "linux") {
+        UNFILLED_MODE
+    } else {
+        0o500
+    };
+
+    fn holder(pid: impl Into<i64>, host: &str) -> String {
+        let mut holder = json!({ "pid": pid.into(), "at": date::now(), "host": host });
+        if let Some(domain) = here().domain {
+            holder["domain"] = json!(domain);
+        }
+        js_json::stringify(&holder)
+    }
+
+    fn lock_in(mode: u32) -> Dir {
+        let dir = Dir::new();
+        fs::sync::mkdir(&dir.lock).unwrap();
+        fs::sync::chmod(&dir.lock, mode).unwrap();
+        dir
+    }
+
+    /// The claim a process makes beside the lock, with these contents for its token. Gives back its name.
+    fn claimed(dir: &Dir, contents: &str) -> String {
+        let contender = Contender {
+            place: here(),
+            lock: dir.lock.clone(),
+            token: String::new(),
+            recovery: Recovery::Host,
+        };
+        let claim = contender.claim_path();
+        fs::sync::mkdir(&claim).unwrap();
+        let token = format!("owner.{DEAD_PID}.{UUID}.json");
+        fs::sync::write_file(path::join(&[&claim, &token]), contents).unwrap();
+        path::basename(&claim).to_owned()
+    }
+
+    #[tokio::test]
+    async fn left_by_this_builds_ended_process_is_taken_over_and_nothing_of_it_stays() {
+        // On macOS the mark of root's directory would be one that an older release can make.
+        if !cfg!(target_os = "linux") && process::geteuid() == Some(0) {
+            return;
+        }
+        let dir = lock_in(UNFILLED);
+        claimed(&dir, &holder(DEAD_PID, &os::hostname()));
+        dir.taken(&here(), &wait(40)).await;
+    }
+
+    #[tokio::test]
+    async fn whose_maker_may_be_alive_is_left_to_it() {
+        for contents in [holder(process::pid(), &os::hostname()), holder(DEAD_PID, OTHER_HOST)] {
+            let dir = lock_in(UNFILLED);
+            let claim = claimed(&dir, &contents);
+            dir.refused(&here(), &wait(40)).await;
+            assert_eq!(dir.names(), [claim, "catalog.lock".to_owned()]);
+            assert_eq!(fs::sync::lstat(&dir.lock).unwrap().mode & 0o7777, UNFILLED);
+        }
+    }
+
+    /// Between a contender's `mkdir` and the rename that fills it, the directory is its own.
+    #[tokio::test]
+    async fn that_is_about_to_be_filled_is_left_to_its_maker() {
+        let dir = Dir::new();
+        let renaming = Arc::new((Signal::default(), Signal::default()));
+        let _paused = {
+            let (renaming, lock) = (renaming.clone(), dir.lock.clone());
+            faults::on(move |call| {
+                if call.syscall == "rename" && call.dest == Some(&lock) {
+                    renaming.0.say();
+                    renaming.1.wait();
+                }
+                None
+            })
+        };
+        let options = wait(5_000);
+        let maker = with_file_lock(&dir.lock, &options, async |_| Ok(dir.names()));
+        let other = async {
+            let paused = renaming.clone();
+            tokio::task::spawn_blocking(move || paused.0.wait()).await.unwrap();
+            assert_eq!(fs::sync::lstat(&dir.lock).unwrap().mode & 0o7777, UNFILLED);
+            dir.refused(&here(), &wait(40)).await;
+            assert_eq!(fs::sync::lstat(&dir.lock).unwrap().mode & 0o7777, UNFILLED);
+            renaming.1.say();
+        };
+        let (made, ()) = tokio::join!(maker, other);
+        assert_eq!(made.unwrap(), ["catalog.lock"]);
+        assert!(dir.is_empty());
+    }
+
+    /// Its maker's claim is gone from beside the lock because it is the lock now.
+    #[tokio::test]
+    async fn that_was_filled_since_it_was_seen_is_left_to_its_maker() {
+        let dir = lock_in(UNFILLED);
+        let maker = dir.dir.path().join("maker");
+        std::fs::create_dir(&maker).unwrap();
+        let token = format!("owner.{}.{UUID}.json", process::pid());
+        std::fs::write(maker.join(&token), holder(process::pid(), &os::hostname())).unwrap();
+        let _filled = {
+            let (lock, beside) = (dir.lock.clone(), dir.dir.path().to_string_lossy().into_owned());
+            faults::on(move |call| {
+                if call.syscall == "open" && call.path.starts_with(&beside) && maker.exists() {
+                    std::fs::rename(&maker, &lock).unwrap();
+                }
+                None
+            })
+        };
+        let error = dir.shut_out(&here(), &wait(40)).await;
+        assert!(error.is(ErrorCode::StoreLockTimeout), "{error:?}");
+        assert_eq!(dir.tokens()[0].0, token);
+        assert_eq!(dir.names(), ["catalog.lock"]);
+    }
+
+    #[tokio::test]
+    async fn an_older_release_made_is_left_alone_and_the_refusal_says_what_to_do() {
+        // 0277 also takes the owner's write permission away, as this build's mark does.
+        let closed = cfg!(target_os = "linux").then_some(0o277);
+        for umask in [0o002, 0o022, 0o027, 0o077].into_iter().chain(closed) {
+            let dir = lock_in(0o777 & !umask);
+            claimed(&dir, &holder(DEAD_PID, &os::hostname()));
+            let error = dir.shut_out(&here(), &wait(40)).await;
+            assert!(error.is(ErrorCode::StoreLockTimeout), "{error:?}");
+            let advice = "Stop every Orrery process that uses it, then remove that empty directory";
+            assert!(error.message().contains(advice), "{error}");
+            assert_eq!(dir.names(), ["catalog.lock"]);
+            assert_eq!(fs::sync::lstat(&dir.lock).unwrap().mode & 0o7777, 0o777 & !umask);
+        }
+    }
+}
+
+/// One lock wanted by this build, by a release from before #2491 and by processes that are being ended.
+mod contended {
+    use std::process::{Child, Command, Output, Stdio};
+
+    use super::*;
+
+    const DIR: &str = "ORRERY_TEST_LOCK_DIR";
+    const KIND: &str = "ORRERY_TEST_LOCK_KIND";
+    const ROUNDS: &str = "ORRERY_TEST_LOCK_ROUNDS";
+    const END_AT: &str = "ORRERY_TEST_LOCK_END_AT";
+    const UMASK: &str = "ORRERY_TEST_LOCK_UMASK";
+    /// Exit code: someone else was inside with this process.
+    const TWO_INSIDE: i32 = 3;
+
+    fn given(name: &str) -> Option<String> {
+        std::env::var(name).ok()
+    }
+
+    async fn pause(most_ms: f64) {
+        tokio::time::sleep(Duration::from_secs_f64(crypto::random() * most_ms / 1000.0)).await;
+    }
+
+    /// `withFileLock` as 0.10 has it: `mkdir`, then the token; `unlink`, then `rmdir`.
+    async fn old_lock(lock: &str, work: impl AsyncFnOnce()) {
+        let windows = cfg!(windows);
+        loop {
+            match fs::sync::mkdir(lock) {
+                Ok(()) => break,
+                Err(error) if error.is("EEXIST") || sharing(windows, &error) => {}
+                Err(error) => panic!("{error}"),
+            }
+            let cleared = (|| {
+                let mut names = fs::sync::readdir(lock)?;
+                let Some(token) = names.pop().filter(|_| names.is_empty()) else {
+                    return Ok(false);
+                };
+                let token = path::join(&[lock, &token]);
+                // A token that is not written to its end has no pid yet.
+                let Ok(holder) = js_json::parse(&fs::sync::read_text(&token)?) else {
+                    return Ok(false);
+                };
+                if process::alive(holder["pid"].as_i64().unwrap()) {
+                    return Ok(false);
+                }
+                fs::sync::unlink(&token)?;
+                fs::sync::rmdir(lock)?;
+                Ok::<_, NodeError>(true)
+            })();
+            match cleared {
+                Ok(true) => continue,
+                Err(error) if !error.is("ENOENT") && !sharing(windows, &error) => panic!("{error}"),
+                _ => pause(4.0).await,
+            }
+        }
+        // The gap an older release leaves: the lock is taken, and nothing says by whom.
+        if crypto::random() < 0.3 {
+            pause(3.0).await;
+        }
+        let token = path::join(&[
+            lock,
+            &format!("owner.{}.{}.json", process::pid(), crypto::random_uuid()),
+        ]);
+        let holder = json!({ "pid": process::pid(), "at": date::now(), "host": os::hostname() });
+        let new = fs::WriteOptions {
+            flags: OpenFlags::WX,
+            ..fs::WriteOptions::default()
+        };
+        fs::sync::write_file_with(&token, js_json::stringify(&holder), new).unwrap();
+        work().await;
+        fs::sync::unlink(&token).unwrap();
+        fs::sync::rmdir(lock).unwrap();
+    }
+
+    /// Ends this process just before its file change number `at` in `dir`, as a SIGKILL or a Windows
+    /// `Stop-Process -Force` does. Not between clearing an ended holder's token and its directory, the one step
+    /// left open, but before the next change then.
+    fn end_at(at: u32, dir: String, lock: String) -> faults::Guard {
+        let count = AtomicU32::new(0);
+        faults::on(move |call| {
+            let change = ["mkdir", "open", "write", "rename", "unlink", "rmdir"].contains(&call.syscall);
+            let left_open = call.syscall == "rmdir" && call.path == lock;
+            if change && call.path.starts_with(&dir) && !left_open && count.fetch_add(1, SeqCst) + 1 == at {
+                process::kill(process::pid().cast_signed(), 9).unwrap();
+                loop {
+                    std::thread::park();
+                }
+            }
+            None
+        })
+    }
+
+    /// Not a test by itself: the processes of the next one.
+    #[tokio::test]
+    async fn a_contender_in_a_process_of_its_own() {
+        let Some(dir) = given(DIR) else { return };
+        #[cfg(unix)]
+        if let Some(umask) = given(UMASK) {
+            let mask = rustix::fs::Mode::from_raw_mode(umask.parse().unwrap());
+            rustix::process::umask(mask);
+        }
+        let (inside, lock) = (path::join(&[&dir, "..", "inside"]), path::join(&[&dir, "x.lock"]));
+        let _end = given(END_AT).map(|at| end_at(at.parse().unwrap(), dir.clone(), lock.clone()));
+        let options = FileLockOptions::default();
+        for _ in 0..given(ROUNDS).unwrap().parse().unwrap() {
+            let work = async || {
+                let new = fs::WriteOptions {
+                    flags: OpenFlags::WX,
+                    ..fs::WriteOptions::default()
+                };
+                match fs::sync::write_file_with(&inside, process::pid().to_string(), new) {
+                    Err(error) if error.is("EEXIST") => {
+                        let there = fs::sync::readdir(&dir);
+                        eprintln!(
+                            "{} is inside with {:?}: {there:?}",
+                            process::pid(),
+                            fs::sync::read_text(&inside)
+                        );
+                        std::process::exit(TWO_INSIDE)
+                    }
+                    written => written.unwrap(),
+                }
+                if crypto::random() < 0.2 {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                fs::sync::unlink(&inside).unwrap();
+            };
+            if given(KIND).unwrap() == "old" {
+                old_lock(&lock, work).await;
+            } else {
+                let held = with_file_lock(&lock, &options, async |_| {
+                    work().await;
+                    Ok(())
+                });
+                held.await.unwrap();
+            }
+        }
+    }
+
+    fn contender(dir: &str, kind: &str, rounds: u32, more: Option<(&str, u32)>) -> Child {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        let name = "file_lock::tests::contended::a_contender_in_a_process_of_its_own";
+        command.args(["--exact", name, "--nocapture"]);
+        command.env(DIR, dir).env(KIND, kind).env(ROUNDS, rounds.to_string());
+        if let Some((name, value)) = more {
+            command.env(name, value.to_string());
+        }
+        command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
+    }
+
+    fn was_ended(output: &Output) -> bool {
+        #[cfg(unix)]
+        return std::os::unix::process::ExitStatusExt::signal(&output.status) == Some(9);
+        #[cfg(not(unix))]
+        return output.status.code() == Some(1);
+    }
+
+    #[tokio::test]
+    async fn is_never_held_twice_beside_a_release_that_takes_it_in_two_steps() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = path::join(&[&root.path().to_string_lossy(), "store"]);
+        fs::sync::mkdir(&dir).unwrap();
+        // The older release's processes are never ended: what they would leave is not recoverable.
+        let steady = [
+            contender(&dir, "old", 60, Some((UMASK, 0o027))),
+            contender(&dir, "old", 60, Some((UMASK, 0o077))),
+            contender(&dir, "new", 60, None),
+        ];
+        let churn = || {
+            let dir = dir.clone();
+            std::thread::spawn(move || {
+                let ends = (0..12).map(|_| {
+                    let at = 1 + (crypto::random() * 60.0) as u32;
+                    let ended = contender(&dir, "new", 30, Some((END_AT, at)));
+                    ended.wait_with_output().unwrap()
+                });
+                ends.collect::<Vec<_>>()
+            })
+        };
+        let churns = [churn(), churn(), churn()];
+        let ends: Vec<Output> = churns.into_iter().flat_map(|churn| churn.join().unwrap()).collect();
+        for contender in steady {
+            let output = contender.wait_with_output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+        }
+        for output in &ends {
+            assert!(was_ended(output) || output.status.success(), "{output:?}");
+        }
+        assert!(ends.iter().any(was_ended));
+        let lock = path::join(&[&dir, "x.lock"]);
+        with_file_lock(&lock, &wait(5_000), async |_| Ok(())).await.unwrap();
+        assert!(!fs::sync::exists(&lock));
+    }
+}
+
 /// What only Rust can do: drop a holder half way.
 mod dropped {
     use super::*;
 
-    async fn until(condition: impl Fn() -> bool) {
+    pub(super) async fn until(condition: impl Fn() -> bool) {
         while !condition() {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
