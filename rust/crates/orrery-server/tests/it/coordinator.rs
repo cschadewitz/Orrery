@@ -4,9 +4,11 @@ use std::rc::Rc;
 
 use orrery_auth::principal::PresetName;
 use orrery_base::{Json, json};
-use orrery_coordinator::coordinator_model::StubCoordinatorModel;
+use orrery_coordinator::coordinator_model::{CoordinatorModel, StubCoordinatorModel};
 use orrery_coordinator::linked_daemons::{LinkedDaemonsConfig, LinkedDaemonsOptions};
 use orrery_core::features::only_features;
+use orrery_model::MutationActor;
+use orrery_protocol::CoordinatorThreadsOpenParams;
 use orrery_server::{CoordinatorServiceSource, CoordinatorSource, DaemonHandle, DaemonOptions, start_daemon};
 use orrery_store::InMemoryCoordinatorJournal;
 use pretty_assertions::assert_eq;
@@ -148,6 +150,36 @@ fn takes_an_app_relay_on_the_connection_that_offers_it() {
         client.next().await;
         let taken = other.call("coordinator.relay.offer", offer).await;
         assert_eq!(taken["ok"], json!(true), "{taken:?}");
+        daemon.close().await.unwrap();
+    });
+}
+
+#[test]
+fn tells_a_store_wide_subscriber_of_its_own_threads_only() {
+    run(async {
+        let _flag = only_features(&["coordinator"]);
+        let auth = TokenAuth::new();
+        let mine = auth.token("casey", PresetName::Owner).await;
+        let theirs = auth.token("robin", PresetName::Owner).await;
+        let model = Rc::new(StubCoordinatorModel::new(journal(), None, None));
+        let daemon = serve(&auth, Some(CoordinatorSource::Model(model.clone()))).await;
+        let mut casey = Client::open_as(&daemon, &mine).await;
+        let mut robin = Client::open_as(&daemon, &theirs).await;
+        casey.subscribe(json!({})).await;
+        robin.subscribe(json!({})).await;
+
+        for owner in ["robin", "casey"] {
+            let params = CoordinatorThreadsOpenParams::default();
+            let actor = MutationActor::new(owner.to_owned());
+            model.open(params, Some(&actor)).await.unwrap();
+        }
+        let heard = casey.wait_for("coordinator.changed", 1).await;
+        let threads = casey.call("coordinator.threads.list", json!({})).await["result"]["threads"].clone();
+        assert_eq!(threads.as_array().unwrap().len(), 1);
+        assert_eq!(heard.len(), 1);
+        assert_eq!(heard[0]["threadId"], threads[0]["id"]);
+        assert_eq!(heard[0]["status"], json!("open"));
+        assert_eq!(robin.wait_for("coordinator.changed", 1).await.len(), 1);
         daemon.close().await.unwrap();
     });
 }
