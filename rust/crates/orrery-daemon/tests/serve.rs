@@ -369,6 +369,88 @@ fn admits_one_run_for_a_key_and_drives_it() {
     daemon.ended();
 }
 
+const GATED: &str = "id: gated\nname: Gated\nversion: '1'\nstart: s\n\
+                     nodes: {s: {type: start}, g: {type: gate, question: Go?, options: [go]}, e: {type: end}}\n\
+                     edges: [{from: s, to: g}, {from: g, to: e}]\n";
+
+/// A submitted request is one run, which a keyed continuation takes past its question. An updater that asks
+/// learns when nothing runs here any more, and holds new work back from then on.
+#[test]
+fn submits_a_request_continues_its_run_and_says_when_it_is_idle() {
+    let workspace = TempWorkspace::with_config(
+        "storeDir: .orrery\nprogram: { workflow: gated, itemWorkflow: gated }\nworkflows: ['workflows/*.yaml']\n",
+    );
+    workspace.write("workflows/gated.yaml", GATED);
+    let mut daemon = Daemon::start(&workspace, &[]);
+    let token = daemon.token();
+    let call = |method: &str, params: Json| daemon.call(method, Some(&token), params).1;
+    let until = |run_id: &Json, status: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let got = call("runs.get", json!({ "runId": run_id }));
+            if got["result"]["run"]["status"] == json!(status) {
+                return got["result"].clone();
+            }
+            assert!(Instant::now() < deadline, "{got}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+
+    let request = json!({ "title": "A request", "body": "Do it.", "idempotencyKey": "submitted" });
+    let submitted = call("requests.submit", request.clone());
+    assert_eq!(submitted["result"]["state"], json!("accepted"), "{submitted}");
+    let run_id = &submitted["result"]["runId"];
+    assert_eq!(call("requests.submit", request)["result"], submitted["result"]);
+    let listed = call("requests.admissions", json!({}));
+    assert_eq!(listed["result"].as_array().map(Vec::len), Some(1), "{listed}");
+
+    let paused = until(run_id, "waiting");
+    assert_eq!(paused["admissionExecution"], json!({ "state": "started" }));
+    let input = call("inputs.list", json!({ "runId": run_id }))["result"]["inputs"][0]["id"].clone();
+    let continuation = json!({
+        "command": {
+            "runId": run_id,
+            "expectedBoundary": paused["continuation"]["expectedBoundary"],
+            "decision": { "requestId": input, "optionId": "go" },
+        },
+        "retry": { "idempotencyKey": "continued" },
+    });
+    let continued = call("runs.continue", continuation.clone());
+    assert_eq!(continued["ok"], json!(true), "{continued}");
+    until(run_id, "succeeded");
+    assert_eq!(
+        call("runs.continue", continuation)["result"]["result"]["continuationId"],
+        continued["result"]["result"]["continuationId"]
+    );
+
+    let identity = daemon.hello(Some(&token)).1["result"]["identity"].clone();
+    let target = json!({
+        "workspaceId": identity["workspaceId"],
+        "instanceId": identity["instanceId"],
+        "processId": daemon.program.id(),
+    });
+    let updater = |action: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let params = json!({ "action": action, "token": "updater", "target": target });
+            let answer = call("maintenance.runtime", params);
+            if answer["result"]["outcome"] != json!("blocked") {
+                return answer["result"].clone();
+            }
+            assert!(Instant::now() < deadline, "{answer}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    assert_eq!(updater("prepare")["outcome"], json!("held"));
+    let refused = call("runs.admit", json!({ "workflowId": "gated" }));
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    assert_eq!(updater("resume")["outcome"], json!("released"));
+    let admitted = call("runs.admit", json!({ "workflowId": "gated" }));
+    assert_eq!(admitted["result"]["state"], json!("accepted"), "{admitted}");
+    daemon.program.kill().unwrap();
+    daemon.ended();
+}
+
 /// Whose an admission is, is what a credential says.
 #[test]
 fn admits_nothing_under_a_key_where_nobody_signs_in() {

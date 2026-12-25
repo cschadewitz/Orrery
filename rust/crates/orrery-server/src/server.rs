@@ -21,6 +21,7 @@ pub(crate) mod dispatch;
 mod operator;
 mod operator_reads;
 mod routes;
+mod runtime_idle;
 mod views;
 
 use std::cell::RefCell;
@@ -67,6 +68,7 @@ pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of}
 use operator::{Composition, LateTable};
 pub use operator_reads::OperatorSources;
 use routes::{LinkProofRoute, Listener, Routes};
+pub use runtime_idle::RuntimeIdle;
 use views::MountedViews;
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
@@ -99,6 +101,9 @@ pub struct DaemonOptions {
     pub session_tools: Option<SessionRpcOptions>,
     /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
     pub secrets: Option<Rc<SecretsReadModel>>,
+    /// What drives runs here, for the proof that this process is idle (`daemon.runtime*`). With token
+    /// authentication only.
+    pub runtime_idle: Option<RuntimeIdle>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
     /// What the operator reads (`operator.*`) answer from: mounted only with token authentication and a
@@ -150,6 +155,7 @@ impl DaemonOptions {
             session_tools: None,
             secrets: None,
             operator: None,
+            runtime_idle: None,
             coordinator: None,
             ui_views: None,
             maintenance: MaintenanceOptions::default(),
@@ -351,7 +357,14 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ));
     }
     sources.process_id = Some(std::process::id());
-    let maintenance = Maintenance::new(options.maintenance);
+    let runtime = options.runtime_idle.filter(|_| auth.token().is_some());
+    let proof = runtime.as_ref().zip(sources.identity.as_ref());
+    let proof = proof.and_then(|(runtime, identity)| runtime.proof(identity));
+    let runtime = runtime.filter(|_| proof.is_some());
+    let maintenance = Maintenance::new(MaintenanceOptions {
+        runtime: proof,
+        ..options.maintenance
+    });
     sources.maintenance = Some(maintenance.clone());
     if let Some(model) = options.secrets {
         let current = current_principal(auth.clone());
@@ -392,6 +405,9 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         .as_ref()
         .map(|dashboard| dashboard::methods_of(dashboard, &sources));
     let sources = Rc::new(sources);
+    if let Some(runtime) = &runtime {
+        runtime.bind(&auth, &sources, &maintenance)?;
+    }
 
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
     // unauthorized caller cannot even learn that an update is in progress.

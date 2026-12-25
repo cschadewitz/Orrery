@@ -122,6 +122,11 @@ pub enum ExecutionActivityReason {
 /// existing-work producers; no authority or grant semantics. The subscription ends the activity.
 pub trait ExecutionActivity {
     fn enter(&self, reason: ExecutionActivityReason, new_admission: bool) -> Result<Subscription>;
+
+    /// The same for every handle to one gate, and null where nobody needs to tell them apart.
+    fn identity(&self) -> *const () {
+        std::ptr::null()
+    }
 }
 
 /// Drives a run to its end or its next pause.

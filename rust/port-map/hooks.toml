@@ -613,7 +613,7 @@ blob = "75c8425a66574c1b2b6920d0bef9e58f14442093"
 ts = "packages/engine/test/hooks-generation-1933.test.ts"
 state = "ported"
 blob = "9af2ba7cfc5ee9fec785f83dd791bdb0fb34a93b"
-rust = ["rust/crates/orrery-admission/tests/configuration_generation.rs"]
+rust = ["rust/crates/orrery-admission/tests/it/configuration_generation.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-generations-1944.test.ts"

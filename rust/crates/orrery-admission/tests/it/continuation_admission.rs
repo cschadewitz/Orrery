@@ -1,5 +1,5 @@
 //! From packages/engine/test/continuation-admission.test.ts: the service over explicitly simulated
-//! journal and runtime adapters.
+//! journal and runtime adapters. The retry claims are the daemon's own, in files.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -19,8 +19,8 @@ use orrery_model::continuation_admission::{
     ContinuationBlock, ContinuationCommand, ContinuationDecision, ContinuationReceipt, ContinuationService,
     ContinuationState,
 };
-use orrery_testkit::claims::MemoryRetryClaims;
-use orrery_testkit::local;
+use orrery_store::{FileExecutionStore, FileRetryClaimStore, RetryClaimStoreOptions};
+use orrery_testkit::{TempWorkspace, local};
 use pretty_assertions::assert_eq;
 
 fn command() -> ContinuationCommand {
@@ -230,7 +230,7 @@ impl ContinuationRuntime for Runtime {
 struct Fixture {
     journal: Rc<Journal>,
     runtime: Rc<Runtime>,
-    store: Rc<MemoryRetryClaims>,
+    dir: TempWorkspace,
 }
 
 fn fixture() -> Fixture {
@@ -242,15 +242,27 @@ fn fixture() -> Fixture {
             blocked: Cell::new(None),
         }),
         journal,
-        store: Rc::new(MemoryRetryClaims::new(Rc::new(AdmissionRetryFaults))),
+        dir: TempWorkspace::new(),
     }
 }
 
 impl Fixture {
     /// The service of a daemon that has just started over the same files.
     fn boot(&self) -> ContinuationAdmissionService {
-        let claims = RegisteredRetryClaims::new(self.store.clone(), Rc::new(AdmissionRetryFaults));
+        let claims = RegisteredRetryClaims::new(Rc::new(self.claims()), Rc::new(AdmissionRetryFaults));
         ContinuationAdmissionService::new(Rc::new(claims), self.journal.clone(), self.runtime.clone()).unwrap()
+    }
+
+    fn claims(&self) -> FileRetryClaimStore {
+        let store_dir = self.dir.path().to_str().unwrap().to_owned();
+        FileRetryClaimStore::new(RetryClaimStoreOptions {
+            execution: Rc::new(FileExecutionStore::new(&store_dir)),
+            store_dir,
+            faults: Rc::new(AdmissionRetryFaults),
+            limits: None,
+            lock_timeout_ms: Some(200),
+        })
+        .unwrap()
     }
 
     fn entry(&self) -> ContinuationEntry {
@@ -310,14 +322,14 @@ fn refuses_a_replay_after_the_marker_is_rewound_without_recreating_it() {
         let first = admit(&f.boot(), command(), alice()).await.unwrap();
         let original = f.journal.entry.take();
         let service = f.boot();
-        let before = f.store.read(first.operation_id()).await.unwrap();
+        let before = f.claims().read(first.operation_id()).await.unwrap();
         assert_eq!(
             message(admit(&service, command(), alice()).await),
             "Continuation is unavailable"
         );
         assert!(f.journal.entry.borrow().is_none());
         assert_eq!(f.journal.commits.get(), 1);
-        assert_eq!(f.store.read(first.operation_id()).await.unwrap(), before);
+        assert_eq!(f.claims().read(first.operation_id()).await.unwrap(), before);
         assert_eq!(f.counts(), (1, 1, 0));
         *f.journal.entry.borrow_mut() = original;
         assert_eq!(admit(&service, command(), alice()).await.unwrap(), replayed(&first));
@@ -350,11 +362,11 @@ fn refuses_a_replay_with_any_sealed_field_changed() {
             let mut changed = original.clone();
             change(&mut changed);
             f.save(changed);
-            let before = f.store.read(first.operation_id()).await.unwrap();
+            let before = f.claims().read(first.operation_id()).await.unwrap();
             let answer = message(admit(&service, command(), alice()).await);
             assert_eq!(answer, "Continuation is unavailable", "{field}");
             assert_eq!(f.journal.commits.get(), 1, "{field}");
-            assert_eq!(f.store.read(first.operation_id()).await.unwrap(), before, "{field}");
+            assert_eq!(f.claims().read(first.operation_id()).await.unwrap(), before, "{field}");
             f.save(original);
             assert_eq!(admit(&service, command(), alice()).await.unwrap(), replayed(&first));
         });
@@ -422,7 +434,7 @@ fn a_stale_boundary_does_not_use_up_its_key() {
         };
         assert_eq!(message(admit(&service, old.clone(), alice()).await), "stale");
         assert_eq!(f.counts(), (0, 0, 0));
-        assert!(f.store.batch().await.unwrap().is_empty());
+        assert!(f.claims().batch().await.unwrap().is_empty());
         let first = admit(&service, command(), alice()).await.unwrap();
         assert!(matches!(first, RetryResult::Resolved { replayed: false, .. }));
         let conflict = admit(&service, old, alice()).await.unwrap_err();
@@ -458,9 +470,12 @@ fn inspection_checks_live_read_authority() {
         let service = f.boot();
         let first = admit(&service, command(), alice()).await.unwrap();
         let receipt = first.result().unwrap();
-        let inspected = service.inspect(&receipt.continuation_id).await.unwrap();
+        let mut inspected = service.inspect(&receipt.continuation_id).await.unwrap();
         assert_eq!(inspected, *receipt);
         assert!(!to_value(&inspected).to_string().contains("private rationale"));
+        // A caller's copy is its own.
+        inspected.state = ContinuationState::Settled;
+        assert_eq!(service.inspect(&receipt.continuation_id).await.unwrap(), *receipt);
         f.runtime.read_allowed.set(false);
         assert_eq!(message(service.inspect(&receipt.continuation_id).await), "denied");
         assert_eq!(message(service.inspect("unknown").await), "Continuation is unavailable");

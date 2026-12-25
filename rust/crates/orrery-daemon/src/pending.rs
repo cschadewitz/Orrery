@@ -5,6 +5,7 @@
 pub const LEFT_OUT: &[&str] = &[
     "ADMISSION: dry runs",
     "CORE: the planning steps, plan reads and plan control",
+    "ADMISSION: corrections of pending input, plan control and dry runs",
     "CONFIG: the config repository",
     "HOOKS: plugins and hooks",
     "PEERS: peer collaboration",

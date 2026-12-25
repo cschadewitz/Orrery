@@ -22,7 +22,8 @@ use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, 
 use orrery_run::live_input::LiveExecution;
 use orrery_run::orchestrator::OrchestratorControl;
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, TriggerSources, start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, TriggerSources,
+    start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
@@ -30,7 +31,7 @@ use orrery_triggers::feedback_profile::{FeedbackProfileConfig, FeedbackProfileCo
 use orrery_triggers::feedback_reads::FeedbackReads;
 use tokio::sync::Notify;
 
-use crate::admissions::{admission_retries, continuation_admissions, request_submissions};
+use crate::admissions::{admission_execution_source, admission_retries, continuation_admissions, request_submissions};
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
 use crate::continuation_recovery::ContinuationRecovery;
@@ -227,6 +228,7 @@ async fn serve_app(
         config: Some(models.config.clone()),
         workflow_inputs: Some(models.workflow_inputs.clone()),
         control: models.writes.as_ref().map(|writes| writes.control.clone()),
+        admission_execution_source: Some(admission_execution_source(app)),
         remotes: (!read_only).then(|| {
             let (generations, workspace_id) = (app.generations.clone(), identity.workspace_id.clone());
             app.remote_sessions
@@ -262,6 +264,10 @@ async fn serve_app(
             &models,
             live.as_ref().map(|live| live.port().clone() as _),
         )),
+        runtime_idle: live.as_ref().map(|live| RuntimeIdle {
+            runtime: live.clone(),
+            orchestrator: app.orchestrator.clone(),
+        }),
         maintenance: maintenance(update),
         coordinator: coordinator(app, loaded, &identity.workspace_id, memory.as_ref(), read_only),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
