@@ -8,10 +8,9 @@
 //!   entries never reach it, and nothing learned there can be placed narrower than its project.
 
 use orrery_js::{regexp, string};
+use orrery_model::MemoryPlace;
 use serde::{Deserialize, Serialize};
 use url::Url;
-
-use super::MemoryPlace;
 
 /// Where a session runs: its workspace identity and, when it has one, its repo identity.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -155,7 +154,7 @@ pub fn memory_session_place(workspace: &str, remote: Option<&str>) -> MemorySess
 /// Whether an entry's place contains the session.
 pub fn place_contains(place: &MemoryPlace, session: &MemorySessionPlace) -> bool {
     match place {
-        MemoryPlace::Everywhere => true,
+        MemoryPlace::Everywhere(_) => true,
         MemoryPlace::Project(project) => project.workspace == session.workspace,
         MemoryPlace::Repo(repo) => session.repo.as_ref() == Some(&repo.repo),
     }

@@ -7,9 +7,10 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use orrery_js::string::compare;
+use orrery_model::{MemoryEntry, MemoryOwner, MemoryStatus};
 
 use super::entry::place_rank;
-use super::{MemoryEntry, MemoryOwner, MemorySessionPlace, MemoryStatus, place_contains};
+use super::{MemorySessionPlace, place_contains};
 
 /// Who is reading memory, and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,7 +25,7 @@ pub struct MemoryReader {
 /// contains the reader's place. Status is not considered here; `select_memory` does that.
 pub fn memory_in_scope(entry: &MemoryEntry, reader: &MemoryReader) -> bool {
     let owned = match &entry.owner {
-        MemoryOwner::Shared => true,
+        MemoryOwner::Shared(_) => true,
         MemoryOwner::User(user) => reader.person.as_ref() == Some(&user.principal),
     };
     owned && place_contains(&entry.place, &reader.place)
@@ -71,7 +72,7 @@ pub struct ScopedMemory {
 }
 
 fn shared(entry: &MemoryEntry) -> bool {
-    matches!(entry.owner, MemoryOwner::Shared)
+    matches!(entry.owner, MemoryOwner::Shared(_))
 }
 
 fn order(a: &MemoryEntry, b: &MemoryEntry) -> Ordering {

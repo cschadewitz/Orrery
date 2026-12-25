@@ -30,19 +30,14 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-
-use super::brief::one_line;
-use super::{
-    MemoryAdmissionMethodName, MemoryEntry, MemoryEvidence, MemoryEvidenceOrigin, MemoryKind, MemoryLevel, MemoryOwner,
-    MemoryPlace, MemoryPlaceProject, MemoryPlaceRepo, MemorySessionPlace, MemorySourceKind, MemoryStatus, MemoryTrust,
-    MemoryVisibility, same_place,
+use orrery_model::{
+    MEMORY_ADMISSION_MIN_SOURCES, MEMORY_ADMISSION_POLICY, MemoryEntry, MemoryKind, MemoryLevel, MemoryOwner,
+    MemoryPlace, MemoryPlaceProject, MemoryPlaceRepo, MemorySourceKind, MemoryStatus, MemoryTrust, MemoryVisibility,
+    OrreryConfigMemoryAdmission,
 };
 
-/// The `auto` method's policy name, recorded on every admission it makes (`origin.policy`).
-pub const MEMORY_ADMISSION_POLICY: &str = "admission-v1";
-
-/// At least this many different actions of the owner, for `auto` to admit a note.
-pub const MEMORY_ADMISSION_MIN_SOURCES: usize = 2;
+use super::brief::one_line;
+use super::{MemoryEvidence, MemoryEvidenceOrigin, MemorySessionPlace};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MemoryAdmission {
@@ -106,7 +101,10 @@ fn why_it_waits(entry: &MemoryEntry, context: &MemoryAdmissionContext) -> Option
         return Some(format!("it is {}, not a proposal", entry.status));
     }
     if entry.trust != MemoryTrust::Inferred {
-        return Some(format!("its trust is {}; only inferred notes are admitted", entry.trust));
+        return Some(format!(
+            "its trust is {}; only inferred notes are admitted",
+            entry.trust
+        ));
     }
     if entry.level != MemoryLevel::L1 {
         return Some(format!("it is at {}; only an L1 note is admitted", entry.level));
@@ -120,7 +118,7 @@ fn why_it_waits(entry: &MemoryEntry, context: &MemoryAdmissionContext) -> Option
     if entry.visibility != MemoryVisibility::Private {
         return Some("it is shareable; only a private note is admitted".into());
     }
-    if !same_place(&entry.place, &narrowest_place(&context.place)) {
+    if entry.place != narrowest_place(&context.place) {
         return Some("it is kept wider than the narrowest place it was learned at".into());
     }
     if let Some(replaces) = &entry.replaces {
@@ -156,10 +154,17 @@ fn why_it_waits(entry: &MemoryEntry, context: &MemoryAdmissionContext) -> Option
         match &item.actor {
             Some(actor) if actor == owner => {}
             None => return Some(format!("source {ref} names no verified person")),
-            Some(_) => return Some(format!("source {ref} is another person's action, not the note's owner's")),
+            Some(_) => {
+                return Some(format!(
+                    "source {ref} is another person's action, not the note's owner's"
+                ));
+            }
         }
         if (source.kind == MemorySourceKind::Request) != of_request {
-            return Some(format!("source {ref} is cited as {}, but it is {}", source.kind, item.kind));
+            return Some(format!(
+                "source {ref} is cited as {}, but it is {}",
+                source.kind, item.kind
+            ));
         }
         if orrery_js::string::trim(&item.text).is_empty() {
             return Some(format!("source {ref} holds no words the person typed"));
@@ -171,7 +176,7 @@ fn why_it_waits(entry: &MemoryEntry, context: &MemoryAdmissionContext) -> Option
         }
         actions.insert(&item.id);
     }
-    if actions.len() < MEMORY_ADMISSION_MIN_SOURCES {
+    if (actions.len() as i64) < MEMORY_ADMISSION_MIN_SOURCES {
         let s = if actions.len() == 1 { "" } else { "s" };
         return Some(format!(
             "it rests on {} action{s} of its owner; it needs {MEMORY_ADMISSION_MIN_SOURCES}",
@@ -203,6 +208,8 @@ impl MemoryAdmissionMethod for Auto {
         memory_admission(entry, context)
     }
 }
+
+pub type MemoryAdmissionMethodName = OrreryConfigMemoryAdmission;
 
 /// The admission methods an owner may choose (`memory.admission`), exactly one per value the
 /// configuration accepts. To offer another, add its value there and its method here.

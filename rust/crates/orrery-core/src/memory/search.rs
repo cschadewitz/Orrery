@@ -13,17 +13,14 @@
 use std::collections::HashSet;
 
 use orrery_js::{regexp, string};
+use orrery_model::{
+    MEMORY_SEARCH_LIMIT, MEMORY_SEARCH_MAX_CHARS, MEMORY_SEARCH_MAX_LIMIT, MEMORY_SEARCH_MAX_QUERY_CHARS, MemoryEntry,
+    MemoryStatus, MemoryVisibility,
+};
 
 use super::brief::one_line;
-use super::{MemoryEntry, MemoryEntryRef, MemoryRankCounts, MemoryStatus, MemoryVisibility, brief_line, rank_notes};
+use super::{MemoryEntryRef, MemoryRankCounts, brief_line, rank_notes};
 
-/// The default and largest number of results one search returns.
-pub const MEMORY_SEARCH_LIMIT: i64 = 8;
-pub const MEMORY_SEARCH_MAX_LIMIT: i64 = 20;
-/// The most text one search returns, header included.
-pub const MEMORY_SEARCH_MAX_CHARS: i64 = 4000;
-/// The longest query that is read; the rest is ignored.
-pub const MEMORY_SEARCH_MAX_QUERY_CHARS: usize = 500;
 /// At most this many distinct terms of a query count.
 const MAX_TERMS: usize = 32;
 

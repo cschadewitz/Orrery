@@ -31,15 +31,13 @@ use std::collections::HashSet;
 
 use indexmap::{IndexMap, IndexSet};
 use orrery_js::string::compare;
-
-use super::{
-    MEMORY_CORE_BUDGET_TOKENS, MemoryEntry, MemoryEvent, MemoryKind, MemoryLevel, MemoryPlace, MemoryRankCount,
-    MemoryRedactedPayload, MemoryStatus, MemoryTrust, brief_line, estimate_tokens,
+use orrery_model::{
+    MEMORY_CORE_BUDGET_TOKENS, MemoryEntry, MemoryEvent, MemoryEventMemoryRedacted, MemoryEventPayload, MemoryKind,
+    MemoryLevel, MemoryPlace, MemoryStatus, MemoryTrust,
 };
-use crate::peers::time::ms;
 
-/// The promotion policy's name, recorded on every move it makes (`origin.policy`).
-pub const MEMORY_PROMOTION_POLICY: &str = "promotion-v1";
+use super::{MemoryRankCount, brief_line, estimate_tokens};
+use crate::peers::time::ms;
 
 /// The starting values (the design's), to be tuned against the benchmark, are its `Default`.
 #[derive(Clone, Debug, PartialEq)]
@@ -136,16 +134,15 @@ pub fn memory_confirmations<'a>(events: impl IntoIterator<Item = &'a MemoryEvent
     let mut counts = IndexMap::new();
     let mut add = |id: &String| *counts.entry(id.clone()).or_insert(0) += 1;
     for event in events {
-        let confirmed = match event {
-            MemoryEvent::MemoryConfirmed(event) => {
-                add(&event.payload.entry_id);
+        let confirmed = match &event.payload {
+            MemoryEventPayload::MemoryConfirmed(confirmed) => {
+                add(&confirmed.entry_id);
                 continue;
             }
-            MemoryEvent::MemoryConsolidated(event) => &event.payload.confirmed,
-            MemoryEvent::MemoryRedacted(event) => match &event.payload {
-                MemoryRedactedPayload::MemoryConsolidated { confirmed, .. } => confirmed,
-                _ => continue,
-            },
+            MemoryEventPayload::MemoryConsolidated(batch) => &batch.confirmed,
+            MemoryEventPayload::MemoryRedacted(MemoryEventMemoryRedacted::MemoryConsolidated(batch)) => {
+                &batch.confirmed
+            }
             _ => continue,
         };
         let mut seen = HashSet::new();
@@ -231,7 +228,7 @@ impl<'a> Core<'a> {
 fn seen_in(entry: &MemoryEntry, repo: Option<&str>) -> bool {
     match &entry.place {
         MemoryPlace::Repo(place) => Some(place.repo.as_str()) == repo,
-        MemoryPlace::Everywhere | MemoryPlace::Project(_) => true,
+        MemoryPlace::Everywhere(_) | MemoryPlace::Project(_) => true,
     }
 }
 
@@ -271,7 +268,7 @@ pub fn plan_promotion<'a>(
         .iter()
         .filter_map(|entry| match &entry.place {
             MemoryPlace::Repo(place) => Some(place.repo.as_str()),
-            MemoryPlace::Everywhere | MemoryPlace::Project(_) => None,
+            MemoryPlace::Everywhere(_) | MemoryPlace::Project(_) => None,
         })
         .collect();
     let sessions: Vec<Option<&str>> = std::iter::once(None).chain(repos.into_iter().map(Some)).collect();

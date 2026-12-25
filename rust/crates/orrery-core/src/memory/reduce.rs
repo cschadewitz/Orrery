@@ -19,12 +19,16 @@ use indexmap::IndexMap;
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_js::string::compare;
 
-use super::{
-    MemoryAddedPayload, MemoryConsolidatedEntry, MemoryConsolidatedPayload, MemoryEntry, MemoryEvent,
-    MemoryEventMemoryRedacted, MemoryHeldPayload, MemoryLevel, MemoryLevelMovedPayload, MemoryOrigin, MemoryOriginKind,
-    MemoryOwner, MemoryRedactedPayload, MemoryStatus, MemorySupersededPayload, MemoryTrust, RedactedMemoryEntry,
-    more_or_equally_private,
+use orrery_model::{
+    MemoryEntry, MemoryEvent, MemoryEventMemoryConsolidated, MemoryEventMemoryHeld, MemoryEventMemoryRedacted,
+    MemoryEventMemoryRedactedMemoryAdded, MemoryEventMemoryRedactedMemoryConsolidated,
+    MemoryEventMemoryRedactedMemoryConsolidatedEntries as RedactedBatchEntry,
+    MemoryEventMemoryRedactedMemoryLevelMoved, MemoryEventMemoryRedactedMemoryMarkedStale, MemoryEventMemorySuperseded,
+    MemoryEventPayload, MemoryLevel, MemoryOrigin, MemoryOriginKind, MemoryOwner, MemoryStatus, MemoryTrust,
+    MemoryVisibility, RedactedMemoryEntry,
 };
+
+use super::entry::more_or_equally_private;
 
 /// What remains of a forgotten entry: its id, when, and who. Never its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,7 +160,7 @@ fn has_duplicate(ids: &[String]) -> bool {
 struct Added<'a> {
     id: &'a str,
     owner: &'a MemoryOwner,
-    visibility: super::MemoryVisibility,
+    visibility: MemoryVisibility,
     level: MemoryLevel,
     status: MemoryStatus,
     supersedes: &'a [String],
@@ -196,7 +200,7 @@ impl<'a> From<&'a MemoryEntry> for Added<'a> {
 
 impl Fold<'_> {
     fn refuse(&self, message: impl std::fmt::Display, entry_id: Option<&str>) -> OrreryError {
-        let (seq, r#type) = (self.event.seq(), self.event.r#type());
+        let (seq, r#type) = (self.event.seq, self.event.event_type().as_str());
         let mut details = json!({ "seq": seq, "type": r#type });
         if let (Some(id), Some(details)) = (entry_id.filter(|id| !id.is_empty()), details.as_object_mut()) {
             details.insert("entryId".into(), id.into());
@@ -262,7 +266,7 @@ impl Fold<'_> {
             held.copies = changes.copies.unwrap_or(std::mem::take(&mut held.copies));
             return;
         }
-        let at = self.event.at();
+        let at = &self.event.at;
         let Some(entry) = Arc::make_mut(&mut self.state.entries).get_mut(id) else {
             return;
         };
@@ -278,12 +282,12 @@ impl Fold<'_> {
             entry.copies = copies;
         }
         if changes.confirmed {
-            entry.last_confirmed = Some(at.to_owned());
+            entry.last_confirmed = Some(at.clone());
         }
         if changes.replaced {
             entry.replaces = None;
         }
-        entry.updated_at = at.to_owned();
+        entry.updated_at = at.clone();
     }
 
     fn unhold(&mut self, id: &str) {
@@ -293,7 +297,7 @@ impl Fold<'_> {
     }
 
     fn check_pin(&self, level: MemoryLevel, id: &str) -> Result<()> {
-        if level == MemoryLevel::L3 && !may_pin(self.event.origin()) {
+        if level == MemoryLevel::L3 && !may_pin(&self.event.origin) {
             let message = "only a person or a named policy may move an entry to L3 (the pinned core)";
             return Err(self.refuse(message, Some(id)));
         }
@@ -365,13 +369,13 @@ impl Fold<'_> {
                 MemoryOwner::User(copy) if copy.principal != *principal => {
                     return refuse(self, "a user's entry cannot be copied to another user");
                 }
-                MemoryOwner::Shared if owner_approved_by != Some(principal) => {
+                MemoryOwner::Shared(_) if owner_approved_by != Some(principal) => {
                     return refuse(
                         self,
                         &format!("making {principal}'s entry shared needs {principal}'s OK"),
                     );
                 }
-                MemoryOwner::User(_) | MemoryOwner::Shared => {}
+                MemoryOwner::User(_) | MemoryOwner::Shared(_) => {}
             }
         }
         let mut copies = original.copies;
@@ -479,7 +483,7 @@ impl Fold<'_> {
                 },
             );
         }
-        let at = self.event.at().to_owned();
+        let at = self.event.at.clone();
         Arc::make_mut(&mut self.state.consolidated).insert(key.to_owned(), at);
         Ok(())
     }
@@ -493,7 +497,7 @@ impl Fold<'_> {
             return Err(self.refuse(format!("entry is {}, not proposed", entry.status), Some(entry_id)));
         }
         // A held proposal (#1941) is a person's to admit, whoever else asks.
-        let by_person = self.event.origin().kind == MemoryOriginKind::Person;
+        let by_person = self.event.origin.kind == MemoryOriginKind::Person;
         if let Some(hold) = self.state.held.get(entry_id)
             && !by_person
         {
@@ -538,14 +542,10 @@ impl Fold<'_> {
     fn confirm(&mut self, entry_id: &str) -> Result<()> {
         let entry = self.existing(entry_id)?;
         if !active_or_stale(entry.status) {
-            let message = format!(
-                "entry is {}; only an active or stale entry is confirmed",
-                entry.status
-            );
+            let message = format!("entry is {}; only an active or stale entry is confirmed", entry.status);
             return Err(self.refuse(message, Some(entry_id)));
         }
-        let vouched =
-            self.event.origin().kind == MemoryOriginKind::Person && entry.trust == Some(MemoryTrust::Inferred);
+        let vouched = self.event.origin.kind == MemoryOriginKind::Person && entry.trust == Some(MemoryTrust::Inferred);
         self.put(
             entry_id,
             Changes {
@@ -558,7 +558,7 @@ impl Fold<'_> {
         Ok(())
     }
 
-    fn supersede(&mut self, MemorySupersededPayload { entry_id, by }: &MemorySupersededPayload) -> Result<()> {
+    fn supersede(&mut self, MemoryEventMemorySuperseded { entry_id, by }: &MemoryEventMemorySuperseded) -> Result<()> {
         if entry_id == by {
             return Err(self.refuse("an entry cannot supersede itself", Some(entry_id)));
         }
@@ -583,7 +583,7 @@ impl Fold<'_> {
         Ok(())
     }
 
-    fn hold(&mut self, payload: &MemoryHeldPayload) -> Result<()> {
+    fn hold(&mut self, payload: &MemoryEventMemoryHeld) -> Result<()> {
         let entry_id = &payload.entry_id;
         let entry = self.live(entry_id)?;
         if entry.status != MemoryStatus::Proposed {
@@ -595,7 +595,7 @@ impl Fold<'_> {
             return Err(self.refuse(message, Some(entry_id)));
         }
         let hold = MemoryHold {
-            at: self.event.at().to_owned(),
+            at: self.event.at.clone(),
             gate: payload.gate.clone(),
             failed: payload.failed,
             failure: payload.failure.clone(),
@@ -615,59 +615,42 @@ impl Fold<'_> {
         }
         let tombstone = MemoryTombstone {
             id: entry_id.to_owned(),
-            at: self.event.at().to_owned(),
-            origin: self.event.origin().clone(),
+            at: self.event.at.clone(),
+            origin: self.event.origin.clone(),
         };
         Arc::make_mut(&mut self.state.forgotten).insert(entry_id.to_owned(), Arc::new(tombstone));
         Ok(())
     }
 
     fn apply(&mut self) -> Result<()> {
-        if self.event.seq() != self.state.next_seq {
+        if self.event.seq != self.state.next_seq {
             let message = format!("expected sequence number {}", self.state.next_seq);
             return Err(self.refuse(message, None));
         }
-        match self.event {
-            MemoryEvent::MemoryConsolidated(event) => {
-                let MemoryConsolidatedPayload {
-                    key,
-                    entries,
-                    confirmed,
-                } = &event.payload;
-                self.consolidate(key, entries.iter().map(Batched::Whole), confirmed)
-            }
-            MemoryEvent::MemoryAdded(event) => {
-                let MemoryAddedPayload {
-                    entry,
-                    owner_approved_by,
-                } = &event.payload;
-                self.add_whole(entry, owner_approved_by.as_deref())
-            }
-            MemoryEvent::MemoryActivated(event) => self.activate(&event.payload.entry_id),
-            MemoryEvent::MemoryConfirmed(event) => self.confirm(&event.payload.entry_id),
-            MemoryEvent::MemoryMarkedStale(event) => self.mark_stale(&event.payload.entry_id),
-            MemoryEvent::MemorySuperseded(event) => self.supersede(&event.payload),
-            MemoryEvent::MemoryLevelMoved(event) => {
-                let MemoryLevelMovedPayload { entry_id, from, to, .. } = &event.payload;
-                self.move_level(entry_id, *from, *to)
-            }
-            MemoryEvent::MemoryHeld(event) => self.hold(&event.payload),
-            MemoryEvent::MemoryForgotten(event) => self.forget(&event.payload.entry_id),
-            MemoryEvent::MemoryRedacted(event) => match &event.payload {
-                MemoryRedactedPayload::MemoryConsolidated {
-                    key,
-                    entries,
-                    confirmed,
-                    ..
-                } => self.consolidate(key, entries.iter().map(Batched::from), confirmed),
-                MemoryRedactedPayload::MemoryAdded {
-                    entry,
-                    owner_approved_by,
-                    ..
-                } => self.add_redacted(entry, owner_approved_by.as_deref()),
-                MemoryRedactedPayload::MemoryMarkedStale { entry_id, .. } => self.mark_stale(entry_id),
-                MemoryRedactedPayload::MemoryLevelMoved { entry_id, from, to, .. } => {
-                    self.move_level(entry_id, *from, *to)
+        match &self.event.payload {
+            MemoryEventPayload::MemoryConsolidated(MemoryEventMemoryConsolidated {
+                key,
+                entries,
+                confirmed,
+            }) => self.consolidate(key, entries.iter().map(Batched::Whole), confirmed),
+            MemoryEventPayload::MemoryAdded(added) => self.add_whole(&added.entry, added.owner_approved_by.as_deref()),
+            MemoryEventPayload::MemoryActivated(activated) => self.activate(&activated.entry_id),
+            MemoryEventPayload::MemoryConfirmed(confirmed) => self.confirm(&confirmed.entry_id),
+            MemoryEventPayload::MemoryMarkedStale(marked) => self.mark_stale(&marked.entry_id),
+            MemoryEventPayload::MemorySuperseded(superseded) => self.supersede(superseded),
+            MemoryEventPayload::MemoryLevelMoved(moved) => self.move_level(&moved.entry_id, moved.from, moved.to),
+            MemoryEventPayload::MemoryHeld(held) => self.hold(held),
+            MemoryEventPayload::MemoryForgotten(forgotten) => self.forget(&forgotten.entry_id),
+            MemoryEventPayload::MemoryRedacted(redacted) => match redacted {
+                MemoryEventMemoryRedacted::MemoryConsolidated(batch) => {
+                    self.consolidate(&batch.key, batch.entries.iter().map(Batched::from), &batch.confirmed)
+                }
+                MemoryEventMemoryRedacted::MemoryAdded(added) => {
+                    self.add_redacted(&added.entry, added.owner_approved_by.as_deref())
+                }
+                MemoryEventMemoryRedacted::MemoryMarkedStale(marked) => self.mark_stale(&marked.entry_id),
+                MemoryEventMemoryRedacted::MemoryLevelMoved(moved) => {
+                    self.move_level(&moved.entry_id, moved.from, moved.to)
                 }
             },
         }
@@ -680,11 +663,11 @@ enum Batched<'a> {
     Redacted(&'a RedactedMemoryEntry),
 }
 
-impl<'a> From<&'a MemoryConsolidatedEntry> for Batched<'a> {
-    fn from(entry: &'a MemoryConsolidatedEntry) -> Self {
+impl<'a> From<&'a RedactedBatchEntry> for Batched<'a> {
+    fn from(entry: &'a RedactedBatchEntry) -> Self {
         match entry {
-            MemoryConsolidatedEntry::Whole(entry) => Batched::Whole(entry),
-            MemoryConsolidatedEntry::Redacted(entry) => Batched::Redacted(entry),
+            RedactedBatchEntry::MemoryEntry(entry) => Batched::Whole(entry),
+            RedactedBatchEntry::RedactedMemoryEntry(entry) => Batched::Redacted(entry),
         }
     }
 }
@@ -710,80 +693,70 @@ fn redacted_entry(entry: &MemoryEntry) -> RedactedMemoryEntry {
 /// the purged journal replays to the same state. An event already redacted is left as it is.
 pub fn redact_memory_event(event: &MemoryEvent, entry_id: &str, purged_at: &str) -> Option<MemoryEvent> {
     let purged_at = purged_at.to_owned();
-    let payload = match event {
-        MemoryEvent::MemoryAdded(event) if event.payload.entry.id == entry_id => MemoryRedactedPayload::MemoryAdded {
-            entry: redacted_entry(&event.payload.entry),
-            owner_approved_by: event.payload.owner_approved_by.clone().filter(|by| !by.is_empty()),
+    let payload: MemoryEventMemoryRedacted = match &event.payload {
+        MemoryEventPayload::MemoryAdded(added) if added.entry.id == entry_id => MemoryEventMemoryRedactedMemoryAdded {
+            entry: redacted_entry(&added.entry),
+            owner_approved_by: added.owner_approved_by.clone().filter(|by| !by.is_empty()),
             purged_at,
-        },
-        MemoryEvent::MemoryConsolidated(event) if event.payload.entries.iter().any(|entry| entry.id == entry_id) => {
-            let MemoryConsolidatedPayload {
-                key,
-                entries,
-                confirmed,
-            } = &event.payload;
-            MemoryRedactedPayload::MemoryConsolidated {
-                key: key.clone(),
-                entries: entries.iter().map(|entry| without(entry, entry_id)).collect(),
-                confirmed: confirmed.clone(),
+        }
+        .into(),
+        MemoryEventPayload::MemoryConsolidated(batch) if batch.entries.iter().any(|entry| entry.id == entry_id) => {
+            MemoryEventMemoryRedactedMemoryConsolidated {
+                key: batch.key.clone(),
+                entries: batch.entries.iter().map(|entry| without(entry, entry_id)).collect(),
+                confirmed: batch.confirmed.clone(),
                 purged_at,
             }
+            .into()
         }
         // A batch may hold several entries forgotten one after another: each purge empties its own.
-        MemoryEvent::MemoryRedacted(event) => match &event.payload {
-            MemoryRedactedPayload::MemoryConsolidated {
-                key,
-                entries,
-                confirmed,
-                purged_at,
-            } if entries
-                .iter()
-                .any(|entry| matches!(entry, MemoryConsolidatedEntry::Whole(entry) if entry.id == entry_id)) =>
-            {
-                MemoryRedactedPayload::MemoryConsolidated {
-                    key: key.clone(),
-                    entries: entries
-                        .iter()
-                        .map(|entry| match entry {
-                            MemoryConsolidatedEntry::Whole(entry) => without(entry, entry_id),
-                            MemoryConsolidatedEntry::Redacted(_) => entry.clone(),
-                        })
-                        .collect(),
-                    confirmed: confirmed.clone(),
-                    purged_at: purged_at.clone(),
-                }
+        MemoryEventPayload::MemoryRedacted(MemoryEventMemoryRedacted::MemoryConsolidated(batch))
+            if (batch.entries.iter())
+                .any(|entry| matches!(entry, RedactedBatchEntry::MemoryEntry(entry) if entry.id == entry_id)) =>
+        {
+            let entries = batch.entries.iter().map(|entry| match entry {
+                RedactedBatchEntry::MemoryEntry(entry) => without(entry, entry_id),
+                RedactedBatchEntry::RedactedMemoryEntry(_) => entry.clone(),
+            });
+            MemoryEventMemoryRedactedMemoryConsolidated {
+                key: batch.key.clone(),
+                entries: entries.collect(),
+                confirmed: batch.confirmed.clone(),
+                purged_at: batch.purged_at.clone(),
             }
-            _ => return None,
-        },
-        MemoryEvent::MemoryMarkedStale(event) if event.payload.entry_id == entry_id => {
-            MemoryRedactedPayload::MemoryMarkedStale {
-                entry_id: entry_id.to_owned(),
-                purged_at,
-            }
+            .into()
         }
-        MemoryEvent::MemoryLevelMoved(event) if event.payload.entry_id == entry_id => {
-            MemoryRedactedPayload::MemoryLevelMoved {
+        MemoryEventPayload::MemoryMarkedStale(marked) if marked.entry_id == entry_id => {
+            MemoryEventMemoryRedactedMemoryMarkedStale {
                 entry_id: entry_id.to_owned(),
-                from: event.payload.from,
-                to: event.payload.to,
                 purged_at,
             }
+            .into()
+        }
+        MemoryEventPayload::MemoryLevelMoved(moved) if moved.entry_id == entry_id => {
+            MemoryEventMemoryRedactedMemoryLevelMoved {
+                entry_id: entry_id.to_owned(),
+                from: moved.from,
+                to: moved.to,
+                purged_at,
+            }
+            .into()
         }
         _ => return None,
     };
-    Some(MemoryEvent::MemoryRedacted(MemoryEventMemoryRedacted {
-        id: event.id().to_owned(),
-        seq: event.seq(),
-        at: event.at().to_owned(),
-        origin: event.origin().clone(),
-        payload,
-    }))
+    Some(MemoryEvent {
+        id: event.id.clone(),
+        seq: event.seq,
+        at: event.at.clone(),
+        origin: event.origin.clone(),
+        payload: payload.into(),
+    })
 }
 
-fn without(entry: &MemoryEntry, entry_id: &str) -> MemoryConsolidatedEntry {
+fn without(entry: &MemoryEntry, entry_id: &str) -> RedactedBatchEntry {
     if entry.id == entry_id {
-        MemoryConsolidatedEntry::Redacted(redacted_entry(entry))
+        redacted_entry(entry).into()
     } else {
-        MemoryConsolidatedEntry::Whole(entry.clone())
+        entry.clone().into()
     }
 }

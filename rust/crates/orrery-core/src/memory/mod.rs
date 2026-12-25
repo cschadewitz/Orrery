@@ -12,7 +12,6 @@ pub mod promotion;
 pub mod reduce;
 pub mod scope;
 pub mod search;
-mod stand_in;
 
 pub use admission::*;
 pub use brief::*;
@@ -23,4 +22,3 @@ pub use promotion::*;
 pub use reduce::*;
 pub use scope::*;
 pub use search::*;
-pub use stand_in::*;

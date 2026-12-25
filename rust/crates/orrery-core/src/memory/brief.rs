@@ -23,17 +23,15 @@ use std::cmp::Ordering;
 
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_js::string::{self, compare};
+use orrery_model::{
+    MEMORY_BRIEF_BUDGET_TOKENS, MEMORY_CORE_BUDGET_TOKENS, MemoryEntry, MemoryKind, MemoryLevel, MemoryStatus,
+    MemoryTrust, MemoryVisibility,
+};
 use serde::{Deserialize, Serialize};
 
 use super::entry::{place_rank, rank};
-use super::{MemoryEntry, MemoryKind, MemoryLevel, MemoryStatus, MemoryTrust, MemoryVisibility};
 use crate::peers::time::ms;
 use crate::util::hash::sha256;
-
-/// The pinned core's budget: one figure for the plan's "a few hundred" and "about 2,000" (#1396).
-pub const MEMORY_CORE_BUDGET_TOKENS: i64 = 500;
-/// A step's whole brief, core included, unless the caller states another.
-pub const MEMORY_BRIEF_BUDGET_TOKENS: i64 = 1500;
 
 const KIND_ORDER: [MemoryKind; 6] = [
     MemoryKind::Convention,
@@ -233,12 +231,19 @@ pub(super) fn one_line(text: &str) -> String {
 
 /// One entry as the brief shows it: `- [kind · trust · age · source] text`.
 pub fn brief_line(entry: &MemoryEntry, now: &str) -> String {
-    let pinned = if entry.level == MemoryLevel::L3 { "pinned · " } else { "" };
+    let pinned = if entry.level == MemoryLevel::L3 {
+        "pinned · "
+    } else {
+        ""
+    };
     let (kind, trust) = (entry.kind, entry.trust);
     let age = age(entry.last_confirmed.as_deref().unwrap_or(&entry.valid_from), now);
     // The schema holds every entry to at least one source.
     let source = entry.sources.first().map_or("", |source| source.kind.as_str());
-    format!("- [{pinned}{kind} · {trust} · {age} · from {source}] {}", one_line(&entry.text))
+    format!(
+        "- [{pinned}{kind} · {trust} · {age} · from {source}] {}",
+        one_line(&entry.text)
+    )
 }
 
 fn age(from: &str, now: &str) -> String {
