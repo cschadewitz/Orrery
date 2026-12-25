@@ -46,8 +46,13 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - A URL whose host has a label that is no valid `xn--` is refused, as by Node 22 and not by Node 24.
 - The text of an error below HTTP (TLS alerts, the reason of a lost connection) can differ. Its code does not.
 
+- An answer can be read that Node refuses for its form (chunked and with a length, lines that end in LF alone).
+  One with more than 100 headers is refused.
+- The judge of rules in plain words gives a connection 10 seconds, within the limit of the question.
+
 ## On the machine
 
+- A daemon whose log nobody reads any more goes on. The TypeScript one logs that it cannot log, without end.
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
 - An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
   living daemon.
