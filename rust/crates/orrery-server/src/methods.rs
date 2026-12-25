@@ -23,6 +23,7 @@ use orrery_auth::{Method, MethodTable, SubscriptionSource};
 use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_config::{ConfigModel, WorkflowInputsModel};
 use orrery_control::control::ControlModel;
+use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_control::maintenance::Maintenance;
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::relay::CoordinatorRelays;
@@ -107,6 +108,11 @@ pub struct MethodSources {
     /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
     /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
     pub peer_bridge: Option<Rc<PeerBridgeModel>>,
+    /// The dashboard's methods (#2004, #2017, #2007), present only with the `daemon-dashboard` flag on and
+    /// token authentication. The server fills it in.
+    pub dashboard: Option<MethodTable>,
+    /// Tells when a waiting question lapses: the live execution runtime's port.
+    pub live_inputs: Option<Rc<dyn LiveInputChangeSource>>,
     /// What decides whether a call is let in while the daemon is updated. The server fills it in.
     pub maintenance: Option<Maintenance>,
     /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
@@ -137,6 +143,8 @@ impl MethodSources {
             coordinator_relays: None,
             coordinator_relay_credentials: None,
             peer_bridge: None,
+            dashboard: None,
+            live_inputs: None,
             maintenance: None,
             source: None,
         }
@@ -161,6 +169,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         && sources.control.is_some()
     {
         peer_bridge::add(&mut table, model);
+    }
+    if let Some(dashboard) = &sources.dashboard {
+        table.extend(dashboard.clone());
     }
     if sources.coordinator.is_some() && sources.coordinator_relays.is_some() {
         coordinator::add_relay(&mut table);
@@ -211,7 +222,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
 /// `subscribe` and `unsubscribe` need a connection to push on, and `/rpc` has not got one. They are in
 /// the table so that `hello.methods` can offer them and a client that calls them over HTTP is told why
 /// it cannot, rather than being told the method does not exist.
-fn socket_only(method: &'static str, params: &Schema) -> Method {
+pub(crate) fn socket_only(method: &'static str, params: &Schema) -> Method {
     Method::json(params, move |_, _| async move {
         let message = format!("'{method}' needs a connection to push on: call it over the WebSocket endpoint");
         let mut details = JsonObject::new();

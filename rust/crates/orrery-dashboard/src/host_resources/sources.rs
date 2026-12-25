@@ -268,10 +268,44 @@ impl HostResourceSources for NodeHostResourceSources {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
+    use crate::testing::run;
 
     fn auxv(words: &[usize]) -> Vec<u8> {
         words.iter().flat_map(|word| word.to_ne_bytes()).collect()
+    }
+
+    /// The byte port, with one answer for every read. It measures no storage.
+    struct FakeIo {
+        bytes: Vec<u8>,
+        asked: RefCell<Vec<String>>,
+    }
+
+    #[async_trait(?Send)]
+    impl NativeResourceIo for FakeIo {
+        async fn read(&self, path: &str) -> Result<Vec<u8>, NativeIoError> {
+            self.asked.borrow_mut().push(path.to_owned());
+            Ok(self.bytes.clone())
+        }
+        async fn storage(&self, _: &str) -> Result<StorageReading, NativeIoError> {
+            unreachable!()
+        }
+        fn close(&self) {}
+    }
+
+    #[test]
+    fn gets_at_pagesz_through_the_injected_byte_port_without_native_reads_on_the_callers_thread() {
+        run(async {
+            let io = Rc::new(FakeIo {
+                bytes: auxv(&[6, 8192, 0, 0]),
+                asked: RefCell::default(),
+            });
+            let sources = node_host_resource_sources(io.clone());
+            assert_eq!(sources.page_size().await, Ok(8192));
+            assert_eq!(*io.asked.borrow(), ["/proc/self/auxv"]);
+        });
     }
 
     #[test]

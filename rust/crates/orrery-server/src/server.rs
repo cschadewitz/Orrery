@@ -16,6 +16,7 @@
 //! nothing to a caller who does not already hold one of its credentials.
 
 mod coordinator;
+mod dashboard;
 pub(crate) mod dispatch;
 mod routes;
 
@@ -24,6 +25,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use futures_util::future::join;
+use orrery_auth::changes::ChangeFeed;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
 use orrery_auth::ownership::OwnershipStore;
@@ -32,17 +35,21 @@ use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_dep
 use orrery_auth::{
     Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds, principal_of,
 };
-use orrery_base::{ErrorCode, OrreryError, Promise, Result, system_clock};
+use orrery_base::{Clock, ErrorCode, OrreryError, Promise, Result, SystemClock, json, system_clock};
 use orrery_config::SecretsReadModel;
+use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
 use orrery_core::features::feature_enabled;
-use orrery_dashboard::dashboard::options::DASHBOARD_FLAG;
+use orrery_dashboard::dashboard::daemon::DashboardDaemon;
+use orrery_dashboard::dashboard::hub::DashboardHubOptions;
+use orrery_dashboard::dashboard::options::{DASHBOARD_FLAG, DashboardOptions};
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
+use orrery_protocol::subscriptions::NotificationMethod;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 
-use crate::http::{Acceptor, HttpServer, listen_tcp};
+use crate::http::{Acceptor, HttpServer, listen_error, listen_tcp};
 use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
@@ -50,6 +57,7 @@ use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
 
 use coordinator::MountedCoordinator;
 pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
+use dashboard::GuardedDispatch;
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use routes::{LinkProofRoute, Listener, Routes};
@@ -88,6 +96,14 @@ pub struct DaemonOptions {
     pub maintenance: MaintenanceOptions,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
     pub coordinator: Option<CoordinatorSource>,
+    /// Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md): the
+    /// listeners that carry it, the page's files and the local network listener's settings. Nothing is
+    /// mounted unless the experimental `daemon-dashboard` flag is on, this is given and it lists a
+    /// listener.
+    pub dashboard: Option<DashboardOptions>,
+    /// The dashboard hub (#2012): the members this daemon reads for `dashboard.fleet`. Used only when the
+    /// dashboard's reads are mounted (the `daemon-dashboard` flag on, token authentication, an identity).
+    pub dashboard_hub: Option<DashboardHubOptions>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -121,6 +137,8 @@ impl DaemonOptions {
             secrets: None,
             coordinator: None,
             maintenance: MaintenanceOptions::default(),
+            dashboard: None,
+            dashboard_hub: None,
             methods: None,
             batch_ms: None,
             mobile_interval_ms: None,
@@ -156,6 +174,7 @@ struct Running {
     servers: Vec<HttpServer>,
     sockets: Vec<Rc<SocketEndpoint>>,
     coordinator: Option<CoordinatorService>,
+    dashboard: Option<Rc<DashboardDaemon>>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -179,6 +198,18 @@ impl DaemonHandle {
 }
 
 async fn close(running: Rc<Running>) -> Result<()> {
+    // The dashboard hears of it first: no watch and no read of a member outlives this. Its members' links
+    // may take longer to close than the rest.
+    let dashboard = async {
+        if let Some(dashboard) = &running.dashboard {
+            dashboard.close().await;
+        }
+    };
+    join(dashboard, close_transports(&running)).await;
+    Ok(())
+}
+
+async fn close_transports(running: &Running) {
     // An open socket is not one of the server's connections any more.
     for socket in &running.sockets {
         socket.close().await;
@@ -192,7 +223,6 @@ async fn close(running: Rc<Running>) -> Result<()> {
     }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
-    Ok(())
 }
 
 /// The loopback mode's principal sees everything, so it never resolves a resource.
@@ -280,6 +310,12 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     if let Some((_, profile)) = &ingress {
         validate_ingress(&auth, profile)?;
     }
+    let mount = dashboard::mounted(
+        options.dashboard.as_ref(),
+        &auth,
+        &host,
+        options.tailnet_ingress.is_some(),
+    )?;
 
     let mut sources = options.sources;
     if sources.identity.is_none()
@@ -319,10 +355,21 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             clock: system_clock(),
         });
     }
-    let sources = Rc::new(sources);
-
     let authorizer = authorizer_for(&auth);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
+    let dashboard = dashboard::dashboard_of(
+        mount,
+        options.dashboard_hub,
+        &auth,
+        &authorizer,
+        &sources,
+        gate.revalidate_ms(),
+    )?;
+    sources.dashboard = dashboard
+        .as_ref()
+        .map(|dashboard| dashboard::methods_of(dashboard, &sources));
+    let sources = Rc::new(sources);
+
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
     // unauthorized caller cannot even learn that an update is in progress.
     let table = match options.methods {
@@ -334,6 +381,17 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     coordinator.start(&auth, &authorizer, &methods);
 
     let ctx = MethodContext::default();
+    if let Some(dashboard) = &dashboard {
+        let dispatch = GuardedDispatch {
+            methods: methods.clone(),
+            ctx: ctx.clone(),
+            authorizer: authorizer.clone(),
+        };
+        dashboard.serve(methods.clone(), Rc::new(dispatch));
+    }
+    let sign_ins = dashboard.as_ref().and_then(|dashboard| dashboard.sign_in_changes());
+    let changes: Vec<ChangeFeed> = sign_ins.into_iter().collect();
+    let live_inputs = sources.live_inputs.clone().map(lapsed_inputs);
     let endpoint = |gate: &Rc<TransportGate>| {
         let source = sources.source.clone()?;
         Some(SocketEndpoint::new(SocketOptions {
@@ -342,6 +400,9 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             source,
             gate: gate.clone(),
             authorizer: authorizer.clone(),
+            dashboard_watches: dashboard.as_ref().and_then(|dashboard| dashboard.watches()),
+            changes: changes.clone(),
+            live_inputs: live_inputs.clone(),
             relays: sources.coordinator_relays.clone(),
             batch_ms: options.batch_ms,
         }))
@@ -352,6 +413,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         authorizer: authorizer.clone(),
         session_tools: options.session_tools.clone(),
         link_proof: link_proof_route(&auth, sources.identity.as_ref()),
+        dashboard: dashboard.clone(),
     });
     let acceptor = Acceptor::Tcp(listen_tcp(&host, options.port).await?);
     let port = acceptor.port().unwrap_or(options.port);
@@ -362,6 +424,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         servers: vec![HttpServer::serve(acceptor, handler)],
         sockets: socket.iter().cloned().collect(),
         coordinator: coordinator.service,
+        dashboard: dashboard.clone(),
         pending,
         closed: RefCell::new(None),
     };
@@ -369,7 +432,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let mut ingress_socket = None;
     if let Some((socket_path, profile)) = ingress {
         let label = profile.label.clone();
-        let gate = TransportGate::with(auth, &host, authorizer.clone(), Some(profile), None);
+        let gate = TransportGate::with(auth.clone(), &host, authorizer.clone(), Some(profile), None);
         let listening = async {
             let gate = Rc::new(gate?);
             let (path, listener) = listen_ingress(&socket_path, label.as_deref()).await?;
@@ -379,7 +442,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             Ok((path, listener, gate)) => {
                 let socket = endpoint(&gate);
                 running.sockets.extend(socket.clone());
-                let handler = routes.handler(gate, Listener::TailnetIngress, socket);
+                let handler = routes.clone().handler(gate, Listener::TailnetIngress, socket);
                 running.servers.push(HttpServer::serve(listener, handler));
                 ingress_socket = Some(path);
             }
@@ -391,14 +454,74 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         }
     }
 
+    let mut dashboard_lan = None;
+    if let Some(dashboard) = &dashboard
+        && let Some(profile) = dashboard.lan_profile()
+    {
+        let gate = TransportGate::with(auth, &host, authorizer, None, Some(profile));
+        let listening = async { Ok((Rc::new(gate?), listen_lan(dashboard).await?)) };
+        match listening.await {
+            Ok((gate, listener)) => {
+                dashboard.lan_listening(listener.port().unwrap_or_default());
+                let handler = routes.handler(gate, Listener::Lan, None);
+                running.servers.push(HttpServer::serve(listener, handler));
+                dashboard_lan = dashboard.lan().map(|lan| DashboardLan {
+                    url: lan.url(),
+                    fingerprint: lan.fingerprint.clone(),
+                    peers: lan.peers.clone(),
+                });
+            }
+            Err(error) => {
+                close(Rc::new(running)).await?;
+                return Err(error);
+            }
+        }
+    }
+    if let Some(dashboard) = &dashboard {
+        // An IPv6 loopback in brackets, so the dashboard's URL parses.
+        if host.contains(':') && !host.starts_with('[') {
+            dashboard.main_listening(&format!("http://[{host}]:{port}"));
+        } else {
+            dashboard.main_listening(&url);
+        }
+        // Members are read once this daemon serves: the first read of each now.
+        dashboard.start();
+    }
+
     Ok(DaemonHandle {
         socket_url: socket.is_some().then(|| socket_url_for(&url)),
         url,
         host,
         port,
         ingress_socket,
-        dashboard_lan: None,
+        dashboard_lan,
         running: Rc::new(running),
+    })
+}
+
+/// The dashboard's local network listener (#2015): its own TLS listener, only when the mount resolved one
+/// (the flag on, `lan` listed and its settings checked).
+async fn listen_lan(dashboard: &DashboardDaemon) -> Result<Acceptor> {
+    let Some(lan) = dashboard.lan() else {
+        return Err(security_error("the dashboard has no local network listener"));
+    };
+    let config = lan.tls.server_config()?;
+    let port = lan.port.get();
+    let listener = lan
+        .platform
+        .listen(&lan.bind_host, port)
+        .await
+        .map_err(|error| listen_error(&error, &format!("{}:{port}", lan.bind_host)))?;
+    Ok(Acceptor::Tls(listener, config))
+}
+
+/// Tells a socket's subscribers when a waiting question lapses.
+fn lapsed_inputs(source: Rc<dyn LiveInputChangeSource>) -> ChangeFeed {
+    Rc::new(move |announce| {
+        source.on_invalidated(Box::new(move |target| {
+            let params = json!({ "runId": target.run_id, "target": target, "at": SystemClock.iso_now() });
+            announce(NotificationMethod::InputInvalidated, params);
+        }))
     })
 }
 

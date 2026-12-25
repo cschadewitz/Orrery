@@ -12,7 +12,6 @@ pub const LEFT_OUT: &[&str] = &[
     "PEERS: peer collaboration",
     "TRIGGERS: feedback triggers",
     "GUARDS: the agent namespace preflight",
-    "DASHBOARD: --dashboard",
 ];
 
 #[cfg(test)]

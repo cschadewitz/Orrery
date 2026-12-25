@@ -12,6 +12,43 @@ use crate::read_projections::{
 
 pub use crate::generated::mobile::*;
 
+orrery_schema::string_enum! {
+    /// What a failed mobile read answers with: a fixed code, one fixed message, and whether to try
+    /// again.
+    pub enum MobileErrorCode {
+        AuthRequired = "AUTH_REQUIRED",
+        AuthInvalid = "AUTH_INVALID",
+        AuthForbidden = "AUTH_FORBIDDEN",
+        ProtocolMessage = "PROTOCOL_MESSAGE",
+        RunNotFound = "RUN_NOT_FOUND",
+        ArtifactMissing = "ARTIFACT_MISSING",
+        MobileUnavailable = "MOBILE_UNAVAILABLE",
+        /// This enrollment asked too often (protocol 2.122). Wait, then ask again.
+        MobileRateLimited = "MOBILE_RATE_LIMITED",
+    }
+}
+
+impl MobileErrorCode {
+    /// `MOBILE_ERROR_RETRYABLE[code]`.
+    pub fn retryable(self) -> bool {
+        matches!(self, Self::MobileUnavailable | Self::MobileRateLimited)
+    }
+
+    /// `MOBILE_ERROR_MESSAGES[code]`. Fixed words: safe to log, and never shown as content.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::AuthRequired => "authentication required",
+            Self::AuthInvalid => "invalid credentials",
+            Self::AuthForbidden => "not permitted",
+            Self::ProtocolMessage => "invalid request",
+            Self::RunNotFound => "run not found",
+            Self::ArtifactMissing => "artifact not found",
+            Self::MobileUnavailable => "the mobile read is unavailable; try again",
+            Self::MobileRateLimited => "too many requests; try again later",
+        }
+    }
+}
+
 pub struct MobileRenewal<'a> {
     pub enrollment_id: &'a str,
     pub workspace_id: &'a str,
