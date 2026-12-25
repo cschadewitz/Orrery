@@ -290,14 +290,18 @@ const CHECKS = {
       await sleep(250);
     }
     assert(last === "", `orphan ${pid} was not reaped within 15s: ${last.replace(/\n/g, " ")}`);
-    const zombies = docker(
-      "exec",
-      id,
-      "sh",
-      "-c",
-      "grep -l '^State:[[:space:]]*Z' /proc/[0-9]*/status 2>/dev/null || true",
-    );
-    assert(zombies === "", `zombie processes remain: ${zombies}`);
+    // Every exited process is a zombie for the moment before its parent waits for it, and the health
+    // probe exits on a timer, so one look can catch one that is about to go. A process nobody reaps
+    // is there at every look: one empty look within the deadline proves there is none.
+    const zombies = () =>
+      docker("exec", id, "sh", "-c", "grep -l '^State:[[:space:]]*Z' /proc/[0-9]*/status 2>/dev/null || true");
+    const settled = Date.now() + 15_000;
+    let remaining = zombies();
+    while (remaining !== "" && Date.now() < settled) {
+      await sleep(250);
+      remaining = zombies();
+    }
+    assert(remaining === "", `zombie processes remain after 15s: ${remaining.replace(/\n/g, " ")}`);
     return `demo ran; orphan ${pid} adopted by tini and reaped`;
   },
 
