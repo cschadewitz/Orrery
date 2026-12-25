@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, JsonObject, OrreryError, Result, caught, describe_error, json};
+use orrery_base::{ErrorCode, JsonObject, OrreryError, Result, caught, describe_error, json, next_turn};
 use orrery_core::events::is_terminal;
 use orrery_core::expr::{EvalOptions, JsValue, evaluate_condition};
 use orrery_core::ids::IdPrefix;
@@ -145,15 +145,16 @@ impl Orchestrator {
         let mut via_edge: Option<Edge> = None;
         loop {
             // Let everything else run once per step: purely in-memory workflows would otherwise
-            // starve timers and I/O (including `cancel` calls and event subscribers).
-            tokio::task::yield_now().await;
+            // starve timers and I/O (including `cancel` calls and event subscribers). Branches that run
+            // side by side take their steps in the order in which they were launched.
+            next_turn().await;
             assert_running(rc)?;
             let Some(node) = definition.nodes.get(&node_id) else {
                 let message = format!("node '{node_id}' not found in {}", definition.id);
                 return Err(OrreryError::new(ErrorCode::WorkflowInvalid, message));
             };
             let node = Rc::new(node.clone());
-            let reserved = match &self.revision_runtime {
+            let reserved = match self.revision_runtime.get() {
                 Some(revisions) => revisions.reserve_step(rc, &node_id).await?,
                 None => None,
             };

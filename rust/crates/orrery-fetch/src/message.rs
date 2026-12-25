@@ -72,6 +72,8 @@ pub struct Request {
     pub url: Url,
     pub method: String,
     pub headers: Headers,
+    /// Send these headers and none that `fetch` adds, as a request of `node:https` does.
+    pub exact_headers: bool,
     pub body: Option<Bytes>,
     pub redirect: Redirect,
     pub signal: AbortSignal,
@@ -83,6 +85,7 @@ impl Request {
             url,
             method: method.into(),
             headers: Headers::new(),
+            exact_headers: false,
             body: None,
             redirect: Redirect::default(),
             signal: AbortSignal::never(),
@@ -96,6 +99,12 @@ impl Request {
     #[must_use]
     pub fn header(mut self, name: &str, value: impl AsRef<str>) -> Self {
         self.headers.set(name, value);
+        self
+    }
+
+    #[must_use]
+    pub fn exact_headers(mut self) -> Self {
+        self.exact_headers = true;
         self
     }
 

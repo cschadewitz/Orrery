@@ -1,7 +1,7 @@
 //! An HTTP/2 connection for APNs: what the push adapter uses of Node's `http2.connect`. HTTP/1.1
 //! requests go through `orrery-fetch`.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use bytes::Bytes;
 use http::{Request, Response, Uri, Version};
@@ -33,22 +33,9 @@ pub(crate) fn crypto_provider() -> Arc<CryptoProvider> {
 pub struct Trust(Arc<RootCertStore>);
 
 impl Trust {
-    /// The machine's own, and any `NODE_EXTRA_CA_CERTS` names, read once.
-    pub fn system() -> Self {
-        static SYSTEM: OnceLock<Trust> = OnceLock::new();
-        SYSTEM
-            .get_or_init(|| {
-                let mut roots = RootCertStore::empty();
-                // A store that cannot be read leaves no roots: every connection is then refused.
-                roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-                if let Some(file) = std::env::var_os("NODE_EXTRA_CA_CERTS")
-                    && let Ok(certs) = CertificateDer::pem_file_iter(file)
-                {
-                    roots.add_parsable_certificates(certs.flatten());
-                }
-                Trust(Arc::new(roots))
-            })
-            .clone()
+    /// Node's own, and any `NODE_EXTRA_CA_CERTS` names, read once.
+    pub fn default_roots() -> Self {
+        Trust(orrery_fetch::trusted_roots())
     }
 
     /// Only the certificates in this PEM text, as Node's `ca` option.

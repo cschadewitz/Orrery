@@ -273,35 +273,6 @@ fn refuses_a_reservation_that_names_another_binding_even_with_the_root_created()
     });
 }
 
-/// Without a key nothing measures a command before its run is made. The run then stands there unaccepted.
-/// The TypeScript has no test of it; `compare.mjs admissions` shows the same from both daemons.
-#[test]
-fn does_not_accept_a_command_past_its_bounds() {
-    local(async {
-        let nested = (0..40).fold(json!("the end"), |deep, _| json!([deep]));
-        for value in [nested, json!("x".repeat(300_000))] {
-            let f = fixture().await;
-            let large = DirectAdmissionCommand {
-                vars: json!({ "large": value }).as_object().cloned(),
-                ..command()
-            };
-            let refused = f.admit(&large, "intent").await.unwrap_err();
-            assert!(refused.is(ErrorCode::WorkflowInputInvalid), "{refused}");
-            assert_eq!(f.runs().await, [""; 0]);
-            let admitted = f
-                .service
-                .direct
-                .admit_run(&large, RetryOptions::default(), f.owner.clone());
-            let first = to_value(&admitted.await.unwrap());
-            is_recoverable(&first, "RUN_STATE");
-            let id = run_id(&first);
-            assert_eq!(f.runs().await, [id]);
-            assert_eq!(f.generation_record(&policy_of(id)).await, None);
-            is_recoverable(&f.reconcile(operation_id(&first)).await, "RUN_STATE");
-        }
-    });
-}
-
 fn origin(run_id: &str) -> RunOrigin {
     from_value(json!({
         "workspaceId": "8c1f2d3e-0a4b-4c5d-8e6f-7a8b9c0d1e2f",
@@ -923,4 +894,43 @@ fn recovers_an_interrupted_allowed_admission_only_under_an_authority_that_carrie
         let own = json!({ "ref": REF, "refObject": f.original });
         assert_includes(&f.workspace(id).await.root_provisioning, own);
     });
+}
+
+/// Without a key nothing bounds the command before its run is created. Comparing it with its own record
+/// then refuses it, so its receipt is never an accepted one.
+#[test]
+fn never_accepts_an_admission_without_a_key_whose_command_is_past_the_bounds_of_a_comparison() {
+    let nested = |levels| (0..levels).fold(json!(1), |inner, _| json!([inner]));
+    for (vars, accepted) in [
+        (json!({ "text": "x".repeat(200 * 1024), "deep": nested(30) }), true),
+        (json!({ "text": "x".repeat(256 * 1024) }), false),
+        (json!({ "deep": nested(32) }), false),
+    ] {
+        local(async {
+            let f = fixture().await;
+            let command = DirectAdmissionCommand {
+                vars: vars.as_object().cloned(),
+                ..command()
+            };
+            let direct = &f.service.direct;
+            let first = direct.admit_run(&command, RetryOptions::default(), f.owner.clone());
+            let first = to_value(&first.await.unwrap());
+            let again = f.reconcile(operation_id(&first)).await;
+            for answer in [&first, &again] {
+                if accepted {
+                    is_accepted(answer);
+                } else {
+                    is_recoverable(answer, "RUN_STATE");
+                }
+            }
+            assert_eq!(f.runs().await, [run_id(&first)]);
+            assert_eq!(f.starts(), 1);
+            let keyed = f.admit(&command, "intent").await;
+            assert_eq!(keyed.is_ok(), accepted);
+            if let Err(error) = keyed {
+                assert!(error.is(ErrorCode::WorkflowInputInvalid));
+                assert_eq!(f.starts(), 1);
+            }
+        });
+    }
 }

@@ -775,19 +775,19 @@ impl AgentSession for DaemonSession {
 
     async fn close(&self) -> Result<()> {
         let session = &self.0;
-        let closing = session
-            .closing
-            .borrow_mut()
-            .get_or_insert_with(|| {
-                session.remote.client.close();
-                let session = session.clone();
-                Promise::spawn(async move {
-                    let exited = session.remote.transport.close().await;
-                    session.terminated.resolve(exited);
-                    session.closed.resolve(());
-                })
-            })
-            .clone();
+        let begun = session.closing.borrow().clone();
+        let closing = begun.unwrap_or_else(|| {
+            session.remote.client.close();
+            let own = session.clone();
+            // The tunnel stops taking connections now, before anything the client's close wakes asks for one.
+            let closing = Promise::start(async move {
+                let exited = own.remote.transport.close().await;
+                own.terminated.resolve(exited);
+                own.closed.resolve(());
+            });
+            *session.closing.borrow_mut() = Some(closing.clone());
+            closing
+        });
         closing.await;
         Ok(())
     }

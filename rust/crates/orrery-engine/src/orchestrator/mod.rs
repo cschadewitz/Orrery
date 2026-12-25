@@ -279,6 +279,9 @@ pub struct Orchestrator {
     pub workspace_provider: Setting<Rc<dyn WorkspaceProvider>>,
     pub session_factory: Setting<Rc<dyn SessionFactory>>,
     pub admission_execution: Setting<Option<Rc<dyn AdmissionExecutionRuntime>>>,
+    /// The corrections that a step declares and takes. Set with the execution runtime that authorizes
+    /// their delivery, before any run is driven.
+    pub revision_runtime: Setting<Option<Rc<dyn RevisionStepRuntime>>>,
     /// The server-verified use check for secret references (#336): resolves when the run may use every
     /// one of the uses now, fails when not. Asked at every session open, immediately before the host
     /// reads anything. The daemon builds it after the orchestrator. While it is unset, a launch whose
@@ -315,8 +318,7 @@ pub struct Orchestrator {
     pub executors: Rc<NodeExecutorRegistry>,
     pub plan: PlanService,
     clock: Rc<dyn Clock>,
-    logger: Rc<dyn Logger>,
-    revision_runtime: Option<Rc<dyn RevisionStepRuntime>>,
+    pub(crate) logger: Rc<dyn Logger>,
     remote_session_cap: Option<Rc<dyn Fn(&str) -> Option<i64>>>,
     delegated_member: Option<Rc<dyn Fn(&str, &str) -> Result<Option<String>>>>,
     remote_pools: Option<Rc<dyn Fn() -> Option<Vec<RemotePoolSpec>>>>,
@@ -416,7 +418,7 @@ impl Orchestrator {
                 plan,
                 clock,
                 logger,
-                revision_runtime: options.revision_runtime,
+                revision_runtime: Setting::new(options.revision_runtime),
                 remote_session_cap: options.remote_session_cap,
                 delegated_member: options.delegated_member,
                 remote_pools: options.remote_pools,
