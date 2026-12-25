@@ -75,9 +75,9 @@ export async function run(daemon) {
   // The same breakdown again: its items, risks and decisions are in the plan already.
   await program("Add sign-in again", { plan: "compare" });
   // A breakdown that may not approve itself waits for a person, who refuses one and accepts another.
-  const byHand = { plan: "other", maxAutoApproveItems: 0 };
-  await program("Add sign-in by hand", byHand, "reject");
-  await program("Add sign-in by hand after all", byHand, "approve");
+  // Each in a plan of its own: how long an item has waited beside the others counts in its score.
+  await program("Add sign-in by hand", { plan: "refused", maxAutoApproveItems: 0 }, "reject");
+  await program("Add sign-in by hand after all", { plan: "accepted", maxAutoApproveItems: 0 }, "approve");
   await plans();
   await call("search", { query: "sign-in", runId });
 }

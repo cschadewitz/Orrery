@@ -272,13 +272,15 @@ const WORKFLOWS = {
   }),
   "input-missing": line({ reads: agent("Read it.", [note("reads")], { inputs: [{ name: "nowhere" }] }) }),
   refused: line({ write: agent("Refuse.", [{ kind: "refusal", path: ".orrery/steps/refusal.md" }]) }),
-  // The agent asks before it writes a note, and Orrery's own directory is not its to write to.
-  denied: line({ write: agent("Write.", [note("denied", { path: ".orrery/steps/denied.md" })]) }),
   outside: line({ write: agent("Write.", [note("out", { path: "../outside.md" })]) }),
 };
 
+/**
+ * None asks for permission: the run's own writes and the note of what was decided wait for the same lock,
+ * each a random while, so where the note falls, and whether it comes before the run ends, is chance.
+ */
 const KINDS = {
-  note: [{ data: { status: "done" }, body: "A note, {n}, at {path}.", askPermission: true }],
+  note: [{ data: { status: "done" }, body: "A note, {n}, at {path}." }],
   verdict: [{ data: { answers: { colour: "blue" } }, body: "Blue." }],
   decision: [{ data: { choice: "right" }, body: "Right it is." }],
   flaky: [{ body: "No status yet." }, { data: { status: "done" }, body: "Now with one.", say: "I forgot it." }],
