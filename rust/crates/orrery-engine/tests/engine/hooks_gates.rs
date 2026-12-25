@@ -146,7 +146,10 @@ fn a_hook_at_run_admit_hears_of_a_var_that_the_launch_leaves_undefined() {
     local(async {
         let programs = Programs::answering(|_| answered(HookDecisionValue::Block, None));
         let gate = programs.admission(json!({ "id": "freeze", "event": "run.admit" }));
-        let open = GATED.replace("inputSchema:\n  fields:\n    token: { type: string, sensitive: true }\n", "");
+        let open = GATED.replace(
+            "inputSchema:\n  fields:\n    token: { type: string, sensitive: true }\n",
+            "",
+        );
         let harness = harness(&open, json!([]), Some(gate));
         let mut options = starting("gated", json!({ "first": 1, "later": null, "last": 2 }));
         options.undefined_vars = vec!["later".to_owned()];

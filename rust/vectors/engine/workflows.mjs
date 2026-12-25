@@ -1,19 +1,26 @@
 /** Makes up workflows for `workflows.rec.mjs`: valid ones, most of which do something and come to an end. */
 
-/** `random` is from 0 to 1. With `agents`, about half of the steps are agents', and there are `turns` for them. */
-export function workflows(random, { crash, agents = false }) {
+/**
+ * `random` is from 0 to 1. With `agents`, about half of the steps are agents', and there are `turns` for them.
+ * With `wide` there is also what is rarer: declared inputs, templates, matrices, overrides, a second crash, a
+ * recovery from a checkpoint.
+ */
+export function workflows(random, { crash, agents = false, wide = false }) {
   const below = (count) => Math.floor(random() * count);
   const pick = (list) => list[below(list.length)];
   const chance = (share) => random() < share;
   const some = (most, make) => Array.from({ length: below(most + 1) }, make);
   const maybe = (share, key, make) => (chance(share) ? { [key]: make() } : {});
+  /** Draws nothing without `wide`, so that the other stories stay as they are. */
+  const rarely = (share, make, otherwise) => (wide && chance(share) ? make() : otherwise());
 
+  // What a declaration calls sensitive is taken out of everything that is kept, inside the words too. So no value here
+  // may be something that an id holds by chance: ids have no "i", "l", "o" or "u", and the numbers are long there.
+  const NUMBERS = wide ? [102030, 405060, 708090, 504030] : [0, 1, 2, 3];
   const VARS = ["n", "word", "list", "deep", "flag", "gone"];
   const literal = () =>
     pick([
-      0,
-      1,
-      2,
+      ...NUMBERS.slice(0, 3),
       3.5,
       -1,
       "",
@@ -23,10 +30,10 @@ export function workflows(random, { crash, agents = false }) {
       false,
       null,
       [],
-      [1, 2, 3],
-      ["b", "a"],
-      { key: "v", n: 1 },
-      { list: [{ id: "x" }] },
+      [102030, 405060, 708090],
+      ["io", "lo"],
+      { code: "vol", no: 706050 },
+      { list: [{ id: "ox" }] },
     ]);
   const number = () =>
     pick([
@@ -35,7 +42,7 @@ export function workflows(random, { crash, agents = false }) {
       "1",
       "2",
       "default(vars.gone, 4)",
-      "vars.deep.n",
+      "vars.deep.no",
       "index",
       "num('3')",
       "steps.start.attempt",
@@ -69,7 +76,7 @@ export function workflows(random, { crash, agents = false }) {
       () => `exists(vars.${pick(VARS)})`,
       () => "vars.word contains 'a'",
       () => "empty(vars.list)",
-      () => "'a' in vars.list",
+      () => "'lo' in vars.list",
       () => "vars.word matches '^a'",
       () => pick(["true", "false"]),
     ])();
@@ -89,7 +96,15 @@ export function workflows(random, { crash, agents = false }) {
     ...maybe(0.06, "outcome", () => pick(["success", "failure", "cancelled"])),
   });
   const reference = () => ({
-    ...pick([{ name: "note" }, { kind: "report" }, { kind: "note", name: "note" }, { name: "none" }]),
+    ...rarely(
+      0.3,
+      () => ({
+        ...maybe(0.3, "kind", () => pick(["note", "report"])),
+        ...maybe(0.3, "name", () => pick(["note", "report"])),
+        fromNode: pick(["a", "b", "c"]),
+      }),
+      () => pick([{ name: "note" }, { kind: "report" }, { kind: "note", name: "note" }, { name: "none" }]),
+    ),
     required: chance(0.2),
   });
   const writing = (name) => ({
@@ -98,6 +113,36 @@ export function workflows(random, { crash, agents = false }) {
     kind: pick(["note", "report"]),
     content: pick(["Plain.\n", "---\nchoice: yes\nverdict: no\nn: 3\n---\nWith fields.\n", '{ "choice": "no" }']),
   });
+  /** A decision matrix, mostly a valid one. */
+  const matrix = () => {
+    const criteria = ["cost", "speed", "risk"].slice(0, 1 + below(3));
+    const score = () => (chance(0.95) ? below(11) / 2 : pick([9, -1, "high"]));
+    return {
+      do: "artifact",
+      name: pick(["decisionMatrix", "decisionMatrix", "matrix"]),
+      kind: "decision-matrix",
+      content: JSON.stringify({
+        ...maybe(0.95, "key", () => "stack"),
+        ...maybe(0.95, "title", () => "What to build it on"),
+        ...maybe(0.95, "criteria", () =>
+          criteria.map((key) => ({
+            key,
+            ...maybe(0.97, "name", () => `The ${key}`),
+            weight: chance(0.95) ? 1 + below(3) : 0,
+            ...maybe(0.5, "direction", () => pick(["maximize", "minimize"])),
+          })),
+        ),
+        options: ["yes", "no", "later"].slice(0, 1 + below(3)).map((key) => ({
+          key,
+          ...maybe(0.97, "name", () => key.toUpperCase()),
+          scores: Object.fromEntries(criteria.filter(() => chance(0.95)).map((name) => [name, score()])),
+        })),
+        ...maybe(0.4, "scale", () => pick([5, 10])),
+        ...maybe(0.3, "chosen", () => pick(["yes", "no", "never"])),
+        ...maybe(0.3, "rationale", () => "It is what we know."),
+      }),
+    };
+  };
   const action = (depth, from) =>
     pick([
       () => ({ do: "vars", vars: Object.fromEntries(some(2, () => [pick(VARS), literal()])) }),
@@ -159,27 +204,35 @@ export function workflows(random, { crash, agents = false }) {
     ]);
   const decision = () => ({
     type: "decision",
-    source: pick([
-      () => ({ kind: "expression", expr: pick([`${condition()} ? 'yes' : 'no'`, "'yes'", "'maybe'", value()]) }),
-      () => ({ kind: "human", question: "Go on with {{ vars.word }}?" }),
+    source: rarely(
+      0.3,
       () => ({
-        kind: "artifact",
-        artifact: pick(["note", "report"]),
-        ...maybe(0.4, "field", () => pick(["verdict", "n"])),
+        kind: "matrix",
+        ...maybe(0.3, "artifact", () => pick(["matrix", "note"])),
+        ...maybe(0.3, "decision", () => "other"),
       }),
-      ...(agents
-        ? [
-            () => ({
-              kind: "agent",
-              agent: agentName(),
-              prompt: asked(),
-              ...maybe(0.3, "inputs", () => [reference()]),
-              ...maybe(0.3, "produces", () => ({ kind: "decision", path: "{{ vars.n }}/choice.md" })),
-              ...maybe(0.2, "field", () => "verdict"),
-            }),
-          ]
-        : []),
-    ])(),
+      pick([
+        () => ({ kind: "expression", expr: pick([`${condition()} ? 'yes' : 'no'`, "'yes'", "'maybe'", value()]) }),
+        () => ({ kind: "human", question: "Go on with {{ vars.word }}?" }),
+        () => ({
+          kind: "artifact",
+          artifact: pick(["note", "report"]),
+          ...maybe(0.4, "field", () => pick(["verdict", "n"])),
+        }),
+        ...(agents
+          ? [
+              () => ({
+                kind: "agent",
+                agent: agentName(),
+                prompt: asked(),
+                ...maybe(0.3, "inputs", () => [reference()]),
+                ...maybe(0.3, "produces", () => ({ kind: "decision", path: "{{ vars.n }}/choice.md" })),
+                ...maybe(0.2, "field", () => "verdict"),
+              }),
+            ]
+          : []),
+      ]),
+    ),
     options: options(),
     ...maybe(0.5, "defaultOption", () => "yes"),
   });
@@ -215,7 +268,7 @@ export function workflows(random, { crash, agents = false }) {
   const asked = () =>
     pick([
       "Write about {{ vars.word }}.",
-      "Look at {{ inputs.note.content }} and at {{ vars.deep.key }}.",
+      "Look at {{ inputs.note.content }} and at {{ vars.deep.code }}.",
       "{{#each deliverables as d}}- {{ d.kind }} {{ d.required }}\n{{/each}}{{ vars.list }}",
       "{{#if vars.flag}}Yes{{else}}No{{/if}}: {{ vars.gone }}{{ vars.extra }}",
       "é, “ü” {{ vars.n }} 😀 " + "and more of it ".repeat(30),
@@ -246,7 +299,11 @@ export function workflows(random, { crash, agents = false }) {
     return {
       type: "agent",
       agent: output.output ? able() : agentName(),
-      prompt: asked(),
+      ...rarely(
+        0.35,
+        () => ({ template: pick(["ask", "ask", "look", "tail", "nothing"]) }),
+        () => ({ prompt: asked() }),
+      ),
       ...maybe(0.3, "inputs", () => [{ ...reference(), ...maybe(0.3, "as", () => "note") }]),
       ...maybe(0.8, "produces", () => some(2, deliverable)),
       ...output,
@@ -288,6 +345,7 @@ export function workflows(random, { crash, agents = false }) {
     ]),
     stop: chance(0.85) ? "end_turn" : pick(["max_tokens", "refusal", "max_turn_requests", "cancelled"]),
     waits: chance(0.03),
+    ...(wide && maybe(0.04, "cancels", () => pick(["main", "run"]))),
     leaves: chance(0.04),
     fails: chance(0.92)
       ? null
@@ -313,7 +371,7 @@ export function workflows(random, { crash, agents = false }) {
       type: "loop",
       mode,
       ...(mode === "forEach"
-        ? { items: pick(["vars.list", "[1, 2]", "['x', 'y', 'z']", "range(2)", "vars.word", "[]"]) }
+        ? { items: pick(["vars.list", "[1, 2]", "['ox', 'oy', 'oz']", "range(2)", "vars.word", "[]"]) }
         : { condition: pick([condition(), `iteration ${mode === "while" ? "<" : ">="} 2`]) }),
       ...maybe(0.2, "itemVar", () => "thing"),
       ...maybe(0.2, "indexVar", () => "at"),
@@ -379,7 +437,11 @@ export function workflows(random, { crash, agents = false }) {
     for (const [i, id] of ids.entries()) {
       nodes[id] = node(depth, from);
       // What a decision reads is mostly there.
-      const read = nodes[id].source?.artifact;
+      const { kind, artifact: read } = nodes[id].source ?? {};
+      if (kind === "matrix" && i > 0 && chance(0.85)) {
+        nodes[ids[i - 1]] = { type: "custom:probe", script: [[matrix(), { do: "finish", result: result() }]] };
+        continue;
+      }
       if (read && i > 0 && chance(0.8))
         nodes[ids[i - 1]] = { type: "custom:probe", script: [[writing(read), { do: "finish", result: result() }]] };
       const later = [...ids.slice(i + 1), "end", ...(chance(0.15) ? ["bad"] : [])];
@@ -406,25 +468,102 @@ export function workflows(random, { crash, agents = false }) {
     return { start: "start", nodes, edges };
   }
 
+  /** What each var may be declared as, with a value that fits. */
+  const declared = {
+    n: () => ({
+      type: pick(["integer", "number"]),
+      ...maybe(0.6, "default", () => pick(NUMBERS)),
+      ...maybe(0.3, "minimum", () => 0),
+      ...maybe(0.3, "maximum", () => 750000),
+    }),
+    word: () => ({
+      type: "string",
+      ...maybe(0.6, "default", () => "a word"),
+      ...maybe(0.3, "enum", () => ["a word", "wörd", "secret"]),
+      ...maybe(0.3, "minLength", () => 3),
+      ...maybe(0.3, "pattern", () => "^[a-w]"),
+    }),
+    list: () => ({
+      type: "array",
+      ...maybe(0.6, "default", () => ["ö", "ü"]),
+      ...maybe(0.6, "items", () => ({ type: "string", ...maybe(0.5, "maxLength", () => 1) })),
+      ...maybe(0.4, "maxItems", () => 2),
+    }),
+    deep: () => ({
+      type: "object",
+      ...maybe(0.6, "default", () => ({ no: 908070, code: "vol" })),
+      ...maybe(0.6, "properties", () => ({
+        no: { type: "integer", required: chance(0.5) },
+        code: { type: "string", ...maybe(0.3, "sensitive", () => true) },
+      })),
+      ...maybe(0.3, "additionalProperties", () => true),
+    }),
+    flag: () => ({ type: "boolean", ...maybe(0.6, "default", () => true) }),
+    extra: () => ({ type: "string" }),
+  };
+  const FIT = {
+    n: [...NUMBERS, 908070],
+    word: ["a word", "wörd", "secret"],
+    list: [["ä"], ["ö", "ä"], []],
+    flag: [true, false],
+  };
+  FIT.deep = [
+    { no: 706050, code: "vol" },
+    { no: 504030, code: "hidden" },
+  ];
+  FIT.extra = ["more", "hidden words"];
+  const inputSchema = () => ({
+    fields: Object.fromEntries(
+      Object.keys(declared)
+        .filter(() => chance(0.6))
+        .map((name) => [
+          name,
+          {
+            ...declared[name](),
+            ...maybe(0.25, "required", () => true),
+            ...maybe(0.15, "nullable", () => true),
+            ...maybe(0.3, "sensitive", () => true),
+          },
+        ]),
+    ),
+    ...maybe(0.5, "unknown", () => pick(["allow", "warn", "reject"])),
+  });
+
   const definition = (id, from, depth) => ({
     id,
     name: `Made up: ${id}`,
     version: "1",
+    ...(wide && maybe(id === "main" ? 0.6 : 0.2, "inputSchema", inputSchema)),
     ...graph(depth, from),
     vars: {
-      n: below(4),
+      n: pick(NUMBERS),
       word: pick(["a word", "wörd", ""]),
-      list: pick([[], ["a", "b"], [1, 2, 3]]),
-      deep: { n: 2, key: "v" },
+      list: pick([[], ["lo", "io"], [102030, 405060, 708090]]),
+      deep: { no: 908070, code: "vol" },
       flag: chance(0.5),
     },
   });
   return {
     workflows: [definition("main", 0, 0), definition("one", 1, 1), definition("two", 2, 1), definition("three", 3, 1)],
-    vars: settings(0),
+    vars: rarely(
+      0.8,
+      () => Object.fromEntries(some(4, () => pick(Object.keys(FIT))).map((name) => [name, pick(FIT[name])])),
+      () => settings(0),
+    ),
+    ...(wide && {
+      ...maybe(0.3, "overrides", () => ({
+        ...maybe(0.7, "roles", () => ({ writer: pick(["one", "two", "two", "nobody"]) })),
+        ...maybe(0.7, "templatePack", () => pick(["brisk", "brisk", "missing"])),
+      })),
+      // The number of the step it starts from, if there are as many; or the latest that will do.
+      ...maybe(0.5, "recover", () => (chance(0.5) ? below(8) : "latest")),
+      ...maybe(0.5, "note", () => "As {{ vars.word }} has it.\nYes."),
+      ...maybe(0.5, "actor", () => ({ principalId: "prn_someone", credentialId: "cred_theirs" })),
+    }),
     // The number of the option, or a word that may be none.
     answers: Array.from({ length: 8 }, () => (chance(0.9) ? below(2) : pick(["yes", "no", "approve", "maybe"]))),
     ...(agents && { turns: Array.from({ length: 12 }, turn) }),
     ...(crash && { crash: { at: 1 + below(pick([12, 24, 60])), kept: chance(0.5) } }),
+    ...(crash && wide && maybe(0.6, "crashAgain", () => ({ at: 1 + below(pick([6, 12, 24])), kept: chance(0.5) }))),
   };
 }

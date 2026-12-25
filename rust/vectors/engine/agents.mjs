@@ -1,8 +1,8 @@
 /** Agents that answer from a list of turns: whoever is asked next does the next of them. */
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { posix } from "node:path";
+import { setImmediate } from "node:timers/promises";
+import { AgentRegistry } from "@orrery/agents";
 import { AgentSpecSchema, OrreryError } from "@orrery/core";
 
 const CANCEL_WAIT_MS = 300;
@@ -13,9 +13,14 @@ const SPECS = [
   { id: "two", command: "two", roles: ["writer", "reviewer"], sessionMode: "per-run" },
 ];
 
-/** The agents of an installation, which outlive its processes, and all that they heard. */
-export function agentsThat(turns) {
+/**
+ * The agents of an installation, which outlive its processes, and all that they heard. `cancel` is for a turn in
+ * which a person cancels the run, or the one that it is part of.
+ */
+export function agentsThat(turns, cancel) {
   const heard = [];
+  /** What the agents wrote. It is in no folder: a story's secrets are taken out of the names of folders too. */
+  const files = new Map();
   let asked = 0;
   let opened = 0;
 
@@ -24,8 +29,8 @@ export function agentsThat(turns) {
     heard.push(["open", id, agent.id, readOnly === true, outputSchema ?? null]);
     let close;
     const closed = new Promise((resolve) => (close = resolve));
-    let cancel;
-    const cancelled = new Promise((resolve) => (cancel = resolve));
+    let end;
+    const cancelled = new Promise((resolve) => (end = resolve));
     const listeners = new Set();
     /** What both a prompt and a command begin with. */
     const next = () => {
@@ -55,10 +60,13 @@ export function agentsThat(turns) {
         for (const [i, { path }] of turn.deliverables.entries()) {
           const content = does.writes[i % does.writes.length];
           if (content === null) continue;
-          mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, content);
+          files.set(path, content);
         }
         let { stop } = does;
+        if (does.cancels) {
+          cancel(does.cancels, turn.runId);
+          stop = "cancelled";
+        }
         if (does.waits) {
           const tired = new Promise((resolve) => setTimeout(resolve, CANCEL_WAIT_MS, stop));
           stop = await Promise.race([cancelled.then(() => "cancelled"), tired]);
@@ -66,7 +74,7 @@ export function agentsThat(turns) {
         return { stopReason: stop, durationMs: 5, ...(does.answer !== null && { finalAnswer: does.answer }) };
       },
       setConfigOption: async () => [],
-      cancel: async () => cancel(),
+      cancel: async () => end(),
       close: async () => {
         heard.push(["close", id]);
         close();
@@ -82,8 +90,19 @@ export function agentsThat(turns) {
     };
   };
 
+  const host = {
+    id: "local",
+    spec: { id: "local", type: "local" },
+    // Each answer comes in a later turn of the event loop, as a disk's does.
+    fs: {
+      readFile: (path) => setImmediate(files.get(path)),
+      exists: (path) => setImmediate(files.has(path)),
+      existsMany: (paths) => setImmediate(paths.map((path) => files.has(path))),
+    },
+    joinPath: (...parts) => posix.join(...parts),
+  };
   const registry = (clock) => {
-    const agents = new AgentRegistry(clock).addHost(new LocalHost({ id: "local", type: "local" }));
+    const agents = new AgentRegistry(clock).addHost(host);
     for (const spec of SPECS) agents.addAgent(AgentSpecSchema.parse(spec));
     return agents;
   };
