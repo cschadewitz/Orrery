@@ -709,13 +709,13 @@ rust = ["rust/crates/orrery-hooks/tests/hooks/envelope.rs"]
 [[test]]
 ts = "packages/engine/test/hooks-gates-1940.test.ts"
 state = "ported"
-blob = "7a749d15eeabb3dff48e9864a71bb699f705807f"
+blob = "5d5607bf71780d3f0f29df4110745f6c992634ec"
 rust = ["rust/crates/orrery-hooks/tests/hooks/gates.rs", "rust/crates/orrery-engine/tests/engine/hooks_gates.rs"]
 
 [[test]]
 ts = "packages/engine/test/hooks-gates-1941.test.ts"
 state = "ported"
-blob = "75c8425a66574c1b2b6920d0bef9e58f14442093"
+blob = "9655adf0fa7c912019a2abc9236b94d490f61408"
 rust = ["rust/crates/orrery-hooks/tests/hooks/completion_gates.rs", "rust/crates/orrery-engine/tests/engine/hooks_completion_gates.rs"]
 
 [[test]]
