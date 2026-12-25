@@ -38,7 +38,9 @@ const NEW = new RegExp(
     String.raw`(?<=\btoolu_)(?<call>\d+)\b`,
     // What a killed process leaves is named by its id.
     String.raw`(?<=(?:\.store-writers\/|\bowner\.))(?<process>\d+)(?=\.)`,
-    String.raw`(?<=(?:127\.0\.0\.1|localhost|\[::1\]|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
+    // What a daemon says when it serves. The system may give it the port of one that has stopped since.
+    String.raw`(?<=\blistening on https?:\/\/\S+:)(?<serves>\d{2,5})\b`,
+    String.raw`(?<=(?:127\.0\.0\.1|localhost|\[?::1\]?|\b(?:10|172|192)(?:\.\d{1,3}){3}|https?:\/\/[\w.-]+):)(?<port>\d{2,5})\b`,
     // The SHA-256 of a certificate, as a browser shows it.
     String.raw`(?<fingerprint>\b(?:[0-9A-F]{2}:){31}[0-9A-F]{2}\b)`,
     // How much longer a cookie lives, in whole seconds.
@@ -66,7 +68,7 @@ function pieces(text) {
 
 /** Numbers that belong to this run, by key. Both daemons must still give a number. */
 const MEASURED =
-  /^(pid|processId|port|(waiting|waited|watched|duration|elapsed|uptime|latency|roundTrip|age|interval|ready|parked)Ms|utilizationRatio|(available|free|used)(Bytes|Inodes)?)$/;
+  /^(pid|processId|port|(waiting|waited|watched|duration|elapsed|uptime|latency|roundTrip|age|interval|ready|parked)Ms|utilizationRatio|(available|current|free|used)(Bytes|Inodes)?)$/;
 
 /**
  * The host as it was sampled. Its rates exist from the second sample on, and a caller that asks while
@@ -113,6 +115,8 @@ class Comparison {
   #right = new Map();
   /** The paired ids that only a key or a token showed to be ids. */
   #short = new Map();
+  /** The pairs of ports that two daemons served on: `left right`. */
+  #served = new Set();
   #sorted = [];
   differences = [];
   /** `{ path, left, right }` for each object with the same keys in another order. */
@@ -145,6 +149,14 @@ class Comparison {
     if (token.kind === "measured") return true;
     if (token.kind === "time") return token.value === other.value || this.#sameMoment(token.value, other.value);
     if (token.kind === "seconds") return Math.abs(token.value - other.value) <= ANSWERED_SECONDS;
+    const both = `${token.value} ${other.value}`;
+    if (token.kind === "serves") {
+      this.#served.add(both);
+      this.#left.set(token.value, other.value);
+      this.#right.set(other.value, token.value);
+      return true;
+    }
+    if (token.kind === "port" && this.#served.has(both)) return true;
     const known = this.#left.get(token.value);
     const back = this.#right.get(other.value);
     if (known === undefined && back === undefined) {
@@ -173,6 +185,7 @@ class Comparison {
     trial.#left = new Map(this.#left);
     trial.#right = new Map(this.#right);
     trial.#short = new Map(this.#short);
+    trial.#served = new Set(this.#served);
     if (!trial.text(a.step, b.step)) return false;
     trial.values(a.step, a.value, b.value);
     return trial.differences.length === 0;
