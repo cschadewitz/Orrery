@@ -228,7 +228,9 @@ version = "0.0.0"
 name = "orrery-contracts"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "orrery-base",
+ "serde",
  "serde_json",
 ]
 
