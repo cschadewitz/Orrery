@@ -1,6 +1,7 @@
 /** The real Claude Code in a scenario: on the Agent SDK route, through the Claude ACP adapter, and its model. */
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { modelStandIn } from "../../../packages/cli/test/claude-model-stand-in.ts";
 
 /** The programs, named as they are for the TypeScript suites. */
@@ -25,7 +26,7 @@ process.stdout.write = (chunk, ...rest) => {
   rest.at(-1)?.();
   return true;
 };
-await import(${JSON.stringify(adapter)});
+await import(${JSON.stringify(adapter && pathToFileURL(adapter))});
 `;
 
 const LATE_MS = 500;
