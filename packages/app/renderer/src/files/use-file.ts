@@ -8,10 +8,16 @@
  *
  * What is returned is always about the file asked for now. An answer is kept with the question
  * it answers, so the render that switches files never shows the last one's bytes or refusal.
+ *
+ * It is about the connection of now, too. When the daemon changes or refuses the app's credential,
+ * the main process ends the address, but an element that already loaded it would go on showing it
+ * from the page's own memory. So the answer is dropped with the grant it was read under, and the
+ * file is asked for again: the new connection's daemon says whether it has it.
  */
 import { useCallback, useEffect, useState } from "react";
 import type { FileRef, ProtocolError } from "@orrery/protocol";
 import type { FileHandle } from "../../../src/files-bridge.js";
+import { useAuthority } from "../chrome/use-connection.js";
 
 export type FileOpening =
   | { state: "opening" }
@@ -34,7 +40,13 @@ export function useFile(file: FileRef): OpenFile {
   /* By value: a caller writes the ref inline, and a new object is not another file. */
   const key = JSON.stringify(file);
   const [attempt, setAttempt] = useState(0);
-  const [answered, setAnswered] = useState<{ key: string; attempt: number; opening: FileOpening }>();
+  const grant = useAuthority();
+  const [answered, setAnswered] = useState<{
+    key: string;
+    attempt: number;
+    grant: number | undefined;
+    opening: FileOpening;
+  }>();
 
   useEffect(() => {
     const files = window.orrery.files;
@@ -50,13 +62,13 @@ export function useFile(file: FileRef): OpenFile {
         }
         url = opening.url;
       }
-      if (live) setAnswered({ key, attempt, opening });
+      if (live) setAnswered({ key, attempt, grant, opening });
     });
     return () => {
       live = false;
       if (url !== undefined) void files.release({ url });
     };
-  }, [key, attempt]);
+  }, [key, attempt, grant]);
 
   const lost = useCallback((url: string) => {
     setAnswered((now) =>
@@ -65,6 +77,7 @@ export function useFile(file: FileRef): OpenFile {
   }, []);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
-  const current = answered?.key === key && answered.attempt === attempt ? answered.opening : OPENING;
+  const current =
+    answered?.key === key && answered.attempt === attempt && answered.grant === grant ? answered.opening : OPENING;
   return { opening: window.orrery.files === undefined ? UNSUPPORTED : current, lost, retry };
 }
