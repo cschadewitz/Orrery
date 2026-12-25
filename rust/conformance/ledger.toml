@@ -297,6 +297,14 @@ rust = "passing"
 rust_passed = 4
 
 [[suite]]
+file = "packages/app/test/smoke/views.spec.ts"
+how = "browser"
+project = "smoke"
+node = 9
+rust = "passing"
+rust_passed = 9
+
+[[suite]]
 file = "packages/app/test/subscription-silent-peer-1198.test.ts"
 how = "inside"
 node = 1
