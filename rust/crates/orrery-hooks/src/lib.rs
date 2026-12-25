@@ -2,6 +2,7 @@
 //!
 //! Piece: HOOKS. See rust/PORTING.md.
 
+pub mod hook_runner;
 pub mod lifecycle;
 mod schemas;
 
