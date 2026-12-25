@@ -356,18 +356,20 @@ node = 12
 [[suite]]
 file = "packages/cli/test/peers-live-1856.test.ts"
 how = "process"
-needs = "a paid key"
-node = 0
-node_skipped = 1
-rust = "untried"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE, and a paid key for the live mode"
+node = 1
+rust = "passing"
+rust_passed = 1
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
 
 [[suite]]
 file = "packages/cli/test/peers-live-five-1856.test.ts"
 how = "process"
-needs = "a paid key"
-node = 0
-node_skipped = 1
-rust = "untried"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and sshd, and a paid key for the live mode"
+node = 1
+rust = "passing"
+rust_passed = 1
+note = "With a real Claude Code whose model is the suite's stand-in, on either daemon."
 
 [[suite]]
 file = "packages/cli/test/peers-native-1856.test.ts"
