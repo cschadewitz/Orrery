@@ -10,7 +10,10 @@ use orrery_auth::{Method, MethodContext, MethodTable};
 use orrery_base::{
     ErrorCode, Json, JsonObject, OrreryError, Promise, Resolver, Result, describe_error_for_client, json,
 };
-use orrery_protocol::envelope::{Message, RequestId, ResponseMessage, ResponseMessageNotOk, ResponseMessageOk};
+use orrery_js::json::to_value;
+use orrery_protocol::envelope::{
+    Message, RequestId, RequestMessage, ResponseMessage, ResponseMessageNotOk, ResponseMessageOk,
+};
 use orrery_protocol::errors::{ProtocolError, ProtocolFault, ProtocolOnlyErrorCode, protocol_error, wire_error};
 use orrery_protocol::parse_message;
 
@@ -70,6 +73,16 @@ pub async fn dispatch(
         Some(Message::Request(request)) => request,
         Some(other) => return fail_unasked(message(&format!("expected a request, got a {}", other.kind()))),
     };
+    dispatch_request(request, methods, ctx, authorize).await
+}
+
+/// [`dispatch`], once the envelope has parsed as a request.
+pub async fn dispatch_request(
+    request: RequestMessage,
+    methods: &MethodTable,
+    ctx: MethodContext,
+    authorize: Option<AuthorizeOperation<'_>>,
+) -> ResponseMessage {
     let method = methods.get(&request.method).cloned();
     if let Some(authorize) = authorize
         && let Err(refusal) = authorize(&request.method, method.is_some())
@@ -92,7 +105,7 @@ pub async fn dispatch(
         Ok(params) => params,
         Err(refused) => {
             let mut details = JsonObject::new();
-            details.insert("issues".to_owned(), Json::Array(refused.issues));
+            details.insert("issues".to_owned(), to_value(&refused.issues));
             let error = protocol_error(
                 ProtocolOnlyErrorCode::ProtocolMessage,
                 format!("invalid params for '{}'", request.method),

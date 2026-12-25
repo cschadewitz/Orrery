@@ -4,22 +4,21 @@
 use async_trait::async_trait;
 use orrery_auth::resources::{ResourceResolver, RunFacts};
 use orrery_base::Result;
+use orrery_store::{StoreBackend, recorded_store_backend};
 
 /// One line for each thing left out, which `serve` says at start and the test below fails on.
 pub const LEFT_OUT: &[&str] = &[
-    "STORAGE: adopt_legacy_store_dir",
-    "STORAGE: workspace_identity",
-    "STORAGE: the store format check, its carryover and the writer's registration",
+    "STORAGE: the store format check, its carryover and the switch between backends",
     "ENGINE: the orchestrator and all that is made from it",
     "HOSTS: the tailnet ingress",
     "GUARDS: the agent namespace preflight",
     "DASHBOARD: --dashboard",
 ];
 
-/// `adoptLegacyStoreDir`: STORAGE.
+/// `enterDaemonStoreFormat` of desktop-carryover.ts: LEAD, once STORAGE has `enter_store_format`.
 #[expect(clippy::unused_async)]
-pub async fn adopt_legacy_store_dir(store_dir: &str, _app_version: &str) -> Result<String> {
-    Ok(store_dir.to_owned())
+pub async fn enter_daemon_store_format(store_dir: &str) -> Result<StoreBackend> {
+    Ok(recorded_store_backend(store_dir).unwrap_or(StoreBackend::File))
 }
 
 /// `orchestratorResolver`: SERVER, once ENGINE has the orchestrator. There are no runs without it.

@@ -21,7 +21,7 @@ use orrery_sys::{NodeError, SysResult, SysResultExt as _};
 
 use crate::files::{READ_TO_SYNC, scratch_tag, sync_directories};
 use crate::jsonl_log::JsonlLogDir;
-use crate::pending::parse;
+use crate::schemas::parse;
 
 /// A field that is `None` or empty matches everything.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -6,3 +6,15 @@
 #[rustfmt::skip]
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
 pub mod generated;
+pub mod control;
+mod faults;
+pub mod live_input_authority;
+pub mod live_input_notifications;
+pub mod live_target;
+pub mod maintenance;
+pub mod operator_commands;
+pub mod principals;
+pub mod request_submission;
+pub mod revision_input;
+pub mod runtime_activity;
+mod standing_preview;

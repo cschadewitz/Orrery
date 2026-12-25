@@ -40,8 +40,9 @@ blob = "629b582d03b2f8e796f30f7b3127edc45071f3e6"
 
 [[source]]
 ts = "packages/daemon/src/control.ts"
-state = "todo"
+state = "ported"
 blob = "3fd80520f637a3561ba4f7376b144d181ed56384"
+rust = ["rust/crates/orrery-control/src/control.rs"]
 
 [[source]]
 ts = "packages/daemon/src/execution-runtime.ts"
@@ -50,23 +51,27 @@ blob = "34b65e25d85c406bbf874b0f194387ae77c526f3"
 
 [[source]]
 ts = "packages/daemon/src/live-input-authority.ts"
-state = "todo"
+state = "ported"
 blob = "5f53a952fdf395b0b0a550362aa5284c01c2540f"
+rust = ["rust/crates/orrery-control/src/live_input_authority.rs"]
 
 [[source]]
 ts = "packages/daemon/src/live-input-notifications.ts"
-state = "todo"
+state = "ported"
 blob = "a93942ed2f9b449dc26d09aa9b70b110017e3603"
+rust = ["rust/crates/orrery-control/src/live_input_notifications.rs"]
 
 [[source]]
 ts = "packages/daemon/src/maintenance.ts"
-state = "todo"
+state = "ported"
 blob = "c45fd0ee9a385060e95294fa25ae4cfdcb1003e4"
+rust = ["rust/crates/orrery-control/src/maintenance.rs"]
 
 [[source]]
 ts = "packages/daemon/src/operator-commands.ts"
-state = "todo"
+state = "ported"
 blob = "c9821f962ac4b30617043f2cf52b0a80d4a4f3a0"
+rust = ["rust/crates/orrery-control/src/operator_commands.rs"]
 
 [[source]]
 ts = "packages/daemon/src/operator-mutations.ts"
@@ -80,18 +85,21 @@ blob = "bcbd07d6dfd316c8e1c3561e1fdf14944a7a64e5"
 
 [[source]]
 ts = "packages/daemon/src/request-submission.ts"
-state = "todo"
+state = "ported"
 blob = "892b99b30bcc8a8e9ff714332312def9072427c6"
+rust = ["rust/crates/orrery-control/src/request_submission.rs"]
 
 [[source]]
 ts = "packages/daemon/src/revision-input.ts"
-state = "todo"
+state = "ported"
 blob = "1928459d4b2e0fdef0fe001a39abb7c87b727c8e"
+rust = ["rust/crates/orrery-control/src/revision_input.rs"]
 
 [[source]]
 ts = "packages/daemon/src/runtime-activity.ts"
-state = "todo"
+state = "ported"
 blob = "3f5903f04730a43fdfe96510be6435a47ed4be64"
+rust = ["rust/crates/orrery-control/src/runtime_activity.rs"]
 
 [[source]]
 ts = "packages/engine/src/admission-execution.ts"
@@ -342,8 +350,9 @@ blob = "b1ea68590d6565ed5983f91a74cfbe7d93f79f5b"
 
 [[test]]
 ts = "packages/daemon/test/live-input-authority.test.ts"
-state = "todo"
+state = "ported"
 blob = "5dfb38e4404475a76402dd36f7261eea5dbad710"
+rust = ["rust/crates/orrery-control/tests/live_input_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/live-input-integration.test.ts"
@@ -377,8 +386,10 @@ blob = "9d70cf9c714269e67022450b906606ba0f945ddd"
 
 [[test]]
 ts = "packages/daemon/test/operator-command-retry.test.ts"
-state = "todo"
+state = "ported"
 blob = "9bc69f171db053c870fdc4f0cb9de41fd20a2619"
+rust = ["rust/crates/orrery-control/tests/operator_commands.rs"]
+note = "the model's cases; the wire cases run in the suite with the Rust daemon"
 
 [[test]]
 ts = "packages/daemon/test/operator-mutation-authority.test.ts"
@@ -452,8 +463,9 @@ blob = "9f729f0b4f6ed15ed071c99001e7e547b5d0bbca"
 
 [[test]]
 ts = "packages/daemon/test/runtime-activity.test.ts"
-state = "todo"
+state = "ported"
 blob = "757cdd4e84211adafc80315b5f19d4f480f7a12d"
+rust = ["rust/crates/orrery-control/tests/runtime_activity.rs"]
 
 [[test]]
 ts = "packages/daemon/test/runtime-drain.test.ts"

@@ -25,7 +25,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::generated::execution_store::{Overlay, Payload};
 use crate::generated::{ExecutionInputs, ExecutionSensitivity};
-use crate::pending::parse;
+use crate::schemas::parse;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 
 #[async_trait(?Send)]
