@@ -239,3 +239,4 @@ blob = "9e04d598a227a7ea9742b02c7b2cbfac0fc4f013"
 ts = "packages/protocol/test/runtime-foundation-contract.test.ts"
 state = "todo"
 blob = "2750bc6aa907e0646a23d9d008b79a4dd756f2f7"
+
