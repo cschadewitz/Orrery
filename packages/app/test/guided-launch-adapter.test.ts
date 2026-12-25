@@ -75,6 +75,8 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
   /** The status the daemon's `runs` page reports for run-1 (#1019); `undefined` leaves it out. */
   let runStatus: string | undefined = "running";
   let runPageFails = false;
+  /** What the daemon answers when a palette start's key is fenced (#2595). */
+  let fenceAnswer: "accepted" | "fenced" | "expired" | "in-progress" = "accepted";
   const calls: { method: string; params: Record<string, unknown>; token: string }[] = [];
   const operationId = "retry_33333333-3333-4333-8333-333333333333";
   /** Retry keys in the order the daemon first admitted them; admission n has run-n. */
@@ -166,7 +168,27 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
         },
         asOf: "2026-10-08T00:00:00Z",
       };
-    else if (request.method === "operator.page" && request.params.collection === "runs") {
+    else if (request.method === "admissions.fence") {
+      if (fenceAnswer === "expired")
+        return Response.json({
+          kind: "response",
+          id: request.id,
+          ok: false,
+          error: { code: "RETRY_EXPIRED", message: "expired", details: { runId: "run-1" } },
+        });
+      result =
+        fenceAnswer === "in-progress"
+          ? { state: "in-progress", operationId, recovery: "inspect-or-retry" }
+          : {
+              state: "resolved",
+              operationId,
+              replayed: true,
+              result:
+                fenceAnswer === "fenced"
+                  ? { state: "fenced", admissionId: "fence" }
+                  : { state: "accepted", admissionId: "palette", runId: "run-1" },
+            };
+    } else if (request.method === "operator.page" && request.params.collection === "runs") {
       if (runPageFails) throw new Error("private run page needle");
       result = {
         target: identity,
@@ -390,6 +412,9 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     lose: () => {
       lose = true;
     },
+    fenceAnswer: (next: typeof fenceAnswer) => {
+      fenceAnswer = next;
+    },
     runStatus: (next: string | undefined) => {
       runStatus = next;
     },
@@ -557,6 +582,45 @@ describe("production guided launch composition", () => {
     expect(sends[1]?.params.retry).toEqual(original.params.retry);
     expect(readFileSync(f.journalPath).toString()).not.toContain("private body needle");
   });
+  describe("a launch of a workflow the palette started (#2595)", () => {
+    const launchAfterStart = async (answer: "accepted" | "fenced" | "expired" | "in-progress", status: string) => {
+      const f = fixture({ runs: true });
+      const review = await f.review();
+      f.fenceAnswer(answer);
+      f.runStatus(status);
+      const scope = {
+        target: `bundled:${f.dir}`,
+        principalId: "alice",
+        workspaceId: review.target.workspaceId,
+      };
+      const start = await f.journal.retain(scope, review.workflowId);
+      const outcome = await f.adapter.controller.submit(review).then(
+        () => "sent",
+        (error: Error) => error.message,
+      );
+      expect(f.calls.find((call) => call.method === "admissions.fence")?.params).toEqual({
+        idempotencyKey: start.idempotencyKey,
+        workflowId: review.workflowId,
+        expectedScope: { principalId: "alice", workspaceId: review.target.workspaceId },
+      });
+      expect(await f.journal.list(scope)).toHaveLength(outcome === "sent" ? 0 : 1);
+      return outcome;
+    };
+    it.each([
+      ["accepted", "failed"],
+      ["expired", "succeeded"],
+      ["fenced", "running"],
+    ] as const)("sends it when the start's key answers %s and its run is %s", async (answer, status) => {
+      expect(await launchAfterStart(answer, status)).toBe("sent");
+    });
+    it.each([
+      ["accepted", "running"],
+      ["in-progress", "succeeded"],
+    ] as const)("refuses it when the start's key answers %s and its run is %s", async (answer, status) => {
+      expect(await launchAfterStart(answer, status)).toContain("is still held because");
+    });
+  });
+
   describe("a relaunch after the retained launch's run ended (#1019)", () => {
     /** A new review of the same command, as Launch work makes for a second launch: only its review fields differ. */
     const relaunch = async (f: ReturnType<typeof fixture>, review: LaunchReview): Promise<LaunchReview> => {
@@ -641,9 +705,7 @@ describe("production guided launch composition", () => {
         const review = await f.review();
         const first = await f.adapter.controller.submit(review);
         f.runStatus(status === "missing" ? undefined : status);
-        await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow(
-          "retained command changed",
-        );
+        await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("is still held because");
         expect(f.calls.filter((call) => call.method === "operator.admitRun")).toHaveLength(1);
         expect((await f.journal.guidedList(scopeOf(f, review))).map((r) => r.intentId)).toEqual([
           first.intent.intentId,
@@ -657,7 +719,7 @@ describe("production guided launch composition", () => {
       if (how === "fails") f.runPageFails();
       const review = await f.review();
       await f.adapter.controller.submit(review);
-      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("retained command changed");
+      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("is still held because");
       expect(f.calls.filter((call) => call.method === "operator.admitRun")).toHaveLength(1);
     });
 
@@ -667,7 +729,7 @@ describe("production guided launch composition", () => {
       f.fail();
       const review = await f.review();
       await f.adapter.controller.submit(review);
-      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("retained command changed");
+      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("is still held because");
       expect(f.calls.some((call) => call.params.collection === "runs")).toBe(false);
     });
 
@@ -676,7 +738,7 @@ describe("production guided launch composition", () => {
       f.runStatus("succeeded");
       const review = await f.review("request");
       await f.adapter.controller.submit(review);
-      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("retained command changed");
+      await expect(f.adapter.controller.submit(await relaunch(f, review))).rejects.toThrow("is still held because");
       expect(f.calls.some((call) => call.method === "operator.admission")).toBe(false);
     });
   });

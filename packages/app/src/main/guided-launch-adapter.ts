@@ -21,7 +21,8 @@ import type {
   RetainedLaunch,
 } from "../configuration-launch-contract.js";
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "../guided-launch-bridge.js";
-import { AdmissionIntents } from "./admission-intents.js";
+import { AdmissionIntents, type IntentRecord } from "./admission-intents.js";
+import { fencePaletteStart, NEVER_ADMITTED } from "./palette-start.js";
 import { GuidedLaunchController, type GuidedIntentConnection } from "./guided-launch.js";
 import type { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 import type { WorkflowManageConnection } from "./workflow-manage.js";
@@ -323,6 +324,60 @@ export class GuidedLaunchAdapter {
       captured.assertCurrent();
       return { kind: "retry" as const, receipt: operatorReceipt(receipt) };
     };
+    /** The run a retained direct launch's own admission accepted. */
+    const launchedRun = async (launch: NonNullable<IntentRecord["guided"]>): Promise<string | undefined> => {
+      if (!discoveredOperations(found).includes("operator.admission")) return undefined;
+      const receipt = await captured.client.call(
+        "operator.admission",
+        { target: found.target, operationId: launch.operationId! },
+        OperatorMutationContracts["operator.admission"].result,
+        false,
+      );
+      captured.assertCurrent();
+      if (receipt.state !== "resolved" || receipt.operationId !== launch.operationId) return undefined;
+      const admitted = RunsAdmitResultSchema.safeParse({
+        ...Object(receipt.result),
+        operationId: receipt.operationId,
+      });
+      if (!admitted.success || admitted.data.state !== "accepted") return undefined;
+      if (launch.admissionId !== undefined && admitted.data.admissionId !== launch.admissionId) return undefined;
+      return admitted.data.runId;
+    };
+    /** The run a palette start admitted (#2595), which recorded nothing but its key. */
+    const startedRun = async (record: IntentRecord): Promise<string | typeof NEVER_ADMITTED | undefined> => {
+      const run = await fencePaletteStart(
+        (method, params, result) => captured.client.call(method, params, result, false),
+        record,
+      );
+      captured.assertCurrent();
+      return run;
+    };
+    const runEnded = async (runId: string, workflowId: string): Promise<boolean> => {
+      const page = await captured.client.call(
+        "operator.page",
+        { target: found.target, collection: "runs", runId, limit: 1 },
+        OperatorPageResultSchema,
+        false,
+      );
+      captured.assertCurrent();
+      if (
+        page.target.workspaceId !== found.target.workspaceId ||
+        page.target.instanceId !== found.target.instanceId ||
+        page.restartRequired ||
+        page.truncated ||
+        page.nextCursor !== undefined ||
+        page.items.length !== 1
+      )
+        return false;
+      const [row] = page.items;
+      return (
+        row!.kind === "run" &&
+        row!.id === runId &&
+        row!.runId === runId &&
+        row!.workflowId === workflowId &&
+        TERMINAL_RUN_STATUSES.has(row!.status ?? "")
+      );
+    };
     return {
       scope,
       target: { ...found.target, epoch: captured.target.epoch },
@@ -417,58 +472,20 @@ export class GuidedLaunchAdapter {
       },
       send,
       settled: async (record) => {
-        const guided = record.guided;
         // Only a direct launch names its run in the admission; a Request's work is not one run.
-        if (!guided?.operationId || guided.review.command.mode !== "direct") return false;
+        if (record.guided && (!record.guided.operationId || record.guided.review.command.mode !== "direct"))
+          return false;
         if (
           record.principalId !== found.principalId ||
           record.workspaceId !== found.target.workspaceId ||
           record.target !== scope.target ||
-          !discoveredOperations(found).includes("operator.admission") ||
           !found.collections.includes("runs")
         )
           return false;
         try {
-          const contract = OperatorMutationContracts["operator.admission"];
-          const receipt = await captured.client.call(
-            "operator.admission",
-            { target: found.target, operationId: guided.operationId },
-            contract.result,
-            false,
-          );
-          captured.assertCurrent();
-          if (receipt.state !== "resolved" || receipt.operationId !== guided.operationId) return false;
-          const admitted = RunsAdmitResultSchema.safeParse({
-            ...Object(receipt.result),
-            operationId: receipt.operationId,
-          });
-          if (!admitted.success || admitted.data.state !== "accepted") return false;
-          if (guided.admissionId !== undefined && admitted.data.admissionId !== guided.admissionId) return false;
-          const runId = admitted.data.runId;
-          const page = await captured.client.call(
-            "operator.page",
-            { target: found.target, collection: "runs", runId, limit: 1 },
-            OperatorPageResultSchema,
-            false,
-          );
-          captured.assertCurrent();
-          if (
-            page.target.workspaceId !== found.target.workspaceId ||
-            page.target.instanceId !== found.target.instanceId ||
-            page.restartRequired ||
-            page.truncated ||
-            page.nextCursor !== undefined ||
-            page.items.length !== 1
-          )
-            return false;
-          const [row] = page.items;
-          return (
-            row!.kind === "run" &&
-            row!.id === runId &&
-            row!.runId === runId &&
-            row!.workflowId === record.workflowId &&
-            TERMINAL_RUN_STATUSES.has(row!.status ?? "")
-          );
+          const runId = record.guided ? await launchedRun(record.guided) : await startedRun(record);
+          if (runId === NEVER_ADMITTED) return true;
+          return runId !== undefined && (await runEnded(runId, record.workflowId));
         } catch {
           // A failed read proves nothing: the launch stays retained. A moved connection still refuses.
           captured.assertCurrent();

@@ -761,6 +761,17 @@ or directory (`hooks/`, `hook-journal/`, `hook-effects/`) is made under the stor
 - **Shutdown.** The bus and the dispatcher drain for at most 5 seconds, then the subscription and
   the dispatcher close. A delivery still running is redelivered at the next start.
 
+**Only `orrery serve` asks hooks** (#2600). Every other command that would drive a run itself
+(`orrery run`, `submit`, `answer`, `resume`, `acp`, `plan`, `recovery`) refuses a run that could meet
+an enabled gate hook, as a gate whose hook cannot run counts as a refusal. The refusal is
+`HOOK_REFUSED` with the hooks' references, before anything of a launch is written and before an
+answer is recorded; start or resume such a run through the daemon. It is decided from the hooks of
+the run's own generation and workflow (`packages/engine/src/hooks/direct-run.ts`): a matcher on
+`workflow` or `node` is read, one on a tool, agent or host is taken to match. A hook with
+`onFailure: continue`, an observe hook and a `memory.admitting` hook refuse nothing here. A child
+workflow with gate hooks of its own is refused when its step starts. `orrery answer --no-resume` only
+records the answer, so it is not refused.
+
 Not wired, and why:
 
 - **`mcp` hooks.** No production MCP transport and no daemon grant check for a hook exist
