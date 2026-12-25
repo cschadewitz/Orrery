@@ -219,6 +219,40 @@ export interface PeerBridgePass {
   readonly interrupted?: string;
 }
 
+/**
+ * `end`, held to `signal()` as read at each operation: once it aborts, the operation under way is no
+ * longer waited for and no other starts, so a pass or a close over it stops there. An operation
+ * already handed to the journal or the remote may still take effect; every one is safe to repeat.
+ */
+export function boundedPeerBridgeEnd(end: PeerBridgeEnd, signal: () => AbortSignal): PeerBridgeEnd {
+  const within = async <T>(work: () => Promise<T>): Promise<T> => {
+    const bound = signal();
+    let stop: (() => void) | undefined;
+    const stopped = new Promise<never>((_, reject) => {
+      stop = () => reject(new Error("out of time"));
+      if (bound.aborted) stop();
+      else bound.addEventListener("abort", stop, { once: true });
+    });
+    try {
+      return await (bound.aborted ? stopped : Promise.race([work(), stopped]));
+    } finally {
+      bound.removeEventListener("abort", stop!);
+    }
+  };
+  const counterparts = end.counterparts?.bind(end);
+  return {
+    workspaceId: end.workspaceId,
+    participants: () => within(() => end.participants()),
+    mirror: (of, from) => within(() => end.mirror(of, from)),
+    closeMirror: (mirror) => within(() => end.closeMirror(mirror)),
+    claim: (as, limits) => within(() => end.claim(as, limits)),
+    confirm: (as, claimId) => within(() => end.confirm(as, claimId)),
+    release: (as, claimId, mayHaveReached) => within(() => end.release(as, claimId, mayHaveReached)),
+    send: (as, message) => within(() => end.send(as, message)),
+    ...(counterparts ? { counterparts: () => within(counterparts) } : {}),
+  };
+}
+
 /** What closing the bridge did. */
 export interface PeerBridgeClosing {
   /** Mirrors closed, on both ends. */
@@ -484,17 +518,20 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
     close: async () => {
       let closed = 0;
       const failed: string[] = [];
-      for (const side of ["home", "remote"] as const) {
-        try {
-          for (const mirror of recordedMirrors(side, await ends[side].participants()).values()) {
-            if (mirror.state === "closed") continue;
-            await ends[side].closeMirror(callerOf(mirror));
-            closed++;
+      // Side by side: an end that is slow or gone takes none of the other's time.
+      await Promise.all(
+        (["home", "remote"] as const).map(async (side) => {
+          try {
+            for (const mirror of recordedMirrors(side, await ends[side].participants()).values()) {
+              if (mirror.state === "closed") continue;
+              await ends[side].closeMirror(callerOf(mirror));
+              closed++;
+            }
+          } catch (error) {
+            failed.push(`${side}: ${error instanceof Error ? error.message : String(error)}`);
           }
-        } catch (error) {
-          failed.push(`${side}: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
+        }),
+      );
       return { closed, failed };
     },
   };

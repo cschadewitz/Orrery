@@ -18,6 +18,7 @@ import { FakePeerService } from "@orrery/testing";
 import { admitFields, bridgesCollaboration } from "../src/methods.js";
 import {
   PeerCollaborationAdmitSchema,
+  boundedPeerBridgeEnd,
   createPeerBridge,
   localPeerBridgeEnd,
   takesCollaboration,
@@ -421,6 +422,35 @@ describe("the delegation bridge (#376)", () => {
     await expect(t.bridge.close()).resolves.toEqual({ closed: 0, failed: [] });
     const settled = await t.home.service.message(t.home.scope.scopeId, waiting.messageId);
     expect(settled?.deliveries[workerHere.participantId]?.state).toBe("undeliverable");
+  });
+
+  it("stops a pass and a close at their bound when an end hangs, starts nothing more, and closes the other end", async () => {
+    const t = await twoDaemons();
+    const started: string[] = [];
+    /** The parent's end once its journal hangs: every operation starts and never answers. */
+    const hung = new Proxy(t.home.end(), {
+      get: (target, key): unknown => {
+        const value: unknown = Reflect.get(target, key);
+        if (typeof value !== "function") return value;
+        return () => {
+          started.push(String(key));
+          return new Promise(() => undefined);
+        };
+      },
+    });
+    await t.bridge.pump();
+    const leadThere = async () => (await t.remote.mirrorOf(t.lead.participantId))!.state;
+    let signal = AbortSignal.timeout(50);
+    const bounded = (end: PeerBridgeEnd) => boundedPeerBridgeEnd(end, () => signal);
+    const bridge = createPeerBridge({ home: bounded(hung), remote: bounded(t.remote.end()), limits });
+    expect(await bridge.pump()).toMatchObject({ interrupted: "out of time" });
+    signal = AbortSignal.timeout(50);
+    expect(await bridge.close()).toEqual({ closed: 1, failed: ["home: out of time"] });
+    expect(await leadThere()).toBe("closed");
+    expect(started).toEqual(["participants", "participants"]);
+    // Past the bound nothing is even started.
+    expect((await bridge.close()).failed).toHaveLength(2);
+    expect(started).toHaveLength(2);
   });
 
   it("runs one pass at a time", async () => {

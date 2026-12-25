@@ -102,7 +102,14 @@ import {
   type DelegationReceipt,
   type DelegationReceipts,
 } from "./receipts.js";
-import { createPeerBridge, localPeerBridgeEnd, takesCollaboration, type PeerBridge } from "./peer-bridge.js";
+import {
+  boundedPeerBridgeEnd,
+  createPeerBridge,
+  localPeerBridgeEnd,
+  takesCollaboration,
+  type PeerBridge,
+  type PeerBridgeEnd,
+} from "./peer-bridge.js";
 import { remotePeerBridgeEnd } from "./peer-bridge-remote.js";
 
 /** ACP shapes, through `@orrery/agents`' own types: this package does not import the SDK. */
@@ -245,6 +252,8 @@ export interface OpenDaemonSessionOptions {
    * participants into the step's scope on every poll. Without it such a turn is refused.
    */
   peers?: PeerService;
+  /** How long the bridge of an ended run may hold back its turn's end. Default 10 s. */
+  bridgeFinishMs?: number;
 }
 
 /** The turn in flight: its remote run, and what its forwarded questions are bound to. */
@@ -291,8 +300,10 @@ function parentOf(path: string): string {
 const CANCEL_CONFIRM_MS = 30_000;
 /** Refusals of `runs.cancel` that say only that the run is busy right now: send it again. */
 const CANCEL_AGAIN = new Set(["RUN_LEASED_ELSEWHERE", "RUN_STATE", "STORE_LOCK_TIMEOUT"]);
-/** How long, and how often, an ended run's bridge is drained and closed before that is left to recovery. */
+/** How long an ended run's bridge may take to drain and close, in all, before that is left to recovery. */
 const BRIDGE_FINISH_MS = 10_000;
+/** The part of it the last pass may use, so that closing the mirrors always has the rest. */
+const BRIDGE_DRAIN_SHARE = 0.6;
 const BRIDGE_FINISH_ATTEMPTS = 3;
 /** Event pages read per follow round, so a long log cannot hold the loop past its checks. */
 const MAX_PAGES_PER_ROUND = 50;
@@ -1561,24 +1572,29 @@ class DaemonSession implements AgentSession {
     turn: TurnContext,
     runId: string,
     bound: () => { timeoutMs: number; signal?: AbortSignal | undefined },
+    hold: (end: PeerBridgeEnd) => PeerBridgeEnd = (end) => end,
   ): PeerBridge {
     const c = turn.collaboration!;
     return createPeerBridge({
-      home: localPeerBridgeEnd({
-        service: this.options.peers!,
-        scope: { kind: "run", scopeId: c.scope.scopeId, rootRunId: c.scope.rootRunId },
-        workspaceId: this.options.originWorkspaceId!,
-        group: c.group,
-        binding: { kind: "step", runId: turn.runId, delegationId: turn.delegationId, nodeId: turn.nodeId },
-        attempt: { stepRunId: turn.stepRunId },
-        ownerPrincipalId: c.ownerPrincipalId,
-      }),
-      remote: remotePeerBridgeEnd({
-        call: (method, params) => this.client.call(method, params, bound()),
-        runId,
-        group: c.group,
-        workspaceId: this.options.binding.workspaceId,
-      }),
+      home: hold(
+        localPeerBridgeEnd({
+          service: this.options.peers!,
+          scope: { kind: "run", scopeId: c.scope.scopeId, rootRunId: c.scope.rootRunId },
+          workspaceId: this.options.originWorkspaceId!,
+          group: c.group,
+          binding: { kind: "step", runId: turn.runId, delegationId: turn.delegationId, nodeId: turn.nodeId },
+          attempt: { stepRunId: turn.stepRunId },
+          ownerPrincipalId: c.ownerPrincipalId,
+        }),
+      ),
+      remote: hold(
+        remotePeerBridgeEnd({
+          call: (method, params) => this.client.call(method, params, bound()),
+          runId,
+          group: c.group,
+          workspaceId: this.options.binding.workspaceId,
+        }),
+      ),
       limits: c.limits,
     });
   }
@@ -1605,35 +1621,52 @@ class DaemonSession implements AgentSession {
    * The remote run was seen ended: what its agents sent last still crosses, then every mirror the
    * bridge holds closes, here and on the remote, where nothing else would close the ones of
    * participants still open here. Runs before the receipt is settled, so a session that died before
-   * this did leaves an `admitted` receipt whose next reader does it. Its calls have their own bound,
-   * not the turn's: a cancelled or timed-out turn cleans up too. Never throws. What could not be
-   * closed within the bound stays open until that daemon's next restart, whose recovery closes the
-   * participants of ended runs.
+   * this did leaves an `admitted` receipt whose next reader does it. It has its own bound, not the
+   * turn's: a cancelled or timed-out turn cleans up too. The bound (`bridgeFinishMs`) is on the whole
+   * of it, local journal work and remote calls alike: once it passes, nothing more is started or
+   * waited for, so it cannot hold back the receipt. Never throws. What was not closed by then stays
+   * open until that daemon's next restart, whose recovery closes the participants of ended runs.
    */
   private async finishBridge(turn: TurnContext, receipt: DelegationReceipt): Promise<void> {
     const remoteRunId = receipt.remoteRunId;
     if (!receipt.collaboration || !turn.collaboration || !remoteRunId) return;
     if (!this.options.peers || !this.options.originWorkspaceId || !this.bridges) return;
-    const until = this.clock.now() + BRIDGE_FINISH_MS;
-    const bridge = this.bridgeFor(turn, remoteRunId, () => ({
-      timeoutMs: Math.max(1, Math.min(5_000, until - this.clock.now())),
-    }));
+    const total = this.options.bridgeFinishMs ?? BRIDGE_FINISH_MS;
+    const drain = new AbortController();
+    const finish = new AbortController();
+    const timers = [
+      setTimeout(() => drain.abort(), total * BRIDGE_DRAIN_SHARE),
+      setTimeout(() => finish.abort(), total),
+    ];
+    let signal = drain.signal;
+    const bridge = this.bridgeFor(
+      turn,
+      remoteRunId,
+      () => ({ timeoutMs: 5_000, signal }),
+      (end) => boundedPeerBridgeEnd(end, () => signal),
+    );
+    /** Waits before another attempt; false when there is none left, or no time for it. */
     const again = async (attempt: number) => {
-      if (attempt >= BRIDGE_FINISH_ATTEMPTS || this.clock.now() >= until) return false;
-      await sleep(this.pollMs);
-      return this.clock.now() < until;
+      if (attempt >= BRIDGE_FINISH_ATTEMPTS || signal.aborted) return false;
+      await sleep(this.pollMs, signal);
+      return !signal.aborted;
     };
-    for (let attempt = 1; !(await this.pump(bridge, remoteRunId)) && (await again(attempt)); attempt++);
-    for (let attempt = 1; ; attempt++) {
-      const { failed } = await bridge.close();
-      if (failed.length === 0) return;
-      if (await again(attempt)) continue;
-      this.logger.warn("delegation bridge mirrors not closed", {
-        profile: this.options.profile,
-        remoteRunId,
-        failed: [...failed],
-      });
-      return;
+    try {
+      for (let attempt = 1; !(await this.pump(bridge, remoteRunId)) && (await again(attempt)); attempt++);
+      signal = finish.signal;
+      for (let attempt = 1; ; attempt++) {
+        const { failed } = await bridge.close();
+        if (failed.length === 0) return;
+        if (await again(attempt)) continue;
+        this.logger.warn("delegation bridge mirrors not closed", {
+          profile: this.options.profile,
+          remoteRunId,
+          failed: [...failed],
+        });
+        return;
+      }
+    } finally {
+      for (const timer of timers) clearTimeout(timer);
     }
   }
 

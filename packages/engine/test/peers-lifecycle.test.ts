@@ -3,10 +3,15 @@
  * participant for the step visit, registered once its session opened, the same participant at the
  * next generation for a replaced session, and let go when the step ends. Inert with the flag off.
  */
+import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AgentRegistry,
   LocalHost,
+  openClaudeSdkSession,
   type AgentSession,
   type LocalMcpServer,
   type OpenSessionOptions,
@@ -375,7 +380,10 @@ describe("the stdio shim seam (#1855)", () => {
 });
 
 describe("the orchestrator's peers seam", () => {
-  function fixture(can = "[discover, send, receive]") {
+  function fixture(
+    can = "[discover, send, receive]",
+    route: { open?: (o: OpenSessionOptions) => Promise<AgentSession>; realTools?: boolean } = {},
+  ) {
     const registry = new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" }));
     registry.addAgent(AgentSpecSchema.parse({ id: "local-a", command: "unused" }));
     const workflows = new WorkflowRegistry();
@@ -405,6 +413,7 @@ edges: [{ from: work, to: done }]
       workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
       sessionFactory: async (o: OpenSessionOptions) => {
         opened.push(o);
+        if (route.open) return route.open(o);
         const served = (o.localMcpServers ?? []).map((server) => server.name);
         const s = session("sess_1", served);
         return {
@@ -423,9 +432,18 @@ edges: [{ from: work, to: done }]
     const peers = new PeerStepSeam({
       service,
       collaboration: () => config,
-      servers: ({ seat }) => [
-        { name: "orrery-peers", tools: [], seat, call: async () => ({ content: [] }) } as unknown as LocalMcpServer,
-      ],
+      ...(route.realTools
+        ? {}
+        : {
+            servers: ({ seat }: { seat: () => PeerStepSeat | undefined }) => [
+              {
+                name: "orrery-peers",
+                tools: [],
+                seat,
+                call: async () => ({ content: [] }),
+              } as unknown as LocalMcpServer,
+            ],
+          }),
     });
     return { orchestrator, opened, seen, service, peers };
   }
@@ -457,6 +475,55 @@ edges: [{ from: work, to: done }]
     expect(t.seen[0]).toMatchObject({ can: ["send"] });
     const [snapshot] = await t.service.participants(peerRunScopeId(runId));
     expect(snapshot!.participant).toMatchObject({ deliveryMode: "none", closeReason: "step-completed" });
+  });
+
+  /** A real Claude Agent SDK session, its tools in Orrery's own process, over a stand-in for the `claude` program. */
+  describe.skipIf(process.platform === "win32")("on the Claude Agent SDK route, whose tools are in process", () => {
+    const STAND_IN = fileURLToPath(new URL("../../agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url));
+    let dir: string;
+    beforeEach(async () => {
+      dir = await realpath(await mkdtemp(join(tmpdir(), "orrery-peers-sdk-")));
+      await writeFile(join(dir, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
+      await chmod(join(dir, "claude"), 0o755);
+    });
+    afterEach(() => rm(dir, { recursive: true, force: true }));
+    const log = () => readFile(join(dir, "claude.log"), "utf8").catch(() => "");
+    const open = (offered: boolean) => (o: OpenSessionOptions) =>
+      openClaudeSdkSession({
+        agent: { id: o.agent.id, cancelGraceMs: 2_000 },
+        hostId: "local",
+        cwd: dir,
+        host: new LocalHost({ id: "local", type: "local" }),
+        preflight: {
+          executable: join(dir, "claude"),
+          env: { PATH: process.env.PATH ?? "", STAND_IN_LOG: join(dir, "claude.log"), STAND_IN_MCP_EARLY: "orrery" },
+        },
+        ...(offered ? { peerTools: o.localMcpServers?.find((server) => server.name === "orrery-peers") } : {}),
+        startupTimeoutMs: 10_000,
+        exitGraceMs: 1_000,
+        logger: silentLogger,
+      });
+
+    it("runs a step that may send and not receive, offered `peer_send` and no inbox tool", async () => {
+      const t = fixture("[send]", { open: open(true), realTools: true });
+      t.orchestrator.peers = t.peers;
+      const { run } = await t.orchestrator.startAndRun({ workflowId: "team" });
+      expect(run.status, JSON.stringify(run.error)).toBe("completed");
+      const [snapshot] = await t.service.participants(peerRunScopeId(run.id));
+      expect(snapshot!.participant).toMatchObject({ deliveryMode: "none", closeReason: "step-completed" });
+      expect(await log()).toContain('"name":"peer_send"');
+      expect(await log()).not.toContain('"name":"inbox_read"');
+    });
+
+    it("refuses it before any prompt when that session got no peer tools", async () => {
+      const t = fixture("[send]", { open: open(false), realTools: true });
+      t.orchestrator.peers = t.peers;
+      const { run } = await t.orchestrator.startAndRun({ workflowId: "team" });
+      expect(run.status).toBe("failed");
+      expect(JSON.stringify(run.error)).toContain("work");
+      expect(await t.service.participants(peerRunScopeId(run.id))).toEqual([]);
+      expect(await log()).not.toContain('"type":"user"');
+    });
   });
 
   it("does nothing with the flag off", async () => {

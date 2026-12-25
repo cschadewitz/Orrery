@@ -437,7 +437,7 @@ export class PeerStepParticipant {
       agentId,
       can: collaboration.can,
       // Not the mode alone: a node that may not `receive` has mode `none` with the tools served.
-      tools: mode === "tools" || peerToolsServed(session),
+      tools: peerToolsServed(session),
     });
     if (refusal) throw refusal;
     const attempt = {

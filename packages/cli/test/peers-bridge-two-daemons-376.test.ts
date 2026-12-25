@@ -40,6 +40,7 @@ import {
   type AgentSpec,
   type PeerCaller,
   type PeerCollaborationConfig,
+  type PeerService,
 } from "@orrery/core";
 import {
   AgentRegistry,
@@ -153,12 +154,16 @@ function issueCredential(remote: TestDaemon, principal: string): string {
 /** A TCP proxy in front of the remote whose streams the test can cut, and refuse until restored. */
 async function cuttableProxy(port: number) {
   const live = new Set<Socket>();
-  const state = { down: false, cuts: 0 };
+  const state = { down: false, cuts: 0, muted: 0, muteBridge: false };
   const server: Server = createServer((client) => {
     if (state.down) return void client.destroy();
     live.add(client);
     const upstream = connect(port, "127.0.0.1");
-    client.on("data", (bytes: Buffer) => upstream.write(bytes));
+    client.on("data", (bytes: Buffer) => {
+      // A bridge call the remote never gets, and so never answers; every other call goes through.
+      if (state.muteBridge && bytes.includes("peers.bridge.")) return void state.muted++;
+      upstream.write(bytes);
+    });
     upstream.on("data", (bytes: Buffer) => client.write(bytes));
     upstream.on("close", () => client.destroy());
     upstream.on("error", () => client.destroy());
@@ -331,7 +336,8 @@ describe("the delegation bridge across two daemons, through admission and pollin
     open: Pick<OpenSessionOptions, "agent" | "host" | "cwd">,
     transport: DelegationTransport,
     receipts: DelegationReceipts,
-    peers: JournalPeerService,
+    peers: PeerService,
+    bridgeFinishMs?: number,
   ) =>
     openDaemonSession({
       agent: open.agent,
@@ -346,6 +352,7 @@ describe("the delegation bridge across two daemons, through admission and pollin
       binding,
       originWorkspaceId: PARENT_WS,
       peers,
+      ...(bridgeFinishMs !== undefined ? { bridgeFinishMs } : {}),
     });
 
   const remoteRuns = async () =>
@@ -727,6 +734,97 @@ edges: [{ from: s, to: delegate }, { from: delegate, to: e }]
       await proxy.close();
     }
   }, 240_000);
+
+  for (const slow of ["parent's journal", "remote's bridge"] as const)
+    it(`settles the receipt within the cleanup's bound when the ${slow} hangs, and closes the other side`, async () => {
+      const FINISH_MS = 2_000;
+      const here = slow === "parent's journal";
+      const name = here ? "hang-home" : "hang-remote";
+      const proxy = await cuttableProxy(remote.port);
+      const work = join(base, `${name}-work`);
+      await mkdir(work, { recursive: true });
+      const rootRunId = `run_${randomUUID().replace(/-/g, "").slice(0, 26).toUpperCase()}`;
+      const scope = { kind: "run" as const, scopeId: peerRunScopeId(rootRunId), rootRunId };
+      const turn: TurnContext = {
+        runId: rootRunId,
+        stepRunId: "step_delegate_h",
+        delegationId: "step_delegate_h",
+        nodeId: "delegate",
+        attempt: 1,
+        followUp: 0,
+        task: "Answer the lead's questions.",
+        deliverables: [],
+        collaboration: {
+          scope: { scopeId: scope.scopeId, rootRunId },
+          group: GROUP,
+          ownerPrincipalId: "operator",
+          limits: { maxBatchMessages: 16, maxBatchBytes: 65_536 },
+        },
+      };
+      const service = new JournalPeerService({ journal: new JsonlMailboxJournal(join(base, `${name}-mailbox`)) });
+      await service.register({
+        scope,
+        binding: { kind: "step", runId: rootRunId, delegationId: "step_lead_h", nodeId: "lead" },
+        groups: [GROUP],
+        label: "lead",
+        ownerPrincipalId: "operator",
+        attempt: { stepRunId: "step_lead_h" },
+        can: ["discover", "send", "receive"],
+        deliveryMode: "tools",
+        steer: false,
+        inboxTurns: 1,
+      });
+      let hangs = 0;
+      /** The parent's peer service, whose closes never answer: only the cleanup closes anything here. */
+      const slowService = new Proxy(service, {
+        get: (target, key) => {
+          if (here && key === "close")
+            return () => {
+              hangs++;
+              return new Promise(() => undefined);
+            };
+          const value: unknown = Reflect.get(target, key, target);
+          return typeof value === "function" ? (value.bind(target) as unknown) : value;
+        },
+      });
+      const receipts = new DelegationReceipts(join(base, `${name}-receipts`));
+      const mirrorHere = async () =>
+        (await service.participants(scope.scopeId)).map((s) => s.participant).find((p) => p.bridged);
+      try {
+        const known = new Set((await remoteRuns()).map((r) => r.id));
+        const host = new LocalHost({ id: "local", type: "local" });
+        const session = await delegate(
+          { agent: remoteAgent, host, cwd: work },
+          proxy.transport,
+          receipts,
+          slowService,
+          FINISH_MS,
+        );
+        const abort = new AbortController();
+        const running = session.prompt("ignored", { timeoutMs: 200_000, signal: abort.signal, turn });
+        const runId = await until("a delegated run mirrored on both daemons", async () => {
+          const run = (await remoteRuns()).find((r) => !known.has(r.id));
+          if (!run || !(await mirrorHere())) return undefined;
+          return (await remoteTeam(run.id)).some(([label, mirror]) => label === "lead" && mirror) ? run.id : undefined;
+        });
+        proxy.state.muteBridge = !here;
+        abort.abort();
+        const ended = until("the remote run to end", async () =>
+          (await remoteRuns()).find((r) => r.id === runId && r.status === "cancelled"),
+        ).then(() => Date.now());
+        await expect(running).resolves.toMatchObject({ stopReason: "cancelled" });
+        // The bound, and room for the session to notice the end on a loaded machine.
+        expect(Date.now() - (await ended)).toBeLessThan(FINISH_MS + 3_000);
+        expect(here ? hangs : proxy.state.muted).toBeGreaterThan(0);
+        expect(receipts.read(rootRunId, "step_delegate_h")).toMatchObject({ state: "settled", outcome: "cancelled" });
+        // The side that answers is closed; the other keeps its mirror for its own daemon's recovery.
+        expect((await mirrorHere())?.state).toBe(here ? "registered" : "closed");
+        expect(await remoteTeam(runId)).toContainEqual(["lead", true, here ? "closed" : "registered"]);
+        await session.close();
+      } finally {
+        await proxy.close();
+      }
+    }, 120_000);
 
   it("refuses to delegate a collaborating step to a remote that does not list the admit field, before admitting anything", async () => {
     // A daemon with peer collaboration off, as an older one: it lists neither the field nor the bridge methods.

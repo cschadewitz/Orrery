@@ -547,8 +547,10 @@ mirrors of the parent's participants, those still open on the parent included.
   that pass, and its mirror closes after.
 - **Mirrors close however the delegated run ends**: normally, cancelled, past its time limit, or
   found already ended by a session that recovers the step. The delegating session makes a last pass
-  and closes them within ten seconds of its own, since the step's time may be spent. If the remote
-  cannot be reached in that time, or the parent settles the run with no session open for it, the
+  and closes them, with ten seconds of its own for all of it, since the step's time may be spent.
+  After that it starts nothing more and settles the step, so slow cleanup never holds a step back
+  longer. If one side cannot be reached or does not answer, the other's mirrors still close. If the
+  remote cannot be reached in that time, or the parent settles the run with no session open for it, the
   remote's mirrors stay `registered` until the remote daemon next restarts, when its recovery
   closes the participants of every run that has ended. Nothing sent to them is forwarded.
 - **Steps delegated side by side** to the same remote, in the same group, each bridge their own run
