@@ -1,10 +1,13 @@
 /**
  * Remote files as the app holds them (#2537): the current connection as they see it, the cache in
  * the app's data folder, and when a connection's files are deleted from it. `index.ts` makes one,
- * only with the `remote-files` flag on, and tells it what happened; nothing here throws at it.
+ * and tells it what happened; nothing here throws at it. With the `remote-files` flag off it makes
+ * one only for a folder that is already there, and opens nothing through it: files that were kept
+ * must still go when they would with the flag on.
  *
  * What only one connection held goes when that connection is removed or replaced, when its
- * credential is removed, and when its daemon refuses the credential.
+ * credential is removed or replaced, when its host key is reset, and when its daemon refuses the
+ * credential.
  */
 import type { ConnectionProfile } from "@orrery/protocol/remote-access";
 import type { DaemonClient } from "../../client/daemon-client.js";

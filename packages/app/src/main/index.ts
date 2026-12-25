@@ -1289,7 +1289,7 @@ function publishAlerts(): void {
  */
 /** Set once the menu and the coordinator relay exist (#1903): the workspace reports changes before. */
 let relayStarted = false;
-/** Files of runs (#2537), made below once everything they ask exists; only with the `remote-files` flag. */
+/** Files of runs (#2537), made below once everything they ask exists. */
 let appFiles: AppFiles | undefined;
 let rebuildMenu: (() => void) | undefined;
 const connection = new ConnectionMachine({
@@ -1956,6 +1956,8 @@ ipcMain.handle("orrery:profiles.forgetHostKey", (_event, id: unknown) =>
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before forgetting this key.");
     return fleet.whileReleased(valid, () => {
       remoteProfiles.forgetHostKey(valid);
+      // Another key may be another server: what the last one gave is not kept for it.
+      appFiles?.forgetProfile(valid);
       refreshFleet();
       const view = remoteProfiles.describe(valid);
       if (!view) throw new ConnectionRefusal("That profile no longer exists.");
@@ -2031,7 +2033,12 @@ ipcMain.handle("orrery:https.importCredential", (event, id: unknown) =>
     } catch {
       throw new ConnectionRefusal("That file could not be read as a daemon credential.");
     }
-    return appWriters.run(() => httpsConnections.importCredential(ticket, token));
+    return appWriters.run(async () => {
+      const view = await httpsConnections.importCredential(ticket, token);
+      // It may be somebody else's: what the last one was given is not known to be theirs.
+      appFiles?.forgetUrl(view.url);
+      return view;
+    });
   }),
 );
 
@@ -2126,17 +2133,18 @@ ipcMain.on("orrery:docker.enabled", (event) => {
   event.returnValue = connectionOffers().docker;
 });
 /* Files of runs (#2537, incubating flag `remote-files`): fetched and kept here, shown to the page
-   under addresses only this process can read. With the flag off none of it exists: no scheme, no
-   folder, no handler but the flag's own. */
+   under addresses only this process can read. With the flag off nothing is fetched or shown: no
+   scheme, no folder, no handler but the flag's own. A folder left from when it was on still loses
+   the files of a connection that is removed, signed out or refused. */
 const remoteFiles = remoteFilesEnabled();
+const filesDir = join(app.getPath("userData"), "remote-files");
 const FilesReleaseSchema = z.object({ url: z.string().max(200) }).strict();
 ipcMain.on("orrery:files.enabled", (event) => {
   event.returnValue = remoteFiles;
 });
-if (remoteFiles) {
-  registerFileScheme(protocol);
-  const files = new AppFiles({
-    dir: join(app.getPath("userData"), "remote-files"),
+if (remoteFiles || existsSync(filesDir))
+  appFiles = new AppFiles({
+    dir: filesDir,
     write: (work) => appWriters.run(work),
     onError: (message, cause) => console.error(message, cause),
     target: () => workspace.connectionTarget,
@@ -2153,12 +2161,14 @@ if (remoteFiles) {
       ],
     }),
   });
-  appFiles = files;
-  handle("orrery:files.open", (params: unknown, event) => files.files.open(callingWindow(event), params));
+if (remoteFiles && appFiles) {
+  registerFileScheme(protocol);
+  const { files } = appFiles;
+  handle("orrery:files.open", (params: unknown, event) => files.open(callingWindow(event), params));
   // Not through `handle`: an address can be given back whatever the connection does meanwhile.
   ipcMain.handle("orrery:files.release", (event, params: unknown): BridgeResult<null> => {
     const parsed = FilesReleaseSchema.safeParse(params);
-    if (parsed.success) files.files.release(callingWindow(event), parsed.data.url);
+    if (parsed.success) files.release(callingWindow(event), parsed.data.url);
     return { ok: true, result: null };
   });
 }
@@ -2428,6 +2438,8 @@ ipcMain.handle("orrery:profiles.importCredential", (event, id: unknown) =>
     }
     return fleet.whileReleased(valid, async () => {
       const view = await remoteProfiles.importCredential(valid, token, ticket);
+      // It may be somebody else's: what the last one was given is not known to be theirs.
+      appFiles?.forgetProfile(valid);
       refreshFleet();
       return view;
     });
@@ -3048,7 +3060,7 @@ function createWindow(): void {
       sandbox: true,
     },
   });
-  if (appFiles) followWindow(win.webContents, appFiles.files);
+  if (remoteFiles && appFiles) followWindow(win.webContents, appFiles.files);
   const diagnosticsWindowId = win.webContents.id;
   const advanceDiagnosticDocument = () => {
     diagnosticWindowGenerations.set(
@@ -3163,10 +3175,8 @@ if (!primary) {
     // Watched machines connect beside the focused one; none of them waits on it.
     fleetStarted = true;
     refreshFleet();
-    if (appFiles) {
-      serveFileScheme(session.defaultSession, appFiles.files);
-      appFiles.start();
-    }
+    if (remoteFiles && appFiles) serveFileScheme(session.defaultSession, appFiles.files);
+    appFiles?.start();
     // Not awaited: the shell paints while the daemon starts, and a call that arrives in
     // that second or two waits on `workspace.ready()` rather than going to the wrong URL.
     const startupEpoch = workspace.connectionTarget.epoch;
