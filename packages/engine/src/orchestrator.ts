@@ -69,6 +69,7 @@ import {
   silentLogger,
   systemClock,
   TemplateRegistry,
+  unlistedWorkflowKind,
   validateWorkflowInputs,
   WorkflowRegistry,
   capabilityManifestKey,
@@ -468,6 +469,11 @@ export interface StartRunOptions {
   allowedGitRef?: GitRefAllowance;
   /** Trusted in-process only: the commit an eval trial's own checkout starts from (#2471). */
   baseCommit?: string;
+  /**
+   * Trusted in-process only, and only to check a launch: a definition Orrery wrote itself and has not
+   * recorded yet (#2472). `startRun` refuses it.
+   */
+  unrecorded?: WorkflowDefinition;
   /**
    * Launch vars to protect as if the workflow declared them `sensitive` (#363): a delegating
    * daemon names its prompt variable when the task holds a value its own run protects.
@@ -963,7 +969,19 @@ export class Orchestrator {
     // launch leaves no definition, workspace, run, agent or child behind.
     const def = opts.inline
       ? this.inlineDefinition(opts.inline.id, opts.inline.graph, opts.inline.version ?? "1", opts.inline.capabilities)
-      : await this.selectDefinition(opts.workflowId!, opts.workflowVersion, generation?.workflows);
+      : (opts.unrecorded ??
+        (await this.selectDefinition(opts.workflowId!, opts.workflowVersion, generation?.workflows)));
+    // One Orrery wrote for its own use starts only for that use (#2472), whoever names its id.
+    if (
+      unlistedWorkflowKind(def.id) === "eval-prompt" &&
+      !opts.evalTrial &&
+      !opts.unrecorded &&
+      !(generation?.workflows ?? this.generations?.current.workflows ?? this.workflows).has(def.id)
+    )
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `workflow '${def.id}' was made for an eval's trials and starts no other way`,
+      );
     if (opts.expectedWorkflowRevision !== undefined && opts.expectedWorkflowRevision !== workflowRevision(def))
       throw new OrreryError(
         "WORKFLOW_INVALID",
@@ -1025,6 +1043,7 @@ export class Orchestrator {
 
   /** Create a run (emits run.created) without executing it. */
   async startRun(opts: StartRunOptions, supplied?: GenerationMaterial): Promise<string> {
+    if (opts.unrecorded) throw new OrreryError("RUN_STATE", "a workflow that is not recorded can only be checked");
     const associatedRequest = opts.requestId ? await this.stores.requests.get(opts.requestId) : undefined;
     const item = opts.workItemId ? await this.stores.workItems.get(opts.workItemId) : undefined;
     if (opts.requestId && !associatedRequest) throw new OrreryError("RUN_STATE", "associated Request is unavailable");

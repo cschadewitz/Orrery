@@ -26,6 +26,8 @@ export interface RenderOptions extends EvalOptions {
   /** Optional authoring bounds; ordinary runtime rendering retains its existing behavior. */
   maxOutputLength?: number;
   maxOperations?: number;
+  /** Told of each expression about to be evaluated, with the values in scope there. */
+  onExpression?: (src: string, scope: Record<string, unknown>, use: "value" | "condition") => void;
 }
 
 type Node =
@@ -232,12 +234,15 @@ function renderNodes(
         append(n.s);
         break;
       case "expr":
+        opts.onExpression?.(n.src, ctx, "value");
         append(formatValue(evaluateExpression(n.src, ctx, opts)));
         break;
       case "if":
+        opts.onExpression?.(n.cond, ctx, "condition");
         append(renderNodes(truthy(evaluateExpression(n.cond, ctx, opts)) ? n.then : n.else, ctx, opts, depth, budget));
         break;
       case "each": {
+        opts.onExpression?.(n.src, ctx, "value");
         const items = evaluateExpression(n.src, ctx, opts);
         const arr = Array.isArray(items) ? items : items && typeof items === "object" ? Object.entries(items) : [];
         arr.forEach((item, i) => {

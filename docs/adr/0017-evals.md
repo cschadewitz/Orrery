@@ -18,6 +18,14 @@ running a set of cases against several versions, grading the results and compari
 - **A variant is a launch selection.** It is the `RunOverrides` any run can be started with (model,
   role to agent, template pack), or another workflow or version. Trying a prompt edits no file in
   use. The first variant is the baseline.
+- **A prompt is tested through a one-step workflow** that Orrery writes and records in the
+  workflow-version store, and nowhere else: no configuration holds it and no list shows it. Its step
+  uses the template as any step does, so the agent receives the same text. The step's one artifact is
+  the kind the template `produces`, or `result`. Its id is reserved
+  (`packages/core/src/workflow/unlisted.ts`), and the orchestrator starts it only as an eval trial.
+  A value the template reads and a case leaves out is an error, unless the template asks first
+  whether it is there. A case gives `vars`, and through them a work item. A template that needs
+  another step's artifact cannot be tested yet, and the check names the artifact.
 - **An experiment is pinned and journaled.** One append-only log per experiment under
   `<store>/evals/`, a new directory, so no store format changes. The first event holds the whole
   suite, the trial plan, and the revisions it runs against. A later edit changes nothing already

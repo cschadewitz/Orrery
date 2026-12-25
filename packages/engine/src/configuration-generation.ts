@@ -36,7 +36,7 @@ export interface LaunchSelection {
 }
 export type BoundLaunchOptions = Omit<
   StartRunOptions,
-  "workflowId" | "workflowVersion" | "expectedWorkflowRevision" | "inline"
+  "workflowId" | "workflowVersion" | "expectedWorkflowRevision" | "inline" | "unrecorded"
 >;
 export interface CapturedLaunch {
   readonly requestAdmissionCorrelation: true;
@@ -375,20 +375,44 @@ export class ConfigurationGenerations {
     );
   };
 
+  /**
+   * Capture a launch of a workflow Orrery itself writes and no configuration lists (#2472), from the
+   * configuration in use. Nothing is recorded, so this launch only checks: record the definition in
+   * the workflow-version store, then start it by its identity with `restoreDirectLaunch`.
+   */
+  async captureUnlisted(
+    write: (material: GenerationMaterial) => WorkflowDefinition,
+  ): Promise<{
+    definition: WorkflowDefinition;
+    launch: Pick<CapturedLaunch, "generationId" | "workflow" | "validateStartRun">;
+  }> {
+    const material = this.current; // Capture before the first await.
+    const definition = write(material);
+    const launch = await this.captureMaterial(
+      { purpose: "workflow", workflowId: definition.id, workflowVersion: definition.version },
+      material,
+      undefined,
+      definition,
+    );
+    return { definition, launch };
+  }
+
   private async captureMaterial(
     selection: LaunchSelection,
     material: GenerationMaterial,
     recordedRequestId?: string,
+    unrecorded?: WorkflowDefinition,
   ): Promise<import("./direct-admission.js").DirectCapturedLaunch> {
     const id =
       selection.workflowId ?? (selection.purpose === "request" ? material.snapshot.config.program.workflow : undefined);
     if (!id) throw new OrreryError("WORKFLOW_NOT_FOUND", "workflow launch requires a workflow id");
     const live = material.workflows.has(id) ? material.workflows.get(id) : undefined;
     const definition =
-      selection.workflowVersion === undefined
+      unrecorded ??
+      (selection.workflowVersion === undefined
         ? live
         : ((await this.options.workflows.get(id, selection.workflowVersion)) ??
-          (live?.version === selection.workflowVersion ? live : undefined));
+          (live?.version === selection.workflowVersion ? live : undefined)));
     if (!definition) throw new OrreryError("WORKFLOW_VERSION_NOT_FOUND", "selected workflow version is unavailable");
     if (selection.workflowVersion === undefined) {
       const kept = await this.options.workflows.get(definition.id, definition.version);
@@ -456,6 +480,7 @@ export class ConfigurationGenerations {
         workflowId: workflow.id,
         workflowVersion: workflow.version,
         expectedWorkflowRevision: workflow.revision,
+        ...(unrecorded ? { unrecorded } : {}),
         ...(actor ? { actor } : {}),
         ...(vars ? { vars: structuredClone(vars) } : {}),
         ...(vars && vars !== options.vars && !Object.hasOwn(options.vars ?? {}, "itemWorkflow")

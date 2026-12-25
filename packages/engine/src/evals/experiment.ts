@@ -4,11 +4,12 @@
  * `prepareExperiment` checks everything that can be checked for free and pins what the trials run:
  * the configuration, each variant's workflow revision and the commit each case starts from. It
  * writes nothing, and says which agents its judges are, for a person to see before they agree.
- * `createExperiment` records exactly that, and starts nothing. `runEvalExperiment` takes an experiment as far as it goes from what its journal
- * holds, so the same call starts it and continues it after a restart. One process at a time runs an
+ * `createExperiment` records exactly that, and starts nothing. `runEvalExperiment` takes an experiment as
+ * far as it goes from what its journal holds, so the same call starts it and continues it after a restart. One process at a time runs an
  * experiment, under a lease.
  */
 import {
+  evalPromptWorkflow,
   evalSuiteRevision,
   newId,
   OrreryError,
@@ -32,7 +33,7 @@ import { EvalTrialRuns } from "./trial-runs.js";
 
 export interface EvalEngine {
   orchestrator: Orchestrator;
-  generations: Pick<ConfigurationGenerations, "captureLaunch" | "restoreDirectLaunch" | "restore">;
+  generations: Pick<ConfigurationGenerations, "captureLaunch" | "captureUnlisted" | "restoreDirectLaunch" | "restore">;
   journal: ExperimentJournal;
   /** Asks a judge's agent. By default the agent itself, from the experiment's own configuration. */
   judge?: (material: GenerationMaterial) => EvalJudgeAsk;
@@ -63,6 +64,8 @@ export interface PreparedExperiment {
    * allows the sending.
    */
   judges: PreparedJudge[];
+  /** For a suite that tests a prompt template: the one-step workflow its trials run (#2472), not yet recorded. */
+  promptWorkflow?: WorkflowDefinition;
 }
 
 /** Check `suite` against the configuration in use and pin it. Nothing is written. */
@@ -72,24 +75,35 @@ export async function prepareExperiment(
   actor: MutationActor,
 ): Promise<PreparedExperiment> {
   const { target } = suite;
-  if ("template" in target)
-    throw new OrreryError("NOT_SUPPORTED", "a suite whose target is a prompt template cannot be run yet");
-
   // The first launch settles the configuration, and the others are held to it.
   let configGeneration: string | undefined;
   const pins: EvalPins = { suiteRevision: evalSuiteRevision(suite), workflows: {} };
-  const launches = new Map<string, Awaited<ReturnType<typeof generations.captureLaunch>>>();
-  for (const variant of suite.variants) {
-    const chosen = variant.workflow ?? { id: target.workflow, version: target.version };
-    const launch = await generations.captureLaunch({
-      purpose: "workflow",
-      workflowId: chosen.id,
-      ...(chosen.version !== undefined ? { workflowVersion: chosen.version } : {}),
-      ...(configGeneration !== undefined ? { expectedConfigGeneration: configGeneration } : {}),
-    });
-    configGeneration ??= launch.generationId;
-    launches.set(variant.id, launch);
-    pins.workflows[variant.id] = { ...launch.workflow };
+  const launches = new Map<string, Awaited<ReturnType<typeof generations.captureUnlisted>>["launch"]>();
+  let promptWorkflow: WorkflowDefinition | undefined;
+  if ("template" in target) {
+    // Its variants are overrides only, so one definition is every trial's.
+    const { definition, launch } = await generations.captureUnlisted(({ templates }) =>
+      evalPromptWorkflow(target, suite, templates),
+    );
+    promptWorkflow = definition;
+    configGeneration = launch.generationId;
+    for (const { id } of suite.variants) {
+      launches.set(id, launch);
+      pins.workflows[id] = { ...launch.workflow };
+    }
+  } else {
+    for (const variant of suite.variants) {
+      const chosen = variant.workflow ?? { id: target.workflow, version: target.version };
+      const launch = await generations.captureLaunch({
+        purpose: "workflow",
+        workflowId: chosen.id,
+        ...(chosen.version !== undefined ? { workflowVersion: chosen.version } : {}),
+        ...(configGeneration !== undefined ? { expectedConfigGeneration: configGeneration } : {}),
+      });
+      configGeneration ??= launch.generationId;
+      launches.set(variant.id, launch);
+      pins.workflows[variant.id] = { ...launch.workflow };
+    }
   }
   pins.configGeneration = configGeneration!;
   const material = await generations.restore(configGeneration!);
@@ -104,7 +118,7 @@ export async function prepareExperiment(
       const live = material.workflows.has(id) ? material.workflows.get(id) : undefined;
       return version === undefined || live?.version === version ? live : definitions.get(`${id}@${version}`);
     },
-    hasTemplatePack: (pack) => material.templates.packs().includes(pack),
+    templates: material.templates,
     hasAgent: (selector) => material.agents.canResolve(selector),
   });
   if (errors.length) throw refuse(`suite "${suite.id}" cannot run`, errors);
@@ -145,14 +159,16 @@ export async function prepareExperiment(
       ];
     });
   const judges = [...judgesIn(suite.graders), ...suite.cases.flatMap((c) => judgesIn(c.graders, c.id))];
-  return { suite, actor, pins, judges };
+  return { suite, actor, pins, judges, ...(promptWorkflow ? { promptWorkflow } : {}) };
 }
 
 /** Record a prepared experiment, as the person who saw it agreed to it. Nothing runs yet. */
 export async function createExperiment(
-  { journal }: Pick<EvalEngine, "journal">,
-  { suite, actor, pins }: PreparedExperiment,
+  { journal, orchestrator }: Pick<EvalEngine, "journal" | "orchestrator">,
+  { suite, actor, pins, promptWorkflow }: PreparedExperiment,
 ): Promise<ExperimentState> {
+  // First, so an experiment never names a workflow that is nowhere. Alone it is inert.
+  if (promptWorkflow) await orchestrator.stores.workflows.put(promptWorkflow);
   const trials = planEvalTrials(suite);
   return (await journal.append(newId("exp"), { type: "experiment.created", actor, suite, pins, trials })).state;
 }

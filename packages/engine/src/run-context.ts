@@ -8,6 +8,7 @@ import {
   applyEvent,
   isOrreryError,
   latestStepForNode,
+  launchWorkItemProblem,
   OrreryError,
   reduceRun,
   type Artifact,
@@ -424,22 +425,9 @@ export class RunContext {
     const vars = this.state.run.vars;
     let contextItem: unknown = workItem;
     if (!contextItem && vars.workItem !== undefined && "workItem" in this.definition.inputs) {
-      const item = vars.workItem as Record<string, unknown> | null;
-      if (
-        !item ||
-        typeof item !== "object" ||
-        typeof item.slug !== "string" ||
-        !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(item.slug) ||
-        typeof item.title !== "string" ||
-        !item.title.trim() ||
-        typeof item.description !== "string" ||
-        !item.description.trim() ||
-        (item.acceptanceCriteria !== undefined &&
-          (!Array.isArray(item.acceptanceCriteria) ||
-            !item.acceptanceCriteria.every((criterion) => typeof criterion === "string")))
-      )
-        throw new OrreryError("WORKFLOW_INVALID", "vars.workItem requires a safe slug, title and description");
-      contextItem = item;
+      const problem = launchWorkItemProblem(vars.workItem);
+      if (problem) throw new OrreryError("WORKFLOW_INVALID", `vars.workItem ${problem}`);
+      contextItem = vars.workItem;
     }
     if (this.state.run.workItemId && !workItem)
       throw new OrreryError("WORKFLOW_INVALID", `work item ${this.state.run.workItemId} is missing`);
