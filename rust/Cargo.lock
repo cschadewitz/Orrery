@@ -1785,6 +1785,7 @@ dependencies = [
  "orrery-model",
  "orrery-protocol",
  "orrery-schema",
+ "orrery-store",
  "orrery-sys",
  "orrery-vectors",
  "pretty_assertions",
