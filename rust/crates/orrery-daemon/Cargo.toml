@@ -50,7 +50,6 @@ tokio.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
-orrery-hosts.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
