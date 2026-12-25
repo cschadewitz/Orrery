@@ -3,10 +3,11 @@
 use std::cmp::Ordering;
 
 use indexmap::IndexSet;
-use orrery_base::{Json, NodeError, OrreryError};
+use orrery_base::{Json, OrreryError};
 use orrery_js::{json, regexp, string};
 use orrery_model::COORDINATOR_REFS_MAX;
 use orrery_protocol::ProtocolFault;
+use orrery_store_format::sqlite::database::SqliteErrcode;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -136,8 +137,7 @@ fn thrown_code(error: &OrreryError) -> Option<&str> {
     }
     let fault = error.downcast_ref::<RemoteFault>().map(|fault| fault.code.as_str());
     let protocol = || error.downcast_ref::<ProtocolFault>().map(|fault| fault.code.as_str());
-    let node = || error.downcast_ref::<NodeError>().map(|error| error.code);
-    fault.or_else(protocol).or_else(node)
+    fault.or_else(protocol).or_else(|| error.errno())
 }
 
 /// A refusal's stable code, one line and short enough for the journal.
@@ -177,4 +177,23 @@ pub(super) fn distinct(refs: impl IntoIterator<Item = String>) -> Vec<String> {
 /// Whether the code is a guard's refusal, decided before the method runs.
 pub(super) fn is_denial(code: &str) -> bool {
     matches!(code, "AUTH_FORBIDDEN" | "AUTH_INVALID" | "AUTH_REQUIRED")
+}
+
+#[cfg(test)]
+mod tests {
+    use orrery_base::ErrorCode;
+
+    use super::*;
+
+    #[test]
+    fn names_an_error_by_the_code_it_carries() {
+        let full = OrreryError::plain("database or disk is full").attach(SqliteErrcode(13));
+        assert_eq!(error_code(&full), "ERR_SQLITE_ERROR");
+        assert_eq!(
+            error_code(&orrery_base::NodeError::of("ENOENT", "open").into()),
+            "ENOENT"
+        );
+        assert_eq!(error_code(&OrreryError::new(ErrorCode::RunState, "no")), "RUN_STATE");
+        assert_eq!(error_code(&OrreryError::plain("no")), "INTERNAL");
+    }
 }

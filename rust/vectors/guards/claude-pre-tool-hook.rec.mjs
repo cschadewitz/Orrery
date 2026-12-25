@@ -143,7 +143,23 @@ const full = {
   memoryTools: ["memory_search"],
   peerTools: [],
 };
-const VALUES = [null, "", "x", "/w", 1, 0, true, [], ["a"], ["/a"], [1], {}, { rules: [] }, "f".repeat(64), "F".repeat(64)];
+const VALUES = [
+  null,
+  "",
+  "x",
+  "/w",
+  1,
+  0,
+  true,
+  [],
+  ["a"],
+  ["/a"],
+  [1],
+  {},
+  { rules: [] },
+  "f".repeat(64),
+  "F".repeat(64),
+];
 
 const FRAME = {
   session_id: "s",
@@ -159,7 +175,8 @@ const at = (value, root) => JSON.parse(JSON.stringify(value).replaceAll("@", roo
 /** A directory laid out as the test lays out its own. */
 function world() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "orrery-vectors-hook-")));
-  for (const dir of ["config", "config/auth", "config/.orrery", "work", "work/sub", "extra"]) mkdirSync(join(root, dir));
+  for (const dir of ["config", "config/auth", "config/.orrery", "work", "work/sub", "extra"])
+    mkdirSync(join(root, dir));
   symlinkSync(join(root, "config/.orrery"), join(root, "work/lnk"));
   symlinkSync(root, join(root, "work/up"));
   return root;
@@ -277,7 +294,9 @@ export default {
     run: claudePreToolHookSettings,
     cases: [
       { input: { command: "/opt/orrery", args: ["entry", "/c/x.json"] } },
-      { input: { command: "/opt/orrery", args: ["entry", "/c/x.json"], attestArgs: ["entry", "--attest", "/c/x.json"] } },
+      {
+        input: { command: "/opt/orrery", args: ["entry", "/c/x.json"], attestArgs: ["entry", "--attest", "/c/x.json"] },
+      },
       { input: { command: "/opt/orrery", args: [] } },
       { input: { command: "orrery", args: ["x"] } },
       { input: { command: "/opt/orrery", args: ["x", ""] } },
@@ -285,7 +304,10 @@ export default {
   },
   receipt: {
     run: ({ key, nonce }) => codexProbeReceipt(key, nonce),
-    cases: [{ input: { key: KEY, nonce: "ab".repeat(16) } }, { input: { key: "00".repeat(32), nonce: "0".repeat(32) } }],
+    cases: [
+      { input: { key: KEY, nonce: "ab".repeat(16) } },
+      { input: { key: "00".repeat(32), nonce: "0".repeat(32) } },
+    ],
   },
   answers: {
     async run({ context, frame, sidecar, codex }) {
@@ -323,7 +345,11 @@ export default {
                 ...(random() < 0.8
                   ? {
                       protectedPaths: {
-                        readOnly: ["@/config/orrery.config.yaml", "@/config/orrery.permissions.json", "@/config/.orrery"],
+                        readOnly: [
+                          "@/config/orrery.config.yaml",
+                          "@/config/orrery.permissions.json",
+                          "@/config/.orrery",
+                        ],
                         noAccess: ["@/config/auth"],
                       },
                     }

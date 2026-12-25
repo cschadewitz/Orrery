@@ -72,7 +72,8 @@ pub struct Request {
     pub url: Url,
     pub method: String,
     pub headers: Headers,
-    /// Send these headers and none that `fetch` adds, as a request of `node:https` does.
+    /// Not `fetch` but a request of `node:https` with `agent: false`: these headers and none that `fetch`
+    /// adds, a connection of its own to the host itself, and the answer as it came, `3xx` and coded included.
     pub exact_headers: bool,
     pub body: Option<Bytes>,
     pub redirect: Redirect,
