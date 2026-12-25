@@ -79,8 +79,8 @@ test.beforeAll(async () => {
   page = await app.firstWindow();
   page.on("pageerror", (error) => errors.push(error.message));
   await page.waitForLoadState("domcontentloaded");
-  // Tall enough for an approval, two tool rows and the output under them.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1500, 980));
+  // Tall enough for an approval, the step's files, two tool rows and the output under them.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1500, 1060));
   // Answered when the run is over, which this one never is: it waits for a person.
   daemon
     .make([

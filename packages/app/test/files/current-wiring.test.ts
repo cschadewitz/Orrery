@@ -21,7 +21,7 @@ it("asks for the window that asked, on its connection, and says which refusal it
     const call = handlers.get(`orrery:files.${name}`)!;
     files[name].mockResolvedValue({ state: "same" });
     await expect(call(event(), { url: "a" }, 3)).resolves.toEqual({ ok: true, result: { state: "same" } });
-    expect(files[name]).toHaveBeenLastCalledWith(7, "a");
+    expect(files[name]).toHaveBeenLastCalledWith(7, "a", ...(name === "text" ? [undefined] : []));
     files[name].mockRejectedValue(new DaemonClientError({ code: "FILE_NOT_FOUND", message: "no such file" }));
     await expect(call(event(), { url: "a" }, 3)).resolves.toEqual({
       ok: false,

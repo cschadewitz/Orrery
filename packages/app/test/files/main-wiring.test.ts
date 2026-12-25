@@ -31,7 +31,11 @@ vi.mock("electron", async () => {
     },
     BrowserWindow: { getAllWindows: () => [] },
     ipcMain: Object.assign(shell.events, {
-      handle: (channel: string, handler: (...args: unknown[]) => unknown) => shell.handlers.set(channel, handler),
+      // As Electron does: the app does not start with two.
+      handle: (channel: string, handler: (...args: unknown[]) => unknown) => {
+        if (shell.handlers.has(channel)) throw new Error(`Attempted to register a second handler for '${channel}'`);
+        shell.handlers.set(channel, handler);
+      },
     }),
     nativeTheme: { on: vi.fn() },
     protocol: { registerSchemesAsPrivileged: shell.schemes },
