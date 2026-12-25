@@ -131,6 +131,23 @@ is not connected. Once the daemon has been asked, the line goes and the picture 
 longer that file, the picture closes and the frame says what the daemon says now. Only a run whose
 record is already in the window can be opened this way: the record itself is not kept.
 
+**A file in a run's workspace is kept current while its run works** (#2545), as long as a person can
+see it: the preview is in view and the window is not hidden. The app asks the daemon soon after a tool
+call that names the file, and otherwise after 2 seconds and then less and less often, up to every 30.
+When the run ends it asks once more. One line under the file says that it updates, and what is shown
+when that is not the newest version.
+
+- **A picture changes in one step.** The new version is fetched whole, checked and decoded before it
+  takes the old one's place, in the same frame and at the same size choice. One that is cut off or
+  cannot be decoded is not shown: the old picture stays, and the line says that the newest version may
+  be half written. A cut-off BMP or ICO is not noticed.
+- **A recording or a video never changes by itself.** The line has **Newer version**, which shows it.
+- **Text is shown as it is stored,** in `mono-body`, at most its last 1 MiB, which the line with the
+  type and size then says. While the run works it follows the end. A person who scrolled up keeps what
+  they read, and the button back to the end says how many lines are new.
+- **A file that is gone** or is not sent any more stays as it was last shown, with one line that says
+  so. One that the daemon now withholds for a protected value is taken off the screen.
+
 A daemon without the `files.*` methods gets the panel as it was: the reason, in words, where the
 body would have been.
 
