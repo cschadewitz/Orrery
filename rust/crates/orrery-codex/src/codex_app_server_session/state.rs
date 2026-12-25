@@ -505,6 +505,8 @@ pub(super) struct Session {
     /// (`served_local_mcp_servers` is empty) and a call to one is refused, so the participant is
     /// checkpoint-only, and a node that needs the tools is refused at session open.
     pub peer_tools_declared: Cell<bool>,
+    /// Whether this session declared the memory tools (#1815) on the thread it started.
+    pub memory_tools_declared: Cell<bool>,
 
     pub config_options: RefCell<Vec<SessionConfigOption>>,
     pub model: RefCell<Option<String>>,
@@ -563,6 +565,7 @@ impl Session {
             _first_listener: first_listener,
             report_listeners: Listeners::new(),
             peer_tools_declared: Cell::default(),
+            memory_tools_declared: Cell::default(),
             config_options: RefCell::default(),
             model: RefCell::default(),
             effort: RefCell::default(),

@@ -40,8 +40,9 @@ impl ReadModel {
             .await?;
         // One named run is the guard's to authorize whole; a store-wide listing is filtered here,
         // by producing run, before it is counted or paged. The index has the metadata already, so
-        // no run's log is read for it.
-        if let Some(scope) = scope.filter(|_| run_id.is_none()) {
+        // no run's log is read for it but its first event, once, to tell an eval trial.
+        // An eval trial's artifacts (#2465) are listed only by naming its run, for every caller.
+        if run_id.is_none() {
             let mut shown: HashMap<String, bool> = HashMap::new();
             let mut scoped = Vec::new();
             for artifact in rows {
@@ -49,7 +50,11 @@ impl ReadModel {
                 let visible = match shown.get(run_id) {
                     Some(visible) => *visible,
                     None => {
-                        let visible = scope.artifacts_visible(run_id).await?;
+                        let visible = match scope {
+                            Some(scope) => scope.artifacts_visible(run_id).await?,
+                            None => true,
+                        };
+                        let visible = visible && !self.trials.has(&*self.orc.stores().events, run_id).await?;
                         shown.insert(run_id.clone(), visible);
                         visible
                     }
@@ -59,7 +64,9 @@ impl ReadModel {
                 }
             }
             rows = scoped;
-            scope.set_applied();
+            if let Some(scope) = scope {
+                scope.set_applied();
+            }
         }
         if let Some(step_run_id) = filled(params.produced_by_step_run_id.as_ref()) {
             rows.retain(|artifact| artifact.produced_by.step_run_id.as_ref() == Some(&step_run_id));

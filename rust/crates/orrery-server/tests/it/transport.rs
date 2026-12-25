@@ -66,32 +66,42 @@ async fn rest(mut stream: TcpStream) -> String {
 // ---------------------------------------------------------------- a body that is refused
 
 /// The caller sends its whole body before it reads: had the daemon closed with some of it unread, the
-/// connection would have been reset and the answer lost.
+/// connection would have been reset and the answer lost. Unless the caller itself is refused, the
+/// connection stays, and the next request on it is answered.
 #[test]
 fn answers_a_caller_whose_body_it_does_not_take() {
     run(async {
         let daemon = with_socket().await;
         let body = "x".repeat(5_000_000);
         let elsewhere = asking(&daemon, "POST /rpc", "", &body).replace("Host: ", "Host: elsewhere.");
-        for (request, status, code) in [
-            (elsewhere, "403 Forbidden", "AUTH_FORBIDDEN"),
+        for (request, status, code, stays) in [
+            (elsewhere, "403 Forbidden", "AUTH_FORBIDDEN", false),
             (
                 asking(&daemon, "POST /rpc", "", &body),
                 "413 Payload Too Large",
                 "body too large",
+                true,
             ),
             (
                 asking(&daemon, "POST /nowhere", "", &body),
                 "404 Not Found",
                 "PROTOCOL_METHOD",
+                true,
             ),
         ] {
             let mut stream = connect(&daemon).await;
             stream.write_all(request.as_bytes()).await.unwrap();
+            if stays {
+                let next = asking(&daemon, "GET /health", "Connection: close\r\n", "");
+                stream.write_all(next.as_bytes()).await.unwrap();
+            }
             let answer = rest(stream).await;
             assert!(answer.starts_with(&format!("HTTP/1.1 {status}\r\n")), "{answer}");
-            assert!(answer.contains("\r\nconnection: close\r\n"), "{answer}");
-            assert!(answer.contains(code), "{answer}");
+            let (first, next) = answer.split_once("}HTTP/1.1 ").unwrap_or((&answer, ""));
+            let connection = if stays { "keep-alive" } else { "close" };
+            assert!(first.contains(&format!("\r\nconnection: {connection}\r\n")), "{answer}");
+            assert!(first.contains(code), "{answer}");
+            assert_eq!(next.ends_with(r#"{"ok":true}"#), stays, "{answer}");
         }
         daemon.close().await.unwrap();
     });
@@ -141,15 +151,74 @@ fn does_not_take_a_target_with_a_fragment_for_the_path_before_it() {
     });
 }
 
+/// What a client says to become a WebSocket.
+const UPGRADE: &str = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+                       Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
+
+/// Until the connection is a WebSocket, Node writes these answers itself, or its `ws` package does.
+#[test]
+fn answers_an_upgrade_as_node_does() {
+    run(async {
+        let daemon = with_socket().await;
+        let asked = asking(&daemon, "GET /socket", UPGRADE, "");
+        let hostless = asked.replace("Host: ", "X-Host: ");
+        for (request, status) in [
+            (asked.clone(), "101 Switching Protocols"),
+            // A proxy may speak HTTP/1.0 to the daemon, and still carry WebSockets.
+            (asked.replace("HTTP/1.1", "HTTP/1.0"), "101 Switching Protocols"),
+            // Node's own answer to a request without a host is 400. An upgrade gets the daemon's.
+            (hostless.clone(), "403 Forbidden"),
+            (hostless.replace("HTTP/1.1", "HTTP/1.0"), "403 Forbidden"),
+            (asked.replace("GET /", "POST /"), "405 Method Not Allowed"),
+            // No upgrade, so nothing but a request.
+            (hostless.replace("Upgrade: websocket\r\n", ""), "400 Bad Request"),
+        ] {
+            let mut stream = connect(&daemon).await;
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut got = Vec::new();
+            while !got.windows(4).any(|end| end == b"\r\n\r\n") {
+                let read = timeout(Duration::from_secs(5), stream.read_buf(&mut got)).await;
+                assert!(read.expect("no answer").unwrap() > 0, "{request}");
+            }
+            let got = String::from_utf8(got).unwrap();
+            assert!(got.starts_with(&format!("HTTP/1.1 {status}\r\n")), "{request}{got}");
+            assert_eq!(got.contains("\r\ndate: "), status.starts_with("400"), "{request}{got}");
+        }
+        daemon.close().await.unwrap();
+    });
+}
+
+/// Without a socket there is nobody to take an upgrade: it is a request like any other.
+#[test]
+fn takes_an_upgrade_for_a_request_where_there_is_no_socket() {
+    run(async {
+        let daemon = start_daemon(DaemonOptions::new(sources(), loopback())).await.unwrap();
+        let asked = asking(&daemon, "GET /health", &format!("{UPGRADE}Expect: x\r\n"), "");
+        for (request, status) in [
+            (asked.replace("Expect: x\r\n", ""), "200 OK"),
+            (asked.replace("Host: ", "X-Host: "), "400 Bad Request"),
+            (asked, "417 Expectation Failed"),
+        ] {
+            let mut stream = connect(&daemon).await;
+            stream.write_all(request.as_bytes()).await.unwrap();
+            stream.shutdown().await.unwrap();
+            let answer = rest(stream).await;
+            assert!(
+                answer.starts_with(&format!("HTTP/1.1 {status}\r\n")),
+                "{request}{answer}"
+            );
+        }
+        daemon.close().await.unwrap();
+    });
+}
+
 /// One message in the same write as the handshake: it waits until the connection is a WebSocket.
 #[test]
 fn keeps_what_a_client_sends_before_its_upgrade_is_answered() {
     run(async {
         let daemon = with_socket().await;
         let mut stream = connect(&daemon).await;
-        let headers = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
-                       Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
-        let mut sent = asking(&daemon, "GET /socket", headers, "").into_bytes();
+        let mut sent = asking(&daemon, "GET /socket", UPGRADE, "").into_bytes();
         // A text message, masked with zeros.
         sent.extend([0x81, 0x80 | 4, 0, 0, 0, 0]);
         sent.extend(b"nope");

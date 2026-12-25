@@ -9,12 +9,13 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use futures_util::future::try_join_all;
 use indexmap::IndexMap;
-use orrery_base::{ErrorCode, Json, Promise, Resolver, Result, json};
+use orrery_base::{Clock, ErrorCode, Json, Promise, Resolver, Result, Work, json};
 use orrery_contracts::acp::{PermissionOption, PermissionOptionKind, RequestPermissionRequest, ToolCallUpdate};
 use orrery_contracts::agents::{
     ElicitationAnswer, FsAccess, FsAuthorizationRecord, FsIoMode, FsOperationOutcome, JudgedDecision, JudgedKind,
     OpenSessionOptions, PermissionBasis, PermissionInfo, PermissionInvocation, PermissionRuleRecord,
 };
+use orrery_core::features::only_features;
 use orrery_engine::orchestrator::OrchestratorOptions;
 use orrery_js::json::{from_value, to_value};
 use orrery_model::elicitation::encode_elicitation_answer;
@@ -23,12 +24,13 @@ use orrery_run::human_input::{
     HumanAnswer, HumanInputKind, HumanInputPort, HumanInputQuery, auto_human_input, human_input_cancelled,
 };
 use orrery_run::live_input::{LiveExecution, LiveHumanInput};
-use orrery_run::orchestrator::Orchestrator as _;
+use orrery_run::orchestrator::{Orchestrator as _, StartRunOptions};
+use orrery_store::{Lease, LeaseRequest, LeaseStore};
 use orrery_testkit::{assert_includes, local, until};
 use pretty_assertions::assert_eq;
 
 use crate::sessions::{FailingEvents, Sessions, assert_completed, end_turn, engine, payloads, session};
-use crate::support::Engine;
+use crate::support::{Engine, starting};
 
 type Settle = Resolver<Result<Option<String>>>;
 
@@ -472,6 +474,82 @@ fn records_which_rule_decided_without_what_the_public_log_must_not_hold() {
     });
 }
 
+/// Leases whose writes wait for far more turns of the loop than a run takes to end, while `slow`.
+struct SlowLeases {
+    inner: Rc<dyn LeaseStore>,
+    slow: Rc<Cell<bool>>,
+}
+
+#[async_trait(?Send)]
+impl LeaseStore for SlowLeases {
+    fn clock(&self) -> Option<Rc<dyn Clock>> {
+        self.inner.clock()
+    }
+    async fn with_ownership(&self, lease: &Lease, write: Work<'_>) -> Result<()> {
+        if self.slow.get() {
+            for _ in 0..500 {
+                tokio::task::yield_now().await;
+            }
+        }
+        self.inner.with_ownership(lease, write).await
+    }
+    async fn acquire(&self, request: LeaseRequest) -> Result<Lease> {
+        self.inner.acquire(request).await
+    }
+    async fn renew(&self, lease: &Lease) -> Result<Option<Lease>> {
+        self.inner.renew(lease).await
+    }
+    async fn release(&self, lease: &Lease) -> Result<()> {
+        self.inner.release(lease).await
+    }
+    async fn get(&self, resource: &str) -> Result<Option<Lease>> {
+        self.inner.get(resource).await
+    }
+    async fn list(&self) -> Result<Vec<Lease>> {
+        self.inner.list().await
+    }
+    async fn force_release(&self, resource: &str) -> Result<Option<Lease>> {
+        self.inner.force_release(resource).await
+    }
+}
+
+/// A session reports its decision from a callback, so nothing there waits for the record. One that is
+/// slow to get the run's lease used to find the run finished and its lease given up, and was dropped as
+/// an obsolete write (#1815).
+#[test]
+fn keeps_the_record_of_a_decision_whose_write_is_still_waiting_when_the_turn_ends() {
+    local(async {
+        let slow = Rc::new(Cell::new(false));
+        let sessions = turning({
+            let slow = slow.clone();
+            move |options| {
+                let slow = slow.clone();
+                async move {
+                    // Only the record's own write is held.
+                    slow.set(true);
+                    options.on_permission.unwrap()(PermissionInfo {
+                        title: "Write tool-1".to_owned(),
+                        decision: "allow".to_owned(),
+                        ..PermissionInfo::default()
+                    });
+                    slow.set(false);
+                    Ok(())
+                }
+            }
+        });
+        let engine = make(ONE_STEP, &sessions, "per-step", |options| {
+            let inner = options.stores.leases.clone();
+            options.stores.leases = Rc::new(SlowLeases { inner, slow });
+        });
+        let state = engine.start_and_run("perm", json!({})).await;
+        assert_completed(&state);
+        let types = engine.types(&state.run.id).await;
+        let at = |wanted| types.iter().rposition(|&found| found == wanted);
+        let decided = at("agent.permission");
+        assert!(decided.is_some() && decided < at("step.completed"), "{types:?}");
+    });
+}
+
 fn question() -> Json {
     json!({
         "message": "",
@@ -594,6 +672,45 @@ fn a_live_ask_names_the_turn_that_holds_it_and_ends_with_the_turn() {
         assert_eq!(asked.await["liveDecision"], identity);
         turn.abort("the turn ended");
         assert_completed(&done.await.unwrap());
+    });
+}
+
+/// An eval trial (#2471) has nobody to ask, neither the person at a live client nor the configured port.
+#[test]
+fn an_ask_of_an_eval_trial_goes_to_nobody() {
+    local(async {
+        let _on = only_features(&["evals"]);
+        let answers = Rc::new(RefCell::new(Vec::new()));
+        let given = answers.clone();
+        let sessions = turning(move |options| {
+            let given = given.clone();
+            async move {
+                let ask = options.ask_permission.unwrap();
+                let held = orrery_base::AbortController::new();
+                let live = ask(permission_request("tool-1"), Some(invocation(held.signal())), None).await?;
+                let plain = ask(permission_request("tool-2"), None, None).await?;
+                given.borrow_mut().extend([live, plain]);
+                Ok(())
+            }
+        });
+        let daemon = Rc::new(Daemon {
+            port: Rc::new(LiveHumanInput::new("daemon-1").unwrap()),
+            authority: orrery_base::AbortController::new(),
+        });
+        let engine = make(ONE_STEP, &sessions, "per-step", |options| {
+            options.live_input = Some(daemon);
+            options.human_input = Some(auto_human_input(Some("allow".to_owned())));
+        });
+        let options = StartRunOptions {
+            eval_trial: Some(crate::eval_trials::trial()),
+            ..starting("perm", json!({}))
+        };
+        let run_id = engine.orchestrator.start_run(options, None).await.unwrap();
+        assert_completed(&engine.orchestrator.run(&run_id).await.unwrap());
+        assert_eq!(answers.take(), [None, None]);
+        let requested = payloads(&engine, &run_id, OrreryEventType::HumanRequested).await;
+        assert_eq!(requested.len(), 2);
+        assert!(requested.iter().all(|ask| ask.get("liveDecision").is_none()));
     });
 }
 
