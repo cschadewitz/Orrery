@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use orrery_base::{LocalBoxFuture, Subscription, json, node_path};
 use orrery_contracts::agents::{FileEditListener, FileEditObservation, FileEditPhase};
-use orrery_sys::{crypto, fs};
+use orrery_sys::{NodeError, crypto, fs};
 use serde_json::Value;
 
 use crate::adapter::{HookMatcher, Hooks};
@@ -41,7 +41,7 @@ pub async fn file_digest(path: &str) -> String {
         fs::blocking(move || Ok(format!("sha256:{}", crypto::sha256_hex(bytes)))).await
     };
     read.await
-        .unwrap_or_else(|error| if error.is("ENOENT") { "absent" } else { "unreadable" }.to_owned())
+        .unwrap_or_else(|error: NodeError| if error.is("ENOENT") { "absent" } else { "unreadable" }.to_owned())
 }
 
 /// The file an edit tool call names, absolute against `cwd`; `None` for any other call.

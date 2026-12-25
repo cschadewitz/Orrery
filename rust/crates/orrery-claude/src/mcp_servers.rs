@@ -17,9 +17,19 @@
 //! permission decision Claude asked Orrery for.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
-use orrery_base::{ErrorCode, OrreryError, Result, json};
+use async_trait::async_trait;
+use indexmap::IndexMap;
+use orrery_base::{AbortSignal, ErrorCode, OrreryError, json};
 use orrery_js::{regexp, string};
+use orrery_mcp::mcp_relay::{McpRelay, McpRelayContext, McpRelayOperation};
+use serde_json::Value;
+
+use crate::adapter::{McpError, SdkMcpServer, SdkMcpTools};
+
+/// Claude's tool-use key in an MCP request's `_meta`.
+const TOOL_USE_META: &str = "claudecode/toolUseId";
 
 /// A server name Claude can carry in a tool name (`mcp__<name>__<tool>`) without ambiguity: `__`
 /// would make the split between server and tool a guess.
@@ -28,7 +38,10 @@ fn unambiguous(name: &str) -> bool {
 }
 
 /// Refuse, before anything starts, server names this route cannot serve unambiguously.
-pub fn check_claude_sdk_mcp_servers<'a>(agent_id: &str, names: impl IntoIterator<Item = &'a str>) -> Result<()> {
+pub fn check_claude_sdk_mcp_servers<'a>(
+    agent_id: &str,
+    names: impl IntoIterator<Item = &'a str>,
+) -> orrery_base::Result<()> {
     let mut seen = HashSet::new();
     for name in names {
         let refuse = |code: ErrorCode, message: String| {
@@ -62,4 +75,89 @@ pub fn check_claude_sdk_mcp_servers<'a>(agent_id: &str, names: impl IntoIterator
         }
     }
     Ok(())
+}
+
+/// Applied to every answer and error detail before it reaches Claude.
+pub type Redact = Rc<dyn Fn(Value) -> Value>;
+
+/// Claude's view of the session's servers: one in-process SDK server per name, relayed.
+pub fn claude_sdk_mcp_servers<'a>(
+    relay: &McpRelay,
+    names: impl IntoIterator<Item = &'a str>,
+    redact: &Redact,
+) -> IndexMap<String, SdkMcpServer> {
+    names
+        .into_iter()
+        .map(|name| {
+            let tools = Relayed {
+                relay: relay.clone(),
+                server: name.to_owned(),
+                redact: redact.clone(),
+            };
+            let server = SdkMcpServer {
+                name: name.to_owned(),
+                version: "0".to_owned(),
+                instructions: None,
+                tools: Rc::new(tools),
+            };
+            (name.to_owned(), server)
+        })
+        .collect()
+}
+
+struct Relayed {
+    relay: McpRelay,
+    server: String,
+    redact: Redact,
+}
+
+impl Relayed {
+    async fn serve(
+        &self,
+        method: &str,
+        params: Option<Value>,
+        signal: AbortSignal,
+        tool_use_id: Option<String>,
+    ) -> Result<Value, McpError> {
+        let op = McpRelayOperation {
+            method: method.to_owned(),
+            params: params.and_then(|p| match p {
+                Value::Object(params) => Some(params),
+                _ => None,
+            }),
+            signal,
+        };
+        match self
+            .relay
+            .serve(&self.server, op, Some(McpRelayContext { tool_use_id }))
+            .await
+        {
+            Ok(result) => Ok((self.redact)(result.into())),
+            Err(e) => Err(McpError {
+                code: e.code,
+                message: match (self.redact)(e.message.into()) {
+                    Value::String(message) => message,
+                    _ => String::new(),
+                },
+                data: e.data.map(|data| (self.redact)(data)),
+            }),
+        }
+    }
+}
+
+#[async_trait(?Send)]
+impl SdkMcpTools for Relayed {
+    async fn list(&self, params: Option<Value>, signal: AbortSignal) -> Result<Value, McpError> {
+        self.serve("tools/list", params, signal, None).await
+    }
+
+    async fn call(&self, mut params: Value, signal: AbortSignal) -> Result<Value, McpError> {
+        // Claude's own key is for Orrery, not for the server.
+        let tool_use_id = params
+            .get_mut("_meta")
+            .and_then(Value::as_object_mut)
+            .and_then(|meta| meta.shift_remove(TOOL_USE_META));
+        let tool_use_id = tool_use_id.and_then(|id| id.as_str().map(str::to_owned));
+        self.serve("tools/call", Some(params), signal, tool_use_id).await
+    }
 }

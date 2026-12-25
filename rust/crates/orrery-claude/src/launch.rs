@@ -24,26 +24,25 @@
 //! provider) is what `claude` printed about itself.
 
 use std::collections::HashSet;
-use std::process::Stdio;
-use std::rc::Rc;
 use std::time::Duration;
 
 use indexmap::IndexMap;
+use orrery_base::child_process::{ChildOutput, ChildProcess, Signal, end_stdin};
 use orrery_base::{AbortController, AbortSignal, ErrorCode, OrreryError, Promise, Result, json, node_path};
 use orrery_contracts::agents::AgentSpec;
 use orrery_js::json::parse;
 use orrery_js::{number, regexp, string};
 use orrery_sys::fs::{self, Access};
 use orrery_sys::os;
+use orrery_sys::spawn::ChildStream;
 use serde_json::{Map, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::Command;
+use tokio::io::AsyncReadExt;
 use tokio::time::{Instant, sleep_until};
 
 use crate::attestation::VerifyInstall;
 use crate::js::text_of;
 use crate::pending::{CLAUDE_SDK_DEFAULT_COMMAND, CLAUDE_SDK_WARNING, is_secret_ref, literal_env};
-use crate::process::{Exit, NotStarted, Signal, end_group, own_group, reaped};
+use crate::process::{kill_group, spawn_in_own_group};
 
 /// Environment variables by name, in the order they were given.
 pub type Env = IndexMap<String, String>;
@@ -725,64 +724,37 @@ pub fn run_bounded<S: AsRef<str>>(file: &str, args: &[S], o: RunBounded) -> Prom
             ..BoundedResult::default()
         });
     }
-    let mut command = Command::new(file);
-    command
-        .args(args.iter().map(AsRef::as_ref))
-        .current_dir(&o.cwd)
-        .env_clear()
-        .envs(&o.env)
-        .stdin(if o.input.is_none() {
-            Stdio::null()
-        } else {
-            Stdio::piped()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let mut child = match own_group(&mut command).spawn() {
+    let stdin = if o.input.is_some() {
+        ChildStream::Pipe
+    } else {
+        ChildStream::Ignore
+    };
+    let child = match spawn_in_own_group(file, args, Some(o.cwd), o.env, stdin) {
         Ok(child) => child,
         Err(error) => {
-            let NotStarted(code) = NotStarted::from(&error);
-            let known = regexp!("^[A-Z0-9_]{1,40}$").test(&code);
+            let known = regexp!("^[A-Z0-9_]{1,40}$").test(error.code);
             return Promise::resolved(BoundedResult {
-                spawn_error: Some(if known { code } else { "UNKNOWN".to_owned() }),
+                spawn_error: Some(if known { error.code } else { "UNKNOWN" }.to_owned()),
                 ..BoundedResult::default()
             });
         }
     };
-    if let (Some(input), Some(mut stdin)) = (o.input, child.stdin.take()) {
+    if let Some(input) = o.input {
         // A program that exits without reading it closes the pipe; that is its answer, not an error.
-        orrery_base::spawn(async move {
-            let _ = stdin.write_all(string::to_utf8(&input).as_bytes()).await;
-        });
+        end_stdin(child.take_stdin(), string::to_utf8(&input).into_owned().into_bytes());
     }
-    let stdout = child.stdout.take();
-    let started = Started {
-        pid: child.id(),
-        exited: reaped(child),
-        stdout,
-    };
-    Promise::spawn(bounded(started, Instant::now() + millis(o.timeout_ms), o.signal))
+    Promise::spawn(bounded(child, Instant::now() + millis(o.timeout_ms), o.signal))
 }
 
-struct Started {
-    pid: Option<u32>,
-    exited: (Promise<Exit>, Rc<dyn Fn(Signal)>),
-    stdout: Option<tokio::process::ChildStdout>,
-}
-
-async fn bounded(started: Started, deadline: Instant, signal: Option<AbortSignal>) -> BoundedResult {
-    let Started {
-        pid,
-        exited: (exited, kill_one),
-        mut stdout,
-    } = started;
+async fn bounded(child: ChildProcess, deadline: Instant, signal: Option<AbortSignal>) -> BoundedResult {
+    let (exited, mut stdout) = (child.exited(), child.take_stdout());
     let signal = signal.unwrap_or_else(AbortSignal::never);
     let mut out = BoundedResult::default();
     let mut bytes = Vec::new();
     let mut settle_at: Option<Instant> = None;
     let kill = || {
         // The whole group, a descendant that outlived the probe included.
-        end_group(pid, &*kill_one);
+        kill_group(&child, Signal::KILL);
         Some(Instant::now() + millis(PROBE_KILL_SETTLE_MS))
     };
     let mut chunk = vec![0; 16 * 1024];
@@ -824,7 +796,7 @@ async fn bounded(started: Started, deadline: Instant, signal: Option<AbortSignal
     }
     if let Some(exit) = exited.peek() {
         out.code = exit.code;
-        out.signal = exit.signal;
+        out.signal = exit.signal.map(|signal| signal.to_string());
     }
     if settle_at.is_none() {
         out.stdout = String::from_utf8_lossy(&bytes).into_owned();
@@ -833,7 +805,7 @@ async fn bounded(started: Started, deadline: Instant, signal: Option<AbortSignal
 }
 
 /// One read, or none ever once the pipe is closed. An error is the end of it.
-async fn read_some(stdout: &mut Option<tokio::process::ChildStdout>, chunk: &mut [u8]) -> usize {
+async fn read_some(stdout: &mut Option<ChildOutput>, chunk: &mut [u8]) -> usize {
     match stdout {
         Some(pipe) => pipe.read(chunk).await.unwrap_or(0),
         None => std::future::pending().await,

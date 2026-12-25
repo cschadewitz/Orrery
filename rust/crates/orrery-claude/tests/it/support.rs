@@ -19,7 +19,10 @@ pub fn adapter_program() -> ClaudeAdapterProgram {
         program: "node".into(),
         args: vec![
             "--no-warnings".into(),
-            repository().join("packages/agents/src/claude-sdk-adapter.ts").into(),
+            repository()
+                .join("packages/agents/src/claude-sdk-adapter.ts")
+                .display()
+                .to_string(),
         ],
         env: Vec::new(),
     }

@@ -322,7 +322,7 @@ async fn stage_image(
     let existing = kept_copy(&final_dir, read.size).await;
     // A kept copy is used only once its bytes hash to the pin again; one that does not (or is
     // not as Orrery left it) is replaced by a fresh copy.
-    if existing == Kept::Kept {
+    if existing == Copied::Whole {
         if is_measured(&image, read, signal).await {
             return Ok(image);
         }
@@ -330,7 +330,7 @@ async fn stage_image(
             return Err(STOPPED.to_owned());
         }
     }
-    if existing != Kept::Missing {
+    if existing != Copied::Missing {
         remove_tree(&final_dir).await;
     }
     let stage = fs::mkdtemp(node_path::join(&[dir, ".stage-"])).await.map_err(said)?;
@@ -370,7 +370,7 @@ async fn place_copy(
     fs::chmod(stage, 0o500).await.map_err(said)?;
     if let Err(error) = fs::rename(stage, final_dir).await {
         // Another session put the same image in place first: used only once it hashes to the pin.
-        if kept_copy(final_dir, read.size).await == Kept::Kept && is_measured(image, read, signal).await {
+        if kept_copy(final_dir, read.size).await == Copied::Whole && is_measured(image, read, signal).await {
             return Ok(());
         }
         return Err(said(error));
@@ -392,14 +392,14 @@ async fn private_dir(dir: &str) -> std::result::Result<(), Refusal> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kept {
-    Kept,
+enum Copied {
+    Whole,
     Missing,
     Other,
 }
 
 /// Whether `<final>/claude` is a copy as Orrery leaves one: read-only, its own, the right size.
-async fn kept_copy(final_dir: &str, size: u64) -> Kept {
+async fn kept_copy(final_dir: &str, size: u64) -> Copied {
     let uid = process::getuid();
     let own = |s: &Stat| Some(s.uid) == uid && s.mode & 0o222 == 0 && s.mode & 0o077 == 0;
     let looked = async {
@@ -408,9 +408,9 @@ async fn kept_copy(final_dir: &str, size: u64) -> Kept {
         Ok::<_, NodeError>(d.is_directory() && own(&d) && f.is_file() && own(&f) && f.size == size)
     };
     match looked.await {
-        Ok(true) => Kept::Kept,
-        Err(error) if error.is("ENOENT") => Kept::Missing,
-        _ => Kept::Other,
+        Ok(true) => Copied::Whole,
+        Err(error) if error.is("ENOENT") => Copied::Missing,
+        _ => Copied::Other,
     }
 }
 
