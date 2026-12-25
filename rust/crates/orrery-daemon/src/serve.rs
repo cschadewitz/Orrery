@@ -20,7 +20,7 @@ use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, READ
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
 use orrery_run::live_input::LiveExecution;
-use orrery_run::orchestrator::OrchestratorControl;
+use orrery_run::orchestrator::{Orchestrator as _, OrchestratorControl};
 use orrery_server::{
     DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, TriggerSources,
     start_daemon,
@@ -223,6 +223,8 @@ async fn serve_app(
         deployment: launch_deployment(&|name| std::env::var(name).ok()),
         reads: Some(models.reads.clone()),
         plans: Some(models.plans.clone()),
+        // `plan.changed` is folded from this process's plan journal, the store's own listener list.
+        plan_changes: Some(app.orchestrator.stores().plan.journal.clone()),
         // A closed update start opens no agent.
         agents: (!update.is_closed()).then(|| models.agents.clone()),
         config: Some(models.config.clone()),

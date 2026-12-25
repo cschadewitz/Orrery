@@ -13,6 +13,7 @@ mod link_proof;
 mod memory;
 mod operator_sessions;
 mod peer_bridge;
+mod plan_changed;
 mod plan_scope;
 mod protocol_window;
 mod save_judged_rule;

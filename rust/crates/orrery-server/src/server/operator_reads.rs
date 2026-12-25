@@ -199,10 +199,6 @@ fn collections(
         let key = key.clone();
         Rc::new(KeyedLive { live, key }) as _
     });
-    let allows_run: AllowsRun = Rc::new(move |principal, run_id| {
-        let (authorizer, principal, run_id) = (runs.clone(), principal.clone(), run_id.to_owned());
-        Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
-    });
     let mut collections = operator_event_collections(EventCollections {
         events: operator.events.clone(),
         leases: operator.leases.clone(),

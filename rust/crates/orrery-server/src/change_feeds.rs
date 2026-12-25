@@ -4,15 +4,17 @@
 
 use std::rc::Rc;
 
+use orrery_auth::notifications::plan_change_kinds_for;
 use orrery_auth::{ChangeFeed, Principal};
 use orrery_base::{Clock, SystemClock, json};
 use orrery_config::ConfigModel;
 use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_coordinator::coordinator_model::{CoordinatorChange, CoordinatorChangeSource};
 use orrery_js::json::to_value;
-use orrery_model::MutationActor;
+use orrery_model::{MutationActor, PlanEvent};
 use orrery_protocol::subscriptions::NotificationMethod;
 use orrery_reads::agent_model::AgentModel;
+use orrery_store::PlanJournal;
 
 use crate::methods::MethodSources;
 
@@ -25,6 +27,7 @@ pub fn change_feeds(sources: &MethodSources, viewer: &Viewer, sign_ins: Option<&
     let feeds = [
         sources.agents.as_ref().map(agents),
         sources.config.as_ref().map(config),
+        sources.plan_changes.as_ref().map(plans),
         // Only the changes this caller may see.
         sources.memory.as_ref().map(|memory| memory.changes_for(acting(viewer))),
         sources
@@ -103,6 +106,29 @@ fn config(model: &Rc<ConfigModel>) -> ChangeFeed {
                 announce(NotificationMethod::WorkflowsChanged, params);
             }
         })
+    })
+}
+
+/// One frame for each entry of the plan journal; `schedule.get` is the answer.
+///
+/// It hears this process's writes, which is the same boundary the run feed has: a plan a CLI beside the
+/// daemon changed lands on the next read, not as a push - a property of an in-memory listener list rather
+/// than of the store, which re-reads under a lock (#196).
+fn plans(journal: &Rc<dyn PlanJournal>) -> ChangeFeed {
+    let journal = journal.clone();
+    Rc::new(move |announce| {
+        let entry = move |entry: &PlanEvent| {
+            announce(
+                NotificationMethod::PlanChanged,
+                json!({
+                    "planId": entry.plan_id,
+                    "kinds": to_value(plan_change_kinds_for(entry.event_type().as_str())),
+                    "seq": entry.seq,
+                    "at": entry.at,
+                }),
+            );
+        };
+        journal.subscribe(Rc::new(entry), None)
     })
 }
 

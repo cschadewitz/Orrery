@@ -58,6 +58,7 @@ use orrery_reads::agent_model::AgentModel;
 use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+use orrery_store::PlanJournal;
 use orrery_triggers::intake_model::IntakeModel;
 use orrery_triggers::triggers_control::TriggersControl;
 use orrery_triggers::triggers_model::TriggersModel;
@@ -100,6 +101,8 @@ pub struct MethodSources {
     pub reads: Option<Rc<ReadModel>>,
     /// The plan projections, `ReadModel.plans` in the TypeScript. Present when the daemon serves a plan.
     pub plans: Option<Rc<PlanModel>>,
+    /// The plan journal, whose entries become `plan.changed`: `planSource` in the TypeScript.
+    pub plan_changes: Option<Rc<dyn PlanJournal>>,
     /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
     pub secrets: Option<SecretsRead>,
     /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
@@ -191,6 +194,7 @@ impl MethodSources {
             capabilities,
             reads: None,
             plans: None,
+            plan_changes: None,
             secrets: None,
             remotes: None,
             control: None,

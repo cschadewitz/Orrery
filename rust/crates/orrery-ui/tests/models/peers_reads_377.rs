@@ -22,8 +22,8 @@ use orrery_protocol::generated::peers::{
     PEER_READ_METHODS, PEER_WIRE_ERROR_CODES, PEERS_CHANGED, PEERS_MESSAGES_CANCEL_METHOD,
 };
 use orrery_protocol::{
-    PeersMessagesCancelResult, PeersMessagesGetResult, PeersMessagesListParams, PeersMessagesListResult,
-    PeersParticipantsListParams, PeersParticipantsListResult,
+    PROTOCOL_VERSION, PeersMessagesCancelResult, PeersMessagesGetResult, PeersMessagesListParams,
+    PeersMessagesListResult, PeersParticipantsListParams, PeersParticipantsListResult,
 };
 use orrery_schema::Parse;
 use orrery_testkit::{assert_includes, until};
@@ -174,7 +174,7 @@ fn are_listed_in_hello_and_answer_participants_summaries_and_one_message_with_it
                 "{method}"
             );
         }
-        assert_eq!(hello["protocol"], json!({ "major": 2, "minor": 171 }));
+        assert_eq!(hello["protocol"], to_value(&PROTOCOL_VERSION));
 
         let api = t.join("run-root", "run-root", "api").await;
         let mut web = registration("run-root", "run-child", "web");
