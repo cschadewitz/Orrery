@@ -12,6 +12,7 @@ use orrery_config::workflow_inputs::WorkflowInputsModel;
 use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_control::execution_runtime::{DaemonExecutionRuntime, ExecutionRuntimeOptions};
 use orrery_control::operator_commands::{OperatorCommandModel, OperatorCommandRuns};
+use orrery_control::plan_control::{PlanControlModel, PlanControlModelOptions};
 use orrery_control::reads::ActiveGenerations;
 use orrery_guards::permissions::permission_policy_path;
 use orrery_model::{OrreryEvent, RunState};
@@ -44,6 +45,7 @@ pub struct Writes {
     pub control: Rc<ControlModel>,
     /// Keyed answers and cancels (#474), which share the retry journal.
     pub operator_commands: Rc<OperatorCommandModel>,
+    pub plan_control: Rc<PlanControlModel>,
 }
 
 impl Models {
@@ -92,8 +94,15 @@ impl Models {
                 }),
                 operator_commands: Rc::new(OperatorCommandModel::new(
                     app.retries.clone(),
-                    Rc::new(Runs(orchestrator)),
+                    Rc::new(Runs(orchestrator.clone())),
                 )?),
+                plan_control: Rc::new(PlanControlModel::new(PlanControlModelOptions {
+                    plan: app.plan.clone(),
+                    orchestrator,
+                    plans: plans.clone(),
+                    actor: None,
+                    clock: None,
+                })),
             })
         };
         let engine = app.orchestrator.clone();

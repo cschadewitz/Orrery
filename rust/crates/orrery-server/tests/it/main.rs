@@ -10,6 +10,7 @@ mod intake_methods;
 mod link_proof;
 mod memory;
 mod peer_bridge;
+mod plan_methods;
 mod plan_scope;
 mod protocol_window;
 mod security_deployment;

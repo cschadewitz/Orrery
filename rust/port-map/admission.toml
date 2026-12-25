@@ -84,8 +84,9 @@ rust = ["rust/crates/orrery-control/src/operator_mutations.rs"]
 
 [[source]]
 ts = "packages/daemon/src/plan-control.ts"
-state = "todo"
+state = "ported"
 blob = "bcbd07d6dfd316c8e1c3561e1fdf14944a7a64e5"
+rust = ["rust/crates/orrery-control/src/plan_control.rs", "rust/crates/orrery-server/src/methods/plan.rs"]
 
 [[source]]
 ts = "packages/daemon/src/request-submission.ts"

@@ -34,6 +34,7 @@ use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_control::maintenance::Maintenance;
 use orrery_control::operator_commands::OperatorCommandModel;
 use orrery_control::operator_mutations::OperatorMutationComposition;
+use orrery_control::plan_control::PlanControlModel;
 use orrery_control::request_submission::RequestSubmissionModel;
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::relay::CoordinatorRelays;
@@ -57,6 +58,7 @@ use orrery_reads::agent_model::AgentModel;
 use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
+use orrery_store::PlanJournal;
 use orrery_triggers::intake_model::IntakeModel;
 use orrery_triggers::triggers_control::TriggersControl;
 use orrery_triggers::triggers_model::TriggersModel;
@@ -99,6 +101,10 @@ pub struct MethodSources {
     pub reads: Option<Rc<ReadModel>>,
     /// The plan projections, `ReadModel.plans` in the TypeScript. Present when the daemon serves a plan.
     pub plans: Option<Rc<PlanModel>>,
+    /// The plan's writes (`plan.write`). Absent on a read-only daemon, as `control` is.
+    pub plan_control: Option<Rc<PlanControlModel>>,
+    /// What a store-wide subscriber hears of the plans (`plan.changed`): the store's plan journal.
+    pub plan_source: Option<Rc<dyn PlanJournal>>,
     /// `secrets.list` and `secrets.check` (#336). The server makes it from `DaemonOptions::secrets`.
     pub secrets: Option<SecretsRead>,
     /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
@@ -190,6 +196,8 @@ impl MethodSources {
             capabilities,
             reads: None,
             plans: None,
+            plan_control: None,
+            plan_source: None,
             secrets: None,
             remotes: None,
             control: None,
@@ -322,6 +330,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         row!(table, with schema, model, "workflows.validateInputs", |inputs, params, _| {
             inputs.validate_inputs(params).await
         });
+    }
+    if let Some(model) = &sources.plan_control {
+        plan::add_control(&mut table, model);
     }
     if let Some(model) = &sources.agents {
         agents::add(&mut table, model);

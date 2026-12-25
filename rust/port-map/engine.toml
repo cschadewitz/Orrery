@@ -584,8 +584,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/released_work_item.rs"]
 
 [[test]]
 ts = "packages/engine/test/request-submission-correlation-integration.test.ts"
-state = "todo"
+state = "ported"
 blob = "b01c24595f2942ec99675e1e1554cb8c5555e735"
+rust = ["rust/crates/orrery-engine/tests/engine/request_submission_correlation_integration.rs"]
 
 [[test]]
 ts = "packages/engine/test/request-submission-fixture.ts"

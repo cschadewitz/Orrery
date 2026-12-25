@@ -4,14 +4,16 @@
 
 use std::rc::Rc;
 
+use orrery_auth::notifications::plan_change_kinds_for;
 use orrery_auth::{ChangeFeed, Principal};
 use orrery_base::json;
 use orrery_config::ConfigModel;
 use orrery_coordinator::coordinator_model::{CoordinatorChange, CoordinatorChangeSource};
 use orrery_js::json::to_value;
-use orrery_model::MutationActor;
+use orrery_model::{MutationActor, PlanEvent};
 use orrery_protocol::subscriptions::NotificationMethod;
 use orrery_reads::agent_model::AgentModel;
+use orrery_store::PlanJournal;
 
 use crate::methods::MethodSources;
 
@@ -24,6 +26,12 @@ pub fn change_feeds(sources: &MethodSources, viewer: &Viewer) -> Vec<ChangeFeed>
     let feeds = [
         sources.agents.as_ref().map(agents),
         sources.config.as_ref().map(config),
+        sources.plan_source.as_ref().map(plans),
+        // Project memory (#1397): only the changes this caller may see.
+        sources.memory.as_ref().map(|memory| {
+            let viewer = viewer.clone();
+            memory.changes_for(Rc::new(move || viewer().as_ref().map(actor)))
+        }),
         sources.coordinator.as_ref().map(|coordinator| {
             let viewer = viewer.clone();
             coordinator_threads(coordinator.changes_for(Rc::new(move || viewer().as_ref().map(actor))))
@@ -85,6 +93,26 @@ fn config(model: &Rc<ConfigModel>) -> ChangeFeed {
                 announce(NotificationMethod::WorkflowsChanged, params);
             }
         })
+    })
+}
+
+/// A plan is not a run: `since` is a run's sequence number, and the current answer is one `schedule.get`
+/// away.
+fn plans(journal: &Rc<dyn PlanJournal>) -> ChangeFeed {
+    let journal = journal.clone();
+    Rc::new(move |announce| {
+        let tell = move |entry: &PlanEvent| {
+            announce(
+                NotificationMethod::PlanChanged,
+                json!({
+                    "planId": entry.plan_id,
+                    "kinds": plan_change_kinds_for(entry.event_type().as_str()),
+                    "seq": entry.seq,
+                    "at": entry.at,
+                }),
+            );
+        };
+        journal.subscribe(Rc::new(tell), None)
     })
 }
 

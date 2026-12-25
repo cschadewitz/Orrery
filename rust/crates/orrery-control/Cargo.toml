@@ -12,7 +12,6 @@ repository.workspace = true
 workspace = true
 
 [dev-dependencies]
-orrery-plan.workspace = true
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
@@ -38,6 +37,7 @@ orrery-hosts.workspace = true
 orrery-js.workspace = true
 orrery-judge.workspace = true
 orrery-model.workspace = true
+orrery-plan.workspace = true
 orrery-protocol.workspace = true
 orrery-reads.workspace = true
 orrery-run.workspace = true
