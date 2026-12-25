@@ -3,6 +3,7 @@
 use std::env;
 
 use orrery_base::{Json, OrreryError, Result};
+use orrery_mcp::session_toolset::SessionTokenSource;
 
 /// The CLI that `orrery serve` came from, from `ORRERY_DAEMON_HOST` (packages/cli/src/rust-daemon.ts).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +57,8 @@ pub struct Launch {
     pub managed_update_addon: Option<String>,
     /// End with the process that started this one.
     pub stop_with_launcher: bool,
+    /// For `mcp --toolset <name>`: the one credential it has.
+    pub session_token: SessionTokenSource,
 }
 
 impl Launch {
@@ -77,6 +80,7 @@ impl Launch {
     fn read(mut take: impl FnMut(&str) -> Option<String>) -> Result<Launch> {
         // The addon is a Node library. What it does is built into this program.
         take("ORRERY_OWNED_FS_ADDON");
+        let session_token = SessionTokenSource::take(&mut take);
         let mut take = |name| take(name).filter(|value| !value.is_empty());
         let host = take("ORRERY_DAEMON_HOST");
         let launch = Launch {
@@ -88,6 +92,7 @@ impl Launch {
             managed_update_control: take("ORRERY_MANAGED_UPDATE_CONTROL"),
             managed_update_addon: take("ORRERY_MANAGED_UPDATE_ADDON"),
             stop_with_launcher: take("ORRERY_STOP_WITH_LAUNCHER").as_deref() == Some("1"),
+            session_token,
         };
         Ok(Launch {
             host: host.as_deref().map(CliHost::parse).transpose()?,

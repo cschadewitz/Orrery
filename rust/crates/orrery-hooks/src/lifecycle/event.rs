@@ -45,6 +45,19 @@ impl LifecycleEvent {
         out.insert("payload".to_owned(), Json::Object(self.payload.clone()));
         Json::Object(out)
     }
+
+    /// An event as its schema spells it, read back; `None` when it names no event or carries no payload.
+    /// Nothing else is checked: `check_lifecycle_event` does that.
+    pub fn from_json(event: &Json) -> Option<Self> {
+        let id = |key: &str| event[key].as_str().map(str::to_owned);
+        Some(LifecycleEvent {
+            name: HookEventName::parse(event["name"].as_str()?)?,
+            at: event["at"].as_str()?.to_owned(),
+            run_id: id("runId"),
+            step_run_id: id("stepRunId"),
+            payload: event["payload"].as_object()?.clone(),
+        })
+    }
 }
 
 /// A lifecycle event as the bus and the gates hand it on: checked against its schema, text bounded,

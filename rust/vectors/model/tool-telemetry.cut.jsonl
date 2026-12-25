@@ -1,0 +1,4 @@
+{"case":"1","input":{"value":"","max":3},"output":{"text":"","length":0}}
+{"case":"2","input":{"value":"abc","max":3},"output":{"text":"abc","length":3}}
+{"case":"3","input":{"value":"abcd","max":3},"output":{"text":"abc","length":4}}
+{"case":"4","input":{"value":"é😀é","max":3},"output":{"text":"é😀","length":4}}

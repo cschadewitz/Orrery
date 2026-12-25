@@ -189,18 +189,21 @@ blob = "2d9cc0c0eec827342505bbf9d878d6dfe58879c8"
 
 [[test]]
 ts = "packages/engine/test/artifact-watcher.test.ts"
-state = "todo"
+state = "ported"
 blob = "b4a834b64eb8753cde246dbc745ebbf334534851"
+rust = ["rust/crates/orrery-engine/tests/engine/artifact_watcher.rs"]
 
 [[test]]
 ts = "packages/engine/test/builtin-node-validation-runtime.test.ts"
-state = "todo"
+state = "ported"
 blob = "b507cb8472ee0d4de2f080a3ed91e6c8d60f618d"
+rust = ["rust/crates/orrery-engine/tests/engine/builtin_node_validation_runtime.rs"]
 
 [[test]]
 ts = "packages/engine/test/builtin-node-validation.test.ts"
-state = "todo"
+state = "ported"
 blob = "987b83c1f48014c10df23d979b6f76dd80c41a53"
+rust = ["rust/crates/orrery-engine/tests/engine/builtin_node_validation.rs"]
 
 [[test]]
 ts = "packages/engine/test/cancel-guard-474.test.ts"
@@ -269,8 +272,9 @@ blob = "d9929ec7f7d6b7f1e3b327c71deca8206d167afe"
 
 [[test]]
 ts = "packages/engine/test/custom-node-validation.test.ts"
-state = "todo"
+state = "ported"
 blob = "9c3753787ecdad3eb0a757bff982152945d3ed59"
+rust = ["rust/crates/orrery-engine/tests/engine/custom_node_validation.rs"]
 
 [[test]]
 ts = "packages/engine/test/decision-agent.e2e.test.ts"
@@ -424,8 +428,9 @@ blob = "e40caa15f6cb03b6aeac2b557045fd08d429e429"
 
 [[test]]
 ts = "packages/engine/test/node-policy.test.ts"
-state = "todo"
+state = "ported"
 blob = "98ddd7b2bb3e4bfdd13f9ca1ed010b1c6bf1856c"
+rust = ["rust/crates/orrery-engine/tests/engine/node_policy.rs"]
 
 [[test]]
 ts = "packages/engine/test/obsolete-parent.test.ts"
@@ -527,13 +532,15 @@ blob = "b01c24595f2942ec99675e1e1554cb8c5555e735"
 
 [[test]]
 ts = "packages/engine/test/request-submission-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "05a2a2e60f21225529871a4ef5c42bda8a5c64e6"
+rust = ["rust/crates/orrery-admission/tests/submission/fixture.rs", "rust/crates/orrery-admission/tests/submission/engine.rs"]
 
 [[test]]
 ts = "packages/engine/test/request-submission.test.ts"
-state = "todo"
+state = "ported"
 blob = "7655aa87b6a3e0296ce95478f60a99e53cc617d0"
+rust = ["rust/crates/orrery-admission/tests/submission/requests.rs", "rust/crates/orrery-admission/tests/submission/recovery.rs", "rust/crates/orrery-admission/tests/submission/program.rs"]
 
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/baseline.test.ts"
@@ -687,8 +694,9 @@ blob = "b1cc278bf6c12ed10fe55bb11f6337b1b92a07c2"
 
 [[test]]
 ts = "packages/engine/test/workflow-inputs.test.ts"
-state = "todo"
+state = "ported"
 blob = "7e442427984b7609c6dd7b0fb6630d4fd921bc3a"
+rust = ["rust/crates/orrery-engine/tests/engine/workflow_inputs.rs"]
 
 [[test]]
 ts = "packages/engine/test/workflow-pinning.test.ts"

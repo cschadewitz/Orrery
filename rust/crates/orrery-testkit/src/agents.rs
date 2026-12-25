@@ -15,6 +15,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, 
 
 /// The process's own side of its stdin and stdout.
 pub struct Script {
+    /// The process as its host sees it.
+    pub process: Rc<ScriptedProcess>,
     pub agent: AgentSpec,
     pub options: SpawnAgentOptions,
     input: Lines<BufReader<ReadHalf<DuplexStream>>>,
@@ -81,6 +83,17 @@ impl ScriptedHost {
     }
 }
 
+/// Which signals end a scripted process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Obeys {
+    Every,
+    OnlyKill,
+    /// It is told, and goes on.
+    None,
+    /// Sending it one fails.
+    Refuses,
+}
+
 pub struct ScriptedProcess {
     pid: u32,
     stdio: RefCell<Option<DuplexStream>>,
@@ -88,7 +101,8 @@ pub struct ScriptedProcess {
     exit: Resolver<Result<ProcessExit>>,
     killed: tokio::sync::Notify,
     signals: RefCell<Vec<&'static str>>,
-    ignores_term: Cell<bool>,
+    obeys: Cell<Obeys>,
+    stderr: RefCell<String>,
 }
 
 impl ScriptedProcess {
@@ -101,9 +115,17 @@ impl ScriptedProcess {
         self.exited.is_settled()
     }
 
-    /// It ends only by SIGKILL.
-    pub fn ignore_term(&self) {
-        self.ignores_term.set(true);
+    pub fn obey(&self, signals: Obeys) {
+        self.obeys.set(signals);
+    }
+
+    /// What its host sees of its exit from now on, whatever its script still does.
+    pub fn exit(&self, how: Result<ProcessExit>) {
+        self.exit.resolve(how);
+    }
+
+    pub fn write_stderr(&self, text: &str) {
+        self.stderr.borrow_mut().push_str(text);
     }
 
     fn take(&self) -> Result<DuplexStream> {
@@ -134,14 +156,20 @@ impl AgentProcessHandle for ScriptedProcess {
         self.exited.clone()
     }
     fn stderr_tail(&self) -> String {
-        String::new()
+        self.stderr.borrow().clone()
     }
     fn kill(&self, signal: Signal) -> Result<()> {
         if self.has_exited() {
             return Ok(());
         }
         self.signals.borrow_mut().push(signal.as_str());
-        if signal == Signal::KILL || !self.ignores_term.get() {
+        let ends = match self.obeys.get() {
+            Obeys::Every => true,
+            Obeys::OnlyKill => signal == Signal::KILL,
+            Obeys::None => false,
+            Obeys::Refuses => return Err(OrreryError::plain("signal refused")),
+        };
+        if ends {
             self.exit.resolve(Ok(ProcessExit {
                 code: None,
                 signal: Some(signal),
@@ -174,11 +202,13 @@ impl AgentHost for ScriptedHost {
             exit,
             killed: tokio::sync::Notify::new(),
             signals: RefCell::default(),
-            ignores_term: Cell::new(false),
+            obeys: Cell::new(Obeys::Every),
+            stderr: RefCell::default(),
         });
         processes.push(process.clone());
         let (input, output) = split(own);
         let played = (self.play)(Script {
+            process: process.clone(),
             agent: agent.clone(),
             options,
             input: BufReader::new(input).lines(),
