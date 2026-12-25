@@ -32,14 +32,21 @@ use super::{INLINE_WORKFLOW_SEPARATOR, ListScope, ReadModel};
 ///
 /// From packages/daemon/src/operator-commands.ts, which is in orrery-control above this crate.
 pub fn presentation_revision(request: &HumanInputRequest) -> String {
-    let text = json::stringify(&json!([
-        "presentation-v1",
-        request.run_id,
-        request.step_run_id,
-        request.id,
+    let HumanInputRequest {
+        run_id, step_run_id, ..
+    } = request;
+    asked_revision(
+        run_id,
+        step_run_id,
+        &request.id,
         request.kind.as_str(),
-        request.requested_at,
-    ]));
+        &request.requested_at,
+    )
+}
+
+/// [`presentation_revision`] of a request that is known only from its `human.requested` event.
+pub(crate) fn asked_revision(run_id: &str, step_run_id: &str, id: &str, kind: &str, requested_at: &str) -> String {
+    let text = json::stringify(&json!(["presentation-v1", run_id, step_run_id, id, kind, requested_at]));
     let digest = hex::encode(Sha256::digest(&*orrery_js::string::to_utf8(&text)));
     format!("pr1_{}", &digest[..40])
 }

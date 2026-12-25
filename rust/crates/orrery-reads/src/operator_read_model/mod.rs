@@ -6,6 +6,11 @@
 //!
 //! Piece: SCHEMA. See rust/PORTING.md.
 
+mod documents;
+mod events;
+mod generation;
+mod preflight;
+
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -34,6 +39,10 @@ use orrery_schema::Parse as _;
 use orrery_sys::crypto::random_bytes;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+
+pub use documents::{LinkedDocuments, operator_linked_document_collections};
+pub use events::{EventCollections, LiveInputs, event_snapshot, operator_event_collections};
+pub use generation::{DefinitionFor, operator_generation_collections, operator_pinned_graph, workflow_rows};
 
 /// Rows as they are read, so that a page costs what it shows.
 pub type OperatorRows = LocalBoxStream<'static, Result<OperatorRow>>;
