@@ -9,12 +9,10 @@ use std::sync::OnceLock;
 use indexmap::IndexMap;
 use orrery_base::Json;
 use orrery_core::features::{OnlyFeatures, only_features};
-use orrery_guards::codex_exec_isolation::system_bubblewrap;
 use orrery_hooks::hook_runner::{
-    HOOK_HOLDER_ARGUMENT, HookCommandRequest, HookCommandResult, HookCompletion, HookContainmentChoice,
-    HookContainmentKind, HookContainmentProbe, HookContainmentRefusal, HookContainmentRefusalCode, HookHolder,
-    HookProcessSlots, HookRunnerOptions, PinnedHookProgram, choose_hook_containment, hook_program_digest,
-    own_hook_cgroup, probe_hook_cgroup, probe_hook_pid_namespace, require_verified_completion, run_hook_command,
+    HookCommandRequest, HookCommandResult, HookCompletion, HookContainmentChoice, HookContainmentKind,
+    HookContainmentProbe, HookContainmentRefusal, HookContainmentRefusalCode, HookProcessSlots, HookRunnerOptions,
+    PinnedHookProgram, choose_hook_containment, hook_program_digest, require_verified_completion, run_hook_command,
 };
 use orrery_model::HookEventName;
 use orrery_model::hooks::{hook_failure_decision, serialize_hook_envelope};
@@ -67,19 +65,28 @@ pub fn envelope_bytes(event: HookEventName, edit: impl FnOnce(&mut Json)) -> Vec
     serialize_hook_envelope(&envelope_for(event, edit))
 }
 
-pub fn holder() -> HookHolder {
-    HookHolder {
+#[cfg(target_os = "linux")]
+pub fn holder() -> orrery_hooks::hook_runner::HookHolder {
+    orrery_hooks::hook_runner::HookHolder {
         file: env!("CARGO_BIN_EXE_orrery-hook-holder").to_owned(),
-        args: vec![HOOK_HOLDER_ARGUMENT.to_owned()],
+        args: vec![orrery_hooks::hook_runner::HOOK_HOLDER_ARGUMENT.to_owned()],
     }
 }
 
 /// Each route's probe on this host.
+#[cfg(target_os = "linux")]
 pub async fn probe(kind: HookContainmentKind) -> HookContainmentProbe {
+    use orrery_guards::codex_exec_isolation::system_bubblewrap;
+    use orrery_hooks::hook_runner::{own_hook_cgroup, probe_hook_cgroup, probe_hook_pid_namespace};
     match kind {
         HookContainmentKind::Cgroup => probe_hook_cgroup(own_hook_cgroup(), holder()),
         HookContainmentKind::PidNamespace => probe_hook_pid_namespace(system_bubblewrap(), holder()).await,
     }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub async fn probe(kind: HookContainmentKind) -> HookContainmentProbe {
+    Err(format!("{kind} is a route of Linux"))
 }
 
 /// One route as the only one there is, or its refusal.

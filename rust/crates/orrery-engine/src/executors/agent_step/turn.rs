@@ -32,9 +32,7 @@ use orrery_run::live_delivery::QueuedGuidance;
 use orrery_run::step::{RecordArtifact, ResolvedArtifact, StepContext, StepError, StepSession, StepSessionOptions};
 use orrery_sys::crypto::{random_bytes, random_uuid};
 
-use super::deliverables::{
-    ArtifactWatcher, PlannedDeliverable, collect, js_object, plan_deliverables, watch_for_artifacts,
-};
+use super::deliverables::{ArtifactWatcher, PlannedDeliverable, collect, plan_deliverables, watch_for_artifacts};
 use super::live::{LiveTurn, open_live_turn, record_peer_delivery, send_guided};
 use super::recorder::UpdateRecorder;
 use super::{AgentTurnOutcome, AgentTurnSpec, first_attempt_of};
@@ -217,7 +215,7 @@ pub async fn run_agent_turn(ctx: &Rc<dyn StepContext>, spec: &AgentTurnSpec) -> 
         let own = state.run.vars.iter();
         let set = own.map(|(name, value)| (Rc::from(name.as_str()), JsValue::from(value)));
         let mut vars: JsObject = set.collect();
-        vars.extend(js_object(&spec.vars));
+        vars.extend(spec.vars.clone());
         vars
     };
     let mut extra = JsObject::from_iter([

@@ -519,7 +519,7 @@ impl Runs {
 
 /// A gate that offers a revision declares it: the marker that `declareRevision` of
 /// packages/engine/src/revision-runtime.ts writes, without its publication guards.
-pub fn declaration(rc: &Rc<RunContext>, step_run_id: &str, node: &NodeDef) -> Option<DeclareRevision> {
+fn declaration(rc: &Rc<RunContext>, step_run_id: &str, node: &NodeDef) -> Option<DeclareRevision> {
     let capability = match node {
         NodeDef::Gate(node) => node.revision.clone(),
         NodeDef::Decision(node) => node.revision.clone(),

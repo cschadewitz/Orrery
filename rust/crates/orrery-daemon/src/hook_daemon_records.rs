@@ -7,6 +7,9 @@
 //! - `config.applied` for each configuration generation the daemon activates after that, with the
 //!   generation's id and the saved file's revision, never its text;
 //! - `daemon.stopping` when it is asked to stop, before it closes.
+//!
+//! The daemon's fourth record, `remote.changed`, is published where a remote's state is followed
+//! (`remote_sessions`).
 
 use std::cell::RefCell;
 use std::rc::Rc;

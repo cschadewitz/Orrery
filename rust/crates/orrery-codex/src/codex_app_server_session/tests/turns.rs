@@ -570,3 +570,61 @@ fn refuses_a_second_prompt_while_one_is_running() {
         session.close().await.unwrap();
     });
 }
+
+#[test]
+fn says_what_ended_the_connection_when_turn_starts_answer_came_with_it() {
+    local(async {
+        for answer in [json!({}), in_progress("turn_1")] {
+            let s = scripted(playing(|_, _| {}, "none").on("turn/start", move |request, peer| {
+                let answer = json!({ "id": request["id"], "result": answer });
+                peer.say_line(&format!("{answer}\nnot JSON"));
+                None
+            }));
+            let session = open(&s, |_| {}).await.unwrap();
+            assert_fails(
+                prompt(&session, "go").await,
+                json!({
+                    "code": "AGENT_PROTOCOL",
+                    "message": "codex app-server sent a line that is not JSON; Orrery closed the connection",
+                }),
+            );
+            session.close().await.unwrap();
+        }
+    });
+}
+
+/// Codex's `turn/completed` and the end of the cancel grace reach Orrery at the same moment: input is
+/// looked at first, but the prompt hears of it only after the timer.
+#[cfg(unix)]
+#[test]
+fn lets_a_turn_that_ended_as_the_cancel_grace_did_end_the_turn() {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+
+    local(async {
+        let (mut codex, orrery) = UnixStream::pair().unwrap();
+        let through = codex.try_clone().unwrap();
+        let ends = Cell::new(Some((through, orrery)));
+        let s = scripted_with(move |_| {
+            let [output, stdout] = ends.take().map(|(out, input)| [out, input]).unwrap().map(|end| {
+                end.set_nonblocking(true).unwrap();
+                tokio::net::UnixStream::from_std(end).unwrap()
+            });
+            let answers = playing(|_, _| {}, "none").with("turn/interrupt", json!({}));
+            Proc::over(1, answers, Behavior::default(), output, stdout)
+        });
+        let session = open(&s, |o| o.cancel_grace_ms = Some(60)).await.unwrap();
+        let turn = prompt(&session, "go");
+        started(&s.peer(), 1).await;
+        session.cancel().await.unwrap();
+        until(|| s.peer().was_sent("turn/interrupt")).await;
+        // This thread is Orrery's: it sees neither before both are there.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let end = json!({ "id": "turn_1", "status": "interrupted", "error": null });
+        let end = json!({ "method": "turn/completed", "params": { "threadId": "thr_1", "turn": end } });
+        writeln!(codex, "{end}").unwrap();
+        assert_eq!(turn.await.unwrap().stop_reason, StopReason::Cancelled);
+        assert!(!s.peer().was_killed());
+        session.close().await.unwrap();
+    });
+}

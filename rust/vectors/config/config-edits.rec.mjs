@@ -48,6 +48,14 @@ const nested = (depth, make) => (depth === 0 ? "deep" : make(nested(depth - 1, m
 const EDITS = [
   // An empty document has nothing to keep, so it is made from the edit alone.
   ["", [set(["roles"], { builder: "a" }), insert(["hosts"], 0, { id: "a" })]],
+  [
+    "",
+    [
+      insert(["hosts"], 0, { id: "local", type: "local" }),
+      insert(["agents"], 0, { id: "builder", command: "example" }),
+      set(["roles"], { builder: "builder" }),
+    ],
+  ],
   ["", [insert(["hosts"], 1, "a")]],
   ["", [remove(["hosts"])]],
   ["", [move(["hosts"], 0, 0)]],
@@ -83,6 +91,8 @@ const EDITS = [
   // The ends of texts.
   ["workflows:\n  - a\n  - b", [move(["workflows"], 1, 0)]],
   ["workflows:\n  - a\n  - b # kept", [insert(["workflows"], 2, "c")]],
+  ["workflows:\n  - a\n  - b # kept", [move(["workflows"], 1, 0)]],
+  ["workflows:\n  - a\n  - b", [insert(["workflows"], 2, "c")]],
   ["workflows:\n  - a\n  - b\n\n\n", [insert(["workflows"], 2, "c")]],
   ["workflows:\r\n  - a\r\n  - b", [move(["workflows"], 1, 0)]],
   ["workflows:\r\n  - a\r\n  - b", [remove(["workflows", 1])]],
@@ -93,6 +103,8 @@ const EDITS = [
   ["roles:\n  builder: a", [remove(["roles", "builder"])]],
   ["roles:\n  builder: a\n", [remove(["roles", "builder"])]],
   ["roles:\n  builder: a\n# after\nx: 1\n", [remove(["roles", "builder"])]],
+  ["roles: # head\n  # lead\n  builder: a\n# after\nx: 1", [remove(["roles", "builder"])]],
+  ["roles: # head\n  # lead\n  builder: a\n# after\nx: 1\n", [remove(["roles", "builder"])]],
   ["a: 1", [set(["b"], 2), set(["c"], 3)]],
   ["a: 1 # note", [set(["b"], 2)]],
   ["a: 1\n\n# last\n", [set(["b"], 2)]],
@@ -154,6 +166,7 @@ const EDITS = [
   ["a:\n  # note\nb: 1\n", [set(["a"], "x")]],
   ["a:", [set(["a"], "x")]],
   ["a: ''\n", [set(["a"], 1e21), set(["a"], 5e-324), set(["a"], false)]],
+  ...[null, false, 0, ""].map((value) => ["a: old # note\n", [set(["a"], value)]]),
   // Lists whose items share a line with something else.
   ["hosts:\n  - id: a\n    type: local\n  - id: b\n", [remove(["hosts", 0, "id"])]],
   ["hosts:\n  - id: a\n    type: local\n  - id: b\n", [remove(["hosts", 0, "type"])]],
@@ -186,6 +199,7 @@ const EDITS = [
   [SOURCE, [remove(["nothing", "here"])]],
   [SOURCE, [remove(["nothing"])]],
   [SOURCE, [set(["hosts", 0, "id"], "x"), move(["hosts"], 0, 9)]],
+  [SOURCE, [move(["hosts"], 99, 0)]],
   // Letters that are longer in one language's count than in the other's.
   ["é字🎉: 1 # é\nb:\n  - 🎉 # 字\n  - é\n", [move(["b"], 0, 1), set(["é字🎉"], "🎉"), set(["x\u0085y"], "\u0007")]],
   ["a: 🎉 \u2028 x # c\nb: 2\n", [set(["a"], "é"), remove(["b"])]],
