@@ -120,6 +120,17 @@ function container(name, ...args) {
   return containerOf(image, name, ...args);
 }
 
+/**
+ * `auth list` in container ID without the daemon's own local credentials: every start revokes the
+ * last one and issues another (packages/daemon/src/auth/bootstrap.ts), upgrade or not.
+ */
+function issuedCredentials(id) {
+  return docker("exec", id, "orrery", "auth", "list")
+    .split("\n")
+    .filter((line) => !/^\S+ local-owner .* label=local client bootstrap$/.test(line))
+    .join("\n");
+}
+
 /** A detached, named container of REF (another image than the one under test, for `upgrade`). */
 function containerOf(ref, name, ...args) {
   const id = `${prefix}-${name}`;
@@ -584,13 +595,15 @@ const CHECKS = {
         " && mkdir -p ~/.codex && printf 'signed in before the upgrade\\n' > ~/.codex/auth.json",
     );
     const runs = docker("exec", old, "orrery", "runs");
-    const credentials = docker("exec", old, "orrery", "auth", "list");
+    const credentials = issuedCredentials(old);
+    assert(credentials.includes(" smoke-upgrade "), `auth list does not name the issued credential: ${credentials}`);
     docker("stop", "-t", "30", old);
 
     const id = container("upgrade-new", ...volumes);
     await waitHealthy(id, 60);
     // Compared before the credential is used, which may record when it was last used.
-    assert(docker("exec", id, "orrery", "auth", "list") === credentials, "the credentials changed");
+    const kept = issuedCredentials(id);
+    assert(kept === credentials, `the credentials changed:\n${credentials}\nafter the upgrade:\n${kept}`);
     const cli = attempt(
       "exec",
       "-w",
