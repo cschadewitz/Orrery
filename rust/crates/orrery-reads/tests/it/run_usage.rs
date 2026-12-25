@@ -15,7 +15,7 @@ use orrery_store::EventStore;
 use orrery_testkit::{TempWorkspace, local};
 use pretty_assertions::assert_eq;
 
-use crate::support::{Kind, ReadOnly, Watched, event, event_store, stores_over};
+use crate::support::{KINDS, Kind, ReadOnly, Watched, event, event_store, stores_over};
 
 const RUN: &str = "r";
 
@@ -313,15 +313,16 @@ async fn never_brings_back_output(kind: Kind) {
 #[test]
 fn never_brings_back_output_of_a_long_run_and_after_the_first_read_only_what_is_new() {
     local(async {
-        never_brings_back_output(Kind::Memory).await;
-        never_brings_back_output(Kind::File).await;
+        for kind in KINDS {
+            never_brings_back_output(kind).await;
+        }
     });
 }
 
 #[test]
 fn gives_concurrent_reads_of_one_run_the_figure_of_their_own_watermark() {
     local(async {
-        for kind in [Kind::Memory, Kind::File] {
+        for kind in KINDS {
             let run = Run::new(kind).await;
             let first = run.append([turn("a", "s"), cost("a", 1.0)]).await;
             let second = run.append([cost("a", 2.0)]).await;
@@ -377,8 +378,9 @@ async fn holds_one_limit(kind: Kind) {
 #[test]
 fn holds_one_limit_for_a_run_whether_read_cold_or_step_by_step_and_keeps_every_snapshot_before_it() {
     local(async {
-        holds_one_limit(Kind::Memory).await;
-        holds_one_limit(Kind::File).await;
+        for kind in KINDS {
+            holds_one_limit(kind).await;
+        }
     });
 }
 

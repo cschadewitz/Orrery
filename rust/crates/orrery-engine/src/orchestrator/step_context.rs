@@ -71,7 +71,7 @@ impl Orchestrator {
         };
         let revision = self
             .revision_runtime
-            .as_ref()
+            .get()
             .map_or_else(Default::default, |revisions| revisions.for_step(rc, &step));
         let seams = StepSeams {
             declare_revision: revision.declare_revision,

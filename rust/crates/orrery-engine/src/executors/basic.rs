@@ -131,7 +131,7 @@ pub async fn ask_human(ctx: &Rc<dyn StepContext>, question: &str, options: &[Gat
 /// id: the choice a source produced, `defaultOption`, `autoOption`, the `when: choice ==
 /// '<option>'` on an outgoing edge, and the recorded `human.answered.answer`. The label is
 /// for a person to read and may be reworded without invalidating any of them.
-fn option_ids(options: &[GateOption]) -> Vec<String> {
+pub(crate) fn option_ids(options: &[GateOption]) -> Vec<String> {
     options.iter().map(|option| option.id.clone()).collect()
 }
 
