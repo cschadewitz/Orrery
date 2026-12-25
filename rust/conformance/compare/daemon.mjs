@@ -223,6 +223,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
     transcript,
     record,
     exchange,
+    output,
     /** Send any HTTP request and record the whole answer. */
     async http(step, options) {
       const answer = await exchange(options);
