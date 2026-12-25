@@ -3,8 +3,8 @@
 The mobile companion's native code (#473, experimental flag `mobile-companion`): the Swift package
 `OrreryKit` and a thin app shell, "Orrery Companion", defined for XcodeGen. The app reads the
 mobile read contract in [`packages/protocol/src/mobile.ts`](../../packages/protocol/src/mobile.ts)
-and, once the owner allows it (#476), answers a waiting durable gate and cancels a run through
-the command contract in the same file.
+and, once the owner allows it (#476), cancels a run through the command contract in the same
+file. Gate answers stay on the desktop until a phone-safe gate format exists (#2461).
 A phone the owner left view only says "View only. Allow commands for this phone in Orrery on your
 desktop", and a phone paired before commands existed says to pair again. Nothing else acts: a
 notification tap only opens Attention. See [Commands](#commands).
@@ -401,4 +401,6 @@ proof and needs no key; the first signed run is the first test of signing and up
 1. Pairing in the simulator tests' screen audit. The read-only device run against a paired daemon,
    alerts included, passed its phone cases under #477; the accessibility pass and a reinstall
    check on a device were not run.
-2. A signed physical-device check of answering a gate and cancelling a run (#476, #477).
+2. A signed physical-device check of cancelling a run (#476, #477), and, as its own check, of
+   recovery: a lost reply, a relaunch and a reconnect with a command pending. Gate answers stay
+   on the desktop until a phone-safe gate format exists, so there is no answer acceptance to run.

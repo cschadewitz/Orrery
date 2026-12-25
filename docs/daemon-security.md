@@ -859,8 +859,9 @@ Google token endpoint that verifies the RS256 grant against a key made in the te
 
 ## Mobile commands
 
-Experimental, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may answer
-durable workflow gates and cancel runs, and nothing else. The
+Experimental, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may cancel
+runs, and nothing else. Gate answers stay on the desktop until a phone-safe gate format exists
+(protocol 2.172, #2461): the `answer` kind is served, and every author-defined gate refuses it. The
 four methods are `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
 `mobile.commandGet` (`packages/protocol/src/mobile.ts`; the daemon side is
 `packages/daemon/src/mobile-commands.ts`). They are registered only when the read facade is,

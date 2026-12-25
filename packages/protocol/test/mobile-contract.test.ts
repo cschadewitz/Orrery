@@ -109,12 +109,20 @@ describe("mobile-companion flag (#472)", () => {
     // What the owner accepts: what a phone reads, how it gets there, alerts, commands, revocation.
     const warning = featureWarning(MOBILE_COMPANION_FLAG);
     expect(warning).toMatch(/^The mobile companion is experimental\./);
-    expect(warning).toMatch(/never sent prompts, configuration or secrets/);
+    // The data promise is narrow: no direct access to the secret store, prompts or configuration,
+    // and granted artifact text is passed as written, not scrubbed.
+    expect(warning).toMatch(/does not expose the secret store, prompts or configuration directly/);
+    expect(warning).toMatch(/If you grant a phone artifact bodies/);
+    expect(warning).toMatch(/not scrubbed and can contain sensitive content/);
+    expect(warning).not.toMatch(/never sent/);
     expect(warning).toMatch(/tailnet-https/);
     expect(warning).toMatch(/do not expose that address to the public internet/);
     expect(warning).toMatch(/through Apple or Google/);
     expect(warning).toMatch(/starts read-only/);
     expect(warning).toMatch(/only after you allow commands for it/);
+    // Gate answers are not offered on the phone (#2461 keeps them on the desktop).
+    expect(warning).toMatch(/Gate answers are not available from the phone/);
+    expect(warning).not.toMatch(/answers gates/);
     expect(warning).toMatch(/orrery devices revoke/);
   });
 });
