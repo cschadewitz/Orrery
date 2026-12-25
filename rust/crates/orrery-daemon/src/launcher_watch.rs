@@ -45,14 +45,14 @@ impl Default for LauncherWatchOptions {
 pub struct LauncherWatch(Rc<Watch>);
 
 struct Watch {
-    launcher: u32,
+    launcher: i32,
     options: LauncherWatchOptions,
     close: RefCell<Option<Box<dyn FnOnce()>>>,
     gone: Cell<bool>,
 }
 
 impl LauncherWatch {
-    pub fn new(launcher: u32, options: LauncherWatchOptions) -> Self {
+    pub fn new(launcher: i32, options: LauncherWatchOptions) -> Self {
         let watch = LauncherWatch(Rc::new(Watch {
             launcher,
             options,
@@ -72,7 +72,7 @@ impl LauncherWatch {
     /// Look now, for a step that must not begin once the launcher is gone.
     pub fn look(&self) {
         let watch = &self.0;
-        if watch.gone.get() || running(watch.launcher) {
+        if watch.gone.get() || orrery_sys::process::alive(watch.launcher) {
             return;
         }
         watch.gone.set(true);
@@ -94,32 +94,11 @@ impl LauncherWatch {
 }
 
 /// The process that started this one.
-pub fn parent() -> u32 {
+pub fn parent() -> i32 {
     #[cfg(unix)]
-    return std::os::unix::process::parent_id();
+    return std::os::unix::process::parent_id().cast_signed();
     #[cfg(windows)]
-    return windows::parent();
-}
-
-/// Whether there is such a process, also one this process may not signal.
-fn running(pid: u32) -> bool {
-    #[cfg(unix)]
-    return match i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw) {
-        Some(pid) => rustix::process::test_kill_process(pid) != Err(rustix::io::Errno::SRCH),
-        None => false,
-    };
-    #[cfg(windows)]
-    return windows::running(pid);
-}
-
-#[cfg(windows)]
-mod windows {
-    pub(super) fn parent() -> u32 {
-        todo!("STORAGE: orrery_sys, the parent of this process")
-    }
-    pub(super) fn running(_pid: u32) -> bool {
-        todo!("STORAGE: orrery_sys, whether a process runs")
-    }
+    todo!("STORAGE: orrery_sys::process::parent")
 }
 
 /// Wait until `port` can be listened on, or `wait` has passed: the caller's own listen then says
@@ -177,7 +156,7 @@ mod tests {
                 close: Duration::from_millis(50),
                 end,
             };
-            LauncherWatch::new(launcher.id(), options).serving(move || stop());
+            LauncherWatch::new(launcher.id().cast_signed(), options).serving(move || stop());
             sleep(Duration::from_millis(100)).await;
             assert_eq!(stopped.get(), 0);
             kill(&mut launcher);
@@ -195,7 +174,7 @@ mod tests {
             let (ended, end) = counter();
             let minute = Duration::from_secs(60);
             let watch = LauncherWatch::new(
-                launcher.id(),
+                launcher.id().cast_signed(),
                 LauncherWatchOptions {
                     look: minute,
                     close: minute,

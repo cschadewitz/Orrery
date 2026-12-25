@@ -13,3 +13,4 @@ pub mod template;
 pub mod util;
 
 pub use canonical_json::{canonical_json, canonical_json_unbounded};
+pub mod coordinator;
