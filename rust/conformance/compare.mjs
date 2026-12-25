@@ -121,7 +121,16 @@ try {
       console.log(`not played ${name}: ${missing.join(" and ")} must name a program`);
       continue;
     }
-    const [left, right] = [await play(scenario, "node"), await play(scenario, other)];
+    let left;
+    try {
+      left = await play(scenario, "node");
+    } catch (error) {
+      // The scenario is at fault, not the port. The others are still played.
+      console.log(`BROKEN ${name}: on the TypeScript daemon ${error.message}`);
+      failed++;
+      continue;
+    }
+    const right = await play(scenario, other);
     // A daemon that never served left nothing to compare.
     const { differences, reordered } =
       right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
