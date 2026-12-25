@@ -19,7 +19,9 @@ export class FileFailure extends Error {
   constructor(
     readonly kind: FileFailureKind,
     cause?: unknown,
+    /** Where the kind's own sentence says less than is known. */
+    sentence = SENTENCES[kind],
   ) {
-    super(SENTENCES[kind], cause === undefined ? undefined : { cause });
+    super(sentence, cause === undefined ? undefined : { cause });
   }
 }

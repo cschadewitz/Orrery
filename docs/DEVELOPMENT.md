@@ -494,6 +494,8 @@ program and the OS keychain are stood in for; its header says exactly what is re
 `remote-files-daemon.spec.ts` opens the files of a finished run from a real daemon in the artifact
 panel, and saves, opens, copies and drags them (#2542). It replaces the system's opener, save dialog
 and drag, so what another program does with a file is not tested anywhere.
+`kept-files.spec.ts` (#2546) finishes a run on that daemon, stops it, and opens the run's picture;
+then brings it back, with the file and without, and sets the space for files to None.
 
 Run it:
 

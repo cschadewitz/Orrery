@@ -263,12 +263,14 @@ function StepArtifacts({ runId, stepRunId }: { runId: string; stepRunId: string 
 export function ArtifactChip({ runId, artifact }: { runId: string; artifact: ArtifactView }): JSX.Element {
   const panel = useArtifactPanel();
   const label = `${artifact.name}@v${artifact.version}`;
+  /* A file kept on this computer opens from the record alone, while its daemon cannot be asked (#2546). */
+  const known = window.orrery.keptFiles === undefined ? {} : { known: artifact };
   return (
     <button
       type="button"
       className={`orrery-ref ${textClass("mono-id")}`}
       title={label}
-      onClick={() => panel.open({ runId, name: artifact.name, version: artifact.version })}
+      onClick={() => panel.open({ runId, name: artifact.name, version: artifact.version, ...known })}
     >
       <span className="orrery-ref__label">{label}</span>
     </button>

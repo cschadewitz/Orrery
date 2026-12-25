@@ -74,6 +74,16 @@ export const ExperimentalPreferencesSchema = z
   .strict();
 export type ExperimentalPreferences = z.infer<typeof ExperimentalPreferencesSchema>;
 
+/**
+ * How many bytes of files from other machines the app may keep on this computer (#2546). Zero: none,
+ * so nothing is fetched ahead and a file goes when it is closed. The screen offers a few sizes; any
+ * whole number is taken, so a file edited by hand or a size a later version offers still loads.
+ * Absent: `FILE_SPACE_DEFAULT_BYTES`.
+ */
+export const FilesPreferencesSchema = z.object({ cacheBytes: z.number().int().nonnegative().optional() });
+export type FilesPreferences = z.infer<typeof FilesPreferencesSchema>;
+export const FILE_SPACE_DEFAULT_BYTES = 1024 ** 3;
+
 export const UpdatePreferencesSchema = z.object({ automatic: z.boolean().default(true) });
 export type UpdatePreferences = z.infer<typeof UpdatePreferencesSchema>;
 
@@ -168,6 +178,8 @@ export const PreferencesSchema = z.object({
   updates: UpdatePreferencesSchema.prefault({}),
   /** Experimental features of the app (`ExperimentalPreferencesSchema`). Absent: all off. */
   experimental: ExperimentalPreferencesSchema.optional(),
+  /** Files from other machines (`FilesPreferencesSchema`). Absent until somebody chooses. */
+  files: FilesPreferencesSchema.optional(),
 });
 export type Preferences = z.infer<typeof PreferencesSchema>;
 
@@ -188,6 +200,7 @@ export const PreferencesPatchSchema = z.object({
   updates: z.object({ automatic: z.boolean().optional() }).optional(),
   /** Merges by flag, so turning one on says only that. */
   experimental: ExperimentalPreferencesSchema.optional(),
+  files: FilesPreferencesSchema.optional(),
 });
 export type PreferencesPatch = z.infer<typeof PreferencesPatchSchema>;
 
@@ -234,6 +247,7 @@ export function mergeCanvases(
 export function mergePreferences(current: Preferences, patch: PreferencesPatch): Preferences {
   const canvases = mergeCanvases(current.canvases, patch.canvases);
   const experimental = { ...current.experimental, ...definedOnly(patch.experimental ?? {}) };
+  const files = { ...current.files, ...definedOnly(patch.files ?? {}) };
   return {
     ...(current.daemonUrl ? { daemonUrl: current.daemonUrl } : {}),
     ...(current.daemonProfile ? { daemonProfile: current.daemonProfile } : {}),
@@ -247,5 +261,6 @@ export function mergePreferences(current: Preferences, patch: PreferencesPatch):
     alerts: { ...current.alerts, ...definedOnly(patch.alerts ?? {}) },
     updates: { ...current.updates, ...definedOnly(patch.updates ?? {}) },
     ...(Object.keys(experimental).length ? { experimental } : {}),
+    ...(Object.keys(files).length ? { files } : {}),
   };
 }

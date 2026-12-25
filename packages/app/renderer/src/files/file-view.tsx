@@ -17,6 +17,7 @@ import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { Button, Text, bytesInWords, textClass, useKeepFocus } from "../ui/index.js";
 import { fileKind, mayMove, type FileKind } from "./file-kind.js";
 import type { DragHandlers } from "./use-file-actions.js";
+import { LastChecked } from "./last-checked.js";
 import type { FileOpening } from "./use-file.js";
 
 /** How long a file may take before the frame says it is loading: a cached one never does. */
@@ -189,6 +190,7 @@ export function FileView({
           <PictureSizeControl size={chosen} onChange={setChosen} />
         )}
       </div>
+      {opening.state === "ready" && opening.lastChecked !== undefined && <LastChecked at={opening.lastChecked} />}
       {actions}
       {(kind !== "other" || content !== undefined) && (
         <div

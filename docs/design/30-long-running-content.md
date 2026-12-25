@@ -125,6 +125,12 @@ an artifact's text: **Open**, **Save** (to Downloads), **Save as…**, **Copy** 
   are here out of all of them, and **Cancel**, and no percentage (rule 12). A failure is told in the
   row, or in the status bar when its file is not on screen any more.
 
+A file that opened from this computer because its daemon could not be asked (#2546) has one line
+under its name: **Kept on this computer · last checked 14:02:31**, an absolute time, because the app
+is not connected. Once the daemon has been asked, the line goes and the picture stays; if it is no
+longer that file, the picture closes and the frame says what the daemon says now. Only a run whose
+record is already in the window can be opened this way: the record itself is not kept.
+
 A daemon without the `files.*` methods gets the panel as it was: the reason, in words, where the
 body would have been.
 

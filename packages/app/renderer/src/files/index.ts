@@ -4,4 +4,5 @@ export { FileProgress } from "./file-progress.js";
 export { FilePreview, type FilePreviewProps } from "./file-preview.js";
 export { FileView, LOADING_AFTER_MS, PictureSizeControl, type FileViewProps, type PictureSize } from "./file-view.js";
 export { filesServed } from "./files-served.js";
+export { useShownRun } from "./use-shown-run.js";
 export { useFile, type FileOpening, type OpenFile } from "./use-file.js";
