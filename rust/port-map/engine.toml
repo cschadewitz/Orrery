@@ -242,8 +242,9 @@ blob = "bf976f560cc8881b84de9e750807aaa35694afce"
 
 [[test]]
 ts = "packages/engine/test/composed-file-guard.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "ed5bebeedd80d17ea7035dab11e097cc60e00b8b"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/containers.test.ts"
@@ -321,23 +322,27 @@ note = "restore_step_files done; the recording tests and the refused second rest
 
 [[test]]
 ts = "packages/engine/test/fixtures/composed-file-guard.ts"
-state = "todo"
+state = "not-needed"
 blob = "5f219d49c6737e8872811370d3bfd01519a9af02"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/fixtures/composed-memory-guard.ts"
-state = "todo"
+state = "not-needed"
 blob = "7284f15a88806dddd2e767ae26e129475669ab0e"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/fixtures/owned-file-service.ts"
-state = "todo"
+state = "not-needed"
 blob = "21d74611d030bdbff662d169365912c19f9f5836"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/fixtures/synthetic-read-fence.ts"
-state = "todo"
+state = "not-needed"
 blob = "bda649958e997685156aee5685a8059a149142a2"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/fresh-artifacts.test.ts"
@@ -447,8 +452,9 @@ rust = ["rust/crates/orrery-engine/tests/engine/obsolete_parent.rs"]
 
 [[test]]
 ts = "packages/engine/test/owned-file-read-controlled-supervisor.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "ebd3bb82ca2e80081b891602ff6bfb122fe4baa3"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/owned-file-read-delivery-ack.test.ts"
@@ -457,23 +463,27 @@ blob = "f1446a35b2997d02e004284446202a948636fe09"
 
 [[test]]
 ts = "packages/engine/test/owned-file-read-human-delivery.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "fad301c4b65444a187ce7ab2ac0337cf5dc8a830"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/owned-file-read-required-judge.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "6434218575e40401e442b0cbc45f804964379686"
+note = "Tests only code in unreached.txt. The execution store's observe, which it reads a record back with, is tested in orrery-store/tests/store/private_observation.rs."
 
 [[test]]
 ts = "packages/engine/test/owned-file-read-revocation.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "ed69b38e31330148606e70ce38d3f0ce5df2142c"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/owned-file-read-service.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "b3625775f3b60c4ca5470b4f0b78e6c7f812392f"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/owned-fs-record-703.test.ts"
@@ -671,8 +681,9 @@ blob = "da7097664e539ccd3053a96e0d5bb3748eaf32b9"
 
 [[test]]
 ts = "packages/engine/test/synthetic-read-fence.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "eabe782d3074a9034655a31a8234607e41e6618a"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/engine/test/terminal-recovery.test.ts"

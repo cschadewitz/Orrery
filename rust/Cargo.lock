@@ -1592,6 +1592,7 @@ dependencies = [
  "orrery-hooks",
  "orrery-hosts",
  "orrery-js",
+ "orrery-memory",
  "orrery-model",
  "orrery-peers",
  "orrery-plan",
