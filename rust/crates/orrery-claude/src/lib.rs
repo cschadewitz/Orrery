@@ -10,6 +10,8 @@ pub mod file_checkpoints;
 pub mod launch;
 pub mod live_controls;
 pub mod mcp_servers;
+pub mod orrery_tools;
+pub mod permission_bridge;
 pub mod process;
 pub mod questions;
 pub mod refusal_fallback;

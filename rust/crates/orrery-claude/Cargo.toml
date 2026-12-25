@@ -15,6 +15,7 @@ workspace = true
 async-trait.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
+orrery-codex.workspace = true
 orrery-contracts.workspace = true
 orrery-guards.workspace = true
 orrery-hosts.workspace = true
@@ -25,6 +26,7 @@ orrery-sys.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 orrery-testkit.workspace = true

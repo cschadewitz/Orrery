@@ -1192,6 +1192,7 @@ dependencies = [
  "async-trait",
  "indexmap",
  "orrery-base",
+ "orrery-codex",
  "orrery-contracts",
  "orrery-guards",
  "orrery-hosts",
@@ -1207,6 +1208,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]
