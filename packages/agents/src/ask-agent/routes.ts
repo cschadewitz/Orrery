@@ -15,6 +15,7 @@
  */
 import { LOCAL_HOST_ID, type AgentSpec, type Logger } from "@orrery/core";
 import { openAcpSession } from "../acp-session.js";
+import { claudeModePin } from "../claude-mode.js";
 import { claudeSdkPreflight, isClaudeCredentialVariable } from "../claude-sdk/launch.js";
 import { openClaudeSdkSession } from "../claude-sdk/session.js";
 import { openCodexAppServerSession, type OpenCodexAppServerSessionOptions } from "../codex-app-server-session.js";
@@ -199,18 +200,23 @@ async function openCodex(o: AskRouteOptions, seams: AskRouteSeams): Promise<AskS
 
 async function openAcp(o: AskRouteOptions, seams: AskRouteSeams): Promise<AskSession> {
   let version: string | undefined;
-  const session = await onAskHost(o, seams, (host) =>
-    openAcpSession({
-      host,
-      agent: o.agent,
-      cwd: o.cwd,
-      ...denied(o),
-      sessionMeta: async (info) => {
-        version = info ? `${info.name} ${info.version}` : undefined;
-        return undefined;
-      },
-      logger: o.logger,
-    }),
+  // Left in the adapter's own mode, Claude Code would settle its tool calls without asking, so the
+  // denial below would never be consulted.
+  const mode = claudeModePin();
+  const session = await onAskHost(o, seams, async (host) =>
+    mode.guard(
+      await openAcpSession({
+        host,
+        agent: o.agent,
+        cwd: o.cwd,
+        ...denied(o),
+        sessionMeta: mode.sessionMeta(async (info) => {
+          version = info ? `${info.name} ${info.version}` : undefined;
+          return undefined;
+        }),
+        logger: o.logger,
+      }),
+    ),
   );
   return {
     session,

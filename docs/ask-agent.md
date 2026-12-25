@@ -33,7 +33,8 @@ On every route:
   (`warm`). `ready()` waits for that.
 - **An answer is only words.** If the agent uses a tool, or asks to, the answer is dropped
   (`used-a-tool`). On Claude nothing can have run by then. On Codex and ACP a tool may have read
-  something before Orrery heard of it, which is why `ownTools` says `present` there.
+  something before Orrery heard of it, which is why `ownTools` says `present` there. A Claude agent
+  over ACP is asked in Manual mode, as in a step, so Claude Code does not settle a call by itself.
 - **The agent's own sign-in.** Orrery offers no login and reads no credential file. API keys in the
   daemon's environment are not passed on, so a question does not quietly go on a key's bill. A key
   in the agent's own `env` is used, and `identity.account` says so. With `account: "plan"`, a question goes only
