@@ -672,6 +672,16 @@ version = "0.0.0"
 [[package]]
 name = "orrery-store"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "hex",
+ "indexmap",
+ "orrery-base",
+ "orrery-js",
+ "serde",
+ "serde_json",
+ "sha2",
+]
 
 [[package]]
 name = "orrery-store-format"
