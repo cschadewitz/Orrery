@@ -112,6 +112,41 @@ state = "todo"
 blob = "f65b86ec1ff29f880e8184b9ce918951b768a305"
 
 [[source]]
+ts = "packages/core/src/model/artifact.ts"
+state = "todo"
+blob = "8204c74a6487ecdbb5883979dab0716118024828"
+
+[[source]]
+ts = "packages/core/src/model/evals.ts"
+state = "todo"
+blob = "628b38e29098ecc396f08143475e8fc08551b96c"
+
+[[source]]
+ts = "packages/core/src/model/plan-events.ts"
+state = "todo"
+blob = "9771589c00b125f4917579ee88087ee650ac34b6"
+
+[[source]]
+ts = "packages/core/src/model/plan.ts"
+state = "todo"
+blob = "3d858aa089e608b8a9658a539849ed682bd06882"
+
+[[source]]
+ts = "packages/core/src/model/run.ts"
+state = "todo"
+blob = "a41ed048d38de101f4ce95cfef0254cc355c015c"
+
+[[source]]
+ts = "packages/core/src/model/workflow-inputs.ts"
+state = "todo"
+blob = "917f194a60340aa11da73d9a5ca703a61b954933"
+
+[[source]]
+ts = "packages/core/src/model/workflow.ts"
+state = "todo"
+blob = "49cf6af49cc3f1704eb7fde7948dbb9eeaa8763a"
+
+[[source]]
 ts = "packages/core/src/plan/decision-matrix.ts"
 state = "todo"
 blob = "7f6d4ccb3a8cacf76123acc7be9650aa921c1344"
@@ -260,6 +295,11 @@ state = "todo"
 blob = "079f0abcb385fdf3b4aeb635e714df106d03b88d"
 
 [[source]]
+ts = "packages/daemon/src/plan-model.ts"
+state = "todo"
+blob = "410dd52c0b02786fd19e0580a0eb8581890bfb73"
+
+[[source]]
 ts = "packages/engine/src/plan/executors.ts"
 state = "todo"
 blob = "d4c6fa087e8142b0c6b058f6b29f2e9735dc4813"
@@ -314,31 +354,10 @@ ts = "packages/engine/src/program/work-items.ts"
 state = "todo"
 blob = "47b4119362fccb887f4c18809beb11177b2991ae"
 
-[[test]]
-ts = "packages/core/test/agent-diagnostics-1000.test.ts"
+[[source]]
+ts = "packages/protocol/src/plan.ts"
 state = "todo"
-blob = "8332c2d0e48368237891a93ba3577e9484fe8474"
-
-[[test]]
-ts = "packages/core/test/capabilities.test.ts"
-state = "todo"
-blob = "b911c5d5a0fc74365aea96aa2d4367bffdf21960"
-
-[[test]]
-ts = "packages/core/test/claude-sdk-caps-1138.test.ts"
-state = "todo"
-blob = "ef3f9009eb2f765343d71150504ab14fd57223ca"
-
-[[test]]
-ts = "packages/core/test/continuation-admission.test.ts"
-state = "todo"
-blob = "d475b76a20385d15d13e8cab23e35d8762988bec"
-
-[[test]]
-ts = "packages/core/test/elicitation-1133.test.ts"
-state = "ported"
-blob = "37140fc8ad21f838794c21dbf1dc8550d094847f"
-rust = ["rust/crates/orrery-model/tests/elicitation.rs"]
+blob = "4a501a5a93ce627f2e6ab3c260215c707b4e606c"
 
 [[test]]
 ts = "packages/core/test/evals-from-run-2470.test.ts"
@@ -377,16 +396,6 @@ state = "todo"
 blob = "2416a7dc483fc321689adf3c8e0c1c6c04e0dc84"
 
 [[test]]
-ts = "packages/core/test/feedback-triggers-config-1852.test.ts"
-state = "todo"
-blob = "f951b5e3f422d0b0aba4d9a7fcb5671aa61b5d54"
-
-[[test]]
-ts = "packages/core/test/feedback-triggers.test.ts"
-state = "todo"
-blob = "12e86b96ed7911a4c09aaaf5139ee4b1b8ec8022"
-
-[[test]]
 ts = "packages/core/test/jsonl.test.ts"
 state = "ported"
 blob = "66fbc83bad188d1141a5579fad13dac785d68028"
@@ -418,39 +427,14 @@ state = "todo"
 blob = "c2d41d6221905d19ca0d9c277f977b1395bcfcc0"
 
 [[test]]
-ts = "packages/core/test/recovery.test.ts"
-state = "todo"
-blob = "500c66e69e708d62a7657f016ca15fdfdd23163a"
-
-[[test]]
 ts = "packages/core/test/reduce.test.ts"
 state = "todo"
 blob = "2d12baa652c5daf90836fb073f38b8e6ae5ccfc1"
 
 [[test]]
-ts = "packages/core/test/remote-pool-drain-1237.test.ts"
-state = "todo"
-blob = "52d260b7953b69c27df320a70246741e4b93fe17"
-
-[[test]]
-ts = "packages/core/test/remote-pool-edits-1233.test.ts"
-state = "todo"
-blob = "5244040a2783744d4abff540cdfe43cdf825d040"
-
-[[test]]
-ts = "packages/core/test/revision-input.test.ts"
-state = "todo"
-blob = "3897ade9e644a9f48619d139fdf3c22a4bd08d30"
-
-[[test]]
 ts = "packages/core/test/run-actor-365.test.ts"
 state = "todo"
 blob = "ecc3920252810f2281789d2c01edf91e2e13e013"
-
-[[test]]
-ts = "packages/core/test/secrets.test.ts"
-state = "todo"
-blob = "0f69972e351c8869c930897e7699e1928040eeb1"
 
 [[test]]
 ts = "packages/core/test/template-packs.test.ts"
@@ -484,6 +468,21 @@ blob = "69401605e07bce81c90cb4f958f06a14fdb986a2"
 ts = "packages/core/test/workflow.test.ts"
 state = "todo"
 blob = "8e460fa99b9182fdbbf1359f261bcefe76ccd735"
+
+[[test]]
+ts = "packages/daemon/test/plan-fixture.ts"
+state = "todo"
+blob = "75f7ab28fb07aa137e8df7578cb0bcbca7576aae"
+
+[[test]]
+ts = "packages/daemon/test/plan-methods.test.ts"
+state = "todo"
+blob = "adb8e683bfc655ab1682c5704cf5ec4f8148b321"
+
+[[test]]
+ts = "packages/daemon/test/plan-scope-366.test.ts"
+state = "todo"
+blob = "209d2390a7e60a2c548222540b7102759dbde272"
 
 [[test]]
 ts = "packages/engine/test/admission-program-entrypoint.test.ts"
