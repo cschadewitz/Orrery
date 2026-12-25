@@ -207,16 +207,23 @@ describe("an experiment on a prompt template", () => {
 
 describe("the workflow made for a prompt", () => {
   const refused = { code: "NOT_SUPPORTED", message: expect.stringContaining("starts no other way") as string };
-  async function recorded(dir?: string, extra?: WorkflowDefinition[]) {
-    const w = await world(dir, extra);
+  /** A person's own workflow, registered under the id Orrery gave to the one it made. */
+  const lookalike = (made: WorkflowDefinition): WorkflowDefinition => ({ ...byHand, id: made.id, version: "mine" });
+  async function recorded(alike = false) {
+    const w = await world();
     const prepared = await prepareExperiment(w.engine, suite(), actor);
-    await createExperiment(w.engine, prepared);
+    const { experimentId } = await createExperiment(w.engine, prepared);
     const definition = prepared.promptWorkflow!;
-    return { ...w, definition, selection: { workflowId: definition.id, workflowVersion: definition.version } };
+    const selection = { workflowId: definition.id, workflowVersion: definition.version };
+    return { ...(alike ? await world(w.dir, [lookalike(definition)]) : w), definition, selection, experimentId };
   }
+  const EITHER = [
+    ["", false],
+    [" while a person's workflow has its id", true],
+  ] as const;
 
-  it("does not start by its id and version", async () => {
-    const { engine, selection } = await recorded();
+  it.each(EITHER)("does not start by its id and version%s", async (_, alike) => {
+    const { engine, selection } = await recorded(alike);
     const vars = { diff: "x", itemWorkflow: "by-hand" };
     await expect(engine.orchestrator.startRun({ ...selection, vars })).rejects.toMatchObject(refused);
     for (const purpose of ["workflow", "request"] as const) {
@@ -227,8 +234,8 @@ describe("the workflow made for a prompt", () => {
     expect(await engine.orchestrator.listRuns()).toEqual([]);
   });
 
-  it("does not start as a delegated run", async () => {
-    const { engine, selection, dir } = await recorded();
+  it.each(EITHER)("does not start as a delegated run%s", async (_, alike) => {
+    const { engine, selection, dir } = await recorded(alike);
     const { orchestrator, generations } = engine;
     const faults = {
       conflict: () => new OrreryError("RETRY_CONFLICT", "Conflict"),
@@ -307,18 +314,58 @@ edges:
     }
   });
 
-  it("cannot be the workflow another suite tests", async () => {
-    const { engine, definition } = await recorded();
+  it("does not start as a child while a person's workflow has its id", async () => {
+    const { engine, selection } = await recorded(true);
+    const { orchestrator, generations } = engine;
+    const launch = await generations.captureLaunch({ purpose: "workflow", workflowId: "by-hand" });
+    const parentRunId = await launch.startRun({ actor, vars: { diff: "x" } });
+    const child = { ...selection, parentRunId, vars: { diff: "x" } };
+    await expect(orchestrator.startRun(child)).rejects.toMatchObject(refused);
+  });
+
+  it("still starts and goes on as its own trial while a person's workflow has its id", async () => {
+    const { engine, experimentId, definition } = await recorded(true);
+    const state = await runEvalExperiment(engine, experimentId, { cancel: never });
+    expect(state.trials[0]).toMatchObject({ status: "finished", outcome: "success" });
+    const { run } = await engine.orchestrator.getState(state.trials[0]!.runId!);
+    expect(run).toMatchObject({ workflowId: definition.id, workflowVersion: definition.version });
+  });
+
+  it("resumes a trial that was stopped once its run existed, in another process", async () => {
+    const { engine, experimentId, definition, dir } = await recorded(true);
+    const stop = new AbortController();
+    const made: string[] = [];
+    engine.onTrialRun = async (runId) => {
+      made.push(runId);
+      stop.abort();
+    };
+    const left = await runEvalExperiment(engine, experimentId, { cancel: never, stop: stop.signal });
+    expect(left.ended).toBeUndefined();
+    const later = await world(dir, [lookalike(definition)]);
+    const state = await runEvalExperiment(later.engine, experimentId, { cancel: never });
+    expect(made).toHaveLength(1);
+    expect(state.trials[0]).toMatchObject({ runId: made[0], attempt: 1, status: "finished", outcome: "success" });
+  });
+
+  it.each(EITHER)("cannot be the workflow another suite tests%s", async (_, alike) => {
+    const { engine, definition } = await recorded(alike);
     const other = suite();
     other.target = { workflow: definition.id, version: definition.version };
     await expect(prepareExperiment(engine, other, actor)).rejects.toMatchObject({ code: "EVAL_INVALID" });
   });
 
-  it("does not stand in the way of a person's workflow with such an id", async () => {
-    const mine = { ...byHand, id: `orrery-eval-prompt-${"0".repeat(32)}` };
-    const { engine } = await world(undefined, [mine]);
-    const launch = await engine.generations.captureLaunch({ purpose: "workflow", workflowId: mine.id });
-    const runId = await launch.startRun({ actor, vars: { diff: "x" } });
-    expect((await engine.orchestrator.run(runId)).run.outcome).toBe("success");
+  it("does not stand in the way of a person's workflow with such an id, which starts as itself", async () => {
+    const { engine, definition } = await recorded(true);
+    const mine = lookalike(definition);
+    for (const workflowVersion of [undefined, mine.version]) {
+      const launch = await engine.generations.captureLaunch({
+        purpose: "workflow",
+        workflowId: mine.id,
+        ...(workflowVersion ? { workflowVersion } : {}),
+      });
+      const runId = await launch.startRun({ actor, vars: { diff: "x" } });
+      const { run } = await engine.orchestrator.run(runId);
+      expect(run).toMatchObject({ outcome: "success", workflowId: mine.id, workflowVersion: "mine" });
+    }
   });
 });
