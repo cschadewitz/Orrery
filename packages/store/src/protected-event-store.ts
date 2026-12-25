@@ -355,6 +355,13 @@ export class ProtectedEventStore implements EventStore {
           (update[field] as Record<string, unknown>).length = input.payload.update[field].length;
       for (const key of ["kind", "toolCallId", "status", "toolKind"] as const)
         if (Object.hasOwn(input.payload.update, key)) update[key] = input.payload.update[key];
+      // Of stored media (#2536) only the agent's name for it, and of one left out the sentence, are text.
+      input.payload.update.media?.forEach(({ id, mediaType, size, contentHash }, i) =>
+        Object.assign((update.media as object[])[i]!, { id, mediaType, size, contentHash }),
+      );
+      input.payload.update.mediaOmitted?.forEach(({ reason }, i) =>
+        Object.assign((update.mediaOmitted as object[])[i]!, { reason }),
+      );
     }
     // A file checkpoint names Claude Code's own records (#1139): two UUIDs, and counters.
     if (input.type === "agent.turn.started" && input.payload.fileCheckpoint)

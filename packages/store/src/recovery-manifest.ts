@@ -87,6 +87,7 @@ const STORE_COMPONENTS_V2 = {
   "hook-effects": ["hook-effects"],
   "hook-mcp-effects": ["hook-mcp-effects"],
   memory: ["memory"],
+  media: ["media"],
   "feedback-intake": ["intake"],
   "feedback-intake-payloads": ["intake-payloads"],
   "feedback-lanes": ["feedback"],
@@ -102,6 +103,12 @@ const STORE_COMPONENTS_V2 = {
 export const STORE_COMPONENTS = { ...STORE_COMPONENTS_V1, ...STORE_COMPONENTS_V2 } as const;
 /** Components a version 1 manifest cannot declare: it predates them. */
 export const COMPONENTS_SINCE_V2: ReadonlySet<string> = new Set(Object.keys(STORE_COMPONENTS_V2));
+/**
+ * Components added to version 2 after manifests of it were written. One that does not declare them
+ * is judged like a version 1 manifest: it lists every entry all the same, so data there fails as
+ * ENTRY_UNCLASSIFIED, and without any it is complete. Add each later component here too.
+ */
+export const COMPONENTS_ADDED_TO_V2: ReadonlySet<string> = new Set(["evals", "media"]);
 /** What a store root may hold that no backup needs, and why. */
 export const STORE_NOT_DURABLE: Readonly<Record<string, string>> = Object.freeze({
   "format-backups": "copies of this store",

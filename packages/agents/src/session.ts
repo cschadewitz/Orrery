@@ -18,6 +18,7 @@ import {
 import type { HookTelemetrySource } from "./hook-telemetry.js";
 import type { LiveSessionControls } from "./live-controls.js";
 import { describeConfigOptions } from "./config-options.js";
+import { takeUpdateMedia, type AgentMediaItem } from "./update-media.js";
 
 export interface TurnResult {
   stopReason: acp.StopReason;
@@ -81,7 +82,13 @@ export interface SteerOptions {
 export interface SessionUpdateEvent {
   sessionId: string;
   raw: acp.SessionUpdate;
+  /** What the log may hold: a note where `raw` holds an encoded picture or recording. */
   summary: AgentUpdateSummary;
+  /**
+   * The pictures and recordings taken out of the update (#2536), unchecked, for a listener that keeps
+   * them; `summary` does not name them. Absent when there were none.
+   */
+  media?: readonly AgentMediaItem[];
   at: number;
 }
 
@@ -517,8 +524,18 @@ export function startupTermination(error: unknown): Promise<void> | undefined {
   return (error as { [STARTUP_TERMINATION]?: Promise<void> })[STARTUP_TERMINATION];
 }
 
+/** An agent's update as every route hands it to its session's listeners. */
+export function sessionUpdateEvent(sessionId: string, raw: acp.SessionUpdate, at: number): SessionUpdateEvent {
+  const { update, media } = takeUpdateMedia(raw);
+  return { sessionId, raw, summary: summarize(update), ...(media.length ? { media } : {}), at };
+}
+
 /** Reduce an ACP update to the compact form stored in the event log. */
 export function summarizeUpdate(u: acp.SessionUpdate): AgentUpdateSummary {
+  return summarize(takeUpdateMedia(u).update);
+}
+
+function summarize(u: acp.SessionUpdate): AgentUpdateSummary {
   switch (u.sessionUpdate) {
     case "agent_message_chunk":
     case "agent_thought_chunk":
