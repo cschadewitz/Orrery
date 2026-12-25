@@ -376,22 +376,6 @@ nothing started. A start that was cut short is reported as unknown, never as ref
 again. Every other way to start that id and version is refused, except a checkpoint attempt of the run
 itself; a user's workflow whose id merely looks like one starts as before.
 
-### Store format: eval trials
-
-An eval trial (#2465, incubating flag `evals`) is an ordinary run that an experiment started. What
-marks it is the optional `evalTrial` on its `run.created` (`{ experimentId, trialId, caseId,
-variantId, repeat }`), which every run below it carries too, taken from the parent's log. A
-checkpoint attempt of a trial carries its source's. `Run.evalTrial` and `RunSummary.evalTrial`
-project it. Only trusted in-process code sets it (`StartRunOptions.evalTrial`), on a root run bound
-to no Request or work item, and only with the flag on; the wire refuses it. `trialId` is not unique
-among runs: a trial that never ran properly may be tried again. Absent on every other run, and on
-every log written before it.
-
-A trial stays out of every store-wide list, count and search unless asked for (`evalTrials`, or
-naming the run). It is not out of what keeps a store safe: a daemon restart, a drain and a store
-upgrade see its runs like any other. It gets no project memory brief and no memory tools, and the
-memory consolidation nodes refuse to run in one, so nothing is learned from it.
-
 ## Expression / template context
 
 Built by `RunContext.evalContext()` (`packages/engine/src/run-context.ts`):

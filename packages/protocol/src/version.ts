@@ -1172,23 +1172,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * rather than read the policy and write it back. An addition.
  */
 /**
- * 2.173 (#2465, evals; incubating flag `evals`) marks the runs of an eval trial: an optional
- * `evalTrial` on `RunSummaryView` (experiment, trial, case, variant and repeat), and an optional
- * `evalTrials` (`exclude`, `include` or `only`) on `runs.list` and `inputs.list`. Both leave trials
- * out unless asked, or unless the call names a run or a parent; a store-wide `search`,
- * `artifacts.list`, `operator.read` or phone read always leaves them out. `runs.start` and
- * `runs.admit` refuse a caller's own `evalTrial`. A daemon with the flag off never creates one, and
- * an older daemon ignores the filter, having no trials. 2.172 is assigned to #476. An addition.
- */
-/**
  * 2.179 (#2440, one-off workflows; incubating flag `one-off-workflows`) adds optional `oneOff` (the
  * task and the graph's digest) and `turnLimit` (`{ max }` agent turns over the run and those below
  * it) to `RunSummaryView`, both from the root run's `run.created`. The shapes of the coordinator's
  * `check_one_off_workflow` and `run_one_off_workflow` tools are in `one-off.ts`; no method is new.
- * 2.172 and 2.174-2.178 are assigned to other changes, so a daemon at 2.179 does not by that alone have
+ * 2.172-2.178 are assigned to other changes, so a daemon at 2.179 does not by that alone have
  * them. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 179 };
+/**
+ * 2.183 (#2380) adds the optional `reads` to `hello`'s params: the protocol whose replies the client
+ * can parse, which is its own build's `PROTOCOL_VERSION`. `protocol` cannot say it, because clients
+ * offer the oldest daemon they work with (`CLIENT_PROTOCOL`, 2.0), so a container deployment (2.160)
+ * was withheld from every one of them. `reads` never takes part in the negotiation, and an older
+ * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 183 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
@@ -1291,12 +1289,20 @@ export function daemonRelation(
   return undefined;
 }
 
-/** What a client puts in `hello`: its own version, and its fallback while a window is open. */
+/**
+ * What a client puts in `hello`: the version it offers, its fallback while a window is open, and
+ * the version whose replies this build can parse (`reads`, #2380).
+ */
 export function helloOffer(window: ProtocolWindow = CLIENT_PROTOCOL_WINDOW): {
   protocol: ProtocolVersion;
   fallback?: ProtocolVersion;
+  reads: ProtocolVersion;
 } {
-  return window.previous ? { protocol: window.current, fallback: window.previous } : { protocol: window.current };
+  return {
+    protocol: window.current,
+    ...(window.previous ? { fallback: window.previous } : {}),
+    reads: PROTOCOL_VERSION,
+  };
 }
 
 /** The daemon's refusal sentence: what the client spoke and what this daemon accepts. */

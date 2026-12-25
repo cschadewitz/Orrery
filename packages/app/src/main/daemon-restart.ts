@@ -96,8 +96,6 @@ export async function readRestartWork(reader: RestartWorkReader): Promise<Daemon
     const result = await reader.runsList({
       status: ["running"],
       dryRuns: "include",
-      // A restart stops an eval trial like any other run (#2465).
-      evalTrials: "include",
       limit: RUN_PAGE,
       ...(cursor ? { cursor } : {}),
     });
@@ -113,7 +111,7 @@ export async function readRestartWork(reader: RestartWorkReader): Promise<Daemon
   }
   // A run that finished between pages only shrinks the set; one the pages missed does not.
   if (runs.length < total) throw new IncompleteRestartWork("The run list ended short of its total");
-  const inputs = await reader.inputsList({ evalTrials: "include" });
+  const inputs = await reader.inputsList({});
   if (inputs.inputs.length !== inputs.waiting) throw new IncompleteRestartWork("The ask list is incomplete");
   return restartWork(runs, inputs.inputs);
 }

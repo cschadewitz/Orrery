@@ -22,7 +22,6 @@ import type {
 } from "@orrery/agents";
 import type { StepFork } from "../orchestrator.js";
 import {
-  artifactFieldGet,
   checkStepOutput,
   coerceWorkflowString,
   composeAgentPrompt,
@@ -52,6 +51,7 @@ import {
   type StepContext,
   type StepOutcome,
 } from "./types.js";
+import { artifactFieldGet } from "./artifact-field.js";
 import { holdForUsage } from "./usage-hold.js";
 import {
   claimCheckpoint,

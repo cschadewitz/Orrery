@@ -25,7 +25,6 @@
  */
 import { createHash } from "node:crypto";
 import { presentationRevision } from "./operator-commands.js";
-import { EvalTrials, passesTrialFilter } from "./eval-trials.js";
 import { isDeepStrictEqual } from "node:util";
 
 const sha256Hex = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
@@ -590,7 +589,6 @@ class Pass {
         : {}),
       ...(summary.oneOff ? { oneOff: { ...summary.oneOff } } : {}),
       ...(summary.turnLimit ? { turnLimit: { ...summary.turnLimit } } : {}),
-      ...(summary.evalTrial ? { evalTrial: { ...summary.evalTrial } } : {}),
       // `via` (2.85) names the coordinator thread and action a call was made for, beside the approver.
       ...(summary.startedBy ? { startedBy: actorView(summary.startedBy) } : {}),
       ...(summary.cancelledBy ? { cancelledBy: actorView(summary.cancelledBy) } : {}),
@@ -637,8 +635,6 @@ export class ReadModel {
   private readonly clock: Clock;
   /** Outlives a call: it holds what each run's log said up to a sequence number, which never changes. */
   private readonly usage: RunUsageReader;
-  /** Which runs belong to an eval trial (#2465): fixed at creation, so it outlives a call too. */
-  private readonly trials: EvalTrials;
   /** The plan projection, or `undefined` when this daemon was given no plan service. */
   readonly plans: PlanModel | undefined;
 
@@ -647,7 +643,6 @@ export class ReadModel {
     // Reached through the orchestrator on each read, like every other read here: a projection of
     // events alone needs no stores.
     this.usage = new RunUsageReader({ readRange: (runId, range) => this.orc.stores.events.readRange(runId, range) });
-    this.trials = new EvalTrials((runId) => this.orc.eventsRange(runId, { limit: 1 }));
     this.clock = opts.clock ?? opts.orchestrator.clock;
     this.plans = opts.plan
       ? new PlanModel({
@@ -675,15 +670,10 @@ export class ReadModel {
     const rows: RunSummaryView[] = [];
     // A dry run is never work (#183): listed only when asked, or when the call names its runs.
     const dryRuns = params.dryRuns ?? (only || params.parentRunId ? "include" : "exclude");
-    // Nor is an eval trial (#2465): the same defaults.
-    const evalTrials = params.evalTrials ?? (only || params.parentRunId ? "include" : "exclude");
     for (const id of ids) {
       const facts = await pass.runFacts(id);
       if (!facts) continue;
       const s = facts.summary;
-      const trial = s.evalTrial !== undefined;
-      this.trials.learned(id, trial);
-      if (!passesTrialFilter(evalTrials, trial)) continue;
       if (dryRuns === "exclude" ? s.dryRun : dryRuns === "only" && !s.dryRun) continue;
       if (params.requestId && s.requestId !== params.requestId) continue;
       if (params.workItemId && s.workItemId !== params.workItemId) continue;
@@ -855,15 +845,11 @@ export class ReadModel {
     // Store-wide, a hidden run's state is never replayed; under a named visible run, its
     // subtree is what is read, and each gate is still checked on its own run.
     // A named run the scope hides is not read at all: its descendants share its root.
-    // Store-wide, what an eval trial asks (#2465) is not somebody's work either, unless asked for.
-    const evalTrials = params.evalTrials ?? (params.runId ? "include" : "exclude");
-    const listed = async (id: string) =>
-      (!scope || (await scope.visible(id))) && passesTrialFilter(evalTrials, await this.trials.has(id));
     const pending = params.runId
-      ? (await listed(params.runId))
+      ? !scope || (await scope.visible(params.runId))
         ? await this.orc.pendingInputs(params.runId)
         : []
-      : await this.orc.pendingInputs(undefined, listed);
+      : await this.orc.pendingInputs(undefined, scope ? (id) => scope.visible(id) : undefined);
     if (scope) scope.applied = true;
     const kinds = params.kind;
     const states = new Map<string, RunState>();
@@ -986,19 +972,17 @@ export class ReadModel {
     });
     // One named run is the guard's to authorize whole; a store-wide listing is filtered here,
     // by producing run, before it is counted or paged. The index has the metadata already, so
-    // no run's log is read for it but its first event, once, to tell an eval trial.
-    // An eval trial's artifacts (#2465) are listed only by naming its run, for every caller.
+    // no run's log is read for it.
     let scoped = found;
-    if (!params.runId) {
+    if (scope && !params.runId) {
       const shown = new Map<string, boolean>();
       scoped = [];
       for (const a of found) {
         const runId = a.producedBy.runId;
-        if (!shown.has(runId))
-          shown.set(runId, (!scope || (await scope.artifactsVisible(runId))) && !(await this.trials.has(runId)));
+        if (!shown.has(runId)) shown.set(runId, await scope.artifactsVisible(runId));
         if (shown.get(runId)) scoped.push(a);
       }
-      if (scope) scope.applied = true;
+      scope.applied = true;
     }
     const rows = scoped
       .filter((a) => !params.producedByStepRunId || a.producedBy.stepRunId === params.producedByStepRunId)

@@ -7,7 +7,7 @@ import { LocalHost } from "@orrery/agents";
 import { OrreryError, type GitRefAllowance, type Workspace } from "@orrery/core";
 import { z } from "zod";
 import type { GitWorktreeProviderOptions } from "./git-worktree.js";
-import { GIT_OBJECT, GIT_REF, gitRefMoved, gitRefRefusal, type ProvisionInput, refAllowed } from "./provider.js";
+import { GIT_REF, gitRefMoved, gitRefRefusal, type ProvisionInput, refAllowed } from "./provider.js";
 
 const exec = promisify(execFile);
 const Receipt = z.strictObject({
@@ -202,16 +202,6 @@ export class OwnedRootWorktree {
     return this.advertised(resolve(this.o.repo), ref);
   }
 
-  /** The commit an owned root would start from now (#2471). Refuses where there is none to give. */
-  async baseCommit(): Promise<string> {
-    if (!this.o.isolateRoots || !(this.o.host instanceof LocalHost) || process.platform !== "linux") throw refuse();
-    return this.commit(resolve(this.o.repo), this.o.baseBranch ?? "main");
-  }
-
-  private commit(repo: string, name: string): Promise<string> {
-    return git(repo, "rev-parse", "--verify", "--end-of-options", `${name}^{commit}`);
-  }
-
   private async admissible(ref: string, allowedGitRef: GitRefAllowance | undefined): Promise<void> {
     if (!GIT_REF.test(ref))
       throw gitRefRefusal(ref, "it is not a fully qualified branch or tag (refs/heads/… or refs/tags/…)");
@@ -316,8 +306,9 @@ export class OwnedRootWorktree {
     const fetched = input.gitRef
       ? await this.fetchRef(repo, input.runId, input.gitRef, input.gitRefObject, input.allowedGitRef)
       : undefined;
-    if (input.baseCommit !== undefined && (input.gitRef || !GIT_OBJECT.test(input.baseCommit))) throw refuse();
-    const baseCommit = fetched?.commit ?? (await this.commit(repo, input.baseCommit ?? this.o.baseBranch ?? "main"));
+    const baseCommit =
+      fetched?.commit ??
+      (await git(repo, "rev-parse", "--verify", "--end-of-options", `${this.o.baseBranch ?? "main"}^{commit}`));
     const receipt = Receipt.parse({
       version: 1,
       runId: input.runId,

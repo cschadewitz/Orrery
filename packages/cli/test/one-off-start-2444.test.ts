@@ -412,8 +412,6 @@ describe("the recorded workflow", () => {
     const [parent] = await roots(w);
     await expect(orchestrator.startRun(at)).rejects.toMatchObject(message);
     await expect(orchestrator.startRun({ ...at, parentRunId: parent! })).rejects.toMatchObject(message);
-    const evalTrial = { experimentId: "e", trialId: "t", caseId: "c", variantId: "v", repeat: 1 };
-    await expect(orchestrator.validateStartRun({ ...at, evalTrial })).rejects.toMatchObject(message);
     for (const purpose of ["workflow", "request"] as const) {
       const launch = await generations.captureLaunch({ purpose, workflowId: id, workflowVersion: "1" });
       await expect(launch.startRun({ actor: input.approver, vars: at.vars })).rejects.toMatchObject(message);

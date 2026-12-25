@@ -15,7 +15,6 @@ import { RunOneOffSchema, RunTurnLimitSchema } from "../model/one-off.js";
 import {
   BranchSkipReasonSchema,
   DryRunSchema,
-  EvalTrialSchema,
   EffectReviewDecisionSchema,
   ErrorInfoSchema,
   FileCheckpointSchema,
@@ -240,8 +239,6 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       oneOff: RunOneOffSchema.optional(),
       /** The most agent turns this run and the runs below it may take (#2443). Root runs only. */
       turnLimit: RunTurnLimitSchema.optional(),
-      /** An eval trial (#2465): which one this run is. Children of a trial carry it too. */
-      evalTrial: EvalTrialSchema.optional(),
     }),
   ),
   base("run.started", z.object({})),

@@ -306,11 +306,7 @@ describe("readRestartWork", () => {
       .fn()
       .mockResolvedValueOnce(page(["a", "b"], 3, "c1"))
       .mockResolvedValueOnce(page(["c"], 3));
-    const inputsList = vi.fn(async () => noAsks);
-    const work = await readRestartWork({ runsList, inputsList });
-    // A restart stops eval trials too (#2465), so neither read may leave them out.
-    expect(runsList.mock.calls[0]![0]).toMatchObject({ evalTrials: "include" });
-    expect(inputsList).toHaveBeenCalledWith({ evalTrials: "include" });
+    const work = await readRestartWork({ runsList, inputsList: async () => noAsks });
     expect(work.map((w) => w.id)).toEqual(["a", "b", "c"]);
     expect(runsList.mock.calls[0]![0]).toMatchObject({ status: ["running"], dryRuns: "include" });
     expect(runsList.mock.calls[0]![0]).not.toHaveProperty("cursor");

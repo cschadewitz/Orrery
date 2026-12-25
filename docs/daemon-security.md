@@ -1307,8 +1307,7 @@ could have seen it.
   again, and after three tries the call fails closed with a retryable `RUN_STATE` that returns
   nothing it read. A store-wide
   `artifacts.list` leaves out dry runs' artifacts, as it did before; asked for by run, they
-  are listed. Eval trials (#2465) are left out for every caller, restricted or not, unless asked
-  for or named; `runs.start` refuses a caller's own `evalTrial`. Only a method table that never applies the scope is filtered after the fact, as
+  are listed. Only a method table that never applies the scope is filtered after the fact, as
   before: slower, never wider.
 - **Artifact path protections are unchanged.** The guard only decides whether
   `artifacts.get` runs at all. The read model still serves bodies from the store, never from

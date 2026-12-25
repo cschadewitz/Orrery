@@ -216,7 +216,7 @@ export function useAttention(extra?: ExtraWaiting): AttentionFeed {
       if (resolvingInputs.has(runId)) return;
       resolvingInputs.add(runId);
       const version = inputVersions.get(runId);
-      void window.orrery.inputs.list({ runId, evalTrials: "exclude" }).then((result) => {
+      void window.orrery.inputs.list({ runId }).then((result) => {
         resolvingInputs.delete(runId);
         if (!live) return;
         if (result.ok) {
@@ -233,18 +233,17 @@ export function useAttention(extra?: ExtraWaiting): AttentionFeed {
       inputVersions.set(runId, (inputVersions.get(runId) ?? 0) + 1);
       resolveInputs(runId);
     };
-    /* A dry run (#183) never asks for a person and is not work, and an eval trial (#2465) is its
-       experiment's: one that fails or runs is read once, and kept off this surface, like
-       `runs.list` keeps it. */
-    const unlisted = new Set<string>();
+    /* A dry run (#183) never asks for a person and is not work: one that fails or runs is read
+       once, found to be dry, and kept off this surface, like `runs.list` keeps it. */
+    const dryRuns = new Set<string>();
     const resolveRun = (runId: string) => {
-      if (resolvingRuns.has(runId) || runs.has(runId) || unlisted.has(runId)) return;
+      if (resolvingRuns.has(runId) || runs.has(runId) || dryRuns.has(runId)) return;
       resolvingRuns.add(runId);
       void window.orrery.runs.get({ runId }).then((result) => {
         resolvingRuns.delete(runId);
         if (!live || !result.ok) return;
-        if (result.result.run.dryRun || result.result.run.evalTrial) {
-          unlisted.add(runId);
+        if (result.result.run.dryRun) {
+          dryRuns.add(runId);
           return;
         }
         runs.set(runId, result.result.run);

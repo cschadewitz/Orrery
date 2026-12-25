@@ -1,6 +1,5 @@
 /** Executors for start, end, set, decision and gate nodes. */
 import {
-  artifactFieldGet,
   coerceWorkflowString,
   evaluateVars,
   OrreryError,
@@ -14,6 +13,7 @@ import {
 import { askHumanInput, type HumanInputQuery } from "../human-input.js";
 import { resolveMatrixChoice } from "../plan/executors.js";
 import { runAgentTurn } from "./agent-step.js";
+import { artifactFieldGet } from "./artifact-field.js";
 import { completed, failed, type NodeExecutor, type StepContext } from "./types.js";
 
 export const startExecutor: NodeExecutor<StartNode> = {

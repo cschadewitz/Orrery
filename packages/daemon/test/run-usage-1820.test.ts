@@ -10,7 +10,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AgentRegistry } from "@orrery/agents";
 import {
   FakeClock,
-  RunUsageFold,
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
@@ -21,7 +20,7 @@ import { Orchestrator } from "@orrery/engine";
 import { RunOperationsViewSchema } from "@orrery/protocol";
 import { fileStores, memoryStores, sqliteStores, type EventRange, type Stores } from "@orrery/store";
 import { ReadModel } from "../src/index.js";
-import { RunUsageReader } from "../src/run-usage.js";
+import { RunUsageFold, RunUsageReader } from "../src/run-usage.js";
 import { START } from "./fixture.js";
 
 const RUN = "r";
@@ -70,7 +69,7 @@ const text = (sessionId: string, body: string): OrreryEventInput => ({
 const fold = (...events: OrreryEventInput[]) => {
   const all = new RunUsageFold();
   events.forEach((e, seq) => all.add({ ...e, id: `e${seq}`, seq, at: "2026-03-01T09:00:00.000Z" }));
-  return { ...all.spend(), childRuns: 0 };
+  return all.view(0);
 };
 
 describe("RunUsageFold", () => {

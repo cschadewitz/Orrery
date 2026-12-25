@@ -27,7 +27,6 @@ import type { SearchHit, SearchParams, SearchResult } from "@orrery/protocol";
 import { OrreryError, isOrreryError, type Artifact, type OrreryEvent } from "@orrery/core";
 import type { Orchestrator } from "@orrery/engine";
 import { artifactEvent } from "./auth/artifact-projection.js";
-import { isEvalTrial } from "./eval-trials.js";
 
 /**
  * Who is asking. `runs: "named"` is a caller limited to some runs: it may search only the
@@ -91,9 +90,6 @@ export async function searchStore(
     for (const runId of runs) {
       check();
       if ((await deps.orc.lastSeq(runId)) === undefined) continue;
-      // Store-wide, an eval trial (#2465) is no answer: a suite's hundred alike runs would crowd out the real one.
-      if (params.runId === undefined && (await isEvalTrial((id) => deps.orc.eventsRange(id, { limit: 1 }), runId)))
-        continue;
       scannedRuns++;
       if (kinds.has("event")) await searchEvents(deps, runId, needle, hits, check, scope.artifacts);
       if (wantArtifacts) await searchArtifacts(deps, runId, needle, hits, check);

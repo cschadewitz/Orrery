@@ -110,13 +110,3 @@ export * from "./hooks/tool-gate.js";
 export * from "./hooks/gate-hooks.js";
 export * from "./hooks/test-run.js";
 export * from "./hooks/run-scope.js";
-export {
-  createExperiment,
-  prepareExperiment,
-  regradeEvalTrial,
-  runEvalExperiment,
-  type EvalEngine,
-  type PreparedExperiment,
-  type PreparedJudge,
-  type RunEvalOptions,
-} from "./evals/experiment.js";

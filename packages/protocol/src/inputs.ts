@@ -43,7 +43,6 @@ export {
   type ElicitationValue,
 } from "@orrery/core/schemas";
 import { AgentHostTypeSchema } from "./agents.js";
-import { EvalTrialsFilterSchema } from "./runs.js";
 import { ArtifactViewSchema, WorkItemViewSchema } from "./views.js";
 
 export const INPUTS_LIST_METHOD = "inputs.list";
@@ -170,11 +169,6 @@ export const InputsListParamsSchema = z.object({
   /** One run and its descendants. Absent: every run in the store. */
   runId: z.string().optional(),
   kind: z.array(InputKindSchema).optional(),
-  /**
-   * Protocol 2.173 (#2465): whether what eval trials ask is listed and counted. `exclude`, or
-   * `include` when the call names a run.
-   */
-  evalTrials: EvalTrialsFilterSchema.optional(),
   /** Explicit exact-run batch for current revision metadata. Defaults to [runId], never descendants/global history. */
   revisionRunIds: z
     .array(z.string().min(1).max(1024))

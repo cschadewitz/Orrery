@@ -15,7 +15,6 @@ import {
   withoutReleasePlaceholders,
   renamePartial,
   renderTemplate,
-  TEMPLATE_AUTHORING_BOUNDS,
   sha256,
   pathInPlace,
   templateReferences,
@@ -474,7 +473,8 @@ export class TemplateAuthoringService {
             if (!partialIds.includes(id)) partialIds.push(id);
             return registry.partials(id);
           },
-          ...TEMPLATE_AUTHORING_BOUNDS,
+          maxOutputLength: 262_144,
+          maxOperations: 100_000,
         },
       );
     } catch (error) {

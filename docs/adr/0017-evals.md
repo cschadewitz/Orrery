@@ -18,16 +18,6 @@ running a set of cases against several versions, grading the results and compari
 - **A variant is a launch selection.** It is the `RunOverrides` any run can be started with (model,
   role to agent, template pack), or another workflow or version. Trying a prompt edits no file in
   use. The first variant is the baseline.
-- **A prompt is tested through a one-step workflow** that Orrery writes and records in the
-  workflow-version store, and nowhere else: no configuration holds it and no list shows it. Its step
-  uses the template as any step does, so the agent receives the same text. The step's one artifact is
-  the kind the template `produces`, or `result`. Its id is reserved
-  (`packages/core/src/workflow/unlisted.ts`), and the orchestrator starts it only as an eval trial.
-  A value the template reads and a case leaves out is an error, unless the template asks first
-  whether it is there. Where only the run can say which branch is taken, both are checked. The check
-  renders within the bounds of a template preview. No variant's pack may name another kind than the
-  template does. A case gives `vars`, and through them a work item. A template that needs another
-  step's artifact cannot be tested yet, and the check names the artifact.
 - **An experiment is pinned and journaled.** One append-only log per experiment under
   `<store>/evals/`, a new directory, so no store format changes. The first event holds the whole
   suite, the trial plan, and the revisions it runs against. A later edit changes nothing already
@@ -45,10 +35,6 @@ running a set of cases against several versions, grading the results and compari
 - **An answer is only for the workflow's own questions**, a gate or a human decision, and must be an
   option of every question it could reach, in every variant. It never answers a tool permission, an
   agent's question or anything else that needs a person's authority.
-- **Reading nothing is not passing.** A finished run that did not make the artifact a check names, or
-  made it without the field, fails that check. An artifact whose body cannot be read, a use nobody
-  recorded, or a pattern that ran out of time is `ungraded`. `packages/core/src/evals/grade.ts` has
-  the whole table.
 - **Repeats are interleaved.** Every case and variant runs once before anything runs twice, so an
   experiment stopped early has still compared the variants evenly.
 - **A suite holds no protected value.** It is a plain file and the journal copies it, so a value
