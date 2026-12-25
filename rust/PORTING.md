@@ -81,6 +81,21 @@ current-thread Tokio runtime inside a `LocalSet`:
 - `finally` is an explicit step on every path. `Drop` cannot await, so it is only a last resort.
 - `AbortSignal` is `orrery_base::AbortSignal`. It carries its reason.
 
+- `AsyncLocalStorage` is `orrery_base::AsyncLocal`. Start tasks with `orrery_base::spawn`, `finish`
+  or `Promise::spawn`, never with Tokio's own `spawn_local`, so the values follow.
+
+### Interfaces become traits
+
+- A TypeScript interface that has more than one implementation, or that tests fake, is an
+  object-safe trait used as `Rc<dyn X>`. One with a single implementation is a plain struct.
+- An optional method that callers test for (`store.unitOfWork?`) becomes a method that returns
+  `Option<&dyn SubTrait>` or `Option<Rc<dyn SubTrait>>`, and defaults to `None`.
+- A method that takes a generic callback, `withOwnership<T>(lease, write: () => Promise<T>)`, takes
+  `Work<'_>` (`orrery_base::Work`: a boxed closure that returns a boxed future of `Result<()>`). A
+  free generic function beside the trait carries the value out: see `orrery_base::carry`.
+- An options object of callbacks is a struct of `Option<Rc<dyn Fn(..) -> ..>>` with `Default`.
+- A union type is an enum. Match it without a wildcard arm where the TypeScript was exhaustive.
+
 ### JSON is JavaScript's JSON
 
 - Parse and write JSON with `orrery_js::json` only. It keeps JavaScript's key order, number text and

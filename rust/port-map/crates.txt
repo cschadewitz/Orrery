@@ -161,8 +161,7 @@ packages/cli/**                                    orrery-daemon
 #                   FsOperationOutcome, FsIoMode, fsDisplay, contextRecoveryFailure, ORRERY_CLIENT_INFO;
 #                   from agents/owned-fs-*.ts: OwnedFsTarget, OwnedFsBinding; HookTelemetrySource;
 #                   from agents/mcp-relay.ts: LocalMcpServer, LocalMcpTool, LocalMcpToolResult,
-#                   LocalMcpStdioFallback; from review-judge: JudgePermission;
-#                   every store interface and the Stores bundle (orrery-store re-exports them)
+#                   LocalMcpStdioFallback; from review-judge: JudgePermission
 # orrery-guards     from review-judge/plain-rule.ts: PlainRuleJudgeInput, PlainRuleJudgeOutcome,
 #                   PLAIN_RULE_REASONS, PLAIN_RULE_JUDGED_KINDS, DEFAULT_PLAIN_RULE_LIMITS;
 #                   a small trait for what the exec gate calls on CodexAppServerClient
