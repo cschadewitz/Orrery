@@ -1447,6 +1447,7 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "serde",
  "tokio",
 ]
 

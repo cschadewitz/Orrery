@@ -21,4 +21,5 @@ orrery-model.workspace = true
 orrery-run.workspace = true
 orrery-schema.workspace = true
 orrery-store.workspace = true
+serde.workspace = true
 tokio.workspace = true

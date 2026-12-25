@@ -34,7 +34,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::future::{join_all, try_join_all};
 use orrery_base::{
-    Clock, ErrorCode, Listeners, LocalBoxFuture, OrreryError, Promise, Result, Subscription, finish, iso_from_ms, json,
+    AbortSignal, Clock, ErrorCode, Listeners, LocalBoxFuture, OrreryError, Promise, Result, Subscription, finish, iso_from_ms, json,
     spawn, system_clock,
 };
 use orrery_core::ids::{IdPrefix, new_id_at};
@@ -238,7 +238,7 @@ fn not_found() -> OrreryError {
     refusal(ErrorCode::PeerNotFound, "no such peer or message")
 }
 
-fn limit_reached(limit: PeerLimitName) -> OrreryError {
+fn limit_reached(limit: &str) -> OrreryError {
     refusal(ErrorCode::PeerLimit, &format!("the {limit} limit was reached")).with_details(json!({ "limit": limit }))
 }
 
@@ -806,13 +806,13 @@ impl JournalPeerService {
             return refuse(ErrorCode::PeerInvalid, "a recipient is listed twice");
         }
         if over(input.to.len(), limits.max_fan_out) {
-            return Err(limit_reached(PeerLimitName::MaxFanOut));
+            return Err(limit_reached("maxFanOut"));
         }
         if peer_body_bytes(&input.body) > limits.max_body_bytes {
-            return Err(limit_reached(PeerLimitName::MaxBodyBytes));
+            return Err(limit_reached("maxBodyBytes"));
         }
         if over(input.artifact_refs.len(), limits.max_artifact_refs) {
-            return Err(limit_reached(PeerLimitName::MaxArtifactRefs));
+            return Err(limit_reached("maxArtifactRefs"));
         }
         // Holding an artifact id grants nothing: the sender must be able to read what it refers to.
         for reference in &input.artifact_refs {
@@ -1197,7 +1197,7 @@ impl JournalPeerService {
         if let Some(outcome) = ready().await? {
             return Ok(outcome);
         }
-        let signal = options.signal.unwrap_or_default();
+        let signal = options.signal.unwrap_or_else(AbortSignal::never);
         if signal.aborted() {
             return Ok(PeerWaitOutcome::Cancelled);
         }
