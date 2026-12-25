@@ -189,6 +189,8 @@ pub struct DaemonHandle {
     /// One bounded sweep of the continuations that an earlier daemon left. Each goes on with the sealed
     /// credential that asked for it, never with a process owner's.
     pub recover_continuations: Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<()>>>>,
+    /// The attention outbox (#475), when a push provider was given. Stopped by `close`.
+    pub mobile_outbox: Option<Rc<MobileOutbox>>,
     running: Rc<Running>,
 }
 
@@ -563,6 +565,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ingress_socket,
         dashboard_lan,
         recover_continuations: recover_continuations(&sources),
+        mobile_outbox: outbox,
         running: Rc::new(running),
     })
 }
