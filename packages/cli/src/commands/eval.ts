@@ -1,5 +1,6 @@
 /**
- * `orrery eval ...` - check a workspace's eval suites and see what one would run (#2473).
+ * `orrery eval ...` - check a workspace's eval suites and see what one would run (#2473). The commands
+ * for experiments are in eval-run.ts.
  * Incubating: behind the `evals` flag (ADR 0017).
  *
  *   eval list [--json]                  the suites in evals/, and the files there that are not one
@@ -20,6 +21,7 @@ import { basename, extname, relative, resolve } from "node:path";
 import { AgentRegistry } from "@orrery/agents";
 import {
   consoleLogger,
+  EVAL_LIMITS,
   evalSuiteRevision,
   evalTrialCount,
   EVALS_FLAG,
@@ -28,11 +30,14 @@ import {
   loadTemplates,
   loadWorkflows,
   OrreryError,
+  passRateDifferenceInterval,
   planEvalTrials,
   validateEvalSuite,
   type AgentSelector,
   type EvalGrader,
   type EvalSuite,
+  type TemplateRegistry,
+  type WorkflowRegistry,
   type EvalSuiteFile,
   type EvalTarget,
   type EvalValidationContext,
@@ -44,30 +49,51 @@ import { builtinExecutors, PlanService } from "@orrery/engine";
 import { FileWorkflowVersionStore, memoryStores } from "@orrery/store";
 import { loadConfig, loadPlugins, releaseAssets } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
+import { EXPERIMENT_COMMANDS, type EvalRunDeps } from "./eval-run.js";
 import { inertJson, inertLine } from "./ui.js";
 
 export const EVAL_HELP =
-  "eval <list|validate|plan> ...  Eval suites (incubating, flag evals): check the suites in evals/ and see the trials one would run. Launches no trial or agent.";
+  "eval <list|validate|plan|run|show|resume|cancel|grade|case> ...  Evals (incubating, flag evals): run a suite of cases against several versions of a workflow and compare them.";
 
-export const EVAL_USAGE = `Incubating: needs ORRERY_INCUBATING=evals.
+export const EVAL_USAGE = `Incubating: needs ORRERY_INCUBATING=evals. Every command takes --json.
 
-  eval list [--json]
-  eval validate [<suite>...] [--json]
-  eval plan <suite> [--json]
+  eval list                      the suites in evals/ beside the configuration file
+  eval validate [<suite>...]     check suites, all of them by default, against this workspace
+  eval plan <suite>              the trials an experiment would run, in order; launches none
+  eval run <suite> [--yes] [--min-pass-rate <0-1>] [--not-worse]
+                                 show what will run and be sent, ask, then run it and report
+  eval show [<experiment>] [--min-pass-rate <0-1>] [--not-worse]
+                                 one experiment's report, as Markdown; or every experiment
+  eval resume <experiment>       go on with one that Orrery stopped in the middle of
+  eval cancel <experiment>       end one; if another process runs it, that one stops it
+  eval grade <experiment> [<trial>...] [--yes]
+                                 grade finished trials again, without running them again
+  eval case <run> [--suite <suite>]
+                                 print a finished run as a case to add to a suite
 
-A suite is a file in evals/ beside the configuration file. Name it by its id or its path.
-validate checks the suites you name, or all of them, against this workspace's workflows,
-templates and agents. It cannot tell whether an agent accepts a model's name.
-plan prints every trial in the order an experiment would start them, and starts none.
-It also names each judge's agent and what that agent's model would be sent. For a judge named by
-role, that is the agent the configuration gives the role now; an experiment looks it up again when
-it starts.
-No command here launches a trial or an agent, or needs a daemon, and Orrery itself changes no file.
+Name a suite by its id or its path. Trials are real runs: they use your agents and cost money.
+A suite's cost limit starts no more trials once that much is reported. It is not a cap on the bill:
+what is already under way goes on, and agents report only estimates, or nothing.
+run asks before it starts; without a terminal it needs --yes. Ctrl-C cancels the experiment.
+run and grade say which judges' agents are sent what before anything is sent.
+
+list, validate, plan and show launch no trial or agent, and Orrery itself changes no file.
 validate and plan do run code: they load the plugins your configuration names, as orrery validate
 does, because a plugin may add the workflows, templates or agents a suite uses. Use them only in a
-workspace you trust. list loads no plugin.
-Exit: 0 when it succeeded; 1 when a suite is invalid or the command could not run. list exits 0
-even when a file in evals/ is not a suite, and says which.
+workspace you trust. A role in a plan is the agent your configuration gives it now; run looks it up
+again. Neither can tell whether an agent accepts a model's name.
+
+--min-pass-rate and --not-worse judge every variant but the baseline, or the only one there is.
+--min-pass-rate compares the rate seen, out of all planned trials. A trial with no pass or fail
+(ungraded, needs a person, never ran) could have gone either way: if that decides it, the answer is
+"not clear". --not-worse asks the report whether a variant is worse than the baseline.
+Exit, for run, resume and show:
+  0  done, and what you asked for holds (without those options: the experiment is complete)
+  1  the suite is invalid, you said no, or the command could not run
+  2  a pass rate is too low, or a variant is worse
+  4  not clear: the trials cannot tell
+  5  incomplete: cancelled, stopped, still running or over its cost limit
+show without those options exits 0 whatever the experiment's state.
 `;
 
 /** A suite file as this command reports it: `file` is relative to the configuration's directory. */
@@ -81,7 +107,7 @@ interface Checked {
 }
 
 /** What is wrong with a file that holds no suite, as issues. */
-function fileIssues(error: OrreryError): ValidationIssue[] {
+export function fileIssues(error: OrreryError): ValidationIssue[] {
   const issues = error.details?.issues;
   return Array.isArray(issues) && issues.length
     ? (issues as ValidationIssue[])
@@ -91,7 +117,7 @@ function fileIssues(error: OrreryError): ValidationIssue[] {
 const stemOf = (file: string): string => basename(file, extname(file));
 
 /** The files `name` means: a path, or a suite's id. Two files with one id are both meant, and both invalid. */
-function named(ctx: CommandContext, found: EvalSuiteFile[], name: string): EvalSuiteFile[] {
+export function named(ctx: CommandContext, found: EvalSuiteFile[], name: string): EvalSuiteFile[] {
   const path = resolve(ctx.cwd, name);
   const byPath = found.filter((f) => resolve(f.file) === path);
   const matches = byPath.length ? byPath : found.filter((f) => stemOf(f.file) === name);
@@ -119,7 +145,33 @@ interface WorkspaceContext extends EvalValidationContext {
   agentId: (selector: AgentSelector) => string;
 }
 
-/** What this workspace offers a suite: the same definitions, templates and agents a launch finds. */
+/** What loaded definitions offer a suite: the same ones a launch finds. */
+export async function contextFrom(
+  { templates, workflows, agents }: { templates: TemplateRegistry; workflows: WorkflowRegistry; agents: AgentRegistry },
+  storeDir: string,
+  suites: readonly EvalSuite[],
+): Promise<WorkspaceContext> {
+  // A launch finds a named version among those earlier runs kept, then in the workspace's files.
+  const kept = new FileWorkflowVersionStore(storeDir);
+  const versions = new Map<string, WorkflowDefinition>();
+  for (const { id, version } of versionsNamed(suites)) {
+    const definition = await kept.get(id, version);
+    if (definition) versions.set(JSON.stringify([id, version]), definition);
+  }
+  return {
+    workflow: (id, version) => {
+      const live = workflows.has(id) ? workflows.get(id) : undefined;
+      if (version === undefined) return live;
+      return versions.get(JSON.stringify([id, version])) ?? (live?.version === version ? live : undefined);
+    },
+    hasTemplate: (id) => templates.has(id),
+    hasTemplatePack: (pack) => templates.packOverrides(pack).length > 0,
+    hasAgent: (selector) => agents.canResolve(selector),
+    agentId: (selector) => agents.resolve(selector).agent.id,
+  };
+}
+
+/** Everything this workspace offers a suite, loaded as a launch loads it, with nothing started. */
 async function workspaceContext(
   ctx: CommandContext,
   config: OrreryConfig,
@@ -145,24 +197,7 @@ async function workspaceContext(
     },
     consoleLogger((ctx.flags["log-level"] as never) ?? "warn"),
   );
-  // A launch finds a named version among those earlier runs kept, then in the workspace's files.
-  const kept = new FileWorkflowVersionStore(resolve(configDir, config.storeDir));
-  const versions = new Map<string, WorkflowDefinition>();
-  for (const { id, version } of versionsNamed(suites)) {
-    const definition = await kept.get(id, version);
-    if (definition) versions.set(JSON.stringify([id, version]), definition);
-  }
-  return {
-    workflow: (id, version) => {
-      const live = workflows.has(id) ? workflows.get(id) : undefined;
-      if (version === undefined) return live;
-      return versions.get(JSON.stringify([id, version])) ?? (live?.version === version ? live : undefined);
-    },
-    hasTemplate: (id) => templates.has(id),
-    hasTemplatePack: (pack) => templates.packOverrides(pack).length > 0,
-    hasAgent: (selector) => agents.canResolve(selector),
-    agentId: (selector) => agents.resolve(selector).agent.id,
-  };
+  return contextFrom({ templates, workflows, agents }, resolve(configDir, config.storeDir), suites);
 }
 
 async function check(
@@ -183,14 +218,14 @@ async function check(
   });
 }
 
-function printIssues(ctx: CommandContext, { errors, warnings }: Pick<Checked, "errors" | "warnings">): void {
+export function printIssues(ctx: CommandContext, { errors, warnings }: Pick<Checked, "errors" | "warnings">): void {
   const line = (level: string, issue: ValidationIssue) =>
     ctx.out(`     ${level} ${issue.path ? `${inertLine(issue.path)}: ` : ""}${inertLine(issue.message)}`);
   for (const issue of errors) line("error  ", issue);
   for (const issue of warnings) line("warning", issue);
 }
 
-const heading = (c: Checked): string =>
+export const heading = (c: Checked): string =>
   `${c.errors.length ? "FAIL" : "OK  "} ${c.suite?.id ?? inertLine(stemOf(c.file), 80)} (${inertLine(c.file)})`;
 
 const targetText = (target: EvalTarget): string =>
@@ -198,10 +233,10 @@ const targetText = (target: EvalTarget): string =>
     ? `workflow ${inertLine(target.workflow, 80)}${target.version === undefined ? "" : ` version ${inertLine(target.version, 80)}`}`
     : `template ${inertLine(target.template, 80)}`;
 
-const counted = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
+export const counted = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /** `3 cases x 2 variants x 5 repeats = 30 trials`. */
-const trialsText = (suite: EvalSuite): string =>
+export const trialsText = (suite: EvalSuite): string =>
   `${counted(suite.cases.length, "case")} x ${counted(suite.variants.length, "variant")} x ${counted(suite.repeats, "repeat")} = ${counted(evalTrialCount(suite), "trial")}`;
 
 function durationText(ms: number): string {
@@ -217,13 +252,15 @@ function durationText(ms: number): string {
 }
 
 /** A judge of this suite, and what it will be sent. `caseId` when only that case's trials meet it. */
-interface PlannedJudge {
+export interface PlannedJudge {
   graderId: string;
   caseId?: string;
   /** As the suite names it. */
   agent: AgentSelector;
   /** The agent that is in the configuration as it is now. An experiment resolves it again when it starts. */
   agentId: string;
+  /** The model it is configured with, where that was looked up. */
+  model?: string;
   artifacts: string[];
   /** What it is sent besides those artifacts. */
   alsoSent: typeof JUDGE_ALSO_SENT;
@@ -233,7 +270,7 @@ interface PlannedJudge {
 const JUDGE_ALSO_SENT = ["rubric", "case.id", "case.description", "case.vars", "case.expected"] as const;
 
 /** Every judge grader. Starting the experiment is what allows all of this to go to that agent's model. */
-function judgesOf(suite: EvalSuite, agentId: (selector: AgentSelector) => string): PlannedJudge[] {
+export function judgesOf(suite: EvalSuite, agentId: (selector: AgentSelector) => string): PlannedJudge[] {
   const judges = (graders: readonly EvalGrader[], caseId?: string): PlannedJudge[] =>
     graders.flatMap((g) =>
       g.type === "judge"
@@ -288,7 +325,31 @@ function list(ctx: CommandContext, configDir: string, found: readonly EvalSuiteF
     }
 }
 
-function printPlan(ctx: CommandContext, suite: EvalSuite, judges: PlannedJudge[], warnings: ValidationIssue[]): void {
+/**
+ * How many repeats the suite needs before the report could call any variant better, when it has fewer:
+ * even the clearest result, where one variant always passes and the other never does, could then be
+ * chance. Undefined when it has enough, or when no variant would be called better anyway.
+ */
+export function repeatsNeeded({ cases, variants, repeats, workspace }: EvalSuite): number | undefined {
+  const comparisons = variants.length - 1;
+  if (!comparisons || workspace === "shared") return undefined;
+  const enough = (trials: number) =>
+    passRateDifferenceInterval(
+      cases.map(() => ({ passes: trials, trials, basePasses: 0, baseTrials: trials })),
+      comparisons,
+    ).low > 0;
+  let needed = repeats;
+  while (!enough(needed) && needed < EVAL_LIMITS.repeats) needed++;
+  return needed === repeats ? undefined : needed;
+}
+
+/** What a person is shown before an experiment, by `plan` and by `run`: all but the trials themselves. */
+export function printSummary(
+  ctx: CommandContext,
+  suite: EvalSuite,
+  judges: PlannedJudge[],
+  warnings: ValidationIssue[],
+): void {
   const { limits } = suite;
   ctx.out(`${suite.id}${suite.name === undefined ? "" : `  ${inertLine(suite.name, 120)}`}`);
   ctx.out(`  target     ${targetText(suite.target)}`);
@@ -302,7 +363,7 @@ function printPlan(ctx: CommandContext, suite: EvalSuite, judges: PlannedJudge[]
   );
   for (const j of judges)
     ctx.out(
-      `  judge      ${j.graderId}${j.caseId === undefined ? "" : ` (case ${j.caseId})`}: agent ${agentText(j)} is sent each trial's ${j.artifacts.map((a) => inertLine(a, 200)).join(", ")}`,
+      `  judge      ${j.graderId}${j.caseId === undefined ? "" : ` (case ${j.caseId})`}: agent ${agentText(j)}${j.model === undefined ? "" : `, model ${inertLine(j.model, 80)},`} is sent each trial's ${j.artifacts.map((a) => inertLine(a, 200)).join(", ")}`,
     );
   if (judges.length)
     ctx.out(
@@ -312,7 +373,16 @@ function printPlan(ctx: CommandContext, suite: EvalSuite, judges: PlannedJudge[]
     ctx.out(
       "  note       results will be counts and rates only: in a shared workspace no variant is called better or worse",
     );
+  const needed = repeatsNeeded(suite);
+  if (needed !== undefined)
+    ctx.out(
+      `  note       too few trials to call any variant better or worse, however clear the result: that takes at least ${needed} repeats with ${counted(suite.cases.length, "case")}`,
+    );
   printIssues(ctx, { errors: [], warnings });
+}
+
+function printPlan(ctx: CommandContext, suite: EvalSuite, judges: PlannedJudge[], warnings: ValidationIssue[]): void {
+  printSummary(ctx, suite, judges, warnings);
   ctx.out("");
   const trials = planEvalTrials(suite);
   const width = String(trials.length).length;
@@ -321,13 +391,15 @@ function printPlan(ctx: CommandContext, suite: EvalSuite, judges: PlannedJudge[]
   ctx.out("no trial was started");
 }
 
-export async function evalCommand(ctx: CommandContext): Promise<number> {
+export async function evalCommand(ctx: CommandContext, deps: EvalRunDeps = {}): Promise<number> {
   if (!featureEnabled(EVALS_FLAG))
     throw new OrreryError(
       "NOT_SUPPORTED",
       "evals are off: they are incubating; set ORRERY_INCUBATING=evals to try them",
     );
   const [sub = "list", ...names] = ctx.positionals;
+  const experiments = EXPERIMENT_COMMANDS[sub];
+  if (experiments) return experiments(ctx, names, deps);
   if (!["list", "validate", "plan"].includes(sub))
     throw new OrreryError("CONFIG_INVALID", `unknown eval command '${inertLine(sub, 40)}'; see orrery eval --help`);
   if (sub === "list" && names.length) throw new OrreryError("CONFIG_INVALID", "eval list takes no arguments");
@@ -399,6 +471,8 @@ export async function evalCommand(ctx: CommandContext): Promise<number> {
         baseline: suite.variants[0]!.id,
         workspace: suite.workspace,
         limits: suite.limits,
+        // Only when the suite has fewer than a comparison takes.
+        repeatsNeeded: repeatsNeeded(suite),
         judges,
         warnings,
         trials: planEvalTrials(suite),
