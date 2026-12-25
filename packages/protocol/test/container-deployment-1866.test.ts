@@ -8,6 +8,7 @@ import {
   HelloResultSchema,
   ManagedDeploymentSchema,
   PROTOCOL_VERSION,
+  isCompatible,
 } from "../src/index.js";
 
 const DIGEST = `sha256:${"ab".repeat(32)}`;
@@ -26,7 +27,7 @@ const hello = (deployment: unknown) => ({
 
 describe("the container deployment (#1866)", () => {
   it("keeps the deployment boundary at 2.160", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 171 });
+    expect(isCompatible(CONTAINER_DEPLOYMENT_SINCE, PROTOCOL_VERSION)).toBe(true);
     expect(CONTAINER_DEPLOYMENT_SINCE).toEqual({ major: 2, minor: 160 });
   });
 

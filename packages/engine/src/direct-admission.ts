@@ -7,7 +7,9 @@ import {
   OrreryEventSchema,
   RunCollaborationSchema,
   RunCoordinatorSchema,
+  RunOneOffSchema,
   RunOriginSchema,
+  RunTurnLimitSchema,
 } from "@orrery/core";
 import type { MutationActor } from "@orrery/core";
 import type {
@@ -46,6 +48,10 @@ export const DirectAdmissionCommandSchema = z
     coordinator: RunCoordinatorSchema.optional(),
     /** The parent's collaboration group a delegated run joins (#376): a record for the bridge, never authority. */
     collaboration: RunCollaborationSchema.optional(),
+    /** The one-off graph the run is (#2444): only with an authority that grants exactly it. */
+    oneOff: RunOneOffSchema.optional(),
+    /** The most agent turns of the run and the runs below it (#2443). */
+    turnLimit: RunTurnLimitSchema.optional(),
     /** A named git ref the run works from (#883): checked before admission, fetched at creation. */
     gitRef: z.string().min(1).max(200).optional(),
     /**
@@ -218,6 +224,7 @@ export class DirectAdmissionService {
   private async validateLaunch(
     command: DirectAdmissionCommand,
   ): Promise<{ launch: DirectCapturedLaunch; gitRefObject?: string }> {
+    this.assertOneOffGranted(command);
     const { workflowId, workflowVersion, expectedWorkflowRevision, expectedConfigGeneration } = command;
     const launch = await this.options.captureLaunch({
       purpose: "workflow",
@@ -261,6 +268,10 @@ export class DirectAdmissionService {
     await this.options.orchestrator.stores.execution.putGeneration(binding.materialId, material);
     return this.admit(command, context, binding, launch, material);
   }
+  /** A one-off graph's run is created only by the authority of its approved action (#2444). */
+  private assertOneOffGranted(command: DirectAdmissionCommand): void {
+    if (canonicalJson(command.oneOff ?? null) !== canonicalJson(this.authority().oneOff ?? null)) throw unavailable();
+  }
   /**
    * The authority's per-admission ref allowance (#1852), copied, only for the command's own
    * named ref and its own expected object: a ref-only allowance, one for another ref or object,
@@ -294,6 +305,8 @@ export class DirectAdmissionService {
       ...(command.origin ? { origin: command.origin } : {}),
       ...(command.coordinator ? { coordinator: command.coordinator } : {}),
       ...(command.collaboration ? { collaboration: command.collaboration } : {}),
+      ...(command.oneOff ? { oneOff: command.oneOff } : {}),
+      ...(command.turnLimit ? { turnLimit: command.turnLimit } : {}),
       ...(command.gitRef !== undefined ? { gitRef: command.gitRef } : {}),
       ...(gitRefObject !== undefined ? { gitRefObject } : {}),
       ...(allowedGitRef !== undefined ? { allowedGitRef } : {}),
@@ -360,6 +373,8 @@ export class DirectAdmissionService {
       canonicalJson(root.origin ?? null) !== canonicalJson(material.command.origin ?? null) ||
       canonicalJson(root.coordinator ?? null) !== canonicalJson(material.command.coordinator ?? null) ||
       canonicalJson(root.collaboration ?? null) !== canonicalJson(material.command.collaboration ?? null) ||
+      canonicalJson(root.oneOff ?? null) !== canonicalJson(material.command.oneOff ?? null) ||
+      canonicalJson(root.turnLimit ?? null) !== canonicalJson(material.command.turnLimit ?? null) ||
       root.workspace.rootProvisioning?.ref !== material.command.gitRef ||
       root.workspace.rootProvisioning?.refObject !== material.gitRefObject
     )
@@ -377,6 +392,7 @@ export class DirectAdmissionService {
       await context.reauthorize();
       // Bound again after reauthorization: the recorded allowance is still this authority's (#1852).
       if (!this.allowanceBound(reserved, command)) throw unavailable();
+      this.assertOneOffGranted(command);
       // The ref must name the object the caller expected (#1852). Checked against the pin this
       // admission persisted, so the refusal is final for the key even if the ref moves back.
       if (

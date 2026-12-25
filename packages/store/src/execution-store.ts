@@ -385,6 +385,13 @@ export function protectedNeedles(secrets: readonly unknown[]): string[] {
   return [...strings].sort((a, b) => b.length - a.length);
 }
 
+/** What redaction replaces, as one pattern: `needles` longest first, as `protectedNeedles` gives them. */
+export function protectedPattern(needles: readonly string[]): RegExp | undefined {
+  return needles.length
+    ? new RegExp(needles.map((needle) => needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g")
+    : undefined;
+}
+
 export function redactExecutionValue<T>(value: T, secrets: readonly unknown[], redactKeys = false): T {
   const strings = new Set<string>();
   const numbers = new Set<number>();
@@ -406,9 +413,7 @@ export function redactExecutionValue<T>(value: T, secrets: readonly unknown[], r
   };
   secrets.forEach(gather);
   const needles = [...strings].sort((a, b) => b.length - a.length);
-  const pattern = needles.length
-    ? new RegExp(needles.map((needle) => needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g")
-    : undefined;
+  const pattern = protectedPattern(needles);
   const text = (input: string) => (pattern ? input.replace(pattern, "[REDACTED]") : input);
   const visit = (input: unknown): unknown => {
     if (typeof input === "string") return text(input);

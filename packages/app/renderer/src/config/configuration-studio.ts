@@ -7,6 +7,7 @@ import { atPath, projectEdits } from "./structured-form/collection-model.js";
 import type { EditIntent } from "./structured-form/contracts.js";
 import { reconcileConfigurationEdits } from "./reconciliation.js";
 import { bindSavedConfigurationForReopening, type ReopenBinding } from "../first-run/reopen-binding.js";
+import { hookChanges, type HookChanges } from "../hooks/hooks-model.js";
 import {
   ConfigurationAdapter,
   ConfigurationRefusal,
@@ -122,6 +123,7 @@ export class ConfigurationStudio {
   /** The outcome of the last Apply of this saved revision, so a disabled Apply can say it already ran (#1210). */
   private lastApply: ConfigApplyResult["outcome"] | undefined;
   private reopen: ReopenBinding | undefined;
+  private savedHooks: HookChanges | undefined;
   /**
    * What Save and apply came to (#1363), shown in place of the step's own message while the
    * editor still holds the state it left: one sentence for the whole act, never one per step.
@@ -331,6 +333,8 @@ export class ConfigurationStudio {
       this.stale = true;
   }
   private acceptSaved(result: ConfigSetResult): void {
+    // A later save that touches no hook leaves the last list up: those hooks still wait.
+    this.savedHooks = hookChanges(this.data.config.parsed, result.document.parsed) ?? this.savedHooks;
     this.data = {
       ...this.data,
       config: result.document,
@@ -342,6 +346,18 @@ export class ConfigurationStudio {
     this.reviewedRevision = result.document.revision;
     this.lastApply = undefined;
     this.bindForReopening(result.document);
+  }
+  /** The hooks the reviewed candidate adds or changes (#1946). Saving it trusts none of them. */
+  get reviewedHookChanges(): HookChanges | undefined {
+    return this.review ? hookChanges(this.data.config.parsed, this.adapter.candidateParsed) : undefined;
+  }
+  /** The hooks this window's last hook-changing save added or changed, until dismissed (#1946). */
+  get savedHookChanges(): HookChanges | undefined {
+    return this.savedHooks;
+  }
+  dismissSavedHooks(): void {
+    this.savedHooks = undefined;
+    this.emit();
   }
   /** What keeping this workspace reopenable after the last save came to (#1192); undefined when nothing applied. */
   get reopenBinding(): ReopenBinding | undefined {
