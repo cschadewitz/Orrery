@@ -53,8 +53,8 @@ describe("command options", () => {
       written.push(String(chunk));
       return true;
     };
-    vi.spyOn(process.stderr, "write").mockImplementation(write as never);
-    vi.spyOn(process.stdout, "write").mockImplementation(write as never);
+    vi.spyOn(process.stderr, "write").mockImplementation(write);
+    vi.spyOn(process.stdout, "write").mockImplementation(write);
     try {
       // Nothing is there to act on; what matters is that the parser lets the command say so.
       await main([...argv, "--config", join(SOURCE, "no-such-config.yaml")]);

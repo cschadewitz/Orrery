@@ -23,7 +23,7 @@ import { inspectLocalTool } from "./agent-preflight.js";
 import { FirstRunRefusal, PRESERVED, failureCode, failureReason, stepFailure } from "./refusal.js";
 import type { DaemonClient } from "../../client/daemon-client.js";
 import { appSpeaks } from "../../client/protocol-window.js";
-import { basename, dirname, join, isAbsolute } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import type { FirstRunAgentChoice, FirstRunReview, FirstRunStatus } from "../../first-run-contract.js";
 import type { ConnectionCandidate } from "../connection-target.js";

@@ -60,7 +60,7 @@ async function orrery(name: string, positionals: string[], flags: CommandContext
     flags: { quiet: true, ...flags },
     out: (line) => void out.push(line),
     err: () => undefined,
-  } as CommandContext);
+  });
   return { code, out: out.join("\n") };
 }
 

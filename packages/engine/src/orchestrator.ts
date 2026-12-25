@@ -1007,17 +1007,7 @@ export class Orchestrator {
   private untilHalted<T>(work: Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       this.awaitingRuns.add(reject);
-      const settled = () => this.awaitingRuns.delete(reject);
-      work.then(
-        (value) => {
-          settled();
-          resolve(value);
-        },
-        (error: unknown) => {
-          settled();
-          reject(error);
-        },
-      );
+      void work.then(resolve, reject).finally(() => this.awaitingRuns.delete(reject));
     });
   }
 

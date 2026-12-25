@@ -90,7 +90,7 @@ describe("a parent of an answered child", () => {
     const append = orchestrator.stores.events.append.bind(orchestrator.stores.events);
     let parked!: () => void;
     const parentParked = new Promise<void>((resolve) => (parked = resolve));
-    let childId: string | undefined;
+    let childId = "";
     let runId = "";
     orchestrator.stores.events.append = async (event, ...rest) => {
       if (event.type === "run.completed" && event.runId === childId) await parentParked;
