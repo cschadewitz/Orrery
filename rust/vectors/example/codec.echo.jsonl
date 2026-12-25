@@ -1,0 +1,10 @@
+{"case":"plain","input":{"2":"two","10":"ten","b":1,"a":[true,null,"x"]},"output":{"2":"two","10":"ten","b":1,"a":[true,null,"x"]}}
+{"case":"numbers","input":[0,0.1,1e+21,1e-7,5e-324,1.7976931348623157e+308,9007199254740991],"output":[0,0.1,1e+21,1e-7,5e-324,1.7976931348623157e+308,9007199254740991]}
+{"case":"not json","input":[{"$":"undefined"},{"$":"number","v":"NaN"},{"$":"number","v":"Infinity"},{"$":"number","v":"-Infinity"},{"$":"number","v":"-0"},{"$":"bigint","v":"12"}],"output":[{"$":"undefined"},{"$":"number","v":"NaN"},{"$":"number","v":"Infinity"},{"$":"number","v":"-Infinity"},{"$":"number","v":"-0"},{"$":"bigint","v":"12"}]}
+{"case":"bytes","input":{"$":"bytes","v":"AP8K"},"output":{"$":"bytes","v":"AP8K"}}
+{"case":"date","input":{"$":"date","v":"2026-12-25T00:00:00.000Z"},"output":{"$":"date","v":"2026-12-25T00:00:00.000Z"}}
+{"case":"map and set","input":[{"$":"map","v":[["k",{"$":"set","v":[1]}]]}],"output":[{"$":"map","v":[["k",{"$":"set","v":[1]}]]}]}
+{"case":"a key called $","input":{"$":"object","v":[["$","undefined"],["v",1]]},"output":{"$":"object","v":[["$","undefined"],["v",1]]}}
+{"case":"text","input":"quote \" slash \\ tab \t line   é 🐋 {\"output\":1}","output":"quote \" slash \\ tab \t line   é 🐋 {\"output\":1}"}
+{"case":"half a surrogate pair","input":"a\ud83dz","output":"a\ud83dz"}
+{"case":"nothing","input":{"$":"undefined"},"output":{"$":"undefined"}}
