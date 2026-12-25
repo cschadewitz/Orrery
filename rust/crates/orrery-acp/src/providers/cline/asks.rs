@@ -125,7 +125,12 @@ fn patch_paths(input: &Value) -> Option<Patch> {
 /// from its input, and `spawn_agent`, become kind `other`. Nothing is removed from the call,
 /// and one Cline already gave locations to is left as it is.
 pub fn normalize_cline_call(call: ToolCallUpdate, cwd: &str) -> ToolCallUpdate {
-    if call.locations().is_some_and(|locations| !locations.is_empty()) {
+    // Read before anything has checked it: whatever has a length is taken for locations.
+    if match call.0.get("locations") {
+        Some(Value::Array(locations)) => !locations.is_empty(),
+        Some(Value::String(locations)) => !locations.is_empty(),
+        _ => false,
+    } {
         return call;
     }
     let null = Value::Null;
