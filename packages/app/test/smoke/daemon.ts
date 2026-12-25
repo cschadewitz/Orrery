@@ -394,8 +394,14 @@ function withFlag(current: string | undefined, flag: string): string {
   return named.includes(flag) ? named.join(",") : [...named, flag].join(",");
 }
 
+/** Flags a spec needs on beyond the ones every smoke daemon runs with, by the stage each is at. */
+export interface SmokeFlags {
+  readonly experimental?: readonly string[];
+  readonly incubating?: readonly string[];
+}
+
 /** Build a demo workspace, add what an audit needs to it, and serve it. Call `stop` however the test ends. */
-export async function startDemoDaemon(): Promise<Daemon> {
+export async function startDemoDaemon(flags: SmokeFlags = {}): Promise<Daemon> {
   const dir = await mkdtemp(join(tmpdir(), "orrery-smoke-"));
   /* `--keep` because the point is the store it leaves behind; without it demo cleans up.
      (`--dir` already implies it, but saying so is what stops the next reader deleting it.)
@@ -428,7 +434,13 @@ export async function startDemoDaemon(): Promise<Daemon> {
     // Hooks (#1946) is gated the same way.
     env: {
       ...process.env,
-      ORRERY_EXPERIMENTAL: withFlag(withFlag(process.env.ORRERY_EXPERIMENTAL, COORDINATOR_FLAG), HOOKS_FLAG),
+      ORRERY_EXPERIMENTAL: [COORDINATOR_FLAG, HOOKS_FLAG, ...(flags.experimental ?? [])].reduce(
+        withFlag,
+        process.env.ORRERY_EXPERIMENTAL ?? "",
+      ),
+      ...(flags.incubating === undefined
+        ? {}
+        : { ORRERY_INCUBATING: flags.incubating.reduce(withFlag, process.env.ORRERY_INCUBATING ?? "") }),
     },
   });
   const log: string[] = [];
