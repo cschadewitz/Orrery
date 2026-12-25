@@ -1,7 +1,7 @@
 /** Signing in to the dashboard by a code that the owner approves: who may, what limits it, how it ends. */
 import { everyFeature } from "../features.mjs";
 import { auditOf, credentialsOf } from "./wire-auth.mjs";
-import { pageOf } from "./wire-dashboard-browser.mjs";
+import { nextMillisecond, pageOf } from "./wire-dashboard-browser.mjs";
 
 export const about = "the dashboard's sign-in by approval: approvers, wrong codes, limits, and its notifications";
 export const env = everyFeature;
@@ -48,6 +48,7 @@ export async function run(daemon) {
   );
   const [first, second, third, fourth, fifth] = pages;
   const begin = async (page, step, cookie) => {
+    await nextMillisecond();
     const answer = await page.ask(`${step} asks`, "POST", "/signin", { body: "{}", cookie });
     return { page, step, code: answer.body.code ?? "none", cookie: page.cookiesOf(answer)[0] ?? "none=1" };
   };

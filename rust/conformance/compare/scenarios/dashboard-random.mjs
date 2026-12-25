@@ -5,6 +5,7 @@
  */
 import { chance, exchangeRaw } from "../chance.mjs";
 import { everyFeature } from "../features.mjs";
+import { nextMillisecond } from "./wire-dashboard-browser.mjs";
 
 export const about = "the dashboard's gate, sessions, reads and files, asked with requests made up at random";
 export const env = everyFeature;
@@ -83,6 +84,8 @@ async function play(daemon, random, tokens) {
     const bytes = Buffer.from(body ?? "", "utf8");
     if (body !== undefined || maybe(0.05)) list.push(["Content-Length", String(bytes.length)]);
     list.push(["Connection", "close"]);
+    // The sessions are listed by when they were last used.
+    await nextMillisecond();
     const head = [`${method} ${path} HTTP/1.1`, ...list.map(([name, value]) => `${name}: ${value}`)].join("\r\n");
     const answer = await exchangeRaw(url, Buffer.concat([Buffer.from(`${head}\r\n\r\n`, "latin1"), bytes]));
     // The daemon takes back the cookie of a session that is over.

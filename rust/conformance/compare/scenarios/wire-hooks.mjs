@@ -197,8 +197,8 @@ export async function session({ start, attempt, workspace }) {
     const { result: now } = await as("owner", "hooks.deliveries.list", { runId }, { quiet: true });
     if (settled(now)) break;
   }
-  receiver.says.set("/refused", {});
-  receiver.says.set("/moved", {});
+  receiver.says.delete("/refused");
+  receiver.says.delete("/moved");
   const { result: later } = await as("owner", "hooks.deliveries.list", { runId }, { quiet: true });
   const byHook = (one, other) => (one.hookRef < other.hookRef ? -1 : 1);
   record(
