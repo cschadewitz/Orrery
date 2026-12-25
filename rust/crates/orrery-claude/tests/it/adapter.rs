@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
+use orrery_base::child_process::Signal;
 use orrery_base::{AbortController, AbortSignal, Promise, Resolver};
 use orrery_claude::adapter::{
     CanUseTool, ClaimOptions, ClaudeAdapterProgram, HookCallback, HookMatcher, McpError, Query, QueryEvent,
     SdkMcpServer, SdkMcpTools, SdkOptions, prewarm, query,
 };
-use orrery_claude::process::{OwnedClaudeProcess, OwnedClaudeProcessOptions, Signal};
+use orrery_claude::process::{OwnedClaudeProcess, OwnedClaudeProcessOptions};
 use orrery_js::json as text;
 use pretty_assertions::assert_eq;
 use serde_json::{Map, Value, json};
@@ -386,8 +387,7 @@ fn an_adapter_that_dies_ends_the_query_and_claude_loses_its_input() {
                 format!(
                     "data:text/javascript,import{{writeFileSync}}from'node:fs';writeFileSync({:?},String(process.pid))",
                     pid_file.to_str().unwrap()
-                )
-                .into(),
+                ),
             ]
             .into_iter()
             .chain(adapter_program().args)
@@ -460,13 +460,13 @@ fn signals_reach_claude_and_its_exit_is_seen() {
         let s = Session::new();
         let q = s.query(s.options(&[("STAND_IN_STUBBORN", "1")]));
         q.initialization_result().await.unwrap();
-        s.process.kill(Signal::Term);
+        s.process.kill(Signal::TERM);
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(!s.process.exit_observed(), "it goes on through SIGTERM");
-        s.process.kill_group(Signal::Kill);
+        s.process.kill_group(Signal::KILL);
         s.process.exited().await;
         assert!(s.process.exit_observed());
-        s.process.kill(Signal::Kill);
+        s.process.kill(Signal::KILL);
         s.ended().await;
         q.close();
     });

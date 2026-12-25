@@ -7,6 +7,15 @@ pub fn pid() -> u32 {
     std::process::id()
 }
 
+/// `process.ppid`: the process that started this one, which may have ended since. Unix then says who took it
+/// over; Windows keeps the old number, which another process may have by now.
+pub fn parent() -> u32 {
+    #[cfg(unix)]
+    return std::os::unix::process::parent_id();
+    #[cfg(windows)]
+    return crate::windows::process::parent();
+}
+
 /// `process.getuid()`, which Windows does not have.
 pub fn getuid() -> Option<u32> {
     #[cfg(unix)]

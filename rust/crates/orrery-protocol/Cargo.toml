@@ -17,9 +17,15 @@ orrery-base.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-schema.workspace = true
+orrery-sys.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+orrery-vectors.workspace = true
+tempfile.workspace = true

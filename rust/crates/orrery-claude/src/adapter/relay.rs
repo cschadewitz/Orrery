@@ -3,13 +3,14 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use orrery_base::child_process::{ChildOutput, ChildStdin, ProcessExit, Signal};
 use orrery_base::{Promise, json, spawn};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{Notify, mpsc};
 
 use super::client::Outbox;
 use super::frames;
-use crate::process::{ClaudePipes, Exit};
+use crate::process::ClaudePipes;
 
 /// How much of Claude Code's output may be on its way to the SDK at once: past it, Claude Code's
 /// own pipe fills and it waits, as it would for a slow reader.
@@ -62,11 +63,7 @@ impl ClaudeRelay {
     }
 }
 
-async fn write_input(
-    mut stdin: Box<dyn AsyncWrite + Unpin>,
-    mut queued: mpsc::UnboundedReceiver<Vec<u8>>,
-    out: Outbox,
-) {
+async fn write_input(mut stdin: ChildStdin, mut queued: mpsc::UnboundedReceiver<Vec<u8>>, out: Outbox) {
     while let Some(bytes) = queued.recv().await {
         let written = async {
             stdin.write_all(&bytes).await?;
@@ -82,7 +79,7 @@ async fn write_input(
     let _ = stdin.shutdown().await;
 }
 
-async fn read_output(mut stdout: Box<dyn AsyncRead + Unpin>, pace: Rc<Pace>, out: Outbox) {
+async fn read_output(mut stdout: ChildOutput, pace: Rc<Pace>, out: Outbox) {
     let mut chunk = vec![0u8; CHUNK_BYTES];
     // A read that fails is the end of what Claude Code will say.
     while let Ok(n @ 1..) = stdout.read(&mut chunk).await {
@@ -95,7 +92,7 @@ async fn read_output(mut stdout: Box<dyn AsyncRead + Unpin>, pace: Rc<Pace>, out
     out.message(&json!({ "op": "stdoutEnd" }));
 }
 
-async fn report_exit(exit: Promise<Exit>, out: Outbox) {
-    let Exit { code, signal } = exit.await;
-    out.message(&json!({ "op": "childExit", "code": code, "signal": signal }));
+async fn report_exit(exit: Promise<ProcessExit>, out: Outbox) {
+    let ProcessExit { code, signal } = exit.await;
+    out.message(&json!({ "op": "childExit", "code": code, "signal": signal.map(Signal::as_str) }));
 }

@@ -9,6 +9,14 @@
 #[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation, clippy::doc_overindented_list_items)]
 pub mod generated;
 
+pub mod coordinator;
+pub mod coordinator_relay;
+pub mod operator_tools;
+pub mod session_tools;
+
+pub use coordinator_relay::*;
+pub mod first_run_fence;
+
 pub use generated::*;
 
 pub mod envelope;
@@ -33,3 +41,5 @@ pub use version::{
     CLIENT_PROTOCOL_WINDOW, PREVIOUS_PROTOCOL, PROTOCOL_WINDOW, ProtocolRelation, ProtocolWindow, daemon_relation,
     describe_protocol_refusal, format_protocol_version, hello_offer, is_compatible, negotiate_protocol, window_of,
 };
+pub use operator_tools::*;
+pub use session_tools::*;

@@ -1,0 +1,180 @@
+//! LocalHost - runs ACP agents as child processes of this one, against the local filesystem.
+
+use std::rc::Rc;
+
+use async_trait::async_trait;
+use futures_util::future::join_all;
+use indexmap::IndexMap;
+use orrery_base::{ChildProcess, ErrorCode, OrreryError, Result, SpawnOptions, finish, json, node_path, process_env};
+use orrery_contracts::agents::model::{
+    AgentSpec, HostSpec, LocalHost as LocalSpec, SecretSource, SecretSourceEnv, SecretSourceFile,
+};
+use orrery_contracts::agents::{
+    AgentHost, AgentProcess, AgentProcessHandle, BoundFs, BoundReadOptions, ExecOptions, ExecResult, HostFileSystem,
+    OwnedFsBinding, SpawnAgentOptions, collect_child_process, mark_host_file_missing,
+};
+use orrery_sys::fs;
+
+use crate::secrets::{literal_env, secret_text, source_missing, source_not_text, trim_secret, without_withheld};
+
+/// The file system of this machine.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LocalFileSystem;
+
+#[async_trait(?Send)]
+impl HostFileSystem for LocalFileSystem {
+    async fn read_file(&self, path: &str) -> Result<String> {
+        fs::read_text(path).await.map_err(|error| {
+            // Opening the path itself said there is nothing there.
+            let absent = error.is("ENOENT") && error.syscall == "open" && error.path.as_deref() == Some(path);
+            let error = OrreryError::from(error);
+            if absent { mark_host_file_missing(error) } else { error }
+        })
+    }
+
+    async fn write_file(&self, path: &str, content: &str) -> Result<()> {
+        let (path, content) = (path.to_owned(), content.to_owned());
+        finish(async move {
+            fs::mkdir_all(node_path::join(&[&path, ".."])).await?;
+            fs::write_file(&path, content).await?;
+            Ok(())
+        })
+        .await
+    }
+
+    async fn exists(&self, path: &str) -> Result<bool> {
+        Ok(fs::exists(path).await)
+    }
+
+    /// Local stats are cheap; there is nothing to batch beyond issuing them together.
+    async fn exists_many(&self, paths: &[String]) -> Result<Vec<bool>> {
+        Ok(join_all(paths.iter().map(fs::exists)).await)
+    }
+
+    async fn mkdirp(&self, path: &str) -> Result<()> {
+        let path = path.to_owned();
+        finish(async move { Ok(fs::mkdir_all(path).await.map(drop)?) }).await
+    }
+
+    fn bound(&self) -> Option<&dyn BoundFs> {
+        Some(self)
+    }
+}
+
+#[async_trait(?Send)]
+impl BoundFs for LocalFileSystem {
+    async fn read(&self, _binding: &OwnedFsBinding, _options: BoundReadOptions) -> Result<String> {
+        todo!("GUARDS: orrery_guards::owned_fs_io::read_bound")
+    }
+
+    async fn write(&self, _binding: &OwnedFsBinding, _content: &str) -> Result<()> {
+        todo!("GUARDS: orrery_guards::owned_fs_io::write_bound")
+    }
+
+    async fn write_compatibility(&self, _binding: &OwnedFsBinding, _content: &str) -> Result<()> {
+        todo!("GUARDS: orrery_guards::owned_fs_io::write_compatibility")
+    }
+}
+
+/// Runs agents as child processes on this machine.
+pub struct LocalHost {
+    spec: HostSpec,
+    fs: Rc<LocalFileSystem>,
+}
+
+impl LocalHost {
+    pub fn new(spec: LocalSpec) -> Self {
+        LocalHost {
+            spec: HostSpec::Local(spec),
+            fs: Rc::new(LocalFileSystem),
+        }
+    }
+}
+
+#[async_trait(?Send)]
+impl AgentHost for LocalHost {
+    fn id(&self) -> &str {
+        self.spec.id()
+    }
+
+    fn spec(&self) -> &HostSpec {
+        &self.spec
+    }
+
+    fn fs(&self) -> Rc<dyn HostFileSystem> {
+        self.fs.clone()
+    }
+
+    fn join_path(&self, parts: &[&str]) -> String {
+        node_path::join(parts)
+    }
+
+    fn delivers_secrets(&self) -> bool {
+        true
+    }
+
+    async fn spawn_agent(&self, agent: &AgentSpec, options: SpawnAgentOptions) -> Result<Rc<dyn AgentProcessHandle>> {
+        // Secrets (#336) are read here, immediately before the spawn, and only reach the child
+        // through the variables its references name: every variable a secret on this host is read
+        // from is removed from what it inherits.
+        let mut values = IndexMap::new();
+        let mut secret_env = Vec::new();
+        for delivery in options.secrets.unwrap_or_default() {
+            let value = read_local_secret(&delivery.id, &delivery.source, self.id()).await?;
+            secret_env.extend(delivery.env.into_iter().map(|name| (name, value.clone())));
+            values.insert(delivery.id, value);
+        }
+        let mut env = without_withheld(process_env(), &options.withheld_env.unwrap_or_default());
+        env.extend(literal_env(&agent.env));
+        env.extend(options.env.unwrap_or_default());
+        env.extend(secret_env);
+        let spawn = SpawnOptions {
+            cwd: Some(options.cwd),
+            env: Some(env),
+            ..SpawnOptions::default()
+        };
+        let child = ChildProcess::spawn(&agent.command, &agent.args, &spawn).map_err(|error| {
+            OrreryError::new(
+                ErrorCode::AgentTransport,
+                format!("cannot spawn agent '{}' ({}): {error}", agent.id, agent.command),
+            )
+            .with_details(json!({ "agentId": agent.id }))
+            .with_cause(error)
+        })?;
+        let handle = AgentProcess::wrap(child, async |_| Ok::<_, OrreryError>(())).await?;
+        if !values.is_empty() {
+            handle.set_secret_values(values);
+        }
+        Ok(Rc::new(handle))
+    }
+
+    async fn exec(&self, command: &str, options: ExecOptions) -> Result<ExecResult> {
+        let spawn = SpawnOptions {
+            cwd: options.cwd.filter(|cwd| !cwd.is_empty()),
+            ..SpawnOptions::default()
+        };
+        let child = ChildProcess::spawn_shell(command, &spawn)?;
+        Ok(finish(async move { collect_child_process(&child, options.stdin, options.timeout_ms).await }).await)
+    }
+}
+
+/// Read one secret on this machine (#336): the daemon's own environment, or a file. The error for a
+/// missing or non-text value names where it was looked for, never a value.
+pub async fn read_local_secret(id: &str, source: &SecretSource, host_id: &str) -> Result<String> {
+    let missing = || source_missing(id, source, host_id);
+    let path = match source {
+        SecretSource::Env(SecretSourceEnv { name }) => {
+            let value = std::env::var_os(name).filter(|value| !value.is_empty());
+            return value
+                .map(|value| value.to_string_lossy().into_owned())
+                .ok_or_else(missing);
+        }
+        SecretSource::File(SecretSourceFile { path }) => path,
+    };
+    let bytes = fs::read_file(path).await.map_err(|_| missing())?;
+    let text = secret_text(bytes).ok_or_else(|| source_not_text(id, source, host_id))?;
+    match trim_secret(&text) {
+        "" => Err(missing()),
+        value => Ok(value.to_owned()),
+    }
+}
