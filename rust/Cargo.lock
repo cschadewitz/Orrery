@@ -1509,15 +1509,24 @@ name = "orrery-store"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
+ "getrandom 0.4.4",
  "hex",
  "indexmap",
+ "memchr",
  "orrery-base",
+ "orrery-core",
  "orrery-js",
  "orrery-model",
  "orrery-schema",
+ "orrery-sys",
+ "orrery-testkit",
+ "pretty_assertions",
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
