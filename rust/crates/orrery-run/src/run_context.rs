@@ -364,6 +364,14 @@ impl RunContext {
         Box::pin(self.append(event.into()))
     }
 
+    /// Vars that a step set to `undefined`. An event cannot say so, and a later process sees the earlier value
+    /// again; the steps and readers of this one do not, as in the TypeScript.
+    pub fn hide_vars(&self, names: &[String]) {
+        for state in [&self.state, &self.public_projection] {
+            state.borrow_mut().run.vars.retain(|name, _| !names.contains(name));
+        }
+    }
+
     async fn append(&self, mut input: EventDraft) -> Result<OrreryEvent> {
         // A secret value never reaches the log, nor the interpreter's own projection (#336). Keys
         // are structure (ids, field names), so only values are rewritten. A payload that cannot be

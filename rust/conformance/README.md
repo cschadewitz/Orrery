@@ -17,7 +17,11 @@ one test, R04 of mcp-operator-production-recovery, fails without it.
 
 A suite whose tests need something no machine here has (`needs`, such as a paid key) is named and left out
 unless you name it. So are the suites with separate machines (`needs = "docker"`) where no Docker answers; they
-also need `pnpm run build`, for the server bundle the machines get. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
+also need `pnpm run build`, for the server bundle the machines get. The suites of the app's Linux package
+(`needs = "the installed app"`) need that package, built with `--rust-daemon`, and an account that is not root:
+`packages/app/test/native-linux/README.md` has both, and `ORRERY_NATIVE_EXECUTABLE` names a package that is
+unpacked and not installed. If that account did not install `node_modules`, set
+`pnpm_config_verify_deps_before_run=false`, or pnpm wants to install them again. `--share 2/4` runs the second quarter, for several machines: `.github/workflows/rust-daemon.yml`
 runs everything that way.
 
 A suite passes when every test that passes on the TypeScript daemon passes on the Rust one. `node` in the

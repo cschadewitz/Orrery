@@ -59,7 +59,7 @@ struct Writes {
     rc: Rc<RunContext>,
     agent_id: String,
     step_run_id: Rc<RefCell<String>>,
-    session_id: Rc<dyn Fn() -> String>,
+    session_id: Rc<dyn Fn() -> Result<String>>,
 }
 
 impl Writes {
@@ -83,7 +83,7 @@ impl Writes {
         }
         let step_run_id = self.step_run_id.borrow().clone();
         let label = clip(&redact_text(&self.rc, &mark.label), MEMORY_MARK_LABEL_CHARS);
-        let mut marked = AgentMemoryMarked::new(step_run_id, (self.session_id)(), label);
+        let mut marked = AgentMemoryMarked::new(step_run_id, (self.session_id)()?, label);
         let line = mark
             .line
             .map(|line| clip(&redact_text(&self.rc, &line), MEMORY_MARK_LINE_CHARS));
@@ -168,7 +168,7 @@ impl Orchestrator {
         rc: &Rc<RunContext>,
         agent_id: &str,
         step_run_id: &Rc<RefCell<String>>,
-        session_id: Rc<dyn Fn() -> String>,
+        session_id: Rc<dyn Fn() -> Result<String>>,
     ) -> Vec<Rc<dyn LocalMcpServer>> {
         let Some(source) = self.memory_tools.get().filter(|_| !self.memory_withheld(rc)) else {
             return Vec::new();

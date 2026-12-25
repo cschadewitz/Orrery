@@ -9,6 +9,7 @@ use indexmap::IndexMap;
 use orrery_base::{ErrorCode, OrreryError, Promise, Result, json};
 use serde::Deserialize;
 
+use crate::generated::auth_ownership::OWNERSHIP_FILE_SCHEMA;
 use crate::private_file::{self, write_private_file};
 
 /// Root run id to the principal that owns it.
@@ -16,7 +17,6 @@ type Owners = IndexMap<String, String>;
 
 #[derive(Deserialize)]
 struct OwnershipFile {
-    version: i64,
     runs: Owners,
 }
 
@@ -308,10 +308,8 @@ impl Inner {
             text => text?,
         };
         let parsed = orrery_js::json::parse(&text).map_err(OrreryError::foreign)?;
+        let parsed = OWNERSHIP_FILE_SCHEMA.parse(&parsed)?;
         let parsed: OwnershipFile = orrery_js::json::from_value(parsed).map_err(OrreryError::foreign)?;
-        if parsed.version != 1 {
-            return Err(OrreryError::plain("the ownership file is not valid: version is not 1"));
-        }
         let runs = Rc::new(parsed.runs);
         self.disk_cache.replace(Some(DiskCache {
             stamp,

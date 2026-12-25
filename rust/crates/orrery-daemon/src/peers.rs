@@ -229,8 +229,10 @@ fn sweep_failure(error: &OrreryError, scope_id: &str) -> orrery_base::Json {
 
 /// How this process starts the shim: this program again.
 fn this_program() -> Result<String> {
-    let program = std::env::current_exe().map_err(OrreryError::foreign)?;
-    Ok(program.to_string_lossy().into_owned())
+    let program = orrery_sys::process::exec_path();
+    program
+        .map(str::to_owned)
+        .ok_or_else(|| OrreryError::plain("Orrery cannot find its own program"))
 }
 
 /// An operator's guidance into a step's running turn.

@@ -2,6 +2,7 @@
 
 mod support;
 
+mod acp_command_conformance_506;
 mod admit_field;
 mod continuation_admission_runtime;
 mod continuation_admission_transport;
