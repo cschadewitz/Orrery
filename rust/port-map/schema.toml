@@ -91,13 +91,15 @@ blob = "5b1a024a3469dce8c925cd2342665a1575e6c798"
 
 [[source]]
 ts = "packages/protocol/src/one-off-example.ts"
-state = "todo"
+state = "ported"
 blob = "108da2bc8bb0bf32face556874f7428802432abb"
+rust = ["rust/crates/orrery-protocol/src/one_off.rs", "rust/crates/orrery-protocol/src/one_off_example.json"]
 
 [[source]]
 ts = "packages/protocol/src/one-off.ts"
-state = "todo"
+state = "ported"
 blob = "8b55776e3afd8f72870eae23157fcdc9fb5395c4"
+rust = ["rust/crates/orrery-protocol/src/one_off.rs", "rust/crates/orrery-protocol/src/generated/one_off.rs"]
 
 [[source]]
 ts = "packages/protocol/src/operator-boundary-projection.ts"

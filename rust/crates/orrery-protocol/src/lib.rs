@@ -23,6 +23,7 @@ pub mod host_resources;
 pub mod linked_daemons;
 pub mod mobile;
 pub mod mobile_push;
+pub mod one_off;
 pub mod operator_reads;
 pub mod operator_tools;
 pub mod read_projections;
@@ -100,7 +101,8 @@ pub use status::{RunDisplayContext, WaitKind, display_status_for_run, display_st
 pub use subscriptions::socket_url_for;
 pub use url_text::without_trailing_slashes;
 pub use version::{
-    CLIENT_PROTOCOL_WINDOW, PREVIOUS_PROTOCOL, PROTOCOL_WINDOW, ProtocolRelation, ProtocolWindow, daemon_relation,
-    describe_protocol_refusal, format_protocol_version, hello_offer, is_compatible, negotiate_protocol, window_of,
+    CLIENT_PROTOCOL_WINDOW, HelloOffer, PREVIOUS_PROTOCOL, PROTOCOL_WINDOW, ProtocolRelation, ProtocolWindow,
+    daemon_relation, describe_protocol_refusal, format_protocol_version, hello_offer, is_compatible,
+    negotiate_protocol, window_of,
 };
 pub use workflow_drafts::draft_graph_key;

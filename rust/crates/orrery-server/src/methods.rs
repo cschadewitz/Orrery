@@ -10,6 +10,7 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+pub mod operator;
 mod peer_bridge;
 mod plan;
 mod reads;
@@ -48,6 +49,7 @@ use orrery_reads::plan_model::PlanModel;
 use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
 
+pub use operator::OperatorReads;
 pub use peer_bridge::LoggedRuns;
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
@@ -113,6 +115,8 @@ pub struct MethodSources {
     pub dashboard: Option<MethodTable>,
     /// Tells when a waiting question lapses: the live execution runtime's port.
     pub live_inputs: Option<Rc<dyn LiveInputChangeSource>>,
+    /// The operator reads. The server makes it from `DaemonOptions::operator`.
+    pub operator_reads: Option<OperatorReads>,
     /// What decides whether a call is let in while the daemon is updated. The server fills it in.
     pub maintenance: Option<Maintenance>,
     /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
@@ -145,6 +149,7 @@ impl MethodSources {
             peer_bridge: None,
             dashboard: None,
             live_inputs: None,
+            operator_reads: None,
             maintenance: None,
             source: None,
         }
@@ -183,6 +188,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(model) = &sources.coordinator {
         coordinator::add(&mut table, model, sources.control.is_some());
+    }
+    if let Some(reads) = &sources.operator_reads {
+        operator::add(&mut table, reads);
     }
     if let Some(model) = &sources.plans {
         plan::add(&mut table, model);
@@ -261,11 +269,13 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
         );
     };
     // A container deployment (2.160) would fail an older client's whole parse (#1866). The daemon
-    // answers in its own version, so the reader is the client's: the version it offered that the
-    // answer is compatible with, which is the schema it parses the answer with.
-    let reader = offered
-        .iter()
-        .find(|client| is_compatible(client, protocol))
+    // answers in its own version, so the reader is the client's: the version it says it reads (2.183,
+    // #2380). A client that does not say is taken at the version it offered that the answer is
+    // compatible with.
+    let reader = params
+        .reads
+        .as_ref()
+        .or_else(|| offered.iter().find(|client| is_compatible(client, protocol)))
         .unwrap_or(&params.protocol);
     let deployment = sources
         .deployment

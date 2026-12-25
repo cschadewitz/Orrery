@@ -1,10 +1,9 @@
 //! What the hook schemas call, from packages/core/src/hooks.
 
 use orrery_js::json::Value;
-use orrery_js::json::from_value;
 use orrery_js::string;
 use orrery_js::uri::{Url, can_parse};
-use orrery_schema::fields::{all_differ, entries, field, has, is_undefined, key_count, number, text};
+use orrery_schema::fields::{all_differ, entries, field, has, is_undefined, key_count, number, read, text};
 use orrery_schema::{Function, RefineCtx, Segment, path};
 
 use crate::hooks::{
@@ -328,8 +327,8 @@ fn check_definition(hook: &Value, ctx: &mut RefineCtx) {
         .filter_map(|name| HookEventName::parse(name.as_str()?))
         .collect();
     // Only a handler its schema accepted comes here, so both read.
-    let mcp = field(hook, "mcp").and_then(|value| from_value(value.clone()).ok());
-    let orrery = field(hook, "orrery").and_then(|value| from_value(value.clone()).ok());
+    let mcp = field(hook, "mcp").and_then(|value| read(value).ok());
+    let orrery = field(hook, "orrery").and_then(|value| read(value).ok());
     let tool = match (&mcp, &orrery) {
         (Some(handler), _) => Some(HookToolHandler::Mcp(handler)),
         (None, Some(handler)) => Some(HookToolHandler::Orrery(handler)),
