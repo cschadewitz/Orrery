@@ -11,7 +11,8 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
-mod operator;
+pub mod operator;
+mod operator_commands;
 mod peer_bridge;
 mod plan;
 mod reads;
@@ -55,7 +56,7 @@ use orrery_reads::read_model::ReadModel;
 use orrery_schema::Schema;
 
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
-
+pub use operator::OperatorReads;
 pub use peer_bridge::LoggedRuns;
 use row::row;
 pub use secrets::{CurrentPrincipal, SecretsRead};
@@ -108,9 +109,6 @@ pub struct MethodSources {
     pub submission_workspace_id: Option<String>,
     /// How an admitted run is driven, shown in `runs.get`. Token authentication only.
     pub admission_execution_source: Option<AdmissionExecutionSource>,
-    /// The operator reads, as the rows of the daemon's table in the order of their names. Their
-    /// commands (`operator.admitRun` and the rest) are offered beside them.
-    pub operator_reads: Option<MethodTable>,
     /// How an operator command calls this table. The server fills it in.
     pub operator_mutations: Option<Rc<dyn OperatorMutationComposition>>,
     /// Who calls, with token authentication. The server fills it in.
@@ -136,6 +134,8 @@ pub struct MethodSources {
     /// The delegation bridge's remote end (#376), present only while the experimental `peer-collaboration`
     /// flag is on, over the daemon's peer service. Its methods control a run, so they also need `control`.
     pub peer_bridge: Option<Rc<PeerBridgeModel>>,
+    /// The operator reads. The server makes it from `DaemonOptions::operator`.
+    pub operator_reads: Option<OperatorReads>,
     /// What decides whether a call is let in while the daemon is updated. The server fills it in.
     pub maintenance: Option<Maintenance>,
     /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
@@ -165,7 +165,6 @@ impl MethodSources {
             operator_commands: None,
             submission_workspace_id: None,
             admission_execution_source: None,
-            operator_reads: None,
             operator_mutations: None,
             callers: None,
             workflow_inputs: None,
@@ -175,6 +174,7 @@ impl MethodSources {
             coordinator_relays: None,
             coordinator_relay_credentials: None,
             peer_bridge: None,
+            operator_reads: None,
             maintenance: None,
             source: None,
         }
@@ -235,7 +235,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         coordinator::add(&mut table, model, sources.control.is_some());
     }
     if let Some(reads) = &sources.operator_reads {
-        table.extend(reads.clone());
+        operator::add(&mut table, reads);
     }
     if let Some(model) = &sources.plans {
         plan::add(&mut table, model);
@@ -279,8 +279,8 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.config {
         config::add(&mut table, model, sources);
     }
-    table.extend(operator::mutations(sources));
-    table.extend(operator::sessions(sources));
+    table.extend(operator_commands::mutations(sources));
+    table.extend(operator_commands::sessions(sources));
     match &sources.maintenance {
         Some(maintenance) => maintenance.wrap(&table),
         None => table,
@@ -329,11 +329,13 @@ fn answer_hello(sources: &Rc<MethodSources>, params: HelloParams) -> Result<Json
         );
     };
     // A container deployment (2.160) would fail an older client's whole parse (#1866). The daemon
-    // answers in its own version, so the reader is the client's: the version it offered that the
-    // answer is compatible with, which is the schema it parses the answer with.
-    let reader = offered
-        .iter()
-        .find(|client| is_compatible(client, protocol))
+    // answers in its own version, so the reader is the client's: the version it says it reads (2.183,
+    // #2380). A client that does not say is taken at the version it offered that the answer is
+    // compatible with.
+    let reader = params
+        .reads
+        .as_ref()
+        .or_else(|| offered.iter().find(|client| is_compatible(client, protocol)))
         .unwrap_or(&params.protocol);
     let deployment = sources
         .deployment
@@ -394,11 +396,11 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
     };
     let control = sources.control.is_some();
     let named = |names: Vec<String>| names.into_iter().filter_map(|name| capability(&name));
-    let operator = named(operator::mutations(sources).into_keys().collect()).chain(named(
+    let operator = named(operator_commands::mutations(sources).into_keys().collect()).chain(named(
         sources
             .operator_reads
             .iter()
-            .flat_map(|reads| reads.keys().cloned())
+            .flat_map(|reads| reads.methods.iter().map(|name| (*name).to_owned()))
             .collect(),
     ));
     let admits = control && sources.admissions().is_some();

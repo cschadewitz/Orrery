@@ -85,13 +85,7 @@ struct Wanted {
 
 impl Wanted {
     fn answer(&self, applied: bool, as_of: String) -> OperatorControlSessionResult {
-        OperatorControlSessionResult::new(
-            self.run_id.clone(),
-            self.step_run_id.clone(),
-            self.kind,
-            applied,
-            as_of,
-        )
+        OperatorControlSessionResult::new(self.run_id.clone(), self.step_run_id.clone(), self.kind, applied, as_of)
     }
 
     fn not_delivered(&self, delivery: SessionNotDeliverable, session_id: Option<String>) -> Result<Json> {
@@ -133,7 +127,11 @@ impl OperatorSessionSources {
         let live = self.read_live(&params.run_id, &params.step_run_id, &call).await?;
         let absent = match live.session {
             Some(_) => None,
-            None => Some(self.control.session_absence(&params.run_id, &params.step_run_id).await?),
+            None => Some(
+                self.control
+                    .session_absence(&params.run_id, &params.step_run_id)
+                    .await?,
+            ),
         };
         composition.current(&invocation, OPERATOR_LIVE_SESSION_METHOD).await?;
         let result = OperatorLiveSessionResult {
@@ -148,7 +146,9 @@ impl OperatorSessionSources {
 
     async fn control_session(&self, params: OperatorControlSessionParams, invocation: MethodContext) -> Result<Json> {
         let composition = &self.composition;
-        let call = composition.current(&invocation, OPERATOR_CONTROL_SESSION_METHOD).await?;
+        let call = composition
+            .current(&invocation, OPERATOR_CONTROL_SESSION_METHOD)
+            .await?;
         self.same_target(&params.target)?;
         let control: LiveSessionControlParam = match (params.text, &params.control) {
             (Some(text), _) => LiveSessionControlParamSteer { text }.into(),
@@ -172,7 +172,8 @@ impl OperatorSessionSources {
         if params.session_id.is_some_and(|named| named != session.session_id) {
             let changed = SessionNotDeliverable::new(
                 SessionNotDeliverableReason::SessionChanged,
-                "the step holds a different session from the one named; read it again with get_agent_session".to_owned(),
+                "the step holds a different session from the one named; read it again with get_agent_session"
+                    .to_owned(),
             );
             return wanted.not_delivered(changed, Some(session.session_id));
         }

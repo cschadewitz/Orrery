@@ -1,99 +1,133 @@
-//! How an operator command calls the daemon's own methods for its caller (`ctx.operatorMutations` of
-//! packages/daemon/src/server.ts).
+//! The operator reads in the daemon: what `operator.*` answers from, and as whom.
 
 use std::cell::OnceCell;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
-use async_trait::async_trait;
+use orrery_admission::configuration_generation::ConfigurationGenerations;
 use orrery_auth::audit::AuditTransport;
-use orrery_auth::errors::{auth_forbidden, auth_required};
-use orrery_auth::guard::RequestMeta;
-use orrery_auth::principal::PermissionSet;
-use orrery_auth::{MethodContext, MethodTable, Principal, bind_principal, principal_of};
-use orrery_base::{ErrorCode, Json, OrreryError, Result};
-use orrery_control::operator_mutations::OperatorMutationComposition;
+use orrery_auth::errors::{auth_invalid, auth_required};
+use orrery_auth::resources::RunAccessKind;
+use orrery_auth::{Authorizer, DaemonAuthOptions, MethodContext, MethodTable, Principal, principal_of};
+use orrery_base::{LocalBoxFuture, Result};
+use orrery_core::features::feature_enabled;
+use orrery_protocol::generated::config::ConfigGenerationStatus;
+use orrery_protocol::generated::operator_reads::{OperatorDiscoveryProtocol, OperatorTarget};
+use orrery_protocol::{HelloResultIdentity, PROTOCOL_VERSION};
+use orrery_reads::operator_read_model::{ArtifactReads, OperatorCollections, OperatorReadModel, OperatorReadOptions};
+use orrery_sys::crypto::random_bytes;
 
-use crate::callers::Callers;
+use crate::methods::OperatorReads;
 
-/// The guarded table, bound once it exists.
-#[derive(Clone, Default)]
-pub(super) struct LateTable(Rc<OnceCell<Weak<MethodTable>>>);
-
-impl LateTable {
-    pub(super) fn bind(&self, table: &Rc<MethodTable>) {
-        let _ = self.0.set(Rc::downgrade(table));
-    }
-
-    fn get(&self) -> Option<Rc<MethodTable>> {
-        self.0.get()?.upgrade()
-    }
+/// What the operator reads answer from. A method is mounted only when what it reads is here;
+/// `operator.discover` and `operator.page` always are.
+#[derive(Default)]
+pub struct OperatorSources {
+    pub collections: OperatorCollections,
+    pub generations: Option<Rc<ConfigurationGenerations>>,
+    /// `operator.config`
+    pub config_status: Option<Rc<dyn Fn() -> LocalBoxFuture<'static, Result<ConfigGenerationStatus>>>>,
+    /// `operator.artifact`
+    pub artifacts: Option<Rc<dyn ArtifactReads>>,
 }
 
-pub(super) struct Composition {
-    pub(super) callers: Rc<Callers>,
-    pub(super) table: LateTable,
-}
+/// The guarded table's names, which are known only after the operator reads are in it.
+pub type MethodNames = Rc<OnceCell<Vec<String>>>;
 
-impl Composition {
-    /// The credential's current principal, never wider than the invocation was bound with: the
-    /// coordinator's gateway binds a narrowed principal (#1881), which an operator method it calls
-    /// (`operator.liveSession`, #1887) keeps. For every other caller the two hold the same grants.
-    ///
-    /// Refused (`AUTH_FORBIDDEN`) when anything the invocation was bound with has changed since: the
-    /// principal, the credential, the resource scope or the permissions. Both the operator method's own
-    /// checks (`current`) and the guarded run method it dispatches to (`invoke_legacy`) ask this, so a
-    /// grant changed during an asynchronous step in between (the live-session read before a steer,
-    /// #1887) is refused before dispatch, and the guarded call runs with the bound scope and
-    /// permissions, never the credential's newer ones.
-    fn refreshed(&self, invocation: &MethodContext) -> Result<(Principal, RequestMeta)> {
-        let binding = principal_of(invocation).ok_or_else(auth_required)?;
-        let bound = &binding.principal;
-        let id = bound.credential_id.as_deref().filter(|id| !id.is_empty());
-        let latest = self.callers.current(id.ok_or_else(auth_required)?)?;
-        let (held, given) = (&latest.permissions, &bound.permissions);
-        let kept: PermissionSet = held.intersection(given).copied().collect();
-        // Only the gateway's binding may be narrower than the credential; any other must match it.
-        let narrower = binding.meta.transport != AuditTransport::Coordinator && kept.len() != held.len();
-        if latest.id != bound.id
-            || latest.credential_id != bound.credential_id
-            || latest.scope != bound.scope
-            || kept != *given
-            || narrower
-        {
-            return Err(auth_forbidden());
+/// The operator reads, on a daemon with an identity and token authentication, and the cell that its
+/// caller sets to the names of the finished table ([`name_methods`]).
+pub fn operator_reads(
+    sources: Option<OperatorSources>,
+    auth: &DaemonAuthOptions,
+    authorizer: &Rc<Authorizer>,
+    identity: Option<&HelloResultIdentity>,
+    orrery_version: &str,
+) -> (Option<OperatorReads>, MethodNames) {
+    let names = MethodNames::default();
+    let (Some(sources), Some(identity), Some(token)) = (sources, identity, auth.token()) else {
+        return (None, names);
+    };
+    let methods = [
+        ("operator.discover", true),
+        ("operator.page", true),
+        ("operator.config", sources.config_status.is_some()),
+        ("operator.artifact", sources.artifacts.is_some()),
+    ];
+    let methods = methods
+        .into_iter()
+        .filter(|(_, wired)| *wired)
+        .map(|(name, _)| name)
+        .collect();
+
+    let credentials = token.credentials.clone();
+    let allowed = authorizer.clone();
+    let operations = {
+        let (authorizer, names) = (authorizer.clone(), names.clone());
+        move |principal: &Principal| {
+            let names = names.get().map(Vec::as_slice).unwrap_or_default();
+            let permitted = authorizer.permitted_methods(principal, names.iter().map(String::as_str));
+            permitted.into_iter().map(str::to_owned).collect()
         }
-        let principal = Principal {
-            permissions: kept,
-            ..latest
-        };
-        Ok((principal, binding.meta.clone()))
-    }
-
-    fn check(&self, principal: &Principal, method: &str, exists: bool, meta: &RequestMeta) -> Result<()> {
-        self.callers.authorizer.check_operation(principal, method, exists, meta)
-    }
+    };
+    let options = OperatorReadOptions {
+        collections: sources.collections,
+        generations: sources.generations,
+        config_status: sources.config_status,
+        artifacts: sources.artifacts,
+        cursor_key: Some(random_bytes::<32>().to_vec()),
+        coordinator_reads: feature_enabled("coordinator"),
+        ..OperatorReadOptions::new(
+            OperatorTarget {
+                workspace_id: identity.workspace_id.clone(),
+                instance_id: identity.instance_id.clone(),
+            },
+            orrery_version,
+            OperatorDiscoveryProtocol {
+                major: PROTOCOL_VERSION.major,
+                minor: PROTOCOL_VERSION.minor,
+            },
+            // Each call replaces this with its own caller.
+            Rc::new(|| Box::pin(async { Err(auth_required()) })),
+            Rc::new(move |principal, run_id| {
+                let (authorizer, principal, run_id) = (allowed.clone(), principal.clone(), run_id.to_owned());
+                Box::pin(async move { authorizer.runs.allows(&principal, &run_id, RunAccessKind::Act).await })
+            }),
+            Rc::new(operations),
+        )
+    };
+    let model = move |invocation: MethodContext| {
+        let bound = &principal_of(&invocation).ok_or_else(auth_required)?.principal;
+        let credential_id = bound.credential_id.clone().ok_or_else(auth_required)?;
+        let credentials = credentials.clone();
+        OperatorReadModel::new(OperatorReadOptions {
+            current: Rc::new(move || {
+                let checked = credentials.current(&credential_id).map_err(|_| auth_invalid());
+                let current = checked.map(|principal| as_bound(principal, &invocation));
+                Box::pin(async move { current })
+            }),
+            ..options.clone()
+        })
+    };
+    let reads = OperatorReads {
+        methods,
+        model: Rc::new(model),
+    };
+    (Some(reads), names)
 }
 
-#[async_trait(?Send)]
-impl OperatorMutationComposition for Composition {
-    async fn current(&self, invocation: &MethodContext, method: &str) -> Result<MethodContext> {
-        let (principal, meta) = self.refreshed(invocation)?;
-        self.check(&principal, method, true, &meta)?;
-        Ok(bind_principal(invocation, principal, meta))
+/// The coordinator's gateway binds the person narrowed (#1881, #1875): its operator reads see no grant
+/// the binding left out, so a read is never wider than the coordinator's.
+fn as_bound(mut principal: Principal, invocation: &MethodContext) -> Principal {
+    let binding = principal_of(invocation);
+    if let Some(binding) = binding.filter(|binding| binding.meta.transport == AuditTransport::Coordinator) {
+        principal
+            .permissions
+            .retain(|held| binding.principal.permissions.contains(held));
     }
+    principal
+}
 
-    async fn invoke_legacy(&self, name: &str, params: Json, invocation: MethodContext) -> Result<Json> {
-        let (principal, meta) = self.refreshed(&invocation)?;
-        let table = self.table.get();
-        let method = table.as_ref().and_then(|table| table.get(name));
-        self.check(&principal, name, method.is_some(), &meta)?;
-        let Some(method) = method else {
-            return Err(OrreryError::new(
-                ErrorCode::NotSupported,
-                "Operator action is unavailable",
-            ));
-        };
-        let params = method.params.parse(&params)?;
-        (method.handle)(params, bind_principal(&invocation, principal, meta)).await
-    }
+/// Tells the operator reads what the daemon answers, once that is known.
+pub fn name_methods(names: &MethodNames, table: &MethodTable) {
+    // Set once, by the one caller that makes the table.
+    let _ = names.set(table.keys().cloned().collect());
 }
