@@ -13,6 +13,7 @@ mod commands;
 mod config;
 mod delegated;
 mod environment;
+mod exec_gate;
 mod forking;
 mod hooks;
 mod images;
@@ -26,6 +27,8 @@ mod orrery_tools;
 mod questions;
 mod recovery;
 mod review;
+#[cfg(target_os = "linux")]
+mod ssh;
 #[cfg(unix)]
 mod stdio;
 mod steering;

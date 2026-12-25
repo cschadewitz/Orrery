@@ -234,6 +234,25 @@ child.on("close", (code) => process.exit(code ?? 255));
             })
             .collect()
     }
+
+    /// Kill the ssh that carries a launch to this host, as a dropped network would end it.
+    pub(crate) fn drop_connection(&self) {
+        let ssh = self.path("ssh");
+        let carries = |pid: &i32| {
+            std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|cmdline| {
+                let cmdline = String::from_utf8_lossy(&cmdline);
+                cmdline.contains(&ssh) && cmdline.contains("orrery_relay")
+            })
+        };
+        let pid = pids().into_iter().find(carries).expect("an ssh that carries a launch");
+        kill(pid);
+    }
+}
+
+fn kill(pid: i32) {
+    let _ = std::process::Command::new("kill")
+        .args(["-9", &pid.to_string()])
+        .status();
 }
 
 fn pids() -> Vec<i32> {
@@ -247,9 +266,7 @@ impl Drop for RemoteMachine {
     /// A failed case must not leave a stand-in behind for the next one to find.
     fn drop(&mut self) {
         for pid in self.marked() {
-            let _ = std::process::Command::new("kill")
-                .args(["-9", &pid.to_string()])
-                .status();
+            kill(pid);
         }
     }
 }
