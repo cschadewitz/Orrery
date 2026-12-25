@@ -100,10 +100,16 @@ it("offers nothing with the flag off", async () => {
 it("offers files with the flag on, and ignores an address it does not know", async () => {
   const { bridge, invoke } = await start("remote-files");
   expect(shell.schemes).toHaveBeenCalledTimes(1);
-  expect(Object.keys(bridge.files!).sort()).toEqual(["open", "release"]);
+  expect(Object.keys(bridge.files!).sort()).toEqual(["actions", "open", "release"]);
   const release = { url: "orrery-file://file/unknown" };
   await expect(bridge.files!.release(release)).resolves.toEqual({ ok: true, result: null });
   await expect(bridge.files!.release({ url: 5 as unknown as string })).resolves.toEqual({ ok: true, result: null });
   expect(invoke.mock.calls[0]!.slice(0, 2)).toEqual(["orrery:files.release", release]);
   expect(shell.handlers.has("orrery:files.open")).toBe(true);
+  // The actions (#2542) reach the main process too, and one without a file is answered in words.
+  const save = { action: "save", file: { path: "/etc/passwd" } } as never;
+  await expect(bridge.files!.actions!.run(save)).resolves.toEqual({
+    ok: false,
+    error: { code: "AGENT_TRANSPORT", message: "Not a request for a file" },
+  });
 });

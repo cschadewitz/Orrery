@@ -16,6 +16,7 @@
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { Button, Text, bytesInWords, textClass, useKeepFocus } from "../ui/index.js";
 import { fileKind, mayMove, type FileKind } from "./file-kind.js";
+import type { DragHandlers } from "./use-file-actions.js";
 import type { FileOpening } from "./use-file.js";
 
 /** How long a file may take before the frame says it is loading: a cached one never does. */
@@ -66,6 +67,10 @@ export interface FileViewProps {
   reducedMotion: boolean;
   /** Set when the caller draws one `PictureSizeControl` for several pictures; none is drawn here. */
   pictureSize?: PictureSize;
+  /** What a person can do with the file (`file-action-row.tsx`), under its name. */
+  actions?: ReactNode;
+  /** A picture can be dragged out by itself. Without this the browser drags its address. */
+  pictureDrag?: DragHandlers | undefined;
 }
 
 export function FileView({
@@ -74,6 +79,8 @@ export function FileView({
   onRetry,
   reducedMotion,
   pictureSize,
+  actions,
+  pictureDrag,
   ...known
 }: FileViewProps): JSX.Element {
   const { name, mediaType, size } = opening.state === "ready" ? opening : known;
@@ -127,6 +134,7 @@ export function FileView({
             src={url}
             alt={name}
             {...(loaded === url ? {} : { "data-loading": true })}
+            {...pictureDrag}
             onLoad={() => setLoaded(url)}
             onError={() => onLost(url)}
           />
@@ -181,6 +189,7 @@ export function FileView({
           <PictureSizeControl size={chosen} onChange={setChosen} />
         )}
       </div>
+      {actions}
       {(kind !== "other" || content !== undefined) && (
         <div
           className="orrery-file__frame"

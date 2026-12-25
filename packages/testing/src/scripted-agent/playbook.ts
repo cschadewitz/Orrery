@@ -54,6 +54,8 @@ export const PlaybookEntrySchema = z.object({
   body: z.string().optional(),
   /** Full raw content (overrides data/body). */
   content: z.string().optional(),
+  /** Hand in the bytes of this file as they are: a deliverable that is not text (#2535). Overrides `content`. */
+  file: z.string().optional(),
   /** Do not write the file (simulates a missing deliverable). */
   skip: z.boolean().default(false),
   /** Text the agent "says" before writing; the same placeholders as `body`. */

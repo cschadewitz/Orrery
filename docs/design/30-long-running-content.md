@@ -107,6 +107,24 @@ will not send the file, or that the file could not be reached, with **Try again*
 afresh. A picture that was described and then did not load says both things it could be, because
 the page cannot tell a lost connection from bytes it cannot read.
 
+**What can be done with a file** (#2542) is one row under its name, the same for a preview and for
+an artifact's text: **Open**, **Save** (to Downloads), **Save as…**, **Copy** for a PNG or JPEG, and
+**Drag out**. The page only names the file and the action; the main process does the rest.
+
+- **Open** gives the system's program a read-only copy, and the row says that changes to it do not go
+  back to the run. Only a list of types is opened, by type and by name together
+  (`packages/app/src/file-types.ts`): pictures but not SVG, audio, video, PDF, plain text, Markdown,
+  CSV, JSON, and office files without macros. A CSV with a field a spreadsheet would run as a formula
+  is not opened. For anything else **Open** is off, and one sentence says that the file can be saved.
+- **Save** never replaces a file: a taken name becomes `plot (1).png`, and the row names the result.
+  Only the system's own question in **Save as…** lets a file be replaced.
+- **Drag out** needs the file on this computer first. It is fetched when the pointer comes over the
+  handle or the picture, up to 25 MiB, and otherwise when either is pressed. A person who drags too
+  early is told that the file is coming, and again when it can be dragged.
+- **Nothing is said for the first second.** Then the status bar has the file's name, the bytes that
+  are here out of all of them, and **Cancel**, and no percentage (rule 12). A failure is told in the
+  row, or in the status bar when its file is not on screen any more.
+
 A daemon without the `files.*` methods gets the panel as it was: the reason, in words, where the
 body would have been.
 
