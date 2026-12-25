@@ -27,6 +27,7 @@ mod intake_methods;
 mod judge_status;
 mod legacy;
 mod link_proof;
+mod mcp_host_resources;
 mod mcp_operator_boundary_projection;
 mod memory;
 mod memory_mounting;
