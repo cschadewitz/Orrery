@@ -12,3 +12,24 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+async-trait.workspace = true
+hex.workspace = true
+indexmap.workspace = true
+orrery-base.workspace = true
+orrery-contracts.workspace = true
+orrery-core.workspace = true
+orrery-engine.workspace = true
+orrery-js.workspace = true
+orrery-model.workspace = true
+orrery-run.workspace = true
+orrery-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+orrery-testkit.workspace = true
+orrery-vectors.workspace = true
+pretty_assertions.workspace = true
+tempfile.workspace = true
