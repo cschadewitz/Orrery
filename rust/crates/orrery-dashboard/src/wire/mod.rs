@@ -3,10 +3,12 @@
 //! Each block names the TypeScript file it comes from. When the generated crate has it, delete the
 //! block and import the name from there instead.
 
+pub mod dashboard;
 pub mod faults;
 #[cfg(test)]
 pub mod host_resource_fixtures;
 pub mod principal;
+pub mod transport;
 
 /// packages/protocol/src/mobile-push.ts
 pub mod mobile_push {

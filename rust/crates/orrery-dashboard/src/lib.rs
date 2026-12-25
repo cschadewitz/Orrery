@@ -2,6 +2,7 @@
 //!
 //! Piece: DASHBOARD. See rust/PORTING.md.
 
+pub mod dashboard;
 pub mod host_resources;
 pub mod http_client;
 pub mod operator_host_resources;

@@ -1,6 +1,6 @@
 //! packages/protocol/src/errors.ts `ProtocolFault`, and packages/daemon/src/auth/errors.ts.
 
-use orrery_base::{JsonObject, OrreryError};
+use orrery_base::{Json, JsonObject, OrreryError, json};
 
 /// A refusal the protocol itself makes, before or instead of the runtime.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,6 +23,23 @@ pub fn protocol_fault(code: &str, message: impl Into<String>) -> OrreryError {
         message: message.into(),
         details: None,
     })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthFailureCode {
+    AuthRequired,
+    AuthInvalid,
+    AuthForbidden,
+}
+
+/// `authError(code)`: the error object of a refusal's envelope.
+pub fn auth_error(code: AuthFailureCode) -> Json {
+    let (code, message) = match code {
+        AuthFailureCode::AuthRequired => ("AUTH_REQUIRED", "authentication required"),
+        AuthFailureCode::AuthInvalid => ("AUTH_INVALID", "invalid credentials"),
+        AuthFailureCode::AuthForbidden => ("AUTH_FORBIDDEN", "not permitted"),
+    };
+    json!({ "code": code, "message": message })
 }
 
 pub fn auth_required() -> OrreryError {
