@@ -83,7 +83,7 @@ async fn open(recorded: Recorded) -> ReadModel {
     }
     let mut workflows = WorkflowRegistry::default();
     for def in recorded.workflows {
-        workflows.register(Rc::new(def));
+        workflows.register(def);
     }
     let leases = recorded
         .leases

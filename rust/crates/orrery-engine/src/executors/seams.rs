@@ -4,28 +4,15 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_admission::revision::delivery::{RevisionHandoff, RevisionSlot};
+use orrery_admission::revision::seam::{DeclareRevision, RevisionInput};
 use orrery_base::{LocalBoxFuture, Result};
 use orrery_contracts::agents::TurnCollaboration;
 use orrery_core::memory::MemoryBrief;
 use orrery_hooks::lifecycle::completion_gates::StepCompletingGate;
 use orrery_hooks::lifecycle::gate_outcomes::PromptHookContext;
 use orrery_peers::checkpoint::StepPeerDelivery;
-use orrery_run::human_input::HumanInputQuery;
 use orrery_run::live_delivery::LiveDelivery;
 use orrery_run::step::{StepContext, StepError};
-
-/// Renders the step's prompt with a person's correction.
-pub type RenderRevision<'a> = Box<dyn FnOnce(RevisionSlot) -> LocalBoxFuture<'a, Result<String>> + 'a>;
-
-/// The correction reserved for this step (`revisionInput`).
-#[async_trait(?Send)]
-pub trait RevisionInput {
-    async fn claim(&self, render: RenderRevision<'_>) -> Result<RevisionHandoff>;
-    async fn before_send(&self, handoff: &RevisionHandoff) -> Result<()>;
-    async fn confirm(&self, handoff: &RevisionHandoff) -> Result<()>;
-    async fn uncertain(&self, handoff: &RevisionHandoff) -> Result<()>;
-}
 
 /// What the `prompt.pre` gate said of a prompt.
 pub enum PromptGated {
@@ -43,7 +30,6 @@ pub trait PromptGate {
     async fn ask(&self, follow_up: i64, prompt: &str) -> Result<PromptGated>;
 }
 
-pub type DeclareRevision = Rc<dyn Fn(Rc<HumanInputQuery>) -> LocalBoxFuture<'static, Result<()>>>;
 pub type ComposeBrief = Rc<dyn Fn() -> LocalBoxFuture<'static, Option<MemoryBrief>>>;
 
 #[derive(Clone, Default)]

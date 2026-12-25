@@ -8,7 +8,7 @@
 //! | `workflow_revision` | CORE, engine/src/orchestrator.ts |
 //! | `standing_rule_preview` | GUARDS, daemon/src/standing-preview.ts |
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use orrery_base::Result;
 use orrery_model::{DryRunReport, HumanInputRequest, RecoveryAssessment, RunState, WorkflowDefinition};
@@ -19,7 +19,7 @@ use orrery_store::Stores;
 pub async fn dry_run_definition(
     _orc: &dyn OrchestratorControl,
     _state: &RunState,
-) -> Result<Option<Rc<WorkflowDefinition>>> {
+) -> Result<Option<Arc<WorkflowDefinition>>> {
     todo!("ADMISSION: dry_run_definition")
 }
 

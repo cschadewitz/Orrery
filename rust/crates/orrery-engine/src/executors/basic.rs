@@ -17,8 +17,8 @@ use orrery_run::step::{NodeExecutor, StepContext, StepOutcome};
 use super::agent_step::{AgentTurnOutcome, AgentTurnSpec, run_agent_turn};
 use super::artifact_field::artifact_field_get;
 use super::seams::StepSeams;
-use super::wrong_node;
-use crate::pending::{evaluate_vars, resolve_matrix_choice};
+use super::{node_vars, wrong_node};
+use crate::pending::resolve_matrix_choice;
 
 pub struct StartExecutor;
 
@@ -69,7 +69,7 @@ impl NodeExecutor for SetExecutor {
         let NodeDef::Set(node) = &*node else {
             return Err(wrong_node(&node, "set"));
         };
-        let vars = evaluate_vars(&node.vars, async |expression| ctx.evaluate(expression, None).await).await?;
+        let vars = node_vars(&*ctx, &node.vars).await?;
         let set = VarsSet {
             vars: vars.clone().into_iter().collect(),
         };

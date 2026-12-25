@@ -17,6 +17,7 @@ use orrery_base::{ErrorCode, Json, JsonObject, Result, json};
 use orrery_core::INLINE_SEP;
 use orrery_core::expr::{JsValue, coerce_workflow_string};
 use orrery_js::json as js;
+use orrery_model::run::succeeded;
 use orrery_model::{
     BranchSkipReason, BranchSkipped, LoopIteration, LoopNode, LoopNodeMode, NodeDef, ParallelNode, ParallelNodeForEach,
     ParallelNodeJoin, RunOutcome, RunState, RunStatus, SubworkflowRef,
@@ -25,8 +26,7 @@ use orrery_run::fan_out::{FanOut, paused_by_children};
 use orrery_run::step::{ChildTarget, NodeExecutor, RunChildOptions, StepContext, StepOutcome};
 use orrery_store::{WorkItemClaim, owns_claim};
 
-use super::wrong_node;
-use crate::pending::{evaluate_vars, succeeded};
+use super::{node_vars, wrong_node};
 
 fn target(ctx: &dyn StepContext, reference: &SubworkflowRef, suffix: Option<&str>) -> ChildTarget {
     match reference {
@@ -575,7 +575,7 @@ impl NodeExecutor for SubworkflowExecutor {
         let NodeDef::Subworkflow(node) = &*node else {
             return Err(wrong_node(&node, "subworkflow"));
         };
-        let vars = evaluate_vars(&node.vars, async |expression| ctx.evaluate(expression, None).await).await?;
+        let vars = node_vars(&*ctx, &node.vars).await?;
         let options = RunChildOptions {
             vars: Some(vars),
             ..RunChildOptions::default()

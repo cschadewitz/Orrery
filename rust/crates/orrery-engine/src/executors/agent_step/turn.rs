@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use orrery_admission::revision::delivery::{RevisionHandoff, RevisionSlot};
+use orrery_admission::revision::seam::RevisionInput;
 use orrery_base::{
     AbortSignal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Promise, Result, Subscription,
     describe_error, json,
@@ -17,6 +18,7 @@ use orrery_core::util::hash::sha256;
 use orrery_hooks::lifecycle::completion_gates::{StepCompletingArtifact, StepCompletingInput, StepCompletingOutcome};
 use orrery_hooks::lifecycle::gate_outcomes::PromptHookBlock;
 use orrery_js::{json as js, string};
+use orrery_model::artifact::{StepAnswer, check_step_output};
 use orrery_model::{
     AgentFileObserved, AgentFileObservedPhase, AgentPeerDeliveredMode, AgentTurnCompleted, AgentTurnStarted,
     AgentTurnStartedHookContext, AgentTurnStartedMemory, AgentTurnStartedMemoryEntries, Artifact, ArtifactSpec,
@@ -36,9 +38,8 @@ use super::deliverables::{
 use super::live::{LiveTurn, open_live_turn, record_peer_delivery, send_guided};
 use super::recorder::UpdateRecorder;
 use super::{AgentTurnOutcome, AgentTurnSpec, first_attempt_of};
-use crate::executors::seams::{PromptGated, RevisionInput, StepSeams};
+use crate::executors::seams::{PromptGated, StepSeams};
 use crate::executors::usage_hold::hold_for_usage;
-use crate::pending::check_step_output;
 
 /// A prompt or a result that must not be shown is recorded as this.
 const REDACTED: &str = "[REDACTED]";
@@ -824,9 +825,9 @@ impl Conversation<'_> {
         stop_reason: &str,
     ) -> Result<Result<Artifact, StepError>> {
         let node_id = self.ctx.node_id();
-        let value = match check_step_output(&output.schema, answer) {
-            Ok(value) => Json::Object(value),
-            Err(problem) => {
+        let value = match check_step_output(&output.schema, answer)? {
+            StepAnswer::Value(value) => value,
+            StepAnswer::Problem(problem) => {
                 return Ok(Err(
                     self.unusable_answer(format!("step {node_id}: {problem}"), stop_reason)
                 ));
@@ -846,7 +847,8 @@ impl Conversation<'_> {
         };
         let (schema, step) = (output.schema.clone(), node_id.to_owned());
         let still_matches = move |stored: &str| {
-            check_step_output(&schema, Some(stored)).err().map(|_| {
+            let matches = matches!(check_step_output(&schema, Some(stored)), Ok(StepAnswer::Value(_)));
+            (!matches).then(|| {
                 format!(
                     "step {step}: the agent's final answer holds a secret value of this run, and once Orrery redacts it \
                      the answer no longer matches the output schema, so it is not recorded"

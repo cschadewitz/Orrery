@@ -35,7 +35,7 @@ pub use review::{code_review_target, run_review_turn};
 pub use turn::run_agent_turn;
 
 use super::wrong_node;
-use crate::pending::evaluate_vars;
+use crate::executors::node_vars;
 
 /// What one agent turn is asked to do.
 #[derive(Clone)]
@@ -169,7 +169,7 @@ async fn run_agent_node(ctx: &Rc<dyn StepContext>, node: &AgentNode) -> Result<S
         inputs: node.inputs.clone(),
         produces: node.produces.clone(),
         completion: node.completion.clone(),
-        vars: evaluate_vars(&node.vars, async |expression| ctx.evaluate(expression, None).await).await?,
+        vars: node_vars(&**ctx, &node.vars).await?,
         fork,
         output: node.output.clone(),
         subagents,

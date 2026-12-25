@@ -1170,6 +1170,7 @@ dependencies = [
  "futures-util",
  "indexmap",
  "orrery-base",
+ "orrery-contracts",
  "orrery-core",
  "orrery-hooks",
  "orrery-js",

@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
@@ -211,7 +212,7 @@ pub trait StepContext {
     fn step_id(&self) -> &str;
     fn node_id(&self) -> &str;
     fn node(&self) -> &Rc<NodeDef>;
-    fn definition(&self) -> &Rc<WorkflowDefinition>;
+    fn definition(&self) -> &Arc<WorkflowDefinition>;
     fn workspace(&self) -> &Workspace;
     fn signal(&self) -> &AbortSignal;
     fn logger(&self) -> &Rc<dyn Logger>;
