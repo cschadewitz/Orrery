@@ -188,6 +188,14 @@ const reading = [
     [get()],
   ),
   story(
+    "an inline prompt, and a template without an id that it is not given to",
+    files({
+      "templates/review.md": "---\nname: Missing ID\n---\nMalformed instruction\n",
+      "workflows/review.yaml": FLOW.replace("template: sdlc/review", "prompt: Inline"),
+    }),
+    [get()],
+  ),
+  story(
     "packs that ask for more than the template they override",
     {
       "orrery.config.yaml": CONFIG,
@@ -330,6 +338,11 @@ const reviewing = [
     "errors of the catalog that a source does not mend, and one that it does",
     files({ "workflows/broken.yaml": "nodes: [\n", "templates/own.md": template("own", "{{> gone}}\n") }),
     [get(), validate(candidate("sdlc/review", REVIEW)), ...saving(candidate("own", template("own")))],
+  ),
+  story(
+    "a source with a blank id, saved as it is and then mended",
+    files({ "templates/review.md": template("'   '") }),
+    [get(), ...saving(candidate("", template("'   '"))), ...saving(candidate("", template("sdlc/review"))), get()],
   ),
   story("what a review is held to", files(), [
     get(),
@@ -738,6 +751,14 @@ const deleting = [
       remove("", { validateOnly: true }),
       remove(""),
     ],
+  ),
+  story(
+    "another template that cannot be read for uses",
+    files({
+      "templates/lone.md": template("lone"),
+      "templates/broken.md": "---\nid: [unterminated\n---\n{{> lone}}\n",
+    }),
+    [get(), remove("lone", { validateOnly: true }), remove("lone"), get()],
   ),
   story(
     "a delete that is raced",
