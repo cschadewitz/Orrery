@@ -225,8 +225,9 @@ dashboard and where (each listener's address, and the local network listener's c
 fingerprint), the browsers waiting to sign in with the same code, listener, address and end as
 `orrery dashboard pending`, and the browser sessions open now. For each waiting browser, choose
 **Dashboard** or **Viewer** access and how long its credential lasts (1 day, 7 days or 30 days),
-then **Approve**, or **Deny** it. **Sign out** ends a browser session, as
-`orrery dashboard sessions revoke` does.
+then **Approve**, or **Deny** it. **Copy address** copies a listener's address. **Sign out** asks
+on the row first, then ends that browser session, as `orrery dashboard sessions revoke` does; the
+credential still works for a new sign-in.
 
 The row refreshes when the daemon says the waiting list changed (`dashboard.signin.changed`) and
 when you press **Refresh**; it never asks on a timer. A request whose end has passed shows as
