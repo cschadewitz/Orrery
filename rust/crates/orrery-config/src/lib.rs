@@ -9,8 +9,11 @@ pub mod config_form_visibility;
 pub mod config_model;
 pub mod config_references;
 pub mod config_schema;
+pub mod generated;
+mod refusals;
 mod schemas;
 pub mod secrets_model;
+mod source_files;
 pub mod template_authoring;
 pub mod template_methods;
 pub mod workflow_draft_methods;
@@ -77,7 +80,6 @@ pub trait ConfigHost {
 }
 
 /// Runs `command` under the configuration's lock.
-#[expect(dead_code, reason = "authoring uses it as soon as its bodies are in")]
 pub(crate) async fn exclusive<T>(host: &dyn ConfigHost, command: impl AsyncFnOnce() -> Result<T>) -> Result<T> {
     carry(command, async |command| host.exclusive(command).await).await
 }
