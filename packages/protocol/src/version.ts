@@ -1186,7 +1186,16 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * was withheld from every one of them. `reads` never takes part in the negotiation, and an older
  * daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 183 };
+/**
+ * 2.189 (#2255; flag `coordinator`) says what answers in a coordinator thread: an optional `host`
+ * (`CoordinatorHostViewSchema`: `agentId`, `model`) on an open thread's view, and on
+ * `coordinator.threads.list` with the agent alone. A `host` without `agentId` means the daemon has no
+ * coordinator agent; no `host` means an older daemon, which a client shows as not reported.
+ * Numbered while 2.172-2.178, 2.180-2.182 and 2.184-2.188 were assigned to other changes, so a
+ * daemon at 2.189 does not by that alone have them.
+ * An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 189 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

@@ -101,15 +101,19 @@ daemon accepts only a route that removes the agent's own tools at the agent and 
 
 | Route | Hosts the coordinator? |
 | --- | --- |
-| Claude Agent SDK (`driver: claude-agent-sdk`) | Yes, experimentally: with the `coordinator` flag and the route's experimental setting both on, and only for an agent on this daemon's own machine. Claude Code starts with no built-in tools, settings files, plugins or subagents. Its only tools are the coordinator's, served in process with no credential in its environment. Proven against a stand-in for Claude Code only, so not yet a qualified host. |
+| Claude Agent SDK (`driver: claude-agent-sdk`) | Yes, experimentally: with the `coordinator` flag and the route's experimental setting both on, and only for an agent on this daemon's own machine. Claude Code starts with no built-in tools, settings files, plugins or subagents. Its only tools are the coordinator's, served in process with no credential in its environment. Tested in CI against a stand-in for Claude Code, and once with a real model ([Prompt injection](#prompt-injection)). |
 | ACP agents (any `command`) | No. The agent runs its own tools in its own process. |
 | Codex app-server | No. Its shell and patch tools are built in; a sandbox narrows them but does not remove them. |
 | `type: orrery-daemon` | No. Its steps run on another daemon's agents. |
 | Any agent on a remote host | No. The coordinator's scratch directory is on this machine. |
 
 A refused agent fails the turn with the reason. A session that opens but does not confirm it has no
-tools of its own is closed. The stdio tool host (`orrery mcp --toolset coordinator`) the ADR names
-first is not on `main` yet (#1855): `coordinator.tools.call` refuses every caller until it is.
+tools of its own is closed. The tools are never served over stdio or the wire, so
+`coordinator.tools.call` refuses every caller (ADR 0014, "The host route").
+
+The panel's header names the agent that answers and the model its session last reported. The model
+is not known until a thread's first turn since the daemon started, and the header says so. A daemon
+before protocol 2.189 reports neither.
 
 The session runs with a deny-all permission profile, no judge, no secrets beyond the agent's own
 login, an empty scratch directory under the store, and nobody to ask. It does not count against
@@ -217,6 +221,9 @@ What it records:
 - **Expiry.** An undecided action expires after `actionExpiryMinutes` into `expired`, never a yes.
   An approval whose call has not started by its deadline is refused at dispatch with nothing
   attempted.
+- **Restart.** An action you approved whose call had not started when the daemon stopped is not made
+  after the restart. It lapses at its deadline with nothing done, because your credential is not in
+  the journal and the daemon does not act without it (#1885). Ask again for it.
 - **Denial.** The agent gets your note as the tool's result, at the start of its next turn.
 
 ## Mandates
@@ -406,7 +413,10 @@ is used by nobody until it is enrolled again.
 **First use.** The first call a thread makes on a linked daemon is a card naming the daemon and the
 store its discovery named. Approving it lets that thread use that store. Every later call opens its
 own pinned connection, checks the link, route, enrollment, credential and workspace again before
-sending anything, and is refused if the daemon now serves another store. Approval is per thread.
+sending anything. If the daemon now serves another store, or restarted (a restart is a new instance),
+the approval no longer covers it: nothing is asked of that daemon, and the call becomes a new card in
+the same thread, naming the store it serves now and the one approved before. A turn a watch started
+is refused instead (`TARGET_CHANGED`), since it asks for no approval. Approval is per thread.
 
 **Changes.** A change on a linked daemon would be an action with the daemon and its store bound into
 the approval, never covered by a mandate, and recorded `unknown` if the connection drops after it
@@ -455,8 +465,8 @@ limit:
 - **Remote coordinator, runs on a second remote.** As the SSH row, and server-to-server SSH must be
   allowed by your own network or tailnet policy.
 - **Remote coordinator, runs on this computer.** A standing local daemon enrolled as a linked daemon:
-  nothing wakes the machine, and after it restarts a thread that approved it is refused
-  (`TARGET_CHANGED`); a new thread asks again. Or the app relay: only while the app is open, read-only
+  nothing wakes the machine, and after its daemon restarts, a thread that approved it asks you again.
+  Or the app relay: only while the app is open, read-only
   but for a start you approve twice.
 - **Several run-holding daemons.** Only `list_runs` and `list_approvals` fan out; a change names
   exactly one daemon. At most 16 linked daemons.

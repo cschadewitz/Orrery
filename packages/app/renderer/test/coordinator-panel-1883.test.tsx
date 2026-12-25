@@ -211,6 +211,52 @@ describe("the coordinator panel", () => {
     expect(within(await panel()).getByRole("region", { name: "Conversation" })).toBeTruthy();
   });
 
+  it("names the agent and model that answer, or says what the daemon did not report (#2255)", async () => {
+    let host: CoordinatorThreadView["host"] = { agentId: "claude", model: "model-a" };
+    let listHost: CoordinatorThreadView["host"] = { agentId: "claude" };
+    let thread: Partial<CoordinatorThreadView> = {};
+    const open = async (url: string): Promise<HTMLElement> => {
+      cleanup();
+      while (teardown.length) teardown.pop()?.();
+      mount();
+      const list = { threads: [summary(THREAD, "Why did the build fail?")], total: 1, asOf: AT };
+      fake.script({
+        "coordinator.threads.list": () => ({ ok: true, result: { ...list, ...(listHost ? { host: listHost } : {}) } }),
+        "coordinator.threads.get": () => ({
+          ok: true,
+          result: {
+            thread: { ...THREAD_VIEW, ...thread, ...(host ? { host } : {}) },
+            nextCursor: "5",
+            complete: true,
+            asOf: AT,
+          },
+        }),
+      });
+      act(() => fake.link(url));
+      return panel();
+    };
+    let region = await open(coordinatorUrl(THREAD));
+    expect((await within(region).findByText("claude · model-a")).getAttribute("title")).toBe("claude · model-a");
+    host = { agentId: "claude" };
+    region = await open(coordinatorUrl(THREAD));
+    expect(await within(region).findByText("claude · model not reported yet")).toBeTruthy();
+    // The list: the agent a new thread would have.
+    region = await open(coordinatorUrl());
+    expect(await within(region).findByText("claude")).toBeTruthy();
+    listHost = {};
+    region = await open(coordinatorUrl());
+    expect(await within(region).findByText("No coordinator agent configured")).toBeTruthy();
+    // A daemon before 2.189 says nothing, and nothing is guessed.
+    host = undefined;
+    listHost = undefined;
+    region = await open(coordinatorUrl(THREAD));
+    await within(region).findByRole("region", { name: "Conversation" });
+    expect(within(region).getByText("Host agent and model not reported")).toBeTruthy();
+    thread = { status: "closed", closedAt: LATER };
+    region = await open(coordinatorUrl(THREAD));
+    expect(await within(region).findByText("Closed thread, no agent answers")).toBeTruthy();
+  });
+
   it("sends a message and says when no agent answered", async () => {
     mount();
     const send = vi.fn(() => ({ ok: true as const, result: { threadId: THREAD, seq: 6, asOf: AT } }));

@@ -910,7 +910,11 @@ describe("the gateway's linked watch reads (#1900)", () => {
         throw new Error("a linked watch reads nothing here");
       },
       current: () => true,
-      approvals: () => ({ read: "allow" }),
+      approvals: () => ({ read: "allow", mutate: "ask" }),
+      mayAct: () => true,
+      execute: async () => {
+        throw new Error("nothing here is executed");
+      },
       ownerInForce: () => true,
       watches: () => true,
       grantKey: () => "grant-1",
@@ -968,6 +972,19 @@ describe("the gateway's linked watch reads (#1900)", () => {
       reason: "link-changed",
       code: "TARGET_CHANGED",
     });
+    // Setting a watch in a person's turn asks for the daemon again as it is now (#2255); a turn a
+    // watch started asks for nothing.
+    const asked = { daemon: "box", runId: "run-x", until: ["finished"] };
+    const scope = { threadId: "thr_1", owner: "laptop", draftGrant: () => undefined, daemonGrant: () => approved };
+    expect(await moved.gateway.linkedWatchStart(OWNER, "box", "run-x", asked, scope)).toMatchObject({
+      outcome: "gated",
+      tool: "watch_run",
+      daemon: "box",
+      args: { ...asked, firstUse: { replaces: THERE } },
+    });
+    expect(
+      await moved.gateway.linkedWatchStart(OWNER, "box", "run-x", asked, { ...scope, watchTurn: true }),
+    ).not.toMatchObject({ outcome: "gated" });
     const heard = new Date(Date.now() - 60_000).toISOString();
     const away = stand({ ids: ["box"], fail: new LinkedSessionFailure("unreachable", "lost", false, heard) });
     expect(await away.gateway.linkedWatchRead(OWNER, "laptop", "box", "run-x", -1, approved)).toEqual({
