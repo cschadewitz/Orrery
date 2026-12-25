@@ -18,8 +18,9 @@ const ftyp = (major: string, ...compatible: string[]): Buffer => {
   box.writeUInt32BE(box.length, 0);
   return Buffer.concat([box, latin("\0\0\0\x08mdat")]);
 };
-const ebml = (docType: string): Buffer =>
-  latin(`\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\x82${String.fromCharCode(0x80 | docType.length)}${docType}`);
+/** An EBML header, as Matroska and WebM start: `size` is the length of the DocType, in one byte unless given. */
+const ebml = (docType: string, size = String.fromCharCode(0x80 | docType.length)): Buffer =>
+  latin(`\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\x82${size}${docType}`);
 
 const HEADS: Record<string, Buffer> = {
   png: latin("\x89PNG\r\n\x1a\n\0\0\0\rIHDR"),
@@ -60,6 +61,14 @@ describe("servedMediaType", () => {
         expect(servedMediaType(type, head), `${type} for ${what}`).toBe(
           matching.includes(what) ? type : OPAQUE_MEDIA_TYPE,
         );
+  });
+
+  it("finds a WebM's name behind a size of any length", () => {
+    for (const size of ["\x84", "\x40\x04", "\x01\0\0\0\0\0\0\x04"]) {
+      expect(servedMediaType("video/webm", ebml("webm", size))).toBe("video/webm");
+      expect(servedMediaType("video/webm", ebml("mkva", size))).toBe(OPAQUE_MEDIA_TYPE);
+    }
+    expect(servedMediaType("video/webm", ebml("webm", "\0"))).toBe(OPAQUE_MEDIA_TYPE);
   });
 
   it("does not match a near miss: Matroska, HEIC, AAC, a reserved MPEG rate, or too few bytes", () => {
