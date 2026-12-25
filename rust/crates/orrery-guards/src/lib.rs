@@ -2,4 +2,13 @@
 //!
 //! Piece: GUARDS. See rust/PORTING.md.
 
+pub mod claude_acp_title;
 pub mod codex_image;
+pub mod file_stat;
+pub mod memory_tool_names;
+pub mod permission_file;
+pub mod permissions;
+pub mod judged_lane;
+pub mod policy_call;
+pub mod shapes;
+pub mod tool_hooks;

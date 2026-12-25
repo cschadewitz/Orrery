@@ -599,8 +599,16 @@ name = "orrery-guards"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "getrandom",
  "hex",
  "indexmap",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-js",
+ "orrery-model",
+ "orrery-sys",
+ "rustix",
  "serde_json",
  "sha2",
  "tempfile",
