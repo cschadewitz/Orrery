@@ -159,14 +159,22 @@ impl Fixture {
     async fn claim(&self, payload: &PairingPayload, claim: DevicesPairClaimParams) -> Result<DevicesPairClaimResult> {
         self.model.pair_claim(&claim, &self.phone(payload)).await
     }
-    /// The status, and what it says is a valid answer.
-    async fn status(&self, payload: &PairingPayload, proof: Option<String>) -> Result<DevicesPairStatusResult> {
+    /// The status, and what it says is a valid answer. The transport lets the phone in as it is
+    /// called, not when it is first waited for: of two calls at once, the first may end the token.
+    fn status(
+        &self,
+        payload: &PairingPayload,
+        proof: Option<String>,
+    ) -> impl Future<Output = Result<DevicesPairStatusResult>> {
         let params = DevicesPairStatusParams {
             proof,
             ..DevicesPairStatusParams::new(payload.pairing_id.clone())
         };
-        let status = self.model.pair_status(&params, &self.phone(payload)).await?;
-        Ok(wired(&DEVICES_PAIR_STATUS_RESULT_SCHEMA, &status))
+        let phone = self.phone(payload);
+        async move {
+            let status = self.model.pair_status(&params, &phone).await?;
+            Ok(wired(&DEVICES_PAIR_STATUS_RESULT_SCHEMA, &status))
+        }
     }
     /// `status` with a proof, by a caller the transport let through earlier.
     async fn late_proof(
@@ -690,8 +698,8 @@ impl<'a> Confirmed<'a> {
         };
         Polled { status, confirmed }
     }
-    async fn prove(&self, proof: String) -> Result<DevicesPairStatusResult> {
-        self.f.status(&self.payload, Some(proof)).await
+    fn prove(&self, proof: String) -> impl Future<Output = Result<DevicesPairStatusResult>> {
+        self.f.status(&self.payload, Some(proof))
     }
     /// The right key's answer to `polled`.
     fn answer(&self, polled: &Polled) -> String {
