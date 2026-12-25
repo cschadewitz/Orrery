@@ -37,17 +37,19 @@ use crate::config_file::{LoadedConfig, load_config};
 use crate::continuation_recovery::ContinuationRecovery;
 use crate::coordinator::{coordinator, warn_of_linked_daemons};
 use crate::hook_daemon_records::publish_daemon_lifecycle;
-use crate::hook_dispatch_serve::{ServeHookDispatchOptions, serve_hook_dispatch};
+use crate::hook_dispatch_serve::{ServeHookDispatchOptions, owner_secret_use, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
-use crate::judge::judge_sessions;
+use crate::judge::{judge_sessions, judge_status_source};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
 use crate::memory::{ProjectMemory, attach_lifecycle, project_memory};
 use crate::models::{Models, decide_uses, execution_runtime};
 use crate::operator_reads::operator_sources;
+use crate::peers::Peers;
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::{proxy_socket_request, start_namespace_preflight};
+use crate::revisions::revision_sources;
 use crate::serve_dashboard::{announce_dashboard, dashboard_parts};
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
@@ -176,6 +178,7 @@ async fn serve_app(
         attach_lifecycle(app, memory);
         memory.serve_steps(app);
     }
+    let peers = Peers::start(app, auth_dir.as_ref(), read_only).await?;
     // Before the hook dispatcher, which registers every session it opens for the writable-roots check.
     if let Some(auth_dir) = &auth_dir {
         judge_sessions(app, auth_dir, engine.clone(), &store_dir, &identity.workspace_id);
@@ -184,7 +187,10 @@ async fn serve_app(
     // and only where this daemon drives runs (never --read-only).
     let hook_dispatch = match &hook_trust {
         Some(trust) if !read_only => {
-            let options = ServeHookDispatchOptions::new(&store_dir, trust, &identity, context.launch.version());
+            let options = ServeHookDispatchOptions {
+                authorize: Some(owner_secret_use(app, auth_dir.as_ref())),
+                ..ServeHookDispatchOptions::new(&store_dir, trust, &identity, context.launch.version())
+            };
             serve_hook_dispatch(app, options).await?
         }
         _ => None,
@@ -193,6 +199,7 @@ async fn serve_app(
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
     };
+    let revision_sources = live.as_ref().map(|live| revision_sources(app, live)).transpose()?;
     let admission_retries = live.as_ref().and_then(|live| admission_retries(app, live)).map(Rc::new);
     let continuations = match &live {
         Some(live) => Some(continuation_admissions(app, &store_dir, live)?),
@@ -211,6 +218,9 @@ async fn serve_app(
         capabilities.push(DaemonCapability::RunsControl);
     }
     capabilities.push(DaemonCapability::PlanRead);
+    if models.writes.is_some() {
+        capabilities.push(DaemonCapability::PlanWrite);
+    }
     // Feedback triggers (#1852, #2152): off unless their flag is on.
     let trigger_reads = match &auth_dir {
         Some(_) if !read_only => triggers::reads(app, loaded, &identity.workspace_id),
@@ -223,6 +233,7 @@ async fn serve_app(
         deployment: launch_deployment(&|name| std::env::var(name).ok()),
         reads: Some(models.reads.clone()),
         plans: Some(models.plans.clone()),
+        plan_control: models.writes.as_ref().map(|writes| writes.plan_control.clone()),
         // `plan.changed` is folded from this process's plan journal, the store's own listener list.
         plan_changes: Some(app.orchestrator.stores().plan.journal.clone()),
         // A closed update start opens no agent.
@@ -242,6 +253,7 @@ async fn serve_app(
             .and_then(|live| request_submissions(app, live))
             .map(Rc::new),
         admission_retries: admission_retries.clone(),
+        revision_sources,
         continuation_admissions: continuations.clone(),
         operator_commands: models.writes.as_ref().map(|writes| writes.operator_commands.clone()),
         submission_workspace_id: Some(identity.workspace_id.clone()),
@@ -261,6 +273,7 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
+        judge_status: Some(judge_status_source(app, &store_dir, &identity.workspace_id)),
         operator: Some(operator_sources(
             app,
             &models,
@@ -279,11 +292,16 @@ async fn serve_app(
             socket_path: ingress.socket_path.clone(),
             app_capability: ingress.app_capability.clone(),
         }),
+        peers: peers.as_ref().map(|peers| peers.source(app)),
+        session_tools: peers.as_ref().map(Peers::session_tools),
         dashboard: dashboard.dashboard.as_ref().map(|serve| serve.option.clone()),
         dashboard_hub: dashboard.hub,
         ..DaemonOptions::new(sources, auth)
     })
     .await?;
+    if let Some(peers) = &peers {
+        peers.listening(loopback_endpoint(&daemon.host, daemon.port));
+    }
     if let Some(auth_dir) = &auth_dir
         && !update.is_closed()
         && let Err(error) = bootstrap_local_owner(auth_dir).await
@@ -378,6 +396,10 @@ async fn serve_app(
     }
     if let Some(consolidator) = consolidator {
         consolidator.close();
+    }
+    if let Some(peers) = &peers {
+        peers.stop().await;
+        peers.revoke_tokens();
     }
     if let Some(recovery) = recovery {
         recovery.close().await;

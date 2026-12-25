@@ -108,6 +108,17 @@ fn omits_payload_for_readers_and_rejects_edits_without_both_mutation_grants() {
 }
 
 #[test]
+fn refuses_to_read_for_an_editor_that_may_not_read_runs() {
+    local(async {
+        let f = setup();
+        f.permissions
+            .replace(vec![Permission::InputsAnswer, Permission::RunsControl]);
+        f.access.mutate("run").await.unwrap();
+        assert_eq!(code(f.access.read("run").await), "AUTH_FORBIDDEN");
+    });
+}
+
+#[test]
 fn rechecks_principal_and_revocation_on_reads_and_retries() {
     local(async {
         let f = setup();

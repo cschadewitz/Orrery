@@ -36,7 +36,7 @@ use std::rc::Rc;
 
 use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, json, node_path, silent_logger};
 use orrery_core::util::jsonl::split_jsonl_lines;
-use orrery_js::json as js;
+use orrery_js::{json as js, number};
 use orrery_sys::SysResultExt as _;
 use orrery_sys::durable_file::replace_file;
 use orrery_sys::file_lock::{FileLockOptions, HeldLock, LockHolder, with_file_lock};
@@ -606,9 +606,10 @@ impl JsonlLogDir {
         let lines: Vec<_> = split_jsonl_lines(&text).collect();
         for line in lines.into_iter().rev() {
             let raw = self.parse_line(key, line, Ok)?;
-            let seq = raw.as_ref().and_then(|raw| raw.get("seq")).and_then(Json::as_i64);
-            if let Some(seq) = seq.filter(|seq| *seq >= 0) {
-                return Ok(seq + 1);
+            // A whole number of any size counts: one too large for a safe integer is a float here.
+            let seq = raw.as_ref().and_then(|raw| raw.get("seq")).and_then(Json::as_f64);
+            if let Some(seq) = seq.filter(|seq| number::is_integer(*seq) && *seq >= 0.0) {
+                return Ok((seq as i64).saturating_add(1));
             }
         }
         Ok(0)

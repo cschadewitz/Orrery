@@ -1,9 +1,10 @@
 //! Checking a dry run's fixtures against its definition, before anything is written.
 
 use orrery_base::{ErrorCode, Json, OrreryError, Result, json};
+use orrery_js::json::to_value;
 use orrery_model::{
-    AgentNode, DecisionSource, DryRunFixtures, DryRunFixturesAgents, DryRunFixturesChoices, NodeDef, SubworkflowRef,
-    WorkflowDefinition,
+    AgentNode, DRY_RUN_FIXTURES_SCHEMA, DecisionSource, DryRunFixtures, DryRunFixturesAgents, DryRunFixturesChoices,
+    NodeDef, SubworkflowRef, WorkflowDefinition,
 };
 
 use super::{DRY_RUN_DEFAULT_MAX_STEPS, DRY_RUN_MAX_STEPS, DRY_RUN_VERSION_MARK, DryRunRequest};
@@ -14,6 +15,17 @@ fn invalid(message: String) -> OrreryError {
 }
 
 pub(super) fn check(request: &DryRunRequest) -> Result<()> {
+    if let Some(fixtures) = &request.fixtures
+        && let Err(error) = DRY_RUN_FIXTURES_SCHEMA.safe_parse(&to_value(fixtures))
+    {
+        let issues = error.issues.iter().map(|issue| {
+            let path = issue.dotted();
+            let path = if path.is_empty() { "fixtures" } else { &path };
+            format!("{path}: {}", issue.message)
+        });
+        let issues = issues.collect::<Vec<_>>().join("; ");
+        return Err(invalid(format!("dry-run fixtures are invalid: {issues}")));
+    }
     let max_steps = request.max_steps.unwrap_or(DRY_RUN_DEFAULT_MAX_STEPS);
     if !(1..=DRY_RUN_MAX_STEPS).contains(&max_steps) {
         return Err(invalid(format!(

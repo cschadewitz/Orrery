@@ -23,7 +23,7 @@ use std::ffi::OsString;
 use std::rc::Rc;
 
 use orrery_base::child_process::{
-    ChildOutput, ChildParts, ChildProcess, ChildStdin, ProcessExit, Signal, SpawnError, process_env,
+    ChildOutput, ChildParts, ChildProcess, ChildStdin, ProcessExit, Signal, SpawnError, StdinPipe, process_env,
 };
 use orrery_base::{ErrorCode, OrreryError, Promise, Resolver, json};
 use orrery_js::string;
@@ -252,13 +252,20 @@ fn start(
     let handle = child.handle;
     // Windows has no signals: the process is ended, and Node reports the one it was sent.
     let sent = Rc::new(Cell::new(None));
+    let (stdin, input) = child.stdin.map(StdinPipe::new).unzip();
     let exited = Promise::spawn({
         let (exited, sent) = (handle.exited(), sent.clone());
-        async move { exit_of(exited.await, sent.get()) }
+        async move {
+            let exit = exited.await;
+            if let Some(input) = input {
+                input.close();
+            }
+            exit_of(exit, sent.get())
+        }
     });
     Ok(ChildProcess::from_parts(ChildParts {
         pid: Some(handle.pid()),
-        stdin: child.stdin.map(|stream| Box::new(stream) as ChildStdin),
+        stdin,
         stdout: child.stdout.map(|stream| Box::new(stream) as ChildOutput),
         stderr: None,
         exited,

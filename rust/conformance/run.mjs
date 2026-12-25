@@ -13,7 +13,7 @@
  * TypeScript daemon, `--bin <path>` another build of the Rust one, `--workers <n>`, `--share 2/4` the
  * second quarter of the suites, and `--record` writes the results into the ledger.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
@@ -221,12 +221,18 @@ function startsBySuite(log) {
   return starts;
 }
 
+/** Whether a Docker daemon answers here. */
+let docker;
+const hasDocker = () => (docker ??= spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0);
+
 async function run() {
   const impl = flags.impl;
   if (impl !== "node" && impl !== "rust") throw new Error("--impl is node or rust");
   const able = chosen().filter((suite) => suite.how !== "inside" || (impl === "node" && named.length > 0));
-  // A suite whose tests never ran for want of something (a paid key) runs when it is named.
-  const lacking = named.length > 0 ? [] : able.filter((suite) => suite.needs && !suite.node);
+  // A suite whose tests never ran for want of something (a paid key), or that needs the Docker this
+  // machine does not have, runs when it is named.
+  const lacks = (suite) => suite.needs && (!suite.node || (suite.needs === "docker" && !hasDocker()));
+  const lacking = named.length > 0 ? [] : able.filter(lacks);
   const suites = shareOf(
     able.filter((suite) => !lacking.includes(suite)),
     flags.share,
@@ -244,6 +250,8 @@ async function run() {
   }
   // Skipping is a choice of the machine, so say what this one lacks instead of passing without it.
   env.ORRERY_REQUIRE_SSHD ??= process.platform === "linux" ? "1" : "";
+  // Chromium refuses its sandbox to root, which a container's only account often is.
+  if (process.getuid?.() === 0) env.ORRERY_SMOKE_NO_SANDBOX ??= "1";
   let stop = () => {};
   if (impl === "rust") {
     const binary = flags.bin ?? process.env.ORRERY_DAEMON_BIN ?? join(ROOT, "rust/target/debug/orrery-daemon");

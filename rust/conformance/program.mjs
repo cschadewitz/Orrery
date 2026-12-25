@@ -35,8 +35,11 @@ export function panics(dir) {
 export const unported = (message) => /^not yet implemented: (.+)$/s.exec(message)?.[1];
 
 /**
- * A program that notes that `suite` started it and then becomes `binary`, keeping its process id and
- * arguments. Its environment gains only the place where a debug build notes its panics. On Windows, where a script cannot stand in for a program, `binary` itself.
+ * A program that notes that `suite` started it and then becomes `binary`, keeping its process id,
+ * arguments and name: the daemon goes by the entry file of the CLI it came from, by which the setup
+ * tools and some tests find it. A script is not told its own name, so it takes that file from
+ * `ORRERY_DAEMON_HOST`. Its environment gains only the place where a debug build notes its panics. On
+ * Windows, where a script cannot stand in for a program, `binary` itself.
  */
 export function witness(binary, { suite, log, dir }) {
   if (process.platform === "win32") return binary;
@@ -44,18 +47,25 @@ export function witness(binary, { suite, log, dir }) {
   const path = join(dir, "orrery-daemon");
   const line = JSON.stringify({ suite, start: "rust" });
   const script = [
-    "#!/bin/sh",
+    "#!/bin/bash",
     `printf '%s\\n' ${quoted(line)} >> ${quoted(log)}`,
-    `ORRERY_PANIC_LOG=${quoted(panicLog(dir))} exec ${quoted(binary)} "$@"`,
+    `name=\${ORRERY_DAEMON_HOST#*'"cli":"'}`,
+    `name=\${name%%'"'*}`,
+    `ORRERY_PANIC_LOG=${quoted(panicLog(dir))} exec -a "\${name:-$0}" ${quoted(binary)} "$@"`,
   ];
   writeFileSync(path, `${script.join("\n")}\n`);
   chmodSync(path, 0o755);
   return path;
 }
 
-/** Every process here: `{pid, parent, started, exe, args}`. Linux only; elsewhere none are seen. */
+/**
+ * Every process here: `{pid, parent, started, exe, args}`. Linux only; elsewhere none are seen. A
+ * container's are left out: no test process is their ancestor, and a machine of
+ * packages/testing/src/two-machines.ts is told itself which daemon to run.
+ */
 function processes() {
   if (process.platform !== "linux") return [];
+  const own = readlinkSync("/proc/self/ns/pid");
   return readdirSync("/proc")
     .filter((name) => /^\d+$/.test(name))
     .flatMap((pid) => {
@@ -65,6 +75,7 @@ function processes() {
         const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
         const args = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").slice(0, -1);
         const exe = readlinkSync(`/proc/${pid}/exe`);
+        if (readlinkSync(`/proc/${pid}/ns/pid`) !== own) return [];
         return [{ pid: Number(pid), parent: Number(fields[1]), started: fields[19], exe, args }];
       } catch {
         return []; // It ended while we looked.

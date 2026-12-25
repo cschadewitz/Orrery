@@ -7,15 +7,27 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use orrery_base::{AbortSignal, FakeClock, Promise};
+use async_trait::async_trait;
+use orrery_base::{AbortSignal, FakeClock, Promise, system_clock};
+use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::{
-    AgentSpec, JudgePermission, LocalHost as LocalSpec, LocalMcpCallContext, LocalMcpServer, LocalMcpServerInfo,
-    LocalMcpTool, LocalMcpToolResult, PermissionInfo, ProtectedPaths, SecretSpawnOptions, SessionSecretPlan,
+    AgentRegistry, AgentSession, AgentSpec, JudgePermission, LocalHost as LocalSpec, LocalMcpCallContext,
+    LocalMcpServer, LocalMcpServerInfo, LocalMcpTool, LocalMcpToolResult, PermissionInfo, ProtectedPaths,
+    SecretSpawnOptions, SessionSecretPlan, TurnResult,
 };
+use orrery_core::template::TemplateRegistry;
+use orrery_core::workflow::parse_workflow;
+use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_hosts::local_host::LocalHost;
 use orrery_js::json::{Value, to_value};
+use orrery_model::RunStatus;
 use orrery_model::features::only_features;
+use orrery_run::model::WorkflowRegistry;
+use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin, StartRunOptions};
+use orrery_run::workspace::LocalWorkspaceProvider;
 use orrery_schema::Parse;
+use orrery_store::memory_stores;
+use orrery_testkit::{FakeSession, TempWorkspace, local};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -393,7 +405,7 @@ fn server(name: &str) -> Rc<dyn LocalMcpServer> {
     }))
 }
 
-#[async_trait::async_trait(?Send)]
+#[async_trait(?Send)]
 impl LocalMcpServer for Served {
     fn name(&self) -> &str {
         &self.0.name
@@ -425,4 +437,81 @@ fn offers_the_peer_tools_of_a_participant_only_with_their_feature_on() {
     let _on = only_features(&[PEER_COLLABORATION_FLAG]);
     assert_eq!(peers(mapped(served)).as_deref(), Some(ORRERY_PEERS_SERVER));
     assert_eq!(peers(mapped(|_| {})), None);
+}
+
+/// Maps each session's options as the factory does for this driver, and answers with a session that
+/// ends its turn.
+#[derive(Default)]
+struct Mapping {
+    given: RefCell<Option<OpenSessionOptions>>,
+    mapped: RefCell<Option<OpenCodexAppServerSessionOptions>>,
+}
+
+#[async_trait(?Send)]
+impl SessionFactory for Mapping {
+    async fn open(&self, options: OpenSessionOptions, _: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
+        *self.mapped.borrow_mut() = Some(codex_app_server_session_options(&options, "1.2.3")?);
+        let mut session = FakeSession::new("sess_1", &options.agent.id);
+        session.cwd = options.cwd.clone();
+        session.on_prompt = Some(Box::new(|_, _| {
+            Box::pin(async { Ok(TurnResult::new(StopReason::EndTurn, 1)) })
+        }));
+        *self.given.borrow_mut() = Some(options);
+        Ok(Rc::new(session))
+    }
+}
+
+#[test]
+fn accepts_the_options_the_orchestrator_opens_an_ordinary_agent_session_with() {
+    local(async {
+        let workspace = TempWorkspace::new();
+        let agents = AgentRegistry::new(system_clock());
+        let here = LocalHost::new(LocalSpec::new("local".to_owned()));
+        agents.add_host(Rc::new(here)).unwrap();
+        agents.add_agent(agent(json!({ "hostId": "local" }))).unwrap();
+        let workflow = r#"
+id: contract
+name: contract
+start: s
+nodes:
+  s: { type: start }
+  work: { type: agent, agent: codex, prompt: "do it" }
+  e: { type: end }
+edges: [{ from: s, to: work }, { from: work, to: e }]
+"#;
+        let mut workflows = WorkflowRegistry::default();
+        workflows.register(parse_workflow(workflow, "workflow").unwrap());
+        let factory = Rc::new(Mapping::default());
+        let mut options = OrchestratorOptions::new(
+            memory_stores(None),
+            Rc::new(agents),
+            Rc::new(workflows),
+            Rc::new(TemplateRegistry::default()),
+            factory.clone(),
+        );
+        options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new(workspace.path().to_string_lossy())));
+        let orchestrator = Orchestrator::new(options);
+        let start = StartRunOptions {
+            workflow_id: Some("contract".to_owned()),
+            ..StartRunOptions::default()
+        };
+        let run_id = orchestrator.start_run(start, None).await.unwrap();
+        let state = orchestrator.run(&run_id).await.unwrap();
+        assert_eq!(state.run.status, RunStatus::Completed);
+
+        let given = factory.given.borrow_mut().take().expect("a session was opened");
+        let mapped = factory.mapped.borrow_mut().take().expect("its options were mapped");
+        // The orchestrator gives every ordinary session Orrery's file-executor record, which this
+        // route does not carry: Orrery's step tools are on, its host-side read is not admitted (#1173).
+        assert!(given.record_fs_operation.is_some());
+        assert!(mapped.record_fs_operation.is_none());
+        let tools = mapped.orrery_tools.expect("Orrery's step tools");
+        assert!(!tools.read && tools.peers.is_none());
+        // The run's redaction and answerer reach the driver,
+        assert!(mapped.on_secret_values.is_some());
+        assert!(mapped.ask_permission.is_some());
+        // and so does the answerer of the agent's questions (#1170).
+        assert!(mapped.ask_elicitation.is_some());
+        assert_eq!(mapped.thread, CODEX_FACTORY_THREAD);
+    });
 }

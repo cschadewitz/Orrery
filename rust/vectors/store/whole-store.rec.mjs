@@ -50,7 +50,7 @@ const entry = (id) => ({
   updatedAt: at,
 });
 
-const participant = (name) => ({
+export const participant = (name) => ({
   participantId: peerParticipantId(SCOPE, name),
   scopeId: SCOPE,
   groups: ["team"],
@@ -67,7 +67,7 @@ const participant = (name) => ({
   registeredAt: at,
 });
 
-const telemetry = (session, seq) => ({
+export const telemetry = (session, seq) => ({
   v: 1,
   id: `${session}:${seq}`,
   runId: RUN,
@@ -86,7 +86,7 @@ const telemetry = (session, seq) => ({
 });
 
 const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00]);
-const artifact = ([id, body, kind, mediaType]) => ({
+export const artifact = ([id, body, kind, mediaType]) => ({
   artifact: {
     id,
     kind,

@@ -46,6 +46,7 @@
 
 mod admitted_generations;
 mod contexts;
+mod secret_use;
 mod session_roots;
 mod test_source;
 
@@ -86,6 +87,7 @@ use crate::bootstrap::App;
 use crate::hook_trust_serve::DaemonHookTrust;
 
 pub use self::admitted_generations::{AdmittedGenerations, Remembered};
+pub use self::secret_use::owner_secret_use;
 pub use self::session_roots::{SessionRoots, union_writable_roots};
 pub use self::test_source::{HookTestRuns, hook_test_source};
 

@@ -20,6 +20,7 @@ mod dashboard;
 pub(crate) mod dispatch;
 mod operator;
 mod operator_reads;
+mod peers;
 mod routes;
 mod runtime_idle;
 mod views;
@@ -54,8 +55,8 @@ use orrery_protocol::{HelloResultIdentity, socket_url_for};
 use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::callers::Callers;
-use crate::http::{Acceptor, HttpServer, listen_error, listen_tcp};
-use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
+use crate::http::{Acceptor, HttpServer, listen_error_at, listen_tcp};
+use crate::methods::{CurrentPrincipal, JudgeStatusRead, JudgeStatusSource, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -67,6 +68,7 @@ use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use operator::{Composition, LateTable};
 pub use operator_reads::OperatorSources;
+pub use peers::{PeerPrincipalSource, PeersSource};
 use routes::{LinkProofRoute, Listener, Routes};
 pub use runtime_idle::RuntimeIdle;
 use views::MountedViews;
@@ -101,6 +103,8 @@ pub struct DaemonOptions {
     pub session_tools: Option<SessionRpcOptions>,
     /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
     pub secrets: Option<Rc<SecretsReadModel>>,
+    /// `judge.status` (#701): where the plain-language rule judge's setup stands.
+    pub judge_status: Option<JudgeStatusSource>,
     /// What drives runs here, for the proof that this process is idle (`daemon.runtime*`). With token
     /// authentication only.
     pub runtime_idle: Option<RuntimeIdle>,
@@ -115,6 +119,8 @@ pub struct DaemonOptions {
     /// Absent, a daemon with a store keeps them in it (`<store>/ui-views/`); a test gives an in-memory
     /// journal.
     pub ui_views: Option<UiViewServiceOptions>,
+    /// Peer collaboration (#373): mounted only while the experimental `peer-collaboration` flag is on.
+    pub peers: Option<PeersSource>,
     /// Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md): the
     /// listeners that carry it, the page's files and the local network listener's settings. Nothing is
     /// mounted unless the experimental `daemon-dashboard` flag is on, this is given and it lists a
@@ -154,9 +160,11 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
+            judge_status: None,
             operator: None,
             runtime_idle: None,
             coordinator: None,
+            peers: None,
             ui_views: None,
             maintenance: MaintenanceOptions::default(),
             dashboard: None,
@@ -216,8 +224,7 @@ impl DaemonHandle {
             .closed
             .borrow_mut()
             .get_or_insert_with(|| {
-                // From this moment no call is let in.
-                self.running.pending.close();
+                self.running.stop();
                 Promise::spawn(close(self.running.clone()))
             })
             .clone();
@@ -225,7 +232,19 @@ impl DaemonHandle {
     }
 }
 
+impl Running {
+    /// From this moment no call is let in, and no connection becomes a WebSocket: one that did while
+    /// the open ones are being closed would be left over.
+    fn stop(&self) {
+        self.pending.close();
+        for socket in &self.sockets {
+            socket.detach();
+        }
+    }
+}
+
 async fn close(running: Rc<Running>) -> Result<()> {
+    running.stop();
     // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
     // retain its reads through settlement.
     let admissions = running.admissions.as_ref().map(|model| model.close());
@@ -366,13 +385,24 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ..options.maintenance
     });
     sources.maintenance = Some(maintenance.clone());
+    let current = current_principal(auth.clone());
+    sources.judge_status = options.judge_status.map(|source| JudgeStatusRead {
+        source,
+        current: current.clone(),
+        secrets: options.secrets.clone(),
+        credentials: auth.token().map(|token| token.credentials.clone()),
+    });
     if let Some(model) = options.secrets {
-        let current = current_principal(auth.clone());
         sources.secrets = Some(SecretsRead { model, current });
     }
+    let threads = match &options.coordinator {
+        Some(CoordinatorSource::Service(service)) => Some(service.journal.clone()),
+        _ => None,
+    };
     let coordinator = MountedCoordinator::mount(options.coordinator, sources.source.clone());
     sources.coordinator.clone_from(&coordinator.model);
     sources.coordinator_relays.clone_from(&coordinator.relays);
+    peers::mount(options.peers, &mut sources, threads);
     // The app relay's credential (#1903): the desktop app obtains, with its own credential, the
     // coordinator credential its relay carries for a remote coordinator. Only with token authentication
     // and a workspace identity, and with both the `coordinator` and the incubating `coordinator-remote`
@@ -571,7 +601,7 @@ async fn listen_lan(dashboard: &DashboardDaemon) -> Result<Acceptor> {
         .platform
         .listen(&lan.bind_host, port)
         .await
-        .map_err(|error| listen_error(&error, &format!("{}:{port}", lan.bind_host)))?;
+        .map_err(|error| listen_error_at(&error, &lan.bind_host, port))?;
     Ok(Acceptor::Tls(listener, config))
 }
 
