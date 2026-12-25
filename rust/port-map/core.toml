@@ -150,7 +150,7 @@ rust = ["rust/crates/orrery-core/src/expr/parser.rs"]
 [[source]]
 ts = "packages/core/src/features.ts"
 state = "ported"
-blob = "3f79b273f4abf9075cca5513c2015ae23d461c90"
+blob = "3f553f62acb0cd2dbc1d9f353a3bced4e7b7df7c"
 rust = ["rust/crates/orrery-model/src/features.rs"]
 
 [[source]]
@@ -174,7 +174,7 @@ rust = ["rust/crates/orrery-core/src/ids.rs"]
 [[source]]
 ts = "packages/core/src/index.ts"
 state = "ported"
-blob = "339424647a901862224a5a549b1e164910032fbf"
+blob = "09988ae01fbb85b2914898c6e9d5d31c3f5f633e"
 rust = ["rust/crates/orrery-core/src/lib.rs"]
 
 [[source]]
@@ -224,6 +224,12 @@ ts = "packages/core/src/model/run.ts"
 state = "ported"
 blob = "c2c58aa73fa196007d9be7d63178dc1efe3dc7c2"
 rust = ["rust/crates/orrery-model/src/run.rs"]
+
+[[source]]
+ts = "packages/core/src/model/trackers.ts"
+state = "not-needed"
+blob = "4f04ac0f1ced1a22f27121b0845b20d0bedecd62"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/model/workflow-inputs.ts"
@@ -320,6 +326,30 @@ ts = "packages/core/src/template/render.ts"
 state = "ported"
 blob = "7c3c9f760c88ee5c85e1c6abba19f73f8c8d54ee"
 rust = ["rust/crates/orrery-core/src/template/render.rs"]
+
+[[source]]
+ts = "packages/core/src/trackers/import.ts"
+state = "not-needed"
+blob = "f70c24647221c197446d3c50a40737e78051ee7f"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/trackers/index.ts"
+state = "not-needed"
+blob = "353e5624e34a8ecadfddea7da1131cdf073171cf"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/trackers/ownership.ts"
+state = "not-needed"
+blob = "08fcf5e533b7130d7f95eb8f436211ab23f2ae7a"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
+
+[[source]]
+ts = "packages/core/src/trackers/write.ts"
+state = "not-needed"
+blob = "d5ed57ae6291f29ddee00b678c53060ab6842ae2"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[source]]
 ts = "packages/core/src/util/frontmatter.ts"
@@ -636,6 +666,12 @@ ts = "packages/core/test/template.test.ts"
 state = "ported"
 blob = "4c25e14dac653b098de38fd6e34eebe311546945"
 rust = ["rust/crates/orrery-core/tests/core/template.rs"]
+
+[[test]]
+ts = "packages/core/test/trackers-348.test.ts"
+state = "not-needed"
+blob = "6ee450859d6ddd3708465bfc379cc742837173a6"
+note = "The daemon never reaches the issue trackers (unreached.txt)."
 
 [[test]]
 ts = "packages/core/test/workflow-inputs.test.ts"

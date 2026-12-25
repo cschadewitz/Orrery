@@ -326,6 +326,8 @@ function once(schema, rng, depth) {
     case "optional":
     case "default":
       return rng.chance(0.3) ? undefined : inner(at.innerType);
+    case "nonoptional":
+      return inner(at.innerType._zod.def.type === "optional" ? at.innerType._zod.def.innerType : at.innerType);
     case "nullable":
       return rng.chance(0.3) ? null : inner(at.innerType);
     case "pipe":

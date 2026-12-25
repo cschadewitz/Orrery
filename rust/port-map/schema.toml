@@ -13,7 +13,7 @@ rust = ["rust/crates/orrery-model/src/generated/model_run_provenance.rs"]
 [[source]]
 ts = "packages/core/src/schemas.ts"
 state = "not-needed"
-blob = "d2c093f021afa39a8333e2fb1f966a917dfb67ce"
+blob = "7f42e45592dbaa3b3bebb877ea493d423991e03a"
 note = "re-exports only; orrery-model is the crate it names"
 
 [[source]]
