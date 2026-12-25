@@ -112,24 +112,8 @@ function byDelivery(lines) {
   };
 }
 
-/**
- * A run's log, with the calls of Orrery's own tools apart: the daemon notes such a call without making
- * the agent wait for it, so where that note falls among the run's other events is a matter of speed.
- */
+/** A run's log. */
 const RUN_LOG = /^\.orrery\/runs\/[^/]+\.jsonl$/;
-const ownToolCall = ({ type, payload }) => type === "agent.permission" && payload?.decision?.startsWith("mcp:orrery");
-function withoutOwnToolCalls(lines) {
-  if (!lines.some(ownToolCall)) return { lines };
-  const events = lines.filter((line) => line.type);
-  const byTitle = (a, b) => (a.payload.title < b.payload.title ? -1 : a.payload.title > b.payload.title ? 1 : 0);
-  const plain = ({ seq: _, ...event }) => event;
-  return {
-    numbered: events.every(({ seq }, index) => seq === events[0].seq + index),
-    first: events[0].seq,
-    ownToolCalls: events.filter(ownToolCall).sort(byTitle).map(plain),
-    lines: lines.filter((line) => !ownToolCall(line)).map((line) => (line.type ? plain(line) : line)),
-  };
-}
 
 /**
  * A run's log, with each live question after what the agent said before it. An agent's updates and its
@@ -182,6 +166,31 @@ function certificate(text) {
   };
 }
 
+/**
+ * Events of a run, with each decision right before the end of the call it is about, or of the turn. A daemon
+ * notes a decision while the agent goes on, so where that falls among what the agent does is a matter of speed.
+ */
+export function inOrder(events) {
+  const decided = (event) => event?.type === "agent.permission";
+  if (!events.some(decided)) return events;
+  const order = ({ payload }) => `${payload.decision} ${payload.title}`;
+  const waiting = events.filter(decided).sort((a, b) => (order(a) < order(b) ? -1 : 1));
+  const out = [];
+  for (const event of events) {
+    if (decided(event)) continue;
+    const { update } = event?.payload ?? {};
+    const ends = event?.type === "agent.turn.completed" || event?.type === "agent.session.closed";
+    const over = update?.kind === "tool_call_update" && ["completed", "failed"].includes(update.status);
+    for (const one of [...waiting])
+      if (ends || (over && update.toolCallId === one.payload.toolCallId))
+        out.push(...waiting.splice(waiting.indexOf(one), 1));
+    out.push(event);
+  }
+  // Their numbers stay in their places.
+  const numbers = events.filter((event) => event?.type).map(({ seq }) => seq);
+  return [...out, ...waiting].map((event) => (event?.type ? { ...event, seq: numbers.shift() } : event));
+}
+
 /** What a file holds that both daemons must agree on. */
 function content(file, text) {
   if (text.startsWith("-----BEGIN CERTIFICATE-----")) return certificate(text);
@@ -190,7 +199,7 @@ function content(file, text) {
     return { header: text.split("\n", 1)[0], lines: text.split("\n").length, asymmetricKeyType, asymmetricKeyDetails };
   }
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
-  if (RUN_LOG.test(file)) return withoutOwnToolCalls(withQuestionsLast(lines(text)));
+  if (RUN_LOG.test(file)) return withoutOwnToolCalls(inOrder(withQuestionsLast(lines(text))));
   return document(text) ?? { lines: lines(text) };
 }
 

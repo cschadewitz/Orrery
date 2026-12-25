@@ -1115,8 +1115,9 @@ blob = "dd0418e6833c5bb7dbb6d12a4baff67b523a54ea"
 
 [[test]]
 ts = "packages/cli/test/protected-scoped-permission-owner.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "232d5fb82bfad99111f1d81df741ee15e6f385c6"
+note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/cli/test/protocol-2.0-daemon.test.ts"

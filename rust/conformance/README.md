@@ -105,7 +105,7 @@ unshare -n sh -c 'ip link set lo up && ip link add lan0 type veth peer name lan1
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
 steady first (one branch at a time, a wait for a state instead of a moment). Where the TypeScript daemon
 itself has no fixed order, `workspace.mjs` compares without it, and says why: hook deliveries, and the notes
-of calls to Orrery's own tools.
+of what an agent was allowed.
 
 # Both languages on one store at the same time
 

@@ -8,7 +8,6 @@ use std::rc::Rc;
 use orrery_base::{ErrorCode, Json, OrreryError, Promise, Result, json};
 use orrery_config::config_model::{ConfigModel, ConfigModelOptions};
 use orrery_control::control::{AnswerCall, ControlModel, ControlModelOptions};
-use orrery_engine::executors::builtin_executors;
 use orrery_js::json::from_value;
 use orrery_model::*;
 use orrery_protocol::*;
@@ -69,9 +68,7 @@ fn harness() -> Harness {
 fn harness_with(agent: Rc<Agent>) -> Harness {
     let stores = memory_stores(None);
     let mut options = options(stores.clone(), [workflow(GATED), workflow(TALKY)]);
-    let executors = builtin_executors();
-    executors.register(agent);
-    options.executors = Some(Rc::new(executors));
+    options.session_factory = agent;
     // The daemon's port: every gate parks to the log rather than being held open in memory.
     options.human_input = Some(Rc::new(PausingHumanInput));
     let orchestrator = Runs::new(options);
