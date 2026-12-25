@@ -1109,38 +1109,38 @@ impl LifecycleEventDaemonStopping {
 }
 
 /// `id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1954);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1958);
 /// `LifecycleEventSchema`
-pub static LIFECYCLE_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1984);
+pub static LIFECYCLE_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1988);
 /// `LIFECYCLE_EVENT_SCHEMAS`
 pub static LIFECYCLE_EVENT_SCHEMAS: SchemaTable = SchemaTable::new(&[
-    ("run.admit", &super::GRAPH, 1955),
-    ("step.pre", &super::GRAPH, 1956),
-    ("prompt.pre", &super::GRAPH, 1957),
-    ("tool.pre", &super::GRAPH, 1958),
-    ("permission.request", &super::GRAPH, 1959),
-    ("step.completing", &super::GRAPH, 1960),
-    ("memory.admitting", &super::GRAPH, 1962),
-    ("run.started", &super::GRAPH, 1963),
-    ("run.paused", &super::GRAPH, 1964),
-    ("run.resumed", &super::GRAPH, 1965),
-    ("run.finished", &super::GRAPH, 1966),
-    ("step.started", &super::GRAPH, 1967),
-    ("step.waiting", &super::GRAPH, 1968),
-    ("step.finished", &super::GRAPH, 1969),
-    ("node.transition", &super::GRAPH, 1970),
-    ("agent.session.opened", &super::GRAPH, 1971),
-    ("agent.session.closed", &super::GRAPH, 1972),
-    ("tool.post", &super::GRAPH, 1973),
-    ("permission.decided", &super::GRAPH, 1974),
-    ("input.opened", &super::GRAPH, 1975),
-    ("input.answered", &super::GRAPH, 1976),
-    ("artifact.recorded", &super::GRAPH, 1977),
-    ("plan.changed", &super::GRAPH, 1978),
-    ("memory.changed", &super::GRAPH, 1979),
-    ("remote.changed", &super::GRAPH, 1980),
-    ("config.applied", &super::GRAPH, 1981),
-    ("daemon.started", &super::GRAPH, 1982),
-    ("daemon.stopping", &super::GRAPH, 1983),
+    ("run.admit", &super::GRAPH, 1959),
+    ("step.pre", &super::GRAPH, 1960),
+    ("prompt.pre", &super::GRAPH, 1961),
+    ("tool.pre", &super::GRAPH, 1962),
+    ("permission.request", &super::GRAPH, 1963),
+    ("step.completing", &super::GRAPH, 1964),
+    ("memory.admitting", &super::GRAPH, 1966),
+    ("run.started", &super::GRAPH, 1967),
+    ("run.paused", &super::GRAPH, 1968),
+    ("run.resumed", &super::GRAPH, 1969),
+    ("run.finished", &super::GRAPH, 1970),
+    ("step.started", &super::GRAPH, 1971),
+    ("step.waiting", &super::GRAPH, 1972),
+    ("step.finished", &super::GRAPH, 1973),
+    ("node.transition", &super::GRAPH, 1974),
+    ("agent.session.opened", &super::GRAPH, 1975),
+    ("agent.session.closed", &super::GRAPH, 1976),
+    ("tool.post", &super::GRAPH, 1977),
+    ("permission.decided", &super::GRAPH, 1978),
+    ("input.opened", &super::GRAPH, 1979),
+    ("input.answered", &super::GRAPH, 1980),
+    ("artifact.recorded", &super::GRAPH, 1981),
+    ("plan.changed", &super::GRAPH, 1982),
+    ("memory.changed", &super::GRAPH, 1983),
+    ("remote.changed", &super::GRAPH, 1984),
+    ("config.applied", &super::GRAPH, 1985),
+    ("daemon.started", &super::GRAPH, 1986),
+    ("daemon.stopping", &super::GRAPH, 1987),
 ]);
 orrery_schema::parsed!(LifecycleEvent, LIFECYCLE_EVENT_SCHEMA);

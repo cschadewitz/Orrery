@@ -6,8 +6,8 @@
 {"k":"string","checks":[{"c":"trim"},{"c":"min","n":1},{"c":"max","n":1000}],"d":"The note, as an agent should be told it."}
 {"k":"string","checks":[{"c":"max","n":500}]}
 {"k":"optional","of":6,"d":"Why it holds.","oi":"optional","oo":1}
-{"k":"optional","of":[0,2109],"d":"A kebab-case topic, such as test-runner.","oi":"optional","oo":1}
-{"k":"object","shape":[["kind",[0,2088]],["text",5],["why",7],["topic",8]],"strict":1}
+{"k":"optional","of":[0,2113],"d":"A kebab-case topic, such as test-runner.","oi":"optional","oo":1}
+{"k":"object","shape":[["kind",[0,2092]],["text",5],["why",7],["topic",8]],"strict":1}
 {"k":"string"}
 {"k":"optional","of":10,"oi":"optional","oo":1}
 {"k":"object","shape":[["outcome",11],["finishedAt",11]]}
