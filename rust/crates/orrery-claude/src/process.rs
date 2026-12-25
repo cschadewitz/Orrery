@@ -23,8 +23,7 @@ use std::ffi::OsString;
 use std::rc::Rc;
 
 use orrery_base::child_process::{
-    ChildOutput, ChildParts, ChildProcess, ChildStdin, ProcessExit, Signal, SpawnError, StdinPipe,
-    process_env,
+    ChildOutput, ChildParts, ChildProcess, ChildStdin, ProcessExit, Signal, SpawnError, StdinPipe, process_env,
 };
 use orrery_base::{ErrorCode, OrreryError, Promise, Resolver, json};
 use orrery_js::string;
