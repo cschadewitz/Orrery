@@ -186,7 +186,7 @@ impl Shared {
             return Err(refused(path, "the session was not admitted"));
         }
         // Only this session's own agent session may ask Orrery for file I/O (#703 review).
-        if session_id != self.acp_id() {
+        if !self.is_named(Some(session_id)) {
             return Err(refused(path, "not this session"));
         }
         if !within_roots(path, &self.roots) {

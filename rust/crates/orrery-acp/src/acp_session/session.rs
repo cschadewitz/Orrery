@@ -157,7 +157,7 @@ impl AgentSession for AcpSession {
             prompt: input.into_blocks(),
             meta: None,
         };
-        let answer = connection.request(methods::agent::SESSION_PROMPT, js_json::to_value(&prompt));
+        let answer = connection.request(methods::agent::SESSION_PROMPT, session.about_session(&prompt));
         self.redacted(async move {
             let _ending = ending;
             let _until_then = (cancelled, timer);
@@ -206,7 +206,10 @@ impl AgentSession for AcpSession {
             },
         };
         let connection = &self.running()?.connection;
-        let answer = connection.request(methods::agent::SESSION_SET_CONFIG_OPTION, js_json::to_value(&request));
+        let answer = connection.request(
+            methods::agent::SESSION_SET_CONFIG_OPTION,
+            self.shared.about_session(&request),
+        );
         let (session, config_id) = (self.shared.clone(), config_id.to_owned());
         self.redacted(async move {
             let answer = answer.await.map_err(|error| {

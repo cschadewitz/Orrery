@@ -12,7 +12,7 @@ use orrery_protocol::HelloResultIdentity;
 // The readings orrery-dashboard's own tests read.
 #[allow(dead_code, reason = "the tests here need a few of the machines")]
 #[path = "../../../orrery-dashboard/src/host_resource_fixtures.rs"]
-mod host_resource_fixtures;
+pub mod host_resource_fixtures;
 
 use host_resource_fixtures::host_resource_fixture;
 

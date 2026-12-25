@@ -1697,7 +1697,7 @@
 {"k":"object","shape":[["file",1694],["omitted",1695]],"checks":[{"c":"is","f":"protocol/src/files.ts#FilesStatResultSchema","e":"a file is either described or omitted"}]}
 {"k":"number","checks":[{"c":"int"},{"c":"gt","n":0},{"c":"lte","n":1048576}]}
 {"k":"object","shape":[["ref",1688],["contentHash",1689],["offset",10],["length",1697]],"strict":1}
-{"k":"string","checks":[{"c":"re","format":"base64","p":"^[0-9a-zA-Z+/]*={0,2}$","fl":""}]}
+{"k":"string","checks":[{"c":"base64"}]}
 {"k":"object","shape":[["contentHash",1689],["offset",10],["data",1699],["size",10]]}
 {"k":"object","shape":[["id",149]],"strict":1}
 {"k":"string","checks":[{"c":"min","n":1},{"c":"max","n":4096}]}

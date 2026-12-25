@@ -138,3 +138,96 @@ impl ProcessLayer for ClineProcess {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use orrery_js::json::{parse, stringify};
+    use orrery_testkit::local;
+    use orrery_vectors::{Answer, Oracle};
+
+    use super::*;
+
+    /// A connection of which only what is written matters.
+    #[derive(Default)]
+    struct Wire(RefCell<Vec<Value>>);
+
+    #[async_trait(?Send)]
+    impl MessageWriter for Wire {
+        async fn write(&self, message: AnyMessage) -> Result<()> {
+            self.0.borrow_mut().push(Value::Object(message));
+            Ok(())
+        }
+        async fn close(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn abort(&self, _: OrreryError) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[async_trait(?Send)]
+    impl MessageReader for Wire {
+        async fn read(&mut self) -> Result<Option<AnyMessage>> {
+            Ok(None)
+        }
+    }
+
+    fn answer(input: &Value) -> Value {
+        let Value::Object(message) = input["message"].clone() else {
+            panic!("no message: {input}");
+        };
+        let wire = Rc::new(Wire::default());
+        let reader = ClineReader {
+            readable: Box::new(Wire::default()),
+            writable: wire.clone(),
+            cwd: "/work/here".to_owned(),
+            agent_id: "a".to_owned(),
+        };
+        let passed = local(async move {
+            let passed = reader.passed(message);
+            orrery_base::next_turn().await;
+            passed
+        });
+        json!({ "passed": Vec::from_iter(passed.map(Value::Object)), "refused": wire.0.take() })
+    }
+
+    /// The TypeScript ends the session where a call is no call at all, which is recorded as null. Here such a
+    /// request is refused where it is read.
+    fn check(input: &Value, theirs: &str) {
+        let ours = stringify(&answer(input));
+        if theirs != "null" {
+            assert_eq!(ours, theirs, "{}", stringify(input));
+        }
+    }
+
+    #[test]
+    fn reads_what_cline_writes_as_the_typescript_does() {
+        if !orrery_vectors::recorded_here("acp/guards") {
+            return;
+        }
+        for case in orrery_vectors::load("acp/guards.wire").cases() {
+            let Answer::Output(theirs) = &case.answer else {
+                panic!("{:?}", case.answer);
+            };
+            check(&parse(&case.input).unwrap(), theirs);
+        }
+    }
+
+    /// Many more, asked of the TypeScript while the test runs (`ORRERY_ORACLE=1`).
+    #[test]
+    fn reads_thousands_of_messages_as_the_typescript_does() {
+        let Some(mut oracle) = Oracle::start("acp/guards") else {
+            return;
+        };
+        for seed in 0..5_000 {
+            let Answer::Output(told) = oracle.ask("seeded", &json!({ "name": "wire", "seed": seed }).to_string())
+            else {
+                panic!("no answer for {seed}");
+            };
+            let told = parse(&told).unwrap();
+            check(&told["input"], &stringify(&told["answer"]));
+        }
+    }
+}

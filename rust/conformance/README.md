@@ -223,6 +223,18 @@ The cases are in `runs-takeover/cases.mjs` and, for what is kept beside the runs
 What outlives a killed daemon (an agent in its turn) is counted, compared and stopped, so that no agent of the
 first daemon writes while the second one goes on.
 
+`workflows-handover.mjs` does the same with workflows made up at random (rust/vectors/engine/workflows.mjs), without
+a daemon: each call of a run (start, run, answer, review, resume, recovery) is made by a process of its own, of
+the TypeScript engine or of the Rust one, over a store in files or in SQLite. Two of three stories have a process
+that dies at one of its events. The runs must be those that TypeScript processes alone make, and so must all that the
+agents were asked. Where two branches race for the disk, one of a few plays must be the same.
+
+```sh
+(cd rust && cargo test -p orrery-engine --test made_up --no-run)                 # says which program it built
+node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program>  # 100 stories, about a minute
+node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program> --from 1000 --group given
+```
+
 # How fast both daemons are
 
 `speed.mjs` measures both daemons in turn on copies of one store: the start, the stop, the reads a client

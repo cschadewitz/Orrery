@@ -113,7 +113,7 @@ rust = ["rust/crates/orrery-daemon/build.rs", "rust/crates/orrery-daemon/src/lau
 [[source]]
 ts = "packages/core/src/errors.ts"
 state = "ported"
-blob = "8ec51f6198e39c6b4af58a193d4853e37b5e8c46"
+blob = "ed6bf2fa66358fe1f90b30d4a5aea5289ef4f5c8"
 rust = ["rust/crates/orrery-base/src/error.rs", "rust/crates/orrery-base/src/error_code.rs"]
 
 [[source]]
