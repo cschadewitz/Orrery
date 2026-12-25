@@ -1039,10 +1039,23 @@ dependencies = [
 name = "orrery-auth"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "getrandom 0.4.4",
+ "hmac",
  "indexmap",
+ "orrery-base",
+ "orrery-js",
  "orrery-schema",
+ "orrery-vectors",
+ "p256",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
+ "subtle",
+ "tempfile",
+ "tokio",
+ "url",
 ]
 
 [[package]]
