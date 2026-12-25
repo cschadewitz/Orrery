@@ -2,7 +2,7 @@
 //! protocol a release says it speaks (operator-integration-compatibility.test.ts).
 
 use orrery_protocol::generated::*;
-use orrery_protocol::{PROTOCOL_WINDOW, describe_protocol_refusal, is_compatible};
+use orrery_protocol::{PROTOCOL_WINDOW, describe_protocol_refusal, format_protocol_version, is_compatible};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
@@ -93,7 +93,6 @@ fn speaks_the_protocol_the_release_says() {
     ));
     let release = orrery_js::json::parse(release).unwrap();
     assert_eq!(release["protocol"], serde_json::to_value(PROTOCOL_VERSION).unwrap());
-    assert_eq!(release["protocol"], json!({ "major": 2, "minor": 171 }));
     assert_eq!(release["storeEpoch"], json!("operator-journals-v4"));
     assert_eq!(
         release["capabilities"],
@@ -122,6 +121,9 @@ fn protocol_1_10_is_compatible_in_neither_direction() {
     assert!(!is_compatible(&PROTOCOL_VERSION, &old));
     assert_eq!(
         describe_protocol_refusal(&[old], &PROTOCOL_WINDOW),
-        "client speaks protocol 1.10, daemon speaks 2.171"
+        format!(
+            "client speaks protocol 1.10, daemon speaks {}",
+            format_protocol_version(&PROTOCOL_VERSION)
+        )
     );
 }

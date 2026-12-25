@@ -9,5 +9,6 @@ use crate::PEERS_STEER_MAX_BYTES;
 pub static FUNCTIONS: &[Function] = &[Function::is(
     "protocol/src/peers.ts#PeersSteerParamsSchema",
     "5637775f9adaab64",
-    |text| byte_len(text.as_str().unwrap_or_default()) as i64 <= PEERS_STEER_MAX_BYTES,
+    // UTF-8 bytes.
+    |text| (text.as_str()).is_some_and(|text| byte_len(text) as i64 <= PEERS_STEER_MAX_BYTES),
 )];

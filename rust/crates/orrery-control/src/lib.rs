@@ -12,6 +12,7 @@ pub mod continuation_admission;
 pub mod control;
 pub mod execution_runtime;
 mod faults;
+pub mod hooks_model;
 pub mod judge_agents;
 pub mod judge_budget;
 pub mod judge_status;

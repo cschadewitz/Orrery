@@ -11,4 +11,4 @@ use orrery_model::generated::model_run::RunCollaboration;
 pub type PeerCollaborationAdmit = RunCollaboration;
 
 /// `PeerCollaborationAdmitSchema`
-pub static PEER_COLLABORATION_ADMIT_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 669);
+pub static PEER_COLLABORATION_ADMIT_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 677);

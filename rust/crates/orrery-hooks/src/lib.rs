@@ -3,6 +3,7 @@
 //! Piece: HOOKS. See rust/PORTING.md.
 
 pub mod hook_runner;
+pub mod hook_telemetry_ingest;
 pub mod hooks;
 pub mod lifecycle;
 pub mod plugin_restoration;

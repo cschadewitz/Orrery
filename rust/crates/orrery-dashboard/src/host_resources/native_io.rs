@@ -237,8 +237,9 @@ mod tests {
     use super::super::sources::{SourceFailure, failure_reason};
     use super::*;
     use crate::testing::run;
+    use orrery_testkit::local_paused;
     use std::time::Duration;
-    use tokio::time::timeout;
+    use tokio::time::{sleep, timeout};
 
     /// Both ends of a worker the test plays itself, and how many were started.
     #[derive(Clone, Default)]
@@ -281,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn creates_one_worker_lazily() {
+    fn creates_one_worker_lazily_and_performs_no_native_io_on_the_callers_thread() {
         run(async {
             let worker = FakeWorker::default();
             let io = worker.io();
@@ -289,21 +290,29 @@ mod tests {
             let result = read(&io, "/proc/stat");
             tokio::task::yield_now().await;
             assert_eq!(worker.started.get(), 1);
+            // The caller's thread only passes the request on, and the answer is the worker's own.
+            let request = NativeIoRequest {
+                id: 1,
+                operation: NativeIoOperation::Read,
+                path: "/proc/stat".to_owned(),
+            };
+            assert_eq!(worker.requests(), [request]);
             worker.reply(1, Ok(b"fixed fixture"));
             assert_eq!(result.await, Ok(b"fixed fixture".to_vec()));
+            assert_eq!(worker.started.get(), 1);
             io.close();
         });
     }
 
     #[test]
     fn retains_four_hung_requests_after_caller_timeout_and_never_replaces_the_worker() {
-        run(async {
+        local_paused(async {
             let worker = FakeWorker::default();
             let io = worker.io();
             let pending: Vec<_> = (0..4).map(|_| read(&io, "/proc/stat")).collect();
-            assert!(timeout(Duration::from_millis(20), pending[0].clone()).await.is_err());
+            assert!(timeout(Duration::from_millis(250), pending[0].clone()).await.is_err());
             assert_eq!(io.read("/proc/stat").await, failed(NativeIoCode::Busy));
-            tokio::time::sleep(Duration::from_millis(20)).await;
+            sleep(Duration::from_mins(1)).await;
             assert_eq!(io.read("/proc/stat").await, failed(NativeIoCode::Busy));
             assert_eq!(worker.requests().len(), 4);
             assert_eq!(worker.started.get(), 1);
@@ -328,22 +337,31 @@ mod tests {
             tokio::task::yield_now().await;
             worker.reply(1, Ok(&vec![0; SOURCE_BYTES + 1]));
             assert_eq!(pending.await, failed(NativeIoCode::InvalidSource));
+            io.close();
         });
     }
 
     #[test]
-    fn fails_permanently_when_the_worker_goes() {
+    fn fails_permanently_and_strips_raw_worker_failure_details() {
         run(async {
-            let worker = FakeWorker::default();
-            let io = worker.io();
-            let pending = read(&io, "/proc/stat");
-            tokio::task::yield_now().await;
-            worker.ends.take();
-            let error = pending.await.unwrap_err();
+            let started = Rc::new(Cell::new(0));
+            let count = started.clone();
+            let factory = Box::new(move |requests: NativeIoRequests, responses: NativeIoResponses| {
+                count.set(count.get() + 1);
+                std::thread::spawn(move || {
+                    let asked = requests.recv();
+                    drop(responses);
+                    panic!("credential /secret/private, asked for {asked:?}");
+                });
+                true
+            });
+            let io = WorkerResourceIo::with_worker(&[], factory).unwrap();
+            let error = io.read("/proc/stat").await.unwrap_err();
             assert_eq!(error.to_string(), "host resource source unavailable");
             assert_eq!(error.code, NativeIoCode::SourceFailed);
             assert_eq!(io.read("/proc/stat").await, failed(NativeIoCode::SourceFailed));
-            assert_eq!(worker.started.get(), 1);
+            assert_eq!(started.get(), 1);
+            io.close();
         });
     }
 
@@ -353,13 +371,15 @@ mod tests {
             let worker = FakeWorker::default();
             let io = worker.io();
             let missing = read(&io, "/sys/fs/cgroup/cpu.max");
-            let denied = read(&io, "/proc/stat");
             tokio::task::yield_now().await;
             worker.reply(1, Err(NativeIoCode::Enoent));
-            worker.reply(2, Err(NativeIoCode::Eacces));
             assert_eq!(missing.await, failed(NativeIoCode::Enoent));
+            let denied = read(&io, "/proc/stat");
+            tokio::task::yield_now().await;
+            worker.reply(2, Err(NativeIoCode::Eacces));
             let denied = SourceFailure::from(denied.await.unwrap_err());
             assert_eq!(failure_reason(denied), ResourceReason::PermissionDenied);
+            io.close();
         });
     }
 
@@ -367,11 +387,15 @@ mod tests {
     fn rejects_oversized_bootstrap_and_request_paths_before_creating_a_worker() {
         run(async {
             let long = "x".repeat(4097);
-            assert!(WorkerResourceIo::new(std::slice::from_ref(&long)).is_err());
-            assert!(WorkerResourceIo::new(&["/a", "/b", "/c", "/d"].map(str::to_owned)).is_err());
+            for paths in [&[long.clone()][..], &["/a", "/b", "/c", "/d"].map(str::to_owned)] {
+                let io = WorkerResourceIo::with_worker(paths, Box::new(|_, _| panic!("a worker was started")));
+                assert_eq!(io.err(), Some(NativeIoError::new(NativeIoCode::InvalidSource)));
+            }
             let worker = FakeWorker::default();
-            assert_eq!(worker.io().read(&long).await, failed(NativeIoCode::InvalidSource));
+            let io = worker.io();
+            assert_eq!(io.read(&long).await, failed(NativeIoCode::InvalidSource));
             assert_eq!(worker.started.get(), 0);
+            io.close();
         });
     }
 
