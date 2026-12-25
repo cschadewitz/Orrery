@@ -1708,6 +1708,7 @@ dependencies = [
  "orrery-sys",
  "orrery-vectors",
  "pretty_assertions",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",
@@ -1718,14 +1719,29 @@ dependencies = [
 name = "orrery-reads"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "base64",
+ "futures-util",
+ "hex",
  "indexmap",
  "orrery-auth",
+ "orrery-base",
+ "orrery-config",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-testkit",
+ "orrery-vectors",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
+ "tokio",
 ]
 
 [[package]]
