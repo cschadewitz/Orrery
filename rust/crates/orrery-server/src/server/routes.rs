@@ -108,7 +108,7 @@ impl Routes {
             return send_json(refused.status, &refused.body, &closing());
         }
         let body = match read_body(request.body, MAX_BODY_BYTES).await {
-            Ok(body) => orrery_js::buffer::decode_utf8(&body),
+            Ok(body) => orrery_js::buffer::to_utf8(&body),
             Err(error) => return body_refused(error),
         };
         let answer = session_rpc(session_bearer(&request.head), &body, tools, &request.closed).await;
@@ -188,7 +188,7 @@ impl Routes {
             }
         };
         let ctx = bind_principal(&self.ctx, admitted.principal.clone(), admitted.meta.clone());
-        let text = orrery_js::buffer::decode_utf8(&body);
+        let text = orrery_js::buffer::to_utf8(&body);
         let authorize = |method: &str, exists: bool| {
             self.authorizer
                 .check_operation(&admitted.principal, method, exists, &admitted.meta)

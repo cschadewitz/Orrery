@@ -15,6 +15,7 @@
 //! a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute: a keyed value that says
 //! nothing to a caller who does not already hold one of its credentials.
 
+mod coordinator;
 pub(crate) mod dispatch;
 mod routes;
 
@@ -31,9 +32,11 @@ use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_dep
 use orrery_auth::{
     Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds, principal_of,
 };
-use orrery_base::{ErrorCode, OrreryError, Promise, Result};
+use orrery_base::{ErrorCode, OrreryError, Promise, Result, system_clock};
 use orrery_config::SecretsReadModel;
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
+use orrery_coordinator::relay_credential::RelayCredentialSource;
+use orrery_coordinator::service::CoordinatorService;
 use orrery_core::features::feature_enabled;
 use orrery_dashboard::dashboard::options::DASHBOARD_FLAG;
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
@@ -45,6 +48,8 @@ use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
 
+use coordinator::MountedCoordinator;
+pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use routes::{LinkProofRoute, Listener, Routes};
@@ -81,6 +86,8 @@ pub struct DaemonOptions {
     pub secrets: Option<Rc<SecretsReadModel>>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
+    /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
+    pub coordinator: Option<CoordinatorSource>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -112,6 +119,7 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
+            coordinator: None,
             maintenance: MaintenanceOptions::default(),
             methods: None,
             batch_ms: None,
@@ -147,6 +155,7 @@ pub struct DashboardLan {
 struct Running {
     servers: Vec<HttpServer>,
     sockets: Vec<Rc<SocketEndpoint>>,
+    coordinator: Option<CoordinatorService>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -176,6 +185,10 @@ async fn close(running: Rc<Running>) -> Result<()> {
     }
     for server in &running.servers {
         server.close().await;
+    }
+    // Every coordinator turn ends and every coordinator session closes with the daemon.
+    if let Some(coordinator) = &running.coordinator {
+        coordinator.shutdown().await;
     }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
@@ -289,6 +302,23 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         let current = current_principal(auth.clone());
         sources.secrets = Some(SecretsRead { model, current });
     }
+    let coordinator = MountedCoordinator::mount(options.coordinator, sources.source.clone());
+    sources.coordinator.clone_from(&coordinator.model);
+    sources.coordinator_relays.clone_from(&coordinator.relays);
+    // The app relay's credential (#1903): the desktop app obtains, with its own credential, the
+    // coordinator credential its relay carries for a remote coordinator. Only with token authentication
+    // and a workspace identity, and with both the `coordinator` and the incubating `coordinator-remote`
+    // flags on (#1908); `methods_for` mounts it only where the daemon writes.
+    if feature_enabled("coordinator")
+        && feature_enabled("coordinator-remote")
+        && let (Some(token), Some(identity)) = (auth.token(), &sources.identity)
+    {
+        sources.coordinator_relay_credentials = Some(RelayCredentialSource {
+            credentials: token.credentials.clone(),
+            workspace_id: identity.workspace_id.clone(),
+            clock: system_clock(),
+        });
+    }
     let sources = Rc::new(sources);
 
     let authorizer = authorizer_for(&auth);
@@ -301,6 +331,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     };
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
+    coordinator.start(&auth, &authorizer, &methods);
 
     let ctx = MethodContext::default();
     let endpoint = |gate: &Rc<TransportGate>| {
@@ -311,6 +342,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             source,
             gate: gate.clone(),
             authorizer: authorizer.clone(),
+            relays: sources.coordinator_relays.clone(),
             batch_ms: options.batch_ms,
         }))
     };
@@ -329,6 +361,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let mut running = Running {
         servers: vec![HttpServer::serve(acceptor, handler)],
         sockets: socket.iter().cloned().collect(),
+        coordinator: coordinator.service,
         pending,
         closed: RefCell::new(None),
     };

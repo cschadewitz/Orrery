@@ -1879,6 +1879,7 @@ dependencies = [
  "orrery-base",
  "orrery-config",
  "orrery-control",
+ "orrery-coordinator",
  "orrery-core",
  "orrery-dashboard",
  "orrery-js",

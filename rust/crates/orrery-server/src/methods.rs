@@ -9,6 +9,7 @@
 mod agents;
 mod config;
 mod control;
+mod coordinator;
 mod reads;
 mod row;
 mod secrets;
@@ -20,6 +21,9 @@ use orrery_base::{ErrorCode, Json, JsonObject, OrreryError, Result};
 use orrery_config::{ConfigModel, WorkflowInputsModel};
 use orrery_control::control::ControlModel;
 use orrery_control::maintenance::Maintenance;
+use orrery_coordinator::coordinator_model::CoordinatorModel;
+use orrery_coordinator::relay::CoordinatorRelays;
+use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_js::json;
 use orrery_protocol::generated::workflow_inputs::WORKFLOWS_VALIDATE_INPUTS_PARAMS_SCHEMA;
 use orrery_protocol::handshake::{
@@ -79,6 +83,15 @@ pub struct MethodSources {
     /// started over a config directory, `--read-only` or not: `config.get` is a read, and a read-only
     /// daemon answers it. The writes also need `control`.
     pub config: Option<Rc<ConfigModel>>,
+    /// The coordinator (#1880), present only while the `coordinator` flag is on: its reads always, its
+    /// writes only where this daemon has `control`.
+    pub coordinator: Option<Rc<dyn CoordinatorModel>>,
+    /// The app relays (#1903, 2.90), present only beside the coordinator service and its linked daemons:
+    /// the socket answers `coordinator.relay.offer` and `coordinator.relay.result` with it.
+    pub coordinator_relays: Option<CoordinatorRelays>,
+    /// The credentials an app relay may be issued (#1903), present only with token authentication and the
+    /// `coordinator` flag; `coordinator.relay.credential` is mounted only where the daemon writes.
+    pub coordinator_relay_credentials: Option<RelayCredentialSource>,
     /// What decides whether a call is let in while the daemon is updated. The server fills it in.
     pub maintenance: Option<Maintenance>,
     /// The engine feed subscriptions read from. Present means the daemon serves a WebSocket endpoint and
@@ -103,6 +116,9 @@ impl MethodSources {
             workflow_inputs: None,
             agents: None,
             config: None,
+            coordinator: None,
+            coordinator_relays: None,
+            coordinator_relay_credentials: None,
             maintenance: None,
             source: None,
         }
@@ -119,6 +135,17 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(secrets) = &sources.secrets {
         secrets::add(&mut table, secrets);
+    }
+    if sources.coordinator.is_some() && sources.coordinator_relays.is_some() {
+        coordinator::add_relay(&mut table);
+    }
+    if let Some(source) = &sources.coordinator_relay_credentials
+        && sources.control.is_some()
+    {
+        coordinator::add_relay_credential(&mut table, source);
+    }
+    if let Some(model) = &sources.coordinator {
+        coordinator::add(&mut table, model, sources.control.is_some());
     }
     if sources.source.is_some() {
         table.insert(
