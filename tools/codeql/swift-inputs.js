@@ -2,9 +2,9 @@
 // Mac runner, and those queue for up to an hour, so a pull request may reuse main's results when
 // every file the scan can read is the same as in a commit main has scanned.
 //
-// The answer is a digest of those files as Git stores them, not a list of changed paths: main's
-// full scan saves its results under this digest, so finding them proves the inputs are equal,
-// whatever the two commits' history. The patterns are wider than the build on purpose. Anything
+// The answer is a digest of those files as Git stores them, not a list of changed paths: equal
+// digests mean equal inputs, whatever the two commits' history. Whether main's results for them may
+// be reused is decided in tools/codeql/swift-results.js. The patterns are wider than the build on purpose. Anything
 // that keeps the list from being complete (a symbolic link or a submodule among the inputs, or any
 // Git error) throws, and the CLI exits non-zero: the workflow then scans.
 //

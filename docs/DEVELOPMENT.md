@@ -104,10 +104,11 @@ prove Electron keychain restart or the full key lifecycle in #331.
   the self-hosted runners when one is idle. Desktop packaging's Linux leg is GitHub-hosted for
   now: the self-hosted hosts ran out of disk building the archives (`desktop.yml` sets
   `FORCE_HOSTED`). Read the workflow before you dispatch it.
-- **CodeQL.** `.github/workflows/codeql.yml` scans every pull request and push. Its Swift scan needs
-  a Mac runner, so a pull request reuses main's Swift results when every file that scan reads
-  (`tools/codeql/swift-inputs.js`) is identical to one main has scanned; otherwise, and always on
-  main and release lines, it runs. The `security scan` check says which happened and why.
+- **CodeQL.** `.github/workflows/codeql.yml` scans every pull request, and pushes to main and
+  release lines. Its Swift scan needs a Mac runner, so a pull request reuses the results of a
+  successful run on main from the last week when every file that scan reads and the CodeQL version
+  are the same (`tools/codeql/`). Otherwise, and always on main and release lines, it runs. The
+  `security scan` check says which happened, why, and which run was reused.
 - **Changelog check.** `.github/workflows/changelog.yml` is manual: dispatch it with a
   `pull_request` number. It fails if `packages/` changed without a new fragment in
   `changelog.d/`, unless the PR has `no-changelog` or `release`. Label changes do not trigger

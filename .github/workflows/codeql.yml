@@ -2,15 +2,15 @@
 # this workflow's results while it is on). It scans the same languages with the same queries.
 #
 # The Swift scan builds the phone package on a Mac runner, and on a busy day those queue for up to an
-# hour. So a pull request into main or a feature branch reuses main's results when every file the
-# Swift scan reads is identical to one main has scanned (tools/codeql/swift-inputs.js). The Swift scan
-# always runs:
-#   - on pushes to main, a release line or a feature branch, weekly, and on dispatch;
+# hour. So a pull request into main or a feature branch reuses the results of a successful run on main
+# from the last week, when every file the Swift scan reads is identical (tools/codeql/swift-inputs.js)
+# and the CodeQL and queries are the same (tools/codeql/swift-results.js). The Swift scan always runs:
+#   - on pushes to main or a release line, weekly, and on dispatch;
 #   - on pull requests into a release line, so release candidates are cut from scanned commits;
-#   - whenever the inputs cannot be listed, or main has no saved results for them.
+#   - whenever any of those facts is missing, stale or cannot be read.
 #
 # `security scan` is the check to require. It passes only when every language was scanned or, for
-# Swift, reused, and its summary says which and why. New alerts are reported by GitHub's own
+# Swift, reused, and its summary says which and why, with the run and commit reused. New alerts are reported by GitHub's own
 # `CodeQL` check, from the results uploaded here.
 name: CodeQL
 
@@ -18,7 +18,7 @@ on:
   pull_request:
     branches: [main, "release/**", "feature/**"]
   push:
-    branches: [main, "release/**", "feature/**"]
+    branches: [main, "release/**"]
   schedule:
     # Weekly, so queries published after a merge still reach code that has not changed.
     - cron: "17 4 * * 1"
@@ -38,10 +38,15 @@ jobs:
     name: Swift scan needed
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      # Reads main's runs and their results.
+      actions: read
     outputs:
-      scan: ${{ steps.decide.outputs.scan }}
+      # The run on main whose results are reused; empty means scan.
+      run: ${{ steps.decide.outputs.run }}
       reason: ${{ steps.decide.outputs.reason }}
-      key: ${{ steps.inputs.outputs.key }}
+      digest: ${{ steps.inputs.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,23 +57,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # A pull request's checkout is its merge commit: what main would hold after the merge.
+          # A pull request's checkout is its merge commit: what the base would hold after the merge.
           if digest=$(node tools/codeql/swift-inputs.js HEAD) && [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
-            echo "key=codeql-swift-v1-$digest" >> "$GITHUB_OUTPUT"
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::The Swift scan's inputs could not be listed, so it runs."
           fi
 
-      # Only main's full scans are saved (below), and a pull request can read main's cache.
-      - name: Look for main's results for these inputs
-        id: saved
-        if: github.event_name == 'pull_request' && steps.inputs.outputs.key != ''
+      # Only to learn which CodeQL and Swift queries a scan would use now; nothing is scanned here.
+      - name: Get the current CodeQL
+        id: codeql
+        if: github.event_name == 'pull_request' && !startsWith(github.base_ref, 'release/')
         continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          path: codeql-swift
-          key: ${{ steps.inputs.outputs.key }}
-          lookup-only: true
+          languages: actions
+          build-mode: none
 
       - name: Decide
         id: decide
@@ -76,25 +80,23 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.base_ref }}
-          KEY: ${{ steps.inputs.outputs.key }}
-          SAVED: ${{ steps.saved.outputs.cache-hit }}
+          DIGEST: ${{ steps.inputs.outputs.digest }}
+          CODEQL: ${{ steps.codeql.outputs.codeql-path }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          scan=true
           if [ "$EVENT" != pull_request ]; then
-            reason="scanned: every $EVENT run scans Swift"
+            decision="reason=scanned: every $EVENT run scans Swift"
           elif [[ "$BASE" == release/* ]]; then
-            reason="scanned: pull requests into a release line always scan Swift"
-          elif [ -z "$KEY" ]; then
-            reason="scanned: what the scan reads could not be listed"
-          elif [ "$SAVED" != true ]; then
-            reason="scanned: main has no saved results for these inputs"
-          else
-            scan=false
-            reason="reused main's results: every file the scan reads is unchanged ($KEY)"
+            decision="reason=scanned: pull requests into a release line always scan Swift"
+          elif [ -z "$DIGEST" ]; then
+            decision="reason=scanned: what the scan reads could not be listed"
+          elif [ -z "$CODEQL" ]; then
+            decision="reason=scanned: the current CodeQL could not be read"
+          elif ! decision=$(node tools/codeql/swift-results.js find "$DIGEST" "$CODEQL"); then
+            decision="reason=scanned: main's results could not be looked up"
           fi
-          { echo "scan=$scan"; echo "reason=$reason"; } >> "$GITHUB_OUTPUT"
-          echo "$reason"
+          echo "$decision" | tee -a "$GITHUB_OUTPUT"
 
   analyze:
     name: analyze (${{ matrix.language }})
@@ -124,50 +126,66 @@ jobs:
   swift:
     name: analyze (swift)
     needs: scope
-    runs-on: ${{ needs.scope.outputs.scan == 'false' && 'ubuntu-24.04' || 'macos-26' }}
+    runs-on: ${{ needs.scope.outputs.run != '' && 'ubuntu-24.04' || 'macos-26' }}
     timeout-minutes: 90
     permissions:
       contents: read
       security-events: write
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - if: needs.scope.outputs.scan != 'false'
+      - if: needs.scope.outputs.run == ''
+        id: codeql
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: swift
           build-mode: autobuild
-      - if: needs.scope.outputs.scan != 'false'
+      - if: needs.scope.outputs.run == ''
         uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-      - if: needs.scope.outputs.scan != 'false'
+      - if: needs.scope.outputs.run == ''
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:swift
           output: codeql-swift
 
       # A pull request's own scan covers only what it changed, so only main's full scans are kept.
-      - name: Save main's results for pull requests that change none of these inputs
-        if: needs.scope.outputs.scan != 'false' && github.ref == 'refs/heads/main' && needs.scope.outputs.key != ''
+      # Failing to keep them costs later pull requests a scan, never a check.
+      - name: Record what main's results were made from
+        id: record
+        if: needs.scope.outputs.run == '' && github.ref == 'refs/heads/main' && needs.scope.outputs.digest != ''
         continue-on-error: true
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          DIGEST: ${{ needs.scope.outputs.digest }}
+          CODEQL: ${{ steps.codeql.outputs.codeql-path }}
+        run: node tools/codeql/swift-results.js record codeql-swift "$DIGEST" "$CODEQL"
+      - name: Keep main's results for pull requests
+        if: steps.record.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: codeql-swift
-          key: ${{ needs.scope.outputs.key }}
+          name: codeql-swift-${{ needs.scope.outputs.digest }}
+          path: |
+            codeql-swift/swift.sarif
+            codeql-swift/evidence.json
+          if-no-files-found: error
+          retention-days: 8
 
       - name: Fetch main's results
-        if: needs.scope.outputs.scan == 'false'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: needs.scope.outputs.run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: codeql-swift-${{ needs.scope.outputs.digest }}
           path: codeql-swift
-          key: ${{ needs.scope.outputs.key }}
-          fail-on-cache-miss: true
+          run-id: ${{ needs.scope.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Report main's results for this commit
-        if: needs.scope.outputs.scan == 'false'
+        if: needs.scope.outputs.run != ''
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          sarif_file: codeql-swift
+          sarif_file: codeql-swift/swift.sarif
           category: /language:swift
 
   security-scan:
