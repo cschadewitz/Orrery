@@ -35,8 +35,9 @@ blob = "3efaedbe155df01233c215b1cc82ca90d10066bb"
 
 [[source]]
 ts = "packages/store/src/protected-file.ts"
-state = "todo"
+state = "ported"
 blob = "ef9fe11ddf5a7efbd10606c9e820e9b298862854"
+rust = ["rust/crates/orrery-sys/src/protected_file.rs"]
 
 [[source]]
 ts = "packages/store/src/recovery-inventory.ts"
