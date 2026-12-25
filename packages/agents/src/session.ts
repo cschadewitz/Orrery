@@ -8,6 +8,8 @@ import type * as acp from "@agentclientprotocol/sdk";
 import {
   toolCallBody,
   type AgentOwnMemoryRecord,
+  AgentTokensSchema,
+  type AgentTokens,
   type AgentUpdateSummary,
   type ReportJson,
   type ReportOmission,
@@ -562,6 +564,7 @@ export function summarizeUpdate(u: acp.SessionUpdate): AgentUpdateSummary {
         ...(u.cost && Number.isFinite(u.cost.amount) && u.cost.amount >= 0
           ? { cost: { amount: u.cost.amount, currency: u.cost.currency } }
           : {}),
+        ...usageTokens(u),
       };
     case "notice":
       return { kind: u.sessionUpdate, text: u.description ? `${u.title}. ${u.description}` : u.title };
@@ -570,10 +573,29 @@ export function summarizeUpdate(u: acp.SessionUpdate): AgentUpdateSummary {
   }
 }
 
+/**
+ * The session's token totals, from the `_meta.orrery.tokens` Orrery's own Claude and Codex routes set:
+ * there `input` is what no cache served, here it is all of it. Left out when a count makes no sense.
+ */
+function usageTokens(u: { _meta?: Record<string, unknown> | null | undefined }): { tokens?: AgentTokens } {
+  const t = (u._meta?.["orrery"] as { tokens?: Record<string, unknown> } | undefined)?.tokens;
+  if (!t) return {};
+  const cacheWrite = t["cacheCreation"];
+  const parsed = AgentTokensSchema.safeParse({
+    input: Number(t["input"]) + Number(t["cacheRead"]) + Number(cacheWrite ?? 0),
+    cachedInput: t["cacheRead"],
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    output: t["output"],
+    ...(t["partial"] === true ? { partial: true } : {}),
+  });
+  return parsed.success ? { tokens: parsed.data } : {};
+}
+
 /** `12,345 of 200,000 context tokens used · ~$0.42 so far (estimate)`. */
 function describeUsage(u: { used: number; size: number; cost?: { amount: number; currency: string } | null }): string {
   const n = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.round(v)).toLocaleString("en-US") : "?");
-  const context = `${n(u.used)} of ${n(u.size)} context tokens used`;
+  // No size: the agent did not say how large its context window is.
+  const context = `${n(u.used)}${u.size > 0 ? ` of ${n(u.size)}` : ""} context tokens used`;
   if (!u.cost || !Number.isFinite(u.cost.amount)) return context;
   const amount =
     u.cost.currency === "USD" ? `$${u.cost.amount.toFixed(2)}` : `${u.cost.amount.toFixed(2)} ${u.cost.currency}`;

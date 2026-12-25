@@ -237,7 +237,8 @@ export class RunFollower {
       if (entry.view.snapshotSeq !== undefined) this.settle(entry);
     }
 
-    const spent = n.method === "agent.update" && n.params.updates.some((u) => u.cost !== undefined);
+    const spent =
+      n.method === "agent.update" && n.params.updates.some((u) => u.cost !== undefined || u.tokens !== undefined);
     if ((LIFECYCLE.has(n.method) || spent) && entry.view.phase !== "terminal" && entry.view.phase !== "stale")
       this.refresh(entry);
     this.changed(entry);

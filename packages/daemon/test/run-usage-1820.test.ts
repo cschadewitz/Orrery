@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AgentRegistry } from "@orrery/agents";
 import {
   FakeClock,
+  RunUsageFold,
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
@@ -20,7 +21,7 @@ import { Orchestrator } from "@orrery/engine";
 import { RunOperationsViewSchema } from "@orrery/protocol";
 import { fileStores, memoryStores, sqliteStores, type EventRange, type Stores } from "@orrery/store";
 import { ReadModel } from "../src/index.js";
-import { RunUsageFold, RunUsageReader } from "../src/run-usage.js";
+import { RunUsageReader } from "../src/run-usage.js";
 import { START } from "./fixture.js";
 
 const RUN = "r";
@@ -66,10 +67,24 @@ const text = (sessionId: string, body: string): OrreryEventInput => ({
   runId: RUN,
   payload: { stepRunId: "s", sessionId, update: { kind: "agent_message_chunk", text: body } },
 });
+const tokens = (
+  sessionId: string,
+  input: number,
+  output: number,
+  { step = "s", ...more }: { step?: string; cachedInput?: number; cacheWrite?: number; partial?: true } = {},
+): OrreryEventInput => ({
+  type: "agent.update",
+  runId: RUN,
+  payload: {
+    stepRunId: step,
+    sessionId,
+    update: { kind: "usage_update", tokens: { input, cachedInput: 0, output, ...more } },
+  },
+});
 const fold = (...events: OrreryEventInput[]) => {
   const all = new RunUsageFold();
   events.forEach((e, seq) => all.add({ ...e, id: `e${seq}`, seq, at: "2026-03-01T09:00:00.000Z" }));
-  return all.view(0);
+  return { ...all.spend(), childRuns: 0 };
 };
 
 describe("RunUsageFold", () => {
@@ -170,6 +185,148 @@ describe("RunUsageFold", () => {
         ),
       ).toMatchObject({ costs: [], sessions: 2, counted: 0 });
     });
+  });
+});
+
+describe("RunUsageFold tokens (#345)", () => {
+  it("counts a session once, at its highest totals, beside a cost it may not have", () => {
+    expect(
+      fold(
+        turn("a"),
+        tokens("a", 100, 10, { cachedInput: 60, cacheWrite: 5 }),
+        tokens("a", 300, 30, { cachedInput: 200, cacheWrite: 9 }),
+        cost("a", 0.5),
+        turn("b"),
+        tokens("b", 1000, 50, { partial: true }),
+        turn("c"),
+      ),
+    ).toEqual({
+      costs: [{ currency: "USD", amount: 0.5 }],
+      sessions: 3,
+      counted: 1,
+      childRuns: 0,
+      tokens: { input: 1300, cachedInput: 200, cacheWrite: 9, output: 80, counted: 2, partial: 1 },
+    });
+  });
+
+  it("keeps not reported apart from zero", () => {
+    expect(fold(turn("a"), cost("a", 1))).not.toHaveProperty("tokens");
+    expect(fold(turn("a"), tokens("a", 0, 0)).tokens).toEqual({
+      input: 0,
+      cachedInput: 0,
+      output: 0,
+      counted: 1,
+      partial: 0,
+    });
+  });
+
+  describe("a fork", () => {
+    const source = [turn("a", "plan"), tokens("a", 1000, 50, { step: "plan" }), turn("a", "build")];
+    const at = (step: string, point: "start" | "end") => opened("f", { from: "a", step, point });
+
+    it("takes off what its source had used at the fork point", () => {
+      const usage = fold(
+        ...source,
+        tokens("a", 2000, 100, { step: "build" }),
+        at("build", "end"),
+        turn("f", "review"),
+        tokens("f", 3000, 150, { step: "review" }),
+      );
+      expect(usage.tokens).toMatchObject({ input: 3000, output: 150, counted: 2 });
+    });
+
+    it("counts whole when any total is below what it would have carried", () => {
+      // A long first prompt of its own is past the source's input, but its output is not.
+      const usage = fold(...source, at("plan", "end"), turn("f", "review"), tokens("f", 5000, 20, { step: "review" }));
+      expect(usage.tokens).toMatchObject({ input: 6000, output: 70, counted: 2 });
+    });
+
+    it("is left out of tokens alone when only its tokens are not settled", () => {
+      const usage = fold(
+        turn("a", "plan"),
+        cost("a", 1, "plan"),
+        at("plan", "end"),
+        turn("f", "review"),
+        cost("f", 1.5, "review"),
+        tokens("f", 500, 5, { step: "review" }),
+      );
+      expect(usage).toMatchObject({ costs: [{ currency: "USD", amount: 1.5 }], sessions: 2, counted: 2 });
+      expect(usage).not.toHaveProperty("tokens");
+    });
+
+    describe("that says its cache writes only later", () => {
+      const cached = [turn("a", "plan"), tokens("a", 1000, 50, { step: "plan", cacheWrite: 400 }), at("plan", "end")];
+      const review = (input: number, output: number, cacheWrite?: number) =>
+        tokens("f", input, output, { step: "review", ...(cacheWrite === undefined ? {} : { cacheWrite }) });
+      const used = (...events: OrreryEventInput[]) => fold(...events).tokens;
+
+      it("keeps a count of its own whole, also where they pass its source's", () => {
+        for (const cacheWrite of [30, 400, 900])
+          expect(used(...cached, turn("f", "review"), review(200, 20), review(2000, 90, cacheWrite))).toEqual({
+            input: 3000,
+            cachedInput: 0,
+            cacheWrite: 400 + cacheWrite,
+            output: 140,
+            counted: 2,
+            partial: 0,
+          });
+      });
+
+      it("takes its source's off when its first report showed it carried them", () => {
+        expect(
+          used(...cached, turn("f", "review"), review(1500, 60), review(1800, 70, 450), review(1900, 80, 500)),
+        ).toMatchObject({ input: 1900, output: 80, cacheWrite: 500, counted: 2 });
+      });
+
+      it("still tells the two apart when its source went on after the fork point", () => {
+        const later = [turn("a", "build"), tokens("a", 5000, 250, { step: "build", cacheWrite: 900 })];
+        const branched = [...cached.slice(0, 2), ...later, at("plan", "end"), turn("f", "review")];
+        // Judged alone, cache writes past both of the source's totals would leave the fork out.
+        expect(used(...branched, review(1500, 60), review(1800, 70, 950))).toMatchObject({
+          input: 5800,
+          output: 270,
+          cacheWrite: 900 + 550,
+          counted: 2,
+        });
+        expect(used(...branched, review(6000, 300), review(7000, 350, 950))).toMatchObject({ input: 5000, counted: 1 });
+      });
+
+      it("leaves out only the cache writes when what it carried of them is not known", () => {
+        // Below what it carried, though the rest showed that it did.
+        expect(used(...cached, turn("f", "review"), review(1500, 60), review(1800, 70, 100))).toMatchObject({
+          input: 1800,
+          output: 70,
+          cacheWrite: 400,
+          counted: 2,
+        });
+        // Its source used tokens and never said how many were cache writes.
+        const unsaid = used(...source, at("plan", "end"), turn("f", "review"), review(1500, 60), review(1800, 70, 100));
+        expect(unsaid).toMatchObject({ input: 1800, output: 70, counted: 2 });
+        expect(unsaid).not.toHaveProperty("cacheWrite");
+      });
+
+      it("does not take a zeroed report for the first", () => {
+        expect(used(...cached, turn("f", "review"), review(0, 0, 0), review(1500, 60), review(1800, 70, 450))).toEqual(
+          used(...cached, turn("f", "review"), review(1500, 60), review(1800, 70, 450)),
+        );
+      });
+    });
+  });
+
+  it("still judges each currency of a fork at its own first report", () => {
+    const costs = (...events: OrreryEventInput[]) =>
+      fold(
+        turn("a", "plan"),
+        cost("a", 1, "plan"),
+        cost("a", 10, "plan", "EUR"),
+        opened("f", { from: "a", step: "plan", point: "end" }),
+        turn("f", "review"),
+        ...events,
+      ).costs;
+    expect(costs(cost("f", 0.5, "review"), cost("f", 12, "review", "EUR"))).toEqual([
+      { currency: "USD", amount: 1.5 },
+      { currency: "EUR", amount: 12 },
+    ]);
   });
 });
 
@@ -307,6 +464,7 @@ describe("runs.get operations.usage", () => {
     await append(opened("a"));
     await append(turn("a"));
     await append(cost("a", 0.5));
+    await append(tokens("a", 1000, 50, { cachedInput: 800 }));
 
     const reads = new ReadModel({
       orchestrator: new Orchestrator({
@@ -339,6 +497,7 @@ describe("runs.get operations.usage", () => {
       sessions: 1,
       counted: 1,
       childRuns: 0,
+      tokens: { input: 1000, cachedInput: 800, output: 50, counted: 1, partial: 0 },
     });
     // An older client's schema takes only this value here.
     expect(operations.facets.usage).toEqual({ state: "unavailable", reason: "not-collected" });

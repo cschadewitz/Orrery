@@ -1172,6 +1172,33 @@ export function codexTokenUsageProblem(usage: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * The thread's token totals as an ACP `usage_update`, in the shape the Claude route uses. Codex counts
+ * the input its cache read and wrote within `inputTokens`, and gives no cost. A subagent's thread has totals of its own that
+ * are not in these: `partial` says so.
+ */
+export function codexUsageUpdate(
+  { total, last, modelContextWindow }: ThreadTokenUsage,
+  partial: boolean,
+): acp.SessionUpdate {
+  return {
+    sessionUpdate: "usage_update",
+    used: last.totalTokens,
+    size: modelContextWindow ?? 0,
+    _meta: {
+      orrery: {
+        tokens: {
+          input: total.inputTokens - total.cachedInputTokens - total.cacheWriteInputTokens,
+          cacheRead: total.cachedInputTokens,
+          cacheCreation: total.cacheWriteInputTokens,
+          output: total.outputTokens,
+          ...(partial ? { partial: true } : {}),
+        },
+      },
+    },
+  };
+}
+
 interface ActiveTurn {
   /** Codex's turn id, once `turn/start` answers. */
   turnId?: string;
@@ -1741,6 +1768,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const emit = (update: acp.SessionUpdate) => {
     const e = event(update);
     for (const l of listeners) l(e);
+  };
+  /** What Codex last said the thread has used, until a turn's end has put it in the log (#345). */
+  let tokenUsage: ThreadTokenUsage | undefined;
+  const reportTokenUsage = () => {
+    if (tokenUsage) emit(codexUsageUpdate(tokenUsage, subagents.size > 0));
+    tokenUsage = undefined;
   };
   /** Who takes the hook runs and file diffs Codex reports (#1182): diagnostics, never a decision. */
   const reportListeners = new Set<(report: AgentReportInput) => void>();
@@ -2828,7 +2861,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         return;
       case "thread/tokenUsage/updated":
         check(codexTokenUsageProblem(params.tokenUsage));
-        opts.onTokenUsage?.(params.tokenUsage as ThreadTokenUsage);
+        tokenUsage = params.tokenUsage as ThreadTokenUsage;
+        opts.onTokenUsage?.(tokenUsage);
         return;
       case "account/rateLimits/updated":
         check(codexRateLimitsProblem(params.rateLimits));
@@ -4914,6 +4948,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           turn.asks.abort();
           turn.knowTurnId();
           active = undefined;
+          // However the turn ended: what it used is spent. Once a turn, not at each model call.
+          reportTokenUsage();
         }
       }),
 

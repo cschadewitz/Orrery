@@ -953,7 +953,10 @@ called out on the screen that needs it so nobody implements a placeholder by acc
    estimate and often absent (#1402). The run board's **Usage** sums it over the run's own
    sessions (#1820): `~$0.42 (agent estimate)`, with how many sessions are not counted and whether
    child runs are left out, "not reported" when none did, and "unavailable" from a daemon older
-   than 2.165 or for a run with too many reports to read. Token counts are not recorded. In the step detail it would belong in the header beside
+   than 2.165 or for a run with too many reports to read. Since 0.12.0 the update also records the
+   session's token totals (#345), which the Claude and Codex routes report and an ACP agent does not,
+   and Usage adds them: `1.2M tokens in, 34K out`, cached input included, with "at least" when a
+   session's own totals leave work out. In the step detail it would belong in the header beside
    duration, and the layout leaves room for exactly one more metric there.
 
 One thing the model *did not* supply and the daemon now derives on read: an open decision has
