@@ -241,9 +241,15 @@ async function collectBinary(
   const unmeetable = textRulesOnBinary(spec, spec.mediaType);
   if (unmeetable) return unmeetable;
   try {
-    const bytes = await fs.readFileBytes(provenance.path, { maxBytes: MAX_BINARY_DELIVERABLE_BYTES });
+    const bytes = await fs.readFileBytes(provenance.path, {
+      maxBytes: MAX_BINARY_DELIVERABLE_BYTES,
+      signal: ctx.signal,
+    });
+    ctx.signal.throwIfAborted();
     return await ctx.recordBinaryArtifact(spec, bytes, provenance);
   } catch (error) {
+    // The turn is over, so its deadline no longer runs: a cancelled step must not wait for the host.
+    if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
     if (error instanceof HostFileTooLarge) return tooLargeReason(error);
     if (error instanceof BinaryHoldsSecret) return error.message;
     throw error;

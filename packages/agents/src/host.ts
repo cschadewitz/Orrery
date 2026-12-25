@@ -89,6 +89,11 @@ export class HostFileTooLarge extends Error {
   }
 }
 
+export interface ReadBytesOptions {
+  maxBytes: number;
+  signal?: AbortSignal;
+}
+
 export interface HostFileSystem {
   /**
    * The file's text. A host that can tell the file does not exist marks the error with
@@ -100,8 +105,11 @@ export interface HostFileSystem {
    * Whole or not at all: a file over `maxBytes` throws `HostFileTooLarge`, and one that gave more
    * or fewer bytes than the size the host reported for it (a cut transfer, a file still being
    * written) is an error. A missing file is marked as for `readFile`.
+   *
+   * A host that stops sending is an error too, after a time without a byte; a slow one that keeps
+   * sending is not. Once `signal` aborts the read rejects with its reason, whatever the host does.
    */
-  readFileBytes(path: string, options: { maxBytes: number }): Promise<Uint8Array>;
+  readFileBytes(path: string, options: ReadBytesOptions): Promise<Uint8Array>;
   writeFile(path: string, content: string): Promise<void>;
   exists(path: string): Promise<boolean>;
   /**

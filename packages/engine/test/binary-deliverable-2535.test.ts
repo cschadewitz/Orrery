@@ -380,6 +380,46 @@ describe("a binary deliverable that cannot be taken", () => {
     expect(rejected(await stores.events.read(state.run.id))).toEqual([]);
     expect(await stores.artifacts.list()).toEqual([]);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "does not hold a cancelled run while the host sends nothing, and stores nothing",
+    async () => {
+      const dir = await tempDir();
+      const bin = join(dir, "ssh");
+      // Answers every other command. The byte read gets its size line and then nothing.
+      await writeFile(
+        bin,
+        `#!/bin/bash
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+shift
+case "$*" in
+  *"wc -c"*) /bin/sh -c "$*" | head -c 60; echo $$ > '${join(dir, "pid")}'; exec sleep 600 ;;
+  *) exec /bin/sh -c "$*" ;;
+esac
+`,
+      );
+      await chmod(bin, 0o755);
+      const { orchestrator, stores } = await setup(workflow([chart]), [{ chart: Buffer.alloc(5_000, 7) }], {
+        host: sshHost(bin, false),
+      });
+      const running = run(orchestrator);
+      const pid = await vi.waitFor(
+        async () => {
+          const written = await readFile(join(dir, "pid"), "utf8");
+          expect(written).toMatch(/^\d+\n$/);
+          return Number(written);
+        },
+        { timeout: 10_000 },
+      );
+      const [runId] = await orchestrator.listRuns();
+      await orchestrator.cancel(runId!);
+      const state = await running;
+      expect(state.run.status).toBe("cancelled");
+      expect(state.artifacts).toEqual({});
+      expect(await stores.artifacts.list()).toEqual([]);
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), { timeout: 5_000 });
+    },
+  );
 });
 
 it("reads binary deliverables one at a time, so a step holds one body in memory", async () => {
@@ -398,7 +438,7 @@ it("reads binary deliverables one at a time, so a step holds one body in memory"
   });
   expect((await run(orchestrator)).run.status).toBe("completed");
   expect(read).toHaveBeenCalledTimes(4);
-  expect(read.mock.calls[0]![1]).toEqual({ maxBytes: 256 * 1024 * 1024 });
+  expect(read.mock.calls[0]![1]).toMatchObject({ maxBytes: 256 * 1024 * 1024 });
   expect(most).toBe(1);
 });
 
