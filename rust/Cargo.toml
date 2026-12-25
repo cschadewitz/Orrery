@@ -27,6 +27,7 @@ hmac = "0.13.0"
 http = "1.6.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["http1", "http2", "client", "server"] }
+hyper-rustls = { version = "0.27.11", default-features = false, features = ["http1", "ring"] }
 hyper-util = { version = "0.1.22", features = ["tokio", "server", "client", "http1", "http2"] }
 icu_collator = "2.4.1"
 icu_locale_core = "2.4.0"
@@ -93,6 +94,7 @@ orrery-daemon = { path = "crates/orrery-daemon" }
 orrery-dashboard = { path = "crates/orrery-dashboard" }
 orrery-delegation = { path = "crates/orrery-delegation" }
 orrery-engine = { path = "crates/orrery-engine" }
+orrery-fetch = { path = "crates/orrery-fetch" }
 orrery-guards = { path = "crates/orrery-guards" }
 orrery-hooks = { path = "crates/orrery-hooks" }
 orrery-hosts = { path = "crates/orrery-hosts" }
