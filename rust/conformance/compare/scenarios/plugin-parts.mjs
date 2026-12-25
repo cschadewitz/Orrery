@@ -345,7 +345,7 @@ export async function run(daemon) {
   for (const id of ["ask-never", "step-waits"]) {
     const runId = await begin(id);
     // Until its step has begun, after the start's: the run alone is "running" before it.
-    const begun = ({ steps }) => steps.length > 1 && steps.at(-1).status !== "pending";
+    const begun = ({ steps }) => steps.length > 1 && steps.at(-1).status !== "scheduled";
     await until("runs.get", { runId }, begun, 20_000);
     await new Promise((resolve) => setTimeout(resolve, 500));
     await call("runs.cancel", { runId });
