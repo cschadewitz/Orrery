@@ -150,8 +150,11 @@ async function play(session, daemon, { dice, steps, people, learner, memory }) {
       { as },
     );
     await answer(runId, said());
-    if (chance(0.05)) await call("runs.cancel", { runId }, { as });
-    else await answer(runId, said());
+    if (chance(0.05)) {
+      const asks = ({ run }) => run.waitingDetail !== undefined && !answered.has(run.waitingDetail);
+      await daemon.until("runs.get", { runId }, asks);
+      await call("runs.cancel", { runId }, { as });
+    } else await answer(runId, said());
     learner.waiting.add(requestId);
     await daemon.until("runs.get", { runId }, ({ run }) => ["succeeded", "failed", "cancelled"].includes(run.status));
     await learner.caughtUp(daemon, learns(memory) ? 1 : 0);
