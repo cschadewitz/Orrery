@@ -16,6 +16,7 @@ pub mod continuation_admission;
 pub mod coordinator;
 pub mod coordinator_types;
 pub mod hooks;
+pub mod elicitation;
 pub mod js;
 pub mod permission;
 pub mod permission_types;
