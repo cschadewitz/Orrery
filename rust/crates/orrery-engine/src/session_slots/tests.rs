@@ -1,5 +1,5 @@
 //! The queue on its own: packages/engine/test/session-slots.test.ts. What that file tests through
-//! the orchestrator is in tests/session_slots.rs.
+//! the orchestrator is in tests/engine/session_slots.rs.
 
 use std::cell::{Cell, RefCell};
 

@@ -1,0 +1,59 @@
+# The published workflows of one-off.rec.mjs, by id. They may hold what a one-off graph may not.
+child: { start: s, nodes: { s: { type: start } } }
+outer:
+  start: s
+  nodes: { s: { type: start }, next: { type: loop, mode: until, condition: "true", body: { workflow: inner } } }
+inner:
+  start: s
+  inputSchema:
+    fields:
+      token: { type: secret }
+      many:
+        type: array
+        sensitive: true
+        items:
+          {
+            type: object,
+            properties:
+              { a: { type: array, items: { type: string, sensitive: true } }, b: { type: string, sensitive: true } },
+          }
+  nodes:
+    s: { type: start }
+    build:
+      type: parallel
+      branches:
+        b:
+          graph:
+            start: run
+            nodes: { run: { type: agent, agent: claude, command: { run: [ls] } } }
+            edges: []
+        c: { workflow: literal }
+    deploy: { type: "custom:deploy", target: x }
+    secret: { type: agent, agent: claude, prompt: x, secretEnv: { TOKEN: token }, meta: { x: 1 }, subagents: [] }
+    asked:
+      type: decision
+      options: [a]
+      source: { kind: agent, agent: claude, prompt: "?", capabilities: { skills: { disable: [s] } } }
+    items:
+      type: parallel
+      forEach: { items: "[1]", workItemId: item.id, workflow: ' "outer" ', body: { workflow: child } }
+    ask: { type: gate, question: "Go on?", autoApproveWhen: vars.quick }
+    again: { type: subworkflow, workflow: outer }
+chooser:
+  start: s
+  nodes:
+    s: { type: start }
+    each: { type: parallel, forEach: { items: "[1]", workflow: vars.next, body: { workflow: child } } }
+to-chooser: { start: s, nodes: { s: { type: start }, go: { type: subworkflow, workflow: chooser } } }
+literal:
+  start: s
+  nodes: { s: { type: start }, each: { type: parallel, forEach: { items: "[1]", workflow: "'inner'" } } }
+broken: { start: s, nodes: { s: { type: start }, go: { type: subworkflow, workflow: gone } } }
+twice:
+  start: s
+  nodes:
+    s: { type: start }
+    a: { type: subworkflow, workflow: broken }
+    b: { type: subworkflow, workflow: to-chooser }
+    c: { type: subworkflow, workflow: every }
+    d: { type: subworkflow, workflow: "=vars.next" }

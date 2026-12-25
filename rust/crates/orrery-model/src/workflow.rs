@@ -5,7 +5,8 @@
 //! Piece: CORE.
 
 use indexmap::IndexMap;
-use orrery_js::json::Value;
+use orrery_js::json::{Exotic, Value};
+use orrery_js::number;
 use orrery_schema::RefineCtx;
 use serde::Serialize;
 
@@ -99,10 +100,22 @@ pub fn retry_budget(node: &NodeDef) -> i64 {
         NodeDef::Custom(custom) => custom
             .extra
             .get("completion")
-            .and_then(|completion| completion.get("maxAttempts")?.as_i64())
-            .unwrap_or(1),
+            .and_then(|completion| completion.get("maxAttempts"))
+            .map_or(1, unchecked_attempts),
         _ => 1,
     })
+}
+
+/// The attempts that `attempt < limit` allows for a `limit` that no schema has checked.
+fn unchecked_attempts(limit: &Value) -> i64 {
+    let limit = match limit {
+        Value::Number(limit) => limit.as_f64().unwrap_or(1.0),
+        Value::String(limit) => number::from_string(limit),
+        limit if Exotic::of(limit) == Some(Exotic::Infinity) => f64::INFINITY,
+        _ => 1.0,
+    };
+    // `NaN` becomes 0, and nothing is below either.
+    limit.ceil() as i64
 }
 
 /// Whether a node runs other nodes: a loop, a parallel or a subworkflow.

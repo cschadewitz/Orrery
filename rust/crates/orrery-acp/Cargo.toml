@@ -22,6 +22,7 @@ orrery-codex.workspace = true
 orrery-contracts.workspace = true
 orrery-core.workspace = true
 orrery-guards.workspace = true
+orrery-hosts.workspace = true
 orrery-js.workspace = true
 orrery-mcp.workspace = true
 orrery-model.workspace = true
@@ -36,7 +37,6 @@ url.workspace = true
 http-body-util.workspace = true
 hyper-util.workspace = true
 hyper.workspace = true
-orrery-hosts.workspace = true
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 

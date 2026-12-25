@@ -31,7 +31,7 @@ fn agent() -> orrery_model::PlanOrigin {
 }
 
 /// `run(state)`: a run's log as far as the projection reads it.
-fn dispatch_state(step_id: &str, children: Value) -> RunState {
+pub fn dispatch_state(step_id: &str, children: Value) -> RunState {
     let state = json!({
         "run": {
             "id": "run_program",

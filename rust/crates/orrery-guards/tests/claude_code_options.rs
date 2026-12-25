@@ -10,9 +10,9 @@ use orrery_contracts::acp::Implementation;
 use orrery_contracts::agents::{ProtectedPaths, SessionMeta, SessionMetaContext};
 use orrery_guards::claude_code_options::{
     ClaudeSdkSettingsWhere, claude_code_options, claude_code_session_meta, claude_sandbox_availability,
-    claude_sandbox_write_paths_problem, claude_sdk_setting_options, with_claude_code_options,
+    claude_sandbox_requested, claude_sandbox_write_paths_problem, claude_sdk_setting_options, with_claude_code_options,
 };
-use orrery_model::{AgentSpecClaudeCode, ClaudeSandboxRules};
+use orrery_model::{AGENT_SPEC_SCHEMA, AgentSpecClaudeCode, ClaudeSandboxRules};
 use orrery_testkit::local;
 use orrery_vectors::Answer;
 use serde::Deserialize;
@@ -304,4 +304,68 @@ fn the_sandbox_is_refused_on_a_platform_orrery_does_not_run_it_on() {
         claude_sandbox_availability("win32", Some("")),
         Err("Orrery does not run Claude Code's sandbox on win32".to_owned())
     );
+}
+
+/// Whether the config schema takes `claudeCode` on an agent of `driver`.
+fn takes(driver: &str, claude_code: Value) -> bool {
+    let agent = json!({ "id": "c", "driver": driver, "command": "claude", "claudeCode": claude_code });
+    AGENT_SPEC_SCHEMA.accepts(&agent)
+}
+
+#[test]
+fn the_config_takes_setting_sources_and_a_sandbox_each_source_once() {
+    let takes = |claude_code| takes("acp", claude_code);
+    assert!(takes(json!({ "settingSources": [], "sandbox": "on" })));
+    assert!(!takes(json!({ "sandbox": "on" })));
+    assert!(!takes(json!({ "settingSources": ["user"], "sandbox": "on" })));
+    assert!(!takes(json!({ "settingSources": ["user", "user"] })));
+    assert!(!takes(json!({ "settingSources": ["managed"] })));
+    assert!(!takes(json!({ "sandbox": true })));
+    assert!(!takes(json!({ "other": 1 })));
+}
+
+#[test]
+fn the_config_takes_sandbox_rules_that_turn_the_sandbox_on() {
+    let takes = |claude_code| takes("claude-agent-sdk", claude_code);
+    let rules = json!({
+        "writePaths": ["/var/cache/build"],
+        "network": { "allowedDomains": ["registry.npmjs.org", "*.github.com"] },
+    });
+    assert!(takes(json!({ "settingSources": [], "sandbox": rules })));
+    assert!(claude_sandbox_requested(Some(&config(
+        json!({ "settingSources": [], "sandbox": rules })
+    ))));
+    // Settings files would merge their own exceptions in, as for sandbox: on.
+    assert!(!takes(json!({ "sandbox": rules })));
+    assert!(!takes(json!({ "settingSources": ["user"], "sandbox": rules })));
+    assert!(!claude_sandbox_requested(Some(&config(json!({ "sandbox": "off" })))));
+
+    // Hosts only: no scheme, port, path, upper case or bare wildcard.
+    let host =
+        |host: &str| takes(json!({ "settingSources": [], "sandbox": { "network": { "allowedDomains": [host] } } }));
+    for refused in [
+        "https://a.com",
+        "a.com:443",
+        "a.com/x",
+        "A.com",
+        "*",
+        "*.",
+        "a..com",
+        "",
+    ] {
+        assert!(!host(refused), "{refused}");
+    }
+    for taken in ["a.com", "*.a.com", "localhost", "10.0.0.1"] {
+        assert!(host(taken), "{taken}");
+    }
+    assert!(!takes(
+        json!({ "settingSources": [], "sandbox": { "writePaths": ["relative/dir"] } })
+    ));
+    assert!(!takes(
+        json!({ "settingSources": [], "sandbox": { "network": { "anything": true } } })
+    ));
+    // No interactive host grants on this route (#1136 review): there is no "ask" to choose.
+    assert!(!takes(
+        json!({ "settingSources": [], "sandbox": { "network": { "unknownHosts": "ask" } } })
+    ));
 }

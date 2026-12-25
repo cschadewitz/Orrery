@@ -4,6 +4,7 @@
 //! this is wider than a JSON value. Arrays and objects are shared, and `===` on them compares
 //! identity, as in JavaScript.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::fmt;
 use std::rc::Rc;
@@ -349,6 +350,12 @@ impl From<&Value> for JsValue {
 impl From<Value> for JsValue {
     fn from(value: Value) -> Self {
         JsValue::from(&value)
+    }
+}
+
+impl From<Cow<'_, Value>> for JsValue {
+    fn from(value: Cow<'_, Value>) -> Self {
+        JsValue::from(&*value)
     }
 }
 

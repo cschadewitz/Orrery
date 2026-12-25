@@ -31,6 +31,10 @@ mod mcp_forms;
 #[cfg(unix)]
 mod orrery_read;
 #[cfg(unix)]
+mod permissions;
+#[cfg(unix)]
+mod pre_tool_use;
+#[cfg(unix)]
 mod prewarm;
 mod questions;
 #[cfg(unix)]
