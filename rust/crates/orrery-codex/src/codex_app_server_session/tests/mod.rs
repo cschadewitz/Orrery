@@ -20,6 +20,7 @@ mod mcp;
 mod network;
 mod opening;
 mod options;
+mod questions;
 mod review;
 #[cfg(unix)]
 mod stdio;

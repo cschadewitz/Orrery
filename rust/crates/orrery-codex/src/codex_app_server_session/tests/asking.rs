@@ -194,15 +194,24 @@ impl Person {
 
 /// A judge that covers every ask by its first rule, and what it was asked.
 pub fn covering(asked: &Seen<PlainRuleJudgeInput>) -> Option<JudgePermission> {
-    judging(asked, |input| PlainRuleJudgeOutcome {
-        outcome: PlainRuleOutcome::Allow,
+    judging(asked, |input| covered(PlainRuleOutcome::Allow, input))
+}
+
+/// [`covering`], as advice only.
+pub fn advising(asked: &Seen<PlainRuleJudgeInput>) -> Option<JudgePermission> {
+    judging(asked, |input| covered(PlainRuleOutcome::Advise, input))
+}
+
+fn covered(outcome: PlainRuleOutcome, input: &PlainRuleJudgeInput) -> PlainRuleJudgeOutcome {
+    PlainRuleJudgeOutcome {
+        outcome,
         verdict: PlainRuleVerdict::Covered,
         rule_id: Some(input.rules[0].rule_id.clone()),
         rule_revision: Some(input.rules[0].rule_revision.clone()),
         reason_code: Some(PlainRuleReasonCode::MatchesCriterion),
         verdicts: Vec::new(),
         judge_config_ref: "judge-ref".to_owned(),
-    })
+    }
 }
 
 /// A judge that is not sure.
