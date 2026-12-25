@@ -529,25 +529,25 @@ impl LegacyPublicationGuardCorrelation {
 }
 
 /// `id`
-pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 85);
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
 /// `actor`
-pub static ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
+pub static ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 89);
 /// `target`
-pub static TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 88);
+pub static TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 90);
 /// `receipt`
-pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 90);
+pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 92);
 /// `recordSchema`
-pub static RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 99);
+pub static RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 101);
 /// `boundarySchema`
-pub static BOUNDARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 101);
+pub static BOUNDARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 103);
 /// `entrySchema`
-pub static ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 111);
+pub static ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 113);
 /// `envelopeSchema`
-pub static ENVELOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 112);
+pub static ENVELOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 114);
 /// `legacyPublicationGuardSchema`
-pub static LEGACY_PUBLICATION_GUARD_SCHEMA: Schema = Schema::at(&super::GRAPH, 116);
+pub static LEGACY_PUBLICATION_GUARD_SCHEMA: Schema = Schema::at(&super::GRAPH, 118);
 /// `publicationGuardSchema`
-pub static PUBLICATION_GUARD_SCHEMA: Schema = Schema::at(&super::GRAPH, 118);
+pub static PUBLICATION_GUARD_SCHEMA: Schema = Schema::at(&super::GRAPH, 120);
 orrery_schema::parsed!(Actor, ACTOR_SCHEMA);
 orrery_schema::parsed!(Target, TARGET_SCHEMA);
 orrery_schema::parsed!(Receipt, RECEIPT_SCHEMA);

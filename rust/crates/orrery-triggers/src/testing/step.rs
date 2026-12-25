@@ -19,7 +19,8 @@ use orrery_run::human_input::{HumanInputPort, PausingHumanInput};
 use orrery_run::model::{AgentRegistry, EventDraft, TemplateRegistry, WorkflowRegistry};
 use orrery_run::run_context::{RunContext, RunContextDeps, WorkItemProjectionSink};
 use orrery_run::step::{
-    ChildTarget, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepSession, StepSessionOptions,
+    ArtifactProvenanceInput, ChildTarget, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepSession,
+    StepSessionOptions,
 };
 use orrery_schema::Parse as _;
 use orrery_store::{Stores, memory_stores};
@@ -196,6 +197,15 @@ impl StepContext for TestStep {
             content,
         )
         .artifact)
+    }
+    async fn record_binary_artifact(
+        &self,
+        _: &ArtifactSpec,
+        _: &str,
+        _: Vec<u8>,
+        _: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
+        unreachable!("a test step records text")
     }
     async fn run_child(&self, _: ChildTarget, _: RunChildOptions) -> Result<RunState> {
         unreachable!("a test step has no child runs")

@@ -3,6 +3,7 @@
 //!
 //! Piece: ENGINE. See rust/PORTING.md.
 
+pub mod binary_artifact;
 pub mod execution_inputs;
 pub mod fan_out;
 pub mod generation;

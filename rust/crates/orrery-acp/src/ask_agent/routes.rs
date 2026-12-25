@@ -46,6 +46,7 @@ use orrery_model::{AgentSpec, LOCAL_HOST_ID, LocalHost as LocalSpec};
 use serde_json::Value;
 
 use super::agent::{AgentAskAccount, AgentAskRoute, ask_route};
+use crate::claude_mode::ClaudeModePin;
 use crate::open_acp_session;
 
 /// What an answer cost.
@@ -350,17 +351,21 @@ async fn open_codex(o: AskRouteOptions, seams: &AskRouteSeams) -> Result<AskSess
 
 async fn open_acp(o: AskRouteOptions, seams: &AskRouteSeams) -> Result<AskSession> {
     let version = Rc::new(RefCell::new(None));
+    // In Manual mode, a call Claude Code's own rules do not settle is asked here and denied below. In the
+    // adapter's own mode Claude Code decides those too. Its rules can still allow a call, so `own_tools` stays
+    // "present".
+    let mode = ClaudeModePin::new();
     let session = on_ask_host(&o.signal, seams, async |host| {
         let started = version.clone();
         let mut options = OpenSessionOptions::new(host, o.agent.clone(), o.cwd.clone());
         options.on_permission = Some(noted(&o));
         options.ask_permission = Some(unanswered(&o));
-        options.session_meta = Some(Rc::new(move |context| {
+        options.session_meta = Some(mode.session_meta(Some(Rc::new(move |context| {
             *started.borrow_mut() = context.agent_info.map(|info| format!("{} {}", info.name, info.version));
             Box::pin(async { Ok(None) })
-        }));
+        }))));
         options.logger = Some(o.logger.clone());
-        open_acp_session(options).await
+        mode.guard(open_acp_session(options).await?).await
     })
     .await?;
     Ok(AskSession {

@@ -3,6 +3,7 @@
 mod common;
 
 use common::{Dir, json, policy, within};
+use orrery_base::node_path::join;
 use orrery_contracts::agents::{FsAccess, OwnedFsTarget};
 use orrery_guards::owned_fs_gate::{explain_fs_call, fs_tool_call, resolve_owned_fs_target, stricter_explanation};
 use orrery_js::json::to_value;
@@ -44,10 +45,10 @@ fn resolves_a_target_under_the_root_it_is_in_as_that_root_is_written() {
     let physical = sync::realpath_native(&real).unwrap();
     let roots = [via.clone()];
     assert_eq!(
-        resolve_owned_fs_target(&format!("{via}/src/new.ts"), &roots),
+        resolve_owned_fs_target(&d.at("via/src/new.ts"), &roots),
         OwnedFsTarget::Inside {
-            io: format!("{physical}/src/new.ts"),
-            as_written: format!("{via}/src/new.ts"),
+            io: join(&[&physical, "src", "new.ts"]),
+            as_written: d.at("via/src/new.ts"),
         }
     );
     // The root itself is inside.

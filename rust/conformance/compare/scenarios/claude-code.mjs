@@ -139,18 +139,18 @@ export async function session({ start: serve, workspace, home, record, transcrip
       for (let left = 300; model.requests.length === 0 && left > 0; left--) await wait(100);
       return runId;
     };
-    const runId = await slow();
-    const { result } = await daemon.call("runs.get", { runId }, { quiet: true });
-    const at = { runId, stepRunId: result.steps.find(({ nodeId }) => nodeId === "work").id };
-    const { session: live } = await daemon.must("runs.liveSession", at);
-    if (live)
-      for (const control of [
-        { kind: "permission-mode", mode: "plan" },
-        { kind: "mcp-reconnect", server: "notes" },
-        { kind: "steer", text: "Mind the gap." },
-      ])
-        await daemon.call("runs.controlSession", { ...at, sessionId: live.sessionId, control });
     await model.titlesNone(async () => {
+      const runId = await slow();
+      const { result } = await daemon.call("runs.get", { runId }, { quiet: true });
+      const at = { runId, stepRunId: result.steps.find(({ nodeId }) => nodeId === "work").id };
+      const { session: live } = await daemon.must("runs.liveSession", at);
+      if (live)
+        for (const control of [
+          { kind: "permission-mode", mode: "plan" },
+          { kind: "mcp-reconnect", server: "notes" },
+          { kind: "steer", text: "Mind the gap." },
+        ])
+          await daemon.call("runs.controlSession", { ...at, sessionId: live.sessionId, control });
       await daemon.call("runs.cancel", { runId, reason: "Enough." });
       await story(runId);
     });

@@ -303,6 +303,9 @@ impl ArtifactStore for Artifacts {
         let bytes = async move { artifacts.bytes(&own).await };
         self.bytes.call(id.to_owned(), bytes).await
     }
+    async fn body_identity(&self, artifact: &Artifact) -> Result<Option<String>> {
+        self.artifacts.body_identity(artifact).await
+    }
     async fn list(&self, query: ArtifactQuery) -> Result<Vec<Artifact>> {
         self.artifacts.list(query).await
     }

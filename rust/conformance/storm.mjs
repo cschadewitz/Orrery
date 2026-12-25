@@ -296,7 +296,7 @@ try {
           socket = undefined;
         }
         if (socket && socket.messages.length > 200) socket.messages.splice(0);
-      } else answer = await daemon.call(method, sent, { quiet: true, as, patience: PATIENCE_MS });
+      } else answer = await daemon.call(method, sent, { quiet: true, as, patienceMs: PATIENCE_MS });
       const code = count(method, answer);
       if (code === "INTERNAL" || answer.hungUp === "said nothing" || /no answer/.test(answer.hungUp ?? "")) {
         const what = `${method}: ${(answer.error?.message ?? answer.hungUp).replaceAll(/\s+/g, " ").slice(0, 300)}`;

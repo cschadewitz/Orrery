@@ -182,6 +182,8 @@ pub fn ftruncate(file: &File, length: u64) -> Result<(), Code> {
     retry(|| rustix::fs::ftruncate(file, length))
 }
 
+pub use ftruncate as cut;
+
 pub fn fchmod(file: &File, mode: u32) -> Result<(), Code> {
     retry_io(|| file.set_permissions(std::fs::Permissions::from_mode(mode)))
 }

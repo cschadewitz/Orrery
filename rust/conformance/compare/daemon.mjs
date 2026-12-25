@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const CLI = join(ROOT, "packages/cli/dist/main.js");
+export const CLI = join(ROOT, "packages/cli/dist/main.js");
 const WebSocket = createRequire(join(ROOT, "packages/daemon/package.json"))("ws");
 const READY_MS = 30_000;
 const ANSWER_MS = 30_000;
@@ -65,17 +65,28 @@ function halfWritten(line) {
  *
  * `impl` is "node", or the path of a Rust daemon, and `panicLog` where a debug build of that notes its panics.
  * `without` collects the parts that a Rust daemon says it does not have yet. Two sessions that take turns
- * on one workspace are given one `transcript`.
+ * on one workspace are given one `transcript`. `through` is a program that starts the daemon and becomes it.
  */
-export function openSession({ impl, workspace, home, panicLog, env = {}, without = new Set(), transcript = [] }) {
+export function openSession(options) {
+  const {
+    impl,
+    workspace,
+    home,
+    panicLog,
+    env = {},
+    through = [],
+    without = new Set(),
+    transcript = [],
+    running = new Set(),
+  } = options;
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
-  const running = new Set();
-  const run = (args, more = {}, by = impl, program = CLI) => {
+  const run = (args, more = {}, by = impl, { starter = through, program = CLI } = {}) => {
     const own = { ...env, ...more };
     const rust = by !== "node";
     const incubating = [own.ORRERY_INCUBATING, rust ? "rust-daemon" : undefined].filter(Boolean).join(",");
-    const child = spawn(process.execPath, [program, ...args], {
+    const [first, ...before] = [...starter, process.execPath, program];
+    const child = spawn(first, [...before, ...args], {
       cwd: workspace,
       env: {
         PATH: process.env.PATH,
@@ -146,13 +157,16 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     home,
     transcript,
     record,
+    /** A session for a second workspace, with a home of its own. */
+    beside: (place) => openSession({ ...options, without, transcript, running, ...place }),
     /**
      * Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. `by` "node" is
      * the TypeScript daemon whichever is under comparison. `launcher` is a program that serves the workspace
-     * in place of `orrery serve`.
+     * in place of `orrery serve`. `through` stands for the session's, for this one.
      */
-    async start({ args = [], env: more, by, launcher } = {}) {
-      const process = run(launcher ? args : ["serve", "--port", "0", "--cwd", workspace, ...args], more, by, launcher);
+    async start({ args = [], env: more, by, launcher, through: starter } = {}) {
+      const served = launcher ? args : ["serve", "--port", "0", "--cwd", workspace, ...args];
+      const process = run(served, more, by, { starter, program: launcher });
       if (!(await settles(process))) {
         process.child.kill("SIGKILL");
         await process.exited;
@@ -192,7 +206,15 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
    * One HTTP request, answered with its status, headers and body. Not recorded. `at` is another listener
    * of the daemon, and `tls` how to connect to one that wants TLS.
    */
-  const exchange = ({ method = "POST", path = "/rpc", headers = {}, body, at = url, tls = {}, patience = ANSWER_MS }) =>
+  const exchange = ({
+    method = "POST",
+    path = "/rpc",
+    headers = {},
+    body,
+    at = url,
+    tls = {},
+    patienceMs = ANSWER_MS,
+  }) =>
     new Promise((resolve, reject) => {
       const send = at.protocol === "https:" ? requestTls : request;
       const to = { ...tls, host: at.hostname, port: at.port, method, path, headers, agent: false };
@@ -205,7 +227,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
           resolve({ status: answer.statusCode, headers: headersOf(answer.rawHeaders), body: readable(text) });
         });
       });
-      sent.setTimeout(patience, () => sent.destroy(new Error(`no answer to ${method} ${path} in ${patience} ms`)));
+      sent.setTimeout(patienceMs, () => sent.destroy(new Error(`no answer to ${method} ${path} in ${patienceMs} ms`)));
       // A daemon that hangs up is an answer too.
       sent.once("error", (error) => resolve({ hungUp: error.code ?? error.message }));
       sent.end(body);
@@ -224,6 +246,10 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
     record,
     exchange,
     output,
+    /** From here on calls are made with this token. The workspace's own is another one for each daemon that serves. */
+    speakAs(other) {
+      authorization.authorization = `Bearer ${other}`;
+    },
     /** Send any HTTP request and record the whole answer. */
     async http(step, options) {
       const answer = await exchange(options);
@@ -231,14 +257,14 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
       return answer;
     },
     /** Call a method as the local owner and record the answer. Returns the response message. */
-    async call(method, params, { as, quiet = false, patience } = {}) {
+    async call(method, params, { as, quiet = false, patienceMs } = {}) {
       const headers = {
         "content-type": "application/json",
         ...(as === undefined ? authorization : as && { authorization: `Bearer ${as}` }),
       };
       const answer = await exchange({
-        patience,
         headers,
+        patienceMs,
         // How often a client polled must not show in the ids of what it asked next.
         body: JSON.stringify({
           kind: "request",

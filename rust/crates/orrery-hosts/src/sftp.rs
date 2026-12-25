@@ -22,7 +22,7 @@ use bytes::{Buf, Bytes, BytesMut};
 use futures_util::future::join_all;
 use orrery_base::child_process::{ChildOutput, ChildStdin};
 use orrery_base::node_error::code_of;
-use orrery_base::{OrreryError, Promise, Resolver, spawn};
+use orrery_base::{AbortSignal, OrreryError, Promise, Resolver, spawn};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
@@ -111,11 +111,16 @@ impl SftpAttrs {
     }
 }
 
-/// `SftpStatusError` and `SftpConnectionError` with its two subclasses.
+/// `SftpStatusError` and `SftpConnectionError` with their subclasses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SftpError {
     /// The server answered with a non-OK status.
     Status { status: u32, message: String },
+    /// A read past its byte limit (`SftpReadLimitError`), by the size the server reported or by what it
+    /// went on to send. `size` is the reported one, when that is what was over.
+    ReadLimit { message: String, size: Option<u64> },
+    /// The caller stopped a read: no further piece is asked for.
+    Aborted,
     /// The channel went away (process exit, stream error, malformed packet) with requests outstanding.
     Lost(String),
     /// The owner closed the session on purpose: calls on it are cancelled, never retried.
@@ -144,7 +149,7 @@ impl SftpError {
 
     /// `instanceof SftpConnectionError`: not an answer from the server.
     pub fn is_connection(&self) -> bool {
-        !matches!(self, SftpError::Status { .. })
+        matches!(self, SftpError::Lost(_) | SftpError::Closed | SftpError::Unavailable(_))
     }
 
     /// The server's own "no such file".
@@ -156,7 +161,11 @@ impl SftpError {
 impl fmt::Display for SftpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            SftpError::Status { message, .. } | SftpError::Lost(message) | SftpError::Unavailable(message) => message,
+            SftpError::Status { message, .. }
+            | SftpError::ReadLimit { message, .. }
+            | SftpError::Lost(message)
+            | SftpError::Unavailable(message) => message,
+            SftpError::Aborted => "the read was stopped",
             SftpError::Closed => "sftp session closed",
         })
     }
@@ -744,23 +753,54 @@ pub async fn read_all(c: &SftpClient, path: &str, max_bytes: Option<u64>) -> Res
     let stat = c.stat(path);
     let (handle, attrs) = tokio::join!(open, stat);
     let handle = handle?;
-    let content = read_opened(c, &handle, attrs.unwrap_or_default(), max_bytes).await;
+    let content = read_opened(c, &handle, attrs.unwrap_or_default(), max_bytes, None).await;
     c.close_later(&handle);
     content
 }
 
+/// Every byte of a file, or an error (#2535). Where [`read_all`] takes whatever the server sends up
+/// to end of file, this holds the result to the size the server reports for the open file, so a
+/// file cut or grown while it was read is never taken for the whole one.
+pub async fn read_exact(c: &SftpClient, path: &str, max_bytes: u64, signal: Option<&AbortSignal>) -> Result<Vec<u8>> {
+    let handle = c.open(path, SSH_FXF_READ).await?;
+    let content = read_exactly(c, &handle, max_bytes, signal).await;
+    c.close_later(&handle);
+    content
+}
+
+async fn read_exactly(c: &SftpClient, handle: &Bytes, max_bytes: u64, signal: Option<&AbortSignal>) -> Result<Vec<u8>> {
+    let attrs = c.fstat(handle).await?;
+    let failed = |message: String| SftpError::status(SSH_FX_FAILURE, message);
+    let Some(size) = attrs.size else {
+        return Err(failed("the server did not report the file's size".to_owned()));
+    };
+    let bytes = read_opened(c, handle, attrs, Some(max_bytes), signal).await?;
+    let got = bytes.len();
+    if got as u64 == size {
+        Ok(bytes)
+    } else {
+        Err(failed(format!("got {got} of the {size} bytes the host reported")))
+    }
+}
+
 /// Read all of an open `handle`, `attrs.size` as the hint, never buffering more than `max_bytes`.
-/// The caller closes the handle.
-pub async fn read_opened(c: &SftpClient, handle: &Bytes, attrs: SftpAttrs, max_bytes: Option<u64>) -> Result<Vec<u8>> {
+/// The caller closes the handle. After `signal` aborts no further piece is asked for.
+pub async fn read_opened(
+    c: &SftpClient,
+    handle: &Bytes,
+    attrs: SftpAttrs,
+    max_bytes: Option<u64>,
+    signal: Option<&AbortSignal>,
+) -> Result<Vec<u8>> {
     const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
     const CHUNK_BYTES: u64 = CHUNK as u64;
     let max_bytes = max_bytes.unwrap_or(MAX_READ_BYTES);
     let hint = attrs.size.filter(|size| *size <= MAX_SAFE_INTEGER).unwrap_or(0);
     if hint > max_bytes {
-        return Err(SftpError::status(
-            SSH_FX_FAILURE,
-            format!("file is {hint} bytes, over the {max_bytes}-byte read limit"),
-        ));
+        return Err(SftpError::ReadLimit {
+            message: format!("file is {hint} bytes, over the {max_bytes}-byte read limit"),
+            size: Some(hint),
+        });
     }
     let slices: RefCell<Vec<Vec<Bytes>>> = RefCell::default();
     let eof_at = Cell::new(u64::MAX);
@@ -787,15 +827,18 @@ pub async fn read_opened(c: &SftpClient, handle: &Bytes, attrs: SftpAttrs, max_b
             let mut parts = Vec::new();
             let mut got = 0;
             while got < CHUNK && start + (got as u64) < eof_at.get() && !failed.get() {
+                if signal.is_some_and(AbortSignal::aborted) {
+                    return Err(SftpError::Aborted);
+                }
                 let at = start + got as u64;
                 match c.read(handle, at, CHUNK - got).await? {
                     Some(data) if !data.is_empty() => {
                         received.set(received.get() + data.len() as u64);
                         if received.get() > max_bytes {
-                            return Err(SftpError::status(
-                                SSH_FX_FAILURE,
-                                format!("file is over the {max_bytes}-byte read limit"),
-                            ));
+                            return Err(SftpError::ReadLimit {
+                                message: format!("file is over the {max_bytes}-byte read limit"),
+                                size: None,
+                            });
                         }
                         got += data.len();
                         parts.push(data);

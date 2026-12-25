@@ -12,6 +12,7 @@ mod config;
 mod control;
 mod coordinator;
 mod devices;
+mod files;
 mod hooks;
 mod inputs;
 mod judge;
@@ -45,6 +46,7 @@ use orrery_control::request_submission::RequestSubmissionModel;
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::relay::CoordinatorRelays;
 use orrery_coordinator::relay_credential::RelayCredentialSource;
+use orrery_core::features::feature_enabled;
 use orrery_delegation::peer_bridge_remote::PeerBridgeModel;
 use orrery_delegation::remotes_model::RemotesModel;
 use orrery_js::json;
@@ -329,6 +331,10 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);
+    }
+    // A run's files as bytes (#2534, 2.193): with the incubating flag only.
+    if let Some(model) = sources.reads.as_ref().filter(|_| feature_enabled("remote-files")) {
+        files::add(&mut table, &model.files);
     }
     ui::add(&mut table, sources);
     if let Some(hooks) = &sources.hooks {

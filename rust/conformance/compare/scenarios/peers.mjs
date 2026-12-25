@@ -156,7 +156,7 @@ export async function run(daemon) {
   await call("peers.steer", { runId, stepRunId: "none", text: "Say less." });
   await call("peers.steer", { runId, stepRunId, text: "" });
   // The branch with the gate was paused, and so its parent is until someone resumes it.
-  await until("runs.get", { runId }, ({ run }) => run.status === "paused", 20_000);
+  await until("runs.get", { runId }, ({ run }) => run.status === "waiting", 20_000);
   await must("runs.resume", { runId });
   await until("runs.get", { runId }, ({ run }) => run.status === "succeeded", 20_000);
 

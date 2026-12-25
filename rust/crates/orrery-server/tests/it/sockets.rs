@@ -41,9 +41,10 @@ struct Step {
     what: Happening,
 }
 
-/// How long a frame may take that the TypeScript sent, and how long nothing must come after the last.
+/// How long a frame may take that the TypeScript sent, and how long nothing must come after the last. As in the
+/// recorder, longer than output is held together, or a frame takes to pass the gate.
 const PATIENCE: Duration = Duration::from_secs(5);
-const QUIET: Duration = Duration::from_millis(30);
+const QUIET: Duration = Duration::from_millis(150);
 
 /// One connection, and what came over it since it was last looked at.
 struct Connection {
@@ -70,6 +71,22 @@ impl Connection {
             }
         }
         true
+    }
+
+    /// Waits for a while in which nothing came, and which itself was on time: on a busy machine a late one says
+    /// nothing, and what is late would be told of the next step.
+    async fn quiet(&mut self) {
+        let mut waits = 0;
+        while waits < 20 {
+            let since = Instant::now();
+            if self.hear(QUIET).await {
+                continue;
+            }
+            if since.elapsed() < QUIET * 3 / 2 {
+                return;
+            }
+            waits += 1;
+        }
     }
 }
 
@@ -165,10 +182,10 @@ async fn play(world: &World, script: Script, recorded: &[Json]) -> Vec<Json> {
             .cloned()
             .unwrap_or_default();
         while opened.events.asked() != read && since.elapsed() < PATIENCE {
-            connection.hear(QUIET).await;
+            connection.hear(Duration::from_millis(1)).await;
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
-        while connection.hear(QUIET).await {}
+        connection.quiet().await;
         let heard = std::mem::take(&mut connection.client.notifications);
         if !heard.is_empty() {
             let mut heard: Json = heard

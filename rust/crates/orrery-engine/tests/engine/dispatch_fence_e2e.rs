@@ -12,7 +12,7 @@ use orrery_base::{JsonObject, OrreryError, Result, Subscription, json, node_path
 use orrery_contracts::acp::StopReason;
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, ExecOptions, ExecResult, HostFileSystem, HostSpec, LocalHost,
-    OpenSessionOptions, PromptInput, SpawnAgentOptions, TurnResult, mark_host_file_missing,
+    OpenSessionOptions, PromptInput, ReadBytesOptions, SpawnAgentOptions, TurnResult, mark_host_file_missing,
 };
 use orrery_core::template::parse_deliverables_block;
 use orrery_core::util::frontmatter::serialize_front_matter;
@@ -60,6 +60,9 @@ fn io(error: std::io::Error) -> OrreryError {
 impl HostFileSystem for Files {
     async fn read_file(&self, path: &str) -> Result<String> {
         fs::read_to_string(path).map_err(io)
+    }
+    async fn read_file_bytes(&self, _: &str, _: ReadBytesOptions) -> Result<Vec<u8>> {
+        Err(OrreryError::plain("text-only fixture"))
     }
     async fn write_file(&self, path: &str, content: &str) -> Result<()> {
         fs::write(path, content).map_err(io)
