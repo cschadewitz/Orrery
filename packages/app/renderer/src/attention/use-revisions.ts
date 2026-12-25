@@ -16,6 +16,7 @@ import { useWorkspace } from "../chrome/use-workspace.js";
 import type { AnswerRequest } from "./answer-card.js";
 import { useNotifications } from "../notifications-context.js";
 import { pendingTarget } from "./revision-input-model.js";
+import { answerRecorded } from "./answered-runs.js";
 
 export interface AttentionRevision {
   summary: PendingRevisionSummary;
@@ -602,7 +603,8 @@ export function useRevisions(onAnswered: (requestId: string) => void): Revisions
         pause.issued = true;
         answerChanged();
         const response = await invoke();
-        pause.accepted = response.ok;
+        // A refusal that recorded the answer (#2598) confirms it as well as a success does.
+        pause.accepted = response.ok || answerRecorded(response, input.id);
         return active() ? response : undefined;
       } catch (error) {
         if (!active()) return undefined;
