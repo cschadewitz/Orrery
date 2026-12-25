@@ -2,6 +2,7 @@
 // app straight onto a screen with arguments, so routing is parsed here, where Linux tests it.
 
 import Foundation
+import OrreryWire
 
 /// The three top-level destinations.
 public enum CompanionTab: String, Sendable, Hashable, CaseIterable {
@@ -22,6 +23,8 @@ public enum CompanionRoute: Sendable, Hashable {
     case approval(index: Int)
     case run(runId: String)
     case artifact(runId: String, artifactId: String)
+    /// A file of a run (#2548), opened from a step or from an approval.
+    case file(runId: String, ref: MobileFileRef)
 }
 
 /// The screens a launch argument can open, one per screen in screens.md.
@@ -44,11 +47,18 @@ public struct LaunchOptions: Sendable, Hashable {
     /// `-orrery-commands on|read-only|no-key`: whether the fixture phone may send commands (#476).
     /// Absent, the fixtures are a read-only phone with a confirmation key.
     public var commands: FixtureCommands?
+    /// `-orrery-files on|names-only`: whether the fixture daemon names files to the phone, and
+    /// whether the phone may have their contents (#2548). Absent, it names none.
+    public var files: FixtureFiles?
 
-    public init(screen: FixtureScreen = .attention, connection: FixtureConnection = .connected, commands: FixtureCommands? = nil) {
+    public init(
+        screen: FixtureScreen = .attention, connection: FixtureConnection = .connected, commands: FixtureCommands? = nil,
+        files: FixtureFiles? = nil
+    ) {
         self.screen = screen
         self.connection = connection
         self.commands = commands
+        self.files = files
     }
 
     /// Whether the fixture phone registered a confirmation key at pairing.
@@ -67,6 +77,7 @@ public struct LaunchOptions: Sendable, Hashable {
             self.connection = connection
         }
         commands = value(after: "-orrery-commands").flatMap(FixtureCommands.init(rawValue:))
+        files = value(after: "-orrery-files").flatMap(FixtureFiles.init(rawValue:))
     }
 
     /// The tab and the stack that show `screen` over `snapshot`'s fixtures.
