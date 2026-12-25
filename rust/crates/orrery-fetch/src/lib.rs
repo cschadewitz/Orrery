@@ -8,10 +8,16 @@
 
 mod certificates;
 mod client;
+mod connect;
+mod decoding;
 mod ending;
 mod headers;
 mod message;
+mod node_options;
+mod proxies;
 mod roots;
+#[cfg(test)]
+mod testing;
 
 pub use certificates::client_config;
 pub use client::HttpFetch;

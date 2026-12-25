@@ -28,8 +28,9 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, Json, OrreryError, Result, finish, json};
-use orrery_js::{json as js, regexp, string};
+use orrery_js::{json as js, regexp};
 use orrery_model::{FeedbackEvent, FeedbackEventKind, FeedbackReviewState};
+use orrery_schema::Parse as _;
 use orrery_sys::path;
 use orrery_sys::protected_file::{read_private_json, write_private_json};
 
@@ -52,21 +53,8 @@ fn invalid(reason: &str, message: impl AsRef<str>) -> OrreryError {
     OrreryError::new(ErrorCode::InboxInvalid, message).with_details(json!({ "reason": reason }))
 }
 
-/// What `FeedbackPayloadSchema` asks beyond the fields.
 fn is_payload(payload: &FeedbackPayload) -> bool {
-    let is_id = |id: &i64| (1..=MAX_SAFE_INTEGER).contains(id);
-    // A provider allows a body of 65,536 characters; the byte bound is what decides.
-    if !is_id(&payload.native_id()) || string::code_point_len(payload.body()) > 65_536 {
-        return false;
-    }
-    match payload {
-        FeedbackPayload::Review(_) | FeedbackPayload::IssueComment(_) => true,
-        FeedbackPayload::ReviewComment(comment) => {
-            comment.review_id.as_ref().is_none_or(is_id)
-                && comment.in_reply_to_id.as_ref().is_none_or(is_id)
-                && (1..=4096).contains(&string::code_point_len(&comment.path))
-        }
-    }
+    FeedbackPayload::parse(&js::to_value(payload)).is_ok()
 }
 
 /// The digest of a payload that may be stored.
@@ -167,9 +155,9 @@ fn owned(payload: FeedbackPayload, event: &FeedbackEvent) -> Result<FeedbackPayl
 }
 
 /// Fails unless `value` is a payload whose digest is `hex`.
-fn verified(value: Json, hex: &str) -> Result<FeedbackPayload> {
-    let same = document_version(&value) == hex;
-    let payload = js::from_value(value).ok().filter(is_payload);
+fn verified(value: &Json, hex: &str) -> Result<FeedbackPayload> {
+    let same = document_version(value) == hex;
+    let payload = FeedbackPayload::parse(&value).ok();
     payload.filter(|_| same).ok_or_else(|| {
         invalid(
             "payload-mismatch",
@@ -215,7 +203,7 @@ impl IntakePayloadStore for ProtectedIntakePayloadStore {
             let fresh = write_private_json(&dir, &name, &payload).await?;
             if !fresh {
                 // Already there: the same name is the same digest, but check what is stored rather than assume it.
-                verified(read_private_json(&dir, &name).await?.unwrap_or_default(), hex)?;
+                verified(&read_private_json(&dir, &name).await?.unwrap_or_default(), hex)?;
             }
             Ok(StoredIntakePayload {
                 payload_ref,
@@ -230,7 +218,7 @@ impl IntakePayloadStore for ProtectedIntakePayloadStore {
         let (source, hex) = expected(event)?;
         let dir = path::join(&[&self.dir, &source]);
         match read_private_json(&dir, &format!("{hex}.json")).await? {
-            Some(value) => owned(verified(value, hex)?, event).map(Some),
+            Some(value) => owned(verified(&value, hex)?, event).map(Some),
             None => Ok(None),
         }
     }
@@ -259,9 +247,9 @@ impl IntakePayloadStore for InMemoryIntakePayloadStore {
 
     async fn get(&self, event: &FeedbackEvent) -> Result<Option<FeedbackPayload>> {
         let (source, hex) = expected(event)?;
-        let stored = self.payloads.borrow().get(&format!("{source}/{hex}")).cloned();
-        let payload = stored.map(|value| owned(verified(value, hex)?, event));
-        payload.transpose()
+        let payloads = self.payloads.borrow();
+        let stored = payloads.get(&format!("{source}/{hex}"));
+        stored.map(|value| owned(verified(value, hex)?, event)).transpose()
     }
 }
 

@@ -604,11 +604,7 @@ pub struct SidecarJudgedPermissionRule {
     /// ISO-8601 instant the rule was saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added_at: Option<String>,
-    /// ISO-8601 instant after which the rule stops deciding anything (#702). Absent means the
-    /// rule stands until somebody removes it. An expired rule stays in the file, so the diff
-    /// still says what was granted and for how long; the evaluator just skips it, and the
-    /// sidecar is read per ask, so the first ask after the instant is decided without it.
-    /// A value that is not an instant is refused at parse rather than read as "forever".
+    /// As on a typed rule: when it stops deciding. Absent: until removed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<String>,
 }

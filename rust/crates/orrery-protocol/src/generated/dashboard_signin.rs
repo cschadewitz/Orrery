@@ -206,7 +206,6 @@ pub struct DashboardSignInStart {
 #[serde(rename_all = "camelCase")]
 pub struct DashboardSignedIn {
     pub principal: String,
-    /// The credential issued for the browser: `orrery auth list` shows it, `orrery auth revoke` ends it.
     pub credential_id: String,
     pub listener: DashboardListenerName,
     pub permissions: Vec<String>,

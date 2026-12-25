@@ -85,3 +85,28 @@ fn refuses_blocks_nested_too_deeply() {
         "Maximum call stack size exceeded"
     );
 }
+
+#[test]
+fn writes_the_numbers_that_json_does_not_have() {
+    let ctx = JsValue::from(&json!({}));
+    for (template, written) in [
+        ("{{ [0/0] }}", "- .nan"),
+        ("{{ [1/0, -1/0] }}", "- .inf\n- -.inf"),
+        ("{{ [0 * -1, 1.5] }}", "- -0\n- 1.5"),
+        ("{{ 0 * -1 }}", "0"),
+    ] {
+        assert_eq!(
+            render_template(template, &ctx, &RenderOptions::default()).unwrap(),
+            written
+        );
+    }
+}
+
+#[test]
+fn a_date_of_a_yaml_file_has_no_properties() {
+    let vars = orrery_core::util::yaml::parse("since: !!timestamp 2024-01-01\n").unwrap();
+    let ctx = JsValue::from(&json!({ "vars": vars }));
+    for template in ["{{#if vars.since}}yes{{/if}}", "{{ vars.since.length }}"] {
+        assert_eq!(render_template(template, &ctx, &RenderOptions::default()).unwrap(), "");
+    }
+}

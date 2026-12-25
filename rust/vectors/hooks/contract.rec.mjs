@@ -136,7 +136,7 @@ const json = (random, depth) => {
   if (kind === 0) return null;
   if (kind === 1) return random() < 0.5;
   if (kind === 2) return pick(random, [0, -1, 1.5, 1e21, 1e-7, 123456789012, 0.1]);
-  if (kind <= 4) return pick(random, ["", "a", "é", "\u2028\n\t\"\\", "\u{1f600}", "\ufffd", "\u0000"]);
+  if (kind <= 4) return pick(random, ["", "a", "é", '\u2028\n\t"\\', "\u{1f600}", "\ufffd", "\u0000"]);
   const keys = ["b", "a", "10", "9", "é", "\u{1f600}", "\uffff", "A", ""];
   if (kind === 5) return Array.from({ length: Math.floor(random() * 4) }, () => json(random, depth - 1));
   return Object.fromEntries(
@@ -153,7 +153,11 @@ export default {
       context: HOOK_EVENT_CONTEXT[event],
       order: hookDecisionOrder(event),
       strongest: strongestHookDecision(event),
-      failure: [hookFailureDecision(event), hookFailureDecision(event, "block"), hookFailureDecision(event, "continue")],
+      failure: [
+        hookFailureDecision(event),
+        hookFailureDecision(event, "block"),
+        hookFailureDecision(event, "continue"),
+      ],
       hasRun: hookEventHasRun(event),
       scopes: HOOK_SCOPES.filter((scope) => hookScopeSeesEvent(scope, event)),
       fields: HOOK_TEMPLATE_FIELDS.map((field) => hookTemplateFieldPresence(event, field)),
@@ -228,7 +232,9 @@ export default {
   },
   path: {
     run: formatHookIssuePath,
-    cases: [[], ["hooks", "list", 2, "match", "tool"], [0], [0, "a"], ["", "a"], ["a", 1, 2]].map((input) => ({ input })),
+    cases: [[], ["hooks", "list", 2, "match", "tool"], [0], [0, "a"], ["", "a"], ["a", 1, 2]].map((input) => ({
+      input,
+    })),
   },
   word: {
     run: ({ word, dir, platform }) => expandHookWord(word, hookCommandVariables(dir, platform)),
@@ -256,7 +262,15 @@ export default {
     run: ({ root, child, platform }) => hookPathContains(root, child, hookPathRules(platform)),
     *cases() {
       const posix = ["/", "/a", "/a/", "/a/b", "/ab", "/a/..b", "/A/b", "/a/b/../c", "/b", "/É/x", "/é"];
-      const windows = ["C:\\", "C:\\Work", "c:\\work\\x.cmd", "C:\\Workshop", "D:\\Work", "\\\\s\\share\\r", "\\\\S\\share\\r\\x"];
+      const windows = [
+        "C:\\",
+        "C:\\Work",
+        "c:\\work\\x.cmd",
+        "C:\\Workshop",
+        "D:\\Work",
+        "\\\\s\\share\\r",
+        "\\\\S\\share\\r\\x",
+      ];
       for (const platform of ["linux", "darwin"])
         for (const root of posix) for (const child of posix) yield { input: { root, child, platform } };
       for (const root of windows) for (const child of windows) yield { input: { root, child, platform: "win32" } };
@@ -291,13 +305,20 @@ export default {
   },
   orrery: {
     run: (tool) => ({ kind: hookOrreryToolKind(tool), refusal: hookOrreryToolRefusal(tool) }),
-    cases: ["list_runs", "cancel_run", "pause", "get_ui_view", "get_command_status", "start_workflow", "x"].map((input) => ({ input })),
+    cases: ["list_runs", "cancel_run", "pause", "get_ui_view", "get_command_status", "start_workflow", "x"].map(
+      (input) => ({ input }),
+    ),
   },
   handler: {
     run: ({ events, handler }) => hookToolHandlerIssues(events, handler),
     *cases() {
       const input = { r: { field: "run.id" }, s: { field: "step.hostId" }, h: { field: "hookId" }, l: "x" };
-      for (const events of [["daemon.started"], ["run.admit", "plan.changed"], ["step.finished", "remote.changed"], ["run.finished"]]) {
+      for (const events of [
+        ["daemon.started"],
+        ["run.admit", "plan.changed"],
+        ["step.finished", "remote.changed"],
+        ["run.finished"],
+      ]) {
         yield { input: { events, handler: { kind: "mcp", value: { server: "s", tool: "t", input } } } };
         yield { input: { events, handler: { kind: "orrery", value: { tool: "cancel_run", input } } } };
         yield { input: { events, handler: { kind: "orrery", value: { tool: "list_runs" } } } };
@@ -307,9 +328,17 @@ export default {
   template: {
     run: ({ template, envelope }) => resolveHookTemplate(template, envelope),
     *cases() {
-      const envelope = { hookId: "h", run: { id: "run_1", workflowId: "" }, step: { attempt: 2, id: null }, redelivery: false, daemon: "x" };
+      const envelope = {
+        hookId: "h",
+        run: { id: "run_1", workflowId: "" },
+        step: { attempt: 2, id: null },
+        redelivery: false,
+        daemon: "x",
+      };
       yield { input: { envelope } };
-      yield { input: { template: { r: { field: "run.id" }, a: { field: "step.attempt" }, lit: "x", no: null }, envelope } };
+      yield {
+        input: { template: { r: { field: "run.id" }, a: { field: "step.attempt" }, lit: "x", no: null }, envelope },
+      };
       for (const field of HOOK_TEMPLATE_FIELDS) yield { input: { template: { first: 1, x: { field } }, envelope } };
     },
   },

@@ -365,7 +365,12 @@ impl StepCall {
             }
             event.insert("runId".to_owned(), json!(self.ctx.run().id));
         }
-        let event = OrreryEvent::parse(&event)?;
+        // What the store says of an event that no reader of the log could read.
+        let refused = |_| {
+            let message = "sensitive event projection could not be represented safely";
+            OrreryError::new(ErrorCode::RunState, message)
+        };
+        let event = OrreryEvent::parse(&event).map_err(refused)?;
         let draft = EventDraft {
             payload: event.payload,
             execution_payload_ref: event.execution_payload_ref,

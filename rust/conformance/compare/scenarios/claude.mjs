@@ -9,8 +9,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { configure, runs, step, wait, workflowOf } from "../agents.mjs";
 import { everyFeature } from "../features.mjs";
-import { inOrder } from "../workspace.mjs";
 
 export const about = "agents of the Claude Agent SDK driver, from their turns to a restart";
 export const env = everyFeature;
@@ -21,29 +21,7 @@ const STAND_IN = fileURLToPath(
 
 const LATE_MS = 120;
 
-const start = { type: "start" };
-const end = { type: "end", outcome: "success" };
-const line = (nodes) => {
-  const ids = ["start", ...Object.keys(nodes), "end"];
-  return {
-    start: "start",
-    nodes: { start, ...nodes, end },
-    edges: ids.slice(1).map((to, i) => ({ from: ids[i], to })),
-  };
-};
-const step = (agent, more = {}) => ({
-  type: "agent",
-  agent,
-  prompt: "Go on.",
-  completion: { maxFollowUps: 0, maxAttempts: 1 },
-  ...more,
-});
-const workflow = (id, nodes) => ({
-  id: `claude-${id}`,
-  name: `Claude ${id}`,
-  version: "1",
-  ...line(nodes),
-});
+const workflow = (id, nodes) => workflowOf(`claude-${id}`, nodes);
 
 /** One workflow for each agent below, and those whose steps ask for something of their own. */
 const WORKFLOWS = [
@@ -81,15 +59,7 @@ const WORKFLOWS = [
   }),
   workflow("typed", {
     work: step("plain", {
-      produces: [
-        {
-          kind: "verdict-note",
-          name: "verdict",
-          path: ".orrery/claude/{{ run.id }}.json",
-          format: "json",
-          schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
-        },
-      ],
+      output: { schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } },
     }),
   }),
 ];
@@ -164,21 +134,7 @@ export function prepare(workspace, home) {
       permissions: { rules: [{ match: { kind: "fetch" }, decision: "deny" }] },
     }),
   ];
-  const files = WORKFLOWS.map((definition) => {
-    const file = join(workspace, `${definition.id}.yaml`);
-    writeFileSync(file, JSON.stringify(definition, undefined, 2));
-    return `  - ${file}\n`;
-  });
-  const config = join(workspace, "orrery.config.yaml");
-  writeFileSync(
-    config,
-    readFileSync(config, "utf8")
-      .replace(/^version: 1$/m, "version: 2")
-      .replace(/^agents:\n/m, `agents:\n${agents.map((one) => `  - ${JSON.stringify(one)}\n`).join("")}`)
-      .replace(/^workflows:\n/m, `workflows:\n${files.join("")}`)
-      .replace(/^humanInput:\n {2}mode: auto\n {2}option: approve\n/m, "humanInput:\n  mode: pause\n")
-      .replace(/^ {2}provider: local\n {2}root: /m, "  provider: git-worktree\n  repo: "),
-  );
+  configure(workspace, agents, WORKFLOWS);
   // A fork gets a checkout of its own.
   const git = (...args) =>
     execFileSync("git", args, {
@@ -223,42 +179,18 @@ const told = (lines) => {
   });
   return [...entries.filter(({ sdkTools }) => !sdkTools), ...entries.filter(({ sdkTools }) => sdkTools)];
 };
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const settled = ({ run }) => ["completed", "succeeded", "failed", "cancelled"].includes(run.status);
 
 export async function session({ start: serve, workspace, home, record }) {
   let daemon = await serve();
-  let count = 0;
-  /** Start a run whose agent plays `script`; without one, each step's own prompt says what to play. */
-  const begin = async (id, script = "") => {
-    writeFileSync(join(home, "script"), script);
-    const params = { workflowId: `claude-${id}`, idempotencyKey: `claude-${++count}` };
-    return (await daemon.call("runs.admit", params)).result?.runId;
-  };
-  const story = async (runId) => {
-    await daemon.until("runs.get", { runId }, settled);
-    const answer = await daemon.call("runs.events", { runId }, { quiet: true });
-    record("runs.events", inOrder(answer.result.events));
-  };
-  const asked = async (runId) => {
-    const { result } = await daemon.until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0);
-    return result.inputs[0];
-  };
-  const answer = async ({ id: requestId, live }, option) =>
-    daemon.call("inputs.answer", { requestId, ...(live && { live: live.target }), ...option });
-  /** A run to its end; whatever it asks on the way is allowed. */
-  const play = async (id, script) => {
-    const runId = await begin(id, script);
-    const answered = new Set();
-    for (let ended = false; !ended; await wait(100)) {
-      const { result } = await daemon.call("inputs.list", { runId }, { quiet: true });
-      const input = result.inputs.find(({ id }) => !answered.has(id));
-      if (input) await answer(input, { optionId: input.options[0].id });
-      if (input) answered.add(input.id);
-      ended = settled((await daemon.call("runs.get", { runId }, { quiet: true })).result);
-    }
-    await story(runId);
-  };
+  const { asked, answer, story, play, begin } = runs({
+    daemon: () => daemon,
+    record,
+    // The agent plays `script`; without one, each step's own prompt says what to play.
+    admission: (id, script = "") => {
+      writeFileSync(join(home, "script"), script);
+      return { workflowId: `claude-${id}` };
+    },
+  });
   /** A run whose agent has its prompt and works on it, and its step. Asking the daemon would ask the agent too. */
   const works = async (script) => {
     const prompts = () => logsOf(home).filter((lines) => lines.some((line) => line.startsWith('{"in":{"type":"user"')));

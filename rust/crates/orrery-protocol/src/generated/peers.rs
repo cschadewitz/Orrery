@@ -149,7 +149,6 @@ pub struct PeerParticipantView {
     /// The current attempt's step run, for drill-down into step detail.
     pub step_run_id: String,
     pub generation: i64,
-    /// The new session's delivery mode, which may differ from the old one's.
     pub delivery_mode: PeerDeliveryMode,
     pub presence: PeerPresence,
     pub state: PeerParticipantState,
@@ -386,7 +385,6 @@ pub struct PeerPrincipalParticipantView {
     pub role: Option<String>,
     pub groups: Vec<String>,
     pub generation: i64,
-    /// The new session's delivery mode, which may differ from the old one's.
     pub delivery_mode: PeerDeliveryMode,
     pub presence: PeerPresence,
     pub state: PeerParticipantState,
@@ -683,7 +681,6 @@ impl PeerBridgeHandedMessage {
 #[serde(rename_all = "camelCase")]
 pub struct PeersBridgeParticipantsParams {
     pub run_id: String,
-    /// The group the sender and every recipient share, through which the message was allowed.
     pub group: String,
 }
 
@@ -696,7 +693,6 @@ pub struct PeersBridgeParticipantsResult {
 #[serde(rename_all = "camelCase")]
 pub struct PeersBridgeMirrorParams {
     pub run_id: String,
-    /// The group the sender and every recipient share, through which the message was allowed.
     pub group: String,
     pub of: PeersBridgeMirrorParamsOf,
     pub from_workspace_id: String,
@@ -711,7 +707,6 @@ pub struct PeersBridgeMirrorResult {
 #[serde(rename_all = "camelCase")]
 pub struct PeersBridgeCloseMirrorParams {
     pub run_id: String,
-    /// The group the sender and every recipient share, through which the message was allowed.
     pub group: String,
     pub mirror: PeerBridgeCaller,
 }
@@ -720,7 +715,6 @@ pub struct PeersBridgeCloseMirrorParams {
 #[serde(rename_all = "camelCase")]
 pub struct PeersBridgeClaimParams {
     pub run_id: String,
-    /// The group the sender and every recipient share, through which the message was allowed.
     pub group: String,
     pub r#as: PeerBridgeCaller,
     pub max_messages: i64,
@@ -751,7 +745,6 @@ impl PeersBridgeClaimResult {
 #[serde(rename_all = "camelCase")]
 pub struct PeersBridgeConfirmParams {
     pub run_id: String,
-    /// The group the sender and every recipient share, through which the message was allowed.
     pub group: String,
     pub r#as: PeerBridgeCaller,
     pub claim_id: String,
@@ -761,7 +754,6 @@ pub struct PeersBridgeConfirmParams {
 #[serde(rename_all = "camelCase")]
 pub struct PeersBridgeReleaseParams {
     pub run_id: String,
-    /// The group the sender and every recipient share, through which the message was allowed.
     pub group: String,
     pub r#as: PeerBridgeCaller,
     pub claim_id: String,
@@ -772,7 +764,6 @@ pub struct PeersBridgeReleaseParams {
 #[serde(rename_all = "camelCase")]
 pub struct PeersBridgeSendParams {
     pub run_id: String,
-    /// The group the sender and every recipient share, through which the message was allowed.
     pub group: String,
     pub r#as: PeerBridgeCaller,
     pub input: PeersBridgeSendParamsInput,
@@ -849,7 +840,6 @@ pub struct PeerPrincipalDirectoryEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_id: Option<String>,
     pub groups: Vec<String>,
-    /// The new session's delivery mode, which may differ from the old one's.
     pub delivery_mode: PeerDeliveryMode,
     pub presence: PeerPresence,
     pub steer: bool,

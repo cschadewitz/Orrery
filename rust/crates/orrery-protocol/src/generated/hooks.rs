@@ -187,9 +187,9 @@ impl HookLastOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HookView {
-    /// The hook's reference, which names it uniquely.
+    /// The reference that names it uniquely: `daemon/\<id>`, `workflow/\<wf>/\<id>`, `node/\<wf>/\<node>/\<id>`.
     pub hook_ref: String,
-    /// Its id as declared.
+    /// Its id as declared, unique within its scope's list.
     pub hook_id: String,
     pub scope: HookSource,
     /// Where it is declared: `daemon`, `workflow/\<workflowId>` or `node/\<workflowId>/\<nodeId>`.
@@ -270,7 +270,6 @@ pub struct HooksListResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HooksGetParams {
-    /// The hook's reference, which names it uniquely.
     pub hook_ref: String,
 }
 
@@ -323,7 +322,6 @@ pub struct HookAskNotes {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HookTrustReviewView {
-    /// The hook's reference, which names it uniquely.
     pub hook_ref: String,
     pub definition_digest: String,
     /// The program's real path on the daemon's host.
@@ -352,7 +350,6 @@ impl HookTrustReviewView {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HooksTrustParams {
-    /// The hook's reference, which names it uniquely.
     pub hook_ref: String,
     /// Exactly what was reviewed, from a `hooks.trust` answer without it. Absent: nothing is
     /// trusted, and the answer is the review.
@@ -413,7 +410,6 @@ impl From<HooksTrustResultTrusted> for HooksTrustResult {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HooksRevokeResult {
-    /// The hook's reference, which names it uniquely.
     pub hook_ref: String,
     pub revoked: bool,
     pub as_of: String,
@@ -465,7 +461,6 @@ impl HookTestRecorded {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HooksTestParams {
-    /// The hook's reference, which names it uniquely.
     pub hook_ref: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fixture: Option<HookTestFixture>,
@@ -490,7 +485,6 @@ impl HooksTestParams {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HooksTestResult {
-    /// The hook's reference, which names it uniquely.
     pub hook_ref: String,
     /// The test's own delivery id; never a recorded delivery's.
     pub delivery_id: String,
@@ -545,9 +539,7 @@ impl HooksTestResult {
 #[serde(rename_all = "camelCase")]
 pub struct HookDeliveryView {
     pub delivery_id: String,
-    /// The hook's reference, which names it uniquely.
     pub hook_ref: String,
-    /// Its id as declared.
     pub hook_id: String,
     pub event: HookEventName,
     /// Which log its event is in.
@@ -762,9 +754,7 @@ orrery_schema::string_enum! {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HookAskNoteHooks {
-    /// The hook's reference, which names it uniquely.
     pub hook_ref: String,
-    /// Its id as declared.
     pub hook_id: String,
 }
 
@@ -785,9 +775,7 @@ impl HookAskNoteHooks {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HookAskNotesNotes {
-    /// The hook's reference, which names it uniquely.
     pub hook_ref: String,
-    /// Its id as declared.
     pub hook_id: String,
     pub note: String,
 }
@@ -839,7 +827,6 @@ impl HooksTrustResultNotTrusted {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HooksTrustResultTrusted {
-    /// The hook's reference, which names it uniquely.
     pub hook_ref: String,
     pub trust_hash: String,
     pub program_digest: Option<String>,

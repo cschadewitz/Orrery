@@ -16,7 +16,7 @@ impl Session {
     pub async fn rewind_conversation(self: &Rc<Self>, at: Option<&str>) -> Result<i64> {
         self.still_open()?;
         let busy = |why| Err(OrreryError::new(ErrorCode::RunState, why));
-        // Codex would take a running turn's history away under it (0.171.0 accepts the revert).
+        // Codex would take a running turn's history away under it (0.180.0 accepts the revert).
         if self.active.borrow().is_some() {
             return busy("a prompt turn is active on this session; rewind once it ends");
         }

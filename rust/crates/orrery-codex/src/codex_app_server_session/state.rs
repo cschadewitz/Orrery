@@ -381,7 +381,7 @@ pub(super) struct Setup {
     pub remote: Option<Rc<dyn SshTransport>>,
     /// Whether the handshake asks for Codex's experimental API: the one session-level switch for
     /// every feature that needs it. Orrery's own tools do (#1173): thread/start refuses dynamic
-    /// tools without it in 0.171.0. So does the exec gate (#1171): environment/add,
+    /// tools without it in 0.180.0. So does the exec gate (#1171): environment/add,
     /// environment/status and thread/start `environments` are experimental.
     pub experimental_api: bool,
     pub image_target: String,
