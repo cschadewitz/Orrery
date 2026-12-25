@@ -216,13 +216,15 @@ blob = "91d0ee12eed6a888259c83050125f9ef56966292"
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-factory-1118.test.ts"
-state = "todo"
+state = "ported"
 blob = "67928b3af7ba8bae307714b13cadfc514268bc58"
+rust = ["rust/crates/orrery-daemon/tests/claude_sdk_factory.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-fallback-offer-1135.test.ts"
-state = "todo"
+state = "ported"
 blob = "0f39d0d6749127b142bb1fb275ec2ec98c8c7076"
+rust = ["rust/crates/orrery-daemon/tests/claude_sdk_fallback_offer.rs"]
 
 [[test]]
 ts = "packages/cli/test/claude-sdk-isolation-1126.test.ts"
@@ -1209,8 +1211,9 @@ blob = "2f8f95cd2dc2bfc438f9ff8767413f725d123449"
 
 [[test]]
 ts = "packages/cli/test/tool-only-factory-1881.test.ts"
-state = "todo"
+state = "ported"
 blob = "51f8c171cfbc51d01e7bace9fe3f2eacf8e9d642"
+rust = ["rust/crates/orrery-daemon/tests/session_factory.rs", "rust/crates/orrery-daemon/tests/claude_sdk_factory.rs"]
 
 [[test]]
 ts = "packages/cli/test/triggers-command-449.test.ts"

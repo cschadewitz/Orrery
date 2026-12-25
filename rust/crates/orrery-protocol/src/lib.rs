@@ -56,6 +56,7 @@ pub mod agent_ui_example;
 pub mod agent_ui_limits;
 pub mod agent_ui_spec;
 pub mod inputs;
+pub mod judge;
 pub mod live_sessions;
 pub mod maintenance;
 pub mod peers;

@@ -212,8 +212,9 @@ rust = ["rust/crates/orrery-judge/src/secret_credentials.rs"]
 
 [[source]]
 ts = "packages/cli/src/claude-sdk-fallback-offer.ts"
-state = "todo"
+state = "ported"
 blob = "2c20d1f731bca8e27b44374c08b9ee5317705115"
+rust = ["rust/crates/orrery-daemon/src/claude_sdk_fallback_offer.rs"]
 
 [[source]]
 ts = "packages/daemon/src/judge-agents.ts"
@@ -242,8 +243,9 @@ blob = "38400e367d6079a6aafab5d45e0fa2fe72d33de3"
 
 [[source]]
 ts = "packages/protocol/src/judge.ts"
-state = "todo"
+state = "ported"
 blob = "f30ff6e53fc843b4ad9c074440f05f0770c985f1"
+rust = ["rust/crates/orrery-protocol/src/judge.rs"]
 
 [[test]]
 ts = "packages/agents/test/ask-agent-claude-acceptance.test.ts"
@@ -295,8 +297,9 @@ note = "holds the Node package's own dependency and lockfile, which stay"
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-file-checkpoints-1139.test.ts"
-state = "todo"
+state = "ported"
 blob = "5be077174a21de5404ffa131539c91242359d649"
+rust = ["rust/crates/orrery-claude/tests/it/file_checkpoints.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-fork-1140.test.ts"
@@ -311,23 +314,27 @@ blob = "cc7f6ebeba0557df3df09e9ad90cf3270dc4339d"
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-host-grants-1150.test.ts"
-state = "todo"
+state = "ported"
 blob = "76ec5e36e9853c7f8d68ecc8df0c03898403b91e"
+rust = ["rust/crates/orrery-claude/tests/it/host_grants/mod.rs", "rust/crates/orrery-claude/tests/it/host_grants/restart.rs", "rust/crates/orrery-claude/tests/it/host_grants/live.rs", "rust/crates/orrery-claude/tests/it/host_grants/session.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-judge-1146.test.ts"
-state = "todo"
+state = "ported"
 blob = "89e5414eaeffdcd79d71ff0814883b9e4beb0985"
+rust = ["rust/crates/orrery-claude/tests/it/judge.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-judge-mcp-1149.test.ts"
-state = "todo"
+state = "ported"
 blob = "3de30bd875cf39e1057c9fc2972344c26053bdf2"
+rust = ["rust/crates/orrery-claude/tests/it/judge_mcp.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-judged-read-1148.test.ts"
-state = "todo"
+state = "ported"
 blob = "6f1075516480a5cf0581976b64e0acdb9d20f9ef"
+rust = ["rust/crates/orrery-claude/tests/it/judged_read.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-launch-1118.test.ts"
@@ -348,23 +355,27 @@ rust = ["rust/crates/orrery-claude/tests/it/live_steer.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-mcp-1125.test.ts"
-state = "todo"
+state = "ported"
 blob = "c2720f0b9ed1384d83b804f35db492f35e34250e"
+rust = ["rust/crates/orrery-claude/tests/it/mcp.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-mcp-forms-1135.test.ts"
-state = "todo"
+state = "ported"
 blob = "6f8751d624a522ceabf3b3ccf042c5bdfd7c4903"
+rust = ["rust/crates/orrery-claude/tests/it/mcp_forms.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-orrery-read-1142.test.ts"
-state = "todo"
+state = "ported"
 blob = "c59b76a50a74924ecd330ec57dad2c5303d6affe"
+rust = ["rust/crates/orrery-claude/tests/it/orrery_read.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-orrery-step-tools-1142.test.ts"
-state = "todo"
+state = "ported"
 blob = "25c37a21afc993a3d240fad8b3a841d8c71230c8"
+rust = ["rust/crates/orrery-claude/tests/it/step_tools.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-owner-child.ts"
@@ -378,8 +389,9 @@ blob = "2cba8dd50512cde236312241ea55b034683fc554"
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-prewarm-1143.test.ts"
-state = "todo"
+state = "ported"
 blob = "705cf23c3bbe8bdec416b386fd97afd3a67e8800"
+rust = ["rust/crates/orrery-claude/tests/it/prewarm.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-questions-1135.test.ts"
@@ -388,13 +400,15 @@ blob = "3336cce2464a6c124edcfbf84d99019e1dc2728c"
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-refusal-fallback-1135.test.ts"
-state = "todo"
+state = "ported"
 blob = "6422a2c38b317faceef0ef2a8eb2c173b96030eb"
+rust = ["rust/crates/orrery-claude/tests/it/refusal_fallback.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-remote-1130.test.ts"
-state = "todo"
+state = "ported"
 blob = "0ba346ccb0f005d30a54123b1eed4a67b67c632e"
+rust = ["rust/crates/orrery-claude/tests/it/remote.rs", "rust/crates/orrery-claude/tests/it/remote/machine.rs", "rust/crates/orrery-claude/tests/it/remote/script.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-resume-1121.test.ts"
@@ -404,8 +418,9 @@ rust = ["rust/crates/orrery-claude/tests/it/resume.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-sandbox-1136.test.ts"
-state = "todo"
+state = "ported"
 blob = "4a175e521ac82fe3d1ace12836eaa1e397717670"
+rust = ["rust/crates/orrery-claude/tests/it/sandbox.rs", "rust/crates/orrery-guards/tests/claude_code_options.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-session-1120.test.ts"
@@ -415,8 +430,9 @@ rust = ["rust/crates/orrery-claude/tests/it/session.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-ssh-native-1130.test.ts"
-state = "todo"
+state = "ported"
 blob = "6b881a829de64713ae9d260b00f015c5883201bd"
+rust = ["rust/crates/orrery-claude/tests/it/ssh_native.rs", "rust/crates/orrery-claude/tests/it/ssh_native/loopback.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-starter-stand-in.ts"
@@ -431,13 +447,15 @@ rust = ["rust/crates/orrery-claude/tests/it/subagents.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-tool-hooks-1939.test.ts"
-state = "todo"
+state = "ported"
 blob = "dd9a86d7ae0a15dd9a9dd749d4d0b62526e2f464"
+rust = ["rust/crates/orrery-claude/tests/it/tool_hooks.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-tool-only-1904.test.ts"
-state = "todo"
+state = "ported"
 blob = "d95dd54dfe706d32f3682d63f25c5d5b3aeca64d"
+rust = ["rust/crates/orrery-claude/tests/it/tool_only.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-typed-result-1137.test.ts"
@@ -453,8 +471,9 @@ rust = ["rust/crates/orrery-claude/tests/it/usage.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-sdk-windows-1803.test.ts"
-state = "todo"
+state = "ported"
 blob = "43aa8ad47a3cbd181ce1c59ff0ffe4d058220acb"
+rust = ["rust/crates/orrery-claude/tests/it/windows.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-judged-read-1186.test.ts"

@@ -4,6 +4,7 @@
 
 pub mod args;
 pub mod bootstrap;
+pub mod claude_sdk_fallback_offer;
 pub mod closed_first_run_inspection;
 pub mod codex_app_server_factory;
 pub mod config_file;
