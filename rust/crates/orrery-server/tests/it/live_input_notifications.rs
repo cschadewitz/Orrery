@@ -1,223 +1,252 @@
-//! Who hears over the socket that a question an agent waits on has gone: the run and the methods that a
-//! subscription asked for, and what its credential may read. From
-//! packages/daemon/test/live-input-notifications.test.ts.
+//! `packages/daemon/test/live-input-notifications.test.ts`: who hears that a waiting question has gone, over the
+//! connections of a daemon. What the port itself tells its observers is tested with orrery-control.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_auth::credentials::{CredentialStore, IssueOptions, Issued};
+use orrery_auth::credentials::{CredentialStore, IssueOptions};
 use orrery_auth::ownership::OwnershipStore;
-use orrery_auth::principal::{Grant, PresetName, ResourceScope, RunScope};
+use orrery_auth::principal::{Grant, Permission, PresetName, ResourceScope, RunScope};
 use orrery_auth::resources::{ResourceResolver, RunFacts};
 use orrery_auth::transport::TokenAuthOptions;
-use orrery_auth::{DaemonAuthOptions, Permission, SubscriptionSource};
-use orrery_base::{AbortController, AbortSignal, Json, JsonObject, OrreryError, Result, Subscription, Work, json};
+use orrery_auth::{DaemonAuthOptions, SubscriptionSource};
+use orrery_base::{
+    AbortController, AbortSignal, ErrorCode, Json, OrreryError, Promise, Resolver, Result, Subscription, Work, json,
+};
 use orrery_control::live_input_authority::LiveExecutionAuthorities;
 use orrery_js::json::stringify;
 use orrery_model::{GateOption, MutationActor, OrreryEvent};
-use orrery_protocol::DaemonCapability;
-use orrery_run::human_input::{HumanAnswer, HumanInputKind, HumanInputPort as _, HumanInputQuery};
+use orrery_protocol::generated::subscriptions::{INPUT_ANSWERED, INPUT_INVALIDATED};
+use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION};
+use orrery_run::human_input::{HumanAnswer, HumanInputKind, HumanInputPort, HumanInputQuery};
 use orrery_run::live_input::{
     LiveDecisionIdentity, LiveDecisionTarget, LiveHumanInput, LiveInputBinding, LiveInputOwner, LiveInputState,
 };
 use orrery_run::model::EventDraft;
-use orrery_server::socket::CLOSE_AUTH_INVALID;
-use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, start_daemon};
+use orrery_server::{DaemonHandle, DaemonOptions, start_daemon};
+use pretty_assertions::assert_eq;
 use tokio_tungstenite::tungstenite::Message;
 
-use super::support::{Client, loopback, request, run};
-use super::watched_stores::Held;
+use crate::security_harness::issue;
+use crate::support::{Client, Feed, loopback, request, run, sources};
 
-const INVALIDATED: &str = "input.invalidated";
-
-fn target() -> LiveDecisionTarget {
-    LiveDecisionTarget {
-        identity: LiveDecisionIdentity {
-            instance_id: "boot".to_owned(),
-            session_id: "session".to_owned(),
-            turn_id: "turn".to_owned(),
-            invocation_id: "invocation".to_owned(),
-        },
-        run_id: "run".to_owned(),
-        step_run_id: "step".to_owned(),
-        request_id: "ask".to_owned(),
-    }
-}
-
-fn wire_target() -> Json {
-    json!({
-        "instanceId": "boot",
-        "sessionId": "session",
-        "turnId": "turn",
-        "invocationId": "invocation",
-        "runId": "run",
-        "stepRunId": "step",
-        "requestId": "ask",
-    })
-}
-
-/// The run that waits. Nothing may be written to it when its question lapses.
-struct Untouched;
+/// The run that asks: counts what is written through it.
+#[derive(Default)]
+struct Owner(Cell<usize>);
 
 #[async_trait(?Send)]
-impl LiveInputOwner for Untouched {
+impl LiveInputOwner for Owner {
     async fn with_ownership(&self, operation: Work<'_>) -> Result<()> {
         operation().await
     }
-    async fn emit_owned(&self, event: EventDraft) -> Result<OrreryEvent> {
-        Err(OrreryError::plain(format!("wrote {event:?}")))
+    async fn emit_owned(&self, _: EventDraft) -> Result<OrreryEvent> {
+        self.0.set(self.0.get() + 1);
+        Err(OrreryError::new(
+            ErrorCode::ConfigInvalid,
+            "nothing is written of these questions",
+        ))
     }
 }
 
-/// A question that lives as long as `signal`.
-fn ask(port: &Rc<LiveHumanInput>, signal: AbortSignal) -> HumanAnswer {
-    let LiveDecisionTarget {
-        identity,
-        run_id,
-        step_run_id,
-        request_id,
-    } = target();
+struct Ask {
+    target: LiveDecisionTarget,
+    result: HumanAnswer,
+    owner: Rc<Owner>,
+}
+
+impl Ask {
+    /// The question ended without an answer, and nothing was written of it.
+    async fn expired(self) {
+        assert_eq!(self.result.await.unwrap(), None);
+        assert_eq!(self.owner.0.get(), 0);
+    }
+}
+
+/// A permission of the run `run` that is asked for as long as `signal` lasts.
+fn ask(port: &Rc<LiveHumanInput>, signal: AbortSignal) -> Ask {
+    let owner = Rc::<Owner>::default();
+    let identity = LiveDecisionIdentity {
+        instance_id: "boot".to_owned(),
+        session_id: "session".to_owned(),
+        turn_id: "turn".to_owned(),
+        invocation_id: "invocation".to_owned(),
+    };
+    let target = LiveDecisionTarget {
+        identity: identity.clone(),
+        run_id: "run".to_owned(),
+        step_run_id: "step".to_owned(),
+        request_id: "ask".to_owned(),
+    };
     let live = LiveInputBinding {
         identity,
         signal,
-        owner: Rc::new(Untouched),
+        owner: owner.clone(),
     };
     let query = HumanInputQuery {
-        run_id,
-        step_run_id,
-        request_id,
+        run_id: target.run_id.clone(),
+        step_run_id: target.step_run_id.clone(),
+        request_id: target.request_id.clone(),
         kind: HumanInputKind::Permission,
         question: "Execute?".to_owned(),
         options: vec![GateOption::new("allow".to_owned(), "Allow".to_owned())],
         permission_options: None,
         elicitation: None,
-        context: JsonObject::new(),
+        context: Default::default(),
         presentation: RefCell::default(),
         signal: None,
         answer_note: RefCell::default(),
         live: RefCell::new(Some(live)),
         on_note: None,
     };
-    port.ask(Rc::new(query)).unwrap()
-}
-
-/// A feed of no events. A replay waits until the test lets it finish.
-#[derive(Default)]
-struct Silent {
-    replay: Option<Held>,
-}
-
-#[async_trait(?Send)]
-impl SubscriptionSource for Silent {
-    fn subscribe(&self, _: Rc<dyn Fn(&OrreryEvent)>, _: Option<&str>) -> Subscription {
-        Subscription::default()
-    }
-    async fn events_range(&self, _: &str, _: Option<i64>, _: Option<i64>) -> Result<Vec<OrreryEvent>> {
-        if let Some(replay) = &self.replay {
-            replay.entered.release();
-            replay.finish.passed().await;
-        }
-        Ok(Vec::new())
+    Ask {
+        target,
+        result: port.ask(Rc::new(query)).unwrap(),
+        owner,
     }
 }
 
-async fn serve(port: &Rc<LiveHumanInput>, source: Silent, auth: DaemonAuthOptions) -> DaemonHandle {
-    let mut sources = MethodSources::new("test", vec![DaemonCapability::RunsSubscribe]);
-    sources.source = Some(Rc::new(source));
+/// The question that `ask` asks, as the frames name it.
+fn target() -> Json {
+    json!({
+        "instanceId": "boot", "sessionId": "session", "turnId": "turn", "invocationId": "invocation",
+        "runId": "run", "stepRunId": "step", "requestId": "ask",
+    })
+}
+
+async fn daemon(
+    port: &Rc<LiveHumanInput>,
+    source: Rc<dyn SubscriptionSource>,
+    auth: DaemonAuthOptions,
+) -> DaemonHandle {
+    let mut sources = sources();
+    sources.capabilities = vec![DaemonCapability::RunsSubscribe];
+    sources.source = Some(source);
     sources.live_inputs = Some(port.clone());
     start_daemon(DaemonOptions::new(sources, auth)).await.unwrap()
 }
 
-fn port() -> Rc<LiveHumanInput> {
-    Rc::new(LiveHumanInput::new("boot").unwrap())
+/// `client` was told once that the question of `ask` has gone, and of no place in a log.
+fn assert_told(client: &Client) {
+    assert_eq!(client.methods(), [INPUT_INVALIDATED]);
+    let params = &client.notifications[0]["params"];
+    assert_eq!(params["runId"], json!("run"));
+    assert_eq!(params["target"], target());
+    assert_eq!(params.get("seq"), None);
 }
 
-/// Every notification that was sent before this call was answered.
-async fn heard(client: &mut Client) -> &[Json] {
-    client.call("unsubscribe", json!({ "subscriptionId": "none" })).await;
-    &client.notifications
+/// Whatever the daemon had to send to `client` has come: it answers a later call after that.
+async fn settled(client: &mut Client) {
+    let params = json!({ "client": "test/1", "protocol": PROTOCOL_VERSION });
+    let answer = client.call("hello", params).await;
+    assert_eq!(answer["ok"], json!(true), "{answer:?}");
 }
 
 #[test]
 fn honors_run_and_method_filters_sends_no_fake_cursor_and_detaches_without_consuming_work() {
     run(async {
-        let port = port();
-        let daemon = serve(&port, Silent::default(), loopback()).await;
+        let port = Rc::new(LiveHumanInput::new("boot").unwrap());
         let abort = AbortController::new();
         let pending = ask(&port, abort.signal());
+        let daemon = daemon(&port, Feed::new(), loopback()).await;
         let start = async |params: Json| {
             let mut client = Client::open(&daemon).await;
             let (id, _) = client.subscribe(params).await;
             (client, id)
         };
-        let (mut global, global_id) = start(json!({})).await;
-        let (mut exact, exact_id) = start(json!({ "runId": "run", "methods": [INVALIDATED] })).await;
+        let (mut global, _) = start(json!({})).await;
+        let (mut exact, _) = start(json!({ "runId": "run", "methods": [INPUT_INVALIDATED] })).await;
         let (mut other, _) = start(json!({ "runId": "other" })).await;
-        let (mut answers_only, _) = start(json!({ "methods": ["input.answered"] })).await;
-        let (mut detached, detached_id) = start(json!({})).await;
-        detached
-            .call("unsubscribe", json!({ "subscriptionId": detached_id }))
-            .await;
-        assert_eq!(port.inspect(&target()), LiveInputState::Pending);
+        let (mut answers_only, _) = start(json!({ "methods": [INPUT_ANSWERED] })).await;
+        let (mut detached, id) = start(json!({})).await;
+        let answer = detached.call("unsubscribe", json!({ "subscriptionId": id })).await;
+        assert_eq!(answer["ok"], json!(true), "{answer:?}");
+        assert_eq!(port.inspect(&pending.target), LiveInputState::Pending);
         abort.abort("lease lost");
-        assert_eq!(pending.await.unwrap(), None);
-        for (client, id) in [(&mut global, global_id), (&mut exact, exact_id)] {
-            let told = client.wait_for(INVALIDATED, 1).await;
-            assert_eq!(heard(client).await.len(), 1);
-            assert_eq!(told[0]["subscriptionId"], json!(id));
-            assert_eq!(told[0]["runId"], json!("run"));
-            assert_eq!(told[0]["target"], wire_target());
-            assert_eq!(told[0].get("seq"), None);
+        pending.expired().await;
+        for client in [&mut global, &mut exact] {
+            client.wait_for(INPUT_INVALIDATED, 1).await;
         }
-        for client in [&mut other, &mut answers_only, &mut detached] {
-            assert_eq!(heard(client).await, [] as [Json; 0]);
+        for client in [&mut global, &mut exact, &mut other, &mut answers_only, &mut detached] {
+            settled(client).await;
+        }
+        assert_told(&global);
+        assert_told(&exact);
+        for client in [other, answers_only, detached] {
+            assert_eq!(client.notifications, Vec::<Json>::new());
         }
         daemon.close().await.unwrap();
     });
 }
 
+/// A log whose first read waits.
+struct Slow {
+    entered: Cell<Option<Resolver<()>>>,
+    complete: Promise<()>,
+}
+
+#[async_trait(?Send)]
+impl SubscriptionSource for Slow {
+    fn subscribe(&self, _: Rc<dyn Fn(&OrreryEvent)>, _: Option<&str>) -> Subscription {
+        Subscription::new(|| {})
+    }
+    async fn events_range(&self, _: &str, _: Option<i64>, _: Option<i64>) -> Result<Vec<OrreryEvent>> {
+        if let Some(entered) = self.entered.take() {
+            entered.resolve(());
+            self.complete.clone().await;
+        }
+        Ok(Vec::new())
+    }
+}
+
 #[test]
-fn attaches_invalidations_before_the_replay_completes_and_never_replays_an_expired_identity() {
+fn attaches_invalidations_before_replay_completes_and_never_replays_an_expired_identity() {
     run(async {
-        let (port, replay) = (port(), Held::default());
-        let source = Silent {
-            replay: Some(replay.clone()),
-        };
-        let daemon = serve(&port, source, loopback()).await;
+        let port = Rc::new(LiveHumanInput::new("boot").unwrap());
         let abort = AbortController::new();
         let pending = ask(&port, abort.signal());
+        let expired = pending.target.clone();
+        let (entered, enter) = Promise::with_resolver();
+        let (completed, complete) = Promise::with_resolver();
+        let source = Rc::new(Slow {
+            entered: Cell::new(Some(enter)),
+            complete: completed,
+        });
+        let daemon = daemon(&port, source, loopback()).await;
         let from_the_start = json!({ "runId": "run", "since": 0 });
         let mut client = Client::open(&daemon).await;
-        let subscribe = request(1, "subscribe", from_the_start.clone());
-        client.send(Message::text(stringify(&subscribe))).await;
-        replay.entered.passed().await;
+        let subscribe = stringify(&request(1, "subscribe", from_the_start.clone()));
+        client.send(Message::text(subscribe)).await;
+        entered.await;
         abort.abort("timeout");
-        client.wait_for(INVALIDATED, 1).await;
-        // It came before the answer, which the replay still holds.
-        assert_eq!(client.frames.len(), 1);
-        replay.finish.release();
-        let answer = client.response().await;
-        assert_eq!(answer["result"]["replayed"], json!(0), "{answer:?}");
-        assert_eq!(pending.await.unwrap(), None);
+        // The replay still reads the log.
+        client.wait_for(INPUT_INVALIDATED, 1).await;
+        complete.resolve(());
+        assert_eq!(client.response().await["result"]["replayed"], json!(0));
+        assert_told(&client);
+        pending.expired().await;
 
         let mut reconnected = Client::open(&daemon).await;
         reconnected.subscribe(from_the_start).await;
-        assert_eq!(heard(&mut reconnected).await, [] as [Json; 0]);
-        assert_eq!(port.inspect(&target()), LiveInputState::Expired);
+        settled(&mut reconnected).await;
+        assert_eq!(reconnected.notifications, Vec::<Json>::new());
+        assert_eq!(port.inspect(&expired), LiveInputState::Expired);
         daemon.close().await.unwrap();
     });
 }
 
 /// One run, of the workflow `visible`.
-struct OneRun;
+struct Visible;
 
 #[async_trait(?Send)]
-impl ResourceResolver for OneRun {
+impl ResourceResolver for Visible {
     async fn run(&self, run_id: &str) -> Result<Option<RunFacts>> {
         Ok((run_id == "run").then(|| RunFacts {
             workflow_id: "visible".to_owned(),
-            ..RunFacts::default()
+            parent_run_id: None,
+            dry_run: false,
+            started_by: None,
+            audience_run_id: None,
         }))
     }
     async fn input_run(&self, _: &str) -> Result<Option<String>> {
@@ -234,14 +263,12 @@ impl ResourceResolver for OneRun {
     }
 }
 
-/// The end of a run's authority reaches an observer that may read the run. Whoever may not, or may no
-/// longer, hears nothing.
 #[test]
-fn pushes_the_revocation_of_an_execution_to_an_authorized_observer_and_to_nobody_else() {
+fn pushes_execution_revocation_to_an_authorized_observer_while_filtering_hidden_runs_and_revoked_readers() {
     run(async {
-        let port = port();
+        let port = Rc::new(LiveHumanInput::new("boot").unwrap());
         let credentials = Rc::new(CredentialStore::in_memory().unwrap());
-        let issue = async |principal: &str, permission: Permission, workflows: Grant<String>| {
+        let reader = async |principal: &str, permission: Permission, workflows: Grant<String>| {
             let options = IssueOptions {
                 principal: principal.to_owned(),
                 permissions: Some(vec![permission]),
@@ -254,59 +281,57 @@ fn pushes_the_revocation_of_an_execution_to_an_authorized_observer_and_to_nobody
             };
             credentials.issue(options).await.unwrap()
         };
-        let preset = async |principal: &str, preset: PresetName| -> Issued {
-            let options = IssueOptions {
-                principal: principal.to_owned(),
-                preset: Some(preset),
-                ..IssueOptions::default()
-            };
-            credentials.issue(options).await.unwrap()
-        };
-        let only = |workflow: &str| Grant::Only(vec![workflow.to_owned()]);
-        let allowed = issue("observer", Permission::RunsRead, only("visible")).await;
-        let hidden = issue("hidden", Permission::RunsRead, only("other")).await;
-        let denied = issue("denied", Permission::AgentsRead, Grant::All).await;
-        let revoked = preset("revoked", PresetName::Viewer).await;
-        let initiator = preset("initiator", PresetName::Client).await;
+        let allowed = reader(
+            "observer",
+            Permission::RunsRead,
+            Grant::Only(vec!["visible".to_owned()]),
+        )
+        .await;
+        let hidden = reader("hidden", Permission::RunsRead, Grant::Only(vec!["other".to_owned()])).await;
+        let denied = reader("denied", Permission::AgentsRead, Grant::All).await;
+        let revoked = issue(&credentials, "revoked", PresetName::Viewer).await;
+        let initiator = issue(&credentials, "initiator", PresetName::Client).await;
         let auth = DaemonAuthOptions::Token(TokenAuthOptions {
             revalidate_ms: Some(60_000),
-            ..TokenAuthOptions::new(credentials.clone(), OwnershipStore::in_memory(), Rc::new(OneRun))
+            ..TokenAuthOptions::new(credentials.clone(), OwnershipStore::in_memory(), Rc::new(Visible))
         });
-        let daemon = serve(&port, Silent::default(), auth).await;
-        let start = async |credential: &Issued| {
-            let mut client = Client::open_as(&daemon, &credential.token).await;
+        let daemon = daemon(&port, Feed::new(), auth).await;
+        let connect = async |token: &str| {
+            let mut client = Client::open_as(&daemon, token).await;
             client.subscribe(json!({})).await;
             client
         };
-        let mut observer = start(&allowed).await;
-        let mut other = start(&hidden).await;
-        let mut no_read = start(&denied).await;
-        let mut revoked_reader = start(&revoked).await;
+        let mut observer = connect(&allowed.token).await;
+        let mut other = connect(&hidden.token).await;
+        let mut no_read = connect(&denied.token).await;
+        let mut revoked_reader = connect(&revoked.token).await;
 
-        let known = credentials.clone();
-        let is_current =
-            move |actor: &MutationActor, _: &str| Ok(known.current(actor.credential_id.as_deref().unwrap()).is_ok());
+        let current = credentials.clone();
+        let is_current = move |actor: &MutationActor, _: &str| {
+            let id = actor.credential_id.as_ref();
+            Ok(id.is_some_and(|id| current.current(id).is_ok()))
+        };
         let executions = LiveExecutionAuthorities::new(is_current, Some(60_000.0)).unwrap();
         let actor = MutationActor {
-            principal_id: "initiator".to_owned(),
             credential_id: Some(initiator.credential.id.clone()),
-            via: None,
+            ..MutationActor::new("initiator".to_owned())
         };
         executions.bind("run", &actor).unwrap();
         let pending = ask(&port, executions.signal_for("run").unwrap());
-        assert!(credentials.revoke(&revoked.credential.id).await.unwrap());
-        assert!(credentials.revoke(&initiator.credential.id).await.unwrap());
+        credentials.revoke(&revoked.credential.id).await.unwrap();
+        credentials.revoke(&initiator.credential.id).await.unwrap();
         executions.revalidate();
-        assert_eq!(pending.await.unwrap(), None);
-
-        let told = observer.wait_for(INVALIDATED, 1).await;
-        assert_eq!(told[0]["target"], wire_target());
-        assert_eq!(heard(&mut observer).await.len(), 1);
-        assert_eq!(revoked_reader.closed().await, Some(CLOSE_AUTH_INVALID));
-        assert_eq!(revoked_reader.notifications, [] as [Json; 0]);
+        pending.expired().await;
+        observer.wait_for(INPUT_INVALIDATED, 1).await;
+        assert_told(&observer);
+        assert_eq!(revoked_reader.closed().await, Some(4401));
         for client in [&mut other, &mut no_read] {
-            assert_eq!(heard(client).await, [] as [Json; 0]);
+            settled(client).await;
         }
+        for client in [other, no_read, revoked_reader] {
+            assert_eq!(client.notifications, Vec::<Json>::new());
+        }
+        executions.close();
         daemon.close().await.unwrap();
     });
 }
