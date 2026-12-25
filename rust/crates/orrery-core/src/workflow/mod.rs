@@ -9,7 +9,9 @@ pub mod validate;
 pub mod vars;
 
 pub use graph::{outgoing, reachable, to_mermaid};
-pub use load::{WorkflowRegistry, load_workflow_file, load_workflows, parse_workflow, parse_workflow_document};
+pub use load::{
+    WorkflowRegistry, load_workflow_file, load_workflows, parse_workflow, parse_workflow_document, read_workflow,
+};
 pub use one_off::{
     CheckedOneOff, OneOffAutomatic, OneOffCheck, OneOffCheckContext, OneOffExtra, OneOffGraph, OneOffPart,
     OneOffPrompt, OneOffReach, OneOffReached, check_one_off_workflow, one_off_definition, one_off_parts, one_off_reach,

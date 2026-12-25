@@ -165,6 +165,58 @@ fn adds_what_a_plugin_registers_to_every_registry() {
     });
 }
 
+/// A plugin writes what it registers by hand, and leaves out what has a default.
+#[test]
+fn gives_what_a_plugin_registers_the_defaults_of_its_schema() {
+    with_plugins(&[], async || {
+        let body = r#"
+            api.templates.register({ id: "short", body: "Hello." });
+            api.agents.addAgent({ id: "short", command: "unused" });
+            api.workflows.register({
+                id: "short", name: "Short", start: "s",
+                nodes: { s: { type: "start" }, e: { type: "end" } }, edges: [{ from: "s", to: "e" }],
+            });
+        "#;
+        let files = Installation::registering(body, TINY);
+        let app = files.boot().await;
+        let engine = &app.orchestrator;
+        assert_eq!(engine.templates.get("short").unwrap().version, "1");
+        let agents = engine.agents.list_agents();
+        let agent = agents.iter().find(|agent| agent.id == "short").unwrap();
+        assert_eq!(agent.host_id, "local");
+        let id = admit(&app, "short").await;
+        assert_eq!(run(&app, &id).await, "completed");
+        app.close().await;
+    });
+}
+
+#[test]
+fn refuses_by_name_what_a_plugin_registers_and_the_schema_does_not_take() {
+    with_plugins(&[], async || {
+        for (body, code, says) in [
+            (
+                "api.workflows.register({ id: 'odd', name: 'Odd', start: 's', nodes: { s: { type: 'start' } }, edges: 7 });",
+                "WORKFLOW_INVALID",
+                "workflow 'odd' of a plugin does not match the workflow schema",
+            ),
+            (
+                "api.agents.addAgent({ id: 'odd' });",
+                "CONFIG_INVALID",
+                "agent 'odd' of a plugin: ",
+            ),
+            (
+                "api.templates.register({ id: 'odd' });",
+                "CONFIG_INVALID",
+                "template 'odd' of a plugin: ",
+            ),
+        ] {
+            let error = Installation::registering(body, TINY).try_boot().await.err().unwrap();
+            assert_eq!(error.code().as_str(), code, "{error:?}");
+            assert!(error.message().starts_with(says), "{}", error.message());
+        }
+    });
+}
+
 /// The daemon's own host has the method, and must not be left in its place.
 #[test]
 fn does_without_an_optional_method_that_a_plugin_switched_off() {

@@ -1,9 +1,11 @@
 //! What the plugins registered, as the host's answer to `start` says it, in the order they did.
 
 use indexmap::IndexMap;
-use orrery_base::{Json, OrreryError, Result};
+use orrery_base::{ErrorCode, Json, OrreryError, Result};
+use orrery_core::workflow::read_workflow;
 use orrery_js::json::from_value;
 use orrery_model::{AgentSpec, CapabilitiesConfig, HostSpec, PromptTemplate, SecretsConfig, WorkflowDefinition};
+use orrery_schema::Parse;
 use serde::Deserialize;
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -11,8 +13,8 @@ use serde::Deserialize;
 pub struct Registered {
     /// Every node type the plugins registered or replaced, a changed built-in too, in registry order.
     pub executors: Vec<RegisteredExecutor>,
-    pub templates: Vec<PromptTemplate>,
-    pub workflows: Vec<WorkflowDefinition>,
+    templates: Vec<Json>,
+    workflows: Vec<Json>,
     pub agents: RegisteredAgents,
     pub human_input: Option<RegisteredHumanInput>,
     pub workspace_provider: Option<RegisteredWorkspaceProvider>,
@@ -33,6 +35,34 @@ impl Registered {
     pub fn read(answer: Option<Json>) -> Result<Registered> {
         from_value(answer.unwrap_or_default()).map_err(OrreryError::foreign)
     }
+
+    pub fn templates(&self) -> Result<Vec<PromptTemplate>> {
+        checked("template", &self.templates)
+    }
+
+    pub fn workflows(&self) -> Result<Vec<WorkflowDefinition>> {
+        let read = |raw| read_workflow(raw, &named("workflow", raw));
+        self.workflows.iter().map(read).collect()
+    }
+}
+
+/// What a plugin registered, through the schema that a configuration's goes through: a plugin writes an
+/// object by hand, and may leave out every field that has a default.
+fn checked<T: Parse>(kind: &str, registered: &[Json]) -> Result<Vec<T>> {
+    let read = |raw| {
+        T::parse(raw).map_err(|error| {
+            OrreryError::new(ErrorCode::ConfigInvalid, format!("{}: {error}", named(kind, raw)))
+                .with_cause(OrreryError::foreign(error))
+        })
+    };
+    registered.iter().map(read).collect()
+}
+
+fn named(kind: &str, raw: &Json) -> String {
+    match raw["id"].as_str() {
+        Some(id) => format!("{kind} '{id}' of a plugin"),
+        None => format!("a {kind} of a plugin"),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -49,10 +79,16 @@ pub struct RegisteredExecutor {
 pub struct RegisteredAgents {
     /// New, replaced or changed in place.
     pub hosts: Vec<RegisteredHost>,
-    pub agents: Vec<AgentSpec>,
+    agents: Vec<Json>,
     pub roles: IndexMap<String, String>,
     pub capabilities: Option<RegisteredCapabilities>,
     pub secrets: Option<SecretsConfig>,
+}
+
+impl RegisteredAgents {
+    pub fn agents(&self) -> Result<Vec<AgentSpec>> {
+        checked("agent", &self.agents)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

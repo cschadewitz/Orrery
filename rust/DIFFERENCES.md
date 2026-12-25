@@ -73,6 +73,13 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - An event whose payload is not that of its type is refused as one that can't be recorded. For some, such as
   `vars.set` without `vars`, the TypeScript throws a `TypeError`, and it takes `vars: 7` for no vars at all.
   What it has besides the fields of its type is left out of the log; no reader of the log gets to see it.
+- An agent, a template or a workflow that a plugin registers gets the defaults of its schema, loses the fields
+  the schema does not know, and is refused by name at the start when it does not match. The TypeScript takes it
+  as it is, and fails where it first misses something.
+- What the `validate` of a plugin's executor throws is one problem in the list of the workflow's problems. In
+  the TypeScript it is the error of the start.
+- A plugin whose `register` never settles holds the start, and after 10 seconds the log says so. The process of
+  the TypeScript one ends without a word when nothing else keeps it.
 
 ## The web
 
@@ -90,6 +97,10 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 ## On the machine
 
 - A daemon whose log nobody reads any more goes on. The TypeScript one logs that it cannot log, without end.
+- `SIGUSR1` does nothing. Node opens its inspector on it.
+- A user without an entry in the system's list of users can start it. `userInfo()` of Node throws there.
+- A file of Orrery's pre-tool hook that can't be removed when its session ends is logged with the agent's name.
+  The TypeScript logs an unhandled rejection.
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
 - An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
   living daemon.

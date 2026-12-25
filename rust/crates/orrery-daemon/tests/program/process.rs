@@ -123,6 +123,58 @@ fn ends_with_its_launcher_only_when_that_says_exactly_so() {
     assert_eq!(daemon.hello(None).1["ok"], json!(true));
 }
 
+/// Its inspector is what Node opens on this signal; it goes on, and so does this daemon.
+#[cfg(target_os = "linux")]
+#[test]
+fn goes_on_after_the_signal_that_opens_nodes_inspector() {
+    use rustix::process::{Signal, kill_process};
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let daemon = Daemon::serve(&workspace, &["--unauthenticated-loopback"]);
+    kill_process(daemon.pid(), Signal::USR1).unwrap();
+    assert_eq!(daemon.hello(None).1["ok"], json!(true));
+    assert_eq!(daemon.stop().0.code(), Some(0));
+}
+
+/// The CLI says it for a daemon that it starts. One that was started by itself has nobody else to.
+#[test]
+fn names_a_variable_from_before_the_rename_unless_the_cli_did() {
+    let workspace = TempWorkspace::new();
+    let old = "ORCA_DATA"; // rename-keep: the name that is no longer read
+    let (_, _, error) = ran(program(&workspace).arg("--version").env(old, "secret"));
+    assert!(error.starts_with(&format!("warning: {old} ignored: ")), "{error}");
+    assert!(!error.contains("secret"), "{error}");
+    let host = json!({
+        "node": "node", "nodeArgs": [], "cli": "cli.js", "pluginHost": "host.js", "assets": "/", "version": "9.9.9",
+    });
+    let mut started = program(&workspace);
+    started
+        .arg("--version")
+        .env(old, "secret")
+        .env("ORRERY_DAEMON_HOST", stringify(&host));
+    assert_eq!(ran(&mut started).2, "");
+}
+
+/// Who owns a run and who may use a secret are read by every start, one that asks nobody to sign in too.
+#[test]
+fn refuses_to_start_over_records_of_access_that_it_cannot_read() {
+    for (file, sign_in) in [
+        ("ownership.json", true),
+        ("credentials.json", true),
+        ("ownership.json", false),
+    ] {
+        let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+        workspace.write(&format!("auth/{file}"), "{ broken");
+        let mut serve = program(&workspace);
+        serve.args(["serve", "--port", "0"]);
+        if !sign_in {
+            serve.arg("--unauthenticated-loopback");
+        }
+        let (code, said, error) = ran(&mut serve);
+        assert_eq!((code, said.as_str()), (Some(1), ""), "{error}");
+        assert!(!workspace.join("auth/.gitignore").exists());
+    }
+}
+
 /// Windows ends what a CLI there started together with the CLI. So the daemon looks after the launcher itself,
 /// and the CLI waits for it: no daemon would close otherwise when a managed server stops.
 #[test]

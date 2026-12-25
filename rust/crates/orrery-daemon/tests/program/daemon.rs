@@ -18,6 +18,11 @@ pub fn program(workspace: &TempWorkspace) -> Command {
 }
 
 pub fn in_workspace(mut program: Command, workspace: &TempWorkspace) -> Command {
+    // It would name each of these on standard error.
+    let old = std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("ORCA_")); // rename-keep: the old prefix
+    for (name, _) in old {
+        program.env_remove(name);
+    }
     program
         .current_dir(workspace.path())
         .env_remove("ORRERY_EXPERIMENTAL")
@@ -127,6 +132,11 @@ impl Daemon {
     pub fn hello(&self, token: Option<&str>) -> (u16, Json) {
         let params = json!({ "client": "test/1", "protocol": { "major": 2, "minor": 0 } });
         self.call("hello", token, params)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn pid(&self) -> rustix::process::Pid {
+        rustix::process::Pid::from_child(&self.child)
     }
 
     /// Tell it to stop, and give how it ended with all it wrote.

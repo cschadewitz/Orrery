@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use orrery_base::{ExecFile, JsonObject, LogLevel, OrreryError, Result, console_logger, json};
+use orrery_core::util::legacy_names::warn_ignored_legacy_process_env;
 use orrery_protocol::errors::{ProtocolFault, wire_error};
 use tokio::task::LocalSet;
 
@@ -74,6 +75,10 @@ pub fn run(launch: Result<Launch>, words: Vec<OsString>) -> ExitCode {
 
 fn start(launch: Result<Launch>, words: Vec<OsString>) -> Result<ExitCode> {
     let launch = launch?;
+    // The CLI has said so already when it started this program.
+    if launch.host.is_none() {
+        warn_ignored_legacy_process_env();
+    }
     // Node reads arguments as UTF-8 and replaces what is not.
     let args = args::parse(words.into_iter().map(|word| word.to_string_lossy().into_owned()))?;
     let Some(command) = args.positionals.first() else {
