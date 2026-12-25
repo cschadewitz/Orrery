@@ -537,8 +537,10 @@ rust = ["rust/crates/orrery-store/tests/store/memory_held.rs"]
 
 [[test]]
 ts = "packages/store/test/memory-journal-compat.test.ts"
-state = "todo"
+state = "ported"
 blob = "1d49ee81a23c469a053252ea46f7f716a42ecb11"
+rust = ["rust/crates/orrery-store-format/tests/store_format/memory_journal_compat.rs"]
+note = "the switch in place stands for the conversion into another directory"
 
 [[test]]
 ts = "packages/store/test/memory-usage.test.ts"
