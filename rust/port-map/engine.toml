@@ -75,8 +75,9 @@ blob = "406e01a072c995edc2bd79a6c243ae064ac2f5df"
 
 [[source]]
 ts = "packages/engine/src/pool-draining.ts"
-state = "todo"
+state = "ported"
 blob = "e29d39d01e75fffa3d16d129d208a376b60256dd"
+rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 
 [[source]]
 ts = "packages/engine/src/run-context.ts"
@@ -90,23 +91,27 @@ blob = "2dc6b13bc62b9ca35e22165d9e60d3f7a30ecc32"
 
 [[source]]
 ts = "packages/engine/src/session-slots.ts"
-state = "todo"
+state = "ported"
 blob = "3475a4b60ae044c03da7cbd99ba49701d75a9762"
+rust = ["rust/crates/orrery-engine/src/session_slots.rs"]
 
 [[source]]
 ts = "packages/engine/src/workspace/git-worktree.ts"
-state = "todo"
+state = "ported"
 blob = "910d8be7afc95d7a50cb4438505c455a8eabcc2b"
+rust = ["rust/crates/orrery-engine/src/workspace/git_worktree.rs"]
 
 [[source]]
 ts = "packages/engine/src/workspace/owned-root-worktree.ts"
-state = "todo"
+state = "ported"
 blob = "65ec7f8f1cf7fea387279ed9c75dff74fea6e913"
+rust = ["rust/crates/orrery-engine/src/workspace/owned_root_worktree.rs"]
 
 [[source]]
 ts = "packages/engine/src/workspace/provider.ts"
-state = "todo"
+state = "ported"
 blob = "1c7c6e2e7e90874d3d749e9e0a1fa42bf6c5f70e"
+rust = ["rust/crates/orrery-run/src/workspace.rs"]
 
 [[source]]
 ts = "packages/integrations/src/kepler/index.ts"
@@ -380,8 +385,9 @@ blob = "25c0795201beeef1cbcddba04cd9340c9dcb3acd"
 
 [[test]]
 ts = "packages/engine/test/local-workspace-branch.test.ts"
-state = "todo"
+state = "ported"
 blob = "3f927264abe22b5d21a98d7762ddf7965cb84bbe"
+rust = ["rust/crates/orrery-run/src/workspace/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/loop-siblings.e2e.test.ts"
@@ -445,8 +451,9 @@ blob = "fac425f3c0f0e18fe3cd08c652fd598610f04255"
 
 [[test]]
 ts = "packages/engine/test/owned-root-worktree.test.ts"
-state = "todo"
+state = "ported"
 blob = "b72921ae5e2bb6c2c63b219a4b875bd65e541ba6"
+rust = ["rust/crates/orrery-engine/src/workspace/owned_root_worktree/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/permission-sidecar.e2e.test.ts"
@@ -460,8 +467,9 @@ blob = "08e4f27952d1de213f733e1b3615723a24ae751d"
 
 [[test]]
 ts = "packages/engine/test/pool-draining-1237.test.ts"
-state = "todo"
+state = "ported"
 blob = "25881841858fda962fa67ffce52400f3a82aed35"
+rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 
 [[test]]
 ts = "packages/engine/test/post-approval-owned-read.test.ts"

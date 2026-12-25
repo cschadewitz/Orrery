@@ -1,0 +1,254 @@
+/**
+ * Loads the TypeScript sources with every Zod schema and constant in reach.
+ *
+ * The packages are bundled with esbuild, so there is one Zod and every module runs once. A plugin
+ * adds to each source file: a registration of its top-level names, and a wrapper around each function
+ * given to `refine`, `superRefine`, `transform` and `preprocess`, which records where the function
+ * is and a hash of its source. The Rust port of that function is found by that name, and the hash
+ * says when the TypeScript has changed since.
+ */
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const store = join(ROOT, "node_modules/.pnpm");
+
+/** A package from pnpm's store: these are not dependencies of the root. */
+function fromStore(name, version) {
+  const folder = readdirSync(store).find((entry) => entry.startsWith(`${name}@${version}`));
+  if (folder === undefined) throw new Error(`${name}@${version} is not installed: run pnpm install`);
+  const require = createRequire(join(store, folder, "node_modules", name, "package.json"));
+  return require(name);
+}
+
+export const ts = fromStore("typescript", "6.");
+const esbuild = fromStore("esbuild", "");
+
+/** The packages whose schemas the daemon uses. */
+export const PACKAGES = ["core", "protocol", "store", "agents", "engine", "daemon", "integrations"];
+
+function* sourceFiles(folder) {
+  for (const entry of readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) yield* sourceFiles(path);
+    else if (/\.ts$/.test(entry.name) && !entry.name.endsWith(".d.ts")) yield path;
+  }
+}
+
+export const FILES = PACKAGES.flatMap((name) => [...sourceFiles(join(ROOT, "packages", name, "src"))]).map((path) =>
+  relative(ROOT, path),
+);
+
+export const sha = (text) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+const sources = new Map();
+/** The syntax tree of a source file, by its path from the root of the repository. */
+export function syntax(file) {
+  let tree = sources.get(file);
+  if (tree === undefined) {
+    tree = ts.createSourceFile(file, readFileSync(join(ROOT, file), "utf8"), ts.ScriptTarget.Latest, true);
+    sources.set(file, tree);
+  }
+  return tree;
+}
+
+/** Calls that take a function as an argument, and which argument it is. */
+const FUNCTION_CALLS = new Map([
+  ["refine", 0],
+  ["superRefine", 0],
+  ["check", 0],
+  ["transform", 0],
+  ["overwrite", 0],
+  ["preprocess", 0],
+  ["custom", 0],
+  ["pipe", 0],
+  ["catch", 0],
+]);
+const SHAPE_CALLS = new Set(["object", "strictObject", "looseObject", "extend", "safeExtend"]);
+
+/** The top-level declaration a node is in, for a name that people can follow. */
+function owner(node) {
+  for (let at = node; at !== undefined; at = at.parent) {
+    if (ts.isVariableDeclaration(at) && at.parent.parent.parent && ts.isSourceFile(at.parent.parent.parent))
+      return at.name.getText();
+    if (ts.isFunctionDeclaration(at) && at.name && ts.isSourceFile(at.parent)) return at.name.text;
+  }
+  return "module";
+}
+
+export function docOf(node) {
+  const docs = ts.getJSDocCommentsAndTags(node).filter((doc) => ts.isJSDoc(doc));
+  const last = docs.at(-1);
+  if (last === undefined) return undefined;
+  const text = ts.getTextOfJSDocComment(last.comment) ?? "";
+  return text.trim() === "" ? undefined : text.trim();
+}
+
+/** The source text with registrations added. */
+function instrument(file) {
+  const tree = syntax(file);
+  const text = tree.text;
+  const edits = [];
+  const names = [];
+  const functions = new Map();
+  for (const statement of tree.statements) {
+    if (ts.isVariableStatement(statement)) {
+      if (statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)) continue;
+      for (const declaration of statement.declarationList.declarations)
+        if (ts.isIdentifier(declaration.name)) names.push(declaration.name.text);
+    } else if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
+      functions.set(statement.name.text, statement);
+    }
+  }
+  if (/from "zod"/.test(text)) {
+    const counts = new Map();
+    const visit = (node) => {
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        const method = node.expression.name.text;
+        const at = FUNCTION_CALLS.get(method);
+        const argument = at === undefined ? undefined : node.arguments[at];
+        const callable =
+          argument !== undefined &&
+          (ts.isArrowFunction(argument) ||
+            ts.isFunctionExpression(argument) ||
+            (ts.isIdentifier(argument) && functions.has(argument.text)) ||
+            (ts.isIdentifier(argument) && ["refine", "superRefine", "transform", "preprocess"].includes(method)));
+        if (callable) {
+          const named = ts.isIdentifier(argument) ? argument.text : undefined;
+          const base = named ?? owner(node);
+          let name = `${file}#${base}`;
+          if (named === undefined) {
+            const count = (counts.get(name) ?? 0) + 1;
+            counts.set(name, count);
+            if (count > 1) name += `.${count}`;
+          }
+          const body = named && functions.has(named) ? functions.get(named).getText() : argument.getText();
+          edits.push([argument.getStart(), `__orrery.fn(${JSON.stringify(name)}, ${JSON.stringify(sha(body))}, `]);
+          edits.push([argument.getEnd(), ")"]);
+        }
+        if (SHAPE_CALLS.has(method) && node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0])) {
+          const docs = {};
+          for (const property of node.arguments[0].properties) {
+            const doc = docOf(property);
+            if (doc !== undefined && property.name) docs[property.name.text ?? property.name.getText()] = doc;
+          }
+          if (Object.keys(docs).length > 0) {
+            edits.push([node.arguments[0].getStart(), `__orrery.shape(${JSON.stringify(docs)}, `]);
+            edits.push([node.arguments[0].getEnd(), ")"]);
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(tree);
+  }
+  // Later edits first; at one position, an opening wrapper that was found first stays outside.
+  edits.sort((a, b) => b[0] - a[0] || edits.indexOf(b) - edits.indexOf(a));
+  let out = text;
+  for (const [position, insert] of edits) out = out.slice(0, position) + insert + out.slice(position);
+  const entries = [...new Set([...names, ...functions.keys()])].map((name) => `${name}: () => ${name}`);
+  return `${out}\n;__orrery.module(${JSON.stringify(file)}, { ${entries.join(", ")} });\n`;
+}
+
+/** Keeps the function given to `superRefine`, which Zod hides in a wrapper of its own. */
+function keepSuperRefine(text) {
+  const at = "export function _superRefine(fn, params) {";
+  const start = text.indexOf(at);
+  const end = text.indexOf("return ch;", start);
+  if (start < 0 || end < 0) throw new Error("Zod's _superRefine has changed: update rust/schema-export/load.mjs");
+  return `${text.slice(0, end)}ch._zod.userFn = fn;\n    ${text.slice(end)}`;
+}
+
+/** Only files that declare something wanted: some of the others are programs, and would start. */
+const declares = (file) => /^packages\/(core|protocol)\//.test(file) || /from "zod"/.test(syntax(file).text);
+
+/** Keeps the list given to `z.enum`: two enums of one list are one Rust type. */
+function keepEnumSource(text) {
+  const at = "...util.normalizeParams(params),";
+  const start = text.indexOf("function _enum(values, params) {");
+  const found = text.indexOf(at, start);
+  if (start < 0 || found < 0) throw new Error("Zod's z.enum has changed: update rust/schema-export/load.mjs");
+  return `${text.slice(0, found)}source: values,\n        ${text.slice(found)}`;
+}
+
+/** Bundles and runs the sources. Returns what the modules registered. */
+export async function load() {
+  const folder = join(ROOT, "node_modules/.cache/orrery-schema-export");
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(folder, { recursive: true });
+  const outfile = join(folder, "bundle.mjs");
+  const contents = FILES.filter(declares)
+    .map((file) => `import ${JSON.stringify(`./${file}`)};`)
+    .join("\n");
+  await esbuild.build({
+    stdin: { contents, resolveDir: ROOT, loader: "js" },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    outfile,
+    logLevel: "error",
+    keepNames: false,
+    banner: {
+      js: `import { createRequire as __createRequire } from "node:module"; const require = __createRequire(${JSON.stringify(join(ROOT, "package.json"))});`,
+    },
+    plugins: [
+      {
+        name: "orrery-schema-export",
+        setup(build) {
+          build.onResolve({ filter: /^@orrery\// }, ({ path }) => {
+            const [, name, ...rest] = path.split("/");
+            const target = rest.length === 0 ? "index.ts" : `${rest.join("/")}.ts`;
+            if (rest.length > 0) {
+              const manifest = JSON.parse(readFileSync(join(ROOT, "packages", name, "package.json"), "utf8"));
+              const file = manifest.exports[`./${rest.join("/")}`]?.import;
+              if (file)
+                return { path: join(ROOT, "packages", name, file.replace("./dist/", "src/").replace(/\.js$/, ".ts")) };
+            }
+            return { path: join(ROOT, "packages", name, "src", target) };
+          });
+          // Every package's own Zod is the same version: one copy, so one set of classes.
+          build.onLoad({ filter: /\/zod\/v4\/core\/api\.js$/ }, ({ path }) => ({
+            contents: keepSuperRefine(readFileSync(path, "utf8")),
+            loader: "js",
+          }));
+          build.onLoad({ filter: /\/zod\/v4\/classic\/schemas\.js$/ }, ({ path }) => ({
+            contents: keepEnumSource(readFileSync(path, "utf8")),
+            loader: "js",
+          }));
+          build.onLoad({ filter: /\.ts$/ }, ({ path }) => {
+            const file = relative(realpathSync(ROOT), realpathSync(path));
+            if (!FILES.includes(file)) return undefined;
+            return { contents: instrument(file), loader: "ts" };
+          });
+        },
+      },
+    ],
+  });
+  const modules = new Map();
+  const functions = new Map();
+  const docs = new Map();
+  globalThis.__orrery = {
+    module: (file, names) => modules.set(file, names),
+    fn: (name, hash, fn) => {
+      if (typeof fn === "function" && !functions.has(fn)) functions.set(fn, { name, hash });
+      return fn;
+    },
+    shape: (text, shape) => {
+      docs.set(shape, text);
+      for (const [key, doc] of Object.entries(text)) {
+        const field = shape[key];
+        if (typeof field !== "object" || field === null) continue;
+        if (!docs.has(field)) docs.set(field, new Map());
+        const keys = docs.get(field);
+        if (keys instanceof Map && !keys.has(key)) keys.set(key, doc);
+      }
+      return shape;
+    },
+  };
+  await import(pathToFileURL(outfile).href);
+  return { modules, functions, docs };
+}

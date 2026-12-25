@@ -4,6 +4,7 @@ orrery-js
 orrery-base
 orrery-yaml
 orrery-sys
+orrery-fetch
 orrery-schema
 orrery-model
 orrery-core

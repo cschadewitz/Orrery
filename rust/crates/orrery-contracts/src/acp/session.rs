@@ -21,6 +21,17 @@ pub struct Implementation {
     pub meta: Option<Meta>,
 }
 
+impl Implementation {
+    pub fn new(name: impl Into<String>, version: impl Into<String>) -> Self {
+        Implementation {
+            name: name.into(),
+            title: None,
+            version: version.into(),
+            meta: None,
+        }
+    }
+}
+
 /// `initialize`. The client's capabilities are the JSON the session writes, since every one of
 /// them is a fixed literal there.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
