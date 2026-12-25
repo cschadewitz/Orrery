@@ -129,7 +129,7 @@ import {
   formatProtocolVersion,
   isProtocolFault,
 } from "@orrery/protocol";
-import { portGivenUp, takeLauncher, watchLauncher } from "../launcher-watch.js";
+import { portGivenUp, takeLauncher, takeOwner, watchLauncher, watchOwner } from "../launcher-watch.js";
 import { launchDeployment } from "../managed-deployment.js";
 import {
   succeeded,
@@ -1242,10 +1242,11 @@ export async function serveWithInstalledPluginRelease(
 const unreadOutput = () => {};
 
 /**
- * The daemon can outlive whoever reads its output: an app that crashed, `orrery serve | head`. Every
- * write then fails, and an `error` nobody listens for ends the desktop's and the server's bundled
- * daemon, or, where `installProcessErrorHandlers` reports it, is another write that fails, without
- * end. Here and not in an entry point, because `main.ts` and the bundle (build-daemon.js) differ.
+ * The daemon can outlive whoever reads its output: `orrery serve | head`, or an app that crashed,
+ * whose daemon has yet to close (`watchOwner`). Every write then fails, and an `error` nobody listens
+ * for ends the bundled daemon, or, where `installProcessErrorHandlers` reports it, is another write
+ * that fails, without end. Here and not in an entry point, because `main.ts` and the bundle
+ * (build-daemon.js) differ.
  */
 function serveWithoutReader(): void {
   for (const stream of [process.stdout, process.stderr])
@@ -1260,6 +1261,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     throw new OrreryError("CONFIG_INVALID", `--port must be a port number, got '${String(ctx.flags.port)}'`);
   }
   const readOnly = Boolean(ctx.flags["read-only"]);
+  // The desktop app's own daemon ends with the app, so a reopened app is the only one on the store.
+  const owner = takeOwner();
+  const ownerWatch = owner && watchOwner(owner);
   // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
   const launcher = takeLauncher();
   const launcherWatch = launcher === undefined ? undefined : watchLauncher(launcher);
@@ -2177,6 +2181,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
     launcherWatch?.serving(stop);
+    ownerWatch?.serving(stop);
   });
   daemonRecords?.stopping();
   // Let running deliveries finish (bounded), then stop: what is pending stays in the journal.
