@@ -12,9 +12,9 @@ use orrery_js::date;
 use orrery_model::{
     FeedbackActor, FeedbackActorType, FeedbackBatch, FeedbackBatchEvent, FeedbackBinding, FeedbackBindingBaseline,
     FeedbackBindingPrincipal, FeedbackBindingReviewers, FeedbackBindingState, FeedbackDispatchIntent,
-    FeedbackDispatchIntentCommand, FeedbackEvent, FeedbackEventKind, FeedbackEventSource, FeedbackEventState,
-    FeedbackEventSubject, FeedbackLane, FeedbackLaneKey, FeedbackLaneQuota, FeedbackLaneState, FeedbackLimits,
-    FeedbackProvider, FeedbackReasonCode, FeedbackReviewState,
+    FeedbackDispatchIntentCommand, FeedbackDispatchIntentCommandVars, FeedbackEvent, FeedbackEventKind,
+    FeedbackEventSource, FeedbackEventState, FeedbackEventSubject, FeedbackLane, FeedbackLaneKey, FeedbackLaneQuota,
+    FeedbackLaneState, FeedbackLimits, FeedbackProvider, FeedbackReasonCode, FeedbackReviewState,
 };
 use orrery_store::{
     FeedbackBatchContent, FeedbackLaneStore, FeedbackLaneWriter, FileFeedbackBindingStore, InMemoryDocumentStore,
@@ -31,7 +31,7 @@ use crate::batcher::{
 };
 use crate::dispatcher::{
     FeedbackAdmissionAnswer, FeedbackAdmissionRefusal, FeedbackDispatchBoundary, FeedbackDispatcher,
-    FeedbackDispatcherDeps, FeedbackDispatcherHost, FeedbackPullRequestNow,
+    FeedbackDispatcherDeps, FeedbackDispatcherHost, FeedbackPullRequestNow, feedback_idempotency_key,
 };
 
 pub const SECOND: i64 = 1000;
@@ -157,6 +157,29 @@ pub fn batch_for(key: &FeedbackLaneKey) -> FeedbackBatch {
     };
     batch.batch_id = feedback_batch_id(&FeedbackBatchContent::of(&batch));
     batch
+}
+
+/// The dispatch intent of `batch`, not yet asked for.
+pub fn intent_for(batch: &FeedbackBatch) -> FeedbackDispatchIntent {
+    FeedbackDispatchIntent {
+        batch_id: batch.batch_id.clone(),
+        lane: batch.lane.clone(),
+        idempotency_key: feedback_idempotency_key(&batch.batch_id),
+        principal_id: "feedback-trigger.fb-1".to_owned(),
+        command: FeedbackDispatchIntentCommand {
+            workflow_id: "address-feedback".to_owned(),
+            expected_workflow_revision: "rev-1".to_owned(),
+            git_ref: "refs/heads/feature/x".to_owned(),
+            expected_git_ref_object: SHA_A.to_owned(),
+            vars: FeedbackDispatchIntentCommandVars {
+                batch_id: batch.batch_id.clone(),
+                repository_id: 7001,
+                pr_number: batch.lane.pr_number,
+            },
+        },
+        created_at: AT.to_owned(),
+        receipt: None,
+    }
 }
 
 /// The lane of `batch`, which it holds in `state`.

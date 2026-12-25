@@ -1,22 +1,26 @@
 [[source]]
 ts = "packages/store/src/admission-retry-store.ts"
-state = "todo"
+state = "ported"
 blob = "56484ffbfa158e277ea31a55e49ef723782fe535"
+rust = ["rust/crates/orrery-store/src/admission_retry_store.rs"]
 
 [[source]]
 ts = "packages/store/src/artifact-store.ts"
-state = "todo"
+state = "ported"
 blob = "a5af2a563d8667bec682f334e792feaf1893ac70"
+rust = ["rust/crates/orrery-store/src/artifact_store.rs"]
 
 [[source]]
 ts = "packages/store/src/claim-store.ts"
-state = "todo"
+state = "ported"
 blob = "eb2b2d69f72ba97fc290cde716ef2b6fcf95ad96"
+rust = ["rust/crates/orrery-store/src/claim_store.rs"]
 
 [[source]]
 ts = "packages/store/src/continuation-admission-store.ts"
-state = "todo"
+state = "ported"
 blob = "82e1ab9799a702be77cb549425787d4f2c812d28"
+rust = ["rust/crates/orrery-store/src/continuation_admission_store.rs"]
 
 [[source]]
 ts = "packages/store/src/coordinator-store.ts"
@@ -26,8 +30,9 @@ rust = ["rust/crates/orrery-store/src/coordinator_store.rs"]
 
 [[source]]
 ts = "packages/store/src/document-store.ts"
-state = "todo"
+state = "ported"
 blob = "fa6d77e83ba4d7fd9903885dd08263c5319531ab"
+rust = ["rust/crates/orrery-store/src/document_store.rs"]
 
 [[source]]
 ts = "packages/store/src/durable-inbox.ts"
@@ -43,13 +48,15 @@ rust = ["rust/crates/orrery-store/src/effect_outbox.rs"]
 
 [[source]]
 ts = "packages/store/src/event-store.ts"
-state = "todo"
+state = "ported"
 blob = "4bcdc6d62f4dea24b4f7520626e0fe468d74daa5"
+rust = ["rust/crates/orrery-store/src/event_store.rs"]
 
 [[source]]
 ts = "packages/store/src/execution-store.ts"
-state = "todo"
+state = "ported"
 blob = "daafdb552d456d23704fd2fbb417755c8fca4582"
+rust = ["rust/crates/orrery-store/src/execution_store.rs"]
 
 [[source]]
 ts = "packages/store/src/experiment-store.ts"
@@ -100,8 +107,9 @@ rust = ["rust/crates/orrery-store/src/hook_trust_store.rs"]
 
 [[source]]
 ts = "packages/store/src/index.ts"
-state = "todo"
+state = "ported"
 blob = "6003dcb6a22c4fac3e2547f0e480e7f25f551203"
+rust = ["rust/crates/orrery-store/src/lib.rs"]
 
 [[source]]
 ts = "packages/store/src/intake-journal.ts"
@@ -117,118 +125,141 @@ rust = ["rust/crates/orrery-store/src/intake_payloads.rs"]
 
 [[source]]
 ts = "packages/store/src/jsonl-event-store.ts"
-state = "todo"
+state = "ported"
 blob = "11626c0067eaeade88bcb132de86e04e2f86770f"
+rust = ["rust/crates/orrery-store/src/jsonl_event_store.rs"]
 
 [[source]]
 ts = "packages/store/src/jsonl-log.ts"
-state = "todo"
+state = "ported"
 blob = "61a519b4eb1cbd23090c745c3f5bab65fb34551e"
+rust = ["rust/crates/orrery-store/src/jsonl_log.rs"]
 
 [[source]]
 ts = "packages/store/src/lease-store.ts"
-state = "todo"
+state = "ported"
 blob = "59bdc9d97955106c4c4bf9a52d3611451c02ce86"
+rust = ["rust/crates/orrery-store/src/lease_store.rs"]
 
 [[source]]
 ts = "packages/store/src/mailbox-store.ts"
-state = "todo"
+state = "ported"
 blob = "99671dde31ad749e3ed628f4522b5cf8a4416e22"
+rust = ["rust/crates/orrery-store/src/mailbox_store.rs"]
 
 [[source]]
 ts = "packages/store/src/memory-store.ts"
-state = "todo"
+state = "ported"
 blob = "6ff3858010e77cdccf883805c01f3ea729837b82"
+rust = ["rust/crates/orrery-store/src/memory_store.rs"]
 
 [[source]]
 ts = "packages/store/src/memory-usage.ts"
-state = "todo"
+state = "ported"
 blob = "a1b1a305f9df3a23028c19e2e6181be282c106db"
+rust = ["rust/crates/orrery-store/src/memory_usage.rs"]
 
 [[source]]
 ts = "packages/store/src/plan-store.ts"
-state = "todo"
+state = "ported"
 blob = "d45215020e787625e089c44ce52ed2dbe2da9dec"
+rust = ["rust/crates/orrery-store/src/plan_store.rs", "rust/crates/orrery-store/src/event_log.rs"]
 
 [[source]]
 ts = "packages/store/src/store-agent-areas.ts"
-state = "todo"
+state = "ported"
 blob = "ddf49f4a35cc4404890815b4554fc0f648269ee3"
+rust = ["rust/crates/orrery-store/src/store_agent_areas.rs"]
 
 [[source]]
 ts = "packages/store/src/store-contracts.ts"
-state = "todo"
+state = "ported"
 blob = "061c32d6e49f807244e1fcccc96db086ee2a27e6"
+rust = ["rust/crates/orrery-store/src/store_contracts.rs"]
 
 [[source]]
 ts = "packages/store/src/tool-telemetry-store.ts"
-state = "todo"
+state = "ported"
 blob = "4dca53d54b1b7866225039293b16fbb7791ae654"
+rust = ["rust/crates/orrery-store/src/tool_telemetry_store.rs"]
 
 [[source]]
 ts = "packages/store/src/ui-view-store.ts"
-state = "todo"
+state = "ported"
 blob = "d19a845a897426e0a8161735a069b7b1a39fcd10"
+rust = ["rust/crates/orrery-store/src/ui_view_store.rs"]
 
 [[source]]
 ts = "packages/store/src/workflow-store.ts"
-state = "todo"
+state = "ported"
 blob = "ca2a8190e465804b85b24cdd2e940e96f799560b"
+rust = ["rust/crates/orrery-store/src/workflow_store.rs"]
 
 [[test]]
 ts = "packages/store/test/admission-event-sync.test.ts"
-state = "todo"
+state = "ported"
 blob = "6c30ca564ce7acc5b8c35e094586f821e528ebf4"
+rust = ["rust/crates/orrery-store/tests/store/admission_event_sync.rs", "rust/crates/orrery-store/tests/store/protected_history.rs"]
 
 [[test]]
 ts = "packages/store/test/admission-retry-compact.test.ts"
-state = "todo"
+state = "covered"
 blob = "ad9bde2d9db425da79bf5ce5922442e48dcc67d6"
+note = "only the command line starts it, so it stays in TypeScript; tests/store/admission_retry_store.rs has what a daemon does with a compacted journal, and admission_retry_vectors.rs reads ones that TypeScript compacted"
 
 [[test]]
 ts = "packages/store/test/admission-retry-fresh-validation.test.ts"
-state = "todo"
+state = "ported"
 blob = "82d44588a84eff1ee949a08677cc43c33a7d03b1"
+rust = ["rust/crates/orrery-store/tests/store/admission_retry_store.rs"]
 
 [[test]]
 ts = "packages/store/test/admission-retry-reclaim.test.ts"
-state = "todo"
+state = "covered"
 blob = "0df1934ac1a26ef80276eb029b70b6ecfdee8a0e"
+note = "only the command line starts it, so it stays in TypeScript; tests/store/admission_retry_store.rs has the readers of a journal that was reclaimed"
 
 [[test]]
 ts = "packages/store/test/admission-retry-retention.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "3143802d569dff8e37bba26ab175083b72114881"
+note = "the report of retained claims is the command line's, which stays in TypeScript"
 
 [[test]]
 ts = "packages/store/test/artifact-index.test.ts"
-state = "todo"
+state = "ported"
 blob = "fdcd65d4bc67febb3c104ec6817b525854b5dbe6"
+rust = ["rust/crates/orrery-store/tests/store/artifact_index.rs"]
 
 [[test]]
 ts = "packages/store/test/artifact-publication.test.ts"
-state = "todo"
+state = "ported"
 blob = "e2fe519e13302178c03a021c7dcd3fb3114aebef"
+rust = ["rust/crates/orrery-store/tests/store/artifact_publication.rs"]
 
 [[test]]
 ts = "packages/store/test/binary-artifacts.test.ts"
-state = "todo"
+state = "ported"
 blob = "0336fc1fc3270a542e7ee25776524d0186b36dbb"
+rust = ["rust/crates/orrery-store/tests/store/binary_artifacts.rs"]
 
 [[test]]
 ts = "packages/store/test/checkpoint-protection.test.ts"
-state = "todo"
+state = "ported"
 blob = "e6ff7454b1122c60784de83001bca16232209b91"
+rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/claim-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "fa07e53ce31cb687263ba02c387e1c8891fcb2ea"
+rust = ["rust/crates/orrery-store/tests/store/claim_store.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/backend.ts"
-state = "todo"
+state = "ported"
 blob = "e50bf3be6f1f769a384b7baa4c7aa71070616e25"
+rust = ["rust/crates/orrery-store/tests/conformance/mod.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/durable-inbox-conformance.ts"
@@ -255,33 +286,39 @@ rust = ["rust/crates/orrery-store/tests/store/intake_journal_conformance.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/mailbox-conformance.ts"
-state = "todo"
+state = "ported"
 blob = "ef8b8c4b4356d4364e1afe0401d08d922aa5f0a8"
+rust = ["rust/crates/orrery-store/tests/conformance/mailbox.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/store-conformance.test.ts"
-state = "todo"
+state = "ported"
 blob = "f50cf531c6806154f900cc16584ff148f3be4b95"
+rust = ["rust/crates/orrery-store/tests/store/store_conformance.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/store-conformance.ts"
-state = "todo"
+state = "ported"
 blob = "5ff0294214bc0939655cfda6490ad572c5029b45"
+rust = ["rust/crates/orrery-store/tests/conformance/mod.rs"]
 
 [[test]]
 ts = "packages/store/test/continuation-admission-locator.test.ts"
-state = "todo"
+state = "ported"
 blob = "e3f0ee179c4b7841840c89125e1022d79480fdbe"
+rust = ["rust/crates/orrery-store/tests/store/continuation_locator.rs"]
 
 [[test]]
 ts = "packages/store/test/continuation-admission-protection.test.ts"
-state = "todo"
+state = "ported"
 blob = "55d118bbd490be3902e7c9b7272dfcf27fc1b7f4"
+rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/continuation-admission-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "bc455840f4eda1a6ec80e8583c6a1092ac857817"
+rust = ["rust/crates/orrery-store/tests/store/durable_journal.rs"]
 
 [[test]]
 ts = "packages/store/test/coordinator-store.test.ts"
@@ -303,28 +340,33 @@ rust = ["rust/crates/orrery-store/tests/store/workspace_identity.rs"]
 
 [[test]]
 ts = "packages/store/test/document-store-batching.test.ts"
-state = "todo"
+state = "ported"
 blob = "c5acd8a5990f4120e5ac559a613fde8728ffe2de"
+rust = ["rust/crates/orrery-store/tests/store/document_store_batching.rs"]
 
 [[test]]
 ts = "packages/store/test/document-store-cas.test.ts"
-state = "todo"
+state = "ported"
 blob = "6479c5d6a2b33283213d77c81d98b45fe63fa20a"
+rust = ["rust/crates/orrery-store/tests/store/document_store_cas.rs"]
 
 [[test]]
 ts = "packages/store/test/document-store-commit-outcome.test.ts"
-state = "todo"
+state = "ported"
 blob = "65d8dde5b9b3b6fcf62a96b57c55647143ccbc92"
+rust = ["rust/crates/orrery-store/tests/store/document_store_commit_outcome.rs"]
 
 [[test]]
 ts = "packages/store/test/document-store-errors.test.ts"
-state = "todo"
+state = "ported"
 blob = "3d56dba37f4293faf7af5a7ab5d5bb0c441824ba"
+rust = ["rust/crates/orrery-store/tests/store/document_store_errors.rs"]
 
 [[test]]
 ts = "packages/store/test/document-store-multiprocess.test.ts"
-state = "todo"
+state = "ported"
 blob = "7c10e255534586d8ae388797cc507ef4e364ca22"
+rust = ["rust/crates/orrery-store/tests/store/document_store_multiprocess.rs"]
 
 [[test]]
 ts = "packages/store/test/effect-outbox-kill-child.ts"
@@ -340,23 +382,27 @@ rust = ["rust/crates/orrery-store/tests/store/effect_outbox_kill.rs"]
 
 [[test]]
 ts = "packages/store/test/effect-review-protection.test.ts"
-state = "todo"
+state = "ported"
 blob = "f3fb72cb35e3f491bfcc17a3a5fc97f7c84c1f66"
+rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/event-observation.test.ts"
-state = "todo"
+state = "ported"
 blob = "1700b1bea365bee44ba638a03d0096359b5e49c8"
+rust = ["rust/crates/orrery-store/tests/store/event_observation.rs", "rust/crates/orrery-store/tests/store/protected_history.rs"]
 
 [[test]]
 ts = "packages/store/test/event-range.test.ts"
-state = "todo"
+state = "ported"
 blob = "27989621073bc4aeb9f8bcb6bb5f1916fc24cab6"
+rust = ["rust/crates/orrery-store/tests/store/event_range.rs"]
 
 [[test]]
 ts = "packages/store/test/experiment-store.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "a5c1a562554347e18bb07e3dc75f5e516ab3d043"
+note = "the daemon never reaches experiment-store.ts"
 
 [[test]]
 ts = "packages/store/test/feedback-binding-store.test.ts"
@@ -372,33 +418,39 @@ rust = ["rust/crates/orrery-store/tests/store/feedback_lane_store.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/artifact-publisher.ts"
-state = "todo"
+state = "ported"
 blob = "0e98e1fb0381ee6cdf1398d841cb9f88766a19be"
+rust = ["rust/crates/orrery-store/tests/store/artifact_publication.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/continuation-append-writer.ts"
-state = "todo"
+state = "ported"
 blob = "39832c749dcc49bfc2f64b97d915f1bad73a705d"
+rust = ["rust/crates/orrery-store/tests/store/durable_journal.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/document-store-writer.ts"
-state = "todo"
+state = "ported"
 blob = "f0c346d98841ea83adaf39fc6dc10cfccca2c930"
+rust = ["rust/crates/orrery-store/tests/store/document_store_multiprocess.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/event-observation-writer.ts"
-state = "todo"
+state = "ported"
 blob = "4791a4a4f5e78131d675449128f685061dc78bde"
+rust = ["rust/crates/orrery-store/tests/store/event_observation.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/experiment-starter.ts"
-state = "todo"
+state = "not-needed"
 blob = "e1ebb72cb6f0aa5c4ec5e34c6e48c809c1d75a28"
+note = "the daemon never reaches experiment-store.ts"
 
 [[test]]
 ts = "packages/store/test/fixtures/experiments.ts"
-state = "todo"
+state = "not-needed"
 blob = "d5c05da124327b1c429afa97c50b0a7fb7cb683f"
+note = "the daemon never reaches experiment-store.ts"
 
 [[test]]
 ts = "packages/store/test/fixtures/intake-scan-writer.ts"
@@ -414,28 +466,33 @@ rust = ["rust/crates/orrery-store/tests/store/intake_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-crasher.ts"
-state = "todo"
+state = "ported"
 blob = "da5ea2d95b10e1c8b90f41ad84d0a199e8e63314"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_recovery.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-store-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "0282dcfd9a20d010061e27f783919786cb2184be"
+rust = ["rust/crates/orrery-store-format/tests/store_format/switch_fixture.rs", "rust/crates/orrery-store-format/tests/store_format/sqlite_fixture.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-switch-back-crasher.ts"
-state = "todo"
+state = "ported"
 blob = "fed27fe8334b0c3ee5cead54098524fd88a083f0"
+rust = ["rust/crates/orrery-store-format/tests/store_format/switch_fixture.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-switch-crasher.ts"
-state = "todo"
+state = "ported"
 blob = "03ac4737d1c7f3346503a2c681f22bc06c8485c3"
+rust = ["rust/crates/orrery-store-format/tests/store_format/switch_fixture.rs"]
 
 [[test]]
 ts = "packages/store/test/fixtures/sqlite-writer.ts"
-state = "todo"
+state = "ported"
 blob = "2fb1c6782879edf774fba540c1d7b0b866699774"
+rust = ["rust/crates/orrery-store-format/tests/store_format/sqlite_store.rs"]
 
 [[test]]
 ts = "packages/store/test/hook-interpreter-1934.test.ts"
@@ -463,23 +520,27 @@ rust = ["rust/crates/orrery-store/tests/store/intake_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/jsonl-log.test.ts"
-state = "todo"
+state = "ported"
 blob = "32db7002587405176c8a07239b8e82877113ad94"
+rust = ["rust/crates/orrery-store/tests/store/jsonl_log.rs"]
 
 [[test]]
 ts = "packages/store/test/lease-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "57c35e75b942c41e88bbf0ab725b3ccef881cb95"
+rust = ["rust/crates/orrery-store/tests/store/lease_store.rs"]
 
 [[test]]
 ts = "packages/store/test/legacy-sensitive-storage.test.ts"
-state = "todo"
+state = "ported"
 blob = "7fde65be730159be91b5b65e60f10cd002b54a3a"
+rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/memory-held-fence-1941.test.ts"
-state = "todo"
+state = "ported"
 blob = "ec13fcbc4f761808c85ec55bb2cfa8f49310aa26"
+rust = ["rust/crates/orrery-store/tests/store/memory_held.rs"]
 
 [[test]]
 ts = "packages/store/test/memory-journal-compat.test.ts"
@@ -488,48 +549,58 @@ blob = "1d49ee81a23c469a053252ea46f7f716a42ecb11"
 
 [[test]]
 ts = "packages/store/test/memory-usage.test.ts"
-state = "todo"
+state = "ported"
 blob = "1181702ddeea0c3cca2d05de757c0fc561b883e3"
+rust = ["rust/crates/orrery-store/tests/store/memory_usage.rs"]
 
 [[test]]
 ts = "packages/store/test/old-store-replay.test.ts"
-state = "todo"
+state = "ported"
 blob = "8d736daea284855731f4615249356dfa1050de0f"
+rust = ["rust/crates/orrery-store/tests/store/old_store.rs"]
 
 [[test]]
 ts = "packages/store/test/plan-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "f1c1671361b517c9fd2bc6393615a5748d92c1e0"
+rust = ["rust/crates/orrery-store/tests/store/plan_store.rs"]
 
 [[test]]
 ts = "packages/store/test/private-observation.test.ts"
-state = "todo"
+state = "ported"
 blob = "79888736dee3808da17cb1ce3f384b89b9d54598"
+rust = ["rust/crates/orrery-store/tests/store/private_observation.rs"]
 
 [[test]]
 ts = "packages/store/test/replace-file.test.ts"
-state = "todo"
+state = "ported"
 blob = "d424d656317342a3dd485db9b42fc9d1d8d8f86d"
+rust = ["rust/crates/orrery-sys/src/durable_file.rs"]
 
 [[test]]
 ts = "packages/store/test/run-actor-protection-365.test.ts"
-state = "todo"
+state = "ported"
 blob = "44a7c6ed2d043bc49a5c67a8a8e0fe3a8a4af8ab"
+rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/run-origin-protection.test.ts"
-state = "todo"
+state = "ported"
 blob = "d197fe31a245d7db1388bdeefd55b8c0a1074e79"
+rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/scoped-approval-protection.test.ts"
-state = "todo"
+state = "ported"
 blob = "f48a2bda13bf9c2e0d2ec097aa440e51262921de"
+rust = ["rust/crates/orrery-store/tests/store/protected_payloads.rs"]
 
 [[test]]
 ts = "packages/store/test/store-backend.test.ts"
-state = "todo"
+state = "ported"
 blob = "4a81ecfc2f6e6695a8b5c2d9969d48d6e2ef152d"
+rust = ["rust/crates/orrery-store/tests/store/store_writers.rs", "rust/crates/orrery-store-format/tests/store_format/store_backend.rs"]
+note = "restoring a backup stays in TypeScript: the daemon never does it"
 
 [[test]]
 ts = "packages/store/test/store-dir-migration.test.ts"
@@ -539,18 +610,21 @@ rust = ["rust/crates/orrery-store-format/tests/store_format/store_dir_migration.
 
 [[test]]
 ts = "packages/store/test/stores.test.ts"
-state = "todo"
+state = "ported"
 blob = "6165fa883a3ef8cdc39bf7fde24699f98aff21b2"
+rust = ["rust/crates/orrery-store/tests/store/stores.rs", "rust/crates/orrery-store/tests/store/redaction.rs"]
 
 [[test]]
 ts = "packages/store/test/tool-telemetry-store-1000.test.ts"
-state = "todo"
+state = "ported"
 blob = "b0946b12ac983503967bdcffc2bc3811b7eda156"
+rust = ["rust/crates/orrery-store/tests/store/tool_telemetry_store.rs"]
 
 [[test]]
 ts = "packages/store/test/ui-view-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "4ce7170497c1e9bec40f6b6523f463bbd5fdaea2"
+rust = ["rust/crates/orrery-store/tests/store/ui_view_store.rs"]
 
 [[test]]
 ts = "packages/store/test/user-memory-home.test.ts"
@@ -561,10 +635,12 @@ note = "The restore tests stay in TypeScript: only the command line restores a h
 
 [[test]]
 ts = "packages/store/test/windows-sync-journal.test.ts"
-state = "todo"
+state = "ported"
 blob = "26b2d1913d0d0e76a6539efdd2ce58006aacfd10"
+rust = ["rust/crates/orrery-store/tests/store/journal_sync.rs"]
 
 [[test]]
 ts = "packages/store/test/workflow-store.test.ts"
-state = "todo"
+state = "ported"
 blob = "47424976a2ba11f6bfeee2690e89c162c40756c6"
+rust = ["rust/crates/orrery-store/tests/store/workflow_store.rs"]

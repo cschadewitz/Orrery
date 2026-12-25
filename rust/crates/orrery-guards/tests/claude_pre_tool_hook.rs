@@ -21,7 +21,7 @@ use orrery_guards::permissions::{
 };
 use orrery_js::json as js;
 use orrery_model::permission::PermissionDeriveRefusal;
-use orrery_model::permission_types::{PermissionDecision, ToolKind};
+use orrery_model::{PermissionDecision, ToolKind};
 use orrery_vectors::Answer;
 
 /// A config directory, a workspace and the context of a session between them.

@@ -7,11 +7,30 @@ pub mod containers;
 pub mod seams;
 pub mod usage_hold;
 
+use std::rc::Rc;
+
 use indexmap::IndexMap;
 use orrery_base::{Json, JsonObject, OrreryError, Result};
 use orrery_core::workflow::evaluate_vars;
 use orrery_model::NodeDef;
-use orrery_run::step::StepContext;
+use orrery_run::step::{NodeExecutorRegistry, StepContext};
+
+/// The executors of the node types the engine itself runs. The daemon adds those of planning, project
+/// memory and feedback triggers.
+pub fn builtin_executors() -> NodeExecutorRegistry {
+    let registry = NodeExecutorRegistry::new();
+    registry
+        .register(Rc::new(basic::StartExecutor))
+        .register(Rc::new(basic::EndExecutor))
+        .register(Rc::new(basic::SetExecutor))
+        .register(Rc::new(agent_step::AgentExecutor))
+        .register(Rc::new(basic::DecisionExecutor))
+        .register(Rc::new(basic::GateExecutor))
+        .register(Rc::new(containers::LoopExecutor))
+        .register(Rc::new(containers::ParallelExecutor))
+        .register(Rc::new(containers::SubworkflowExecutor));
+    registry
+}
 
 /// An executor was given another type's node. The registry finds executors by the node's type, so
 /// this is a bug in whoever called it.

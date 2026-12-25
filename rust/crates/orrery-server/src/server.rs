@@ -15,29 +15,44 @@
 //! a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute: a keyed value that says
 //! nothing to a caller who does not already hold one of its credentials.
 
+mod coordinator;
 pub(crate) mod dispatch;
 mod routes;
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Instant;
 
 use async_trait::async_trait;
-use orrery_auth::errors::{auth_invalid, auth_required};
+use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
+use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
 use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::resources::{PlanName, ResourceResolver, RunFacts};
 use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_deployment, validate_ingress};
-use orrery_auth::{Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate};
-use orrery_base::{ErrorCode, OrreryError, Promise, Result};
+use orrery_auth::{
+    Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds, principal_of,
+};
+use orrery_base::{ErrorCode, OrreryError, Promise, Result, system_clock};
+use orrery_config::SecretsReadModel;
+use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
+use orrery_coordinator::relay_credential::RelayCredentialSource;
+use orrery_coordinator::service::CoordinatorService;
+use orrery_core::features::feature_enabled;
+use orrery_dashboard::dashboard::options::DASHBOARD_FLAG;
+use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 
 use crate::http::{Acceptor, HttpServer, listen_tcp};
-use crate::methods::{MethodSources, methods_for};
+use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
+use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
 
+use coordinator::MountedCoordinator;
+pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorServiceSource, CoordinatorSource};
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
-use routes::{Listener, Routes};
+use routes::{LinkProofRoute, Listener, Routes};
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
 pub struct DaemonOptions {
@@ -64,6 +79,15 @@ pub struct DaemonOptions {
     /// capability gate and without the Tailscale release check, which is the caller's. One or the other,
     /// never both.
     pub proxy_socket: Option<ProxySocketOptions>,
+    /// The session toolset endpoint (#1855, `POST /session-rpc`): the token store and each toolset's
+    /// server side. Absent when no toolset is wired; then the path is not found.
+    pub session_tools: Option<SessionRpcOptions>,
+    /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
+    pub secrets: Option<Rc<SecretsReadModel>>,
+    /// What starts the daemon closed, and what holds it closed while it is updated.
+    pub maintenance: MaintenanceOptions,
+    /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
+    pub coordinator: Option<CoordinatorSource>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -93,6 +117,10 @@ impl DaemonOptions {
             port: 0,
             tailnet_ingress: None,
             proxy_socket: None,
+            session_tools: None,
+            secrets: None,
+            coordinator: None,
+            maintenance: MaintenanceOptions::default(),
             methods: None,
             batch_ms: None,
             mobile_interval_ms: None,
@@ -127,6 +155,7 @@ pub struct DashboardLan {
 struct Running {
     servers: Vec<HttpServer>,
     sockets: Vec<Rc<SocketEndpoint>>,
+    coordinator: Option<CoordinatorService>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -156,6 +185,10 @@ async fn close(running: Rc<Running>) -> Result<()> {
     }
     for server in &running.servers {
         server.close().await;
+    }
+    // Every coordinator turn ends and every coordinator session closes with the daemon.
+    if let Some(coordinator) = &running.coordinator {
+        coordinator.shutdown().await;
     }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
@@ -192,6 +225,22 @@ fn create_daemon_identity(workspace_id: &str) -> Result<HelloResultIdentity> {
     Ok(HelloResultIdentity {
         workspace_id: workspace_id.to_owned(),
         instance_id: orrery_sys::crypto::random_uuid(),
+    })
+}
+
+/// The caller as its credential says it is now, when it still holds the permission.
+fn current_principal(auth: DaemonAuthOptions) -> CurrentPrincipal {
+    Rc::new(move |ctx, permission| {
+        let bound = &principal_of(ctx).ok_or_else(auth_required)?.principal;
+        let Some(token) = auth.token() else {
+            return Ok(bound.clone());
+        };
+        let credential_id = bound.credential_id.as_deref().ok_or_else(auth_required)?;
+        let latest = token.credentials.current(credential_id).map_err(|_| auth_invalid())?;
+        if latest.id != bound.id || !holds(&latest, permission) {
+            return Err(auth_forbidden());
+        }
+        Ok(latest)
     })
 }
 
@@ -247,13 +296,42 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ));
     }
     sources.process_id = Some(std::process::id());
+    let maintenance = Maintenance::new(options.maintenance);
+    sources.maintenance = Some(maintenance.clone());
+    if let Some(model) = options.secrets {
+        let current = current_principal(auth.clone());
+        sources.secrets = Some(SecretsRead { model, current });
+    }
+    let coordinator = MountedCoordinator::mount(options.coordinator, sources.source.clone());
+    sources.coordinator.clone_from(&coordinator.model);
+    sources.coordinator_relays.clone_from(&coordinator.relays);
+    // The app relay's credential (#1903): the desktop app obtains, with its own credential, the
+    // coordinator credential its relay carries for a remote coordinator. Only with token authentication
+    // and a workspace identity, and with both the `coordinator` and the incubating `coordinator-remote`
+    // flags on (#1908); `methods_for` mounts it only where the daemon writes.
+    if feature_enabled("coordinator")
+        && feature_enabled("coordinator-remote")
+        && let (Some(token), Some(identity)) = (auth.token(), &sources.identity)
+    {
+        sources.coordinator_relay_credentials = Some(RelayCredentialSource {
+            credentials: token.credentials.clone(),
+            workspace_id: identity.workspace_id.clone(),
+            clock: system_clock(),
+        });
+    }
     let sources = Rc::new(sources);
 
     let authorizer = authorizer_for(&auth);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
-    let table = options.methods.unwrap_or_else(|| methods_for(&sources));
+    // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
+    // unauthorized caller cannot even learn that an update is in progress.
+    let table = match options.methods {
+        Some(table) => maintenance.wrap(&table),
+        None => methods_for(&sources),
+    };
     let pending = Rc::<Pending>::default();
     let methods = Rc::new(pending.wrap(authorizer.guard(&table)));
+    coordinator.start(&auth, &authorizer, &methods);
 
     let ctx = MethodContext::default();
     let endpoint = |gate: &Rc<TransportGate>| {
@@ -264,6 +342,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             source,
             gate: gate.clone(),
             authorizer: authorizer.clone(),
+            relays: sources.coordinator_relays.clone(),
             batch_ms: options.batch_ms,
         }))
     };
@@ -271,6 +350,8 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         methods: methods.clone(),
         ctx: ctx.clone(),
         authorizer: authorizer.clone(),
+        session_tools: options.session_tools.clone(),
+        link_proof: link_proof_route(&auth, sources.identity.as_ref()),
     });
     let acceptor = Acceptor::Tcp(listen_tcp(&host, options.port).await?);
     let port = acceptor.port().unwrap_or(options.port);
@@ -280,6 +361,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let mut running = Running {
         servers: vec![HttpServer::serve(acceptor, handler)],
         sockets: socket.iter().cloned().collect(),
+        coordinator: coordinator.service,
         pending,
         closed: RefCell::new(None),
     };
@@ -317,6 +399,22 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ingress_socket,
         dashboard_lan: None,
         running: Rc::new(running),
+    })
+}
+
+/// The workspace proof (#2011): answered under the same three conditions as the reads a hub makes of
+/// a member, and by nothing else. With the flag off the path is not found.
+fn link_proof_route(auth: &DaemonAuthOptions, identity: Option<&HelloResultIdentity>) -> Option<LinkProofRoute> {
+    let (token, identity) = (auth.token()?, identity?);
+    if !feature_enabled(DASHBOARD_FLAG) {
+        return None;
+    }
+    let started = Instant::now();
+    let monotonic_ms = Rc::new(move || started.elapsed().as_secs_f64() * 1000.0);
+    Some(LinkProofRoute {
+        prover: token.credentials.clone(),
+        workspace_id: identity.workspace_id.clone(),
+        limit: ReadLimiter::with(monotonic_ms, LINK_PROOF_ANSWERS_PER_MINUTE, 60_000),
     })
 }
 
