@@ -131,7 +131,11 @@ async function play(session, daemon, { dice, steps, people, learner, memory }) {
     answered.add(requestId);
     const optionId = pick(["allow", "allow", "reject"]);
     const as = chance(0.9) ? people.ann : people.bob;
-    await call("inputs.answer", { requestId, live: live.target, optionId, ...(chance(0.9) && { note }) }, { as });
+    const params = { requestId, live: live.target, optionId, ...(chance(0.9) && { note }) };
+    const told = await call("inputs.answer", params, { as, quiet: true });
+    // The run goes on at once, so how far it is by now is chance.
+    delete told.result?.run;
+    session.record(`inputs.answer ${optionId}`, { params, told });
   };
 
   /** A request about something, in which its person says more, or the same again. */
@@ -174,6 +178,7 @@ async function play(session, daemon, { dice, steps, people, learner, memory }) {
       "accept",
       "accept",
       "reject",
+      "undo",
       "undo",
       "declinePin",
     ]);

@@ -72,7 +72,20 @@ function candidates(prompt, dice) {
     };
   };
   const spoken = items.filter(({ kind, text }) => text && /^(request|human\.answered)$/.test(kind));
+  const twice = spoken.filter(({ text }) => spoken.filter((other) => bare(other.text) === bare(text)).length > 1);
+  /** What its person said more than once, as they said it: all that `memory.admission: auto` lets in by itself. */
+  const repeated = () => {
+    const { text } = pick(twice);
+    const citations = spoken.filter((other) => bare(other.text) === bare(text));
+    return {
+      action: "add",
+      kind: pick(KINDS),
+      text,
+      citations: citations.map(({ event, kind }) => ({ event, kind })),
+    };
+  };
   const make = () => {
+    if (twice.length > 0 && chance(0.3)) return repeated();
     const about = spoken.length > 0 && chance(0.8) ? pick(spoken) : pick([...items, ...kept]);
     const same = spoken.filter(({ text }) => bare(text) === bare(about.text));
     const citations = chance(0.8)
