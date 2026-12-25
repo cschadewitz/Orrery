@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{Json, Promise, Resolver, Result, json};
+use orrery_base::{Json, OrreryError, Promise, Resolver, Result, json};
 use orrery_core::features::{OnlyFeatures, only_features};
 use orrery_core::hooks::{
     DeclaredHook, HookCommandVariables, HookDecisionValue, HookOrigin, HookRefusedRoot, PathFlavour,
@@ -200,7 +200,50 @@ impl HookTrustReader for Trust {
     }
 }
 
-type Answer = Rc<dyn Fn(&HookCommandRequest, usize) -> HookCommandResult>;
+/// A trust reader whose every check fails with `message`.
+pub struct BrokenTrust(pub &'static str);
+
+#[async_trait(?Send)]
+impl HookTrustReader for BrokenTrust {
+    async fn check(&self, _: &DeclaredHook, _: &HookCommandVariables) -> Result<HookTrustCheck> {
+        Err(OrreryError::plain(self.0))
+    }
+}
+
+/// A trust reader that trusts no hook, for the reason given.
+pub struct DistrustAll(pub HookUntrustedReason);
+
+#[async_trait(?Send)]
+impl HookTrustReader for DistrustAll {
+    async fn check(&self, hook: &DeclaredHook, _: &HookCommandVariables) -> Result<HookTrustCheck> {
+        Ok(HookTrustCheck::Untrusted {
+            r#ref: hook.r#ref.clone(),
+            reason: self.0,
+        })
+    }
+}
+
+/// A trust reader that has a pinned program for every hook, even one that runs none.
+pub struct ProgramForAll;
+
+#[async_trait(?Send)]
+impl HookTrustReader for ProgramForAll {
+    async fn check(&self, hook: &DeclaredHook, _: &HookCommandVariables) -> Result<HookTrustCheck> {
+        Ok(HookTrustCheck::Trusted(TrustedHook {
+            r#ref: hook.r#ref.clone(),
+            trust_hash: sha("t"),
+            program: Some("/pinned/program".to_owned()),
+            program_digest: Some(sha("p")),
+            interpreter: None,
+        }))
+    }
+
+    fn current_sync(&self, _: &str) -> Result<Option<HookTrustRecord>> {
+        Ok(None)
+    }
+}
+
+type Answer = Rc<dyn Fn(&HookCommandRequest, usize) -> Result<HookCommandResult>>;
 
 /// A runner that answers from a function, or holds each call until released.
 #[derive(Clone, Default)]
@@ -219,13 +262,21 @@ impl Runner {
         &self,
         answer: impl Fn(&HookCommandRequest, usize) -> HookCommandResult + 'static,
     ) -> HookCommandRunner {
+        self.trying(move |request, n| Ok(answer(request, n)))
+    }
+
+    /// `answering`, for a runner that may fail.
+    pub fn trying(
+        &self,
+        answer: impl Fn(&HookCommandRequest, usize) -> Result<HookCommandResult> + 'static,
+    ) -> HookCommandRunner {
         let (calls, answer): (_, Answer) = (self.calls.clone(), Rc::new(answer));
         Rc::new(move |request, _| {
             let (calls, answer) = (calls.clone(), answer.clone());
             Box::pin(async move {
                 calls.borrow_mut().push(request.clone());
                 let n = calls.borrow().len();
-                Ok(answer(&request, n))
+                answer(&request, n)
             })
         })
     }
@@ -256,6 +307,11 @@ impl Runner {
     pub fn release(&self, call: usize, result: HookCommandResult) {
         let resolver = self.held.borrow_mut()[call].take().unwrap();
         resolver.resolve(result);
+    }
+
+    /// Each call's hook, by id.
+    pub fn hooks(&self) -> Vec<String> {
+        self.calls.borrow().iter().map(|call| call.hook_id.clone()).collect()
     }
 
     pub fn count(&self) -> usize {
@@ -292,6 +348,27 @@ pub fn verified() -> HookCommandResult {
     let mut result = observed();
     result.completion = HookCompletion::Verified;
     result
+}
+
+/// A verified end with `outcome` and `decision`.
+pub fn decided(outcome: HookCommandOutcome, decision: HookDecisionValue) -> HookCommandResult {
+    HookCommandResult {
+        outcome,
+        decision,
+        ..verified()
+    }
+}
+
+/// `decided`, for a run that failed with `failure`.
+pub fn failed_with(
+    outcome: HookCommandOutcome,
+    decision: HookDecisionValue,
+    failure: HookCommandFailure,
+) -> HookCommandResult {
+    HookCommandResult {
+        failure: Some(failure),
+        ..decided(outcome, decision)
+    }
 }
 
 /// A program that never started, for `failure`.
