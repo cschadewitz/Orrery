@@ -37,7 +37,7 @@
  * `observed` one with `assurance: job` (Windows, #2073), which is recorded as that; a cgroup leaf's
  * bare `observed` is refused. A command delivery whose program started without an accepted end ends
  * `failed: completion-unverified`, never `succeeded`, and is not attempted again (a new attempt
- * would start another process whose end cannot be verified either); one that never
+ * would start another process whose end would not be accepted either); one that never
  * started ends with the runner's own reason, retried when that may pass (`spawn`, a slot wait's
  * `timeout`, `cancelled`).
  *
@@ -254,8 +254,8 @@ export function hookRetryBackoffMs(attempt: number): number {
 const QUEUE_PER_HOOK_DEFAULT = 1_000;
 /** A runner failure before anything started that a later attempt may get past. */
 const RETRY_NOT_STARTED: ReadonlySet<string> = new Set(["spawn", "timeout", "cancelled"]);
-/** A verified failure no later attempt changes. */
-const FINAL_VERIFIED: ReadonlySet<string> = new Set(["refused", "secret"]);
+/** A failure, its end accepted, that no later attempt changes. */
+const FINAL_ACCEPTED: ReadonlySet<string> = new Set(["refused", "secret"]);
 
 interface Entry {
   readonly journalId: string;
@@ -282,9 +282,9 @@ type Judged =
 
 /** The one place a command hook's result is read: through `requireAcceptedCompletion`, only. */
 export function judgeHookCommandResult(result: HookCommandResult): Judged {
-  let verified;
+  let accepted;
   try {
-    verified = requireAcceptedCompletion(result);
+    accepted = requireAcceptedCompletion(result);
   } catch (error) {
     if (!(error instanceof HookCompletionNotAccepted)) throw error;
     if (result.completion === "not-started") {
@@ -294,9 +294,9 @@ export function judgeHookCommandResult(result: HookCommandResult): Judged {
     // The program started and its end was not accepted: its answer, whatever it was, is not taken.
     return { state: "failed", reason: "completion-unverified", retry: false };
   }
-  if (verified.outcome === "ok") return { state: "succeeded" };
-  const reason = verified.failure ?? "decision-invalid";
-  return { state: "failed", reason, retry: !FINAL_VERIFIED.has(reason) };
+  if (accepted.outcome === "ok") return { state: "succeeded" };
+  const reason = accepted.failure ?? "decision-invalid";
+  return { state: "failed", reason, retry: !FINAL_ACCEPTED.has(reason) };
 }
 
 function outcomeOf(result: HookCommandResult): HookAttemptOutcome {

@@ -309,7 +309,7 @@ describe("with the flag off (#1937)", () => {
 });
 
 describe("a command hook's answer is taken only through requireAcceptedCompletion (#1937)", () => {
-  it("judges every completion: only verified could succeed, and no route gives it yet", () => {
+  it("judges every completion: only a verified end, or a Job Object's, succeeds", () => {
     expect(judgeHookCommandResult(observed())).toEqual({
       state: "failed",
       reason: "completion-unverified",

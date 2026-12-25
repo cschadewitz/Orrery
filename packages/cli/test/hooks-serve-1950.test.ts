@@ -10,9 +10,9 @@
  * The workflow's one agent step asks permission to write its report; Orrery's policy allows it, so
  * `guard` decides. What must hold, on every host the hooks lane runs on:
  *
- * - the deny blocks the tool (a `continue` would not be read anywhere but a pid namespace either);
+ * - the deny blocks the tool (a `continue` would not be read from a cgroup leaf either);
  * - the http delivery is signed, under its `Orrery-Delivery` id, and journaled `succeeded`;
- * - `notify` runs once and succeeds only where its end is `verified` (the pid namespace); in a cgroup
+ * - `notify` runs once and succeeds only where its end counts (the pid namespace); in a cgroup
  *   leaf it runs once and ends `completion-unverified`; with no containment it never starts
  *   (`refused`);
  * - a restart recovers the journal and delivers nothing twice;

@@ -236,7 +236,7 @@ describe("tool.pre (#1939)", () => {
       expect(JSON.stringify(ran)).not.toContain(CANARY);
     });
 
-  it("an unverified hook's own allow-shaped continue still denies: only a verified end counts", async () => {
+  it("an unverified hook's own allow-shaped continue still denies: a bare observed end does not count", async () => {
     const { g } = gate([hook("guard", { event: "tool.pre" })], () =>
       verified({ completion: "observed", decision: "continue" }),
     );

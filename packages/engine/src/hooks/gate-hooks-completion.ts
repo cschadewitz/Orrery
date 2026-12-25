@@ -17,13 +17,14 @@
  *   against every directory agents can write now, and the hook gets only `buildHookEnvelope`'s
  *   bytes, redacted and bounded (artifact ids, kinds and sizes; a note's length and digest, its text
  *   only with `payload: full`).
- * - **What counts.** A command hook's answer is taken only through `requireAcceptedCompletion`: on a
- *   host whose route cannot verify the end of everything the hook started (`observed`, `unknown`),
- *   the hook's answer is never read and the hook counts as failed. An `http` hook's answer (#1942)
+ * - **What counts.** A command hook's answer is taken only through `requireAcceptedCompletion`: a
+ *   pid namespace's `verified` end, or a Windows Job Object's `observed` one with `assurance: job`.
+ *   From any other end (a cgroup leaf's bare `observed`, `unknown`) the hook's answer is never read
+ *   and the hook counts as failed. An `http` hook's answer (#1942)
  *   is taken only from a whole answer its event takes (`judgeHookHttpGateResult`).
  * - **Closed by default.** A hook that fails counts as `hookFailureDecision(event, onFailure)`:
  *   `fail` at `step.completing` and `hold` at `memory.admitting`, unless the hook set
- *   `onFailure: continue`. A failure never counts as `retry`: only a hook's own verified answer asks
+ *   `onFailure: continue`. A failure never counts as `retry`: only a hook's own accepted answer asks
  *   for another try. If the hooks that apply cannot be found at all, the decision is the strongest.
  * - **What is kept.** Nothing a hook wrote, except a `retry`'s reason in the verdict's `answers`, in
  *   process only, which the decision point turns into the follow-up prompt (redacted, bounded and
@@ -393,21 +394,21 @@ export class HookCompletionGates implements LifecycleGateRunner {
     signal.throwIfAborted();
     if (result === "deadline") return fail("timeout");
 
-    let verified;
+    let accepted;
     try {
-      verified = requireAcceptedCompletion(result);
+      accepted = requireAcceptedCompletion(result);
     } catch (error) {
       if (!(error instanceof HookCompletionNotAccepted)) return fail("handler-error");
-      // The end of everything the hook started was not verified: its answer is not read.
+      // The end of everything the hook started was not accepted: its answer is not read.
       return fail(result.completion === "not-started" ? (result.failure ?? "refused") : "completion-unverified");
     }
-    if (verified.outcome === "failed" || verified.outcome === "timeout")
-      return fail(verified.failure ?? (verified.outcome === "timeout" ? "timeout" : "decision-invalid"));
+    if (accepted.outcome === "failed" || accepted.outcome === "timeout")
+      return fail(accepted.failure ?? (accepted.outcome === "timeout" ? "timeout" : "decision-invalid"));
     // `continue` is no objection: it leaves the decision as it stands. Sent as a decision, it would
     // read as weaker than a `retry` an earlier hook asked for, and fail the step.
     return {
-      ...(verified.decision === "continue" ? {} : { decision: verified.decision }),
-      ...(verified.reason !== undefined ? { reason: verified.reason } : {}),
+      ...(accepted.decision === "continue" ? {} : { decision: accepted.decision }),
+      ...(accepted.reason !== undefined ? { reason: accepted.reason } : {}),
     };
   }
 

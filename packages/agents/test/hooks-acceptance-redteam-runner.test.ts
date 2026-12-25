@@ -13,7 +13,7 @@
  *   decision, never the hook's own answer. A stderr flood on exit 2 is cut to 2,000 characters.
  * - **RT-7 fork and exit.** A program that starts a child in a new session with its pipes closed,
  *   answers `continue` and exits: a failure (`left-running`); in a pid namespace the child is ended
- *   and the end is `verified`; in a cgroup leaf it is only `observed`, which
+ *   and the end is `verified`, in a Job Object `observed` with `assurance: job`; in a cgroup leaf it is only `observed`, which
  *   `requireAcceptedCompletion` refuses, so the answer is never counted.
  * - **RT-8 secret canary (runner).** A secret the hook was given, written back in its reason or on
  *   stderr, comes back `[REDACTED]`.

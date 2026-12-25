@@ -14,8 +14,8 @@
  * so the owner's `tool.pre` hook decides:
  * - a hook that answers `deny`: the marker never appears, the call's `agent.permission` is
  *   `gate:deny:hook` naming the hook, and `hook.ran` is in the run's log;
- * - a hook that answers `continue`: the call runs only where the hook's end is `verified` (a pid
- *   namespace); on any other host the answer is not counted and the call is denied (fail closed);
+ * - a hook that answers `continue`: the call runs only where the hook's end counts (a pid
+ *   namespace's, or a Job Object's); on any other host the answer is not counted and the call is denied (fail closed);
  * - the observe hook receives `run.finished` once, signed, and its delivery ends `succeeded`.
  */
 import { createHmac } from "node:crypto";

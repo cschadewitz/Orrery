@@ -13,12 +13,13 @@
  *   afresh and only a `trusted` answer's pinned copy runs (`hookLaunch`), the program and
  *   interpreter are checked against every directory agents can write now, and the hook gets only
  *   `buildHookEnvelope`'s bytes, redacted and bounded.
- * - **What counts.** A command hook's answer is taken only through `requireAcceptedCompletion`: on a
- *   host whose route cannot verify the end of everything the hook started, the hook's answer is
- *   never read and the hook counts as failed. An `http` hook's answer (#1942) is taken only from a
+ * - **What counts.** A command hook's answer is taken only through `requireAcceptedCompletion`: a
+ *   pid namespace's `verified` end, or a Windows Job Object's `observed` one with `assurance: job`.
+ *   From any other end (a cgroup leaf's bare `observed`, `unknown`) the hook's answer is never read
+ *   and the hook counts as failed. An `http` hook's answer (#1942) is taken only from a
  *   whole answer its event takes (`judgeHookHttpGateResult`): a `200` decision body or a `204`,
  *   from a URL `hooks.http.allowedUrls` allows at that send; anything else fails.
- * - **Closed by default.** A hook that fails (untrusted, refused, not verified, timed out, exited
+ * - **Closed by default.** A hook that fails (untrusted, refused, its end not accepted, timed out, exited
  *   other than 0 or 2, answered something its event does not take) counts as its event's failure
  *   decision, `hookFailureDecision(event, onFailure)`: the strongest decision unless the hook set
  *   `onFailure: continue`. A failure that counts as the strongest is recorded by `runGates` as
@@ -395,21 +396,21 @@ export class HookGates implements LifecycleGateRunner {
     signal.throwIfAborted();
     if (result === "deadline") return fail("timeout");
 
-    let verified;
+    let accepted;
     try {
-      verified = requireAcceptedCompletion(result);
+      accepted = requireAcceptedCompletion(result);
     } catch (error) {
       if (!(error instanceof HookCompletionNotAccepted)) return fail("handler-error");
-      // The program started (or not) and the end of everything it started was not verified: its
+      // The program started (or not) and the end of everything it started was not accepted: its
       // answer, whatever it was, is not read.
       return fail(result.completion === "not-started" ? (result.failure ?? "refused") : "completion-unverified");
     }
-    if (verified.outcome === "failed" || verified.outcome === "timeout")
-      return fail(verified.failure ?? (verified.outcome === "timeout" ? "timeout" : "decision-invalid"));
+    if (accepted.outcome === "failed" || accepted.outcome === "timeout")
+      return fail(accepted.failure ?? (accepted.outcome === "timeout" ? "timeout" : "decision-invalid"));
     return {
-      decision: verified.decision,
-      ...(verified.reason !== undefined ? { reason: verified.reason } : {}),
-      ...(name === "prompt.pre" && verified.context !== undefined ? { context: verified.context } : {}),
+      decision: accepted.decision,
+      ...(accepted.reason !== undefined ? { reason: accepted.reason } : {}),
+      ...(name === "prompt.pre" && accepted.context !== undefined ? { context: accepted.context } : {}),
     };
   }
 

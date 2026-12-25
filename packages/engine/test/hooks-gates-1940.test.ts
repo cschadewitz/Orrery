@@ -226,7 +226,7 @@ describe("HookGates (#1940)", () => {
       { trust: { check: async () => Promise.reject(new Error(CANARY)) } },
       "trust-check-failed",
     ],
-    // Only `verified` is read: the cgroup route's `observed`, even answering continue, is a failure.
+    // The cgroup route's bare `observed` is not read: even answering continue, is a failure.
     [
       "an observed (unverified) end",
       { runner: runner(() => verified({ completion: "observed" })).run },

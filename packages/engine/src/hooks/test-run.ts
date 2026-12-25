@@ -20,7 +20,7 @@
  *   the bytes `buildHookEnvelope` makes and nothing else on stdin. The envelope has a fresh delivery
  *   id of its own, so no delivery's id is reused and nothing is recorded under one.
  * - **The decision is reported only from an accepted end** (`requireAcceptedCompletion`): on a host
- *   whose route only observes an end, the result says so (`completion-unverified`) and carries no
+ *   whose route only observes an end with no assurance (a cgroup leaf), the result says so (`completion-unverified`) and carries no
  *   decision, as a delivery would not take one.
  * - **Nothing is recorded or applied**: no journal, no run log, no trust store write, no gate. The
  *   result is fixed codes, ids, completion, exit code and duration: never stdout, stderr, a reason,
@@ -259,9 +259,9 @@ export async function testHook(
   };
   // A refusal for want of a containment after the check above (the route went away) is still one.
   if (result.refusal !== undefined) throw refused(ref, "no-containment", { refusal: result.refusal });
-  let verified;
+  let accepted;
   try {
-    verified = requireAcceptedCompletion(result);
+    accepted = requireAcceptedCompletion(result);
   } catch (error) {
     if (!(error instanceof HookCompletionNotAccepted)) throw error;
     // Not started (its runner's reason), or started without an accepted end: no answer is taken.
@@ -273,11 +273,11 @@ export async function testHook(
     };
   }
   // A gate's `blocked` is an answer like `ok`: the decision is what the test reports.
-  if (verified.outcome === "ok" || verified.outcome === "blocked")
-    return { ...common, outcome: "ok", decision: String(verified.decision) };
+  if (accepted.outcome === "ok" || accepted.outcome === "blocked")
+    return { ...common, outcome: "ok", decision: String(accepted.decision) };
   return {
     ...common,
     outcome: "failed",
-    reasonCode: verified.failure ?? (verified.outcome === "timeout" ? "timeout" : "decision-invalid"),
+    reasonCode: accepted.failure ?? (accepted.outcome === "timeout" ? "timeout" : "decision-invalid"),
   };
 }

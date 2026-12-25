@@ -442,7 +442,7 @@ it is set:
   `tool.pre` hook raised from an allow, `context.hook` naming it. The agent is told a hook denied by
   the hook's id (on the Claude route; ACP asks carry no reason). Never a hook's reason, stdout or
   stderr. The one exception is a `permission.request` hook's `note` (#2251, 2.163). When the hook
-  answered `continue` and its answer was taken (a verified end, a whole `http` answer), the note
+  answered `continue` and its answer was taken (an end that counts, a whole `http` answer), the note
   goes on the ask that then reaches the person, as `context.hookNotes`: the hook's reference, id
   and text, redacted by the run's redaction after the runner's, trimmed, cut after redaction to
   500 UTF-16 units (JavaScript string length, as the protocol counts it) without splitting a

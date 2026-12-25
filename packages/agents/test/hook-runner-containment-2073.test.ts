@@ -2,8 +2,9 @@
  * Command hook containment (#2073, docs/hooks.md "Containment"): which route a host gets, why one
  * is refused, and, in each route this host has, that a descendant which leaves the hook's session
  * and process group with an empty environment from `/` (the gap the `/proc` scan of #1935 could
- * not see) is caught and ended. The result is `verified` only from the pid namespace and the Windows
- * Job Object, once the kernel showed that end; a cgroup leaf's end is only `observed`, since the
+ * not see) is caught and ended. The result is `verified` only from the pid namespace, once
+ * the kernel showed that end; a Windows Job Object's is `observed` with `assurance: job`, which
+ * counts too; a cgroup leaf's is `observed` alone, which does not, since the
  * hook's account may move a descendant out of the leaf. On Windows it also shows that a breakaway
  * request stays in the job, and the one known way out of it. A synthetic supervisor (no kernel containment, no escape
  * attempt: a harmless program and a scripted observation) checks that verdict on every host. The
