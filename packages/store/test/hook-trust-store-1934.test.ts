@@ -334,6 +334,38 @@ describe("hook trust store (#1934)", () => {
   });
 });
 
+describe("an mcp hook's trust covers its server's definition (#1943)", () => {
+  const page = () => declared({ id: "page", event: "run.finished", mcp: { server: "pager", tool: "page" } });
+
+  posixOnly(
+    "a server defined otherwise ends trust until it is reviewed again; the old review trusts nothing",
+    async () => {
+      let defined: string | undefined = "m1:a";
+      const store = openHookTrustStore(storeDir, { serverDefinition: (s) => (s === "pager" ? defined : undefined) });
+      const subject = { hook: page(), variables: variables(), roots: roots() };
+      const reviewed = await store.inspect(subject);
+      await store.trust({ ...subject, reviewed, by: "owner" });
+      expect(await store.check(page(), variables())).toMatchObject({ trusted: true, serverDefinition: "m1:a" });
+
+      defined = "m1:b";
+      expect(await store.check(page(), variables())).toMatchObject({ trusted: false, reason: "definition-changed" });
+      await expect(store.trust({ ...subject, reviewed, by: "owner" })).rejects.toMatchObject({
+        code: "REVISION_STALE",
+      });
+      await trustReviewed(store, page());
+      expect(await store.check(page(), variables())).toMatchObject({ trusted: true, serverDefinition: "m1:b" });
+
+      defined = undefined;
+      expect(await store.check(page(), variables())).toMatchObject({ trusted: false, reason: "definition-changed" });
+      await expect(store.inspect(subject)).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    },
+  );
+
+  posixOnly("a store that is not told how servers are defined trusts no mcp hook", async () => {
+    await expect(trustReviewed(openHookTrustStore(storeDir), page())).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+  });
+});
+
 describe("hook trust store durability (#1934)", () => {
   posixOnly("readers never write: checking an empty store creates nothing", async () => {
     const store = openHookTrustStore(storeDir);

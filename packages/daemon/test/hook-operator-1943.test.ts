@@ -55,7 +55,7 @@ function principal(permissions: readonly Permission[], extra: Partial<Principal>
     id: "alice",
     kind: "credential",
     credentialId: "cred_alice_1",
-    permissions: new Set(permissions),
+    permissions: new Set(["hooks.trust", ...permissions]),
     scope: UNRESTRICTED,
     ...extra,
   };
@@ -69,7 +69,7 @@ const resolver: ResourceResolver = {
   workflowExists: () => true,
 };
 
-function setup(current: Principal | null = principal(["runs.control", "runs.read"])) {
+function setup(current: Principal | Principal[] | null = principal(["runs.control", "runs.read"])) {
   const audit = new MemoryAuditSink();
   const authorizer = new Authorizer({ resolver, ownership: new OwnershipStore(), audit });
   const handled: { params: unknown; actor: MutationActor | undefined }[] = [];
@@ -85,7 +85,7 @@ function setup(current: Principal | null = principal(["runs.control", "runs.read
   const execute = hookOperatorExecute({
     methods: authorizer.guard(table),
     ctx: {} as MethodContext,
-    principalNow: (id) => (current && current.id === id ? current : undefined),
+    principals: () => (current === null ? [] : Array.isArray(current) ? current : [current]),
     authorizer,
   });
   return { audit, execute, handled };
@@ -176,7 +176,7 @@ describe("an orrery hook's call is made and audited as the trusting principal (#
     expect(weak.audit.records).toContainEqual(
       expect.objectContaining({
         event: "authz.denied",
-        reason: "missing-permission:runs.control",
+        reason: "hook-no-covering-credential",
         via: { hook: "workflow/flow/stop-on-fail", delivery: DELIVERY },
       }),
     );
@@ -199,6 +199,35 @@ describe("an orrery hook's call is made and audited as the trusting principal (#
   });
 });
 
+describe("the one credential a call uses (#1943)", () => {
+  const viewer = principal(["runs.read"], { credentialId: "cred_viewer" });
+  const trusting = principal([], { credentialId: "cred_trust_only" });
+  const owner = principal(["runs.control", "runs.read"], { credentialId: "cred_owner" });
+  const used = (handled: { actor: MutationActor | undefined }[]) => handled.map((h) => h.actor?.credentialId);
+
+  it("is the first that holds hooks.trust and covers the call alone", async () => {
+    const { execute, handled } = setup([viewer, trusting, owner, { ...owner, credentialId: "cred_owner_2" }]);
+    expect(await execute(call())).toMatchObject({ ok: true });
+    expect(used(handled)).toEqual(["cred_owner"]);
+  });
+
+  it("never adds two credentials' grants, nor uses one without hooks.trust, a scoped one or a device's", async () => {
+    const control: Principal = { ...owner, permissions: new Set<Permission>(["runs.control", "runs.read"]) };
+    const scoped: Principal = { ...owner, scope: { workflows: ["flow"], runs: "all" } };
+    const device = { ...owner, device: {} } as unknown as Principal;
+    const { audit, execute, handled } = setup([trusting, control, scoped, device]);
+    expect(await execute(call())).toEqual({ ok: false, code: "forbidden", sent: "no" });
+    expect(handled).toEqual([]);
+    expect(audit.records).toContainEqual(expect.objectContaining({ reason: "hook-no-covering-credential" }));
+  });
+
+  it("is never another principal's", async () => {
+    const { execute, handled } = setup([{ ...owner, id: "bob" }]);
+    expect(await execute(call())).toMatchObject({ code: "forbidden", sent: "no" });
+    expect(handled).toEqual([]);
+  });
+});
+
 describe("the binding is the guard's last step, after its awaits (#1943, review of #2208)", () => {
   const GRANT = `sha256:${"a".repeat(64)}`;
   const VIA = { hook: "workflow/flow/stop-on-fail", delivery: DELIVERY };
@@ -206,32 +235,17 @@ describe("the binding is the guard's last step, after its awaits (#1943, review 
 
   /**
    * The production shape: `operator.cancel` (resource `none`) dispatches to the guarded
-   * `runs.cancel` with the same binding, as `invokeLegacy` does. The principal's runs are `owned`,
-   * so the guard of `runs.cancel` awaits the run lookup and ownership before the inner handler.
-   * `during` runs inside that await: the seam the binding check must sit behind.
+   * `runs.cancel` with the same binding, as `invokeLegacy` does, after awaits of its own. `during`
+   * runs inside those: the seam the binding check must sit behind.
    */
   function boundary(during: (state: BoundaryState) => void) {
     const state: BoundaryState = {
       trust: GRANT,
-      credential: principal(["runs.control", "runs.read", "artifacts.read"], {
-        scope: { workflows: "*", runs: "owned" },
-      }),
+      credential: principal(["runs.control", "runs.read", "artifacts.read"]),
     };
     const audit = new MemoryAuditSink();
-    const ownership = new OwnershipStore();
-    ownership.record(RUN, "alice");
     let lookups = 0;
-    const awaitingResolver: ResourceResolver = {
-      ...resolver,
-      run: async (runId) => {
-        lookups++;
-        await Promise.resolve();
-        during(state);
-        await Promise.resolve();
-        return runId === RUN ? { workflowId: "flow", startedBy: "alice" } : undefined;
-      },
-    };
-    const authorizer = new Authorizer({ resolver: awaitingResolver, ownership, audit });
+    const authorizer = new Authorizer({ resolver, ownership: new OwnershipStore(), audit });
     const cancelled = new Set<string>();
     const cancel = vi.fn(async (params: unknown) => {
       cancelled.add((params as { runId: string }).runId);
@@ -247,6 +261,10 @@ describe("the binding is the guard's last step, after its awaits (#1943, review 
         params: z.strictObject({ target: z.unknown(), runId: z.string(), reason: z.string().optional() }),
         handle: async (params, invocation: MethodContext) => {
           const { runId } = params as { runId: string };
+          lookups++;
+          await Promise.resolve();
+          during(state);
+          await Promise.resolve();
           const binding = principalOf(invocation)!;
           await guarded["runs.cancel"]!.handle(
             { runId },
@@ -269,7 +287,7 @@ describe("the binding is the guard's last step, after its awaits (#1943, review 
     const execute = hookOperatorExecute({
       methods: guarded,
       ctx: {} as MethodContext,
-      principalNow: (id) => (state.credential && state.credential.id === id ? state.credential : undefined),
+      principals: () => (state.credential ? [state.credential] : []),
       authorizer,
     });
     // The engine's binding: the trust record read again synchronously, held to the grant it saw.
@@ -301,7 +319,6 @@ describe("the binding is the guard's last step, after its awaits (#1943, review 
       (s: BoundaryState): void => {
         s.credential = principal(["runs.control", "runs.read"], {
           credentialId: "cred_alice_2",
-          scope: { workflows: "*", runs: "owned" },
         });
       },
     ],
@@ -337,9 +354,11 @@ describe("the binding is the guard's last step, after its awaits (#1943, review 
   });
 
   it("gives a read tool the same in-guard check, and drops its answer if the binding goes", async () => {
-    const revoked = boundary((s) => (s.trust = undefined));
+    const revoked = boundary(() => {});
+    // Trusted when the executor asks first, gone when the guard asks last.
+    let asked = 0;
     const read = call({ tool: "get_artifact", kind: "read", arguments: { runId: RUN, artifactId: "art_1" } });
-    expect(await revoked.execute({ ...read, confirm: revoked.confirm })).toEqual({
+    expect(await revoked.execute({ ...read, confirm: () => ++asked === 1 })).toEqual({
       ok: false,
       code: "untrusted",
       sent: "no",

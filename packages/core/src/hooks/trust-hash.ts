@@ -2,7 +2,8 @@
  * Hooks (#1933, experimental flag `hooks`; docs/hooks.md): the trust hash, which the trust store
  * (#1934) records and every later load compares. It is the SHA-256 of the canonical JSON
  * (`canonicalHookJson`) of the hook's scope and source, its whole definition as written, the
- * SHA-256 of its program's bytes and the absolute path its interpreter or shell resolved to.
+ * SHA-256 of its program's bytes and the absolute path its interpreter or shell resolved to; for an
+ * `mcp` hook (#1943), the digest of its catalog server's definition as well, since that is what runs.
  * Key order in the file changes nothing; any change to the definition, to where it is declared,
  * to the program's bytes or to the interpreter changes the hash, and so ends trust.
  *
@@ -31,6 +32,8 @@ export interface HookTrustSubject {
   readonly programDigest?: string | undefined;
   /** The absolute path the interpreter or shell resolved to when trusted; absent when there is none. */
   readonly interpreterPath?: string | undefined;
+  /** An `mcp` hook's server as the catalog defines it (`mcpServerDefinitionDigest`); absent for any other. */
+  readonly serverDefinition?: string | undefined;
 }
 
 /** The canonical document a trust hash is computed over, version 1. */
@@ -39,6 +42,8 @@ export function hookTrustDocument(subject: HookTrustSubject): string {
     throw new TypeError("a program digest is sha256:<64 lowercase hex digits>");
   if ((subject.definition.command !== undefined) !== (subject.programDigest !== undefined))
     throw new TypeError("a command hook's trust covers its program digest, and only a command hook has one");
+  if ((subject.definition.mcp !== undefined) !== (subject.serverDefinition !== undefined))
+    throw new TypeError("an mcp hook's trust covers its server's definition, and only an mcp hook has one");
   return canonicalHookJson({
     version: 1,
     scope: subject.origin.scope,
@@ -46,6 +51,7 @@ export function hookTrustDocument(subject: HookTrustSubject): string {
     definition: subject.definition,
     programDigest: subject.programDigest ?? null,
     interpreterPath: subject.interpreterPath ?? null,
+    ...(subject.serverDefinition !== undefined ? { serverDefinition: subject.serverDefinition } : {}),
   });
 }
 
