@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { everyFeature } from "../features.mjs";
+import { needsPosix } from "../systems.mjs";
 import { HELLO, auditOf, credentialsOf, withWorkflows } from "./wire-auth.mjs";
 
 export const about =
@@ -39,6 +40,7 @@ async function receiving() {
 await receiving();
 
 export function prepare(workspace, home) {
+  needsPosix("its hooks are shell scripts");
   withWorkflows(workspace);
   receiver.got.length = 0;
   for (const path of Object.keys(receiver.says)) delete receiver.says[path];

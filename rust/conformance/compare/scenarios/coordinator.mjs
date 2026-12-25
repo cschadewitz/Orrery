@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { everyFeature } from "../features.mjs";
+import { needsPosix } from "../systems.mjs";
 import { prepare as gated } from "./work.mjs";
 
 export const about = "the coordinator's threads, tools, actions, mandates and watches";
@@ -17,6 +18,7 @@ const STAND_IN = fileURLToPath(
 );
 
 export function prepare(workspace, home) {
+  needsPosix("its coordinator is started by a shell script");
   gated(workspace);
   const [claude, script] = [join(home, "claude"), join(home, "script")];
   writeFileSync(script, "hello");

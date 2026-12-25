@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StdioMcpClient } from "../../../../packages/testing/dist/scripted-agent/stdio-mcp.js";
 import { everyFeature } from "../features.mjs";
+import { needsPosix } from "../systems.mjs";
 import { HELLO, auditOf, credentialsOf, send } from "./wire-auth.mjs";
 
 export const about = "session tokens: peer tools through a stdio server, refused anywhere else, gone with the session";
@@ -63,6 +64,7 @@ const KEPT =
 
 /** Agents that take no part by themselves: their turn stays open, and what they are given is kept. */
 export function prepare(workspace, home) {
+  needsPosix("its agents are started through a shell");
   writeFileSync(join(workspace, "wire-side.yaml"), JSON.stringify(WORKFLOW));
   const playbook = { stdioMcp: true, kinds: { note: [{ delayMs: 600_000, body: "never" }] } };
   const agents = ["alice", "bob"].map((id) => ({

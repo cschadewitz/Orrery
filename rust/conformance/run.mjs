@@ -12,17 +12,21 @@
  * Filters: `--piece SERVER`, `--how process`, `--state failing`. For `run`: `--impl node` runs the
  * TypeScript daemon, `--bin <path>` another build of the Rust one, `--workers <n>`, `--share 2/4` the
  * second quarter of the suites, and `--record` writes the results into the ledger.
+ *
+ * `--beside` is for a system the ledger's numbers are not of (they are Linux's): each suite runs with the
+ * TypeScript daemon first, and the Rust one must pass every test that this passed.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, relative, sep } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { HOW, load, problems, save } from "./ledger.mjs";
 import { ownerOf } from "./owners.mjs";
 import { portState, standIn } from "./port-map.mjs";
-import { panics, requireBuild, unported, watchTypeScriptDaemons, witness } from "./program.mjs";
+import { BUILT, panics, requireBuild, unported, watchTypeScriptDaemons, witness } from "./program.mjs";
 import { shareOf } from "./share.mjs";
+import { watchedEnv } from "./starts.mjs";
 import { daemonSuites, NOT_A_DAEMON, ROOT } from "./suites.mjs";
 
 const { values: flags, positionals } = parseArgs({
@@ -37,6 +41,7 @@ const { values: flags, positionals } = parseArgs({
     workers: { type: "string" },
     share: { type: "string" },
     record: { type: "boolean", default: false },
+    beside: { type: "boolean", default: false },
   },
 });
 const [command, ...named] = positionals;
@@ -153,6 +158,8 @@ async function vitest(suites, env, work) {
     // A file can fail outside its tests: it did not load, or a hook threw.
     const broken = status === "failed" && failures.length === 0;
     results.set(relative(ROOT, name).split(sep).join("/"), {
+      names: tests.filter((test) => test.status === "passed").map((test) => test.fullName),
+      lost: failures.map((test) => test.fullName),
       passed: count(tests, "passed"),
       failed: failures.length + (broken ? 1 : 0),
       skipped: count(tests, "pending", "skipped", "todo", "disabled"),
@@ -178,23 +185,23 @@ async function playwright(suite, env, work) {
   if (!existsSync(report)) return undefined;
   const { stats, errors, suites: tree } = JSON.parse(readFileSync(report, "utf8"));
   const specs = (node) => [...(node.specs ?? []), ...(node.suites ?? []).flatMap(specs)];
+  const ran = tree.flatMap(specs);
   return {
+    // A skipped test is `ok` too.
+    names: ran.filter((spec) => spec.ok && spec.tests.some((test) => test.status === "expected")).map((s) => s.title),
+    lost: ran.filter((spec) => !spec.ok).map((spec) => spec.title),
     passed: stats.expected,
     failed: stats.unexpected + stats.flaky + errors.length,
     skipped: stats.skipped,
-    failures: [
-      ...tree
-        .flatMap(specs)
-        .filter((spec) => !spec.ok)
-        .map((spec) => spec.title),
-      ...errors.map((e) => e.message),
-    ],
+    failures: [...ran.filter((spec) => !spec.ok).map((spec) => spec.title), ...errors.map((e) => e.message)],
   };
 }
 
 async function script(suite, env) {
   const code = await exits("bash", ["-c", suite.command], env);
   return {
+    names: code === 0 ? [suite.command] : [],
+    lost: [],
     passed: code === 0 ? 1 : 0,
     failed: code === 0 ? 0 : 1,
     skipped: 0,
@@ -240,8 +247,40 @@ const has = (need) => {
   return HAVE[need] ?? (need.match(/\bORRERY_\w+/g) ?? []).every((name) => process.env[name]);
 };
 
+/** Run `suites` with the daemon that `env` asks for. Answers what `vitest` does. */
+async function play(suites, env, work, log) {
+  const results = new Map();
+  const under = (...hows) => suites.filter((suite) => hows.includes(suite.how));
+  const inVitest = under("process", "inside");
+  if (inVitest.length > 0) for (const [file, result] of await vitest(inVitest, env, work)) results.set(file, result);
+  for (const suite of under("browser", "script")) {
+    const dir = dirOf(work, suite.file);
+    const own =
+      env.ORRERY_DAEMON_IMPL === "rust"
+        ? watchedEnv({ ...env, ...witness(env.ORRERY_DAEMON_BIN, { suite: suite.file, log, dir, lead: flags.lead }) })
+        : env;
+    const result = suite.how === "browser" ? await playwright(suite, own, work) : await script(suite, own);
+    if (result) results.set(suite.file, result);
+  }
+  return results;
+}
+
+/**
+ * What of `result` counts where `measure`, the names of the tests that pass here on the TypeScript daemon,
+ * stands for the ledger's number. A test that fails on both daemons says nothing about the Rust one.
+ */
+function beside(result, measure) {
+  const both = result.lost.filter((name) => !measure.includes(name));
+  const failures = result.failures.filter((text) => !both.includes(text.split("\n")[0]));
+  const missing = measure.filter((name) => !result.names.includes(name) && !result.lost.includes(name));
+  if (missing.length > 0) failures.push(`these pass on the TypeScript daemon and did not run:\n${missing.join("\n")}`);
+  return { ...result, failures };
+}
+
 async function run() {
   const impl = flags.impl;
+  if (flags.beside && (impl !== "rust" || flags.record))
+    throw new Error("--beside measures the Rust daemon by this machine; the ledger holds Linux's results");
   if (impl !== "node" && impl !== "rust") throw new Error("--impl is node or rust");
   // One daemon of each kind: a result of its own, which the ledger has no place for.
   const { lead } = flags;
@@ -252,7 +291,7 @@ async function run() {
   // does not have (Docker), runs when it is named.
   const lacks = (suite) => suite.needs && (!suite.node || !has(suite.needs));
   const lacking = named.length > 0 ? [] : able.filter(lacks);
-  const suites = shareOf(
+  let suites = shareOf(
     able.filter((suite) => !lacking.includes(suite)),
     flags.share,
     // Rough: a browser suite starts the app for each test, which takes longer than most tests do.
@@ -273,37 +312,39 @@ async function run() {
   // Chromium refuses its sandbox to root, which a container's only account often is.
   if (process.getuid?.() === 0) env.ORRERY_SMOKE_NO_SANDBOX ??= "1";
   let stop = () => {};
+  const measures = new Map();
+  if (flags.beside) {
+    const own = { ...env, ORRERY_DAEMON_IMPL: "node", ORRERY_CONFORMANCE_LOG: join(work, "typescript.jsonl") };
+    const dir = join(work, "typescript");
+    mkdirSync(dir);
+    for (const [file, { names }] of await play(suites, own, dir)) measures.set(file, names);
+    for (const { file } of suites)
+      if (!measures.get(file)?.length) console.log(`left ${file}: the TypeScript daemon passes none of it here`);
+    suites = suites.filter(({ file }) => measures.get(file)?.length);
+    if (suites.length === 0) throw new Error("the TypeScript daemon passes none of these suites here");
+  }
   if (impl === "rust") {
-    const binary = flags.bin ?? process.env.ORRERY_DAEMON_BIN ?? join(ROOT, "rust/target/debug/orrery-daemon");
+    const binary = flags.bin ?? process.env.ORRERY_DAEMON_BIN ?? BUILT;
     if (!existsSync(binary)) throw new Error(`${binary} is missing: cargo build -p orrery-daemon --features faults`);
     env.ORRERY_DAEMON_IMPL = "rust";
-    env.ORRERY_CONFORMANCE_BIN = join(process.cwd(), relative(process.cwd(), binary));
+    env.ORRERY_CONFORMANCE_BIN = resolve(binary);
     env.ORRERY_DAEMON_BIN = env.ORRERY_CONFORMANCE_BIN;
     env.ORRERY_INCUBATING = [env.ORRERY_INCUBATING, "rust-daemon"].filter(Boolean).join(",");
     if (lead) env.ORRERY_CONFORMANCE_LEAD = lead;
     else stop = watchTypeScriptDaemons(log);
   }
-  const results = new Map();
+  let results;
   try {
-    const under = (...hows) => suites.filter((suite) => hows.includes(suite.how));
-    const inVitest = under("process", "inside");
-    if (inVitest.length > 0) for (const [file, result] of await vitest(inVitest, env, work)) results.set(file, result);
-    for (const suite of under("browser", "script")) {
-      const dir = dirOf(work, suite.file);
-      const own =
-        impl === "rust"
-          ? { ...env, ORRERY_DAEMON_BIN: witness(env.ORRERY_DAEMON_BIN, { suite: suite.file, log, dir, lead }) }
-          : env;
-      const result = suite.how === "browser" ? await playwright(suite, own, work) : await script(suite, own);
-      if (result) results.set(suite.file, result);
-    }
+    results = await play(suites, env, work, log);
   } finally {
     stop();
   }
   const starts = startsBySuite(log);
   let bad = 0;
   for (const suite of suites) {
-    const result = results.get(suite.file) ?? { passed: 0, failed: 1, skipped: 0, failures: ["it did not run"] };
+    const none = { names: [], lost: [], passed: 0, failed: 1, skipped: 0, failures: ["it did not run"] };
+    const measure = measures.get(suite.file);
+    const result = measure ? beside(results.get(suite.file) ?? none, measure) : (results.get(suite.file) ?? none);
     const started = starts.get(suite.file) ?? { process: 0, rust: 0, node: 0, typescript: [] };
     let waits = [];
     if (impl === "rust") {
@@ -314,7 +355,7 @@ async function run() {
       if (started.rust === 0) result.failures.push("it never started the Rust daemon");
       if (lead && started.node === 0) result.failures.push("it never started the TypeScript daemon beside it");
       for (const args of started.typescript) result.failures.push(`it ran the TypeScript daemon: ${args}`);
-      const missing = (suite.node ?? 0) - result.passed - result.failed;
+      const missing = measure ? 0 : (suite.node ?? 0) - result.passed - result.failed;
       if (missing > 0) result.failures.push(`${missing} tests that pass on the TypeScript daemon did not run`);
     }
     // A `todo!` ends one task and the daemon goes on, so a suite can pass and still have reached one.

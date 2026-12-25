@@ -1,4 +1,5 @@
 /** A store moved from files to SQLite and back: not under a daemon's hands, and then for two daemons at once. */
+import { needsPosix } from "../systems.mjs";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -12,6 +13,7 @@ export const prepare = gated;
 const greet = { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" };
 
 export async function session({ workspace, transcript, record, start, cli }) {
+  needsPosix("Orrery converts no store on Windows yet (#947)");
   steady(transcript);
   const files = join(workspace, ".orrery");
   const writers = join(files, ".store-writers");

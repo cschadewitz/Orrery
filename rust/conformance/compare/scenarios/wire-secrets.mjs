@@ -5,6 +5,7 @@ import { secretHostBinding } from "../../../../packages/agents/dist/index.js";
 import { plainRuleDisclosureQuery } from "../../../../packages/agents/dist/review-judge/index.js";
 import { HostSpecSchema } from "../../../../packages/core/dist/index.js";
 import { everyFeature } from "../features.mjs";
+import { needsPosix } from "../systems.mjs";
 import { HELLO, auditOf, credentialsOf, withWorkflows } from "./wire-auth.mjs";
 
 export const about = "secrets.list and check by grant, checks on another machine, judge.status, agents.ping, the host";
@@ -33,6 +34,7 @@ const spec = (workspace, host = HOSTS.box) => ({
 });
 
 export function prepare(workspace, home) {
+  needsPosix("its ssh is a shell script");
   withWorkflows(workspace);
   const state = stateOf(workspace);
   rmSync(state, { recursive: true, force: true });

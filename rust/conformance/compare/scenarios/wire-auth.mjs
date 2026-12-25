@@ -119,7 +119,8 @@ export function auditOf(daemon) {
 
 /** A run that waits for a person says so a moment before the last that it writes: here once that is there too. */
 export async function paused(daemon, runId) {
-  const last = ({ events }) => events.at(-1)?.type === "run.paused";
+  // The daemon reads the last number first, so an answer can show an event past it.
+  const last = ({ events, lastSeq }) => events.at(-1)?.type === "run.paused" && lastSeq >= events.at(-1).seq;
   await daemon.until("runs.events", { runId, limit: 500 }, last);
   return daemon.call("runs.get", { runId });
 }

@@ -3,12 +3,16 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync,
 import { join } from "node:path";
 import { askLinkProof, linkProofNonce } from "../../../../packages/daemon/dist/auth/link-proof.js";
 import { everyFeature } from "../features.mjs";
+import { needsPosix } from "../systems.mjs";
 import { HELLO, auditOf, credentialsOf, send, withWorkflows } from "./wire-auth.mjs";
 import { portFor } from "./wire-dashboard-lan.mjs";
 
 export const about = "trusted proxies, the sidecar's socket, allowed origins, the image it runs from, link proofs";
 export const env = everyFeature;
-export const prepare = (workspace) => withWorkflows(workspace);
+export function prepare(workspace) {
+  needsPosix("a proxy's socket needs file modes");
+  withWorkflows(workspace);
+}
 
 const HELLO_BODY = JSON.stringify({ kind: "request", id: 1, method: "hello", params: HELLO });
 const JSON_TYPE = { "content-type": "application/json" };

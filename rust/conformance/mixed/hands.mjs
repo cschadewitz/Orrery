@@ -19,6 +19,8 @@ import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withFileLock } from "../../../packages/store/dist/index.js";
+import { needsPosix } from "../compare/systems.mjs";
+import { homeEnv } from "../compare/workspace.mjs";
 
 /** Where a process id stands in a text: a message, a lease's holder, a lock's token, a writer's entry. */
 const PID = /(?<=\bpid"?[ =:]{1,2}|\bprocess |orrery-serve@[^\s:]+:|\(orrery |\bowner\.|\.store-writers\/)\d+\b/g;
@@ -48,11 +50,14 @@ export function spelled(value, key) {
  */
 const SWEEP = /Continuation recovery (could not run|is running again)/;
 
+/** A line of a daemon's log as text: `daemon.mjs` gives one with fields as a value. */
+const textOf = (line) => (typeof line === "string" ? line : JSON.stringify(line));
+
 /** What a daemon logged, run by run: the lines of two runs that go on at once come in any order. */
 function byRun(lines) {
   const runs = new Map();
   for (const [index, line] of lines.entries()) {
-    const run = /"runId":"([^"]+)"/.exec(line)?.[1] ?? index;
+    const run = /"runId":"([^"]+)"/.exec(textOf(line))?.[1] ?? index;
     runs.set(run, [...(runs.get(run) ?? []), line]);
   }
   return [...runs.values()].flat();
@@ -69,8 +74,8 @@ export function steady(transcript, repeated) {
   transcript.push = ({ step, value, ...more }) => {
     let said = false;
     const kept = (line) => {
-      if (SWEEP.test(line)) return false;
-      if (!repeated?.test(line)) return true;
+      if (SWEEP.test(textOf(line))) return false;
+      if (!repeated?.test(textOf(line))) return true;
       const first = !said;
       said = true;
       return first;
@@ -88,7 +93,7 @@ const CLI = fileURLToPath(new URL("../../../packages/cli/dist/main.js", import.m
  */
 export const quietCli = (workspace, home) => (args, more) =>
   new Promise((resolve) => {
-    const env = { PATH: process.env.PATH, LANG: "C.UTF-8", HOME: home, ...more };
+    const env = { PATH: process.env.PATH, LANG: "C.UTF-8", ...homeEnv(home), ...more };
     const command = [CLI, ...args, "--cwd", workspace];
     execFile(process.execPath, command, { cwd: workspace, env, maxBuffer: 1 << 26 }, (error, stdout, stderr) =>
       resolve({ code: error ? (error.code ?? error.signal) : 0, stdout, stderr }),
@@ -169,6 +174,7 @@ export async function holdLock(path) {
  * that is a pipe: it stands still there, with all that it holds itself, until the lock is let go or it dies.
  */
 export function trapLock(path) {
+  needsPosix("it holds a lock with a named pipe");
   mkdirSync(path, { recursive: true });
   const token = join(path, `owner.${process.pid}.${randomUUID()}.json`);
   execFileSync("mkfifo", ["-m", "600", token]);
@@ -191,7 +197,7 @@ export function trapLock(path) {
 }
 
 /** The id of a process that has ended. */
-export const deadPid = () => spawnSync("true").pid;
+export const deadPid = () => spawnSync(process.execPath, ["--version"]).pid;
 
 /** Leave a lock at `path` as a holder that is no more left it. Returns its token. */
 export function leaveLock(path, { pid = deadPid(), host = hostname(), text, name, ...more } = {}) {
@@ -234,6 +240,7 @@ export async function sampleHolder() {
  * still the file is there again for everybody else. `aside` is a directory on the same disk.
  */
 export async function stallUnder(lock, path, aside, act) {
+  needsPosix("it holds a reader with a named pipe");
   const kept = join(aside, `${basename(path)}.${randomUUID()}`);
   const text = readFileSync(path);
   linkSync(path, kept);

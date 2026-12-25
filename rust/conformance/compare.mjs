@@ -16,11 +16,11 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { panics, requireBuild, unported } from "./program.mjs";
+import { BUILT, panics, requireBuild, unported } from "./program.mjs";
 import { shareOf } from "./share.mjs";
 import { NotRust, openSession } from "./compare/daemon.mjs";
+import { Left } from "./compare/systems.mjs";
 import { compareRuns } from "./compare/transcript.mjs";
 import { contents, demoStore } from "./compare/workspace.mjs";
 
@@ -33,7 +33,7 @@ const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     against: { type: "string", default: "rust" },
-    bin: { type: "string", default: fileURLToPath(new URL("../target/debug/orrery-daemon", import.meta.url)) },
+    bin: { type: "string", default: BUILT },
     flags: { type: "string", default: "" },
     show: { type: "string", default: "20" },
     orders: { type: "boolean", default: false },
@@ -46,8 +46,6 @@ for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);
 if (other !== "node" && !existsSync(other)) throw new Error(`${other} is missing: cargo build -p orrery-daemon`);
-// There the witness that proves which daemon ran cannot stand in for a program.
-if (other !== "node" && process.platform === "win32") throw new Error("compare with the Rust daemon on Linux or macOS");
 requireBuild();
 
 let session;
@@ -80,19 +78,24 @@ async function play(scenario, impl) {
   const without = new Set();
   session = openSession({ impl, workspace, home, notes, env, without });
   result.transcript = session.transcript;
+  let reached;
   try {
     if (scenario.session) await scenario.session(session);
     else {
       const daemon = await session.start({ args: scenario.args });
       try {
         await scenario.run(daemon);
+      } catch (error) {
+        // Stopping it is a step too, and says nothing about this.
+        reached = session.transcript.at(-1);
+        throw error;
       } finally {
         await daemon.stop();
       }
     }
   } catch (error) {
-    if (error instanceof NotRust) throw error;
-    const last = session.transcript.at(-1);
+    if (error instanceof NotRust || error instanceof Left) throw error;
+    const last = reached ?? session.transcript.at(-1);
     const trouble = `it could not go on after "${last?.step ?? "nothing"}": ${error.message}`;
     if (impl === "node") throw new Error(`${trouble}\n${JSON.stringify(last?.value)}`, { cause: error });
     result.troubles.push(trouble);
@@ -114,6 +117,12 @@ const short = (value) => {
   return text.length > 300 ? `${text.slice(0, 300)}…` : text;
 };
 
+/** With `--dir`, what one side did stays there. */
+function keep(name, side, result) {
+  mkdirSync(join(work, name), { recursive: true });
+  writeFileSync(join(work, name, `${side}.json`), JSON.stringify(result, undefined, 2));
+}
+
 let failed = 0;
 try {
   store = demoStore(work);
@@ -125,14 +134,28 @@ try {
       console.log(`not played ${name}: ${missing.join(" and ")} must name a program`);
       continue;
     }
-    const [left, right] = [await play(scenario, "node"), await play(scenario, other)];
+    let left;
+    try {
+      left = await play(scenario, "node");
+    } catch (error) {
+      if (error instanceof Left) {
+        console.log(`left ${name}: ${error.message}`);
+        continue;
+      }
+      if (error instanceof NotRust) throw error;
+      // The other scenarios still say what they can.
+      console.log(`FAILED ${name}: with the TypeScript daemon ${error.message}\n${(error.cause ?? error).stack}`);
+      failed++;
+      if (flags.dir) keep(name, "left", { transcript: session?.transcript });
+      continue;
+    }
+    const right = await play(scenario, other);
     // A daemon that never served left nothing to compare.
     const { differences, reordered } =
       right.transcript.length > 0 ? compareRuns(left, right, store.before) : { differences: [], reordered: [] };
     if (flags.dir) {
-      mkdirSync(join(work, name), { recursive: true });
-      writeFileSync(join(work, name, "left.json"), JSON.stringify(left, undefined, 2));
-      writeFileSync(join(work, name, "right.json"), JSON.stringify(right, undefined, 2));
+      keep(name, "left", left);
+      keep(name, "right", right);
     }
     const same = differences.length === 0 && right.troubles.length === 0;
     console.log(

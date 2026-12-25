@@ -16,7 +16,8 @@ The `faults` feature lets a test stop the daemon where it holds a file lock. No 
 one test, R04 of mcp-operator-production-recovery, fails without it.
 
 A suite whose tests need something no machine here has (`needs`, such as a paid key) is named and left out
-unless you name it. So are the suites with separate machines (`needs = "docker"`) where no Docker answers; they
+unless you name it. On Windows and macOS add `--beside`: the ledger's numbers are Linux's, so each suite runs with
+both daemons there ([`systems.md`](systems.md)). So are the suites with separate machines (`needs = "docker"`) where no Docker answers; they
 also need `pnpm run build`, for the server bundle the machines get. The suites of the app's Linux package
 (`needs = "the installed app"`) need that package, built with `--rust-daemon`, and an account that is not root:
 `packages/app/test/native-linux/README.md` has both, and `ORRERY_NATIVE_EXECUTABLE` names a package that is
@@ -72,9 +73,9 @@ A suite whose daemon was the TypeScript one after all would pass and prove nothi
   (`ORRERY_DAEMON_IMPL`, `ORRERY_DAEMON_BIN` and the `rust-daemon` flag), whatever environment the
   fixture chose.
 - `ORRERY_DAEMON_BIN` is a small script that notes the suite's name and becomes the real program. A suite
-  that never got there fails.
+  that never got there fails. (Windows has no such scripts: [`systems.md`](systems.md) says what stands for it.)
 - While suites run, `program.mjs` looks for `orrery serve` processes that stay TypeScript, over SSH too,
-  and fails the suite they belong to. (Linux only.)
+  and fails the suite they belong to. On other systems the command line itself says so (`serve-witness.mjs`).
 - `compare.mjs` stops with an error, not a result, when one `serve` of its right side did not go through
   that script. A command line built before the switch existed would ignore it and be compared with itself.
 - Both ask `tsc -b --dry` first, and stop when `dist` is older than the sources.

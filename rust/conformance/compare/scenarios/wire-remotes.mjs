@@ -21,6 +21,7 @@ import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { CLI_ENTRY, loopbackSshd, startTestDaemon } from "../../../../packages/testing/dist/two-daemons.js";
 import { everyFeature } from "../features.mjs";
+import { needsPosix } from "../systems.mjs";
 import { GATED, HELLO, auditOf, credentialsOf, send, withWorkflows } from "./wire-auth.mjs";
 
 export const about = "remote daemons over ssh: list, binding and enrolling for delegation, dashboard and coordinator";
@@ -155,6 +156,7 @@ const changed = (change, seen, text) => {
  * live beside the workspace that is compared. `remotes` is what the configuration then says of them.
  */
 export async function neighbours(workspace, names, { flags = everyFeature, args = {} } = {}) {
+  needsPosix("it needs an sshd and shell scripts behind it");
   const at = join(dirname(workspace), "remote");
   rmSync(at, { recursive: true, force: true });
   mkdirSync(join(at, "home"), { recursive: true });

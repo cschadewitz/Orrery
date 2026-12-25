@@ -1,6 +1,5 @@
 /** Feedback triggers as a daemon finds them on its disk: bindings, lanes, batches, effects, and what was observed. */
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { everyFeature } from "../features.mjs";
 import { HELLO, auditOf, credentialsOf } from "./wire-auth.mjs";
 import { prepare as gated } from "./work.mjs";
@@ -10,7 +9,7 @@ export const about =
 export const env = everyFeature;
 export const prepare = gated;
 
-const dist = (path) => import(pathToFileURL(new URL(`../../../../packages/${path}`, import.meta.url).pathname).href);
+const dist = (path) => import(new URL(`../../../../packages/${path}`, import.meta.url).href);
 
 const AT = "2026-12-10T12:00:00.000Z";
 const sha = (c) => c.repeat(40);

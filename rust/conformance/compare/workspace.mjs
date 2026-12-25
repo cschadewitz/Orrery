@@ -17,8 +17,19 @@ import { fileURLToPath } from "node:url";
 
 const CLI = fileURLToPath(new URL("../../../packages/cli/dist/main.js", import.meta.url));
 
+/** What a person's home is for a program, by each name that a system has for it. */
+export const homeEnv = (home) => ({
+  HOME: home,
+  ...(process.platform === "win32" && {
+    USERPROFILE: home,
+    APPDATA: join(home, "AppData/Roaming"),
+    LOCALAPPDATA: join(home, "AppData/Local"),
+  }),
+});
+
 const copy = (from, to) => {
-  rmSync(to, { recursive: true, force: true });
+  // Windows refuses while anything, a virus scanner too, still has a file open.
+  rmSync(to, { recursive: true, force: true, maxRetries: 10 });
   // `cpSync` gives directories the default mode, and a daemon refuses a private one that is open.
   if (process.platform === "win32")
     cpSync(from, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
@@ -54,7 +65,7 @@ export function demoStore(dir) {
     rmSync(at, { recursive: true, force: true });
     mkdirSync(home, { recursive: true });
     execFileSync(process.execPath, [CLI, "demo", "--dir", workspace, "--quiet"], {
-      env: { PATH: process.env.PATH, LANG: "C.UTF-8", HOME: home },
+      env: { PATH: process.env.PATH, LANG: "C.UTF-8", ...homeEnv(home) },
       stdio: ["ignore", "ignore", "inherit"],
     });
     copy(at, kept);
@@ -91,27 +102,6 @@ function decrypted(path, text) {
   decipher.setAuthTag(Buffer.from(record.tag, "base64"));
   const plain = Buffer.concat([decipher.update(Buffer.from(record.ciphertext, "base64")), decipher.final()]);
   return { ...record, nonce: "", tag: "", ciphertext: lines(plain.toString("utf8")) };
-}
-
-/**
- * The same with the names of a run's secret files by what these hold. A record lists the names in
- * their own order, and they are random: two of them come the other way round as often as not.
- */
-function unsealed(path, text) {
-  const record = decrypted(path, text);
-  const payload = record.ciphertext[0];
-  if (!(payload?.sensitivityRefs?.length > 1)) return record;
-  const dir = dirname(path);
-  const said = new Map();
-  for (const name of readdirSync(dir)) {
-    const ref = /\.sensitivity\.([^.]+)\.json$/.exec(name)?.[1];
-    if (!payload.sensitivityRefs.includes(ref)) continue;
-    said.set(ref, JSON.stringify(decrypted(join(dir, name), readFileSync(join(dir, name), "utf8")).ciphertext));
-  }
-  const order = (a, b) => (said.get(a) < said.get(b) ? -1 : said.get(a) > said.get(b) ? 1 : 0);
-  const sorted = payload.sensitivityRefs.every((ref, i, all) => i === 0 || all[i - 1] < ref);
-  record.ciphertext[0] = { ...payload, sorted, sensitivityRefs: [...payload.sensitivityRefs].sort(order) };
-  return record;
 }
 
 /**
@@ -305,6 +295,17 @@ function document(text) {
   return undefined;
 }
 
+/**
+ * How a daemon has its own program started beside an agent: the TypeScript one is a script that Node runs,
+ * the Rust one is the program itself. What it is then told to do must be equal.
+ */
+const ITSELF = [
+  `${JSON.stringify(process.execPath)},"args":[${JSON.stringify(CLI)},`,
+  /"[^"]*\/orrery-daemon","args":\[/g,
+];
+const itself = (text) =>
+  ITSELF.reduce((said, one) => said.replaceAll(one, '"<the daemon\'s own program>","args":['), text);
+
 /** Everything under `path`, by name: its mode and content, as `[{ step, value }]`. */
 export function contents(path, label = "store") {
   const found = [];
@@ -320,9 +321,9 @@ export function contents(path, label = "store") {
         found.push({ step: `${label}: ${file}`, value: { link: readlinkSync(join(path, file)) } });
       else if (OPAQUE.some((pattern) => pattern.test(file))) found.push({ step: `${label}: ${file}`, value: { mode } });
       else {
-        const text = readFileSync(join(path, file), "utf8");
+        const text = itself(readFileSync(join(path, file), "utf8"));
         const sealed = text.startsWith('{"version":1,"algorithm":"aes-256-gcm"');
-        const value = sealed ? { mode, sealed: unsealed(join(path, file), text) } : { mode, ...content(file, text) };
+        const value = sealed ? { mode, sealed: decrypted(join(path, file), text) } : { mode, ...content(file, text) };
         found.push({ step: `${label}: ${file}`, value });
       }
     }

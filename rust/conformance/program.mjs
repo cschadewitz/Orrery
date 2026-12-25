@@ -16,9 +16,12 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isDaemonStart } from "./starts.mjs";
+import { isDaemonStart, WITNESS_ENV } from "./starts.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+
+/** The Rust daemon that `cargo build` makes. */
+export const BUILT = join(ROOT, `rust/target/debug/orrery-daemon${process.platform === "win32" ? ".exe" : ""}`);
 
 /**
  * Throws when the TypeScript was not built since its sources changed. An old build may not know the
@@ -57,17 +60,24 @@ export const unported = (message) => /^not yet implemented: (.+)$/s.exec(message
 const LEADS = ["a", "app-parent-1206", "bundled", "focused", "hub", "parent", "peers-native", "peers-serve-parent"];
 
 /**
- * A program that notes that `suite` started it, and its process id, and then becomes `binary`, keeping
- * that id, its arguments and name: the daemon goes by the entry file of the CLI it came from, by which the setup
- * tools and some tests find it. A script is not told its own name, so it takes that file from
- * `ORRERY_DAEMON_HOST`. Its environment gains only the place where a debug build notes its panics. On
- * Windows, where a script cannot stand in for a program, `binary` itself.
+ * The environment with which an `orrery serve` of `suite` becomes `binary` and leaves proof of it in `log`.
  *
- * With `lead` (`rust` or `node`) only the daemon that leads is that one, and the others the other one.
+ * `ORRERY_DAEMON_BIN` is a script that notes its process id and then becomes the real program, keeping that
+ * id, its arguments and name: the daemon goes by the entry file of the CLI it came from, by which the setup
+ * tools and some tests find it. A script is not told its own name, so it takes that file from
+ * `ORRERY_DAEMON_HOST`. The program's environment gains only the place where a debug build notes its panics.
+ * Windows cannot replace a process, and starts no script as a program. There it is `binary` itself, and the
+ * command line, which stays as its parent, notes what it became: `WITNESS_ENV` is for `serve-witness.mjs`.
+ * Where `watchTypeScriptDaemons` sees nothing, that also notes a command line that stayed a daemon itself.
+ *
+ * With `lead` (`rust` or `node`) only the daemon that leads is that one, and the others the other one. Not on
+ * Windows.
  */
 export function witness(binary, { suite, log, dir, lead }) {
-  if (process.platform === "win32") return binary;
   mkdirSync(dir, { recursive: true });
+  const watch =
+    process.platform === "linux" ? {} : { [WITNESS_ENV]: JSON.stringify({ suite, log, panics: panicLog(dir) }) };
+  if (process.platform === "win32") return { ORRERY_DAEMON_BIN: binary, ...watch };
   const path = join(dir, "orrery-daemon");
   const noted = (start) =>
     `printf '%s,"pid":%s}\\n' ${quoted(JSON.stringify({ suite, start }).slice(0, -1))} "$$" >> ${quoted(log)}`;
@@ -90,7 +100,7 @@ export function witness(binary, { suite, log, dir, lead }) {
   ];
   writeFileSync(path, `${script.join("\n")}\n`);
   chmodSync(path, 0o755);
-  return path;
+  return { ORRERY_DAEMON_BIN: path, ...watch };
 }
 
 /**

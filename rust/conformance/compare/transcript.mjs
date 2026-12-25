@@ -89,6 +89,20 @@ const IDS = {
  */
 const SORTED = /^sensitivityRefs$/;
 
+/**
+ * What the TypeScript daemon puts into a coordinator thread's view past its type, by the object's place.
+ * Every client's schema drops it, and the Rust daemon does not send it (rust/DIFFERENCES.md). In the
+ * journals it must be.
+ */
+const PAST_THE_TYPE = [
+  [/\.turns\[\d+\]$/, ["fires"]],
+  [/\.toolCalls\[\d+\]$/, ["delivery"]],
+  [/\.toolCalls\[\d+\]\.result$/, ["coveredBy"]],
+  [/\.(actions\[\d+\]|action)$/, ["held", "notified"]],
+];
+const pastTheType = (path) =>
+  /^(store|home): /.test(path) ? [] : PAST_THE_TYPE.flatMap(([place, names]) => (place.test(path) ? names : []));
+
 /** The credential id in a token. */
 const idOf = (token) => ({ kind: "id", value: token.split(".")[1] });
 
@@ -197,7 +211,8 @@ class Comparison {
       !Array.isArray(left) &&
       !Array.isArray(right)
     ) {
-      const [a, b] = [Object.keys(left), Object.keys(right)];
+      const more = pastTheType(path).filter((name) => !Object.hasOwn(right, name));
+      const [a, b] = [Object.keys(left).filter((name) => !more.includes(name)), Object.keys(right)];
       const twins = a.map((name) => (Object.hasOwn(right, name) ? name : this.twinOf(name)));
       const reordered = twins.every((name) => Object.hasOwn(right, name)) && twins.some((name, i) => name !== b[i]);
       if (a.length === b.length && reordered) this.reordered.push({ path, left: a.join(" "), right: b.join(" ") });
