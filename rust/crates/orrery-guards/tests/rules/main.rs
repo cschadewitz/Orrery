@@ -8,3 +8,5 @@ mod mcp_title;
 mod permission_rule_record;
 mod permission_writer_compatibility;
 mod policy_call;
+mod recorded;
+mod standing_preview;

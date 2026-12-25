@@ -4,12 +4,11 @@ use orrery_base::{ErrorCode, Json, OrreryError, Result, iso_from_ms, json};
 use orrery_contracts::acp::ToolCallUpdate;
 use orrery_guards::permissions::{AlwaysDecision, RecordAlwaysOptions, SidecarLock};
 use orrery_guards::policy_call::policy_call_from_acp_tool_call;
+use orrery_guards::standing_preview::{chosen_standing_rules, standing_rule_preview};
 use orrery_model::{HumanInputRequest, HumanInputRequestKind, RunState};
 use orrery_protocol::{AlwaysDecisionDecision, InputsAnswerParams, StandingRulePreview};
 
 use super::Inner;
-use crate::faults::recast;
-use crate::standing_preview::{chosen_standing_rules, standing_rule_preview};
 
 impl Inner {
     /// The rule to write, without touching the sidecar: it is written only once the exact gate has
@@ -62,7 +61,7 @@ impl Inner {
         // and agent (#702). A different rule now is refused before anything is answered, so the
         // person reviews again.
         let agent_id = self.agent_for_step(&request.run_id, &request.step_run_id).await?;
-        let preview = standing_rule_preview(request, state, &agent_id, always.decision);
+        let preview = standing_rule_preview(request, &state.run.workspace.cwd, &agent_id, always.decision);
         let rules = match &preview {
             Some(StandingRulePreview::Rules(rules)) => rules,
             Some(StandingRulePreview::Refused(refused)) => {
@@ -106,7 +105,7 @@ impl Inner {
             workspace_cwd: Some(state.run.workspace.cwd.clone()),
             expires_at: always.duration_ms.map(|duration| iso_from_ms(now + duration)),
             // A wider rule the person picked is written as shown; the exact one is derived again.
-            rules: saved.broader.then(|| recast(&saved.rules)).transpose()?,
+            rules: saved.broader.then_some(saved.rules),
             now: always.duration_ms.map(|_| now),
             lock: SidecarLock::default(),
         })
