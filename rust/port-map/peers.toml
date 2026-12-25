@@ -485,8 +485,10 @@ blob = "38f29ee420dee84f28fc114431f59cbd9958c18d"
 
 [[test]]
 ts = "packages/daemon/test/peer-bridge.test.ts"
-state = "todo"
+state = "ported"
 blob = "1ce0c5c657b1a9b6a5c2a63f7795b428e43477d2"
+rust = ["rust/crates/orrery-delegation/tests/it/peer_bridge.rs"]
+note = "'is listed in hello.admitFields' tests the server's method list"
 
 [[test]]
 ts = "packages/daemon/test/peers-authority-375.test.ts"

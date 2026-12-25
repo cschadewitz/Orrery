@@ -11,6 +11,8 @@ pub mod capacity;
 pub mod daemon_session;
 pub mod enrollment;
 pub mod links;
+pub mod peer_bridge;
+pub mod peer_bridge_remote;
 pub mod purposes;
 pub mod receipts;
 pub mod refinements;

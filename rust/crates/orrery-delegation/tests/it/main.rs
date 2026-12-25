@@ -3,6 +3,8 @@
 mod enrollment;
 mod links;
 mod member;
+mod peer_bridge;
+mod peer_bridge_remote;
 mod purposes;
 mod receipts;
 mod records;
