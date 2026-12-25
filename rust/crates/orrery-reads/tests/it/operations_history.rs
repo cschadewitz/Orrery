@@ -240,7 +240,7 @@ async fn bounds_each_request(kind: Kind) {
         .ranges
         .borrow()
         .iter()
-        .filter(|(_, range, _)| range.before == Some(MAX_SAFE_INTEGER as i64))
+        .filter(|(_, range, _)| range.before == Some(MAX_SAFE_INTEGER))
         .map(|(run_id, ..)| run_id.clone())
         .collect();
     assert_eq!(tails, [ids(&first), ids(&second)].concat());

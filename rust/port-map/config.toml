@@ -6,13 +6,15 @@ rust = ["rust/crates/orrery-model/src/secrets.rs"]
 
 [[source]]
 ts = "packages/daemon/src/agent-detect.ts"
-state = "todo"
+state = "ported"
 blob = "555edef7f9a27aeaf20bf386462b4a8eb56be118"
+rust = ["rust/crates/orrery-reads/src/agent_detect.rs"]
 
 [[source]]
 ts = "packages/daemon/src/agent-model.ts"
-state = "todo"
+state = "ported"
 blob = "a9ed8e7588953e40ef813b11e72529d93f5ea08f"
+rust = ["rust/crates/orrery-reads/src/agent_model.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-capabilities.ts"
@@ -77,8 +79,9 @@ rust = ["rust/crates/orrery-reads/src/run_usage.rs"]
 
 [[source]]
 ts = "packages/daemon/src/search-model.ts"
-state = "todo"
+state = "ported"
 blob = "edc7d1ab410c2b77bf0b80b56a89ff9781150128"
+rust = ["rust/crates/orrery-reads/src/search_model.rs"]
 
 [[source]]
 ts = "packages/daemon/src/secrets-model.ts"
@@ -195,8 +198,9 @@ blob = "0f69972e351c8869c930897e7699e1928040eeb1"
 
 [[test]]
 ts = "packages/daemon/test/agent-detect.test.ts"
-state = "todo"
+state = "covered"
 blob = "30af579353483b73f1b21ff02b66d270ac149911"
+note = "orrery-reads tests/it/agent_detect.rs"
 
 [[test]]
 ts = "packages/daemon/test/agents-list-pools-1237.test.ts"

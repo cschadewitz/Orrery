@@ -8,9 +8,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use orrery_base::{ErrorCode, json};
+use orrery_auth::operations::{ResourceKind, operation};
+use orrery_auth::principal::Permission;
+use orrery_base::{ErrorCode, Json, json};
 use orrery_protocol::generated::agents::AgentsDetectParamsPresets as Preset;
-use orrery_protocol::{AgentCommandDetectionState as State, AgentsDetectParams};
+use orrery_protocol::{
+    AGENT_METHODS, AGENTS_DETECT_METHOD, AGENTS_DETECT_PARAMS_SCHEMA, AgentCommandDetectionState as State,
+    AgentsDetectParams,
+};
 use orrery_reads::agent_detect::mach_o_architecture_mismatch;
 use orrery_reads::{DetectEnvironment, DetectableAgent, detect_agent_command, detect_agent_commands};
 use orrery_sys::fs::faults;
@@ -210,4 +215,19 @@ fn tries_windows_extensions_in_pathext_order() {
         ..on(&bin.dir(), "win32", "x64")
     };
     assert_eq!(local(detect_agent_command("pi-acp", &env)), (State::Found, Some(path)));
+}
+
+#[test]
+fn is_an_agent_method_under_agents_read_that_takes_only_bounded_preset_and_agent_ids() {
+    assert!(AGENT_METHODS.contains(&AGENTS_DETECT_METHOD));
+    let operation = operation(AGENTS_DETECT_METHOD).unwrap();
+    assert_eq!(operation.permission, Some(Permission::AgentsRead));
+    assert_eq!(operation.resource, ResourceKind::Nothing);
+    let accepts = |params: Json| AGENTS_DETECT_PARAMS_SCHEMA.accepts(&params);
+    assert!(accepts(json!({})));
+    assert!(accepts(json!({ "presets": ["codex"], "agents": ["a"] })));
+    assert!(!accepts(json!({ "presets": [] })));
+    assert!(!accepts(json!({ "agents": [] })));
+    assert!(!accepts(json!({ "agents": vec!["x"; 33] })));
+    assert!(!accepts(json!({ "presets": ["codex"], "extra": 1 })));
 }
