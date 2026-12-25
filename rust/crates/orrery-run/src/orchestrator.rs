@@ -10,10 +10,10 @@ use crate::generation::{GenerationMaterial, Generations};
 use crate::live_input::{ExecutionActivity, LiveExecution};
 use crate::live_sessions::LiveSessions;
 use crate::model::{
-    AgentSession, CapabilityScope, EffectReviewDecision, ExecutionInputs, FileRestore, GitRefAllowance,
+    AgentRegistry, AgentSession, CapabilityScope, EffectReviewDecision, ExecutionInputs, FileRestore, GitRefAllowance,
     HumanInputRequest, Lease, MutationActor, OpenSessionOptions, OrreryConfigReview, RemoteDaemonSpec, RunCheckpoint,
     RunCollaboration, RunCoordinator, RunOrigin, RunOverrides, RunState, RunSummary, Stores, WorkItemClaim,
-    WorkflowDefinition, WorkflowGraph, Workspace,
+    WorkflowDefinition, WorkflowGraph, WorkflowRegistry, Workspace,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -289,6 +289,12 @@ pub trait OrchestratorControl: Orchestrator {
     fn live_input(&self) -> Option<Rc<dyn LiveExecution>>;
     fn live_sessions(&self) -> &Rc<LiveSessions>;
     fn generations(&self) -> Option<Rc<dyn Generations>>;
+    fn agents(&self) -> Rc<AgentRegistry>;
+    /// The workflows a new run can start on: the current generation's, or the registry of a daemon
+    /// without generations.
+    fn workflows(&self) -> Rc<WorkflowRegistry>;
+    /// One of those by id, or the graph of an inline id (`parent::node`).
+    fn resolve_definition(&self, workflow_id: &str) -> Result<Rc<WorkflowDefinition>>;
     fn runtime_activity(&self) -> Option<Rc<dyn ExecutionActivity>>;
 
     async fn list_runs(&self) -> Result<Vec<String>>;
