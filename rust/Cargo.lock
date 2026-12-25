@@ -521,6 +521,7 @@ name = "orrery-admission"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "orrery-base",
  "orrery-core",
  "orrery-js",
@@ -529,6 +530,7 @@ dependencies = [
  "orrery-testkit",
  "orrery-vectors",
  "pretty_assertions",
+ "serde",
  "sha2",
  "tempfile",
  "tokio",

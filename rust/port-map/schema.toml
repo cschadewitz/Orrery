@@ -5,8 +5,9 @@ blob = "9b2457c6d3a2d33204e9f29781395871233bf4a0"
 
 [[source]]
 ts = "packages/core/src/model/admission-retry.ts"
-state = "todo"
+state = "stub"
 blob = "aa5ca06e4d6f76f91c36d698fdb24ed1d62de757"
+rust = ["rust/crates/orrery-model/src/admission_retry.rs", "rust/crates/orrery-model/src/submission.rs"]
 
 [[source]]
 ts = "packages/core/src/model/agent-own-memory.ts"
@@ -30,8 +31,9 @@ blob = "3afdcd42d87673a940ab9909f67187895b767e34"
 
 [[source]]
 ts = "packages/core/src/model/continuation-admission.ts"
-state = "todo"
+state = "ported"
 blob = "2f99ba207408b7be101eccee6f2a0b649ec6fb66"
+rust = ["rust/crates/orrery-model/src/continuation_admission.rs"]
 
 [[source]]
 ts = "packages/core/src/model/coordinator.ts"
@@ -90,8 +92,9 @@ blob = "495a4d61d270f826dcca35b86322a6e12f4a6580"
 
 [[source]]
 ts = "packages/core/src/model/revision-input.ts"
-state = "todo"
+state = "stub"
 blob = "80bf20bcd6491252ca868c8bf94709f91cfbfecc"
+rust = ["rust/crates/orrery-model/src/revision_input.rs"]
 
 [[source]]
 ts = "packages/core/src/model/run-provenance.ts"
