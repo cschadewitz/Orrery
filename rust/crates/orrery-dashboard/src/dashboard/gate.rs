@@ -30,8 +30,8 @@ use url::Url;
 use super::headers::set_dashboard_headers;
 use super::http::{HttpResponse, response, set_header, whole};
 use super::options::DashboardListener;
-use crate::wire::faults::{AuthFailureCode, auth_error};
-use crate::wire::transport::IncomingRequest;
+use orrery_auth::errors::{AuthFailureCode, auth_error};
+use orrery_auth::transport::IncomingRequest;
 
 /// The custom header every dashboard API request carries, and its one value.
 pub const DASHBOARD_HEADER: &str = "x-orrery-dashboard";
@@ -120,7 +120,7 @@ fn named_cookie(request: &IncomingRequest, name: &str) -> Option<String> {
 
 /// A header holding a host name, as it is compared.
 fn host_header(request: &IncomingRequest, name: &str) -> Option<String> {
-    request.header(name).map(|value| string::trim(&value).to_lowercase())
+    request.header(name).map(|value| string::trim(value).to_lowercase())
 }
 
 /// The listener's own origin, as a browser on it would send `Origin`.
@@ -153,7 +153,7 @@ pub struct GateRefusal {
 fn forbid(reason: &'static str) -> GateRefusal {
     GateRefusal {
         status: 403,
-        code: AuthFailureCode::AuthForbidden,
+        code: AuthFailureCode::Forbidden,
         reason,
     }
 }
@@ -199,7 +199,7 @@ pub fn cross_site(
     let own = listener_origin(request, listener, ingress_origin);
     let refused = match request.header("origin") {
         None => !read,
-        Some(origin) => Some(origin) != own,
+        Some(origin) => Some(origin) != own.as_deref(),
     };
     if refused {
         return Some(forbid("dashboard-origin"));
@@ -210,7 +210,7 @@ pub fn cross_site(
     {
         return Some(forbid("dashboard-fetch-site"));
     }
-    if request.header(DASHBOARD_HEADER).as_deref() != Some("1") {
+    if request.header(DASHBOARD_HEADER) != Some("1") {
         return Some(forbid("dashboard-header"));
     }
     if !read {

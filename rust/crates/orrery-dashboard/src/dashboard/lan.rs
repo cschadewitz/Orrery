@@ -32,7 +32,7 @@ use orrery_js::{number, regexp, string};
 use tokio::net::TcpListener;
 
 use super::lan_certificate::LanTls;
-use crate::wire::transport::daemon_security_error;
+use orrery_auth::transport::security_error;
 
 /// One address an interface holds: an entry of Node's `os.networkInterfaces()`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -423,12 +423,12 @@ pub fn parse_lan_range(text: &str) -> Result<LanRange> {
         (prefix <= widest).then(|| LanRange::new(&network, address, prefix))
     });
     let Some(range) = range else {
-        return Err(daemon_security_error(format!(
+        return Err(security_error(format!(
             "dashboard peer range '{text}' is not a CIDR range such as 192.168.1.0/24"
         )));
     };
     match lan_address_refusal(&range.network).or_else(|| lan_range_refusal(&range)) {
-        Some(refusal) => Err(daemon_security_error(format!(
+        Some(refusal) => Err(security_error(format!(
             "dashboard peer range '{text}' is refused: {refusal}"
         ))),
         None => Ok(range),
@@ -537,7 +537,7 @@ pub fn resolve_lan_binding(option: &DashboardLanBind) -> Result<DashboardLanBind
     let ip = match (lan_address_refusal(&raw), ip_of(&address)) {
         (None, Some(ip)) => ip,
         (refusal, _) => {
-            return Err(daemon_security_error(format!(
+            return Err(security_error(format!(
                 "the dashboard's local network listener cannot bind it: {}",
                 refusal.as_deref().unwrap_or("no address")
             )));
@@ -545,13 +545,13 @@ pub fn resolve_lan_binding(option: &DashboardLanBind) -> Result<DashboardLanBind
     };
     let family = if ip.is_ipv4() { Family::Ipv4 } else { Family::Ipv6 };
     if family == Family::Ipv6 && checks(&[link_local_v6()], ip) && zone.is_none() {
-        return Err(daemon_security_error(format!(
+        return Err(security_error(format!(
             "'{}' is a link-local IPv6 address: give its zone too, such as [{address}%en0]:<port>",
             option.address
         )));
     }
     let Some((interface, prefix)) = holder(&address, zone, family, &*platform) else {
-        return Err(daemon_security_error(format!(
+        return Err(security_error(format!(
             "the dashboard's local network listener cannot bind '{}': no interface of this machine holds it",
             option.address
         )));
@@ -561,7 +561,7 @@ pub fn resolve_lan_binding(option: &DashboardLanBind) -> Result<DashboardLanBind
         let name = string::trim(given).to_lowercase();
         let name = name.strip_suffix('.').unwrap_or(&name);
         if !is_host_name(name) || name == "localhost" || name.ends_with(".localhost") {
-            return Err(daemon_security_error(format!(
+            return Err(security_error(format!(
                 "dashboard name '{given}' is not a host name this listener can answer to"
             )));
         }
@@ -573,7 +573,7 @@ pub fn resolve_lan_binding(option: &DashboardLanBind) -> Result<DashboardLanBind
     // wider than one private range, or over the tailnet, refuses the start rather than admit it.
     let own = LanRange::new(&address, ip, prefix);
     if let Some(refusal) = lan_range_refusal(&own) {
-        return Err(daemon_security_error(format!(
+        return Err(security_error(format!(
             "the dashboard's local network listener cannot take its peers from interface '{interface}': {refusal}. Give the interface a narrower netmask, or bind an address on another interface"
         )));
     }

@@ -43,9 +43,8 @@ use tokio::task::AbortHandle;
 
 use super::options::DashboardListener;
 use super::sessions::{draw_cookie_value, is_cookie_value};
-use crate::wire::dashboard::{
-    DASHBOARD_SIGNIN_CODE_ALPHABET, DASHBOARD_SIGNIN_CODE_LENGTH, DASHBOARD_SIGNIN_MAX_WAITING,
-    DASHBOARD_SIGNIN_MAX_WRONG_ANSWERS, DASHBOARD_SIGNIN_TTL_MS, normalize_sign_in_code,
+use orrery_protocol::{
+    DASHBOARD_SIGNIN_CODE_ALPHABET, DASHBOARD_SIGNIN_CODE_LENGTH, DASHBOARD_SIGNIN_LIMITS, normalize_sign_in_code,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -57,9 +56,9 @@ pub struct SignInRequestLimits {
 
 /// `DASHBOARD_SIGNIN_LIMITS`, the part the table keeps.
 pub const SIGN_IN_REQUEST_LIMITS: SignInRequestLimits = SignInRequestLimits {
-    ttl_ms: DASHBOARD_SIGNIN_TTL_MS,
-    max_waiting: DASHBOARD_SIGNIN_MAX_WAITING as usize,
-    max_wrong_answers: DASHBOARD_SIGNIN_MAX_WRONG_ANSWERS,
+    ttl_ms: DASHBOARD_SIGNIN_LIMITS.ttl_ms,
+    max_waiting: DASHBOARD_SIGNIN_LIMITS.max_waiting as usize,
+    max_wrong_answers: DASHBOARD_SIGNIN_LIMITS.max_wrong_answers,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -374,7 +373,7 @@ impl DashboardSignIns {
         let code = normalize_sign_in_code(typed);
         let given = code
             .clone()
-            .unwrap_or_else(|| "\0".repeat(DASHBOARD_SIGNIN_CODE_LENGTH));
+            .unwrap_or_else(|| "\0".repeat(DASHBOARD_SIGNIN_CODE_LENGTH as usize));
         let mut matched = None;
         for request in self.held(|_| true) {
             let same = bool::from(given.as_bytes().ct_eq(request.code.as_bytes()));

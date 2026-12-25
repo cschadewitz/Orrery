@@ -27,12 +27,16 @@ use orrery_base::{AbortSignal, Clock, OrreryError, Promise, Result, SystemClock,
 use orrery_js::regexp;
 
 use crate::operator_host_resources::{HostResourceReadSource, SourceResult};
-use crate::wire::host_resources::{
+use orrery_protocol::host_resources::{
     BackingId, CapacityRelation, HOST_RESOURCE_LIMITS, HostResourceSnapshot, MetricValue, ResourceCapability,
     ResourceCpu, ResourceMetric, ResourcePrecision, ResourceReason, ResourceSource, ResourceStorage,
-    ResourceStorageValue, ResourceSwapActivity, STORAGE_ROLES, StorageBacking, StorageRole, is_uuid, resource_warnings,
+    ResourceStorageValue, ResourceSwapActivity, StorageBacking, StorageRole, is_uuid, resource_warnings,
 };
 use parsers::{CpuCounters, SwapCounters, available_memory, cpu_counters, swap_counters, swap_memory};
+
+const STORAGE_ROLES: [StorageRole; 3] = [StorageRole::Store, StorageRole::Workspace, StorageRole::Temp];
+const SNAPSHOT_BYTES: usize = HOST_RESOURCE_LIMITS.snapshot_bytes as usize;
+const SOURCE_BYTES: usize = HOST_RESOURCE_LIMITS.source_bytes as usize;
 
 /// Both clocks a collection is timed by, in milliseconds.
 pub trait CollectorClock {
@@ -542,7 +546,7 @@ impl Collector {
         }
         snapshot.warnings = resource_warnings(&snapshot);
         snapshot.check()?;
-        if orrery_js::json::stringify(&snapshot).len() > HOST_RESOURCE_LIMITS.snapshot_bytes {
+        if orrery_js::json::stringify(&snapshot).len() > SNAPSHOT_BYTES {
             return Err(OrreryError::plain("snapshot coverage limit"));
         }
         *self.cached.borrow_mut() = Some(snapshot.clone());
@@ -555,7 +559,7 @@ impl Collector {
 
 async fn read(sources: &dyn HostResourceSources, path: &str) -> Reading<String> {
     let text = sources.read(path).await?;
-    if text.len() > HOST_RESOURCE_LIMITS.source_bytes {
+    if text.len() > SOURCE_BYTES {
         return Err(SourceError::InvalidSource.into());
     }
     Ok(text)

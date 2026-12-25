@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::host_resources::{HostResourceSnapshot, WorkstreamSummary, resource_warnings};
+use orrery_protocol::host_resources::{HostResourceSnapshot, WorkstreamSummary, resource_warnings};
 
 const OBSERVED_AT: &str = "2026-10-04T12:00:00.000Z";
 

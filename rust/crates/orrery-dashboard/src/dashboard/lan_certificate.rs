@@ -50,7 +50,7 @@ use x509_parser::prelude::{FromDer, X509Certificate};
 
 use super::lan::{address_bytes, plain_address};
 use crate::http_client::crypto_provider;
-use crate::wire::transport::daemon_security_error;
+use orrery_auth::transport::security_error;
 
 /// The files in the auth directory (on Windows, in its `dashboard-lan` directory).
 pub const LAN_KEY_FILE: &str = "dashboard-lan.key.pem";
@@ -75,13 +75,12 @@ pub struct LanTls {
 impl LanTls {
     /// The certificate and key checked as a pair, and the certificate's fingerprint.
     pub(super) fn checked_fingerprint(&self) -> Result<String> {
-        let certificate = Certificate::read(&self.cert).ok_or_else(|| {
-            daemon_security_error("the dashboard's local network certificate is not a PEM certificate")
-        })?;
+        let certificate = Certificate::read(&self.cert)
+            .ok_or_else(|| security_error("the dashboard's local network certificate is not a PEM certificate"))?;
         let key = public_key_of(&self.key)
-            .ok_or_else(|| daemon_security_error("the dashboard's local network key is not a PEM private key"))?;
+            .ok_or_else(|| security_error("the dashboard's local network key is not a PEM private key"))?;
         if key != certificate.public_key {
-            return Err(daemon_security_error(
+            return Err(security_error(
                 "the dashboard's local network certificate and key do not match each other",
             ));
         }
@@ -294,7 +293,7 @@ fn new_key() -> SigningKey {
 /// A new P-256 key and a self-signed certificate for `subject`, both PEM. `now` is in milliseconds.
 pub fn make_lan_certificate(subject: &LanCertificateSubject, now: i64) -> Result<LanTls> {
     use der::{bits, common_name, explicit, extension, integer, oid, seq, time, tlv};
-    let failed = |_| daemon_security_error("the dashboard's local network certificate could not be made");
+    let failed = |_| security_error("the dashboard's local network certificate could not be made");
     let key = new_key();
     let public_key = key.verifying_key().to_public_key_der().map_err(failed)?;
     let ecdsa_sha256 = seq(&[oid(1, 2, &[840, 10045, 4, 3, 2])]);
@@ -333,7 +332,7 @@ pub fn make_lan_certificate(subject: &LanCertificateSubject, now: i64) -> Result
     let certificate = seq(&[tbs, ecdsa_sha256, bits(signature.to_der().as_bytes())]);
     let key = key
         .to_pkcs8_pem(LineEnding::LF)
-        .map_err(|_| daemon_security_error("the dashboard's local network key could not be made"))?;
+        .map_err(|_| security_error("the dashboard's local network key could not be made"))?;
     Ok(LanTls {
         cert: certificate_pem(&certificate),
         key: key.to_string(),
@@ -417,7 +416,7 @@ fn private_file_refusal(info: &Stat, uid: u32) -> Option<String> {
 /// The auth directory checked: a real directory, this user's, with no group or other bits.
 fn check_directory(dir: &str, storage: &LanKeyStorage, uid: u32) -> Result<()> {
     let info = (storage.lstat)(dir).map_err(|_| {
-        daemon_security_error(format!(
+        security_error(format!(
             "the auth directory '{dir}' cannot be read to keep the dashboard's key there"
         ))
     })?;
@@ -430,7 +429,7 @@ fn check_directory(dir: &str, storage: &LanKeyStorage, uid: u32) -> Result<()> {
     } else {
         return Ok(());
     };
-    Err(daemon_security_error(format!(
+    Err(security_error(format!(
         "the dashboard's local network key cannot be kept private in '{dir}': {why}. Make it 0700 and yours, or name your own certificate with --dashboard-tls-cert and --dashboard-tls-key"
     )))
 }
@@ -453,7 +452,7 @@ fn read_checked(
         Ok(file) => file,
         Err(error) if error.is("ENOENT") => return Ok(None),
         Err(error) => {
-            return Err(daemon_security_error(format!(
+            return Err(security_error(format!(
                 "the dashboard's local network {} '{path}' cannot be opened safely ({}); remove it and a new one is made",
                 what(path),
                 error.code
@@ -461,7 +460,7 @@ fn read_checked(
         }
     };
     if let Some(why) = check(&(storage.fstat)(&file)?) {
-        return Err(daemon_security_error(format!(
+        return Err(security_error(format!(
             "the dashboard's local network {} '{path}' is not private: {why}. Remove it and a new one is made (its fingerprint changes), or name your own with --dashboard-tls-cert and --dashboard-tls-key",
             what(path)
         )));
@@ -514,7 +513,7 @@ fn present(path: &str, storage: &LanKeyStorage) -> Result<bool> {
     match (storage.lstat)(path) {
         Ok(_) => Ok(true),
         Err(error) if error.is("ENOENT") => Ok(false),
-        Err(error) => Err(daemon_security_error(format!(
+        Err(error) => Err(security_error(format!(
             "the dashboard's local network key '{path}' cannot be checked ({})",
             error.code
         ))),
@@ -536,7 +535,7 @@ fn windows_pair(
     // Only a loaded verifier reaches here, so an error is its finding about this path, named in the
     // refusal.
     let refuse = |what: &str, path: &str, error: &orrery_base::OrreryError| {
-        daemon_security_error(format!(
+        security_error(format!(
             "the dashboard's local network {what} '{path}' is not private to you ({}). Remove it and a new one is made (its fingerprint changes), or name your own certificate with --dashboard-tls-cert and --dashboard-tls-key",
             error.message()
         ))
@@ -585,7 +584,7 @@ fn write_owner_only(file: &str, text: &str, storage: &LanKeyStorage, uid: u32) -
     )?;
     let written = (|| -> Result<()> {
         if let Some(why) = private_file_refusal(&(storage.fstat)(&handle)?, uid) {
-            return Err(daemon_security_error(format!(
+            return Err(security_error(format!(
                 "the dashboard's local network key could not be made private: {why}"
             )));
         }
@@ -622,9 +621,8 @@ pub struct LanCertificate {
 
 impl LanCertificate {
     fn of(tls: LanTls, made: bool, kept: LanKeyKept) -> Result<Self> {
-        let certificate = Certificate::read(&tls.cert).ok_or_else(|| {
-            daemon_security_error("the dashboard's local network certificate is not a PEM certificate")
-        })?;
+        let certificate = Certificate::read(&tls.cert)
+            .ok_or_else(|| security_error("the dashboard's local network certificate is not a PEM certificate"))?;
         Ok(LanCertificate {
             tls,
             fingerprint: certificate.fingerprint,

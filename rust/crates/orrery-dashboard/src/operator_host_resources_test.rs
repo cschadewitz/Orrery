@@ -18,10 +18,10 @@ use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::wire::faults::code_of;
-use crate::wire::host_resource_fixtures::{HOST_RESOURCE_FIXTURES, host_resource_fixture, workstream_summary_fixture};
-use crate::wire::host_resources::{ResourceWarningCode, resource_warnings};
-use crate::wire::principal::{Every, Names, ResourceScope, ScopedRuns};
+use crate::host_resource_fixtures::{HOST_RESOURCE_FIXTURES, host_resource_fixture, workstream_summary_fixture};
+use orrery_auth::errors::code_of;
+use orrery_auth::principal::{Grant, Permission, ResourceScope, RunScope, local_principal};
+use orrery_protocol::host_resources::{ResourceWarningCode, resource_warnings};
 
 const WORKSPACE: &str = "20000000-0000-4000-8000-000000000001";
 const INSTANCE: &str = "10000000-0000-4000-8000-000000000001";
@@ -133,22 +133,22 @@ struct Setup {
 }
 
 fn setup() -> Setup {
-    setup_with(&["host.telemetry.read", "runs.read"])
+    setup_with(&[Permission::HostTelemetryRead, Permission::RunsRead])
 }
 
-fn setup_with(permissions: &[&str]) -> Setup {
+fn setup_with(permissions: &[Permission]) -> Setup {
     let f = Rc::new(Fixture {
         principal: RefCell::new(Principal {
             id: "caller".to_owned(),
             kind: PrincipalKind::Credential,
             credential_id: Some("test-id".to_owned()),
-            permissions: permissions.iter().map(|name| (*name).to_owned()).collect(),
+            permissions: permissions.iter().copied().collect(),
             scope: ResourceScope {
-                workflows: Names::Only(vec!["allowed".to_owned()]),
-                runs: ScopedRuns::Owned,
+                workflows: Grant::Only(vec!["allowed".to_owned()]),
+                runs: RunScope::Owned,
                 plans: None,
             },
-            device: None,
+            ..local_principal()
         }),
         clock: Cell::new(0.0),
         snapshot: RefCell::new(answer(stringify(&host_resource_fixture("healthy")))),
@@ -226,7 +226,7 @@ fn other_uuid() -> String {
 #[test]
 fn denies_before_invalid_input_diagnostics_and_before_either_source_runs() {
     local(async {
-        let s = setup_with(&["runs.read"]);
+        let s = setup_with(&[Permission::RunsRead]);
         let error = s.ask(json!({"host": "SECRET"})).await.unwrap_err();
         assert_eq!(code_of(&error), "AUTH_FORBIDDEN");
         assert_eq!((s.f.snapshots.get(), s.f.enumerations.get()), (0, 0));
@@ -254,7 +254,7 @@ fn refuses_arbitrary_selectors_before_source_work() {
 fn preserves_exact_host_metrics_and_warnings_without_run_scope() {
     local(async {
         for kind in HOST_RESOURCE_FIXTURES {
-            let s = setup_with(&["host.telemetry.read"]);
+            let s = setup_with(&[Permission::HostTelemetryRead]);
             s.host(&host_resource_fixture(kind));
             assert_eq!(s.read().await.unwrap(), host_resource_fixture(kind), "{kind}");
             assert_eq!((s.f.enumerations.get(), s.f.allowed.get()), (0, 0));
@@ -265,7 +265,7 @@ fn preserves_exact_host_metrics_and_warnings_without_run_scope() {
 #[test]
 fn discards_supplied_aggregate_counts_and_never_calls_a_summary_source_without_runs_read() {
     local(async {
-        let s = setup_with(&["host.telemetry.read"]);
+        let s = setup_with(&[Permission::HostTelemetryRead]);
         let mut snapshot = serde_json::to_value(host_resource_fixture("healthy")).unwrap();
         snapshot["workstreams"] = serde_json::to_value(workstream_summary_fixture("active")).unwrap();
         snapshot["workstreams"]["value"]["scope"] = json!("authorized-aggregate");
@@ -372,8 +372,8 @@ fn rejects_replacement_of_the_caller_while_the_host_read_awaits() {
                 match kind {
                     "scope" => {
                         principal.scope = ResourceScope {
-                            workflows: Names::Every(Every::All),
-                            runs: ScopedRuns::All,
+                            workflows: Grant::All,
+                            runs: RunScope::All,
                             plans: None,
                         };
                     }
@@ -647,7 +647,7 @@ fn set_boot(snapshot: &mut HostResourceSnapshot, id: String) {
 fn rejects_changes_of_the_host_on_the_same_daemon_instance() {
     local(async {
         for kind in ["boot", "host", "rewind"] {
-            let s = setup_with(&["host.telemetry.read"]);
+            let s = setup_with(&[Permission::HostTelemetryRead]);
             s.read().await.unwrap();
             s.advance();
             let mut snapshot = host_resource_fixture("healthy");
@@ -666,7 +666,7 @@ fn rejects_changes_of_the_host_on_the_same_daemon_instance() {
 fn retains_known_boot_provenance_through_an_unavailable_reading_before_a_replacement() {
     local(async {
         for stale in [false, true] {
-            let s = setup_with(&["host.telemetry.read"]);
+            let s = setup_with(&[Permission::HostTelemetryRead]);
             s.read().await.unwrap();
             s.advance();
             let mut missing = host_resource_fixture("healthy");
@@ -703,7 +703,7 @@ fn retains_known_boot_provenance_through_an_unavailable_reading_before_a_replace
 #[test]
 fn bounds_refresh_and_retains_the_occupied_slot_after_a_timeout_with_ignored_cancellation() {
     local_paused(async {
-        let s = setup_with(&["host.telemetry.read"]);
+        let s = setup_with(&[Permission::HostTelemetryRead]);
         let healthy = stringify(&host_resource_fixture("healthy"));
         let (pending, resolver) = Promise::with_resolver();
         *s.f.snapshot.borrow_mut() = Rc::new(move || pending.clone().boxed_local());

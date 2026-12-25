@@ -11,9 +11,10 @@ use async_trait::async_trait;
 use orrery_base::{Promise, Resolver};
 use tokio::sync::mpsc as replies;
 
+use super::SOURCE_BYTES;
 use super::native_io_worker::run_native_io_worker;
 use super::sources::StorageReading;
-use crate::wire::host_resources::{HOST_RESOURCE_LIMITS, ResourceReason};
+use orrery_protocol::host_resources::ResourceReason;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeIoCode {
@@ -119,8 +120,7 @@ impl WorkerResourceIo {
             storage_paths,
             Box::new(move |requests, responses| {
                 let paths = paths.clone();
-                let work =
-                    move || run_native_io_worker(&requests, &responses, &paths, HOST_RESOURCE_LIMITS.source_bytes);
+                let work = move || run_native_io_worker(&requests, &responses, &paths, SOURCE_BYTES);
                 let thread = std::thread::Builder::new().name("host-resources".to_owned());
                 // Never joined: it may be stuck in a system call, which must not hold up a shutdown.
                 thread.spawn(work).is_ok()
@@ -213,7 +213,7 @@ impl Inner {
 impl NativeResourceIo for WorkerResourceIo {
     async fn read(&self, path: &str) -> Reply<Vec<u8>> {
         match self.request(NativeIoOperation::Read, path).await? {
-            NativeIoValue::Bytes(bytes) if bytes.len() <= HOST_RESOURCE_LIMITS.source_bytes => Ok(bytes),
+            NativeIoValue::Bytes(bytes) if bytes.len() <= SOURCE_BYTES => Ok(bytes),
             _ => Err(NativeIoError::new(NativeIoCode::InvalidSource)),
         }
     }
@@ -326,7 +326,7 @@ mod tests {
             let io = worker.io();
             let pending = read(&io, "/proc/stat");
             tokio::task::yield_now().await;
-            worker.reply(1, Ok(&vec![0; HOST_RESOURCE_LIMITS.source_bytes + 1]));
+            worker.reply(1, Ok(&vec![0; SOURCE_BYTES + 1]));
             assert_eq!(pending.await, failed(NativeIoCode::InvalidSource));
         });
     }

@@ -24,8 +24,8 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::lan::{DashboardLanMount, DashboardLanOptions, resolve_lan};
-use crate::wire::dashboard::DASHBOARD_MAX_SESSIONS;
-use crate::wire::transport::{daemon_security_error, is_loopback_address};
+use orrery_auth::transport::{is_loopback_address, security_error};
+use orrery_protocol::DASHBOARD_MAX_SESSIONS;
 
 /// The experimental flag everything about the dashboard is behind (packages/core/src/features.ts).
 pub const DASHBOARD_FLAG: &str = "daemon-dashboard";
@@ -197,7 +197,7 @@ fn https_origin(given: Option<&str>) -> Result<String> {
         })
         .map(str::to_owned)
         .ok_or_else(|| {
-            daemon_security_error(
+            security_error(
                 "the dashboard on the tailnet ingress needs ingressOrigin: its https origin, the tailnet HTTPS name",
             )
         })
@@ -278,7 +278,7 @@ pub fn dashboard_mount(
     let mut listeners = Vec::new();
     if wanted(DashboardListener::Main) {
         if let Some(exposed) = main_not_loopback_only(&bindings.main) {
-            return Err(daemon_security_error(format!(
+            return Err(security_error(format!(
                 "the dashboard cannot be served on the main listener: {exposed}, so it cannot be shown to be loopback-only"
             )));
         }
@@ -290,7 +290,7 @@ pub fn dashboard_mount(
         listeners.push(DashboardListener::TailnetIngress);
     }
     if wanted(DashboardListener::Lan) != option.lan.is_some() {
-        return Err(daemon_security_error(
+        return Err(security_error(
             "the dashboard's local network listener opens only when the listeners name 'lan' and its settings are given, both",
         ));
     }

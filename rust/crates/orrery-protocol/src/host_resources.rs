@@ -1,4 +1,9 @@
-//! packages/protocol/src/host-resources.ts and operator-host-resources.ts
+//! packages/protocol/src/host-resources.ts and operator-host-resources.ts: the functions, and the
+//! types they work on.
+//!
+//! `ResourceMetric<T>` is one generic type here, as it is in the TypeScript, because the functions
+//! treat every metric alike. The generated module has a separate enum for each metric; its names
+//! for the leaves are the ones used here.
 
 use std::collections::HashMap;
 
@@ -8,59 +13,13 @@ use orrery_js::regexp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub struct HostResourceLimits {
-    pub refresh_ms: i64,
-    pub expires_after_ms: i64,
-    pub source_timeout_ms: i64,
-    pub collection_timeout_ms: i64,
-    pub source_bytes: usize,
-    pub snapshot_bytes: usize,
-    pub workstream_records: usize,
-}
-
-pub const HOST_RESOURCE_LIMITS: HostResourceLimits = HostResourceLimits {
-    refresh_ms: 5_000,
-    expires_after_ms: 15_000,
-    source_timeout_ms: 250,
-    collection_timeout_ms: 1_000,
-    source_bytes: 65_536,
-    snapshot_bytes: 32_768,
-    workstream_records: 1_000,
+pub use crate::generated::host_resources::{
+    HOST_RESOURCE_LIMITS, HostResourceLimits, HostResourceSnapshotCapabilities as ResourceCapability, ResourceReason,
+    ResourceSource, ResourceWarningBasis, ResourceWarningCode, ResourceWarningMetric,
+    StorageMeasurementAvailableValueBacking as StorageBacking, StorageMeasurementAvailableValueBackingId as BackingId,
+    StorageMeasurementAvailableValueCapacityRelation as CapacityRelation, StorageRole,
+    WorkstreamSummaryAvailableValueScope as WorkstreamScope,
 };
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ResourceSource {
-    LinuxProcStat,
-    LinuxProcMeminfo,
-    LinuxProcVmstat,
-    #[serde(rename = "linux-cgroup-v2")]
-    LinuxCgroupV2,
-    LinuxBootId,
-    NodeStatfs,
-    RuntimeOwnership,
-    None,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ResourceReason {
-    UnsupportedPlatform,
-    UnsupportedSource,
-    PermissionDenied,
-    SourceFailed,
-    InvalidSource,
-    Timeout,
-    Busy,
-    WarmingUp,
-    CounterReset,
-    ClockDiscontinuity,
-    NotConfigured,
-    ScopeUnverified,
-    Expired,
-    NotAuthorized,
-    CoverageLimit,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -195,41 +154,6 @@ pub struct ResourceSwapActivity {
     pub interval_ms: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum StorageRole {
-    Store,
-    Workspace,
-    Temp,
-}
-pub const STORAGE_ROLES: [StorageRole; 3] = [StorageRole::Store, StorageRole::Workspace, StorageRole::Temp];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum StorageBacking {
-    Disk,
-    Tmpfs,
-    Unknown,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum BackingId {
-    #[serde(rename = "fs-1")]
-    Fs1,
-    #[serde(rename = "fs-2")]
-    Fs2,
-    #[serde(rename = "fs-3")]
-    Fs3,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum CapacityRelation {
-    SharedMemory,
-    FilesystemOnly,
-    Unknown,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ResourceStorageValue {
@@ -245,13 +169,6 @@ pub struct ResourceStorageValue {
 pub struct ResourceStorage {
     pub role: StorageRole,
     pub measurement: ResourceMetric<ResourceStorageValue>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum WorkstreamScope {
-    CallerVisible,
-    AuthorizedAggregate,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,41 +192,6 @@ pub struct Workstreams {
 }
 pub type WorkstreamSummary = ResourceMetric<Workstreams>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ResourceWarningCode {
-    CpuPressure,
-    MemoryPressure,
-    SwapActivity,
-    StoragePressure,
-    PartialData,
-    StaleData,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ResourceWarningMetric {
-    Cpu,
-    Memory,
-    MemoryLimit,
-    SwapActivity,
-    Store,
-    Workspace,
-    Temp,
-    Snapshot,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ResourceWarningBasis {
-    UtilizationRatio,
-    AvailableRatio,
-    HeadroomRatio,
-    SwapBytesPerSecond,
-    MissingObservation,
-    ExpiredObservation,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ResourceWarningPolicy {
     #[default]
@@ -325,18 +207,6 @@ pub struct ResourceWarning {
     pub policy: ResourceWarningPolicy,
     pub basis: ResourceWarningBasis,
     pub threshold: Option<f64>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ResourceCapability {
-    Cpu,
-    Memory,
-    Swap,
-    SwapActivity,
-    CpuLimit,
-    MemoryLimit,
-    Storage,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -526,7 +396,7 @@ impl HostResourceSnapshot {
         let mut capabilities = self.capabilities.clone();
         capabilities.dedup();
         let distinct = (0..capabilities.len()).all(|i| !capabilities[..i].contains(&capabilities[i]));
-        let roles = STORAGE_ROLES
+        let roles = StorageRole::ALL
             .iter()
             .all(|role| self.storage.iter().any(|disk| disk.role == *role));
         let shape = self.version == 1

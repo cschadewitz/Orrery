@@ -40,7 +40,7 @@ use super::gate::{listener_host, listener_origin};
 use super::headers::set_dashboard_headers;
 use super::http::{HttpResponse, response, set_header, whole};
 use super::options::{DashboardAsset, DashboardListener, DashboardMount};
-use crate::wire::transport::IncomingRequest;
+use orrery_auth::transport::IncomingRequest;
 
 const PREFIX: &str = "/dashboard/";
 const API: &str = "/dashboard/api";
@@ -163,17 +163,17 @@ pub fn guard_static(request: StaticRequest<'_>) -> Option<HttpResponse> {
         return Some(answer);
     }
     if let Some(origin) = head.header("origin")
-        && Some(origin) != request.own_origin()
+        && Some(origin) != request.own_origin().as_deref()
     {
         return Some(request.plain(403, "Forbidden."));
     }
     if head
         .header("sec-fetch-site")
-        .is_some_and(|site| !matches!(site.as_str(), "same-origin" | "none"))
+        .is_some_and(|site| !matches!(site, "same-origin" | "none"))
     {
         // Another site may link to the page, but may not load its files or frame it.
-        let navigation = head.header("sec-fetch-mode").as_deref() == Some("navigate")
-            && head.header("sec-fetch-dest").as_deref() == Some("document");
+        let navigation =
+            head.header("sec-fetch-mode") == Some("navigate") && head.header("sec-fetch-dest") == Some("document");
         if !navigation || matches!(static_target(request.path), StaticTarget::File { .. }) {
             return Some(request.plain(403, "Forbidden."));
         }

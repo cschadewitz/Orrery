@@ -15,7 +15,7 @@ use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::wire::host_resources::{
+use orrery_protocol::host_resources::{
     CgroupScope, ResourceCpuLimit, ResourceMemoryLimit, ResourceWarningCode, ResourceWarningMetric,
 };
 
@@ -425,7 +425,10 @@ fn releases_timed_out_slots_only_when_the_actual_read_settles() {
 fn rejects_oversized_and_malformed_sources_with_fixed_reasons_and_keeps_capability_support_stable() {
     local(async {
         let h = harness();
-        h.set("/proc/stat", &"x".repeat(HOST_RESOURCE_LIMITS.source_bytes + 1));
+        h.set(
+            "/proc/stat",
+            &"x".repeat(HOST_RESOURCE_LIMITS.source_bytes as usize + 1),
+        );
         *h.sources.storage.borrow_mut() = hook(|_| {
             Ok(StorageReading {
                 total_bytes: -1,

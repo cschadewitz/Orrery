@@ -10,12 +10,17 @@ pub mod generated;
 
 pub mod coordinator;
 pub mod coordinator_relay;
+pub mod dashboard_signin;
+pub mod host_resources;
+pub mod mobile_push;
 pub mod operator_tools;
 pub mod session_tools;
 
 pub use coordinator_relay::*;
 pub mod first_run_fence;
 
+pub use dashboard_signin::*;
 pub use generated::*;
+pub use mobile_push::*;
 pub use operator_tools::*;
 pub use session_tools::*;

@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use indexmap::IndexMap;
 
-use crate::wire::dashboard::{DASHBOARD_RATE_WINDOW_MS, DASHBOARD_READS_PER_MINUTE};
+use orrery_protocol::{DASHBOARD_RATE_WINDOW_MS, DASHBOARD_READS_PER_MINUTE};
 
 /// Callers whose bucket is kept. Past it, a bucket that has refilled goes first, then the oldest.
 const KEPT: usize = 1024;
