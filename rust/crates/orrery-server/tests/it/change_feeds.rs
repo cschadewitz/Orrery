@@ -157,6 +157,7 @@ impl Fixture {
                 retention_days: None,
                 action_expiry_minutes: None,
                 mandates: None,
+                one_off_max_turns: None,
             };
             let section = CoordinatorSection {
                 service: config,

@@ -89,6 +89,9 @@ fn refuses_an_unknown_agent_an_unknown_key_and_an_approval_that_allows_a_change(
             "coordinator.mandates.maxHours",
         ),
         (json!({ "mandates": { "standing": true } }), "coordinator.mandates"),
+        // The turn limit of a one-off workflow (#2445): unset unless written, and never "no limit".
+        (json!({ "oneOffMaxTurns": 0 }), "coordinator.oneOffMaxTurns"),
+        (json!({ "oneOffMaxTurns": 1001 }), "coordinator.oneOffMaxTurns"),
     ] {
         assert_eq!(issues(&coordinator), [path], "{coordinator}");
     }
@@ -97,4 +100,5 @@ fn refuses_an_unknown_agent_an_unknown_key_and_an_approval_that_allows_a_change(
         issues(&json!({ "mandates": { "maxActions": 0, "maxHours": 1 } })),
         [""; 0]
     );
+    assert_eq!(issues(&json!({ "oneOffMaxTurns": 50 })), [""; 0]);
 }

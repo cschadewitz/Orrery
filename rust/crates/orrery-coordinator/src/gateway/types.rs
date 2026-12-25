@@ -15,6 +15,7 @@ use orrery_protocol::{CoordinatorDaemonView, OperatorTarget, OperatorToolEffect}
 
 use crate::linked_daemons::LinkedDaemonSession;
 use crate::memory::CoordinatorMemory;
+use crate::one_off::CoordinatorOneOff;
 use crate::views::CoordinatorViewGrant;
 use crate::watches::LinkedWatchEvent;
 
@@ -261,6 +262,10 @@ pub struct CoordinatorGatewayOptions {
     pub approvals: Option<Rc<dyn Fn() -> Option<CoordinatorApprovals>>>,
     /// This daemon's project memory for the coordinator (#1905); absent with `project-memory` off.
     pub memory: Option<Rc<CoordinatorMemory>>,
+    /// One-off workflows (#2440); absent with `one-off-workflows` off.
+    pub one_off: Option<Rc<CoordinatorOneOff>>,
+    /// `coordinator.oneOffMaxTurns`: the turn limit of a one-off run that names none.
+    pub one_off_max_turns: Option<Rc<dyn Fn() -> Option<i64>>>,
     /// Absent: no tool that changes anything is offered.
     pub may_act: Option<CoordinatorActAuthority>,
     /// Absent: no approved call can be made.
@@ -293,6 +298,8 @@ impl CoordinatorGatewayOptions {
             current: None,
             approvals: None,
             memory: None,
+            one_off: None,
+            one_off_max_turns: None,
             may_act: None,
             execute: None,
             linked_daemons: None,

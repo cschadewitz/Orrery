@@ -683,6 +683,11 @@ how = "inside"
 node = 17
 
 [[suite]]
+file = "packages/daemon/test/coordinator-one-off-2445.test.ts"
+how = "inside"
+node = 32
+
+[[suite]]
 file = "packages/daemon/test/coordinator-preset-1897.test.ts"
 how = "inside"
 node = 21

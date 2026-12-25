@@ -11,6 +11,30 @@ export const env = everyFeature;
 
 export const prepare = (workspace, home) => prepareCoordinator(workspace, home);
 
+/** A graph the agent writes for one task (#2445), which goes through `steps` one after the other. */
+function graph(steps) {
+  const ids = ["start", ...Object.keys(steps), "end"];
+  return {
+    start: "start",
+    nodes: { start: { type: "start" }, ...steps, end: { type: "end" } },
+    edges: ids.slice(1).map((to, i) => ({ from: ids[i], to })),
+  };
+}
+const GRAPHS = [
+  graph({
+    write: { type: "agent", agent: "standin", prompt: "Write it for {{ vars.area }}." },
+    ask: { type: "gate", question: "Keep it?" },
+    all: { type: "subworkflow", workflow: "compare" },
+  }),
+  graph({
+    who: { type: "agent", agent: "nobody", prompt: "x" },
+    what: { type: "agent", agent: { role: "nobody" }, template: "nothing/like-it" },
+    run: { type: "agent", agent: "standin", command: { run: ["ls"] } },
+    all: { type: "subworkflow", workflow: "nothing-like-it" },
+  }),
+  { start: "start", nodes: {}, edges: [{ from: "start", to: "gone" }] },
+];
+
 export async function run(daemon) {
   const { call, must, until, home, transcript } = daemon;
   await must("hello", { protocol: { major: 2, minor: 0 }, client: "compare/1.0.0" });
@@ -35,6 +59,12 @@ export async function run(daemon) {
     if (known.length > 0) await use(name, Object.fromEntries(known.map((key) => [key, some[key]])));
   }
   await use("nothing_like_it");
+  for (const one of GRAPHS) {
+    await use("check_one_off_workflow", { graph: one });
+    await use("check_one_off_workflow", { graph: one, inputs: { area: "app" }, more: 1 });
+  }
+  await use("check_one_off_workflow", { graph: "compare" });
+  await use("run_one_off_workflow", { task: "Tidy up", graph: GRAPHS[0] });
 
   // What needs a person: refused, allowed, and allowed ahead of time.
   await use("start_workflow", await starts(daemon, "no"));
