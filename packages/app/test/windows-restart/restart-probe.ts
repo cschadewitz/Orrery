@@ -35,6 +35,7 @@ import {
   windowsBoot,
   windowsDirectory,
   windowsPrivateChild,
+  windowsRead,
   windowsStart,
 } from "@orrery/protocol/first-run-fence";
 import {
@@ -171,11 +172,20 @@ async function interrupt(statePath: string) {
     OWNERSHIP_DIRECTORY,
     readdirSync(join(workspace, OWNERSHIP_DIRECTORY)).sort().at(-1)!,
   );
-  for (let i = 0; i < 600 && !existsSync(join(attempt, "writer.json")); i++) {
-    if (daemon.exitCode !== null) break;
+  // Readable, not only there: while the daemon still writes the file, Windows refuses it to a reader.
+  const attested = () => {
+    try {
+      return windowsRead(join(attempt, "writer.json"), 4096).length > 0;
+    } catch {
+      return false;
+    }
+  };
+  let written = attested();
+  for (let i = 0; i < 600 && !written && daemon.exitCode === null; i++) {
     await new Promise((resolve) => setTimeout(resolve, 100));
+    written = attested();
   }
-  if (!existsSync(join(attempt, "writer.json")))
+  if (!written)
     fail({
       error: "the installed daemon never attested itself as the writer",
       exitCode: daemon.exitCode,
