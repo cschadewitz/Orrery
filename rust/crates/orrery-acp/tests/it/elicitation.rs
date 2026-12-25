@@ -8,13 +8,18 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use async_trait::async_trait;
+use orrery_acp::providers::{ProviderGuard, with_guards};
+use orrery_base::Result;
 use orrery_contracts::acp::SessionUpdate;
-use orrery_contracts::agents::model::{ElicitationAnswer, ElicitationForm};
-use orrery_contracts::agents::{AboutElicitation, PermissionInvocation, PromptOptions};
-use orrery_testkit::local;
+use orrery_contracts::agents::model::{AgentSpec, ElicitationAnswer, ElicitationForm};
+use orrery_contracts::agents::{
+    AboutElicitation, AgentSession, OpenSession, OpenSessionOptions, PermissionInvocation, PromptOptions,
+};
+use orrery_testkit::{FakeSession, local};
 use serde_json::{Value, json};
 
-use crate::common::{Here, json_of, node_agent, open, options, typed};
+use crate::common::{Here, agent, json_of, node_agent, open, options, typed};
 
 struct Asked {
     form: ElicitationForm,
@@ -268,5 +273,43 @@ fn binds_the_ask_to_the_live_turn() {
         assert!(!invocation.invocation_id.is_empty());
         // The turn has ended by now, and the ask's signal with it.
         assert!(invocation.signal.aborted());
+    });
+}
+
+/// The pinned behaviour of an agent that a provider guard vouches for did not include questions, so it
+/// is not offered them.
+#[test]
+fn an_agent_behind_a_provider_guard_is_not_offered_questions() {
+    struct Pinned;
+
+    #[async_trait(?Send)]
+    impl ProviderGuard for Pinned {
+        fn id(&self) -> &str {
+            "pinned"
+        }
+        fn matches(&self, _: &AgentSpec) -> bool {
+            true
+        }
+        async fn prepare(&self, options: OpenSessionOptions) -> Result<OpenSessionOptions> {
+            Ok(options)
+        }
+        fn guard(&self, session: Rc<dyn AgentSession>) -> Result<Rc<dyn AgentSession>> {
+            Ok(session)
+        }
+    }
+
+    local(async {
+        let seen: Rc<RefCell<Vec<bool>>> = Rc::default();
+        let offered = seen.clone();
+        let open: OpenSession = Rc::new(move |options| {
+            offered.borrow_mut().push(options.ask_elicitation.is_some());
+            let session: Rc<dyn AgentSession> = Rc::new(FakeSession::new("a", "pinned"));
+            Box::pin(async move { Ok(session) })
+        });
+        let guarded = with_guards(open, vec![Rc::new(Pinned)]);
+        let mut options = options(&Here::new(), agent(json!({ "id": "pinned", "command": "x" })));
+        options.ask_elicitation = Some(Rc::new(|_, _, _| Box::pin(async { Ok(None) })));
+        guarded(options).await.unwrap();
+        assert_eq!(*seen.borrow(), [false]);
     });
 }

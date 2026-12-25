@@ -274,7 +274,7 @@ fn a_timed_rule_is_refused_by_the_released_reader_which_then_asks_and_survives_t
         // permanent one there, and the floor's in-workspace edit allow is asked rather than given.
         let skipped = RefCell::new(Vec::new());
         let agent = (workspace.agent.id.as_str(), &workspace.agent.permissions);
-        let older = released::load_effective_permission_policy(agent, std::slice::from_ref(file), |file| {
+        let older = released::load_effective_permission_policy(agent, std::slice::from_ref(&file.as_str()), |file| {
             skipped.borrow_mut().push(file.to_owned());
         });
         assert_eq!(*skipped.borrow(), [file.clone()]);

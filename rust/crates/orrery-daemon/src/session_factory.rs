@@ -5,28 +5,35 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use async_trait::async_trait;
-use orrery_acp::open_acp_session;
+use orrery_acp::claude_mode::ClaudeModePin;
 use orrery_acp::tool_only::{ToolOnlyConditions, tool_only_refusal};
+use orrery_acp::{open_acp_session, with_provider_guards};
 use orrery_admission::configuration_generation::ConfigurationGenerations;
-use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, json};
+use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, json, process_env};
 use orrery_claude::launch::{claude_sdk_not_enabled, claude_sdk_requested};
 use orrery_codex::codex_app_server::{
     CODEX_APP_SERVER_FLAG, CodexAppServerBoundary, codex_app_server_not_enabled, codex_app_server_refused,
     codex_app_server_requested,
 };
+use orrery_codex::codex_app_server_session::open_codex_app_server_session;
 use orrery_contracts::agents::registry::AgentRegistry;
-use orrery_contracts::agents::{AgentHost, AgentSession, OpenSessionOptions, ProtectedPaths, RelayLocalOnly};
+use orrery_contracts::agents::{
+    AgentHost, AgentSession, OpenSession, OpenSessionOptions, ProtectedPaths, RelayLocalOnly, SessionLayer, SessionMeta,
+};
 use orrery_core::features::{FeatureContext, experimental_opt_ins, feature_enabled, feature_enabled_in};
+use orrery_guards::claude_code_options::claude_code_session_meta;
 use orrery_guards::codex_exec_gate_session::{
     CodexExecGateLayout, admit_codex_exec_gate_session, codex_exec_gate_requested,
 };
 use orrery_guards::native_tool_hook_session::{native_tool_hook_not_qualified, native_tool_hook_requested};
+use orrery_guards::own_memory::{OwnMemoryLaunch, own_memory_launch};
 use orrery_guards::peer_tools::ORRERY_PEERS_SERVER;
 use orrery_guards::permissions::permission_policy_path;
 use orrery_js::json::to_value;
-use orrery_model::{AgentSelector, AgentSpec, AgentType};
+use orrery_model::{AgentOwnMemoryMode, AgentOwnMemoryRecord, AgentSelector, AgentSpec, AgentType};
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 
+use crate::codex_app_server_factory::codex_app_server_session_options;
 use crate::config_file::{LoadedConfig, orrery_protected_paths};
 
 /// The experimental flag the Claude Agent SDK route sits behind.
@@ -57,16 +64,27 @@ impl SessionLayout {
 
 pub struct OrrerySessions {
     layout: SessionLayout,
+    /// Orrery's, for an agent that is told who starts it.
+    version: String,
     permission_files: Vec<String>,
     protected_paths: ProtectedPaths,
-    agents: Rc<AgentRegistry>,
     logger: Rc<dyn Logger>,
     generations: RefCell<Weak<ConfigurationGenerations>>,
+    /// Opens an ACP agent's session, with its provider's launch checks and session guards (#709, #710,
+    /// #711).
+    guarded: OpenSession,
 }
 
 impl OrrerySessions {
-    pub fn new(layout: SessionLayout, agents: Rc<AgentRegistry>, logger: Rc<dyn Logger>) -> Self {
+    pub fn new(layout: SessionLayout, version: &str, logger: Rc<dyn Logger>) -> Self {
+        let open: OpenSession = Rc::new(|options| Box::pin(open_acp_session(options)));
+        Self::opening_with(layout, version, logger, open)
+    }
+
+    /// [`OrrerySessions::new`], with `open` for the ACP client.
+    pub fn opening_with(layout: SessionLayout, version: &str, logger: Rc<dyn Logger>, open: OpenSession) -> Self {
         OrrerySessions {
+            guarded: with_provider_guards(open),
             permission_files: vec![permission_policy_path(&layout.config_dir)],
             protected_paths: orrery_protected_paths(
                 &layout.config_dir,
@@ -74,7 +92,7 @@ impl OrrerySessions {
                 layout.config_file.as_deref(),
             ),
             layout,
-            agents,
+            version: version.to_owned(),
             logger,
             generations: RefCell::default(),
         }
@@ -168,8 +186,26 @@ impl OrrerySessions {
         None
     }
 
-    /// What every route gets: Orrery's own files, and its peer tools where the agent can take them.
-    fn bound(&self, options: OpenSessionOptions) -> OpenSessionOptions {
+    /// The agent's own memory (#1399): set only with project memory on, and only in an agent Orrery starts
+    /// itself.
+    fn own_memory(&self, options: &OpenSessionOptions) -> Option<OwnMemoryLaunch> {
+        let agent = &options.agent;
+        if agent.r#type != AgentType::Acp || !feature_enabled("project-memory") {
+            return None;
+        }
+        Some(own_memory_launch(
+            agent,
+            agent.own_memory.unwrap_or(AgentOwnMemoryMode::Off),
+            options.host.spec().r#type() == "local",
+            options.env.as_ref(),
+            Some(&process_env().into_iter().collect()),
+        ))
+    }
+
+    /// What every route gets: Orrery's own files, its peer tools where the agent can take them, and the
+    /// variables that set the agent's own memory. Those go on the session's overrides, so Orrery's hook
+    /// builds on them.
+    fn bound(&self, options: OpenSessionOptions, memory: Option<&OwnMemoryLaunch>) -> OpenSessionOptions {
         // Orrery's peer tools (#376): served over the relay to any agent that offers MCP over ACP, not
         // only Claude's adapter, while the configured servers keep going to `session/new` as before. An
         // agent without MCP over ACP goes without them: its participant is then checkpoint-only.
@@ -186,12 +222,52 @@ impl OrrerySessions {
             stdio_fallback: self.peer_stdio_fallback(),
             stdio_fallback_confirm_ms: None,
         });
+        let mut env = options.env;
+        if let Some(memory) = memory.filter(|memory| !memory.env.is_empty()) {
+            env.get_or_insert_default().extend(memory.env.clone());
+        }
         OpenSessionOptions {
+            env,
             relay_local_only: relay_local_only.or(options.relay_local_only),
             permission_files: Some(self.permission_files.clone()),
             protected_paths: Some(self.protected_paths.clone()),
             ..options
         }
+    }
+
+    /// The `session_meta` of an ACP session around `inner`: Claude Code's settings sources and sandbox
+    /// (#1134) when the agent asks for them, then the switch of its own memory.
+    fn session_meta(
+        &self,
+        agent: &AgentSpec,
+        memory: Option<&OwnMemoryLaunch>,
+        inner: Option<SessionMeta>,
+    ) -> Result<Option<SessionMeta>> {
+        let meta = claude_code_session_meta(
+            &agent.id,
+            agent.claude_code.as_ref(),
+            Some(&self.protected_paths),
+            inner,
+        )?;
+        Ok(match memory {
+            Some(memory) => Some(memory.session_meta(meta)),
+            None => meta,
+        })
+    }
+
+    /// An ACP agent without Orrery's pre-tool hook.
+    async fn open_acp(
+        &self,
+        options: OpenSessionOptions,
+        memory: Option<OwnMemoryLaunch>,
+    ) -> Result<Rc<dyn AgentSession>> {
+        // Claude runs in Manual mode, where its calls reach Orrery's policy (see `claude_mode`).
+        let mode_pin = ClaudeModePin::new();
+        let mut options = self.bound(options, memory.as_ref());
+        let meta = self.session_meta(&options.agent, memory.as_ref(), options.session_meta.take())?;
+        options.session_meta = Some(mode_pin.session_meta(meta));
+        let session = mode_pin.guard((self.guarded)(options).await?).await?;
+        Ok(recorded(session, memory.as_ref()))
     }
 
     fn exec_gate_refusal(&self, options: &OpenSessionOptions) -> OrreryError {
@@ -211,16 +287,14 @@ impl OrrerySessions {
     async fn open_here(
         &self,
         options: OpenSessionOptions,
-        _origin: Option<SessionOrigin>,
+        origin: Option<SessionOrigin>,
     ) -> Result<Rc<dyn AgentSession>> {
         if let Some(refused) = self.refusal(&options) {
             return Err(refused);
         }
         let agent = &options.agent;
         let host = options.host.clone();
-        if feature_enabled("project-memory") && agent.r#type == AgentType::Acp {
-            todo!("CLAUDE: own_memory_launch and the memory record of the session");
-        }
+        let memory = self.own_memory(&options);
         if claude_sdk_requested(agent) {
             todo!("CLAUDE: the Claude Agent SDK route");
         }
@@ -235,7 +309,13 @@ impl OrrerySessions {
                 "agent runs on the experimental Codex app-server driver, which is not qualified as a guard (#1165)",
                 json!({ "agentId": agent.id }),
             );
-            todo!("CODEX: open_codex_app_server_session");
+            // A delegated run's prompts come from another daemon (#1187): the judge may advise on its
+            // task.
+            let delegated =
+                options.judge_permission.is_some() && origin.is_some_and(|origin| origin.incoming.is_some());
+            let mut opened = codex_app_server_session_options(&self.bound(options, memory.as_ref()), &self.version)?;
+            opened.delegated_prompts = delegated;
+            return open_codex_app_server_session(opened).await;
         }
         // Orrery's gate in Codex's executor path (#1026): its own route, which refuses every session
         // for now, with the reasons. Nothing falls back to the hook or to no gate.
@@ -259,7 +339,7 @@ impl OrrerySessions {
             return Err(self.exec_gate_refusal(&options));
         }
         if !native_tool_hook_requested(agent) {
-            return open_acp_session(self.bound(options)).await;
+            return self.open_acp(options, memory).await;
         }
         // Orrery's pre-tool hook (#704, #705). `on` waits for a guard-qualified hook; only the explicit
         // `experimental` installs this one.
@@ -277,6 +357,31 @@ impl OrrerySessions {
             return Err(refused);
         }
         todo!("GUARDS: native_tool_hook_session");
+    }
+}
+
+/// The session with what was done about the agent's own memory (#1399), which the engine records.
+fn recorded(session: Rc<dyn AgentSession>, memory: Option<&OwnMemoryLaunch>) -> Rc<dyn AgentSession> {
+    match memory {
+        Some(memory) => Rc::new(Recorded {
+            session,
+            own_memory: memory.record(),
+        }),
+        None => session,
+    }
+}
+
+struct Recorded {
+    session: Rc<dyn AgentSession>,
+    own_memory: AgentOwnMemoryRecord,
+}
+
+impl SessionLayer for Recorded {
+    fn inner(&self) -> &Rc<dyn AgentSession> {
+        &self.session
+    }
+    fn own_memory(&self) -> Option<&AgentOwnMemoryRecord> {
+        Some(&self.own_memory)
     }
 }
 
@@ -305,17 +410,27 @@ fn elsewhere(agent: &AgentSpec, host: &dyn AgentHost, setting: &str, why: &str) 
 
 #[async_trait(?Send)]
 impl SessionFactory for OrrerySessions {
+    async fn open(&self, options: OpenSessionOptions, origin: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
+        self.open_here(options, origin).await
+    }
+}
+
+/// Standing grants are the workspace's: every session opens under the rules of its agent as the agent is
+/// configured now.
+pub struct StandingGrants {
+    pub agents: Rc<AgentRegistry>,
+    pub sessions: Rc<dyn SessionFactory>,
+}
+
+#[async_trait(?Send)]
+impl SessionFactory for StandingGrants {
     async fn open(
         &self,
         mut options: OpenSessionOptions,
         origin: Option<SessionOrigin>,
     ) -> Result<Rc<dyn AgentSession>> {
-        // Standing grants are the workspace's: the rules of the agent as it is configured now.
         let configured = self.agents.resolve(&AgentSelector::String(options.agent.id.clone()))?;
         options.agent.permissions = configured.agent.permissions.clone();
-        if options.agent.r#type == AgentType::OrreryDaemon {
-            todo!("HOSTS: a session on a remote daemon");
-        }
-        self.open_here(options, origin).await
+        self.sessions.open(options, origin).await
     }
 }

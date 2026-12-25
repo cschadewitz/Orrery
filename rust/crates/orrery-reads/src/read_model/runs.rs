@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use orrery_admission::recovery_preview::{RecoveryPreviewOptions, preview_recovery};
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_core::events::public_event;
 use orrery_engine::dry_run::{dry_run_definition, dry_run_report};
@@ -25,7 +26,6 @@ use super::facts::{facts_from_state, filled};
 use super::pass::{AgentSessionRef, Pass, agent_sessions_by_step};
 use super::views::{artifact_view, elapsed, step_run_id_of, traversal_view, view_error, work_item_view};
 use super::{INLINE_WORKFLOW_SEPARATOR, ListScope, ReadModel, page, visible_ids};
-use crate::stand_in::{PreviewRecoveryOptions, preview_recovery};
 
 fn place(view: &RunSummaryView) -> RunsListPlace<'_> {
     RunsListPlace {
@@ -209,15 +209,16 @@ impl ReadModel {
     ) -> Result<RunsRecoveryResult> {
         let as_of = self.clock.iso_now();
         let summary = self.orc.get_summary(&params.run_id).await?;
-        let options = PreviewRecoveryOptions {
-            checkpoint: params.checkpoint.as_deref().filter(|id| !id.is_empty()),
-            principal_id: principal_id.filter(|id| !id.is_empty()),
+        let options = RecoveryPreviewOptions {
+            checkpoint: params.checkpoint.clone().filter(|id| !id.is_empty()),
+            principal_id: principal_id.filter(|id| !id.is_empty()).map(str::to_owned),
             artifacts,
             current_workflow_version: self.version_on_disk(&summary.workflow_id),
             current_config_generation: self
                 .orc
                 .generations()
                 .map(|generations| generations.current().snapshot.id.clone()),
+            ..RecoveryPreviewOptions::default()
         };
         let assessment = preview_recovery(self.orc.stores(), &params.run_id, options).await?;
         Ok(RunsRecoveryResult { assessment, as_of })

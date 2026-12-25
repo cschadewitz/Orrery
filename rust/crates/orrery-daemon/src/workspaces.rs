@@ -16,10 +16,17 @@ pub fn make_workspace_provider(
     agents: &AgentRegistry,
     kepler_task_dir: Option<&str>,
 ) -> Result<Rc<dyn WorkspaceProvider>> {
-    let from_config = |given: &str| path::resolve(&[config_dir, given]);
+    // An absolute path is kept as it was written: it is recorded with a run, and compared.
+    let from_config = |given: &str| {
+        if path::is_absolute(given) {
+            given.to_owned()
+        } else {
+            path::resolve(&[config_dir, given])
+        }
+    };
     Ok(match &config.workspace {
         WorkspaceProviderConfig::Local(workspace) => {
-            let root = from_config(workspace.root.as_deref().unwrap_or("."));
+            let root = path::resolve(&[config_dir, workspace.root.as_deref().unwrap_or(".")]);
             Rc::new(LocalWorkspaceProvider::on_host(root, &workspace.host_id))
         }
         WorkspaceProviderConfig::GitWorktree(workspace) => {

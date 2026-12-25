@@ -1,0 +1,2 @@
+{"case":"1","input":{},"output":"Orrery-CLAUDE-SDK-ENV-END\n"}
+{"case":"2","input":{"A":"","B":"two words\nand a line","C":"é"},"output":"A \nB dHdvIHdvcmRzCmFuZCBhIGxpbmU=\nC w6k=\nOrrery-CLAUDE-SDK-ENV-END\n"}

@@ -4,6 +4,7 @@ mod auth_device_fence;
 mod connection_identity;
 mod container_deployment;
 mod coordinator;
+mod delegation;
 mod ingress;
 mod link_proof;
 mod protocol_window;
