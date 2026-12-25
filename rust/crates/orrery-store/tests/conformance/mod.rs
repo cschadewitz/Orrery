@@ -33,6 +33,7 @@ pub mod claims;
 pub mod documents;
 pub mod events;
 pub mod leases;
+pub mod mailbox;
 pub mod memory;
 pub mod workflows;
 
@@ -104,6 +105,22 @@ macro_rules! conformance_tests {
                 never_appends_a_record_only_a_purge_writes
                 refuses_to_purge_an_entry_that_is_not_forgotten_and_leaves_the_journal_as_it_was
                 purges_atomically_against_appends_from_other_handles
+            }
+            mailbox {
+                says_whether_it_is_durable_as_its_matrix_does_and_the_production_gate_follows_it
+                appends_at_the_gap_free_seq_the_decision_saw_and_reads_back_exactly_what_it_wrote
+                writes_nothing_when_the_decision_is_nothing_or_the_reducer_refuses
+                keeps_scopes_apart
+                orders_concurrent_writers_each_decision_is_made_against_the_state_it_is_written_after
+                survives_a_reopen_a_new_handle_reads_what_an_acknowledged_append_wrote
+                binds_a_journal_to_the_scope_it_is_stored_under
+                refuses_what_is_not_a_scope_id_and_one_scopes_other_spelling
+                refuses_a_malformed_proposal_and_a_record_too_large_as_itself_not_as_a_limit
+                hands_out_a_state_no_caller_can_change_so_later_decisions_see_only_the_journal
+                fails_every_read_not_only_state_on_a_log_that_does_not_replay_or_names_another_scope
+                binds_its_cache_to_the_log_it_folded_not_only_to_its_length
+                never_makes_another_writers_unterminated_event_reader_visible_from_a_refused_write
+                ignores_a_torn_last_line_and_fails_a_read_on_a_log_that_does_not_replay
             }
             artifacts {
                 round_trips_text_and_binary_bodies_and_queries_the_index
