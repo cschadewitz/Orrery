@@ -506,24 +506,10 @@ export class EvalsService {
     this.broken.delete(experimentId);
     this.work(loaded, undefined, async (cancel) => {
       if (this.cancels.has(experimentId)) cancel.abort();
-      const { journal, generations } = this.source;
+      const { journal } = this.source;
       const engine: EvalEngine = {
         ...this.source,
-        generations: {
-          captureLaunch: generations.captureLaunch.bind(generations),
-          restore: generations.restore.bind(generations),
-          restoreDirectLaunch: async (recorded) => {
-            const launch = await generations.restoreDirectLaunch(recorded);
-            return {
-              ...launch,
-              // Before the run exists, so that none is ever found without its owner after a crash.
-              startRun: async (options) => {
-                if (options.admissionRunId) await this.host.attributeRun(options.admissionRunId, actor.principalId);
-                return launch.startRun(options);
-              },
-            };
-          },
-        },
+        onTrialRun: (runId) => this.host.attributeRun(runId, actor.principalId),
         journal: {
           ...reading(journal),
           append: async (id, event) => {
@@ -558,8 +544,6 @@ export class EvalsService {
         journal: {
           ...reading(journal),
           append: async (id, event) => {
-            // A judge that was stopped has said nothing, which must not replace what it said before.
-            if (stopped.aborted) throw new Held();
             const appended = await journal.append(id, event);
             this.changed(loaded);
             return appended;

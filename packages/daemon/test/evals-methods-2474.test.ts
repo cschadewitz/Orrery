@@ -44,6 +44,7 @@ import { fileStores, JsonlExperimentJournal } from "@orrery/store";
 import { scriptedAgentSpec, type PlaybookInput } from "@orrery/testing";
 import { bindPrincipal, type RequestMeta } from "../src/auth/guard.js";
 import {
+  credentialSecretUse,
   CredentialStore,
   LOCAL_PRINCIPAL,
   MemoryAuditSink,
@@ -107,6 +108,8 @@ interface Options {
   judge?: EvalJudgeAsk;
   pickUp?: boolean;
   credentials?: CredentialStore;
+  /** The first agent is given this configured secret. */
+  secret?: boolean;
 }
 
 async function setup(options: Options = {}) {
@@ -130,10 +133,12 @@ async function setup(options: Options = {}) {
     id,
     permissions: { default: "allow" as const },
   });
+  const first = agent("first", options.playbook ?? QUICK);
   const cfg = parseOrreryConfig({
     hosts: [{ id: "local", type: "local" }],
+    ...(options.secret ? { secrets: { token: { host: "local", provider: "env", name: "ORRERY_EVALS_TOKEN" } } } : {}),
     agents: [
-      agent("first", options.playbook ?? QUICK),
+      options.secret ? { ...first, env: { ...first.env, TOKEN: { secret: "token" } } } : first,
       agent("second", { kinds: { note: [{ body: "poor note" }] } }),
       { ...agent("critic", QUICK), defaultModel: "strict-1" },
     ],
@@ -168,6 +173,12 @@ async function setup(options: Options = {}) {
     ? undefined
     : daemonExecutionRuntime({ instanceId: "boot", orchestrator, credentials, ownership });
   if (runtime) {
+    orchestrator.secretUse = credentialSecretUse({
+      resolver: orchestratorResolver(orchestrator),
+      ownership,
+      credentials,
+      audit,
+    });
     orchestrator.liveInput = runtime;
     orchestrator.runtimeActivity = runtime.activity;
   }
@@ -282,9 +293,9 @@ const ended = (w: World, token: string, id: string) =>
 const working = (w: World, id: string) =>
   until(async () => {
     const runId = (await w.journal.state(id))?.trials.find((t) => t.runId)?.runId;
-    return (
-      runId && (await w.orchestrator.stores.events.readTypes(runId, ["agent.turn.started"])).length > 0 && { runId }
-    );
+    if (!runId) return undefined;
+    const turns = await w.orchestrator.stores.events.readTypes(runId, ["agent.turn.started"]);
+    return turns.length > 0 ? { runId } : undefined;
   });
 
 describe("the evals flag", () => {
@@ -650,12 +661,43 @@ describe("an experiment outlives what started it", () => {
   });
 });
 
+describe("a trial whose agent is given a configured secret", () => {
+  const secretUses = (w: Awaited<ReturnType<typeof setup>>) =>
+    w.audit.records.filter((r) => r.event === "secret.use").map((r) => [r.outcome, r.actor?.principal]);
+  const one = suite("one", "writes", 1).replace(/^variants:.*\n/m, "");
+
+  it("may use it under the grant of the person who started the experiment", async () => {
+    vi.stubEnv("ORRERY_EVALS_TOKEN", "synthetic-evals-secret");
+    const w = await setup({ secret: true });
+    const { token } = await w.issue("laptop", "owner");
+    await w.write("one.yaml", one);
+    const { experimentId } = await w.start(token, "one");
+    expect((await ended(w, token, experimentId)).experiment.counts).toMatchObject({ passed: 1 });
+    expect(secretUses(w)).toEqual([["succeeded", "laptop"]]);
+    expect(JSON.stringify(await w.journal.read(experimentId))).not.toContain("synthetic-evals-secret");
+  });
+
+  it("is refused it when that person holds no grant, whoever else does", async () => {
+    vi.stubEnv("ORRERY_EVALS_TOKEN", "synthetic-evals-secret");
+    const w = await setup({ secret: true });
+    const { token } = await w.issue("laptop", "operator");
+    await w.issue("desk", "owner");
+    await w.write("one.yaml", one);
+    const { experimentId } = await w.start(token, "one");
+    expect((await ended(w, token, experimentId)).experiment.counts).toMatchObject({ passed: 0 });
+    const uses = secretUses(w);
+    expect(uses.length).toBeGreaterThan(0);
+    expect(uses.every(([outcome, who]) => outcome === "denied" && who === "laptop")).toBe(true);
+  });
+});
+
 describe("evals.regrade", () => {
   it("asks the judges again once, from the round the person saw", async () => {
     let verdict = "fail";
     const judge: EvalJudgeAsk = async () => ({
       agentId: "critic",
       text: JSON.stringify({ verdict, score: null, reason: "because" }),
+      usage: { costs: [], costComplete: false },
     });
     const w = await setup({ judge });
     const { token } = await w.issue("laptop", "owner");

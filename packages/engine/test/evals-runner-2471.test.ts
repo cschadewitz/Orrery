@@ -292,9 +292,12 @@ describe("grading again", () => {
   it("adds a round and runs nothing", async () => {
     const journal = new Journal(suiteOf());
     await go(journal, new Runs());
-    const state = await regradeTrial(journal, "a.old.1", async () => [
-      { graderId: "done", verdict: "fail", reason: "on reflection" },
-    ]);
+    const state = await regradeTrial(
+      journal,
+      "a.old.1",
+      async () => [{ graderId: "done", verdict: "fail", reason: "on reflection" }],
+      new AbortController().signal,
+    );
     expect(state.trials[0]).toMatchObject({ round: 2, grades: [{ verdict: "fail" }] });
     expect(journal.of("trial.graded").filter((e) => e.trialId === "a.old.1")).toHaveLength(2);
   });
