@@ -15,7 +15,7 @@ use orrery_js::json as js;
 use orrery_model::{EventJournalCorrelation, OrreryEvent, OrreryEventInput, OrreryEventPayload, OrreryEventType};
 use sha2::{Digest as _, Sha256};
 
-use crate::pending::parse;
+use crate::schemas::check;
 use crate::store_contracts::MAX_SAFE_INTEGER;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -330,8 +330,7 @@ impl InMemoryEventStore {
         let mut ids = HashSet::new();
         let mut bytes = 0;
         for raw in history {
-            let event = parse::<OrreryEvent>(js::to_value(raw))
-                .map_err(|_| run_state("Event observation contains an invalid record"))?;
+            let event = check(raw).map_err(|_| run_state("Event observation contains an invalid record"))?;
             if event.run_id != run_id || event.seq != events.len() as i64 || !ids.insert(event.id.clone()) {
                 return Err(run_state("Event observation history is inconsistent"));
             }
@@ -401,11 +400,11 @@ impl EventObservations for InMemoryEventStore {
 impl EventSync for InMemoryEventStore {
     /// Exact existing evidence for the memory backend; this makes no disk-durability promise.
     async fn synchronize_event(&self, expected: &OrreryEvent) -> Result<OrreryEvent> {
-        let snapshot = parse::<OrreryEvent>(js::to_value(expected))?;
+        let snapshot = check(expected)?;
         let runs = self.0.runs.borrow();
         let mut verified = None;
         for (seq, raw) in (0i64..).zip(runs.get(&snapshot.run_id).into_iter().flatten()) {
-            let event = parse::<OrreryEvent>(js::to_value(raw))?;
+            let event = check(raw)?;
             if event.run_id != snapshot.run_id || event.seq != seq {
                 return Err(run_state("Existing event history is inconsistent"));
             }
