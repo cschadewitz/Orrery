@@ -490,7 +490,7 @@ mod tests {
         local(async {
             let _open = std::fs::File::open("/dev/null").unwrap();
             let child = sh(
-                "ls /proc/self/fd 2>/dev/null || ls /dev/fd",
+                "for fd in /dev/fd/*; do echo ${fd##*/}; done",
                 SpawnOptions {
                     extra_pipes: 1,
                     ..Default::default()
@@ -505,7 +505,7 @@ mod tests {
             listed.retain(|fd| !handed(fd));
             listed.sort_unstable();
             assert_eq!(listed.iter().take(4).copied().collect::<Vec<_>>(), [0, 1, 2, 3]);
-            // The one after them is the directory `ls` reads.
+            // The one after them is the directory the shell reads.
             assert!(listed.len() <= 5, "{listed:?}");
         })
         .await;
@@ -515,7 +515,7 @@ mod tests {
     async fn a_detached_child_leads_its_own_session_and_group() {
         local(async {
             let mut child = sh(
-                "ps -o pid=,pgid=,sid= -p $$ 2>/dev/null || echo $$ $$ $$; sleep 60 & wait",
+                "echo started; sleep 60 & wait",
                 SpawnOptions {
                     detached: true,
                     ..Default::default()
@@ -523,13 +523,10 @@ mod tests {
             );
             let mut line = [0; 64];
             let read = child.stdout.as_mut().unwrap().read(&mut line).await.unwrap();
-            let pid = child.handle.pid().to_string();
-            assert_eq!(
-                String::from_utf8_lossy(&line[..read])
-                    .split_whitespace()
-                    .collect::<Vec<_>>(),
-                [&pid, &pid, &pid]
-            );
+            assert_eq!(&line[..read], b"started\n");
+            let pid = rustix::process::Pid::from_raw(child.handle.pid() as i32);
+            assert_eq!(rustix::process::getpgid(pid).ok(), pid);
+            assert_eq!(rustix::process::getsid(pid).ok(), pid);
             assert!(child.handle.kill_group(libc::SIGKILL));
             assert_eq!(
                 child.handle.exited().await,
@@ -572,9 +569,10 @@ mod tests {
                 ExecFailure::Signalled
             );
             let script = dir.join("script");
-            std::fs::write(&script, "echo \"ran $1\"").unwrap();
-            crate::fs::sync::chmod(&script, 0o755).unwrap();
             let script = script.to_str().unwrap();
+            // Another process writes it, so that no child of another test holds it open for writing as it starts.
+            let write = r#"echo 'echo "ran $1"' > "$0" && chmod 755 "$0""#;
+            ExecFile::new("/bin/sh", ["-c", write, script]).run().await.unwrap();
             assert_eq!(
                 ExecFile::new(script, ["here"]).run().await.unwrap().stdout,
                 "ran here\n"

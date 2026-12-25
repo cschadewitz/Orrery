@@ -755,8 +755,12 @@ mod tests {
     #[test]
     fn removes_directories_nested_as_deep_as_a_path_can_name() {
         let dir = scratch("deep");
-        // Windows' own limit for a path is far lower.
-        let depth = if cfg!(windows) { 60 } else { 1_900 };
+        // The longest path of Linux is 4,096 bytes, that of macOS 1,024 and that of Windows 260.
+        let depth = match std::env::consts::OS {
+            "windows" => 60,
+            "macos" => 400,
+            _ => 1_900,
+        };
         let deep = std::iter::repeat_n("a", depth).fold(dir.clone(), |path, name| path.join(name));
         std::fs::create_dir_all(&deep).unwrap();
         std::fs::write(deep.join("file"), "x").unwrap();
