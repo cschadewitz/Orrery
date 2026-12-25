@@ -4,8 +4,10 @@
 
 use orrery_base::{LocalBoxFuture, json};
 use orrery_core::config::parse_orrery_config;
+use orrery_core::features::only_features;
 use orrery_core::hooks::*;
 use orrery_model::{OrreryConfig, WorkflowDefinition};
+use orrery_schema::Parse as _;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 
@@ -50,8 +52,6 @@ fn workflow(own: Value, review: Value) -> WorkflowDefinition {
         "id": "ai-sdlc",
         "name": "AI SDLC",
         "version": "3",
-        "inputs": {},
-        "vars": {},
         "start": "start",
         "capabilities": { "hooks": true },
         "hooks": own,
@@ -62,7 +62,8 @@ fn workflow(own: Value, review: Value) -> WorkflowDefinition {
         },
         "edges": [{ "from": "start", "to": "review" }, { "from": "review", "to": "done" }],
     });
-    orrery_js::json::from_value(raw).unwrap()
+    let _on = only_features(&["hooks"]);
+    WorkflowDefinition::parse(&raw).unwrap()
 }
 
 /// A file system without links, where every path is there.
