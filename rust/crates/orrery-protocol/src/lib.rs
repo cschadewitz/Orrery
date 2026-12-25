@@ -22,7 +22,7 @@ pub mod url_text;
 pub mod version;
 
 pub use envelope::parse_message;
-pub use errors::{ProtocolFault, ProtocolOnlyErrorCode, protocol_error};
+pub use errors::{ProtocolFault, ProtocolOnlyErrorCode, protocol_error, wire_error};
 pub use event_support::event_type_readable;
 pub use handshake::{announced_capabilities, deployment_for_reader};
 pub use legacy_wire::reading_legacy_version;

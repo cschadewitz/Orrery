@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use orrery_base::{JsonObject, OrreryError};
+use orrery_base::{ErrorDescription, JsonObject, OrreryError, describe_error};
 
 pub use crate::generated::errors::*;
 
@@ -87,5 +87,19 @@ impl std::error::Error for ProtocolFault {}
 impl From<ProtocolFault> for OrreryError {
     fn from(fault: ProtocolFault) -> Self {
         OrreryError::foreign(fault)
+    }
+}
+
+impl From<ErrorDescription> for ProtocolError {
+    fn from(described: ErrorDescription) -> Self {
+        protocol_error(described.code.as_str(), described.message, described.details)
+    }
+}
+
+/// `isProtocolFault(e) ? e.toJSON() : describeError(e)`: any failure as the error half of a response.
+pub fn wire_error(error: &OrreryError) -> ProtocolError {
+    match ProtocolFault::of(error) {
+        Some(fault) => fault.to_error(),
+        None => describe_error(error).into(),
     }
 }
