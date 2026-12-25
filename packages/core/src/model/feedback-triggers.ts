@@ -646,6 +646,22 @@ export function feedbackToolchainPathIssue(path: string): string | undefined {
   return undefined;
 }
 
+const SCRATCH_SEGMENT = /^[A-Za-z0-9_@+.-]+$/;
+
+/**
+ * Why `path` may not be named as a verify scratch directory, from its spelling alone, or
+ * undefined: relative to the work directory, normal (no `.`, `..`, empty segment, leading or
+ * trailing `/`), of letters, digits and `_ @ + . -`, and with no `.git` segment. The verify step
+ * checks each again on the work directory it runs in (`prepareFeedbackScratch` in `@orrery/engine`).
+ */
+export function feedbackScratchPathIssue(path: string): string | undefined {
+  const segments = path.split("/");
+  if (segments.some((s) => s === "." || s === ".." || !SCRATCH_SEGMENT.test(s)))
+    return `${path} is not a normal path relative to the work directory`;
+  if (segments.some((s) => s.toLowerCase() === ".git")) return `${path} names .git`;
+  return undefined;
+}
+
 /**
  * `feedbackTriggers:` (#1852, experimental flag `feedback-triggers`): settings of the daemon that
  * runs feedback triggers, read only with the flag on, when `orrery serve` starts.
@@ -656,6 +672,11 @@ export function feedbackToolchainPathIssue(path: string): string | undefined {
  * may read, read-only (a language runtime's install, such as `/opt/node`; `[]` for none). Absent,
  * verify evidence is provisional and every push is held, as before. Named, not digested; no
  * network, prepare included. It approves no publication. Experimental, not a certified guard.
+ *
+ * `verifyIsolation.scratch` (#453) names directories inside the otherwise read-only work directory
+ * that each verify command gets empty, writable and its own, for tools that insist on writing
+ * beside what they read (`node_modules/.vite-temp`, `coverage`). Nothing in them is an input, and
+ * nothing written there outlives the command.
  */
 export const FeedbackTriggersConfigSchema = z
   .object({
@@ -670,6 +691,19 @@ export const FeedbackTriggersConfigSchema = z
           )
           .max(16)
           .refine((dirs) => new Set(dirs).size === dirs.length, "a toolchain directory is listed twice"),
+        scratch: z
+          .array(
+            z.string().superRefine((path, ctx) => {
+              const issue = feedbackScratchPathIssue(path);
+              if (issue) ctx.addIssue({ code: "custom", message: issue });
+            }),
+          )
+          .max(16)
+          .refine(
+            (dirs) => dirs.every((dir, i) => dirs.every((other, j) => i === j || !isAbove(dir, other))),
+            "a scratch directory is listed twice, or inside another",
+          )
+          .optional(),
       })
       .strict()
       .optional(),
