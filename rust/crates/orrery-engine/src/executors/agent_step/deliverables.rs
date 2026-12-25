@@ -4,14 +4,17 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use futures_util::future::try_join_all;
-use orrery_base::{AbortController, Json, Promise, Result, describe_error, node_path};
-use orrery_contracts::agents::{AgentSession, HostFileSystem};
+use orrery_base::{AbortController, ErrorCode, Json, OrreryError, Promise, Result, describe_error, node_path};
+use orrery_contracts::agents::{AgentSession, HostFileSystem, ReadBytesOptions};
 use orrery_core::expr::{JsObject, JsValue, coerce_workflow_string};
 use orrery_core::template::{BlockItem, Deliverable};
 use orrery_core::util::frontmatter::{extract_structured_data, parse_front_matter};
 use orrery_js::{json as js, regexp, string};
 use orrery_model::{AgentSelector, Artifact, ArtifactRejected, ArtifactSpec};
-use orrery_run::step::{RecordArtifact, ResolvedArtifact, StepContext};
+use orrery_run::binary_artifact::{
+    BinaryHoldsSecret, MAX_BINARY_DELIVERABLE_BYTES, binary_deliverable_type, text_rules_on_binary, too_large_reason,
+};
+use orrery_run::step::{ArtifactProvenanceInput, ResolvedArtifact, StepContext};
 use tokio::time::Instant;
 
 use crate::executors::artifact_field::artifact_field_get;
@@ -148,10 +151,15 @@ pub(super) async fn collect(
     // dead time at the end of every turn.
     let paths: Vec<String> = planned.iter().map(|item| item.deliverable.path.clone()).collect();
     let present = fs.exists_many(&paths).await?;
+    let binary: Vec<_> = planned
+        .iter()
+        .map(|item| binary_deliverable_type(&item.spec, &item.deliverable.path))
+        .collect();
+    let there = |index: usize| present.get(index).copied().unwrap_or(false);
     let reads = paths.into_iter().enumerate().map(|(index, path)| {
         let fs = fs.clone();
-        let present = present.get(index).copied().unwrap_or(false);
-        let read = present.then(|| Promise::spawn(async move { fs.read_file(&path).await }));
+        let text = there(index) && binary[index].is_none();
+        let read = text.then(|| Promise::spawn(async move { fs.read_file(&path).await }));
         async move {
             match read {
                 Some(read) => read.await.map(Some),
@@ -160,10 +168,24 @@ pub(super) async fn collect(
         }
     });
     let contents = try_join_all(reads).await?;
-    for (PlannedDeliverable { spec, deliverable }, content) in planned.iter().zip(contents) {
+    for (index, (item, content)) in planned.iter().zip(contents).enumerate() {
+        let PlannedDeliverable { spec, deliverable } = item;
         let Deliverable {
             kind, path, required, ..
         } = deliverable;
+        let origin = ArtifactProvenanceInput {
+            path: Some(path.clone()),
+            parents: Some(inputs.iter().map(|input| input.artifact.id.clone()).collect()),
+            agent_session_id: Some(session.id().to_owned()),
+            agent_id: Some(session.agent_id().to_owned()),
+        };
+        if let Some(media_type) = binary[index].filter(|_| there(index)) {
+            match collect_binary(ctx, &*fs, spec, media_type, path, origin).await? {
+                Ok(artifact) => collected.artifacts.push(artifact),
+                Err(reason) => reject(ctx, deliverable, reason, &mut collected).await?,
+            }
+            continue;
+        }
         let Some(content) = content else {
             if *required {
                 collected.problems.push(format!("missing {kind} at {path}"));
@@ -182,30 +204,73 @@ pub(super) async fn collect(
             }
         };
         if let Some(reason) = reason {
-            let rejected = ArtifactRejected {
-                step_run_id: ctx.step_id().to_owned(),
-                kind: kind.clone(),
-                path: path.clone(),
-                reason: reason.clone(),
-            };
-            ctx.emit(rejected.into()).await?;
-            if *required {
-                collected.problems.push(format!("{kind} at {path}: {reason}"));
-            }
+            reject(ctx, deliverable, reason, &mut collected).await?;
             continue;
         }
-        let extra = RecordArtifact {
-            path: Some(path.clone()),
-            parents: Some(inputs.iter().map(|input| input.artifact.id.clone()).collect()),
-            agent_session_id: Some(session.id().to_owned()),
-            agent_id: Some(session.agent_id().to_owned()),
-            ..RecordArtifact::default()
-        };
         collected
             .artifacts
-            .push(ctx.record_artifact(spec, &content, extra).await?);
+            .push(ctx.record_artifact(spec, &content, origin.into()).await?);
     }
     Ok(collected)
+}
+
+/// Say that a deliverable is refused, and why.
+async fn reject(
+    ctx: &dyn StepContext,
+    deliverable: &Deliverable,
+    reason: String,
+    collected: &mut Collected,
+) -> Result<()> {
+    let Deliverable {
+        kind, path, required, ..
+    } = deliverable;
+    let rejected = ArtifactRejected {
+        step_run_id: ctx.step_id().to_owned(),
+        kind: kind.clone(),
+        path: path.clone(),
+        reason: reason.clone(),
+    };
+    ctx.emit(rejected.into()).await?;
+    if *required {
+        collected.problems.push(format!("{kind} at {path}: {reason}"));
+    }
+    Ok(())
+}
+
+/// Read and record one binary deliverable (#2535); the inner error is the reason it is refused. Called
+/// for one deliverable at a time, so a step holds one binary body in memory, not all of them. As
+/// for text, only what the agent can put right is a reason: a failed read or store still fails.
+async fn collect_binary(
+    ctx: &dyn StepContext,
+    fs: &dyn HostFileSystem,
+    spec: &ArtifactSpec,
+    media_type: &str,
+    path: &str,
+    origin: ArtifactProvenanceInput,
+) -> Result<Result<Artifact, String>> {
+    if let Some(unmeetable) = text_rules_on_binary(spec, media_type) {
+        return Ok(Err(unmeetable));
+    }
+    let signal = ctx.signal();
+    let recorded = async {
+        let options = ReadBytesOptions {
+            max_bytes: MAX_BINARY_DELIVERABLE_BYTES,
+            signal: Some(signal.clone()),
+        };
+        let bytes = fs.read_file_bytes(path, options).await?;
+        signal.check()?;
+        ctx.record_binary_artifact(spec, media_type, bytes, origin).await
+    };
+    match recorded.await {
+        Ok(artifact) => Ok(Ok(artifact)),
+        // The turn is over, so its deadline no longer runs: a cancelled step must not wait for the host.
+        Err(_) if signal.aborted() => Err(OrreryError::new(ErrorCode::Cancelled, "cancelled")),
+        Err(error) => match error.downcast_ref() {
+            Some(too_large) => Ok(Err(too_large_reason(too_large))),
+            None if error.attached::<BinaryHoldsSecret>().is_some() => Ok(Err(error.message().to_owned())),
+            None => Err(error),
+        },
+    }
 }
 
 /// Base delay between two artifact-presence checks.

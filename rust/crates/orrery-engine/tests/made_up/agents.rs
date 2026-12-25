@@ -13,8 +13,8 @@ use orrery_base::{Clock, Json, JsonObject, OrreryError, Result, json};
 use orrery_contracts::acp::{SessionUpdate, StopReason};
 use orrery_contracts::agents::{
     AgentHost, AgentProcessHandle, AgentSession, AskPermission, CommandResult, ConfigOptionValue, ExecOptions,
-    ExecResult, HostFileSystem, OpenSessionOptions, SecretUse, SessionConfigOption, SessionPromptCapabilities,
-    SessionUpdateEvent, SpawnAgentOptions, TurnDeliverable, TurnResult,
+    ExecResult, HostFileSystem, OpenSessionOptions, ReadBytesOptions, SecretUse, SessionConfigOption,
+    SessionPromptCapabilities, SessionUpdateEvent, SpawnAgentOptions, TurnDeliverable, TurnResult,
 };
 use orrery_core::util::hash::sha256;
 use orrery_js::json::{from_value, to_value};
@@ -271,6 +271,9 @@ impl HostFileSystem for Files {
     async fn read_file(&self, path: &str) -> Result<String> {
         next_turn().await;
         Ok(self.0.borrow()[path].clone())
+    }
+    async fn read_file_bytes(&self, _: &str, _: ReadBytesOptions) -> Result<Vec<u8>> {
+        unreachable!("its deliverables are text")
     }
     async fn write_file(&self, _: &str, _: &str) -> Result<()> {
         unreachable!("only agents write")

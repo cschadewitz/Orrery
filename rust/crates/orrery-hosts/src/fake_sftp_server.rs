@@ -24,7 +24,7 @@ pub struct Knobs {
     pub hang_after: Option<usize>,
     /// Answer the request after this many with a truncated ATTRS reply.
     pub malformed_after: Option<usize>,
-    /// Report every STAT size as this (a lying or stale size).
+    /// Report every STAT and FSTAT size as this (a lying or stale size).
     pub stat_size: Option<u64>,
     /// Fail every WRITE at this offset or a later one with "No space left on device".
     pub write_fail_at: Option<u64>,
@@ -275,7 +275,7 @@ impl Files {
             }
             // LSTAT, FSTAT, STAT
             7 => attrs(&sync::lstat(&named)?, None),
-            8 => attrs(&self.open[&named].stat()?, None),
+            8 => attrs(&self.open[&named].stat()?, self.knobs.stat_size),
             17 => attrs(&sync::stat(&named)?, self.knobs.stat_size),
             // FSETSTAT
             10 => {

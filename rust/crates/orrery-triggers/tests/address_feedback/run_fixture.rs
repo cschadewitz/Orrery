@@ -26,8 +26,8 @@ use orrery_run::model::{AgentRegistry, EventDraft, TemplateRegistry, WorkflowReg
 use orrery_run::orchestrator::{Orchestrator as _, StartRunOptions};
 use orrery_run::run_context::RunContext;
 use orrery_run::step::{
-    ChildTarget, NodeExecutor, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepEffect, StepOutcome,
-    StepSession, StepSessionOptions,
+    ArtifactProvenanceInput, ChildTarget, NodeExecutor, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext,
+    StepEffect, StepOutcome, StepSession, StepSessionOptions,
 };
 use orrery_schema::Parse as _;
 use orrery_store::{Stores, memory_stores};
@@ -536,6 +536,15 @@ impl StepContext for Interrupted {
     }
     async fn record_artifact(&self, _: &ArtifactSpec, _: &str, _: RecordArtifact) -> Result<Artifact> {
         Err(OrreryError::plain("interrupted"))
+    }
+    async fn record_binary_artifact(
+        &self,
+        spec: &ArtifactSpec,
+        media_type: &str,
+        bytes: Vec<u8>,
+        extra: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
+        self.0.record_binary_artifact(spec, media_type, bytes, extra).await
     }
     async fn run_child(&self, target: ChildTarget, options: RunChildOptions) -> Result<RunState> {
         self.0.run_child(target, options).await

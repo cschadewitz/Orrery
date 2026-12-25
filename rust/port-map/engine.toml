@@ -1,7 +1,8 @@
 [[source]]
 ts = "packages/engine/src/binary-artifact.ts"
-state = "todo"
+state = "ported"
 blob = "8a5ee9d2efe18d1af47e8b8564064bcad93dddf9"
+rust = ["rust/crates/orrery-run/src/binary_artifact.rs"]
 
 [[source]]
 ts = "packages/engine/src/deferred-human-delivery.ts"
@@ -41,7 +42,7 @@ rust = ["rust/crates/orrery-run/src/execution_inputs.rs"]
 [[source]]
 ts = "packages/engine/src/executors/agent-step.ts"
 state = "ported"
-blob = "bf24ca28201a4fc4f1d92f0078db1c4efd75b8a9"
+blob = "b197f28213c5623980577d1c25b2f950ff793027"
 rust = ["rust/crates/orrery-engine/src/executors/agent_step/mod.rs"]
 
 [[source]]
@@ -65,7 +66,7 @@ rust = ["rust/crates/orrery-engine/src/executors/mod.rs"]
 [[source]]
 ts = "packages/engine/src/executors/types.ts"
 state = "ported"
-blob = "89ac5dff9cd799b5ac84fd990cbce54d6b02efd2"
+blob = "32bbf92908c40d2b8193629865ca166c82812e34"
 rust = ["rust/crates/orrery-run/src/step.rs"]
 
 [[source]]
@@ -89,7 +90,7 @@ rust = ["rust/crates/orrery-run/src/human_input.rs"]
 [[source]]
 ts = "packages/engine/src/index.ts"
 state = "ported"
-blob = "186bd893f06dbfee56773f94ed9fb6324daa049f"
+blob = "20541b376d3b38f64ab27104fb9dec2661e1cc86"
 rust = ["rust/crates/orrery-engine/src/lib.rs"]
 
 [[source]]
@@ -107,7 +108,7 @@ rust = ["rust/crates/orrery-run/src/live_sessions.rs"]
 [[source]]
 ts = "packages/engine/src/orchestrator.ts"
 state = "ported"
-blob = "9f95534598fb3402e7ddfb5a66657b8e022d7439"
+blob = "4d9bc8403e8d4327a90d35d1601669d23300312b"
 rust = ["rust/crates/orrery-engine/src/orchestrator/mod.rs", "rust/crates/orrery-engine/src/orchestrator/answer.rs", "rust/crates/orrery-engine/src/orchestrator/artifacts.rs", "rust/crates/orrery-engine/src/orchestrator/attach.rs", "rust/crates/orrery-engine/src/orchestrator/cancel.rs", "rust/crates/orrery-engine/src/orchestrator/capabilities.rs", "rust/crates/orrery-engine/src/orchestrator/claims.rs", "rust/crates/orrery-engine/src/orchestrator/continuation.rs", "rust/crates/orrery-engine/src/orchestrator/definitions.rs", "rust/crates/orrery-engine/src/orchestrator/fork.rs", "rust/crates/orrery-engine/src/orchestrator/gates.rs", "rust/crates/orrery-engine/src/orchestrator/interpret.rs", "rust/crates/orrery-engine/src/orchestrator/leases.rs", "rust/crates/orrery-engine/src/orchestrator/memory.rs", "rust/crates/orrery-engine/src/orchestrator/peers.rs", "rust/crates/orrery-engine/src/orchestrator/pool.rs", "rust/crates/orrery-engine/src/orchestrator/recovery.rs", "rust/crates/orrery-engine/src/orchestrator/session_callbacks.rs", "rust/crates/orrery-engine/src/orchestrator/session_pool.rs", "rust/crates/orrery-engine/src/orchestrator/sessions.rs", "rust/crates/orrery-engine/src/orchestrator/start.rs", "rust/crates/orrery-engine/src/orchestrator/state.rs", "rust/crates/orrery-engine/src/orchestrator/step_context.rs", "rust/crates/orrery-run/src/orchestrator.rs"]
 
 [[source]]
@@ -119,7 +120,7 @@ rust = ["rust/crates/orrery-engine/src/pool_draining.rs"]
 [[source]]
 ts = "packages/engine/src/run-context.ts"
 state = "ported"
-blob = "57efeb1258f0245355e7a427d3ff461b4af324cd"
+blob = "01436d8f3c28c6e9ca2554cfba9f003c97511201"
 rust = ["rust/crates/orrery-run/src/run_context.rs"]
 
 [[source]]
@@ -230,13 +231,14 @@ rust = ["rust/crates/orrery-engine/tests/engine/artifact_present.rs"]
 [[test]]
 ts = "packages/engine/test/artifact-watcher.test.ts"
 state = "ported"
-blob = "b4a834b64eb8753cde246dbc745ebbf334534851"
+blob = "9a524b723eaf0d63b9c243a6ea01039cc371259a"
 rust = ["rust/crates/orrery-engine/tests/engine/artifact_watcher.rs"]
 
 [[test]]
 ts = "packages/engine/test/binary-deliverable-2535.test.ts"
-state = "todo"
+state = "ported"
 blob = "2ea001dfd2af21e6b1ba2dbda0dbd05d6fab21ee"
+rust = ["rust/crates/orrery-engine/tests/engine/binary_deliverable.rs"]
 
 [[test]]
 ts = "packages/engine/test/builtin-node-validation-runtime.test.ts"
@@ -419,7 +421,7 @@ note = "Tests only code in unreached.txt."
 [[test]]
 ts = "packages/engine/test/fixtures/synthetic-read-fence.ts"
 state = "not-needed"
-blob = "bda649958e997685156aee5685a8059a149142a2"
+blob = "2db427b4a5bcdb8c2b10fc17f1f132d49ab78d31"
 note = "Tests only code in unreached.txt."
 
 [[test]]

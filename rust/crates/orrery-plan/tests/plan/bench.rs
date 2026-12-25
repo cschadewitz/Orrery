@@ -20,8 +20,8 @@ use orrery_run::human_input::{HumanInputPort, PausingHumanInput};
 use orrery_run::model::{AgentRegistry, AgentSelector, EventDraft, Stores};
 use orrery_run::run_context::{RunContext, RunContextDeps, WorkItemProjectionSink};
 use orrery_run::step::{
-    ChildTarget, NodeExecutor, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext, StepOutcome,
-    StepSession, StepSessionOptions,
+    ArtifactProvenanceInput, ChildTarget, NodeExecutor, RecordArtifact, ResolvedArtifact, RunChildOptions, StepContext,
+    StepOutcome, StepSession, StepSessionOptions,
 };
 use orrery_store::{Lease, LeaseRequest};
 use orrery_testkit::Lines;
@@ -387,6 +387,16 @@ impl StepContext for Bench {
             })
             .await?;
         Ok(artifact)
+    }
+
+    async fn record_binary_artifact(
+        &self,
+        _: &ArtifactSpec,
+        _: &str,
+        _: Vec<u8>,
+        _: ArtifactProvenanceInput,
+    ) -> Result<Artifact> {
+        unreachable!("a plan step records text")
     }
 
     async fn run_child(&self, target: ChildTarget, options: RunChildOptions) -> Result<RunState> {
