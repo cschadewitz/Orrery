@@ -9,6 +9,7 @@ pub mod codex_app_server_client;
 pub mod codex_app_server_config;
 pub mod codex_app_server_live_controls;
 pub mod codex_app_server_mcp;
+pub mod codex_app_server_questions;
 pub mod codex_app_server_remote;
 pub mod codex_protocol;
 

@@ -41,8 +41,9 @@ blob = "2663f3e1577b6fa2704271c1e75655e9ddd8317b"
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-questions.ts"
-state = "todo"
+state = "ported"
 blob = "6ca010619228dca3630a3576f2271cbe2fd238fa"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_questions.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-remote.ts"
@@ -4930,8 +4931,9 @@ blob = "f6329177ad557e004c271dbecb2cf76b76c8c885"
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-questions-1170.test.ts"
-state = "todo"
+state = "ported"
 blob = "e86f221066fd912cebed3ee4b52de1b6b2415ec5"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_questions/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-real-1156.test.ts"
