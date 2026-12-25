@@ -748,14 +748,16 @@ or directory (`hooks/`, `hook-journal/`, `hook-effects/`) is made under the stor
 - **Shutdown.** The bus and the dispatcher drain for at most 5 seconds, then the subscription and
   the dispatcher close. A delivery still running is redelivered at the next start.
 
+- **`mcp` hooks** (#1943, `packages/cli/src/hook-mcp-serve.ts`). Each call starts the catalog server
+  on this host, calls the tool once and ends the server. Observe deliveries go through their own
+  effect outbox at `<store>/hook-mcp-effects/`.
+- **`orrery` hooks** (#1943). `startDaemon` hands the dispatcher and the gates its executor
+  (`hooksSource.onOperator`), over the same guarded method table every transport uses. It needs
+  token authentication: a loopback daemon without credentials has none, and there the hook fails
+  `forbidden`.
+
 Not wired, and why:
 
-- **`mcp` hooks.** No production MCP transport and no daemon grant check for a hook exist
-  (`HookMcpSettings`). Deliveries are `skipped: handler-unavailable`, and a gate counts such a hook
-  as failed.
-- **`orrery` hooks.** `hookOperatorExecute` needs the daemon's guarded method table, which is
-  internal to the daemon, and a rule for which of the trusting principal's credentials a call binds
-  to. They are unavailable as `mcp` hooks are.
 - **`hook.ran` for observe deliveries.** Not appended to the run's log: the run is usually over by
   then, and its log has one writer. The journal holds every delivery, and `hooks.deliveries.list`
   reads it. The tool gates append `hook.ran` before their answer is applied.
@@ -1286,9 +1288,7 @@ allow-list and its checks at validation.
 
 Two handlers call a tool instead of running a program or posting the envelope
 (`packages/core/src/hooks/tool-handlers.ts`, `packages/engine/src/hooks/tools.ts`,
-`packages/daemon/src/hook-operator.ts`). `orrery serve` does not give the dispatcher or the gates
-either handler's settings (#1950), so no daemon calls a tool for a hook yet. Such a delivery is
-`skipped: handler-unavailable`, and at a gate such a hook counts as failed. See [What `orrery serve`
+`packages/daemon/src/hook-operator.ts`). `orrery serve` wires both; see [What `orrery serve`
 wires](#what-orrery-serve-wires-1950).
 
 ```yaml
@@ -1322,7 +1322,26 @@ and a field replaces the whole argument. A field an event never has is refused a
 an event may lack (`step.agentId`) fails the attempt `template-field-missing` when it is absent.
 
 **Who the call is made as.** The principal recorded as granting the hook's trust
-(`HookTrustRecord.by`), as that principal's credential stands at the call.
+(`HookTrustRecord.by`), with one of that principal's credentials as it stands at the call.
+
+**Which credential a call uses** (`packages/daemon/src/auth/hook-credential.ts`). A trust record
+names a principal, not a credential, and a principal may hold several. Every attempt uses exactly
+one, chosen afresh from the credentials file. It must:
+
+1. belong to that principal and be in force: not revoked, not expired, not a device's;
+2. hold `hooks.trust` itself, now. Only a credential that could trust the hook today acts for it, so
+   a viewer credential of the same person never does. `hooks.trust` is only ever held with an
+   unrestricted scope, so no run or workflow is outside the credential's reach;
+3. cover the whole call alone. For `orrery`: the tool's operation. For `mcp`: the server as defined
+   now, and every secret its `env` names (`secrets.use` with a grant for each). Grants of two
+   credentials are never added together.
+
+The first that does, in the file's order, is used. When none does, nothing is called: `forbidden`
+for `orrery`, `server-not-granted` for `mcp`, both final and audited. The call is then held to that
+credential: another is never swapped in half way. Rotating a token keeps a principal's hooks
+working. Revoking its last credential with `hooks.trust` stops its tool hooks. Without
+authentication the one local principal is used, for `mcp` hooks it trusted itself, so a hook trusted
+in one mode must be trusted again in the other.
 
 **`mcp`.**
 
@@ -1333,8 +1352,27 @@ an event may lack (`step.agentId`) fails the attempt `template-field-missing` wh
   trust is refused, `AUTH_FORBIDDEN`, audited.
 - At every call the daemon's grant check is asked afresh (`HookMcpSettings.grant`: the full
   `capability.use` decision, audited by ids). A refusal is `server-not-granted`, final, and
-  nothing is called. The answer carries a synchronous re-check, asked beside trust as the last
-  thing before the call.
+  nothing is called. The answer carries a synchronous re-check, asked beside trust before the
+  server starts and again as the last thing before `tools/call` is written (`HookMcpCall.confirm`).
+  It holds the server's definition too: a configuration applied meanwhile calls nothing.
+- The server runs on the daemon's own host, with the daemon's account and outside any agent
+  sandbox (`callHookMcpTool`, `packages/agents/src/hook-runner/mcp.ts`). Each call starts it afresh,
+  inside a slot of `hooks.limits.maxConcurrent`, in an empty scratch directory, with the short
+  environment a command hook gets plus the server's own `env`. The start counts against the hook's
+  timeout, so give a gate's hook a server that starts quickly.
+- The server's command is an absolute path or a bare name on `PATH`. A relative path is `refused`.
+  So is a program, or an argument that is an absolute path, whose real path is inside a directory
+  agents can write now. Orrery does not look inside other arguments, such as `--config=<path>`.
+- After the answer the server's stdin is closed. If it does not leave, it is sent SIGTERM and then
+  SIGKILL, with its process group on POSIX. This end is best effort. Unlike a command hook's
+  [containment](#containment) it does not prove that everything the server started has ended. On
+  Windows only the server's own process is ended, and its command must be an `.exe`.
+- A command that is not installed, a secret that cannot be read or a server that fails before the
+  tool is called is `connect`, tried again. The daemon's log names the hook, the server and a fixed
+  reason.
+- **The server's definition is not part of the hook's trust.** A grant that names the server pins its
+  definition; an "every server" grant does not, so an applied configuration change can alter what
+  such a hook starts. Agent sessions given that server work the same way.
 - The tool's answer is measured (its JSON at most 64 KiB, else `response-over-bound`) and
   dropped; `isError` is `tool-error`, final.
 
@@ -1420,16 +1458,17 @@ coordinator's only, so a daemon sends a hook's `via` only to a reader at 2.135 o
 leaves it out, keeping the principal, for an older one (`actorForReader`). `HookView.handler` and
 `hook.ran`'s `handler` take `mcp` and `orrery`.
 
-Not built: the MCP transport (`HookMcpSettings.call`) and the daemon's grant check for a hook are
-interfaces only. No daemon constructs `hookOperatorExecute`, because the guarded method table it
-needs is internal to the daemon. `hooks.test` still refuses a tool hook (`handler-unavailable`).
+Not built: `hooks.test` still refuses a tool hook (`handler-unavailable`).
 
 `packages/engine/test/hooks-tools-1943.test.ts` covers the call as the trusting principal with
 `via`, the triggering run only, an ungranted server refused at call, a grant or trust gone just
 before the call (nothing called, not sent), the outbox and its recovery, gates only tightening,
 and a canary in tool output and errors found nowhere. `packages/daemon/test/hook-operator-1943.test.ts`
 covers the executor through the real guard (the audit line's actor and `via.hook`, refusals) and
-trust of an `mcp` hook. `packages/core/test/hooks-tool-handlers-1943.test.ts` covers validation.
+trust of an `mcp` hook. `packages/daemon/test/hook-credential-1943.test.ts` covers the credential
+rule for a server, `packages/agents/test/hook-runner-mcp-1943.test.ts` the call to a real server
+process, and `packages/cli/test/hooks-serve-tools-1943.test.ts` both handlers in a real `orrery
+serve`. `packages/core/test/hooks-tool-handlers-1943.test.ts` covers validation.
 
 ## Configuration
 

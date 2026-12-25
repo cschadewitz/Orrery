@@ -13,7 +13,8 @@
  * - **`mcp`.** Before the call the trusting principal's grant of the server is asked afresh
  *   (`HookMcpSettings.grant`, which a daemon decides and audits as `capability.use`); a refusal is
  *   `server-not-granted` and nothing is called. The grant it gives is re-checked synchronously beside
- *   the trust, immediately before the call. Observe deliveries record their intent in the effect
+ *   the trust, immediately before the call, and by the transport again before the tool call leaves
+ *   (`HookMcpCall.confirm`). Observe deliveries record their intent in the effect
  *   outbox before the call (`HookMcpEffects`) and exactly one outcome after.
  * - **`orrery`.** Only a read tool, or `cancel_run` (and `pause`, once the registry has it) on the
  *   run that triggered the hook (`hookOrreryToolKind`). A `runId` argument that is not the
@@ -65,8 +66,24 @@ export class HookToolNotSent extends Error {
   }
 }
 
-/** The trusting principal's grant of one server, as it stands now, and how to ask again synchronously. */
-export type HookToolGrant = { readonly granted: true; readonly still: () => boolean } | { readonly granted: false };
+/**
+ * The trusting principal's grant of one server, as it stands now, and how to ask again
+ * synchronously. A refusal is `server-not-granted`, or `refused` when the server is one no hook may
+ * start (`refused: true`, a program agents can write).
+ */
+export type HookToolGrant =
+  { readonly granted: true; readonly still: () => boolean } | { readonly granted: false; readonly refused?: true };
+
+/** One use of a server to decide: whose, which, and for what. */
+export interface HookMcpUse {
+  readonly principalId: string;
+  readonly server: string;
+  readonly hookRef: string;
+  readonly deliveryId: string;
+  readonly event: HookEventName;
+  /** The run the event belongs to; absent outside a run. */
+  readonly runId?: string | undefined;
+}
 
 /** One `mcp` call, as a transport makes it. */
 export interface HookMcpCall {
@@ -77,6 +94,14 @@ export interface HookMcpCall {
   readonly principalId: string;
   readonly hookRef: string;
   readonly deliveryId: string;
+  /** The very grant this call was decided under (`HookMcpSettings.grant`'s answer). */
+  readonly grant: Extract<HookToolGrant, { granted: true }>;
+  /**
+   * The hook's trust and the grant, together and synchronous. A transport that has to do anything
+   * first (start the server, open a connection) asks it again as the last thing before the tool
+   * call leaves, and throws `HookToolNotSent` unless it is `true`.
+   */
+  readonly confirm: () => boolean;
   readonly signal: AbortSignal;
 }
 
@@ -84,20 +109,17 @@ export interface HookMcpCall {
 export interface HookMcpAnswer {
   readonly isError: boolean;
   readonly content: unknown;
+  /** The transport stopped reading an answer past its own bound; `content` is not the answer. */
+  readonly overBound?: true;
 }
 
-/** What the daemon gives `mcp` hooks. Nothing in `orrery serve` builds one yet. */
+/** What the daemon gives `mcp` hooks (`packages/cli/src/hook-mcp-serve.ts` in `orrery serve`). */
 export interface HookMcpSettings {
   /**
    * Whether `principalId` holds a current grant (`capabilities.use`, a grant naming the server) of
    * `server`. Decided afresh, and audited, by the daemon; a throw is a refusal.
    */
-  readonly grant: (use: {
-    readonly principalId: string;
-    readonly server: string;
-    readonly hookRef: string;
-    readonly deliveryId: string;
-  }) => Promise<HookToolGrant>;
+  readonly grant: (use: HookMcpUse) => Promise<HookToolGrant>;
   /** Call the tool. Throw `HookToolNotSent` when nothing reached the server. */
   readonly call: (call: HookMcpCall) => Promise<HookMcpAnswer>;
 }
@@ -132,7 +154,7 @@ export type HookOrreryAnswer =
       readonly sent: "no" | "unknown";
     };
 
-/** What the daemon gives `orrery` hooks. Nothing in `orrery serve` builds one yet. */
+/** What the daemon gives `orrery` hooks (`hookOperatorExecute`). */
 export interface HookOrrerySettings {
   readonly execute: (call: HookOrreryCall) => Promise<HookOrreryAnswer>;
 }
@@ -257,6 +279,8 @@ export interface HookMcpRequest {
   readonly tool: string;
   readonly input: Readonly<Record<string, Json>>;
   readonly principalId: string;
+  /** The run the event belongs to; absent outside a run. */
+  readonly runId?: string | undefined;
   readonly timeoutSeconds: number;
 }
 
@@ -279,18 +303,21 @@ export async function runHookMcp(
   const run = toolRun(request.timeoutSeconds, options.signal);
   try {
     // The grant, afresh: a principal that no longer holds the server is refused before anything.
-    let grant: HookToolGrant;
-    try {
-      grant = await options.settings.grant({
-        principalId: request.principalId,
-        server: request.server,
-        hookRef: request.hookRef,
-        deliveryId: request.deliveryId,
-      });
-    } catch {
-      grant = { granted: false };
-    }
-    if (!grant.granted) return run.result("no", "server-not-granted");
+    const { hookRef, event, deliveryId, server, principalId } = request;
+    const decided = await run.race(
+      (async () =>
+        options.settings.grant({
+          principalId,
+          server,
+          hookRef,
+          deliveryId,
+          event,
+          ...(request.runId !== undefined ? { runId: request.runId } : {}),
+        }))(),
+    );
+    if (!decided) return run.stopFailure("no");
+    const grant: HookToolGrant = "value" in decided ? decided.value : { granted: false };
+    if (!grant.granted) return run.result("no", grant.refused ? "refused" : "server-not-granted");
     if (run.stopped.aborted) return run.stopFailure("no");
     if (options.beforeSend) {
       try {
@@ -300,21 +327,22 @@ export async function runHookMcp(
       }
     }
     if (run.stopped.aborted) return run.stopFailure("no");
-    // The boundary: trust and the grant, synchronously, with nothing between them and the call.
-    let trusted: boolean;
-    try {
-      trusted = options.confirmTrust() === true;
-    } catch {
-      trusted = false;
-    }
-    if (!trusted) return run.result("no", "untrusted");
-    let still: boolean;
-    try {
-      still = grant.still();
-    } catch {
-      still = false;
-    }
-    if (!still) return run.result("no", "server-not-granted");
+    // The boundary: trust and the grant, synchronously, with nothing between them and the call. The
+    // transport asks again (`confirm`) once its server is up, before the tool call leaves.
+    let gone: "untrusted" | "server-not-granted" | undefined;
+    const confirm = (): boolean => {
+      gone = "untrusted";
+      try {
+        if (options.confirmTrust() !== true) return false;
+        gone = "server-not-granted";
+        if (grant.still() !== true) return false;
+      } catch {
+        return false;
+      }
+      gone = undefined;
+      return true;
+    };
+    if (!confirm()) return run.result("no", gone);
     let call: Promise<HookMcpAnswer>;
     try {
       call = options.settings.call({
@@ -324,21 +352,22 @@ export async function runHookMcp(
         principalId: request.principalId,
         hookRef: request.hookRef,
         deliveryId: request.deliveryId,
+        grant,
+        confirm,
         signal: run.stopped,
       });
     } catch (error) {
-      return run.result(
-        error instanceof HookToolNotSent ? "no" : "unknown",
-        error instanceof HookToolNotSent ? "connect" : "connection-lost",
-      );
+      return error instanceof HookToolNotSent
+        ? run.result("no", gone ?? "connect")
+        : run.result("unknown", "connection-lost");
     }
     const settled = await run.race(call);
     if (!settled) return run.stopFailure("unknown");
     if ("error" in settled)
       return settled.error instanceof HookToolNotSent
-        ? run.result("no", "connect")
+        ? run.result("no", gone ?? "connect")
         : run.result("unknown", "connection-lost");
-    const bytes = jsonBytes(settled.value.content);
+    const bytes = settled.value.overBound ? undefined : jsonBytes(settled.value.content);
     if (bytes === undefined || bytes > HOOK_LIMITS.responseBytes)
       return run.result("answered", "response-over-bound", HOOK_LIMITS.responseBytes + 1);
     return settled.value.isError
@@ -502,6 +531,7 @@ export async function askHookTool<E extends HookGateEvent>(
           tool: mcp.tool,
           input: built.value.input,
           principalId: launch.principalId,
+          ...(runId !== undefined ? { runId } : {}),
           timeoutSeconds: ask.seconds,
         },
         { settings: ask.mcp!, confirmTrust: launch.confirmTrust, signal: ask.signal },

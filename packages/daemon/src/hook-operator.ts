@@ -12,7 +12,9 @@
  *   the registry has it), and its kind is the one the engine asked for;
  * - a run tool acts only on the run that triggered the hook, and a `runId` argument of any tool is
  *   that run;
- * - the principal has a current credential;
+ * - the principal has a current credential that may act for the hook and covers the call alone
+ *   (`hookCredentials`): it holds `hooks.trust` and may call the tool's operation. The first that
+ *   does is bound, and the guard then decides on it as on any caller;
  * - the hook's trust and the principal's credential, bound together as one synchronous check
  *   (`confirmCurrent`: the engine's `confirm`, which reads the trust record with `currentSync` and
  *   holds it to the grant the engine saw, and the principal's credential, which must be the very one
@@ -25,14 +27,15 @@
  *   `sent: "no"`, audited by the guard as `authz.denied` (`hook-trust-changed`, with `via`). A read
  *   tool's answer is also dropped (`untrusted`) when the binding no longer holds once it returns.
  *
- * Every refusal is audited as `authz.denied` with the hook's `via`, by fixed reason. Nothing in
- * `orrery serve` builds one yet.
+ * Every refusal is audited as `authz.denied` with the hook's `via`, by fixed reason.
+ * `startDaemon` builds the executor over its own guarded table (`hooksSource.onOperator`).
  */
 import { hookOrreryToolKind } from "@orrery/core";
 import type { HookOrreryAnswer, HookOrreryCall } from "@orrery/engine";
 import { OPERATOR_TOOLS, toolCollection, untargetedOperation, type OperatorToolDefinition } from "@orrery/protocol";
 import { z } from "zod";
 import { bindPrincipal, type Authorizer, type RequestMeta } from "./auth/guard.js";
+import { hookCredentialNow, hookCredentials, type PrincipalsNow } from "./auth/hook-credential.js";
 import type { Principal } from "./auth/principal.js";
 import type { MethodContext, MethodTable } from "./methods.js";
 
@@ -40,9 +43,9 @@ export interface HookOperatorExecuteOptions {
   /** The guarded method table (`Authorizer.guard`): every call goes through the guard. */
   readonly methods: MethodTable;
   readonly ctx: MethodContext;
-  /** The principal's authority as its credential stands now; `undefined` when none is current. */
-  readonly principalNow: (principalId: string) => Principal | undefined;
-  readonly authorizer: Pick<Authorizer, "deny">;
+  /** The principal's current authorities, one per credential, read at each call. */
+  readonly principals: PrincipalsNow;
+  readonly authorizer: Pick<Authorizer, "deny" | "permittedMethods">;
   /** The operator registry; `OPERATOR_TOOLS` by default. */
   readonly tools?: readonly OperatorToolDefinition[] | undefined;
 }
@@ -59,20 +62,14 @@ export function hookOperatorExecute(
 ): (call: HookOrreryCall) => Promise<HookOrreryAnswer> {
   const registry = options.tools ?? OPERATOR_TOOLS;
   return async (call) => {
-    const principal = options.principalNow(call.principalId);
+    let principal: Principal | undefined = hookCredentials(options.principals, call.principalId)[0];
     // The binding: the hook's trust is still the very grant the engine saw, and the principal's
     // credential is still the one this call is bound with. Synchronous; a throw is `false`.
     let refusedAtGuard = false;
     const confirmCurrent = (): boolean => {
       try {
         if (call.confirm() !== true) return false;
-        const now = options.principalNow(call.principalId);
-        return (
-          principal !== undefined &&
-          now !== undefined &&
-          now.id === principal.id &&
-          now.credentialId === principal.credentialId
-        );
+        return principal !== undefined && hookCredentialNow(options.principals, principal) !== undefined;
       } catch {
         return false;
       }
@@ -116,6 +113,12 @@ export function hookOperatorExecute(
     const params = { ...rest, ...(collection ? { collection } : {}), ...(takesTarget ? { target: call.target } : {}) };
     const method = Object.hasOwn(options.methods, tool.method) ? options.methods[tool.method] : undefined;
     if (!method) return { ok: false, code: "tool-error", sent: "no" };
+    // The one credential the call is bound with: the first that covers it alone.
+    const covering = hookCredentials(options.principals, call.principalId).find(
+      (candidate) => options.authorizer.permittedMethods(candidate, [tool.method]).length === 1,
+    );
+    if (!covering) return refuse("forbidden", "hook-no-covering-credential");
+    principal = covering;
     let methodParams: unknown;
     try {
       methodParams = method.params.parse(params);

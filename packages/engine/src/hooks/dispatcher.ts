@@ -814,6 +814,7 @@ export class HookDispatcher {
     if (!started.fresh) return this.recoverReplayedStart();
 
     const timeoutSeconds = hook.definition.timeout ?? hookTimeoutSeconds(entry.event.name).default;
+    const { runId } = eventIds(entry.event);
     const mcp = hook.definition.mcp;
     const effects = this.options.mcp?.effects;
     const effect = mcp
@@ -840,6 +841,7 @@ export class HookDispatcher {
             tool: mcp.tool,
             input: built.value.input,
             principalId: launch.principalId,
+            ...(runId !== undefined ? { runId } : {}),
             timeoutSeconds,
           },
           {
@@ -863,7 +865,6 @@ export class HookDispatcher {
           },
         );
       } else {
-        const { runId } = eventIds(entry.event);
         result = await runHookOrrery(
           {
             hookRef: hook.ref,

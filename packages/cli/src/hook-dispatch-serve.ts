@@ -24,14 +24,14 @@
  *   `completion-unverified` (a cgroup leaf), and their gates take their failure decision.
  * - **Secrets**: the daemon owner's `secret.use`, audited (`hookSecretUseAuthority`).
  *
+ * - **`mcp` and `orrery` hooks** (#1943), each call made with one current credential of the
+ *   principal that trusted the hook: `mcp` through `serveHookMcp`, its observe deliveries through
+ *   their own outbox (`<store>/hook-mcp-effects/`); `orrery` through the executor the daemon hands
+ *   back over its guarded method table (`operator`). Until it does, and without token
+ *   authentication, an `orrery` hook calls nothing and fails (`forbidden`).
+ *
  * Not wired, and why:
  *
- * - `mcp` hooks: there is no production MCP transport for a hook and no daemon grant check for one
- *   yet (`HookMcpSettings`), so none is given: deliveries are `skipped: handler-unavailable` and the
- *   gates count such a hook as failed (closed).
- * - `orrery` hooks: `hookOperatorExecute` needs the daemon's guarded method table and a rule for
- *   which of the trusting principal's credentials a call binds to; neither is handed out of the
- *   daemon yet, so `orrery` hooks are unavailable likewise.
  * - `hook.ran` for observe deliveries is not appended to the run's log (the run is usually over by
  *   then, and its log has one writer): the journal holds every delivery and `hooks.deliveries.list`
  *   reads it. The tool gates do append `hook.ran`, durably, before their answer is applied.
@@ -77,6 +77,7 @@ import {
   HookDispatcher,
   HookGates,
   HookHttpEffects,
+  HookMcpEffects,
   HookRunScopes,
   HookToolGate,
   type GenerationMaterial,
@@ -84,6 +85,7 @@ import {
   type HookEnvelopeDaemon,
   type HookEnvelopeStep,
   type HookEventScope,
+  type HookOrrerySettings,
   type HookRunScope,
   type LifecycleBus,
   type LifecycleGateRunner,
@@ -94,12 +96,15 @@ import {
 import {
   EffectOutbox,
   HOOK_EFFECT_OUTBOX_DIR,
+  HOOK_MCP_EFFECT_OUTBOX_DIR,
   HookHttpEffectRecordSchema,
+  HookMcpEffectRecordSchema,
   JsonlDurableInbox,
   type HookJournal,
   type HookTrustStore,
 } from "@orrery/store";
 import { hookSecretUseAuthority, type AuditSink, type HooksTestSource, type Principal } from "@orrery/daemon";
+import { serveHookMcp } from "./hook-mcp-serve.js";
 
 interface ServedApp {
   readonly configDir: string;
@@ -135,6 +140,8 @@ export interface ServeHookDispatch {
   readonly containment: HookContainmentChoice;
   /** What `hooks.test` runs with here (#1944): the daemon offers the method with it. */
   readonly test: HooksTestSource;
+  /** Take the daemon's executor for `orrery` hooks, once the daemon has built its guarded table. */
+  readonly operator: (execute: HookOrrerySettings["execute"]) => void;
   /** Recover the journal, then take live events. Resolves once recovery is done. */
   start(): Promise<void>;
   /** Let what runs finish (bounded), then stop: nothing more starts, pending deliveries stay journaled. */
@@ -331,6 +338,26 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
     },
     authorize,
   };
+  // ---- the tool handlers (#1943) ----
+  const mcp = serveHookMcp({
+    config: () => current().snapshot.config,
+    writableRoots: async (runId) => {
+      if (runId === undefined) return writableRoots(undefined);
+      const generation = (await scopes.run(runId))?.generation;
+      if (!generation) throw new Error("hook dispatch: the run's admitted generation is unavailable");
+      return writableRoots(generation);
+    },
+    principals: options.owner.principals,
+    audit: options.owner.audit,
+    slots,
+    logger,
+    clientInfo: { name: "orrery", version: daemon.orreryVersion },
+  });
+  let execute: HookOrrerySettings["execute"] | undefined;
+  const orrery: HookOrrerySettings = {
+    execute: async (call) => (execute ? execute(call) : { ok: false, code: "forbidden", sent: "no" }),
+  };
+
   // The workspace (`workspace:`) is restart-required: the active generation's at start holds.
   const workspaceRoot = workspaceRootOf(current().snapshot.config, app.configDir);
 
@@ -358,6 +385,12 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
   // ---- the observe dispatcher ----
   const effects = new HookHttpEffects(
     new EffectOutbox(new JsonlDurableInbox(resolvePath(storeDir, HOOK_EFFECT_OUTBOX_DIR), HookHttpEffectRecordSchema)),
+    () => new Date().toISOString(),
+  );
+  const mcpEffects = new HookMcpEffects(
+    new EffectOutbox(
+      new JsonlDurableInbox(resolvePath(storeDir, HOOK_MCP_EFFECT_OUTBOX_DIR), HookMcpEffectRecordSchema),
+    ),
     () => new Date().toISOString(),
   );
   const daemonScope = (): HookEventScope => {
@@ -400,6 +433,8 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
     secrets,
     runner,
     http: { effects },
+    mcp: { grant: mcp.grant, call: mcp.call, effects: mcpEffects },
+    orrery,
     attention: (item) => logger.warn("hook deliveries are backlogged", { hookRef: item.hookRef }),
     problem: (problem) =>
       logger.warn("hook dispatch problem", {
@@ -445,6 +480,8 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
     secrets,
     runner,
     http: {},
+    mcp,
+    orrery,
     failed: gateFailed,
   };
   const admission = new HookGates({ ...shared, scope: gateScope });
@@ -492,6 +529,8 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
       runner,
       allowedUrls: config.hooks?.http?.allowedUrls,
       http: {},
+      mcp,
+      orrery,
       ran: async (_runId, payload) => {
         await rc.emit({ type: "hook.ran", payload });
       },
@@ -523,6 +562,9 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
     admissionGates: hookGates,
     containment,
     test,
+    operator: (given) => {
+      execute = given;
+    },
     start() {
       // Recovery first: live deliveries wait on it inside the dispatcher, so lanes keep log order.
       started ??= (() => {
@@ -548,6 +590,7 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
       stopping.abort();
       subscription?.close();
       await dispatcher.close();
+      await mcp.settled();
     },
   };
 }

@@ -1853,7 +1853,15 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     // The hook reads (#1938), only when the flag constructed the trust store; the owner's acts
     // (#1944) beside them, which the daemon keeps only when it has `control` (never --read-only).
     // `hooks.test` (#1944) only where live dispatch is wired: its writable-roots resolver.
-    ...(hookTrust ? { hooksSource: hookTrust.hooksSource(hookDispatch?.test) } : {}),
+    // An `orrery` hook's calls (#1943) go through the daemon's own guarded table, handed back here.
+    ...(hookTrust
+      ? {
+          hooksSource: {
+            ...hookTrust.hooksSource(hookDispatch?.test),
+            ...(hookDispatch ? { onOperator: hookDispatch.operator } : {}),
+          },
+        }
+      : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {

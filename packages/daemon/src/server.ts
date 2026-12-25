@@ -64,7 +64,7 @@ import {
   type Clock,
   type MutationActor,
 } from "@orrery/core";
-import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
+import type { createRevisionInputServices, createRevisionRuntime, HookOrrerySettings } from "@orrery/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { chmod } from "node:fs/promises";
@@ -145,6 +145,7 @@ import type { CoordinatorJournal } from "@orrery/store";
 import { UiViewService, type UiViewServiceOptions } from "./ui/view-service.js";
 import { uiDataAccess } from "./ui/data/access.js";
 import { UiDataRateLimiter } from "./ui/data/rate-limit.js";
+import { hookOperatorExecute } from "./hook-operator.js";
 import { hooksModel, type HooksModel, type HooksModelOptions } from "./hooks-model.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
@@ -295,8 +296,14 @@ export interface DaemonOptions extends MethodContext {
   /**
    * The hook reads and `hooks.changed` (#1938): served only while the `hooks` flag is on, whatever
    * is passed here. `onModel` hands back the model so the caller can say when hooks changed.
+   * `onOperator` hands back the executor an `orrery` hook's call goes through (#1943), over this
+   * daemon's own guarded table: only beside `control` and with token authentication, whose
+   * credentials the call is bound to.
    */
-  hooksSource?: HooksModelOptions & { onModel?: ((model: HooksModel) => void) | undefined };
+  hooksSource?: HooksModelOptions & {
+    onModel?: ((model: HooksModel) => void) | undefined;
+    onOperator?: ((execute: HookOrrerySettings["execute"]) => void) | undefined;
+  };
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -1444,9 +1451,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.hooksSource && featureEnabled("hooks")) {
     // The owner's acts (#1944) only beside `control`: a --read-only daemon reads hooks, never acts.
-    const { acts, ...reads } = opts.hooksSource;
+    const { acts, onModel, onOperator: _onOperator, ...reads } = opts.hooksSource;
     ctx.hooks = hooksModel(ctx.control && acts ? { ...reads, acts } : reads);
-    opts.hooksSource.onModel?.(ctx.hooks);
+    onModel?.(ctx.hooks);
     if (ctx.hooks.acting)
       ctx.hookActor = (invocation) => {
         const bound = principalOf(invocation);
@@ -1895,6 +1902,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     ]),
   );
+  // An `orrery` hook's calls (#1943): through the same guarded, drained table as every transport.
+  if (ctx.hooks && ctx.control && auth.mode === "token")
+    opts.hooksSource?.onOperator?.(
+      hookOperatorExecute({
+        methods,
+        ctx,
+        principals: (id) => auth.credentials.currentForPrincipal(id),
+        authorizer,
+      }),
+    );
   /**
    * As the person, narrowed to the coordinator's reads, plus a scoped read's grants (#1875,
    * `coordinatorReadGrants`) for that read alone: never more than the person holds now.
