@@ -202,6 +202,15 @@ function running(pid: number): boolean {
   }
 }
 
+/**
+ * On Windows Node keeps a child that is not `detached` in a job that ends with the Node process, so
+ * when the fixture exits its child does too: nothing is left running, and the hook's answer stands.
+ */
+function endedWithItsParent(result: HookCommandResult, child: { pid: number }): void {
+  expect(result).toMatchObject({ outcome: "ok", decision: "continue", completion: ENDED, scratchRemoved: true });
+  expect(running(child.pid)).toBe(false);
+}
+
 describe("every exit path", () => {
   const cases: {
     name: string;
@@ -358,6 +367,7 @@ describe("every exit path", () => {
     if (!result) return;
     const orphan = readJson<{ pid: number; ns?: string }>(file);
     if (orphan.ns === OWN_NS) leftovers.push(orphan.pid);
+    if (WINDOWS) return endedWithItsParent(result, orphan);
     // The parent wrote a valid decision and exited 0; its child was found when it exited, not at
     // the timeout, and stopped before the result was given.
     expect(result).toMatchObject({
@@ -386,6 +396,7 @@ describe("every exit path", () => {
     if (!result) return;
     const detached = readJson<{ pid: number; ns?: string }>(file);
     if (detached.ns === OWN_NS) leftovers.push(detached.pid);
+    if (WINDOWS && !how.includes("setsid")) return endedWithItsParent(result, detached);
     expect(result).toMatchObject({
       outcome: "failed",
       decision: "fail",

@@ -163,7 +163,9 @@ typedef enum { NOT_THE_HOOKS, RUNNING, UNSURE } standing;
  * What `pid`, listed in the job, is: one of the hook's still running, or not one: it ended, or it is
  * the console host Windows itself starts for a console program, which outlives the last program on
  * that console by a moment. Windows refuses to open or to name a process that is just ending, that
- * console host included: `UNSURE`, for the caller to ask again. It is never taken as ended.
+ * console host included: `UNSURE`, for the caller to ask again, and so is one that has its exit code
+ * and is not over yet (a program's children that Windows ends with it, as Node's are). Neither is
+ * taken as ended until it is.
  */
 static standing stands(HANDLE job, DWORD pid, const wchar_t *console_host) {
   HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
@@ -172,10 +174,11 @@ static standing stands(HANDLE job, DWORD pid, const wchar_t *console_host) {
   standing result = RUNNING;
   BOOL inside = FALSE;
   wchar_t image[MAX_PATH + 1];
-  DWORD length = MAX_PATH;
+  DWORD length = MAX_PATH, code = STILL_ACTIVE;
   if (WaitForSingleObject(process, 0) == WAIT_OBJECT_0) result = NOT_THE_HOOKS;
   /* The pid now means a process outside the job: the listed one ended. */
   else if (IsProcessInJob(process, job, &inside) && !inside) result = NOT_THE_HOOKS;
+  else if (GetExitCodeProcess(process, &code) && code != STILL_ACTIVE) result = UNSURE;
   /* A path too long for the buffer is not the console host's. */
   else if (!QueryFullProcessImageNameW(process, 0, image, &length))
     result = GetLastError() == ERROR_INSUFFICIENT_BUFFER ? RUNNING : UNSURE;
