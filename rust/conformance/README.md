@@ -128,9 +128,6 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
   the command line refuses the arguments itself, before it starts either daemon), and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
 
-Each scenario says how long it took. One that takes a minute or more has a line in `compare/seconds.json`: CI deals
-the scenarios out to several machines by it, and each has half an hour.
-
 `damaged-store` damages one file of each kind in the store in one of five ways (empty, cut off, zeros at the end,
 gone, something else). `DAMAGE_SEED=1` to `4` turn the ways round, so five runs play every damage of every kind.
 
