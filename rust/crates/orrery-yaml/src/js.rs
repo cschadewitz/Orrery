@@ -2,12 +2,15 @@
 
 /// `str.length` of UTF-8 bytes. Never panics when the slice starts or ends inside a character.
 pub(crate) fn utf16_len_bytes(bytes: &[u8]) -> usize {
+    // A continuation byte adds nothing, and the first of four adds two. The counts of a part fit in
+    // a byte, which lets the compiler take many at once: this runs over a whole line for each error.
     bytes
-        .iter()
-        .map(|b| match b {
-            0x80..=0xbf => 0,
-            0xf0..=0xff => 2,
-            _ => 1,
+        .chunks(127)
+        .map(|part| {
+            let units = part
+                .iter()
+                .fold(0u8, |sum, b| sum + u8::from(b & 0xc0 != 0x80) + u8::from(*b >= 0xf0));
+            usize::from(units)
         })
         .sum()
 }

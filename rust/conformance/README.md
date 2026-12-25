@@ -110,3 +110,16 @@ node --import tsx rust/conformance/shared-store.mjs --only node    # TypeScript 
 
 `torn` may clear a lock by hand. A process killed after it made a lock and before it wrote its name leaves one
 that neither language takes, on purpose: nothing says that its owner is gone.
+
+# How fast both daemons are
+
+`speed.mjs` measures both daemons in turn on copies of one store: the start, the stop, the reads a client
+makes most (one at a time and 16 at once), runs of twenty steps, and the memory after each.
+
+```sh
+(cd rust && cargo build --release -p orrery-daemon)      # a debug build says nothing about speed
+node rust/conformance/speed.mjs --dir /tmp/speed         # three rounds, medians
+```
+
+It is not a test: it has no limit that a build must keep, because the numbers are the machine's as much as
+the daemon's. The start includes the `orrery` command, which is a Node program for both.
