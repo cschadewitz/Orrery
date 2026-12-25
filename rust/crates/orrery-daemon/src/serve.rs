@@ -17,11 +17,13 @@ use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
 use orrery_run::orchestrator::OrchestratorControl;
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, create_daemon_identity,
-    start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, TriggerSources,
+    create_daemon_identity, start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
+use orrery_triggers::feedback_profile::{FeedbackProfileConfig, FeedbackProfileConfigReader};
+use orrery_triggers::feedback_reads::FeedbackReads;
 use tokio::sync::Notify;
 
 use crate::bootstrap::{App, bootstrap};
@@ -35,6 +37,7 @@ use crate::proxy_socket::proxy_socket_request;
 use crate::stop_signals::StopSignals;
 use crate::store_opening::{StoreOpening, settle_store};
 use crate::tailnet_ingress::{HTTPS_WARNING, TailnetIngressRequest, tailnet_ingress_request};
+use crate::triggers::{self, TriggerParts};
 use crate::update_bootstrap::UpdateBootstrap;
 
 const DEFAULT_PORT: u16 = 6722;
@@ -157,7 +160,12 @@ async fn serve_app(
         capabilities.push(DaemonCapability::RunsControl);
     }
     capabilities.push(DaemonCapability::PlanRead);
-    let sources = MethodSources {
+    // Feedback triggers (#1852, #2152): off unless their flag is on.
+    let trigger_reads = match &auth_dir {
+        Some(_) if !read_only => triggers::reads(app, loaded, &identity.workspace_id),
+        _ => None,
+    };
+    let mut sources = MethodSources {
         identity: Some(identity.clone()),
         store_dir: Some(store_dir.clone()),
         store: store.status.clone(),
@@ -174,9 +182,14 @@ async fn serve_app(
             app.remote_sessions
                 .enrolling(generations, workspace_id, store.writer.clone())
         }),
-        source: Some(engine),
+        source: Some(engine.clone()),
         ..MethodSources::new(context.launch.version(), capabilities)
     };
+    let feedback = TriggerSources {
+        reads: trigger_reads.as_ref().map(FeedbackReads::source),
+        ..TriggerSources::default()
+    };
+    feedback.mount(&auth, &mut sources);
     let daemon = start_daemon(DaemonOptions {
         host: Some(host.to_owned()),
         port: port(flags.text("port"))?,
@@ -206,6 +219,21 @@ async fn serve_app(
         daemon.close().await?;
         return Err(error);
     }
+    let feedback_triggers = match &auth_dir {
+        Some(auth_dir) if !read_only => {
+            let parts = TriggerParts {
+                loaded,
+                auth_dir,
+                engine,
+                workspace_id: &identity.workspace_id,
+                admissions: admission_retries.map(Rc::new),
+                reads: trigger_reads,
+                configuration: configuration(context, update),
+            };
+            triggers::start(app, parts).await?
+        }
+        _ => None,
+    };
     announce(
         context,
         &daemon,
@@ -234,10 +262,30 @@ async fn serve_app(
         ));
     }
     stopped(launcher).await?;
+    if let Some(triggers) = feedback_triggers {
+        triggers.close().await;
+    }
     if let Some(live) = live {
         live.close();
     }
     daemon.close().await
+}
+
+/// Reads the configuration that `serve` was started on, as it is now.
+fn configuration(context: &Context, update: &Rc<UpdateBootstrap>) -> FeedbackProfileConfigReader {
+    let (cwd, file) = (context.cwd.clone(), config_path(context).map(str::to_owned));
+    let (update, version) = (update.clone(), context.launch.version().to_owned());
+    Rc::new(move || {
+        let (cwd, file) = (cwd.clone(), file.clone());
+        let (update, version) = (update.clone(), version.clone());
+        Box::pin(async move {
+            let loaded = load_config(&cwd, file.as_deref(), &update, &version).await?;
+            Ok(FeedbackProfileConfig {
+                config: loaded.config,
+                config_dir: loaded.config_dir,
+            })
+        })
+    })
 }
 
 /// What starts this daemon closed, and what closes it while an update waits to replace it.

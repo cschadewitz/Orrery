@@ -43,6 +43,7 @@ use orrery_store_format::sqlite::database::SqliteOptions;
 use orrery_store_format::sqlite::stores::{SqliteStoresOptions, sqlite_stores};
 use orrery_sys::crypto::sha256_hex;
 use orrery_sys::{fs, os};
+use orrery_triggers::workflow_nodes::register_feedback_nodes;
 
 use crate::config_file::{LoadedConfig, parse_config, parse_config_file};
 use crate::remote_sessions::RemoteSessions;
@@ -68,6 +69,8 @@ pub struct App {
     pub remote_sessions: RemoteSessions,
     /// Hooks (#1932, experimental flag `hooks`).
     pub lifecycle: Option<LifecycleBus>,
+    /// This process, to the store's leases.
+    pub holder: String,
     _listening: Vec<Subscription>,
 }
 
@@ -109,9 +112,25 @@ pub async fn bootstrap(
     store: &StoreOpening,
     logger: Rc<dyn Logger>,
 ) -> Result<App> {
+    let noticed = logger.clone();
+    let open = || open_stores(&loaded.store_dir(), store, &noticed);
+    bootstrap_on(open, loaded, version, logger).await
+}
+
+/// The engine on the stores that `open` gives, once the configuration is found usable: the workspace's
+/// own, or a test's layer over them.
+pub async fn bootstrap_on(
+    open: impl FnOnce() -> Result<Stores>,
+    loaded: &LoadedConfig,
+    version: &str,
+    logger: Rc<dyn Logger>,
+) -> Result<App> {
     let config = Rc::new(loaded.config.clone());
     let config_dir = loaded.config_dir.clone();
     let store_dir = loaded.store_dir();
+    // A stable holder, so a run this daemon is already driving is re-acquired rather than blocked on,
+    // and so a lease in `orrery leases list` names a process to go and look at instead of an opaque id.
+    let holder = format!("orrery-serve@{}:{}", os::hostname(), process::id());
     if !config.plugins.is_empty() {
         todo!("HOOKS: load config.plugins, and restore the executors of a run's own generation");
     }
@@ -119,9 +138,10 @@ pub async fn bootstrap(
     let Assets { workflows, templates } = load_assets(&config, &config_dir)?;
     let executors = Rc::new(builtin_executors());
     orrery_plan::executors::register(&executors);
+    register_feedback_nodes(&executors);
     let inputs = workspace_inputs(&config, &config_dir);
     let workspace_provider = make_workspace_provider(&config, &config_dir, &agents, inputs.kepler_task_dir.as_deref())?;
-    let stores = open_stores(&store_dir, store, &logger)?;
+    let stores = open()?;
     let plan = plan_service(&config, &stores, &logger)?;
     // Plugins' `api.lifecycle`, only with the flag on. With it off no gate is asked and no bus is
     // started.
@@ -155,11 +175,8 @@ pub async fn bootstrap(
         remote_session_cap: Some(Rc::new(move |remote| capacity.cap(remote))),
         // A pool step's earlier attempt went to one member; its receipt says which (#1237).
         delegated_member: Some(remote_sessions.delegated_member()),
-        // A stable holder, so a run this daemon is already driving is re-acquired rather than blocked
-        // on, and so a lease in `orrery leases list` names a process to go and look at instead of an
-        // opaque id.
         lease: RunLeaseOptions {
-            holder: Some(format!("orrery-serve@{}:{}", os::hostname(), process::id())),
+            holder: Some(holder.clone()),
             ..RunLeaseOptions::default()
         },
         ..OrchestratorOptions::new(stores, agents, workflows, templates, session_factory)
@@ -243,6 +260,7 @@ pub async fn bootstrap(
         plan,
         remote_sessions,
         lifecycle: lifecycle_bus,
+        holder,
         _listening: listening,
     })
 }
