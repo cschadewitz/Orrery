@@ -15,6 +15,8 @@ export interface RunMedia {
   readonly contentHash: string;
   /** Exactly the bytes with that hash; undefined when the store no longer has them whole. */
   readonly bytes: Uint8Array | undefined;
+  /** The identity of the file the bytes are in, taken before they were read. */
+  readonly stored: string | undefined;
 }
 
 const EXTENSIONS: Readonly<Record<string, string>> = {
@@ -53,5 +55,6 @@ export async function readRunMedia(
   const media = event?.type === "agent.update" ? named(event.payload.update) : undefined;
   if (!media) return undefined;
   const { mediaType, size, contentHash } = media;
-  return { name: nameFor(media), mediaType, size, contentHash, bytes: await stores.media?.read(contentHash) };
+  const stored = await stores.media?.identity(contentHash);
+  return { name: nameFor(media), mediaType, size, contentHash, stored, bytes: await stores.media?.read(contentHash) };
 }
