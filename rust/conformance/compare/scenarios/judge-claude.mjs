@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFile
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeProgram } from "../stand-in-program.mjs";
+import { needsPosix } from "../systems.mjs";
 import { bench, prepare as judged } from "./judge.mjs";
 import { rule } from "./permissions.mjs";
 
@@ -242,6 +243,7 @@ const WORKFLOWS = [
 ];
 
 export function prepare(workspace, home) {
+  needsPosix("no judge is asked on Windows, where its budget is not kept yet (#947)");
   // Not below `home`, whose files are compared by their names.
   const dir = join(home, "../claudes");
   mkdirSync(join(dir, "bin"), { recursive: true });

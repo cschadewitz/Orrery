@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TURNING } from "../judging-agent.mjs";
 import { writeProgram } from "../stand-in-program.mjs";
+import { needsPosix } from "../systems.mjs";
 import { AGENTS, bench, prepare as judged } from "./judge.mjs";
 import { at, command } from "./permissions.mjs";
 
@@ -33,6 +34,7 @@ const JUDGES = {
 };
 
 export function prepare(workspace, home) {
+  needsPosix("no judge is asked on Windows, where its budget is not kept yet (#947)");
   // Not below `home`, whose files are compared by their names.
   const dir = join(home, "../judges");
   for (const name of ["asked", "probed", "tmp"]) mkdirSync(join(dir, name), { recursive: true });
