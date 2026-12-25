@@ -2,6 +2,8 @@
 //! `stdioAcpStream` in packages/agents/src/host.ts puts over a process's stdin and stdout.
 
 use std::cell::RefCell;
+use std::future::poll_fn;
+use std::pin::pin;
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -20,6 +22,9 @@ use super::stream::{AnyMessage, MessageReader, MessageStream, MessageWriter};
 pub const DEFAULT_MAX_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
 
 const READ_CHUNK: usize = 64 * 1024;
+
+/// How much a Node stream takes over without waiting for the process (`getDefaultHighWaterMark`).
+const HIGH_WATER_MARK: usize = 64 * 1024;
 
 /// A message longer than the limit. It ends the stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -81,7 +86,9 @@ struct Line {
 enum WriterState {
     Open,
     Closed,
-    /// A write failed, or the stream was aborted: every later write fails with this.
+    /// A write failed, or the stream was aborted: every later write fails with this. The one that failed was told
+    /// that all is well if Node would have taken it over at once: for a process that has gone, its closed output
+    /// is what ends the connection, and not how far the first message came.
     Failed(OrreryError),
 }
 
@@ -121,11 +128,20 @@ async fn write_lines(
             line.written.resolve(Err(error.clone()));
             continue;
         }
-        let written = async {
+        let mut writing = pin!(async {
             output.write_all(line.text.as_bytes()).await?;
             output.flush().await
-        };
-        let written = written.await.map_err(|error| write_error(&error));
+        });
+        let mut waited = false;
+        let written = poll_fn(|cx| {
+            let written = writing.as_mut().poll(cx);
+            waited |= written.is_pending();
+            written
+        });
+        let written = written.await;
+        let taken = !waited || line.text.len() < HIGH_WATER_MARK;
+        let gone = matches!(&written, Err(error) if StdinDestroyed::is(error));
+        let written = written.map_err(|error| write_error(&error));
         if let Err(error) = &written
             && !line.answer
         {
@@ -134,7 +150,7 @@ async fn write_lines(
                 *state = WriterState::Failed(error.clone());
             }
         }
-        line.written.resolve(written);
+        line.written.resolve(if taken && !gone { Ok(()) } else { written });
     }
 }
 
@@ -436,14 +452,35 @@ mod tests {
     #[test]
     fn a_failed_write_fails_the_ones_after_it() {
         run(async {
-            let (agent, output) = duplex(8);
-            let (_input, ours) = duplex(8);
-            drop(agent);
-            let stream = nd_json_stream(Box::new(output), Box::new(ours));
-            let first = stream.writable.write(object(json!({}))).await.unwrap_err();
-            let second = stream.writable.write(object(json!({}))).await.unwrap_err();
-            assert_eq!(first.message(), "write EPIPE");
-            assert_eq!(second.message(), "write EPIPE");
+            for text in ["", &"x".repeat(HIGH_WATER_MARK)] {
+                let (agent, output) = duplex(8);
+                let (_input, ours) = duplex(8);
+                drop(agent);
+                let stream = nd_json_stream(Box::new(output), Box::new(ours));
+                stream.writable.write(object(json!({ "text": text }))).await.unwrap();
+                for _ in 0..2 {
+                    let error = stream.writable.write(object(json!({}))).await.unwrap_err();
+                    assert_eq!(error.message(), "write EPIPE");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn a_long_message_that_the_agent_stops_reading_fails_itself() {
+        run(async {
+            for (length, fails) in [(100, false), (HIGH_WATER_MARK, true)] {
+                let (agent, output) = duplex(8);
+                let (_input, ours) = duplex(8);
+                let stream = nd_json_stream(Box::new(output), Box::new(ours));
+                let message = object(json!({ "text": "x".repeat(length) }));
+                let writable = stream.writable.clone();
+                let written = Promise::spawn(async move { writable.write(message).await });
+                orrery_base::next_turn().await;
+                drop(agent);
+                assert_eq!(written.await.is_err(), fails, "{length}");
+                assert!(stream.writable.write(object(json!({}))).await.is_err());
+            }
         });
     }
 
