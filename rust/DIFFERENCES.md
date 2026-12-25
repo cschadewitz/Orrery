@@ -28,6 +28,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
   of stack.
 - A malformed workflow that makes the TypeScript loader throw a `TypeError` is refused with a sentence.
 - A program that cannot be started is always `AGENT_TRANSPORT`, also for the reasons Node throws at once.
+- A question of Cline's that names no call, or whose title is no text, is refused and the turn goes on. The
+  TypeScript ends the session with a `TypeError`.
 - Metadata of a scoped permission that redaction leaves without meaning is refused.
 - The dashboard's own certificate for the local network can't have a P-521, Ed448 or RSA-PSS key, an RSA key
   below 2048 bits or of 8192, or a compressed point. The start says so.
