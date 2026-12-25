@@ -33,7 +33,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_acp::ask_agent::{AgentAskAccount, AgentAskRoute, AskedSession, ask_route, askable_agent};
-use orrery_base::{AbortSignal, Result, json};
+use orrery_base::{AbortSignal, JsonObject, Result, json};
 use orrery_core::features::feature_enabled;
 use orrery_js::json::stringify;
 use orrery_js::{regexp, string};
@@ -83,7 +83,7 @@ pub struct PlainRuleAgentSetup {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub system: String,
-    pub schema: Value,
+    pub schema: JsonObject,
     /// The agent must be on the person's plan: one that is not is stopped as it starts.
     pub on_a_plan: bool,
 }

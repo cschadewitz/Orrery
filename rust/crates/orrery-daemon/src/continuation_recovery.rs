@@ -17,7 +17,7 @@ const EVERY: Duration = Duration::from_secs(5);
 
 /// The sweeps of one daemon. None starts any more once this is dropped.
 pub struct ContinuationRecovery {
-    stop: DropGuard,
+    stop: Option<DropGuard>,
     sweeps: Promise<()>,
 }
 
@@ -45,7 +45,7 @@ impl ContinuationRecovery {
             }
         });
         Some(ContinuationRecovery {
-            stop: stop.drop_guard(),
+            stop: Some(stop.drop_guard()),
             sweeps,
         })
     }
