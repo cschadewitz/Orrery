@@ -223,17 +223,17 @@ orrery_schema::string_enum! {
 }
 
 /// `LinkedDaemonViewSchema`
-pub static LINKED_DAEMON_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2254);
+pub static LINKED_DAEMON_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2268);
 /// `LinkedDaemonsResultSchema`
-pub static LINKED_DAEMONS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2256);
+pub static LINKED_DAEMONS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2270);
 /// `ToolNameSchema`
-pub static TOOL_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2257);
+pub static TOOL_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2271);
 /// `CoordinatorDaemonViewSchema`
-pub static COORDINATOR_DAEMON_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2266);
+pub static COORDINATOR_DAEMON_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2280);
 /// `CoordinatorDaemonsListParamsSchema`
-pub static COORDINATOR_DAEMONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2267);
+pub static COORDINATOR_DAEMONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2281);
 /// `CoordinatorDaemonsListResultSchema`
-pub static COORDINATOR_DAEMONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2269);
+pub static COORDINATOR_DAEMONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2283);
 orrery_schema::parsed!(LinkedDaemonView, LINKED_DAEMON_VIEW_SCHEMA);
 orrery_schema::parsed!(LinkedDaemonsResult, LINKED_DAEMONS_RESULT_SCHEMA);
 orrery_schema::parsed!(CoordinatorDaemonView, COORDINATOR_DAEMON_VIEW_SCHEMA);
