@@ -27,7 +27,7 @@ import { ZodError } from "zod";
 import { DaemonClientError } from "../../client/daemon-client.js";
 import type { OpenFile, StagedFile } from "./cache.js";
 import { FileFailure } from "./failure.js";
-import type { Lane, LaneJob, Priority } from "./lane.js";
+import { mostUrgent, type Lane, type LaneJob, type Priority } from "./lane.js";
 
 /** The two calls, as `DaemonClient` makes them. */
 export interface FilesClient {
@@ -47,6 +47,8 @@ export interface TransferOptions {
   store: TransferStore;
   /** The connection, as the cache remembers it. */
   holder: string;
+  /** The whole file is here and is the one the daemon described. */
+  onWhole?: () => void;
   timing?: Partial<TransferTiming>;
 }
 
@@ -143,7 +145,7 @@ export class FileTransfer {
       };
       signal.addEventListener("abort", stop, { once: true });
       piece.wants.add(want);
-      piece.job.priority = urgency(piece);
+      this.options.lane.prioritize(piece.job, urgency(piece));
     });
   }
 
@@ -160,14 +162,14 @@ export class FileTransfer {
   }
 
   /** Resolves when the whole file is here and is the one the daemon described. */
-  async whole(signal: AbortSignal): Promise<void> {
+  async whole(signal: AbortSignal, priority: Priority = "interactive"): Promise<void> {
     await this.open();
     if (!this.complete) {
       // One piece that cannot be had ends the wait for the others.
       const stop = new AbortController();
       const both = AbortSignal.any([signal, stop.signal]);
       try {
-        await Promise.all(Array.from({ length: this.count }, (_, index) => this.piece(index, "interactive", both)));
+        await Promise.all(Array.from({ length: this.count }, (_, index) => this.piece(index, priority, both)));
       } finally {
         stop.abort();
       }
@@ -189,6 +191,7 @@ export class FileTransfer {
         this.file = await store.open(view.contentHash, view.size, holder);
         if (this.file) {
           this.checking = Promise.resolve();
+          this.options.onWhole?.();
           return;
         }
         if (this.failed) throw this.failed;
@@ -219,7 +222,7 @@ export class FileTransfer {
   /** Forgets a piece nobody wants, unless it is on its way: then it is kept when it arrives. */
   private unwanted(piece: Piece): void {
     if (piece.wants.size > 0) {
-      piece.job.priority = urgency(piece);
+      this.options.lane.prioritize(piece.job, urgency(piece));
       return;
     }
     if (piece.state === "fetching") return;
@@ -283,6 +286,7 @@ export class FileTransfer {
     this.checking = this.staged!.finish().then(
       (right) => {
         if (!right) throw this.fail(new FileFailure("damaged"));
+        this.options.onWhole?.();
       },
       (error: unknown) => {
         throw this.fail(new FileFailure("storage", error));
@@ -308,7 +312,7 @@ export class FileTransfer {
 }
 
 function urgency(piece: Piece): Priority {
-  return [...piece.wants].some((want) => want.priority === "interactive") ? "interactive" : "background";
+  return mostUrgent([...piece.wants].map((want) => want.priority));
 }
 
 /** A refusal is the daemon's answer. Anything that is not an answer may be there next time. */

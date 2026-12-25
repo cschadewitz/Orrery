@@ -32,7 +32,7 @@ export class TokenTable {
   private readonly grants = new Map<string, { grant: LiveGrant; end: AbortController }>();
 
   /** `onEnd` hears once when the address stops working, whatever ended it. */
-  constructor(private readonly onEnd: (grant: Grant) => void) {}
+  constructor(private readonly onEnd: (grant: LiveGrant) => void) {}
 
   issue(grant: Grant): LiveGrant {
     const end = new AbortController();

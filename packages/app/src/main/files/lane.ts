@@ -6,10 +6,25 @@
  * What something on screen waits for goes before what is only fetched ahead for it. A running call
  * is never interrupted for a more urgent one: that would throw its bytes away, and over SSH its
  * connection too.
+ *
+ * What nobody has asked to see (`ahead.ts`, #2546) goes one call at a time and only into an empty
+ * lane, so it holds one place and one of the transport's sockets at most, and the other places are
+ * free for whatever is opened meanwhile.
  */
 
-/** `interactive`: something on screen waits for it. `background`: fetched ahead, nothing waits yet. */
-export type Priority = "interactive" | "background";
+/**
+ * `interactive`: something on screen waits for it. `background`: the next part of what is on
+ * screen, nothing waits yet. `idle`: for nobody yet.
+ */
+export type Priority = "interactive" | "background" | "idle";
+
+const ORDER: readonly Priority[] = ["interactive", "background", "idle"];
+
+/** The most urgent of these; `idle` for none. */
+export const mostUrgent = (priorities: Iterable<Priority>): Priority => {
+  const all = new Set(priorities);
+  return ORDER.find((priority) => all.has(priority)) ?? "idle";
+};
 
 export interface LaneJob {
   /** Read when a place comes free, so a waiting job can become more urgent. */
@@ -32,6 +47,12 @@ export class Lane {
     this.next();
   }
 
+  /** A waiting job became more or less urgent. A running one is not touched. */
+  prioritize(job: LaneJob, priority: Priority): void {
+    job.priority = priority;
+    this.next();
+  }
+
   /** Takes a waiting job out. A running one is not touched. */
   remove(job: LaneJob): void {
     const at = this.waiting.indexOf(job);
@@ -47,8 +68,12 @@ export class Lane {
 
   private next(): void {
     while (this.running < this.limit && this.waiting.length > 0) {
-      const urgent = this.waiting.findIndex((job) => job.priority === "interactive");
-      const [job] = this.waiting.splice(Math.max(urgent, 0), 1);
+      const urgent = mostUrgent(this.waiting.map((job) => job.priority));
+      if (urgent === "idle" && this.running > 0) return;
+      const [job] = this.waiting.splice(
+        this.waiting.findIndex((waiting) => waiting.priority === urgent),
+        1,
+      );
       this.running += 1;
       const done = () => {
         this.running -= 1;
