@@ -213,6 +213,8 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // A run's files in pieces (#2534, incubating flag `remote-files`).
   "files.stat",
   "files.read",
+  // Their list (2.196, #2544), on the same terms.
+  "files.list",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

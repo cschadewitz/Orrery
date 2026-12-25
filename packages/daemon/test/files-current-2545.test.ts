@@ -293,6 +293,16 @@ describe.skipIf(!posix)("the versions of a file that is written again and again"
 });
 
 describe.skipIf(!posix)("the hash a caller has", () => {
+  it("is not answered once the credential is revoked, not even that nothing changed", async () => {
+    await writeFile(p("ws", "log.txt"), "one\n");
+    await start(hostOf("local"));
+    const { contentHash } = await fileOf("log.txt");
+    await h.credentials.revoke(h.ids.alice);
+    const refused = await ask("log.txt", contentHash);
+    expect(refused.body.error).toMatchObject({ code: "AUTH_INVALID" });
+    expect(refused.body.result).toBeUndefined();
+  });
+
   it("tells another nothing about a run that is not theirs, nor that a file is not there", async () => {
     await start(hostOf("local"));
     await replace("mine.txt", "mine");
