@@ -1,10 +1,10 @@
 // Mobile commands from the phone's side (#476; docs/daemon-security.md, "Mobile commands").
 //
-// An answer starts with option discovery (protocol 2.172): the phone prepares the answer with no
-// option (`CommandIntent.answerOptions`), which the daemon checks like any preparation and
-// answers with the gate's option ids and no nonce. Nothing can be confirmed from that.
+// Gate answers stay on the desktop (protocol 2.172): the daemon refuses every one from a phone,
+// and the app sends no answer preparation. An answer that names no option (option discovery, kept
+// in the contract for later) is never signed.
 //
-// The person taps an option or Cancel run. The phone asks the daemon to present exactly that
+// The person taps Cancel run. The phone asks the daemon to present exactly that
 // command (`mobile.commandPrepare`), shows what it would do, and only on confirmation signs
 // `ProofMessage.command` with the confirmation key, which asks for Face ID or the passcode. The
 // signature is the proof the daemon checks; nothing here claims a person confirmed.
@@ -59,14 +59,6 @@ public struct CommandIntent: Sendable, Hashable, Codable {
             payload: ["optionId": optionId])
     }
 
-    /// Option discovery (protocol 2.172): an answer that names no option yet. Its presentation is
-    /// never actionable; it lists the options to choose from. Send it only to a daemon whose
-    /// session reports ``MobileCommandContract/discoversOptions(_:)``.
-    public static func answerOptions(runId: String, stepRunId: String, requestId: String) -> CommandIntent {
-        CommandIntent(
-            kind: .answer, target: ["runId": runId, "stepRunId": stepRunId, "requestId": requestId], payload: [:])
-    }
-
     /// Cancel a run.
     public static func cancel(runId: String) -> CommandIntent {
         CommandIntent(kind: .cancel, target: ["runId": runId], payload: [:])
@@ -74,7 +66,7 @@ public struct CommandIntent: Sendable, Hashable, Codable {
 
     public var runId: String? { target["runId"] }
     public var optionId: String? { payload["optionId"] }
-    /// Whether this is an answer's option discovery: nothing to confirm.
+    /// Whether this is an answer's option discovery (protocol 2.172): nothing to confirm or sign.
     public var isOptionDiscovery: Bool { kind == .answer && payload.isEmpty }
 
     /// Whether `presentation` presents exactly this command.

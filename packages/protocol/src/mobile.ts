@@ -672,47 +672,24 @@ export const MOBILE_COMMAND_SHAPES = {
 
 /**
  * Option discovery (protocol 2.172): the payload of an `answer` preparation that names no option
- * yet. The daemon runs every check a preparation of a chosen option runs (the device's command
- * policy and grant, its live enrollment, its scope, the gate being answerable from a phone) and
- * answers a presentation that is never actionable: `blocked: "option-required"`, consequence
- * `ANSWER_CHOOSE_OPTION`, the gate's option ids in `options`, and no nonce. Nothing is kept for it,
- * so it can never be submitted. The phone then prepares the option the person chose, which is
- * checked again before a nonce is offered. A daemon before 2.172 refuses this payload
- * (`PROTOCOL_MESSAGE`), so a phone discovers only when its session reports 2.172 or later.
+ * yet. It is kept in the contract for a future phone-safe gate format, and no daemon offers it
+ * yet: a 2.172 daemon takes this payload, runs every check a preparation runs (the device's
+ * command policy and grant, its live enrollment, its scope) and then refuses every
+ * author-defined gate, as it refuses a preparation of any chosen option: `blocked:
+ * "not-available"`, no option ids and no nonce. A gate option's id and label are its workflow
+ * author's text, and no id is a promise about what the option means, so gate answers stay on
+ * the desktop until a gate can carry wording and decision context the daemon can verify as
+ * canonical and phone-safe.
+ *
+ * When a daemon does offer it, the answer is a presentation that is never actionable: `blocked:
+ * "option-required"`, consequence `ANSWER_CHOOSE_OPTION`, the options in `options`, and no
+ * nonce. Nothing is kept for it, so it can never be submitted. The phone then prepares the option
+ * the person chose, which is checked again before a nonce is offered. A daemon before 2.172
+ * refuses this payload (`PROTOCOL_MESSAGE`).
  */
 export const MOBILE_ANSWER_DISCOVERY_PAYLOAD = z.strictObject({});
-/** The session protocol minor (major {@link MOBILE_PROTOCOL_MAJOR}) from which a phone may discover options. */
+/** The session protocol minor (major {@link MOBILE_PROTOCOL_MAJOR}) from which a daemon takes option discovery. */
 export const MOBILE_OPTION_DISCOVERY_MINOR = 172;
-
-/**
- * The option ids a phone may offer (protocol 2.172). A gate option's label is text its workflow's
- * author wrote, and nothing marks any of it as safe to show on a phone, so no label leaves the
- * desktop. An id is a wire key, and a person cannot be asked to confirm an id they cannot read.
- * So a gate is answerable from a phone only when every one of its option ids is exactly one of
- * these (case and all), each of which a phone words itself with fixed text ("Approve", "Reject",
- * and so on). Any other gate is answered on the desktop: its preparation is `not-available` and
- * its option ids are never sent.
- */
-export const MOBILE_READABLE_OPTION_IDS = [
-  "approve",
-  "reject",
-  "yes",
-  "no",
-  "continue",
-  "stop",
-  "retry",
-  "skip",
-] as const;
-export type MobileReadableOptionId = (typeof MOBILE_READABLE_OPTION_IDS)[number];
-
-/** Whether a gate with these option ids may be answered from a phone: some, all readable, none twice. */
-export function mobileOptionsReadable(ids: readonly string[]): boolean {
-  return (
-    ids.length > 0 &&
-    new Set(ids).size === ids.length &&
-    ids.every((id) => (MOBILE_READABLE_OPTION_IDS as readonly string[]).includes(id))
-  );
-}
 
 export const MobileCatalogParamsSchema = z.strictObject({});
 /**
@@ -758,10 +735,9 @@ export const MobileCommandPresentationSchema = z
     evidence: z.object({ completeness: MobileCompletenessSchema, artifactIds: z.array(id).max(MOBILE_MAX_PAGE_SIZE) }),
     /**
      * The option ids an `answer`'s gate offers. Ids only: an option's label stays on the desktop.
-     * As of 2.172 a daemon sends them only in answer to option discovery, with `blocked:
-     * "option-required"`, and only for a gate a phone may answer (see
-     * {@link MOBILE_READABLE_OPTION_IDS}). A daemon from 2.124 to 2.171 sent them with any
-     * presentation of an `answer`.
+     * As of 2.172 a daemon would send them only in answer to option discovery, with `blocked:
+     * "option-required"`; no daemon does yet (see {@link MOBILE_ANSWER_DISCOVERY_PAYLOAD}). A
+     * daemon from 2.124 to 2.171 sent them with any presentation of an `answer`.
      */
     options: z.array(id).max(MOBILE_MAX_PAGE_SIZE).optional(),
     actionable: z.boolean(),

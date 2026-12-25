@@ -401,7 +401,7 @@
       }
     ],
     "decode": "accept",
-    "expectation": "An option id outside the readable set decodes; a phone then leaves the decision on the desktop."
+    "expectation": "Any option id decodes; an id alone is no promise of what an option means, so a phone offers nothing from it and leaves the decision on the desktop."
   },
   {
     "id": "presentation-legacy-options",

@@ -1172,16 +1172,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * rather than read the policy and write it back. An addition.
  */
 /**
- * 2.172 (#476, mobile companion; incubating flag `mobile-companion`) adds option discovery to
- * `mobile.commandPrepare`: an `answer` with an empty payload (no `optionId`) is checked exactly as
- * a real preparation (the device's command policy and grant, its live enrollment, its scope, the
- * gate being answerable from a phone) and answers a non-actionable presentation, `blocked:
- * "option-required"` with consequence `ANSWER_CHOOSE_OPTION`, that lists the gate's option ids
- * and carries no nonce. Nothing is kept or recorded for it. The phone then prepares the chosen
- * option, which is checked again. Only a gate whose every option id is one of
- * `MOBILE_READABLE_OPTION_IDS` is answerable from a phone; any other stays on the desktop, and a
- * presentation lists options only in answer to discovery. A phone asks a session at 2.172 or later
- * before it discovers; on an older daemon it leaves answers on the desktop. An addition.
+ * 2.172 (#476, mobile companion; incubating flag `mobile-companion`) keeps gate answers on the
+ * desktop and adds option discovery's shape to `mobile.commandPrepare` for later. A gate's option
+ * ids and labels are its workflow author's text, and the daemon cannot yet verify canonical,
+ * phone-safe wording and decision context for any of them, so every author-defined gate is refused
+ * from a phone: a preparation of an `answer`, with an option or without one, is `blocked:
+ * "not-available"`, lists no option ids and carries no nonce. An `answer` with an empty payload
+ * (option discovery) is accepted and checked like any preparation (the device's command policy and
+ * grant, its live enrollment, its scope). Its answer when a future phone-safe gate format exists,
+ * `blocked: "option-required"` with consequence `ANSWER_CHOOSE_OPTION`, the options and no nonce,
+ * is in the contract; no daemon offers it yet. A presentation lists options only in answer to
+ * discovery. Cancel is unchanged. An addition.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 172 };
 

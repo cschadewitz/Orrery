@@ -114,7 +114,7 @@ struct ApprovalSummaryScreen: View {
                         }
                     }
                 }
-                // The gate's own options, right under the question, when this phone may answer.
+                // With commands on, right under the question: why this is answered on the desktop.
                 AnswerCard(row: row, place: .options)
                 CardSection(header: "Where") {
                     FactRowView(fact: FactRow("Run", item.runId, machine: true))

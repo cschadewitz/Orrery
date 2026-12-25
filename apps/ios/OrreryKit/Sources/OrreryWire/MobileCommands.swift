@@ -6,10 +6,11 @@
 // read by ``MobileWire/parseCatalog(_:)``, ``MobileWire/parsePresentation(_:)`` and
 // ``MobileWire/parseReceipt(_:)`` with the same first refusal path zod reports.
 //
-// Protocol 2.172 adds option discovery: an answer prepared with no option is presented as
-// `option-required` with the gate's option ids and no nonce, and a phone then prepares the option
-// the person chose. ``MobileCommandContract/readableOptionIds`` is the only set of ids a phone
-// offers; a gate with any other option is answered on the desktop.
+// Protocol 2.172 keeps gate answers on the desktop: a daemon refuses every gate answer from a
+// phone (`not-available`, no option ids, no nonce). It also fixes option discovery's shape for a
+// future phone-safe gate format: an answer prepared with no option, presented as `option-required`
+// with the options and no nonce. No daemon sends that yet; this decoder reads it as the contract
+// says, and the app offers nothing from it.
 
 /// The command kinds this build knows. `launch` keeps its name, but no daemon serves it and this
 /// build never sends it.
@@ -29,8 +30,8 @@ public enum MobileCommandRefusal: String, Sendable, Codable, CaseIterable {
     case nonce
     case signature
     case conflict
-    /// Protocol 2.172, only as a presentation's `blocked`: option discovery. The presentation
-    /// lists the gate's option ids; the person chooses one and the phone prepares it.
+    /// Protocol 2.172, only as a presentation's `blocked`: option discovery, kept in the contract
+    /// for a future phone-safe gate format. No daemon sends it yet.
     case optionRequired = "option-required"
 }
 
@@ -92,8 +93,8 @@ public struct MobileCommandPresentation: Sendable, Hashable, Codable {
     public var consequenceText: String
     public var evidence: MobileEvidence
     /// The option ids an answer's gate offers. Ids only: an option's label stays on the desktop.
-    /// A daemon at 2.172 or later sends them only with option discovery (`option-required`); a
-    /// client reads them from nothing else.
+    /// A daemon at 2.172 or later would send them only with option discovery (`option-required`),
+    /// and none does yet. The app offers nothing from them.
     public var options: [String]?
     public var actionable: Bool
     public var blocked: MobileCommandRefusal?
@@ -204,23 +205,6 @@ public enum MobileCommandContract {
     public static let nonceSeconds: Double = 120
     /// Members a command's `target` or `payload` may hold.
     public static let maxFields = 8
-    /// `MOBILE_OPTION_DISCOVERY_MINOR`: the session protocol minor (major 2) from which a phone
-    /// may discover an answer's options. Below it the phone sends no answer preparation at all.
-    public static let optionDiscoveryMinor = 172
-    /// `MOBILE_READABLE_OPTION_IDS`: the only option ids a phone offers, each worded by the app.
-    public static let readableOptionIds = ["approve", "reject", "yes", "no", "continue", "stop", "retry", "skip"]
-
-    /// Whether a session's protocol serves option discovery.
-    public static func discoversOptions(_ version: MobileVersion?) -> Bool {
-        guard let version else { return false }
-        return version.major == MobileContract.protocolMajor && version.minor >= optionDiscoveryMinor
-    }
-
-    /// `mobileOptionsReadable`: some ids, each exactly one of ``readableOptionIds``, none twice.
-    public static func optionsReadable(_ ids: [String]) -> Bool {
-        !ids.isEmpty && Set(ids).count == ids.count
-            && ids.allSatisfy { id in readableOptionIds.contains { sameScalars($0, id) } }
-    }
 
     /// `MobileCommandIdSchema`: `^[A-Za-z0-9_-]{16,43}$`.
     public static func isCommandId(_ text: String) -> Bool {

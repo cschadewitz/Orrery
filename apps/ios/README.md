@@ -3,8 +3,8 @@
 The mobile companion's native code (#473, incubating flag `mobile-companion`): the Swift package
 `OrreryKit` and a thin app shell, "Orrery Companion", defined for XcodeGen. The app reads the
 mobile read contract in [`packages/protocol/src/mobile.ts`](../../packages/protocol/src/mobile.ts)
-and, once the owner allows it (#476), answers a waiting durable gate and cancels a run through
-the command contract in the same file.
+and, once the owner allows it (#476), cancels a run through the command contract in the same
+file. Gate answers stay on the desktop until a phone-safe gate format exists (below).
 A phone the owner left view only says "View only. Allow commands for this phone in Orrery on your
 desktop", and a phone paired before commands existed says to pair again. Nothing else acts: a
 notification tap only opens Attention. See [Commands](#commands).
@@ -150,11 +150,10 @@ enrollment regardless.
   `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly`. Its SPKI DER (base64) goes in
   `devices.pairClaim` as `confirmKey`, and the claim's proof covers it (the `confirm-key` line).
   It is stored and forgotten with the enrollment. A phone that cannot make one pairs without it
-  and stays view only; a phone paired before #476 must pair again to answer or cancel.
-- **The flow.** `mobile.catalog`, then `mobile.commandPrepare` for the run or gate as the phone
-  shows it. The daemon's presentation (consequence, nonce, revision) fills a confirm sheet with
-  the host, run, step, input and the answer in the app's own words; the consequence is worded on
-  the phone from its key, and an answer says it is recorded only. Confirming signs
+  and stays view only; a phone paired before #476 must pair again to cancel.
+- **The flow.** `mobile.catalog`, then `mobile.commandPrepare` for the run as the phone shows
+  it. The daemon's presentation (consequence, nonce, revision) fills a confirm sheet with the
+  host and the run; the consequence is worded on the phone from its key. Confirming signs
   `orrery-mobile-command-v1` over the exact command with the confirmation key, which asks for Face
   ID or the passcode each time.
 - **The pending command.** `CommandRunner` stores the signed command (`commandId`, intent, nonce,
@@ -163,15 +162,15 @@ enrollment regardless.
   id and signature are sent again, never a new id. After a relaunch or a reconnect the phone only
   looks up; sending again needs a tap. A command the daemon has not settled is shown as in
   progress or unknown, and refusals are worded plainly.
-- **Options.** Attention items carry no option list. On a daemon at protocol 2.172 or later
-  (the session's `protocol`), the approval screen asks for them with option discovery: an
-  `answer` preparation with no option, which the daemon checks like any preparation and answers
-  with the option ids, `option-required` and no nonce. The phone offers the gate only when every
-  id is one it words itself (`ReadableOption`: approve, reject, yes, no, continue, stop, retry,
-  skip, as "Approve", "Reject" and so on); labels never reach the phone, and an id it cannot word
-  is never shown. Otherwise, and on an older daemon (which the phone does not ask at all), it
-  says "Answer this one in Orrery on your desktop." A tapped option is prepared again, and only
-  that presentation can be confirmed. Cancel works on any daemon that serves commands.
+- **Gate answers stay on the desktop.** A gate's question, option ids and option labels are
+  its workflow author's text, and an id such as `approve` or `yes` says nothing about what the
+  option does there, so the phone could not show the decision the desktop shows. Until a
+  phone-safe gate format exists, the approval screen sends no answer preparation and always says
+  "Answer this one in Orrery on your desktop." The daemon refuses every gate answer from a phone
+  anyway (protocol 2.172: `not-available`, no option ids, no nonce), and an answer presentation
+  is never confirmable on the phone. The wire decoder knows option discovery's shape
+  (`option-required`, `ANSWER_CHOOSE_OPTION`) for later; no daemon sends it yet. Cancel works on
+  any daemon that serves commands.
 
 ## The app
 

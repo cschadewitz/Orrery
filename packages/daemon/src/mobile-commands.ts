@@ -38,13 +38,13 @@
  *    human principal and the device's credential; the audit log and every receipt record
  *    `{ principalId, enrollmentId, via: "mobile" }`.
  *
- * A preparation is read-only. An `answer` prepared with no option (protocol 2.172) is option
- * discovery: it meets rules 1 to 3 and the handler's own checks exactly as a preparation of a
- * chosen option does, then answers a presentation that is never actionable (`option-required`,
- * with the gate's option ids). No nonce is made or kept for it, and nothing is recorded or
- * audited, so it can never be submitted; the phone prepares the chosen option again, which is
- * checked again. Only a gate whose every option id is readable on a phone
- * (`mobileOptionsReadable`) is answerable there, and only discovery sends option ids.
+ * A preparation is read-only. Gate answers stay on the desktop: no author-defined gate is
+ * phone-safe (`phoneSafeGate`), so every `answer` preparation is `not-available`, with no option
+ * ids and no nonce. An `answer` prepared with no option (protocol 2.172) is option discovery: it
+ * meets rules 1 to 3 and the handler's own checks exactly as a preparation of a chosen option
+ * does, and would answer a presentation that is never actionable (`option-required`, with the
+ * options) for a phone-safe gate. No nonce is made or kept for it, and nothing is recorded or
+ * audited, so it can never be submitted. Only discovery would ever send option ids.
  *
  * Every failure leaves as a fixed error: `MOBILE_COMMAND_REFUSED` with a fixed reason, or one of
  * the read facade's codes. Nothing a run, a workflow or a service wrote is forwarded.
@@ -71,7 +71,6 @@ import {
   ProtocolFault,
   mobileCommandSigningMessage,
   mobileConsequenceText,
-  mobileOptionsReadable,
   type InputsListResult,
   type MobileCatalogResult,
   type MobileCommandAttribution,
@@ -735,6 +734,24 @@ export function deviceCommandPrincipal(viewer: MobileViewer, permission: Permiss
   };
 }
 
+/**
+ * Whether a person can answer this gate from a phone and see the same decision they would see on
+ * the desktop. Never, today. A gate's question, its option ids and its option labels are all its
+ * workflow author's text: an id such as `approve` or `yes` is a wire key, not a promise of what
+ * the option does (its label on the desktop may say "Roll back"), and the question that gives the
+ * options their meaning never reaches the phone. A phone could only show generic words for a
+ * choice that is valid on the wire, so it would confirm a different decision than the desktop
+ * shows. A future version would need a gate format whose wording and decision context the daemon
+ * itself can verify as canonical and phone-safe, with no raw author text in the mobile reply,
+ * before this answers true for it. Until then every author-defined gate is answered on the
+ * desktop: its preparation, with an option or without one (option discovery), is
+ * `not-available`, lists no options and offers no nonce.
+ */
+export function phoneSafeGate(gate: InputsListResult["inputs"][number]): boolean {
+  void gate;
+  return false;
+}
+
 const fromOperator = (response: RetryResult<OperatorCommandOutcome>): MobileHandlerOutcome =>
   response.state !== "resolved"
     ? { state: "in-progress" }
@@ -791,17 +808,16 @@ export function operatorMobileCommandHandlers(opts: OperatorMobileCommandOptions
       const options = input.options.map((option) => option.id);
       const ids = input.artifacts.map((artifact) => artifact.id);
       const completeness: MobileCompleteness = ids.length > MOBILE_MAX_PAGE_SIZE ? "truncated" : "complete";
-      // Only a durable workflow gate with declared options, every one of them readable on a
-      // phone (an id a person can confirm; labels never leave the desktop). A live ask, free
-      // text, a gate with an option the phone could only show as an opaque id, or a gate whose
-      // answer would compose a protected Request revision stays on the desktop.
+      // A live ask, free text, a gate with no declared options, a gate whose answer would compose
+      // a protected Request revision, and (today) every author-defined gate stay on the desktop.
       const desktopOnly =
         input.live !== undefined ||
         input.kind !== "decision" ||
-        !mobileOptionsReadable(options) ||
+        options.length === 0 ||
         input.revision !== undefined ||
         input.revisionActionId !== undefined ||
-        input.presentationRevision === undefined;
+        input.presentationRevision === undefined ||
+        !phoneSafeGate(input);
       const blocked: MobileCommandRefusal | undefined =
         desktopOnly || (!choosing && !options.includes(payload.optionId!))
           ? "not-available"

@@ -1,17 +1,16 @@
-- **daemon:** `mobile.commandPrepare` discovers an answer's options (#476, protocol 2.172). An
-  `answer` with no `optionId` goes through every check a preparation goes through (the device's
-  `commands` policy, confirmation key, command grant and scope, and the gate being answerable from
-  a phone) and answers a presentation that is never actionable: `blocked: "option-required"`,
-  consequence `ANSWER_CHOOSE_OPTION`, the gate's option ids and no nonce. Nothing is kept or
-  recorded for it. A read-only or out-of-scope device gets the usual refusal and no ids. Only
-  discovery lists option ids now, and only for a gate whose every option id is one of
-  `MOBILE_READABLE_OPTION_IDS` (approve, reject, yes, no, continue, stop, retry, skip): labels never
-  leave the desktop, and any other gate is answered there (`not-available`). A preparation now
-  also needs an enrolled confirmation key.
-- **ios:** The approval screen discovers a gate's options instead of probing with a made-up option
-  id, then prepares the chosen option again before it can be confirmed (#476). It offers a gate
-  only when it can word every option itself ("Approve", "Reject", ...), and shows no raw ids;
-  otherwise, and on a daemon from before protocol 2.172, it says "Answer this one in Orrery on your
-  desktop." Cancel is unchanged. The `commands.json` fixtures gain `presentation-options`, a
-  presentation of a chosen option lists no options, and `command-cases.json` holds the discovery
-  refusals.
+- **daemon:** Gate answers stay on the desktop until a phone-safe gate format exists (#476,
+  protocol 2.172). A gate's question, option ids and labels are its workflow author's text, and an
+  id such as `approve` or `yes` promises nothing about what the option does, so the daemon cannot
+  verify that a phone would show the same decision as the desktop. Every `answer` preparation from
+  a phone, with an option or without one, is now `blocked: "not-available"` with no option ids, no
+  labels and no nonce; a daemon from 2.124 to 2.171 offered any gate with declared options. The
+  rule is one predicate, `phoneSafeGate`, which answers false for every gate today.
+  `mobile.commandPrepare` takes an `answer` with no `optionId` (option discovery) and checks it like
+  any preparation; its `option-required` answer (consequence `ANSWER_CHOOSE_OPTION`, the options,
+  no nonce) is in the contract for a future phone-safe gate format, and no daemon offers it yet. A
+  preparation now also needs an enrolled confirmation key. Cancel is unchanged.
+- **ios:** The approval screen no longer offers a gate's options: it says "Answer this one in
+  Orrery on your desktop." and sends no answer preparation, and an answer presentation is never
+  confirmable on the phone (#476). Cancel is unchanged. The `commands.json` fixtures gain
+  `presentation-options` (option discovery's shape, for later), a presentation of a chosen option
+  lists no options, and `command-cases.json` holds the discovery refusals.

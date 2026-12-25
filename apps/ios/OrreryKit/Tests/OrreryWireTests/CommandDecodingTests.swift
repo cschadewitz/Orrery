@@ -68,19 +68,6 @@ final class CommandDecodingTests: XCTestCase {
         }
     }
 
-    func testOptionDiscoveryNeedsADaemonAt2_172AndReadableIds() {
-        XCTAssertEqual(MobileCommandContract.optionDiscoveryMinor, 172)
-        XCTAssertFalse(MobileCommandContract.discoversOptions(nil))
-        XCTAssertFalse(MobileCommandContract.discoversOptions(MobileVersion(major: 2, minor: 171)))
-        XCTAssertTrue(MobileCommandContract.discoversOptions(MobileVersion(major: 2, minor: 172)))
-        XCTAssertEqual(
-            MobileCommandContract.readableOptionIds, ["approve", "reject", "yes", "no", "continue", "stop", "retry", "skip"])
-        XCTAssertTrue(MobileCommandContract.optionsReadable(["approve", "reject"]))
-        for ids in [[], ["approve", "ship-to-prod"], ["Approve"], [" approve"], ["approve", "approve"]] {
-            XCTAssertFalse(MobileCommandContract.optionsReadable(ids), "\(ids)")
-        }
-    }
-
     func testEveryCommandCaseMatchesTheTypeScriptReader() throws {
         XCTAssertFalse(Fixtures.commandCases.isEmpty)
         for entry in Fixtures.commandCases {

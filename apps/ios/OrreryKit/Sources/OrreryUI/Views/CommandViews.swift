@@ -26,18 +26,8 @@ public final class CommandController {
         public var id: String { "command" }
     }
 
-    /// A gate's options, as option discovery presents them, in the app's own words.
-    public enum Options: Equatable {
-        case loading
-        case loaded([ReadableOption])
-        case unavailable(String)
-    }
-
     public private(set) var access: CommandAccess
     public private(set) var catalog: MobileCatalog?
-    /// The daemon's protocol, as its session reports it: option discovery needs 2.172.
-    public private(set) var daemonProtocol: MobileVersion?
-    public private(set) var options: [String: Options] = [:]
     /// The last outcome of a command sent from this phone, by run.
     public private(set) var outcomes: [String: MobileCommandOutcome] = [:]
     public var sheet: Sheet?
@@ -66,25 +56,17 @@ public final class CommandController {
     /// What a session read says about commands, as a key that changes when that does.
     public static func sessionKey(_ snapshot: CompanionSnapshot) -> String {
         guard let session = snapshot.session else { return "" }
-        return [
-            session.context.policyRevision, session.data.policy?.mode ?? "", session.data.capabilities.joined(separator: ","),
-            "\(session.data.protocol.major).\(session.data.protocol.minor)",
-        ]
-        .joined(separator: "|")
+        return [session.context.policyRevision, session.data.policy?.mode ?? "", session.data.capabilities.joined(separator: ",")]
+            .joined(separator: "|")
     }
 
     /// The session changed: commands may have been allowed or taken away.
     public func update(_ snapshot: CompanionSnapshot) async {
         let next = CommandAccess.of(session: snapshot.session?.data, hasConfirmationKey: hasConfirmationKey)
         let policyRevision = snapshot.session?.context.policyRevision
-        let version = snapshot.session?.data.protocol
-        let changed =
-            next != access || catalog == nil || (policyRevision != nil && policyRevision != catalog?.policyRevision)
-            || version != daemonProtocol
+        let changed = next != access || catalog == nil || (policyRevision != nil && policyRevision != catalog?.policyRevision)
         access = next
-        daemonProtocol = version
         guard changed else { return }
-        options = [:]
         catalog = nil
         guard next == .enabled else { return }
         if case .success(let read) = await service.catalog() { catalog = read }
@@ -94,33 +76,7 @@ public final class CommandController {
         access == .enabled && catalog?.serves(kind) == true
     }
 
-    /// Discover a gate's options (protocol 2.172): ids only, shown in the app's own words, and
-    /// only when it can word every one. Nothing here can be confirmed; a chosen option is
-    /// prepared again. A daemon before 2.172 is not asked at all.
-    public func loadOptions(runId: String, stepRunId: String, requestId: String) async {
-        guard serves(.answer), options[requestId] == nil || options[requestId] == .unavailable("") else { return }
-        if let early = AnswerChoices.before(daemon: daemonProtocol) {
-            options[requestId] = Self.shown(early)
-            return
-        }
-        options[requestId] = .loading
-        let discovery = CommandIntent.answerOptions(runId: runId, stepRunId: stepRunId, requestId: requestId)
-        switch await service.prepare(discovery) {
-        case .success(let presentation):
-            options[requestId] = Self.shown(AnswerChoices.of(presentation, for: discovery))
-        case .failure(let failure):
-            options[requestId] = Self.shown(AnswerChoices.of(failure))
-        }
-    }
-
-    private static func shown(_ choices: AnswerChoices) -> Options {
-        switch choices {
-        case .options(let readable): .loaded(readable)
-        case .desktopOnly(let why): .unavailable(why)
-        }
-    }
-
-    /// The person tapped an option or Cancel run: present exactly that command.
+    /// The person tapped Cancel run: present exactly that command.
     public func choose(_ intent: CommandIntent, notice: String? = nil) async {
         sheet = .working("Asking Orrery what this would do.")
         switch await service.prepare(intent) {
@@ -196,10 +152,11 @@ extension EnvironmentValues {
     @Entry var commandController: CommandController? = nil
 }
 
-/// Where an answer would go on the approval summary: the options, or why there are none here.
+/// Where an answer would go on the approval summary: why it is answered on the desktop. Gate
+/// answers stay there until a phone-safe gate format exists, so nothing here asks the daemon.
 struct AnswerCard: View {
-    /// Where the card stands: under the question when this phone may answer, at the end of the
-    /// screen when it only explains why not.
+    /// Where the card stands: under the question when this phone has commands, at the end of the
+    /// screen otherwise.
     enum Place { case options, note }
 
     let row: MobileAttentionRow
@@ -222,51 +179,16 @@ struct AnswerCard: View {
     }
 
     private var card: some View {
-        let offer = AnswerOffer.of(row)
-        return CardSection(header: "Answer") {
+        CardSection(header: "Answer") {
             if let controller, controller.access == .enabled {
-                switch offer {
+                switch AnswerOffer.of(row) {
                 case .desktopOnly(let why):
                     NoteText(why)
-                case .answerable(let runId, let stepRunId, let requestId):
-                    if controller.serves(.answer) {
-                        options(controller, runId: runId, stepRunId: stepRunId, requestId: requestId)
-                    } else {
-                        NoteText("This server does not take answers from a phone.")
-                    }
+                        .accessibilityIdentifier("answer-desktop-note")
                 }
             } else {
                 NoteText((controller?.access ?? .readOnly).actionNote)
                     .accessibilityIdentifier("command-access-note")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func options(_ controller: CommandController, runId: String, stepRunId: String, requestId: String) -> some View {
-        switch controller.options[requestId] {
-        case nil, .loading?:
-            NoteText("Loading the options this decision offers.")
-                .task { await controller.loadOptions(runId: runId, stepRunId: stepRunId, requestId: requestId) }
-        case .unavailable(let why)?:
-            NoteText(why)
-        case .loaded(let choices)?:
-            NoteText("Choose an answer. You review it and confirm before anything is sent.")
-            ForEach(choices) { option in
-                Button {
-                    Task {
-                        await controller.choose(
-                            .answer(runId: runId, stepRunId: stepRunId, requestId: requestId, optionId: option.id))
-                    }
-                } label: {
-                    Text(option.label)
-                        .wrapsFully()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .orreryButton()
-                .accessibilityLabel("Answer \(option.label)")
-                .accessibilityHint("Shows what this answer does before you confirm it")
-                .accessibilityIdentifier("answer-option-\(option.id)")
             }
         }
     }

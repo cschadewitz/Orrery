@@ -160,8 +160,10 @@ final class CommandRunnerTests: XCTestCase {
     }
 
     func testOptionDiscoveryNamesNoOptionAndIsNeverSigned() async throws {
-        let discovery = CommandIntent.answerOptions(
-            runId: "synthetic-run-1", stepRunId: "synthetic-step-1", requestId: "synthetic-request-1")
+        let discovery = CommandIntent(
+            kind: .answer, target: ["runId": "synthetic-run-1", "stepRunId": "synthetic-step-1", "requestId": "synthetic-request-1"],
+            payload: [:])
+        XCTAssertTrue(discovery.isOptionDiscovery)
         let http = StubHTTP { call in StubHTTP.ok(call, Fixtures.command("presentation-options")) }
         let client = CommandClient(origin: PinnedOrigin(enrollment.origin)!, http: http)
         let discovered = try await client.prepare(discovery, bearer: "t").get()

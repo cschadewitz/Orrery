@@ -2,8 +2,9 @@
  * The mobile command contract (#476, schema minor 1, protocol 2.124) against the shared
  * fixtures: every command body parses, a presentation is actionable exactly when it carries a
  * nonce, the signing bytes are the ones `commands.json` holds, and a read-only (minor 0) reader
- * of a commands session stays a read-only reader. As of 2.172, an answer's options are discovered
- * with an empty payload, never with a nonce, and only for a gate whose option ids are readable.
+ * of a commands session stays a read-only reader. As of 2.172 the shape of option discovery (an
+ * answer with an empty payload, never with a nonce) is in the contract for a future phone-safe
+ * gate format; no daemon offers it yet, and gate answers stay on the desktop.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -18,7 +19,6 @@ import {
   MOBILE_CONSEQUENCES,
   MOBILE_METHODS,
   MOBILE_OPTION_DISCOVERY_MINOR,
-  MOBILE_READABLE_OPTION_IDS,
   MOBILE_RESERVED_COMMAND_KINDS,
   MobileCatalogResultSchema,
   MobileCommandPrepareParamsSchema,
@@ -28,7 +28,6 @@ import {
   MobileSessionDataSchema,
   mobileCommandSigningMessage,
   mobileConsequenceText,
-  mobileOptionsReadable,
   pairingProofMessage,
   PROTOCOL_VERSION,
 } from "../src/index.js";
@@ -150,13 +149,12 @@ describe("mobile command contract", () => {
     expect(MOBILE_COMMAND_REFUSALS.at(-1)).toBe("option-required");
   });
 
-  it("offers a gate on a phone only when every option id is one it can word itself", () => {
-    expect(MOBILE_READABLE_OPTION_IDS).toEqual(["approve", "reject", "yes", "no", "continue", "stop", "retry", "skip"]);
-    expect(mobileOptionsReadable(["approve", "reject"])).toBe(true);
-    expect(mobileOptionsReadable(["yes", "no", "skip"])).toBe(true);
-    // None, an unknown id beside readable ones, another case, padding or a repeat: the desktop.
-    for (const ids of [[], ["approve", "ship-to-prod"], ["Approve"], [" approve"], ["approve", "approve"]])
-      expect(mobileOptionsReadable(ids), JSON.stringify(ids)).toBe(false);
+  it("no longer has an id allowlist that makes a gate answerable from a phone", async () => {
+    // Option ids are author-defined and promise nothing about what an option means, so no set
+    // of ids makes a gate phone-safe. The contract keeps no such list.
+    const contract = await import("../src/index.js");
+    expect(contract).not.toHaveProperty("MOBILE_READABLE_OPTION_IDS");
+    expect(contract).not.toHaveProperty("mobileOptionsReadable");
   });
 
   it("signs exactly the bytes commands.json holds, members ordered by name", () => {
