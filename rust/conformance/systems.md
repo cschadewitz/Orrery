@@ -62,14 +62,30 @@ stop it and find everything again:
   while it fills its workspace, the scenario `runs-stopped`, and `phones-handover` and `plugins-handover`,
   where every second daemon is the Rust one and the others are TypeScript.
 
+## What a scenario needs
+
+A scenario that cannot be played on a system says so (`compare/systems.mjs`), and `compare.mjs` prints
+`left <name>: <why>` and goes on. One that fails with the TypeScript daemon is a `FAILED` line, and the others
+still play. A new scenario that needs something of the lists below says it too: `needsPosix`, `needsLinux` or
+`needsOtherThanMac`.
+
+## Left out on macOS
+
+- `proxy-socket` and `tailnet-ingress` play on Linux alone: no daemon opens that listener elsewhere (`needsLinux`).
+- `two-windows` (`needsOtherThanMac`): the update window is provisioned with `diskutil info`, which answers for a
+  volume's own folder and no other. The TypeScript does the same and is refused.
+
+Played there, and not as on Linux:
+
+- `config-handover`, on Windows too: outside Linux nothing proves that the owner of the configuration's lock is
+  dead, so a daemon does not take over what a killed one left, and the scenario clears it as a person would
+  (docs/storage/file-locks.md).
+- `surroundings`: the longest path has 1,024 bytes there, not 4,096.
+- The system's `openssl` is LibreSSL, there is no `/proc`, and the names of temporary folders are long.
+
 ## Left out on Windows
 
-`proxy-socket` and `tailnet-ingress` play on Linux alone, macOS included in what is left out: no daemon opens
-that listener elsewhere (`needsLinux`).
-
-A scenario that cannot be played there says so with `needsPosix` (`compare/systems.mjs`), and `compare.mjs`
-prints `left <name>: <why>` and goes on. One that fails with the TypeScript daemon is a `FAILED` line, and
-the others still play. A new scenario that needs one of these says it too:
+What plays on Linux alone, and what needs one of these:
 
 - **Shell scripts**: `hooks`, `hook-answers`, `hook-deliveries`, `hook-gates`, `hook-tools`, `hooks-handover`,
   `plugin-steps`, `runs-hooked`, `two-records`, `wire-hooks` (their hooks), `wire-secrets`, `wire-judge` (their
