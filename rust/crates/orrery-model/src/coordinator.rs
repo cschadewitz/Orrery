@@ -68,7 +68,8 @@ pub const COORDINATOR_ACTION_ARGS_MAX: usize = 64 * 1024;
 /// workflow draft, another mandate request, a linked daemon, and every `ask-always` tool, is never
 /// covered: such a call is always an ordinary card.
 pub const COORDINATOR_MANDATE_WORKFLOW_TOOLS: &[&str] = &["start_workflow", "submit_request"];
-pub const COORDINATOR_MANDATE_RUN_TOOLS: &[&str] = &["cancel_run", "resume_run", "message_agent", "set_session_control"];
+pub const COORDINATOR_MANDATE_RUN_TOOLS: &[&str] =
+    &["cancel_run", "resume_run", "message_agent", "set_session_control"];
 /// Every tool a mandate can cover. `propose_ui_view` (#1974) is left out on purpose: a view is
 /// designed only when a person asked, and its first proposal is always that person's card (later
 /// revisions of the same view are covered by that card's approval in its thread, never by a mandate).
@@ -567,10 +568,7 @@ folded! {
 pub fn coordinator_watch_wakes(watch: &CoordinatorWatch) -> bool {
     use CoordinatorWatchEndReason::{Exhausted, RunFinished};
     watch.status == CoordinatorActiveStatus::Active
-        || matches!(
-            watch.end_reason,
-            Some(CoordinatorEnd::Reason(RunFinished | Exhausted))
-        )
+        || matches!(watch.end_reason, Some(CoordinatorEnd::Reason(RunFinished | Exhausted)))
 }
 
 /// One fire that waits for a turn, with its watch.
@@ -671,7 +669,9 @@ pub fn coordinator_mandate_covers(
         return Some(Miss::Unreadable);
     };
     if COORDINATOR_MANDATE_WORKFLOW_TOOLS.contains(&tool) {
-        let workflow = args.get("command").and_then(|c| c.as_object()?.get("workflowId")?.as_str());
+        let workflow = args
+            .get("command")
+            .and_then(|c| c.as_object()?.get("workflowId")?.as_str());
         let Some(workflow) = workflow else {
             return Some(Miss::Unreadable);
         };

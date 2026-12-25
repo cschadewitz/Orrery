@@ -287,7 +287,10 @@ payload!(#[derive(Default)] CoordinatorThreadClosedPayload {
     reason: Option<String>,
 });
 payload!(CoordinatorMessageUserPayload { text: String });
-payload!(CoordinatorMessageAgentPayload { turn_id: String, text: String });
+payload!(CoordinatorMessageAgentPayload {
+    turn_id: String,
+    text: String
+});
 payload!(CoordinatorTurnStartedPayload {
     turn_id: String,
     cause: CoordinatorTurnCause,
@@ -301,7 +304,10 @@ payload!(CoordinatorTurnFinishedPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     code: Option<String>,
 });
-payload!(CoordinatorTurnInterruptedPayload { turn_id: String, reason: String });
+payload!(CoordinatorTurnInterruptedPayload {
+    turn_id: String,
+    reason: String
+});
 payload!(CoordinatorToolCalledPayload {
     turn_id: String,
     call_id: String,
@@ -328,7 +334,13 @@ payload!(CoordinatorToolDeliveredPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     code: Option<String>,
 });
-payload!(#[derive(Eq)] CoordinatorBriefEntry { id: String, revision: String });
+payload!(
+    #[derive(Eq)]
+    CoordinatorBriefEntry {
+        id: String,
+        revision: String
+    }
+);
 payload!(CoordinatorMemoryBriefedPayload {
     turn_id: String,
     session_id: String,
@@ -369,7 +381,10 @@ payload!(CoordinatorActionDecidedPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     args_digest: Option<String>,
 });
-payload!(CoordinatorActionStartedPayload { action_id: String, idempotency_key: String });
+payload!(CoordinatorActionStartedPayload {
+    action_id: String,
+    idempotency_key: String
+});
 payload!(CoordinatorActionExecutedPayload {
     action_id: String,
     started_at: String,
@@ -389,7 +404,10 @@ payload!(CoordinatorActionDeliveryPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     event_seq: Option<i64>,
 });
-payload!(CoordinatorActionNotifiedPayload { action_id: String, turn_id: String });
+payload!(CoordinatorActionNotifiedPayload {
+    action_id: String,
+    turn_id: String
+});
 payload!(CoordinatorMandateGrantedPayload {
     mandate_id: String,
     action_id: String,
@@ -406,7 +424,10 @@ payload!(CoordinatorMandateUsedPayload {
     #[serde(default)]
     runs: Vec<String>,
 });
-payload!(CoordinatorMandateEndedPayload { mandate_id: String, reason: CoordinatorMandateEndReason });
+payload!(CoordinatorMandateEndedPayload {
+    mandate_id: String,
+    reason: CoordinatorMandateEndReason
+});
 payload!(CoordinatorWatchSetPayload {
     watch_id: String,
     call_id: String,
@@ -439,7 +460,10 @@ payload!(CoordinatorWatchLinkPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_heard_at: Option<String>,
 });
-payload!(CoordinatorWatchEndedPayload { watch_id: String, reason: CoordinatorWatchEndReason });
+payload!(CoordinatorWatchEndedPayload {
+    watch_id: String,
+    reason: CoordinatorWatchEndReason
+});
 payload!(CoordinatorWatchWithheldPayload {
     watch_id: String,
     fire_id: String,

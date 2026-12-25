@@ -183,10 +183,7 @@ impl Step<'_> {
         {
             return Ok(turn);
         }
-        Err(self.refuse(
-            format!("turn {turn_id} is not the running turn"),
-            [("turnId", turn_id)],
-        ))
+        Err(self.refuse(format!("turn {turn_id} is not the running turn"), [("turnId", turn_id)]))
     }
 
     /// The agent writing into `turn_id` is the session that turn was started for.
@@ -375,21 +372,13 @@ fn apply(state: &mut CoordinatorThreadState, event: &CoordinatorEvent) -> Result
         }
         Body::TurnInterrupted(p) => {
             step.by("daemon")?;
-            step.end_turn(
-                thread,
-                &p.turn_id,
-                CoordinatorTurnStatus::Interrupted,
-                Some(&p.reason),
-            )?;
+            step.end_turn(thread, &p.turn_id, CoordinatorTurnStatus::Interrupted, Some(&p.reason))?;
         }
         Body::ToolCalled(p) => {
             step.by("agent")?;
             step.as_turn_session(thread, &p.turn_id)?;
             if thread.tool_calls.contains_key(&p.call_id) {
-                return Err(step.refuse(
-                    format!("call {} was already made", p.call_id),
-                    [("callId", &p.call_id)],
-                ));
+                return Err(step.refuse(format!("call {} was already made", p.call_id), [("callId", &p.call_id)]));
             }
             thread.tool_calls.insert(
                 p.call_id.clone(),
@@ -441,10 +430,7 @@ fn apply(state: &mut CoordinatorThreadState, event: &CoordinatorEvent) -> Result
                 ));
             }
             if thread.briefs.iter().flatten().any(|b| b.turn_id == turn_id) {
-                return Err(step.refuse(
-                    format!("turn {turn_id} was already briefed"),
-                    [("turnId", turn_id)],
-                ));
+                return Err(step.refuse(format!("turn {turn_id} was already briefed"), [("turnId", turn_id)]));
             }
             thread.briefs.get_or_insert_default().push(CoordinatorBrief {
                 turn_id: p.turn_id.clone(),
@@ -754,10 +740,7 @@ fn turn_started(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorT
             let ended = watch.as_deref().map(|w| (w.id.clone(), w.end_reason));
             let fire = watch.and_then(|w| w.fires.iter_mut().find(|f| f.id == *fire_id));
             let (Some(fire), Some((watch_id, end_reason))) = (fire, ended) else {
-                return Err(step.refuse(
-                    format!("no fire {fire_id}"),
-                    [("turnId", turn_id), ("fireId", fire_id)],
-                ));
+                return Err(step.refuse(format!("no fire {fire_id}"), [("turnId", turn_id), ("fireId", fire_id)]));
             };
             if let Some(answered) = &fire.turn_id {
                 return Err(step.refuse(
@@ -804,10 +787,7 @@ fn tool_result(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorTo
     let call_id = p.call_id.as_str();
     let call = step.call(thread, call_id)?;
     if call.result.as_ref().is_some_and(|r| r.outcome != Outcome::Waiting) {
-        return Err(step.refuse(
-            format!("call {call_id} was already answered"),
-            [("callId", call_id)],
-        ));
+        return Err(step.refuse(format!("call {call_id} was already answered"), [("callId", call_id)]));
     }
     let gated = thread.actions.values().find(|a| a.call_id == call_id);
     if let Some(covered_by) = &p.covered_by {
@@ -862,11 +842,7 @@ fn tool_result(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorTo
     Ok(())
 }
 
-fn action_proposed(
-    step: Step<'_>,
-    thread: &mut CoordinatorThread,
-    p: &CoordinatorActionProposedPayload,
-) -> Result<()> {
+fn action_proposed(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorActionProposedPayload) -> Result<()> {
     step.by("daemon")?;
     let (action_id, call_id) = (p.action_id.as_str(), p.call_id.as_str());
     let call = step.call(thread, call_id)?;
@@ -890,22 +866,13 @@ fn action_proposed(
         .as_ref()
         .is_some_and(|r| r.outcome != CoordinatorToolOutcome::Waiting)
     {
-        return Err(step.refuse(
-            format!("call {call_id} was already answered"),
-            [("callId", call_id)],
-        ));
+        return Err(step.refuse(format!("call {call_id} was already answered"), [("callId", call_id)]));
     }
     if thread.actions.contains_key(action_id) {
-        return Err(step.refuse(
-            format!("action {action_id} already exists"),
-            [("actionId", action_id)],
-        ));
+        return Err(step.refuse(format!("action {action_id} already exists"), [("actionId", action_id)]));
     }
     if thread.actions.values().any(|a| a.call_id == call_id) {
-        return Err(step.refuse(
-            format!("call {call_id} already has an action"),
-            [("callId", call_id)],
-        ));
+        return Err(step.refuse(format!("call {call_id} already has an action"), [("callId", call_id)]));
     }
     thread.actions.insert(
         p.action_id.clone(),
@@ -1012,8 +979,13 @@ fn action_decided(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinato
                     [("mandateId", mandate_id)],
                 ));
             }
-            let miss =
-                coordinator_mandate_covers(mandate, &current.tool, current.args.as_ref(), current.daemon.as_deref(), at);
+            let miss = coordinator_mandate_covers(
+                mandate,
+                &current.tool,
+                current.args.as_ref(),
+                current.daemon.as_deref(),
+                at,
+            );
             if let Some(miss) = miss {
                 return Err(step.refuse(
                     format!("mandate {mandate_id} does not cover action {action_id} ({miss})"),
@@ -1122,10 +1094,7 @@ fn action_executed(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinat
         return Err(step.refuse(format!("action {action_id}'s call was never started"), of_action));
     };
     if step.time(&p.started_at, "startedAt")? != step.time(started_at, "startedAt")? {
-        return Err(step.refuse(
-            format!("action {action_id}'s call started at {started_at}"),
-            of_action,
-        ));
+        return Err(step.refuse(format!("action {action_id}'s call started at {started_at}"), of_action));
     }
     // A call that never reached the method did nothing: it cannot be ok, nor of unknown effect.
     if p.attempted == Some(false) && p.outcome != CoordinatorActionOutcome::Failed {
@@ -1334,10 +1303,7 @@ fn watch_set(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWatc
         return Err(step.refuse("a watch on a linked daemon names it and its store", of_watch));
     }
     if active.iter().any(|w| w.run_id == p.run_id && w.daemon == p.daemon) {
-        return Err(step.refuse(
-            format!("run {} is already watched in this thread", p.run_id),
-            of_watch,
-        ));
+        return Err(step.refuse(format!("run {} is already watched in this thread", p.run_id), of_watch));
     }
     if !distinct(&p.until) {
         return Err(step.refuse("a condition is named once", of_watch));
@@ -1423,23 +1389,13 @@ fn watch_fired(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWa
         return Err(step.refuse(format!("watch {watch_id} fired its {} times", watch.max_fires), []));
     }
     if !watch.until.contains(&p.condition) {
-        return Err(step.refuse(
-            format!("watch {watch_id} does not watch for {}", p.condition),
-            of_watch,
-        ));
+        return Err(step.refuse(format!("watch {watch_id} does not watch for {}", p.condition), of_watch));
     }
     // Each event fires once, in log order.
     if p.event_seq <= watch.cursor {
-        return Err(step.refuse(
-            format!("watch {watch_id} is past event #{}", p.event_seq),
-            of_watch,
-        ));
+        return Err(step.refuse(format!("watch {watch_id} is past event #{}", p.event_seq), of_watch));
     }
-    if thread
-        .watches
-        .values()
-        .any(|w| w.fires.iter().any(|f| f.id == fire_id))
-    {
+    if thread.watches.values().any(|w| w.fires.iter().any(|f| f.id == fire_id)) {
         return Err(step.refuse(format!("fire {fire_id} already exists"), [("fireId", fire_id)]));
     }
     if let Some(watch) = thread.watches.get_mut(watch_id) {
@@ -1484,10 +1440,7 @@ fn watch_ended(step: Step<'_>, thread: &mut CoordinatorThread, p: &CoordinatorWa
         | Reason::RelayEnded => {
             step.by("daemon")?;
             if p.reason == Reason::Expired && step.now()? < step.time(&watch.expires_at, "expiresAt")? {
-                return Err(step.refuse(
-                    format!("watch {watch_id} holds until {}", watch.expires_at),
-                    of_watch,
-                ));
+                return Err(step.refuse(format!("watch {watch_id} holds until {}", watch.expires_at), of_watch));
             }
             if p.reason == Reason::Exhausted && (watch.fires.len() as i64) < watch.max_fires {
                 return Err(step.refuse(format!("watch {watch_id} has fires left"), of_watch));
@@ -1520,16 +1473,10 @@ fn watch_withheld(step: Step<'_>, thread: &mut CoordinatorThread, p: &Coordinato
         return Err(step.refuse(format!("watch {watch_id} has no fire {fire_id}"), []));
     };
     if fire.withheld.is_some() {
-        return Err(step.refuse(
-            format!("fire {fire_id} was already withheld"),
-            [("fireId", fire_id)],
-        ));
+        return Err(step.refuse(format!("fire {fire_id} was already withheld"), [("fireId", fire_id)]));
     }
     if p.reason == CoordinatorFireWithheldReason::LinkChanged && watch.daemon.is_none() {
-        return Err(step.refuse(
-            format!("watch {watch_id} is on this daemon"),
-            [("watchId", watch_id)],
-        ));
+        return Err(step.refuse(format!("watch {watch_id} is on this daemon"), [("watchId", watch_id)]));
     }
     // Before a turn answers it, or by the running turn that answers it, before that turn sends it.
     if fire.turn_id != p.turn_id {
