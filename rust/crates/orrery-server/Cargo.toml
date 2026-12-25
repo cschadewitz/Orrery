@@ -51,6 +51,8 @@ tokio-tungstenite.workspace = true
 [dev-dependencies]
 base64.workspace = true
 orrery-contracts.workspace = true
+orrery-engine.workspace = true
+orrery-guards.workspace = true
 orrery-hosts.workspace = true
 orrery-peers.workspace = true
 orrery-engine.workspace = true

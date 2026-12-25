@@ -1,9 +1,13 @@
 //! The server over real sockets, as `packages/daemon/test` drives the TypeScript one.
 
+mod admission_execution_projection;
+mod admission_execution_routes;
 mod auth_device_fence;
+mod change_feeds;
 mod configuration;
 mod connection_identity;
 mod container_deployment;
+mod continuation_admission_transport;
 mod coordinator;
 mod dashboard;
 mod delegation;
@@ -13,6 +17,7 @@ mod five_agents;
 mod guard;
 mod harness;
 mod ingress;
+mod input_revision_restriction;
 mod intake_methods;
 mod legacy;
 mod link_proof;
@@ -32,12 +37,21 @@ mod pools;
 mod protected_inputs;
 mod protocol_window;
 mod reads;
+mod revision_journal;
+mod revision_production_transport;
+mod runtime_fixture;
+mod runtime_maintenance;
+mod runtime_maintenance_renewal;
 mod save_judged_rule;
 mod secrets;
+mod security_artifact_references;
+mod security_configuration_boundary;
 mod security_deployment;
 mod security_harness;
 mod security_http;
+mod security_sensitive_integration;
 mod security_socket;
+mod sensitive_release_canaries;
 mod server;
 mod session_rpc;
 mod socket;
@@ -45,10 +59,14 @@ mod socket_lifecycle;
 mod sockets;
 mod stores;
 mod support;
+mod transport;
+mod transports;
 mod triggers_budget;
 mod triggers_control;
 mod triggers_fixture;
 mod triggers_methods;
+mod watched_stores;
+mod workspace_app;
 mod world;
 
 /// The scripted agent of the coordinator's own tests.

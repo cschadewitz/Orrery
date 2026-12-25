@@ -2038,6 +2038,7 @@ dependencies = [
  "orrery-dashboard",
  "orrery-delegation",
  "orrery-engine",
+ "orrery-guards",
  "orrery-hosts",
  "orrery-js",
  "orrery-memory",
