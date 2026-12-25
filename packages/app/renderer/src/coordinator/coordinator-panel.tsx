@@ -64,6 +64,7 @@ import { useConnection } from "../chrome/use-connection.js";
 import { Button, ObjectId, StateView, Text, Time, counted, textClass } from "../ui/index.js";
 import { MachineText } from "../ui/object-id.js";
 import {
+  agentAndModel,
   hostName,
   mandatesLeft,
   threadName,
@@ -164,9 +165,19 @@ export function CoordinatorPanel({
 
 /* ---------------------------------------------------------------- the header */
 
+/** What answers here: the thread on screen's agent and model, or the agent a new thread would have. */
+function hostAgentLine({ thread, threads }: Coordinator): string {
+  if (thread.phase === "ready") {
+    if (thread.thread.status === "closed") return "Closed thread, no agent answers";
+    return agentAndModel(thread.thread.host, true);
+  }
+  return agentAndModel(threads.phase === "ready" ? threads.answers : undefined, false);
+}
+
 function HostLine({ coordinator, state }: { coordinator: Coordinator; state: keyof typeof CONNECTION_PRESENTATION }) {
   const name = hostName(coordinator.host);
   const presentation = CONNECTION_PRESENTATION[state];
+  const agent = hostAgentLine(coordinator);
   return (
     <div className="orrery-coord__host">
       <Text style="label-strong" className="orrery-truncate" title={`Hosted by ${name}`}>
@@ -178,9 +189,9 @@ function HostLine({ coordinator, state }: { coordinator: Coordinator; state: key
         <span aria-hidden="true">{presentation.glyph}</span>
         <span>{presentation.word}</span>
       </span>
-      {/* Rule 12: the wire does not say which agent and model answer yet, so this says so. */}
-      <Text style="caption" className="orrery-faint orrery-coord__agent">
-        Host agent and model not reported
+      {/* Rule 12: what the daemon does not say is said to be missing, never guessed. */}
+      <Text style="caption" className="orrery-faint orrery-coord__agent" title={agent}>
+        {agent}
       </Text>
     </div>
   );

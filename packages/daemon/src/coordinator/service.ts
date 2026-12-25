@@ -178,9 +178,9 @@
  * grant and the link's ownership before it is recorded, at wake (with the thread's approval of the
  * daemon and its store), and synchronously at dispatch (`linkedWatchRefusal`).
  *
- * The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
- * token does not exist yet, so the method refuses every caller (`session-credential-required`):
- * no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
+ * The wire `coordinator.tools.call` refuses every caller (`session-credential-required`): the
+ * coordinator's session reaches the gateway in process, no other host serves its tools (ADR 0014),
+ * and no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
  * thread's owner with what the gateway offers them.
  */
 import {
@@ -230,13 +230,16 @@ import {
   type OrreryEvent,
 } from "@orrery/core";
 import {
+  COORDINATOR_HOST_NAME_MAX,
   COORDINATOR_THREAD_NOT_FOUND,
   OPERATOR_TOOLS,
   type CoordinatorActionsDecideParams,
   type CoordinatorActionsDecideResult,
+  type CoordinatorThreadResult,
   type CoordinatorToolsCallResult,
   type CoordinatorUpdateItem,
 } from "@orrery/protocol";
+import type { AgentSession } from "@orrery/agents";
 import type { CoordinatorActionEventInput, CoordinatorJournal } from "@orrery/store";
 import { authForbidden } from "../auth/errors.js";
 import {
@@ -445,6 +448,9 @@ interface Live {
   sessionKey: string;
   /** The agent's own id for the thread's last session, asked for again on the next open. */
   resumeId?: string | undefined;
+  /** The model the thread's last session reported when it ended, and the agent that session was of. */
+  model?: string | undefined;
+  modelOf?: string | undefined;
   idle?: ReturnType<typeof setTimeout> | undefined;
   lastUsed: number;
   turn?: RunningTurn | undefined;
@@ -465,6 +471,12 @@ const WITHHELD_CODES: ReadonlySet<string> = new Set(["turn-ended", "session-ende
 function produced(result: { outcome: string; code?: string }): boolean {
   if (result.outcome === "waiting") return false;
   return !(result.outcome === "error" && result.code !== undefined && WITHHELD_CODES.has(result.code));
+}
+
+/** The model a session says it runs, from its own `model` option; undefined when it names none. */
+function reportedModel(session: AgentSession): string | undefined {
+  const value = session.configOptions.find((option) => option.category === "model")?.currentValue;
+  return typeof value === "string" && value !== "" ? value.slice(0, COORDINATOR_HOST_NAME_MAX) : undefined;
 }
 
 /** Whether two stores are the same one (#1900). */
@@ -544,17 +556,30 @@ export class CoordinatorService implements CoordinatorModel {
 
   async list(...args: Parameters<CoordinatorModel["list"]>) {
     await this.ready;
-    return this.threads.list(...args);
+    const agentId = this.options.config()?.agent;
+    return { ...(await this.threads.list(...args)), host: agentId === undefined ? {} : { agentId } };
   }
 
   async get(...args: Parameters<CoordinatorModel["get"]>) {
     await this.ready;
-    return this.threads.get(...args);
+    return this.withHost(await this.threads.get(...args));
   }
 
   async open(...args: Parameters<CoordinatorModel["open"]>) {
     await this.ready;
-    return this.threads.open(...args);
+    return this.withHost(await this.threads.open(...args));
+  }
+
+  /** `answer` with what answers in its thread now (#2255); a closed thread has nothing that does. */
+  private withHost(answer: CoordinatorThreadResult): CoordinatorThreadResult {
+    if (answer.thread.status !== "open") return answer;
+    const agentId = this.options.config()?.agent;
+    const live = this.live.get(answer.thread.id);
+    const model = live?.hosted ? (reportedModel(live.hosted.session) ?? live.model) : live?.model;
+    // A model is the agent's that reported it: a configuration that names another agent has none yet.
+    const known = agentId !== undefined && live?.modelOf === agentId ? model : undefined;
+    const host = { ...(agentId === undefined ? {} : { agentId }), ...(known === undefined ? {} : { model: known }) };
+    return { ...answer, thread: { ...answer.thread, host } };
   }
 
   async close(...[params, actor]: Parameters<CoordinatorModel["close"]>) {
@@ -776,10 +801,11 @@ export class CoordinatorService implements CoordinatorModel {
   async toolsCall(...[params, actor]: Parameters<CoordinatorModel["toolsCall"]>): Promise<CoordinatorToolsCallResult> {
     await this.ready;
     await this.owned(params.threadId, required(actor));
-    // TODO(#1855): answer the stdio host's per-session token here, for its own thread only.
+    // No route serves the coordinator's tools over the wire (ADR 0014, "The host route"), so no
+    // credential that could make this call exists.
     throw new OrreryError(
       "NOT_SUPPORTED",
-      "coordinator.tools.call answers only a coordinator session's own tool credential, which this daemon does not issue yet; its session reaches the gateway in process",
+      "coordinator.tools.call answers only a coordinator session's own tool credential, which this daemon does not issue; its session reaches the gateway in process",
       { threadId: params.threadId, reason: "session-credential-required" },
     );
   }
@@ -1259,6 +1285,8 @@ export class CoordinatorService implements CoordinatorModel {
       }
       live.binding = binding;
       live.hosted = hosted;
+      live.model = undefined;
+      live.modelOf = config.agent;
       live.resumeId = hosted.session.acpSessionId;
       // An agent that goes away on its own leaves the thread without a session, not with a dead one.
       void hosted.session.closed.then(
@@ -1725,6 +1753,7 @@ export class CoordinatorService implements CoordinatorModel {
   /** Drop `live`'s session: its binding is revoked, and the next session gets a new key. */
   private release(live: Live): void {
     if (live.binding) live.binding.revoked = true;
+    if (live.hosted) live.model = reportedModel(live.hosted.session) ?? live.model;
     live.hosted = undefined;
     live.binding = undefined;
     live.sessionKey = newId("sess", this.clock.now());

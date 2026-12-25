@@ -146,8 +146,11 @@
  * - First use. A thread reaches a linked daemon only after its owner approved that daemon in it, on a
  *   card: the first call that names it is proposed as an action with its arguments and, under
  *   `firstUse`, the store that daemon's discovery named. Approving it makes no call there: it checks
- *   the daemon still names that store, and the thread may use it from then on (the agent calls again). Every later call in the thread must find that same store there, or it is refused and the
- *   coordinator asks again. A mandate never covers it, nor any call that names a daemon.
+ *   the daemon still names that store, and the thread may use it from then on (the agent calls
+ *   again). Every later call in the thread must find that same store there. When it does not (a daemon
+ *   that restarted is another instance), the approval covers nothing: nothing is asked of that daemon,
+ *   and the call is proposed as a first use again, naming the store it serves now and, under
+ *   `replaces`, the one approved before (#2255). A mandate never covers it, nor any call that names a daemon.
  * - Reads answer `{ daemon, name, result }`: the label is this daemon's, the result the tool's own
  *   contract, parsed, and the store in it must be the one the connection discovered. It is data.
  * - Changes are actions like any other: gated here, journaled with `daemon` and the target that
@@ -651,7 +654,8 @@ export interface CoordinatorDaemonGrant {
 
 /**
  * The key of a first-use approval's arguments (#1899): the call it was asked in place of, stored with
- * the store that daemon's discovery named, `{ target }`. The model never sends it (the tool schemas
+ * the store that daemon's discovery named, `{ target }`, and when the thread had approved another
+ * store there before, that one as `replaces`. The model never sends it (the tool schemas
  * are strict); its presence is what makes an action a first use rather than the call itself.
  */
 export const COORDINATOR_FIRST_USE_KEY = "firstUse";
@@ -771,7 +775,15 @@ export type LinkedWatchRead =
       grant: string;
     }
   /** The watch cannot go on as it was set. */
-  | { ok: false; state: "ended"; reason: LinkedWatchEnd; code: string; message: string };
+  | {
+      ok: false;
+      state: "ended";
+      reason: LinkedWatchEnd;
+      code: string;
+      message: string;
+      /** The store the daemon serves now, when it ended only because that is not the one approved. */
+      changedTo?: OperatorTarget;
+    };
 
 /** Local authority found lost just before a linked watch's page would have been sent (#1900): nothing was sent. */
 class LinkedWatchWithheld extends Error {
@@ -1543,7 +1555,14 @@ export class CoordinatorGateway {
     try {
       read = await this.options.linked!.session(daemon, owner, async (session): Promise<LinkedWatchRead> => {
         if (!sameTarget(session.target, approved.target))
-          return ended("link-changed", "TARGET_CHANGED", `${daemon} now serves another store than the one approved`);
+          return {
+            ok: false,
+            state: "ended",
+            reason: "link-changed",
+            code: "TARGET_CHANGED",
+            message: `${daemon} now serves another store than the one approved`,
+            changedTo: session.target,
+          };
         if (!session.tools.includes(tool.name))
           return ended("authority", "AUTH_FORBIDDEN", `${daemon} no longer lets the coordinator read a run's events`);
         const events: LinkedWatchEvent[] = [];
@@ -1690,6 +1709,9 @@ export class CoordinatorGateway {
       scope.daemonGrant?.(daemon),
     );
     if (read.ok) return read;
+    // The daemon serves another store than the one approved (#2255): asked for again, as `routed` does.
+    if (read.state === "ended" && read.changedTo !== undefined && !scope.watchTurn)
+      return this.firstUseOf(actor, COORDINATOR_WATCH_TOOL, daemon, asked, read.changedTo, approved.target);
     // A watch starts from a complete read only: its cursor is the log's end, never a guess at it.
     if (read.state === "incomplete")
       return {
@@ -1949,12 +1971,17 @@ export class CoordinatorGateway {
         );
     }
     if (!grant || grant.daemon !== daemon) return this.proposeFirstUse(actor, name, daemon, asked, owner!);
-    const changed = (target: OperatorTarget) =>
-      refuse(
-        "denied",
-        "TARGET_CHANGED",
-        `${daemon} now serves another store (workspace ${target.workspaceId}, instance ${target.instanceId}) than the one approved in this thread; nothing was asked of it. Call again to ask the person to approve it as it is now.`,
-      );
+    // The daemon restarted, or its store was replaced, since the person approved it here: the old
+    // approval covers nothing now, so the call is asked for again as a first use of the store it
+    // serves now (#2255). A watch's turn asks for nothing.
+    const changed = (target: OperatorTarget): GatewayAnswer | GatedCall =>
+      scope?.watchTurn
+        ? refuse(
+            "denied",
+            "TARGET_CHANGED",
+            `${daemon} now serves another store (workspace ${target.workspaceId}, instance ${target.instanceId}) than the one approved in this thread, and a turn a watch started asks for no approval; nothing was asked of it. The person can approve it as it is now when they next ask about it.`,
+          )
+        : this.firstUseOf(actor, name, daemon, asked, target, grant.target);
     try {
       return await linked.session(daemon, owner!, async (session): Promise<GatewayAnswer | GatedCall> => {
         if (!sameTarget(session.target, grant.target)) return changed(session.target);
@@ -2080,7 +2107,31 @@ export class CoordinatorGateway {
         refs: [],
       };
     }
-    const args = { ...asked, [COORDINATOR_FIRST_USE_KEY]: { target } };
+    return this.firstUseOf(actor, name, daemon, asked, target);
+  }
+
+  /**
+   * The card for a first use of `daemon` at `target`, the store a verified connection just named:
+   * the thread's first call there, or its first since the daemon came to serve another store than
+   * the one approved (a restart is another instance). Asked afresh whether the person may be asked.
+   */
+  private firstUseOf(
+    actor: MutationActor,
+    name: string,
+    daemon: string,
+    asked: Record<string, unknown>,
+    target: OperatorTarget,
+    /** The store this thread's earlier approval named, when this asks again because it changed. */
+    replaces?: OperatorTarget,
+  ): GatewayAnswer | GatedCall {
+    if (!this.firstUseOffered(actor))
+      return {
+        outcome: "denied",
+        code: "AUTH_FORBIDDEN",
+        message: `this thread has no approval to use ${daemon} as it is now, and the person cannot be asked for one here (coordinator.approvals)`,
+        refs: [],
+      };
+    const args = { ...asked, [COORDINATOR_FIRST_USE_KEY]: { target, ...(replaces ? { replaces } : {}) } };
     if (Buffer.byteLength(JSON.stringify(args)) > COORDINATOR_ACTION_ARGS_MAX)
       return {
         outcome: "error",
@@ -2145,7 +2196,7 @@ export class CoordinatorGateway {
           daemon,
           status: "not-approved" as const,
           checkedAt: checkedAt(),
-          message: `this thread has no approval to use ${daemon}: call ${name} with daemon "${daemon}" to ask the person. Its rows are not shown, and it is not empty.`,
+          message: `this thread has no approval to use ${daemon} as it is now: call ${name} with daemon "${daemon}" to ask the person. Its rows are not shown, and it is not empty.`,
         };
       return {
         daemon,

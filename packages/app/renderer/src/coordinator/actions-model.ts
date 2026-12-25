@@ -116,9 +116,18 @@ export function isFirstUseAction(action: Pick<CoordinatorActionView, "daemon"> &
   );
 }
 
+/** Whether a first use asks again because the daemon is not as the thread last approved it (#2255). */
+function asksAgain(args: unknown): boolean {
+  const first = (args as Record<string, unknown>)[FIRST_USE_KEY];
+  return first !== null && typeof first === "object" && Object.hasOwn(first, "replaces");
+}
+
 /** The card's question: what the action would do, in the app's words. */
 export function actionQuestion(action: Pick<CoordinatorActionView, "tool" | "daemon"> & { args?: unknown }): string {
-  if (isFirstUseAction(action)) return "Let the coordinator use a linked daemon in this thread";
+  if (isFirstUseAction(action))
+    return asksAgain(action.args)
+      ? "Let the coordinator use a linked daemon again: it restarted or changed"
+      : "Let the coordinator use a linked daemon in this thread";
   return TOOL_WORDS[action.tool] ?? `Call ${action.tool}`;
 }
 

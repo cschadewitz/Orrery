@@ -13,7 +13,7 @@
  *   daemon's own workspace is refused: a daemon is never its own linked daemon.
  * - The issuer may confer authority and holds everything it hands out: `permissions.grant`,
  *   `config.write` and `coordinator.use` (the guard checks those first), an unrestricted scope, and
- *   every permission the preset grants now. Checked from the credential as the file holds it before
+ *   every read the preset grants. Checked from the credential as the file holds it before
  *   anything happens, and again inside the issuing transaction, so an issuer revoked or narrowed while
  *   the issue waited for the lock issues nothing.
  * - Short-lived: it ends within `COORDINATOR_RELAY_CREDENTIAL_TTL_MS`, and never after the issuer's
@@ -33,7 +33,7 @@ import {
 import { OrreryError } from "@orrery/core";
 import type { CredentialStore, HeldCredentials } from "../auth/credentials.js";
 import { authForbidden, authInvalid, authRequired } from "../auth/errors.js";
-import { coordinatorPresetPermissions, holds, isUnrestricted, type Permission } from "../auth/principal.js";
+import { holds, isUnrestricted, PRESETS, type Permission } from "../auth/principal.js";
 
 /** What the method needs: the credentials file, this daemon's workspace and a clock. */
 export interface RelayCredentialSource {
@@ -52,6 +52,14 @@ export interface RelayCredentialIssuer {
 /** The grants an issuer must hold beyond the preset's own. */
 const ISSUER_PERMISSIONS: readonly Permission[] = ["permissions.grant", "config.write", "coordinator.use"];
 
+/**
+ * What a relay credential grants: exactly the `coordinator` preset's reads, as enrollment asks of a
+ * dialled daemon (`issueArgs`, purposes.ts). Named, not left to the preset, which with peer
+ * collaboration on also grants `peers.participate`: that reaches no peer method from another daemon,
+ * and the remote refuses a credential that holds anything beyond the reads (#1902).
+ */
+const RELAY_PERMISSIONS: readonly Permission[] = PRESETS.coordinator.permissions;
+
 /** The label of a relay credential `issuer` issued: the only kind it may revoke. */
 export function relayCredentialLabel(issuer: string): string {
   return `${COORDINATOR_RELAY_CREDENTIAL_LABEL} for ${issuer}`.slice(0, 200);
@@ -68,7 +76,7 @@ export function relayCredentialIssuer(held: HeldCredentials, issuer: RelayCreden
   if (!current.ok) throw authInvalid();
   const principal = current.principal;
   if (principal.id !== issuer.principalId) throw authForbidden();
-  const needed = [...ISSUER_PERMISSIONS, ...coordinatorPresetPermissions()];
+  const needed = [...ISSUER_PERMISSIONS, ...RELAY_PERMISSIONS];
   if (!isUnrestricted(principal.scope) || needed.some((permission) => !holds(principal, permission)))
     throw authForbidden();
   return principal.expiresAt !== undefined ? { end: Date.parse(principal.expiresAt) } : {};
@@ -94,7 +102,7 @@ export async function relayCredential(
   const now = (source.now ?? Date.now)();
   const end = now + COORDINATOR_RELAY_CREDENTIAL_TTL_MS;
   const { token, credential } = await source.credentials.issue(
-    { principal: `coordinator-${coordinator}`, preset: "coordinator", label, expiresAt: new Date(end) },
+    { principal: `coordinator-${coordinator}`, preset: "coordinator", permissions: [...RELAY_PERMISSIONS], label, expiresAt: new Date(end) },
     // Again inside the transaction: the issuer as the reloaded file holds it, its end the latest.
     (held, opts) => {
       const { end: issuerEnd } = relayCredentialIssuer(held, issuer);
