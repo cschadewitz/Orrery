@@ -29,6 +29,38 @@ const names = readdirSync(SCENARIOS)
   .filter((name) => name.endsWith(".mjs"))
   .map((name) => name.slice(0, -4));
 
+/** The slow ones, by GitHub's Linux machines: `--share` deals them out evenly. The others take about half a minute. */
+const MINUTES = {
+  "claude-made-up": 7,
+  "phone-alerts": 6.5,
+  authority: 5.5,
+  claude: 5,
+  "judge-agent-claude": 4.5,
+  "judge-claude": 4.5,
+  "damaged-store": 3.5,
+  "wire-fleet": 3.5,
+  "agent-commands": 3,
+  "judge-setup": 3,
+  "acp-random": 2.5,
+  "coordinator-commands": 2.5,
+  "judge-agent": 2.5,
+  "wire-coordinator-link-issued": 2.5,
+  "coordinator-crashes": 2,
+  "hook-commands": 2,
+  "hooks-random": 2,
+  "wire-coordinator-link-records": 2,
+  "wire-coordinator-link-watches": 2,
+  "wire-coordinator-linked-ends": 2,
+  "wire-remotes": 2,
+  "dashboard-commands": 1.5,
+  "dashboard-lan": 1.5,
+  grants: 1.5,
+  startup: 1.5,
+  "wire-cli-peers": 1.5,
+  "wire-cli-ui": 1.5,
+  "wire-coordinator-link-watch-ends": 1.5,
+};
+
 const { values: flags, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -41,7 +73,7 @@ const { values: flags, positionals } = parseArgs({
     dir: { type: "string" },
   },
 });
-const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share);
+const chosen = shareOf(positionals.length > 0 ? positionals : names, flags.share, (name) => MINUTES[name] ?? 0.5);
 for (const name of chosen)
   if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
 const other = flags.against === "node" ? "node" : resolve(flags.bin);
