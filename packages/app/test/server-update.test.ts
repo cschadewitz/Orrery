@@ -379,6 +379,16 @@ describe("ServerUpdater", () => {
     expect(r.progress).toEqual([{ stream: "stdout", line: "select: current -> v0.8.0" }]);
   });
 
+  it("says that it runs until it has an outcome (#2540)", async () => {
+    const r = rig();
+    expect(r.updater.busy).toBe(false);
+    const outcome = r.updater.update({ preview: r.preview() });
+    expect(r.updater.busy).toBe(true);
+    r.finish({ kind: "refused", refusal: "auth-failed" });
+    await outcome;
+    expect(r.updater.busy).toBe(false);
+  });
+
   it("holds a Windows server to the other rules, and reads a refusal and a lost session", async () => {
     const root = "C:\\orrery-server";
     expect(rig({ windowsRoot: root, serverVersion: "0.8.0" }).updater.read()!.blocked).toMatch(/already runs/);

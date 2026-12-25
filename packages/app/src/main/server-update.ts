@@ -146,6 +146,10 @@ export class ServerUpdater {
     return this.running;
   }
 
+  get busy(): boolean {
+    return this.running !== undefined;
+  }
+
   /** Quit: hang up the ssh session and stop waiting. The server's updater finishes or rolls back on its own. */
   stop(): void {
     this.stopped = true;

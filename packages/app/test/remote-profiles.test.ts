@@ -924,6 +924,28 @@ describe("profile connections", () => {
     await r.workspace.close();
   });
 
+  it("is steady only while nothing replaces the connection, and moves only its own stream (#2540)", async () => {
+    const r = workspaceRig({ savedProfile: "lab" });
+    await r.workspace.connect();
+    expect(r.workspace.steady).toBe(true);
+    const { client, subscription } = r.workspace;
+    const reopen = vi.spyOn(subscription!, "reopen").mockResolvedValue(false);
+    await expect(r.workspace.reopenStream(client)).resolves.toBe(false);
+    const preparing = r.workspace.prepareConnection("http://localhost:7000");
+    expect(r.workspace.steady).toBe(false);
+    const candidate = await preparing;
+    // Being asked who it is, and then on screen or given up.
+    expect(r.workspace.steady).toBe(false);
+    candidate.activate(await candidate.client.hello("test"));
+    await r.workspace.ready();
+    expect(r.workspace.steady).toBe(true);
+    // The app has left it: nothing there hangs on its credential any more.
+    await expect(r.workspace.reopenStream(client)).resolves.toBe(true);
+    expect(reopen).toHaveBeenCalledOnce();
+    await r.workspace.close();
+    expect(r.workspace.steady).toBe(false);
+  });
+
   it("keeps the current connection and closes the candidate tunnel when the probe fails", async () => {
     const r = workspaceRig({
       fetcher: async () =>
