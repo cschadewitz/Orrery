@@ -847,11 +847,13 @@ export function codexItemUpdate(item: ThreadItem, phase: "started" | "completed"
         : { sessionUpdate: "tool_call_update", ...head, status: toolStatus(item.status) };
     }
     case "functionCallOutput": {
-      // Only its pictures and recordings (#2536): what else a function returned is not reported.
+      // Only the pictures and recordings in it (#2536): what else a function returned, a link or
+      // file id included, is not reported.
       if (start) return { sessionUpdate: "tool_call", ...head, title: item.type, kind: "other", status: "in_progress" };
-      const media = Array.isArray(item.output)
-        ? item.output.filter((c) => c?.type === "input_image" || c?.type === "input_audio")
-        : [];
+      const parts = Array.isArray(item.output) ? (item.output as (Record<string, unknown> | null)[]) : [];
+      const media = parts.filter((part) =>
+        [part?.image_url, part?.audio_url].some((url) => typeof url === "string" && /^data:/i.test(url)),
+      );
       return {
         sessionUpdate: "tool_call_update",
         ...head,
