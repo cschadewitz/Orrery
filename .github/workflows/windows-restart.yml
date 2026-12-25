@@ -17,6 +17,7 @@ on:
       - packages/app/test/windows-restart/**
       - packages/app/scripts/build-restart-probe.js
       - tools/windows-restart/**
+      - tools/windows-scope.js
       - .github/workflows/windows-restart.yml
   schedule:
     - cron: "17 6 * * 3"
@@ -39,10 +40,25 @@ env:
   WINDOWS11_ISO_SHA256: bc3f24086ebadc94489066b5ad78089e2cf5c3491e90e790bb81a2b199c10e38
 
 jobs:
+  # Skips the hour below only where git shows nothing new to test (tools/windows-scope.js, #2492).
+  scope:
+    name: decide whether this must run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        run: node tools/windows-scope.js .github/workflows/windows-restart.yml
+
   installer:
     name: build the x64 installer and the probe
-    # A sync pull request only carries what main already tested (#2492).
-    if: ${{ !startsWith(github.head_ref, 'feature-sync/') }}
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
