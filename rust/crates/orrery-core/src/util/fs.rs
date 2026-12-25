@@ -69,3 +69,16 @@ pub fn read_text(path: impl AsRef<Path>) -> Result<String, orrery_base::OrreryEr
 pub fn is_fs_code(error: &orrery_base::OrreryError, code: &str) -> bool {
     error.downcast_ref::<FsError>().is_some_and(|error| error.code == code)
 }
+
+/// `realpath(path)`, without the `\\?\` prefix Windows puts in front.
+pub fn real_path(path: impl AsRef<Path>) -> Result<PathBuf, orrery_base::OrreryError> {
+    let path = path.as_ref();
+    let real = std::fs::canonicalize(path).map_err(|error| node_error(&error, "realpath", path))?;
+    let Some(text) = real.to_str().filter(|_| cfg!(windows)) else {
+        return Ok(real);
+    };
+    Ok(match text.strip_prefix(r"\\?\UNC\") {
+        Some(share) => PathBuf::from(format!(r"\\{share}")),
+        None => PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(text)),
+    })
+}

@@ -1,6 +1,7 @@
 //! packages/core/test, one module for each file.
 
 mod expr;
+mod features;
 mod jsonl;
 mod legacy_names;
 mod template;

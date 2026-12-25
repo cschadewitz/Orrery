@@ -5,6 +5,8 @@
 //! Piece: CORE. See rust/PORTING.md.
 
 pub mod expr;
+pub mod features;
 pub mod ids;
+pub mod release_assets;
 pub mod template;
 pub mod util;
