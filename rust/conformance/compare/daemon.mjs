@@ -270,7 +270,8 @@ export function openSession(options) {
         const { stdout, stderr } = process.output;
         throw new Error(`the ${impl === "node" ? "TypeScript" : "Rust"} daemon did not start:\n${stdout}${stderr}`);
       }
-      return connect({ ...process, kill, impl, workspace, home, transcript, record, recordEnd });
+      const typescript = (by ?? impl) === "node";
+      return connect({ ...process, kill, impl, typescript, workspace, home, transcript, record, recordEnd });
     },
     /**
      * Run `serve` with `args` to its end, which it should reach by itself, and record how it ended.
@@ -299,6 +300,27 @@ export function openSession(options) {
 
 const ENDED = new Set(["completed", "succeeded", "failed", "cancelled"]);
 
+/**
+ * `log` without what the TypeScript daemon says of a check of its hooks that was overtaken. After each act of trust
+ * it checks all of them anew, and does not wait for the check before: one that read a hook before it was trusted
+ * and ends after the next says again what was wrong with it. The Rust daemon checks one after the other, so there
+ * such a line is a fault. After one of the `revocations` both say it again. (So they do when a program is
+ * changed, trusted and changed once more under one daemon. No scenario does that; it would be a difference here.)
+ */
+function withoutOvertaken(log, revocations) {
+  const last = new Map();
+  const isNew = (line) => {
+    const [, at, hook, reason] = /^(\S+) WARN {2}hook (\S+) is not trusted \((\S+)\)/.exec(line) ?? [];
+    if (!hook) return true;
+    const now = { at: Date.parse(at), reason };
+    const before = last.get(hook);
+    last.set(hook, now);
+    const revoked = (one) => one.hookRef === hook && before.at <= one.at && one.at <= now.at;
+    return before?.reason !== reason || revocations.some(revoked);
+  };
+  return log.split("\n").filter(isNew).join("\n");
+}
+
 /** An answer without what is a matter of speed in the order of a run's events. */
 function inTurn(method, answer) {
   const events = method === "runs.events" && answer.body?.result?.events;
@@ -310,7 +332,7 @@ function inTurn(method, answer) {
 }
 
 /** A daemon that serves, as an object whose calls are recorded. */
-function connect({ child, output, exited, kill, impl, workspace, home, transcript, record, recordEnd }) {
+function connect({ child, output, exited, kill, impl, typescript, workspace, home, transcript, record, recordEnd }) {
   const url = new URL(/listening on (\S+)/.exec(output.stdout)[1]);
   const tokenFile = /local token file: (.+)/.exec(output.stdout)?.[1].trim();
   const token = tokenFile ? readFileSync(tokenFile, "utf8").trim() : "none";
@@ -349,6 +371,7 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
     });
 
   const authorization = { authorization: `Bearer ${token}` };
+  const revocations = [];
   let id = 0;
   const daemon = {
     impl,
@@ -381,6 +404,7 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
       // How often a client polled must not show in the ids of what it asked next.
       const asked = { kind: "request", id: quiet ? "poll" : ++id, method, ...(params !== undefined && { params }) };
       const ask = () => exchange({ at, headers, patienceMs, body: JSON.stringify(asked) });
+      if (method === "hooks.revoke") revocations.push({ hookRef: params?.hookRef, at: Date.now() });
       let answer = await ask();
       for (let again = 0; again < 3 && heldByItsOwnSweep(answer); again++) {
         console.log(`  asked again: ${method} came while the daemon itself held the list of admissions`);
@@ -424,7 +448,8 @@ function connect({ child, output, exited, kill, impl, workspace, home, transcrip
       const timer = setTimeout(() => kill(child, "SIGKILL"), 20_000);
       const end = await exited;
       clearTimeout(timer);
-      recordEnd(`stopped by ${signal}`, end, output);
+      const stderr = typescript ? withoutOvertaken(output.stderr, revocations) : output.stderr;
+      recordEnd(`stopped by ${signal}`, end, { ...output, stderr });
     },
   };
 
