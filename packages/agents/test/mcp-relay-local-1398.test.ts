@@ -27,6 +27,11 @@ import {
 const agentScript = `
 const rl = require("node:readline").createInterface({ input: process.stdin });
 const fs = require("node:fs");
+// Renamed into place, so a test that finds a log finds it complete.
+const writeLog = (file, value) => {
+  fs.writeFileSync(file + ".tmp", JSON.stringify(value));
+  fs.renameSync(file + ".tmp", file);
+};
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 let nextId = 1000;
 let n = 0;
@@ -44,7 +49,7 @@ rl.on("line", async (line) => {
   if (m.method === "initialize")
     send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params.protocolVersion, agentCapabilities: { loadSession: false, mcpCapabilities: { acp: process.env.NO_ACP ? false : true } }, agentInfo: { name: "local-agent", version: "0" } } });
   else if (m.method === "session/new") {
-    fs.writeFileSync(process.env.SEEN_LOG, JSON.stringify(m.params));
+    writeLog(process.env.SEEN_LOG, m.params);
     servers = m.params.mcpServers;
     send({ jsonrpc: "2.0", id: m.id, result: { sessionId: "s1" } });
     const out = [];
@@ -53,12 +58,12 @@ rl.on("line", async (line) => {
       out.push(await mcp(s.serverId, "tools/list"));
       if (process.env.OUTSIDE_CALL) out.push(await mcp(s.serverId, "tools/call", { name: "memory_search", arguments: { query: "x" } }));
     }
-    fs.writeFileSync(process.env.LIST_LOG, JSON.stringify(out));
+    writeLog(process.env.LIST_LOG, out);
   } else if (m.method === "session/prompt") {
     const ops = JSON.parse(m.params.prompt[0].text);
     const out = [];
     for (const s of servers) for (const [method, params] of ops) out.push(await mcp(s.serverId, method, params));
-    fs.writeFileSync(process.env.RESULT_LOG, JSON.stringify(out));
+    writeLog(process.env.RESULT_LOG, out);
     send({ jsonrpc: "2.0", id: m.id, result: { stopReason: "end_turn" } });
   } else if (m.id !== undefined && waiting.has(m.id)) {
     const resolve = waiting.get(m.id);
