@@ -62,7 +62,16 @@ export async function session({ start, workspace, home, record }) {
   daemon = await start();
   for (const runId of [asking, working]) await daemon.call("runs.recovery", { runId });
   await daemon.stop();
-  logsOf(home).forEach((lines, i) => record(`Claude Code ${i + 1}`, told(lines)));
+  // The spare one starts side by side with the first, and is told to end and killed in the same moment: whether its
+  // log is the older one, and whether it still notes what it was told, is a matter of speed.
+  const isSpare = (lines) => JSON.parse(lines[0]).argv.includes("--await-claim");
+  const logs = logsOf(home);
+  logs.filter((lines) => !isSpare(lines)).forEach((lines, i) => record(`Claude Code ${i + 1}`, told(lines)));
+  for (const lines of logs.filter(isSpare))
+    record(
+      "the spare one",
+      told(lines).filter(({ sigterm }) => !sigterm),
+    );
   rmSync(join(home, "claude-logs"), { recursive: true });
   // Git notes the second in which it made each branch.
   rmSync(join(workspace, ".git"), { recursive: true });
