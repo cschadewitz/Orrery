@@ -40,6 +40,7 @@ mod triggers_budget;
 mod triggers_control;
 mod triggers_fixture;
 mod triggers_methods;
+mod workflow_methods;
 mod world;
 
 /// The scripted agent of the coordinator's own tests.
