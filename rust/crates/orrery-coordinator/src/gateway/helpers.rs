@@ -180,7 +180,8 @@ pub(super) fn is_denial(code: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use orrery_base::{ErrorCode, ThrownCode};
+    use orrery_base::node_error::ThrownCode;
+    use orrery_base::{ErrorCode, NodeError};
 
     use super::*;
 
@@ -188,10 +189,7 @@ mod tests {
     fn names_an_error_by_the_code_it_carries() {
         let full = OrreryError::plain("database or disk is full").attach(ThrownCode("ERR_SQLITE_ERROR"));
         assert_eq!(error_code(&full), "ERR_SQLITE_ERROR");
-        assert_eq!(
-            error_code(&orrery_base::NodeError::of("ENOENT", "open").into()),
-            "ENOENT"
-        );
+        assert_eq!(error_code(&NodeError::of("ENOENT", "open").into()), "ENOENT");
         assert_eq!(error_code(&OrreryError::new(ErrorCode::RunState, "no")), "RUN_STATE");
         assert_eq!(error_code(&OrreryError::plain("no")), "INTERNAL");
     }

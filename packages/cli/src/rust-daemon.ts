@@ -2,10 +2,11 @@
  * `orrery serve` on the Rust daemon (incubating flag `rust-daemon`, #2519, rust/PORTING.md).
  *
  * With `ORRERY_DAEMON_IMPL=rust` and the flag on, `serve` hands over to the Rust daemon once the
- * command line has parsed, before any fence, lock or store is touched. A release that carries the
- * program has it beside its one-file bundle; `ORRERY_DAEMON_BIN` names it anywhere else. That program does everything `serveDaemon` does, given the same arguments. Asking for
- * it without the flag, or without a program, is refused: a TypeScript daemon that answers in its
- * place would make a test of the Rust one worthless.
+ * command line has parsed, before any fence, lock or store is touched. That program does everything
+ * `serveDaemon` does, given the same arguments. A release that carries it has it beside its one-file
+ * bundle; `ORRERY_DAEMON_BIN` names it anywhere else. Asking for it without the flag, or without a
+ * program, is refused: a TypeScript daemon that answers in its place would make a test of the Rust
+ * one worthless.
  */
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";

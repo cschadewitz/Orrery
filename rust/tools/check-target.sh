@@ -6,6 +6,7 @@
 #
 # Some crates (ring, SQLite) compile C in their build script. `cargo check` never links, so an
 # empty object file stands in for each of theirs. For type checking only: never build with this.
+# With CARGO_CHECK=clippy it runs Clippy.
 set -eu
 target=$1
 shift
@@ -29,4 +30,4 @@ chmod +x "$stub/cc"
 name=$(printf %s "$target" | tr - _)
 rustup target add "$target" >/dev/null 2>&1 || true
 cd "$here/.."
-exec env "CC_$name=$stub/cc" "CXX_$name=$stub/cc" "AR_$name=ar" cargo check --target "$target" "$@"
+exec env "CC_$name=$stub/cc" "CXX_$name=$stub/cc" "AR_$name=ar" cargo "${CARGO_CHECK:-check}" --target "$target" "$@"
