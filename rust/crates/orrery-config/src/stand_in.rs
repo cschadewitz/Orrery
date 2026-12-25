@@ -7,18 +7,14 @@
 //! | `resolve_capabilities` | CORE, core/src/model/capabilities.ts |
 //! | `validate_workflow_inputs`, `redact_workflow_input_schema`, `sensitive_input_names` | CORE, core/src/model/workflow-inputs.ts |
 //! | `workflow_revision` | ENGINE, engine/src/workflow-revision.ts |
-//! | `secret_purpose`, `secret_host_binding`, `secret_source_binding` | CODEX, secrets.ts in core and agents |
 //! | `unchecked_params` | SCHEMA, the validator: the schema of each method's params |
 
 use std::rc::Rc;
 
 use indexmap::IndexMap;
-use orrery_base::{Json, json};
+use orrery_base::Json;
 use orrery_model::generated::model_workflow_inputs::WorkflowInputDeclaration;
-use orrery_model::{
-    AgentSelector, AgentSpec, CapabilitiesConfig, HostSpec, NodeDef, SecretDefinition, WorkflowDefinition,
-    WorkflowInputSchema,
-};
+use orrery_model::{AgentSelector, AgentSpec, CapabilitiesConfig, NodeDef, WorkflowDefinition, WorkflowInputSchema};
 use orrery_protocol::ConfigAgentCapabilities;
 
 /// What a workflow is checked against. A part that is absent is not checked.
@@ -111,43 +107,4 @@ pub fn sensitive_input_names(schema: Option<&WorkflowInputSchema>) -> Vec<String
         .filter(|(_, declaration)| contains_sensitive_input(declaration))
         .map(|(name, _)| name.clone())
         .collect()
-}
-
-/// CODEX, core/src/model/secrets.ts: a secret pinned to a destination is a review judge's.
-pub fn secret_purpose(secret: &SecretDefinition) -> Option<&'static str> {
-    secret
-        .destination()
-        .map(|_| secret.purpose().map_or("review-judge", |purpose| purpose.as_str()))
-}
-
-fn digest(prefix: &str, value: &Json) -> String {
-    let hash = orrery_sys::crypto::sha256_hex(orrery_js::json::stringify(value));
-    format!("{prefix}:{}", &hash[..32])
-}
-
-/// CODEX, agents/src/secrets.ts: a digest of where a host is.
-pub fn secret_host_binding(spec: &HostSpec) -> String {
-    let endpoint = match spec {
-        HostSpec::Local(_) => json!({ "type": "local" }),
-        HostSpec::Ssh(spec) => json!({
-            "type": "ssh",
-            "host": spec.host,
-            "user": spec.user,
-            "port": spec.port,
-            "identityFile": spec.identity_file,
-            "sshArgs": spec.ssh_args,
-            "sshBinary": spec.ssh_binary,
-            "remoteShell": spec.remote_shell,
-        }),
-    };
-    digest("h1", &endpoint)
-}
-
-/// CODEX, agents/src/secrets.ts: a digest of where a value is read on its host (#701).
-pub fn secret_source_binding(secret: &SecretDefinition) -> String {
-    let place = match secret {
-        SecretDefinition::Env(secret) => json!(["env", secret.name]),
-        SecretDefinition::File(secret) => json!(["file", secret.path]),
-    };
-    digest("s1", &place)
 }

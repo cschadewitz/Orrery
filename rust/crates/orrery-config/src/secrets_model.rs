@@ -13,14 +13,14 @@ use orrery_auth::principal::{ReviewJudge, SecretGrant, SecretProvider};
 use orrery_auth::{Permission, Principal, holds};
 use orrery_base::{ErrorCode, OrreryError, Result, json};
 use orrery_contracts::agents::host::AgentHost;
+use orrery_guards::secrets::{secret_host_binding, secret_source_binding};
+use orrery_model::secrets::{secret_purpose, secret_source};
 use orrery_model::{HostSpec, SecretDefinition};
 use orrery_protocol::{
     SecretReferenceView, SecretReferenceViewProvider, SecretsCheckResult, SecretsCheckResultReason as Reason,
     SecretsListResult,
 };
 use orrery_sys::fs;
-
-use crate::stand_in::{secret_host_binding, secret_purpose, secret_source_binding};
 
 /// The live catalog and its hosts: the current configuration generation's registry.
 pub trait SecretsSource {
@@ -86,7 +86,9 @@ impl SecretsReadModel {
                         SecretDefinition::File(_) => SecretProvider::File,
                     };
                     let purpose = secret_purpose(&secret).map(|_| ReviewJudge::ReviewJudge);
-                    let source = secret.destination().map(|_| secret_source_binding(&secret));
+                    let source = secret
+                        .destination()
+                        .map(|_| secret_source_binding(&secret_source(&secret)));
                     grant.iter().any(|entry| {
                         entry.secret == id
                             && entry.provider == provider
