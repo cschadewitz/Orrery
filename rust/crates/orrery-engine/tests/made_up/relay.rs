@@ -66,7 +66,8 @@ async fn answer(request: &Json) -> Json {
             for id in here.family(id).await {
                 states.push(to_value(&here.orchestrator.get_state(&id).await.unwrap()));
             }
-            value = json!({ "runs": here.story(id).await, "states": states });
+            let runs = here.story(id).await;
+            value = json!({ "bodies": here.bodies(&runs).await, "runs": runs, "states": states });
         }
         "look" => value = look(&here, id).await,
         other => panic!("no call '{other}'"),

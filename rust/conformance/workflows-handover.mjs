@@ -8,8 +8,8 @@
  *   (cd rust && cargo test -p orrery-engine --test made_up --no-run)   says which program it built
  *   node --import tsx rust/conformance/workflows-handover.mjs --bin <that program> [--from 1] [--stories 100]
  *
- * `--only <case>` plays one story and leaves its files, `--group run|agents|wide|given` takes one kind of story,
- * `--lead rust` gives every call to Rust.
+ * `--only <case>` plays one story and leaves its files, `--group run|agents|wide|given|binary` takes one kind of
+ * story, `--lead rust` gives every call to Rust.
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -22,7 +22,7 @@ import { needsEffectReview } from "@orrery/core";
 import { fileStores, memoryStores, sqliteStores } from "@orrery/store";
 import { withPrompts } from "../vectors/engine/agents.mjs";
 import { workflows } from "../vectors/engine/workflows.mjs";
-import { answerTo, family, installation, normal, story } from "../vectors/engine/workflows.rec.mjs";
+import { answerTo, bodies, family, installation, normal, story } from "../vectors/engine/workflows.rec.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const { values: flags } = parseArgs({
@@ -40,6 +40,7 @@ const GROUPS = {
   agents: { agents: true },
   wide: { agents: true, wide: true },
   given: { agents: true, wide: true, given: true },
+  binary: { agents: true, wide: true, given: true, binary: true },
 };
 const ENDED = ["completed", "failed", "cancelled"];
 
@@ -79,10 +80,11 @@ async function byNode({ input, dir, backend, runId, agents: from, crash, call: [
   };
   const looks = {
     runs: () => here.stores().events.listRuns(),
-    story: async (id) => ({
-      runs: await story(here.stores(), id),
-      states: await Promise.all((await family(here.stores(), id)).map((id) => engine.getState(id))),
-    }),
+    story: async (id) => {
+      const runs = await story(here.stores(), id);
+      const states = await Promise.all((await family(here.stores(), id)).map((id) => engine.getState(id)));
+      return { runs, states, bodies: await bodies(here.stores(), runs) };
+    },
     look: async (id) => {
       const { run, stepOrder } = await engine.getState(id);
       const [asked] = await engine.pendingInputs();
@@ -219,7 +221,7 @@ const first = Number(flags.only ?? flags.from);
 const count = flags.only ? 1 : Number(flags.stories);
 const tally = { same: 0, unsteady: 0, differ: 0, calls: { node: 0, rust: 0 } };
 for (let seed = first; seed < first + count; seed++) {
-  const group = flags.group ?? Object.keys(GROUPS)[seed % 4];
+  const group = flags.group ?? Object.keys(GROUPS)[seed % 5];
   const input = JSON.parse(JSON.stringify(workflows(seeded(seed), { crash: seed % 3 !== 0, ...GROUPS[group] })));
   const random = seeded(seed ^ 0x5bd1e995);
   const backend = random() < 0.5 ? "sqlite" : "file";

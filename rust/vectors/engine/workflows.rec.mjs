@@ -299,6 +299,8 @@ export async function rehearse(input) {
   if (handle) await here.call("run", handle.done);
   const [runId] = handle ? [handle.runId] : await here.stores().events.listRuns();
   const report = runId && (await dryRunReport(here.engine(), runId));
+  // Not the entries whose field names a secret was taken out of: see rust/DIFFERENCES.md.
+  if (report) report.assumptions = report.assumptions.filter(({ assumption }) => assumption);
   const prompts = handle?.simulatedPrompts();
   // Which of the prompts a step had, in place of its hash: they hold ids.
   const hashes = prompts?.prompts.map(({ text }) => sha256(text)) ?? [];

@@ -222,7 +222,7 @@ agents were asked. Where two branches race for the disk, one of a few plays must
 ```sh
 (cd rust && cargo test -p orrery-engine --test made_up --no-run)                 # says which program it built
 node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program>  # 100 stories, about a minute
-node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program> --from 1000 --group given
+node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program> --from 1000 --group binary
 ```
 
 # How fast both daemons are

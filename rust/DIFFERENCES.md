@@ -17,6 +17,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - A memory entry id that every JavaScript object has is refused as one that does not exist. The TypeScript
   answers with an internal error.
 - A quote from the record that cuts an emoji in half does not support a consolidated note.
+- The report of a dry run leaves out an assumption when a sensitive input is a part of the word `assumption`
+  (`io`). The TypeScript answers with the word cut, `assumpt[REDACTED]n`, which every client's schema refuses.
 
 ## Refusals
 
