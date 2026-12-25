@@ -121,7 +121,10 @@ async function openWeb(answers) {
         event: JSON.stringify(event) === text ? event : text,
       };
       asked.set(by, [...(asked.get(by) ?? []), sent]);
-      answers[request.url.slice(1).split("?")[0]](answer, count, event);
+      const path = request.url.slice(1).split("?")[0];
+      const play = Object.hasOwn(answers, path) ? answers[path] : undefined;
+      if (typeof play === "function") play(answer, count, event);
+      else answer.writeHead(404).end();
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

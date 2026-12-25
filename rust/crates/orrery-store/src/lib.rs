@@ -12,6 +12,7 @@ mod schemas;
 
 pub mod admission_retry_store;
 pub mod artifact_store;
+mod body_identity;
 pub mod claim_store;
 pub mod continuation_admission_store;
 pub mod coordinator_store;

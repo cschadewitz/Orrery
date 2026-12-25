@@ -1641,63 +1641,63 @@ orrery_schema::string_enum! {
 }
 
 /// `ConfigDocumentSchema`
-pub static CONFIG_DOCUMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 401);
+pub static CONFIG_DOCUMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 403);
 /// `ConfigDocumentViewSchema`
-pub static CONFIG_DOCUMENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 403);
+pub static CONFIG_DOCUMENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 405);
 /// `ConfigFieldTypeSchema`
-pub static CONFIG_FIELD_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 404);
+pub static CONFIG_FIELD_TYPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 406);
 /// `ConfigFieldDescriptionSchema`
-pub static CONFIG_FIELD_DESCRIPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 405);
+pub static CONFIG_FIELD_DESCRIPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 407);
 /// `ConfigSchemaDescriptionSchema`
-pub static CONFIG_SCHEMA_DESCRIPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 406);
+pub static CONFIG_SCHEMA_DESCRIPTION_SCHEMA: Schema = Schema::at(&super::GRAPH, 408);
 /// `ConfigFieldWirePresentationSchema`
-pub static CONFIG_FIELD_WIRE_PRESENTATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 412);
+pub static CONFIG_FIELD_WIRE_PRESENTATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 414);
 /// `ConfigFieldShapeSchema`
-pub static CONFIG_FIELD_SHAPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 413);
+pub static CONFIG_FIELD_SHAPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 415);
 /// `ConfigFormSchemaSchema`
-pub static CONFIG_FORM_SCHEMA_SCHEMA: Schema = Schema::at(&super::GRAPH, 415);
+pub static CONFIG_FORM_SCHEMA_SCHEMA: Schema = Schema::at(&super::GRAPH, 417);
 /// `EffectiveRuleSourceSchema`
-pub static EFFECTIVE_RULE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 416);
+pub static EFFECTIVE_RULE_SOURCE_SCHEMA: Schema = Schema::at(&super::GRAPH, 418);
 /// `EffectivePermissionRuleSchema`
-pub static EFFECTIVE_PERMISSION_RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 417);
+pub static EFFECTIVE_PERMISSION_RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 419);
 /// `EffectiveJudgedRuleSchema`
-pub static EFFECTIVE_JUDGED_RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 425);
+pub static EFFECTIVE_JUDGED_RULE_SCHEMA: Schema = Schema::at(&super::GRAPH, 427);
 /// `EffectiveAgentPolicySchema`
-pub static EFFECTIVE_AGENT_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 429);
+pub static EFFECTIVE_AGENT_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 431);
 /// `ConfigEffectivePolicySchema`
-pub static CONFIG_EFFECTIVE_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 431);
+pub static CONFIG_EFFECTIVE_POLICY_SCHEMA: Schema = Schema::at(&super::GRAPH, 433);
 /// `CapabilityIssueSchema`
-pub static CAPABILITY_ISSUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 432);
+pub static CAPABILITY_ISSUE_SCHEMA: Schema = Schema::at(&super::GRAPH, 434);
 /// `ConfigAgentCapabilitiesSchema`
-pub static CONFIG_AGENT_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 438);
+pub static CONFIG_AGENT_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 440);
 /// `ConfigEffectiveCapabilitiesSchema`
-pub static CONFIG_EFFECTIVE_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 440);
+pub static CONFIG_EFFECTIVE_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 442);
 /// `ConfigGetParamsSchema`
-pub static CONFIG_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 441);
+pub static CONFIG_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 443);
 /// `ConfigGenerationStatusSchema`
-pub static CONFIG_GENERATION_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 443);
+pub static CONFIG_GENERATION_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 445);
 /// `ConfigApplyParamsSchema`
-pub static CONFIG_APPLY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 444);
+pub static CONFIG_APPLY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 446);
 /// `ConfigApplyResultSchema`
-pub static CONFIG_APPLY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 449);
+pub static CONFIG_APPLY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 451);
 /// `ConfigGetResultSchema`
-pub static CONFIG_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 454);
+pub static CONFIG_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 456);
 /// `ConfigEditPathSchema`
-pub static CONFIG_EDIT_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 456);
+pub static CONFIG_EDIT_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 458);
 /// `ConfigEditIntentSchema`
-pub static CONFIG_EDIT_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 465);
+pub static CONFIG_EDIT_INTENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 467);
 /// `ConfigPatchEntrySchema`
-pub static CONFIG_PATCH_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 466);
+pub static CONFIG_PATCH_ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 468);
 /// `ConfigSetParamsSchema`
-pub static CONFIG_SET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 471);
+pub static CONFIG_SET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 473);
 /// `ConfigValidationErrorSchema`
-pub static CONFIG_VALIDATION_ERROR_SCHEMA: Schema = Schema::at(&super::GRAPH, 472);
+pub static CONFIG_VALIDATION_ERROR_SCHEMA: Schema = Schema::at(&super::GRAPH, 474);
 /// `ConfigSetResultSchema`
-pub static CONFIG_SET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 476);
+pub static CONFIG_SET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 478);
 /// `PermissionsSaveJudgedRuleParamsSchema`
-pub static PERMISSIONS_SAVE_JUDGED_RULE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 482);
+pub static PERMISSIONS_SAVE_JUDGED_RULE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 484);
 /// `PermissionsSaveJudgedRuleResultSchema`
-pub static PERMISSIONS_SAVE_JUDGED_RULE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 484);
+pub static PERMISSIONS_SAVE_JUDGED_RULE_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 486);
 orrery_schema::parsed!(ConfigDocumentView, CONFIG_DOCUMENT_VIEW_SCHEMA);
 orrery_schema::parsed!(ConfigFieldDescription, CONFIG_FIELD_DESCRIPTION_SCHEMA);
 orrery_schema::parsed!(ConfigFieldWirePresentation, CONFIG_FIELD_WIRE_PRESENTATION_SCHEMA);

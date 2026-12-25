@@ -58,6 +58,9 @@ pub fn reviewed_hooks(config: &OrreryConfig, workflows: &WorkflowRegistry) -> Ve
 pub struct HookTrustAttention {
     options: HookTrustAttentionOptions,
     current: RefCell<Vec<HookTrustAttentionItem>>,
+    /// One review after the other. An act of trust starts one while the last is still reading, and one that
+    /// read a hook before it was trusted and ended after the next would raise that hook again.
+    reviewing: tokio::sync::Mutex<()>,
 }
 
 impl HookTrustAttention {
@@ -65,6 +68,7 @@ impl HookTrustAttention {
         HookTrustAttention {
             options,
             current: RefCell::default(),
+            reviewing: tokio::sync::Mutex::default(),
         }
     }
 
@@ -81,6 +85,7 @@ impl HookTrustAttention {
     ) -> Result<Vec<HookTrustAttentionItem>> {
         let hooks = reviewed_hooks(config, workflows);
         let context = hook_trust_context(config, &self.options.config_dir);
+        let _turn = self.reviewing.lock().await;
         let checks = self.options.store.review(&hooks, &context.variables).await?;
         let untrusted = |check| match check {
             HookTrustCheck::Trusted(_) => None,

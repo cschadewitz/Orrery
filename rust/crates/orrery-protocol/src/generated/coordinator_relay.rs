@@ -642,25 +642,25 @@ pub struct CoordinatorRelayCredentialResultRevoked {
 }
 
 /// `CoordinatorRelayNameSchema`
-pub static COORDINATOR_RELAY_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 777);
+pub static COORDINATOR_RELAY_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 779);
 /// `CoordinatorRelayOfferParamsSchema`
-pub static COORDINATOR_RELAY_OFFER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 780);
+pub static COORDINATOR_RELAY_OFFER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 782);
 /// `CoordinatorRelayOfferResultSchema`
-pub static COORDINATOR_RELAY_OFFER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 784);
+pub static COORDINATOR_RELAY_OFFER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 786);
 /// `CoordinatorRelayStartRequestSchema`
-pub static COORDINATOR_RELAY_START_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 787);
+pub static COORDINATOR_RELAY_START_REQUEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 789);
 /// `CoordinatorRelayStartAnswerSchema`
-pub static COORDINATOR_RELAY_START_ANSWER_SCHEMA: Schema = Schema::at(&super::GRAPH, 799);
+pub static COORDINATOR_RELAY_START_ANSWER_SCHEMA: Schema = Schema::at(&super::GRAPH, 801);
 /// `CoordinatorRelayCallParamsSchema`
-pub static COORDINATOR_RELAY_CALL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 804);
+pub static COORDINATOR_RELAY_CALL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 806);
 /// `CoordinatorRelayResultParamsSchema`
-pub static COORDINATOR_RELAY_RESULT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 809);
+pub static COORDINATOR_RELAY_RESULT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 811);
 /// `CoordinatorRelayResultResultSchema`
-pub static COORDINATOR_RELAY_RESULT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 810);
+pub static COORDINATOR_RELAY_RESULT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 812);
 /// `CoordinatorRelayCredentialParamsSchema`
-pub static COORDINATOR_RELAY_CREDENTIAL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 813);
+pub static COORDINATOR_RELAY_CREDENTIAL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 815);
 /// `CoordinatorRelayCredentialResultSchema`
-pub static COORDINATOR_RELAY_CREDENTIAL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 817);
+pub static COORDINATOR_RELAY_CREDENTIAL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 819);
 orrery_schema::parsed!(CoordinatorRelayOfferParams, COORDINATOR_RELAY_OFFER_PARAMS_SCHEMA);
 orrery_schema::parsed!(CoordinatorRelayOfferResult, COORDINATOR_RELAY_OFFER_RESULT_SCHEMA);
 orrery_schema::parsed!(CoordinatorRelayStartRequest, COORDINATOR_RELAY_START_REQUEST_SCHEMA);

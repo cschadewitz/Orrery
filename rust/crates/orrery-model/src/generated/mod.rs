@@ -89,6 +89,7 @@ pub mod util_jsonl;
 pub mod util_legacy_names;
 pub mod util_logger;
 pub mod workflow_one_off;
+pub mod workflow_unlisted;
 
 pub use config::{
     CONFIG_COMMAND_RULES_VERSION, CONFIG_FILENAMES, CONFIG_HOOKS_VERSION, EXPERIMENTAL_OPT_INS_SCHEMA,

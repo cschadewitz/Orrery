@@ -5,8 +5,10 @@ use std::rc::Rc;
 
 use orrery_auth::MethodContext;
 use orrery_base::{FakeClock, Json, json};
+use orrery_core::features::feature_enabled;
 use orrery_js::json::{stringify, to_value};
 use orrery_protocol::generated::agent_ui::UI_CATALOG_METHODS;
+use orrery_protocol::generated::files::FILE_METHODS;
 use orrery_protocol::generated::handshake::READ_METHODS;
 use orrery_reads::read_model::ReadModel;
 use orrery_server::{MethodSources, dispatch, methods_for};
@@ -80,14 +82,13 @@ fn a_store_alone_serves_every_read_but_the_configuration() {
             ..sources()
         };
         let told = asked(sources, &hello(1)).await["result"].clone();
-        // The catalog reads of the agent's views read no store, and come with their flag.
-        let ui = if orrery_core::features::feature_enabled("agent-ui") {
-            UI_CATALOG_METHODS
-        } else {
-            &[]
-        };
+        // The catalog reads of the agent's views read no store. They and the file reads come with their flags.
+        let with = |flag, methods: &'static [&str]| if feature_enabled(flag) { methods } else { &[] };
+        let ui = with("agent-ui", UI_CATALOG_METHODS);
+        let files = with("remote-files", FILE_METHODS);
         let reads = READ_METHODS.iter().filter(|method| **method != "config.get");
-        let expected: Vec<&str> = ["hello"].iter().chain(reads).chain(ui).copied().collect();
+        let expected = ["hello"].iter().chain(reads).chain(files).chain(ui);
+        let expected: Vec<&str> = expected.copied().collect();
         assert_eq!(told["methods"], json!(expected));
         assert_eq!(told["capabilities"], json!(["runs.read"]));
         assert_eq!(told["storeDir"], json!("/work/orrery/.orrery"));

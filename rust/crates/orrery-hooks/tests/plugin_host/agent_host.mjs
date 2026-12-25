@@ -1,6 +1,6 @@
 // A program that answers as the plugin host does for one agent host, for agent_host.rs. Host "odd" answers nonsense.
 import { exec, spawn } from "node:child_process";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const frame = (kind, payload) => {
@@ -18,6 +18,7 @@ const bytes = (stream, data) => {
 
 const processes = new Map();
 const stdins = new Map();
+const cancelled = [];
 let count = 0;
 const exists = (file) =>
   access(file).then(
@@ -25,14 +26,17 @@ const exists = (file) =>
     () => false,
   );
 
+const refuse = ({ name, message, code }) => {
+  throw { kind: "error", name, message, ...(code === "ENOENT" ? { missing: true } : {}) };
+};
+
 const methods = {
-  "host.fs.readFile": async ({ path: file }) => {
-    try {
-      return await readFile(file, "utf8");
-    } catch (error) {
-      const { name, message } = error;
-      throw { kind: "error", name, message, ...(error.code === "ENOENT" ? { missing: true } : {}) };
-    }
+  "host.fs.readFile": ({ path: file }) => readFile(file, "utf8").catch(refuse),
+  "host.fs.readFileBytes": async ({ path: file, maxBytes }) => {
+    if (file === "never") return new Promise(() => {});
+    const { size } = await stat(file).catch(refuse);
+    if (size > maxBytes) return { tooLarge: { maxBytes, size } };
+    return { bytes: await readFile(file, "base64") };
   },
   "host.fs.writeFile": ({ path: file, content }) => writeFile(file, content),
   "host.fs.exists": ({ path: file }) => exists(file),
@@ -86,18 +90,22 @@ const methods = {
   // Of the test: whether every process that was started has exited.
   "test.allGone": () =>
     [...processes.values()].every(({ child }) => child.exitCode !== null || child.signalCode !== null),
+  // Why each cancelled call was.
+  "test.cancelled": () => cancelled,
   "test.die": () => process.exit(1),
 };
 
 const nonsense = {
   "host.fs.readFile": 1,
+  "host.fs.readFileBytes": { bytes: ["s3cret"] },
   "host.fs.exists": "yes",
   "host.fs.existsMany": [true],
   "host.exec": { code: "0", stdout: "s3cret", stderr: "" },
   "host.execStatus": 1.5,
 };
 
-async function hear({ op, id, method, params }) {
+async function hear({ op, id, method, params, reason }) {
+  if (op === "cancel") return void cancelled.push(reason);
   if (op === "notify" && method === "process.kill") return void processes.get(params.process).child.kill(params.signal);
   if (op !== "call") return;
   try {

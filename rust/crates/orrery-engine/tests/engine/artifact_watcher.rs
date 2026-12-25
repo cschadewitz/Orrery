@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_base::{OrreryError, Result};
-use orrery_contracts::agents::HostFileSystem;
+use orrery_contracts::agents::{HostFileSystem, ReadBytesOptions};
 use orrery_engine::executors::agent_step::{ArtifactWatcher, watch_for_artifacts};
 use orrery_testkit::{local_paused, settle};
 use pretty_assertions::assert_eq;
@@ -50,6 +50,10 @@ impl SlowFs {
 #[async_trait(?Send)]
 impl HostFileSystem for SlowFs {
     async fn read_file(&self, _: &str) -> Result<String> {
+        Err(OrreryError::plain("unused"))
+    }
+
+    async fn read_file_bytes(&self, _: &str, _: ReadBytesOptions) -> Result<Vec<u8>> {
         Err(OrreryError::plain("unused"))
     }
 

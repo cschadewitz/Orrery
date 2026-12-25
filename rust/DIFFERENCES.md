@@ -21,6 +21,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - A memory entry id that every JavaScript object has is refused as one that does not exist. The TypeScript
   answers with an internal error.
 - A quote from the record that cuts an emoji in half does not support a consolidated note.
+- The report of a dry run leaves out an assumption when a sensitive input is a part of the word `assumption`
+  (`io`). The TypeScript answers with the word cut, `assumpt[REDACTED]n`, which every client's schema refuses.
 
 ## Refusals
 
@@ -81,6 +83,9 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
   living daemon.
 - A switch of the store's format that finds a symbolic link undoes itself at once.
+- On Windows a journal whose last line a crash cut off is mended by the next write. In the TypeScript only an
+  ordinary write can do that there. A durable write, and any write to an inbox or an experiment, may not cut the
+  file, for it is opened for appending, and fails.
 - Names sort as in English, whatever the machine's language.
 - The YAML library's warnings (an unknown tag) are not printed. Agent messages that can't be read are logged
   with their agent and run.
