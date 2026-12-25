@@ -70,6 +70,12 @@ public struct FetchedFile: Sendable, Hashable {
     public var url: URL
     public var type: FileType
     public var description: MobileFileDescription
+
+    public init(url: URL, type: FileType, description: MobileFileDescription) {
+        self.url = url
+        self.type = type
+        self.description = description
+    }
 }
 
 public enum FileFetch: Sendable, Hashable {
