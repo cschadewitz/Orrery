@@ -536,29 +536,29 @@ pub struct HelloResultIdentity {
 }
 
 /// `HelloParamsSchema`
-pub static HELLO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1850);
+pub static HELLO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1855);
 /// `DaemonCapabilitySchema`
-pub static DAEMON_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1851);
+pub static DAEMON_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1856);
 /// `ReadCapabilitiesSchema`
-pub static READ_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 1854);
+pub static READ_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 1859);
 /// `ServerPathSchema`
-pub static SERVER_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1855);
+pub static SERVER_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1860);
 /// `ServerRingSchema`
-pub static SERVER_RING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1856);
+pub static SERVER_RING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1861);
 /// `ManagedDeploymentSchema`
-pub static MANAGED_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1859);
+pub static MANAGED_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1864);
 /// `ContainerImageSchema`
-pub static CONTAINER_IMAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1860);
+pub static CONTAINER_IMAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1865);
 /// `ImageDigestSchema`
-pub static IMAGE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1861);
+pub static IMAGE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1866);
 /// `ContainerDeploymentSchema`
-pub static CONTAINER_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1864);
+pub static CONTAINER_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1869);
 /// `DeploymentSchema`
-pub static DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1865);
+pub static DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1870);
 /// `StoreStatusSchema`
-pub static STORE_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1874);
+pub static STORE_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1879);
 /// `HelloResultSchema`
-pub static HELLO_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1881);
+pub static HELLO_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1886);
 orrery_schema::parsed!(HelloParams, HELLO_PARAMS_SCHEMA);
 orrery_schema::parsed!(ManagedDeployment, MANAGED_DEPLOYMENT_SCHEMA);
 orrery_schema::parsed!(ContainerDeployment, CONTAINER_DEPLOYMENT_SCHEMA);

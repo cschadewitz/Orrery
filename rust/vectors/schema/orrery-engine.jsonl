@@ -1,2 +1,2 @@
-[6,{"version":1,"runId":"1.2.3","repo":"2026-01-04T03:04:05.678Z","commonDir":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","baseCommit":"7374dc8e4b93035a5202834f2cf043ae88003fe94","branch":"http://127.0.0.1:8080/dashboard/","path":"deploy the app","ref":"nul\u0000","refObject":"178ab65ce7627aeb02ea3b05081a29681e440aade6e97"},true,"cd7515b20f40c505"]
-[6,{"length":"7"},false,"c8477e4ecbf29c10"]
+[6,{"version":1,"runId":"content-type","repo":"/srv/app","commonDir":"Content-Type","baseCommit":"07b070ba55b344433e5a0a209269140b0c9c997bd","branch":"0123456789abcdef0123456789abcdef01234567","path":"sha256:abababababababababababababababababababababababababababababababab"},true,"20804fe2f24ef7bc"]
+[6,{"version":1,"runId":"é","repo":"https://user:secret@example.com/","commonDir":"get_run","baseCommit":"2461866625ca40364c71147da7331574764c6ab2","branch":"x","path":"2026-01-02"},true,"80768ea052bc48d7"]

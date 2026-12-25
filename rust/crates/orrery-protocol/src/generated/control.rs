@@ -278,25 +278,25 @@ pub struct PermissionRecordViewRefused {
 }
 
 /// `AlwaysDecisionSchema`
-pub static ALWAYS_DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 121);
+pub static ALWAYS_DECISION_SCHEMA: Schema = Schema::at(&super::GRAPH, 124);
 /// `InputsAnswerParamsSchema`
-pub static INPUTS_ANSWER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 125);
+pub static INPUTS_ANSWER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 128);
 /// `PermissionRecordViewSchema`
-pub static PERMISSION_RECORD_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 129);
+pub static PERMISSION_RECORD_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 132);
 /// `InputsAnswerResultSchema`
-pub static INPUTS_ANSWER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 132);
+pub static INPUTS_ANSWER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 135);
 /// `RunsResumeParamsSchema`
-pub static RUNS_RESUME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 133);
+pub static RUNS_RESUME_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 136);
 /// `RunsResumeResultSchema`
-pub static RUNS_RESUME_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 134);
+pub static RUNS_RESUME_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 137);
 /// `RunsCancelParamsSchema`
-pub static RUNS_CANCEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 135);
+pub static RUNS_CANCEL_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 138);
 /// `RunsCancelResultSchema`
-pub static RUNS_CANCEL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 136);
+pub static RUNS_CANCEL_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 139);
 /// `RunsStartParamsSchema`
-pub static RUNS_START_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 138);
+pub static RUNS_START_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 143);
 /// `RunsStartResultSchema`
-pub static RUNS_START_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 139);
+pub static RUNS_START_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 144);
 orrery_schema::parsed!(AlwaysDecision, ALWAYS_DECISION_SCHEMA);
 orrery_schema::parsed!(InputsAnswerParams, INPUTS_ANSWER_PARAMS_SCHEMA);
 orrery_schema::parsed!(PermissionRecordView, PERMISSION_RECORD_VIEW_SCHEMA);

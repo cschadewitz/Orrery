@@ -583,37 +583,37 @@ impl AdmissionsFindResultAbsent {
 }
 
 /// `RetryKeySchema`
-pub static RETRY_KEY_SCHEMA: Schema = Schema::at(&super::GRAPH, 140);
+pub static RETRY_KEY_SCHEMA: Schema = Schema::at(&super::GRAPH, 145);
 /// `RetryOptionsSchema`
-pub static RETRY_OPTIONS_SCHEMA: Schema = Schema::at(&super::GRAPH, 142);
+pub static RETRY_OPTIONS_SCHEMA: Schema = Schema::at(&super::GRAPH, 147);
 /// `RetryRequestsSubmitParamsSchema`
-pub static RETRY_REQUESTS_SUBMIT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 143);
+pub static RETRY_REQUESTS_SUBMIT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 148);
 /// `AdmissionExpectedScopeSchema`
-pub static ADMISSION_EXPECTED_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 145);
+pub static ADMISSION_EXPECTED_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 150);
 /// `RunOriginParamsSchema`
 pub static RUN_ORIGIN_PARAMS_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 672);
 /// `RunCoordinatorParamsSchema`
 pub static RUN_COORDINATOR_PARAMS_SCHEMA: Schema = Schema::at(&orrery_model::generated::GRAPH, 673);
 /// `SensitiveVarNameSchema`
-pub static SENSITIVE_VAR_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 146);
+pub static SENSITIVE_VAR_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 151);
 /// `RunsAdmitParamsSchema`
-pub static RUNS_ADMIT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 160);
+pub static RUNS_ADMIT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 165);
 /// `AdmissionsGetParamsSchema`
-pub static ADMISSIONS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 162);
+pub static ADMISSIONS_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 167);
 /// `AdmissionsReconcileParamsSchema`
-pub static ADMISSIONS_RECONCILE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 165);
+pub static ADMISSIONS_RECONCILE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 170);
 /// `AdmissionsFindParamsSchema`
-pub static ADMISSIONS_FIND_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 166);
+pub static ADMISSIONS_FIND_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 171);
 /// `AdmissionsFenceParamsSchema`
-pub static ADMISSIONS_FENCE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 167);
+pub static ADMISSIONS_FENCE_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 172);
 /// `RunsAdmitResultSchema`
-pub static RUNS_ADMIT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 176);
+pub static RUNS_ADMIT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 181);
 /// `AdmissionInProgressSchema`
-pub static ADMISSION_IN_PROGRESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 179);
+pub static ADMISSION_IN_PROGRESS_SCHEMA: Schema = Schema::at(&super::GRAPH, 184);
 /// `AdmissionRetryResultSchema`
-pub static ADMISSION_RETRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 182);
+pub static ADMISSION_RETRY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 187);
 /// `AdmissionsFindResultSchema`
-pub static ADMISSIONS_FIND_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 185);
+pub static ADMISSIONS_FIND_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 190);
 orrery_schema::parsed!(RetryOptions, RETRY_OPTIONS_SCHEMA);
 orrery_schema::parsed!(RetryRequestsSubmitParams, RETRY_REQUESTS_SUBMIT_PARAMS_SCHEMA);
 orrery_schema::parsed!(AdmissionExpectedScope, ADMISSION_EXPECTED_SCOPE_SCHEMA);
