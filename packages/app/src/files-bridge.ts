@@ -36,4 +36,57 @@ export interface FilesBridge {
   open(params: { ref: FileRef }): Promise<BridgeResult<FileHandle>>;
   /** The page is done with an address. Fetches nobody else wants stop. An unknown one is ignored. */
   release(params: { url: string }): Promise<BridgeResult<null>>;
+  /** Absent in an app from before #2542: the page then offers none of these. */
+  actions?: FileActionsBridge;
+}
+
+/**
+ * What a person can do with a file besides look at it (#2542). `open`: in the system's program for
+ * its type. `prepareDrag`: fetch it and lay a copy ready, which `drag` then hands to the system.
+ */
+export type FileAction = "open" | "save" | "saveAs" | "copyImage" | "prepareDrag";
+
+/** A file: what it is, or an address this page holds, which also says which version of it. */
+export type FileTarget = { ref: FileRef } | { url: string };
+
+export type FileActionResult =
+  | { state: "opened" }
+  | {
+      state: "saved";
+      /** For `show`. The page never learns where a file is. */
+      saved: string;
+      /** The name it got, which is another one when the first was taken. */
+      name: string;
+      /** `chosen`: where the person said in the system's dialog. */
+      place: "downloads" | "chosen";
+      /** The system has a mark for files from the internet, and it could not be set. */
+      unmarked?: true;
+    }
+  | { state: "copied" }
+  /** For `drag`. */
+  | { state: "ready"; drag: string }
+  | { state: "cancelled" }
+  /** One sentence for the person: why it was refused or did not work. */
+  | { state: "failed"; detail: string };
+
+/** An action that has taken a while. The numbers are bytes, never an estimate. */
+export interface FileProgress {
+  /** For `cancel`. */
+  id: string;
+  action: FileAction;
+  /** Absent until the daemon has described the file. */
+  file?: { name: string; size: number; received: number };
+}
+
+export interface FileActionsBridge {
+  /** The main process does all of it: it chooses or asks for every place, and checks every file. */
+  run(params: { action: FileAction; file: FileTarget }): Promise<BridgeResult<FileActionResult>>;
+  /** Stops an action, which then answers `cancelled`. One that is over is ignored. */
+  cancel(params: { id: string }): Promise<BridgeResult<null>>;
+  /** Shows a saved file in the system's file manager. `false`: it is not there any more. */
+  show(params: { saved: string }): Promise<BridgeResult<boolean>>;
+  /** Starts the system's drag of a file that is ready. Only from a `dragstart`. */
+  drag(params: { drag: string }): void;
+  /** This window's actions that have taken longer than a second, oldest first. */
+  onProgress(listener: (running: readonly FileProgress[]) => void): () => void;
 }

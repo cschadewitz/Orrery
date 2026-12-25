@@ -112,6 +112,13 @@ export class FileTransfer {
     return this.checking !== undefined;
   }
 
+  /** How many of its bytes are here. */
+  get received(): number {
+    if (this.complete) return this.size;
+    const missing = this.count * FILE_PIECE_MAX_BYTES - this.size;
+    return this.here.size * FILE_PIECE_MAX_BYTES - (this.here.has(this.count - 1) ? missing : 0);
+  }
+
   /** Resolves when this piece is here to `read`. Aborting `signal` stops wanting it. */
   async piece(index: number, priority: Priority, signal: AbortSignal): Promise<void> {
     await this.open();
@@ -305,7 +312,7 @@ function urgency(piece: Piece): Priority {
 }
 
 /** A refusal is the daemon's answer. Anything that is not an answer may be there next time. */
-function failureOf(error: unknown): FileFailure {
+export function failureOf(error: unknown): FileFailure {
   if (error instanceof FileFailure) return error;
   if (error instanceof ZodError) return new FileFailure("damaged", error);
   // `PROTOCOL_MESSAGE` is what an answer cut off halfway, or a proxy's own page, reads as.
