@@ -206,7 +206,7 @@ describe("memory benchmark: the plan of a job", () => {
 });
 
 describe("memory benchmark: the plan of a smoke run", () => {
-  it("runs Orrery's two arms on one task that tells memory and one leak probe, one seed, and says it is a smoke", () => {
+  it("runs the two baselines on the whole suite, one seed, and says it is a smoke", () => {
     const made = plan({
       definitions,
       prices: pricesFor("claude-code", "codex"),
@@ -235,9 +235,10 @@ describe("memory benchmark: the plan of a smoke run", () => {
     ]);
     // And no proxy for Claude, no smoke.
     expect(plan({ definitions, prices: pricesFor("claude-code"), gate, providers: [], smoke: true }).run).toEqual([]);
-    expect(made.tasks).toEqual(["leak-other-person", "preference-changelog"]);
-    for (const task of SMOKE_TASKS) expect(full.tasks).toContain(task);
-    expect(made.arms).toEqual(["orrery-memory", "both"]);
+    // Every task the schedule runs, so a task that joins the suite joins the smoke.
+    expect(made.tasks).toEqual(SMOKE_TASKS);
+    expect([...made.tasks].sort()).toEqual(full.tasks);
+    expect(made.arms).toEqual(["no-memory", "agent-memory"]);
     for (const arm of SMOKE_ARMS) expect(ARMS.has(arm)).toBe(true);
     expect(made.seeds).toEqual([1]);
     // A smoke task that is not in the suite is not run.
@@ -247,9 +248,9 @@ describe("memory benchmark: the plan of a smoke run", () => {
     };
     expect(
       plan({ definitions: fewer, prices: pricesFor("claude-code"), gate, providers: ["anthropic"], smoke: true }).tasks,
-    ).toEqual(["preference-changelog"]);
+    ).toEqual(SMOKE_TASKS.filter((id) => id !== "leak-other-person"));
     expect(render(made)).toBe(
-      "Smoke run, which never counts toward the gate. Runs: claude-code (2 tasks, arms orrery-memory, both, seeds 1).\n" +
+      "Smoke run, which never counts toward the gate. Runs: claude-code (12 tasks, arms no-memory, agent-memory, seeds 1).\n" +
         "NOT RUN: codex: a smoke run runs claude-code only.\nNOT RUN: mixed-handoff: a smoke run runs claude-code only.",
     );
   });
@@ -267,8 +268,8 @@ describe("memory benchmark: the plan of a smoke run", () => {
     });
     expect(written).toEqual({ job: JOB, ...made });
     const say = (of, what) => asked(["--of", of, "--job", fileOf(JOB), "--say", what]);
-    expect(say(out, "arms").out).toBe("orrery-memory,both\n");
-    expect(say(out, "tasks").out).toBe("leak-other-person,preference-changelog\n");
+    expect(say(out, "arms").out).toBe("no-memory,agent-memory\n");
+    expect(say(out, "tasks").out).toBe(`${SMOKE_TASKS.join(",")}\n`);
     expect(say(out, "seeds").out).toBe("1\n");
     // The smoke's lists with a scheduled plan's word, or the other way round, are no plan.
     const NOT_THE_PLAN =

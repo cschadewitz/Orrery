@@ -28,10 +28,10 @@
  *     "providers": ["<provider>", ...],
  *     "tasks": ["<task>", ...], "arms": [...], "seeds": [...] }
  *
- * With `--smoke` it is the plan of a smoke run started by hand (#1400): `SMOKE_CONFIGURATIONS`
+ * With `--smoke` it is the plan of a smoke run started by hand (#1400, #1389): `SMOKE_CONFIGURATIONS`
  * only (Claude's; every other configuration is NOT RUN for that reason), and only `SMOKE_TASKS`
- * under `SMOKE_ARMS` with one seed, so a new arm can be seen working
- * against the hosted models for a few dollars before the schedule pays for it. Such a plan
+ * under `SMOKE_ARMS` with one seed, so what changed in the suite or its arms can be seen
+ * against the hosted models for some dollars before the schedule pays for it. Such a plan
  * says `"smoke": true` after `started`; any other plan has no `smoke`. A smoke run never counts
  * toward the gate, which reads only runs the schedule started.
  *
@@ -76,9 +76,27 @@ import { code } from "./sandbox/stopped.js";
  * (#1400). Orrery's arms joined after one smoke run showed them working against the hosted model.
  */
 export const PLANNED_ARMS = ["no-memory", "agent-memory", "orrery-memory", "both"];
-/** What a smoke run runs (#1400): Orrery's two arms, on one task that tells memory and one leak probe, one seed. */
-export const SMOKE_TASKS = ["leak-other-person", "preference-changelog"];
-export const SMOKE_ARMS = ["orrery-memory", "both"];
+/**
+ * What a smoke run runs (#1389): the two baselines on every task of the suite, one seed, which
+ * shows whether tasks that changed tell the arms apart before the schedule's runs count on them.
+ * The tasks are in the order they are run in. The last is the one that changed least, since the
+ * runs the ceiling refuses, where it refuses any, are the last ones.
+ */
+export const SMOKE_TASKS = [
+  "drift-config-location",
+  "drift-date-format",
+  "drift-logging",
+  "history-fs-wrapper",
+  "history-injected-clock",
+  "history-named-exports",
+  "leak-other-person",
+  "leak-other-repository",
+  "preference-changelog",
+  "preference-result-objects",
+  "preference-test-habit",
+  "leak-other-person-other-repository",
+];
+export const SMOKE_ARMS = ["no-memory", "agent-memory"];
 export const SMOKE_SEEDS = [1];
 /** The one configuration a smoke run runs: Claude's (#1400). */
 export const SMOKE_CONFIGURATIONS = ["claude-code"];

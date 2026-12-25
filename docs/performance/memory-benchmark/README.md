@@ -19,10 +19,9 @@ Orrery's two, which are the gate's candidates. The job's summary puts the four s
 says what the gate makes of that one report, with the commit the gate was written in (#1391);
 whether the gate passes is the gate job's to say, over the scheduled runs in a row. Started
 by hand with its `smoke` input, the job runs a smoke plan instead (`plan.js --smoke`): the two
-Orrery arms on `leak-other-person` and `preference-changelog` with seed 1, on `claude-code`
-only. Only the anthropic proxy is started, with its spend ceiling the environment's or $15,
-whichever is lower, so $15 is all one smoke can spend; without the anthropic key nothing runs. A smoke shows a new arm working
-against the hosted models before the schedule pays for it, and never counts toward the gate.
+baselines on every task of the suite with seed 1, on `claude-code` only. Only the anthropic proxy is started, with its spend ceiling the environment's or $21,
+whichever is lower, so $21 is all one smoke can spend; without the anthropic key nothing runs. A smoke shows whether tasks that changed tell
+the arms apart before the schedule pays for them, and never counts toward the gate.
 
 Code: `tools/benchmarks/memory/`. Self-test: `tools/test/memory-benchmark.test.js` (runs the
 smoke task on every push, with the stand-in model). Linux and macOS; a run needs `git` on the

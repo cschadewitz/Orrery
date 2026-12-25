@@ -1398,7 +1398,7 @@ that a job names and that is not there, and makes it with no rule. Its variable
 `ORRERY_MEMORY_BENCH_CEILING_MICRO_USD` is the spend ceiling, in millionths of a dollar, for
 the whole job: it is shared in equal parts between the proxies the job starts, so what they
 spend and hold in reservations together never passes it (a smoke run starts one proxy, with the
-lower of this and $15). Without it no proxy is started.
+lower of this and $21). Without it no proxy is started.
 Secrets `ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY` and `ORRERY_MEMORY_BENCH_OPENAI_API_KEY`, each a key
 made for this benchmark alone: for Anthropic, in a workspace of its own with a spend limit set.
 That workspace has to allow global inference: the proxy asks for it in every call, and "If a

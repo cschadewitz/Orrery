@@ -28,6 +28,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { SCHEDULED_ARTIFACT } from "../benchmarks/memory/history.js";
+import { SMOKE_TASKS } from "../benchmarks/memory/plan.js";
 import { PROVIDERS, STAND_IN_CANARY_ENV, worstCaseMicroUsd } from "../benchmarks/memory/provider-proxy.js";
 import { ARTIFACT, SCHEDULED_EVENTS, SCHEDULED_REF, SCHEDULED_WORKFLOW } from "../benchmarks/memory/qualify.js";
 import { EVIDENCE_FILES, PROXY_FILES } from "../benchmarks/memory/report.js";
@@ -385,7 +386,7 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
   };
   const CEILING = { CEILING_MICRO_USD: "12000000" };
 
-  it("gives a smoke run's proxy a ceiling of the environment's or $15, whichever is lower", () => {
+  it("gives a smoke run's proxy a ceiling of the environment's or $21, whichever is lower", () => {
     const ceilingOf = (smoke, ceiling) => {
       const at = start("anthropic", { [KEY.anthropic]: SECRET.anthropic, SMOKE: smoke, CEILING_MICRO_USD: ceiling });
       try {
@@ -398,19 +399,19 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     };
     const NO_USE = "openai: no configuration could be run with it, so no proxy is started for it\n";
     const ONLY = "a smoke run: only the anthropic proxy is started\n";
-    expect(ceilingOf("true", "20000000")).toEqual([
-      "15000000",
-      `${ONLY}a smoke run: its spend ceiling is $15\nanthropic: its proxy is running\n`,
+    expect(ceilingOf("true", "30000000")).toEqual([
+      "21000000",
+      `${ONLY}a smoke run: its spend ceiling is $21\nanthropic: its proxy is running\n`,
     ]);
     expect(ceilingOf("true", "4000000")).toEqual(["4000000", `${ONLY}anthropic: its proxy is running\n`]);
     expect(ceilingOf("false", "20000000")).toEqual(["20000000", `${NO_USE}anthropic: its proxy is running\n`]);
     // The smoke's ceiling has room for a call with Claude's whole worst case (its model's full
     // input at the dearest input-side rate and its full output: the cap Claude Code asks for),
-    // and a few dollars of spend before that: a ceiling below one call's worst case refuses every call.
+    // and ten dollars of spend before that: a ceiling below one call's worst case refuses every call.
     const prices = JSON.parse(readFileSync(join(here, "../benchmarks/memory/prices.json"), "utf8"));
     const claude = loadDefinitions().agents.get("claude-code");
     const worst = worstCaseMicroUsd(prices.anthropic[claude.model]);
-    expect(15_000_000 - worst).toBeGreaterThanOrEqual(4_000_000);
+    expect(21_000_000 - worst).toBeGreaterThanOrEqual(10_000_000);
   });
 
   it("shares one total ceiling between the proxies it starts, so their spend and reservations together never pass it", () => {
@@ -448,8 +449,8 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     const claude = loadDefinitions().agents.get("claude-code");
     const worst = worstCaseMicroUsd(prices.anthropic[claude.model]);
     expect(65_000_000 / 2).toBeGreaterThan(worst);
-    // A smoke keeps its own $15, whatever the total and whichever keys are set.
-    expect(handed("anthropic,openai", { ...KEYS, CEILING_MICRO_USD: "65000000", SMOKE: "true" })).toEqual([15_000_000]);
+    // A smoke keeps its own $21, whatever the total and whichever keys are set.
+    expect(handed("anthropic,openai", { ...KEYS, CEILING_MICRO_USD: "65000000", SMOKE: "true" })).toEqual([21_000_000]);
   });
 
   it("starts only the anthropic proxy for a smoke with both keys, and runs only Claude's smoke plan", () => {
@@ -457,13 +458,13 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     try {
       expect([both.ended.status, both.ended.stdout]).toEqual([
         0,
-        "a smoke run: only the anthropic proxy is started\na smoke run: its spend ceiling is $15\nanthropic: its proxy is running\n",
+        "a smoke run: only the anthropic proxy is started\na smoke run: its spend ceiling is $21\nanthropic: its proxy is running\n",
       ]);
-      // One proxy, with $15: all one smoke can spend.
+      // One proxy, with $21: all one smoke can spend.
       expect(readFileSync(join(both.temp, "started.txt"), "utf8")).toBe("anthropic\n");
       expect(existsSync(join(both.seen, "openai.args"))).toBe(false);
       const args = lines(both.wrote("anthropic.args"));
-      expect(args[args.indexOf("--ceiling-micro-usd") + 1]).toBe("15000000");
+      expect(args[args.indexOf("--ceiling-micro-usd") + 1]).toBe("21000000");
       // The plan made from what was started is Claude's smoke, and nothing else runs.
       const plan = both.bash(job.script(PLAN), { env: { SMOKE: "true" } });
       expect(plan.status).toBe(0);
@@ -472,8 +473,8 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
         smoke: true,
         run: ["claude-code"],
         providers: ["anthropic"],
-        tasks: ["leak-other-person", "preference-changelog"],
-        arms: ["orrery-memory", "both"],
+        tasks: SMOKE_TASKS,
+        arms: ["no-memory", "agent-memory"],
         seeds: [1],
       });
     } finally {
@@ -487,7 +488,7 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     });
     try {
       expect(none.ended.stdout).toBe(
-        "a smoke run: only the anthropic proxy is started\na smoke run: its spend ceiling is $15\nanthropic: its key is not set, so no proxy is started for it\n",
+        "a smoke run: only the anthropic proxy is started\na smoke run: its spend ceiling is $21\nanthropic: its key is not set, so no proxy is started for it\n",
       );
       expect(readFileSync(join(none.temp, "started.txt"), "utf8")).toBe("\n");
     } finally {
@@ -740,7 +741,7 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       job: A_JOB,
       started: ["anthropic"],
       smoke: true,
-      arms: ["orrery-memory", "both"],
+      arms: ["no-memory", "agent-memory"],
       seeds: [1],
     });
     expect(smoke.said().stdout).toBe("the plan runs: claude-code\n");
