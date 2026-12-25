@@ -279,6 +279,33 @@ A tool call's `args` and `result` are each capped at `TOOL_BODY_MAX_CHARS` (2,00
 is written, and stored as `{ text, length }` where `length` is what the body measured before the
 cap — so a tool call that reads a large file leaves the size in the log, not the file.
 
+An agent also returns pictures and audio, encoded in its update (#2536). They are taken out before
+anything is logged, on every route: the summary has the note `[image]`, `[audio]` or `[file]` where
+the encoded bytes were. What counts is a block that says it holds encoded bytes, or a value that is
+wholly an image or audio `data:` URL; base64 that a command printed as text is text. A picture given
+by address, file id or path is never fetched or read.
+
+With the incubating flag `remote-files` on, the pictures and audio the agent returned (not those a tool was
+called with) are kept, and the `agent.update` names them:
+
+- `media: [{ id, mediaType, size, contentHash, name? }]`. The bytes are in the store's `media/`
+  folder under their SHA-256, once however often they are returned, and durable before the event is
+  appended. `mediaType` is what the agent declared if the first bytes agree (PNG, JPEG, GIF, WebP,
+  MP3, WAV, Ogg), else `application/octet-stream`. `name` is the agent's, without folders: untrusted text.
+- `mediaOmitted: [{ reason, detail }]` for each one left out: over 20 MiB (`tooLarge`), past 200 MiB
+  for the run (`runLimit`), past 32 in one update (`tooMany`), not base64 (`malformed`), holding a
+  value the run protects (`protected`), or not written by the store (`notStored`). The step goes on.
+
+The check for protected values looks for each value the run knows at that moment, of four bytes or more, as plain
+text in the bytes. It does not see text drawn in a picture, spoken in a recording, or compressed or
+encoded inside the file, and a picture cannot be redacted: treat kept media as able to show whatever
+the agent could see.
+
+`readRunMedia` (`daemon/src/run-media.ts`) reads one back by run and media id, only if that run's
+events name it. Bytes that no log names, after a crash or once run logs are removed, are harmless;
+`collectUnnamedMedia` (`store/src/media-store.ts`) removes those stored more than a day ago. Nothing
+calls it yet. A delegated run's media stays with the daemon that ran it (#2543).
+
 `human.requested.options` is a list of `{ id, label, consequence?, destructive? }`. `human.answered`
 carries the chosen option's `id`, never its label, so rewording a label cannot orphan an answer
 already in a log. A log written before v0.4.0 holds bare strings here; each reads as

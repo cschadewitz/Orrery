@@ -98,6 +98,8 @@ export class RunContext {
    * resumed interpreter knows only the values its own sessions read again.
    */
   private readonly runtimeSecrets = new Set<string>();
+  /** The pictures and audio this run's log names (#2536), as hash and size: what its limit counts. */
+  readonly media = new Map<string, number>();
   private constructor(
     readonly id: string,
     readonly definition: WorkflowDefinition,
@@ -122,7 +124,11 @@ export class RunContext {
         payload: { ...authoritative[0].payload, vars: structuredClone(inputs.vars) },
       };
     const state = reduceRun(authoritative);
-    return new RunContext(id, definition, state, deps, reduceRun(events), inputs);
+    const context = new RunContext(id, definition, state, deps, reduceRun(events), inputs);
+    for (const event of events)
+      if (event.type === "agent.update")
+        for (const { contentHash, size } of event.payload.update.media ?? []) context.media.set(contentHash, size);
+    return context;
   }
 
   /** A public reader must never receive the interpreter's private vars or event payloads. */
@@ -176,6 +182,15 @@ export class RunContext {
   holdsProtectedValue(text: string): boolean {
     const secrets = this.redactionInputs()?.secrets;
     return !!secrets?.length && redactExecutionValue(text, secrets) !== text;
+  }
+
+  /**
+   * Whether `bytes` hold a value this run keeps protected, as UTF-8 text (#2536). Values shorter
+   * than four bytes are not looked for: bytes of a picture match those by chance.
+   */
+  holdsProtectedBytes(bytes: Buffer): boolean {
+    const secrets = this.redactionInputs()?.secrets ?? [];
+    return protectedNeedles(secrets).some((needle) => Buffer.byteLength(needle) >= 4 && bytes.includes(needle));
   }
 
   /**

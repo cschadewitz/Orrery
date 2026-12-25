@@ -136,6 +136,7 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   dec: "A decision is shown by its key.",
   pev: "A plan journal entry is shown by its sequence number and what it recorded.",
   mem: "No screen shows a memory entry yet; the Memory view (#1407) decides how it names one.",
+  med: "A picture or recording an agent returned is shown itself, or by its name (#2536).",
   mev: "A memory journal entry is shown by its sequence number and what it recorded.",
   psc: "A peer collaboration scope is its root run's; the run is what a screen names (#377).",
   exp: "No screen shows an eval experiment yet; the results view (#2475) decides how it names one.",

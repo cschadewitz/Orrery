@@ -129,6 +129,7 @@ import {
   type RunsDryRunReportResult,
 } from "@orrery/protocol";
 import { artifactFiles } from "./files/artifact.js";
+import { mediaFiles } from "./files/media.js";
 import { FilesModel } from "./files/model.js";
 import { PreparedBodies } from "./files/prepared-bodies.js";
 import { PlanModel } from "./plan-model.js";
@@ -656,11 +657,18 @@ export class ReadModel {
           ...(opts.clock ? { clock: opts.clock } : {}),
         })
       : undefined;
+    // One for both kinds, so the memory it may hold is one amount.
+    const prepared = new PreparedBodies();
     this.files = new FilesModel({
       artifact: artifactFiles({
         stores: () => this.orc.stores,
         requireReadable: (artifact) => this.requireArtifactReadable(artifact),
-        prepared: new PreparedBodies(),
+        prepared,
+      }),
+      media: mediaFiles({
+        stores: () => this.orc.stores,
+        requireReadable: async (runId) => void (await this.orc.stores.events.readRange(runId, { limit: 1 })),
+        prepared,
       }),
     });
   }

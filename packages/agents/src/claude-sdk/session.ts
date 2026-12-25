@@ -111,7 +111,7 @@ import type { FsAuthorizationRecord, FsOutcomeRecorder } from "../acp-session.js
 import type { PermissionRuleRecord, ProtectedPaths } from "../permissions.js";
 import {
   startupTermination,
-  summarizeUpdate,
+  sessionUpdateEvent,
   withStartupTermination,
   type AgentReportInput,
   type AgentSession,
@@ -1663,7 +1663,7 @@ async function openClaudeSdkProcess(
   let ended: Error | undefined;
 
   const emit = (raw: acp.SessionUpdate) => {
-    const event: SessionUpdateEvent = { sessionId: id, raw, summary: summarizeUpdate(raw), at: clock.now() };
+    const event = sessionUpdateEvent(id, raw, clock.now());
     for (const l of listeners) {
       try {
         l(event);
@@ -2661,25 +2661,42 @@ export function sessionUpdates(m: SDKMessage, tools: Map<string, string>): acp.S
     for (const block of m.message.content as unknown as Array<Record<string, unknown>>) {
       if (block.type !== "tool_result" || typeof block.tool_use_id !== "string") continue;
       if (!tools.has(block.tool_use_id)) continue;
-      const text = toolResultText(block.content);
+      const content = toolResultContent(block.content);
       updates.push({
         sessionUpdate: "tool_call_update",
         toolCallId: block.tool_use_id,
         status: block.is_error === true ? "failed" : "completed",
-        ...(text ? { content: [{ type: "content", content: { type: "text", text } }] } : {}),
+        ...(content.length ? { content } : {}),
       });
     }
   }
   return updates;
 }
 
-function toolResultText(content: unknown): string | undefined {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return undefined;
-  const parts = content
-    .filter((c): c is { type: "text"; text: string } => c?.type === "text" && typeof c.text === "string")
-    .map((c) => c.text);
-  return parts.length ? parts.join("\n") : undefined;
+/**
+ * A tool result as ACP content: its text, joined where it is consecutive, and its pictures between
+ * (#2536). A picture given by address or file id is only a note: nothing is fetched.
+ */
+function toolResultContent(result: unknown): acp.ToolCallContent[] {
+  if (typeof result === "string") return result ? [{ type: "content", content: { type: "text", text: result } }] : [];
+  if (!Array.isArray(result)) return [];
+  const blocks: ((acp.TextContent & { type: "text" }) | (acp.ImageContent & { type: "image" }))[] = [];
+  const say = (text: string) => {
+    const last = blocks.at(-1);
+    if (last?.type === "text") last.text += `\n${text}`;
+    else blocks.push({ type: "text", text });
+  };
+  for (const part of result as ({ type?: unknown; text?: unknown; source?: Record<string, unknown> } | null)[]) {
+    if (part?.type === "text" && typeof part.text === "string") say(part.text);
+    else if (part?.type === "image") {
+      const { data, media_type: mimeType } = part.source ?? {};
+      if (typeof data === "string" && typeof mimeType === "string") blocks.push({ type: "image", data, mimeType });
+      else say("[image]");
+    }
+  }
+  return blocks
+    .filter((block) => block.type !== "text" || block.text !== "")
+    .map((content) => ({ type: "content", content }));
 }
 
 const PLAN_STATUS = new Set(["pending", "in_progress", "completed"]);

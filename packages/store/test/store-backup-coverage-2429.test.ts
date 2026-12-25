@@ -17,6 +17,7 @@ import {
   hookSourceId,
   peerRunScopeId,
   sealUiSpec,
+  sha256,
   type FeatureContext,
 } from "@orrery/core";
 import {
@@ -24,6 +25,7 @@ import {
   convertedSourceChanged,
   convertStoreToSqlite,
   EffectOutbox,
+  FileMediaStore,
   HOOK_EFFECT_OUTBOX_DIR,
   HOOK_MCP_EFFECT_OUTBOX_DIR,
   HookHttpEffectRecordSchema,
@@ -63,6 +65,7 @@ const SCOPE = peerRunScopeId("run_BACKUP");
 const DELIVERY = `hd_${"0".repeat(26)}`;
 const DIGEST = `sha256:${"a".repeat(64)}`;
 const AT = "2026-12-24T00:00:00.000Z";
+const PICTURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff, 0xfe]);
 const posixOnly = it.skipIf(process.platform === "win32");
 
 const dirs: string[] = [];
@@ -123,6 +126,9 @@ async function storeWithEverything(): Promise<string> {
     inputDigest: DIGEST,
     inputBytes: 2,
   });
+  // Media the run's log names (#2536), and a lock on it that a crash left.
+  const contentHash = await new FileMediaStore(dir).put(PICTURE);
+  await mkdir(join(dir, "media", `${contentHash}.lock`));
   await mkdir(join(dir, "work", "bump-yarn.lock"), { recursive: true });
   await writeFile(join(dir, "work", "bump-yarn.lock", "spec.md"), "the spec");
   await mkdir(join(dir, "program", "req_1"), { recursive: true });
@@ -140,6 +146,7 @@ async function expectEverything(dir: string): Promise<void> {
   expect(await openHookJournal(dir).read(JOURNAL)).toHaveLength(1);
   expect(await httpEffects(dir).get(JOURNAL, `${DELIVERY}.1`)).toMatchObject({ state: "pending" });
   expect(await mcpEffects(dir).get(JOURNAL, `${DELIVERY}.1`)).toMatchObject({ state: "pending" });
+  expect(Buffer.from((await new FileMediaStore(dir).read(sha256(PICTURE)))!)).toEqual(PICTURE);
   expect(await readFile(join(dir, "work", "bump-yarn.lock", "spec.md"), "utf8")).toBe("the spec");
   expect(await readFile(join(dir, "program", "req_1", "Cargo.lock"), "utf8")).toBe("the pins");
 }
@@ -292,6 +299,7 @@ describe("the recovery inventory of a store (#2429)", () => {
       "hook-journal",
       "hook-effects",
       "hook-mcp-effects",
+      "media",
       "work",
     ])
       expect(coverage(without(manifest, area)), area).toEqual({ status: "failed", reasons: ["COMPONENT_MISSING"] });

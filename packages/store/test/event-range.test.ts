@@ -122,6 +122,11 @@ const CASES: [string, EventRange][] = [
   ["back to a sequence number, limited", { before: 20, since: 5, limit: 3 }],
   ["back to one at or past the anchor", { before: 12, since: 12 }],
   ["back to before the start", { before: 6, since: -1 }],
+  ["a filter with the text its events' records hold", { match: (e) => stepRunIdOf(e) === "s2", recordHolds: '"s2"' }],
+  [
+    "a filter with the text its events' records hold, backwards",
+    { match: (e) => stepRunIdOf(e) === "s2", recordHolds: '"s2"', before: 20, limit: 3 },
+  ],
   ["only updates with a cost", { costUpdatesOnly: true }],
   ["only updates with a cost, limited", { types: ["agent.update"], costUpdatesOnly: true, limit: 2 }],
   ["only updates with a cost, back to a sequence number", { costUpdatesOnly: true, before: 20, since: 6, limit: 4 }],

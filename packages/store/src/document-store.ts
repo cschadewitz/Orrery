@@ -27,6 +27,7 @@ import { refuseOtherBackend } from "./store-backend.js";
 import { filePlanStores, memoryPlanStores, type PlanStores } from "./plan-store.js";
 import { InMemoryMemoryJournal, JsonlMemoryJournal, type MemoryJournal } from "./memory-store.js";
 import { InMemoryMailboxJournal, JsonlMailboxJournal, type MailboxJournal } from "./mailbox-store.js";
+import { FileMediaStore, InMemoryMediaStore, type MediaStore } from "./media-store.js";
 import { replaceFile } from "./durable-file.js";
 import {
   documentVersion,
@@ -470,6 +471,11 @@ export interface Stores {
    * every durable backend. Nothing touches it while the flag is off.
    */
   peers?: MailboxJournal;
+  /**
+   * The bytes of pictures and audio agents returned (#2536, incubating flag `remote-files`); see
+   * media-store.ts. Files on every durable backend. Nothing is put in it while the flag is off.
+   */
+  media?: MediaStore;
   /** What this backend guarantees beyond the baseline contracts (#338); see store-contracts.ts. */
   capabilities?: StoreCapabilityMatrix;
   /** Present only on a backend that can commit several metadata collections together. */
@@ -499,6 +505,7 @@ export function fileStores(dir: string, clock?: Clock, logger?: Logger): Stores 
     ...withToolTelemetry(fileToolTelemetryStore(dir)),
     memory: new JsonlMemoryJournal(dir, clock, logger),
     peers: new JsonlMailboxJournal(dir, clock, logger),
+    media: new FileMediaStore(dir),
     capabilities: FILE_STORE_CAPABILITIES,
   };
 }
@@ -519,6 +526,7 @@ export function memoryStores(clock?: Clock): Stores {
     toolTelemetry: new InMemoryToolTelemetryStore(),
     memory: new InMemoryMemoryJournal(clock),
     peers: new InMemoryMailboxJournal(clock),
+    media: new InMemoryMediaStore(),
     capabilities: MEMORY_STORE_CAPABILITIES,
   };
 }
