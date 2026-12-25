@@ -314,6 +314,62 @@ final class CommandRunnerTests: XCTestCase {
         XCTAssertEqual(try store.load()?.phase, .inProgress, "the record is kept")
     }
 
+    func testAnUndecodableRecordStaysRefusedUntilThePersonDiscardsIt() async throws {
+        let store = InMemoryPendingCommandStore()
+        store.storeUndecodable()
+        let http = StubHTTP { call in StubHTTP.ok(call, Fixtures.command("receipt-resolved")) }
+        let key = HeldKey()
+        // One signature is let through: only the confirmation after the discard may take it.
+        key.release()
+        let runner = try runner(http, key: key, store: store)
+        for _ in 0..<3 {
+            let confirmed = await runner.confirm(presentation, intent: intent)
+            XCTAssertEqual(confirmed, .failed(.recordUndecodable))
+            let again = await runner.sendAgain()
+            XCTAssertEqual(again, .failed(.recordUndecodable))
+            // A pending refresh, as at launch or on foreground, reports it and keeps it.
+            let refreshed = await runner.refresh()
+            XCTAssertEqual(refreshed, .failed(.recordUndecodable))
+            await runner.dismiss()
+            let held = await runner.pending()
+            XCTAssertNil(held)
+            XCTAssertTrue(store.holdsUndecodable, "no read, refresh or dismiss deletes the record")
+        }
+        XCTAssertEqual(key.asks.value, 0, "the signer is never asked")
+        XCTAssertTrue(http.calls.isEmpty, "nothing is looked up or submitted")
+        XCTAssertEqual(store.clearCount, 0)
+
+        let discarded = await runner.discardUnreadableRecord()
+        XCTAssertTrue(discarded)
+        XCTAssertFalse(store.holdsUndecodable)
+        XCTAssertEqual(store.clearCount, 1)
+
+        let progress = await runner.confirm(presentation, intent: intent)
+        guard case .resolved(let command, _) = progress else { return XCTFail("\(progress)") }
+        XCTAssertEqual(command.commandId, Self.commandId)
+        XCTAssertEqual(key.asks.value, 1)
+        XCTAssertEqual(http.methods, ["mobile.commandSubmit"])
+    }
+
+    func testOnlyAnUndecodableRecordCanBeDiscarded() async throws {
+        let http = StubHTTP { call in StubHTTP.ok(call, Fixtures.command("receipt-resolved")) }
+        let held = InMemoryPendingCommandStore(pending(phase: .sent))
+        let heldRunner = try runner(http, store: held)
+        let keptHeld = await heldRunner.discardUnreadableRecord()
+        XCTAssertFalse(keptHeld)
+        XCTAssertEqual(try held.load()?.phase, .sent, "a readable record settles through its receipt")
+
+        let locked = InMemoryPendingCommandStore(pending(phase: .inProgress))
+        locked.failLoads = true
+        let lockedRunner = try runner(http, store: locked)
+        let keptLocked = await lockedRunner.discardUnreadableRecord()
+        XCTAssertFalse(keptLocked)
+        locked.failLoads = false
+        XCTAssertEqual(try locked.load()?.phase, .inProgress, "a record that only failed to load is kept")
+        XCTAssertEqual(held.clearCount + locked.clearCount, 0)
+        XCTAssertTrue(http.calls.isEmpty)
+    }
+
     func pending(phase: PendingCommand.Phase, expiresAt: String = "2026-10-04T10:02:00Z") -> PendingCommand {
         PendingCommand(
             enrollmentId: enrollment.enrollmentId, commandId: Self.commandId, kind: "answer", target: intent.target,

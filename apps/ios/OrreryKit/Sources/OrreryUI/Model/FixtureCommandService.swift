@@ -80,6 +80,7 @@ public struct FixtureCommandService: CommandService {
     public func refresh() async -> CommandProgress? { nil }
     public func sendAgain() async -> CommandProgress { .failed(.busy) }
     public func dismiss() async {}
+    public func discardUnreadableRecord() async -> Bool { false }
 
     private static func fields(_ fields: [String: String]) -> JSONValue {
         .object(fields.keys.sorted().map { JSONMember($0, .string(fields[$0]!)) })

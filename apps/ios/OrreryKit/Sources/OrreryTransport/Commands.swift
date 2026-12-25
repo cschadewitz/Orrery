@@ -24,6 +24,12 @@
 // that cannot be read is never taken for an empty one. A receipt writes or clears the slot only
 // while it still holds the same enrollment's same command id, so a late answer cannot touch a
 // command that took the slot since.
+//
+// A record that is there but cannot be decoded is the phone's recovery record all the same: it
+// may stand for a command that was sent. It is never deleted by a read and never taken for an
+// empty slot, so every confirmation and every send stays refused, across reads and lookups,
+// until the person checks the earlier command on the desktop and discards the record
+// (`discardUnreadableRecord`), or forgets the pairing.
 
 import Foundation
 import OrreryVault
@@ -88,6 +94,9 @@ public enum CommandFailure: Error, Sendable, Hashable {
     /// The record of an earlier command could not be read (a locked or failing Keychain). Nothing
     /// was started: an unreadable record is never taken for an empty one.
     case recordUnreadable
+    /// The record of an earlier command is there but cannot be decoded. Nothing was started, and
+    /// nothing will be until the person discards the record after checking on the desktop.
+    case recordUndecodable
 
     init(_ failure: TransportFailure) {
         switch failure {
@@ -205,6 +214,8 @@ public actor CommandRunner {
         case held(PendingCommand)
         /// The read failed: not the same as empty.
         case unreadable
+        /// A record is there that cannot be decoded: kept until the person discards it.
+        case undecodable
     }
 
     public init(
@@ -249,7 +260,7 @@ public actor CommandRunner {
 
     /// The pending command for this enrollment, if any. One stored for another enrollment is
     /// forgotten: it can never be looked up with this credential. Nil also when the record cannot
-    /// be read; `confirm` and `sendAgain` tell that apart and start nothing.
+    /// be read or decoded; `confirm`, `sendAgain` and `refresh` tell that apart and start nothing.
     public func pending() -> PendingCommand? {
         if case .held(let command) = slot() { return command }
         return nil
@@ -259,6 +270,8 @@ public actor CommandRunner {
         let stored: PendingCommand?
         do {
             stored = try store.load()
+        } catch VaultError.undecodable {
+            return .undecodable
         } catch {
             return .unreadable
         }
@@ -280,6 +293,7 @@ public actor CommandRunner {
         defer { confirming = false }
         switch slot() {
         case .unreadable: return .failed(.recordUnreadable)
+        case .undecodable: return .failed(.recordUndecodable)
         case .held(let open) where open.phase != .resolved: return .failed(.busy)
         case .held, .empty: break
         }
@@ -315,6 +329,7 @@ public actor CommandRunner {
         // Read the slot again before taking it: an unsettled command that arrived meanwhile keeps it.
         switch slot() {
         case .unreadable: return .failed(.recordUnreadable)
+        case .undecodable: return .failed(.recordUndecodable)
         case .held(let open) where open.phase != .resolved: return .failed(.busy)
         case .held, .empty: break
         }
@@ -328,8 +343,14 @@ public actor CommandRunner {
 
     /// Look the pending command up again, as at launch, on foreground or when the person asks.
     /// It never sends anything.
+    /// A record that cannot be decoded is reported each time, and kept.
     public func refresh() async -> CommandProgress? {
-        guard let command = pending() else { return nil }
+        let command: PendingCommand
+        switch slot() {
+        case .undecodable: return .failed(.recordUndecodable)
+        case .unreadable, .empty: return nil
+        case .held(let held): command = held
+        }
         if command.phase == .resolved, let resolution = Self.resolution(of: command) {
             return .resolved(command, resolution)
         }
@@ -350,6 +371,7 @@ public actor CommandRunner {
         let command: PendingCommand
         switch slot() {
         case .unreadable: return .failed(.recordUnreadable)
+        case .undecodable: return .failed(.recordUndecodable)
         case .held(let held) where held.phase == .sent: command = held
         case .held, .empty: return .failed(.busy)
         }
@@ -368,6 +390,21 @@ public actor CommandRunner {
         guard let command = pending() else { return }
         // An unsettled command is kept: its outcome is still owed.
         if command.phase == .resolved { clear(command) }
+    }
+
+    /// The person checked the earlier command on the desktop and chose to discard this phone's
+    /// record of it. Only a record that cannot be decoded is discarded here, and never while a
+    /// confirmation is under way; a readable record settles through its receipt. Returns whether
+    /// the record was let go.
+    @discardableResult
+    public func discardUnreadableRecord() -> Bool {
+        guard !confirming, case .undecodable = slot() else { return false }
+        do {
+            try store.clear()
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// Whether the slot still holds `command`: the same enrollment and the same command id. A

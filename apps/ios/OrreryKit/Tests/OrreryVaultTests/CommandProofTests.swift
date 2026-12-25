@@ -95,4 +95,38 @@ final class CommandProofTests: XCTestCase {
         let decoded = try JSONDecoder().decode(StoredEnrollment.self, from: old)
         XCTAssertNil(decoded.hasConfirmationKey)
     }
+
+    /// The Keychain store's logic over injected bytes: a record that cannot be decoded is
+    /// refused on every read and never deleted by one; only `clear` lets it go.
+    func testAnUndecodableRecordIsRefusedOnEveryReadAndKept() throws {
+        let garbled = Data(#"{"commandId":"cmd-0123456789abcdef","phase":"sent""#.utf8)
+        let bytes = InMemoryPendingCommandBytes(garbled)
+        let store = EncodedPendingCommandStore(bytes)
+        for _ in 0..<3 {
+            XCTAssertThrowsError(try store.load()) { XCTAssertEqual($0 as? VaultError, .undecodable) }
+            XCTAssertEqual(bytes.stored, garbled, "a read never deletes the record")
+        }
+        try store.clear()
+        XCTAssertNil(bytes.stored)
+        XCTAssertNil(try store.load())
+
+        let pending = PendingCommand(
+            enrollmentId: "e", commandId: "cmd-0123456789abcdef", kind: "cancel", target: ["runId": "r"], payload: [:],
+            presentationRevision: "p", nonce: String(repeating: "n", count: 40), signature: "c2ln", expiresAt: nil,
+            signedAt: 1)
+        try store.save(pending)
+        XCTAssertEqual(try store.load(), pending)
+    }
+
+    func testTheInMemoryStoreKeepsAnUndecodableRecordAcrossReads() throws {
+        let store = InMemoryPendingCommandStore()
+        store.storeUndecodable()
+        for _ in 0..<3 {
+            XCTAssertThrowsError(try store.load()) { XCTAssertEqual($0 as? VaultError, .undecodable) }
+        }
+        XCTAssertTrue(store.holdsUndecodable)
+        try store.clear()
+        XCTAssertFalse(store.holdsUndecodable)
+        XCTAssertNil(try store.load())
+    }
 }

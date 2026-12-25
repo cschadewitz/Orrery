@@ -138,6 +138,14 @@ public final class CommandController {
         show(await service.sendAgain(), intent: nil)
     }
 
+    /// The person checked the earlier command on the desktop and chose to discard this phone's
+    /// unreadable record of it. Then the slot is read again: a record still there is shown again.
+    public func discardRecord() async {
+        sheet = .working("Discarding this phone's record.")
+        await service.discardUnreadableRecord()
+        if let progress = await service.refresh() { show(progress, intent: nil) } else { sheet = nil }
+    }
+
     /// At launch and on foreground: a command confirmed earlier and not yet seen settled.
     public func resumePending() async {
         guard sheet == nil, let progress = await service.refresh(), sheet == nil else { return }
@@ -432,6 +440,12 @@ private struct OutcomeView: View {
                     .orreryButton()
                     .accessibilityHint("Sends the command you already confirmed, under the same id. It is never applied twice.")
                     .accessibilityIdentifier("command-send-again")
+            }
+            if model.offersDiscard {
+                Button(CommandWords.discardRecord, role: .destructive) { Task { await controller.discardRecord() } }
+                    .orreryButton()
+                    .accessibilityHint(CommandWords.discardHint)
+                    .accessibilityIdentifier("command-discard-record")
             }
             if model.offersCheck {
                 Button("Check again") { Task { await controller.check() } }

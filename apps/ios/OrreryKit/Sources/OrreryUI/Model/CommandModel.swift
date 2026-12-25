@@ -207,6 +207,7 @@ public enum CommandWords {
         case .busy: "An earlier command has not settled yet. Check it before sending another."
         case .recordUnreadable:
             "This phone could not read its record of an earlier command, so nothing was sent. Unlock the phone and try again."
+        case .recordUndecodable: undecodableRecord
         }
     }
 
@@ -221,6 +222,15 @@ public enum CommandWords {
         case .admitted, .notAdmitted: "Done. Check the run on your desktop."
         }
     }
+
+    /// The record of an earlier command is there but cannot be read. Nothing is sent until the
+    /// person checks on the desktop and discards it.
+    public static let undecodableRecord =
+        "This phone cannot read its record of an earlier answer or cancel. Check that command in Orrery on your desktop before you discard this record. Nothing new is sent until then."
+    public static let undecodableTitle = "Check an earlier command"
+    public static let discardRecord = "Discard record"
+    public static let discardHint =
+        "Deletes this phone's unreadable record of the earlier command. It does not undo or cancel that command."
 
     public static let unknown = "Sent. The outcome is not known yet. Check again; it will not be sent twice."
     public static let unknownCanSend =
@@ -252,6 +262,8 @@ public protocol CommandService: Sendable {
     func refresh() async -> CommandProgress?
     func sendAgain() async -> CommandProgress
     func dismiss() async
+    /// The person chose to discard a record of an earlier command that cannot be read.
+    @discardableResult func discardUnreadableRecord() async -> Bool
 }
 
 extension CommandRunner: CommandService {}
@@ -283,6 +295,8 @@ public struct CommandOutcomeModel: Sendable, Hashable {
     public let offersCheck: Bool
     /// Send the very same signed command again, by the person's choice.
     public let offersSendAgain: Bool
+    /// Discard an earlier command's record that cannot be read, by the person's choice.
+    public let offersDiscard: Bool
     public let runId: String?
     public let outcome: MobileCommandOutcome?
 
@@ -294,6 +308,7 @@ public struct CommandOutcomeModel: Sendable, Hashable {
             tone = resolution.outcome == .requested ? .pending : .done
             offersCheck = false
             offersSendAgain = false
+            offersDiscard = false
             runId = resolution.runId ?? command.target["runId"]
             outcome = resolution.outcome
         case .unknown(let command, let canSendAgain):
@@ -302,6 +317,7 @@ public struct CommandOutcomeModel: Sendable, Hashable {
             tone = .pending
             offersCheck = true
             offersSendAgain = canSendAgain
+            offersDiscard = false
             runId = command.target["runId"]
             outcome = nil
         case .notSent(let command):
@@ -310,14 +326,16 @@ public struct CommandOutcomeModel: Sendable, Hashable {
             tone = .failed
             offersCheck = false
             offersSendAgain = false
+            offersDiscard = false
             runId = command.target["runId"]
             outcome = nil
         case .failed(let failure):
-            title = "Not done"
+            title = failure == .recordUndecodable ? CommandWords.undecodableTitle : "Not done"
             text = CommandWords.failure(failure)
             tone = .failed
             offersCheck = failure == .busy
             offersSendAgain = false
+            offersDiscard = failure == .recordUndecodable
             runId = nil
             outcome = nil
         }

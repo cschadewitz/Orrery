@@ -59,10 +59,63 @@ public struct PendingCommand: Sendable, Hashable, Codable {
 }
 
 /// Where the pending command is kept.
+///
+/// `load` never deletes anything. A record that is there but cannot be decoded throws
+/// `VaultError.undecodable` on every read and stays where it is, so the phone keeps refusing to
+/// start another command until the person chooses to discard it (`clear`).
 public protocol PendingCommandStore: Sendable {
     func load() throws -> PendingCommand?
     func save(_ command: PendingCommand) throws
     func clear() throws
+}
+
+/// The raw bytes of the pending slot: the Keychain item in the app, memory in tests.
+public protocol PendingCommandBytes: Sendable {
+    func read() throws -> Data?
+    func write(_ data: Data) throws
+    func delete() throws
+}
+
+/// The pending command as JSON over some bytes. A decode failure is reported, never repaired:
+/// the bytes are left exactly as they were.
+public struct EncodedPendingCommandStore<Bytes: PendingCommandBytes>: PendingCommandStore {
+    public let bytes: Bytes
+
+    public init(_ bytes: Bytes) {
+        self.bytes = bytes
+    }
+
+    public func load() throws -> PendingCommand? {
+        guard let data = try bytes.read() else { return nil }
+        guard let command = try? JSONDecoder().decode(PendingCommand.self, from: data) else {
+            throw VaultError.undecodable
+        }
+        return command
+    }
+
+    public func save(_ command: PendingCommand) throws {
+        try bytes.write(JSONEncoder().encode(command))
+    }
+
+    public func clear() throws {
+        try bytes.delete()
+    }
+}
+
+/// Bytes in memory, for tests of the encoded store.
+public final class InMemoryPendingCommandBytes: PendingCommandBytes, @unchecked Sendable {
+    private let lock = NSLock()
+    private var data: Data?
+
+    public init(_ data: Data? = nil) {
+        self.data = data
+    }
+
+    public var stored: Data? { lock.withLock { data } }
+
+    public func read() throws -> Data? { lock.withLock { data } }
+    public func write(_ data: Data) throws { lock.withLock { self.data = data } }
+    public func delete() throws { lock.withLock { data = nil } }
 }
 
 /// A store in memory: for tests, previews and fixtures. Nothing survives the process.
@@ -82,55 +135,76 @@ public final class InMemoryPendingCommandStore: PendingCommandStore, @unchecked 
         set { lock.withLock { failingLoads = newValue } }
     }
 
+    /// A record is stored that cannot be decoded: every read throws `VaultError.undecodable` and
+    /// the record stays until it is saved over or cleared, as in the Keychain.
+    private var garbled = false
+    public var holdsUndecodable: Bool { lock.withLock { garbled } }
+    /// How many times the store was cleared.
+    private var clears = 0
+    public var clearCount: Int { lock.withLock { clears } }
+
     public init(_ stored: PendingCommand? = nil) {
         self.stored = stored
     }
 
+    /// Store a record that cannot be decoded, as a damaged or foreign Keychain item would be.
+    public func storeUndecodable() {
+        lock.withLock {
+            stored = nil
+            garbled = true
+        }
+    }
+
     public func load() throws -> PendingCommand? {
-        let (fail, command) = lock.withLock { (failingLoads, stored) }
+        let (fail, undecodable, command) = lock.withLock { (failingLoads, garbled, stored) }
         if fail { throw VaultError.keychain(-25308) }
+        if undecodable { throw VaultError.undecodable }
         return command
     }
 
     public func save(_ command: PendingCommand) throws {
         let fail = lock.withLock { failing }
         if fail { throw VaultError.keychain(-1) }
-        lock.withLock { stored = command }
+        lock.withLock {
+            stored = command
+            garbled = false
+        }
     }
 
     public func clear() throws {
-        lock.withLock { stored = nil }
+        lock.withLock {
+            stored = nil
+            garbled = false
+            clears += 1
+        }
     }
 }
 
 #if canImport(Security)
+/// The pending slot's bytes in the Keychain.
+struct KeychainPendingCommandBytes: PendingCommandBytes {
+    let service: String
+    let account: String
+
+    func read() throws -> Data? { try Keychain.read(service: service, account: account) }
+    func write(_ data: Data) throws { try Keychain.write(data, service: service, account: account) }
+    func delete() throws { try Keychain.delete(service: service, account: account) }
+}
+
 /// The pending command in the Keychain, "when passcode set, this device only", like the
-/// credential: never synchronised, never in a backup another phone restores.
+/// credential: never synchronised, never in a backup another phone restores. A record that
+/// cannot be decoded is kept: it is the phone's only record of a command that may have been
+/// sent, so it goes only when the person discards it.
 public struct KeychainPendingCommandStore: PendingCommandStore {
     public static let defaultService = "com.schadewitz.orrery.companion.pending-command"
-    private let service: String
-    private let account = "pending-command"
+    private let encoded: EncodedPendingCommandStore<KeychainPendingCommandBytes>
 
     public init(service: String = KeychainPendingCommandStore.defaultService) {
-        self.service = service
+        encoded = EncodedPendingCommandStore(KeychainPendingCommandBytes(service: service, account: "pending-command"))
     }
 
-    public func load() throws -> PendingCommand? {
-        guard let data = try Keychain.read(service: service, account: account) else { return nil }
-        do {
-            return try JSONDecoder().decode(PendingCommand.self, from: data)
-        } catch {
-            try? Keychain.delete(service: service, account: account)
-            throw VaultError.corrupt
-        }
-    }
-
-    public func save(_ command: PendingCommand) throws {
-        try Keychain.write(JSONEncoder().encode(command), service: service, account: account)
-    }
-
-    public func clear() throws {
-        try Keychain.delete(service: service, account: account)
-    }
+    public func load() throws -> PendingCommand? { try encoded.load() }
+    public func save(_ command: PendingCommand) throws { try encoded.save(command) }
+    public func clear() throws { try encoded.clear() }
 }
 #endif

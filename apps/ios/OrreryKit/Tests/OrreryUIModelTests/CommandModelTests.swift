@@ -131,7 +131,7 @@ final class CommandModelTests: XCTestCase {
         }
         let failures: [CommandFailure] = [
             .forbidden, .revoked, .rateLimited, .unavailable, .unreadable, .noConfirmationKey, .notConfirmed, .notStored, .busy,
-            .recordUnreadable,
+            .recordUnreadable, .recordUndecodable,
         ]
         for failure in failures { XCTAssertFalse(CommandWords.failure(failure).isEmpty) }
         XCTAssertTrue(CommandWords.failure(.forbidden).contains("Allow commands"))
@@ -150,6 +150,22 @@ final class CommandModelTests: XCTestCase {
         let notSent = CommandOutcomeModel(.notSent(command))
         XCTAssertFalse(notSent.offersSendAgain)
         XCTAssertFalse(notSent.offersCheck)
+    }
+
+    func testAnUndecodableRecordAsksForTheDesktopAndOffersOnlyADiscard() {
+        let model = CommandOutcomeModel(.failed(.recordUndecodable))
+        XCTAssertEqual(
+            model.text,
+            "This phone cannot read its record of an earlier answer or cancel. Check that command in Orrery on your desktop before you discard this record. Nothing new is sent until then.")
+        XCTAssertEqual(model.title, CommandWords.undecodableTitle)
+        XCTAssertTrue(model.offersDiscard)
+        XCTAssertFalse(model.offersSendAgain)
+        XCTAssertFalse(model.offersCheck)
+        XCTAssertEqual(model.tone, .failed)
+        // Nothing else offers a discard: a record that only failed to load is kept and retried.
+        XCTAssertFalse(CommandOutcomeModel(.failed(.recordUnreadable)).offersDiscard)
+        XCTAssertFalse(CommandOutcomeModel(.failed(.busy)).offersDiscard)
+        XCTAssertEqual(CommandWords.discardRecord, "Discard record")
     }
 
     func testLaunchArgumentsChooseTheCommandFixture() {
