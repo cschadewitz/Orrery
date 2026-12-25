@@ -1,0 +1,600 @@
+{"case":"1","input":{"body":"","secrets":[true],"segment":1,"max":1000000},"output":""}
+{"case":"2","input":{"body":"a😀bé","secrets":[],"segment":1,"max":1000000},"output":"a😀bé"}
+{"case":"3","input":{"body":"trueRED21REDtruetrueRED21truetrue[222[true2[true21true2RED[2RED122[RED2[2[2[12[2RED[1[[","secrets":["[truetrue[true","22REDRED2"],"segment":1,"max":1000000},"output":"trueRED21REDtruetrueRED21truetrue[222[true2[true21true2RED[2RED122[RED2[2[2[12[2RED[1[["}
+{"case":"4","input":{"body":" .日日. 日  日. 本","secrets":[12,true],"segment":6,"max":1000000},"output":" .日日. 日  日. 本"}
+{"case":"5","input":{"body":"","secrets":[true],"segment":7,"max":6},"output":""}
+{"case":"6","input":{"body":"2[","secrets":[],"segment":8,"max":1000000},"output":"2["}
+{"case":"7","input":{"body":"本本","secrets":[12,{"":"."}],"segment":3,"max":1000000},"output":"本本"}
+{"case":"8","input":{"body":"21[2RED12","secrets":[{"":""},true,12],"segment":6,"max":1000000},"output":"21[2RED[REDACTED]"}
+{"case":"9","input":{"body":"bbba","secrets":[12,"abbaa"],"segment":6,"max":1000000},"output":"bbba"}
+{"case":"10","input":{"body":"本日  . 日 ","secrets":[],"segment":22,"max":18},"output":"本日  . 日 "}
+{"case":"11","input":{"body":"éa","secrets":[{"":""}],"segment":1,"max":1000000},"output":"éa"}
+{"case":"12","input":{"body":"😀bb","secrets":[],"segment":4,"max":1000000},"output":"😀bb"}
+{"case":"13","input":{"body":"éb😀","secrets":[],"segment":3,"max":1000000},"output":"éb😀"}
+{"case":"14","input":{"body":"truetrue121[2trueREDtrue[222truetruetrue2REDtrueRED2[22true1[1true[[1RED21REDtrue1true1[2REDtruetrueRED1truetrue[[1REDtrue2truetrueRED2RED22RED2RED1[2RED2true","secrets":["true[2RED1",{"":"true"},12],"segment":2,"max":1000000},"output":"[REDACTED][REDACTED][REDACTED]1[2[REDACTED]RED[REDACTED][222[REDACTED][REDACTED][REDACTED]2RED[REDACTED]RED2[22[REDACTED]1[1[REDACTED][[1RED21RED[REDACTED]1[REDACTED]1[2RED[REDACTED][REDACTED]RED1[REDACTED][REDACTED][[1RED[REDACTED]2[REDACTED][REDACTED]RED2RED22RED2RED1[2RED2[REDACTED]"}
+{"case":"15","input":{"body":"RED[1REDtrueRED221true2[true2truetrue11[","secrets":["[",{"":"12RED"},"true"],"segment":1,"max":52},"output":{"$":"undefined"}}
+{"case":"16","input":{"body":" 日日 .日 . 日本日..日..本 本日本本 本 . 日.日本. . ..本日本. 日本本日 日.  日日本 日 .. .本 本..本日. 日本本.本日","secrets":[],"segment":54,"max":0},"output":" 日日 .日 . 日本日..日..本 本日本本 本 . 日.日本. . ..本日本. 日本本日 日.  日日本 日 .. .本 本..本日. 日本本.本日"}
+{"case":"17","input":{"body":"b","secrets":[],"segment":3,"max":1000000},"output":"b"}
+{"case":"18","input":{"body":"","secrets":[],"segment":2,"max":1000000},"output":""}
+{"case":"19","input":{"body":"[2RED","secrets":[{"":"RED2"},12],"segment":1,"max":1000000},"output":"[2RED"}
+{"case":"20","input":{"body":"aabaabaabbabbba","secrets":[12,12],"segment":2,"max":1000000},"output":"aabaabaabbabbba"}
+{"case":"21","input":{"body":"  日 本.日本日本.","secrets":[12],"segment":10,"max":60},"output":"  日 本.日本日本."}
+{"case":"22","input":{"body":"aab","secrets":[true],"segment":1,"max":1000000},"output":"aab"}
+{"case":"23","input":{"body":" 本.本..日  本. .日日本 本..日本日日日本本.日日本本. .日 日.日本. ..本 本...本日 本 日日本本本 日 日 ","secrets":[". 日本",12],"segment":4,"max":95},"output":{"$":"undefined"}}
+{"case":"24","input":{"body":"😀a😀","secrets":[12,{"":"😀bb"},12],"segment":4,"max":1000000},"output":"😀a😀"}
+{"case":"25","input":{"body":"aaab","secrets":["","ab",{"":""},true],"segment":1,"max":1000000},"output":"aa[REDACTED]"}
+{"case":"26","input":{"body":"21true2RED1true22[[1","secrets":[true,12,{"":"["}],"segment":2,"max":1000000},"output":"21[REDACTED]2RED1[REDACTED]22[REDACTED][REDACTED]1"}
+{"case":"27","input":{"body":".日","secrets":[{"":""}],"segment":2,"max":1000000},"output":".日"}
+{"case":"28","input":{"body":"1[[11[trueREDRED112[12[12true","secrets":[12,12,true],"segment":3,"max":35},"output":{"$":"undefined"}}
+{"case":"29","input":{"body":"a","secrets":[12],"segment":2,"max":1000000},"output":"a"}
+{"case":"30","input":{"body":"RED1RED1[truetrue212[22true[22trueRED2","secrets":["1"],"segment":4,"max":1000000},"output":"RED[REDACTED]RED[REDACTED][truetrue2[REDACTED]2[22true[22trueRED2"}
+{"case":"31","input":{"body":"12[[REDtrueRED2","secrets":[{"":"11true"}],"segment":3,"max":1000000},"output":"12[[REDtrueRED2"}
+{"case":"32","input":{"body":"..","secrets":[{"":"日本."},12,"",".日"],"segment":3,"max":13},"output":".."}
+{"case":"33","input":{"body":"REDRED2222trueRED[[12","secrets":["1true",12,12],"segment":4,"max":1000000},"output":"REDRED2222trueRED[[[REDACTED]"}
+{"case":"34","input":{"body":"[2[1REDREDREDRED1RED[REDtrue11121RED1REDRED2true[true[1RED2true1true[REDRED[[2true[","secrets":[12],"segment":44,"max":114},"output":"[2[1REDREDREDRED1RED[REDtrue11[REDACTED]1RED1REDRED2true[true[1RED2true1true[REDRED[[2true["}
+{"case":"35","input":{"body":"bbab","secrets":[12,true,{"":"a"},true],"segment":6,"max":1000000},"output":"bb[REDACTED]b"}
+{"case":"36","input":{"body":"22","secrets":[{"":""},12,{"":"2trueRED"}],"segment":7,"max":1000000},"output":"22"}
+{"case":"37","input":{"body":"😀😀aééé😀éé😀aéé😀😀","secrets":[12,{"":"a"}],"segment":2,"max":1000000},"output":"😀😀[REDACTED]ééé😀éé😀[REDACTED]éé😀😀"}
+{"case":"38","input":{"body":"éba","secrets":[{"":"b"},12,"aéa😀a",true],"segment":2,"max":1000000},"output":"é[REDACTED]a"}
+{"case":"39","input":{"body":"aabbabbababbbabbaaabababbaababaabbbabbabaaaabaabaabbbababaaaabaaabbbbabaabaabbababbba","secrets":[12,12,true,"aaaab"],"segment":3,"max":1000000},"output":"aabbabbababbbabbaaabababbaababaabbbabbab[REDACTED]aabaabbbabab[REDACTED]aaabbbbabaabaabbababbba"}
+{"case":"40","input":{"body":"bbb","secrets":[true,12,12],"segment":3,"max":1},"output":{"$":"undefined"}}
+{"case":"41","input":{"body":".  本 本本日  本日日日本日本日. ","secrets":[],"segment":3,"max":1000000},"output":".  本 本本日  本日日日本日本日. "}
+{"case":"42","input":{"body":"","secrets":[{"":""}],"segment":2,"max":1000000},"output":""}
+{"case":"43","input":{"body":"baabaabbaaabaabbbaaaaabbabbabbbbbabbaababb","secrets":[],"segment":7,"max":87},"output":"baabaabbaaabaabbbaaaaabbabbabbbbbabbaababb"}
+{"case":"44","input":{"body":"aabbabbbbbbaababbbabbbaabbbaaaaaaaaaabbbabbbaaabbabbbbbabaaabaaababbbbbaabbbabbbbb","secrets":[],"segment":31,"max":17},"output":"aabbabbbbbbaababbbabbbaabbbaaaaaaaaaabbbabbbaaabbabbbbbabaaabaaababbbbbaabbbabbbbb"}
+{"case":"45","input":{"body":"  日.日本. 本本.本  日. .本. 日日   日.. 日.日  日本本本日    . 本日日日 本.     .. 日日日日日.本日.日日","secrets":[],"segment":2,"max":321},"output":"  日.日本. 本本.本  日. .本. 日日   日.. 日.日  日本本本日    . 本日日日 本.     .. 日日日日日.本日.日日"}
+{"case":"46","input":{"body":"日 .","secrets":[12],"segment":9,"max":1000000},"output":"日 ."}
+{"case":"47","input":{"body":"本. 日.日本 日日本 . .本.日本日. .日 ....本日日  日日本 日本日日本. .本 . 本日. 本 本本.本.  日..日 .日日日日日日 .本","secrets":[],"segment":11,"max":313},"output":"本. 日.日本 日日本 . .本.日本日. .日 ....本日日  日日本 日本日日本. .本 . 本日. 本 本本.本.  日..日 .日日日日日日 .本"}
+{"case":"48","input":{"body":"trueRED1","secrets":[true,"true"],"segment":3,"max":23},"output":"[REDACTED]RED1"}
+{"case":"49","input":{"body":"baa😀béé😀😀bébéé😀aa😀a😀","secrets":[true],"segment":41,"max":72},"output":"baa😀béé😀😀bébéé😀aa😀a😀"}
+{"case":"50","input":{"body":"true","secrets":[true,{"":"[[RED"},true],"segment":6,"max":1000000},"output":"[REDACTED]"}
+{"case":"51","input":{"body":"日本日日本本本本日 ","secrets":[{"":"本日"}],"segment":11,"max":1000000},"output":"日[REDACTED]日本本本[REDACTED] "}
+{"case":"52","input":{"body":"aaabbbaaaababbbbbbab","secrets":[{"":"baa"}],"segment":1,"max":1000000},"output":"aaabb[REDACTED]aababbbbbbab"}
+{"case":"53","input":{"body":"aaabbabaababaa","secrets":[],"segment":2,"max":1000000},"output":"aaabbabaababaa"}
+{"case":"54","input":{"body":"ba","secrets":[12,{"":"ab"}],"segment":2,"max":14},"output":"ba"}
+{"case":"55","input":{"body":"béa😀😀bébbbé😀baéébéaaéa😀bé😀😀","secrets":["bbé😀😀",{"":"aa"}],"segment":21,"max":1000000},"output":"béa😀😀bébbbé😀baéébé[REDACTED]éa😀bé😀😀"}
+{"case":"56","input":{"body":"bab","secrets":["bb"],"segment":5,"max":5},"output":"bab"}
+{"case":"57","input":{"body":"baabaaabbbabbbbabb","secrets":[{"":"b"},12,{"":"a"},12],"segment":3,"max":15},"output":{"$":"undefined"}}
+{"case":"58","input":{"body":"本..本本日 日日日本日本本.日本本本 ","secrets":[true,true],"segment":5,"max":1000000},"output":"本..本本日 日日日本日本本.日本本本 "}
+{"case":"59","input":{"body":"bbbababaaaaabbaabaabaabaabbbabaabbaaabbaaabbabaabaaaabbbabbbabbaaaabbbaaabbbabbbbaab","secrets":[12,{"":"bbb"}],"segment":24,"max":1000000},"output":"[REDACTED]ababaaaaabbaabaabaabaa[REDACTED]abaabbaaabbaaabbabaabaaaa[REDACTED]a[REDACTED]abbaaaa[REDACTED]aaa[REDACTED]a[REDACTED]baab"}
+{"case":"60","input":{"body":"ababaaab","secrets":[true,12],"segment":3,"max":1000000},"output":"ababaaab"}
+{"case":"61","input":{"body":".本.日本本本 日本日 .本日日.. .. 本 本本本日日  .  ","secrets":[{"":" 本"},{"":"本"},{"":" 本"},true],"segment":4,"max":1000000},"output":".[REDACTED].日[REDACTED][REDACTED][REDACTED] 日[REDACTED]日 .[REDACTED]日日.. ..[REDACTED][REDACTED][REDACTED][REDACTED]日日  .  "}
+{"case":"62","input":{"body":"2RED2","secrets":[12],"segment":7,"max":1000000},"output":"2RED2"}
+{"case":"63","input":{"body":"😀😀😀ébééaaa😀😀😀bb😀aééaa😀abb😀ébaaa😀😀éa😀ébaaaé😀bb😀😀ébé😀ééb😀😀😀éa😀ébbéébbbéb😀abéb😀baabbb😀😀bb😀","secrets":["abéaa"],"segment":1,"max":84},"output":{"$":"undefined"}}
+{"case":"64","input":{"body":"aababaa","secrets":[""],"segment":3,"max":1000000},"output":"aababaa"}
+{"case":"65","input":{"body":"baaabaaaabaababbbbaaabababbabaaaaabbbbbbbbbbaabaaababbba","secrets":[true,12],"segment":39,"max":1000000},"output":"baaabaaaabaababbbbaaabababbabaaaaabbbbbbbbbbaabaaababbba"}
+{"case":"66","input":{"body":"trueRED2truetruetrueRED11true1true","secrets":[12,12,"true1","[1[2RED"],"segment":2,"max":78},"output":"trueRED2truetruetrueRED11[REDACTED]true"}
+{"case":"67","input":{"body":"本本本日","secrets":["."],"segment":6,"max":1000000},"output":"本本本日"}
+{"case":"68","input":{"body":" 本本 本日日日.日本日日 ..本. 日 本本  . . .日日  ","secrets":[{"":".日"}],"segment":4,"max":15},"output":{"$":"undefined"}}
+{"case":"69","input":{"body":" .日本日 日本.本 日本日.日  本本   日本... ..本 本日日日本   本","secrets":[],"segment":3,"max":1000000},"output":" .日本日 日本.本 日本日.日  本本   日本... ..本 本日日日本   本"}
+{"case":"70","input":{"body":"trueREDtrue[112RED[RED112[","secrets":[{"":"21true"},true,true,""],"segment":3,"max":1000000},"output":"[REDACTED]RED[REDACTED][112RED[RED112["}
+{"case":"71","input":{"body":"é","secrets":["😀😀😀aé",12,"é😀bé"],"segment":2,"max":1000000},"output":"é"}
+{"case":"72","input":{"body":"日 日本","secrets":[true],"segment":2,"max":30},"output":"日 日本"}
+{"case":"73","input":{"body":"😀bbaé😀b😀é😀éaaébbbbé😀bbab😀abab😀baébb😀😀😀😀ééébé😀bba😀é😀😀abaa😀éb😀éaaé😀😀😀a😀abbééa😀éé😀😀é","secrets":[{"":"😀"},12,"",{"":"aé"}],"segment":137,"max":283},"output":{"$":"undefined"}}
+{"case":"74","input":{"body":"b😀ébaaba","secrets":[true],"segment":4,"max":1000000},"output":"b😀ébaaba"}
+{"case":"75","input":{"body":"RED1RED1true11RED[[2[2RED1REDtrue[true1REDREDREDtrue11trueRED12[1[[[2RED[2111REDtruetrueREDRED[true[[","secrets":[true,true,12,12],"segment":2,"max":1000000},"output":"RED1RED1[REDACTED]11RED[[2[2RED1RED[REDACTED][[REDACTED]1REDREDRED[REDACTED]11[REDACTED]RED[REDACTED][1[[[2RED[2111RED[REDACTED][REDACTED]REDRED[[REDACTED][["}
+{"case":"76","input":{"body":"2[RED2RED2RED","secrets":[true,{"":"RED21"}],"segment":3,"max":1000000},"output":"2[RED2RED2RED"}
+{"case":"77","input":{"body":"b😀é","secrets":[true,12,"a😀b😀😀",{"":"a😀é"}],"segment":2,"max":1000000},"output":"b😀é"}
+{"case":"78","input":{"body":"bb","secrets":["baba",{"":"ba"}],"segment":1,"max":12},"output":"bb"}
+{"case":"79","input":{"body":"trueRED[true[","secrets":["true12","[[1[",true],"segment":8,"max":1000000},"output":"[REDACTED]RED[[REDACTED]["}
+{"case":"80","input":{"body":"21[12RED2RED1trueREDtrue2RED2[[true","secrets":[true,12,"","2true222"],"segment":21,"max":57},"output":{"$":"undefined"}}
+{"case":"81","input":{"body":"本日 ...本 .. ","secrets":[],"segment":4,"max":56},"output":"本日 ...本 .. "}
+{"case":"82","input":{"body":"2REDtrue2[REDRED[[REDREDtrue2","secrets":[12],"segment":2,"max":1000000},"output":"2REDtrue2[REDRED[[REDREDtrue2"}
+{"case":"83","input":{"body":"RED2RED2true122true2REDtrue22true[[RED222[trueRED2truetrueRED2221REDtruetrueREDtrue[[[RED2REDtrueREDREDtrue12[1RED12[true1true2trueREDREDtrue2RED1REDRED2[1RED1[true[true1[RED12[1[","secrets":[true,"12RED11"],"segment":89,"max":1000000},"output":"RED2RED2[REDACTED]122[REDACTED]2RED[REDACTED]22[REDACTED][[RED222[[REDACTED]RED2[REDACTED][REDACTED]RED2221RED[REDACTED][REDACTED]RED[REDACTED][[[RED2RED[REDACTED]REDRED[REDACTED]12[1RED12[[REDACTED]1[REDACTED]2[REDACTED]REDRED[REDACTED]2RED1REDRED2[1RED1[[REDACTED][[REDACTED]1[RED12[1["}
+{"case":"84","input":{"body":" 本日本.日.本.本 本","secrets":[12,{"":"日 "},12,"本"],"segment":5,"max":1000000},"output":" [REDACTED]日[REDACTED].日.[REDACTED].[REDACTED] [REDACTED]"}
+{"case":"85","input":{"body":"bbbabaaaabbabbabaaaaababbaaabbbabbabba","secrets":[],"segment":33,"max":1000000},"output":"bbbabaaaabbabbabaaaaababbaaabbbabbabba"}
+{"case":"86","input":{"body":" 日","secrets":[12],"segment":6,"max":23},"output":" 日"}
+{"case":"87","input":{"body":"éb😀😀béaabba😀baaab😀b😀éb😀baébb","secrets":[{"":""},true],"segment":51,"max":1000000},"output":"éb😀😀béaabba😀baaab😀b😀éb😀baébb"}
+{"case":"88","input":{"body":"1[","secrets":[true,true,true,{"":""}],"segment":1,"max":1000000},"output":"1["}
+{"case":"89","input":{"body":"aaa😀é😀b😀bab😀béébbbaabaéa😀ébbbaabébé😀aaéaéébb😀😀aaé😀baé😀baébééabab😀a😀ba","secrets":[""],"segment":82,"max":1000000},"output":"aaa😀é😀b😀bab😀béébbbaabaéa😀ébbbaabébé😀aaéaéébb😀😀aaé😀baé😀baébééabab😀a😀ba"}
+{"case":"90","input":{"body":"béa","secrets":["😀",12,"a"],"segment":6,"max":1000000},"output":"bé[REDACTED]"}
+{"case":"91","input":{"body":"😀aéé😀😀éaééaéaéééb😀😀b😀ba😀éabbbba😀b😀abé😀éa😀abaééb😀ébbaéaaé😀a😀éab😀abééé😀baéébébéb😀a","secrets":[],"segment":1,"max":1000000},"output":"😀aéé😀😀éaééaéaéééb😀😀b😀ba😀éabbbba😀b😀abé😀éa😀abaééb😀ébbaéaaé😀a😀éab😀abééé😀baéébébéb😀a"}
+{"case":"92","input":{"body":"[2true[2[REDRED11111RED1[REDRED[","secrets":[],"segment":7,"max":13},"output":"[2true[2[REDRED11111RED1[REDRED["}
+{"case":"93","input":{"body":"é😀éb😀aéé😀","secrets":["b","",{"":""}],"segment":2,"max":1000000},"output":"é😀é[REDACTED]😀aéé😀"}
+{"case":"94","input":{"body":"11true2[truetrueRED[2trueRED222[RED[truetrue2true1[trueRED1[2[[true2true2truetrue11[1[2[true22[","secrets":[12],"segment":2,"max":1000000},"output":"11true2[truetrueRED[2trueRED222[RED[truetrue2true1[trueRED1[2[[true2true2truetrue11[1[2[true22["}
+{"case":"95","input":{"body":"aab","secrets":[true,true],"segment":4,"max":1000000},"output":"aab"}
+{"case":"96","input":{"body":"RED22[RED[","secrets":[true,true,12,{"":"RED2"}],"segment":8,"max":1000000},"output":"[REDACTED]2[RED["}
+{"case":"97","input":{"body":"😀éa","secrets":[12,true,12,12],"segment":2,"max":1000000},"output":"😀éa"}
+{"case":"98","input":{"body":"[[21","secrets":[12],"segment":5,"max":1000000},"output":"[[21"}
+{"case":"99","input":{"body":"[21[true[121true[1true2111REDRED[RED1[RED2RED2true1RED22REDREDREDRED11[221","secrets":[true,{"":"11RED"},12,"trueRED1"],"segment":56,"max":1000000},"output":"[21[[REDACTED][[REDACTED]1[REDACTED][1[REDACTED]21[REDACTED]RED[RED1[RED2RED2[REDACTED]1RED22REDREDREDRED11[221"}
+{"case":"100","input":{"body":"2","secrets":[true,{"":""}],"segment":2,"max":1000000},"output":"2"}
+{"case":"101","input":{"body":"bbéébébbbébaabaa","secrets":[{"":"a😀"},"aéa😀",{"":"b"}],"segment":3,"max":1000000},"output":"[REDACTED][REDACTED]éé[REDACTED]é[REDACTED][REDACTED][REDACTED]é[REDACTED]aa[REDACTED]aa"}
+{"case":"102","input":{"body":"ébb😀é😀abé😀aébéaé","secrets":[true,"","😀",{"":"é"}],"segment":2,"max":42},"output":{"$":"undefined"}}
+{"case":"103","input":{"body":"bbb","secrets":[{"":""},12,12,"a"],"segment":1,"max":1000000},"output":"bbb"}
+{"case":"104","input":{"body":"b","secrets":["😀aé😀a",12,true,"b😀ééé"],"segment":11,"max":7},"output":"b"}
+{"case":"105","input":{"body":"é😀aa","secrets":[],"segment":7,"max":1000000},"output":"é😀aa"}
+{"case":"106","input":{"body":"","secrets":["b😀bbb","😀ébé",true],"segment":5,"max":1000000},"output":""}
+{"case":"107","input":{"body":"1true11[221","secrets":["RED1[12","[",12,12],"segment":2,"max":1000000},"output":"1true11[REDACTED]221"}
+{"case":"108","input":{"body":"bbé😀😀abéééééa😀aa😀😀bééa😀a😀aé😀ébéa😀é😀😀ébaé😀baaé😀béé😀éab","secrets":[],"segment":56,"max":1000000},"output":"bbé😀😀abéééééa😀aa😀😀bééa😀a😀aé😀ébéa😀é😀😀ébaé😀baaé😀béé😀éab"}
+{"case":"109","input":{"body":"bbbaaaaabaabaaabba","secrets":[{"":"abb"},true],"segment":2,"max":1000000},"output":"bbbaaaaabaabaa[REDACTED]a"}
+{"case":"110","input":{"body":"éb😀","secrets":[{"":""},"aa😀😀é",12,true],"segment":2,"max":22},"output":"éb😀"}
+{"case":"111","input":{"body":"112[","secrets":["RED1true","",{"":"RED[["}],"segment":4,"max":1000000},"output":"112["}
+{"case":"112","input":{"body":"日本日日.日本 日日本本.本   日本日日本 日日日日.日本本.本. .本本本","secrets":[12,{"":".."}],"segment":47,"max":1000000},"output":"日本日日.日本 日日本本.本   日本日日本 日日日日.日本本.本. .本本本"}
+{"case":"113","input":{"body":"a","secrets":[],"segment":1,"max":1000000},"output":"a"}
+{"case":"114","input":{"body":"bbéb😀é😀bbabééb😀aabé😀😀b😀éabb😀éa😀bab😀😀bé😀😀b😀😀😀a😀aba😀béa😀aaaébba😀😀😀b😀abaaééé😀😀😀aa😀","secrets":[{"":"😀aa"},""],"segment":3,"max":1000000},"output":"bbéb😀é😀bbabééb[REDACTED]bé😀😀b😀éabb😀éa😀bab😀😀bé😀😀b😀😀😀a😀aba😀béa[REDACTED]aébba😀😀😀b😀abaaééé😀😀[REDACTED]😀"}
+{"case":"115","input":{"body":"RED[1true1true1[1","secrets":[true,{"":"2true"}],"segment":2,"max":1000000},"output":"RED[1[REDACTED]1[REDACTED]1[1"}
+{"case":"116","input":{"body":"1[22","secrets":[true,12,true],"segment":1,"max":3},"output":{"$":"undefined"}}
+{"case":"117","input":{"body":"","secrets":["a","aa",{"":"😀"},true],"segment":2,"max":1000000},"output":""}
+{"case":"118","input":{"body":" 日本.本....  .    ..","secrets":[true],"segment":12,"max":1000000},"output":" 日本.本....  .    .."}
+{"case":"119","input":{"body":"baa","secrets":[{"":""},{"":"ba"}],"segment":2,"max":6},"output":{"$":"undefined"}}
+{"case":"120","input":{"body":"ababbbb","secrets":["aab",12],"segment":1,"max":1000000},"output":"ababbbb"}
+{"case":"121","input":{"body":"112truetrueRED","secrets":["[true2RED"],"segment":16,"max":1000000},"output":"112truetrueRED"}
+{"case":"122","input":{"body":"日本 ","secrets":[true," .."],"segment":3,"max":1000000},"output":"日本 "}
+{"case":"123","input":{"body":"ba😀aa😀éb😀aé😀aaa","secrets":[12,true,{"":""},12],"segment":12,"max":7},"output":{"$":"undefined"}}
+{"case":"124","input":{"body":"","secrets":[{"":"aa"},{"":""}],"segment":1,"max":1000000},"output":""}
+{"case":"125","input":{"body":"bbbababbababbaabb","secrets":[{"":""},{"":"b"},true,"abaaa"],"segment":2,"max":37},"output":{"$":"undefined"}}
+{"case":"126","input":{"body":"2true2[trueREDREDtrueRED[[2[RED","secrets":[],"segment":9,"max":1000000},"output":"2true2[trueREDREDtrueRED[[2[RED"}
+{"case":"127","input":{"body":"bbaaaaaaaabbbaabbbbbbaaabaaababbabaabaaabaabaabbaaa","secrets":["",true,true],"segment":4,"max":89},"output":"bbaaaaaaaabbbaabbbbbbaaabaaababbabaabaaabaabaabbaaa"}
+{"case":"128","input":{"body":"true[REDtrue","secrets":["22REDRED","RED2[1",12,12],"segment":3,"max":1000000},"output":"true[REDtrue"}
+{"case":"129","input":{"body":"aé😀é😀éaaaééab😀😀ébaéb😀","secrets":["bbbaa",true,"😀éb"],"segment":3,"max":18},"output":{"$":"undefined"}}
+{"case":"130","input":{"body":"abaabbbaaababaa","secrets":[true,12],"segment":1,"max":1000000},"output":"abaabbbaaababaa"}
+{"case":"131","input":{"body":"éa😀😀","secrets":[12,12,12,"éé"],"segment":1,"max":1000000},"output":"éa😀😀"}
+{"case":"132","input":{"body":"日 ","secrets":[true,true,"本","日.日日."],"segment":1,"max":1000000},"output":"日 "}
+{"case":"133","input":{"body":"RED[[RED","secrets":[12,true,"2[",true],"segment":1,"max":1000000},"output":"RED[[RED"}
+{"case":"134","input":{"body":"","secrets":["","bbb"],"segment":3,"max":1000000},"output":""}
+{"case":"135","input":{"body":"aab","secrets":[true,12,12],"segment":2,"max":1000000},"output":"aab"}
+{"case":"136","input":{"body":"","secrets":[],"segment":2,"max":1000000},"output":""}
+{"case":"137","input":{"body":"1[21RED12RED12true1truetrue12[true[1","secrets":["true[12RED",true],"segment":3,"max":1000000},"output":"1[21RED12RED12[REDACTED]1[REDACTED][REDACTED]12[[REDACTED][1"}
+{"case":"138","input":{"body":"日日.","secrets":[true,{"":"日日"}],"segment":1,"max":1000000},"output":"[REDACTED]."}
+{"case":"139","input":{"body":"ab😀abb😀b😀a😀aabb😀bé😀😀bb😀éa😀béa","secrets":["😀aa","baa😀é",""],"segment":8,"max":1000000},"output":"ab😀abb😀b😀a[REDACTED]bb😀bé😀😀bb😀éa😀béa"}
+{"case":"140","input":{"body":"abaabaabbabbbaa","secrets":[true],"segment":3,"max":1000000},"output":"abaabaabbabbbaa"}
+{"case":"141","input":{"body":"本.日 ","secrets":[{"":"本 日"},{"":"本"},true,12],"segment":5,"max":24},"output":"[REDACTED].日 "}
+{"case":"142","input":{"body":"","secrets":[true,true,{"":""},"ab"],"segment":9,"max":11},"output":""}
+{"case":"143","input":{"body":"babbbbabbaabbaababbaabaabbbbbbbaaaabbabbbaabbbbbaaaba","secrets":["abb",12,12,{"":"aa"}],"segment":6,"max":1000000},"output":"b[REDACTED]bb[REDACTED][REDACTED]bb[REDACTED]b[REDACTED][REDACTED]b[REDACTED]bbbbbbb[REDACTED][REDACTED]bb[REDACTED]b[REDACTED]bbbbb[REDACTED]aba"}
+{"case":"144","input":{"body":"[REDRED2[trueREDtruetrue12RED1[[[2true2true[truetrueRED[REDtrue11[[1[[true1true","secrets":[{"":"12"},12],"segment":12,"max":84},"output":{"$":"undefined"}}
+{"case":"145","input":{"body":"本本本日 本..  . 本本日本日本.  . 本日  .本   本.. .本本.本日 日.日.日  .日本 日.本 本日日日日 本日.日 . 日 日本.本.本本日本. 本","secrets":[true],"segment":1,"max":1000000},"output":"本本本日 本..  . 本本日本日本.  . 本日  .本   本.. .本本.本日 日.日.日  .日本 日.本 本日日日日 本日.日 . 日 日本.本.本本日本. 本"}
+{"case":"146","input":{"body":"","secrets":["",{"":"RED"},"true",true],"segment":1,"max":1000000},"output":""}
+{"case":"147","input":{"body":"[","secrets":["RED2trueRED",{"":"1REDRED"},12,12],"segment":3,"max":1000000},"output":"["}
+{"case":"148","input":{"body":"aaéb😀😀","secrets":[],"segment":14,"max":22},"output":"aaéb😀😀"}
+{"case":"149","input":{"body":"bbbabaabaabbaaaba","secrets":[{"":"aa"},{"":"bab"},{"":"aa"},12],"segment":2,"max":2},"output":{"$":"undefined"}}
+{"case":"150","input":{"body":"本日.日 .  日本 本本","secrets":[12,12],"segment":12,"max":1000000},"output":"本日.日 .  日本 本本"}
+{"case":"151","input":{"body":"baabaabaa","secrets":[true],"segment":6,"max":1000000},"output":"baabaabaa"}
+{"case":"152","input":{"body":"本 本本.日   本","secrets":[12,true],"segment":1,"max":10},"output":{"$":"undefined"}}
+{"case":"153","input":{"body":"1RED[REDREDRED1true2[truetrue12RED[true22[1[RED2true2trueRED2RED[1[true1REDtruetrue12RED[221true2RED[2[[RED22true2[RED2[[trueRED[[22[true","secrets":[12,12],"segment":3,"max":1000000},"output":"1RED[REDREDRED1true2[truetrue[REDACTED]RED[true22[1[RED2true2trueRED2RED[1[true1REDtruetrue[REDACTED]RED[221true2RED[2[[RED22true2[RED2[[trueRED[[22[true"}
+{"case":"154","input":{"body":"true2RED[2RED[2RED2[RED[REDREDtrue222RED1REDtrueRED[11212true21[true2[11REDtrue2true[2trueRED1[1112true1truetrue22[REDRED[REDtrue11truetrueRED","secrets":[12],"segment":12,"max":1000000},"output":"true2RED[2RED[2RED2[RED[REDREDtrue222RED1REDtrueRED[1[REDACTED][REDACTED]true21[true2[11REDtrue2true[2trueRED1[11[REDACTED]true1truetrue22[REDRED[REDtrue11truetrueRED"}
+{"case":"155","input":{"body":"babaabbbaaaa","secrets":[12],"segment":3,"max":1000000},"output":"babaabbbaaaa"}
+{"case":"156","input":{"body":"bb","secrets":[12,"abbb"],"segment":2,"max":1000000},"output":"bb"}
+{"case":"157","input":{"body":"éabbbaéa😀","secrets":[true,"",12],"segment":6,"max":1000000},"output":"éabbbaéa😀"}
+{"case":"158","input":{"body":"true","secrets":[{"":"RED21"},12,12],"segment":2,"max":8},"output":"true"}
+{"case":"159","input":{"body":"本","secrets":[true,{"":""},"日日本 "],"segment":1,"max":1000000},"output":"本"}
+{"case":"160","input":{"body":"bab","secrets":[12,12,{"":"a"}],"segment":1,"max":1000000},"output":"b[REDACTED]b"}
+{"case":"161","input":{"body":"2","secrets":[],"segment":9,"max":10},"output":"2"}
+{"case":"162","input":{"body":"[true22RED12[true12true[22true[2REDtruetrueRED1[[2212trueREDtrue221RED1[RED2true1[[1RED2true122truetrue2true2RED1","secrets":[12],"segment":2,"max":88},"output":{"$":"undefined"}}
+{"case":"163","input":{"body":"[true1[[true","secrets":[],"segment":13,"max":1000000},"output":"[true1[[true"}
+{"case":"164","input":{"body":". 本日日本 日日本.  .. 日 日 本 ","secrets":[true],"segment":10,"max":25},"output":{"$":"undefined"}}
+{"case":"165","input":{"body":" 本 日本本日.本   日日日日 .日.  .     .本 .日本本. 日日日. 本 日 .. .. .日.","secrets":["",{"":"..本"},{"":"本 本"},12],"segment":11,"max":238},"output":" 本 日本本日.本   日日日日 .日.  .     .本 .日本本. 日日日. 本 日 .. .. .日."}
+{"case":"166","input":{"body":"bb","secrets":[true,true,{"":"bba"},"a"],"segment":9,"max":1000000},"output":"bb"}
+{"case":"167","input":{"body":"[[true212RED[1RED2true121RED","secrets":[true,true,true,"[1"],"segment":6,"max":64},"output":"[[[REDACTED]212RED[REDACTED]RED2[REDACTED]121RED"}
+{"case":"168","input":{"body":"日","secrets":[],"segment":3,"max":1000000},"output":"日"}
+{"case":"169","input":{"body":"22","secrets":[{"":"RED"}],"segment":2,"max":15},"output":"22"}
+{"case":"170","input":{"body":"RED[","secrets":[true,true,"["],"segment":1,"max":6},"output":{"$":"undefined"}}
+{"case":"171","input":{"body":"éab","secrets":["😀😀é"],"segment":2,"max":1000000},"output":"éab"}
+{"case":"172","input":{"body":"babbabbabaaabbbbbbbaaaababaabb","secrets":[12,{"":"bab"},{"":"bb"},12],"segment":6,"max":1000000},"output":"[REDACTED][REDACTED][REDACTED]aaa[REDACTED][REDACTED][REDACTED]baaaa[REDACTED]aa[REDACTED]"}
+{"case":"173","input":{"body":"日本日","secrets":[true,{"":"日 "},{"":" 本"}],"segment":2,"max":1000000},"output":"日本日"}
+{"case":"174","input":{"body":"[[RED[2RED2true1RED","secrets":[{"":""},{"":"2"},{"":"[RED"}],"segment":6,"max":1000000},"output":"[[REDACTED][[REDACTED]RED[REDACTED]true1RED"}
+{"case":"175","input":{"body":"bb","secrets":[12,"abb",{"":""}],"segment":3,"max":1000000},"output":"bb"}
+{"case":"176","input":{"body":"日.日本..  本日  本 ..日.本. .日本  ..日本日.本日日日日日.本本  本 日日 本. 日日日日本本 .本 日 本日本.本日日日.本本   . ","secrets":[{"":"."}],"segment":8,"max":1000000},"output":"日[REDACTED]日本[REDACTED][REDACTED]  本日  本 [REDACTED][REDACTED]日[REDACTED]本[REDACTED] [REDACTED]日本  [REDACTED][REDACTED]日本日[REDACTED]本日日日日日[REDACTED]本本  本 日日 本[REDACTED] 日日日日本本 [REDACTED]本 日 本日本[REDACTED]本日日日[REDACTED]本本   [REDACTED] "}
+{"case":"177","input":{"body":"aaabababbaaaba","secrets":[{"":"ba"}],"segment":12,"max":1000000},"output":"aaa[REDACTED][REDACTED]b[REDACTED]aa[REDACTED]"}
+{"case":"178","input":{"body":"","secrets":["[[[12",{"":"["},12,12],"segment":2,"max":1000000},"output":""}
+{"case":"179","input":{"body":"😀abé😀bbbb😀é😀éébbééébbé😀aéba😀😀a😀bb","secrets":[12,true,{"":"b"},"😀ébbb"],"segment":1,"max":1000000},"output":"😀a[REDACTED]é😀[REDACTED][REDACTED][REDACTED][REDACTED]😀é😀éé[REDACTED][REDACTED]ééé[REDACTED][REDACTED]é😀aé[REDACTED]a😀😀a😀[REDACTED][REDACTED]"}
+{"case":"180","input":{"body":"2RED12REDREDtrueRED1RED1REDREDtruetruetruetrue2RED[[2RED2REDREDtruetrue1[RED[RED[trueREDtrueREDREDtrue[true2REDtrue[1[true1[1RED1RED21","secrets":[true,"true1["],"segment":8,"max":278},"output":"2RED12REDRED[REDACTED]RED1RED1REDRED[REDACTED][REDACTED][REDACTED][REDACTED]2RED[[2RED2REDRED[REDACTED][REDACTED]RED[RED[[REDACTED]RED[REDACTED]REDRED[REDACTED][[REDACTED]2RED[REDACTED][1[[REDACTED]1RED1RED21"}
+{"case":"181","input":{"body":" 日日 本本..本日日 本","secrets":[" 日.  ",{"":".本"}],"segment":6,"max":1000000},"output":" 日日 本本.[REDACTED]日日 本"}
+{"case":"182","input":{"body":"é😀éa","secrets":[12],"segment":3,"max":1000000},"output":"é😀éa"}
+{"case":"183","input":{"body":"aaa","secrets":[],"segment":9,"max":1000000},"output":"aaa"}
+{"case":"184","input":{"body":"😀b😀b😀ébbabbébaabbb😀éaéééaéb😀baa😀éa😀aé😀a😀ébééabbb😀babééb😀b😀b😀éb😀😀😀a😀aaa😀a😀béb","secrets":[12,"éé😀aa",{"":""},{"":"b"}],"segment":4,"max":80},"output":{"$":"undefined"}}
+{"case":"185","input":{"body":"","secrets":[{"":""},12],"segment":3,"max":11},"output":""}
+{"case":"186","input":{"body":"b😀b😀😀😀éaaéa😀éb😀aéaé","secrets":["bé","abba😀",true],"segment":12,"max":1000000},"output":"b😀b😀😀😀éaaéa😀éb😀aéaé"}
+{"case":"187","input":{"body":"aaab","secrets":[true,"abbaa",true,12],"segment":2,"max":11},"output":"aaab"}
+{"case":"188","input":{"body":"babaabb","secrets":[{"":"ba"},{"":"aab"},{"":"b"},12],"segment":3,"max":9},"output":{"$":"undefined"}}
+{"case":"189","input":{"body":"b","secrets":[{"":"b"},12,12],"segment":7,"max":5},"output":{"$":"undefined"}}
+{"case":"190","input":{"body":"本 本本","secrets":[],"segment":8,"max":1000000},"output":"本 本本"}
+{"case":"191","input":{"body":"[2RED[1[RED[RED2true12[[1[2REDRED[2REDtrueREDRED2[12[1[[11[REDREDtrue22[REDRED11[[RED[21RED[RED212true[[[RED[2[11[[2[RED2[1[REDRED1trueRED[[","secrets":[{"":"RED"}],"segment":105,"max":1000000},"output":"[2[REDACTED][1[[REDACTED][[REDACTED]2true12[[1[2[REDACTED][REDACTED][2[REDACTED]true[REDACTED][REDACTED]2[12[1[[11[[REDACTED][REDACTED]true22[[REDACTED][REDACTED]11[[[REDACTED][21[REDACTED][[REDACTED]212true[[[[REDACTED][2[11[[2[[REDACTED]2[1[[REDACTED][REDACTED]1true[REDACTED][["}
+{"case":"192","input":{"body":"😀ab😀ba😀😀b😀babbab","secrets":[12,12],"segment":12,"max":47},"output":"😀ab😀ba😀😀b😀babbab"}
+{"case":"193","input":{"body":"aaaa","secrets":["abba","aaa"],"segment":1,"max":1000000},"output":"[REDACTED]a"}
+{"case":"194","input":{"body":"bbabbbbabbaabbbaaaabbaabaaabbaaaba","secrets":[12,{"":"aa"}],"segment":12,"max":66},"output":{"$":"undefined"}}
+{"case":"195","input":{"body":"REDRED[true111RED","secrets":[{"":"11["},12,"2truetrue2RED",{"":"REDRED"}],"segment":2,"max":1000000},"output":"[REDACTED][true111RED"}
+{"case":"196","input":{"body":"","secrets":["日.本本",{"":"本日本"},".. . "],"segment":4,"max":2},"output":""}
+{"case":"197","input":{"body":"","secrets":[],"segment":2,"max":1},"output":""}
+{"case":"198","input":{"body":"b","secrets":["ba","baba",12,"bbb"],"segment":1,"max":1000000},"output":"b"}
+{"case":"199","input":{"body":"aaaababbabaa","secrets":[],"segment":10,"max":1000000},"output":"aaaababbabaa"}
+{"case":"200","input":{"body":"bbaa","secrets":["abaa",{"":"ba"},"abba"],"segment":1,"max":1000000},"output":"b[REDACTED]a"}
+{"case":"201","input":{"body":"😀éééaaéb😀ba😀😀a😀aa😀b😀😀😀a😀ab😀","secrets":[true,""],"segment":21,"max":1000000},"output":"😀éééaaéb😀ba😀😀a😀aa😀b😀😀😀a😀ab😀"}
+{"case":"202","input":{"body":"ab","secrets":["bbbaa",12],"segment":11,"max":1000000},"output":"ab"}
+{"case":"203","input":{"body":"truetrue22[[true[[REDREDtrue","secrets":[{"":""},"",12],"segment":5,"max":1000000},"output":"truetrue22[[true[[REDREDtrue"}
+{"case":"204","input":{"body":"a😀bbéééé","secrets":[{"":"b"},"😀😀😀😀"],"segment":7,"max":1000000},"output":"a😀[REDACTED][REDACTED]éééé"}
+{"case":"205","input":{"body":"ab","secrets":[12],"segment":3,"max":1000000},"output":"ab"}
+{"case":"206","input":{"body":"aaaaabbbaaabbaabb","secrets":[12,12],"segment":2,"max":12},"output":{"$":"undefined"}}
+{"case":"207","input":{"body":"ab","secrets":[],"segment":4,"max":1000000},"output":"ab"}
+{"case":"208","input":{"body":"true12[2[RED1truetrue2true[1[[21[[true[2212[1truetrueRED[[2trueRED1222true12true2REDtrue2RED22true[1REDtruetrueRED2121122REDtruetruetrue","secrets":["[RED[REDRED","2truetrue",12],"segment":3,"max":1000000},"output":"true[REDACTED][2[RED1truetrue2true[1[[21[[true[22[REDACTED][1truetrueRED[[2trueRED[REDACTED]22true[REDACTED]true2REDtrue2RED22true[1REDtruetrueRED2[REDACTED]1[REDACTED]2REDtruetruetrue"}
+{"case":"209","input":{"body":"é😀😀😀b😀aé😀béé😀😀😀aé😀abaééébéaab😀b😀bb😀éab😀😀😀ébaé😀bébaébba","secrets":[true,true],"segment":49,"max":1000000},"output":"é😀😀😀b😀aé😀béé😀😀😀aé😀abaééébéaab😀b😀bb😀éab😀😀😀ébaé😀bébaébba"}
+{"case":"210","input":{"body":"abbb","secrets":["a",12],"segment":5,"max":11},"output":{"$":"undefined"}}
+{"case":"211","input":{"body":".日","secrets":[{"":""}],"segment":4,"max":1000000},"output":".日"}
+{"case":"212","input":{"body":"11[RED","secrets":[{"":"RED2"},"",{"":"RED"},12],"segment":6,"max":1000000},"output":"11[[REDACTED]"}
+{"case":"213","input":{"body":"aba","secrets":[true,"aa"],"segment":10,"max":1000000},"output":"aba"}
+{"case":"214","input":{"body":" ","secrets":[],"segment":4,"max":14},"output":" "}
+{"case":"215","input":{"body":"本本 本..日 . 本","secrets":[true],"segment":12,"max":60},"output":"本本 本..日 . 本"}
+{"case":"216","input":{"body":"","secrets":[],"segment":6,"max":1000000},"output":""}
+{"case":"217","input":{"body":"bbaaaababbbbab","secrets":[12,{"":""},{"":"ba"},true],"segment":5,"max":1000000},"output":"b[REDACTED]aaa[REDACTED]bbb[REDACTED]b"}
+{"case":"218","input":{"body":"","secrets":[12,{"":"ééé"},{"":"b"},12],"segment":2,"max":1000000},"output":""}
+{"case":"219","input":{"body":"abab","secrets":[{"":"b"},{"":"ba"},true,12],"segment":2,"max":1000000},"output":"a[REDACTED][REDACTED]"}
+{"case":"220","input":{"body":"bébéééb😀babéa😀😀ba😀éééa😀ébaéaéaa","secrets":[true,{"":""}],"segment":41,"max":85},"output":"bébéééb😀babéa😀😀ba😀éééa😀ébaéaéaa"}
+{"case":"221","input":{"body":"本日本 日 日 本.  本日   本本  日本本本本本 日本 日 本  . 日本. ..本本.本   .本 ..日日日本本本.日本日..","secrets":[{"":""},12],"segment":137,"max":1000000},"output":"本日本 日 日 本.  本日   本本  日本本本本本 日本 日 本  . 日本. ..本本.本   .本 ..日日日本本本.日本日.."}
+{"case":"222","input":{"body":"ébbababééééba😀aéabé😀😀éaéb😀ééb","secrets":[true],"segment":27,"max":19},"output":{"$":"undefined"}}
+{"case":"223","input":{"body":"日  本  本 ","secrets":[12,true,true,true],"segment":20,"max":1000000},"output":"日  本  本 "}
+{"case":"224","input":{"body":"1true12","secrets":[12],"segment":3,"max":1000000},"output":"1true[REDACTED]"}
+{"case":"225","input":{"body":"","secrets":[12,12,"é😀ééa",12],"segment":3,"max":3},"output":""}
+{"case":"226","input":{"body":"","secrets":[{"":""},true,"",12],"segment":2,"max":1000000},"output":""}
+{"case":"227","input":{"body":"true222RED2[222trueREDtruetrue[true2RED[RED1[21","secrets":[{"":""},"1"],"segment":3,"max":1000000},"output":"true222RED2[222trueREDtruetrue[true2RED[RED[REDACTED][2[REDACTED]"}
+{"case":"228","input":{"body":"baa","secrets":[12,true,true],"segment":10,"max":1000000},"output":"baa"}
+{"case":"229","input":{"body":"[12RED2[[[[22111RED11[1RED[11trueRED2true22[[RED11122[[trueREDtrue211truetrueRED2RED22[[[2[12REDtruetrue1REDRED","secrets":[true],"segment":11,"max":1000000},"output":"[12RED2[[[[22111RED11[1RED[11[REDACTED]RED2[REDACTED]22[[RED11122[[[REDACTED]RED[REDACTED]211[REDACTED][REDACTED]RED2RED22[[[2[12RED[REDACTED][REDACTED]1REDRED"}
+{"case":"230","input":{"body":"1[12[2truetrue1[","secrets":["truetruetrue",{"":"1"},{"":""},"RED"],"segment":1,"max":41},"output":{"$":"undefined"}}
+{"case":"231","input":{"body":"b😀babaééé😀aéaé😀😀ba😀baabbaab😀éé😀bb😀ééééb","secrets":[],"segment":6,"max":1000000},"output":"b😀babaééé😀aéaé😀😀ba😀baabbaab😀éé😀bb😀ééééb"}
+{"case":"232","input":{"body":" ","secrets":[12,12,{"":"本"},"本."],"segment":11,"max":1000000},"output":" "}
+{"case":"233","input":{"body":"b😀éaaéébababa😀ééaébé😀éabb😀a😀😀éé😀a😀😀😀b😀abééb😀ébaé😀a😀😀😀aabb😀ab","secrets":[{"":"é😀é"},12,12,true],"segment":36,"max":16},"output":{"$":"undefined"}}
+{"case":"234","input":{"body":"aabaabaaaabbbbbabbbbaabaabbabbabbbaaababbbaabaaaaabb","secrets":["aabb",{"":"ab"},12,12],"segment":5,"max":26},"output":{"$":"undefined"}}
+{"case":"235","input":{"body":"2","secrets":[true,{"":""},{"":""}],"segment":7,"max":1000000},"output":"2"}
+{"case":"236","input":{"body":"","secrets":[{"":"a"},{"":"aa"}],"segment":2,"max":1000000},"output":""}
+{"case":"237","input":{"body":"日 ","secrets":["本. .",true,12],"segment":2,"max":14},"output":"日 "}
+{"case":"238","input":{"body":"REDRED2","secrets":[{"":"["},true,"[[11"],"segment":6,"max":1000000},"output":"REDRED2"}
+{"case":"239","input":{"body":"abaabbabbbbb","secrets":[],"segment":4,"max":1000000},"output":"abaabbabbbbb"}
+{"case":"240","input":{"body":"éé","secrets":[12,true,true],"segment":1,"max":9},"output":"éé"}
+{"case":"241","input":{"body":"béba😀","secrets":[12],"segment":7,"max":1000000},"output":"béba😀"}
+{"case":"242","input":{"body":"trueRED1RED2[[22[true[1RED[11[22[2trueRED1true111true11truetrue[[1[11RED1[true21true1RED21[212true1REDtrueRED2REDtrue","secrets":["1trueRED",12],"segment":6,"max":1000000},"output":"trueRED1RED2[[22[true[1RED[11[22[2trueRED1true111true11truetrue[[1[11RED1[true21true1RED21[2[REDACTED]true1REDtrueRED2REDtrue"}
+{"case":"243","input":{"body":"日.日日","secrets":[],"segment":6,"max":1000000},"output":"日.日日"}
+{"case":"244","input":{"body":"béa😀abééaéa😀ébéba😀😀éaaba😀éé😀ébbééba😀😀baéé","secrets":[],"segment":7,"max":1000000},"output":"béa😀abééaéa😀ébéba😀😀éaaba😀éé😀ébbééba😀😀baéé"}
+{"case":"245","input":{"body":"日 ","secrets":[true],"segment":2,"max":1000000},"output":"日 "}
+{"case":"246","input":{"body":"bab","secrets":[true,true,12],"segment":2,"max":1000000},"output":"bab"}
+{"case":"247","input":{"body":"abéb😀😀éébaa😀😀😀bbéé😀😀a","secrets":[],"segment":8,"max":98},"output":"abéb😀😀éébaa😀😀😀bbéé😀😀a"}
+{"case":"248","input":{"body":". 日日本 本 .本...本  .本  日本日","secrets":[{"":"本日本"},". ",12,true],"segment":6,"max":5},"output":{"$":"undefined"}}
+{"case":"249","input":{"body":"b","secrets":[{"":"😀"},{"":"éa"},{"":"bab"}],"segment":1,"max":1000000},"output":"b"}
+{"case":"250","input":{"body":"[112","secrets":[true,"true1"],"segment":2,"max":1000000},"output":"[112"}
+{"case":"251","input":{"body":"b😀é😀b😀bébaabbbbaéaaa","secrets":[],"segment":3,"max":1000000},"output":"b😀é😀b😀bébaabbbbaéaaa"}
+{"case":"252","input":{"body":"RED1RED[2REDtruetrue[1true2REDtrue11","secrets":["2[2true"],"segment":10,"max":1000000},"output":"RED1RED[2REDtruetrue[1true2REDtrue11"}
+{"case":"253","input":{"body":"a😀béabé😀abb😀bébab😀béaaabéééa😀😀baaabééa😀baaaaéb😀aaa😀b😀ééééab😀","secrets":[],"segment":1,"max":186},"output":"a😀béabé😀abb😀bébab😀béaaabéééa😀😀baaabééa😀baaaaéb😀aaa😀b😀ééééab😀"}
+{"case":"254","input":{"body":"😀aé😀","secrets":[12,"",true],"segment":1,"max":29},"output":"😀aé😀"}
+{"case":"255","input":{"body":"1REDRED[","secrets":[],"segment":1,"max":1000000},"output":"1REDRED["}
+{"case":"256","input":{"body":"","secrets":[{"":"1[true"}],"segment":1,"max":1000000},"output":""}
+{"case":"257","input":{"body":"日日.本日    ..本  . .本日日..日日 日日日日本 .日.本 本  . ","secrets":[],"segment":2,"max":1000000},"output":"日日.本日    ..本  . .本日日..日日 日日日日本 .日.本 本  . "}
+{"case":"258","input":{"body":"abaabaaabaabb","secrets":[true,{"":"a"},true,"aa"],"segment":1,"max":1000000},"output":"[REDACTED]b[REDACTED]b[REDACTED][REDACTED]b[REDACTED]bb"}
+{"case":"259","input":{"body":"aabaabababa","secrets":[],"segment":5,"max":1000000},"output":"aabaabababa"}
+{"case":"260","input":{"body":"本","secrets":["本  ..",{"":"."}],"segment":1,"max":1000000},"output":"本"}
+{"case":"261","input":{"body":"[12","secrets":[],"segment":12,"max":1},"output":"[12"}
+{"case":"262","input":{"body":"1REDtruetrue112","secrets":[true,12],"segment":6,"max":1000000},"output":"1RED[REDACTED][REDACTED]1[REDACTED]"}
+{"case":"263","input":{"body":"","secrets":[12],"segment":12,"max":1},"output":""}
+{"case":"264","input":{"body":"abaabbbabaa","secrets":[12,true],"segment":8,"max":15},"output":"abaabbbabaa"}
+{"case":"265","input":{"body":"truetrueREDtruetrue[true12RED[","secrets":["RED2truetrueRED","1[2RED","2REDREDRED",true],"segment":21,"max":1000000},"output":"[REDACTED][REDACTED]RED[REDACTED][REDACTED][[REDACTED]12RED["}
+{"case":"266","input":{"body":"21[12[[[2REDRED[truetrue2RED211RED[1truetruetrue[REDtrueREDtrue21[[1RED1[1REDtrueREDRED[1truetruetrueRED[RED112RED[RED[RED[REDtrue2[2[REDtrue[true[1RED2REDREDtrue[[11[12[RED[","secrets":[],"segment":12,"max":1000000},"output":"21[12[[[2REDRED[truetrue2RED211RED[1truetruetrue[REDtrueREDtrue21[[1RED1[1REDtrueREDRED[1truetruetrueRED[RED112RED[RED[RED[REDtrue2[2[REDtrue[true[1RED2REDREDtrue[[11[12[RED["}
+{"case":"267","input":{"body":" 本日本..本本..日..日.日本  ","secrets":[],"segment":9,"max":1000000},"output":" 本日本..本本..日..日.日本  "}
+{"case":"268","input":{"body":".本.. 日.日日日..本本   本 日日本  .... 日. .本.. 日日 ....本 . 本本.日 本日本  日...日   日日日.. . 日.日日本","secrets":[{"":""},true,"日本本 "],"segment":9,"max":1000000},"output":".本.. 日.日日日..本本   本 日日本  .... 日. .本.. 日日 ....本 . 本本.日 本日本  日...日   日日日.. . 日.日日本"}
+{"case":"269","input":{"body":"222[1trueRED[1REDRED[[1REDtrue2RED1RED[","secrets":[{"":""},12,{"":"RED"}],"segment":13,"max":34},"output":{"$":"undefined"}}
+{"case":"270","input":{"body":"a😀babéb😀😀😀aéaéé😀😀😀baébbbé","secrets":[{"":"aéa"},{"":"ba😀"}],"segment":26,"max":1000000},"output":"a😀babéb😀😀😀[REDACTED]éé😀😀😀baébbbé"}
+{"case":"271","input":{"body":"2RED2RED212true1trueRED2[[21trueRED11RED[true111REDREDREDtruetrue1212[1[[12[true2true[221[1[truetrue[[RED1REDtrue211REDREDtrue221REDRED2","secrets":[12,"[1RED",true,12],"segment":2,"max":1000000},"output":"2RED2RED2[REDACTED][REDACTED]1[REDACTED]RED2[[21[REDACTED]RED11RED[[REDACTED]111REDREDRED[REDACTED][REDACTED][REDACTED][REDACTED][1[[[REDACTED][[REDACTED]2[REDACTED][221[1[[REDACTED][REDACTED][[RED1RED[REDACTED]211REDRED[REDACTED]221REDRED2"}
+{"case":"272","input":{"body":" 日","secrets":["..日"],"segment":2,"max":1000000},"output":" 日"}
+{"case":"273","input":{"body":"1","secrets":[{"":"[2["},{"":"[1"},"RED["],"segment":6,"max":3},"output":"1"}
+{"case":"274","input":{"body":"ababaaaabb","secrets":[{"":"a"},"aabbb"],"segment":1,"max":10},"output":{"$":"undefined"}}
+{"case":"275","input":{"body":"a","secrets":[12,"ab😀😀"],"segment":3,"max":1000000},"output":"a"}
+{"case":"276","input":{"body":"本 日.. ..本本.本 .. 日本","secrets":[{"":" "},{"":""},"日本."],"segment":1,"max":1000000},"output":"本[REDACTED]日..[REDACTED]..本本.本[REDACTED]..[REDACTED]日本"}
+{"case":"277","input":{"body":"😀abé","secrets":[12,true],"segment":1,"max":21},"output":"😀abé"}
+{"case":"278","input":{"body":"","secrets":[],"segment":5,"max":9},"output":""}
+{"case":"279","input":{"body":" .本 本.本","secrets":["本本 ."],"segment":1,"max":45},"output":" .本 本.本"}
+{"case":"280","input":{"body":"trueREDtrue1[[true2[2","secrets":["true[","REDtrueRED"],"segment":2,"max":1000000},"output":"trueREDtrue1[[true2[2"}
+{"case":"281","input":{"body":"babbaabbbababbaabbaaabbaaabbbbabaaabababbabbbba","secrets":[{"":"bbb"}],"segment":3,"max":27},"output":{"$":"undefined"}}
+{"case":"282","input":{"body":"221trueRED11true[true12","secrets":[],"segment":23,"max":1000000},"output":"221trueRED11true[true12"}
+{"case":"283","input":{"body":"😀aéb","secrets":[{"":"abé"},"","aabb😀",{"":"é😀"}],"segment":6,"max":1000000},"output":"😀aéb"}
+{"case":"284","input":{"body":"","secrets":[{"":"REDtrue1"},12],"segment":8,"max":0},"output":""}
+{"case":"285","input":{"body":"1[true12true2REDtrue1RED[121true12trueRED22[REDtrue1REDREDREDRED1RED1REDREDtrue1[2RED112true12[RED2truetrue","secrets":[true],"segment":3,"max":1000000},"output":"1[[REDACTED]12[REDACTED]2RED[REDACTED]1RED[121[REDACTED]12[REDACTED]RED22[RED[REDACTED]1REDREDREDRED1RED1REDRED[REDACTED]1[2RED112[REDACTED]12[RED2[REDACTED][REDACTED]"}
+{"case":"286","input":{"body":"a","secrets":["babab",{"":""},"bbbab",12],"segment":1,"max":11},"output":"a"}
+{"case":"287","input":{"body":"abaaa","secrets":[],"segment":10,"max":13},"output":"abaaa"}
+{"case":"288","input":{"body":".. . .本.日. 本本日 ..本 . 日   ..本本本 本本.本本本...日本.本本本 本本  .本日本本..日.本日.本..日.本.日日本日. 本.本","secrets":[""],"segment":1,"max":1000000},"output":".. . .本.日. 本本日 ..本 . 日   ..本本本 本本.本本本...日本.本本本 本本  .本日本本..日.本日.本..日.本.日日本日. 本.本"}
+{"case":"289","input":{"body":"aé😀","secrets":[],"segment":5,"max":1000000},"output":"aé😀"}
+{"case":"290","input":{"body":"a","secrets":[12,"abaaa"],"segment":2,"max":1000000},"output":"a"}
+{"case":"291","input":{"body":"日 日 本 .日本本.日日.日本日.","secrets":[],"segment":2,"max":55},"output":"日 日 本 .日本本.日日.日本日."}
+{"case":"292","input":{"body":"本..本日日.. 日..","secrets":[true,{"":"."},12],"segment":7,"max":1000000},"output":"本[REDACTED][REDACTED]本日日[REDACTED][REDACTED] 日[REDACTED][REDACTED]"}
+{"case":"293","input":{"body":"babbaabbbababa","secrets":["",12],"segment":16,"max":1000000},"output":"babbaabbbababa"}
+{"case":"294","input":{"body":" 日本.本日 本  日","secrets":[{"":""},{"":".本."},true,{"":"本本"}],"segment":2,"max":1000000},"output":" 日本.本日 本  日"}
+{"case":"295","input":{"body":"bébé😀ééa😀","secrets":["b😀é😀","éba",true,true],"segment":10,"max":1000000},"output":"bébé😀ééa😀"}
+{"case":"296","input":{"body":"baaaa","secrets":[{"":"aa"},12,"","b"],"segment":1,"max":1000000},"output":"[REDACTED][REDACTED][REDACTED]"}
+{"case":"297","input":{"body":"aa","secrets":["abé"],"segment":1,"max":12},"output":"aa"}
+{"case":"298","input":{"body":"ébaééaaéaéé😀éab😀éébb😀","secrets":[{"":"b"},true],"segment":2,"max":5},"output":{"$":"undefined"}}
+{"case":"299","input":{"body":"a😀b","secrets":["é😀"],"segment":3,"max":3},"output":{"$":"undefined"}}
+{"case":"300","input":{"body":"1REDtrue2[RED11RED1[[2[true12[2RED2truetrue2true1REDtrue","secrets":[12,12,12],"segment":36,"max":35},"output":{"$":"undefined"}}
+{"case":"301","input":{"body":"[trueREDRED[21RED11","secrets":[12,true,true],"segment":1,"max":1000000},"output":"[[REDACTED]REDRED[21RED11"}
+{"case":"302","input":{"body":"b","secrets":[],"segment":1,"max":1},"output":"b"}
+{"case":"303","input":{"body":"","secrets":[true,true,"",12],"segment":3,"max":1000000},"output":""}
+{"case":"304","input":{"body":"true21true1[12[[true2[true","secrets":[{"":"[12"}],"segment":1,"max":50},"output":"true21true1[REDACTED][[true2[true"}
+{"case":"305","input":{"body":".本. ..  日...本 日.日 日本本 .. .日日本本日 本日 日..日日本 ","secrets":[],"segment":4,"max":1000000},"output":".本. ..  日...本 日.日 日本本 .. .日日本本日 本日 日..日日本 "}
+{"case":"306","input":{"body":"本日日日 .","secrets":["","本. . "],"segment":1,"max":1000000},"output":"本日日日 ."}
+{"case":"307","input":{"body":"  .日.本 ..本本日","secrets":[""],"segment":6,"max":1000000},"output":"  .日.本 ..本本日"}
+{"case":"308","input":{"body":"bababbaabbabaa","secrets":[{"":"ba"},true,12],"segment":1,"max":1000000},"output":"[REDACTED][REDACTED]b[REDACTED]ab[REDACTED][REDACTED]a"}
+{"case":"309","input":{"body":"bb","secrets":[12,"",12,"ééé"],"segment":9,"max":14},"output":"bb"}
+{"case":"310","input":{"body":". 日 ..日日...本本本. 本.日....日.日 日 . 本 . 日日本.日.本 ..日本本日本日 日.   本 日日 . .本本本本本本 日 .本日日","secrets":[12,12,{"":""},""],"segment":92,"max":1000000},"output":". 日 ..日日...本本本. 本.日....日.日 日 . 本 . 日日本.日.本 ..日本本日本日 日.   本 日日 . .本本本本本本 日 .本日日"}
+{"case":"311","input":{"body":"..日","secrets":[],"segment":3,"max":1000000},"output":"..日"}
+{"case":"312","input":{"body":"b😀éabb😀éaaéab","secrets":[],"segment":1,"max":1000000},"output":"b😀éabb😀éaaéab"}
+{"case":"313","input":{"body":"b","secrets":[{"":"bab"},"aabba"],"segment":3,"max":1000000},"output":"b"}
+{"case":"314","input":{"body":"bbbaba","secrets":[true,"baa"],"segment":2,"max":7},"output":"bbbaba"}
+{"case":"315","input":{"body":"..本.本日.本.日日.  本本. 日本日本本 .本日本本本 本..日日 本本 .本    本 日日.  本本 日 本.本日日    日 ..本本 .日日. 本本. .本日","secrets":["",".本日",{"":"本."}],"segment":57,"max":41},"output":{"$":"undefined"}}
+{"case":"316","input":{"body":". 日.本 . 本日日日本本. 日本","secrets":[12,12,12],"segment":3,"max":1000000},"output":". 日.本 . 本日日日本本. 日本"}
+{"case":"317","input":{"body":"RED2[22[11REDtrue[2222true1[1true2212REDRED22true2RED2","secrets":["true211","[true1true",12,{"":""}],"segment":1,"max":1000000},"output":"RED2[22[11REDtrue[2222true1[1true22[REDACTED]REDRED22true2RED2"}
+{"case":"318","input":{"body":"babaabbaababa","secrets":["bbbaa",12,{"":"b"}],"segment":6,"max":1000000},"output":"[REDACTED]a[REDACTED]aa[REDACTED][REDACTED]aa[REDACTED]a[REDACTED]a"}
+{"case":"319","input":{"body":"RED1true","secrets":["true[221",true],"segment":9,"max":5},"output":{"$":"undefined"}}
+{"case":"320","input":{"body":"béa😀b😀ééba😀a😀aéaa😀","secrets":[{"":""},true,"aéb😀"],"segment":1,"max":1000000},"output":"béa😀b😀ééba😀a😀aéaa😀"}
+{"case":"321","input":{"body":"本 ..本日.本本.  ","secrets":[12,12,12,{"":"日 "}],"segment":3,"max":1000000},"output":"本 ..本日.本本.  "}
+{"case":"322","input":{"body":"aabbbaababaaaabbbb","secrets":[],"segment":13,"max":1000000},"output":"aabbbaababaaaabbbb"}
+{"case":"323","input":{"body":"本. .本 本 日  ... ..本本本日.本日.本 .本本日日本日. 日日.日.日本.本日本日本本. 本.","secrets":[" "],"segment":33,"max":1000000},"output":"本.[REDACTED].本[REDACTED]本[REDACTED]日[REDACTED][REDACTED]...[REDACTED]..本本本日.本日.本[REDACTED].本本日日本日.[REDACTED]日日.日.日本.本日本日本本.[REDACTED]本."}
+{"case":"324","input":{"body":"[REDtruetrue1[1[2RED2[1[[2RED","secrets":[12,true,"[22",true],"segment":12,"max":1000000},"output":"[RED[REDACTED][REDACTED]1[1[2RED2[1[[2RED"}
+{"case":"325","input":{"body":"  日","secrets":[12,{"":". 日"}],"segment":7,"max":1000000},"output":"  日"}
+{"case":"326","input":{"body":"","secrets":["2",{"":"[["}],"segment":2,"max":1000000},"output":""}
+{"case":"327","input":{"body":"本日日.本 ...本本日.本本本日日日日日  日本日本日日日日日日.本...日.本.本日.本. 日..日日日日....本 本日日日 . ","secrets":[true,"",{"":""}],"segment":4,"max":79},"output":{"$":"undefined"}}
+{"case":"328","input":{"body":" 本   ","secrets":[],"segment":16,"max":17},"output":" 本   "}
+{"case":"329","input":{"body":"bbb😀","secrets":[],"segment":3,"max":1000000},"output":"bbb😀"}
+{"case":"330","input":{"body":" 本日","secrets":[12,{"":" 日日"}],"segment":8,"max":1000000},"output":" 本日"}
+{"case":"331","input":{"body":" 日日..日. .日.日日日 . ...","secrets":[{"":"日本"},{"":"日日"},{"":"日"}," "],"segment":19,"max":64},"output":{"$":"undefined"}}
+{"case":"332","input":{"body":" .本.","secrets":[{"":"."},{"":"日本本"},true,{"":" 日日"}],"segment":3,"max":1000000},"output":" [REDACTED]本[REDACTED]"}
+{"case":"333","input":{"body":"aaaabbabbaaba","secrets":[],"segment":12,"max":1000000},"output":"aaaabbabbaaba"}
+{"case":"334","input":{"body":"日本.","secrets":[true,true,{"":".日."}],"segment":2,"max":1000000},"output":"日本."}
+{"case":"335","input":{"body":"true[1true1RED1RED1[true[2trueREDtrue22true","secrets":[{"":"22"},12,12],"segment":2,"max":7},"output":{"$":"undefined"}}
+{"case":"336","input":{"body":" .本   ","secrets":[],"segment":3,"max":1000000},"output":" .本   "}
+{"case":"337","input":{"body":"true[RED[[[","secrets":[12,"1RED[1","2REDRED"],"segment":2,"max":1000000},"output":"true[RED[[["}
+{"case":"338","input":{"body":"","secrets":[{"":" .本"}],"segment":3,"max":1000000},"output":""}
+{"case":"339","input":{"body":"..本 本本日. . .","secrets":[true,{"":".本"},12],"segment":23,"max":61},"output":".[REDACTED] 本本日. . ."}
+{"case":"340","input":{"body":"abaaabababbaaabaaabbbabaabaabbaa","secrets":[true,{"":""}],"segment":10,"max":1000000},"output":"abaaabababbaaabaaabbbabaabaabbaa"}
+{"case":"341","input":{"body":"1RED1RED","secrets":[true,{"":""}],"segment":1,"max":1000000},"output":"1RED1RED"}
+{"case":"342","input":{"body":".本.日   本.本.本.. 本 日本本 日日.本 .   本本本日","secrets":["本. ",12,12,"本本."],"segment":7,"max":93},"output":".本.日   本.本.本.. 本 日本本 日日.本 .   本本本日"}
+{"case":"343","input":{"body":"babbabaaaabbaaabababaaaaababbba","secrets":["baaaa",{"":"aa"}],"segment":2,"max":1000000},"output":"babba[REDACTED]bb[REDACTED]ababa[REDACTED]ababbba"}
+{"case":"344","input":{"body":"","secrets":[{"":"true["},12],"segment":2,"max":1000000},"output":""}
+{"case":"345","input":{"body":"1[true","secrets":[],"segment":1,"max":21},"output":"1[true"}
+{"case":"346","input":{"body":"","secrets":[{"":""}],"segment":11,"max":10},"output":""}
+{"case":"347","input":{"body":"aaaabaaabaaaabbaba","secrets":[],"segment":8,"max":22},"output":"aaaabaaabaaaabbaba"}
+{"case":"348","input":{"body":"aabbbbabaabaaaababa","secrets":["bbb","babb",12,{"":"b"}],"segment":7,"max":1000000},"output":"aa[REDACTED][REDACTED]a[REDACTED]aa[REDACTED]aaaa[REDACTED]a[REDACTED]a"}
+{"case":"349","input":{"body":"aa😀éb😀a😀bééaé😀bé😀ééabaéé😀é😀bb😀a😀ééba😀aaaébéaa😀😀bbéééébaééaébéé😀éé😀aééé😀b😀é","secrets":[true],"segment":151,"max":1000000},"output":"aa😀éb😀a😀bééaé😀bé😀ééabaéé😀é😀bb😀a😀ééba😀aaaébéaa😀😀bbéééébaééaébéé😀éé😀aééé😀b😀é"}
+{"case":"350","input":{"body":"ab","secrets":[{"":"ba"},"bbab",true,12],"segment":8,"max":1000000},"output":"ab"}
+{"case":"351","input":{"body":"aabbbaaabaabababaaaababaaaa","secrets":[{"":"bb"}],"segment":12,"max":1000000},"output":"aa[REDACTED]baaabaabababaaaababaaaa"}
+{"case":"352","input":{"body":"a😀bbééaaééé😀ébbéa","secrets":[true,12,"b",{"":"éa"}],"segment":13,"max":65},"output":{"$":"undefined"}}
+{"case":"353","input":{"body":"1","secrets":["",true],"segment":1,"max":1000000},"output":"1"}
+{"case":"354","input":{"body":"aaa","secrets":[],"segment":3,"max":12},"output":"aaa"}
+{"case":"355","input":{"body":"ab","secrets":[{"":"é"},true,{"":"bbé"}],"segment":1,"max":1000000},"output":"ab"}
+{"case":"356","input":{"body":"😀bb😀","secrets":[],"segment":8,"max":1000000},"output":"😀bb😀"}
+{"case":"357","input":{"body":"RED1RED","secrets":[{"":"2["},true,"RED12[","RED"],"segment":7,"max":1000000},"output":"[REDACTED]1[REDACTED]"}
+{"case":"358","input":{"body":"trueREDRED2[RED","secrets":[12],"segment":11,"max":12},"output":{"$":"undefined"}}
+{"case":"359","input":{"body":"本 ","secrets":[12,true,12],"segment":8,"max":1000000},"output":"本 "}
+{"case":"360","input":{"body":"bab","secrets":[{"":"b"},12,{"":""}],"segment":3,"max":1000000},"output":"[REDACTED]a[REDACTED]"}
+{"case":"361","input":{"body":"1RED11true[RED[1RED2trueRED1trueREDtruetrue","secrets":[],"segment":31,"max":1000000},"output":"1RED11true[RED[1RED2trueRED1trueREDtruetrue"}
+{"case":"362","input":{"body":"baba","secrets":[],"segment":3,"max":1000000},"output":"baba"}
+{"case":"363","input":{"body":"日日","secrets":[""," 本",{"":"本 "}],"segment":9,"max":1000000},"output":"日日"}
+{"case":"364","input":{"body":"😀éaabb😀b😀bbaaaa😀abaéaébbbé😀bébba😀a😀😀bé😀a😀éa😀aé😀😀😀bba","secrets":[],"segment":2,"max":1000000},"output":"😀éaabb😀b😀bbaaaa😀abaéaébbbé😀bébba😀a😀😀bé😀a😀éa😀aé😀😀😀bba"}
+{"case":"365","input":{"body":"ababbaabbbba","secrets":["bb",true,"ab"],"segment":2,"max":9},"output":{"$":"undefined"}}
+{"case":"366","input":{"body":"aaaaab","secrets":[true,{"":"a"}],"segment":5,"max":1000000},"output":"[REDACTED][REDACTED][REDACTED][REDACTED][REDACTED]b"}
+{"case":"367","input":{"body":"aabbabaaabbbaa","secrets":[],"segment":7,"max":1000000},"output":"aabbabaaabbbaa"}
+{"case":"368","input":{"body":"","secrets":["bbbb😀",{"":"é"}],"segment":2,"max":1000000},"output":""}
+{"case":"369","input":{"body":"日本   .本 ... ","secrets":[],"segment":2,"max":1000000},"output":"日本   .本 ... "}
+{"case":"370","input":{"body":"","secrets":[{"":"2"}],"segment":7,"max":1000000},"output":""}
+{"case":"371","input":{"body":"😀é😀a😀éaé😀bé😀bbaéébabé😀ba😀😀é😀ééé😀😀aa😀","secrets":[{"":"aéb"},12,{"":"a"}],"segment":3,"max":1000000},"output":"😀é😀[REDACTED]😀é[REDACTED]é😀bé😀bb[REDACTED]ééb[REDACTED]bé😀b[REDACTED]😀😀é😀ééé😀😀[REDACTED][REDACTED]😀"}
+{"case":"372","input":{"body":"","secrets":[12,"bb😀",true],"segment":1,"max":1000000},"output":""}
+{"case":"373","input":{"body":"日 ","secrets":[{"":"本."},"  本日.",true,12],"segment":2,"max":1000000},"output":"日 "}
+{"case":"374","input":{"body":"","secrets":[true],"segment":11,"max":1000000},"output":""}
+{"case":"375","input":{"body":"本本本.","secrets":[],"segment":1,"max":1000000},"output":"本本本."}
+{"case":"376","input":{"body":"éé","secrets":[],"segment":4,"max":5},"output":"éé"}
+{"case":"377","input":{"body":"aabbabaaabbbbbb","secrets":[12],"segment":17,"max":1000000},"output":"aabbabaaabbbbbb"}
+{"case":"378","input":{"body":"日日日本","secrets":[true],"segment":12,"max":18},"output":"日日日本"}
+{"case":"379","input":{"body":"éb😀a😀bé😀aé😀ééaééabaaaééaééb😀éb😀éa😀aaébé😀aa","secrets":[],"segment":68,"max":1000000},"output":"éb😀a😀bé😀aé😀ééaééabaaaééaééb😀éb😀éa😀aaébé😀aa"}
+{"case":"380","input":{"body":"ab","secrets":[12],"segment":2,"max":3},"output":"ab"}
+{"case":"381","input":{"body":"","secrets":[12],"segment":5,"max":1000000},"output":""}
+{"case":"382","input":{"body":"babbabbab","secrets":[12,"bab",{"":"b"}],"segment":1,"max":1000000},"output":"[REDACTED][REDACTED][REDACTED]"}
+{"case":"383","input":{"body":"a","secrets":[{"":"aéb"}],"segment":4,"max":1000000},"output":"a"}
+{"case":"384","input":{"body":"baabaaaabb","secrets":[],"segment":3,"max":1000000},"output":"baabaaaabb"}
+{"case":"385","input":{"body":"ba","secrets":[12],"segment":1,"max":1000000},"output":"ba"}
+{"case":"386","input":{"body":"","secrets":[{"":""},"é😀😀",{"":"é😀"}],"segment":2,"max":1000000},"output":""}
+{"case":"387","input":{"body":"ba😀é😀ééééaé😀é","secrets":[true,"éb😀aa"],"segment":31,"max":1000000},"output":"ba😀é😀ééééaé😀é"}
+{"case":"388","input":{"body":"a","secrets":[12,""],"segment":2,"max":1000000},"output":"a"}
+{"case":"389","input":{"body":"日本  ...   日  本日日日日日   本.本.日.. 日.本 日本本日.日.日 .本 .日日本 日..本 本  日日 日本. 日日本.日 本..日 日日 ","secrets":[],"segment":12,"max":1000000},"output":"日本  ...   日  本日日日日日   本.本.日.. 日.本 日本本日.日.日 .本 .日日本 日..本 本  日日 日本. 日日本.日 本..日 日日 "}
+{"case":"390","input":{"body":"本本 . ...本  本日 ..","secrets":["日日",12,".本日"],"segment":5,"max":59},"output":"本本 . ...本  本日 .."}
+{"case":"391","input":{"body":"2222[REDREDREDREDRED2true21[[","secrets":[true,{"":"1["},true],"segment":2,"max":63},"output":"2222[REDREDREDREDRED2[REDACTED]2[REDACTED]["}
+{"case":"392","input":{"body":" 本本..本本.日本 日. 日本本日  .    . 日日本本本本.日. 日日 本 本.日 本日本","secrets":[{"":"日"},true],"segment":119,"max":1000000},"output":" 本本..本本.[REDACTED]本 [REDACTED]. [REDACTED]本本[REDACTED]  .    . [REDACTED][REDACTED]本本本本.[REDACTED]. [REDACTED][REDACTED] 本 本.[REDACTED] 本[REDACTED]本"}
+{"case":"393","input":{"body":"bbbbbabaabbbaba","secrets":[true],"segment":7,"max":1000000},"output":"bbbbbabaabbbaba"}
+{"case":"394","input":{"body":".  ","secrets":[12],"segment":6,"max":1000000},"output":".  "}
+{"case":"395","input":{"body":"本日 .日.","secrets":[true],"segment":1,"max":1000000},"output":"本日 .日."}
+{"case":"396","input":{"body":"b","secrets":["aabbb","b","bbbaa"],"segment":3,"max":1000000},"output":"[REDACTED]"}
+{"case":"397","input":{"body":"babbabaabbaaabbbabbbaabaaabbaaaaababaaaabbabaabaaababababbabaabbbabababaaa","secrets":[true,12,true],"segment":70,"max":1000000},"output":"babbabaabbaaabbbabbbaabaaabbaaaaababaaaabbabaabaaababababbabaabbbabababaaa"}
+{"case":"398","input":{"body":"111true1RED21trueRED[[1RED1true22REDRED","secrets":[{"":"2"},true],"segment":9,"max":1000000},"output":"111[REDACTED]1RED[REDACTED]1[REDACTED]RED[[1RED1[REDACTED][REDACTED][REDACTED]REDRED"}
+{"case":"399","input":{"body":". 本 日本日 日日 本.日日..日日... 本 日本  日本本日日.  .日.本本日  日本 日 . .本 日 日.日 本本本日 日 日 日本.. 日","secrets":[],"segment":7,"max":1000000},"output":". 本 日本日 日日 本.日日..日日... 本 日本  日本本日日.  .日.本本日  日本 日 . .本 日 日.日 本本本日 日 日 日本.. 日"}
+{"case":"400","input":{"body":"1REDtruetrue","secrets":[{"":""},"1truetrue1",{"":"trueRED"}],"segment":10,"max":1000000},"output":"1REDtruetrue"}
+{"case":"401","input":{"body":"😀😀aaé😀éé","secrets":[12,""],"segment":2,"max":25},"output":"😀😀aaé😀éé"}
+{"case":"402","input":{"body":"日本日本","secrets":[true,12,".本.本",true],"segment":1,"max":1000000},"output":"日本日本"}
+{"case":"403","input":{"body":"abaababaaabbbbbbbbbbaababbbaababbaaa","secrets":[],"segment":1,"max":1000000},"output":"abaababaaabbbbbbbbbbaababbbaababbaaa"}
+{"case":"404","input":{"body":"REDRED","secrets":["[2"],"segment":1,"max":1000000},"output":"REDRED"}
+{"case":"405","input":{"body":"本日","secrets":[],"segment":3,"max":1000000},"output":"本日"}
+{"case":"406","input":{"body":"😀😀éébbb😀bba😀é😀","secrets":[12],"segment":2,"max":15},"output":{"$":"undefined"}}
+{"case":"407","input":{"body":"truetrue","secrets":[],"segment":3,"max":23},"output":"truetrue"}
+{"case":"408","input":{"body":"aaaa","secrets":[{"":""},"bb"],"segment":4,"max":1000000},"output":"aaaa"}
+{"case":"409","input":{"body":"[1REDRED[RED[[true[1[21RED1true1trueRED","secrets":[12],"segment":2,"max":1000000},"output":"[1REDRED[RED[[true[1[21RED1true1trueRED"}
+{"case":"410","input":{"body":"本本日日 本 日日 .. 本本.本日本.日.日本 本","secrets":[12,{"":".日日"},12,true],"segment":19,"max":1000000},"output":"本本日日 本 日日 .. 本本.本日本.日.日本 本"}
+{"case":"411","input":{"body":".   . 日本 本日本.本...","secrets":[],"segment":2,"max":1000000},"output":".   . 日本 本日本.本..."}
+{"case":"412","input":{"body":"RED1","secrets":[],"segment":2,"max":1000000},"output":"RED1"}
+{"case":"413","input":{"body":"日日日日","secrets":[],"segment":2,"max":1000000},"output":"日日日日"}
+{"case":"414","input":{"body":"RED2[[true","secrets":["RED[RED2true"],"segment":4,"max":1000000},"output":"RED2[[true"}
+{"case":"415","input":{"body":"本.本本日.本. 本.日.日. 本  本日.  日日本.  ","secrets":[{"":""},true,12],"segment":56,"max":1000000},"output":"本.本本日.本. 本.日.日. 本  本日.  日日本.  "}
+{"case":"416","input":{"body":"12true","secrets":[12],"segment":1,"max":1000000},"output":"[REDACTED]true"}
+{"case":"417","input":{"body":"本.本.","secrets":[true,12,"日本本. "],"segment":5,"max":1000000},"output":"本.本."}
+{"case":"418","input":{"body":"bb😀bb😀é😀😀a😀éab😀é😀bé","secrets":[true,"ébb"],"segment":40,"max":1000000},"output":"bb😀bb😀é😀😀a😀éab😀é😀bé"}
+{"case":"419","input":{"body":"😀abb","secrets":[true],"segment":1,"max":1000000},"output":"😀abb"}
+{"case":"420","input":{"body":"😀é","secrets":["éab","ba😀bé"],"segment":3,"max":1000000},"output":"😀é"}
+{"case":"421","input":{"body":"..本日本. 本日 .日","secrets":[12,true],"segment":2,"max":1000000},"output":"..本日本. 本日 .日"}
+{"case":"422","input":{"body":"aababba","secrets":[],"segment":3,"max":17},"output":"aababba"}
+{"case":"423","input":{"body":"1truetrue1RED2true","secrets":[{"":"RED"},{"":"2true["}],"segment":1,"max":1000000},"output":"1truetrue1[REDACTED]2true"}
+{"case":"424","input":{"body":"baaababaabbabb","secrets":[{"":""},true],"segment":11,"max":1000000},"output":"baaababaabbabb"}
+{"case":"425","input":{"body":"REDtruetrueRED[truetruetrue111truetrueREDtrue2RED11true[[2222[21RED1112[1true1truetrue[1trueRED11REDtrueREDtrue21[REDtrue2RED11trueRED1truetruetrue1RED1true[2REDRED2REDtrue22REDREDRED[1[[","secrets":["RED1[21",{"":"1RED"},{"":"RED1["}],"segment":66,"max":301},"output":"REDtruetrueRED[truetruetrue111truetrueREDtrue2RED11true[[2222[2[REDACTED]1112[1true1truetrue[1trueRED1[REDACTED]trueREDtrue21[REDtrue2RED11trueRED1truetruetrue[REDACTED]1true[2REDRED2REDtrue22REDREDRED[1[["}
+{"case":"426","input":{"body":"éababbbéééaé😀😀b😀","secrets":[true,"éb😀a"],"segment":12,"max":1000000},"output":"éababbbéééaé😀😀b😀"}
+{"case":"427","input":{"body":"RED2RED","secrets":[12,true,true,{"":"RED2"}],"segment":3,"max":1000000},"output":"[REDACTED]RED"}
+{"case":"428","input":{"body":"a","secrets":[{"":"bb"},12,12],"segment":1,"max":1000000},"output":"a"}
+{"case":"429","input":{"body":" 日 本.日日日日.日 本本本日..本 本本 .本.日. 日..","secrets":[12,12],"segment":34,"max":1000000},"output":" 日 本.日日日日.日 本本本日..本 本本 .本.日. 日.."}
+{"case":"430","input":{"body":"bbabbbaaababbabaaababbaaaabaaabababbababbbbaaaabbabaabbaabbbaaabbabaabbbbbaabbbbbba","secrets":[],"segment":1,"max":1000000},"output":"bbabbbaaababbabaaababbaaaabaaabababbababbbbaaaabbabaabbaabbbaaabbabaabbbbbaabbbbbba"}
+{"case":"431","input":{"body":"aé😀aéb","secrets":[],"segment":11,"max":1000000},"output":"aé😀aéb"}
+{"case":"432","input":{"body":"日. ... 本. ","secrets":[{"":".日"},"本本.本 "],"segment":3,"max":21},"output":"日. ... 本. "}
+{"case":"433","input":{"body":"b😀bé😀aébaabaéabé","secrets":[true],"segment":1,"max":1000000},"output":"b😀bé😀aébaabaéabé"}
+{"case":"434","input":{"body":"aaabaab","secrets":[true],"segment":3,"max":1000000},"output":"aaabaab"}
+{"case":"435","input":{"body":"😀bba😀éabaabé😀é😀a😀b","secrets":[],"segment":18,"max":1000000},"output":"😀bba😀éabaabé😀é😀a😀b"}
+{"case":"436","input":{"body":"😀","secrets":[true,true],"segment":3,"max":1000000},"output":"😀"}
+{"case":"437","input":{"body":"","secrets":[],"segment":2,"max":9},"output":""}
+{"case":"438","input":{"body":"a😀béé😀😀é","secrets":[true,"abéa"],"segment":3,"max":1000000},"output":"a😀béé😀😀é"}
+{"case":"439","input":{"body":"abab","secrets":[],"segment":10,"max":12},"output":"abab"}
+{"case":"440","input":{"body":"[122[[1true1REDRED22REDREDtrue12REDRED[11121true2","secrets":[{"":"2truetrue"},true,12,true],"segment":1,"max":1000000},"output":"[[REDACTED]2[[1[REDACTED]1REDRED22REDRED[REDACTED][REDACTED]REDRED[11[REDACTED]1[REDACTED]2"}
+{"case":"441","input":{"body":"日日本.本 本.日. 本日日本日 本日.日.日 本..日日 .本日.本..本  本","secrets":[],"segment":29,"max":1000000},"output":"日日本.本 本.日. 本日日本日 本日.日.日 本..日日 .本日.本..本  本"}
+{"case":"442","input":{"body":"b","secrets":[true,{"":"a"},{"":"a"}],"segment":8,"max":1000000},"output":"b"}
+{"case":"443","input":{"body":"","secrets":["","本..日.",12,12],"segment":1,"max":1},"output":""}
+{"case":"444","input":{"body":"b","secrets":["","aabab"],"segment":2,"max":1000000},"output":"b"}
+{"case":"445","input":{"body":"bbaa","secrets":[true],"segment":3,"max":1000000},"output":"bbaa"}
+{"case":"446","input":{"body":"REDtrue[true2[1[2true[","secrets":[12,"22true1"],"segment":8,"max":13},"output":{"$":"undefined"}}
+{"case":"447","input":{"body":"","secrets":[],"segment":3,"max":1000000},"output":""}
+{"case":"448","input":{"body":"aabaaba","secrets":[],"segment":1,"max":14},"output":"aabaaba"}
+{"case":"449","input":{"body":" 日本日 日..日 .日本本 ","secrets":["  .. ",{"":""},{"":" .."}],"segment":1,"max":1000000},"output":" 日本日 日..日 .日本本 "}
+{"case":"450","input":{"body":"[1REDtrue[2REDREDtrueREDtrue222REDRED1[[RED2REDRED21[true22REDREDREDREDRED1RED11[212","secrets":["REDREDRED",{"":"11"},"RED","2"],"segment":2,"max":1000000},"output":"[1[REDACTED]true[[REDACTED][REDACTED][REDACTED]true[REDACTED]true[REDACTED][REDACTED][REDACTED][REDACTED][REDACTED]1[[[REDACTED][REDACTED][REDACTED][REDACTED][REDACTED]1[true[REDACTED][REDACTED][REDACTED][REDACTED][REDACTED]1[REDACTED][REDACTED][[REDACTED]1[REDACTED]"}
+{"case":"451","input":{"body":"本本日 本","secrets":[12],"segment":2,"max":1000000},"output":"本本日 本"}
+{"case":"452","input":{"body":"RED[true[[[REDtrue[true2true[[[21RED1[","secrets":[],"segment":5,"max":1000000},"output":"RED[true[[[REDtrue[true2true[[[21RED1["}
+{"case":"453","input":{"body":"😀aaba😀b😀éa😀b","secrets":["bé"],"segment":1,"max":1000000},"output":"😀aaba😀b😀éa😀b"}
+{"case":"454","input":{"body":"RED12truetruetrue2[221RED[[[1[222trueREDtrueRED21RED2RED21true1[11[2[true122RED1[1RED[1REDtruetrue[[[RED[1trueREDtruetrue[[[2RED","secrets":[],"segment":121,"max":83},"output":"RED12truetruetrue2[221RED[[[1[222trueREDtrueRED21RED2RED21true1[11[2[true122RED1[1RED[1REDtruetrue[[[RED[1trueREDtruetrue[[[2RED"}
+{"case":"455","input":{"body":"","secrets":[{"":"["},true],"segment":5,"max":1000000},"output":""}
+{"case":"456","input":{"body":"aé😀😀aaéééébbéééaa😀béba😀b😀ab😀é😀a😀😀béé😀éébb😀a😀aabéa😀bbabéaaabbab","secrets":[],"segment":3,"max":1000000},"output":"aé😀😀aaéééébbéééaa😀béba😀b😀ab😀é😀a😀😀béé😀éébb😀a😀aabéa😀bbabéaaabbab"}
+{"case":"457","input":{"body":"truetrue11RED12[RED1truetrue2RED1REDREDRED2[RED21true1[RED[[1true1truetruetruetrue2[[true2true","secrets":[true,{"":"RED["},12],"segment":1,"max":1000000},"output":"[REDACTED][REDACTED]11RED[REDACTED][RED1[REDACTED][REDACTED]2RED1REDREDRED2[RED21[REDACTED]1[[REDACTED][1[REDACTED]1[REDACTED][REDACTED][REDACTED][REDACTED]2[[[REDACTED]2[REDACTED]"}
+{"case":"458","input":{"body":"2true2REDREDtrue[2RED1[11REDRED[1[[[1truetrueREDtrue2[[21truetruetrue2true12[2trueRED2true[12RED1[RED112[2trueRED[RED[2","secrets":[{"":"[12"},"1RED[",{"":""},{"":""}],"segment":6,"max":26},"output":{"$":"undefined"}}
+{"case":"459","input":{"body":"ba😀éaé😀😀ééab😀bb","secrets":["é😀😀a",{"":"😀b"},12,12],"segment":6,"max":1000000},"output":"ba😀éaé😀😀ééab[REDACTED]b"}
+{"case":"460","input":{"body":"true22trueREDRED21RED2[RED[21[true11true2true[1121[21REDRED[[true11RED1[21true2RED12RED[REDREDREDRED[1[221true","secrets":[12,{"":"2true"},{"":"truetrue"},true],"segment":7,"max":1000000},"output":"[REDACTED]2[REDACTED]REDRED21RED2[RED[21[[REDACTED]11[REDACTED][REDACTED][1[REDACTED]1[21REDRED[[[REDACTED]11RED1[21[REDACTED]2RED[REDACTED]RED[REDREDREDRED[1[221[REDACTED]"}
+{"case":"461","input":{"body":"本 本 .本.日本","secrets":["",{"":" .本"},true,true],"segment":17,"max":1000000},"output":"本 本[REDACTED].日本"}
+{"case":"462","input":{"body":"aabaabbb","secrets":["bbb","b",{"":"baa"}],"segment":1,"max":1000000},"output":"aa[REDACTED][REDACTED]"}
+{"case":"463","input":{"body":"本本日本本本日本 . 日本日日 本  本. 日日 日.日.日 日日. 本本.日本 本日日.日本  ","secrets":[true,{"":"日本 "},12,true],"segment":91,"max":1000000},"output":"本本日本本本[REDACTED]. 日本日日 本  本. 日日 日.日.日 日日. 本本.[REDACTED]本日日.[REDACTED] "}
+{"case":"464","input":{"body":"ab","secrets":[],"segment":1,"max":8},"output":"ab"}
+{"case":"465","input":{"body":"aaaabbaababababbbbabbb","secrets":[{"":"ab"},12,"ababb","a"],"segment":2,"max":14},"output":{"$":"undefined"}}
+{"case":"466","input":{"body":"bb😀é😀aéb😀bébaaéé","secrets":[{"":"é😀😀"},"aé",""],"segment":15,"max":61},"output":"bb😀é😀[REDACTED]b😀béba[REDACTED]é"}
+{"case":"467","input":{"body":"baaa","secrets":[""],"segment":2,"max":1000000},"output":"baaa"}
+{"case":"468","input":{"body":"abbababbaabbabbaababa","secrets":[{"":"bba"}],"segment":3,"max":1000000},"output":"a[REDACTED]ba[REDACTED]a[REDACTED][REDACTED]ababa"}
+{"case":"469","input":{"body":"truetruetruetrue","secrets":[true],"segment":3,"max":7},"output":{"$":"undefined"}}
+{"case":"470","input":{"body":"béa😀","secrets":[12,12,12,true],"segment":3,"max":1000000},"output":"béa😀"}
+{"case":"471","input":{"body":"éa😀a😀a😀éaéaéé😀😀bbbb😀😀ébaébabéb","secrets":[12],"segment":47,"max":1000000},"output":"éa😀a😀a😀éaéaéé😀😀bbbb😀😀ébaébabéb"}
+{"case":"472","input":{"body":"bbbaaabbabbbbbbabbaababaabbbbbbaaabbaabaababbabaabbbbbbaaababbaabababbabaabaaabaabbbaaba","secrets":[12,""],"segment":8,"max":1000000},"output":"bbbaaabbabbbbbbabbaababaabbbbbbaaabbaabaababbabaabbbbbbaaababbaabababbabaabaaabaabbbaaba"}
+{"case":"473","input":{"body":"日日本 日日 本..","secrets":[12,{"":""}],"segment":12,"max":1000000},"output":"日日本 日日 本.."}
+{"case":"474","input":{"body":"bbaaab","secrets":["ba"],"segment":2,"max":1000000},"output":"b[REDACTED]aab"}
+{"case":"475","input":{"body":"[1[1true","secrets":["2RED"],"segment":2,"max":1000000},"output":"[1[1true"}
+{"case":"476","input":{"body":". . 日 本日","secrets":[12,true],"segment":11,"max":1000000},"output":". . 日 本日"}
+{"case":"477","input":{"body":"","secrets":[12],"segment":4,"max":0},"output":""}
+{"case":"478","input":{"body":"abbb","secrets":[true,"",12,true],"segment":3,"max":1000000},"output":"abbb"}
+{"case":"479","input":{"body":"ba","secrets":["a😀ba",{"":""},"b"],"segment":2,"max":13},"output":"[REDACTED]a"}
+{"case":"480","input":{"body":".本","secrets":[{"":"日日本"},{"":""},{"":"本"},"日"],"segment":1,"max":1000000},"output":".[REDACTED]"}
+{"case":"481","input":{"body":"RED[true2[2[2REDRED1","secrets":[12],"segment":9,"max":27},"output":"RED[true2[2[2REDRED1"}
+{"case":"482","input":{"body":"aaabbaabbabbabbbababaaabbaaaaabbababaaaabababbbbb","secrets":[],"segment":11,"max":1000000},"output":"aaabbaabbabbabbbababaaabbaaaaabbababaaaabababbbbb"}
+{"case":"483","input":{"body":"本日  本 本本.日本 日","secrets":["",12],"segment":23,"max":1000000},"output":"本日  本 本本.日本 日"}
+{"case":"484","input":{"body":"2true[[[[[[1","secrets":[""],"segment":3,"max":4},"output":"2true[[[[[[1"}
+{"case":"485","input":{"body":"[","secrets":[],"segment":6,"max":1000000},"output":"["}
+{"case":"486","input":{"body":"REDtrue22true[[1[[[truetrueREDRED[[1true2[[21REDtrue[1true[","secrets":[],"segment":2,"max":1000000},"output":"REDtrue22true[[1[[[truetrueREDRED[[1true2[[21REDtrue[1true["}
+{"case":"487","input":{"body":"本.本日 日日 本.本 .日. 本日日...  日..   本.本 ..日.本 日本.日本 . . .   日","secrets":[12,{"":"日"},12],"segment":106,"max":1000000},"output":"本.本[REDACTED] [REDACTED][REDACTED] 本.本 .[REDACTED]. 本[REDACTED][REDACTED]...  [REDACTED]..   本.本 ..[REDACTED].本 [REDACTED]本.[REDACTED]本 . . .   [REDACTED]"}
+{"case":"488","input":{"body":".本日本日 .日 .本","secrets":[true,12,12,true],"segment":10,"max":52},"output":".本日本日 .日 .本"}
+{"case":"489","input":{"body":"[truetruetrue1[trueRED[REDtrue12REDREDREDtrue1[2REDREDREDRED[12true[1true[1[RED21[21RED1REDRED2RED12REDtrue12true1true212[11[[RED[truetrue2RED[trueREDtrue[21true2[RED[[trueREDREDRED211","secrets":[true],"segment":2,"max":1000000},"output":"[[REDACTED][REDACTED][REDACTED]1[[REDACTED]RED[RED[REDACTED]12REDREDRED[REDACTED]1[2REDREDREDRED[12[REDACTED][1[REDACTED][1[RED21[21RED1REDRED2RED12RED[REDACTED]12[REDACTED]1[REDACTED]212[11[[RED[[REDACTED][REDACTED]2RED[[REDACTED]RED[REDACTED][21[REDACTED]2[RED[[[REDACTED]REDREDRED211"}
+{"case":"490","input":{"body":"本本  日本 日日日本日 本本本日.本 日日日 .本 日","secrets":[12,{"":""},true],"segment":11,"max":1000000},"output":"本本  日本 日日日本日 本本本日.本 日日日 .本 日"}
+{"case":"491","input":{"body":"bbbbbbbabaababbabab","secrets":[{"":"a"},12],"segment":8,"max":29},"output":{"$":"undefined"}}
+{"case":"492","input":{"body":"aaaabaababbbbbaaaababaaaaaabbaab","secrets":[true,true,12,{"":"bba"}],"segment":7,"max":1000000},"output":"aaaabaababbb[REDACTED]aaababaaaaaa[REDACTED]ab"}
+{"case":"493","input":{"body":"   ","secrets":[12,".本 .本",12,{"":"日."}],"segment":3,"max":1000000},"output":"   "}
+{"case":"494","input":{"body":"é😀abaa😀😀éaé😀😀bé😀😀éa😀ab😀a😀éb😀é😀é😀😀aaéébbébébé😀aéb😀😀aaé","secrets":[{"":""},""],"segment":1,"max":45},"output":"é😀abaa😀😀éaé😀😀bé😀😀éa😀ab😀a😀éb😀é😀é😀😀aaéébbébébé😀aéb😀😀aaé"}
+{"case":"495","input":{"body":"RED","secrets":[12],"segment":1,"max":1000000},"output":"RED"}
+{"case":"496","input":{"body":"😀bbé😀bbabé😀","secrets":[12,""],"segment":2,"max":39},"output":"😀bbé😀bbabé😀"}
+{"case":"497","input":{"body":"baaabbbbaabbbabbaaababaaaabbaababaabb","secrets":[],"segment":10,"max":1000000},"output":"baaabbbbaabbbabbaaababaaaabbaababaabb"}
+{"case":"498","input":{"body":"baa","secrets":[true,{"":"ab"},"aa"],"segment":1,"max":1000000},"output":"b[REDACTED]"}
+{"case":"499","input":{"body":"日本日日本","secrets":[],"segment":7,"max":18},"output":"日本日日本"}
+{"case":"500","input":{"body":"true","secrets":[12,"[",12,true],"segment":1,"max":1000000},"output":"[REDACTED]"}
+{"case":"501","input":{"body":"é😀babé😀😀😀ba😀aaéé😀bébaaaaa😀😀ébaaaé😀béaé😀éaéabé😀a😀","secrets":[],"segment":3,"max":1000000},"output":"é😀babé😀😀😀ba😀aaéé😀bébaaaaa😀😀ébaaaé😀béaé😀éaéabé😀a😀"}
+{"case":"502","input":{"body":"..日本.日本本本.","secrets":[true,{"":"日"},12,true],"segment":3,"max":1000000},"output":"..[REDACTED]本.[REDACTED]本本本."}
+{"case":"503","input":{"body":"babaé😀😀aébaba😀béabéa😀bébéa😀ébaéa","secrets":[{"":"bb"}],"segment":2,"max":1000000},"output":"babaé😀😀aébaba😀béabéa😀bébéa😀ébaéa"}
+{"case":"504","input":{"body":"","secrets":[{"":"é"},12],"segment":4,"max":0},"output":""}
+{"case":"505","input":{"body":"bbaaabaabbbbbbbbaaabaaabaabbbaabbbaaaaaaabbaaaaabbbababbbbbabbaabbabaaaabab","secrets":[{"":"bab"},12,true],"segment":2,"max":1000000},"output":"bbaaabaabbbbbbbbaaabaaabaabbbaabbbaaaaaaabbaaaaabb[REDACTED]abbbb[REDACTED]baab[REDACTED]aaaa[REDACTED]"}
+{"case":"506","input":{"body":"😀éaaa😀éaé😀😀b😀😀bbaééé","secrets":[{"":"😀"},{"":"é😀"},true,true],"segment":15,"max":58},"output":{"$":"undefined"}}
+{"case":"507","input":{"body":"aaba","secrets":[{"":"b"},true],"segment":2,"max":1000000},"output":"aa[REDACTED]a"}
+{"case":"508","input":{"body":"😀aaab😀bbéabaaé","secrets":[{"":""}],"segment":3,"max":1000000},"output":"😀aaab😀bbéabaaé"}
+{"case":"509","input":{"body":"éa","secrets":[12,true,12],"segment":8,"max":0},"output":{"$":"undefined"}}
+{"case":"510","input":{"body":"aabbbbabbaba","secrets":[true],"segment":11,"max":1000000},"output":"aabbbbabbaba"}
+{"case":"511","input":{"body":"b😀a","secrets":[true,"é","babéé",12],"segment":2,"max":1000000},"output":"b😀a"}
+{"case":"512","input":{"body":"2RED1[true2","secrets":[true,{"":"RED[true"},{"":"RED1["},true],"segment":5,"max":1000000},"output":"2[REDACTED][REDACTED]2"}
+{"case":"513","input":{"body":"","secrets":[],"segment":3,"max":1000000},"output":""}
+{"case":"514","input":{"body":"aa","secrets":[],"segment":4,"max":1000000},"output":"aa"}
+{"case":"515","input":{"body":"","secrets":[],"segment":3,"max":1000000},"output":""}
+{"case":"516","input":{"body":"abaaé😀ééé😀ababaab😀","secrets":[true,true],"segment":3,"max":1000000},"output":"abaaé😀ééé😀ababaab😀"}
+{"case":"517","input":{"body":"baaabbbaaabbabababaaaabbbaaaabbabaabaabbaaababbaaabbaaabbbbbbabb","secrets":[12,true],"segment":9,"max":1000000},"output":"baaabbbaaabbabababaaaabbbaaaabbabaabaabbaaababbaaabbaaabbbbbbabb"}
+{"case":"518","input":{"body":"","secrets":[{"":"."},"",true,true],"segment":8,"max":1},"output":""}
+{"case":"519","input":{"body":"éa","secrets":[{"":""},12,"éab😀"],"segment":3,"max":1000000},"output":"éa"}
+{"case":"520","input":{"body":"日本.本 .本 . .日.本日日.本  本.日..日日本日 .    日本本日 .本日..日.日日.日本日本.  日日日..本日本 日本.本   日日.本日日本本本.","secrets":[],"segment":2,"max":1000000},"output":"日本.本 .本 . .日.本日日.本  本.日..日日本日 .    日本本日 .本日..日.日日.日本日本.  日日日..本日本 日本.本   日日.本日日本本本."}
+{"case":"521","input":{"body":"","secrets":[{"":"baa"},"ab","a","ab"],"segment":1,"max":2},"output":""}
+{"case":"522","input":{"body":"22true[22211[[RED[trueREDRED[1[1REDtrue112","secrets":[true,{"":"true2"}],"segment":10,"max":45},"output":{"$":"undefined"}}
+{"case":"523","input":{"body":"bbbbbbbaabaaba","secrets":[{"":""},true,""],"segment":8,"max":1000000},"output":"bbbbbbbaabaaba"}
+{"case":"524","input":{"body":"[","secrets":[true,{"":"["}],"segment":11,"max":11},"output":"[REDACTED]"}
+{"case":"525","input":{"body":"","secrets":[{"":"trueRED1"},true,"RED",true],"segment":1,"max":0},"output":""}
+{"case":"526","input":{"body":"RED[1RED11trueRED22[2[true2true2RED11[2REDRED1222[[truetruetrueRED[12[true1[true1RED1122RED[[2[truetrue2trueRED[2[RED1[121trueRED[1[true","secrets":[{"":""},12],"segment":47,"max":203},"output":"RED[1RED11trueRED22[2[true2true2RED11[2REDRED[REDACTED]22[[truetruetrueRED[[REDACTED][true1[true1RED1[REDACTED]2RED[[2[truetrue2trueRED[2[RED1[[REDACTED]1trueRED[1[true"}
+{"case":"527","input":{"body":"éébébaaaaéé😀baéébaééba","secrets":[],"segment":21,"max":1000000},"output":"éébébaaaaéé😀baéébaééba"}
+{"case":"528","input":{"body":"日本","secrets":[".日",{"":"."},{"":".日本"},". 日日本"],"segment":3,"max":5},"output":{"$":"undefined"}}
+{"case":"529","input":{"body":"[[2REDRED22[2222[[1RED","secrets":[12,"true[[RED"],"segment":4,"max":1000000},"output":"[[2REDRED22[2222[[1RED"}
+{"case":"530","input":{"body":"true1[true","secrets":["RED[211"],"segment":3,"max":1000000},"output":"true1[true"}
+{"case":"531","input":{"body":"","secrets":[{"":"abb"},12,12],"segment":9,"max":1000000},"output":""}
+{"case":"532","input":{"body":" 日. 本.. 本","secrets":[{"":"."},"本.",12],"segment":1,"max":26},"output":{"$":"undefined"}}
+{"case":"533","input":{"body":"aabbbbaababbabaabaababbaabaaaababbabbbbabbbbaaababbbababababaababaaaabbbaaabab","secrets":[{"":""}],"segment":75,"max":1000000},"output":"aabbbbaababbabaabaababbaabaaaababbabbbbabbbbaaababbbababababaababaaaabbbaaabab"}
+{"case":"534","input":{"body":"RED[111[","secrets":[12],"segment":1,"max":1000000},"output":"RED[111["}
+{"case":"535","input":{"body":" . 本本本.本 本日.日本日本日.本.  日本本本本..日.本 日本.本本 .日日. 日本 ..本 本.本本本日日. 本. 日.日日.日.本日本日..本 本.日.本日本.日","secrets":[{"":" "},{"":""}],"segment":7,"max":1000000},"output":"[REDACTED].[REDACTED]本本本.本[REDACTED]本日.日本日本日.本.[REDACTED][REDACTED]日本本本本..日.本[REDACTED]日本.本本[REDACTED].日日.[REDACTED]日本[REDACTED]..本[REDACTED]本.本本本日日.[REDACTED]本.[REDACTED]日.日日.日.本日本日..本[REDACTED]本.日.本日本.日"}
+{"case":"536","input":{"body":"日日日本","secrets":["本本本本",true,12,{"":"本"}],"segment":9,"max":32},"output":"日日日[REDACTED]"}
+{"case":"537","input":{"body":"","secrets":[true,12,{"":"b"},12],"segment":1,"max":1000000},"output":""}
+{"case":"538","input":{"body":"aaa","secrets":["ééa"],"segment":3,"max":1000000},"output":"aaa"}
+{"case":"539","input":{"body":"","secrets":[true],"segment":3,"max":1000000},"output":""}
+{"case":"540","input":{"body":" 本  ","secrets":[true],"segment":2,"max":1000000},"output":" 本  "}
+{"case":"541","input":{"body":". ","secrets":[{"":""}],"segment":3,"max":1000000},"output":". "}
+{"case":"542","input":{"body":"true2[1REDREDtrueRED12REDRED","secrets":[12,true],"segment":25,"max":1000000},"output":"[REDACTED]2[1REDRED[REDACTED]RED[REDACTED]REDRED"}
+{"case":"543","input":{"body":"[RED2[true[1REDREDtrue[truetrue[2REDtrue[1true21RED1[REDtrue22RED1REDtruetrue[21RED[REDtrue1REDRED122REDtrue2RED2[true1RED22[[RED1[21[","secrets":[{"":"RED[["}],"segment":115,"max":1000000},"output":"[RED2[true[1REDREDtrue[truetrue[2REDtrue[1true21RED1[REDtrue22RED1REDtruetrue[21RED[REDtrue1REDRED122REDtrue2RED2[true1RED22[[RED1[21["}
+{"case":"544","input":{"body":"éa","secrets":[{"":"😀a😀"},{"":"bé"}],"segment":1,"max":1000000},"output":"éa"}
+{"case":"545","input":{"body":"béaabé😀","secrets":[12,{"":""}],"segment":7,"max":1000000},"output":"béaabé😀"}
+{"case":"546","input":{"body":"b","secrets":[],"segment":2,"max":1000000},"output":"b"}
+{"case":"547","input":{"body":"aabbbabaaaababaaaabaaaaabbababaabaabaaaabbaabbababbba","secrets":[true,{"":"b"},12],"segment":10,"max":101},"output":{"$":"undefined"}}
+{"case":"548","input":{"body":"bbbéébb😀😀😀😀baéaéaéb😀é😀ébé😀😀éabb😀😀béabébbbéab😀a😀😀bbaa😀😀béééa😀","secrets":[],"segment":88,"max":1000000},"output":"bbbéébb😀😀😀😀baéaéaéb😀é😀ébé😀😀éabb😀😀béabébbbéab😀a😀😀bbaa😀😀béééa😀"}
+{"case":"549","input":{"body":"[[","secrets":[true,{"":""},true],"segment":9,"max":1000000},"output":"[["}
+{"case":"550","input":{"body":".","secrets":[{"":"  "},true,""],"segment":3,"max":1000000},"output":"."}
+{"case":"551","input":{"body":"本日 ","secrets":[12],"segment":11,"max":1000000},"output":"本日 "}
+{"case":"552","input":{"body":"本 日.本 日本.本.. .本. .","secrets":[{"":" 本"},{"":"日.日"},".本"],"segment":26,"max":1000000},"output":"本 日[REDACTED] 日本[REDACTED].. [REDACTED]. ."}
+{"case":"553","input":{"body":"b😀😀ébé","secrets":[{"":"é"},{"":""},"é",""],"segment":10,"max":1000000},"output":"b😀😀[REDACTED]b[REDACTED]"}
+{"case":"554","input":{"body":"babbbaaaaaabbaabaaabbabbbababaabbabaaabaaabbbabaaaabaabbbbbaaa","secrets":[{"":""}],"segment":3,"max":1000000},"output":"babbbaaaaaabbaabaaabbabbbababaabbabaaabaaabbbabaaaabaabbbbbaaa"}
+{"case":"555","input":{"body":"truetrue12trueRED2[[2RED2[[[21[12[truetrueREDtrue212true12[","secrets":[],"segment":7,"max":38},"output":"truetrue12trueRED2[[2RED2[[[21[12[truetrueREDtrue212true12["}
+{"case":"556","input":{"body":"a😀aaa","secrets":["bbab😀",{"":"a😀a"},{"":""}],"segment":1,"max":13},"output":"[REDACTED]aa"}
+{"case":"557","input":{"body":"..日.日本日日 日.本.本日本","secrets":[12,{"":"本 ."},{"":". 日"},true],"segment":1,"max":1000000},"output":"..日.日本日日 日.本.本日本"}
+{"case":"558","input":{"body":"[true2","secrets":["21true1RED",true,"true",{"":"22RED"}],"segment":11,"max":1000000},"output":"[[REDACTED]2"}
+{"case":"559","input":{"body":"aaaabaabaaa","secrets":[12,true,12,12],"segment":4,"max":1000000},"output":"aaaabaabaaa"}
+{"case":"560","input":{"body":"b","secrets":[],"segment":6,"max":1000000},"output":"b"}
+{"case":"561","input":{"body":"1RED1truetrueRED","secrets":[{"":"222"},{"":"2RED"}],"segment":4,"max":1000000},"output":"1RED1truetrueRED"}
+{"case":"562","input":{"body":"baéa","secrets":[{"":""},"bb",12,{"":"😀😀"}],"segment":2,"max":1000000},"output":"baéa"}
+{"case":"563","input":{"body":".日 . . .日本 日.. .日 日","secrets":[true,{"":""},""],"segment":23,"max":1000000},"output":".日 . . .日本 日.. .日 日"}
+{"case":"564","input":{"body":"11RED","secrets":[],"segment":4,"max":6},"output":"11RED"}
+{"case":"565","input":{"body":"1true1REDREDRED[true212true121[[truetruetrue1222REDtrue[2true2trueRED2RED12true[11[true11RED112REDREDREDRED2","secrets":[true,true],"segment":2,"max":1000000},"output":"1[REDACTED]1REDREDRED[[REDACTED]212[REDACTED]121[[[REDACTED][REDACTED][REDACTED]1222RED[REDACTED][2[REDACTED]2[REDACTED]RED2RED12[REDACTED][11[[REDACTED]11RED112REDREDREDRED2"}
+{"case":"566","input":{"body":"","secrets":[{"":""},12,{"":"aa"}],"segment":1,"max":1000000},"output":""}
+{"case":"567","input":{"body":" 本本","secrets":[],"segment":12,"max":14},"output":" 本本"}
+{"case":"568","input":{"body":".本","secrets":[{"":""},true,12],"segment":4,"max":16},"output":".本"}
+{"case":"569","input":{"body":"日本 本.日日 ....日 .日本","secrets":[],"segment":12,"max":1000000},"output":"日本 本.日日 ....日 .日本"}
+{"case":"570","input":{"body":"true[REDRED1true121truetrue2[[REDtruetrue21RED1REDREDtrueRED[22trueRED[21truetrue11true2true11REDtrue1truetrue2true22","secrets":[12,"RED","trueRED"],"segment":53,"max":1000000},"output":"true[[REDACTED][REDACTED]1true[REDACTED]1truetrue2[[[REDACTED]truetrue21[REDACTED]1[REDACTED][REDACTED][REDACTED][22[REDACTED][21truetrue11true2true11[REDACTED]true1truetrue2true22"}
+{"case":"571","input":{"body":"aééaaéb😀😀aaabé😀bééé😀a😀😀😀😀a😀aabbbaabé😀é😀é😀b😀béébbbab😀ébéééééba😀b😀abéaaaéé","secrets":[true,12,true],"segment":8,"max":64},"output":{"$":"undefined"}}
+{"case":"572","input":{"body":"[122truetruetrue1[2REDREDREDRED11[RED","secrets":[],"segment":16,"max":1000000},"output":"[122truetruetrue1[2REDREDREDRED11[RED"}
+{"case":"573","input":{"body":"日.日本日 本. .. 日.日日本本本本日.本本日日日.本日日日本本日 本日本日日日.日本本日日本日 日本 本","secrets":["本 本"],"segment":2,"max":1000000},"output":"日.日本日 本. .. 日.日日本本本本日.本本日日日.本日日日本本日 本日本日日日.日本本日日本日 日[REDACTED]"}
+{"case":"574","input":{"body":"2[1true[12RED[2true11[[21RED","secrets":[true,"2[",{"":""}],"segment":9,"max":1000000},"output":"[REDACTED]1[REDACTED][12RED[2[REDACTED]11[[21RED"}
+{"case":"575","input":{"body":"bbbabbabaaababbababbaaabaaaaabbaaaaabbabaaabaaaabaaabbaa","secrets":[12],"segment":57,"max":1000000},"output":"bbbabbabaaababbababbaaabaaaaabbaaaaabbabaaabaaaabaaabbaa"}
+{"case":"576","input":{"body":"","secrets":[],"segment":1,"max":1000000},"output":""}
+{"case":"577","input":{"body":"é😀","secrets":[12,12,12],"segment":2,"max":15},"output":"é😀"}
+{"case":"578","input":{"body":"","secrets":[{"":"bb"},12,{"":"ab"},{"":"ba"}],"segment":2,"max":5},"output":""}
+{"case":"579","input":{"body":"aabaabbbbba","secrets":[true,12],"segment":10,"max":9},"output":{"$":"undefined"}}
+{"case":"580","input":{"body":"éé😀bé😀a😀aébbaaaab","secrets":[true,{"":"aé"},12,true],"segment":3,"max":1000000},"output":"éé😀bé😀a😀[REDACTED]bbaaaab"}
+{"case":"581","input":{"body":"aaabb","secrets":[{"":"bab"},"aaaaa",12],"segment":2,"max":1000000},"output":"aaabb"}
+{"case":"582","input":{"body":"é😀😀aaaaa😀bab😀😀béa","secrets":[12,true],"segment":12,"max":79},"output":"é😀😀aaaaa😀bab😀😀béa"}
+{"case":"583","input":{"body":"a","secrets":[12],"segment":6,"max":1000000},"output":"a"}
+{"case":"584","input":{"body":"1true11RED[2","secrets":["2[22["],"segment":2,"max":1000000},"output":"1true11RED[2"}
+{"case":"585","input":{"body":"abb","secrets":["ba","bbba",12],"segment":3,"max":1000000},"output":"abb"}
+{"case":"586","input":{"body":"é","secrets":[{"":"b😀"},true,true,{"":"éb"}],"segment":4,"max":0},"output":{"$":"undefined"}}
+{"case":"587","input":{"body":"bbabbbbabbbbabaaabaababbbbabbaababaaabaaaaaabbaaabbabbabbbbaaaaaabababbbaabaaabbabbbbbaabb","secrets":[true,{"":""}],"segment":1,"max":190},"output":"bbabbbbabbbbabaaabaababbbbabbaababaaabaaaaaabbaaabbabbabbbbaaaaaabababbbaabaaabbabbbbbaabb"}
+{"case":"588","input":{"body":"","secrets":["",12],"segment":11,"max":1000000},"output":""}
+{"case":"589","input":{"body":"é","secrets":["",true],"segment":1,"max":1000000},"output":"é"}
+{"case":"590","input":{"body":"..日日 本. .本日日...本本日 本 .日. 日日日","secrets":[".日",true,true,{"":""}],"segment":45,"max":1000000},"output":".[REDACTED]日 本. .本日日...本本日 本 [REDACTED]. 日日日"}
+{"case":"591","input":{"body":"[REDtruetrue2RED2","secrets":[{"":"true"},12,12],"segment":16,"max":1000000},"output":"[RED[REDACTED][REDACTED]2RED2"}
+{"case":"592","input":{"body":". 日本日 本..本本.本 本 . 本日日.  ...日日本.日 本 本本 .日日本日   日日.本 ..本. .本","secrets":[12,true],"segment":29,"max":1000000},"output":". 日本日 本..本本.本 本 . 本日日.  ...日日本.日 本 本本 .日日本日   日日.本 ..本. .本"}
+{"case":"593","input":{"body":"babbbababbabaabaaaababaabbaaaaaabbababbabaabbbbabbabbbbbbaabaabaa","secrets":[true,true,"abb"],"segment":6,"max":54},"output":{"$":"undefined"}}
+{"case":"594","input":{"body":"baa","secrets":[],"segment":2,"max":1000000},"output":"baa"}
+{"case":"595","input":{"body":"1[","secrets":["[",true],"segment":2,"max":1000000},"output":"1[REDACTED]"}
+{"case":"596","input":{"body":" 本.","secrets":[{"":""},12,true],"segment":2,"max":15},"output":" 本."}
+{"case":"597","input":{"body":"[1true2RED[true22[[true1true21[21true[true21[[112[REDtrue11true22RED1REDREDtrue22[[[REDtrue[21REDREDRED12true[2true[truetrue[trueREDRED111true1[true21","secrets":[{"":"true"},12],"segment":3,"max":1000000},"output":"[1[REDACTED]2RED[[REDACTED]22[[[REDACTED]1[REDACTED]21[21[REDACTED][[REDACTED]21[[1[REDACTED][RED[REDACTED]11[REDACTED]22RED1REDRED[REDACTED]22[[[RED[REDACTED][21REDREDRED[REDACTED][REDACTED][2[REDACTED][[REDACTED][REDACTED][[REDACTED]REDRED111[REDACTED]1[[REDACTED]21"}
+{"case":"598","input":{"body":"😀bé","secrets":[],"segment":2,"max":1000000},"output":"😀bé"}
+{"case":"599","input":{"body":"","secrets":[],"segment":1,"max":1000000},"output":""}
+{"case":"600","input":{"body":"","secrets":[],"segment":7,"max":0},"output":""}
