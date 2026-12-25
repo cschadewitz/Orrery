@@ -6,7 +6,14 @@ describe("isBinaryMediaType", () => {
   it("is every media type that is not text", () => {
     for (const t of ["image/png", "application/pdf", "Audio/MPEG", "application/octet-stream", "video/mp4; codecs=av1"])
       expect([t, isBinaryMediaType(t)]).toEqual([t, true]);
-    for (const t of ["text/markdown", "application/json", "image/svg+xml", "application/yaml; charset=utf-8"])
+    for (const t of [
+      "text/markdown",
+      "application/jsonl",
+      "application/x-tex",
+      "application/json",
+      "image/svg+xml",
+      "application/yaml; charset=utf-8",
+    ])
       expect([t, isBinaryMediaType(t)]).toEqual([t, false]);
   });
 
