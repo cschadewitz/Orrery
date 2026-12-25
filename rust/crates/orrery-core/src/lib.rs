@@ -19,7 +19,6 @@ pub mod template;
 pub mod ui_view;
 pub mod util;
 pub mod workflow;
-pub mod workflow_revision;
 
 pub use canonical_json::{canonical_json, canonical_json_unbounded};
 pub use events::{is_terminal, is_terminal_status};
