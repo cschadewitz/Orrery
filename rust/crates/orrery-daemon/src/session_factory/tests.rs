@@ -12,7 +12,6 @@ use orrery_contracts::agents::{
     AgentProcessHandle, HostLayer, HostSpec, LocalHost as LocalSpec, SpawnAgentOptions, SshHost as SshSpec,
 };
 use orrery_hosts::create_host;
-use orrery_js::json::from_value;
 use orrery_schema::Parse;
 use orrery_testkit::{Lines, TempWorkspace, local};
 use pretty_assertions::assert_eq;
@@ -210,7 +209,7 @@ mod an_executor_codex_would_take_from_its_environment {
         std::fs::set_permissions(&codex_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut options = factory.options(&host, codex(json!({ "command": codex_bin, "env": env })));
         let source = json!({ "host": "local", "provider": "file", "path": factory.path("secret-was-read") });
-        options.secrets = Some(from_value::<SecretsConfig>(json!({ "exec": source })).unwrap());
+        options.secrets = Some(orrery_js::json::from_value::<SecretsConfig>(json!({ "exec": source })).unwrap());
         let error = factory.starts_nothing(&host, options).await;
         assert!(error.is(ErrorCode::NotSupported), "{error}");
         let details = error.details().expect("details");

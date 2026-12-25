@@ -550,6 +550,7 @@ fn says_what_each_agent_is_never_its_arguments_or_environment() {
     });
 }
 
+#[cfg(unix)]
 #[test]
 fn leaves_a_command_it_could_not_look_at_unknown_rather_than_missing() {
     use std::os::unix::fs::symlink;
