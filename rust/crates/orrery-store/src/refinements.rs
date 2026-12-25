@@ -8,7 +8,7 @@ use orrery_model::hooks::is_hook_gate_event;
 use orrery_schema::Function;
 
 /// The lists. Add a line for a module.
-pub static FUNCTIONS: &[&[Function]] = &[];
+pub static FUNCTIONS: &[&[Function]] = &[HOOK_JOURNAL];
 
 const HOOK_JOURNAL: &[Function] = &[Function::is(
     "store/src/hook-journal.ts#ObserveEventSchema",

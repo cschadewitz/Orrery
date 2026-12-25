@@ -33,6 +33,7 @@ mod lease_store;
 mod memory_usage;
 mod plan_store;
 mod private_observation;
+mod protected_payloads;
 mod redaction;
 mod refusal;
 mod store_conformance;
