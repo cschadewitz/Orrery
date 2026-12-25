@@ -12,8 +12,11 @@ pub use orrery_model::{config, features};
 pub mod hooks;
 pub mod ids;
 // pub mod plan;
+pub mod memory;
+pub mod peers;
 pub mod release_assets;
 pub mod template;
+pub mod ui_view;
 pub mod util;
 
 pub use canonical_json::{canonical_json, canonical_json_unbounded};

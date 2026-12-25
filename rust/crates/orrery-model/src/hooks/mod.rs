@@ -7,6 +7,7 @@
 
 pub mod canonical;
 pub mod decision;
+pub mod decision_schema;
 pub mod definition;
 pub mod events;
 pub mod http_url;
@@ -21,6 +22,7 @@ pub mod variables;
 
 pub use canonical::*;
 pub use decision::*;
+pub use decision_schema::*;
 pub use definition::*;
 pub use events::*;
 pub use http_url::*;
@@ -33,7 +35,16 @@ pub use strictest::*;
 pub use tool_handlers::*;
 pub use variables::*;
 
-/// A fixed set of names. The generated schemas have the same enums; these stand in until they do.
+pub use crate::{
+    EnvValue, HOOK_COMMAND_VARIABLES, HOOK_DIGEST, HOOK_ENVELOPE_VERSION, HOOK_HANDLER_KINDS,
+    HOOK_ORRERY_FILLED_ARGUMENTS, HOOK_ORRERY_READ_TOOLS, HOOK_ORRERY_RUN_TOOLS, HOOK_ORRERY_WITHHELD_READ_TOOLS,
+    HOOK_TEMPLATE_LIMITS, HOOKS_FLAG, HOOKS_FLAG_OFF_MESSAGE, HOOKS_OFF_MESSAGE, HOOKS_OPT_IN, HookCommandHandler,
+    HookDefinition, HookDefinitionCoverage, HookEventName, HookEvents, HookHttpHandler, HookHttpHandlerHeaders,
+    HookMcpHandler, HookOnFailure, HookOrreryHandler, HookPayloadMode, HookShell, HookTemplate, HookTemplateValue,
+    HookTemplateValueField, HooksConfig, LIFECYCLE_EVENT_VERSION, SecretRef,
+};
+
+/// A fixed set of names that no schema has on its own.
 macro_rules! names {
     ($(#[$meta:meta])* $name:ident { $($(#[$inner:meta])* $variant:ident = $text:literal),+ $(,)? }) => {
         $(#[$meta])*

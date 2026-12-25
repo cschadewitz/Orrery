@@ -345,23 +345,27 @@ blob = "9e4fa265bdac59ba6e930a75679fb9a202651f94"
 
 [[source]]
 ts = "packages/engine/src/lifecycle/bus.ts"
-state = "todo"
+state = "ported"
 blob = "614cd9edaa6bb34c03045dbdadd0508df335c7dc"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/bus.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/completion-gates.ts"
-state = "todo"
+state = "ported"
 blob = "2d97fdf09aa7c99e8edbe04d1d97707a98e4f75a"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/completion_gates.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/cursor.ts"
-state = "todo"
+state = "ported"
 blob = "0f85c0aed50f7c710291f4e1a4780a689ec09bfe"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/cursor.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/daemon-records.ts"
-state = "todo"
+state = "ported"
 blob = "c887b06ad99f5bf085911a270e6fb2d5f6106edc"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/daemon_records.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/deliveries.ts"
@@ -375,58 +379,69 @@ blob = "6d617523c4dc4776a415b6e718a95b5d86079fe1"
 
 [[source]]
 ts = "packages/engine/src/lifecycle/gate-chain.ts"
-state = "todo"
+state = "ported"
 blob = "59ae6a8d094849b42068c14c463ab60536437525"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/gate_chain.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/gate-outcomes.ts"
-state = "todo"
+state = "ported"
 blob = "eb8ce1c3858cb0e616b9648399c13a02da162b17"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/gate_outcomes.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/gates.ts"
-state = "todo"
+state = "ported"
 blob = "1c7ee4620d69d54b71f9d41664454fff823cf169"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/gates.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/index.ts"
-state = "todo"
+state = "ported"
 blob = "664140ef059e264c8360f1dcc5cf966a793d0f1d"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/mod.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/limits.ts"
-state = "todo"
+state = "ported"
 blob = "5a7eaf6e59da48b5c79af30e195b897148485aaa"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/limits.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/memory-records.ts"
-state = "todo"
+state = "ported"
 blob = "618d4abffe61464a0c25dbcbf1d426ff50aa1108"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/memory_records.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/plan-records.ts"
-state = "todo"
+state = "ported"
 blob = "0ef7df0d7ff3e6a9391c1b5003a948965c6bf462"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/plan_records.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/plugin-lifecycle.ts"
-state = "todo"
+state = "ported"
 blob = "315859847c6f7e03fcee5247a52cc393b16069e0"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/plugin_lifecycle.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/replay.ts"
-state = "todo"
+state = "ported"
 blob = "e8eff12c209c793166a332555fd68b938bffa88b"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/replay.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/run-events.ts"
-state = "todo"
+state = "ported"
 blob = "426fb1948ffb335b58a58c71f87871575bce96c8"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/run_events.rs"]
 
 [[source]]
 ts = "packages/engine/src/lifecycle/subscription.ts"
-state = "todo"
+state = "ported"
 blob = "a8791d4ff1ddc4bff2921b744310067fcadc913f"
+rust = ["rust/crates/orrery-hooks/src/lifecycle/subscription.rs"]
 
 [[source]]
 ts = "packages/engine/src/plugin.ts"
@@ -640,18 +655,21 @@ blob = "4b099a57bb654838028ae2ec6b71591447fdd3a9"
 
 [[test]]
 ts = "packages/engine/test/lifecycle-fixtures.ts"
-state = "todo"
+state = "covered"
 blob = "9f0edabc164fe368dcb208d6b17cca0cac2391c3"
+note = "crates/orrery-hooks/tests/lifecycle/fixtures.rs"
 
 [[test]]
 ts = "packages/engine/test/lifecycle-gates-1932.test.ts"
-state = "todo"
+state = "covered"
 blob = "bfe27baa5b6694f61f4268d11ef301ca0f07b292"
+note = "crates/orrery-hooks/tests/lifecycle/gates.rs"
 
 [[test]]
 ts = "packages/engine/test/lifecycle-mapping-1932.test.ts"
-state = "todo"
+state = "covered"
 blob = "ecbbb6f5a9531da60cf5604b7510f96d9e6c9a69"
+note = "crates/orrery-hooks/tests/lifecycle/mapping.rs"
 
 [[test]]
 ts = "packages/engine/test/peers-lifecycle.test.ts"

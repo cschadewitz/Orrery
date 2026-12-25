@@ -11,7 +11,7 @@ use orrery_contracts::agents::{AgentHost, Env, EnvValue, ExecOptions, HostSpec};
 use orrery_js::{json as js, string};
 use sha2::{Digest, Sha256};
 
-use crate::file_stat;
+use orrery_sys::fs;
 
 /// One catalog MCP server a session is about to be given, on the agent's host.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,7 +80,7 @@ fn configured_path<'a>(server: &'a Env, agent: &'a Env) -> Option<&'a str> {
 }
 
 async fn executable(path: &str) -> bool {
-    match file_stat::stat(path).await {
+    match fs::stat(path).await {
         Ok(info) if info.is_file() => may_execute(path),
         _ => false,
     }
