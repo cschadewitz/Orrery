@@ -11,6 +11,10 @@
  *
  * A person's "go on" is recorded once per limit reached, `run-turn-more:<run>:<allowed>`, so
  * branches that ask at the same limit, and an answer read twice, add the stated turns once.
+ *
+ * A stop is recorded once for the whole tree, `run-turn-stop:<run>`, and wins over any turns left:
+ * no turn is taken after it, and it is read again as each prompt is handed over, so a turn taken
+ * earlier is not sent. A prompt an agent already has is not recalled.
  */
 import type { AgentSession } from "@orrery/agents";
 import { OrreryError, type GateOptionInput } from "@orrery/core";
@@ -42,7 +46,7 @@ export interface TurnLimitState {
 export interface StepTurnLimit {
   /** Before the step does anything: ask, when no turn is left. */
   hold(): Promise<void>;
-  /** Whether a turn is left now. */
+  /** Whether a turn may be taken now: one is left, and the tree was not stopped. */
   hasRoom(): Promise<boolean>;
   /** Count one turn, immediately before its prompt is recorded and sent; asks when none is left. */
   take(): Promise<void>;
@@ -90,15 +94,15 @@ export async function turnLimitState(store: ExecutionStore, limit: RecordedTurnL
   return { max: limit.max, allowed, used, stopped: await turnLimitStopped(store, limit) };
 }
 
-/** Take the next turn, or answer false when none is left. */
+/** Take the next turn, or answer false when none is left or the tree was stopped. */
 async function takeTurn(
   store: ExecutionStore,
   limit: RecordedTurnLimit,
   by: { runId: string; stepRunId: string },
 ): Promise<boolean> {
   for (;;) {
-    const { used, allowed } = await turnLimitState(store, limit);
-    if (used >= allowed) return false;
+    const { used, allowed, stopped } = await turnLimitState(store, limit);
+    if (stopped || used >= allowed) return false;
     if (await putOnce(store, turnKey(limit, used + 1), by)) return true;
   }
 }
@@ -128,8 +132,8 @@ export class StepTurns implements StepTurnLimit {
   ) {}
 
   async hasRoom(): Promise<boolean> {
-    const { used, allowed } = await turnLimitState(this.options.store, this.options.limit);
-    return used < allowed;
+    const { used, allowed, stopped } = await turnLimitState(this.options.store, this.options.limit);
+    return !stopped && used < allowed;
   }
 
   async hold(): Promise<void> {
@@ -144,10 +148,15 @@ export class StepTurns implements StepTurnLimit {
     this.ready++;
   }
 
-  /** A prompt is being handed to a session: it uses the turn taken for it, or takes one now. */
+  /**
+   * A prompt is being handed to a session: it uses the turn taken for it, or takes one now. The
+   * recorded stop is read last, so one recorded since the turn was taken still keeps it from going.
+   */
   async sending(): Promise<void> {
     if (this.ready === 0) await this.take();
     this.ready--;
+    const { store, limit } = this.options;
+    if (await turnLimitStopped(store, limit)) await this.stop((await turnLimitState(store, limit)).allowed);
   }
 
   private async waitForRoom(midStep: boolean): Promise<void> {
@@ -209,7 +218,8 @@ export class StepTurns implements StepTurnLimit {
     const reason = `stopped at its limit of ${allowed} agent turns`;
     await putOnce(store, stopKey(limit), { runId: ctx.run.id, stepRunId: ctx.step.id });
     await this.options.stop(reason);
-    throw new OrreryError("CANCELLED", reason);
+    // Nothing was sent: what the prompt carried (peer messages, guidance) is given back untouched.
+    throw new OrreryError("CANCELLED", reason, { promptSent: false });
   }
 }
 

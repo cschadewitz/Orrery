@@ -337,6 +337,9 @@ No migration: runs without one, and older logs, have none of these records.
   adds the limit's number of turns again, once per limit reached (`run-turn-more:<runId>:<allowed>`)
   however many branches ask. A step stopped between two of its own prompts starts over. Anything else
   stops the run: `run-turn-stop:<runId>` is written and every run of the tree ends `cancelled`.
+- A recorded stop wins over turns that are left. No turn is taken after it, and it is read again as
+  each prompt is handed to its session, so a branch that already took a turn does not send it. A
+  prompt an agent already has is not recalled.
 - An unattended run (`humanInput: auto`) stops at the limit, whatever answer it is configured with.
 - A peer inbox turn is extra, so with no turn left it is not taken and nobody is asked; its messages
   wait for the participant's next prompt.

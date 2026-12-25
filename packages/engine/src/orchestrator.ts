@@ -3705,6 +3705,12 @@ export class Orchestrator {
         await this.retirePooled(rc, step, key, base, "catalog capabilities no longer granted");
         throw error;
       }
+      // The check above can take a while, so a stop at the turn limit (#2443) is read again after it.
+      if (rc.turnLimit && (await turnLimitStopped(this.stores.execution, rc.turnLimit))) {
+        const reason = "stopped at its limit of agent turns";
+        await this.stopTree(rc.turnLimit.treeRunId, reason);
+        throw new OrreryError("CANCELLED", reason, { promptSent: false });
+      }
       return base.prompt(input, options);
     };
     return { session, release: opened.release };
