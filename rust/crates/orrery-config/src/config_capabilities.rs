@@ -3,7 +3,8 @@
 //! edit changes before it is saved and applied. Static: no skill content is read and no host
 //! is contacted. Only identities and sources leave here, never a definition.
 
-use orrery_base::Json;
+use indexmap::IndexMap;
+use orrery_base::{Json, OrreryError, Result};
 use orrery_model::AgentSpec;
 use orrery_model::capabilities::{self, AgentCapabilities, ResolveCapabilitiesInput, resolve_capabilities};
 use orrery_protocol::generated::config::{
@@ -14,9 +15,13 @@ use orrery_protocol::{ConfigAgentCapabilities, ConfigEffectiveCapabilities};
 use crate::config_model::or_empty;
 use crate::schemas::parse_config;
 
-/// `None` when the value is not a valid configuration: there is no set to report.
-pub fn effective_capabilities(raw: Option<&Json>) -> Option<ConfigEffectiveCapabilities> {
-    let config = parse_config(or_empty(raw)).ok()?;
+/// `None` when the value is not a valid configuration: there is no set to report. The schema lets two
+/// agents have one id, and then there is no answer either: the TypeScript defines a property for each agent
+/// and fails at the second of a name.
+pub fn effective_capabilities(raw: Option<&Json>) -> Result<Option<ConfigEffectiveCapabilities>> {
+    let Ok(config) = parse_config(or_empty(raw)) else {
+        return Ok(None);
+    };
     let capabilities = |agent: &AgentSpec| {
         let resolved = resolve_capabilities(ResolveCapabilitiesInput {
             catalog: config.capabilities.as_ref(),
@@ -49,10 +54,13 @@ pub fn effective_capabilities(raw: Option<&Json>) -> Option<ConfigEffectiveCapab
             warnings: issues(resolved.warnings),
         }
     };
-    let agents = config.agents.iter();
-    Some(ConfigEffectiveCapabilities {
-        agents: agents.map(|agent| (agent.id.clone(), capabilities(agent))).collect(),
-    })
+    let mut agents = IndexMap::new();
+    for agent in &config.agents {
+        if agents.insert(agent.id.clone(), capabilities(agent)).is_some() {
+            return Err(OrreryError::plain(format!("Cannot redefine property: {}", agent.id)));
+        }
+    }
+    Ok(Some(ConfigEffectiveCapabilities { agents }))
 }
 
 fn issues(issues: Vec<capabilities::CapabilityIssue>) -> Vec<CapabilityIssue> {

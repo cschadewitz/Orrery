@@ -24,6 +24,7 @@ use crate::principal::{
 };
 use crate::resources::{RunAccessKind, RunFacts};
 use orrery_protocol::runs::{RunsListPlace, is_after_runs_list_cursor, runs_list_cursor};
+use orrery_schema::fields::is_truthy;
 
 /// Pages are read this long when a restricted list has to see everything to filter it.
 const PAGE: usize = 500;
@@ -592,7 +593,7 @@ impl Call<'_> {
                     let facts = RunFacts {
                         workflow_id: required(&row, "workflowId").to_owned(),
                         parent_run_id,
-                        dry_run: row.get("dryRun").is_some(),
+                        dry_run: is_truthy(&row, "dryRun"),
                         started_by,
                         audience_run_id: None,
                     };

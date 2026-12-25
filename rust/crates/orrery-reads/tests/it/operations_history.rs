@@ -27,7 +27,7 @@ use orrery_store::EventStore;
 use orrery_testkit::{TempWorkspace, local};
 use pretty_assertions::assert_eq;
 
-use crate::support::{Kind, ReadOnly, Watched, event, event_store, stores_over};
+use crate::support::{KINDS, Kind, ReadOnly, Watched, event, event_store, stores_over};
 
 /// Runs in the large fixture: enough that a page is a small slice of the store. Each `runs.list`
 /// still reads every run's listing facts to sort them (the file store has no run index; durable
@@ -156,6 +156,11 @@ fn pages_a_large_history_on_files() {
     local(pages_a_large_history(Kind::File));
 }
 
+#[test]
+fn pages_a_large_history_in_sqlite() {
+    local(pages_a_large_history(Kind::Sqlite));
+}
+
 async fn is_not_shifted(kind: Kind) {
     let (clock, dir) = (FakeClock::new(), TempWorkspace::new());
     let events = event_store(kind, &dir, &clock);
@@ -186,8 +191,9 @@ async fn is_not_shifted(kind: Kind) {
 #[test]
 fn is_not_shifted_by_runs_created_while_someone_pages_back_and_total_counts_them() {
     local(async {
-        is_not_shifted(Kind::Memory).await;
-        is_not_shifted(Kind::File).await;
+        for kind in KINDS {
+            is_not_shifted(kind).await;
+        }
     });
 }
 
@@ -199,7 +205,7 @@ async fn continues_across_a_restart(kind: Kind) {
     let whole = walk(&reads, &limited(40)).await;
 
     let before = list(&reads, &limited(40), None).await;
-    if let Kind::File = kind {
+    if !matches!(kind, Kind::Memory) {
         // A new daemon over the same store: nothing of the old one survives but the files.
         reads = read_model(event_store(kind, &dir, &clock), &clock);
     }
@@ -219,8 +225,9 @@ async fn continues_across_a_restart(kind: Kind) {
 #[test]
 fn continues_a_walk_across_a_daemon_restart_from_the_cursor_it_handed_out() {
     local(async {
-        continues_across_a_restart(Kind::Memory).await;
-        continues_across_a_restart(Kind::File).await;
+        for kind in KINDS {
+            continues_across_a_restart(kind).await;
+        }
     });
 }
 
@@ -249,15 +256,16 @@ async fn bounds_each_request(kind: Kind) {
 #[test]
 fn reads_operations_for_the_pages_rows_and_no_other_run() {
     local(async {
-        bounds_each_request(Kind::Memory).await;
-        bounds_each_request(Kind::File).await;
+        for kind in KINDS {
+            bounds_each_request(kind).await;
+        }
     });
 }
 
 #[test]
 fn orders_a_page_the_way_the_shared_comparator_says_so_a_client_can_merge_pages() {
     local(async {
-        for kind in [Kind::Memory, Kind::File] {
+        for kind in KINDS {
             let (clock, dir) = (FakeClock::new(), TempWorkspace::new());
             let events = event_store(kind, &dir, &clock);
             seed(&*events, &clock, 60, "run").await;
