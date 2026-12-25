@@ -666,6 +666,9 @@ impl Opened {
                 fields.for_each(|(key, entry)| self.settle(entry, key));
             }
             _ if key == "pid" || key == "processId" => *value = json!(0),
+            // The answers are recorded on Linux with an x64 processor.
+            Json::String(text) if key == "platform" && text == orrery_sys::os::PLATFORM => *value = json!("linux"),
+            Json::String(text) if key == "arch" && text == orrery_sys::os::ARCH => *value = json!("x64"),
             Json::String(text) => {
                 if let Some(count) = self.subscription(text) {
                     *text = format!("<subscription {count}>");
