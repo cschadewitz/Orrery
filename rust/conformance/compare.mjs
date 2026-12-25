@@ -65,6 +65,7 @@ const MINUTES = {
   "dashboard-commands": 1.5,
   "dashboard-lan": 1.5,
   grants: 1.5,
+  "hook-programs": 1.5,
   "hooks-handover": 1.5,
   judge: 1.5,
   program: 1.5,
