@@ -499,7 +499,7 @@ async fn measure(
         size += bytes.len() as u64;
         let (hashed, bytes) = fs::blocking(move || {
             hash.update(&bytes);
-            Ok((hash, bytes))
+            Ok::<_, NodeError>((hash, bytes))
         })
         .await?;
         hash = hashed;

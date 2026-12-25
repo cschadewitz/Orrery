@@ -31,15 +31,15 @@
 //!
 //! From packages/daemon/src/coordinator/publish.ts.
 
-use orrery_base::{Json, JsonObject};
+use orrery_base::{Json, JsonObject, json};
 use orrery_js::{json, regexp};
 
-use crate::schemas;
 use crate::value::{text_of, without};
 use orrery_protocol::{
     COORDINATOR_PUBLISH_TEMPLATES_MAX, COORDINATOR_REVIEWED_KEY, CoordinatorReviewedPublish,
-    CoordinatorReviewedPublishWrites,
+    CoordinatorReviewedPublishWrites, WorkflowDraftPublishResult, WorkflowDraftReview,
 };
+use orrery_schema::Parse;
 
 /// Whether the tool of `operation` publishes a workflow draft, so that its action carries the review
 /// it publishes.
@@ -68,7 +68,7 @@ pub enum WithReview {
 /// The arguments a publish action stores: the agent's call and the daemon's review of the draft, with
 /// every file it writes.
 pub fn with_review(call: &JsonObject, review: &Json, draft_created_at: &str) -> WithReview {
-    let (Some(review), Some(workflow_id)) = (schemas::workflow_draft_review(review), text_of(call, "workflowId"))
+    let (Some(review), Some(workflow_id)) = (WorkflowDraftReview::parse(review).ok(), text_of(call, "workflowId"))
     else {
         return WithReview::Unusable;
     };
@@ -78,20 +78,19 @@ pub fn with_review(call: &JsonObject, review: &Json, draft_created_at: &str) -> 
     if writes.templates.len() as i64 > COORDINATOR_PUBLISH_TEMPLATES_MAX {
         return WithReview::TooMany;
     }
-    let reviewed = CoordinatorReviewedPublish {
-        workflow_id: workflow_id.to_owned(),
-        revision: review.revision,
-        draft_created_at: draft_created_at.to_owned(),
-        base_version: review.base_version,
-        next_version: review.next_version,
-        base_text: review.base_text,
-        text: review.text,
-        review_token: review.review_token,
-        writes,
-    };
-    if !schemas::reviewed_publish_fits(&reviewed) {
+    let Ok(reviewed) = CoordinatorReviewedPublish::parse(&json!({
+        "workflowId": workflow_id,
+        "revision": review.revision,
+        "draftCreatedAt": draft_created_at,
+        "baseVersion": review.base_version,
+        "nextVersion": review.next_version,
+        "baseText": review.base_text,
+        "text": review.text,
+        "reviewToken": review.review_token,
+        "writes": writes,
+    })) else {
         return WithReview::Unusable;
-    }
+    };
     let mut args = call.clone();
     args.insert(COORDINATOR_REVIEWED_KEY.to_owned(), json::to_value(&reviewed));
     WithReview::Stored {
@@ -103,7 +102,7 @@ pub fn with_review(call: &JsonObject, review: &Json, draft_created_at: &str) -> 
 /// The review an approved publish action carries, when it is one the agent's call can be made from:
 /// the same workflow, revision and token the call names. `None`: the call is not made.
 pub fn reviewed_for(record: &JsonObject, call: &JsonObject) -> Option<CoordinatorReviewedPublish> {
-    let reviewed = schemas::coordinator_reviewed_publish(record.get(COORDINATOR_REVIEWED_KEY)?)?;
+    let reviewed = CoordinatorReviewedPublish::parse(record.get(COORDINATOR_REVIEWED_KEY)?).ok()?;
     let named = Some(reviewed.workflow_id.as_str()) == text_of(call, "workflowId")
         && Some(reviewed.revision) == call.get("expectedRevision").and_then(Json::as_i64)
         && Some(reviewed.review_token.as_str()) == text_of(call, "reviewToken");
@@ -193,10 +192,13 @@ pub struct PublishReceipt {
 /// configuration activation came out, and the generation active after it. `None` for an answer that
 /// is not a publish's, or whose parts cannot be named in one receipt.
 pub fn publish_receipt(result: Option<&Json>) -> Option<String> {
-    let published = schemas::workflow_draft_publish_result(result?)?;
+    let published = WorkflowDraftPublishResult::parse(result?).ok()?;
     let receipt = format!(
         "workflow-published:{}@{}/{}/{}",
-        published.workflow_id, published.version, published.outcome, published.active_generation
+        published.workflow_id,
+        published.version,
+        published.apply.outcome.as_str(),
+        published.apply.status.active_generation
     );
     parse_publish_receipt(Some(&receipt)).is_some().then_some(receipt)
 }

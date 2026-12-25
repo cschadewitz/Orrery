@@ -18,8 +18,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::guard::Binding;
-use crate::stand_in::{AnswerGuard, CancelGuard, ExecutionResumeAuthority, LiveAnswerAuthority, ParamsSchema};
+use crate::stand_in::{AnswerGuard, CancelGuard, ExecutionResumeAuthority, LiveAnswerAuthority};
 use orrery_model::MutationActor;
+use orrery_schema::Schema;
 
 /// `(params, ctx) => result`, on JSON: the guard reads and rewrites both without knowing the method.
 pub type Handler = Rc<dyn Fn(Json, MethodContext) -> LocalBoxFuture<'static, Result<Json>>>;
@@ -27,7 +28,7 @@ pub type Handler = Rc<dyn Fn(Json, MethodContext) -> LocalBoxFuture<'static, Res
 /// One daemon method: the schema its params are parsed with, and what answers it.
 #[derive(Clone)]
 pub struct Method {
-    pub params: Rc<dyn ParamsSchema>,
+    pub params: Schema,
     pub handle: Handler,
 }
 
@@ -37,7 +38,7 @@ impl Method {
     ///
     /// The result is written in the order of its type's fields. Where the bytes matter and the
     /// TypeScript builds the object in another order, return a `Json`.
-    pub fn new<P, R, F, Fut>(schema: impl ParamsSchema + 'static, handle: F) -> Method
+    pub fn new<P, R, F, Fut>(schema: &Schema, handle: F) -> Method
     where
         P: DeserializeOwned + 'static,
         R: Serialize + 'static,
@@ -55,13 +56,13 @@ impl Method {
     }
 
     /// A method over JSON.
-    pub fn json<F, Fut>(schema: impl ParamsSchema + 'static, handle: F) -> Method
+    pub fn json<F, Fut>(schema: &Schema, handle: F) -> Method
     where
         F: Fn(Json, MethodContext) -> Fut + 'static,
         Fut: Future<Output = Result<Json>> + 'static,
     {
         Method {
-            params: Rc::new(schema),
+            params: schema.clone(),
             handle: Rc::new(move |params, ctx| Box::pin(handle(params, ctx))),
         }
     }
