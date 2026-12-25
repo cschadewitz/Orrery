@@ -96,8 +96,9 @@ rust = ["rust/crates/orrery-core/src/expr/parser.rs"]
 
 [[source]]
 ts = "packages/core/src/features.ts"
-state = "todo"
+state = "ported"
 blob = "cea08f290d8d87e0892de35bdff33fae2e621ad5"
+rust = ["rust/crates/orrery-core/src/features.rs"]
 
 [[source]]
 ts = "packages/core/src/ids.ts"
@@ -152,8 +153,9 @@ blob = "f146c84f3d5d999ed10980feb6891f31bfd6299f"
 
 [[source]]
 ts = "packages/core/src/release-assets.ts"
-state = "todo"
+state = "ported"
 blob = "4ea7bf1323a83eb2594a454587eba9a26e858bc9"
+rust = ["rust/crates/orrery-core/src/release_assets.rs"]
 
 [[source]]
 ts = "packages/core/src/template/deliverables.ts"
@@ -193,9 +195,9 @@ rust = ["rust/crates/orrery-core/src/util/frontmatter.rs"]
 
 [[source]]
 ts = "packages/core/src/util/glob.ts"
-state = "stub"
+state = "ported"
 blob = "77ea7913e751552cc604258c6c8fd646618f57c4"
-rust = ["rust/crates/orrery-core/src/util/glob.rs"]
+rust = ["rust/crates/orrery-core/src/util/glob.rs", "rust/crates/orrery-core/src/util/minimatch.rs"]
 
 [[source]]
 ts = "packages/core/src/util/hash.ts"

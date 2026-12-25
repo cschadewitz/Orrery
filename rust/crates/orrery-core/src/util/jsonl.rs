@@ -2,9 +2,7 @@
 //! and missing-file handling stay consistent between the event log, the artifact index and the test
 //! fixtures.
 
-use std::path::Path;
-
-use orrery_base::OrreryError;
+use orrery_base::{NodeResult as _, OrreryError};
 use orrery_js::string::trim;
 use serde_json::Value;
 
@@ -56,21 +54,21 @@ pub fn parse_jsonl<T>(
 }
 
 /// The text of a JSONL file. A missing file reads as empty.
-fn read_text(file: &Path) -> Result<String, OrreryError> {
+fn read_text(file: &str) -> Result<String, OrreryError> {
     match fs::read_text(file) {
-        Err(error) if fs::is_fs_code(&error, "ENOENT") => Ok(String::new()),
+        Err(error) if error.errno() == Some("ENOENT") => Ok(String::new()),
         other => other,
     }
 }
 
 /// Read a JSONL file's non-blank lines without parsing them. A missing file reads as empty.
-pub fn read_jsonl_lines(file: &Path) -> Result<Vec<String>, OrreryError> {
+pub fn read_jsonl_lines(file: &str) -> Result<Vec<String>, OrreryError> {
     Ok(split_jsonl_lines(&read_text(file)?).map(str::to_owned).collect())
 }
 
 /// Read and parse a JSONL file. A missing file reads as empty.
 pub fn read_jsonl<T>(
-    file: &Path,
+    file: &str,
     parse: impl FnMut(Value) -> Result<T, OrreryError>,
     on_corrupt: OnCorrupt<'_>,
 ) -> Result<Vec<T>, OrreryError> {
@@ -84,7 +82,7 @@ pub fn read_jsonl<T>(
 /// kernel only positions each call atomically. Callers that share a file across processes serialise
 /// their appends themselves: the store's `JsonlLogDir` takes a lock file around every append for
 /// exactly that reason.
-pub fn append_jsonl<T: serde::Serialize + ?Sized>(file: &Path, value: &T) -> Result<(), OrreryError> {
+pub fn append_jsonl<T: serde::Serialize + ?Sized>(file: &str, value: &T) -> Result<(), OrreryError> {
     use std::io::Write as _;
     let mut line = orrery_js::json::stringify(value);
     line.push('\n');
@@ -93,5 +91,5 @@ pub fn append_jsonl<T: serde::Serialize + ?Sized>(file: &Path, value: &T) -> Res
         .create(true)
         .open(file)
         .and_then(|mut out| out.write_all(line.as_bytes()))
-        .map_err(|error| fs::node_error(&error, "open", file))
+        .node("open", file)
 }

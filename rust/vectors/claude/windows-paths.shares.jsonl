@@ -1,0 +1,2 @@
+{"case":"none","input":["C:\\repo","/nowhere/at/all"],"output":[]}
+{"case":"two spellings of one","input":["\\\\Server\\Work\\a","//server/work/b","\\\\server\\other"],"output":["\\\\server\\other\\","\\\\server\\work\\"]}
