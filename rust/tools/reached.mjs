@@ -154,6 +154,9 @@ for (const part of bundle.split(/^\/\/ (?=packages\/)/m).slice(1)) {
   for (const [, declared] of part.matchAll(/^(?:async )?(?:function\*?|class|var|let|const) (\w+)/gm))
     names.add(declared);
 }
+// The generated Rust leaves out what is listed here, so a list of everything must not be written.
+if (!kept.has("packages/daemon/src/methods.ts"))
+  throw new Error("the bundle has no method table of the daemon: is every package installed?");
 
 let dropped = 0;
 let total = 0;
