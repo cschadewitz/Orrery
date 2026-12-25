@@ -4,13 +4,13 @@ use std::cell::RefCell;
 use std::fmt::Debug;
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, JsonObject, OrreryError, Result, Subscription, json};
+use orrery_base::{ErrorCode, JsonObject, OrreryError, Promise, Result, Subscription, json};
 use orrery_claude::launch::{ClaudeProbe, ClaudeSdkPreflight, Env};
 use orrery_claude::session::{ClaudeSdkSessionOptions, open_claude_sdk_session};
 use orrery_contracts::agents::model::{
     AgentUpdateSummary, SessionConfigOption, SessionConfigOptionSelectOptions, SessionConfigSelectOption,
 };
-use orrery_contracts::agents::{AgentSession, PromptOptions, SessionUpdateEvent};
+use orrery_contracts::agents::{AgentSession, PromptOptions, SessionUpdateEvent, TurnResult};
 use orrery_js::json::{parse, stringify};
 use orrery_testkit::until;
 use serde_json::Value;
@@ -181,6 +181,10 @@ impl Heard {
         }
     }
 
+    pub fn events(&self) -> Vec<SessionUpdateEvent> {
+        self.events.borrow().clone()
+    }
+
     /// The summaries of one kind.
     pub fn summaries(&self, kind: &str) -> Vec<AgentUpdateSummary> {
         let events = self.events.borrow();
@@ -208,6 +212,24 @@ impl Heard {
     pub fn said(&self, text: &str, times: usize) -> impl Future<Output = ()> {
         until(move || self.texts().iter().filter(|said| *said == text).count() >= times)
     }
+}
+
+/// One prompt to its end.
+pub async fn turn(session: &Rc<dyn AgentSession>, text: &str) -> Result<TurnResult> {
+    session.prompt(text.into(), PromptOptions::default()).await
+}
+
+/// A prompt that runs while the test goes on.
+pub fn begin(session: &Rc<dyn AgentSession>, text: &str) -> Promise<Result<TurnResult>> {
+    let (session, text) = (session.clone(), text.to_owned());
+    Promise::spawn(async move { turn(&session, &text).await })
+}
+
+/// What Claude says to one prompt, which the stand-in writes as JSON.
+pub async fn answer(session: &Rc<dyn AgentSession>, text: &str) -> Value {
+    let heard = Heard::of(session);
+    turn(session, text).await.unwrap();
+    heard.last_json()
 }
 
 /// What a session's `claude` has in its transcript, this prompt included.

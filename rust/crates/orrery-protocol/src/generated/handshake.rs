@@ -108,8 +108,8 @@ pub const SUBSCRIPTION_METHODS: &[&str] = &["subscribe", "unsubscribe"];
 /// What a daemon can do; a client checks these rather than the Orrery version.
 ///
 /// **Do not add a name.** Every client up to 0.9.1 parses `hello.capabilities` as a closed list, so
-/// one name it does not know fails its whole handshake (#2376). It also offers 2.0 whatever it is
-/// (`CLIENT_PROTOCOL`), so a daemon cannot tell who would understand a new name. Something new is
+/// one name it does not know fails its whole handshake (#2376). Each also offers 2.0 whatever it is
+/// (`CLIENT_PROTOCOL`) and sends no `reads`, so a daemon cannot tell them apart. Something new is
 /// found by its method in `hello.methods`, which every client reads as plain strings.
 pub const DAEMON_CAPABILITIES: &[&str] = &[
     "operator.discover",
@@ -169,6 +169,12 @@ pub struct HelloParams {
     /// answers in this one instead, and says so in `HelloResult.protocol`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback: Option<ProtocolVersion>,
+    /// The protocol whose replies this client can parse: its build's own version (protocol 2.183,
+    /// #2380). `protocol` is lower, the oldest daemon it works with. It decides only what the answer
+    /// may carry (`deploymentForReader`), never whether the two sides are compatible. Absent from an
+    /// older client, which is then read as before, by its offer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reads: Option<ProtocolVersion>,
 }
 
 impl HelloParams {
@@ -178,6 +184,7 @@ impl HelloParams {
             client,
             protocol,
             fallback: None,
+            reads: None,
         }
     }
 }

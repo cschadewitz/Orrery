@@ -3,9 +3,9 @@
 pub use crate::generated::operator_reads::*;
 
 /// The legacy `operations` field: the permitted methods an earlier client knows.
-pub fn legacy_operations(all: &[String]) -> Vec<String> {
-    let known = |method: &&String| !DISCOVERY_ADDED_AFTER_2_36.contains(&method.as_str());
-    all.iter().filter(known).cloned().collect()
+pub fn legacy_operations<'a>(all: &[&'a str]) -> Vec<&'a str> {
+    let known = |method: &&str| !DISCOVERY_ADDED_AFTER_2_36.contains(method);
+    all.iter().copied().filter(known).collect()
 }
 
 /// What a discovering client may call: `allOperations` from 2.37 on, else `operations`.

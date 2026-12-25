@@ -52,8 +52,9 @@ blob = "b868cd256355bb835e09f96255c8d65eca8b9f9e"
 
 [[source]]
 ts = "packages/agents/src/claude-mode.ts"
-state = "todo"
+state = "ported"
 blob = "5ba068ad489910ee42ff186b66170f6b278a6eee"
+rust = ["rust/crates/orrery-acp/src/claude_mode.rs"]
 
 [[source]]
 ts = "packages/agents/src/config-options.ts"
@@ -75,33 +76,39 @@ rust = ["rust/crates/orrery-mcp/src/mcp_relay.rs"]
 
 [[source]]
 ts = "packages/agents/src/providers/cline.ts"
-state = "todo"
+state = "ported"
 blob = "c5dd3a681c3d036c096057e6357eba0663a513d7"
+rust = ["rust/crates/orrery-acp/src/providers/cline.rs"]
 
 [[source]]
 ts = "packages/agents/src/providers/copilot-cli.ts"
-state = "todo"
+state = "ported"
 blob = "b115d8cd85ef34a7a7d05d88a7cb8560dfdc5988"
+rust = ["rust/crates/orrery-acp/src/providers/copilot_cli.rs"]
 
 [[source]]
 ts = "packages/agents/src/providers/copilot-windows.ts"
-state = "todo"
+state = "ported"
 blob = "e3c51bf5c52dfada7aac97c2316e775aeba81308"
+rust = ["rust/crates/orrery-acp/src/providers/copilot_windows.rs"]
 
 [[source]]
 ts = "packages/agents/src/providers/guard.ts"
-state = "todo"
+state = "ported"
 blob = "1fbce757e2235727f0816d952e0ded7c66245061"
+rust = ["rust/crates/orrery-acp/src/providers/guard.rs", "rust/crates/orrery-acp/src/providers/launch.rs", "rust/crates/orrery-acp/src/providers/grants.rs"]
 
 [[source]]
 ts = "packages/agents/src/providers/index.ts"
-state = "todo"
+state = "ported"
 blob = "6f3bf9327ada65a7dbae9d82d9014006aeec46e1"
+rust = ["rust/crates/orrery-acp/src/providers.rs"]
 
 [[source]]
 ts = "packages/agents/src/providers/opencode.ts"
-state = "todo"
+state = "ported"
 blob = "49fafa78810a4442882195c4b5320808a1a19ab8"
+rust = ["rust/crates/orrery-acp/src/providers/open_code.rs"]
 
 [[source]]
 ts = "packages/agents/src/session.ts"
@@ -117,8 +124,9 @@ rust = ["rust/crates/orrery-acp/src/tool_only.rs"]
 
 [[source]]
 ts = "packages/core/src/model/agent.ts"
-state = "todo"
+state = "ported"
 blob = "2d6bbd0636a9c334129ecaad91bba8ea9a24d814"
+rust = ["rust/crates/orrery-model/src/agent.rs", "rust/crates/orrery-model/src/refinements/agent.rs", "rust/crates/orrery-model/src/generated/model_agent.rs"]
 
 [[source]]
 ts = "packages/core/src/model/elicitation.ts"
@@ -128,8 +136,9 @@ rust = ["rust/crates/orrery-model/src/elicitation.rs"]
 
 [[source]]
 ts = "packages/core/src/model/tool-execution-guards.ts"
-state = "todo"
+state = "not-needed"
 blob = "da3b008822319261312058434eaef205c46d0a12"
+note = "Only types, and only the strict permission code uses them, which unreached.txt lists."
 
 [[source]]
 ts = "packages/protocol/src/agent-ui-catalog.ts"
@@ -180,8 +189,9 @@ blob = "f461a0bf762d444fc769f0811d43a293eb063ce4"
 
 [[test]]
 ts = "packages/agents/test/acp-elicitation-1133.test.ts"
-state = "todo"
+state = "ported"
 blob = "3f43f753620fbce5ddbbbb78693aa14d1086ccaf"
+rust = ["rust/crates/orrery-acp/tests/it/elicitation.rs"]
 
 [[test]]
 ts = "packages/agents/test/acp-permission-lifetime.test.ts"
@@ -209,63 +219,75 @@ rust = ["rust/crates/orrery-acp/tests/it/stdio_fallback.rs"]
 
 [[test]]
 ts = "packages/agents/test/claude-mode-pin.test.ts"
-state = "todo"
+state = "ported"
 blob = "4e8acea71b01aa2c688cbb63b8d3e55455ea07fe"
+rust = ["rust/crates/orrery-acp/tests/it/claude_mode.rs"]
 
 [[test]]
 ts = "packages/agents/test/cline-acp-711.acceptance.test.ts"
-state = "todo"
+state = "ported"
 blob = "d9d2d660f2a0ecf5af71785cc09641ac0550403c"
+rust = ["rust/crates/orrery-acp/tests/it/providers/cline_acceptance.rs"]
 
 [[test]]
 ts = "packages/agents/test/cline-acp-711.test.ts"
-state = "todo"
+state = "ported"
 blob = "afd3f93f6a0faa2c8bcc61b9b0abd30b124b581e"
+rust = ["rust/crates/orrery-acp/tests/it/providers/cline.rs"]
 
 [[test]]
 ts = "packages/agents/test/context-recovery-357.test.ts"
-state = "todo"
+state = "ported"
 blob = "8fcf612c89bab0fe8d931d7da3f8040090cbc7c9"
+rust = ["rust/crates/orrery-acp/tests/it/context_recovery.rs"]
 
 [[test]]
 ts = "packages/agents/test/copilot-cli-acceptance-709.test.ts"
-state = "todo"
+state = "ported"
 blob = "dff572c83520fcac3f2188ddf1abb46b6e356978"
+rust = ["rust/crates/orrery-acp/tests/it/providers/copilot_acceptance.rs"]
 
 [[test]]
 ts = "packages/agents/test/copilot-cli-acp-709.test.ts"
-state = "todo"
+state = "ported"
 blob = "291ddaf7902be6af852a84e01623fe6d1ba1be11"
+rust = ["rust/crates/orrery-acp/tests/it/providers/copilot_acp.rs"]
 
 [[test]]
 ts = "packages/agents/test/copilot-cli-guard-709.test.ts"
-state = "todo"
+state = "ported"
 blob = "e638f6465f77411ff2b683c895f8b025991e946a"
+rust = ["rust/crates/orrery-acp/tests/it/providers/copilot_guard.rs"]
 
 [[test]]
 ts = "packages/agents/test/fixtures/cline-acp.ts"
-state = "todo"
+state = "ported"
 blob = "54a7ad7c9d52208d99ed8e9487dba40b783abd14"
+rust = ["rust/crates/orrery-acp/tests/it/providers/cline.rs"]
 
 [[test]]
 ts = "packages/agents/test/fixtures/cline-stand-in-model.ts"
-state = "todo"
+state = "ported"
 blob = "a7207694533b6ef1b0a8a203911b560aea0758eb"
+rust = ["rust/crates/orrery-acp/tests/it/providers/installed.rs", "rust/crates/orrery-acp/tests/it/providers/cline_acceptance.rs"]
 
 [[test]]
 ts = "packages/agents/test/fixtures/copilot-cli-acp.ts"
-state = "todo"
+state = "ported"
 blob = "4be90becdd1edc8fb6832f6fbf9456f8cbee5c41"
+rust = ["rust/crates/orrery-acp/tests/it/providers/copilot_acp.rs"]
 
 [[test]]
 ts = "packages/agents/test/handshake.test.ts"
-state = "todo"
+state = "ported"
 blob = "e5c6f957c7293ea32d01ccb1b6071e6b5fb12c22"
+rust = ["rust/crates/orrery-acp/tests/it/handshake.rs"]
 
 [[test]]
 ts = "packages/agents/test/live-input-session.test.ts"
-state = "todo"
+state = "ported"
 blob = "fdcc3318a4db4cf3df957cac5d00425dfa6923c8"
+rust = ["rust/crates/orrery-acp/tests/it/live_input.rs"]
 
 [[test]]
 ts = "packages/agents/test/mcp-relay-704.test.ts"
@@ -281,63 +303,75 @@ rust = ["rust/crates/orrery-acp/tests/it/local_servers.rs"]
 
 [[test]]
 ts = "packages/agents/test/opencode-acceptance-710.test.ts"
-state = "todo"
+state = "ported"
 blob = "6d70fac9faad13e9a8917fdaee578e2ce9874e51"
+rust = ["rust/crates/orrery-acp/tests/it/providers/open_code_acceptance.rs"]
 
 [[test]]
 ts = "packages/agents/test/opencode-acp-710-source.ts"
-state = "todo"
+state = "not-needed"
 blob = "a6d4385e65445c92c33b6117cdedd5ba5ce17692"
+note = "Loads digest-checked excerpts of OpenCode's own TypeScript for opencode-acp-source-710.test.ts. None of it is Orrery's."
 
 [[test]]
 ts = "packages/agents/test/opencode-acp-fixture-710.test.ts"
-state = "todo"
+state = "ported"
 blob = "46e3c8061c7831c7afd6b30763e257bec62ba45e"
+rust = ["rust/crates/orrery-acp/tests/it/providers/open_code_acp.rs"]
 
 [[test]]
 ts = "packages/agents/test/opencode-acp-source-710.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "93efb331c816a7b641a935c5921b741f8b2efef3"
+note = "Runs excerpts of OpenCode's own TypeScript, none of Orrery's code. The installed OpenCode is checked by providers/open_code_acceptance.rs."
 
 [[test]]
 ts = "packages/agents/test/opencode-guard-710.test.ts"
-state = "todo"
+state = "ported"
 blob = "7ffb59a42a9d556c251ef58a017cd3f012b1fec1"
+rust = ["rust/crates/orrery-acp/tests/it/providers/open_code_guard.rs"]
 
 [[test]]
 ts = "packages/agents/test/permission-sidecar-session.test.ts"
-state = "todo"
+state = "ported"
 blob = "a9e178c06fca7dcec1be8dd8efbbdcb1810189e1"
+rust = ["rust/crates/orrery-acp/tests/it/probing.rs"]
 
 [[test]]
 ts = "packages/agents/test/protected-paths-session.test.ts"
-state = "todo"
+state = "ported"
 blob = "c0b2ab56c8409f362c399c9e00fec3354e45de3d"
+rust = ["rust/crates/orrery-acp/tests/it/probing.rs"]
 
 [[test]]
 ts = "packages/agents/test/session-admission-704.test.ts"
-state = "todo"
+state = "ported"
 blob = "64ae8f1ad4650c85bdebb8f8536e0e6d41948831"
+rust = ["rust/crates/orrery-acp/tests/it/probing.rs"]
 
 [[test]]
 ts = "packages/agents/test/session.test.ts"
-state = "todo"
+state = "ported"
 blob = "885b8b4627b3d12453c8030141e9c43748aa13a2"
+rust = ["rust/crates/orrery-contracts/src/agents/session.rs"]
 
 [[test]]
 ts = "packages/agents/test/tool-only-1881.test.ts"
-state = "todo"
+state = "ported"
 blob = "dacfd31c72c6780b38c41a35c1ac40eac1293865"
+rust = ["rust/crates/orrery-acp/tests/it/tool_only.rs"]
 
 [[test]]
 ts = "packages/core/test/agent-diagnostics-1000.test.ts"
-state = "todo"
+state = "ported"
 blob = "8332c2d0e48368237891a93ba3577e9484fe8474"
+rust = ["rust/crates/orrery-model/tests/agent.rs"]
 
 [[test]]
 ts = "packages/core/test/claude-sdk-caps-1138.test.ts"
-state = "todo"
+state = "ported"
 blob = "ef3f9009eb2f765343d71150504ab14fd57223ca"
+rust = ["rust/crates/orrery-model/tests/agent.rs"]
 
 [[test]]
 ts = "packages/core/test/elicitation-1133.test.ts"
@@ -347,8 +381,9 @@ rust = ["rust/crates/orrery-model/tests/elicitation.rs"]
 
 [[test]]
 ts = "packages/protocol/test/agent-kind.test.ts"
-state = "todo"
+state = "ported"
 blob = "f45b80eb9f9d23b010c25376290549ff58de421d"
+rust = ["rust/crates/orrery-protocol/tests/agents.rs"]
 
 [[test]]
 ts = "packages/protocol/test/agent-ui-catalog.test.ts"
@@ -364,8 +399,9 @@ note = "checks the documentation against the TypeScript registries, which agent_
 
 [[test]]
 ts = "packages/protocol/test/agent-ui-feedback.test.ts"
-state = "todo"
+state = "ported"
 blob = "58200dc71f8e39f34e1535e83e4a8b1b1391d3f3"
+rust = ["rust/crates/orrery-protocol/tests/agent_ui.rs"]
 
 [[test]]
 ts = "packages/protocol/test/agent-ui-hostile-1975.test.ts"
@@ -381,5 +417,6 @@ note = "covered by agent_ui_spec::tests, with vectors recorded from TypeScript a
 
 [[test]]
 ts = "packages/protocol/test/agent-ui-views.test.ts"
-state = "todo"
-blob = "6831b325055fb9dbf2c7f9e7dfcc7dd22a66cb21"
+state = "ported"
+blob = "925aeb6606db700fa716ad75609d610d0424079b"
+rust = ["rust/crates/orrery-protocol/tests/agent_ui.rs"]

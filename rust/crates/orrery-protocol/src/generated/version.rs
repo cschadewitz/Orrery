@@ -4,13 +4,12 @@ use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
-/// 2.179 (#2440, one-off workflows; incubating flag `one-off-workflows`) adds optional `oneOff` (the
-/// task and the graph's digest) and `turnLimit` (`{ max }` agent turns over the run and those below
-/// it) to `RunSummaryView`, both from the root run's `run.created`. The shapes of the coordinator's
-/// `check_one_off_workflow` and `run_one_off_workflow` tools are in `one-off.ts`; no method is new.
-/// 2.172-2.178 are assigned to other changes, so a daemon at 2.179 does not by that alone have
-/// them. An addition.
-pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 2, minor: 179 };
+/// 2.183 (#2380) adds the optional `reads` to `hello`'s params: the protocol whose replies the client
+/// can parse, which is its own build's `PROTOCOL_VERSION`. `protocol` cannot say it, because clients
+/// offer the oldest daemon they work with (`CLIENT_PROTOCOL`, 2.0), so a container deployment (2.160)
+/// was withheld from every one of them. `reads` never takes part in the negotiation, and an older
+/// daemon ignores it. Numbered while 2.172-2.178 and 2.180-2.182 were assigned to other work. An addition.
+pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 2, minor: 183 };
 
 /// The oldest daemon this build's clients work with on the current major, which is what they
 /// offer in `hello` instead of `PROTOCOL_VERSION`. The minor rule refuses a daemon older in

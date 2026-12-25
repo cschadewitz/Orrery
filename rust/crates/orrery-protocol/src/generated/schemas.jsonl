@@ -1847,7 +1847,7 @@
 {"k":"enum","v":["limit","deadline"]}
 {"k":"optional","of":1846,"oi":"optional","oo":1}
 {"k":"object","shape":[["hits",1845],["truncated",1847],["scannedRuns",10],["asOf",7]]}
-{"k":"object","shape":[["client",1],["protocol",14],["fallback",113]],"checks":[{"c":"is","f":"protocol/src/handshake.ts#HelloParamsSchema","at":["fallback"],"e":"hello fallback must be exactly one major below protocol"}]}
+{"k":"object","shape":[["client",1],["protocol",14],["fallback",113],["reads",113]],"checks":[{"c":"is","f":"protocol/src/handshake.ts#HelloParamsSchema","at":["fallback"],"e":"hello fallback must be exactly one major below protocol"}]}
 {"k":"enum","v":["operator.discover","operator.page","operator.config","operator.preflight","operator.artifact","operator.hostResources","operator.submitRequest","operator.admitRun","operator.admission","operator.reconcileAdmission","operator.cancel","operator.answer","operator.commandStatus","operator.continueRun","operator.continuation","operator.reconcileContinuation","operator.revise","inputs.live","inputs.revise","inputs.revisionPending","inputs.replaceRevision","runs.read","runs.subscribe","runs.admit","admissions.get","admissions.reconcile","runs.continue","continuations.get","continuations.reconcile","runs.control","plan.read","plan.write","workflows.validateInputs"]}
 {"k":"transform","f":"protocol/src/handshake.ts#ReadCapabilitiesSchema","oi":"optional"}
 {"k":"array","of":1850}
