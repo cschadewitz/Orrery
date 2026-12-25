@@ -244,6 +244,8 @@ async function run() {
   }
   // Skipping is a choice of the machine, so say what this one lacks instead of passing without it.
   env.ORRERY_REQUIRE_SSHD ??= process.platform === "linux" ? "1" : "";
+  // Chromium refuses its sandbox to root, which a container's only account often is.
+  if (process.getuid?.() === 0) env.ORRERY_SMOKE_NO_SANDBOX ??= "1";
   let stop = () => {};
   if (impl === "rust") {
     const binary = flags.bin ?? process.env.ORRERY_DAEMON_BIN ?? join(ROOT, "rust/target/debug/orrery-daemon");
