@@ -96,6 +96,8 @@ export class RunContext {
    * resumed interpreter knows only the values its own sessions read again.
    */
   private readonly runtimeSecrets = new Set<string>();
+  /** Records begun from a callback that cannot wait for them (`emitDetached`), still being written. */
+  private readonly detached = new Set<Promise<void>>();
   private constructor(
     readonly id: string,
     readonly definition: WorkflowDefinition,
@@ -241,6 +243,24 @@ export class RunContext {
       await prepare?.();
       return this.emitOwned(input);
     });
+  }
+
+  /**
+   * Record an event from a callback that cannot wait for the write, such as a session reporting a
+   * permission decision. A failure goes to `failed` and never rejects. The write may still be
+   * waiting for the run's lease when the step's own work is over, and a run that finishes gives the
+   * lease up, so a step calls `settleDetached` before it ends: otherwise the record is refused as
+   * an obsolete write and lost (#1815).
+   */
+  emitDetached(input: Omit<OrreryEventInput, "runId">, failed: (error: unknown) => void): void {
+    const write = this.emit(input).then(() => undefined, failed);
+    this.detached.add(write);
+    void write.finally(() => this.detached.delete(write));
+  }
+
+  /** Wait until every record begun with `emitDetached` is written or has failed. */
+  async settleDetached(): Promise<void> {
+    while (this.detached.size) await Promise.all(this.detached);
   }
 
   /** Only within withOwnership: live answers and their standing write share one mutex. */

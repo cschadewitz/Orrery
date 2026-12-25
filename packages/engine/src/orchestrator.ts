@@ -2772,6 +2772,9 @@ export class Orchestrator {
           // A delegated step the remote refuses for good (#883): a retry meets the same refusal.
           err.code !== "DELEGATION_REFUSED",
       };
+    } finally {
+      // The step's permission decisions are in the log before the step ends, however it ends.
+      await rc.settleDetached();
     }
   }
 
@@ -4593,8 +4596,9 @@ export class Orchestrator {
         },
         onPermission: (info) => {
           if (rc.abort.signal.aborted) return;
-          void rc
-            .emit({
+          // Nothing here can wait for the record; the step does, before it ends (`executeStep`).
+          rc.emitDetached(
+            {
               type: "agent.permission",
               payload: {
                 stepRunId: current.step.id,
@@ -4639,10 +4643,9 @@ export class Orchestrator {
                     }
                   : {}),
               },
-            })
-            .catch((error: unknown) =>
-              rc.logger.warn("permission audit append failed", { error: describeError(error) }),
-            );
+            },
+            (error) => rc.logger.warn("permission audit append failed", { error: describeError(error) }),
+          );
         },
         // Orrery's own file executor records each operation it authorizes before the I/O, and
         // its outcome after (#703). The authorization must be durable before the I/O starts:
