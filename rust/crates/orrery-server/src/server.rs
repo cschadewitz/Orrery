@@ -56,9 +56,7 @@ use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::callers::Callers;
 use crate::http::{Acceptor, HttpServer, listen_error_at, listen_tcp};
-use crate::methods::{
-    CurrentPrincipal, InputRevisions, JudgeStatusRead, JudgeStatusSource, MethodSources, SecretsRead, methods_for,
-};
+use crate::methods::{CurrentPrincipal, JudgeStatusRead, JudgeStatusSource, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -226,8 +224,7 @@ impl DaemonHandle {
             .closed
             .borrow_mut()
             .get_or_insert_with(|| {
-                // From this moment no call is let in.
-                self.running.pending.close();
+                self.running.stop();
                 Promise::spawn(close(self.running.clone()))
             })
             .clone();
@@ -235,7 +232,19 @@ impl DaemonHandle {
     }
 }
 
+impl Running {
+    /// From this moment no call is let in, and no connection becomes a WebSocket: one that did while
+    /// the open ones are being closed would be left over.
+    fn stop(&self) {
+        self.pending.close();
+        for socket in &self.sockets {
+            socket.detach();
+        }
+    }
+}
+
 async fn close(running: Rc<Running>) -> Result<()> {
+    running.stop();
     // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
     // retain its reads through settlement.
     let admissions = running.admissions.as_ref().map(|model| model.close());
@@ -409,13 +418,6 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         });
     }
     let authorizer = authorizer_for(&auth);
-    if let (Some(token), Some(reads)) = (auth.token(), &sources.reads) {
-        sources.input_revisions = Some(Rc::new(InputRevisions {
-            credentials: token.credentials.clone(),
-            authorizer: authorizer.clone(),
-            reads: reads.clone(),
-        }));
-    }
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
     sources.operator_reads = operator_reads::operator_reads(options.operator, &sources, &table);
