@@ -148,11 +148,13 @@ export async function runs(page: Page): Promise<RunSummary[]> {
   return page.evaluate(async () => {
     const bridge = (
       window as unknown as {
-        orrery: { runs: { list(params?: object): Promise<{ ok: boolean; result?: { runs: RunSummary[] } }> } };
+        orrery: {
+          runs: { list(params?: object): Promise<{ ok: boolean; result?: { runs: RunSummary[] }; error?: unknown }> };
+        };
       }
     ).orrery;
     const answer = await bridge.runs.list({});
-    if (!answer.ok || !answer.result) throw new Error("runs.list failed");
+    if (!answer.ok || !answer.result) throw new Error(`runs.list failed: ${JSON.stringify(answer.error)}`);
     return answer.result.runs.map(({ id, workflowId, status }) => ({ id, workflowId, status }));
   });
 }
