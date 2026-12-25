@@ -1,9 +1,12 @@
 //! The daemon dashboard (docs/adr/0015-daemon-dashboard.md).
 
 pub mod events;
+pub mod facade;
 pub mod gate;
 pub mod headers;
 pub mod http;
+pub mod hub;
+pub mod hub_links;
 pub mod invalidations;
 pub mod lan;
 pub mod lan_certificate;
@@ -14,6 +17,18 @@ pub mod sessions;
 pub mod signin;
 pub mod static_files;
 
+#[cfg(test)]
+mod facade_rows_test;
+#[cfg(test)]
+mod facade_test;
+#[cfg(test)]
+mod facade_testing;
+#[cfg(test)]
+mod fleet_test;
+#[cfg(test)]
+mod hub_test;
+#[cfg(test)]
+mod hub_testing;
 #[cfg(test)]
 mod lan_certificate_test;
 #[cfg(test)]

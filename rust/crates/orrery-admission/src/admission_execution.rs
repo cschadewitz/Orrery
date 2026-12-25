@@ -455,7 +455,7 @@ pub async fn prepare_admission_execution(
     if !equal(Some(&attempt), stores.execution.get_generation(&key).await?.as_ref()) {
         return Err(unavailable());
     }
-    let started = rc.emit_owned(RunStarted {}.into()).await?;
+    let started = rc.emit_owned(RunStarted {}).await?;
     if started.seq != 1 {
         return Err(unavailable());
     }

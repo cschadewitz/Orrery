@@ -3,8 +3,17 @@
  * proof: a fixture that gives its daemon a clean environment, or starts it over SSH, would run the
  * TypeScript one, pass, and say nothing about the port.
  */
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, join } from "node:path";
 import { isDaemonStart } from "./starts.mjs";
 
 const quoted = (text) => `'${text.replaceAll("'", `'\\''`)}'`;
@@ -44,7 +53,7 @@ export function witness(binary, { suite, log, dir }) {
   return path;
 }
 
-/** Every process here: `{pid, parent, started, args}`. Linux only; elsewhere none are seen. */
+/** Every process here: `{pid, parent, started, exe, args}`. Linux only; elsewhere none are seen. */
 function processes() {
   if (process.platform !== "linux") return [];
   return readdirSync("/proc")
@@ -55,7 +64,8 @@ function processes() {
         // The program's name is in parentheses and may hold spaces.
         const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
         const args = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").slice(0, -1);
-        return [{ pid: Number(pid), parent: Number(fields[1]), started: fields[19], args }];
+        const exe = readlinkSync(`/proc/${pid}/exe`);
+        return [{ pid: Number(pid), parent: Number(fields[1]), started: fields[19], exe, args }];
       } catch {
         return []; // It ended while we looked.
       }
@@ -73,8 +83,10 @@ export function watchTypeScriptDaemons(log) {
   const seen = new Map();
   const look = () => {
     const all = new Map(processes().map((entry) => [entry.pid, entry]));
-    for (const { pid, started, args } of all.values()) {
+    for (const { pid, started, exe, args } of all.values()) {
       const [command, ...rest] = args;
+      // The Rust daemon goes by the name of the CLI it came from; what it runs is another program.
+      if (basename(exe).startsWith("orrery-daemon")) continue;
       // `tsx main.ts serve` stays as the parent of the Node process that is the daemon.
       if (!command || !isDaemonStart(command, rest) || rest.some((arg) => /\/tsx\/dist\/cli\.mjs$/.test(arg))) continue;
       const key = `${pid} ${started}`;

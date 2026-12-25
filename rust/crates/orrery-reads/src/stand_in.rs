@@ -4,10 +4,9 @@
 //! | Here | From |
 //! | --- | --- |
 //! | `preview_recovery` | ADMISSION, engine/src/recovery-preview.ts |
-//! | `workflow_revision` | CORE, engine/src/orchestrator.ts |
 
 use orrery_base::Result;
-use orrery_model::{RecoveryAssessment, WorkflowDefinition};
+use orrery_model::RecoveryAssessment;
 use orrery_store::Stores;
 
 #[expect(dead_code, reason = "nothing reads them until the preview is there")]
@@ -25,8 +24,4 @@ pub async fn preview_recovery(
     _options: PreviewRecoveryOptions<'_>,
 ) -> Result<RecoveryAssessment> {
     todo!("ADMISSION: preview_recovery")
-}
-
-pub fn workflow_revision(_def: &WorkflowDefinition) -> String {
-    todo!("CORE: workflow_revision")
 }

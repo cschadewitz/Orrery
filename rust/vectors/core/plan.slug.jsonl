@@ -1,0 +1,12 @@
+{"case":"1","input":"  Where do Sessions live?  ","output":"where-do-sessions-live"}
+{"case":"2","input":"***","output":"item"}
+{"case":"3","input":"","output":"item"}
+{"case":"4","input":"a","output":"a"}
+{"case":"5","input":"-a-","output":"a"}
+{"case":"6","input":"--a--b--","output":"a-b"}
+{"case":"7","input":"Été K İx","output":"t-k-i-x"}
+{"case":"8","input":"😀b","output":"b"}
+{"case":"9","input":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b","output":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"case":"10","input":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b","output":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"case":"11","input":"a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a ","output":"a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a-a"}
+{"case":"12","input":"\ta\nb","output":"a-b"}
