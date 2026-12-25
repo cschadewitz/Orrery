@@ -14,6 +14,8 @@ use orrery_peers::checkpoint::StepPeerDelivery;
 use orrery_run::live_delivery::LiveDelivery;
 use orrery_run::step::{StepContext, StepError};
 
+use crate::turn_limit::StepTurns;
+
 /// What the `prompt.pre` gate said of a prompt.
 pub enum PromptGated {
     /// The step fails with this, and is not retried.
@@ -56,6 +58,8 @@ pub struct StepSeams {
     /// Live delivery into this step's running turns (#1854): peer steer requests and an operator's
     /// guidance. Absent unless the node opted in to steering.
     pub live: Option<Rc<dyn LiveDelivery>>,
+    /// The run's turn limit (#2443, incubating flag `one-off-workflows`); absent on a run without one.
+    pub turn_limit: Option<Rc<StepTurns>>,
 }
 
 impl StepSeams {

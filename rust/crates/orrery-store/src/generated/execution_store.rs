@@ -24,6 +24,11 @@ pub struct ExecutionInputs {
     pub vars: IndexMap<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sensitivity_refs: Option<Vec<String>>,
+    /// The turn limit the run was admitted with, or inherited (#2443): `max` turns counted under
+    /// `countRunId` (a checkpoint attempt goes on with its source's count), in the tree whose root is
+    /// `treeRunId`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_limit: Option<ExecutionInputsTurnLimit>,
 }
 
 impl ExecutionInputs {
@@ -44,6 +49,7 @@ impl ExecutionInputs {
             workflow_version,
             vars,
             sensitivity_refs: None,
+            turn_limit: None,
         }
     }
 }
@@ -78,14 +84,25 @@ impl Payload {
     }
 }
 
+/// The turn limit the run was admitted with, or inherited (#2443): `max` turns counted under
+/// `countRunId` (a checkpoint attempt goes on with its source's count), in the tree whose root is
+/// `treeRunId`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutionInputsTurnLimit {
+    pub max: i64,
+    pub count_run_id: String,
+    pub tree_run_id: String,
+}
+
 /// `SensitivitySchema`
 pub static SENSITIVITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 44);
 /// `ExecutionInputsSchema`
-pub static EXECUTION_INPUTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 47);
+pub static EXECUTION_INPUTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 49);
 /// `OverlaySchema`
-pub static OVERLAY_SCHEMA: Schema = Schema::at(&super::GRAPH, 48);
+pub static OVERLAY_SCHEMA: Schema = Schema::at(&super::GRAPH, 50);
 /// `PayloadSchema`
-pub static PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 50);
+pub static PAYLOAD_SCHEMA: Schema = Schema::at(&super::GRAPH, 52);
 orrery_schema::parsed!(ExecutionSensitivity, SENSITIVITY_SCHEMA);
 orrery_schema::parsed!(ExecutionInputs, EXECUTION_INPUTS_SCHEMA);
 orrery_schema::parsed!(Overlay, OVERLAY_SCHEMA);

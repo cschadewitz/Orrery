@@ -206,6 +206,7 @@ impl Fixture {
             options: options(&["yes", "no"]),
             permission_options: None,
             elicitation: None,
+            needs_person: false,
             context: JsonObject::new(),
             presentation: RefCell::default(),
             signal: Some(run_abort.signal()),

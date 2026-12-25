@@ -268,10 +268,23 @@ impl AdmitRun {
         }
         let sync = events.event_sync().ok_or_else(unavailable)?;
         let original = sync.synchronize_event(&first).await?;
-        match &original.payload {
-            OrreryEventPayload::RunCreated(created) if records(created, binding, material)? => Ok(true),
-            _ => Err(unavailable()),
+        let reserved = match &original.payload {
+            OrreryEventPayload::RunCreated(created) => records(created, binding, material)?,
+            _ => false,
+        };
+        if !reserved {
+            return Err(unavailable());
         }
+        // The limit is in the run's private record (#2443): a run without the one it was admitted with is not
+        // it.
+        if let Some(admitted) = &material.command.turn_limit {
+            let inputs = self.stores.execution.get_inputs(&binding.run_id).await?;
+            let recorded = inputs.and_then(|inputs| inputs.turn_limit);
+            if recorded.map(|limit| limit.max) != Some(admitted.max) {
+                return Err(unavailable());
+            }
+        }
+        Ok(true)
     }
 
     async fn admit(
@@ -381,6 +394,7 @@ impl AdmitRun {
                     sensitive_names: vec![],
                     secrets: vec![],
                     sensitivity_refs: None,
+                    turn_limit: None,
                 };
                 execution.put_inputs(tombstone).await?;
             }

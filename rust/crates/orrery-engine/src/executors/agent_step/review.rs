@@ -43,12 +43,16 @@ pub async fn run_review_turn(
     completion: &CompletionPolicy,
 ) -> Result<AgentTurnOutcome> {
     // A revision is delivered as part of a prompt, and a review sends none.
-    if StepSeams::of(&**ctx).revision_input.is_some() {
+    let seams = StepSeams::of(&**ctx);
+    if seams.revision_input.is_some() {
         let node_id = ctx.node_id();
         return Ok(unsupported(
             &**ctx,
             format!("step {node_id} is a code review step (review), which cannot take a revision"),
         ));
+    }
+    if let Some(turns) = &seams.turn_limit {
+        turns.hold().await?;
     }
     // A review uses the agent's login as much as a prompt does: the workflow's usage hold applies
     // (#1179).
@@ -109,6 +113,9 @@ async fn reviewed(
         described.clone(),
         0,
     );
+    if let Some(turns) = &StepSeams::of(&**ctx).turn_limit {
+        turns.take().await?;
+    }
     ctx.emit(started.into()).await?;
     let options = PromptOptions {
         signal: Some(ctx.signal().clone()),
