@@ -15,8 +15,8 @@ use pretty_assertions::assert_eq;
 use crate::rig::{Parts, Rig};
 use crate::scripted::Step;
 use crate::support::{
-    START_MS, TestJournal, assert_includes, coordinator_on, discovery, from_agent, from_daemon, from_person,
-    not_supported,
+    START_MS, TestJournal, agent_config, assert_includes, coordinator_on, discovery, from_agent, from_daemon,
+    from_person, not_supported,
 };
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -75,6 +75,42 @@ fn holds_max_live_sessions_closing_the_least_recently_used_idle_session_for_anot
         assert_eq!(slots_held(&at), [("coordinator", 1)]);
         at.service.shutdown().await;
         assert_eq!(at.closed(), [true, true]);
+    });
+}
+
+#[test]
+fn threads_that_go_on_side_by_side_each_get_the_slot_of_an_idle_session() {
+    const SIDE_BY_SIDE: usize = 8;
+    local(async {
+        let _on = coordinator_on();
+        let mut config = agent_config();
+        config.host.max_live_sessions = SIDE_BY_SIDE as i64;
+        let at = Parts {
+            config,
+            ..Parts::default()
+        }
+        .start();
+        at.script.takes_to_end.set(Duration::from_millis(5));
+        for apart in 0..12 {
+            let threads = futures_util::future::join_all((0..SIDE_BY_SIDE).map(|_| at.open())).await;
+            let turns = threads.iter().enumerate().map(async |(i, thread)| {
+                tokio::time::sleep(Duration::from_millis(i as u64 * apart)).await;
+                at.turn(thread, "hi").await
+            });
+            futures_util::future::join_all(turns).await;
+            for thread in &threads {
+                let turns = at.journal.thread_json(thread).await["turns"].clone();
+                let ended: Vec<_> = turns
+                    .as_object()
+                    .unwrap()
+                    .values()
+                    .map(|turn| turn["status"].clone())
+                    .collect();
+                assert_eq!(ended, ["completed"], "{apart} ms apart: {turns}");
+            }
+        }
+        assert_eq!(slots_held(&at), [("coordinator", SIDE_BY_SIDE as i64)]);
+        at.service.shutdown().await;
     });
 }
 
