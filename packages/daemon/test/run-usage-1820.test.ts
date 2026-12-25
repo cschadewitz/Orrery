@@ -253,6 +253,80 @@ describe("RunUsageFold tokens (#345)", () => {
       expect(usage).toMatchObject({ costs: [{ currency: "USD", amount: 1.5 }], sessions: 2, counted: 2 });
       expect(usage).not.toHaveProperty("tokens");
     });
+
+    describe("that says its cache writes only later", () => {
+      const cached = [turn("a", "plan"), tokens("a", 1000, 50, { step: "plan", cacheWrite: 400 }), at("plan", "end")];
+      const review = (input: number, output: number, cacheWrite?: number) =>
+        tokens("f", input, output, { step: "review", ...(cacheWrite === undefined ? {} : { cacheWrite }) });
+      const used = (...events: OrreryEventInput[]) => fold(...events).tokens;
+
+      it("keeps a count of its own whole, also where they pass its source's", () => {
+        for (const cacheWrite of [30, 400, 900])
+          expect(used(...cached, turn("f", "review"), review(200, 20), review(2000, 90, cacheWrite))).toEqual({
+            input: 3000,
+            cachedInput: 0,
+            cacheWrite: 400 + cacheWrite,
+            output: 140,
+            counted: 2,
+            partial: 0,
+          });
+      });
+
+      it("takes its source's off when its first report showed it carried them", () => {
+        expect(
+          used(...cached, turn("f", "review"), review(1500, 60), review(1800, 70, 450), review(1900, 80, 500)),
+        ).toMatchObject({ input: 1900, output: 80, cacheWrite: 500, counted: 2 });
+      });
+
+      it("still tells the two apart when its source went on after the fork point", () => {
+        const later = [turn("a", "build"), tokens("a", 5000, 250, { step: "build", cacheWrite: 900 })];
+        const branched = [...cached.slice(0, 2), ...later, at("plan", "end"), turn("f", "review")];
+        // Judged alone, cache writes past both of the source's totals would leave the fork out.
+        expect(used(...branched, review(1500, 60), review(1800, 70, 950))).toMatchObject({
+          input: 5800,
+          output: 270,
+          cacheWrite: 900 + 550,
+          counted: 2,
+        });
+        expect(used(...branched, review(6000, 300), review(7000, 350, 950))).toMatchObject({ input: 5000, counted: 1 });
+      });
+
+      it("leaves out only the cache writes when what it carried of them is not known", () => {
+        // Below what it carried, though the rest showed that it did.
+        expect(used(...cached, turn("f", "review"), review(1500, 60), review(1800, 70, 100))).toMatchObject({
+          input: 1800,
+          output: 70,
+          cacheWrite: 400,
+          counted: 2,
+        });
+        // Its source used tokens and never said how many were cache writes.
+        const unsaid = used(...source, at("plan", "end"), turn("f", "review"), review(1500, 60), review(1800, 70, 100));
+        expect(unsaid).toMatchObject({ input: 1800, output: 70, counted: 2 });
+        expect(unsaid).not.toHaveProperty("cacheWrite");
+      });
+
+      it("does not take a zeroed report for the first", () => {
+        expect(used(...cached, turn("f", "review"), review(0, 0, 0), review(1500, 60), review(1800, 70, 450))).toEqual(
+          used(...cached, turn("f", "review"), review(1500, 60), review(1800, 70, 450)),
+        );
+      });
+    });
+  });
+
+  it("still judges each currency of a fork at its own first report", () => {
+    const costs = (...events: OrreryEventInput[]) =>
+      fold(
+        turn("a", "plan"),
+        cost("a", 1, "plan"),
+        cost("a", 10, "plan", "EUR"),
+        opened("f", { from: "a", step: "plan", point: "end" }),
+        turn("f", "review"),
+        ...events,
+      ).costs;
+    expect(costs(cost("f", 0.5, "review"), cost("f", 12, "review", "EUR"))).toEqual([
+      { currency: "USD", amount: 1.5 },
+      { currency: "EUR", amount: 12 },
+    ]);
   });
 });
 

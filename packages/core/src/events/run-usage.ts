@@ -27,7 +27,7 @@ export interface RunTokens {
   /** Cached input included. */
   input: number;
   cachedInput: number;
-  /** Absent when no counted session said. */
+  /** Of the counted sessions that said, and whose own part of it is known. Absent when there is none. */
   cacheWrite?: number;
   output: number;
   /** Sessions whose tokens are in the sum. */
@@ -65,13 +65,27 @@ interface SessionTotals {
   steps: Map<string, { start: Mark; end: Mark }>;
   /** What it may have inherited, for a fork that branched some history. */
   fork?: { at: Mark | undefined; latest: Totals };
-  /** By unit, the part of the totals that is its source's; `unknown` leaves the session out. */
-  inherited: Map<string, number | "unknown">;
+  /** For totals counted together, what the fork's first real report showed. It is settled once. */
+  start?: ForkStart;
+  /** By unit, the part of the totals that is its source's. */
+  inherited: Map<string, Inherited>;
 }
 
-/** One kind of figure over a run's sessions. The units of one report were counted together. */
+/** What a fork's count started from: nothing, or its source's totals at the fork point. */
+type ForkStart = "zero" | "source" | "unknown";
+
+/** `unknown` leaves the session out, `unknown-unit` only that unit of it. */
+type Inherited = number | "unknown" | "unknown-unit";
+
+/**
+ * One kind of figure over a run's sessions. Currencies are `apart`: each is judged at its own first
+ * report. Kinds of token are counted `together`: a fork carried all of its source's or none, so the
+ * first report settles it for a kind that is reported only later too.
+ */
 class TotalsFold {
   private readonly sessions = new Map<string, SessionTotals>();
+
+  constructor(private readonly units: "apart" | "together") {}
 
   open({ sessionId, fork }: Extract<OrreryEvent, { type: "agent.session.opened" }>["payload"]): void {
     if (!fork || fork.empty) return;
@@ -95,8 +109,15 @@ class TotalsFold {
     const session = this.session(sessionId);
     // A zeroed report says nothing about what was inherited: the first real one does.
     if (session.fork && [...reported.values()].some((n) => n > 0)) {
-      const fresh = [...reported].filter(([unit]) => !session.inherited.has(unit));
-      for (const [unit, part] of inheritedOf(session.fork, new Map(fresh))) session.inherited.set(unit, part);
+      const fresh = new Map([...reported].filter(([unit]) => !session.inherited.has(unit)));
+      if (this.units === "together") {
+        const start = (session.start ??= forkStart(session.fork, reported));
+        for (const [unit, amount] of fresh)
+          session.inherited.set(unit, inheritedTogether(session.fork, start, unit, amount));
+      } else {
+        const start = forkStart(session.fork, fresh);
+        for (const unit of fresh.keys()) session.inherited.set(unit, inheritedPart(session.fork, start, unit));
+      }
     }
     for (const [unit, amount] of reported) session.totals.set(unit, Math.max(session.totals.get(unit) ?? 0, amount));
     session.owing = false;
@@ -108,12 +129,12 @@ class TotalsFold {
   own(sessionId: string): Totals | undefined {
     const session = this.sessions.get(sessionId);
     if (!session || session.totals.size === 0 || [...session.inherited.values()].includes("unknown")) return undefined;
-    return new Map(
-      [...session.totals].map(([unit, total]) => {
-        const inherited = session.inherited.get(unit);
-        return [unit, total - (typeof inherited === "number" ? Math.min(inherited, total) : 0)];
-      }),
-    );
+    const own = new Map<string, number>();
+    for (const [unit, total] of session.totals) {
+      const inherited = session.inherited.get(unit) ?? 0;
+      if (typeof inherited === "number") own.set(unit, total - Math.min(inherited, total));
+    }
+    return own;
   }
 
   private session(id: string): SessionTotals {
@@ -128,15 +149,14 @@ class TotalsFold {
 
 const mark = (session: SessionTotals): Mark => ({ totals: new Map(session.totals), complete: !session.owing });
 
-/** How much of a fork's first report is its source's, by unit. */
-function inheritedOf(fork: NonNullable<SessionTotals["fork"]>, first: Totals): Map<string, number | "unknown"> {
-  const all = (part: (unit: string) => number | "unknown") =>
-    new Map([...first.keys()].map((unit) => [unit, part(unit)]));
-  const { at, latest } = fork;
-  if (!at?.complete) return all(() => "unknown");
+type Fork = NonNullable<SessionTotals["fork"]>;
+
+/** What a fork's count started from, told from its first report of these units. */
+function forkStart({ at, latest }: Fork, first: Totals): ForkStart {
+  if (!at?.complete) return "unknown";
   const atFork = (unit: string) => at.totals.get(unit) ?? 0;
   // Below what it would have carried, in any unit: it started a count of its own.
-  if ([...first].some(([unit, amount]) => amount < atFork(unit))) return all(() => 0);
+  if ([...first].some(([unit, amount]) => amount < atFork(unit))) return "zero";
   // The source spent more after the fork point, and this is past that too: which of the two
   // totals the history had saved cannot be told from the numbers.
   const later = (unit: string) => latest.get(unit) ?? 0;
@@ -144,8 +164,26 @@ function inheritedOf(fork: NonNullable<SessionTotals["fork"]>, first: Totals): M
     [...first.keys()].some((unit) => later(unit) > atFork(unit)) &&
     [...first].every(([unit, amount]) => amount >= later(unit))
   )
-    return all(() => "unknown");
-  return all(atFork);
+    return "unknown";
+  return "source";
+}
+
+/** The part of a fork's total in a unit that is its source's. */
+function inheritedPart({ at }: Fork, start: ForkStart, unit: string): number | "unknown" {
+  if (start === "unknown") return "unknown";
+  return start === "zero" ? 0 : (at?.totals.get(unit) ?? 0);
+}
+
+/**
+ * The same for units counted together, where one can be missing from a report. A fork that carried its
+ * source's totals has an unknown part of a unit its source had not reported by then, or that it
+ * reports below what it carried. The units already settled do not change.
+ */
+function inheritedTogether(fork: Fork, start: ForkStart, unit: string, amount: number): Inherited {
+  const part = inheritedPart(fork, start, unit);
+  if (start !== "source" || typeof part !== "number") return part;
+  const unsaid = fork.at !== undefined && fork.at.totals.size > 0 && !fork.at.totals.has(unit);
+  return unsaid || amount < part ? "unknown-unit" : part;
 }
 
 const TOKEN_KINDS = ["input", "cachedInput", "cacheWrite", "output"] as const satisfies readonly (keyof AgentTokens)[];
@@ -154,8 +192,8 @@ export class RunUsageFold {
   /** Every session that took a turn or reported something, in the log's order. */
   private readonly sessions = new Set<string>();
   private readonly partial = new Set<string>();
-  private readonly cost = new TotalsFold();
-  private readonly tokens = new TotalsFold();
+  private readonly cost = new TotalsFold("apart");
+  private readonly tokens = new TotalsFold("together");
 
   add(e: OrreryEvent): void {
     if (e.type === "agent.session.opened") {
