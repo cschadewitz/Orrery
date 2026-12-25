@@ -15,7 +15,6 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::{OrreryError, Promise, Result};
 pub use orrery_base::{ProcessExit, Signal};
-use orrery_js::regexp;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::model::{AgentSpec, HostSpec, SecretSource};
@@ -216,14 +215,6 @@ pub trait RemoteBoundFs {
     async fn read_bound(&self, binding: &OwnedFsBinding, options: BoundReadOptions) -> Result<String>;
     /// A new file is created through the checked directory.
     async fn write_bound(&self, binding: &OwnedFsBinding, content: &str) -> Result<()>;
-}
-
-/// POSIX single-quote escaping for commands sent through a remote shell.
-pub fn shell_quote(text: &str) -> String {
-    if regexp!(r"^[A-Za-z0-9_\-./=:@%+]+$").test(text) {
-        return text.to_owned();
-    }
-    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// Attached to a `read_file` failure that means the file is positively not there. Each host
