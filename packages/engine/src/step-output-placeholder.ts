@@ -146,7 +146,9 @@ class Builder {
 
   private object(schema: Json): Json | undefined {
     const properties = isRecord(schema.properties) ? schema.properties : {};
-    const required = new Set(Array.isArray(schema.required) ? (schema.required as string[]) : []);
+    const required = new Set(
+      Array.isArray(schema.required) ? schema.required.filter((name) => typeof name === "string") : [],
+    );
     const entries: [string, unknown][] = [];
     for (const name of new Set([...Object.keys(properties), ...required])) {
       if (!this.optional && !required.has(name)) continue;
@@ -232,7 +234,8 @@ class Builder {
 
   private spend(chars: number): void {
     this.chars += chars;
-    if (this.chars > MAX_PLACEHOLDER_CHARS) throw new TooLarge();
+    // Written so that a count that is not a number stops the work too.
+    if (!(this.chars <= MAX_PLACEHOLDER_CHARS)) throw new TooLarge();
   }
 }
 

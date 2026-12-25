@@ -165,6 +165,15 @@ describe("typed result placeholder (#1809)", () => {
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
+  it.each([[5], [null]])("ignores a required name that is no text (%j), and keeps to its limits", (name) => {
+    const odd = { type: "object", properties: { a: { type: "string" } }, required: ["a", name] };
+    expect(of(odd)).toEqual({ a: "dry-run" });
+    const many = { type: "array", items: { type: "string" }, minItems: 4_000_000 };
+    const started = performance.now();
+    expect(placeholderOutput(object({ odd, many }))).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it("gives none for an empty enum, and leaves it out when it is optional", () => {
     expect(of({ enum: [] })).toBeUndefined();
     expect(placeholderOutput(object({ a: { type: "string" }, b: { enum: [] } }, { required: ["a"] }))).toEqual({
