@@ -10,7 +10,7 @@ pub mod configuration_provenance;
 pub mod continuation_admission;
 pub mod direct_admission;
 pub mod launch;
-mod program;
+pub mod program;
 pub mod revision;
 mod strict;
 

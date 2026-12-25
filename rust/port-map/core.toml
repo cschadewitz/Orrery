@@ -386,18 +386,21 @@ rust = ["rust/crates/orrery-plan/src/generated/program_nodes.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/request-admission-event.ts"
-state = "todo"
+state = "ported"
 blob = "485a7bb2eb8fd842bd62ece483768d71a4be7431"
+rust = ["rust/crates/orrery-admission/src/program/request_admission_event.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/request-submission.ts"
-state = "todo"
+state = "ported"
 blob = "2ed1a9129c44506416367c1d1eac20258d014093"
+rust = ["rust/crates/orrery-admission/src/program/request_submission.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/service.ts"
-state = "todo"
+state = "ported"
 blob = "075ea49055b60bd12e491bd352585e55a692f7ad"
+rust = ["rust/crates/orrery-admission/src/program/service.rs"]
 
 [[source]]
 ts = "packages/engine/src/program/submission-store.ts"

@@ -526,13 +526,15 @@ blob = "b01c24595f2942ec99675e1e1554cb8c5555e735"
 
 [[test]]
 ts = "packages/engine/test/request-submission-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "05a2a2e60f21225529871a4ef5c42bda8a5c64e6"
+rust = ["rust/crates/orrery-admission/tests/submission/fixture.rs", "rust/crates/orrery-admission/tests/submission/engine.rs"]
 
 [[test]]
 ts = "packages/engine/test/request-submission.test.ts"
-state = "todo"
+state = "ported"
 blob = "7655aa87b6a3e0296ce95478f60a99e53cc617d0"
+rust = ["rust/crates/orrery-admission/tests/submission/requests.rs", "rust/crates/orrery-admission/tests/submission/recovery.rs", "rust/crates/orrery-admission/tests/submission/program.rs"]
 
 [[test]]
 ts = "packages/engine/test/restoration-acceptance/baseline.test.ts"
