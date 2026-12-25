@@ -15,6 +15,7 @@ workspace = true
 bytes.workspace = true
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
+tempfile.workspace = true
 
 [dependencies]
 async-trait.workspace = true
@@ -25,6 +26,7 @@ orrery-fetch.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
 orrery-schema.workspace = true
+orrery-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
