@@ -1,0 +1,17 @@
+{"case":"0","input":"npm test","output":"npm test"}
+{"case":"1","input":"/bin/bash -lc 'npm test'","output":"npm test"}
+{"case":"2","input":"bash -lc 'a' 'b'","output":"'a' 'b'"}
+{"case":"3","input":"bash -lc npm","output":"npm"}
+{"case":"4","input":"zsh -lc \"echo \\\"hi\\\" \\$HOME \\`x\\` \\\\ \\n\"","output":"echo \"hi\" $HOME `x` \\ \\n"}
+{"case":"5","input":"sh -c \"a\\\nb\"","output":"ab"}
+{"case":"6","input":"sh -c \"a\" \"b\"","output":"\"a\" \"b\""}
+{"case":"7","input":"sh -c \"a","output":"\"a"}
+{"case":"8","input":"sh  script.sh","output":"script.sh"}
+{"case":"9","input":"sh -x run","output":"sh -x run"}
+{"case":"10","input":"sh -l -c 'x'","output":"sh -l -c 'x'"}
+{"case":"11","input":"/usr/bin/env bash -c x","output":"/usr/bin/env bash -c x"}
+{"case":"12","input":"/usr/local/bin/bash -c 'é😀'","output":"é😀"}
+{"case":"13","input":"/bash 'x\ny'","output":"x\ny"}
+{"case":"14","input":"bash","output":"bash"}
+{"case":"15","input":"bashful x","output":"bashful x"}
+{"case":"16","input":"","output":""}

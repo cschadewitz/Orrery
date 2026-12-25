@@ -623,13 +623,11 @@ async fn sqlite_database_identity(store_dir: &str) -> Result<Option<String>> {
 /// recovery keeps the file.
 pub fn database_identity(info: &Stat) -> String {
     let Stat {
-        dev,
-        ino,
-        birthtime_ns,
-        ctime_ns,
-        ..
-    } = info;
-    if *birthtime_ns > 0 && birthtime_ns < ctime_ns {
+        birthtime_ns, ctime_ns, ..
+    } = *info;
+    // Node's numbers are signed, and TypeScript reads this journal too.
+    let (dev, ino) = (info.dev as i64, info.ino as i64);
+    if birthtime_ns > 0 && birthtime_ns < ctime_ns {
         format!("{dev}:{ino}:{birthtime_ns}")
     } else {
         format!("{dev}:{ino}")

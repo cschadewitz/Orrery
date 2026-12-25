@@ -127,7 +127,7 @@ pub struct OrchestratorOptions {
     /// receipt), or `None` when it has none. A pool step that has one goes back there, never to
     /// another member, so reattach, gates, cancellation and artifacts stay with the worker that has
     /// them.
-    pub delegated_member: Option<Rc<dyn Fn(&str, &str) -> Option<String>>>,
+    pub delegated_member: Option<Rc<dyn Fn(&str, &str) -> Result<Option<String>>>>,
     /// The configured pools (#1237), for a run with no configuration generation. A run bound to a
     /// generation always takes that generation's pools.
     pub remote_pools: Option<Rc<dyn Fn() -> Option<Vec<RemotePoolSpec>>>>,
@@ -254,7 +254,7 @@ pub struct Orchestrator {
     logger: Rc<dyn Logger>,
     revision_runtime: Option<Rc<dyn RevisionStepRuntime>>,
     remote_session_cap: Option<Rc<dyn Fn(&str) -> Option<i64>>>,
-    delegated_member: Option<Rc<dyn Fn(&str, &str) -> Option<String>>>,
+    delegated_member: Option<Rc<dyn Fn(&str, &str) -> Result<Option<String>>>>,
     remote_pools: Option<Rc<dyn Fn() -> Option<Vec<RemotePoolSpec>>>>,
     max_agent_sessions: Option<i64>,
     agent_slot_wait_ms: Option<i64>,

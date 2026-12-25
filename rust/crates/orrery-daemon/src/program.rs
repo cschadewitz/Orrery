@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 
 use orrery_base::{ExecFile, JsonObject, LogLevel, OrreryError, Result, console_logger, json};
+use orrery_protocol::errors::{ProtocolFault, wire_error};
 use tokio::task::LocalSet;
 
 use crate::args::{self, Args};
@@ -18,6 +19,7 @@ const USAGE: &str = "\
 orrery-daemon - the Orrery daemon
 
 usage: orrery-daemon serve [options]
+       orrery-daemon mcp --toolset <name> [--endpoint <url>]
 
 'orrery serve --help' lists the options.
   --config <file>    orrery.config.yaml to use (default: nearest one upwards from cwd)
@@ -76,18 +78,18 @@ fn start(launch: Result<Launch>, words: Vec<OsString>) -> Result<ExitCode> {
     let args = args::parse(words.into_iter().map(|word| word.to_string_lossy().into_owned()))?;
     let Some(command) = args.positionals.first() else {
         if args.flags.on("version") {
-            println!("{}", launch.version());
+            print(&format!("{}\n", launch.version()));
             return Ok(ExitCode::SUCCESS);
         }
         if args.flags.on("help") {
-            print!("{USAGE}");
+            print(USAGE);
             return Ok(ExitCode::SUCCESS);
         }
-        eprint!("{USAGE}");
+        complain(USAGE);
         return Ok(ExitCode::FAILURE);
     };
     if args.flags.on("help") {
-        print!("{USAGE}");
+        print(USAGE);
         return Ok(ExitCode::SUCCESS);
     }
     match command.as_str() {
@@ -103,8 +105,12 @@ fn start(launch: Result<Launch>, words: Vec<OsString>) -> Result<ExitCode> {
             on_one_thread(serve::serve(context))?;
             Ok(ExitCode::SUCCESS)
         }
+        "mcp" => {
+            on_one_thread(crate::mcp::mcp(args, launch.session_token))?;
+            Ok(ExitCode::SUCCESS)
+        }
         other => {
-            eprint!("unknown command '{other}'\n\n{USAGE}");
+            complain(&format!("unknown command '{other}'\n\n{USAGE}"));
             Ok(ExitCode::FAILURE)
         }
     }
@@ -123,14 +129,24 @@ fn on_one_thread<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
 }
 
 fn report(error: &OrreryError, host: Option<&CliHost>) {
-    if error.is_orrery() {
-        eprintln!("error [{}]: {}", error.code().as_str(), error.message());
-        if let Some(details) = error.details() {
-            eprintln!("{}", orrery_js::json::stringify_indent(details, 2));
+    if error.is_orrery() || ProtocolFault::of(error).is_some() {
+        let error = wire_error(error);
+        complain(&format!("error [{}]: {}\n", error.code, error.message));
+        if let Some(details) = &error.details {
+            complain(&(orrery_js::json::stringify_indent(details, 2) + "\n"));
         }
     } else {
-        eprint!("error: {}\n\n{}", error.message(), usage(host));
+        complain(&format!("error: {}\n\n{}", error.message(), usage(host)));
     }
+}
+
+/// Not `print!`, which ends the program with a panic when nobody reads its output any more.
+fn print(text: &str) {
+    _ = write!(std::io::stdout().lock(), "{text}");
+}
+
+fn complain(text: &str) {
+    _ = write!(std::io::stderr().lock(), "{text}");
 }
 
 /// What the CLI prints after an error that is not Orrery's own: its usage, which it keeps itself.

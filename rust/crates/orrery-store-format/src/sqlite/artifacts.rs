@@ -11,6 +11,7 @@ use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_base::Result;
 use orrery_js::json as js;
+use orrery_js::string::to_utf8;
 use orrery_model::Artifact;
 use orrery_store::{ArtifactIndex, ArtifactQuery, FileArtifactStore};
 use orrery_sys::fs;
@@ -32,8 +33,15 @@ pub(super) fn insert_artifact(db: &Connection, artifact: &Artifact) -> Result<()
         produced_by,
         ..
     } = artifact;
-    let body = js::stringify(artifact);
-    execute(db, sql, params![id, content_hash, produced_by.run_id, kind, name, body])
+    let row = params![
+        to_utf8(id),
+        content_hash,
+        to_utf8(&produced_by.run_id),
+        to_utf8(kind),
+        to_utf8(name),
+        js::stringify(artifact),
+    ];
+    execute(db, sql, row)
 }
 
 /// The index of [`sqlite_artifact_store`]: a row for each artifact.
@@ -71,7 +79,7 @@ impl ArtifactIndex for SqliteArtifactIndex {
 
     async fn get(&self, id: &str) -> Result<Option<Artifact>> {
         let sql = "SELECT body FROM artifacts WHERE id = ?";
-        let body = self.db.read(|db| column::<String>(db, sql, [id])).await?.pop();
+        let body = self.db.read(|db| column::<String>(db, sql, [to_utf8(id)])).await?.pop();
         body.map(|body| parse_body(&body)).transpose()
     }
 
@@ -81,7 +89,9 @@ impl ArtifactIndex for SqliteArtifactIndex {
         let given = filters
             .into_iter()
             .filter_map(|(name, value)| Some((name, value.as_deref().filter(|value| !value.is_empty())?)));
-        let (clauses, params): (Vec<_>, Vec<_>) = given.map(|(name, value)| (format!("{name} = ?"), value)).unzip();
+        let (clauses, params): (Vec<_>, Vec<_>) = given
+            .map(|(name, value)| (format!("{name} = ?"), to_utf8(value)))
+            .unzip();
         let filter = match clauses.is_empty() {
             true => String::new(),
             false => format!(" WHERE {}", clauses.join(" AND ")),

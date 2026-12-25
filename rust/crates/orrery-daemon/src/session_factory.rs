@@ -17,6 +17,7 @@ use orrery_codex::codex_app_server::{
     CODEX_APP_SERVER_FLAG, CodexAppServerBoundary, codex_app_server_not_enabled, codex_app_server_refused,
     codex_app_server_requested,
 };
+use orrery_codex::codex_app_server_session::open_codex_app_server_session;
 use orrery_contracts::agents::registry::AgentRegistry;
 use orrery_contracts::agents::{
     AgentHost, AgentSession, OpenSession, OpenSessionOptions, ProtectedPaths, RelayLocalOnly, SessionLayer, SessionMeta,
@@ -35,6 +36,7 @@ use orrery_model::{AgentOwnMemoryMode, AgentOwnMemoryRecord, AgentSelector, Agen
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 use tokio::sync::OnceCell;
 
+use crate::codex_app_server_factory::codex_app_server_session_options;
 use crate::config_file::{LoadedConfig, orrery_protected_paths};
 
 pub use pre_tool_hook::{HookInstall, IpcInventory, NATIVE_TOOL_HOOK_EXPERIMENTAL};
@@ -67,9 +69,10 @@ impl SessionLayout {
 
 pub struct OrrerySessions {
     layout: SessionLayout,
+    /// Orrery's, for an agent that is told who starts it.
+    version: String,
     permission_files: Vec<String>,
     protected_paths: ProtectedPaths,
-    agents: Rc<AgentRegistry>,
     logger: Rc<dyn Logger>,
     generations: RefCell<Weak<ConfigurationGenerations>>,
     /// Opens an ACP agent's session, with its provider's launch checks and session guards (#709, #710,
@@ -81,18 +84,13 @@ pub struct OrrerySessions {
 }
 
 impl OrrerySessions {
-    pub fn new(layout: SessionLayout, agents: Rc<AgentRegistry>, logger: Rc<dyn Logger>) -> Self {
+    pub fn new(layout: SessionLayout, version: &str, logger: Rc<dyn Logger>) -> Self {
         let open: OpenSession = Rc::new(|options| Box::pin(open_acp_session(options)));
-        Self::opening_with(layout, agents, logger, open)
+        Self::opening_with(layout, version, logger, open)
     }
 
     /// [`OrrerySessions::new`], with `open` for the ACP client.
-    pub fn opening_with(
-        layout: SessionLayout,
-        agents: Rc<AgentRegistry>,
-        logger: Rc<dyn Logger>,
-        open: OpenSession,
-    ) -> Self {
+    pub fn opening_with(layout: SessionLayout, version: &str, logger: Rc<dyn Logger>, open: OpenSession) -> Self {
         OrrerySessions {
             guarded: with_provider_guards(open),
             hook: HookInstall::default(),
@@ -104,7 +102,7 @@ impl OrrerySessions {
                 layout.config_file.as_deref(),
             ),
             layout,
-            agents,
+            version: version.to_owned(),
             logger,
             generations: RefCell::default(),
         }
@@ -326,7 +324,13 @@ impl OrrerySessions {
                 "agent runs on the experimental Codex app-server driver, which is not qualified as a guard (#1165)",
                 json!({ "agentId": agent.id }),
             );
-            todo!("CODEX: open_codex_app_server_session");
+            // A delegated run's prompts come from another daemon (#1187): the judge may advise on its
+            // task.
+            let delegated =
+                options.judge_permission.is_some() && origin.is_some_and(|origin| origin.incoming.is_some());
+            let mut opened = codex_app_server_session_options(&self.bound(options, memory.as_ref()), &self.version)?;
+            opened.delegated_prompts = delegated;
+            return open_codex_app_server_session(opened).await;
         }
         // Orrery's gate in Codex's executor path (#1026): its own route, which refuses every session
         // for now, with the reasons. Nothing falls back to the hook or to no gate.
@@ -422,17 +426,27 @@ fn elsewhere(agent: &AgentSpec, host: &dyn AgentHost, setting: &str, why: &str) 
 
 #[async_trait(?Send)]
 impl SessionFactory for OrrerySessions {
+    async fn open(&self, options: OpenSessionOptions, origin: Option<SessionOrigin>) -> Result<Rc<dyn AgentSession>> {
+        self.open_here(options, origin).await
+    }
+}
+
+/// Standing grants are the workspace's: every session opens under the rules of its agent as the agent is
+/// configured now.
+pub struct StandingGrants {
+    pub agents: Rc<AgentRegistry>,
+    pub sessions: Rc<dyn SessionFactory>,
+}
+
+#[async_trait(?Send)]
+impl SessionFactory for StandingGrants {
     async fn open(
         &self,
         mut options: OpenSessionOptions,
         origin: Option<SessionOrigin>,
     ) -> Result<Rc<dyn AgentSession>> {
-        // Standing grants are the workspace's: the rules of the agent as it is configured now.
         let configured = self.agents.resolve(&AgentSelector::String(options.agent.id.clone()))?;
         options.agent.permissions = configured.agent.permissions.clone();
-        if options.agent.r#type == AgentType::OrreryDaemon {
-            todo!("HOSTS: a session on a remote daemon");
-        }
-        self.open_here(options, origin).await
+        self.sessions.open(options, origin).await
     }
 }

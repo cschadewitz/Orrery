@@ -1191,6 +1191,7 @@ dependencies = [
  "orrery-js",
  "orrery-model",
  "orrery-peers",
+ "orrery-plan",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
@@ -1284,6 +1285,7 @@ name = "orrery-codex"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "getrandom 0.4.4",
  "hex",
  "indexmap",
@@ -1294,6 +1296,7 @@ dependencies = [
  "orrery-hosts",
  "orrery-js",
  "orrery-model",
+ "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
@@ -1303,6 +1306,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -1385,19 +1389,31 @@ name = "orrery-coordinator"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "bytes",
+ "futures-util",
  "hex",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "indexmap",
  "orrery-auth",
  "orrery-base",
+ "orrery-config",
  "orrery-contracts",
+ "orrery-control",
  "orrery-core",
  "orrery-delegation",
  "orrery-engine",
+ "orrery-hosts",
  "orrery-js",
+ "orrery-memory",
  "orrery-model",
  "orrery-protocol",
+ "orrery-reads",
  "orrery-run",
  "orrery-schema",
+ "orrery-server",
  "orrery-store",
  "orrery-sys",
  "orrery-testkit",
@@ -1408,6 +1424,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
@@ -1446,7 +1463,9 @@ dependencies = [
  "orrery-base",
  "orrery-claude",
  "orrery-codex",
+ "orrery-config",
  "orrery-contracts",
+ "orrery-control",
  "orrery-core",
  "orrery-delegation",
  "orrery-engine",
@@ -1536,11 +1555,14 @@ dependencies = [
  "orrery-contracts",
  "orrery-core",
  "orrery-guards",
+ "orrery-hosts",
  "orrery-js",
  "orrery-model",
+ "orrery-peers",
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
+ "orrery-store",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
@@ -1630,6 +1652,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-util",
+ "url",
 ]
 
 [[package]]
@@ -1745,12 +1768,16 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-contracts",
+ "orrery-fetch",
  "orrery-guards",
  "orrery-js",
  "orrery-model",
+ "orrery-protocol",
  "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-vectors",
+ "pretty_assertions",
  "serde",
  "serde_json",
  "thiserror",
@@ -1761,11 +1788,25 @@ dependencies = [
 name = "orrery-memory"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
+ "indexmap",
+ "orrery-base",
+ "orrery-contracts",
+ "orrery-core",
+ "orrery-guards",
+ "orrery-hooks",
+ "orrery-js",
  "orrery-model",
  "orrery-protocol",
+ "orrery-run",
  "orrery-schema",
+ "orrery-store",
+ "orrery-testkit",
+ "pretty_assertions",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1828,9 +1869,11 @@ dependencies = [
  "orrery-store",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-vectors",
  "pretty_assertions",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 
@@ -1947,6 +1990,7 @@ dependencies = [
  "orrery-core",
  "orrery-dashboard",
  "orrery-js",
+ "orrery-memory",
  "orrery-model",
  "orrery-protocol",
  "orrery-reads",
