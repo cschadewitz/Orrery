@@ -414,9 +414,8 @@ node = 10
 file = "packages/cli/test/remote-copy-workflows-1235.test.ts"
 how = "process"
 node = 5
-rust = "stopped"
-rust_passed = 2
-waits_for = ["CONFIG: templates.get"]
+rust = "passing"
+rust_passed = 5
 
 [[suite]]
 file = "packages/cli/test/remote-enroll-app-workspace-1206.test.ts"
