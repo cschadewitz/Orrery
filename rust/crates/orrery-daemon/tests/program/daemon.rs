@@ -3,8 +3,7 @@
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
-use std::path::PathBuf;
-use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
 use orrery_base::{Json, json};
@@ -93,15 +92,11 @@ impl Daemon {
         self.errors.read("log")
     }
 
-    pub fn token_file(&self) -> PathBuf {
-        let line = self.said.last().unwrap();
-        line.rsplit_once("token file: ").unwrap().1.into()
-    }
-
     /// The token it wrote for whoever runs it.
+    #[cfg(unix)]
     pub fn token(&self) -> String {
-        let text = std::fs::read_to_string(self.token_file()).unwrap();
-        text.trim().to_owned()
+        let (_, file) = self.said.last().unwrap().rsplit_once("token file: ").unwrap();
+        std::fs::read_to_string(file).unwrap().trim().to_owned()
     }
 
     /// The status and the text of one request.
@@ -136,7 +131,7 @@ impl Daemon {
 
     /// Tell it to stop, and give how it ended with all it wrote.
     #[cfg(unix)]
-    pub fn stop(mut self) -> (ExitStatus, String) {
+    pub fn stop(mut self) -> (std::process::ExitStatus, String) {
         use rustix::process::{Pid, Signal, kill_process};
         kill_process(Pid::from_child(&self.child), Signal::TERM).unwrap();
         let mut said = self.said.join("\n") + "\n";
