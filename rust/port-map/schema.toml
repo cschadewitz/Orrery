@@ -76,7 +76,7 @@ note = "re-exports only; each crate's lib.rs has its own"
 [[source]]
 ts = "packages/daemon/src/operator-read-model.ts"
 state = "ported"
-blob = "1e4f8a82b20496d875de12821dbfb445e26510b3"
+blob = "ebaee8d21f260ad2b654ae9ea7de43888d42e410"
 rust = ["rust/crates/orrery-reads/src/operator_read_model/mod.rs", "rust/crates/orrery-reads/src/operator_read_model/events.rs", "rust/crates/orrery-reads/src/operator_read_model/generation.rs", "rust/crates/orrery-reads/src/operator_read_model/documents.rs", "rust/crates/orrery-reads/src/operator_read_model/preflight.rs"]
 
 [[source]]
@@ -216,8 +216,9 @@ blob = "a4cd56c55216309731d60c1391e1f7998ecf91c7"
 
 [[test]]
 ts = "packages/daemon/test/eval-trials-2465.test.ts"
-state = "todo"
+state = "ported"
 blob = "c909997f7686d05d78412aac3c88c898716e7e53"
+rust = ["rust/crates/orrery-server/tests/it/eval_trials.rs", "rust/crates/orrery-reads/tests/it/eval_trials.rs", "rust/crates/orrery-reads/tests/it/operator_eval_trials.rs"]
 
 [[test]]
 ts = "packages/daemon/test/files-2534.test.ts"
