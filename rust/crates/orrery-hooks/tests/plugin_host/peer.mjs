@@ -1,4 +1,5 @@
-// A program that speaks the plugin host's frames, for client.rs: what it does is chosen by each call's method.
+// A program that speaks the plugin host's frames: what it does is chosen by each call's method. A test adds
+// methods of its own as the text of a JavaScript object, the second argument.
 const frame = (kind, payload) => {
   const header = Buffer.alloc(5);
   header.writeUInt32BE(payload.length);
@@ -12,15 +13,15 @@ const bytes = (stream, data) => {
   frame(1, Buffer.concat([name, Buffer.from(data)]));
 };
 
-const [mode] = process.argv.slice(2);
+const [mode, own] = process.argv.slice(2);
 if (mode === "silent") process.exit(3);
 say({ op: "ready", protocol: mode === "newer" ? 2 : 1 });
 
 const cancelled = [];
 const answers = new Map();
-let own = 0;
+let calls = 0;
 const ask = (method, params) => {
-  const id = ++own;
+  const id = ++calls;
   say({ op: "call", id, method, params });
   return { id, answer: new Promise((resolve) => answers.set(id, resolve)) };
 };
@@ -58,6 +59,20 @@ const methods = {
   exit: () => process.exit(0),
 };
 
+/** The value the daemon answers with. Its error is thrown as it came, so it goes back the same. */
+const get = async (method, params) => {
+  const { op, value, error } = await ask(method, params).answer;
+  if (op === "error") throw error;
+  return value;
+};
+/** The reason that call `id` is cancelled with. */
+const cancellation = (id) => new Promise((resolve) => cancelled.push([id, resolve]));
+const notify = (method, params) => say({ op: "notify", method, params });
+if (own) {
+  const tools = { ask, get, cancellation, notify, say };
+  Object.assign(methods, new Function(...Object.keys(tools), `return (${own});`)(...Object.values(tools)));
+}
+
 const received = new Map();
 async function hear(message) {
   if (message.op === "cancel") {
@@ -71,7 +86,9 @@ async function hear(message) {
     try {
       const value = await methods[message.method](message.params, message.id);
       say({ op: "result", id: message.id, value });
-    } catch (error) {
+    } catch (thrown) {
+      const { name, message: text } = thrown;
+      const error = thrown instanceof Error ? { kind: "error", name, message: text } : thrown;
       say({ op: "error", id: message.id, error });
     }
   }

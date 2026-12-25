@@ -5,6 +5,7 @@ use std::fmt;
 use orrery_base::error::ThrownKind;
 use orrery_base::{Json, OrreryError, json};
 use orrery_contracts::agents::host::{is_host_file_missing, mark_host_file_missing};
+use orrery_schema::ZodError;
 
 /// An `Error` of another class than `OrreryError`, as plugin code threw it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,7 +60,11 @@ pub fn write_error(error: &OrreryError) -> Json {
     let mut described = if error.is_orrery() {
         json!({ "kind": "orrery", "code": error.code().as_str(), "message": error.message() })
     } else {
-        let name = error.downcast_ref::<PluginError>().map_or("Error", |error| &error.name);
+        let name = match error.downcast_ref::<PluginError>() {
+            Some(error) => &error.name,
+            None if error.downcast_ref::<ZodError>().is_some() => "ZodError",
+            None => "Error",
+        };
         json!({ "kind": "error", "name": name, "message": error.message() })
     };
     if let Some(details) = error.details() {

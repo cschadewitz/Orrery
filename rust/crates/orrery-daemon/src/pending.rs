@@ -2,10 +2,7 @@
 //! the real one when that piece's branch is merged, and this module goes when it is empty.
 
 /// One line for each thing left out, which `serve` says at start and the test below fails on.
-pub const LEFT_OUT: &[&str] = &[
-    "HOOKS: plugins, and the methods of hooks",
-    "CLAUDE: a plain-language judge on one of the person's own agents (ask-agent)",
-];
+pub const LEFT_OUT: &[&str] = &["CLAUDE: a plain-language judge on one of the person's own agents (ask-agent)"];
 
 #[cfg(test)]
 mod tests {

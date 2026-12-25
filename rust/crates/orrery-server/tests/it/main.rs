@@ -18,6 +18,9 @@ mod guard;
 mod harness;
 mod host_readings;
 mod host_resources_mount;
+// The store of trusted hooks opens on Unix alone.
+#[cfg(unix)]
+mod hooks;
 mod ingress;
 mod input_revision_restriction;
 mod intake_methods;
@@ -59,6 +62,8 @@ mod security_socket;
 mod sensitive_release_canaries;
 mod server;
 mod session_rpc;
+mod session_token_boundary_1855;
+mod session_tokens_1855;
 mod socket;
 mod socket_lifecycle;
 mod sockets;

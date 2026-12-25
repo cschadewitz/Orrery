@@ -12,6 +12,7 @@ mod config;
 mod control;
 mod coordinator;
 mod devices;
+mod hooks;
 mod inputs;
 mod judge;
 mod mobile;
@@ -80,6 +81,7 @@ use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 use crate::revisions::{CallerRevisions, RevisionSources};
 
 pub use devices::Devices;
+pub use hooks::{ActingOnHooks, HookMethods};
 pub use judge::{JudgeKeyCheck, JudgeStatusRead, JudgeStatusSource};
 pub use mobile::Mobile;
 pub use operator_reads::OperatorReads;
@@ -126,6 +128,10 @@ pub struct MethodSources {
     /// `remotes.*` (#1206): enrollment of delegation remotes by this daemon. Set only on a daemon that may
     /// write its workspace.
     pub remotes: Option<RemotesModel>,
+    /// Hooks (#1938, protocol 2.130), present only while the `hooks` flag is on: the reads under
+    /// `config.read`, so a `--read-only` daemon answers them too, and the owner's acts (#1944) where this
+    /// daemon has `control`. The server makes it from `DaemonOptions::hooks`.
+    pub hooks: Option<HookMethods>,
     /// The writing half. Present means this daemon drives runs - it advertises `runs.control`, answers
     /// the control methods, and holds a lease on every run it touches. Absent is `orrery serve
     /// --read-only`: the methods are not in the table and not in `hello.methods`.
@@ -234,6 +240,7 @@ impl MethodSources {
             secrets: None,
             judge_status: None,
             remotes: None,
+            hooks: None,
             control: None,
             request_submissions: None,
             admission_retries: None,
@@ -321,6 +328,9 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);
+    }
+    if let Some(hooks) = &sources.hooks {
+        hooks::add(&mut table, hooks, sources.control.is_some());
     }
     ui::add(&mut table, sources);
     if let Some(devices) = &sources.devices {
