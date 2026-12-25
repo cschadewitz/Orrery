@@ -686,6 +686,14 @@ reappearing on Wayland (#858) and the keyring prompt (#857). It runs as the `lin
 of App smoke on hosted `ubuntu-24.04`. See
 [packages/app/test/native-linux/README.md](../packages/app/test/native-linux/README.md).
 
+### Native Mac acceptance
+
+`pnpm run app:mac-native` uses the **installed** `/Applications/Orrery.app` on an Apple Silicon Mac:
+first-run setup, the sample, an agent's file writes, a gate, a failure, quit and reopen. `Mac app`
+(`.github/workflows/mac-app.yml`) builds and installs it on `macos-15` every night and on demand. The
+build is unsigned, so Gatekeeper and the release artifact are not covered. See
+[packages/app/test/native-mac/README.md](../packages/app/test/native-mac/README.md).
+
 ## Flaky tests are fixed, not waited out
 
 A test that needs a sleep or a retry is wrong. A skip without an issue never gets turned back on.

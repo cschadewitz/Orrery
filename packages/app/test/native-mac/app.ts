@@ -6,11 +6,11 @@
  * attached (`openFromFinder`). Quit is always the system's own request to the process, the one the
  * Dock sends, never a signal.
  */
-import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron as electron, test, type ElectronApplication, type Page } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 // @ts-expect-error a plain JavaScript tool, without declarations
 import { createMacAppEnvironment } from "../../../../tools/packaged-mac/launch-environment.js";
@@ -117,6 +117,10 @@ export async function launchInstalled(session: MacSession, profile: string): Pro
     env: session.env,
     timeout: 60_000,
   });
+  let output = "";
+  const keep = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-16_384));
+  app.process().stdout?.on("data", keep);
+  app.process().stderr?.on("data", keep);
   try {
     const page = await app.firstWindow({ timeout: 60_000 });
     const pid = app.process().pid!;
@@ -124,9 +128,33 @@ export async function launchInstalled(session: MacSession, profile: string): Pro
     await requireSandbox();
     return { app, page, pid };
   } catch (error) {
+    await test.info().attach("app-output", { body: output, contentType: "text/plain" });
+    await noWindowEvidence(app.process().pid!);
     app.process().kill("SIGKILL");
     throw error;
   }
+}
+
+/**
+ * What the machine shows when no window came: its screen, where a system or error dialog would be,
+ * and where the main process is. The desktop is the throwaway runner's.
+ */
+async function noWindowEvidence(pid: number): Promise<void> {
+  const folder = await mkdtemp("/private/tmp/orrery-mac-evidence-");
+  const screen = join(folder, "screen.png");
+  const stacks = join(folder, "main-process.txt");
+  await execute("/usr/sbin/screencapture", ["-x", screen], { timeout: 20_000 }).catch(() => undefined);
+  await execute("/usr/bin/sample", [`${pid}`, "1", "-mayDie", "-file", stacks], { timeout: 60_000 }).catch(
+    () => undefined,
+  );
+  for (const [path, contentType] of [
+    [screen, "image/png"],
+    [stacks, "text/plain"],
+  ] as const) {
+    const body = await readFile(path).catch(() => undefined);
+    if (body) await test.info().attach(basename(path), { body, contentType });
+  }
+  await rm(folder, { recursive: true, force: true });
 }
 
 /** Start the bundle through LaunchServices, as a double click in Finder does; returns its pid. */
