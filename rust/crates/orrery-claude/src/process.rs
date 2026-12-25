@@ -19,14 +19,17 @@
 //! daemon crashed.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::rc::Rc;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use orrery_base::child_process::{
     ChildOutput, ChildParts, ChildProcess, ChildStdin, ProcessExit, Signal, SpawnError, StdinPipe, process_env,
 };
 use orrery_base::{ErrorCode, OrreryError, Promise, Resolver, json};
 use orrery_js::string;
+use orrery_sys::process;
 use orrery_sys::spawn::{self, ChildExit, ChildStream};
 
 /// What the SDK asks to be started.
@@ -125,10 +128,13 @@ impl OwnedClaudeProcess {
             )));
         };
         let exit = child.exited();
+        let pid = child.pid();
+        end_with_daemon(pid);
         orrery_base::spawn({
             let (exit, exited) = (exit.clone(), self.exited.clone());
             async move {
                 exit.await;
+                ended(pid);
                 exited.resolve(());
             }
         });
@@ -184,6 +190,40 @@ impl OwnedClaudeProcess {
         if let Some(on_sdk_abort) = &self.on_sdk_abort {
             on_sdk_abort();
         }
+    }
+}
+
+/// The process ids of every Claude Code that runs, for a daemon that exits.
+static RUNNING: Mutex<Option<BTreeSet<u32>>> = Mutex::new(None);
+
+fn running() -> MutexGuard<'static, Option<BTreeSet<u32>>> {
+    RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the Agent SDK does in the TypeScript daemon (`process.on("exit")`): a Claude Code that still runs
+/// when the daemon exits is sent SIGTERM. Here the SDK's own process has no way to it any more by then.
+/// On Windows it only ends the input, which goes with the daemon.
+fn end_with_daemon(pid: Option<u32>) {
+    let Some(pid) = pid.filter(|_| cfg!(not(windows))) else {
+        return;
+    };
+    let mut pids = running();
+    if pids.is_none() {
+        process::on_exit(|| {
+            for pid in running().take().unwrap_or_default() {
+                if let (Ok(pid), Some(number)) = (i32::try_from(pid), Signal::TERM.number()) {
+                    // An error is ESRCH: it is already gone.
+                    let _ = process::kill(pid, number);
+                }
+            }
+        });
+    }
+    pids.get_or_insert_default().insert(pid);
+}
+
+fn ended(pid: Option<u32>) {
+    if let (Some(pid), Some(pids)) = (pid, running().as_mut()) {
+        pids.remove(&pid);
     }
 }
 

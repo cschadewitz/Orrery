@@ -8,6 +8,8 @@ mod attestation;
 mod audit;
 #[cfg(unix)]
 mod caps;
+#[cfg(unix)]
+mod daemon_exit;
 mod file_checkpoints;
 #[cfg(unix)]
 mod fork;
