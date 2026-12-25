@@ -91,3 +91,6 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 }
+//! Piece: LEAD. See rust/PORTING.md.
+
+pub mod claims;

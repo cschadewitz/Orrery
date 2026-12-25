@@ -712,6 +712,16 @@ version = "0.0.0"
 [[package]]
 name = "orrery-admission"
 version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "orrery-base",
+ "orrery-core",
+ "orrery-js",
+ "orrery-model",
+ "orrery-testkit",
+ "pretty_assertions",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-auth"
@@ -784,6 +794,10 @@ version = "0.0.0"
 [[package]]
 name = "orrery-core"
 version = "0.0.0"
+dependencies = [
+ "orrery-base",
+ "orrery-js",
+]
 
 [[package]]
 name = "orrery-daemon"
@@ -895,7 +909,10 @@ version = "0.0.0"
 name = "orrery-model"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "indexmap",
+ "orrery-base",
+ "orrery-js",
  "regex",
  "regress",
  "serde",
@@ -976,7 +993,9 @@ dependencies = [
 name = "orrery-testkit"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "orrery-base",
+ "orrery-model",
  "tempfile",
  "tokio",
 ]
