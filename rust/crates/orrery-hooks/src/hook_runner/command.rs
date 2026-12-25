@@ -503,7 +503,7 @@ impl Run {
             return failed(HookCommandFailure::Spawn, format!("could not start: {reason}"));
         };
         let (stopped, stop): (Promise<Stop>, Resolver<Stop>) = Promise::with_resolver();
-        let over = stop.clone();
+        let (over, aborted) = (stop.clone(), stop.clone());
         let out = capture_stdout(stdio.stdout, HOOK_LIMITS.stdout_bytes, move || over.resolve(Stop::Over));
         let err = capture_head(stdio.stderr, STDERR_HEAD_BYTES);
         let _on_abort = stopping.signal.on_abort({
@@ -513,6 +513,10 @@ impl Run {
                 stop.resolve(if cancelled { Stop::Cancelled } else { Stop::Timeout });
             }
         });
+        // One that came before the listener, while the scratch directory was made, calls nothing.
+        if stopping.signal.aborted() {
+            aborted.resolve(stopping.reason());
+        }
         // A program that exits without reading its stdin closes the pipe; that is its answer.
         end_stdin(Some(stdio.stdin), self.request.envelope.clone());
         let first = tokio::select! {
