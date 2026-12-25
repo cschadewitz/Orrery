@@ -280,14 +280,14 @@ function SessionRow({
 /** One address the dashboard is served at, with a copy of the address itself. */
 function ListenerRow({ listener }: { listener: DashboardStatusResult["listeners"][number] }): JSX.Element {
   const announce = useAnnounce();
-  const [copied, setCopied] = useState(false);
+  // The address the clipboard took, not that it took one: a refresh can change the row's address.
+  const [copied, setCopied] = useState<string | undefined>(undefined);
   const words = listenerWords(listener.name);
   // Copied is said only once the clipboard took it; a refusal (or no clipboard) is said too.
   const copy = async () => {
-    const took = await Promise.resolve(navigator.clipboard?.writeText(listener.url).then(() => true)).catch(
-      () => false,
-    );
-    setCopied(took === true);
+    const { url } = listener;
+    const took = await Promise.resolve(navigator.clipboard?.writeText(url).then(() => true)).catch(() => false);
+    setCopied(took === true ? url : undefined);
     announce(took === true ? `Copied the address on ${words}.` : "The address was not copied.");
   };
   return (
@@ -299,7 +299,7 @@ function ListenerRow({ listener }: { listener: DashboardStatusResult["listeners"
       )}
       <div className="orrery-config__remote-actions">
         <Button tone="ghost" size="sm" aria-label={`Copy the address on ${words}`} onClick={() => void copy()}>
-          {copied ? "Copied" : "Copy address"}
+          {copied === listener.url ? "Copied" : "Copy address"}
         </Button>
       </div>
     </li>

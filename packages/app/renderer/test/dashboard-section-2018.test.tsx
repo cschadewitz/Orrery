@@ -353,6 +353,44 @@ describe("#2018 Settings › Dashboard", () => {
     expect(copy.textContent).toBe("Copy address");
   });
 
+  it("says Copied of the address it copied, not of one a refresh put in its place (#2017)", async () => {
+    let finish: (() => void) | undefined;
+    let held = false;
+    vi.stubGlobal("navigator", {
+      clipboard: {
+        writeText: () => (held ? new Promise<void>((resolve) => (finish = resolve)) : Promise.resolve()),
+      },
+    });
+    teardown.push(() => vi.unstubAllGlobals());
+    let port = 6722;
+    const at = () => `http://127.0.0.1:${port}/dashboard/`;
+    const { said } = show({
+      overrides: {
+        status: () => ok({ ...SERVED, listeners: [{ ...SERVED.listeners[0]!, url: at() }] }),
+      },
+    });
+    const copy = await waitFor(() => screen.getByRole("button", { name: /^Copy the address on / }));
+    const refreshTo = async (next: number) => {
+      port = next;
+      fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+      await waitFor(() => expect(screen.getByText(at())).toBeTruthy());
+    };
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy.textContent).toBe("Copied"));
+    await refreshTo(6723);
+    expect(copy.isConnected).toBe(true);
+    expect(copy.textContent).toBe("Copy address");
+
+    // A copy the clipboard takes only after the address changed is not said of the new one either.
+    held = true;
+    fireEvent.click(copy);
+    await refreshTo(6724);
+    const before = said.length;
+    await act(async () => finish!());
+    await waitFor(() => expect(said.length).toBeGreaterThan(before));
+    expect(copy.textContent).toBe("Copy address");
+  });
+
   it("shows a read the daemon refused, in words", async () => {
     show({ overrides: { pending: () => refused("AUTH_FORBIDDEN", "forbidden") } });
     await waitFor(() =>
