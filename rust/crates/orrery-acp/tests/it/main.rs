@@ -7,6 +7,7 @@ mod common;
 mod context_recovery;
 mod elicitation;
 mod handshake;
+mod judged;
 mod live_input;
 mod local_servers;
 mod mcp_relay;

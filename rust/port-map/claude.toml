@@ -249,7 +249,7 @@ rust = ["rust/crates/orrery-guards/tests/claude_code_options.rs"]
 [[test]]
 ts = "packages/agents/test/claude-sdk-adapter.test.ts"
 state = "covered"
-blob = "ce14f3178cb3cf9f54a3542d203097a6b042ca66"
+blob = "948b456614699f5c4d94dcbd8c7d2ca708ef2667"
 note = "tests the Node adapter itself, which stays TypeScript; the client's half is tests/it/adapter.rs"
 
 [[test]]
@@ -481,13 +481,15 @@ blob = "f21ca19d8e0b1b70f86bf4ae5cd8dd5f2842b503"
 
 [[test]]
 ts = "packages/agents/test/judged-edit-session-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "ff96a30cc8b36fa22466b5d9e1da65becbbdd0fb"
+rust = ["rust/crates/orrery-acp/tests/it/judged/edit.rs", "rust/crates/orrery-acp/tests/it/judged/mod.rs"]
 
 [[test]]
 ts = "packages/agents/test/judged-read-session-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "7e5e93a799e967520f73e03203d3adc948e1d139"
+rust = ["rust/crates/orrery-acp/tests/it/judged/read.rs", "rust/crates/orrery-acp/tests/it/judged/mod.rs"]
 
 [[test]]
 ts = "packages/agents/test/mandatory-judge-proposal-701.test.ts"
@@ -538,8 +540,9 @@ rust = ["rust/crates/orrery-judge/tests/it/judge.rs", "rust/crates/orrery-judge/
 
 [[test]]
 ts = "packages/agents/test/plain-rule-kinds-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "08065ef5a69e4630425183149e8ee89955996c5d"
+rust = ["rust/crates/orrery-guards/tests/rules/judge_kinds.rs", "rust/crates/orrery-judge/tests/it/classes.rs"]
 
 [[test]]
 ts = "packages/agents/test/plain-rule-providers-701.test.ts"
