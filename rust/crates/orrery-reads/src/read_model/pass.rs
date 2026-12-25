@@ -1,6 +1,6 @@
 //! One call's caches.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -86,6 +86,7 @@ pub(super) struct Pass<'a> {
     facts: RefCell<HashMap<String, Option<Rc<RunFacts>>>>,
     agent_sessions: RefCell<HashMap<String, Rc<HashMap<String, AgentSessionRef>>>>,
     leases: OnceCell<HashMap<String, HeldRunLease>>,
+    outdated: Cell<bool>,
 }
 
 impl<'a> Pass<'a> {
@@ -99,7 +100,13 @@ impl<'a> Pass<'a> {
             facts: RefCell::default(),
             agent_sessions: RefCell::default(),
             leases: OnceCell::new(),
+            outdated: Cell::new(false),
         }
+    }
+
+    /// Whether a run parked or ended after this pass had read that it was going.
+    pub fn outdated(&self) -> bool {
+        self.outdated.get()
     }
 
     pub fn now(&self) -> Option<i64> {
@@ -178,7 +185,14 @@ impl<'a> Pass<'a> {
             return Ok(false);
         }
         let stores = self.orc.stores();
-        Ok(lease_lapsed(&*stores.leases, &summary.id).await? && still_going(&*stores.events, &summary.id).await?)
+        if !lease_lapsed(&*stores.leases, &summary.id).await? {
+            return Ok(false);
+        }
+        let going = still_going(&*stores.events, &summary.id).await?;
+        if !going {
+            self.outdated.set(true);
+        }
+        Ok(going)
     }
 
     /// The lease on a run, if any process holds one; one listing per call, however many runs.

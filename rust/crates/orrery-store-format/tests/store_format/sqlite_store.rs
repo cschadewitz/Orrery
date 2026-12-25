@@ -465,3 +465,12 @@ fn an_error_of_sqlites_has_the_code_that_node_gives_it() {
     assert_eq!(error.errno(), Some("ERR_SQLITE_ERROR"));
     assert_eq!(error.code().as_str(), "INTERNAL");
 }
+
+#[test]
+fn names_a_database_that_cannot_be_opened_as_sqlite_does() {
+    let store = TempStore::made();
+    let folder = database(&store);
+    fs::mkdir(&folder).unwrap();
+    let refused = SqliteDatabase::new(&folder, SqliteOptions::default()).err().unwrap();
+    assert_eq!(refused.message(), "unable to open database file");
+}

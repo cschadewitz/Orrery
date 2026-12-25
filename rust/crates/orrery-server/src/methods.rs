@@ -313,7 +313,7 @@ impl MethodSources {
 }
 
 /// What a daemon with these sources answers. `hello.methods` is this table's keys, so a method this
-/// daemon will not answer is a method it does not advertise.
+/// daemon will not answer is a method it does not advertise. The rows stand in the TypeScript's order.
 pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     let mut table = MethodTable::new();
     table.insert(HELLO_METHOD.to_owned(), hello(sources.clone()));
@@ -329,18 +329,18 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.remotes {
         remotes::add(&mut table, model);
     }
+    ui::add(&mut table, sources);
     if let Some(hooks) = &sources.hooks {
         hooks::add(&mut table, hooks, sources.control.is_some());
     }
-    ui::add(&mut table, sources);
+    if let Some(model) = &sources.memory {
+        table.extend(memory_methods(model, sources.control.is_some()));
+    }
     if let Some(devices) = &sources.devices {
         devices::add(&mut table, devices);
     }
     if let Some(mobile) = &sources.mobile {
         mobile::add(&mut table, mobile);
-    }
-    if let Some(model) = &sources.memory {
-        table.extend(memory_methods(model, sources.control.is_some()));
     }
     if let Some(model) = &sources.peers {
         table.extend(peers_methods(PeersMethodSources {
@@ -369,6 +369,7 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(model) = &sources.coordinator {
         coordinator::add(&mut table, model, sources.control.is_some());
     }
+    triggers::add(&mut table, sources);
     if let Some(read) = &sources.host_resource_read {
         let method = Method {
             params: operator_reads::ANY_PARAMS.clone(),
@@ -379,7 +380,6 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     if let Some(reads) = &sources.operator_reads {
         operator_reads::add(&mut table, reads);
     }
-    triggers::add(&mut table, sources);
     if let Some(model) = &sources.plans {
         plan::add(&mut table, model);
     }

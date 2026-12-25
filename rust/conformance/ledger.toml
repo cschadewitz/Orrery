@@ -360,11 +360,13 @@ rust_passed = 9
 file = "packages/cli/test/dashboard-sessions-2017.test.ts"
 how = "inside"
 node = 5
+stands = "Its subject is the command, which stays as it is. `dashboard-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/dashboard-signin-2018.test.ts"
 how = "inside"
 node = 5
+stands = "Its subject is the command, which stays as it is. `dashboard-commands` of `compare.mjs` runs the same command against the daemon."
 
 [[suite]]
 file = "packages/cli/test/dashboard-two-daemons-2014.test.ts"
@@ -1212,6 +1214,7 @@ rust_passed = 11
 file = "tools/test/auth-negative-probe.test.js"
 how = "inside"
 node = 26
+stands = "Its subject is the tool, which stays as it is. Its cases of a real daemon, with the tool itself: `credential_probe` of `crates/orrery-daemon/tests/serve.rs`."
 
 [[suite]]
 file = "tools/test/demo-seed.test.js"
@@ -1223,9 +1226,11 @@ stands = "Its subject is the tool. The daemon it starts is a stand-in written in
 
 [[suite]]
 file = "tools/test/m10-owned-plugin.test.js"
-how = "inside"
+how = "process"
 node = 5
-note = "It calls the command line's `serveWithInstalledPluginRelease` from a program of its own."
+rust = "passing"
+rust_passed = 5
+note = "Its daemon is a launcher of its own that calls the command line's `serveWithInstalledPluginRelease`."
 
 [[suite]]
 file = "tools/test/memory-benchmark-agents.test.js"
