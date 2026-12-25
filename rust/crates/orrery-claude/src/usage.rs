@@ -119,7 +119,10 @@ pub fn rate_limit_notice(info: &Value) -> Option<SessionUpdate> {
                 let percent = number::round(if used <= 1.0 { used * 100.0 } else { used });
                 format!(" ({}% used)", number::to_string(percent))
             });
-            ("warning", format!("Claude is close to {limit} of its subscription{used}"))
+            (
+                "warning",
+                format!("Claude is close to {limit} of its subscription{used}"),
+            )
         }
         _ => return None,
     };
@@ -168,7 +171,9 @@ pub fn usage_limit_failure(agent_id: &str, m: &Value, o: LimitEvidence<'_>) -> O
     let api_evidence = o.rate_limited_call || number_of(m.get("api_error_status")) == Some(429.0);
     // The latest limit status Claude Code reported, while its reset has not passed.
     let resets_at = reset_ms(o.rate_limit.and_then(|limit| limit.get("resetsAt")));
-    let reached = o.rate_limit.is_some_and(|limit| text_of(limit.get("status")) == Some("rejected"))
+    let reached = o
+        .rate_limit
+        .is_some_and(|limit| text_of(limit.get("status")) == Some("rejected"))
         && resets_at.is_none_or(|at| at > o.now);
     // A subscription limit needs it still reached and this turn's evidence of it; an earlier or
     // since-lifted status stays advisory.
@@ -243,8 +248,16 @@ pub fn cap_failure(agent_id: &str, m: &Value, caps: ClaudeSdkCaps) -> Option<Orr
         Some(OrreryError::new(ErrorCode::AgentCapReached, message).with_details(details))
     };
     match (text_of(m.get("subtype")), caps) {
-        (Some("error_max_turns"), ClaudeSdkCaps { max_turns: Some(cap), .. }) => {
-            let spend = spent.map_or_else(|| ".".to_owned(), |s| format!("; estimated spend so far {}.", dollars(s)));
+        (
+            Some("error_max_turns"),
+            ClaudeSdkCaps {
+                max_turns: Some(cap), ..
+            },
+        ) => {
+            let spend = spent.map_or_else(
+                || ".".to_owned(),
+                |s| format!("; estimated spend so far {}.", dollars(s)),
+            );
             failure(
                 "turn-cap",
                 ("maxTurns", cap.into()),
@@ -254,7 +267,13 @@ pub fn cap_failure(agent_id: &str, m: &Value, caps: ClaudeSdkCaps) -> Option<Orr
                 format!("agent {agent_id}: Claude reached the turn cap ({cap} turns), so the step ended{spend}"),
             )
         }
-        (Some("error_max_budget_usd"), ClaudeSdkCaps { max_budget_usd: Some(cap), .. }) => {
+        (
+            Some("error_max_budget_usd"),
+            ClaudeSdkCaps {
+                max_budget_usd: Some(cap),
+                ..
+            },
+        ) => {
             let spend = spent.map_or_else(|| ".".to_owned(), |s| format!("; estimated spend {}.", dollars(s)));
             failure(
                 "budget-cap",

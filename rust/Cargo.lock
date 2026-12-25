@@ -739,7 +739,6 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-contracts",
- "orrery-guards",
  "orrery-js",
  "orrery-vectors",
  "pretty_assertions",

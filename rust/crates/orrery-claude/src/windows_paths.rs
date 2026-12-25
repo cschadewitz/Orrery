@@ -27,7 +27,10 @@ pub fn windows_session_shares<'a>(dirs: impl IntoIterator<Item = &'a str>) -> Ha
     for dir in dirs {
         shares.extend(share_of(dir));
         // Not there: only its own spelling counts.
-        if let Some(real) = std::fs::canonicalize(dir).ok().and_then(|real| real.to_str().map(plain)) {
+        if let Some(real) = std::fs::canonicalize(dir)
+            .ok()
+            .and_then(|real| real.to_str().map(plain))
+        {
             shares.extend(share_of(&real));
         }
     }
@@ -69,7 +72,11 @@ mod tests {
     fn checks_only_plainly_spelled_paths() {
         orrery_vectors::load("claude/windows-paths.checkable").check(|case| {
             let input = orrery_js::json::parse(&case.input).unwrap();
-            let shares = input["shares"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_owned());
+            let shares = input["shares"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s.as_str().unwrap().to_owned());
             answer(Some(json!(windows_path_checkable(
                 input["path"].as_str().unwrap(),
                 &shares.collect()
