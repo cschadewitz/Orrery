@@ -34,12 +34,13 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::future::{join_all, try_join_all};
 use orrery_base::{
-    AbortSignal, Clock, ErrorCode, Listeners, LocalBoxFuture, OrreryError, Promise, Result, Subscription, finish,
-    iso_from_ms, json, spawn, system_clock,
+    AbortSignal, Clock, ErrorCode, Listeners, LocalBoxFuture, OrreryError, Promise, Result, Subscription, Timeout,
+    finish, iso_from_ms, json, spawn, system_clock,
 };
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_core::peers::*;
 use orrery_model::*;
+use orrery_schema::Parse;
 use orrery_store::{MailboxAppendOptions, MailboxAppendResult, MailboxJournal, WriteGuard};
 
 use crate::page::{paged, paged_messages};
@@ -599,7 +600,6 @@ impl JournalPeerService {
                     }
                 }
                 let at = this.at(state);
-                // SCHEMA: PeerParticipantSchema.parse checks this record.
                 let participant = PeerParticipant {
                     role: input.role.clone().filter(|role| !role.is_empty()),
                     bridged: input.bridged.clone(),
@@ -620,6 +620,7 @@ impl JournalPeerService {
                         at.clone(),
                     )
                 };
+                let participant = PeerParticipant::parse(&orrery_js::json::to_value(&participant))?;
                 registered.set(participant.clone());
                 Ok(Some(PeerEvent::ParticipantRegistered(PeerEventParticipantRegistered {
                     seq: 0,
@@ -1220,35 +1221,43 @@ impl JournalPeerService {
         if signal.aborted() {
             return Ok(PeerWaitOutcome::Cancelled);
         }
-        let (woken, waking) = Promise::with_resolver();
+        let (ended, ending) = Promise::with_resolver();
         let id = self.0.next_waiter.replace(self.0.next_waiter.get() + 1);
-        let waking = Rc::new(waking);
+        let finish: Rc<dyn Fn(Result<PeerWaitOutcome>)> = {
+            let (this, scope_id, ending) = (self.clone(), caller.scope_id.clone(), Cell::new(Some(ending)));
+            Rc::new(move |outcome| {
+                let Some(ending) = ending.take() else { return };
+                this.0.waiters.borrow_mut().retain(|waiter| waiter.id != id);
+                // The wait ended: its participant no longer reads `listening` (#2254).
+                this.presence_changed(&scope_id);
+                ending.resolve(outcome);
+            })
+        };
         self.0.waiters.borrow_mut().push(Waiter {
             id,
             scope_id: caller.scope_id.clone(),
             participant_id: caller.participant_id.clone(),
             generation: caller.generation,
-            wake: Rc::new(move || {
-                let (looking, waking) = (ready(), waking.clone());
-                spawn(async move {
-                    if let Some(outcome) = looking.await.transpose() {
-                        waking.resolve(outcome);
-                    }
-                });
-            }),
+            wake: {
+                let finish = finish.clone();
+                Rc::new(move || {
+                    let (looking, finish) = (ready(), finish.clone());
+                    spawn(async move {
+                        if let Some(outcome) = looking.await.transpose() {
+                            finish(outcome);
+                        }
+                    });
+                })
+            },
         });
         // Its participant reads `listening` while this waits (#2254).
         self.presence_changed(&caller.scope_id);
-        let outcome = tokio::select! {
-            biased;
-            outcome = woken => outcome,
-            _ = signal.wait() => Ok(PeerWaitOutcome::Cancelled),
-            () = tokio::time::sleep(Duration::from_millis(unsigned(timeout_ms))) => Ok(PeerWaitOutcome::Timeout),
+        let _aborted = {
+            let finish = finish.clone();
+            signal.on_abort(move |_| finish(Ok(PeerWaitOutcome::Cancelled)))
         };
-        self.0.waiters.borrow_mut().retain(|waiter| waiter.id != id);
-        // The wait ended: its participant no longer reads `listening` (#2254).
-        self.presence_changed(&caller.scope_id);
-        outcome
+        let _timer = Timeout::new(unsigned(timeout_ms), move || finish(Ok(PeerWaitOutcome::Timeout)));
+        ended.await
     }
 
     // ------------------------------------------------------------ operator reads

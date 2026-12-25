@@ -108,8 +108,8 @@ pub const SUBSCRIPTION_METHODS: &[&str] = &["subscribe", "unsubscribe"];
 /// What a daemon can do; a client checks these rather than the Orrery version.
 ///
 /// **Do not add a name.** Every client up to 0.9.1 parses `hello.capabilities` as a closed list, so
-/// one name it does not know fails its whole handshake (#2376). It also offers 2.0 whatever it is
-/// (`CLIENT_PROTOCOL`), so a daemon cannot tell who would understand a new name. Something new is
+/// one name it does not know fails its whole handshake (#2376). Each also offers 2.0 whatever it is
+/// (`CLIENT_PROTOCOL`) and sends no `reads`, so a daemon cannot tell them apart. Something new is
 /// found by its method in `hello.methods`, which every client reads as plain strings.
 pub const DAEMON_CAPABILITIES: &[&str] = &[
     "operator.discover",
@@ -169,6 +169,12 @@ pub struct HelloParams {
     /// answers in this one instead, and says so in `HelloResult.protocol`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback: Option<ProtocolVersion>,
+    /// The protocol whose replies this client can parse: its build's own version (protocol 2.183,
+    /// #2380). `protocol` is lower, the oldest daemon it works with. It decides only what the answer
+    /// may carry (`deploymentForReader`), never whether the two sides are compatible. Absent from an
+    /// older client, which is then read as before, by its offer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reads: Option<ProtocolVersion>,
 }
 
 impl HelloParams {
@@ -178,6 +184,7 @@ impl HelloParams {
             client,
             protocol,
             fallback: None,
+            reads: None,
         }
     }
 }
@@ -522,29 +529,29 @@ pub struct HelloResultIdentity {
 }
 
 /// `HelloParamsSchema`
-pub static HELLO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1847);
+pub static HELLO_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1849);
 /// `DaemonCapabilitySchema`
-pub static DAEMON_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1848);
+pub static DAEMON_CAPABILITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 1850);
 /// `ReadCapabilitiesSchema`
-pub static READ_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 1851);
+pub static READ_CAPABILITIES_SCHEMA: Schema = Schema::at(&super::GRAPH, 1853);
 /// `ServerPathSchema`
-pub static SERVER_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1852);
+pub static SERVER_PATH_SCHEMA: Schema = Schema::at(&super::GRAPH, 1854);
 /// `ServerRingSchema`
-pub static SERVER_RING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1853);
+pub static SERVER_RING_SCHEMA: Schema = Schema::at(&super::GRAPH, 1855);
 /// `ManagedDeploymentSchema`
-pub static MANAGED_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1856);
+pub static MANAGED_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1858);
 /// `ContainerImageSchema`
-pub static CONTAINER_IMAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1857);
+pub static CONTAINER_IMAGE_SCHEMA: Schema = Schema::at(&super::GRAPH, 1859);
 /// `ImageDigestSchema`
-pub static IMAGE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1858);
+pub static IMAGE_DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 1860);
 /// `ContainerDeploymentSchema`
-pub static CONTAINER_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1861);
+pub static CONTAINER_DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1863);
 /// `DeploymentSchema`
-pub static DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1862);
+pub static DEPLOYMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1864);
 /// `StoreStatusSchema`
-pub static STORE_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1871);
+pub static STORE_STATUS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1873);
 /// `HelloResultSchema`
-pub static HELLO_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1878);
+pub static HELLO_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1880);
 orrery_schema::parsed!(HelloParams, HELLO_PARAMS_SCHEMA);
 orrery_schema::parsed!(ManagedDeployment, MANAGED_DEPLOYMENT_SCHEMA);
 orrery_schema::parsed!(ContainerDeployment, CONTAINER_DEPLOYMENT_SCHEMA);

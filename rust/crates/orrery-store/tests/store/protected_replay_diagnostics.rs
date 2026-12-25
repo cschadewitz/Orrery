@@ -127,7 +127,7 @@ async fn retains_the_fixed_observation_limit_and_prevents_a_swallowed_limit_from
 async fn freshly_reads_a_replaced_key_on_the_next_replay() {
     for records in [1, 2] {
         let own = Protected::new(2).await;
-        own.read(records).await.unwrap();
+        assert_eq!(own.read(records).await.unwrap(), expected(records));
         fs::write_file(own.path(KEY), [17; 32]).unwrap();
         refused(own.read(records).await, UNREADABLE);
     }

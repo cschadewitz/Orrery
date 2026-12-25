@@ -48,7 +48,7 @@ pub struct CoordinatorHostOptions {
     /// The engine's session factory.
     pub session_factory: Rc<dyn SessionFactory>,
     /// The agents and hosts of the active configuration.
-    pub agents: Rc<dyn Fn() -> AgentRegistry>,
+    pub agents: Rc<dyn Fn() -> Rc<AgentRegistry>>,
     /// The daemon's session slots.
     pub slots: SessionSlots,
     /// Each thread's scratch directory is `<scratch_root>/<thread_id>`.

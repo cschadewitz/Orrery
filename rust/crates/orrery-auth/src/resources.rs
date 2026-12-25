@@ -72,9 +72,10 @@ impl RunFacts {
         Some(RunFacts {
             workflow_id: text(payload.get("workflowId"))?,
             parent_run_id: text(payload.get("parentRunId")),
-            dry_run: payload.get("dryRun").and_then(Json::as_bool) == Some(true),
+            // The tag is an object: what the dry run was made from.
+            dry_run: payload.get("dryRun").is_some(),
             started_by: text(payload.get("actor").and_then(|actor| actor.get("principalId"))),
-            audience_run_id: audience_of(event),
+            audience_run_id: audience_of(event).filter(|audience| !audience.is_empty()),
         })
     }
 }

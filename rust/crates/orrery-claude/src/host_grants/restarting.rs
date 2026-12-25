@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use futures_util::future::try_join_all;
 use indexmap::IndexSet;
 use orrery_base::{
-    ErrorCode, Listeners, LocalBoxFuture, OrreryError, Promise, Resolver, Result, Subscription, finish, json, spawn,
+    ErrorCode, Listeners, LocalBoxFuture, OrreryError, Promise, Resolver, Result, Subscription, finish, json,
 };
 use orrery_contracts::agents::{
     AgentOwnMemoryRecord, AgentReportInput, AgentSession, ConfigOptionValue, FileCheckpoints, FileEditListener,
@@ -56,6 +56,9 @@ pub(super) struct Restarting {
     current: RefCell<Session>,
     /// What the session hears of the Claude Code running now.
     attached: RefCell<Vec<Subscription>>,
+    /// Settles once the Claude Code running now has closed and the session has ended with it, or, stopped for a
+    /// revoked grant, has not.
+    heard_out: RefCell<Promise<()>>,
     ended: RefCell<Option<OrreryError>>,
     closing: Cell<bool>,
     reopening: RefCell<Option<Promise<Result<Session>>>>,
@@ -190,12 +193,12 @@ impl Restarting {
         self.attached.replace(attached);
         // A process that ends for any reason but a revoked grant ends the session with it.
         let (whole, session) = (self.clone(), session.clone());
-        spawn(async move {
+        self.heard_out.replace(Promise::spawn(async move {
             session.closed().await;
             if Rc::ptr_eq(&session, &whole.current()) && (!whole.revoked() || whole.closing()) {
                 whole.finish();
             }
-        });
+        }));
     }
 
     pub(super) async fn fail(self: &Rc<Self>, message: &str, cause: Option<OrreryError>) -> OrreryError {
@@ -253,7 +256,10 @@ impl Restarting {
                         it started, stopped; no new Claude Code is started";
             return Err(self.fail(what, None).await);
         }
-        before.closed().await;
+        // Not only closed, but heard to have closed: a grant marked as no longer revoked before that would pass
+        // for a Claude Code that ended by itself, and end the session.
+        let heard_out = self.heard_out.borrow().clone();
+        heard_out.await;
         // The person's choices as the stopped one had them, or, after a step's put-back that found no Claude
         // Code running, the settings that step started with (#1144).
         let chosen = self.deferred.borrow().clone().unwrap_or_else(|| config_of(&before));
@@ -346,6 +352,7 @@ impl RestartingSession {
             telemetry,
             grants,
             attached: RefCell::default(),
+            heard_out: RefCell::new(Promise::resolved(())),
             ended: RefCell::default(),
             closing: Cell::default(),
             reopening: RefCell::default(),

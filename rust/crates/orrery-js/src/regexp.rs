@@ -1,7 +1,8 @@
 //! `RegExp`, run by an engine that takes JavaScript's syntax as it is.
 //!
 //! Without the `u` or `v` flag JavaScript matches UTF-16 units, so `^.$` does not match an emoji.
-//! That is kept: a text with characters outside the BMP is matched as units.
+//! That is kept: a text with characters outside the BMP is matched as units, and so is every text by a
+//! pattern that names one, or half of one.
 
 use crate::SyntaxError;
 use crate::string;
@@ -16,6 +17,8 @@ pub struct RegExp {
     flags: String,
     regex: Regex,
     unicode: bool,
+    /// The pattern names half of a character, which only units can match.
+    halves: bool,
     global: bool,
     sticky: bool,
 }
@@ -88,19 +91,23 @@ impl RegExp {
             }
             seen.push(flag);
         }
-        let regex = Regex::with_flags(pattern, flags).map_err(|error| {
-            SyntaxError::new(format!(
-                "Invalid regular expression: /{pattern}/{flags}: {}",
-                reason(pattern, &error.text)
-            ))
-        })?;
+        let invalid =
+            |reason: &str| SyntaxError::new(format!("Invalid regular expression: /{pattern}/{flags}: {reason}"));
+        let unicode = seen.contains(['u', 'v']);
+        let elements = elements(pattern, unicode);
+        let regex = Regex::from_unicode(elements.iter().copied(), flags)
+            .map_err(|error| invalid(reason(pattern, &error.text)))?;
+        if repeats_an_assertion(pattern) {
+            return Err(invalid("Nothing to repeat"));
+        }
         let mut sorted: Vec<char> = seen.chars().collect();
         sorted.sort_unstable();
         Ok(Self {
             source: pattern.to_owned(),
             flags: sorted.into_iter().collect(),
             regex,
-            unicode: seen.contains(['u', 'v']),
+            unicode,
+            halves: elements.iter().any(|element| (0xd800..0xe000).contains(element)) || escapes_a_half(pattern),
             global: seen.contains('g'),
             sticky: seen.contains('y'),
         })
@@ -226,7 +233,7 @@ impl RegExp {
     }
 
     fn matches<'a>(&'a self, text: &'a str, from: usize) -> Box<dyn Iterator<Item = RegExpMatch> + 'a> {
-        let wide = !text.is_ascii() && text.chars().any(|char| u32::from(char) > 0xffff);
+        let wide = self.halves || (!text.is_ascii() && text.chars().any(|char| u32::from(char) > 0xffff));
         let found: Box<dyn Iterator<Item = RegExpMatch> + 'a> = if wide {
             let units = string::units(text);
             if from > units.len() {
@@ -347,6 +354,96 @@ fn expand(replacement: &str, text: &str, found: &RegExpMatch) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// What JavaScript reads a pattern as: code points with the `u` or `v` flag, else UTF-16 units.
+fn elements(pattern: &str, unicode: bool) -> Vec<u32> {
+    let units = string::units(pattern);
+    if unicode {
+        return char::decode_utf16(units)
+            .map(|char| char.map_or_else(|half| half.unpaired_surrogate().into(), u32::from))
+            .collect();
+    }
+    // Two escapes the engine reads as whole characters though the flag is not there: half of a character
+    // joins the half that follows it, and `\u{61}`, which is the letter u and then `{61}`, is an `a`.
+    let mut elements = Vec::with_capacity(units.len());
+    let mut rest = units.as_slice();
+    while let [first, after @ ..] = rest {
+        let escape = (*first == u16::from(b'\\')).then_some(after);
+        if let Some([next, ..]) = escape {
+            if let Some(half) = escaped_half(after) {
+                elements.push(half);
+                rest = &after[5..];
+                continue;
+            }
+            if !after.starts_with(&[u16::from(b'u'), u16::from(b'{')]) {
+                elements.push(u32::from(*first));
+            }
+            elements.push(u32::from(*next));
+            rest = &after[1..];
+            continue;
+        }
+        elements.push(u32::from(*first));
+        rest = after;
+    }
+    elements
+}
+
+/// The half of a character that `ud83d`, the rest of an escape, stands for.
+fn escaped_half(escape: &[u16]) -> Option<u32> {
+    let [u, digits @ ..] = escape.get(..5)? else {
+        return None;
+    };
+    if *u != u16::from(b'u') {
+        return None;
+    }
+    let half = digits.iter().try_fold(0, |value, digit| {
+        Some(value * 16 + char::from_u32(u32::from(*digit))?.to_digit(16)?)
+    })?;
+    (0xd800..0xe000).contains(&half).then_some(half)
+}
+
+/// Whether the pattern may hold an escape such as `\ud83d`.
+fn escapes_a_half(pattern: &str) -> bool {
+    pattern.split("\\u").skip(1).any(|after| {
+        matches!(
+            after.as_bytes(),
+            [b'd' | b'D', b'8' | b'9' | b'a'..=b'f' | b'A'..=b'F', ..]
+        )
+    })
+}
+
+/// Whether a quantifier follows `\b` or `\B`, which the engine lets pass and JavaScript refuses.
+fn repeats_an_assertion(pattern: &str) -> bool {
+    let (mut class, mut chars) = (false, pattern.chars());
+    while let Some(char) = chars.next() {
+        match char {
+            '\\' => {
+                let escaped = chars.next();
+                if !class && matches!(escaped, Some('b' | 'B')) && starts_with_quantifier(chars.as_str()) {
+                    return true;
+                }
+            }
+            '[' => class = true,
+            ']' => class = false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// `*`, `+`, `?`, `{2}`, `{2,}` or `{2,3}`. Any other `{` is a character.
+fn starts_with_quantifier(rest: &str) -> bool {
+    let Some(braced) = rest.strip_prefix('{') else {
+        return rest.starts_with(['*', '+', '?']);
+    };
+    let number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    braced
+        .split_once('}')
+        .is_some_and(|(range, _)| match range.split_once(',') {
+            Some((least, most)) => number(least) && (most.is_empty() || number(most)),
+            None => number(range),
+        })
 }
 
 /// The engine's reason in V8's words, as far as the pattern tells which of V8's reasons it is.
