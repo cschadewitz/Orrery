@@ -9,6 +9,7 @@ mod capability_use_authority;
 mod judge_disclosure;
 mod judge_secret_grant;
 mod link_proof;
+mod ownership_recovery;
 mod peers_authority;
 mod permission_lifetime_rollback;
 mod plan_scope;

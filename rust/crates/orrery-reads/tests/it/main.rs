@@ -3,6 +3,7 @@
 mod agent_detect;
 mod agent_model;
 mod operations_history;
+mod operator_request_preflight;
 mod operator_workspace_collections;
 mod plan_model;
 mod read_methods;

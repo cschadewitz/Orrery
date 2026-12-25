@@ -374,8 +374,9 @@ rust = ["rust/crates/orrery-control/tests/it/live_input_authority.rs"]
 
 [[test]]
 ts = "packages/daemon/test/live-input-integration.test.ts"
-state = "todo"
+state = "ported"
 blob = "a9f748a8fbd3ed27781ad2a801b6aa322f08b01b"
+rust = ["rust/crates/orrery-server/tests/it/live_input_integration.rs"]
 
 [[test]]
 ts = "packages/daemon/test/live-input-notifications.test.ts"
@@ -432,8 +433,9 @@ rust = ["rust/crates/orrery-control/tests/it/operator_mutation_receipts.rs"]
 
 [[test]]
 ts = "packages/daemon/test/operator-request-preflight.test.ts"
-state = "todo"
+state = "ported"
 blob = "33b0fe1a1894b755d1d940f34794acf63ad82551"
+rust = ["rust/crates/orrery-reads/tests/it/operator_request_preflight.rs"]
 
 [[test]]
 ts = "packages/daemon/test/recovery-methods-fixture.ts"
@@ -502,8 +504,9 @@ blob = "0e711d4d5a4d5712559cb09a8ca544a50e0d45fc"
 
 [[test]]
 ts = "packages/daemon/test/runtime-integration.test.ts"
-state = "todo"
+state = "ported"
 blob = "37c9dd1d728f648d66789ed4626d5967c37d1b53"
+rust = ["rust/crates/orrery-server/tests/it/runtime_integration.rs", "rust/crates/orrery-auth/tests/it/ownership_recovery.rs"]
 
 [[test]]
 ts = "packages/daemon/test/runtime-maintenance-fixture.ts"
@@ -589,13 +592,15 @@ blob = "6f70c3237e07521e6e2dfcecea19e666a14dc5b3"
 
 [[test]]
 ts = "packages/engine/test/capabilities-skills-acp-337.test.ts"
-state = "todo"
+state = "ported"
 blob = "2719b200a94d670f91e0ec2996e151caf6bef45c"
+rust = ["rust/crates/orrery-daemon/tests/capabilities/skills_acp.rs"]
 
 [[test]]
 ts = "packages/engine/test/capabilities-ssh-native-337.test.ts"
-state = "todo"
+state = "ported"
 blob = "40a124f66b5e31ceb7b836e80d4ffc5c078ce631"
+rust = ["rust/crates/orrery-daemon/tests/capabilities/ssh_native.rs"]
 
 [[test]]
 ts = "packages/engine/test/capabilities.test.ts"

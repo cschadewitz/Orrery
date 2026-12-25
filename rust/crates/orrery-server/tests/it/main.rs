@@ -1,5 +1,6 @@
 //! The server over real sockets, as `packages/daemon/test` drives the TypeScript one.
 
+mod asking_agent;
 mod auth_device_fence;
 mod connection_identity;
 mod container_deployment;
@@ -10,6 +11,7 @@ mod harness;
 mod ingress;
 mod intake_methods;
 mod link_proof;
+mod live_input_integration;
 mod memory;
 mod operator_sessions;
 mod peer_bridge;
@@ -17,6 +19,7 @@ mod plan_changed;
 mod plan_scope;
 mod protected_inputs;
 mod protocol_window;
+mod runtime_integration;
 mod save_judged_rule;
 mod security_deployment;
 mod security_harness;
