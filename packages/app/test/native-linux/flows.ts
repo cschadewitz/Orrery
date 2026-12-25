@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { attachOutput } from "./app.js";
+import { attachStartEvidence } from "./app.js";
 
 const execute = promisify(execFile);
 
@@ -96,7 +96,7 @@ async function attachStartRecord(workspace: string): Promise<void> {
 
 /**
  * Wait for the bridge to report a live daemon connection (a reopen reconnects by itself). One that
- * never comes attaches the daemon's output: a screenshot cannot say why (#2159).
+ * never comes attaches what is known of the start: a screenshot cannot say why (#2159).
  */
 export async function connected(page: Page, timeout = 30_000): Promise<void> {
   try {
@@ -108,7 +108,7 @@ export async function connected(page: Page, timeout = 30_000): Promise<void> {
       { timeout },
     );
   } catch (error) {
-    await attachOutput(page, "app-and-daemon-output").catch(() => undefined);
+    await attachStartEvidence(page).catch(() => undefined);
     throw error;
   }
 }

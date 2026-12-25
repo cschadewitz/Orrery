@@ -2579,8 +2579,10 @@ Saving and activating stay apart, as `config.set` and `config.apply` do. `templa
 writes one exact reviewed source and activates nothing. `templates.publish` validates the
 saved catalog and applies it as a new configuration generation, returning `config.apply`'s
 result; generations already admitted keep their instructions. None of these methods chooses
-the template a workflow step uses: that is an edit of the workflow's draft (`workflowDrafts.apply`).
-`templates.assign`, which wrote the workflow file directly, was removed in 2.192. Every write is fenced by
+the template a workflow step uses. `templates.assign`, which wrote the workflow file directly, was
+removed in 2.192. In its place, edit the workflow's draft: `workflowDrafts.open`, then
+`workflowDrafts.apply` with `{ op: "updateNode", id, set: { template }, unset: ["prompt"] }`,
+then `review` and `publish`, which bumps the workflow's version and applies it. Every write is fenced by
 the config, catalog, source and generation revisions it names, and a moved one is
 `CONFIG_STALE`. An asset's `source` is `{ state: "available", text }` or
 `{ state: "withheld" }`. Preview renders only the fixture values and artifact bodies it is

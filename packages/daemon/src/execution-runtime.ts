@@ -48,6 +48,8 @@ export function daemonExecutionRuntime(options: {
   const origins = new Map<string, ExecutionOrigin>();
   const renewed = new Map<string, { origin: ExecutionOrigin; authority: ExecutionResumeAuthority }>();
   const renewing = new Set<string>();
+  /** Attached runs whose authority is a renewed binding, as decided when they attached. */
+  const renewals = new Set<string>();
   /** The live credential's principal while it is the run's owner, whatever it is still granted. */
   const ownerPrincipal = (origin: ExecutionOrigin | undefined, actor: MutationActor) => {
     if (!origin || !actor.credentialId || options.ownership.owner(origin.rootId) !== actor.principalId) return;
@@ -65,10 +67,13 @@ export function daemonExecutionRuntime(options: {
     )
       return principal;
   };
-  const isCurrent = (origin: ExecutionOrigin | undefined, actor: MutationActor) =>
-    currentPrincipal(origin, actor) !== undefined;
   const authorities = new LiveExecutionAuthorities(
-    (actor, runId) => isCurrent(origins.get(runId), actor),
+    // Every use of an attached run and the background poll, so a renewed binding that loses
+    // `runs.control` stops here and not only at its next attachment.
+    (actor, runId) => {
+      const origin = origins.get(runId);
+      return origin !== undefined && executes(origin, actor, renewals.has(runId));
+    },
     options.revalidateMs,
   );
   const originOf = async (runId: string): Promise<ExecutionOrigin | undefined> => {
@@ -138,11 +143,7 @@ export function daemonExecutionRuntime(options: {
     if (authority.actor.principalId !== origin.actor.principalId) throw resumeRequired();
     refuseIfAttached(origin.rootId);
     await authority.authorize(origin);
-    const current = authority.actor.credentialId
-      ? options.credentials.current(authority.actor.credentialId)
-      : undefined;
-    if (!isCurrent(origin, authority.actor) || !current?.ok || !holds(current.principal, "runs.control"))
-      throw resumeRequired();
+    if (!executes(origin, authority.actor, true)) throw resumeRequired();
     refuseIfAttached(origin.rootId);
     return { origin, authority };
   };
@@ -277,6 +278,8 @@ export function daemonExecutionRuntime(options: {
         }
         requireAuthority();
         origins.set(runId, origin);
+        if (binding) renewals.add(runId);
+        else renewals.delete(runId);
         authorities.bind(runId, actor);
       } finally {
         release();
@@ -287,6 +290,7 @@ export function daemonExecutionRuntime(options: {
     releaseExecution(runId: string) {
       authorities.forget(runId);
       origins.delete(runId);
+      renewals.delete(runId);
     },
     close() {
       closed = true;
@@ -295,6 +299,7 @@ export function daemonExecutionRuntime(options: {
       port.close();
       origins.clear();
       renewed.clear();
+      renewals.clear();
       renewing.clear();
     },
   };

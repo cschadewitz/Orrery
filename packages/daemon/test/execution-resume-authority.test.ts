@@ -72,6 +72,7 @@ async function fixture(
     initialAgent?: boolean;
     request?: boolean;
     rememberedOnly?: boolean;
+    revalidateMs?: number;
   } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), "orrery-resume-authority-"));
@@ -218,7 +219,7 @@ edges: [{from: s, to: gate}, {from: gate, to: end}]
       orchestrator,
       credentials,
       ownership,
-      revalidateMs: 60_000,
+      revalidateMs: options.revalidateMs ?? 60_000,
     });
     runtimes.push(runtime);
     orchestrator.liveInput = runtime;
@@ -725,7 +726,7 @@ it("keeps the recorded-answer recovery hint when renewed authority is revoked du
 });
 
 /** A run whose renewed credential then parks at a second gate, with that credential's grants rewritable in place. */
-async function renewedAtSecondGate(options: { request?: boolean } = {}) {
+async function renewedAtSecondGate(options: { request?: boolean; revalidateMs?: number } = {}) {
   const f = await fixture({ disk: true, secondGate: true, ...options });
   await recordGate(f);
   const resumed = track(f.control.resumeRun({ runId: f.runId }, liveAuthority(f, f.currentActor)));
@@ -803,6 +804,31 @@ it.each([
     const resumed = track(f.control.resumeRun({ runId: f.runId }, liveAuthority(f, actor)));
     await answerPermission(f, await permission(f, f.runId), actor);
     expect((await resumed).run.status).toBe("succeeded");
+  },
+);
+
+it.each(["dropping only runs.control", "revocation"])(
+  "ends an attached renewed binding's authority on %s, by poll, at the callback and at delivery (#409)",
+  async (how) => {
+    const f = await renewedAtSecondGate({ revalidateMs: 20 });
+    const answered = track(f.answer());
+    const input = await permission(f, f.runId, "attached-second-gate");
+    const signal = f.runtime.executionSignal(f.runId);
+    expect(signal.aborted).toBe(false);
+    await f.runtime.authorizeExecution(f.runId);
+    if (how === "revocation") await f.credentials.revoke(f.currentActor.credentialId);
+    else await f.narrow((record) => void (record.permissions = record.permissions.filter((p) => p !== "runs.control")));
+    // Nothing asks about the run here: the background poll alone ends its authority.
+    if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+    await expect(answerPermission(f, input)).rejects.toMatchObject({ code: "RUN_STATE" });
+    await answered;
+    // The first turn's tool was allowed before; the second's never is. As for a revocation, an agent
+    // that ends its turn without the tool still lets the interpreter finish.
+    expect(f.answers).toEqual(["allow", undefined]);
+    await expect(f.runtime.authorizeExecution(f.runId)).rejects.toMatchObject({
+      details: { executionResumeRequired: true },
+    });
+    expect(await f.orchestrator.listLeases()).toEqual([]);
   },
 );
 

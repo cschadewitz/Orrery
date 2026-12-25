@@ -96,7 +96,11 @@ credential, or a changed owner, gives those two details alone. A credential that
 current but lost `runs.start`, the workflow scope, `plan.write` on a Request root, or
 `runs.control` on a renewed binding also gives `executionDenied: "AUTH_FORBIDDEN"`, the denial
 that credential's own explicit resume meets. Only the run's own principal is told; anyone
-else who may answer the gate gets the first form. Resuming with a credential that holds every
+else who may answer the gate gets the first form. A renewed binding is
+held to `runs.control` while it is attached too: losing it does what revocation does, at the
+next use or poll. Live asks expire, no tool is approved and no revision is delivered under it.
+Neither cancels the interpreter, which finishes what needs no such authority; cancel the run
+for that. Resuming with a credential that holds every
 grant replaces a narrowed renewed binding.
 
 The new execution opens a new session/invocation;
