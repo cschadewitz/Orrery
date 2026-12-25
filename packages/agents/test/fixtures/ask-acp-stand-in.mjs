@@ -2,7 +2,9 @@
  * A stand-in ACP agent for `ask-agent.test.ts`: one JSON-RPC message per line, and a turn whose
  * script is the question's last line. `ASK_LOG`, when set, gets each request it was sent and, at
  * the start, the names of its environment variables. `ASK_AUTH=required` refuses `session/new` as
- * an agent nobody signed in to does, and `ASK_AUTH=silent` never answers it.
+ * an agent nobody signed in to does, and `ASK_AUTH=silent` never answers it. `ASK_SCRIPT` is the
+ * script whatever the question, `ASK_SAY` the answer of a turn without one, and `ASK_COST` a JSON cost
+ * reported before a turn that ends by itself.
  */
 import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -26,8 +28,14 @@ const update = (u) => out({ method: "session/update", params: { sessionId: "s1",
 const say = (text) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
 
 function prompt(id, text) {
-  const end = (stopReason = "end_turn") => out({ id, result: { stopReason } });
-  const script = text.split("\n").at(-1);
+  const spend = () =>
+    process.env.ASK_COST &&
+    update({ sessionUpdate: "usage_update", used: 1, size: 100, cost: JSON.parse(process.env.ASK_COST) });
+  const end = (stopReason = "end_turn") => {
+    spend();
+    out({ id, result: { stopReason } });
+  };
+  const script = process.env.ASK_SCRIPT ?? text.split("\n").at(-1);
   switch (script) {
     case "tool":
       update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "ls", kind: "execute", status: "in_progress" });
@@ -60,9 +68,16 @@ function prompt(id, text) {
       return end("max_tokens");
     case "refuse":
       return end("refusal");
+    case "spend-and-hang":
+      spend();
+      return log({ reported: "cost" });
     case "hang":
       return;
     default:
+      if (process.env.ASK_SAY) {
+        say(process.env.ASK_SAY);
+        return end();
+      }
       say('{"ok":');
       say("true}");
       return end();

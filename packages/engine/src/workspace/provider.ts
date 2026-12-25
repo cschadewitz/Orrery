@@ -36,6 +36,11 @@ export interface ProvisionInput {
    * Exact, never a pattern, and only together with `gitRefObject` equal to its `object`.
    */
   allowedGitRef?: GitRefAllowance | undefined;
+  /**
+   * The commit a run without a `gitRef` starts from (#2471), as `baseCommit()` named it earlier,
+   * instead of what the base branch names now. Only a provider with `baseCommit` honours it.
+   */
+  baseCommit?: string | undefined;
 }
 
 /**
@@ -112,6 +117,11 @@ export interface WorkspaceProvider {
    * with the allowance's, and provisioning refuses the allowance with any other pin.
    */
   checkRef?(ref: string, allowedGitRef?: GitRefAllowance): Promise<string>;
+  /**
+   * The commit a root run's own checkout would start from now (#2471), without changing anything.
+   * Refuses when root runs get no checkout of their own. Absent: they never do.
+   */
+  baseCommit?(): Promise<string>;
   /**
    * A checkout of its own for a step that forks an earlier step's agent session (#1140), made
    * from `base` as it is now, so the fork and the session it branched never write the same files.
