@@ -59,6 +59,8 @@ impl SessionLayout {
 
 pub struct OrrerySessions {
     layout: SessionLayout,
+    /// Orrery's, for an agent that is told who starts it.
+    version: String,
     permission_files: Vec<String>,
     protected_paths: ProtectedPaths,
     agents: Rc<AgentRegistry>,
@@ -67,7 +69,7 @@ pub struct OrrerySessions {
 }
 
 impl OrrerySessions {
-    pub fn new(layout: SessionLayout, agents: Rc<AgentRegistry>, logger: Rc<dyn Logger>) -> Self {
+    pub fn new(layout: SessionLayout, version: &str, agents: Rc<AgentRegistry>, logger: Rc<dyn Logger>) -> Self {
         OrrerySessions {
             permission_files: vec![permission_policy_path(&layout.config_dir)],
             protected_paths: orrery_protected_paths(
@@ -76,6 +78,7 @@ impl OrrerySessions {
                 layout.config_file.as_deref(),
             ),
             layout,
+            version: version.to_owned(),
             agents,
             logger,
             generations: RefCell::default(),
@@ -239,8 +242,9 @@ impl OrrerySessions {
             );
             // A delegated run's prompts come from another daemon (#1187): the judge may advise on its
             // task.
-            let delegated = options.judge_permission.is_some() && origin.is_some_and(|origin| origin.incoming.is_some());
-            let mut opened = codex_app_server_session_options(&self.bound(options), &read_orrery_version())?;
+            let delegated =
+                options.judge_permission.is_some() && origin.is_some_and(|origin| origin.incoming.is_some());
+            let mut opened = codex_app_server_session_options(&self.bound(options), &self.version)?;
             opened.delegated_prompts = delegated;
             return open_codex_app_server_session(opened).await;
         }

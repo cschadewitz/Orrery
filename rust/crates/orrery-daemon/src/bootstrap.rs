@@ -68,7 +68,12 @@ impl App {
     }
 }
 
-pub async fn bootstrap(loaded: &LoadedConfig, store: &StoreOpening, logger: Rc<dyn Logger>) -> Result<App> {
+pub async fn bootstrap(
+    loaded: &LoadedConfig,
+    version: &str,
+    store: &StoreOpening,
+    logger: Rc<dyn Logger>,
+) -> Result<App> {
     let config = Rc::new(loaded.config.clone());
     let config_dir = loaded.config_dir.clone();
     let store_dir = loaded.store_dir();
@@ -97,6 +102,7 @@ pub async fn bootstrap(loaded: &LoadedConfig, store: &StoreOpening, logger: Rc<d
     let remote_capacity = Rc::new(RemoteCapacity::new());
     let sessions = Rc::new(OrrerySessions::new(
         SessionLayout::of(loaded),
+        version,
         agents.clone(),
         logger.clone(),
     ));
