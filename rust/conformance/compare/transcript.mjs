@@ -293,9 +293,6 @@ function compareSteps(comparison, left, right) {
   }
 }
 
-/** The SHA-256 sums in a file, as one text. */
-const sumsOf = ({ value }) => (JSON.stringify(value ?? null).match(/\b[0-9a-f]{64}\b/g) ?? []).join();
-
 /**
  * Compare the files two daemons left. Those that were there `before` go by name. A new one often has
  * a random name: its twin is the file whose name the transcripts already paired with it or, failing
@@ -303,11 +300,6 @@ const sumsOf = ({ value }) => (JSON.stringify(value ?? null).match(/\b[0-9a-f]{6
  */
 function compareFiles(comparison, left, right, before) {
   const unpaired = new Map(right.map((file) => [file.step, file]));
-  // Sums can differ for one content, as a comment is part of a file's sum and not of what it configures. A sum
-  // that both sides have is of the same thing, so it tells which of two such files is the twin.
-  const sums = new Map([...left, ...right].map((file) => [file, sumsOf(file)]));
-  const onLeft = new Set(left.map((file) => sums.get(file)));
-  const rank = (file, other) => (sums.get(other) === sums.get(file) ? 0 : onLeft.has(sums.get(other)) ? 2 : 1);
   const missing = [];
   const pair = (a, b) => {
     unpaired.delete(b.step);
@@ -329,8 +321,7 @@ function compareFiles(comparison, left, right, before) {
       const alike = [...unpaired.values()].filter(
         (other) => !before.has(other.step) && masked(other.step) === masked(file.step),
       );
-      const likely = alike.toSorted((a, b) => rank(file, a) - rank(file, b));
-      const twin = likely.find((other) => comparison.wouldMatch(file, other)) ?? likely[0];
+      const twin = alike.find((other) => comparison.wouldMatch(file, other)) ?? alike[0];
       if (twin) pair(file, twin);
       else missing.push(file);
       open = open.filter((other) => other !== file);
