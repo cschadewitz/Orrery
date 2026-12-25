@@ -1177,6 +1177,7 @@ dependencies = [
  "orrery-protocol",
  "orrery-run",
  "orrery-schema",
+ "orrery-store",
  "orrery-sys",
  "orrery-testkit",
  "orrery-vectors",
