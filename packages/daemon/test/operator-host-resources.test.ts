@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   hostResourceFixture,
+  hostResourcesForReader,
   workstreamSummaryFixture,
   HOST_RESOURCE_LIMITS,
   PROTOCOL_VERSION,
@@ -159,6 +160,20 @@ describe("host telemetry policy (proposal)", () => {
     expect(f.source.workstreams).not.toHaveBeenCalled();
     expect(f.access.allowsRun).not.toHaveBeenCalled();
   });
+
+  it.each(["windows", "macos"] as const)(
+    "sends %s CPU and memory to a client that names 2.200 (#1819)",
+    async (kind) => {
+      const f = setup(["host.telemetry.read"]);
+      f.snapshot.mockResolvedValue(JSON.stringify(hostResourceFixture(kind)));
+      expect(await f.read({ ...request, protocol: { major: 2, minor: 200 } })).toEqual(hostResourceFixture(kind));
+      f.advance();
+      const older = await f.read();
+      expect(older).toEqual(hostResourcesForReader(hostResourceFixture(kind), undefined));
+      expect(older.cpu).toMatchObject({ status: "unsupported", reason: "unsupported-platform" });
+      await expect(f.read({ ...request, protocol: "2.200" })).rejects.toMatchObject({ code: "PROTOCOL_MESSAGE" });
+    },
+  );
 
   it("discards supplied aggregate counts and never calls a summary source without runs.read", async () => {
     const f = setup(["host.telemetry.read"]);

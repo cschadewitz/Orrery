@@ -579,8 +579,16 @@ method, so nothing of hooks appears. The app runs no hook and holds no definitio
   also still drops replies that land after its grant or subscription moved.
 - An act is drawn only when `hello.methods` lists it, which the daemon does only for a caller
   holding `hooks.trust` and never on `--read-only`; otherwise a sentence says who can. `hooks.test`
-  is never run from the app. The page says whether the daemon offers it (`orrery serve` does not)
-  and points to `orrery hooks test`.
+  is never run from the app. The page says whether the daemon offers it and points to
+  `orrery hooks test`.
+- **Around Save and apply** (`hooks-saved.tsx`). The configuration review lists the daemon hooks the
+  change adds or changes, by id only, from the two parsed documents (`hookChanges`); a hook left
+  disabled is not listed. **Saving never trusts one.** Once the configuration is active, "Hooks you
+  saved" lists the same hooks as `hooks.list` now returns them, with the same row: **Review trust**
+  shows the program's path and digest, and **Trust exactly this** sends those back. The list stays
+  until it is dismissed or another save changes a hook. Hooks that wait but were not in the save, such
+  as those a newly loaded workflow declares, are counted and pointed to. While the saved
+  configuration waits for a restart, a sentence says to review them once it is active.
 - **Attention** raises one item while an enabled hook in a counted source is not trusted
   (`hooks-attention.tsx`), with a way to Settings.
 - **Run timeline** (`runs/timeline/timeline-entries.ts`): a `hook.ran` row names the hook's id
@@ -592,9 +600,14 @@ method, so nothing of hooks appears. The app runs no hook and holds no definitio
   into its ask (`attention/hook-note.tsx`), and shows each `permission.request` hook's note
   labelled as that hook's own words (#2251).
 
-Not yet: delivery history beyond the last outcome (`hooks.deliveries.list` is not read), the
-configuration review step listing new and changed hooks at Save, and a smoke test against a demo
-daemon (the demo seed does not opt in to hooks or declare any).
+`scroll-sweep.test.tsx` checks that the page's hooks lie in Settings' own scroller. The app smoke
+(`packages/app/test/smoke/app-shell.spec.ts`) runs the built app against a real daemon with the flag
+on: it trusts and revokes a hook, then adds one through Save and apply and checks over the wire
+that saving trusted nothing.
+
+Not yet: delivery history beyond the last outcome (`hooks.deliveries.list` is not read). The demo
+seed (`tools/demo-seed`) declares no hooks, because it also fills installed releases that refuse a
+`version: 3` configuration.
 
 ### The `orrery hooks` CLI (#1945)
 
@@ -629,8 +642,8 @@ an error that names `--local`, and the store is never opened. A daemon with hook
 (`--read-only`, or a credential without `hooks.trust`) is a refusal that names `--local`, which acts
 on the store directly. Authentication failures are never turned into a store-side act. `test` is
 the daemon's only. When the daemon does not offer `hooks.test`, the CLI says so and why, and that a
-test runs the real program and may have external effects. `orrery serve` does not offer it
-([What `orrery serve` wires](#what-orrery-serve-wires-1950)).
+test runs the real program and may have external effects. `orrery serve` offers it with the flag on,
+except on `--read-only` ([What `orrery serve` wires](#what-orrery-serve-wires-1950)).
 
 **What it prints.** Every answer is parsed with the protocol's strict schema before anything is
 shown, so an answer that carried an envelope, a hook's stdout or stderr, or a reason it wrote would
