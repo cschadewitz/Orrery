@@ -6,7 +6,7 @@ use std::rc::Rc;
 use orrery_admission::revision::delivery::{RevisionHandoff, RevisionSlot};
 use orrery_admission::revision::seam::RevisionInput;
 use orrery_base::{
-    AbortSignal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Promise, Result, Subscription,
+    AbortSignal, ErrorCode, Json, JsonObject, LocalBoxFuture, OrreryError, Promise, Result, Subscription, caught,
     describe_error, json,
 };
 use orrery_contracts::acp::StopReason;
@@ -291,7 +291,8 @@ pub async fn run_agent_turn(ctx: &Rc<dyn StepContext>, spec: &AgentTurnSpec) -> 
         session.on_update(Box::new(move |event| recorder.handle(event)))
     };
     let observed = observe_files(ctx, &session);
-    let outcome = Conversation {
+    // The session closes even after a bug, or its agent and its place would be kept for good.
+    let conversation = Conversation {
         ctx,
         spec,
         seams: &seams,
@@ -310,9 +311,8 @@ pub async fn run_agent_turn(ctx: &Rc<dyn StepContext>, spec: &AgentTurnSpec) -> 
         hook_retry: false,
         inbox_turns: 0,
         last_turn: None,
-    }
-    .run()
-    .await;
+    };
+    let outcome = caught(conversation.run()).await;
     drop((updates, observed));
     release().await?;
     outcome
