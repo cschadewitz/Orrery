@@ -11,6 +11,8 @@ pub mod push;
 mod timers;
 
 #[cfg(test)]
+mod device_fixture;
+#[cfg(test)]
 mod host_resource_fixtures;
 #[cfg(test)]
 mod testing;
