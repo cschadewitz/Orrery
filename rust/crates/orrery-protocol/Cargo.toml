@@ -23,4 +23,5 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+orrery-vectors.workspace = true
 tempfile.workspace = true

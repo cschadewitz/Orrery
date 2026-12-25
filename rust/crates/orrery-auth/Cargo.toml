@@ -12,16 +12,16 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+indexmap.workspace = true
+orrery-schema.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 async-trait.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
-indexmap.workspace = true
 orrery-base.workspace = true
 orrery-js.workspace = true
-orrery-schema.workspace = true
 p256.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 sha2.workspace = true
 subtle.workspace = true
 tokio.workspace = true
