@@ -407,6 +407,33 @@ class DeploymentTests(unittest.TestCase):
             child.terminate()
             child.communicate(timeout=5)
 
+    def test_rust_daemon_keeps_the_lifetime_lock_that_node_does_not_pass_on(self):
+        # Node keeps every descriptor but the standard streams from the program that takes its place.
+        script = self.old / "packages/cli/dist/main.js"
+        script.parent.mkdir(parents=True)
+        script.write_text("import os, signal\nos.closerange(3, 256)\nprint('serving', flush=True)\nsignal.pause()\n")
+        for daemon, kept in (("rust", True), ("node", False)):
+            with self.subTest(daemon=daemon):
+                child = subprocess.Popen([sys.executable, str(Path(__file__).with_name("orrery-release.py")),
+                                          "--deployment", str(self.manifest), "daemon"], stdin=subprocess.DEVNULL,
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         env={**os.environ, "ORRERY_DAEMON_IMPL": daemon})
+                try:
+                    with selectors.DefaultSelector() as selector:
+                        selector.register(child.stdout, selectors.EVENT_READ)
+                        self.assertTrue(selector.select(timeout=5), "fake daemon did not reach wrapper exec")
+                    self.assertEqual(child.stdout.readline(), b"serving\n")
+                    if kept:
+                        with self.assertRaisesRegex(RuntimeError, "Typed lifetime busy"):
+                            with self.deployment.typed_enrollment_window():
+                                self.fail("the Rust daemon did not retain lifetime ownership")
+                    else:
+                        with self.deployment.typed_enrollment_window():
+                            pass
+                finally:
+                    child.terminate()
+                    child.communicate(timeout=5)
+
     def test_surviving_child_retains_lifetime_lock_after_supervisor_exit(self):
         adapter = str(Path(__file__).with_name("orrery-release.py"))
         code = ("import importlib.util, os, subprocess, sys\n"
