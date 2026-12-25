@@ -1172,10 +1172,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * rather than read the policy and write it back. An addition.
  */
 /**
+ * 2.179 (#2440, one-off workflows; incubating flag `one-off-workflows`) adds optional `oneOff` (the
+ * task and the graph's digest) and `turnLimit` (`{ max }` agent turns over the run and those below
+ * it) to `RunSummaryView`, both from the root run's `run.created`. The shapes of the coordinator's
+ * `check_one_off_workflow` and `run_one_off_workflow` tools are in `one-off.ts`; no method is new.
+ * 2.172-2.178 are assigned to other changes, so a daemon at 2.179 does not by that alone have
+ * them. An addition.
+ */
+/**
  * 2.185 (#345) adds an optional `tokens` to that `usage` (`RunTokensViewSchema`): the input, cached
  * input and output tokens the run's agents reported, with how many sessions that counts and how many
  * of those are a lower bound. An `agent.update` carries the same totals as they are reported
- * (`tokens`, beside `cost`). 2.172-2.184 are assigned to other changes, so a daemon at 2.185 does not
+ * (`tokens`, beside `cost`). 2.172-2.178 and 2.180-2.184 are assigned to other changes, so a daemon at 2.185 does not
  * by that alone have them. An addition.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 185 };
