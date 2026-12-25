@@ -1245,6 +1245,7 @@ dependencies = [
  "orrery-testkit",
  "orrery-vectors",
  "rustix",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",
@@ -1323,6 +1324,7 @@ dependencies = [
  "regress",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]

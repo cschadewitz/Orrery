@@ -14,5 +14,6 @@ pub mod permission_file;
 pub mod permissions;
 pub mod policy_call;
 pub mod process_cleanup;
+pub mod secrets;
 pub mod tool_hooks;
 pub mod verified_targets;

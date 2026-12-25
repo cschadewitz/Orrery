@@ -4878,8 +4878,9 @@ blob = "36b7e829a265e6c516af1cbf46a4851ee923b30c"
 
 [[source]]
 ts = "packages/agents/src/secrets.ts"
-state = "todo"
+state = "ported"
 blob = "6902d7bb00161fa37020997c0287ee2ae9b7dc16"
+rust = ["crates/orrery-guards/src/secrets.rs"]
 
 [[source]]
 ts = "packages/cli/src/codex-app-server-factory.ts"

@@ -35,5 +35,6 @@ rustix.workspace = true
 futures-util.workspace = true
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true
+serde.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
