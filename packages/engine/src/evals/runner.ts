@@ -42,6 +42,15 @@ export type TrialEnd = (
   usage?: EvalUsage;
 };
 
+/**
+ * The trial's run could not be taken on or stopped, as when another process holds it: it may still
+ * be going, so the trial has no end to record.
+ */
+export interface TrialHeld {
+  status: "held";
+  error: unknown;
+}
+
 /** The runs behind trials. */
 export interface TrialRuns {
   /** A run id nothing has used. Nothing is created. */
@@ -54,9 +63,14 @@ export interface TrialRuns {
    * Aborting `cancel` cancels the run, and the promise settles once it has stopped, with whatever it
    * had used. Aborting `stop` leaves the run as it is, for the next start, and settles at once.
    * `not-run` is only for a trial that did no work, since it is started again; a rejection says
-   * nothing about that, so it is recorded `unknown`.
+   * nothing about that, so it is recorded `unknown`. `held` records nothing: the experiment stops
+   * with that error, still open, and its next start looks at the same run again.
    */
-  drive(trial: EvalTrialPlan, runId: string, signals: { cancel: AbortSignal; stop?: AbortSignal }): Promise<TrialEnd>;
+  drive(
+    trial: EvalTrialPlan,
+    runId: string,
+    signals: { cancel: AbortSignal; stop?: AbortSignal },
+  ): Promise<TrialEnd | TrialHeld>;
 }
 
 export type GradeTrial = (trial: EvalTrialState, cancel: AbortSignal) => Promise<EvalGrade[]>;
@@ -112,7 +126,7 @@ export async function runExperiment(options: ExperimentRunnerOptions): Promise<E
     // The whole time again after a restart: the time Orrery was down is not the trial's.
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(), trialTimeoutMs);
-    let end: TrialEnd;
+    let end: TrialEnd | TrialHeld;
     try {
       const signal = AbortSignal.any([cancel, timeout.signal]);
       end = await runs.drive(trial, runId, { cancel: signal, ...(stop ? { stop } : {}) });
@@ -121,6 +135,7 @@ export async function runExperiment(options: ExperimentRunnerOptions): Promise<E
     } finally {
       clearTimeout(timer);
     }
+    if (end.status === "held") throw end.error;
     // A trial that reached its end in time keeps it, whatever was aborted while it did.
     let status: EvalTrialStatus = end.status;
     let reason = end.status === "finished" ? undefined : end.reason;
