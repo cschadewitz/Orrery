@@ -178,8 +178,9 @@ rust = ["rust/crates/orrery-protocol/src/session_tools.rs", "rust/crates/orrery-
 
 [[test]]
 ts = "packages/core/test/coordinator-config-1881.test.ts"
-state = "todo"
+state = "ported"
 blob = "8d5d01c5bd2c5de09d3c67eb809d4f180d1b86fd"
+rust = ["rust/crates/orrery-core/tests/coordinator_config.rs"]
 
 [[test]]
 ts = "packages/core/test/coordinator-linked-watches-1900.test.ts"
@@ -301,8 +302,9 @@ blob = "76d66b6d345e5b3f1dc60016e45430051d88715c"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-relay-start-1903.test.ts"
-state = "todo"
+state = "ported"
 blob = "33f9a6d73a3dfcadb448193cd5eda84902646847"
+rust = ["rust/crates/orrery-coordinator/tests/remote/relay_start.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-routing-1899.test.ts"
@@ -343,13 +345,15 @@ blob = "5ecd744cc6d96d9715c07169227bd11acfc64b52"
 
 [[test]]
 ts = "packages/daemon/test/coordinator-views-recorded-1974.test.ts"
-state = "todo"
+state = "ported"
 blob = "fd239e9fa68171f5101fffb882a7d243cccd2d25"
+rust = ["rust/crates/orrery-coordinator/tests/calls/views.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-views-recording.ts"
-state = "todo"
+state = "ported"
 blob = "06e95f710d17c978dee84ccf4555a8858eac5e4c"
+rust = ["rust/crates/orrery-coordinator/tests/calls/views.rs"]
 
 [[test]]
 ts = "packages/daemon/test/coordinator-watches-1895.test.ts"
@@ -369,8 +373,9 @@ rust = ["rust/crates/orrery-coordinator/tests/coordinator/held_messages.rs"]
 
 [[test]]
 ts = "packages/integrations/test/mcp-host-resource-responses.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "e10bd0529d5d0691628dbf4f3798edd400a66185"
+note = "tests the TypeScript operator MCP server over a fake backend"
 
 [[test]]
 ts = "packages/integrations/test/mcp-host-resources.test.ts"
@@ -384,8 +389,9 @@ blob = "7f0735ff49ca7feddbe36ad4ca53ac9ba7e3eba4"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-coordinator-reads-1882.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "93195effe407e77192288460de749dc47e439056"
+note = "tests the TypeScript operator MCP server over a fake backend"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-daemon.test.ts"
@@ -399,8 +405,9 @@ blob = "a01c65637f10069ddc406bfda81f3125a7c5af75"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-contract.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "59d4a2e15123de52650be602f8182b52c94ccacb"
+note = "tests the TypeScript operator MCP server and its HTTP backend over fakes"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-fixture.test.ts"
@@ -409,8 +416,9 @@ blob = "4cdd481d21702e3e18dc6c84ecdb0bef784a024f"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-fixture.ts"
-state = "todo"
+state = "not-needed"
 blob = "c672571aea6112bfb84878935e33f2e0091bb479"
+note = "helper of the TypeScript process suites, which start the Rust daemon through the ledger"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-production-lifecycle.test.ts"
@@ -429,23 +437,27 @@ blob = "b69900eb24f2743a2f63306402bdcd42c7a4bab1"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator-tools-list.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "b50aec9a0347667b7c5915672878cb8a7b9b9407"
+note = "pins the bytes the TypeScript operator MCP server publishes; no daemon runs"
 
 [[test]]
 ts = "packages/integrations/test/mcp-operator.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "b82acdc2f1f8b7937366c76d3ef19297bbb54bc3"
+note = "tests the TypeScript operator MCP server, backend and transports over fakes"
 
 [[test]]
 ts = "packages/integrations/test/mcp-replay-diagnostics.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "066c9b18d1ef1ba3a0bb84bd9be007f85ead2568"
+note = "tests the TypeScript suites' own diagnostics helper; no daemon runs"
 
 [[test]]
 ts = "packages/integrations/test/mcp-replay-diagnostics.ts"
-state = "todo"
+state = "not-needed"
 blob = "09bea2be7def1eeade8efa6f4a57b2f0bd9dec7e"
+note = "helper of the TypeScript process suites"
 
 [[test]]
 ts = "packages/integrations/test/mcp-root-worktree.test.ts"
@@ -470,25 +482,31 @@ blob = "7471413afe9745e9f0b0364bf93c7464d11e0153"
 
 [[test]]
 ts = "packages/protocol/test/mcp-operator-mutation-contract.test.ts"
-state = "todo"
+state = "ported"
 blob = "b84fff832a42b8600befda12e60b1cda7f591e07"
+rust = ["rust/crates/orrery-protocol/tests/operator_mutations.rs"]
 
 [[test]]
 ts = "packages/protocol/test/mcp-operator-schemas.test.ts"
-state = "todo"
+state = "ported"
 blob = "ebe321b9cc967112f02b28cc1d69396d02156ada"
+rust = ["rust/crates/orrery-protocol/tests/operator_reads.rs"]
 
 [[test]]
 ts = "packages/protocol/test/operator-integration-compatibility.test.ts"
-state = "todo"
+state = "ported"
 blob = "a7b69129b2171838cdd6dc68462b89b87d1e34b8"
+rust = ["rust/crates/orrery-protocol/tests/operator_reads.rs", "rust/crates/orrery-server/tests/it/server.rs"]
+note = "the app's connection machine stays TypeScript"
 
 [[test]]
 ts = "packages/protocol/test/operator-preparation-contract.test.ts"
-state = "todo"
+state = "ported"
 blob = "7223139254de7350e036a2c121e1bac74919a226"
+rust = ["rust/crates/orrery-protocol/tests/operator_mutations.rs"]
 
 [[test]]
 ts = "packages/protocol/test/operator-tools.test.ts"
-state = "todo"
+state = "ported"
 blob = "dcdcb6253962a6963b5c6536744514e56fcb3df9"
+rust = ["rust/crates/orrery-protocol/tests/operator_tools.rs"]

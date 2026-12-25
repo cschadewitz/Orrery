@@ -52,7 +52,9 @@ fn steer(guidance: &str) -> (&'static str, Json) {
 /// A step that moves on, or a run that ends.
 fn moved(kind: &'static str, step: &str) -> (&'static str, Json) {
     let payload = match kind {
-        "step.started" => json!({ "stepRunId": step, "stepId": "s", "iteration": 0, "attempt": 2, "inputArtifactIds": [] }),
+        "step.started" => {
+            json!({ "stepRunId": step, "stepId": "s", "iteration": 0, "attempt": 2, "inputArtifactIds": [] })
+        }
         "step.completed" => json!({ "stepRunId": step, "result": { "artifactIds": [], "data": {} } }),
         "step.failed" => json!({ "stepRunId": step, "error": { "code": "X", "message": "x" }, "willRetry": false }),
         "step.waiting" => json!({ "stepRunId": step, "on": "human" }),

@@ -6,6 +6,8 @@ mod idle;
 mod memory;
 mod rig;
 mod scoped_reads;
+#[allow(dead_code, reason = "each test program uses its own part of it")]
 mod scripted;
 mod summary_retention;
+#[allow(dead_code, reason = "each test program uses its own part of it")]
 mod support;

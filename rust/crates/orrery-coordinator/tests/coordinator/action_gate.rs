@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_auth::Permission;
-use orrery_base::{Clock, FakeClock, Json, JsonObject, OrreryError, Result, json};
+use orrery_base::{FakeClock, Json, JsonObject, OrreryError, Result, json};
 use orrery_coordinator::coordinator_model::CoordinatorModel;
 use orrery_coordinator::gateway::{
     AnswerAuthority, CoordinatorCallScope, CoordinatorDispatchLapsed, CoordinatorExecution, CoordinatorGateway,
@@ -25,7 +25,6 @@ use orrery_protocol::{
 };
 use orrery_store::CoordinatorJournal;
 use orrery_testkit::local;
-use pretty_assertions::assert_eq;
 
 use crate::support::{
     START_MS, TestJournal, actor, after, ask_everything, assert_includes, assert_refused, coordinator_on, discovery,

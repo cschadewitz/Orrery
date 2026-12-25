@@ -13,7 +13,6 @@ use orrery_js::regexp;
 use orrery_model::coordinator::{CoordinatorAction, CoordinatorMessageRole, CoordinatorThread};
 use orrery_store::CoordinatorJournal;
 use orrery_testkit::{local, until};
-use pretty_assertions::assert_eq;
 
 use crate::rig::{Parts, Rig, me};
 use crate::scripted::{Step, call, say};
