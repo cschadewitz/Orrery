@@ -97,8 +97,9 @@ blob = "c360549b76ba85f4d51dc4d0e2d80d6be7ac243b"
 
 [[source]]
 ts = "packages/daemon/src/auth/session-tokens.ts"
-state = "todo"
+state = "ported"
 blob = "02ac9c5b61fb452fe72cd8f348afeb919419d9f3"
+rust = ["rust/crates/orrery-auth/src/session_tokens.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/transport.ts"
@@ -129,8 +130,9 @@ blob = "e9c2ad52fe6ab81d7a0c86290a0d1e8da5bfd836"
 
 [[source]]
 ts = "packages/daemon/src/session-rpc.ts"
-state = "todo"
+state = "ported"
 blob = "826c54dc8dda5f6abd97fdf886393ebf876dfe18"
+rust = ["rust/crates/orrery-server/src/session_rpc.rs"]
 
 [[source]]
 ts = "packages/daemon/src/socket.ts"
@@ -260,8 +262,9 @@ blob = "10296b8a4ec3b88445f6a5fb958aed3b7607f535"
 
 [[test]]
 ts = "packages/daemon/test/link-proof-2011.test.ts"
-state = "todo"
+state = "ported"
 blob = "ab2815fbe6b9aca53cd495240d4c7d07e69d8f91"
+rust = ["rust/crates/orrery-auth/tests/it/link_proof.rs", "rust/crates/orrery-server/tests/it/link_proof.rs", "rust/crates/orrery-server/tests/it/ingress.rs", "rust/crates/orrery-server/src/server/routes/tests.rs"]
 
 [[test]]
 ts = "packages/daemon/test/proxy-socket-1863.test.ts"

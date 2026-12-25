@@ -11,8 +11,8 @@ use orrery_guards::permissions::{
     AskPermission, PermissionContext, PermissionEvalContext, ResolvedPermission, explain_permission, resolve_permission,
 };
 use orrery_guards::policy_call::policy_call_from_acp;
+use orrery_model::PermissionDecision::{self, Allow, Ask, Deny};
 use orrery_model::permission::PermissionPolicy;
-use orrery_model::permission_types::PermissionDecision::{self, Allow, Ask, Deny};
 use orrery_testkit::{TempWorkspace, local};
 use orrery_vectors::Answer;
 use pretty_assertions::assert_eq;

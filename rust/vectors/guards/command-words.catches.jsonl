@@ -1,0 +1,900 @@
+{"case":"1","input":{"pattern":"ls repo test *","text":"node repo -m |& nohup git commit"},"output":[[false,false],[false,false]]}
+{"case":"2","input":{"pattern":"git","text":"ls 2>/dev/null"},"output":[[false,false]]}
+{"case":"3","input":{"pattern":"push","text":"git.exe push"},"output":[[true,false]]}
+{"case":"4","input":{"pattern":"./run.sh -C","text":"C:\\bin\\npm.cmd 'C:\\bin\\npm.cmd'\n./run.sh -C commit)"},"output":[[true,false]]}
+{"case":"5","input":{"pattern":"npm build rm","text":"npm build\nrm x --force"},"output":[[false,false],[false,false]]}
+{"case":"6","input":{"pattern":"echo status","text":"git.exe -rf -m commit"},"output":[[false,false]]}
+{"case":"7","input":{"pattern":"/usr/bin/git","text":"/usr/bin/git ''"},"output":[[true,false]]}
+{"case":"8","input":{"pattern":"ls","text":"./run.sh publish -C '' |& ./run.sh $X publish | ./run.sh --force x"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"9","input":{"pattern":"npm publish push","text":"GIT"},"output":[[false,false]]}
+{"case":"10","input":{"pattern":"ls","text":"/usr/bin/git test"},"output":[[false,false]]}
+{"case":"11","input":{"pattern":"echo","text":"echo"},"output":[[true,false]]}
+{"case":"12","input":{"pattern":"-C push --force","text":"/usr/bin/git  -C  push  --force"},"output":[[true,false]]}
+{"case":"13","input":{"pattern":"echo *","text":"./run.sh -C &> f"},"output":[[false,false]]}
+{"case":"14","input":{"pattern":"echo","text":"GIT commit&&rm -C\n/usr/bin/git"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"15","input":{"pattern":"/usr/bin/git","text":"/usr/bin/git --force"},"output":[[true,false]]}
+{"case":"16","input":{"pattern":"echo","text":"ls origin ~ test"},"output":[[false,false]]}
+{"case":"17","input":{"pattern":"origin","text":"GIT origin & C:\\bin\\npm.cmd publish [ab]"},"output":[[true,false],[false,false]]}
+{"case":"18","input":{"pattern":"ls publish ls -C","text":"ls publish | ls -C"},"output":[[false,false],[false,false]]}
+{"case":"19","input":{"pattern":"rm -C -m","text":"./run.sh -m \"$HOME\" run"},"output":[[false,false]]}
+{"case":"20","input":{"pattern":"npm -rf","text":"npm -rf"},"output":[[true,false]]}
+{"case":"21","input":{"pattern":"GIT -rf","text":"GIT -rf"},"output":[[true,false]]}
+{"case":"22","input":{"pattern":"npm -m status","text":"npm repo -m status"},"output":[[true,false]]}
+{"case":"23","input":{"pattern":"npm publish *","text":"node build run && eval  npm  build  status  origin < in"},"output":[[false,false],[false,false]]}
+{"case":"24","input":{"pattern":"rm","text":"rm x publish && git"},"output":[[true,false],[false,false]]}
+{"case":"25","input":{"pattern":"npm x *","text":"rm publish commit"},"output":[[false,false]]}
+{"case":"26","input":{"pattern":"x","text":"C:\\bin\\npm.cmd & ./run.sh a*b x"},"output":[[false,false],[true,false]]}
+{"case":"27","input":{"pattern":"./run.sh","text":"./run.sh --force"},"output":[[true,false]]}
+{"case":"28","input":{"pattern":"repo in","text":"rm test repo < in"},"output":[[true,false]]}
+{"case":"29","input":{"pattern":"git x run --force","text":"git -m x & C:\\bin\\npm.cmd run run --force"},"output":[[false,false],[false,false]]}
+{"case":"30","input":{"pattern":"-lc publish","text":"bash -lc 'npm publish -C push; rm publish $X test'"},"output":[[true,false]]}
+{"case":"31","input":{"pattern":"/usr/bin/git status status node push","text":"/usr/bin/git '' ? status | rm status commit & node push '*'"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"32","input":{"pattern":"git.exe","text":"git.exe"},"output":[[true,false]]}
+{"case":"33","input":{"pattern":"commit","text":"git.exe commit"},"output":[[true,false]]}
+{"case":"34","input":{"pattern":"echo --force -m git","text":"echo --force -m a\\ b; git \"a\\\"b\""},"output":[[false,false],[false,false]]}
+{"case":"35","input":{"pattern":"ls origin build","text":"node x status"},"output":[[false,false]]}
+{"case":"36","input":{"pattern":"echo","text":"git.exe 'git.exe push 'it'\\''s' run'"},"output":[[false,false]]}
+{"case":"37","input":{"pattern":"npm *","text":"git commit test | rm"},"output":[[false,false],[false,false]]}
+{"case":"38","input":{"pattern":"node sudo echo","text":"node * && sudo echo run"},"output":[[false,false],[false,false]]}
+{"case":"39","input":{"pattern":"commit","text":"C:\\bin\\npm.cmd publish commit"},"output":[[true,false]]}
+{"case":"40","input":{"pattern":"npm *","text":"./run.sh; C:\\bin\\npm.cmd $X &> f"},"output":[[false,false],[false,false]]}
+{"case":"41","input":{"pattern":"rm","text":"node\nGIT \\\n  x"},"output":[[false,false],[false,false]]}
+{"case":"42","input":{"pattern":"npm","text":"C:\\bin\\npm.cmd; npm 2>&1"},"output":[[false,false],[true,false]]}
+{"case":"43","input":{"pattern":"/usr/bin/git git.exe origin","text":"command /usr/bin/git \"a && b\" && git.exe publish origin 2>/dev/null"},"output":[[false,false],[false,false]]}
+{"case":"44","input":{"pattern":"git --force","text":"C:\\bin\\npm.cmd commit [ab] & /usr/bin/git; node test commit <(a)"},"output":[[false,false]]}
+{"case":"45","input":{"pattern":"/usr/bin/git --force","text":"/usr/bin/git 'a b' --force || git $(id)"},"output":[[true,false]]}
+{"case":"46","input":{"pattern":"git","text":"time C:\\bin\\npm.cmd"},"output":[[false,false]]}
+{"case":"47","input":{"pattern":"origin sudo","text":"git origin push test || sudo git"},"output":[[false,false],[false,false]]}
+{"case":"48","input":{"pattern":"./run.sh run","text":"./run.sh \"a\\\"b\" run"},"output":[[true,false]]}
+{"case":"49","input":{"pattern":"npm > f","text":"sudo git"},"output":[[null,false]]}
+{"case":"50","input":{"pattern":"echo origin commit *","text":"/usr/bin/git  test |& ls"},"output":[[false,false],[false,false]]}
+{"case":"51","input":{"pattern":"echo status *","text":"bash -lc 'echo;echo x commit & npm ?'"},"output":[[false,false]]}
+{"case":"52","input":{"pattern":"GIT test -m","text":"GIT test -m &> f"},"output":[[true,false]]}
+{"case":"53","input":{"pattern":"npm -rf push","text":"npm -rf push"},"output":[[true,false]]}
+{"case":"54","input":{"pattern":"git origin *","text":"GIT -m"},"output":[[false,false]]}
+{"case":"55","input":{"pattern":"echo","text":"ls 'ls build origin '$HOME''"},"output":[[false,false]]}
+{"case":"56","input":{"pattern":"x","text":"C:\\bin\\npm.cmd '*' x"},"output":[[true,false]]}
+{"case":"57","input":{"pattern":"git.exe","text":"git.exe test origin [ab]"},"output":[[true,false]]}
+{"case":"58","input":{"pattern":"echo origin","text":"ls push publish"},"output":[[false,false]]}
+{"case":"59","input":{"pattern":"git","text":"echo test; C:\\bin\\npm.cmd x repo é | git.exe ?"},"output":[[false,false],[false,false],[true,false]]}
+{"case":"60","input":{"pattern":"npm commit","text":"(./run.sh origin origin)"},"output":[[false,false]]}
+{"case":"61","input":{"pattern":"-C","text":"git -C"},"output":[[true,false]]}
+{"case":"62","input":{"pattern":"test","text":"GIT 'GIT run -rf'\n./run.sh&&C:\\bin\\npm.cmd test repo"},"output":[[false,false],[false,false],[true,false]]}
+{"case":"63","input":{"pattern":"/usr/bin/git -m","text":"/usr/bin/git x run -m"},"output":[[true,false]]}
+{"case":"64","input":{"pattern":"ls","text":"ls '' \"\""},"output":[[true,false]]}
+{"case":"65","input":{"pattern":"echo --force origin","text":"ls build -m"},"output":[[false,false]]}
+{"case":"66","input":{"pattern":"npm repo push","text":"ls test status\nnode test '$HOME'"},"output":[[false,false],[false,false]]}
+{"case":"67","input":{"pattern":"rm origin *","text":"ls --force"},"output":[[false,false]]}
+{"case":"68","input":{"pattern":"rm *","text":"GIT [ab]; env rm a*b test x |& echo x '*' 'a b'"},"output":[[false,false],[true,false],[false,false]]}
+{"case":"69","input":{"pattern":"-rf","text":"rm '$HOME' -rf ''"},"output":[[true,false]]}
+{"case":"70","input":{"pattern":"rm","text":"command  node & GIT ~ publish"},"output":[[false,false],[false,false]]}
+{"case":"71","input":{"pattern":"git status -m *","text":"./run.sh"},"output":[[false,false]]}
+{"case":"72","input":{"pattern":"x","text":"ls --force 'it'\\''s' x \"open"},"output":[[true,false]]}
+{"case":"73","input":{"pattern":"echo status","text":"echo status repo"},"output":[[true,false]]}
+{"case":"74","input":{"pattern":"GIT -m --force","text":"GIT & /usr/bin/git -m --force a\\ b"},"output":[[false,false],[true,false]]}
+{"case":"75","input":{"pattern":"npm run","text":"npm run status run"},"output":[[true,false]]}
+{"case":"76","input":{"pattern":"rm -C status","text":"node 'it'\\''s' -rf&&rm a\\ b"},"output":[[false,false],[false,false]]}
+{"case":"77","input":{"pattern":"npm origin *","text":"GIT --force push; git.exe repo x x;GIT"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"78","input":{"pattern":"rm build *","text":"git # note |& exec C:\\bin\\npm.cmd a*b 2>/dev/null"},"output":[[false,false]]}
+{"case":"79","input":{"pattern":"'*'","text":"npm"},"output":[[false,false]]}
+{"case":"80","input":{"pattern":"npm publish repo","text":"rm \"a\\\"b\" 'a b'"},"output":[[false,false]]}
+{"case":"81","input":{"pattern":"ls","text":"ls repo | ./run.sh \"a && b\""},"output":[[true,false],[false,false]]}
+{"case":"82","input":{"pattern":"rm test -C *","text":"node"},"output":[[false,false]]}
+{"case":"83","input":{"pattern":"echo test","text":"GIT status \"$HOME\" push"},"output":[[false,false]]}
+{"case":"84","input":{"pattern":"echo -rf","text":"GIT build"},"output":[[false,false]]}
+{"case":"85","input":{"pattern":"/usr/bin/git build","text":"/usr/bin/git -m build"},"output":[[true,false]]}
+{"case":"86","input":{"pattern":"ls repo","text":"ls repo"},"output":[[true,false]]}
+{"case":"87","input":{"pattern":"ls push repo *","text":"echo publish;git.exe  publish  publish  'it'\\''s' 2>/dev/null && ls origin"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"88","input":{"pattern":"publish","text":"GIT publish"},"output":[[true,false]]}
+{"case":"89","input":{"pattern":"npm","text":"git.exe origin"},"output":[[false,false]]}
+{"case":"90","input":{"pattern":"rm status","text":"GIT ~ -C commit; env C:\\bin\\npm.cmd -m a*b repo"},"output":[[false,false],[false,false]]}
+{"case":"91","input":{"pattern":"./run.sh repo push /usr/bin/git","text":"nohup ./run.sh -C repo push && /usr/bin/git"},"output":[[false,false],[false,false]]}
+{"case":"92","input":{"pattern":"-m -m git.exe x","text":"git.exe x -m -m |& git.exe status x"},"output":[[false,false],[false,false]]}
+{"case":"93","input":{"pattern":"rm","text":"A=b C=d rm -m test a\\ b # note"},"output":[[true,false]]}
+{"case":"94","input":{"pattern":"git repo","text":"git x && exec GIT"},"output":[[false,false],[false,false]]}
+{"case":"95","input":{"pattern":"$X *","text":"npm -C `id`"},"output":[[null,false]]}
+{"case":"96","input":{"pattern":"git x -m *","text":"(git commit --force || ./run.sh -m)"},"output":[[false,false]]}
+{"case":"97","input":{"pattern":"ls run --force","text":"git.exe | node 'node'"},"output":[[false,false],[false,false]]}
+{"case":"98","input":{"pattern":"echo run *","text":"npm && C:\\bin\\npm.cmd -rf"},"output":[[false,false],[false,false]]}
+{"case":"99","input":{"pattern":"git.exe --force","text":"git.exe [ab] 'a b' --force |& sudo /usr/bin/git"},"output":[[true,false],[false,false]]}
+{"case":"100","input":{"pattern":"echo","text":"xargs C:\\bin\\npm.cmd&&node ~"},"output":[[false,false],[false,false]]}
+{"case":"101","input":{"pattern":"ls push status","text":"ls build push status"},"output":[[true,false]]}
+{"case":"102","input":{"pattern":"rm repo commit","text":"/usr/bin/git > out.txt"},"output":[[false,false]]}
+{"case":"103","input":{"pattern":"ls status","text":"git 'git --force' || ls & A=b C=d git.exe status run"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"104","input":{"pattern":"origin","text":"npm  origin  push"},"output":[[true,false]]}
+{"case":"105","input":{"pattern":"echo push","text":"(env git)"},"output":[[false,false]]}
+{"case":"106","input":{"pattern":"echo","text":"sudo -u root GIT\ngit.exe publish --force"},"output":[[false,false],[false,false]]}
+{"case":"107","input":{"pattern":"--force commit","text":"C:\\bin\\npm.cmd run publish --force\nrm commit status"},"output":[[false,false],[false,false]]}
+{"case":"108","input":{"pattern":"ls x publish origin xargs node --force eval ls x","text":"ls x publish origin & xargs node --force run origin; eval ls x"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"109","input":{"pattern":"ls --force commit","text":"ls --force commit repo 2>/dev/null || ./run.sh publish a*b"},"output":[[true,false],[false,false]]}
+{"case":"110","input":{"pattern":"rm *","text":"CI=1 ./run.sh build --force"},"output":[[false,false]]}
+{"case":"111","input":{"pattern":"git repo","text":"nohup node build -rf 2>&1"},"output":[[false,false]]}
+{"case":"112","input":{"pattern":"commit","text":"./run.sh commit"},"output":[[true,false]]}
+{"case":"113","input":{"pattern":"GIT repo push","text":"GIT repo push publish&&git |& npm -C commit \"\""},"output":[[true,false],[false,false],[false,false]]}
+{"case":"114","input":{"pattern":"echo","text":"echo \"$HOME\""},"output":[[true,false]]}
+{"case":"115","input":{"pattern":"ls","text":"bash -lc 'echo publish push run&&./run.sh -m -C \"a\\\"b\"'"},"output":[[false,false]]}
+{"case":"116","input":{"pattern":"status --force rm","text":"(git * origin status && env C:\\bin\\npm.cmd publish --force \"\"; rm x test test `id`)"},"output":[[true,false]]}
+{"case":"117","input":{"pattern":"nohup git.exe x","text":"nohup git.exe x -rf"},"output":[[true,false]]}
+{"case":"118","input":{"pattern":"git commit --force","text":"node repo push"},"output":[[false,false]]}
+{"case":"119","input":{"pattern":"ls *","text":"./run.sh | C:\\bin\\npm.cmd build [ab]"},"output":[[false,false],[false,false]]}
+{"case":"120","input":{"pattern":"echo origin","text":"GIT 'a b' $(id) |& C:\\bin\\npm.cmd"},"output":[[false,false]]}
+{"case":"121","input":{"pattern":"ls origin","text":"git.exe"},"output":[[false,false]]}
+{"case":"122","input":{"pattern":"ls *","text":"/usr/bin/git"},"output":[[false,false]]}
+{"case":"123","input":{"pattern":"status -C","text":"C:\\bin\\npm.cmd repo&&./run.sh  status  -C  origin"},"output":[[false,false],[true,false]]}
+{"case":"124","input":{"pattern":"npm repo *","text":"node"},"output":[[false,false]]}
+{"case":"125","input":{"pattern":"bash run -C","text":"bash -c git '' run -C"},"output":[[true,false]]}
+{"case":"126","input":{"pattern":"ls","text":"git.exe"},"output":[[false,false]]}
+{"case":"127","input":{"pattern":"npm *","text":"./run.sh"},"output":[[false,false]]}
+{"case":"128","input":{"pattern":"git","text":"./run.sh run && /usr/bin/git -m \"a\\\"b\" | GIT run publish origin"},"output":[[false,false],[true,false],[true,false]]}
+{"case":"129","input":{"pattern":"echo node x","text":"echo 'echo build publish' |& eval node x x"},"output":[[false,false],[false,false]]}
+{"case":"130","input":{"pattern":"npm -C","text":"npm a*b 'it'\\''s'"},"output":[[false,false]]}
+{"case":"131","input":{"pattern":"npm","text":"C:\\bin\\npm.cmd run origin --force"},"output":[[false,false]]}
+{"case":"132","input":{"pattern":"a && b","text":"npm  ''  status  --force"},"output":[[null,false]]}
+{"case":"133","input":{"pattern":"npm --force","text":"echo)"},"output":[[false,false]]}
+{"case":"134","input":{"pattern":"-lc","text":"bash -lc 'GIT'"},"output":[[true,false]]}
+{"case":"135","input":{"pattern":"npm *","text":"rm $X status run"},"output":[[false,false]]}
+{"case":"136","input":{"pattern":"echo *","text":"git 'git -rf origin'"},"output":[[false,false]]}
+{"case":"137","input":{"pattern":"npm x","text":"(C:\\bin\\npm.cmd a\\ b && node x \"a && b\")"},"output":[[true,false]]}
+{"case":"138","input":{"pattern":"echo","text":"ls -m"},"output":[[false,false]]}
+{"case":"139","input":{"pattern":"git --force publish","text":"ls | echo"},"output":[[false,false],[false,false]]}
+{"case":"140","input":{"pattern":"git x","text":"./run.sh [ab] run {a,b} || C:\\bin\\npm.cmd repo repo x > out.txt"},"output":[[false,false],[false,false]]}
+{"case":"141","input":{"pattern":"-lc","text":"bash -lc 'echo a\\ b'"},"output":[[true,false]]}
+{"case":"142","input":{"pattern":"git push","text":"rm\ngit push 'open"},"output":[[true,false]]}
+{"case":"143","input":{"pattern":"ls test *","text":"git.exe build -rf -rf; ls"},"output":[[false,false],[false,false]]}
+{"case":"144","input":{"pattern":"rm","text":"C:\\bin\\npm.cmd origin repo $(id); git.exe status repo"},"output":[[false,false]]}
+{"case":"145","input":{"pattern":"xargs ls","text":"xargs ls & npm repo;git publish"},"output":[[true,false],[false,false],[false,false]]}
+{"case":"146","input":{"pattern":"git --force","text":"git.exe test & GIT ''"},"output":[[false,false],[false,false]]}
+{"case":"147","input":{"pattern":"rm","text":"rm build x 'a b'"},"output":[[true,false]]}
+{"case":"148","input":{"pattern":"echo","text":"(echo)"},"output":[[true,false]]}
+{"case":"149","input":{"pattern":"git.exe --force","text":"git.exe --force ? x"},"output":[[true,false]]}
+{"case":"150","input":{"pattern":"git publish run *","text":"npm\ngit"},"output":[[false,false],[false,false]]}
+{"case":"151","input":{"pattern":"echo -rf x *","text":"echo run '' repo"},"output":[[false,false]]}
+{"case":"152","input":{"pattern":"","text":"(npm [ab] status)"},"output":[[null,false]]}
+{"case":"153","input":{"pattern":"GIT publish x","text":"CI=1 GIT publish -m x"},"output":[[true,false]]}
+{"case":"154","input":{"pattern":"echo","text":"rm"},"output":[[false,false]]}
+{"case":"155","input":{"pattern":"echo -C","text":"echo"},"output":[[false,false]]}
+{"case":"156","input":{"pattern":"push x f","text":"ls push x $(id);rm publish &> f"},"output":[[true,false]]}
+{"case":"157","input":{"pattern":"echo","text":"exec rm build publish push"},"output":[[false,false]]}
+{"case":"158","input":{"pattern":"git","text":"git commit \"a\\\"b\""},"output":[[true,false]]}
+{"case":"159","input":{"pattern":"rm commit","text":"rm  $X  commit"},"output":[[true,false]]}
+{"case":"160","input":{"pattern":"npm commit *","text":"node"},"output":[[false,false]]}
+{"case":"161","input":{"pattern":"-C publish env ./run.sh test","text":"./run.sh -C repo publish |& env ./run.sh test"},"output":[[false,false],[false,false]]}
+{"case":"162","input":{"pattern":"ls","text":"npm |& rm  -C  --force"},"output":[[false,false],[false,false]]}
+{"case":"163","input":{"pattern":"origin -C","text":"A=b C=d  C:\\bin\\npm.cmd  origin  -C"},"output":[[true,false]]}
+{"case":"164","input":{"pattern":"git repo run *","text":"git repo"},"output":[[false,false]]}
+{"case":"165","input":{"pattern":"npm","text":"CI=1 node"},"output":[[false,false]]}
+{"case":"166","input":{"pattern":"publish","text":"ls publish build"},"output":[[true,false]]}
+{"case":"167","input":{"pattern":"npm","text":"rm"},"output":[[false,false]]}
+{"case":"168","input":{"pattern":"git * push","text":"GIT x status test"},"output":[[null,false]]}
+{"case":"169","input":{"pattern":"npm x","text":"npm a*b \"\" x"},"output":[[true,false]]}
+{"case":"170","input":{"pattern":"'*'","text":"rm commit build\nC:\\bin\\npm.cmd&&eval 'eval npm -C'"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"171","input":{"pattern":"ls publish repo","text":"bash -c ./run.sh"},"output":[[false,false]]}
+{"case":"172","input":{"pattern":"echo --force","text":"echo --force \"open"},"output":[[true,false]]}
+{"case":"173","input":{"pattern":"ls *","text":"time ls"},"output":[[true,false]]}
+{"case":"174","input":{"pattern":"npm x run *","text":"node x --force x"},"output":[[false,false]]}
+{"case":"175","input":{"pattern":"status status -rf","text":"git status ~ origin || rm status -rf"},"output":[[false,false],[false,false]]}
+{"case":"176","input":{"pattern":"git.exe time GIT","text":"CI=1 git.exe publish | time GIT"},"output":[[false,false],[false,false]]}
+{"case":"177","input":{"pattern":"test publish","text":"./run.sh || sudo git.exe test repo publish"},"output":[[false,false],[true,false]]}
+{"case":"178","input":{"pattern":"/usr/bin/git","text":"/usr/bin/git -rf build push"},"output":[[true,false]]}
+{"case":"179","input":{"pattern":"rm run origin","text":"echo"},"output":[[false,false]]}
+{"case":"180","input":{"pattern":"rm status status *","text":"GIT a*b"},"output":[[false,false]]}
+{"case":"181","input":{"pattern":"status","text":"npm status"},"output":[[true,false]]}
+{"case":"182","input":{"pattern":"git build","text":"ls status a*b '$HOME'"},"output":[[false,false]]}
+{"case":"183","input":{"pattern":"./run.sh","text":"./run.sh [ab]"},"output":[[true,false]]}
+{"case":"184","input":{"pattern":"npm x -rf *","text":"echo"},"output":[[false,false]]}
+{"case":"185","input":{"pattern":"git --force","text":"git x & C:\\bin\\npm.cmd 'a b'"},"output":[[false,false],[false,false]]}
+{"case":"186","input":{"pattern":"git publish","text":"bash -c git.exe '*'; C:\\bin\\npm.cmd x | A=b C=d GIT repo"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"187","input":{"pattern":"ls publish run *","text":"sudo ls origin -C \\\n  x"},"output":[[false,false]]}
+{"case":"188","input":{"pattern":"/usr/bin/git","text":"/usr/bin/git"},"output":[[true,false]]}
+{"case":"189","input":{"pattern":"GIT repo publish -rf","text":"GIT repo publish push & xargs GIT -rf"},"output":[[false,false],[false,false]]}
+{"case":"190","input":{"pattern":"-rf","text":"rm -rf"},"output":[[true,false]]}
+{"case":"191","input":{"pattern":"bash -c -rf commit","text":"bash -c rm -rf commit"},"output":[[true,false]]}
+{"case":"192","input":{"pattern":"ls -m *","text":"echo 'echo origin'"},"output":[[false,false]]}
+{"case":"193","input":{"pattern":"publish -m echo","text":"C:\\bin\\npm.cmd publish -m [ab] || echo ~ -C"},"output":[[false,false],[false,false]]}
+{"case":"194","input":{"pattern":"npm","text":"npm repo push -m"},"output":[[true,false]]}
+{"case":"195","input":{"pattern":"echo","text":"/usr/bin/git"},"output":[[false,false]]}
+{"case":"196","input":{"pattern":"git repo","text":"git; GIT 'GIT commit 'it'\\''s''"},"output":[[false,false]]}
+{"case":"197","input":{"pattern":"ls *","text":"git.exe status"},"output":[[false,false]]}
+{"case":"198","input":{"pattern":"/usr/bin/git -m repo out.txt","text":"/usr/bin/git -m status repo > out.txt"},"output":[[true,false]]}
+{"case":"199","input":{"pattern":"git test push","text":"bash 'bash -c git test push status'"},"output":[[true,false]]}
+{"case":"200","input":{"pattern":"git push rm","text":"git '$HOME' push || rm push 'it'\\''s' '$HOME'"},"output":[[false,false],[false,false]]}
+{"case":"201","input":{"pattern":"ls *","text":"git commit |& rm -rf push ''"},"output":[[false,false],[false,false]]}
+{"case":"202","input":{"pattern":"npm --force --force","text":"env /usr/bin/git |& /usr/bin/git"},"output":[[false,false],[false,false]]}
+{"case":"203","input":{"pattern":"-lc","text":"bash -lc 'C:\\bin\\npm.cmd --force $X'"},"output":[[true,false]]}
+{"case":"204","input":{"pattern":"echo *","text":"echo"},"output":[[true,false]]}
+{"case":"205","input":{"pattern":"rm commit","text":"CI=1 node -m é commit \"open"},"output":[[false,false]]}
+{"case":"206","input":{"pattern":"./run.sh commit","text":"./run.sh commit commit repo"},"output":[[true,false]]}
+{"case":"207","input":{"pattern":"commit status git","text":"C:\\bin\\npm.cmd commit status test\ngit || echo [ab] * status"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"208","input":{"pattern":"echo status --force *","text":"/usr/bin/git publish origin [ab]"},"output":[[false,false]]}
+{"case":"209","input":{"pattern":"-m","text":"git.exe -m"},"output":[[true,false]]}
+{"case":"210","input":{"pattern":"git repo *","text":"npm origin x --force"},"output":[[false,false]]}
+{"case":"211","input":{"pattern":"commit","text":"git publish commit"},"output":[[true,false]]}
+{"case":"212","input":{"pattern":"-m","text":"rm&&CI=1 git -m"},"output":[[false,false],[true,false]]}
+{"case":"213","input":{"pattern":"-rf","text":"C:\\bin\\npm.cmd commit -rf"},"output":[[true,false]]}
+{"case":"214","input":{"pattern":"npm push --force","text":"npm -C run"},"output":[[false,false]]}
+{"case":"215","input":{"pattern":"echo status *","text":"exec echo -rf -rf run"},"output":[[false,false]]}
+{"case":"216","input":{"pattern":"npm test","text":"rm publish push &> f"},"output":[[false,false]]}
+{"case":"217","input":{"pattern":"git -C push","text":"git \"a && b\" -rf '$HOME'\ngit.exe 'git.exe commit --force origin'"},"output":[[false,false],[false,false]]}
+{"case":"218","input":{"pattern":"git -C -C *","text":"echo repo commit"},"output":[[false,false]]}
+{"case":"219","input":{"pattern":"git status","text":"eval  git.exe  -rf"},"output":[[false,false]]}
+{"case":"220","input":{"pattern":"echo --force","text":"ls -m commit \"a && b\"; echo push '' \"\""},"output":[[false,false],[false,false]]}
+{"case":"221","input":{"pattern":"echo","text":"node commit status push"},"output":[[false,false]]}
+{"case":"222","input":{"pattern":"ls","text":"GIT publish status;./run.sh a*b"},"output":[[false,false],[false,false]]}
+{"case":"223","input":{"pattern":"ls -C x *","text":"/usr/bin/git status status -C; C:\\bin\\npm.cmd  a*b  '*'"},"output":[[false,false],[false,false]]}
+{"case":"224","input":{"pattern":"ls","text":"ls"},"output":[[true,false]]}
+{"case":"225","input":{"pattern":"npm publish","text":"node 'node'"},"output":[[false,false]]}
+{"case":"226","input":{"pattern":"ls -rf","text":"GIT"},"output":[[false,false]]}
+{"case":"227","input":{"pattern":"ls","text":"ls `id`; echo test --force"},"output":[[true,false]]}
+{"case":"228","input":{"pattern":"git.exe build commit status origin b","text":"git.exe  build  commit  test;command node status origin a\\ b"},"output":[[false,false],[false,false]]}
+{"case":"229","input":{"pattern":"ls","text":"/usr/bin/git x run"},"output":[[false,false]]}
+{"case":"230","input":{"pattern":"ls publish repo","text":"ls publish publish {a,b} 'open || git repo publish {a,b}"},"output":[[true,false]]}
+{"case":"231","input":{"pattern":"echo commit *","text":"node --force -m x |& git.exe --force"},"output":[[false,false],[false,false]]}
+{"case":"232","input":{"pattern":"node test rm commit repo -rf","text":"node -m test build; rm commit repo -rf"},"output":[[false,false],[false,false]]}
+{"case":"233","input":{"pattern":"git --force","text":"rm"},"output":[[false,false]]}
+{"case":"234","input":{"pattern":"GIT repo echo x build","text":"A=b C=d GIT commit -m repo\necho x 'a b' build"},"output":[[false,false],[false,false]]}
+{"case":"235","input":{"pattern":"npm build in","text":"ls; npm build -m < in"},"output":[[false,false],[true,false]]}
+{"case":"236","input":{"pattern":"git.exe","text":"sudo 'sudo git.exe publish'"},"output":[[true,false]]}
+{"case":"237","input":{"pattern":"git.exe","text":"git.exe -rf"},"output":[[true,false]]}
+{"case":"238","input":{"pattern":"bash -lc publish -m status commit","text":"bash -lc './run.sh -m publish test&&git.exe -m status && ls commit é'"},"output":[[true,false]]}
+{"case":"239","input":{"pattern":"git","text":"ls 'ls -m'"},"output":[[false,false]]}
+{"case":"240","input":{"pattern":"ls","text":"node"},"output":[[false,false]]}
+{"case":"241","input":{"pattern":"ls *","text":"npm 'npm' && sudo -u root npm -m"},"output":[[false,false],[false,false]]}
+{"case":"242","input":{"pattern":"rm publish","text":"git origin commit -C&&C:\\bin\\npm.cmd status"},"output":[[false,false],[false,false]]}
+{"case":"243","input":{"pattern":"/usr/bin/git repo repo","text":"/usr/bin/git repo repo"},"output":[[true,false]]}
+{"case":"244","input":{"pattern":"status","text":"ls x -rf status"},"output":[[true,false]]}
+{"case":"245","input":{"pattern":"npm --force","text":"CI=1 rm"},"output":[[false,false]]}
+{"case":"246","input":{"pattern":"npm -rf *","text":"git  $X  commit"},"output":[[false,false]]}
+{"case":"247","input":{"pattern":"echo repo --force","text":"git a*b test;rm"},"output":[[false,false],[false,false]]}
+{"case":"248","input":{"pattern":"repo","text":"echo {a,b} repo"},"output":[[true,false]]}
+{"case":"249","input":{"pattern":"--force build","text":"(node '*' --force build &> f)"},"output":[[true,false]]}
+{"case":"250","input":{"pattern":"./run.sh --force","text":"./run.sh push --force -C&&ls"},"output":[[true,false],[false,false]]}
+{"case":"251","input":{"pattern":"rm run test *","text":"echo push origin build"},"output":[[false,false]]}
+{"case":"252","input":{"pattern":"npm","text":"npm"},"output":[[true,false]]}
+{"case":"253","input":{"pattern":"rm commit -m *","text":"ls run ~ repo"},"output":[[false,false]]}
+{"case":"254","input":{"pattern":"a && b","text":"C:\\bin\\npm.cmd"},"output":[[null,false]]}
+{"case":"255","input":{"pattern":"exec rm git status","text":"exec rm commit) |& git 'git status -m' | /usr/bin/git"},"output":[[true,false]]}
+{"case":"256","input":{"pattern":"git","text":"git"},"output":[[true,false]]}
+{"case":"257","input":{"pattern":"publish status","text":"./run.sh publish status"},"output":[[true,false]]}
+{"case":"258","input":{"pattern":"rm","text":"echo x repo `id`"},"output":[[false,false]]}
+{"case":"259","input":{"pattern":"echo *","text":"rm -m commit ?"},"output":[[false,false]]}
+{"case":"260","input":{"pattern":"npm repo","text":"git.exe"},"output":[[false,false]]}
+{"case":"261","input":{"pattern":"git build","text":"git '$HOME' \"open;git.exe build"},"output":[[true,false]]}
+{"case":"262","input":{"pattern":"npm repo","text":"npm $X repo --force"},"output":[[true,false]]}
+{"case":"263","input":{"pattern":"sudo -u root","text":"sudo -u root ls a*b x"},"output":[[true,false]]}
+{"case":"264","input":{"pattern":"node","text":"node"},"output":[[true,false]]}
+{"case":"265","input":{"pattern":"ls repo status","text":"env echo -rf --force\nC:\\bin\\npm.cmd repo run ?"},"output":[[false,false],[false,false]]}
+{"case":"266","input":{"pattern":"npm build status","text":"bash -lc '/usr/bin/git origin test'"},"output":[[false,false]]}
+{"case":"267","input":{"pattern":"nohup rm","text":"nohup rm push commit"},"output":[[true,false]]}
+{"case":"268","input":{"pattern":"ls repo push *","text":"ls ? origin -rf && git.exe --force publish status"},"output":[[false,false],[false,false]]}
+{"case":"269","input":{"pattern":"npm build *","text":"./run.sh"},"output":[[false,false]]}
+{"case":"270","input":{"pattern":"git x","text":"git 'git x commit'"},"output":[[true,false]]}
+{"case":"271","input":{"pattern":"rm","text":"rm run"},"output":[[true,false]]}
+{"case":"272","input":{"pattern":"origin","text":"C:\\bin\\npm.cmd origin"},"output":[[true,false]]}
+{"case":"273","input":{"pattern":"ls","text":"(node)"},"output":[[false,false]]}
+{"case":"274","input":{"pattern":"GIT build x","text":"GIT build origin \\\n  x"},"output":[[true,false]]}
+{"case":"275","input":{"pattern":"origin -rf push","text":"./run.sh run origin & C:\\bin\\npm.cmd -rf push publish"},"output":[[false,false],[false,false]]}
+{"case":"276","input":{"pattern":"ls echo origin","text":"ls -rf $(id) && echo origin"},"output":[[true,false]]}
+{"case":"277","input":{"pattern":"ls push","text":"ls -rf run 'it'\\''s'"},"output":[[false,false]]}
+{"case":"278","input":{"pattern":"rm","text":"(git.exe build&&ls)"},"output":[[false,false]]}
+{"case":"279","input":{"pattern":"/usr/bin/git repo sudo echo commit","text":"command /usr/bin/git repo origin || sudo echo status commit"},"output":[[false,false],[false,false]]}
+{"case":"280","input":{"pattern":"git.exe build","text":"(env  git.exe  build  x  a*b)"},"output":[[true,false]]}
+{"case":"281","input":{"pattern":"ls","text":"./run.sh"},"output":[[false,false]]}
+{"case":"282","input":{"pattern":"ls *","text":"command GIT -m origin || rm -C repo origin"},"output":[[false,false],[false,false]]}
+{"case":"283","input":{"pattern":"echo publish npm","text":"echo |& git.exe status publish && npm"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"284","input":{"pattern":"echo build env x repo","text":"echo build ? push\nenv C:\\bin\\npm.cmd x [ab] repo"},"output":[[false,false],[false,false]]}
+{"case":"285","input":{"pattern":"commit","text":"(sudo npm commit '*')"},"output":[[true,false]]}
+{"case":"286","input":{"pattern":"-rf f","text":"git \"\" -rf &> f"},"output":[[true,false]]}
+{"case":"287","input":{"pattern":"rm *","text":"bash -lc 'echo -rf build | rm a*b --force'"},"output":[[true,false]]}
+{"case":"288","input":{"pattern":"ls","text":"ls -rf \"\""},"output":[[true,false]]}
+{"case":"289","input":{"pattern":"ls *","text":"npm '*'"},"output":[[false,false]]}
+{"case":"290","input":{"pattern":"bash -lc -m","text":"bash -lc 'echo status -m origin'"},"output":[[true,false]]}
+{"case":"291","input":{"pattern":"node","text":"(bash -c node '' -m test)"},"output":[[true,false]]}
+{"case":"292","input":{"pattern":"rm -m push","text":"GIT \"a\\\"b\" run"},"output":[[false,false]]}
+{"case":"293","input":{"pattern":"git commit *","text":"/usr/bin/git || ls commit"},"output":[[false,false],[false,false]]}
+{"case":"294","input":{"pattern":"git","text":"C:\\bin\\npm.cmd test"},"output":[[false,false]]}
+{"case":"295","input":{"pattern":"/usr/bin/git","text":"/usr/bin/git"},"output":[[true,false]]}
+{"case":"296","input":{"pattern":"echo","text":"node a\\ b"},"output":[[false,false]]}
+{"case":"297","input":{"pattern":"ls","text":"echo publish -m"},"output":[[false,false]]}
+{"case":"298","input":{"pattern":"echo *","text":"node commit"},"output":[[false,false]]}
+{"case":"299","input":{"pattern":"repo","text":"echo repo"},"output":[[true,false]]}
+{"case":"300","input":{"pattern":"-lc","text":"bash -lc 'rm -m push'"},"output":[[true,false]]}
+{"case":"301","input":{"pattern":"test","text":"npm  $X  test"},"output":[[true,false]]}
+{"case":"302","input":{"pattern":"rm","text":"rm"},"output":[[true,false]]}
+{"case":"303","input":{"pattern":"node node commit","text":"node |& node commit"},"output":[[false,false],[false,false]]}
+{"case":"304","input":{"pattern":"GIT run","text":"GIT a*b run --force"},"output":[[true,false]]}
+{"case":"305","input":{"pattern":"echo run run","text":"GIT |& ls"},"output":[[false,false],[false,false]]}
+{"case":"306","input":{"pattern":"rm npm","text":"rm 'it'\\''s'\nnpm"},"output":[[false,false],[false,false]]}
+{"case":"307","input":{"pattern":"-lc x push --force","text":"bash -lc 'npm x ? && CI=1 npm origin push --force & npm'"},"output":[[true,false]]}
+{"case":"308","input":{"pattern":"npm commit *","text":"bash -lc 'CI=1 node --force'"},"output":[[false,false]]}
+{"case":"309","input":{"pattern":"ls --force ls test","text":"ls --force origin | ls test"},"output":[[false,false],[false,false]]}
+{"case":"310","input":{"pattern":"rm x","text":"rm run ? x"},"output":[[true,false]]}
+{"case":"311","input":{"pattern":"ls publish status *","text":"./run.sh | ls commit run"},"output":[[false,false],[false,false]]}
+{"case":"312","input":{"pattern":"rm *","text":"node origin"},"output":[[false,false]]}
+{"case":"313","input":{"pattern":"echo -C push","text":"npm $(id)"},"output":[[false,false]]}
+{"case":"314","input":{"pattern":"ls *","text":"exec ./run.sh"},"output":[[false,false]]}
+{"case":"315","input":{"pattern":"ls repo test","text":"ls"},"output":[[false,false]]}
+{"case":"316","input":{"pattern":"git --force *","text":"/usr/bin/git -m&&npm x publish;ls 'ls -m repo a\\ b'"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"317","input":{"pattern":"npm -m","text":"node status publish --force"},"output":[[false,false]]}
+{"case":"318","input":{"pattern":"test","text":"/usr/bin/git 'it'\\''s' * test $(id)"},"output":[[true,false]]}
+{"case":"319","input":{"pattern":"commit","text":"(echo origin commit 'it'\\''s')"},"output":[[true,false]]}
+{"case":"320","input":{"pattern":"npm status","text":"GIT && echo"},"output":[[false,false],[false,false]]}
+{"case":"321","input":{"pattern":"bash GIT origin","text":"bash -lc 'A=b C=d GIT origin | GIT -rf'"},"output":[[true,false]]}
+{"case":"322","input":{"pattern":"echo push run","text":"echo push run --force"},"output":[[true,false]]}
+{"case":"323","input":{"pattern":"git","text":"echo x"},"output":[[false,false]]}
+{"case":"324","input":{"pattern":"-C origin","text":"npm -C origin -rf&&node build -rf"},"output":[[true,false],[false,false]]}
+{"case":"325","input":{"pattern":"GIT commit test","text":"GIT commit test"},"output":[[true,false]]}
+{"case":"326","input":{"pattern":"npm","text":"./run.sh --force push && rm status publish test"},"output":[[false,false],[false,false]]}
+{"case":"327","input":{"pattern":"npm","text":"bash -lc 'bash -c git.exe -m &> f'"},"output":[[false,false]]}
+{"case":"328","input":{"pattern":"rm x *","text":"C:\\bin\\npm.cmd\ngit"},"output":[[false,false],[false,false]]}
+{"case":"329","input":{"pattern":"echo *","text":"C:\\bin\\npm.cmd commit x"},"output":[[false,false]]}
+{"case":"330","input":{"pattern":"GIT push x","text":"GIT push a*b \\\n  x"},"output":[[true,false]]}
+{"case":"331","input":{"pattern":"echo","text":"A=b C=d echo é"},"output":[[true,false]]}
+{"case":"332","input":{"pattern":"./run.sh","text":"./run.sh é"},"output":[[true,false]]}
+{"case":"333","input":{"pattern":"/usr/bin/git -m","text":"/usr/bin/git -m"},"output":[[true,false]]}
+{"case":"334","input":{"pattern":"echo","text":"/usr/bin/git build -m *&&git --force commit commit"},"output":[[false,false],[false,false]]}
+{"case":"335","input":{"pattern":"git push *","text":"C:\\bin\\npm.cmd status"},"output":[[false,false]]}
+{"case":"336","input":{"pattern":"git","text":"sudo /usr/bin/git *; ./run.sh origin [ab]"},"output":[[true,false],[false,false]]}
+{"case":"337","input":{"pattern":"a && b","text":"/usr/bin/git test"},"output":[[null,false]]}
+{"case":"338","input":{"pattern":"echo --force *","text":"(xargs rm origin)"},"output":[[false,false]]}
+{"case":"339","input":{"pattern":"ls","text":"node & git.exe repo\nnpm commit repo commit"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"340","input":{"pattern":"git -rf","text":"sudo git repo"},"output":[[false,false]]}
+{"case":"341","input":{"pattern":"npm origin","text":"ls commit -C 'a b' & npm -m -C --force"},"output":[[false,false],[false,false]]}
+{"case":"342","input":{"pattern":"echo *","text":"git.exe 'git.exe 'it'\\''s' \"a && b\" -m'"},"output":[[false,false]]}
+{"case":"343","input":{"pattern":"status -C","text":"/usr/bin/git status commit -C"},"output":[[true,false]]}
+{"case":"344","input":{"pattern":"exec ls","text":"node é run --force |& exec ls -m test"},"output":[[false,false],[true,false]]}
+{"case":"345","input":{"pattern":"echo commit","text":"ls \"a\\\"b\" run; ls commit |& GIT -m build push"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"346","input":{"pattern":"echo -C x","text":"rm test"},"output":[[false,false]]}
+{"case":"347","input":{"pattern":"ls -m *","text":"./run.sh origin; GIT $X push -rf"},"output":[[false,false],[false,false]]}
+{"case":"348","input":{"pattern":"ls","text":"./run.sh './run.sh commit \"$HOME\"'&&sudo /usr/bin/git build && /usr/bin/git"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"349","input":{"pattern":"echo publish *","text":"git.exe repo"},"output":[[false,false]]}
+{"case":"350","input":{"pattern":"ls","text":"git.exe || ls publish"},"output":[[false,false],[true,false]]}
+{"case":"351","input":{"pattern":"ls","text":"ls 'ls'"},"output":[[true,false]]}
+{"case":"352","input":{"pattern":"./run.sh -m","text":"./run.sh './run.sh -m status status'"},"output":[[true,false]]}
+{"case":"353","input":{"pattern":"commit in","text":"git.exe  commit < in"},"output":[[true,false]]}
+{"case":"354","input":{"pattern":"-lc publish rm","text":"bash -lc './run.sh publish && rm repo'"},"output":[[true,false]]}
+{"case":"355","input":{"pattern":"rm","text":"rm"},"output":[[true,false]]}
+{"case":"356","input":{"pattern":"ls","text":"ls\ngit.exe"},"output":[[true,false],[false,false]]}
+{"case":"357","input":{"pattern":"push","text":"(ls push --force)"},"output":[[true,false]]}
+{"case":"358","input":{"pattern":"git","text":"git"},"output":[[true,false]]}
+{"case":"359","input":{"pattern":"echo","text":"./run.sh -rf"},"output":[[false,false]]}
+{"case":"360","input":{"pattern":"test","text":"./run.sh a*b test"},"output":[[true,false]]}
+{"case":"361","input":{"pattern":"git *","text":"(ls push origin)"},"output":[[false,false]]}
+{"case":"362","input":{"pattern":"ls --force *","text":"A=b C=d git.exe;git.exe build publish && git.exe -m x a\\ b"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"363","input":{"pattern":"bash -lc test","text":"bash -lc 'C:\\bin\\npm.cmd test '' -rf'"},"output":[[true,false]]}
+{"case":"364","input":{"pattern":"GIT","text":"git -C; GIT ?"},"output":[[true,false],[true,false]]}
+{"case":"365","input":{"pattern":"ls -m build","text":"echo --force commit \"$HOME\""},"output":[[false,false]]}
+{"case":"366","input":{"pattern":"git -rf","text":"git run 2>/dev/null&&ls"},"output":[[false,false],[false,false]]}
+{"case":"367","input":{"pattern":"sh -lc","text":"sh -lc ls push run"},"output":[[true,false]]}
+{"case":"368","input":{"pattern":"npm publish -rf *","text":"echo -C [ab] origin"},"output":[[false,false]]}
+{"case":"369","input":{"pattern":"echo publish run","text":"echo publish x run"},"output":[[true,false]]}
+{"case":"370","input":{"pattern":"echo -c sh git.exe","text":"echo \"\" & bash 'bash -c node push run' | sh -lc git.exe a*b origin"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"371","input":{"pattern":"npm *","text":"GIT -m -C ''"},"output":[[false,false]]}
+{"case":"372","input":{"pattern":"GIT --force","text":"GIT --force"},"output":[[true,false]]}
+{"case":"373","input":{"pattern":"-c git build","text":"bash -c git build [ab] $X"},"output":[[true,false]]}
+{"case":"374","input":{"pattern":"ls -C test","text":"rm&&rm commit -rf run"},"output":[[false,false],[false,false]]}
+{"case":"375","input":{"pattern":"x x","text":"GIT test x x"},"output":[[true,false]]}
+{"case":"376","input":{"pattern":"-m","text":"echo --force -C -m"},"output":[[true,false]]}
+{"case":"377","input":{"pattern":"sh -lc node push status","text":"sh -lc node push status --force <(a)"},"output":[[true,false]]}
+{"case":"378","input":{"pattern":"'*'","text":"(ls -rf \"a && b\"; echo | GIT)"},"output":[[false,false]]}
+{"case":"379","input":{"pattern":"rm -m","text":"git '$HOME' x || git test; GIT build status"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"380","input":{"pattern":"echo -rf","text":"./run.sh"},"output":[[false,false]]}
+{"case":"381","input":{"pattern":"git -m --force *","text":"npm && C:\\bin\\npm.cmd -C -m & xargs GIT"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"382","input":{"pattern":"git *","text":"echo run -rf status"},"output":[[false,false]]}
+{"case":"383","input":{"pattern":"./run.sh --force -C origin","text":"command ./run.sh --force status -C;git.exe -C origin *"},"output":[[false,false],[false,false]]}
+{"case":"384","input":{"pattern":"git -C","text":"npm && sudo -u root npm repo -C status"},"output":[[false,false],[false,false]]}
+{"case":"385","input":{"pattern":"git repo","text":"git -rf a*b |& rm \"a\\\"b\" status -m 'open\nnode"},"output":[[false,false]]}
+{"case":"386","input":{"pattern":"sudo -u root status","text":"sudo -u root git.exe status -rf"},"output":[[true,false]]}
+{"case":"387","input":{"pattern":"ls test build *","text":"node ~ -C |& /usr/bin/git &> f"},"output":[[false,false],[false,false]]}
+{"case":"388","input":{"pattern":"npm run *","text":"npm 2>/dev/null"},"output":[[false,false]]}
+{"case":"389","input":{"pattern":"rm push ls","text":"rm push -C |& ls"},"output":[[false,false],[false,false]]}
+{"case":"390","input":{"pattern":"rm *","text":"echo status '$HOME' '$HOME' <(a)"},"output":[[false,false]]}
+{"case":"391","input":{"pattern":"ls push ls commit","text":"ls push 'it'\\''s' || ls commit \"a\\\"b\""},"output":[[false,false],[false,false]]}
+{"case":"392","input":{"pattern":"test build","text":"(echo | echo test build -m)"},"output":[[true,false]]}
+{"case":"393","input":{"pattern":"npm x push repo rm origin run","text":"npm x push repo && rm origin run"},"output":[[false,false],[false,false]]}
+{"case":"394","input":{"pattern":"time commit","text":"time C:\\bin\\npm.cmd 'a b' commit"},"output":[[true,false]]}
+{"case":"395","input":{"pattern":"npm status publish","text":"/usr/bin/git status&&git 'git x \"a && b\"'"},"output":[[false,false],[false,false]]}
+{"case":"396","input":{"pattern":"echo","text":"echo"},"output":[[true,false]]}
+{"case":"397","input":{"pattern":"test","text":"(GIT  test  commit <<EOF)"},"output":[[true,false]]}
+{"case":"398","input":{"pattern":"f","text":"C:\\bin\\npm.cmd &> f"},"output":[[true,false]]}
+{"case":"399","input":{"pattern":"bash","text":"bash -lc '/usr/bin/git é -m --force'"},"output":[[true,false]]}
+{"case":"400","input":{"pattern":"repo","text":"git repo [ab] ?"},"output":[[true,false]]}
+{"case":"401","input":{"pattern":"echo","text":"git.exe commit&&GIT test"},"output":[[false,false],[false,false]]}
+{"case":"402","input":{"pattern":"-rf -C origin x","text":"./run.sh -rf -C || git.exe; echo origin x"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"403","input":{"pattern":"git run *","text":"git.exe commit"},"output":[[false,false]]}
+{"case":"404","input":{"pattern":"git","text":"git * -C repo && C:\\bin\\npm.cmd  status"},"output":[[true,false],[false,false]]}
+{"case":"405","input":{"pattern":"ls test *","text":"C:\\bin\\npm.cmd & npm push --force"},"output":[[false,false],[false,false]]}
+{"case":"406","input":{"pattern":"echo status publish","text":"echo push commit; CI=1 'CI=1 echo'&&ls status -C publish"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"407","input":{"pattern":"rm *","text":"C:\\bin\\npm.cmd"},"output":[[false,false]]}
+{"case":"408","input":{"pattern":"sudo git.exe -C ./run.sh -C","text":"sudo git.exe --force -m -C || ./run.sh -C"},"output":[[false,false],[false,false]]}
+{"case":"409","input":{"pattern":"rm status","text":"node ~ -rf é | echo é status |& C:\\bin\\npm.cmd a*b 'a b'"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"410","input":{"pattern":"rm","text":"rm \"a && b\" repo &> f"},"output":[[true,false]]}
+{"case":"411","input":{"pattern":"git commit *","text":"node"},"output":[[false,false]]}
+{"case":"412","input":{"pattern":"npm -rf publish","text":"time rm publish commit"},"output":[[false,false]]}
+{"case":"413","input":{"pattern":"rm commit","text":"echo  \"a\\\"b\" &> f;npm ~ build"},"output":[[false,false],[false,false]]}
+{"case":"414","input":{"pattern":"-rf","text":"/usr/bin/git origin&&git.exe -rf"},"output":[[false,false],[true,false]]}
+{"case":"415","input":{"pattern":"/usr/bin/git","text":"/usr/bin/git"},"output":[[true,false]]}
+{"case":"416","input":{"pattern":"bash","text":"bash -lc 'npm build'"},"output":[[true,false]]}
+{"case":"417","input":{"pattern":"status -rf","text":"command /usr/bin/git status -rf a\\ b"},"output":[[true,false]]}
+{"case":"418","input":{"pattern":"npm --force *","text":"echo"},"output":[[false,false]]}
+{"case":"419","input":{"pattern":"ls *","text":"(git.exe |& command git.exe build publish -m)"},"output":[[false,false]]}
+{"case":"420","input":{"pattern":"./run.sh -C node commit echo -C","text":"./run.sh -C -rf -C 'open; node \"\" repo commit\necho -C"},"output":[[true,false]]}
+{"case":"421","input":{"pattern":"push","text":"git.exe build push x"},"output":[[true,false]]}
+{"case":"422","input":{"pattern":"npm -m publish","text":"git.exe publish status"},"output":[[false,false]]}
+{"case":"423","input":{"pattern":"ls","text":"(echo publish run)"},"output":[[false,false]]}
+{"case":"424","input":{"pattern":"git run --force","text":"echo publish status"},"output":[[false,false]]}
+{"case":"425","input":{"pattern":"rm","text":"C:\\bin\\npm.cmd run run;ls  test  commit  é"},"output":[[false,false],[false,false]]}
+{"case":"426","input":{"pattern":"ls publish","text":"ls publish"},"output":[[true,false]]}
+{"case":"427","input":{"pattern":"eval git build note","text":"eval 'eval git -C build repo' # note"},"output":[[false,false]]}
+{"case":"428","input":{"pattern":"rm","text":"git.exe\nA=b C=d ls;GIT x publish x"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"429","input":{"pattern":"rm test","text":"./run.sh; C:\\bin\\npm.cmd '' <(a)"},"output":[[false,false]]}
+{"case":"430","input":{"pattern":"rm *","text":"rm \"a\\\"b\" x ~"},"output":[[true,false]]}
+{"case":"431","input":{"pattern":"git.exe push","text":"xargs C:\\bin\\npm.cmd publish\ngit.exe repo commit | GIT 'it'\\''s' repo push"},"output":[[false,false],[false,false],[true,false]]}
+{"case":"432","input":{"pattern":"npm publish build","text":"sh -lc echo -m -rf"},"output":[[false,false]]}
+{"case":"433","input":{"pattern":"commit","text":"git.exe  commit"},"output":[[true,false]]}
+{"case":"434","input":{"pattern":"sh -lc","text":"sh -lc /usr/bin/git --force"},"output":[[true,false]]}
+{"case":"435","input":{"pattern":"rm origin","text":"rm origin <(a)"},"output":[[true,false]]}
+{"case":"436","input":{"pattern":"commit origin","text":"./run.sh build commit origin"},"output":[[true,false]]}
+{"case":"437","input":{"pattern":"run","text":"./run.sh publish run"},"output":[[true,false]]}
+{"case":"438","input":{"pattern":"-rf -rf","text":"node -rf ~ -rf"},"output":[[true,false]]}
+{"case":"439","input":{"pattern":"rm push -m *","text":"./run.sh -m build | /usr/bin/git --force --force"},"output":[[false,false],[false,false]]}
+{"case":"440","input":{"pattern":"echo","text":"rm build status"},"output":[[false,false]]}
+{"case":"441","input":{"pattern":"echo repo","text":"C:\\bin\\npm.cmd && /usr/bin/git"},"output":[[false,false],[false,false]]}
+{"case":"442","input":{"pattern":"git *","text":"git.exe x"},"output":[[true,false]]}
+{"case":"443","input":{"pattern":"publish commit","text":"git.exe publish --force commit"},"output":[[true,false]]}
+{"case":"444","input":{"pattern":"git.exe -C","text":"git.exe -C"},"output":[[true,false]]}
+{"case":"445","input":{"pattern":"npm","text":"sh -lc  git  -C  status"},"output":[[false,false]]}
+{"case":"446","input":{"pattern":"GIT status test","text":"GIT status test"},"output":[[true,false]]}
+{"case":"447","input":{"pattern":"xargs npm publish -m git.exe","text":"xargs npm publish -m é || git.exe \"\""},"output":[[false,false],[false,false]]}
+{"case":"448","input":{"pattern":"rm out.txt","text":"rm > out.txt"},"output":[[true,false]]}
+{"case":"449","input":{"pattern":"git origin status","text":"eval /usr/bin/git $X push"},"output":[[false,false]]}
+{"case":"450","input":{"pattern":"npm push --force","text":"node && ls 'ls --force'\nC:\\bin\\npm.cmd ~ -m"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"451","input":{"pattern":"ls","text":"A=b C=d rm publish -C | nohup ls publish"},"output":[[false,false],[true,false]]}
+{"case":"452","input":{"pattern":"ls test","text":"git.exe x -rf --force # note | sudo -u root git \"$HOME\" -m -rf"},"output":[[false,false]]}
+{"case":"453","input":{"pattern":"npm x *","text":"C:\\bin\\npm.cmd; /usr/bin/git status -rf origin"},"output":[[false,false],[false,false]]}
+{"case":"454","input":{"pattern":"echo origin push *","text":"./run.sh -C"},"output":[[false,false]]}
+{"case":"455","input":{"pattern":"npm publish","text":"git status -C"},"output":[[false,false]]}
+{"case":"456","input":{"pattern":"ls x test","text":"ls -C \"a\\\"b\" test"},"output":[[false,false]]}
+{"case":"457","input":{"pattern":"rm repo","text":"rm --force repo"},"output":[[true,false]]}
+{"case":"458","input":{"pattern":"ls build test nohup","text":"ls build status test & nohup echo"},"output":[[false,false],[false,false]]}
+{"case":"459","input":{"pattern":"npm build","text":"ls x origin -rf && echo commit -C push && GIT test -m ~"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"460","input":{"pattern":"bash","text":"bash -lc 'rm é'"},"output":[[true,false]]}
+{"case":"461","input":{"pattern":"git --force","text":"git -m a*b push & C:\\bin\\npm.cmd test commit --force"},"output":[[false,false],[false,false]]}
+{"case":"462","input":{"pattern":"a && b","text":"node '$HOME'"},"output":[[null,false]]}
+{"case":"463","input":{"pattern":"/usr/bin/git","text":"./run.sh './run.sh' | /usr/bin/git -m"},"output":[[false,false],[true,false]]}
+{"case":"464","input":{"pattern":"rm","text":"node '$HOME' test"},"output":[[false,false]]}
+{"case":"465","input":{"pattern":"ls origin","text":"bash -lc 'GIT test status build'"},"output":[[false,false]]}
+{"case":"466","input":{"pattern":"npm test -m","text":"ls --force || xargs rm"},"output":[[false,false],[false,false]]}
+{"case":"467","input":{"pattern":"bash -c /usr/bin/git","text":"bash -c /usr/bin/git"},"output":[[true,false]]}
+{"case":"468","input":{"pattern":"repo","text":"rm \"$HOME\" repo"},"output":[[true,false]]}
+{"case":"469","input":{"pattern":"git","text":"git run repo build"},"output":[[true,false]]}
+{"case":"470","input":{"pattern":"ls origin","text":"A=b C=d rm | git.exe é -C \"\""},"output":[[false,false],[false,false]]}
+{"case":"471","input":{"pattern":"status -m","text":"C:\\bin\\npm.cmd -rf -rf x; sh -lc ./run.sh a\\ b status -m"},"output":[[false,false],[true,false]]}
+{"case":"472","input":{"pattern":"-rf","text":"(git.exe test -rf -C)"},"output":[[true,false]]}
+{"case":"473","input":{"pattern":"git -rf -m","text":"git -rf -m"},"output":[[true,false]]}
+{"case":"474","input":{"pattern":"echo","text":"npm ~"},"output":[[false,false]]}
+{"case":"475","input":{"pattern":"rm","text":"node build * repo;rm build -m && npm repo status"},"output":[[false,false],[true,false],[false,false]]}
+{"case":"476","input":{"pattern":"npm commit","text":"C:\\bin\\npm.cmd"},"output":[[false,false]]}
+{"case":"477","input":{"pattern":"git","text":"git.exe -m origin push | npm origin run"},"output":[[true,false],[false,false]]}
+{"case":"478","input":{"pattern":"run","text":"./run.sh run x x"},"output":[[true,false]]}
+{"case":"479","input":{"pattern":"rm x build","text":"GIT origin `id`"},"output":[[false,false]]}
+{"case":"480","input":{"pattern":"/usr/bin/git push build echo x","text":"/usr/bin/git push build -rf&&C:\\bin\\npm.cmd commit origin | echo build x 'it'\\''s'"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"481","input":{"pattern":"rm /usr/bin/git","text":"npm build |& rm 'a b' $(id) && /usr/bin/git $X $(id)"},"output":[[true,false]]}
+{"case":"482","input":{"pattern":"/usr/bin/git","text":"/usr/bin/git \"a\\\"b\" 2>&1"},"output":[[true,false]]}
+{"case":"483","input":{"pattern":"test git","text":"git.exe test -C&&git 'a b' '$HOME' run & git"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"484","input":{"pattern":"test origin","text":"node test origin"},"output":[[true,false]]}
+{"case":"485","input":{"pattern":"git","text":"git.exe -m `id` | git"},"output":[[true,false]]}
+{"case":"486","input":{"pattern":"bash -c ls ./run.sh","text":"bash -c ls commit origin; bash -c ./run.sh \"$HOME\" \"$HOME\" *"},"output":[[false,false],[false,false]]}
+{"case":"487","input":{"pattern":"git *","text":"C:\\bin\\npm.cmd \"$HOME\" run $X"},"output":[[false,false]]}
+{"case":"488","input":{"pattern":"ls","text":"echo origin '$HOME'"},"output":[[false,false]]}
+{"case":"489","input":{"pattern":"rm commit --force","text":"GIT run origin"},"output":[[false,false]]}
+{"case":"490","input":{"pattern":"echo","text":"ls | npm x build"},"output":[[false,false],[false,false]]}
+{"case":"491","input":{"pattern":"sudo push","text":"sudo C:\\bin\\npm.cmd push x \"\""},"output":[[true,false]]}
+{"case":"492","input":{"pattern":"echo repo","text":"echo repo"},"output":[[true,false]]}
+{"case":"493","input":{"pattern":"GIT","text":"GIT run"},"output":[[true,false]]}
+{"case":"494","input":{"pattern":"npm -rf publish","text":"git -m -C test"},"output":[[false,false]]}
+{"case":"495","input":{"pattern":"ls","text":"ls"},"output":[[true,false]]}
+{"case":"496","input":{"pattern":"npm sudo -u root commit","text":"npm \\\n  x || sudo -u root C:\\bin\\npm.cmd commit x 'open"},"output":[[true,false]]}
+{"case":"497","input":{"pattern":"./run.sh","text":"./run.sh [ab]"},"output":[[true,false]]}
+{"case":"498","input":{"pattern":"git repo *","text":"GIT;node publish"},"output":[[false,false],[false,false]]}
+{"case":"499","input":{"pattern":"git origin","text":"git 'git x origin \"$HOME\"'"},"output":[[true,false]]}
+{"case":"500","input":{"pattern":"GIT run push","text":"GIT run push x"},"output":[[true,false]]}
+{"case":"501","input":{"pattern":"echo","text":"GIT"},"output":[[false,false]]}
+{"case":"502","input":{"pattern":"echo run","text":"sudo -u root /usr/bin/git -C || git.exe test push"},"output":[[false,false],[false,false]]}
+{"case":"503","input":{"pattern":"sh -lc npm ls sh commit","text":"sh -lc npm || ls a\\ b || sh -lc C:\\bin\\npm.cmd commit --force"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"504","input":{"pattern":"sudo -u root","text":"sudo 'sudo -u root npm'"},"output":[[true,false]]}
+{"case":"505","input":{"pattern":"ls test *","text":"npm status"},"output":[[false,false]]}
+{"case":"506","input":{"pattern":"rm *","text":"node 'node --force -rf'"},"output":[[false,false]]}
+{"case":"507","input":{"pattern":"commit time --force --force -rf","text":"GIT 'GIT  x  commit  commit') || time echo --force --force -rf"},"output":[[true,false]]}
+{"case":"508","input":{"pattern":"rm *","text":"C:\\bin\\npm.cmd \"a\\\"b\" --force"},"output":[[false,false]]}
+{"case":"509","input":{"pattern":"git repo *","text":"./run.sh --force;ls -m origin"},"output":[[false,false],[false,false]]}
+{"case":"510","input":{"pattern":"GIT status test","text":"GIT status test é"},"output":[[true,false]]}
+{"case":"511","input":{"pattern":"npm --force commit *","text":"rm -C"},"output":[[false,false]]}
+{"case":"512","input":{"pattern":"-C","text":"C:\\bin\\npm.cmd run -C"},"output":[[true,false]]}
+{"case":"513","input":{"pattern":"rm *","text":"npm '*' | git  -m"},"output":[[false,false],[false,false]]}
+{"case":"514","input":{"pattern":"git.exe rm","text":"git.exe 'git.exe origin' | CI=1 rm"},"output":[[false,false],[false,false]]}
+{"case":"515","input":{"pattern":"sudo -u root npm run -m","text":"sudo -u root npm run -m"},"output":[[true,false]]}
+{"case":"516","input":{"pattern":"/usr/bin/git","text":"/usr/bin/git '/usr/bin/git commit'"},"output":[[true,false]]}
+{"case":"517","input":{"pattern":"rm","text":"rm \"a && b\""},"output":[[true,false]]}
+{"case":"518","input":{"pattern":"./run.sh publish -C","text":"./run.sh publish -C <(a)"},"output":[[true,false]]}
+{"case":"519","input":{"pattern":"node x GIT build publish","text":"/usr/bin/git --force; node -rf x && sudo GIT ? build publish"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"520","input":{"pattern":"git *","text":"./run.sh './run.sh 'it'\\''s'' || node push"},"output":[[false,false]]}
+{"case":"521","input":{"pattern":"git","text":"git 'git [ab] status'"},"output":[[true,false]]}
+{"case":"522","input":{"pattern":"ls x test *","text":"C:\\bin\\npm.cmd ? build run&&npm push origin build"},"output":[[false,false],[false,false]]}
+{"case":"523","input":{"pattern":"/usr/bin/git command /usr/bin/git","text":"/usr/bin/git && command /usr/bin/git status repo -m"},"output":[[false,false],[false,false]]}
+{"case":"524","input":{"pattern":"repo","text":"npm repo"},"output":[[true,false]]}
+{"case":"525","input":{"pattern":"npm","text":"C:\\bin\\npm.cmd [ab] build -rf"},"output":[[false,false]]}
+{"case":"526","input":{"pattern":"rm x -rf *","text":"node ? || ls"},"output":[[false,false],[false,false]]}
+{"case":"527","input":{"pattern":"x","text":"GIT x"},"output":[[true,false]]}
+{"case":"528","input":{"pattern":"npm repo build","text":"git.exe $X status commit&&C:\\bin\\npm.cmd * origin"},"output":[[false,false],[false,false]]}
+{"case":"529","input":{"pattern":"node run push","text":"node {a,b} || git\nC:\\bin\\npm.cmd run '' push"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"530","input":{"pattern":"npm build *","text":"GIT \"a && b\" \"open;rm"},"output":[[false,false]]}
+{"case":"531","input":{"pattern":"/usr/bin/git x","text":"/usr/bin/git repo test; node $X 'a b'; /usr/bin/git é x status `id`"},"output":[[true,false]]}
+{"case":"532","input":{"pattern":"status","text":"./run.sh `id`&&npm 'npm commit status -C'"},"output":[[true,false]]}
+{"case":"533","input":{"pattern":"'git push' *","text":"node run 'it'\\''s' x&&git"},"output":[[false,false],[false,false]]}
+{"case":"534","input":{"pattern":"ls *","text":"C:\\bin\\npm.cmd; git.exe 'git.exe'"},"output":[[false,false],[false,false]]}
+{"case":"535","input":{"pattern":"./run.sh commit -rf","text":"./run.sh commit -rf"},"output":[[true,false]]}
+{"case":"536","input":{"pattern":"ls","text":"npm"},"output":[[false,false]]}
+{"case":"537","input":{"pattern":"git repo","text":"rm publish $X '$HOME' &> f"},"output":[[false,false]]}
+{"case":"538","input":{"pattern":"npm publish","text":"xargs C:\\bin\\npm.cmd '*' 'open && /usr/bin/git  \"$HOME\"  status  '$HOME' &> f"},"output":[[false,false]]}
+{"case":"539","input":{"pattern":"npm","text":"nohup ls build --force commit"},"output":[[false,false]]}
+{"case":"540","input":{"pattern":"ls -C -C *","text":"npm run -rf"},"output":[[false,false]]}
+{"case":"541","input":{"pattern":"git x","text":"git \"$HOME\" test push"},"output":[[false,false]]}
+{"case":"542","input":{"pattern":"echo build","text":"echo build <<EOF"},"output":[[true,false]]}
+{"case":"543","input":{"pattern":"run","text":"./run.sh \"\" run"},"output":[[true,false]]}
+{"case":"544","input":{"pattern":"origin -C","text":"C:\\bin\\npm.cmd origin 'it'\\''s' -C |& eval rm && C:\\bin\\npm.cmd a\\ b"},"output":[[true,false],[false,false],[false,false]]}
+{"case":"545","input":{"pattern":"a && b","text":"bash -lc 'bash -c  GIT  test  -rf  é'"},"output":[[null,false]]}
+{"case":"546","input":{"pattern":"npm --force","text":"GIT repo status & bash -c npm ~ \"a\\\"b\" \"a\\\"b\""},"output":[[false,false],[false,false]]}
+{"case":"547","input":{"pattern":"ls","text":"GIT test -C -m >> log && echo -m repo"},"output":[[false,false],[false,false]]}
+{"case":"548","input":{"pattern":"rm","text":"GIT push"},"output":[[false,false]]}
+{"case":"549","input":{"pattern":"echo b xargs GIT build build out.txt","text":"echo 'echo a\\ b status' & xargs GIT {a,b} build |& node build > out.txt"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"550","input":{"pattern":"npm","text":"C:\\bin\\npm.cmd -m"},"output":[[false,false]]}
+{"case":"551","input":{"pattern":"npm origin -rf","text":"sudo echo && GIT -m&&ls {a,b}"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"552","input":{"pattern":"echo origin x","text":"/usr/bin/git build & node run; C:\\bin\\npm.cmd a\\ b commit"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"553","input":{"pattern":"npm origin publish","text":"npm origin -m '*')\nnpm \"a && b\" publish 2>&1"},"output":[[true,false]]}
+{"case":"554","input":{"pattern":"publish commit","text":"git.exe || node commit; GIT publish '' commit"},"output":[[false,false],[false,false],[true,false]]}
+{"case":"555","input":{"pattern":"-lc","text":"bash -lc '(echo > out.txt)'"},"output":[[true,false]]}
+{"case":"556","input":{"pattern":"echo *","text":"C:\\bin\\npm.cmd origin status\nC:\\bin\\npm.cmd test -m test"},"output":[[false,false],[false,false]]}
+{"case":"557","input":{"pattern":"echo","text":"echo test & /usr/bin/git test 'open;C:\\bin\\npm.cmd test -rf"},"output":[[true,false]]}
+{"case":"558","input":{"pattern":"git -C run","text":"command git x -C {a,b}&&git.exe"},"output":[[false,false],[false,false]]}
+{"case":"559","input":{"pattern":"status","text":"C:\\bin\\npm.cmd {a,b} origin status"},"output":[[true,false]]}
+{"case":"560","input":{"pattern":"a && b","text":"node"},"output":[[null,false]]}
+{"case":"561","input":{"pattern":"git -C *","text":"npm push"},"output":[[false,false]]}
+{"case":"562","input":{"pattern":"git push","text":"git commit push \"a\\\"b\""},"output":[[true,false]]}
+{"case":"563","input":{"pattern":"ls","text":"C:\\bin\\npm.cmd"},"output":[[false,false]]}
+{"case":"564","input":{"pattern":"repo","text":"git '' repo"},"output":[[true,false]]}
+{"case":"565","input":{"pattern":"npm push","text":"rm  -rf |& node push a\\ b"},"output":[[false,false],[false,false]]}
+{"case":"566","input":{"pattern":"echo /usr/bin/git","text":"echo * && /usr/bin/git -C status"},"output":[[false,false],[false,false]]}
+{"case":"567","input":{"pattern":"npm test *","text":"echo build \\\n  x"},"output":[[false,false]]}
+{"case":"568","input":{"pattern":"repo -m git.exe repo","text":"ls repo -m --force |& git.exe 'git.exe repo build'"},"output":[[false,false],[false,false]]}
+{"case":"569","input":{"pattern":"rm push","text":"rm * push publish"},"output":[[true,false]]}
+{"case":"570","input":{"pattern":"rm *","text":"C:\\bin\\npm.cmd; rm < in"},"output":[[false,false],[true,false]]}
+{"case":"571","input":{"pattern":"/usr/bin/git commit","text":"git.exe  status  --force | /usr/bin/git commit x repo"},"output":[[false,false],[true,false]]}
+{"case":"572","input":{"pattern":"ls","text":"bash -c git build 'it'\\''s'"},"output":[[false,false]]}
+{"case":"573","input":{"pattern":"sudo git test -C","text":"sudo git test -C"},"output":[[true,false]]}
+{"case":"574","input":{"pattern":"rm push","text":"/usr/bin/git $X ? publish"},"output":[[false,false]]}
+{"case":"575","input":{"pattern":"repo -rf echo git b","text":"git repo -rf run | echo & git a\\ b"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"576","input":{"pattern":"git -rf b GIT","text":"git -rf a\\ b |& GIT"},"output":[[false,false],[false,false]]}
+{"case":"577","input":{"pattern":"rm run","text":"npm publish run \\\n  x"},"output":[[false,false]]}
+{"case":"578","input":{"pattern":"npm test *","text":"ls status |& git.exe -C"},"output":[[false,false],[false,false]]}
+{"case":"579","input":{"pattern":"rm *","text":"CI=1 C:\\bin\\npm.cmd -C *"},"output":[[false,false]]}
+{"case":"580","input":{"pattern":"echo -C status","text":"echo push commit a*b 2>&1;node $(id)"},"output":[[false,false]]}
+{"case":"581","input":{"pattern":"echo repo publish run","text":"echo  repo  publish  -rf || C:\\bin\\npm.cmd x run"},"output":[[false,false],[false,false]]}
+{"case":"582","input":{"pattern":"git echo","text":"git build\necho"},"output":[[false,false],[false,false]]}
+{"case":"583","input":{"pattern":"echo -C *","text":"GIT -C origin -m"},"output":[[false,false]]}
+{"case":"584","input":{"pattern":"echo","text":"echo --force"},"output":[[true,false]]}
+{"case":"585","input":{"pattern":"eval","text":"eval git.exe x"},"output":[[true,false]]}
+{"case":"586","input":{"pattern":"ls *","text":"GIT -rf && GIT  publish  repo | echo run [ab] x"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"587","input":{"pattern":"rm status","text":"rm"},"output":[[false,false]]}
+{"case":"588","input":{"pattern":"/usr/bin/git -m","text":"/usr/bin/git -rf -m [ab]"},"output":[[true,false]]}
+{"case":"589","input":{"pattern":"ls --force","text":"bash -lc '/usr/bin/git commit x x & ls 'ls --force [ab]''"},"output":[[true,false]]}
+{"case":"590","input":{"pattern":"publish ls -rf bash -c","text":"rm publish run || ls -rf || bash -c ls"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"591","input":{"pattern":"echo -rf","text":"GIT -C && sh -lc /usr/bin/git commit é é && exec npm build `id`"},"output":[[false,false]]}
+{"case":"592","input":{"pattern":"git.exe","text":"git.exe"},"output":[[true,false]]}
+{"case":"593","input":{"pattern":"npm -rf status","text":"git -C commit publish & /usr/bin/git test build test & rm build run run"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"594","input":{"pattern":"build push -rf GIT","text":"(/usr/bin/git build push -rf | GIT -m \"\")"},"output":[[true,false]]}
+{"case":"595","input":{"pattern":"echo -C","text":"rm"},"output":[[false,false]]}
+{"case":"596","input":{"pattern":"ls","text":"GIT build origin; ./run.sh './run.sh' || C:\\bin\\npm.cmd"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"597","input":{"pattern":"test","text":"npm origin test"},"output":[[true,false]]}
+{"case":"598","input":{"pattern":"npm test build *","text":"ls $(id) & GIT"},"output":[[false,false]]}
+{"case":"599","input":{"pattern":"echo","text":"npm"},"output":[[false,false]]}
+{"case":"600","input":{"pattern":"GIT status","text":"CI=1 GIT push status"},"output":[[true,false]]}
+{"case":"601","input":{"pattern":"ls *","text":"ls --force test -C"},"output":[[true,false]]}
+{"case":"602","input":{"pattern":"git repo run *","text":"(C:\\bin\\npm.cmd)"},"output":[[false,false]]}
+{"case":"603","input":{"pattern":"git x *","text":"git"},"output":[[false,false]]}
+{"case":"604","input":{"pattern":"npm","text":"node 'node test'"},"output":[[false,false]]}
+{"case":"605","input":{"pattern":"sudo -u npm commit git b","text":"npm [ab] run repo || sudo -u root npm commit * 'a b'; CI=1 git a\\ b"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"606","input":{"pattern":"env rm status test","text":"env rm status & C:\\bin\\npm.cmd test \"a && b\""},"output":[[false,false],[false,false]]}
+{"case":"607","input":{"pattern":"x ls build","text":"(./run.sh x build $(id); ls build publish)"},"output":[[true,false]]}
+{"case":"608","input":{"pattern":"rm status *","text":"rm push origin -rf"},"output":[[false,false]]}
+{"case":"609","input":{"pattern":"git -rf","text":"git -rf '$HOME'"},"output":[[true,false]]}
+{"case":"610","input":{"pattern":"ls push","text":"ls commit > out.txt;npm push"},"output":[[false,false],[false,false]]}
+{"case":"611","input":{"pattern":"origin","text":"npm origin"},"output":[[true,false]]}
+{"case":"612","input":{"pattern":"git","text":"git 'it'\\''s' status"},"output":[[true,false]]}
+{"case":"613","input":{"pattern":"","text":"ls -rf"},"output":[[null,false]]}
+{"case":"614","input":{"pattern":"git.exe f","text":"git.exe \"a\\\"b\" || CI=1 'CI=1 GIT' &> f"},"output":[[false,false],[true,false]]}
+{"case":"615","input":{"pattern":"status","text":"GIT test status"},"output":[[true,false]]}
+{"case":"616","input":{"pattern":"publish","text":"npm origin;git 'git publish -C'"},"output":[[false,false],[true,false]]}
+{"case":"617","input":{"pattern":"eval commit b","text":"eval ./run.sh commit a*b a\\ b"},"output":[[true,false]]}
+{"case":"618","input":{"pattern":"rm test repo","text":"rm || GIT \"a && b\" test repo <<EOF"},"output":[[false,false],[false,false]]}
+{"case":"619","input":{"pattern":"test","text":"./run.sh x -rf test"},"output":[[true,false]]}
+{"case":"620","input":{"pattern":"rm *","text":"/usr/bin/git status \"\" 2>&1"},"output":[[false,false]]}
+{"case":"621","input":{"pattern":"git.exe","text":"git.exe commit é # note"},"output":[[true,false]]}
+{"case":"622","input":{"pattern":"rm","text":"(npm)"},"output":[[false,false]]}
+{"case":"623","input":{"pattern":"echo status *","text":"GIT 'GIT 'it'\\''s''"},"output":[[false,false]]}
+{"case":"624","input":{"pattern":"'git push' *","text":"(node; /usr/bin/git test push)"},"output":[[false,false]]}
+{"case":"625","input":{"pattern":"ls","text":"echo push"},"output":[[false,false]]}
+{"case":"626","input":{"pattern":"echo *","text":"/usr/bin/git publish {a,b};env ls origin -rf x |& CI=1 node status push"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"627","input":{"pattern":"/usr/bin/git build f","text":"/usr/bin/git build || git.exe &> f"},"output":[[false,false],[false,false]]}
+{"case":"628","input":{"pattern":"sudo","text":"sudo  git.exe"},"output":[[true,false]]}
+{"case":"629","input":{"pattern":"echo -C","text":"git.exe"},"output":[[false,false]]}
+{"case":"630","input":{"pattern":"echo","text":"/usr/bin/git publish"},"output":[[false,false]]}
+{"case":"631","input":{"pattern":"npm -m","text":"node -m origin"},"output":[[false,false]]}
+{"case":"632","input":{"pattern":"bash x origin status","text":"bash -lc 'rm x origin status $(id) | ./run.sh'"},"output":[[true,false]]}
+{"case":"633","input":{"pattern":"-m","text":"rm || ls -m repo&&ls  -rf"},"output":[[false,false],[true,false],[false,false]]}
+{"case":"634","input":{"pattern":"echo repo run","text":"git  publish  commit"},"output":[[false,false]]}
+{"case":"635","input":{"pattern":"npm push --force *","text":"(git.exe '$HOME' status)"},"output":[[false,false]]}
+{"case":"636","input":{"pattern":"npm f","text":"npm repo publish &> f"},"output":[[true,false]]}
+{"case":"637","input":{"pattern":"/usr/bin/git","text":"command /usr/bin/git -rf [ab] -C"},"output":[[true,false]]}
+{"case":"638","input":{"pattern":"echo push","text":"ls 'ls';node status test"},"output":[[false,false],[false,false]]}
+{"case":"639","input":{"pattern":"git publish -rf rm","text":"git publish -rf | rm '' <(a)"},"output":[[true,false]]}
+{"case":"640","input":{"pattern":"ls repo -m *","text":"echo  $X&&bash -c node status"},"output":[[false,false],[false,false]]}
+{"case":"641","input":{"pattern":"npm -rf status","text":"echo test build; echo ''"},"output":[[false,false],[false,false]]}
+{"case":"642","input":{"pattern":"git build *","text":"git build"},"output":[[true,false]]}
+{"case":"643","input":{"pattern":"rm test","text":"A=b C=d /usr/bin/git && echo publish x $X 2>&1"},"output":[[false,false],[false,false]]}
+{"case":"644","input":{"pattern":"publish test","text":"eval GIT;git.exe publish test"},"output":[[false,false],[true,false]]}
+{"case":"645","input":{"pattern":"run test","text":"git.exe repo {a,b} run\necho test a\\ b"},"output":[[false,false],[false,false]]}
+{"case":"646","input":{"pattern":"-lc ls","text":"sh -lc ls commit\nls --force"},"output":[[true,false],[false,false]]}
+{"case":"647","input":{"pattern":"rm push -rf","text":"rm {a,b} run publish"},"output":[[false,false]]}
+{"case":"648","input":{"pattern":"git --force publish","text":"./run.sh test"},"output":[[false,false]]}
+{"case":"649","input":{"pattern":"rm test","text":"npm x push test"},"output":[[false,false]]}
+{"case":"650","input":{"pattern":"build -rf","text":"./run.sh build -rf"},"output":[[true,false]]}
+{"case":"651","input":{"pattern":"rm -m","text":"rm é -m"},"output":[[true,false]]}
+{"case":"652","input":{"pattern":"npm -C","text":"ls push&&env /usr/bin/git origin -rf"},"output":[[false,false],[false,false]]}
+{"case":"653","input":{"pattern":"ls -rf","text":"git publish & npm publish"},"output":[[false,false],[false,false]]}
+{"case":"654","input":{"pattern":"bash","text":"bash -lc 'C:\\bin\\npm.cmd origin -rf 2>/dev/null'"},"output":[[true,false]]}
+{"case":"655","input":{"pattern":"npm","text":"npm\nC:\\bin\\npm.cmd --force \"a\\\"b\" <(a)"},"output":[[true,false]]}
+{"case":"656","input":{"pattern":"git","text":"echo ? '$HOME' --force"},"output":[[false,false]]}
+{"case":"657","input":{"pattern":"npm -rf x x","text":"npm test; C:\\bin\\npm.cmd -rf x x"},"output":[[false,false],[false,false]]}
+{"case":"658","input":{"pattern":"repo run","text":"GIT repo run push; C:\\bin\\npm.cmd 'C:\\bin\\npm.cmd run \"a && b\"'"},"output":[[true,false],[false,false]]}
+{"case":"659","input":{"pattern":"npm push","text":"C:\\bin\\npm.cmd  [ab]  commit || ./run.sh --force origin"},"output":[[false,false],[false,false]]}
+{"case":"660","input":{"pattern":"GIT x --force rm -rf","text":"GIT x --force |& rm \"a && b\" `id` | node -rf commit"},"output":[[true,false]]}
+{"case":"661","input":{"pattern":"./run.sh build","text":"./run.sh \"open\n./run.sh build"},"output":[[true,false]]}
+{"case":"662","input":{"pattern":"sudo -u GIT -C","text":"sudo -u root GIT '*' -C run"},"output":[[true,false]]}
+{"case":"663","input":{"pattern":"npm","text":"npm test || C:\\bin\\npm.cmd publish --force -C"},"output":[[true,false],[false,false]]}
+{"case":"664","input":{"pattern":"publish run","text":"./run.sh é build publish > out.txt && git.exe run"},"output":[[false,false],[false,false]]}
+{"case":"665","input":{"pattern":"ls","text":"ls push"},"output":[[true,false]]}
+{"case":"666","input":{"pattern":"npm > f","text":"git commit -m -rf&&echo -m"},"output":[[null,false],[null,false]]}
+{"case":"667","input":{"pattern":"push","text":"echo push *"},"output":[[true,false]]}
+{"case":"668","input":{"pattern":"echo status -C","text":"node status&&node \"a\\\"b\" || ./run.sh -C"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"669","input":{"pattern":"GIT -rf","text":"nohup GIT -rf a*b -rf"},"output":[[true,false]]}
+{"case":"670","input":{"pattern":"rm","text":"rm"},"output":[[true,false]]}
+{"case":"671","input":{"pattern":"xargs","text":"xargs git.exe"},"output":[[true,false]]}
+{"case":"672","input":{"pattern":"rm npm","text":"rm [ab] -rf \"a\\\"b\"; npm"},"output":[[false,false],[false,false]]}
+{"case":"673","input":{"pattern":"status","text":"GIT status -C&&ls $X"},"output":[[true,false],[false,false]]}
+{"case":"674","input":{"pattern":"test","text":"C:\\bin\\npm.cmd \"$HOME\" x test"},"output":[[true,false]]}
+{"case":"675","input":{"pattern":"rm origin","text":"(git x commit;exec echo status; rm -rf -C build)"},"output":[[false,false]]}
+{"case":"676","input":{"pattern":"npm *","text":"echo 'it'\\''s' build *"},"output":[[false,false]]}
+{"case":"677","input":{"pattern":"git --force run *","text":"git.exe 'a b'&&git.exe $X"},"output":[[false,false],[false,false]]}
+{"case":"678","input":{"pattern":"rm","text":"ls  repo  x  a*b;npm a*b&&echo"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"679","input":{"pattern":"command rm run --force","text":"command rm run --force | /usr/bin/git"},"output":[[true,false],[false,false]]}
+{"case":"680","input":{"pattern":"git commit push *","text":"echo |& git build x || xargs npm"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"681","input":{"pattern":"repo time GIT -C","text":"rm repo repo; git.exe ~; time GIT -C `id`"},"output":[[true,false]]}
+{"case":"682","input":{"pattern":"GIT GIT -m origin","text":"GIT || GIT build -m origin &> f"},"output":[[false,false],[false,false]]}
+{"case":"683","input":{"pattern":"rm origin build *","text":"git run -m \\\n  x"},"output":[[false,false]]}
+{"case":"684","input":{"pattern":"GIT","text":"GIT"},"output":[[true,false]]}
+{"case":"685","input":{"pattern":"./run.sh repo","text":"./run.sh './run.sh repo x --force'; echo;./run.sh"},"output":[[true,false],[false,false],[false,false]]}
+{"case":"686","input":{"pattern":"echo -m run","text":"ls -C \"$HOME\" && npm"},"output":[[false,false],[false,false]]}
+{"case":"687","input":{"pattern":"/usr/bin/git","text":"/usr/bin/git"},"output":[[true,false]]}
+{"case":"688","input":{"pattern":"ls x *","text":"npm"},"output":[[false,false]]}
+{"case":"689","input":{"pattern":"echo","text":"echo; rm 'rm $X' >> log"},"output":[[true,false],[false,false]]}
+{"case":"690","input":{"pattern":"exec node","text":"exec node"},"output":[[true,false]]}
+{"case":"691","input":{"pattern":"./run.sh","text":"./run.sh './run.sh origin'"},"output":[[true,false]]}
+{"case":"692","input":{"pattern":"git *","text":"ls publish 'a b' commit;npm push"},"output":[[false,false],[false,false]]}
+{"case":"693","input":{"pattern":"npm -m run -m -m -C","text":"npm -m run -m | npm -m -C"},"output":[[false,false],[false,false]]}
+{"case":"694","input":{"pattern":"git ls x","text":"git '' | ls x -rf push"},"output":[[false,false],[false,false]]}
+{"case":"695","input":{"pattern":"echo build -C","text":"GIT"},"output":[[false,false]]}
+{"case":"696","input":{"pattern":"ls -rf","text":"GIT  repo  publish  status"},"output":[[false,false]]}
+{"case":"697","input":{"pattern":"rm *","text":"git \"a\\\"b\" 'a b'"},"output":[[false,false]]}
+{"case":"698","input":{"pattern":"ls","text":"npm -C 2>&1"},"output":[[false,false]]}
+{"case":"699","input":{"pattern":"npm repo *","text":"./run.sh [ab] {a,b}"},"output":[[false,false]]}
+{"case":"700","input":{"pattern":"ls x commit","text":"node test&&npm {a,b}"},"output":[[false,false],[false,false]]}
+{"case":"701","input":{"pattern":"git.exe push","text":"git.exe [ab] push x"},"output":[[true,false]]}
+{"case":"702","input":{"pattern":"ls","text":"ls  -m"},"output":[[true,false]]}
+{"case":"703","input":{"pattern":"push","text":"npm build x push < in"},"output":[[true,false]]}
+{"case":"704","input":{"pattern":"git x","text":"sudo -u root ls --force -rf&&C:\\bin\\npm.cmd push test push"},"output":[[false,false],[false,false]]}
+{"case":"705","input":{"pattern":"/usr/bin/git -C","text":"/usr/bin/git -C"},"output":[[true,false]]}
+{"case":"706","input":{"pattern":"ls publish *","text":"./run.sh;git.exe"},"output":[[false,false],[false,false]]}
+{"case":"707","input":{"pattern":"npm origin","text":"node commit; git test --force x"},"output":[[false,false],[false,false]]}
+{"case":"708","input":{"pattern":"/usr/bin/git","text":"/usr/bin/git"},"output":[[true,false]]}
+{"case":"709","input":{"pattern":"build","text":"bash -lc 'echo build |& rm'"},"output":[[true,false]]}
+{"case":"710","input":{"pattern":"ls -m origin","text":"./run.sh & npm --force x x"},"output":[[false,false],[false,false]]}
+{"case":"711","input":{"pattern":"npm repo *","text":"(time node publish)"},"output":[[false,false]]}
+{"case":"712","input":{"pattern":"node run","text":"echo; node a\\ b $X&&./run.sh '*' run *"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"713","input":{"pattern":"node repo env git.exe -C -rf","text":"xargs node repo || env git.exe -C -C -rf | echo 'it'\\''s' --force repo"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"714","input":{"pattern":"ls commit","text":"GIT\nls -C commit"},"output":[[false,false],[true,false]]}
+{"case":"715","input":{"pattern":"env","text":"env npm"},"output":[[true,false]]}
+{"case":"716","input":{"pattern":"run test","text":"CI=1 echo run test run"},"output":[[true,false]]}
+{"case":"717","input":{"pattern":"echo run status","text":"GIT"},"output":[[false,false]]}
+{"case":"718","input":{"pattern":"time git test git.exe","text":"time git test test | git.exe"},"output":[[false,false],[false,false]]}
+{"case":"719","input":{"pattern":"git","text":"git"},"output":[[true,false]]}
+{"case":"720","input":{"pattern":"node status sudo git.exe","text":"node status || sudo git.exe repo a\\ b push"},"output":[[false,false],[false,false]]}
+{"case":"721","input":{"pattern":"git publish run *","text":"C:\\bin\\npm.cmd 'C:\\bin\\npm.cmd'"},"output":[[false,false]]}
+{"case":"722","input":{"pattern":"echo test repo","text":"sh -lc echo test build;rm '*' repo"},"output":[[false,false],[false,false]]}
+{"case":"723","input":{"pattern":"npm -rf","text":"C:\\bin\\npm.cmd"},"output":[[false,false]]}
+{"case":"724","input":{"pattern":"origin ./run.sh -C","text":"/usr/bin/git origin \"a && b\"\n./run.sh -C"},"output":[[false,false],[false,false]]}
+{"case":"725","input":{"pattern":"publish","text":"echo  publish  --force"},"output":[[true,false]]}
+{"case":"726","input":{"pattern":"echo","text":"git run origin push && git.exe push 'a b'"},"output":[[false,false],[false,false]]}
+{"case":"727","input":{"pattern":"echo push","text":"CI=1 ls"},"output":[[false,false]]}
+{"case":"728","input":{"pattern":"-rf repo","text":"C:\\bin\\npm.cmd -rf repo | /usr/bin/git x 'it'\\''s' push `id`"},"output":[[true,false]]}
+{"case":"729","input":{"pattern":"nohup commit nohup -rf -C","text":"nohup C:\\bin\\npm.cmd \"a\\\"b\" commit\nnohup node \"a && b\" -rf -C"},"output":[[false,false],[false,false]]}
+{"case":"730","input":{"pattern":"xargs origin","text":"xargs /usr/bin/git origin"},"output":[[true,false]]}
+{"case":"731","input":{"pattern":"echo","text":"echo"},"output":[[true,false]]}
+{"case":"732","input":{"pattern":"npm","text":"npm"},"output":[[true,false]]}
+{"case":"733","input":{"pattern":"test origin","text":"echo&&./run.sh test \"$HOME\" origin <(a)"},"output":[[true,false]]}
+{"case":"734","input":{"pattern":"rm *","text":"echo"},"output":[[false,false]]}
+{"case":"735","input":{"pattern":"echo build","text":"bash -lc '/usr/bin/git a*b'"},"output":[[false,false]]}
+{"case":"736","input":{"pattern":"ls -rf status node repo","text":"ls publish -rf status & node repo repo"},"output":[[false,false],[false,false]]}
+{"case":"737","input":{"pattern":"exec GIT","text":"exec GIT"},"output":[[true,false]]}
+{"case":"738","input":{"pattern":"node -C repo","text":"node -C repo"},"output":[[true,false]]}
+{"case":"739","input":{"pattern":"echo x x *","text":"node test run"},"output":[[false,false]]}
+{"case":"740","input":{"pattern":"$X *","text":"./run.sh {a,b}\nnpm"},"output":[[null,false],[null,false]]}
+{"case":"741","input":{"pattern":"ls *","text":"C:\\bin\\npm.cmd status commit -m\necho"},"output":[[false,false],[false,false]]}
+{"case":"742","input":{"pattern":"ls *","text":"ls &> f;rm publish a\\ b > out.txt"},"output":[[true,false],[false,false]]}
+{"case":"743","input":{"pattern":"x build","text":"node x build x"},"output":[[true,false]]}
+{"case":"744","input":{"pattern":"echo publish test echo","text":"echo publish status;./run.sh './run.sh test {a,b}' | echo test"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"745","input":{"pattern":"echo repo -C status","text":"echo repo '' commit; node * -C status"},"output":[[false,false],[false,false]]}
+{"case":"746","input":{"pattern":"ls origin *","text":"nohup ls&&nohup git.exe \"a\\\"b\" repo -rf"},"output":[[false,false],[false,false]]}
+{"case":"747","input":{"pattern":"npm repo","text":"rm run a*b; ./run.sh"},"output":[[false,false],[false,false]]}
+{"case":"748","input":{"pattern":"test git","text":"exec GIT build test status\ngit \"open"},"output":[[true,false]]}
+{"case":"749","input":{"pattern":"nohup publish -rf","text":"nohup git.exe publish \\\n  x;C:\\bin\\npm.cmd \"a && b\" -rf"},"output":[[false,false],[false,false]]}
+{"case":"750","input":{"pattern":"git.exe -C test repo -C --force","text":"git.exe -C test || C:\\bin\\npm.cmd repo -C\nls --force $(id)"},"output":[[true,false]]}
+{"case":"751","input":{"pattern":"build","text":"exec git.exe build"},"output":[[true,false]]}
+{"case":"752","input":{"pattern":"ls commit -rf","text":"git | git test ~"},"output":[[false,false],[false,false]]}
+{"case":"753","input":{"pattern":"repo","text":"ls repo --force"},"output":[[true,false]]}
+{"case":"754","input":{"pattern":"-rf -m","text":"echo -rf \"a && b\" -m"},"output":[[true,false]]}
+{"case":"755","input":{"pattern":"echo repo origin","text":"C:\\bin\\npm.cmd commit {a,b}"},"output":[[false,false]]}
+{"case":"756","input":{"pattern":"echo","text":"(ls)"},"output":[[false,false]]}
+{"case":"757","input":{"pattern":"echo x *","text":"npm\necho -C"},"output":[[false,false],[false,false]]}
+{"case":"758","input":{"pattern":"git","text":"git -C"},"output":[[true,false]]}
+{"case":"759","input":{"pattern":"'git push' *","text":"CI=1 /usr/bin/git | exec ./run.sh -C || rm -m x"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"760","input":{"pattern":"node","text":"node -rf \"\" push"},"output":[[true,false]]}
+{"case":"761","input":{"pattern":"ls","text":"ls test a\\ b"},"output":[[true,false]]}
+{"case":"762","input":{"pattern":"echo --force","text":"GIT \"\" 'a b' | env npm"},"output":[[false,false],[false,false]]}
+{"case":"763","input":{"pattern":"--force","text":"GIT  publish  --force  ?\nls 'ls'"},"output":[[true,false],[false,false]]}
+{"case":"764","input":{"pattern":"-C publish git.exe","text":"C:\\bin\\npm.cmd -C publish || git.exe --force ~ 2>&1"},"output":[[false,false],[false,false]]}
+{"case":"765","input":{"pattern":"git commit *","text":"/usr/bin/git run"},"output":[[false,false]]}
+{"case":"766","input":{"pattern":"status","text":"node '' status -m"},"output":[[true,false]]}
+{"case":"767","input":{"pattern":"ls *","text":"./run.sh publish run status"},"output":[[false,false]]}
+{"case":"768","input":{"pattern":"$X *","text":"git.exe"},"output":[[null,false]]}
+{"case":"769","input":{"pattern":"echo status","text":"C:\\bin\\npm.cmd"},"output":[[false,false]]}
+{"case":"770","input":{"pattern":"git commit -m","text":"A=b C=d echo -m --force"},"output":[[false,false]]}
+{"case":"771","input":{"pattern":"git","text":"./run.sh | git.exe 'a b' *"},"output":[[false,false],[true,false]]}
+{"case":"772","input":{"pattern":"push sudo test test","text":"C:\\bin\\npm.cmd push & sudo ls test test -m <(a)"},"output":[[true,false]]}
+{"case":"773","input":{"pattern":"echo -m status","text":"(git 'it'\\''s' build)"},"output":[[false,false]]}
+{"case":"774","input":{"pattern":"echo","text":"node origin --force run"},"output":[[false,false]]}
+{"case":"775","input":{"pattern":"git * push","text":"sudo GIT < in\nGIT commit"},"output":[[null,false],[null,false]]}
+{"case":"776","input":{"pattern":"./run.sh","text":"./run.sh a*b"},"output":[[true,false]]}
+{"case":"777","input":{"pattern":"node","text":"node é"},"output":[[true,false]]}
+{"case":"778","input":{"pattern":"echo build x","text":"C:\\bin\\npm.cmd publish push&&echo -m -C"},"output":[[false,false],[false,false]]}
+{"case":"779","input":{"pattern":"rm","text":"rm |& /usr/bin/git"},"output":[[true,false],[false,false]]}
+{"case":"780","input":{"pattern":"ls x","text":"/usr/bin/git `id`"},"output":[[false,false]]}
+{"case":"781","input":{"pattern":"rm -m *","text":"/usr/bin/git"},"output":[[false,false]]}
+{"case":"782","input":{"pattern":"npm *","text":"C:\\bin\\npm.cmd test x"},"output":[[false,false]]}
+{"case":"783","input":{"pattern":"/usr/bin/git build x","text":"/usr/bin/git build x"},"output":[[true,false]]}
+{"case":"784","input":{"pattern":"node -m status test","text":"node -rf; node  -m  $X && node {a,b} status test"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"785","input":{"pattern":"git test *","text":"npm é -C commit\nexec GIT"},"output":[[false,false],[false,false]]}
+{"case":"786","input":{"pattern":"rm test","text":"node"},"output":[[false,false]]}
+{"case":"787","input":{"pattern":"git origin push *","text":"npm {a,b};ls build status test"},"output":[[false,false],[false,false]]}
+{"case":"788","input":{"pattern":"-m ./run.sh","text":"git  push  -m  -C && ./run.sh 'it'\\''s' \"$HOME\" <<EOF"},"output":[[false,false],[false,false]]}
+{"case":"789","input":{"pattern":"./run.sh publish","text":"./run.sh '$HOME' publish"},"output":[[true,false]]}
+{"case":"790","input":{"pattern":"rm","text":"eval C:\\bin\\npm.cmd test é build\nrm"},"output":[[false,false],[true,false]]}
+{"case":"791","input":{"pattern":"git * push","text":"git build run repo"},"output":[[null,false]]}
+{"case":"792","input":{"pattern":"test","text":"node |& rm push;npm test -rf -rf"},"output":[[false,false],[false,false],[true,false]]}
+{"case":"793","input":{"pattern":"bash -lc","text":"bash -lc 'git -rf push'"},"output":[[true,false]]}
+{"case":"794","input":{"pattern":"ls build -rf *","text":"eval rm origin"},"output":[[false,false]]}
+{"case":"795","input":{"pattern":"npm -m time git.exe -C","text":"npm -m run test; time git.exe -C run)"},"output":[[true,false]]}
+{"case":"796","input":{"pattern":"repo status","text":"git.exe repo status x"},"output":[[true,false]]}
+{"case":"797","input":{"pattern":"/usr/bin/git -m","text":"npm  \"\"  'it'\\''s'  publish |& /usr/bin/git $X -m"},"output":[[false,false],[true,false]]}
+{"case":"798","input":{"pattern":"node rm","text":"node \"$HOME\" | rm  commit"},"output":[[false,false],[false,false]]}
+{"case":"799","input":{"pattern":"build run npm b origin","text":"npm build run & npm a\\ b origin > out.txt"},"output":[[false,false],[false,false]]}
+{"case":"800","input":{"pattern":"ls status","text":"npm build -C a\\ b"},"output":[[false,false]]}
+{"case":"801","input":{"pattern":"rm","text":"echo;exec rm -C build"},"output":[[false,false],[true,false]]}
+{"case":"802","input":{"pattern":"echo publish *","text":"git || /usr/bin/git origin [ab]"},"output":[[false,false],[false,false]]}
+{"case":"803","input":{"pattern":"repo --force x","text":"npm repo --force x"},"output":[[true,false]]}
+{"case":"804","input":{"pattern":"ls","text":"ls"},"output":[[true,false]]}
+{"case":"805","input":{"pattern":"rm","text":"(ls x)"},"output":[[false,false]]}
+{"case":"806","input":{"pattern":"rm","text":"C:\\bin\\npm.cmd -m ~ ~ | GIT push; node"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"807","input":{"pattern":"node origin","text":"node 'node origin a\\ b'"},"output":[[true,false]]}
+{"case":"808","input":{"pattern":"nohup","text":"nohup ls"},"output":[[true,false]]}
+{"case":"809","input":{"pattern":"git x","text":"exec npm commit -rf"},"output":[[false,false]]}
+{"case":"810","input":{"pattern":"npm origin -rf","text":"echo origin \"a\\\"b\""},"output":[[false,false]]}
+{"case":"811","input":{"pattern":"ls *","text":"./run.sh push 'a b' commit;exec ls 'a b' build -C"},"output":[[false,false],[true,false]]}
+{"case":"812","input":{"pattern":"x","text":"node \"a\\\"b\" x"},"output":[[true,false]]}
+{"case":"813","input":{"pattern":"bash -lc publish status -u git","text":"bash -lc 'GIT publish status a*b&&sudo -u root git test'"},"output":[[true,false]]}
+{"case":"814","input":{"pattern":"git.exe status build","text":"git.exe status build"},"output":[[true,false]]}
+{"case":"815","input":{"pattern":"ls *","text":"bash -lc '/usr/bin/git'"},"output":[[false,false]]}
+{"case":"816","input":{"pattern":"node --force node push","text":"node --force repo; node push"},"output":[[false,false],[false,false]]}
+{"case":"817","input":{"pattern":"ls","text":"C:\\bin\\npm.cmd -rf 2>/dev/null"},"output":[[false,false]]}
+{"case":"818","input":{"pattern":"npm","text":"C:\\bin\\npm.cmd |& rm \\\n  x\nnpm 'npm'"},"output":[[false,false],[false,false],[true,false]]}
+{"case":"819","input":{"pattern":"ls","text":"ls -C"},"output":[[true,false]]}
+{"case":"820","input":{"pattern":"echo","text":"echo '$HOME' repo&&echo publish"},"output":[[true,false],[true,false]]}
+{"case":"821","input":{"pattern":"ls","text":"C:\\bin\\npm.cmd é & ls push"},"output":[[false,false],[true,false]]}
+{"case":"822","input":{"pattern":"rm","text":"git commit status"},"output":[[false,false]]}
+{"case":"823","input":{"pattern":"git --force --force","text":"npm"},"output":[[false,false]]}
+{"case":"824","input":{"pattern":"ls x *","text":"git.exe status publish -rf"},"output":[[false,false]]}
+{"case":"825","input":{"pattern":"node push","text":"./run.sh é\nnode \"\";/usr/bin/git -rf push 'it'\\''s'"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"826","input":{"pattern":"git status","text":"(echo run push run | rm)"},"output":[[false,false]]}
+{"case":"827","input":{"pattern":"f sudo -u echo","text":"C:\\bin\\npm.cmd --force;git.exe &> f\nsudo -u root echo -rf $X $X"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"828","input":{"pattern":"echo *","text":"git.exe < in && git.exe --force '' && sudo -u root ls repo"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"829","input":{"pattern":"npm x *","text":"eval node 'it'\\''s' ? run || git"},"output":[[false,false],[false,false]]}
+{"case":"830","input":{"pattern":"-c --force git.exe","text":"(bash -c node --force run;./run.sh&&sudo git.exe test)"},"output":[[true,false]]}
+{"case":"831","input":{"pattern":"-lc x","text":"bash -lc '/usr/bin/git x x; echo repo'"},"output":[[true,false]]}
+{"case":"832","input":{"pattern":"npm publish","text":"npm '*';npm  ~  publish  --force"},"output":[[false,false],[true,false]]}
+{"case":"833","input":{"pattern":"rm","text":"ls; xargs C:\\bin\\npm.cmd -m run commit"},"output":[[false,false],[false,false]]}
+{"case":"834","input":{"pattern":"ls x *","text":"(rm origin repo)"},"output":[[false,false]]}
+{"case":"835","input":{"pattern":"rm *","text":"bash -lc 'npm'"},"output":[[false,false]]}
+{"case":"836","input":{"pattern":"rm *","text":"GIT run origin --force \"open"},"output":[[false,false]]}
+{"case":"837","input":{"pattern":"$X *","text":"git.exe && ls 'it'\\''s' commit repo > out.txt"},"output":[[null,false],[null,false]]}
+{"case":"838","input":{"pattern":"git repo","text":"node"},"output":[[false,false]]}
+{"case":"839","input":{"pattern":"echo","text":"ls -m"},"output":[[false,false]]}
+{"case":"840","input":{"pattern":"build","text":"./run.sh build \"$HOME\" push; node build status push"},"output":[[true,false],[true,false]]}
+{"case":"841","input":{"pattern":"GIT -m git","text":"GIT x -m x <(a) || git push"},"output":[[true,false]]}
+{"case":"842","input":{"pattern":"build","text":"C:\\bin\\npm.cmd publish build push"},"output":[[true,false]]}
+{"case":"843","input":{"pattern":"--force test","text":"C:\\bin\\npm.cmd --force status test"},"output":[[true,false]]}
+{"case":"844","input":{"pattern":"git test origin *","text":"echo; C:\\bin\\npm.cmd origin publish &> f"},"output":[[false,false],[false,false]]}
+{"case":"845","input":{"pattern":"ls","text":"ls <<EOF"},"output":[[true,false]]}
+{"case":"846","input":{"pattern":"echo status origin test test log","text":"A=b C=d echo status origin test & node;echo test >> log"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"847","input":{"pattern":"ls","text":"node"},"output":[[false,false]]}
+{"case":"848","input":{"pattern":"git publish *","text":"rm --force"},"output":[[false,false]]}
+{"case":"849","input":{"pattern":"rm commit *","text":"bash -lc 'npm origin \"a && b\" || C:\\bin\\npm.cmd'"},"output":[[false,false]]}
+{"case":"850","input":{"pattern":"echo -m -m","text":"echo test"},"output":[[false,false]]}
+{"case":"851","input":{"pattern":"rm -m","text":"C:\\bin\\npm.cmd commit -C x"},"output":[[false,false]]}
+{"case":"852","input":{"pattern":"npm *","text":"C:\\bin\\npm.cmd 'a b'"},"output":[[false,false]]}
+{"case":"853","input":{"pattern":"npm *","text":"sudo C:\\bin\\npm.cmd test ?"},"output":[[false,false]]}
+{"case":"854","input":{"pattern":"/usr/bin/git","text":"C:\\bin\\npm.cmd '*' origin '*' & /usr/bin/git push {a,b}"},"output":[[false,false],[true,false]]}
+{"case":"855","input":{"pattern":"rm","text":"./run.sh & ls"},"output":[[false,false],[false,false]]}
+{"case":"856","input":{"pattern":"ls repo *","text":"rm publish x run `id`"},"output":[[false,false]]}
+{"case":"857","input":{"pattern":"rm repo","text":"C:\\bin\\npm.cmd \"$HOME\" run; rm repo"},"output":[[false,false],[true,false]]}
+{"case":"858","input":{"pattern":"GIT","text":"GIT 'GIT push build'"},"output":[[true,false]]}
+{"case":"859","input":{"pattern":"test","text":"C:\\bin\\npm.cmd test"},"output":[[true,false]]}
+{"case":"860","input":{"pattern":"rm status","text":"rm status publish"},"output":[[true,false]]}
+{"case":"861","input":{"pattern":"rm","text":"GIT run"},"output":[[false,false]]}
+{"case":"862","input":{"pattern":"repo","text":"(rm repo publish)"},"output":[[true,false]]}
+{"case":"863","input":{"pattern":"repo commit status push","text":"echo repo commit status |& C:\\bin\\npm.cmd \"$HOME\" push &> f"},"output":[[false,false],[false,false]]}
+{"case":"864","input":{"pattern":"echo status push","text":"A=b C=d npm\nC:\\bin\\npm.cmd commit ''"},"output":[[false,false],[false,false]]}
+{"case":"865","input":{"pattern":"echo test build","text":"git status status; /usr/bin/git x '' {a,b} $(id)"},"output":[[false,false]]}
+{"case":"866","input":{"pattern":"echo","text":"sh -lc git build"},"output":[[false,false]]}
+{"case":"867","input":{"pattern":"rm push","text":"git.exe ? & C:\\bin\\npm.cmd -rf&&/usr/bin/git status"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"868","input":{"pattern":"publish run","text":"node publish '*' publish;ls run"},"output":[[false,false],[false,false]]}
+{"case":"869","input":{"pattern":"echo","text":"echo"},"output":[[true,false]]}
+{"case":"870","input":{"pattern":"ls status *","text":"eval 'eval npm build origin repo'"},"output":[[false,false]]}
+{"case":"871","input":{"pattern":"rm publish test","text":"eval node origin --force |& C:\\bin\\npm.cmd status run & node a\\ b build"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"872","input":{"pattern":"GIT -m","text":"GIT -m origin run"},"output":[[true,false]]}
+{"case":"873","input":{"pattern":"git.exe origin test push","text":"git.exe  origin && GIT x test push"},"output":[[false,false],[false,false]]}
+{"case":"874","input":{"pattern":"git","text":"rm || C:\\bin\\npm.cmd -C || echo"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"875","input":{"pattern":"git","text":"git status"},"output":[[true,false]]}
+{"case":"876","input":{"pattern":"./run.sh x","text":"./run.sh x"},"output":[[true,false]]}
+{"case":"877","input":{"pattern":"npm status","text":"exec GIT x"},"output":[[false,false]]}
+{"case":"878","input":{"pattern":"git publish x *","text":"node origin origin -C & GIT 'a b'"},"output":[[false,false],[false,false]]}
+{"case":"879","input":{"pattern":"node build run","text":"node build run"},"output":[[true,false]]}
+{"case":"880","input":{"pattern":"npm -C","text":"echo origin -C --force |& sh -lc /usr/bin/git x x"},"output":[[false,false],[false,false]]}
+{"case":"881","input":{"pattern":"git rm test -C","text":"/usr/bin/git publish\ngit 'git status'\nrm repo test -C"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"882","input":{"pattern":"git publish repo","text":"git < in & rm;git.exe -C"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"883","input":{"pattern":"rm","text":"git test --force publish; echo || ./run.sh 2>/dev/null"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"884","input":{"pattern":"./run.sh","text":"bash -lc './run.sh) && ./run.sh origin é'"},"output":[[true,false]]}
+{"case":"885","input":{"pattern":"-rf origin -m ls push","text":"echo & C:\\bin\\npm.cmd -rf origin -m `id` && ls ~ build push"},"output":[[true,false]]}
+{"case":"886","input":{"pattern":"ls *","text":"/usr/bin/git é a*b build"},"output":[[false,false]]}
+{"case":"887","input":{"pattern":"git test -rf","text":"git test -rf"},"output":[[true,false]]}
+{"case":"888","input":{"pattern":"bash -c git.exe origin","text":"bash -c GIT build || git.exe run&&git.exe origin"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"889","input":{"pattern":"rm x commit","text":"rm test push --force; /usr/bin/git  repo  repo"},"output":[[false,false],[false,false]]}
+{"case":"890","input":{"pattern":"GIT git.exe b","text":"echo | GIT run a*b |& eval git.exe a\\ b repo [ab]"},"output":[[false,false],[false,false],[false,false]]}
+{"case":"891","input":{"pattern":"sh run -C origin","text":"sh -lc  rm  run |& GIT -C origin ?"},"output":[[false,false],[false,false]]}
+{"case":"892","input":{"pattern":"rm","text":"ls -C"},"output":[[false,false]]}
+{"case":"893","input":{"pattern":"repo","text":"node status -m repo"},"output":[[true,false]]}
+{"case":"894","input":{"pattern":"echo x commit","text":"npm x x repo"},"output":[[false,false]]}
+{"case":"895","input":{"pattern":"push bash -c","text":"/usr/bin/git '/usr/bin/git push '*'' `id` & bash -c git"},"output":[[true,false]]}
+{"case":"896","input":{"pattern":"git run *","text":"sh -lc /usr/bin/git publish"},"output":[[false,false]]}
+{"case":"897","input":{"pattern":"npm publish *","text":"echo -rf --force"},"output":[[false,false]]}
+{"case":"898","input":{"pattern":"git","text":"git -C push"},"output":[[true,false]]}
+{"case":"899","input":{"pattern":"ls publish -m","text":"npm origin --force \"a && b\"&&C:\\bin\\npm.cmd  status  test"},"output":[[false,false],[false,false]]}
+{"case":"900","input":{"pattern":"echo *","text":"GIT build commit origin || node origin -C"},"output":[[false,false],[false,false]]}

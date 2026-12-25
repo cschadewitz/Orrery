@@ -25,6 +25,7 @@ mod parse;
 pub mod principal;
 pub mod private_file;
 pub mod resources;
+pub mod session_tokens;
 pub mod shared;
 pub mod transport;
 

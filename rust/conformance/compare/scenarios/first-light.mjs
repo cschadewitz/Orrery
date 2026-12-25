@@ -7,9 +7,11 @@ export async function run(daemon) {
   await daemon.http("GET /health", { method: "GET", path: "/health" });
   await daemon.call("hello", HELLO);
   const socket = await daemon.socket("a socket", { protocols: ["orrery.v1"] });
-  await socket.request(1, "hello", HELLO);
-  socket.drain("hello over the socket");
-  socket.close();
+  if (socket) {
+    await socket.request(1, "hello", HELLO);
+    socket.drain("hello over the socket");
+    socket.close();
+  }
   const { result } = await daemon.call("runs.list", {});
   for (const { id: runId } of result?.runs ?? []) await daemon.call("runs.get", { runId });
 }

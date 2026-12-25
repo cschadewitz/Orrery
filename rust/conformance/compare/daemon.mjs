@@ -31,8 +31,9 @@ function headersOf(raw) {
  * itself, `cli` runs the TypeScript command line beside the daemon. All of it goes into `transcript`.
  *
  * `impl` is "node", or the path of a Rust daemon, and `panicLog` where a debug build of that notes its panics.
+ * `without` collects the parts that a Rust daemon says it does not have yet.
  */
-export function openSession({ impl, workspace, home, panicLog, env = {} }) {
+export function openSession({ impl, workspace, home, panicLog, env = {}, without = new Set() }) {
   const transcript = [];
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
@@ -75,8 +76,15 @@ export function openSession({ impl, workspace, home, panicLog, env = {} }) {
     }
     return true;
   };
-  const recordEnd = (step, end, output) =>
-    record(step, { ...end, stdout: output.stdout.split("\n"), stderr: output.stderr.split("\n") });
+  const recordEnd = (step, end, output) => {
+    // One warning would hide every line after it. It is a trouble of its own (compare.mjs), not a difference.
+    const stderr = output.stderr.split("\n").filter((line) => {
+      const missing = impl === "node" ? undefined : /WARN {2}this build of the daemon is not complete (.+)$/.exec(line);
+      for (const part of missing ? JSON.parse(missing[1]).without : []) without.add(part);
+      return !missing;
+    });
+    record(step, { ...end, stdout: output.stdout.split("\n"), stderr });
+  };
 
   return {
     impl,
