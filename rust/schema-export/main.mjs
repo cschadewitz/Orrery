@@ -29,7 +29,8 @@ function crateOf(file) {
   return rules.find((rule) => rule.matches(file)).crate;
 }
 
-const CRATES = ["orrery-model"];
+/** orrery-sys is below the schemas, so what little it has is written by hand. */
+const BY_HAND = new Set(["orrery-sys"]);
 
 const loaded = await load();
 const types = new Types(loaded, crateOf);
@@ -50,7 +51,8 @@ for (const file of FILES) {
 const rust = new Rust(types, consts);
 const check = process.argv.includes("--check");
 let stale = false;
-for (const crate of CRATES) {
+const crates = [...new Set(types.decls.map((decl) => decl.crate))].filter((crate) => !BY_HAND.has(crate));
+for (const crate of crates) {
   const folder = join(ROOT, "rust/crates", crate, "src/generated");
   const files = rust.crate(crate);
   mkdirSync(folder, { recursive: true });

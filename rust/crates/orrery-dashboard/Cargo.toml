@@ -39,6 +39,9 @@ tokio.workspace = true
 tokio-rustls.workspace = true
 url.workspace = true
 x509-parser.workspace = true
+orrery-protocol.workspace = true
+orrery-reads.workspace = true
+orrery-schema.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

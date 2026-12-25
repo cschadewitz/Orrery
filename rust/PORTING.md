@@ -113,10 +113,16 @@ current-thread Tokio runtime inside a `LocalSet`:
 
 ### Validation comes from the schemas
 
-Zod schemas are not ported by hand. `orrery-model` and `orrery-protocol` are generated from them,
-defaults, limits and messages included. Only `refine`, `superRefine` and `transform` bodies are
-written in Rust, registered under the name the generator gives them. If a schema you need is
-missing from the generated set, tell SCHEMA.
+Zod schemas are not ported by hand. SCHEMA's program writes the types, constants and schemas of
+every file into `generated/`: core's are at `orrery_model::<Name>`, the protocol's at
+`orrery_protocol::<Name>`. `schema-export/README.md` has the names and shapes. If something you
+need is missing from the generated set, tell SCHEMA.
+
+The rest of such a file belongs to the piece that `owners.txt` names: its functions, and the bodies
+of `refine`, `superRefine` and `transform` as `fn(&Value) -> bool` or `fn(&Value, &mut RefineCtx)`.
+They go into a module with the file's name beside `generated/`, and SCHEMA registers the
+refinements. So does an interface that is not a schema. Set the file to `ported` once these are in
+and tested.
 
 ### Errors
 
@@ -172,6 +178,9 @@ files. Move a fake there once a second crate needs it.
 Read the environment with `std::env::var`. Nothing changes it after `main` has started: the values
 meant for one launch are taken out before the first thread runs (`orrery_daemon::launch`), so a
 child process may inherit the rest.
+
+Start a program with `orrery_base::child_process`, not with Tokio's `Command`: it has Node's order
+of events, exit codes, signals and spawn errors.
 
 Run only your own crates' tests while you work:
 

@@ -20,8 +20,9 @@ blob = "76a244eebe231081cdd077874e8f99e19242c282"
 
 [[source]]
 ts = "packages/agents/src/claude-acp-title.ts"
-state = "todo"
+state = "ported"
 blob = "5594d0c98ae7d6a13e8b94b3f6fa994591be00cd"
+rust = ["rust/crates/orrery-guards/src/claude_acp_title.rs"]
 
 [[source]]
 ts = "packages/agents/src/claude-pre-tool-hook.ts"
@@ -70,8 +71,9 @@ blob = "9eb94fd7fc9840088a6a79e948c21927b8a919cf"
 
 [[source]]
 ts = "packages/agents/src/judged-lane.ts"
-state = "todo"
+state = "ported"
 blob = "9fb8d64c9f2914378a0d44d86f36a18da2900cc1"
+rust = ["rust/crates/orrery-guards/src/judged_lane.rs"]
 
 [[source]]
 ts = "packages/agents/src/managed-typed-store.ts"
@@ -80,8 +82,9 @@ blob = "375b309a0866c9bdafbd0bd818d0a5f7c9eb388f"
 
 [[source]]
 ts = "packages/agents/src/memory-tool-names.ts"
-state = "todo"
+state = "ported"
 blob = "c7b0c79e09cbceeca18ff48ac5888e9c7227cfeb"
+rust = ["rust/crates/orrery-guards/src/memory_tool_names.rs"]
 
 [[source]]
 ts = "packages/agents/src/native-tool-hook-session.ts"
@@ -105,18 +108,21 @@ blob = "8404fc1271a21e43c49b9f68984fdbc599ddf5b6"
 
 [[source]]
 ts = "packages/agents/src/permission-file.ts"
-state = "todo"
+state = "ported"
 blob = "7a7d906e736b1fd17e8d04a8d71158a1ddf32486"
+rust = ["rust/crates/orrery-guards/src/permission_file.rs"]
 
 [[source]]
 ts = "packages/agents/src/permissions.ts"
-state = "todo"
+state = "ported"
 blob = "ac533bcdaa3f2ca3d944968ce9c333d88232efe7"
+rust = ["rust/crates/orrery-guards/src/permissions.rs", "rust/crates/orrery-guards/src/permissions/protected.rs", "rust/crates/orrery-guards/src/permissions/resolve.rs", "rust/crates/orrery-guards/src/permissions/sidecar.rs"]
 
 [[source]]
 ts = "packages/agents/src/policy-call.ts"
-state = "todo"
+state = "ported"
 blob = "35e3cf52431e9951fa405bf05eeb876eecd2b5e9"
+rust = ["rust/crates/orrery-guards/src/policy_call.rs"]
 
 [[source]]
 ts = "packages/agents/src/process-cleanup.ts"
@@ -145,8 +151,9 @@ blob = "dd9c0b823be72c86cf6fdbe158842c80ceacc481"
 
 [[source]]
 ts = "packages/agents/src/tool-hooks.ts"
-state = "todo"
+state = "ported"
 blob = "1c503ef6049db17b53b23597f0632b4897a38281"
+rust = ["rust/crates/orrery-guards/src/tool_hooks.rs", "rust/crates/orrery-contracts/src/agents/tool_hooks.rs"]
 
 [[source]]
 ts = "packages/agents/src/typed-sidecar.ts"
@@ -155,18 +162,35 @@ blob = "1eee524d20b9ae8352f941df758c085eb4938aaa"
 
 [[source]]
 ts = "packages/agents/src/verified-targets.ts"
-state = "todo"
+state = "ported"
 blob = "6af378b1674fca03cd286f69af7f95454228449c"
+rust = ["rust/crates/orrery-guards/src/verified_targets.rs"]
 
 [[source]]
 ts = "packages/core/src/model/command-words.ts"
-state = "todo"
+state = "ported"
 blob = "1f1e6732e7f6fc67b48c333dd4cf0a6781b929af"
+rust = ["rust/crates/orrery-model/src/command_words.rs"]
+
+[[source]]
+ts = "packages/core/src/model/strict-permission.ts"
+state = "todo"
+blob = "f5d653d9b4614bb4814f66ac14d37e8353eee649"
 
 [[source]]
 ts = "packages/core/src/strict-permission.ts"
 state = "todo"
 blob = "177654f2d423531a5e02e107a951f0ac75332b30"
+
+[[source]]
+ts = "packages/daemon/src/standing-preview.ts"
+state = "todo"
+blob = "e6b22a2abe4dbfc5408e81b088057c8436b1b9a1"
+
+[[source]]
+ts = "packages/protocol/src/scoped-permissions.ts"
+state = "todo"
+blob = "c29564f73562c9b8f44a507769b7c44b82ed1512"
 
 [[test]]
 ts = "packages/agents/test/agent-health.test.ts"
@@ -390,8 +414,9 @@ blob = "6de5d7deb45abc09d16114dcefee49111974de00"
 
 [[test]]
 ts = "packages/agents/test/permissions.test.ts"
-state = "todo"
+state = "ported"
 blob = "648396934a677249c5f821391e85f8c2ae87376b"
+rust = ["rust/crates/orrery-guards/tests/permissions.rs"]
 
 [[test]]
 ts = "packages/agents/test/pi-profile-705.test.ts"
@@ -542,3 +567,43 @@ blob = "20bd48c751a30377ec5b6d3951f60ca427578565"
 ts = "packages/core/test/permission-paths.test.ts"
 state = "todo"
 blob = "6ad266cf65651a41b055ef66dab0b1cf78d0174c"
+
+[[test]]
+ts = "packages/daemon/test/capability-use-authority-337.test.ts"
+state = "todo"
+blob = "9944af0da601c93c7ac1c4dbb905d945ccd33877"
+
+[[test]]
+ts = "packages/daemon/test/inactive-owned-read-mount-guard.test.ts"
+state = "todo"
+blob = "1f3f621b82024aa6f6c5c3ab1c7a4bd6f43e3a3e"
+
+[[test]]
+ts = "packages/daemon/test/owned-root-attachment.test.ts"
+state = "todo"
+blob = "a8698ef2d314713691ea47cf1cf8149baf13a701"
+
+[[test]]
+ts = "packages/daemon/test/permission-lifetime-rollback.test.ts"
+state = "todo"
+blob = "8066f233536072bfb62b7952cde70a9e355c1a7b"
+
+[[test]]
+ts = "packages/daemon/test/scoped-permission-bridge.test.ts"
+state = "todo"
+blob = "1fd59a62ceff377c8bee3877ab847cacd501307a"
+
+[[test]]
+ts = "packages/daemon/test/standing-preview-1021.test.ts"
+state = "todo"
+blob = "d6855aebda6533d59550612384233b36d60cf734"
+
+[[test]]
+ts = "packages/daemon/test/typed-sidecar-authority.test.ts"
+state = "todo"
+blob = "58b18e5652956873a79d2dddffe1e1da3048a6fc"
+
+[[test]]
+ts = "packages/daemon/test/typed-sidecar-live-input.test.ts"
+state = "todo"
+blob = "78652430a436f94f87d881c8e52535e869dfaac1"
