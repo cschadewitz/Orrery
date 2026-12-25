@@ -2,6 +2,7 @@
 //! connection.
 
 use std::cell::Cell;
+use std::fmt;
 use std::io;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -32,6 +33,8 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
 const TURNS_BEFORE_THE_END: usize = 32;
 /// The package's `maxPendingAutoPongs`.
 const MAX_PENDING_PONGS: usize = 60;
+/// The package's `maxFragments`: how many frames one message may be cut into.
+const MAX_FRAGMENTS: usize = 16 * 1024;
 
 // ---------------------------------------------------------------- the handshake
 
@@ -233,6 +236,7 @@ async fn converse(
         stream,
         pending: pongs.clone(),
         turns: TURNS_BEFORE_THE_END,
+        fragments: Some(Fragments::default()),
     };
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE_BYTES))
@@ -312,6 +316,9 @@ async fn read<S: AsyncRead + AsyncWrite + Unpin>(
             Err(Error::Capacity(_)) => return Some(1009),
             Err(Error::Utf8(_)) => return Some(1007),
             Err(Error::Protocol(ProtocolError::ResetWithoutClosingHandshake)) => return None,
+            Err(Error::Io(error)) if error.get_ref().is_some_and(|error| error.is::<TooManyFragments>()) => {
+                return Some(1008);
+            }
             Err(Error::Protocol(_)) => return Some(1002),
             Err(_) => return None,
         }
@@ -363,20 +370,91 @@ struct Carrier<S> {
     pending: Rc<Cell<usize>>,
     /// How many turns the end still waits. Once the library has read it, it writes nothing more.
     turns: usize,
+    /// Counted until they are too many. Nobody reads messages after that.
+    fragments: Option<Fragments>,
 }
 
 impl<S: AsyncRead + Unpin> AsyncRead for Carrier<S> {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, out: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        let this = &mut *self;
+        if this.fragments.take_if(|fragments| fragments.are_too_many()).is_some() {
+            return Poll::Ready(Err(io::Error::other(TooManyFragments)));
+        }
         let before = out.filled().len();
-        ready!(Pin::new(&mut self.stream).poll_read(cx, out))?;
-        if out.filled().len() == before && self.turns > 0 {
-            self.turns -= 1;
+        ready!(Pin::new(&mut this.stream).poll_read(cx, out))?;
+        if out.filled().len() == before && this.turns > 0 {
+            this.turns -= 1;
             cx.waker().wake_by_ref();
             return Poll::Pending;
+        }
+        if let Some(fragments) = &mut this.fragments {
+            let read = fragments.count(&out.filled()[before..]);
+            out.set_filled(before + read);
         }
         Poll::Ready(Ok(()))
     }
 }
+
+/// How many frames the message that is coming has. The library neither limits nor tells that.
+#[derive(Default)]
+struct Fragments {
+    /// The part of a frame's header that has come, without its mask.
+    header: Vec<u8>,
+    /// How much of a frame is still to come after that.
+    left: u64,
+    data_frames: usize,
+}
+
+impl Fragments {
+    fn are_too_many(&self) -> bool {
+        self.data_frames > MAX_FRAGMENTS
+    }
+
+    /// Go on with `bytes`. Gives how many of them come before the payload of the first frame too many.
+    fn count(&mut self, bytes: &[u8]) -> usize {
+        let mut at = 0;
+        while at < bytes.len() && !self.are_too_many() {
+            if self.left > 0 {
+                let here = usize::try_from(self.left).unwrap_or(usize::MAX).min(bytes.len() - at);
+                self.left -= here as u64;
+                at += here;
+                continue;
+            }
+            self.header.push(bytes[at]);
+            at += 1;
+            let [first, second, length @ ..] = &self.header[..] else {
+                continue;
+            };
+            let payload = match (second & 0x7f, length.len()) {
+                (126, 0..2) | (127, 0..8) => continue,
+                (126 | 127, _) => length.iter().fold(0, |length, &byte| length << 8 | u64::from(byte)),
+                (short, _) => short.into(),
+            };
+            let mask = if second & 0x80 == 0 { 0 } else { 4 };
+            self.left = payload.saturating_add(mask);
+            let (is_last, is_data) = (first & 0x80 != 0, first & 0x0f < 8);
+            self.header.clear();
+            if is_data {
+                self.data_frames += 1;
+                if is_last && !self.are_too_many() {
+                    self.data_frames = 0;
+                }
+            }
+        }
+        at
+    }
+}
+
+#[derive(Debug)]
+struct TooManyFragments;
+
+impl fmt::Display for TooManyFragments {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("too many message fragments")
+    }
+}
+
+impl std::error::Error for TooManyFragments {}
 
 impl<S: AsyncWrite + Unpin> AsyncWrite for Carrier<S> {
     fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
@@ -474,6 +552,7 @@ mod tests {
     const TEXT: u8 = 1;
     const CLOSE: u8 = 8;
     const PING: u8 = 9;
+    const PONG: u8 = 10;
 
     #[test]
     fn cuts_off_a_peer_that_does_not_take_the_answers_to_its_pings() {
@@ -613,6 +692,63 @@ mod tests {
             let mut peer = client(peer).await;
             assert_eq!(peer.next().await.unwrap().unwrap(), Message::text("hello yourself"));
         });
+    }
+
+    #[test]
+    fn takes_a_message_in_as_many_frames_as_the_package_does() {
+        local_paused(async {
+            let continues = frame(0, b"");
+            let continues = [&[continues[0] & 0x7f], &continues[1..]].concat();
+            let message = |frames: usize| {
+                let mut sent = vec![TEXT, 0x80, 0, 0, 0, 0];
+                // What comes between the frames of a message is not one of them.
+                sent.extend(frame(PONG, b"x"));
+                sent.extend(continues.repeat(frames - 2));
+                sent.extend(frame(0, b"x"));
+                sent
+            };
+            let (_socket, mut peer, served) = connect();
+            let sent = [
+                message(MAX_FRAGMENTS),
+                message(MAX_FRAGMENTS),
+                message(MAX_FRAGMENTS + 1),
+            ]
+            .concat();
+            peer.write_all(&sent).await.unwrap();
+            let mut peer = client(peer).await;
+            let Some(Ok(Message::Close(Some(goodbye)))) = peer.next().await else {
+                panic!("no goodbye");
+            };
+            assert_eq!((u16::from(goodbye.code), goodbye.reason.as_str()), (1008, ""));
+            drop(peer);
+            assert_eq!(timeout(Duration::from_secs(1), served).await.unwrap().unwrap(), 2);
+        });
+    }
+
+    #[test]
+    fn counts_frames_of_every_length_however_they_arrive() {
+        let first = 0x80 | 2;
+        let headers = [
+            (vec![2, 0x80], 0),
+            (vec![2, 0x80 | 125], 125),
+            (vec![2, 0x80 | 126, 1, 0], 256),
+            (vec![2, 0x80 | 127, 0, 0, 0, 0, 0, 1, 0, 0], 65536),
+            (vec![0x80 | PING, 0x80 | 5], 5),
+        ];
+        let frames: Vec<u8> = headers
+            .into_iter()
+            .flat_map(|(header, payload)| [header, vec![first; 4 + payload]].concat())
+            .collect();
+        for step in [1, 7, 4096, frames.len()] {
+            let mut fragments = Fragments::default();
+            for bytes in frames.chunks(step) {
+                assert_eq!(fragments.count(bytes), bytes.len());
+            }
+            assert_eq!((fragments.data_frames, fragments.left), (4, 0), "{step} at a time");
+            assert_eq!(fragments.header, [0; 0]);
+            fragments.count(&[first, 0x80]);
+            assert_eq!(fragments.data_frames, 0);
+        }
     }
 
     #[test]

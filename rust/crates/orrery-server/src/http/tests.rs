@@ -598,6 +598,39 @@ fn drops_a_connection_that_was_reset_while_its_request_is_still_at_work() {
 }
 
 #[test]
+fn drops_a_connection_that_was_reset_within_a_body() {
+    local(async {
+        let (release, _released) = orrery_base::Promise::<()>::with_resolver();
+        let read = Rc::<RefCell<Option<BodyError>>>::default();
+        let handler: HttpHandler = Rc::new({
+            let read = read.clone();
+            move |request| {
+                let (release, read) = (release.clone(), read.clone());
+                Box::pin(async move {
+                    *read.borrow_mut() = read_body(request.body, 100).await.err();
+                    // Nothing else tells it that nobody waits for its answer.
+                    tokio::select! {
+                        () = release => Reply::Destroy,
+                        _ = request.closed.wait() => closing_with(StatusCode::OK).into(),
+                    }
+                })
+            }
+        });
+        let (server, mut client) = listening(handler).await;
+        client
+            .write_all(b"POST /a HTTP/1.1\r\nHost: h\r\nContent-Length: 9\r\n\r\n{")
+            .await
+            .unwrap();
+        until(|| !server.connections.open.borrow().is_empty()).await;
+        client.set_zero_linger().unwrap();
+        drop(client);
+        until(|| read.borrow().is_some()).await;
+        assert_eq!(*read.borrow(), Some(BodyError::Aborted));
+        until(|| server.connections.open.borrow().is_empty()).await;
+    });
+}
+
+#[test]
 fn forgets_a_connection_whose_handler_panicked() {
     local(async {
         let (server, mut client) = listening(Rc::new(|_| Box::pin(async { panic!("a handler's fault") }))).await;
@@ -821,6 +854,15 @@ async fn a_listener_that_fails_is_named_as_node_names_it() {
     let error = std::net::TcpListener::bind(taken).unwrap_err();
     let expected = "listen EADDRINUSE: address already in use ::1";
     assert_eq!(listen_error_at(&error, "::1", 0).message(), expected);
+}
+
+/// Linux and macOS do so by themselves, and many a container has no IPv6 to try it with.
+#[cfg(windows)]
+#[tokio::test]
+async fn every_address_is_that_of_ipv4_too() {
+    let listener = listen_tcp("::", 0).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
 }
 
 #[test]

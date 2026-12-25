@@ -91,6 +91,8 @@ export async function run(daemon) {
     ["authorization", undefined, "Bearer x"],
     ["origin", "https://example.com", "null", `http://127.0.0.1:${url.port}`],
     ["expect", "100-continue", "nothing"],
+    ["content-length", "0", "5"],
+    ["transfer-encoding", "chunked"],
     ["connection", "keep-alive, upgrade", "UPGRADE"],
     ["upgrade", "h2c", "WebSocket", "websocket, h2c"],
     ["sec-websocket-key", undefined, "abc", "dGhlIHNhbXBsZSBub25jZQ"],
@@ -113,9 +115,9 @@ export async function run(daemon) {
     await handshake(step, { authorization: undefined, "sec-websocket-protocol": protocols.join(", ") });
 
   /** Send `bytes` on a new socket, wait for `count` frames, say goodbye, and hear one. */
-  const say = async (step, bytes, count = 1) => {
+  const say = async (step, bytes, count = 1, handshake = upgrade()) => {
     const connection = dial(url);
-    connection.write(upgrade());
+    connection.write(handshake);
     await connection.until(() => read(connection).answers.length > 0);
     const frames = () => framesIn(read(connection).rest);
     const over = () => frames().at(-1)?.first === (0x80 | CLOSE);
@@ -136,6 +138,11 @@ export async function run(daemon) {
   const whole = frame(TEXT, ask());
 
   await say("a request", whole);
+  await say("a request in one write with the handshake", [], 1, Buffer.concat([Buffer.from(upgrade()), whole]));
+  await say("a request over HTTP/1.0", whole, 1, upgrade({}, "GET /socket HTTP/1.0"));
+  // The announced body never comes: what follows is frames already.
+  await say("a request behind a handshake with a length", whole, 1, upgrade({ "content-length": "5" }));
+  await say("a request behind a handshake in chunks", whole, 1, upgrade({ "transfer-encoding": "chunked" }));
   await say("a binary request", frame(BINARY, ask()));
   await say("binary that is not UTF-8", frame(BINARY, Buffer.from([0xff, 0xfe])));
   await say("three requests in one write", Buffer.concat([1, 2, 3].map((id) => frame(TEXT, ask(id)))), 3);

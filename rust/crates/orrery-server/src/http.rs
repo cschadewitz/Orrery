@@ -30,8 +30,9 @@ use orrery_base::{AbortController, AbortSignal, LocalBoxFuture, Result, finish};
 use orrery_js::regexp;
 use orrery_sys::os::interface_id;
 use serde::Serialize;
+use socket2::SockRef;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, Sleep, sleep_until};
 
@@ -48,6 +49,8 @@ const MAX_HEAD_BYTES: usize = 24 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 /// Node's `server.keepAliveTimeout`, as its answers announce it.
 const KEEP_ALIVE: &str = "timeout=5";
+/// Node's `backlog`: how many connections may wait to be accepted.
+const BACKLOG: u32 = 511;
 /// Node's `handshakeTimeout`.
 const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -247,9 +250,25 @@ pub async fn listen_tcp(host: &str, port: u16) -> Result<TcpListener> {
             let message = format!("getaddrinfo ENOTFOUND {host}");
             NodeError::with_message("ENOTFOUND", "getaddrinfo", message)
         })?;
-    TcpListener::bind(address)
-        .await
-        .map_err(|error| listen_error_at(&error, address.ip(), port))
+    listen_at(address).map_err(|error| listen_error_at(&error, address.ip(), port))
+}
+
+/// What libuv does with an address. `::` also takes the callers of IPv4, which not every system does by
+/// itself.
+fn listen_at(address: SocketAddr) -> io::Result<TcpListener> {
+    let socket = match address {
+        SocketAddr::V4(_) => TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => {
+            let socket = TcpSocket::new_v6()?;
+            SockRef::from(&socket).set_only_v6(false)?;
+            socket
+        }
+    };
+    // On Windows this would let two programs have the same port.
+    #[cfg(not(windows))]
+    socket.set_reuseaddr(true)?;
+    socket.bind(address)?;
+    socket.listen(BACKLOG)
 }
 
 /// A listener on a Unix socket, whose file goes when it closes, as Node's does.

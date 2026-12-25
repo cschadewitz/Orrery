@@ -208,10 +208,11 @@ impl State {
     fn poll_fill(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let mut bytes = [std::mem::MaybeUninit::uninit(); 8 * 1024];
         let mut read = ReadBuf::uninit(&mut bytes);
-        ready!(Pin::new(&mut self.stream).poll_read(cx, &mut read))?;
-        self.ended = read.filled().is_empty();
+        let result = ready!(Pin::new(&mut self.stream).poll_read(cx, &mut read));
+        // A stream says only once that it has failed, and hyper may be the one that it told.
+        self.ended = result.is_err() || read.filled().is_empty();
         self.buffer.extend_from_slice(read.filled());
-        Poll::Ready(Ok(()))
+        Poll::Ready(result)
     }
 
     /// Ready once the head that hyper waits for is overdue, and that has been dealt with.
