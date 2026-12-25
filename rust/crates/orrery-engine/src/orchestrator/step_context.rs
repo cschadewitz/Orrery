@@ -7,6 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use orrery_admission::capabilities::agent_instructions;
 use orrery_base::{AbortReason, AbortSignal, Clock, ErrorCode, Json, JsonObject, Logger, Result, json};
+use orrery_core::events::is_terminal;
 use orrery_core::expr::{EvalOptions, JsObject, JsValue, evaluate_expression};
 use orrery_core::template::{RenderOptions, TemplateRegistry, render_template};
 use orrery_js::json::to_value;
@@ -420,7 +421,12 @@ impl StepContext for Step {
                 }
                 assert_running(rc)?;
                 let closing = abandoned.take().ok_or_else(|| error.clone())?;
-                closing.await.map_err(|_| error)?;
+                closing.await.map_err(|_| error.clone())?;
+                // A child that was live only heard of its cancel. When its lease went to somebody else
+                // before it ended, it is theirs.
+                if !is_terminal(&engine.state_of(&child_id).await?) {
+                    return Err(error);
+                }
                 engine.run(&child_id).await?;
             }
             if let Some(inputs) = engine.stores.execution.get_inputs(&child_id).await? {

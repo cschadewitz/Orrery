@@ -64,11 +64,10 @@ fn wrong_node(node: &NodeDef, wanted: &str) -> OrreryError {
     OrreryError::plain(format!("the {wanted} executor was given a {} node", node.r#type()))
 }
 
-/// A node's `vars` as run vars: `=` expressions evaluated, one that came to `undefined` left out.
+/// A node's `vars` with their `=` expressions evaluated. One that came to `undefined` is among them
+/// (an `Exotic`), because it takes the place of an older value of that name.
 async fn node_vars(ctx: &dyn StepContext, vars: &IndexMap<String, Json>) -> Result<JsonObject> {
     let values = evaluate_vars(vars, async |expression| ctx.evaluate(expression, None).await).await?;
-    let values = values
-        .into_iter()
-        .filter_map(|(name, value)| Some((name, value.to_json()?)));
+    let values = values.into_iter().map(|(name, value)| (name, value.to_value()));
     Ok(values.collect())
 }
