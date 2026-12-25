@@ -179,11 +179,6 @@ state = "todo"
 blob = "62e61a761fa6fa4867459cc721f6f239eedef8a7"
 
 [[test]]
-ts = "packages/protocol/test/courier-fakes.ts"
-state = "todo"
-blob = "915687e280e6ac857c2b1b468730f01ef2806886"
-
-[[test]]
 ts = "packages/protocol/test/docker-images-flags-1863.test.ts"
 state = "todo"
 blob = "9e55a1b6ecdd75f4505a2c5701dea61fbcd2e06c"
@@ -227,53 +222,3 @@ blob = "9e04d598a227a7ea9742b02c7b2cbfac0fc4f013"
 ts = "packages/protocol/test/runtime-foundation-contract.test.ts"
 state = "todo"
 blob = "2750bc6aa907e0646a23d9d008b79a4dd756f2f7"
-
-[[test]]
-ts = "packages/protocol/test/server-agents-windows.test.ts"
-state = "todo"
-blob = "38f9dd6649a521ba7cc2b347b6929d5e34154cb3"
-
-[[test]]
-ts = "packages/protocol/test/server-agents.test.ts"
-state = "todo"
-blob = "9ea7a609475a4ffe2846e557b5151cfd9d76fc24"
-
-[[test]]
-ts = "packages/protocol/test/server-courier.test.ts"
-state = "todo"
-blob = "c89e68a546431661933fec78a32bf725737dfc3e"
-
-[[test]]
-ts = "packages/protocol/test/server-host-windows-live.test.ts"
-state = "todo"
-blob = "88a811ad5da46ac22a1b5456fde8ff34b2ec32b6"
-
-[[test]]
-ts = "packages/protocol/test/server-host.test.ts"
-state = "todo"
-blob = "6782a019d902bd3d6cf4394d00310e398bfe8ecf"
-
-[[test]]
-ts = "packages/protocol/test/server-repository.test.ts"
-state = "todo"
-blob = "8b31aca416862e2a261d02eeeb6b4257675eac98"
-
-[[test]]
-ts = "packages/protocol/test/server-setup-windows-live.test.ts"
-state = "todo"
-blob = "5a850c3c45510c0013f679ce7f1db2b84e220f14"
-
-[[test]]
-ts = "packages/protocol/test/server-setup.test.ts"
-state = "todo"
-blob = "08c453667185a525d2cdcefcfe8d04d3567d6592"
-
-[[test]]
-ts = "packages/protocol/test/server-workflows-hooks-1947.test.ts"
-state = "todo"
-blob = "a99f82022fd3ac85e4d1136f4511eef10135acb3"
-
-[[test]]
-ts = "packages/protocol/test/server-workflows.test.ts"
-state = "todo"
-blob = "e02283bff15e0b556ce8c7c69aeb88e111839447"
