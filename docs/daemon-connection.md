@@ -489,6 +489,29 @@ each other:
 Not here yet: observe-only profiles with read-only credentials wait on #875's
 credential bootstrap.
 
+## Files fetched ahead (#2546)
+
+With the incubating flag `remote-files` on, the app fetches a run's files from another machine when
+the run finishes or stops to ask a person, so that they open at once and after the connection is gone.
+
+- **Which runs:** the ones a window has open, the ones started with this connection's credential, and
+  the runs those started. Runs a hook started do not count. Only the daemon on screen: machines the
+  app watches are left alone, and so is the daemon on this computer.
+- **Which files:** artifacts, and the pictures and recordings agents returned, newest first, up to
+  25 MiB for a file and 200 MiB for a run. Never a file in a workspace. The first 500 artifacts of a
+  run are looked at. What an agent returned while the app was not connected is not known to it, and
+  is fetched when it is opened.
+- **Behind everything else:** one call at a time, at most 1 MiB, and only while no other file is asked
+  for, so it holds one of the connection's eight sockets at most. A file somebody opens starts at once
+  in the places that are free. That one call still shares the line's bandwidth while it is on its way.
+- **Not on battery.** Electron tells the app that the computer runs on battery, but neither the charge
+  nor a battery saver, so the app waits for as long as it is unplugged. **A metered connection is not
+  noticed:** Electron offers nothing that says so. Choose **None** under **Space for files from other
+  machines** in Settings to stop fetching ahead.
+
+What the app may open without the daemon, and for whom, is in
+[daemon security](daemon-security.md#files-the-desktop-app-keeps).
+
 ## Target identity and drafts
 
 Authenticated hello can include `{ identity: { workspaceId, instanceId } }`.
