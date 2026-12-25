@@ -11,20 +11,34 @@ packages/core/src/errors.ts                        LEAD
 packages/core/src/util/clock.ts                    LEAD
 packages/core/src/util/logger.ts                   LEAD
 packages/core/src/strict-permission.ts             GUARDS
+packages/core/src/hooks/**                         HOOKS
+packages/core/src/events/hook-ran.ts               HOOKS
+packages/core/src/peers/**                         PEERS
+packages/core/src/memory/**                        PEERS
+packages/core/src/ui-view/**                       PEERS
+packages/core/src/coordinator/**                   COORDINATOR
 packages/core/src/**                               CORE
 packages/core/test/describe-error.test.ts          LEAD
 packages/core/test/*permission*                    GUARDS
 packages/core/test/*command-words*                 GUARDS
+packages/core/test/hooks-*                         HOOKS
+packages/core/test/peers-*                         PEERS
+packages/core/test/*memory*                        PEERS
+packages/core/test/ui-view-*                       PEERS
+packages/core/test/coordinator-*                   COORDINATOR
 packages/core/test/**                              CORE
 
 # --- protocol
 packages/protocol/src/first-run-fence.ts           STORAGE
 packages/protocol/src/first-run-windows.ts         STORAGE
+packages/protocol/src/update-*.ts                  LEAD
+packages/protocol/src/closed-first-run-inspection.ts LEAD
 packages/protocol/src/remote-access.ts             HOSTS
 packages/protocol/src/tailnet.ts                   HOSTS
 packages/protocol/src/**                           SCHEMA
 packages/protocol/test/first-run-fence*            STORAGE
 packages/protocol/test/first-run-windows*          STORAGE
+packages/protocol/test/update-*                    LEAD
 packages/protocol/test/*remote-access*             HOSTS
 packages/protocol/test/*tailnet*                   HOSTS
 packages/protocol/test/**                          SCHEMA
@@ -56,6 +70,7 @@ packages/store/test/*carryover*                    STORAGE
 packages/store/test/**                             STORE
 
 # --- agents
+packages/agents/src/claude-sdk-adapter.ts          NONE
 packages/agents/src/claude-sdk/**                  CLAUDE
 packages/agents/src/claude-code-options.ts         CLAUDE
 packages/agents/src/review-judge/**                CLAUDE
@@ -270,6 +285,7 @@ packages/cli/src/commands/index.ts                 LEAD
 packages/cli/src/commands/proxy-socket.ts          LEAD
 packages/cli/src/commands/tailnet-ingress.ts       LEAD
 packages/cli/src/**                                NONE
+packages/cli/test/rust-daemon*                      NONE
 packages/cli/test/**                               HARNESS
 
 packages/testing/src/**                            HARNESS
