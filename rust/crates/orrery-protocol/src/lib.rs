@@ -20,16 +20,16 @@ pub mod first_run_fence;
 pub use generated::*;
 
 pub mod admission_retry;
-pub mod inputs;
-pub mod maintenance;
-pub mod request_submission;
-pub mod revision_input;
 pub mod agent_ui;
 pub mod agent_ui_catalog;
 pub mod agent_ui_example;
 pub mod agent_ui_limits;
 pub mod agent_ui_spec;
+pub mod inputs;
 pub mod live_sessions;
+pub mod maintenance;
+pub mod request_submission;
+pub mod revision_input;
 
 pub use agent_ui::ui_catalog;
 pub use agent_ui_catalog::{UI_COMPONENTS, UI_DATA_SOURCES, ui_component, ui_data_source};
