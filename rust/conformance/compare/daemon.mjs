@@ -224,6 +224,10 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
     record,
     exchange,
     output,
+    /** From here on calls are made with this token. The workspace's own is another one for each daemon that serves. */
+    speakAs(other) {
+      authorization.authorization = `Bearer ${other}`;
+    },
     /** Send any HTTP request and record the whole answer. */
     async http(step, options) {
       const answer = await exchange(options);
