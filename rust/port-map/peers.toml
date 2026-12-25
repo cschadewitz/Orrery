@@ -823,3 +823,4 @@ state = "ported"
 blob = "0f1c39be460f30a0150a8c67cf1b58a0e4af7e26"
 rust = ["rust/crates/orrery-protocol/tests/it/peers.rs"]
 note = "nothing in the daemon calls isPeerWireError"
+

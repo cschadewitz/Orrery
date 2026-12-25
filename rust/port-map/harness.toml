@@ -738,7 +738,7 @@ note = "what the daemon does; the diagnostics command stays TypeScript"
 [[test]]
 ts = "packages/cli/test/discovery-every-flag.test.ts"
 state = "covered"
-blob = "ab8af3a955d2d8e72a6ff420588aa21cc2b88816"
+blob = "c04159e1a0d4f1dc549d2647bdc777be5ce65909"
 note = "the ledger runs it with the Rust daemon"
 
 [[test]]
@@ -1540,3 +1540,4 @@ rust = ["rust/crates/orrery-acp/tests/it/scripted_agent/state.rs"]
 ts = "packages/testing/test/two-daemons.test.ts"
 state = "todo"
 blob = "84be05a71876457ae4155af075c166b17a06ba19"
+
