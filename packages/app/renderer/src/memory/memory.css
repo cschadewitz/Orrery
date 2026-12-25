@@ -195,6 +195,7 @@
 }
 /* A note is prose, so sans and several lines, where `.orrery-input` alone is one mono line. */
 .orrery-memory__field-input {
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
 }

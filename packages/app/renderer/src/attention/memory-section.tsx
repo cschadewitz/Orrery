@@ -170,7 +170,7 @@ export function ProposalCard({
   const replaces = entry.replaces;
   return (
     <Card tone="gate" eyebrow={entryEyebrow(entry)}>
-      <div className="orrery-attn__card-body">
+      <div className="orrery-attn__card-body orrery-attn__note">
         {/* A note's text is prose a person or an agent wrote about how to work, in sans. */}
         <Text style="body-strong">{entry.text}</Text>
         {entry.why && <Text style="body">{entry.why}</Text>}
@@ -260,7 +260,7 @@ function AdmissionCard({
   const reason = cannot ?? (busy ? "An answer to this note is on its way." : undefined);
   return (
     <Card eyebrow={item.entry ? entryEyebrow(item.entry) : "forgotten"}>
-      <div className="orrery-attn__card-body">
+      <div className="orrery-attn__card-body orrery-attn__note">
         {item.entry ? (
           <Text style="body-strong">{item.entry.text}</Text>
         ) : (
@@ -318,7 +318,7 @@ function SuggestionCard({
   const reason = cannot ?? (busy ? "An answer to this note is on its way." : undefined);
   return (
     <Card eyebrow={entryEyebrow(entry)}>
-      <div className="orrery-attn__card-body">
+      <div className="orrery-attn__card-body orrery-attn__note">
         <Text style="body-strong">{entry.text}</Text>
         <Text style="caption">
           Read {counted(item.reads, "time")} and confirmed {counted(item.confirmations, "time")}.

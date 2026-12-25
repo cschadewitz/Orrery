@@ -43,7 +43,7 @@ The splitter is the shell's, so a surface still to be built inherits a resizable
 inventing one — the dependency graph, the risk matrix and the decision log all want a pane
 boundary and none of them has to draw its own.
 
-## Seven surfaces, and Views where a daemon offers it
+## Seven surfaces, and Views and Memory where a daemon offers them
 
 | Surface | Glyph | What it answers | Phase |
 | --- | :---: | --- | --- |
@@ -55,6 +55,7 @@ boundary and none of them has to draw its own.
 | **Settings** | ❋ | How the system is wired | 2 — shipped in v0.5.0 as Config (#175, #266); the configuration studio, templates and first-run setup in 0.7.0; named Settings in 0.9.0 (#1366) |
 | **Machines** | ❐ | What every daemon I run is doing, side by side | Added in 0.8.0 (#882): watched machines, read-only, one focused for writes |
 | **Views** | ◰ | What I asked an agent to lay out for me, and kept | Incubating (#1971, ADR 0016): in the rail only when the daemon lists `ui.views.list` |
+| **Memory** | ❡ | What this project remembers, and is it right | Experimental (#1407, ADR 0012): in the rail only when the daemon lists `memory.list` |
 
 **Workflows is the sixth surface, added with the editor.** The design had five, with the
 workflow viewer living under Config, reached only by link, from the palette, or from a run's
@@ -104,6 +105,13 @@ focused daemon lists `ui.views.list` in `hello.methods`. A daemon with the `agen
 lists no `ui.*` method, and the app then has the seven surfaces above and nothing that hints
 at an eighth. It is last in the rail, so no existing shortcut moves when it appears. A link to
 a view opened against a daemon that does not offer views says so and opens nothing.
+
+**Memory is the ninth, on the same terms (#1407, ADR 0012).** It lists the notes project memory
+holds that this person may see, beside the one that is open, and is where a person writes,
+edits, pins and forgets one. Its other half is the digest Attention shows, over a period chosen
+there. It is in the rail at `⌘9`, and in the route table, only while the focused daemon lists
+`memory.list`, which it does with the `project-memory` flag on. It keeps `⌘9` on a daemon that
+offers Memory and not Views. The spec is [110-memory.md](110-memory.md).
 
 Phase 2 is the configuration and monitoring wave, and as of v0.5.0 every surface the design
 then had — the five before Workflows — has content. Plan is the schedule table, the scheduler's explanations, a requests sidebar and the
@@ -231,6 +239,8 @@ orrery://agent/claude-local/permissions  agents, that agent's permissions open (
 orrery://coordinator/thr_01M4MA2C…       the docked panel beside any surface, that coordinator thread (#1883; incubating)
 orrery://view/view_01M4M9…               Views, that view, on the revision its owner sees (#1971)
 orrery://view/view_01M4M9…?rev=3         Views, that view, looking at revision 3 without using it
+orrery://memory                          Memory, the notes (#1407)
+orrery://memory/mem_01M4M9…              Memory, that note open
 ```
 
 Three of those lines are corrections made when the table was implemented (#165), and each

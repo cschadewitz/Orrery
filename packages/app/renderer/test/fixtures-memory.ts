@@ -80,7 +80,7 @@ export function installMemory(
   const store: MemoryStore = { entries: () => entries, remains: [] };
   const missing = (id: string): BridgeResult<never> => ({
     ok: false,
-    error: { code: "MEMORY_NOT_FOUND", message: `no memory entry ${id}` } as never,
+    error: { code: "MEMORY_NOT_FOUND", message: `no memory entry ${id}` },
   });
   const change = (id: string, patch: Partial<MemoryEntryView>) => {
     const found = entries.find((entry) => entry.id === id);

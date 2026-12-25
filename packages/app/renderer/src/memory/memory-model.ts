@@ -123,7 +123,7 @@ export const SOURCE_WORDS: Readonly<Record<MemoryEntryView["sources"][number]["k
 
 /** Where a note applies. The daemon fills in the workspace and the repository; neither is a caller's string. */
 export function placeWords(place: MemoryEntryView["place"]): string {
-  return place.kind === "everywhere" ? "everywhere" : place.kind === "repo" ? "this repository" : "this project";
+  return place.kind === "everywhere" ? "everywhere" : place.kind === "repo" ? "to this repository" : "to this project";
 }
 
 /* ---------- what a note may be asked ---------- */

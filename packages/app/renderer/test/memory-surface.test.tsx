@@ -12,6 +12,7 @@ import { MEMORY_METHODS, MEMORY_READ_METHODS, type MemoryEntryView } from "@orre
 import { memoryUrl } from "../src/route-table.js";
 import { hasUpdateDrafts } from "../src/update-drafts.js";
 import type { FakeBridge } from "./fake-bridge.js";
+import { editableConfig } from "./fixtures-config-form.js";
 import {
   ACTIVE,
   MEMORY_AS_OF,
@@ -33,11 +34,18 @@ let fake: FakeBridge;
 let store: MemoryStore;
 
 function mount(
-  options: { deepLink?: string; seed?: MemoryEntryView[]; methods?: readonly string[]; flagOff?: boolean } = {},
+  options: {
+    deepLink?: string;
+    seed?: MemoryEntryView[];
+    methods?: readonly string[];
+    flagOff?: boolean;
+    settings?: boolean;
+  } = {},
 ): void {
   fake = installBridge(options.deepLink === undefined ? {} : { deepLink: options.deepLink });
   teardown.push(fake.install());
   if (!options.flagOff) store = installMemory(fake, options.seed ?? seedNotes(), options.methods ?? MEMORY_METHODS);
+  if (options.settings) editableConfig(fake);
   const h = harness();
   teardown.push(h.dispose);
   renderChrome(h);
@@ -107,7 +115,7 @@ describe("the notes", () => {
     ]);
     expect(within(list()).getByText("pinned · convention · yours · everywhere")).toBeTruthy();
     expect(await detail("Run lint before pushing.")).toBeTruthy();
-    expect(screen.getByText("6\u00a0notes")).toBeTruthy();
+    expect(screen.getByText("6 notes")).toBeTruthy();
   });
 
   it("shows a note's scope, trust, level, status, sources and the notes it is tied to", async () => {
@@ -119,7 +127,7 @@ describe("the notes", () => {
     expect(fact(article, "Level")).toBe("L1, a note");
     expect(fact(article, "Trust")).toBe("stated: a person said it");
     expect(fact(article, "Belongs to")).toBe("everyone on this project");
-    expect(fact(article, "Applies")).toBe("this project");
+    expect(fact(article, "Applies")).toBe("to this project");
     expect(fact(article, "Topic")).toBe("package-manager");
     expect(fact(article, "Learned from")).toContain("“Use pnpm, not npm.”");
     // The one it replaced opens beside it, and says what replaced it.
@@ -142,7 +150,7 @@ describe("the notes", () => {
     await openMemory();
     fireEvent.change(screen.getByRole("searchbox", { name: "Filter notes" }), { target: { value: "pnpm" } });
     expect(rows()).toEqual(["Use pnpm, not npm."]);
-    expect(screen.getByText("1\u00a0of\u00a06\u00a0notes")).toBeTruthy();
+    expect(screen.getByText("1 of 6 notes")).toBeTruthy();
     await pick(/^Filter by status/, "Stale");
     expect(await screen.findByText("No notes match the filter")).toBeTruthy();
     press("Clear the filter");
@@ -172,7 +180,7 @@ describe("the notes", () => {
 
   it("says why memory could not be read, and tries again", async () => {
     mount();
-    fake.script({ "memory.list": () => ({ ok: false, error: { code: "INTERNAL", message: "disk" } as never }) });
+    fake.script({ "memory.list": () => ({ ok: false, error: { code: "INTERNAL", message: "disk" } }) });
     fireEvent.click(await screen.findByRole("button", { name: "Memory" }));
     expect(await screen.findByText("Could not read memory")).toBeTruthy();
     fake.script({ "memory.list": () => ({ ok: true, result: { entries: [], asOf: MEMORY_AS_OF } }) });
@@ -284,7 +292,7 @@ describe("changing a note", () => {
     await detail("The staging host is slow.");
     press("Digest");
     press("Notes");
-    expect((screen.getByRole("textbox", { name: "Note" }) as HTMLTextAreaElement).value).toBe("Half a thought");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Note" }).value).toBe("Half a thought");
     press("Cancel");
     await waitFor(() => expect(document.activeElement).toBe(button("Remember something")));
   });
@@ -304,7 +312,7 @@ describe("changing a note", () => {
     choose("Use pnpm, not npm.");
     await detail("Use pnpm, not npm.");
     fake.script({
-      "memory.pin": () => ({ ok: false, error: { code: "PERMISSION_DENIED", message: "not yours to pin" } as never }),
+      "memory.pin": () => ({ ok: false, error: { code: "PERMISSION_DENIED", message: "not yours to pin" } }),
     });
     press("Pin");
     expect(
@@ -383,8 +391,15 @@ describe("the digest", () => {
     expect(Math.round((Date.now() - Date.parse(since)) / 86_400_000)).toBe(30);
   });
 
-  it("puts a pause in the Settings draft and opens Settings, saving nothing", async () => {
+  it("says it cannot tell whether learning is paused when it has not read the configuration", async () => {
     mount();
+    await openMemory();
+    press("Digest");
+    expect(await screen.findByText(/has not read the configuration here/)).toBeTruthy();
+  });
+
+  it("puts a pause in the Settings draft and opens Settings, saving nothing", async () => {
+    mount({ settings: true });
     await openMemory();
     press("Digest");
     fireEvent.click(await screen.findByRole("button", { name: "Pause learning in Settings" }));

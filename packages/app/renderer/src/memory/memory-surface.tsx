@@ -138,11 +138,21 @@ export function MemorySurface({ connection, open, onOpen, onHeader }: MemorySurf
   const [half, setHalf] = useState<"notes" | "digest">("notes");
   const [filter, setFilter] = useState<NoteFilter>("all");
   const [text, setText] = useState("");
-  const [chosen, setChosen] = useState<string | undefined>(open?.entryId);
+  /* Which note is open. A link's belongs to whichever daemon answers it, so it names no scope; one
+     chosen on this screen belongs to the scope it was chosen under, and to no other. */
+  const [chosenOf, setChosenOf] = useState<{ id: string; scope?: string } | undefined>(
+    open === undefined ? undefined : { id: open.entryId },
+  );
+  const { scope } = feed;
+  const chosen = chosenOf?.scope === undefined || chosenOf.scope === scope ? chosenOf?.id : undefined;
+  const setChosen = useCallback(
+    (id: string | undefined): void => setChosenOf(id === undefined ? undefined : { id, scope }),
+    [scope],
+  );
   useEffect(() => {
     if (open === undefined) return;
     setHalf("notes");
-    setChosen(open.entryId);
+    setChosenOf({ id: open.entryId });
   }, [open]);
 
   const { state } = feed;
@@ -153,6 +163,12 @@ export function MemorySurface({ connection, open, onOpen, onHeader }: MemorySurf
   const selectedId = chosen ?? visible[0]?.id;
   const selected = ordered.find((entry) => entry.id === selectedId);
   const selectedIndex = visible.findIndex((entry) => entry.id === selectedId);
+
+  /* The first note is chosen by being shown: a change that moves it down the list (Accept, Pin)
+     must not put another note under the person who pressed it. */
+  useEffect(() => {
+    if (chosen === undefined && selectedId !== undefined) setChosen(selectedId);
+  }, [chosen, selectedId, setChosen]);
 
   /* A chosen note that leaves (forgotten, rejected, or gone from what this caller may see) hands
      the selection to the row that took its place. One that was never here stays chosen, and the
@@ -167,7 +183,7 @@ export function MemorySurface({ connection, open, onOpen, onHeader }: MemorySurf
     if (entries.some((entry) => entry.id === chosen)) return;
     const next = focusAfterLeaving(was.ids, ids, chosen);
     setChosen(next === undefined ? undefined : ids[next]);
-  }, [state.phase, visible, entries, chosen, feed.scope]);
+  }, [state.phase, visible, entries, chosen, setChosen, feed.scope]);
 
   /* ---------- the answer to a waiting note, once its card has gone ---------- */
 
@@ -378,7 +394,8 @@ export function MemorySurface({ connection, open, onOpen, onHeader }: MemorySurf
             )}
             {form !== undefined && (
               <NoteForm
-                key={form.of?.id ?? NEW_NOTE_KEY}
+                /* Never the open note's own key: its detail is this form's sibling. */
+                key={`form:${form.of?.id ?? NEW_NOTE_KEY}`}
                 of={form.of}
                 draft={form.draft}
                 unchanged={sameDraft(form.draft, form.began)}
@@ -510,7 +527,9 @@ function NoteList({
         variant="two-line"
         rowId={(entry) => `memory-${entry.id}`}
         rowClassName={(_entry, _index, isSelected) =>
-          isSelected ? "orrery-memory__row orrery-memory__row--selected" : "orrery-memory__row"
+          isSelected
+            ? `orrery-memory__row orrery-memory__row--selected ${textClass("label")}`
+            : `orrery-memory__row ${textClass("label")}`
         }
         selectedIndex={selectedIndex}
         onSelect={(index) => {

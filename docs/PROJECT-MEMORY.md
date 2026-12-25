@@ -275,7 +275,8 @@ name and the consolidation run that made it.
 - **The digest.** `orrery memory digest` lists what the policy made active in the period, and the
   proposals waiting for you. You see shared notes and your own only. Orrery has no schedule of its
   own for it yet: the digest is made when you ask for it.
-- **In the app.** Attention has a Memory section, below the waits and out of the count (a note
+- **In the app.** Memory (below) shows the digest over the last 7, 30 or 90 days. Attention has a
+  Memory section, below the waits and out of the count (a note
   blocks no run). Each waiting note has Accept, Edit (accept in your own words) and Reject; each
   note the policy made active in the last seven days has Undo while it still applies. Reject and
   undo ask you to confirm first, with Keep focused and `Esc` keeping the note. The app reads the
@@ -294,7 +295,8 @@ name and the consolidation run that made it.
   proposal and the note it named, so an interrupted accept changes neither. Rejecting forgets it.
 - **Pausing learning.** `memory.learningPaused: true` stops consolidation, and so admission, from
   starting or writing, checked again at the write like `memory.consolidate.enabled`. Nothing
-  already in memory changes; the digest, accept, reject and undo still work.
+  already in memory changes; the digest, accept, reject and undo still work. In the app, Memory's
+  Digest says whether learning is paused and puts the change in the Settings draft for you to save.
 
 ## Promotion
 
@@ -356,7 +358,29 @@ The rules apply the narrower of the configuration a consolidation run was admitt
 live one: the kinds both name, the higher thresholds and the longer fade. The thresholds are
 starting values from the design, to be tuned against the benchmark.
 
+## In the app
+
+**Memory** (`❡`, `⌘9`) is in the app's rail while the daemon it is connected to has project memory
+on. **Notes** lists every note you may see, waiting ones first, then pinned, active, stale and
+superseded, with a filter on their text and status. Opening one shows what it says and why, whose
+it is, where it applies, its trust, level and status, what it was learned from and the notes it
+replaced or was replaced by. From there you can:
+
+| In the app | Command |
+| --- | --- |
+| **Remember something** | `orrery memory add` |
+| **Edit**, which writes a new note in the old one's place | `orrery memory supersede` |
+| **Pin**, **Unpin** | `orrery memory pin`, `orrery memory unpin` |
+| **Forget**, which asks you to confirm first | `orrery memory forget` |
+| **Accept**, **Edit**, **Reject** on a waiting note | `orrery memory accept`, `orrery memory reject` |
+| **Digest**, with **Undo**, **Pin** and **Not now** | `orrery memory digest`, `undo`, `pin`, `decline-pin` |
+
+Editing a pinned note leaves the new one unpinned. The app does not show the history of a note's
+moves yet. The design is in [design/110-memory.md](design/110-memory.md).
+
 ## Configuration
+
+These are also in the app, under **Project memory** in Settings.
 
 ```yaml
 memory:
