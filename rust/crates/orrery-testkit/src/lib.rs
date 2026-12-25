@@ -26,6 +26,8 @@ pub use logger::{Line, Lines};
 pub use matching::assert_includes;
 pub use scripted_agent::{ScriptedAgent, ScriptedAgents};
 pub use session::FakeSession;
+#[cfg(unix)]
+pub use workspace::write_program;
 pub use workspace::{TempWorkspace, real_path};
 
 /// The id of a process that has ended: this test program's own, which only listed its tests.
@@ -79,6 +81,17 @@ fn may_open_as_many_files_as_the_daemon() {
 /// daemon has more than 100 KB: a test thread's 2 MB of stack is for the code under test.
 fn on_the_heap<T>(test: impl Future<Output = T>) -> Pin<Box<impl Future<Output = T>>> {
     Box::pin(test)
+}
+
+/// Whether the shell finds `timeout`, which the line around Orrery's hook for Codex runs it with. macOS has none:
+/// there the line blocks every call, and Orrery opens no Codex with the hook.
+pub fn has_timeout() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = cfg!(target_os = "linux") || std::env::split_paths(&path).any(|dir| dir.join("timeout").is_file());
+    if !found {
+        eprintln!("skipped: no `timeout` on this machine");
+    }
+    found
 }
 
 /// The repository's checkout.

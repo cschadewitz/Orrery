@@ -243,7 +243,8 @@ pub fn listen_error_at(error: &io::Error, address: impl fmt::Display, port: u16)
 
 /// `server.listen(port, host)`.
 pub async fn listen_tcp(host: &str, port: u16) -> Result<TcpListener> {
-    // Node takes the first address of a name, and does not try the others. `[::1]` is not an address.
+    // Node takes the first address of a name, and does not try the others. `[::1]` is not an address,
+    // except to Windows.
     let address = tokio::net::lookup_host((host, port))
         .await
         .and_then(|mut found| found.next().ok_or_else(|| io::ErrorKind::NotFound.into()))

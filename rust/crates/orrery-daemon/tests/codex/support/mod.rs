@@ -6,6 +6,7 @@
 //! them a test here says that it was skipped, as its TypeScript does, or fails where
 //! `ORRERY_REQUIRE_INSTALLED_AGENTS` is set.
 
+pub mod evidence;
 pub mod model;
 pub mod wire;
 

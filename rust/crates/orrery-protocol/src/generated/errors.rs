@@ -56,5 +56,5 @@ impl ProtocolError {
 }
 
 /// `ProtocolErrorSchema`
-pub static PROTOCOL_ERROR_SCHEMA: Schema = Schema::at(&super::GRAPH, 624);
+pub static PROTOCOL_ERROR_SCHEMA: Schema = Schema::at(&super::GRAPH, 488);
 orrery_schema::parsed!(ProtocolError, PROTOCOL_ERROR_SCHEMA);

@@ -20,12 +20,7 @@ fn accepts(trusted: Vec<CertificateDer<'static>>, shown: &CertificateDer<'_>, na
     let trusted = Trusted::only(trusted);
     #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let servers = Servers {
-        chains: WebPkiServerVerifier::builder_with_provider(trusted.authorities, provider)
-            .build()
-            .unwrap(),
-        named: trusted.certificates,
-    };
+    let servers = Servers::new(&trusted, provider).unwrap();
     let name = ServerName::try_from(name).unwrap();
     let at = UnixTime::since_unix_epoch(Duration::from_secs(at));
     servers.verify_server_cert(shown, &[], &name, &[], at).is_ok()
@@ -49,6 +44,12 @@ fn a_server_that_signs_itself_is_trusted_once_it_is_named() {
     }
     // Another of the same name is not the one that was named.
     assert!(!accepts(vec![other], &certificate, "server.test", NOW));
+}
+
+#[test]
+fn nobody_is_trusted_where_no_authority_is() {
+    let certificate = alone(|_| {});
+    assert!(!accepts(vec![], &certificate, "server.test", NOW));
 }
 
 #[test]

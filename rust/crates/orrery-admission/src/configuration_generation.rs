@@ -7,12 +7,13 @@ mod runtime;
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_base::{ErrorCode, Json, JsonObject, Listeners, LocalBoxFuture, OrreryError, Result, Subscription};
 use orrery_contracts::agents::AgentRegistry;
 use orrery_core::template::PromptTemplate;
-use orrery_core::workflow::{NodeValidation, ValidationContext};
+use orrery_core::workflow::{NodeValidation, OneOffCheckContext, ValidationContext};
 use orrery_hooks::generated::plugin::PluginRestorationRecord;
 use orrery_js::json::{from_value, to_value};
 use orrery_js::string::compare;
@@ -210,11 +211,20 @@ impl ConfigurationGenerations {
     /// one publication will accept.
     pub fn validation_context(&self) -> ValidationContext<'static> {
         let material = self.current();
-        let custom = self.runtime.options.validate_custom_node.clone().or_else(|| {
+        runtime::validation_context(&material, self.custom_node_check(&material))
+    }
+
+    /// The same checks for a one-off workflow (#2442), which needs the published workflows
+    /// themselves.
+    pub fn one_off_context(&self, material: &Rc<GenerationMaterial>) -> OneOffCheckContext<'static> {
+        runtime::one_off_context(material, self.custom_node_check(material))
+    }
+
+    fn custom_node_check(&self, material: &GenerationMaterial) -> Option<ValidateCustomNode> {
+        self.runtime.options.validate_custom_node.clone().or_else(|| {
             let executors = material.executors.clone()?;
             Some(Rc::new(move |node: &NodeDef| executors.validate_node(node)) as ValidateCustomNode)
-        });
-        runtime::validation_context(&material, custom)
+        })
     }
 
     /// The `custom:*` node types the active generation can run (#1376): what the workflow editor
@@ -381,8 +391,29 @@ impl ConfigurationGenerations {
         material: Rc<GenerationMaterial>,
         recorded_request_id: Option<String>,
     ) -> Result<Rc<dyn CapturedLaunch>> {
-        let launch = GenerationLaunch::capture(&self.runtime.options, selection, material, recorded_request_id);
+        let options = &self.runtime.options;
+        let launch = GenerationLaunch::capture(options, selection, material, recorded_request_id, None);
         Ok(Rc::new(launch.await?))
+    }
+
+    /// Capture a launch of a workflow Orrery itself writes and no configuration lists (#2472), from
+    /// the configuration in use. Nothing is recorded, so this launch only checks: record the
+    /// definition in the workflow-version store, then start it by its identity with
+    /// `restore_direct_launch`.
+    pub async fn capture_unlisted(
+        &self,
+        write: impl FnOnce(&Rc<GenerationMaterial>) -> Result<WorkflowDefinition>,
+    ) -> Result<(Arc<WorkflowDefinition>, Rc<dyn CapturedLaunch>)> {
+        // Capture before the first await.
+        let material = self.current();
+        let definition = Arc::new(write(&material)?);
+        let selection = LaunchSelection {
+            workflow_version: Some(definition.version.clone()),
+            ..LaunchSelection::workflow(&definition.id)
+        };
+        let options = &self.runtime.options;
+        let launch = GenerationLaunch::capture(options, selection, material, None, Some(definition.clone())).await?;
+        Ok((definition, Rc::new(launch)))
     }
 }
 

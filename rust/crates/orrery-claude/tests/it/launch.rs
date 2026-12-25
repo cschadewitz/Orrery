@@ -19,7 +19,7 @@ use pretty_assertions::assert_eq;
 use serde_json::Value;
 
 use crate::stand::failure;
-use crate::support::{TempDir, agent, alive, chmod, env, run};
+use crate::support::{TempDir, agent, alive, env, run};
 
 const LOGGED_IN: &str = r#"echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0"#;
 const SIGNED_IN: &str = r#"echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'"#;
@@ -481,8 +481,8 @@ fn requires_version_to_exit_0_and_a_program_that_starts() {
             &error,
             "--version exited with 1; it is not a Claude Code Orrery can run.",
         );
-        let broken = dir.write("broken", "#!/nowhere/interpreter\n");
-        chmod(&broken, 0o755);
+        let broken = dir.join("broken");
+        orrery_testkit::write_program(&broken, "#!/nowhere/interpreter\n");
         let error = preflight(&dir, &broken, Preflight::default()).await.unwrap_err();
         says(&error, "--version could not start (ENOENT)");
         assert_eq!(error.detail("spawnError"), Some(&json!("ENOENT")));

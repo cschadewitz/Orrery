@@ -1,0 +1,5 @@
+/** The real Gemini CLI, which `ORRERY_GEMINI_CLI` names as for the TypeScript suites: see ../acp-code.mjs. */
+import { scenarioOf } from "../acp-code.mjs";
+
+export const about = "the real Gemini CLI over ACP, from its turns to a restart";
+export const { needs, prepare, session } = scenarioOf("gemini");
