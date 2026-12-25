@@ -7,8 +7,12 @@ use std::process;
 use std::rc::{Rc, Weak};
 
 use indexmap::IndexSet;
+use orrery_admission::admission_retry::RegisteredRetryClaims;
 use orrery_admission::capabilities::preflight::capability_checker;
+use orrery_admission::checkpoint_admission::CheckpointAdmissionService;
 use orrery_admission::configuration_generation::{ConfigurationGenerations, GenerationAssets, GenerationOptions};
+use orrery_admission::direct_admission::DirectAdmissionService;
+use orrery_admission::program::{ProgramOptions, ProgramService, ProgramSubmission};
 use orrery_base::{ErrorCode, Json, Logger, OrreryError, Result, Subscription, json, node_path as path, system_clock};
 use orrery_contracts::agents::registry::{AgentRegistry, AgentRegistryConfig};
 use orrery_core::features::{
@@ -52,8 +56,15 @@ pub struct App {
     pub orchestrator: Rc<Orchestrator>,
     pub generations: Rc<ConfigurationGenerations>,
     pub plan: PlanService,
-    pub retry_claims: FileRetryClaimStore,
-    pub admissions: Rc<dyn AdmissionStore>,
+    pub logger: Rc<dyn Logger>,
+    /// Requests, and the runs that carry them out.
+    pub program: ProgramService,
+    /// What was admitted under an idempotency key, once whatever a client repeats.
+    pub retries: Rc<RegisteredRetryClaims>,
+    pub direct_admissions: Rc<DirectAdmissionService>,
+    pub checkpoint_admissions: Rc<CheckpointAdmissionService>,
+    retry_claims: FileRetryClaimStore,
+    admissions: Rc<dyn AdmissionStore>,
     pub remote_sessions: RemoteSessions,
     /// Hooks (#1932, experimental flag `hooks`).
     pub lifecycle: Option<LifecycleBus>,
@@ -198,10 +209,36 @@ pub async fn bootstrap(
         }),
         lock_timeout_ms: None,
     })?;
+    let retries = Rc::new(RegisteredRetryClaims::new(
+        Rc::new(retry_claims.clone()),
+        Rc::new(AdmissionRetryFaults),
+    ));
+    let direct_admissions =
+        DirectAdmissionService::new(orchestrator.stores().clone(), retries.clone(), generations.clone())?;
+    let checkpoint_admissions = CheckpointAdmissionService::new(orchestrator.clone(), retries.clone())?;
+    let admissions: Rc<dyn AdmissionStore> = Rc::new(FileAdmissionStore::new(store_dir));
+    let program = ProgramService::new(
+        orchestrator.clone(),
+        ProgramOptions {
+            program_workflow_id: config.program.workflow.clone(),
+            item_workflow_id: Some(config.program.item_workflow.clone()),
+            submission: Some(ProgramSubmission {
+                admissions: admissions.clone(),
+                launches: generations.clone(),
+                retries: Some(retries.clone()),
+                authority: None,
+            }),
+        },
+    )?;
     Ok(App {
         orchestrator,
+        logger,
+        program,
+        retries,
+        direct_admissions: Rc::new(direct_admissions),
+        checkpoint_admissions: Rc::new(checkpoint_admissions),
         retry_claims,
-        admissions: Rc::new(FileAdmissionStore::new(store_dir)),
+        admissions,
         generations,
         plan,
         remote_sessions,

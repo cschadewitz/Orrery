@@ -1,10 +1,12 @@
 //! Model Context Protocol client, server and relay building blocks.
 //!
-//! Piece: ACP. See rust/PORTING.md.
+//! Piece: ACP, and COORDINATOR for `session_toolset` and `stdio`. See rust/PORTING.md.
 
 pub mod mcp_over_acp;
 pub mod mcp_relay;
 pub mod peer_tools_mcp;
+pub mod session_toolset;
+pub mod stdio;
 
 pub use mcp_over_acp::{McpMessageParams, McpOverAcpProvider, McpProtocolError, McpRequestHandler};
 pub use mcp_relay::{

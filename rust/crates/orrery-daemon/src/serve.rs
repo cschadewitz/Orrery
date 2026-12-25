@@ -12,10 +12,9 @@ use orrery_config::secrets_model::SecretsReadModel;
 use orrery_control::maintenance::MaintenanceOptions;
 use orrery_core::features::FeatureContext;
 use orrery_js::json;
-use orrery_protocol::generated::handshake::{AGENT_METHODS, READ_METHODS};
+use orrery_protocol::generated::handshake::{AGENT_METHODS, CONTROL_METHODS, READ_METHODS};
 use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
-use orrery_reads::ReadModel;
 use orrery_run::orchestrator::OrchestratorControl;
 use orrery_server::{
     DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, create_daemon_identity,
@@ -29,6 +28,7 @@ use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
 use crate::managed_deployment::launch_deployment;
+use crate::models::{Models, execution_runtime};
 use crate::pending;
 use crate::program::Context;
 use crate::proxy_socket::proxy_socket_request;
@@ -121,6 +121,7 @@ async fn serve_app(
     let host = flags.text("host").unwrap_or("127.0.0.1");
     let read_only = flags.on("read-only");
     let store_dir = loaded.store_dir();
+    let models = Models::new(app, loaded, read_only)?;
     let orchestrator: Rc<dyn OrchestratorControl> = app.orchestrator.clone();
     let engine = EngineSource::new(orchestrator.clone());
     let auth_dir = if flags.on("unauthenticated-loopback") {
@@ -139,6 +140,10 @@ async fn serve_app(
     let https = tailnet_https_enabled(&FeatureContext::default());
     let tailnet_ingress = tailnet_ingress_request(flags, https, &tailnet_client).await?;
     let identity = create_daemon_identity(&workspace_identity(&store_dir).await?)?;
+    let live = match &auth_dir {
+        Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
+        _ => None,
+    };
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = launcher {
         launcher.look();
@@ -148,7 +153,7 @@ async fn serve_app(
         DaemonCapability::RunsSubscribe,
         DaemonCapability::WorkflowsValidateInputs,
     ];
-    if !read_only {
+    if models.writes.is_some() {
         capabilities.push(DaemonCapability::RunsControl);
     }
     let sources = MethodSources {
@@ -156,7 +161,12 @@ async fn serve_app(
         store_dir: Some(store_dir.clone()),
         store: store.status.clone(),
         deployment: launch_deployment(&|name| std::env::var(name).ok()),
-        reads: Some(Rc::new(ReadModel::new(orchestrator, None))),
+        reads: Some(models.reads.clone()),
+        // A closed update start opens no agent.
+        agents: (!update.is_closed()).then(|| models.agents.clone()),
+        config: Some(models.config.clone()),
+        workflow_inputs: Some(models.workflow_inputs.clone()),
+        control: models.writes.as_ref().map(|writes| writes.control.clone()),
         remotes: (!read_only).then(|| {
             let (generations, workspace_id) = (app.generations.clone(), identity.workspace_id.clone());
             app.remote_sessions
@@ -188,10 +198,20 @@ async fn serve_app(
         && !update.is_closed()
         && let Err(error) = bootstrap_local_owner(auth_dir).await
     {
+        if let Some(live) = live {
+            live.close();
+        }
         daemon.close().await?;
         return Err(error);
     }
-    announce(context, &daemon, loaded, tailnet_ingress.as_ref(), auth_dir.as_ref());
+    announce(
+        context,
+        &daemon,
+        loaded,
+        &models,
+        tailnet_ingress.as_ref(),
+        auth_dir.as_ref(),
+    );
     if update.is_closed() {
         let target = json!({
             "workspaceId": identity.workspace_id,
@@ -212,6 +232,9 @@ async fn serve_app(
         ));
     }
     stopped(launcher).await?;
+    if let Some(live) = live {
+        live.close();
+    }
     daemon.close().await
 }
 
@@ -251,6 +274,7 @@ fn announce(
     context: &Context,
     daemon: &DaemonHandle,
     loaded: &LoadedConfig,
+    models: &Models,
     tailnet_ingress: Option<&TailnetIngressRequest>,
     auth_dir: Option<&AuthDirectory>,
 ) {
@@ -282,9 +306,12 @@ fn announce(
         READ_METHODS.join(", "),
         AGENT_METHODS.join(", ")
     ));
-    if context.args.flags.on("read-only") {
-        context.out("read-only: no 'runs.control' capability, and the control methods are absent from this daemon");
-    }
+    context.out(&match &models.writes {
+        Some(_) => format!("driving runs: {}", CONTROL_METHODS.join(", ")),
+        None => {
+            "read-only: no 'runs.control' capability, and the control methods are absent from this daemon".to_owned()
+        }
+    });
     context.out(&match auth_dir {
         Some(auth_dir) => format!(
             "authentication: token; local token file: {}",

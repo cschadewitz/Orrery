@@ -911,8 +911,9 @@ blob = "3be3a084f1413472677ba0553da5665bc0726a06"
 
 [[test]]
 ts = "packages/cli/test/own-memory-wiring-1399.test.ts"
-state = "todo"
+state = "ported"
 blob = "28e4d843bc38c5c9b2f06ceca4ca176189bf4284"
+rust = ["rust/crates/orrery-daemon/tests/session_factory.rs"]
 
 [[test]]
 ts = "packages/cli/test/owned-read-live-integration.test.ts"

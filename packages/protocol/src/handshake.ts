@@ -181,6 +181,13 @@ export const HelloParamsSchema = z
      * answers in this one instead, and says so in `HelloResult.protocol`.
      */
     fallback: ProtocolVersionSchema.optional(),
+    /**
+     * The protocol whose replies this client can parse: its build's own version (protocol 2.183,
+     * #2380). `protocol` is lower, the oldest daemon it works with. It decides only what the answer
+     * may carry (`deploymentForReader`), never whether the two sides are compatible. Absent from an
+     * older client, which is then read as before, by its offer.
+     */
+    reads: ProtocolVersionSchema.optional(),
   })
   .refine((p) => p.fallback === undefined || p.fallback.major === p.protocol.major - 1, {
     /* A fallback is the previous major and nothing else: a same-major or skipped-major pair
@@ -194,8 +201,8 @@ export type HelloParams = z.infer<typeof HelloParamsSchema>;
  * What a daemon can do; a client checks these rather than the Orrery version.
  *
  * **Do not add a name.** Every client up to 0.9.1 parses `hello.capabilities` as a closed list, so
- * one name it does not know fails its whole handshake (#2376). It also offers 2.0 whatever it is
- * (`CLIENT_PROTOCOL`), so a daemon cannot tell who would understand a new name. Something new is
+ * one name it does not know fails its whole handshake (#2376). Each also offers 2.0 whatever it is
+ * (`CLIENT_PROTOCOL`) and sends no `reads`, so a daemon cannot tell them apart. Something new is
  * found by its method in `hello.methods`, which every client reads as plain strings.
  */
 export const DAEMON_CAPABILITIES = [
