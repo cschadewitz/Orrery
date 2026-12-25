@@ -38,6 +38,16 @@ with those, the ones that stop most suites first.
 | `script` | A Python or Node script that does; `command` runs it. |
 | `inside` | The suite calls `startDaemon` with objects no other program can hold. Its Rust tests stand for it, and its state here is the port map's. |
 
+## A pair of both
+
+People update one machine at a time, so a TypeScript daemon delegates to a Rust one and the other way round.
+`--lead rust` makes the daemon that leads in a suite with several the Rust one, and the others TypeScript;
+`--lead node` turns that round. `LEADS` in `program.mjs` names the ones that lead.
+
+```sh
+node rust/conformance/run.mjs run --lead node packages/cli/test/delegation-883.test.ts
+```
+
 ## Which daemon really ran
 
 A suite whose daemon was the TypeScript one after all would pass and prove nothing. So:
