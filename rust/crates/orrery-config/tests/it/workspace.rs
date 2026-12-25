@@ -9,7 +9,7 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use orrery_auth::method::{DraftInstance, params_of};
 use orrery_base::{FakeClock, Json, LocalBoxFuture, OrreryError, Result, Work, json};
-use orrery_config::workflow_drafts::{DraftRevision, WorkflowDraftOptions};
+use orrery_config::workflow_drafts::{DraftRevision, DryRunSource, WorkflowDraftOptions};
 use orrery_config::{Check, ConfigHost, ConfigModel, ConfigModelOptions, DraftCaller, WorkflowDraftService};
 use orrery_core::workflow::ValidationContext;
 use orrery_js::json::{from_value, stringify, to_value};
@@ -37,8 +37,8 @@ type Tree = BTreeMap<String, Json>;
 /// What a check does when it is asked.
 type On = Json;
 
-struct Stage {
-    dir: String,
+pub struct Stage {
+    pub dir: String,
     beside: String,
     clock: Rc<FakeClock>,
     model: Rc<ConfigModel>,
@@ -51,6 +51,16 @@ struct Stage {
 }
 
 async fn play(script: Json) -> Json {
+    let (_top, stage) = set_up(&script).await;
+    let mut out = json!({ "steps": stage.clone().played(list(&script["steps"]), false).await });
+    if script.get("outside").is_some() {
+        out["outside"] = tree(&stage.beside).into_iter().collect();
+    }
+    stage.shown(&out)
+}
+
+/// The folders of a script and the services over them, before its first step.
+pub async fn set_up(script: &Json) -> (TempWorkspace, Rc<Stage>) {
     let top = TempWorkspace::new();
     let path = |name: &str| {
         let path = top.join(name);
@@ -85,12 +95,7 @@ async fn play(script: Json) -> Json {
     stage.put(&stage.beside, script.get("outside"));
     stage.put(&stage.dir, script.get("files"));
     *stage.seen.borrow_mut() = tree(&stage.dir);
-
-    let mut out = json!({ "steps": stage.clone().played(list(&script["steps"]), false).await });
-    if script.get("outside").is_some() {
-        out["outside"] = tree(&stage.beside).into_iter().collect();
-    }
-    stage.shown(&out)
+    (top, stage)
 }
 
 fn list(steps: &Json) -> Vec<Json> {
@@ -202,7 +207,8 @@ impl Stage {
         }
     }
 
-    fn played(self: Rc<Self>, steps: Vec<Json>, inside: bool) -> LocalBoxFuture<'static, Vec<Json>> {
+    /// Plays the steps, and gives what is written down of each.
+    pub fn played(self: Rc<Self>, steps: Vec<Json>, inside: bool) -> LocalBoxFuture<'static, Vec<Json>> {
         Box::pin(async move {
             let mut out = Vec::new();
             for step in steps {
@@ -241,7 +247,8 @@ impl Stage {
         })
     }
 
-    async fn call(self: Rc<Self>, name: &str, step: &Json) -> Result<Json> {
+    /// What one step's call answers.
+    pub async fn call(self: Rc<Self>, name: &str, step: &Json) -> Result<Json> {
         let on = step.get("on");
         let mut params = self.resolved(step.get("params").unwrap_or(&json!({})));
         if name != "dryRun" {
@@ -298,6 +305,25 @@ impl Stage {
             }
             other => panic!("no call {other}"),
         }
+    }
+
+    /// A dry run's first half, for casey.
+    pub async fn dry_run_source(self: &Rc<Self>, workflow_id: &str, expected_revision: i64) -> Result<DryRunSource> {
+        let caller = DraftCaller {
+            principal_id: "casey".to_owned(),
+            read: self.check("read", None),
+            write: self.check("write", None),
+            instance: None,
+        };
+        let params = DraftRevision {
+            workflow_id: workflow_id.to_owned(),
+            expected_revision,
+        };
+        self.drafts
+            .get()
+            .expect("the service")
+            .dry_run_source(params, caller)
+            .await
     }
 
     fn approval(self: &Rc<Self>, answers: &Json) -> orrery_auth::method::DraftCheck {
@@ -362,7 +388,7 @@ fn instance(draft: &DraftInstance) -> Json {
     out
 }
 
-fn failure(error: &OrreryError) -> Json {
+pub fn failure(error: &OrreryError) -> Json {
     let mut out = json!({ "message": error.message() });
     if let Some(fault) = ProtocolFault::of(error) {
         out["code"] = fault.code.as_str().into();
@@ -436,6 +462,37 @@ fn is_private(_file: &fs::Metadata) -> bool {
     false
 }
 
+/// `{ templates: true | false | [ids], … }` as a validation context; `null` for no generation.
+pub fn validation_context(spec: &Json) -> Option<ValidationContext<'static>> {
+    if spec.is_null() {
+        return None;
+    }
+    let listed = |name: &str| {
+        let allowed = spec.get(name)?.clone();
+        Some(move |value: &str| match &allowed {
+            Json::Array(values) => values.iter().any(|each| each == value),
+            all => *all == Json::Bool(true),
+        })
+    };
+    let mut context = ValidationContext::default();
+    if let Some(listed) = listed("templates") {
+        context.has_template = Some(Rc::new(listed));
+    }
+    if let Some(listed) = listed("workflows") {
+        context.has_workflow = Some(Rc::new(listed));
+    }
+    if let Some(listed) = listed("agents") {
+        context.has_agent = Some(Rc::new(move |agent: &AgentSelector| {
+            listed(match agent {
+                AgentSelector::String(name) => name,
+                AgentSelector::Id(agent) => &agent.id,
+                AgentSelector::Role(agent) => &agent.role,
+            })
+        }));
+    }
+    Some(context)
+}
+
 /// The configuration that the services belong to: the real one's documents, with a stand-in for its
 /// generations.
 struct Host(Rc<Stage>);
@@ -502,34 +559,7 @@ impl ConfigHost for Host {
     }
 
     fn validation_context(&self) -> Option<ValidationContext<'static>> {
-        let spec = self.says("context").unwrap_or_else(|| json!({}));
-        if spec.is_null() {
-            return None;
-        }
-        let listed = |name: &str| {
-            let allowed = spec.get(name)?.clone();
-            Some(move |value: &str| match &allowed {
-                Json::Array(values) => values.iter().any(|each| each == value),
-                all => *all == Json::Bool(true),
-            })
-        };
-        let mut context = ValidationContext::default();
-        if let Some(listed) = listed("templates") {
-            context.has_template = Some(Rc::new(listed));
-        }
-        if let Some(listed) = listed("workflows") {
-            context.has_workflow = Some(Rc::new(listed));
-        }
-        if let Some(listed) = listed("agents") {
-            context.has_agent = Some(Rc::new(move |agent: &AgentSelector| {
-                listed(match agent {
-                    AgentSelector::String(name) => name,
-                    AgentSelector::Id(agent) => &agent.id,
-                    AgentSelector::Role(agent) => &agent.role,
-                })
-            }));
-        }
-        Some(context)
+        validation_context(&self.says("context").unwrap_or_else(|| json!({})))
     }
 
     fn custom_node_types(&self) -> Option<Vec<String>> {

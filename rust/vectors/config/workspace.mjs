@@ -79,7 +79,7 @@ function changes(before, after) {
 const listed = (allowed, value) => (Array.isArray(allowed) ? allowed.includes(value) : allowed);
 
 /** `{ templates: true | false | [ids], … }` as a `ValidationContext`; `null` for no generation. */
-function validationContext(spec) {
+export function validationContext(spec) {
   if (spec === null) return undefined;
   const { templates, workflows, agents } = spec ?? {};
   return {
