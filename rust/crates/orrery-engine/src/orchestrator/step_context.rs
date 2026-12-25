@@ -190,6 +190,7 @@ impl Step {
         let run = self.rc.state.borrow().run.clone();
         let mut vars: JsonObject = run.vars.into_iter().collect();
         vars.extend(options.vars.clone().unwrap_or_default());
+        let mut undefined_vars = options.undefined_vars.clone();
         let mut start = StartRunOptions {
             parent_run_id: Some(self.rc.id.clone()),
             parent_step_run_id: Some(self.id.clone()),
@@ -211,10 +212,11 @@ impl Step {
                 // working vars or a loop or branch overlay say by now. A registered child workflow is
                 // admitted on its own inputs instead.
                 for (name, value) in launch_secret_selection(&self.rc, &graph) {
-                    match value {
-                        Some(value) => vars.insert(name, value),
-                        None => vars.shift_remove(&name),
-                    };
+                    undefined_vars.retain(|undefined| *undefined != name);
+                    if value.is_none() {
+                        undefined_vars.push(name.clone());
+                    }
+                    vars.insert(name, value.unwrap_or_default());
                 }
                 let definition = &self.rc.definition;
                 start.inline = Some(InlineWorkflow {
@@ -228,6 +230,7 @@ impl Step {
             }
         }
         start.vars = Some(vars);
+        start.undefined_vars = undefined_vars;
         let child = self
             .rc
             .with_ownership(async || self.engine.start_run(start, None).await)
