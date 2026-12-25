@@ -1,5 +1,9 @@
 //! packages/store/test, one module for each file.
 
+#[macro_use]
+#[path = "../conformance/mod.rs"]
+mod conformance;
+
 mod admission_event_sync;
 mod artifact_index;
 mod artifact_publication;
@@ -24,13 +28,17 @@ mod intake_journal_conformance;
 mod intake_payloads;
 mod jsonl_log;
 mod lease_store;
+mod memory_usage;
 mod plan_store;
 mod private_observation;
 mod redaction;
 mod refusal;
+mod store_conformance;
 mod store_writers;
 mod stores;
 mod support;
+mod tool_telemetry_store;
+mod ui_view_store;
 mod whole_store;
 mod workflow_store;
 mod workspace_identity;

@@ -1,6 +1,7 @@
 //! What the store's tests share.
 
 use std::cell::RefCell;
+use std::io::Write as _;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -48,6 +49,23 @@ pub fn read(file: &str) -> String {
 
 pub fn write(file: &str, text: impl AsRef<[u8]>) {
     std::fs::write(file, text).unwrap();
+}
+
+pub fn append(file: &str, text: impl AsRef<[u8]>) {
+    let mut file = std::fs::OpenOptions::new().append(true).open(file).unwrap();
+    file.write_all(text.as_ref()).unwrap();
+}
+
+/// `mkfifo -m 600 file`
+#[cfg(unix)]
+pub fn mkfifo(file: &str) {
+    let made = std::process::Command::new("mkfifo").args(["-m", "600", file]).status();
+    assert!(made.unwrap().success());
+}
+
+/// `Date.parse(iso)`
+pub fn time(iso: &str) -> i64 {
+    orrery_js::date::parse(iso).unwrap()
 }
 
 /// A logger that keeps its lines, and the lines.
