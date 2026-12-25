@@ -25,6 +25,13 @@ export type OrreryErrorCode =
   | "EXPRESSION_EVAL"
   | "ARTIFACT_MISSING"
   | "ARTIFACT_INVALID"
+  /**
+   * A piece of a file was asked for by the hash of a version the daemon no longer sends (#2533,
+   * incubating flag `remote-files`). Nothing was sent. Describe the file again (`files.stat`) and
+   * read the new version from its start. `details` has `contentHash`, the version there is now,
+   * when there is one.
+   */
+  | "FILE_CHANGED"
   | "AGENT_HOST_NOT_FOUND"
   | "AGENT_NOT_FOUND"
   | "AGENT_TRANSPORT"

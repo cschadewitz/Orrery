@@ -161,6 +161,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Project memory is experimental. Orrery keeps notes across requests in its store and puts a short brief of them into each agent step's prompt, so the agent's model provider sees that brief. Private notes stay out of briefs unless memory.privateEntries is on, and a learned note waits for you unless memory.admission is auto. It may change before it is stable.",
   },
   {
+    name: "remote-files",
+    stage: "incubating",
+    issue: 2533,
+    summary:
+      "Read the files of a run in pieces (`files.stat`, `files.read`) and show them in the app, wherever the run's host is.",
+  },
+  {
     name: "role-subagents",
     stage: "incubating",
     issue: 1141,

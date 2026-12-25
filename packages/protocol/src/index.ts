@@ -19,6 +19,7 @@ export * from "./claims.js";
 export * from "./subscriptions.js";
 export * from "./url-text.js";
 export * from "./artifacts.js";
+export * from "./files.js";
 export * from "./search.js";
 export * from "./agents.js";
 export * from "./secrets.js";
