@@ -11,8 +11,11 @@
 //! | `import { hostname } from "node:os"` | [`os`] |
 //! | `randomUUID()`, a SHA-256 in hex | [`crypto`] |
 //! | `process.kill(pid, 0)` | [`process`] |
-//! | `error.code === "ENOENT"` | [`NodeError::is`] |
-#![allow(unsafe_code, reason = "this is the crate that holds the unsafe code; each block says why it is sound")]
+//! | `error.code === "ENOENT"` | [`NodeError::is`], and [`ErrnoCode::is_errno`] on an `OrreryError` |
+#![allow(
+    unsafe_code,
+    reason = "this is the crate that holds the unsafe code; each block says why it is sound"
+)]
 
 pub mod crypto;
 pub mod error;
@@ -23,4 +26,4 @@ pub mod process;
 #[cfg(windows)]
 mod windows;
 
-pub use error::{NodeError, NodeResult, NodeResultExt};
+pub use error::{ErrnoCode, NodeError, NodeResult, NodeResultExt};

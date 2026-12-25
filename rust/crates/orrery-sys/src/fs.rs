@@ -11,10 +11,10 @@
 #[cfg(unix)]
 #[path = "fs/unix.rs"]
 mod platform;
-pub mod sync;
 #[cfg(windows)]
 #[path = "fs/windows.rs"]
 mod platform;
+pub mod sync;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -62,7 +62,8 @@ impl OpenFlags {
     pub const SYNC: Self = Self(flags::O_SYNC);
     pub const DSYNC: Self = Self(flags::O_DSYNC);
 
-    pub(crate) fn has(self, other: Self) -> bool {
+    /// Whether all of `other` is in these flags.
+    pub fn has(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
 }
@@ -217,19 +218,30 @@ pub struct WriteOptions {
 
 impl Default for WriteOptions {
     fn default() -> Self {
-        Self { flags: OpenFlags::W, mode: 0o666, flush: false }
+        Self {
+            flags: OpenFlags::W,
+            mode: 0o666,
+            flush: false,
+        }
     }
 }
 
 impl WriteOptions {
     /// `{ flag: "wx", mode }`: the file must not exist.
     pub fn new_file(mode: u32) -> Self {
-        Self { flags: OpenFlags::WX, mode, flush: false }
+        Self {
+            flags: OpenFlags::WX,
+            mode,
+            flush: false,
+        }
     }
 
     /// `{ mode }`.
     pub fn mode(mode: u32) -> Self {
-        Self { mode, ..Self::default() }
+        Self {
+            mode,
+            ..Self::default()
+        }
     }
 }
 
@@ -245,19 +257,31 @@ pub struct RmOptions {
 
 impl Default for RmOptions {
     fn default() -> Self {
-        Self { recursive: false, force: false, max_retries: 0, retry_delay_ms: 100 }
+        Self {
+            recursive: false,
+            force: false,
+            max_retries: 0,
+            retry_delay_ms: 100,
+        }
     }
 }
 
 impl RmOptions {
     /// `{ recursive: true, force: true }`.
     pub fn all() -> Self {
-        Self { recursive: true, force: true, ..Self::default() }
+        Self {
+            recursive: true,
+            force: true,
+            ..Self::default()
+        }
     }
 
     /// `{ force: true }`.
     pub fn force() -> Self {
-        Self { force: true, ..Self::default() }
+        Self {
+            force: true,
+            ..Self::default()
+        }
     }
 }
 
@@ -322,12 +346,29 @@ pub async fn write_file_with(
 
 /// `appendFile(path, data)`.
 pub async fn append_file(path: impl AsRef<Path>, data: impl Into<Vec<u8>>) -> NodeResult<()> {
-    write_file_with(path, data, WriteOptions { flags: OpenFlags::A, ..WriteOptions::default() }).await
+    write_file_with(
+        path,
+        data,
+        WriteOptions {
+            flags: OpenFlags::A,
+            ..WriteOptions::default()
+        },
+    )
+    .await
 }
 
 /// `appendFile(path, data, { mode })`.
 pub async fn append_file_mode(path: impl AsRef<Path>, data: impl Into<Vec<u8>>, mode: u32) -> NodeResult<()> {
-    write_file_with(path, data, WriteOptions { flags: OpenFlags::A, mode, flush: false }).await
+    write_file_with(
+        path,
+        data,
+        WriteOptions {
+            flags: OpenFlags::A,
+            mode,
+            flush: false,
+        },
+    )
+    .await
 }
 
 /// `open(path, flags)`.
@@ -338,7 +379,9 @@ pub async fn open(path: impl AsRef<Path>, flags: OpenFlags) -> NodeResult<FileHa
 /// `open(path, flags, mode)`.
 pub async fn open_mode(path: impl AsRef<Path>, flags: OpenFlags, mode: u32) -> NodeResult<FileHandle> {
     let path = owned(path);
-    blocking(move || sync::open_mode(path, flags, mode)).await.map(FileHandle::from)
+    blocking(move || sync::open_mode(path, flags, mode))
+        .await
+        .map(FileHandle::from)
 }
 
 /// `stat(path)`.

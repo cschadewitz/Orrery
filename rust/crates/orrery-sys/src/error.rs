@@ -7,6 +7,8 @@
 use std::fmt;
 use std::io;
 
+use orrery_base::OrreryError;
+
 /// An error of a system call, as Node reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NodeError {
@@ -27,7 +29,13 @@ pub type NodeResult<T> = Result<T, NodeError>;
 impl NodeError {
     /// An error with a known code.
     pub fn new(code: &'static str, syscall: &'static str) -> Self {
-        Self { code, syscall, path: None, dest: None, message: None }
+        Self {
+            code,
+            syscall,
+            path: None,
+            dest: None,
+            message: None,
+        }
     }
 
     /// The error of a system call that failed.
@@ -37,7 +45,10 @@ impl NodeError {
 
     /// Any Node error that is not a plain system error: its code and its whole message.
     pub fn with_message(code: &'static str, syscall: &'static str, message: impl Into<String>) -> Self {
-        Self { message: Some(message.into()), ..Self::new(code, syscall) }
+        Self {
+            message: Some(message.into()),
+            ..Self::new(code, syscall)
+        }
     }
 
     #[must_use]
@@ -59,7 +70,10 @@ impl NodeError {
 
     /// `error.errno`: libuv's number for the code on this platform.
     pub fn errno(&self) -> i32 {
-        CODES.iter().find(|known| known.name == self.code).map_or(UNKNOWN_ERRNO, |known| known.errno)
+        CODES
+            .iter()
+            .find(|known| known.name == self.code)
+            .map_or(UNKNOWN_ERRNO, |known| known.errno)
     }
 
     /// libuv's text for the code, without the call or the path.
@@ -85,6 +99,29 @@ impl fmt::Display for NodeError {
 }
 
 impl std::error::Error for NodeError {}
+
+impl From<NodeError> for OrreryError {
+    fn from(error: NodeError) -> Self {
+        OrreryError::foreign(error)
+    }
+}
+
+/// `(error as NodeJS.ErrnoException).code` on whatever was thrown.
+pub trait ErrnoCode {
+    /// The system error's code: `ENOENT`. `None` for an error of another kind.
+    fn errno_code(&self) -> Option<&'static str>;
+
+    /// `error.code === code`, for a system error's code.
+    fn is_errno(&self, code: &str) -> bool {
+        self.errno_code() == Some(code)
+    }
+}
+
+impl ErrnoCode for OrreryError {
+    fn errno_code(&self) -> Option<&'static str> {
+        self.downcast_ref::<NodeError>().map(|error| error.code)
+    }
+}
 
 /// `null`-safe `error.code === code` on a result, for the many `catch` blocks that let one code pass.
 pub trait NodeResultExt<T> {
@@ -121,7 +158,10 @@ pub fn code_of(error: &io::Error) -> &'static str {
 
 /// libuv's message for one of its names.
 pub fn message_of(code: &str) -> &'static str {
-    CODES.iter().find(|known| known.name == code).map_or("unknown error", |known| known.message)
+    CODES
+        .iter()
+        .find(|known| known.name == code)
+        .map_or("unknown error", |known| known.message)
 }
 
 struct Code {
@@ -235,7 +275,10 @@ codes! {
 
 #[cfg(unix)]
 pub(crate) fn system_code(raw: i32) -> &'static str {
-    CODES.iter().find(|known| known.errno == -raw).map_or("UNKNOWN", |known| known.name)
+    CODES
+        .iter()
+        .find(|known| known.errno == -raw)
+        .map_or("UNKNOWN", |known| known.name)
 }
 
 /// `uv_translate_sys_error` of libuv's `src/win/error.c`.

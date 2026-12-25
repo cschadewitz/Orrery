@@ -16,13 +16,14 @@ fn shown(path: &Path) -> String {
 /// Node refuses a path with a NUL byte before it makes the call.
 fn checked(path: &Path) -> NodeResult<&Path> {
     if path.as_os_str().as_encoded_bytes().contains(&0) {
-        let shown = shown(path).replace('\\', "\\\\").replace('\0', "\\x00").replace('\'', "\\'");
+        let shown = shown(path)
+            .replace('\\', "\\\\")
+            .replace('\0', "\\x00")
+            .replace('\'', "\\'");
         return Err(NodeError::with_message(
             "ERR_INVALID_ARG_VALUE",
             "",
-            format!(
-                "The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received '{shown}'"
-            ),
+            format!("The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received '{shown}'"),
         ));
     }
     Ok(path)
@@ -32,11 +33,7 @@ fn failed(code: Code, syscall: &'static str, path: &Path) -> NodeError {
     NodeError::new(code, syscall).on(shown(path))
 }
 
-fn call<T>(
-    syscall: &'static str,
-    path: &Path,
-    run: impl FnOnce(&Path) -> Result<T, Code>,
-) -> NodeResult<T> {
+fn call<T>(syscall: &'static str, path: &Path, run: impl FnOnce(&Path) -> Result<T, Code>) -> NodeResult<T> {
     run(checked(path)?).map_err(|code| failed(code, syscall, path))
 }
 
@@ -218,7 +215,14 @@ pub fn write_file_with(path: impl AsRef<Path>, data: impl AsRef<[u8]>, options: 
 
 /// `appendFileSync(path, data)`.
 pub fn append_file(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> NodeResult<()> {
-    write_file_with(path, data, WriteOptions { flags: OpenFlags::A, ..WriteOptions::default() })
+    write_file_with(
+        path,
+        data,
+        WriteOptions {
+            flags: OpenFlags::A,
+            ..WriteOptions::default()
+        },
+    )
 }
 
 /// `statSync(path)`.
@@ -285,7 +289,10 @@ pub fn mkdir_all_mode(path: impl AsRef<Path>, mode: u32) -> NodeResult<Option<St
         let mut made = platform::mkdir(Path::new(&next), mode);
         if made == Err("ENOENT") {
             // Everything before the last separator, or all of it when there is none.
-            let parent = next.rfind(platform::is_separator).map_or(next.as_str(), |at| &next[..at]).to_owned();
+            let parent = next
+                .rfind(platform::is_separator)
+                .map_or(next.as_str(), |at| &next[..at])
+                .to_owned();
             if parent != next {
                 paths.push(next);
                 paths.push(parent);
@@ -303,7 +310,11 @@ pub fn mkdir_all_mode(path: impl AsRef<Path>, mode: u32) -> NodeResult<Option<St
             Err(code @ ("EACCES" | "ENOSPC" | "ENOTDIR" | "EPERM")) => return Err(failed(code, "mkdir", path)),
             Err(code) => match platform::stat(Path::new(&next), true) {
                 Ok(stat) if !stat.is_directory() => {
-                    let code = if code == "EEXIST" && !paths.is_empty() { "ENOTDIR" } else { "EEXIST" };
+                    let code = if code == "EEXIST" && !paths.is_empty() {
+                        "ENOTDIR"
+                    } else {
+                        "EEXIST"
+                    };
                     return Err(failed(code, "mkdir", path));
                 }
                 Ok(_) => {}
@@ -345,7 +356,9 @@ pub fn link(existing: impl AsRef<Path>, path: impl AsRef<Path>) -> NodeResult<()
 
 /// `symlinkSync(target, path, type)`.
 pub fn symlink(target: impl AsRef<Path>, path: impl AsRef<Path>, kind: LinkKind) -> NodeResult<()> {
-    call_two("symlink", target.as_ref(), path.as_ref(), |target, path| platform::symlink(target, path, kind))
+    call_two("symlink", target.as_ref(), path.as_ref(), |target, path| {
+        platform::symlink(target, path, kind)
+    })
 }
 
 /// `readlinkSync(path)`.
@@ -370,7 +383,11 @@ pub fn realpath(path: impl AsRef<Path>) -> NodeResult<String> {
     let mut known: std::collections::HashSet<String> = std::collections::HashSet::new();
 
     let root_of = |path: &str| -> String {
-        if cfg!(windows) { crate::path::win32::parse(path).root } else { "/".to_owned() }
+        if cfg!(windows) {
+            crate::path::win32::parse(path).root
+        } else {
+            "/".to_owned()
+        }
     };
     let mut current = root_of(&current_path);
     let mut position = current.len();
@@ -379,7 +396,9 @@ pub fn realpath(path: impl AsRef<Path>) -> NodeResult<String> {
         known.insert(current.clone());
     }
     while position < current_path.len() {
-        let result = current_path[position..].find(platform::is_separator).map(|at| at + position);
+        let result = current_path[position..]
+            .find(platform::is_separator)
+            .map(|at| at + position);
         let previous = current.clone();
         let base;
         match result {
@@ -459,7 +478,9 @@ pub fn truncate(path: impl AsRef<Path>, length: u64) -> NodeResult<()> {
 
 /// `copyFileSync(from, to, mode)`.
 pub fn copy_file(from: impl AsRef<Path>, to: impl AsRef<Path>, exclusive: bool) -> NodeResult<()> {
-    call_two("copyfile", from.as_ref(), to.as_ref(), |from, to| platform::copy_file(from, to, exclusive))
+    call_two("copyfile", from.as_ref(), to.as_ref(), |from, to| {
+        platform::copy_file(from, to, exclusive)
+    })
 }
 
 /// `rmSync(path, options)`. A port of `lib/internal/fs/rimraf.js`.
@@ -472,7 +493,10 @@ pub fn rm(path: impl AsRef<Path>, options: RmOptions) -> NodeResult<()> {
             return Err(NodeError::with_message(
                 "ERR_FS_EISDIR",
                 "rm",
-                format!("Path is a directory: rm returned EISDIR (is a directory) {}", shown(path)),
+                format!(
+                    "Path is a directory: rm returned EISDIR (is a directory) {}",
+                    shown(path)
+                ),
             )
             .on(shown(path)));
         }
@@ -492,7 +516,9 @@ fn rimraf(path: &Path, options: RmOptions) -> NodeResult<()> {
             Ok(()) => return Ok(()),
             Err(error) if may_retry(&error) && retries < options.max_retries => {
                 retries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(u64::from(retries) * options.retry_delay_ms));
+                std::thread::sleep(std::time::Duration::from_millis(
+                    u64::from(retries) * options.retry_delay_ms,
+                ));
             }
             // The file is already gone.
             Err(error) if error.is("ENOENT") => return Ok(()),

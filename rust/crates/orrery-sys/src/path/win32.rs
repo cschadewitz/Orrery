@@ -6,9 +6,34 @@ pub const SEP: char = '\\';
 pub const DELIMITER: char = ';';
 
 const RESERVED_NAMES: [&str; 28] = [
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2",
-    "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "COM\u{b9}", "COM\u{b2}", "COM\u{b3}", "LPT\u{b9}",
-    "LPT\u{b2}", "LPT\u{b3}",
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "COM1",
+    "COM2",
+    "COM3",
+    "COM4",
+    "COM5",
+    "COM6",
+    "COM7",
+    "COM8",
+    "COM9",
+    "LPT1",
+    "LPT2",
+    "LPT3",
+    "LPT4",
+    "LPT5",
+    "LPT6",
+    "LPT7",
+    "LPT8",
+    "LPT9",
+    "COM\u{b9}",
+    "COM\u{b2}",
+    "COM\u{b3}",
+    "LPT\u{b9}",
+    "LPT\u{b2}",
+    "LPT\u{b3}",
 ];
 
 fn is_separator(code: u8) -> bool {
@@ -46,7 +71,10 @@ enum Unc {
     /// Not a UNC root after all.
     None,
     /// `\\server\share`, and the offset just past the share.
-    Root { server: (usize, usize), share: (usize, usize) },
+    Root {
+        server: (usize, usize),
+        share: (usize, usize),
+    },
 }
 
 /// Matches `\\server\share` at the start of a path that begins with two separators.
@@ -67,7 +95,10 @@ fn match_unc(path: &[u8]) -> Unc {
         return Unc::None;
     }
     let share_end = skip(share_start, false);
-    Unc::Root { server: (2, server_end), share: (share_start, share_end) }
+    Unc::Root {
+        server: (2, server_end),
+        share: (share_start, share_end),
+    }
 }
 
 fn is_device_server(server: &str) -> bool {
@@ -283,7 +314,9 @@ pub fn is_absolute(path: &str) -> bool {
 /// `path.win32.join(...parts)`.
 pub fn join_all(parts: &[&str]) -> String {
     let parts: Vec<&str> = parts.iter().copied().filter(|part| !part.is_empty()).collect();
-    let Some(first) = parts.first() else { return ".".to_owned() };
+    let Some(first) = parts.first() else {
+        return ".".to_owned();
+    };
     let mut joined = parts.join("\\");
 
     // The joined path must not start with two separators, because `normalize` would mistake it for a UNC
@@ -315,7 +348,9 @@ pub fn join_all(parts: &[&str]) -> String {
     }
 
     // No normalizing when a component is a reserved device name.
-    let reserved = joined.split('\\').any(|part| part.find(':').is_some_and(|colon| is_reserved_name(part, Some(colon))));
+    let reserved = joined
+        .split('\\')
+        .any(|part| part.find(':').is_some_and(|colon| is_reserved_name(part, Some(colon))));
     if reserved {
         return joined.replace('/', "\\");
     }
@@ -358,7 +393,11 @@ pub fn relative(from: &str, to: &str) -> String {
         let from_split = split(&from_orig);
         let to_split = split(&to_orig);
         let length = from_split.len().min(to_split.len());
-        let same = from_split.iter().zip(&to_split).take_while(|(a, b)| a.to_lowercase() == b.to_lowercase()).count();
+        let same = from_split
+            .iter()
+            .zip(&to_split)
+            .take_while(|(a, b)| a.to_lowercase() == b.to_lowercase())
+            .count();
         if same == 0 {
             return to_orig;
         }
@@ -371,7 +410,11 @@ pub fn relative(from: &str, to: &str) -> String {
             }
             return String::new();
         }
-        return format!("{}{}", "..\\".repeat(from_split.len() - same), to_split[same..].join("\\"));
+        return format!(
+            "{}{}",
+            "..\\".repeat(from_split.len() - same),
+            to_split[same..].join("\\")
+        );
     }
 
     // Leading backslashes, then trailing ones, which only UNC paths have.
@@ -440,7 +483,13 @@ pub fn relative(from: &str, to: &str) -> String {
         }
     }
     to_start += shared;
-    let rest = |start: usize| if start < to_end { text(&to_orig_units[start..to_end]) } else { String::new() };
+    let rest = |start: usize| {
+        if start < to_end {
+            text(&to_orig_units[start..to_end])
+        } else {
+            String::new()
+        }
+    };
     if !out.is_empty() {
         return format!("{out}{}", rest(to_start));
     }
@@ -478,7 +527,11 @@ pub fn dirname(path: &str) -> String {
         return ".".to_owned();
     }
     if len == 1 {
-        return if separator_at(bytes, 0) { path.to_owned() } else { ".".to_owned() };
+        return if separator_at(bytes, 0) {
+            path.to_owned()
+        } else {
+            ".".to_owned()
+        };
     }
     let mut root_end: Option<usize> = None;
     let mut offset = 0;

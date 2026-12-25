@@ -96,7 +96,9 @@ pub fn to_namespaced_path(path: impl AsRef<str>) -> String {
 /// `process.cwd()`. Empty when the working directory is gone, which makes `resolve` answer a relative
 /// path, as Node's own code allows for.
 fn cwd() -> String {
-    std::env::current_dir().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default()
+    std::env::current_dir()
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// The byte at `index`, or `None` past the end, as `charCodeAt` answers `NaN`.
@@ -229,7 +231,11 @@ fn basename_from(path: &str, suffix: Option<&str>, start: usize, is_separator: f
         // `slice(start, -1)` cannot happen here: `end` is only `None` when nothing was decided, and then
         // Node uses the length of the path.
         let end = end.unwrap_or(bytes.len());
-        return if start < end { path[start..end].to_owned() } else { String::new() };
+        return if start < end {
+            path[start..end].to_owned()
+        } else {
+            String::new()
+        };
     }
     for i in (start..bytes.len()).rev() {
         if is_separator(bytes[i]) {
@@ -297,7 +303,11 @@ fn last_part(path: &str, from: usize, part: usize, is_separator: fn(u8) -> bool)
         }
         _ => None,
     };
-    LastPart { start: start_part, end, dot }
+    LastPart {
+        start: start_part,
+        end,
+        dot,
+    }
 }
 
 #[cfg(test)]
@@ -339,13 +349,22 @@ mod tests {
         for entry in list(&recorded["one"]) {
             let path = text(&entry["path"]);
             same("normalize", path, &(kind.normalize)(path), text(&entry["normalize"]));
-            assert_eq!((kind.is_absolute)(path), entry["absolute"].as_bool().unwrap(), "{name} {path:?}");
+            assert_eq!(
+                (kind.is_absolute)(path),
+                entry["absolute"].as_bool().unwrap(),
+                "{name} {path:?}"
+            );
             same("dirname", path, &(kind.dirname)(path), text(&entry["dirname"]));
             same("basename", path, &(kind.basename)(path, None), text(&entry["basename"]));
             same("extname", path, &(kind.extname)(path), text(&entry["extname"]));
             for (suffix, node) in suffixes.iter().zip(list(&entry["without"])) {
                 let given = format!("{path} without {}", text(suffix));
-                same("basename", &given, &(kind.basename)(path, Some(text(suffix))), text(node));
+                same(
+                    "basename",
+                    &given,
+                    &(kind.basename)(path, Some(text(suffix))),
+                    text(node),
+                );
             }
             let parsed = (kind.parse)(path);
             let node = &entry["parse"];
@@ -365,14 +384,29 @@ mod tests {
         }
         for case in list(&recorded["resolve"]) {
             let parts = [text(&case[0]), text(&case[1])];
-            same("resolve", &format!("{parts:?}"), &(kind.resolve)(&parts), text(&case[2]));
+            same(
+                "resolve",
+                &format!("{parts:?}"),
+                &(kind.resolve)(&parts),
+                text(&case[2]),
+            );
         }
         for case in list(&recorded["relative"]) {
             let parts = [text(&case[0]), text(&case[1])];
-            same("relative", &format!("{parts:?}"), &(kind.relative)(parts[0], parts[1]), text(&case[2]));
+            same(
+                "relative",
+                &format!("{parts:?}"),
+                &(kind.relative)(parts[0], parts[1]),
+                text(&case[2]),
+            );
         }
         for case in list(&recorded["namespaced"]) {
-            same("namespaced", text(&case[0]), &(kind.namespaced)(text(&case[0])), text(&case[1]));
+            same(
+                "namespaced",
+                text(&case[0]),
+                &(kind.namespaced)(text(&case[0])),
+                text(&case[1]),
+            );
         }
         assert!(checked > 4000, "only {checked} answers were compared");
     }

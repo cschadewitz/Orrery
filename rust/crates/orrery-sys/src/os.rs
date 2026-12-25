@@ -66,9 +66,11 @@ pub fn homedir() -> NodeResult<String> {
     #[cfg(windows)]
     {
         match env("USERPROFILE") {
-            Some(home) if home.len() < 3 => {
-                Err(NodeError::with_message("ERR_SYSTEM_ERROR", "uv_os_homedir", HOMEDIR_MESSAGE))
-            }
+            Some(home) if home.len() < 3 => Err(NodeError::with_message(
+                "ERR_SYSTEM_ERROR",
+                "uv_os_homedir",
+                HOMEDIR_MESSAGE,
+            )),
             Some(home) => Ok(home),
             None => user_info().map(|user| user.homedir),
         }
@@ -76,14 +78,15 @@ pub fn homedir() -> NodeResult<String> {
 }
 
 #[cfg(windows)]
-const HOMEDIR_MESSAGE: &str =
-    "A system error occurred: uv_os_homedir returned ENOENT (no such file or directory)";
+const HOMEDIR_MESSAGE: &str = "A system error occurred: uv_os_homedir returned ENOENT (no such file or directory)";
 
 /// `os.tmpdir()`.
 pub fn tmpdir() -> String {
     #[cfg(unix)]
     {
-        let set = ["TMPDIR", "TMP", "TEMP"].into_iter().find_map(|name| env(name).filter(|dir| !dir.is_empty()));
+        let set = ["TMPDIR", "TMP", "TEMP"]
+            .into_iter()
+            .find_map(|name| env(name).filter(|dir| !dir.is_empty()));
         let Some(mut dir) = set else { return "/tmp".to_owned() };
         if dir.len() > 1 && dir.ends_with('/') {
             dir.pop();
@@ -94,7 +97,9 @@ pub fn tmpdir() -> String {
     {
         let not_empty = |name: &str| env(name).filter(|value| !value.is_empty());
         let mut path = not_empty("TEMP").or_else(|| not_empty("TMP")).unwrap_or_else(|| {
-            let root = not_empty("SystemRoot").or_else(|| env("windir")).unwrap_or_else(|| "undefined".to_owned());
+            let root = not_empty("SystemRoot")
+                .or_else(|| env("windir"))
+                .unwrap_or_else(|| "undefined".to_owned());
             format!("{root}\\temp")
         });
         if path.len() > 1 && path.ends_with('\\') && !path[..path.len() - 1].ends_with(':') {
@@ -146,7 +151,9 @@ pub fn user_info() -> NodeResult<UserInfo> {
                 return String::new();
             }
             // SAFETY: the call left a NUL-terminated string here, inside `buffer`, which is still alive.
-            unsafe { std::ffi::CStr::from_ptr(pointer) }.to_string_lossy().into_owned()
+            unsafe { std::ffi::CStr::from_ptr(pointer) }
+                .to_string_lossy()
+                .into_owned()
         };
         return Ok(UserInfo {
             username: text(entry.pw_name),

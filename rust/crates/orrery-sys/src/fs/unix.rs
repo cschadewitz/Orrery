@@ -100,7 +100,11 @@ fn to_stat(meta: &std::fs::Metadata) -> Stat {
 }
 
 pub fn stat(path: &Path, follow: bool) -> Result<Stat, Code> {
-    let meta = if follow { std::fs::metadata(path) } else { std::fs::symlink_metadata(path) };
+    let meta = if follow {
+        std::fs::metadata(path)
+    } else {
+        std::fs::symlink_metadata(path)
+    };
     meta.map(|meta| to_stat(&meta)).map_err(io)
 }
 
@@ -187,10 +191,16 @@ pub fn close(file: File) -> Result<(), Code> {
 /// `uv__fs_to_timespec`: a double of seconds, cut to microseconds.
 fn to_timespec(time: f64) -> Timespec {
     if time.is_infinite() {
-        return Timespec { tv_sec: 0, tv_nsec: rustix::fs::UTIME_NOW };
+        return Timespec {
+            tv_sec: 0,
+            tv_nsec: rustix::fs::UTIME_NOW,
+        };
     }
     if time.is_nan() {
-        return Timespec { tv_sec: 0, tv_nsec: rustix::fs::UTIME_OMIT };
+        return Timespec {
+            tv_sec: 0,
+            tv_nsec: rustix::fs::UTIME_OMIT,
+        };
     }
     let mut sec = time as i64;
     let mut nsec = ((time - sec as f64) * 1e9) as i64;
@@ -199,11 +209,17 @@ fn to_timespec(time: f64) -> Timespec {
         nsec += 1_000_000_000;
         sec -= 1;
     }
-    Timespec { tv_sec: sec, tv_nsec: nsec as _ }
+    Timespec {
+        tv_sec: sec,
+        tv_nsec: nsec as _,
+    }
 }
 
 fn to_times(atime: f64, mtime: f64) -> Timestamps {
-    Timestamps { last_access: to_timespec(atime), last_modification: to_timespec(mtime) }
+    Timestamps {
+        last_access: to_timespec(atime),
+        last_modification: to_timespec(mtime),
+    }
 }
 
 pub fn utimes(path: &Path, atime: f64, mtime: f64) -> Result<(), Code> {
@@ -240,12 +256,16 @@ pub fn symlink(target: &Path, path: &Path, _kind: LinkKind) -> Result<(), Code> 
 }
 
 pub fn readlink(path: &Path) -> Result<String, Code> {
-    std::fs::read_link(path).map(|target| target.to_string_lossy().into_owned()).map_err(io)
+    std::fs::read_link(path)
+        .map(|target| target.to_string_lossy().into_owned())
+        .map_err(io)
 }
 
 pub fn realpath(path: &Path) -> Result<String, Code> {
     // `std` calls `realpath(3)`, as libuv does.
-    std::fs::canonicalize(path).map(|real| real.to_string_lossy().into_owned()).map_err(io)
+    std::fs::canonicalize(path)
+        .map(|real| real.to_string_lossy().into_owned())
+        .map_err(io)
 }
 
 pub fn access(path: &Path, mode: Access) -> Result<(), Code> {
@@ -296,7 +316,13 @@ fn entries(path: &Path) -> Result<Vec<(OsString, FileKind)>, Code> {
 
 pub fn scandir(path: &Path) -> Result<Vec<DirEntry>, Code> {
     let entries = entries(path)?;
-    Ok(entries.into_iter().map(|(name, kind)| DirEntry { name: name.to_string_lossy().into_owned(), kind }).collect())
+    Ok(entries
+        .into_iter()
+        .map(|(name, kind)| DirEntry {
+            name: name.to_string_lossy().into_owned(),
+            kind,
+        })
+        .collect())
 }
 
 pub fn raw_names(path: &Path) -> Result<Vec<OsString>, Code> {
@@ -341,8 +367,14 @@ fn copy_open_file(source: &File, info: &std::fs::Metadata, target: &File, exclus
         }
     }
     let times = Timestamps {
-        last_access: Timespec { tv_sec: info.atime(), tv_nsec: info.atime_nsec() as _ },
-        last_modification: Timespec { tv_sec: info.mtime(), tv_nsec: info.mtime_nsec() as _ },
+        last_access: Timespec {
+            tv_sec: info.atime(),
+            tv_nsec: info.atime_nsec() as _,
+        },
+        last_modification: Timespec {
+            tv_sec: info.mtime(),
+            tv_nsec: info.mtime_nsec() as _,
+        },
     };
     retry(|| rustix::fs::futimens(target, &times))?;
     // As with `cp -p`, an owner that cannot be set is not an error.

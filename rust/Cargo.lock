@@ -684,11 +684,14 @@ dependencies = [
  "getrandom",
  "hex",
  "libc",
+ "orrery-base",
+ "orrery-js",
  "rustix",
  "serde_json",
  "sha2",
  "tempfile",
  "tokio",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

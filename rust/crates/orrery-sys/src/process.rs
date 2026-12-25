@@ -59,7 +59,9 @@ mod tests {
 
     #[test]
     fn a_process_that_ended_is_not() {
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap()).arg("--list").output();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .output();
         assert!(child.as_mut().is_ok_and(|output| output.status.success()));
         // A number no Linux, macOS or Windows process has.
         let error = kill(i32::MAX, 0).unwrap_err();
