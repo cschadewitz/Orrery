@@ -1,0 +1,122 @@
+#!/usr/bin/env node
+/**
+ * Runs the same requests against two daemons on copies of one store, and shows where they differ:
+ * status, headers, answers, pushed messages, output, exit and every file they leave behind.
+ *
+ *   node rust/conformance/compare.mjs                        every scenario, TypeScript against Rust
+ *   node rust/conformance/compare.mjs reads refusals         some of them
+ *   node rust/conformance/compare.mjs --against node         TypeScript against itself: must be equal
+ *
+ * `--bin <path>` compares another build, `--flags <a,b>` turns incubating and experimental flags on,
+ * `--show <n>` prints more differences. `--dir <path>` works there and leaves the transcripts and the
+ * store, which the next comparison in that directory uses again.
+ */
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { panicLog, panics, unported } from "./program.mjs";
+import { startDaemon } from "./compare/daemon.mjs";
+import { compareRuns } from "./compare/transcript.mjs";
+import { contents, demoStore } from "./compare/workspace.mjs";
+
+const SCENARIOS = new URL("compare/scenarios/", import.meta.url);
+const names = readdirSync(SCENARIOS)
+  .filter((name) => name.endsWith(".mjs"))
+  .map((name) => name.slice(0, -4));
+
+const { values: flags, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    against: { type: "string", default: "rust" },
+    bin: { type: "string", default: fileURLToPath(new URL("../target/debug/orrery-daemon", import.meta.url)) },
+    flags: { type: "string", default: "" },
+    show: { type: "string", default: "20" },
+    dir: { type: "string" },
+  },
+});
+const chosen = positionals.length > 0 ? positionals : names;
+for (const name of chosen)
+  if (!names.includes(name)) throw new Error(`no scenario "${name}"; there are ${names.join(", ")}`);
+const other = flags.against === "node" ? "node" : resolve(flags.bin);
+if (other !== "node" && !existsSync(other)) throw new Error(`${other} is missing: cargo build -p orrery-daemon`);
+
+const work = flags.dir ? resolve(flags.dir) : mkdtempSync(join(tmpdir(), "orrery-compare-"));
+let store;
+
+/**
+ * One scenario on one daemon: its transcript, the store it left and how the daemon failed, if it did.
+ * Only the Rust daemon may fail here: the TypeScript one is the measure.
+ */
+async function play(scenario, impl) {
+  store.restore();
+  const { workspace, home } = store;
+  scenario.prepare?.(workspace);
+  const panicDir = join(work, "panics");
+  rmSync(panicDir, { recursive: true, force: true });
+  mkdirSync(panicDir);
+  const since = Date.now() - 1_000;
+  const env = {
+    ...scenario.env,
+    ...(flags.flags && { ORRERY_INCUBATING: flags.flags, ORRERY_EXPERIMENTAL: flags.flags }),
+  };
+  const result = { since, transcript: [], files: [], troubles: [] };
+  const trouble = (error) => {
+    if (impl === "node") throw error;
+    result.troubles.push(error.message);
+  };
+  try {
+    const daemon = await startDaemon({ impl, workspace, home, panicLog: panicLog(panicDir), env, args: scenario.args });
+    result.transcript = daemon.transcript;
+    try {
+      await scenario.run(daemon);
+    } catch (error) {
+      trouble(new Error(`the scenario could not go on after "${daemon.transcript.at(-1)?.step}": ${error.message}`));
+    } finally {
+      await daemon.stop();
+    }
+  } catch (error) {
+    trouble(error);
+  }
+  for (const { message, place } of panics(panicDir)) {
+    const waits = unported(message);
+    result.troubles.push(waits ? `not ported yet: ${waits} (${place})` : `it panicked at ${place}: ${message}`);
+  }
+  result.files = contents(workspace);
+  return result;
+}
+
+const short = (value) => {
+  const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "nothing");
+  return text.length > 300 ? `${text.slice(0, 300)}…` : text;
+};
+
+let failed = 0;
+try {
+  store = demoStore(work);
+  for (const name of chosen) {
+    const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
+    const [left, right] = [await play(scenario, "node"), await play(scenario, other)];
+    // A daemon that never served left nothing to compare.
+    const differences = right.transcript.length > 0 ? compareRuns(left, right, store.before) : [];
+    if (flags.dir) {
+      mkdirSync(join(work, name), { recursive: true });
+      writeFileSync(join(work, name, "left.json"), JSON.stringify(left, undefined, 2));
+      writeFileSync(join(work, name, "right.json"), JSON.stringify(right, undefined, 2));
+    }
+    const same = differences.length === 0 && right.troubles.length === 0;
+    console.log(
+      `${same ? "same" : "DIFFERENT"} ${name}: ${left.transcript.length} steps, ${left.files.length} files, ${differences.length} differences`,
+    );
+    if (!same) failed++;
+    for (const text of new Set(right.troubles)) console.log(`  ${text.trimEnd().replaceAll("\n", "\n  ")}`);
+    for (const { path, left: a, right: b } of differences.slice(0, Number(flags.show)))
+      console.log(
+        `  ${path}\n    TypeScript  ${short(a)}\n    ${other === "node" ? "again       " : "Rust        "}${short(b)}`,
+      );
+  }
+} finally {
+  if (!flags.dir) rmSync(work, { recursive: true, force: true });
+}
+if (failed > 0) process.exitCode = 1;
