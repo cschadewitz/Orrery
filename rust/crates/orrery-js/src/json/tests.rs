@@ -1,0 +1,73 @@
+use super::*;
+use std::collections::BTreeMap;
+
+#[test]
+fn keeps_what_json_stringify_keeps() {
+    let text = r#"{"b":1,"a":[1.5,true,null,"x\n\u0001\u007f\ud83d"],"10":0,"2":{},"é":"🎉"}"#;
+    let value = parse(text).unwrap();
+    assert_eq!(
+        stringify(&value),
+        "{\"2\":{},\"10\":0,\"b\":1,\"a\":[1.5,true,null,\"x\\n\\u0001\u{7f}\\ud83d\"],\"é\":\"🎉\"}"
+    );
+}
+#[test]
+fn indents_like_json_stringify() {
+    let value = json!({ "a": [], "b": {}, "c": [1, { "d": 2 }] });
+    assert_eq!(
+        stringify_indent(&value, 2),
+        "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    1,\n    {\n      \"d\": 2\n    }\n  ]\n}"
+    );
+}
+
+#[test]
+fn writes_numbers_as_javascript_does() {
+    for (value, text) in [
+        (1.0, "1"),
+        (-0.0, "0"),
+        (1e21, "1e+21"),
+        (123456789012345680000.0, "123456789012345680000"),
+        (1e-7, "1e-7"),
+        (0.1, "0.1"),
+        (f64::NAN, "null"),
+        (9_007_199_254_740_993.0, "9007199254740992"),
+    ] {
+        assert_eq!(stringify(&value), text);
+        assert_eq!(stringify(&number(value)), text);
+    }
+    assert_eq!(stringify(&u64::MAX), "18446744073709552000");
+    assert_eq!(parse("1.0").unwrap(), json!(1));
+    assert_eq!(parse("-0").unwrap(), json!(0));
+    assert_eq!(parse("1e999").unwrap(), Value::Null);
+}
+
+#[test]
+fn a_repeated_key_keeps_its_place_and_takes_the_last_value() {
+    assert_eq!(stringify(&parse(r#"{"a":1,"b":2,"a":3}"#).unwrap()), r#"{"a":3,"b":2}"#);
+}
+
+#[test]
+fn a_typed_map_puts_index_keys_first_too() {
+    let map: Vec<(&str, i64)> = vec![("b", 1), ("7", 2), ("3", 3)];
+    let map: indexmap::IndexMap<&str, i64> = map.into_iter().collect();
+    assert_eq!(stringify(&map), r#"{"3":3,"7":2,"b":1}"#);
+    assert_eq!(stringify_indent(&map, 1), "{\n \"3\": 3,\n \"7\": 2,\n \"b\": 1\n}");
+    assert_eq!(
+        stringify(&BTreeMap::from([(10, "x"), (9, "y")])),
+        r#"{"9":"y","10":"x"}"#
+    );
+}
+
+#[test]
+fn values_json_cannot_hold_write_null() {
+    let value = json!([Exotic::NaN.into_value(), { "at": Exotic::Instance("Date".to_owned()).into_value() }]);
+    assert_eq!(stringify(&value), r#"[null,{"at":null}]"#);
+    assert_eq!(Exotic::of(&value[1]["at"]), Some(Exotic::Instance("Date".to_owned())));
+}
+
+#[test]
+fn refuses_nesting_past_the_limit() {
+    let deep = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+    assert!(parse(&deep(MAX_DEPTH)).is_ok());
+    assert!(parse(&deep(MAX_DEPTH + 1)).is_err());
+    assert!(parse(&"[".repeat(1_000_000)).is_err());
+}
