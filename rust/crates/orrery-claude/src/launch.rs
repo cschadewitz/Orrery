@@ -415,18 +415,15 @@ pub async fn claude_sdk_preflight(options: ClaudeSdkPreflightOptions<'_>) -> Res
     };
     let (version, image) = expected.map_or((None, None), |e| (Some(e.claude_code), e.executable));
     let executable = image.unwrap_or(resolved);
-    let run = |args: &[&str]| {
-        run_bounded(
-            &executable,
-            args,
-            RunBounded {
-                cwd: cwd.clone(),
-                env: env.clone(),
-                timeout_ms: options.timeout_ms,
-                signal: signal.clone(),
-                input: None,
-            },
-        )
+    let run = async |args: &[&str]| {
+        let bounded = RunBounded {
+            cwd: cwd.clone(),
+            env: env.clone(),
+            timeout_ms: options.timeout_ms,
+            signal: signal.clone(),
+            input: None,
+        };
+        Ok(run_bounded(&executable, args, bounded).await)
     };
     let probe = probe_claude(&agent.id, &executable, run, None, version.as_deref()).await?;
     Ok(ClaudeSdkPreflight { executable, probe, env })
@@ -448,7 +445,7 @@ pub struct ClaudeProbePlace {
 pub async fn probe_claude(
     agent_id: &str,
     executable: &str,
-    run: impl Fn(&[&str]) -> Promise<BoundedResult>,
+    run: impl AsyncFn(&[&str]) -> Result<BoundedResult>,
     place: Option<&ClaudeProbePlace>,
     expected_version: Option<&str>,
 ) -> Result<ClaudeProbe> {
@@ -463,7 +460,7 @@ pub async fn probe_claude(
         Err(OrreryError::new(code, message).with_details(all))
     };
 
-    let version = run(&["--version"]).await;
+    let version = run(&["--version"]).await?;
     // Only the version number is kept from what the CLI printed: `command` is configurable, so
     // its output is untrusted and none of its text reaches an error or a log.
     let version_ok = version.completed() && version.code == Some(0);
@@ -497,7 +494,7 @@ pub async fn probe_claude(
         })));
     }
 
-    let status = run(&["auth", "status", "--json"]).await;
+    let status = run(&["auth", "status", "--json"]).await?;
     // A probe that did not finish (timeout, cancellation, signal, output over the cap, no
     // start) says nothing, whatever it printed first.
     let answer = if status.completed() {

@@ -17,6 +17,7 @@ indexmap.workspace = true
 orrery-base.workspace = true
 orrery-codex.workspace = true
 orrery-contracts.workspace = true
+orrery-core.workspace = true
 orrery-guards.workspace = true
 orrery-hosts.workspace = true
 orrery-js.workspace = true
