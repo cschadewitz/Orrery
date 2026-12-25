@@ -516,6 +516,22 @@ describe("loading plugins", () => {
     expect(await daemon.call("host.fs.readFile", { host: "local", path: "/any" })).toBe("mine");
   });
 
+  it.each([
+    ["remote", "execStatus = undefined", { execStatus: false }],
+    ["remote", "execStatus = null", { execStatus: false }],
+    ["remote", "deliversSecrets = false", { deliversSecrets: false }],
+    ["remote", "fs.remoteOwned = undefined", {}],
+    ["local", "fs.bound = undefined", { execStatus: false }],
+    ["local", "execStatus = async () => 0", { execStatus: true }],
+  ])("reports a configured host of which a plugin switched an optional part: %s.%s", async (id, change, now) => {
+    const remote = { id: "remote", type: "ssh", host: "example.invalid" };
+    const config = { hosts: [{ id: "local", type: "local" }, remote] };
+    const { registered } = await started(`api.agents.host("${id}").${change};`, { config });
+    expect(registered.agents["hosts"]).toEqual([
+      { id, spec: expect.anything(), execStatus: true, deliversSecrets: true, ...now },
+    ]);
+  });
+
   it("reports the capability catalog and the secrets that a plugin set", async () => {
     const { registered } = await started(`
       const { catalog } = api.agents.capabilities();

@@ -164,3 +164,22 @@ fn adds_what_a_plugin_registers_to_every_registry() {
         app.close().await;
     });
 }
+
+/// The daemon's own host has the method, and must not be left in its place.
+#[test]
+fn does_without_an_optional_method_that_a_plugin_switched_off() {
+    with_plugins(&[], async || {
+        for (body, has) in [("", true), ("api.agents.host('remote').execStatus = undefined;", false)] {
+            let files = Installation::registering(body, TINY);
+            files.set(
+                "hosts",
+                json!([{ "id": "remote", "type": "ssh", "host": "example.invalid" }]),
+            );
+            let app = files.boot().await;
+            let host = app.orchestrator.agents.host("remote").unwrap();
+            assert_eq!(host.exec_status().is_some(), has, "{body}");
+            assert!(host.delivers_secrets());
+            app.close().await;
+        }
+    });
+}
