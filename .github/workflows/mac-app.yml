@@ -1,0 +1,113 @@
+# The packaged Mac app, installed from its DMG and used on a GitHub-hosted Apple Silicon Mac
+# (#388, #1838). packages/app/test/native-mac/README.md says what the specs prove.
+#
+# Nightly and on demand, not on every pull request: only five macOS jobs can run at once, and the
+# iPhone and Apple Watch builds need them too. A pull request runs it only when it changes these
+# specs or this workflow.
+#
+# What it installs is a build of the ref under test, unsigned like every Mac build so far. Signing,
+# notarization, Gatekeeper and a downloaded copy are not proven here.
+name: Mac app
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 * * *"
+  # TEMPORARY while the specs are being written
+  push:
+    branches: [claude/project-thread-nvyqbj]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packaged:
+    name: packaged Mac app (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # With the Electron binary: electron-builder packages it.
+      - run: pnpm install --frozen-lockfile
+
+      - name: This runner is an Apple Silicon Mac
+        run: node tools/packaged-mac/executor-preflight.js
+
+      - name: Build the app and its bundled daemon
+        run: |
+          set -euo pipefail
+          pnpm run build
+          pnpm --filter @orrery/app run build:daemon
+
+      # Against the headers this Node ships with, so nothing is downloaded. Release builds use
+      # desktop.yml's checked download of the same headers, for both architectures.
+      - name: Build the native addons
+        run: |
+          set -euo pipefail
+          headers="$(dirname "$(dirname "$(command -v node)")")"
+          test -f "$headers/include/node/node_api.h"
+          node packages/app/scripts/diagnostics-native-package.js --arch arm64 --headers "$headers"
+
+      - name: Package the DMG
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          pnpm --filter @orrery/app exec electron-builder --mac dmg --arm64 --publish never \
+            -c.extraMetadata.version="$version"
+
+      # As a person does it: open the disk image and copy the app to Applications.
+      - name: Install Orrery.app from the DMG
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          images=(packages/app/dist/release/Orrery-*-mac-arm64.dmg)
+          test "${#images[@]}" = 1
+          test ! -e /Applications/Orrery.app
+          mount=$(mktemp -d "$RUNNER_TEMP/orrery-dmg.XXXXXX")
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${images[0]}"
+          ditto "$mount/Orrery.app" /Applications/Orrery.app
+          hdiutil detach "$mount"
+          test "$(lipo -archs /Applications/Orrery.app/Contents/MacOS/Orrery)" = arm64
+          {
+            echo "Ref-built, unsigned regression package (not a release artifact)"
+            echo
+            echo '```'
+            echo "commit $(git rev-parse HEAD)"
+            shasum -a 256 "${images[0]}" | sed 's# .*/#  #'
+            echo "macOS $(sw_vers -productVersion) $(uname -m)"
+            codesign -dv /Applications/Orrery.app 2>&1 | grep -E '^(Identifier|Signature|TeamIdentifier)' || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Native Mac acceptance
+        timeout-minutes: 15
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-mac-native
+        run: pnpm run app:mac-native
+
+      # Screenshots of Orrery's own window, the app's identity and the file-write modes only. The
+      # profile and workspace live in a temp folder the specs delete.
+      - name: Upload the evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-native
+          path: |
+            test-results/mac-native/
+            playwright-report-mac-native/
+          retention-days: 14
+          if-no-files-found: ignore
