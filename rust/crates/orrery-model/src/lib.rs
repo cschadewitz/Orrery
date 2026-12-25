@@ -15,6 +15,7 @@ pub mod command_words;
 pub mod continuation_admission;
 pub mod coordinator;
 pub mod hooks;
+pub mod elicitation;
 pub mod js;
 pub mod permission;
 pub mod permission_types;

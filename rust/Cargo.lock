@@ -1082,10 +1082,14 @@ dependencies = [
  "orrery-base",
  "orrery-contracts",
  "orrery-js",
+ "orrery-mcp",
+ "orrery-model",
+ "orrery-sys",
+ "orrery-testkit",
  "orrery-vectors",
  "pretty_assertions",
- "rustix",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
 ]
@@ -1408,10 +1412,12 @@ dependencies = [
  "orrery-base",
  "orrery-js",
  "orrery-schema",
+ "orrery-vectors",
  "regex",
  "regress",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]
