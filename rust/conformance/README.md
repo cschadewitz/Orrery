@@ -118,6 +118,9 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
   `session.attempt(step, args, env)` records a `serve` that should refuse to start, and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
 
+`damaged-store` damages one file of each kind in the store in one of five ways (empty, cut off, zeros at the end,
+gone, something else). `DAMAGE_SEED=1` to `4` turn the ways round, so five runs play every damage of every kind.
+
 `dashboard-lan` needs a private address of this machine. Where there is none, as in a container, a network
 namespace gives one (Linux, as root, with `iproute2`):
 
