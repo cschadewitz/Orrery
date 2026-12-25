@@ -1180,7 +1180,12 @@ rl.on("line", (line) => {
         const running = await Promise.all(
           (await readdir("/proc"))
             .filter((e) => /^\d+$/.test(e))
-            .map((e) => readlink(`/proc/${e}/exe`).catch(() => "")),
+            // Only what this test process started: other acceptance files run Claude Code at the same time.
+            .map(async (e) => {
+              const status = await readFile(`/proc/${e}/status`, "utf8").catch(() => "");
+              if (!status.includes(`\nPPid:\t${process.pid}\n`)) return "";
+              return readlink(`/proc/${e}/exe`).catch(() => "");
+            }),
         );
         expect(running).toContain(copy);
         expect(running).not.toContain(realpathSync(CLAUDE!));
