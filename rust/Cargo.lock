@@ -753,6 +753,7 @@ dependencies = [
  "futures-util",
  "jiff",
  "pretty_assertions",
+ "rustix",
  "serde",
  "serde_json",
  "slab",
@@ -808,6 +809,7 @@ dependencies = [
  "orrery-base",
  "orrery-js",
  "orrery-model",
+ "pretty_assertions",
  "serde",
  "serde_json",
  "thiserror",
@@ -929,6 +931,12 @@ version = "0.0.0"
 [[package]]
 name = "orrery-hosts"
 version = "0.0.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "orrery-base",
+ "tokio",
+]
 
 [[package]]
 name = "orrery-js"

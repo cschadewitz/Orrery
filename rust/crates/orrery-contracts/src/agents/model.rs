@@ -24,6 +24,7 @@ pub struct AgentSpec {
     pub env: IndexMap<String, Value>,
     pub host_id: String,
     pub permissions: ConfiguredPermissionPolicy,
+    pub roles: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub driver: Option<String>,
     pub mcp_servers: Vec<Value>,
@@ -44,6 +45,42 @@ pub struct HostSpec {
     #[serde(flatten)]
     pub rest: IndexMap<String, Value>,
 }
+
+/// `AgentSelector`: how a workflow node picks an agent, by id or by role (resolved from config).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AgentSelector {
+    Name(String),
+    Id { id: String },
+    Role { role: String },
+}
+
+/// `RunOverrides`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunOverrides {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roles: Option<IndexMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelOverride>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_workflow: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_pack: Option<String>,
+}
+
+/// One model id for the only agent in play, or agent id -> model id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ModelOverride {
+    One(String),
+    ByAgent(IndexMap<String, String>),
+}
+
+/// `CapabilitiesConfig`; the default is `EMPTY_CAPABILITIES`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CapabilitiesConfig(pub IndexMap<String, Value>);
 
 /// `SecretSource`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
