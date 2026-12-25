@@ -1,5 +1,6 @@
 //! packages/core/test, one module for each file.
 
+mod capabilities;
 mod event_payload;
 mod events;
 mod expr;
