@@ -75,17 +75,24 @@ during its first start never started again (#2491). Now a lock is seen only with
 - **Windows** refuses to rename a directory over another, so the rename alone is exclusive.
 - **Linux and macOS** let a rename replace an empty directory, which may be an older release's that
   is about to write its token. So the lock is taken with `mkdir` first, then replaced by the claim.
-  That directory is made without the owner's write permission (mode `0500`), as no older release
-  makes one. A contender takes such an empty directory over only when no claim beside it belongs to a
-  process that may be alive.
+  That directory is made with a mode no older release's can have: on Linux the sticky bit (`1500`),
+  which a umask never adds; on macOS, which drops that bit, one closed to an owner who is not root
+  (`500`), into which an older release could not write its token. A contender takes such an empty
+  directory over only when no claim beside it belongs to a process that may be alive.
 
 An empty lock directory **without** that mode, and any on Windows, is still never cleared: a live
 older release may be about to fill it. A contender times out with `STORE_LOCK_TIMEOUT`, whose
-message then says so, and it is left for a person to clear by the steps below. Two cases still
-leave one: a process of an older release ended there, and a process ended between removing an
-ended holder's token and removing its directory. The lock is also taken, or released, in the old two
-steps where a rename is refused: on Windows while a virus scanner keeps the claim open for longer
-than about 60 ms, and on a mounted filesystem that does not replace directories.
+message then says so, and it is left for a person to clear by the steps below. These still leave one:
+
+- a process of an older release ended there;
+- a process ended between removing an ended holder's token and removing its directory;
+- on Windows, a process ended while releasing a lock whose token something else, such as a virus
+  scanner, has kept open for 2 s, so that it is released in the old two steps;
+- on Linux and macOS, one ended while taking or releasing a lock on a mounted filesystem that
+  refuses to rename directories, or as root on macOS while taking one.
+
+Taking a lock on Windows never falls back to two steps: while the claim is kept open the contender
+waits, and at its deadline it fails with nothing published.
 
 `packages/store/test/interrupted-start-2491.test.ts` ends a first start before each of its file
 changes and starts again, and contends one lock among this build, an older one and processes that

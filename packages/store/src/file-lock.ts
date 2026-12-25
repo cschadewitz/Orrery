@@ -1,20 +1,16 @@
 /** Cross-process mutex directories. Only the remover of an exact owner token may rmdir. */
-import { readFileSync, readlinkSync } from "node:fs";
 import {
-  chmod,
-  link,
-  lstat,
-  mkdir,
-  open,
-  readdir,
-  readFile,
-  rename,
-  rmdir,
-  stat,
-  unlink,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { link, lstat, open, readdir, readFile, rename, rmdir, stat, unlink, utimes } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -311,15 +307,31 @@ const sharing = (error: unknown) => process.platform === "win32" && ["EPERM", "E
  * - Windows refuses to rename a directory over an existing one, so that rename alone is exclusive.
  * - POSIX lets it replace an *empty* directory, which may be an older release's between its two
  *   steps. So the lock is first taken with `mkdir`, exclusive against every release, and the claim
- *   then replaces that directory. It is made without the owner's write permission, in the one step
- *   that creates it. No older release makes such a directory, and none touches an empty one, so an
- *   empty directory with that mode was left by, or is about to be filled by, one of these claims.
+ *   then replaces that directory. It is made with a mode no older release's can have ({@link marked}),
+ *   in the one step that creates it, and no older release touches an empty one. So an empty
+ *   directory with that mode was left by, or is about to be filled by, one of these claims.
  *
  * Such an interrupted directory may be taken over once its maker is known to be gone
  * ({@link interrupted}). An empty directory without the mark may be a live older release's and is
  * never cleared.
+ *
+ * These steps are synchronous where nothing has to be waited for. Each is one metadata change on a
+ * local disk, and going through the thread pool between them took longer than the changes: under
+ * contention the lock was then held and waited for so much longer that optimistic appends, which
+ * read before they lock, ran out of attempts.
  */
-const UNFILLED_MODE = 0o500;
+const UNFILLED_MODE = 0o1500;
+/**
+ * Whether only this protocol can have made a directory and be about to fill it. Older releases
+ * call `mkdir` with 0777 less the umask, and a umask can take any of those bits away, the owner's
+ * write permission included, but never add the sticky bit. So Linux needs the sticky bit. macOS
+ * drops it from `mkdir`; there the directory must be closed to its owner, and that owner not root:
+ * an older release that made such a directory cannot write its token into it.
+ */
+export function marked(mode: number, uid: number, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform === "win32" || (mode & 0o700) !== 0o500) return false;
+  return platform === "linux" ? (mode & 0o1000) !== 0 : uid !== 0;
+}
 const CLAIM = /^\.orrery-(?:host|provable)-[0-9a-f]{16}-[0-9a-f-]{36}\.lock$/;
 /** Dot-first and `.lock`-last: every listing of a store already leaves such a name out. */
 const claimPrefix = (path: string, options: FileLockOptions) =>
@@ -331,8 +343,7 @@ const claimPath = (path: string, options: FileLockOptions) =>
 async function unfilled(path: string): Promise<{ id: string } | "absent" | "other"> {
   try {
     const info = await lstat(path, { bigint: true });
-    if (process.platform === "win32" || !info.isDirectory() || (info.mode & 0o700n) !== BigInt(UNFILLED_MODE))
-      return "other";
+    if (!info.isDirectory() || !marked(Number(info.mode), Number(info.uid))) return "other";
     if ((await readdir(path)).length) return "other";
     return { id: `${info.dev}:${info.ino}:${info.birthtimeNs}:${info.ctimeNs}` };
   } catch (error) {
@@ -365,43 +376,62 @@ async function interrupted(path: string, id: string, mine: string, options: File
 }
 
 /** Take the lock if it is free, or was left unfilled by a process that is gone. */
-async function take(path: string, token: string, holder: string, options: FileLockOptions): Promise<boolean> {
+async function take(
+  path: string,
+  token: string,
+  holder: string,
+  deadline: number,
+  options: FileLockOptions,
+): Promise<boolean> {
   const before = await unfilled(path);
   if (before === "other") return false;
   const claim = claimPath(path, options);
   try {
-    await mkdir(claim);
+    mkdirSync(claim);
   } catch (error) {
     if (sharing(error)) return false;
     throw error;
   }
   let published = false;
   try {
-    await writeFile(join(claim, token), holder, { flag: "wx" });
-    if (process.platform === "win32") return (published = await publishOnWindows(path, claim, token, holder));
+    writeFileSync(join(claim, token), holder, { flag: "wx" });
+    if (process.platform === "win32") return (published = (await renameOnWindows(claim, path, deadline)) === "moved");
     if (before === "absent") {
       try {
-        await mkdir(path, { mode: UNFILLED_MODE });
+        mkdirSync(path, { mode: UNFILLED_MODE });
       } catch (error) {
         if (codeOf(error) === "EEXIST") return false;
         throw error;
       }
     } else if (!(await interrupted(path, before.id, claim, options))) return false;
     try {
-      await rename(claim, path);
+      renameSync(claim, path);
     } catch (error) {
       if (codeOf(error) === "ENOENT") throw error;
-      // Some mounted filesystems do not replace a directory. The one at `path` is only ours: our
-      // claim, which keeps every other contender off it, is still in place. So fill it as every
-      // release before did.
+      // The directory at `path` is only ours: our claim, which keeps every other contender off it,
+      // is still in place.
+      if (["EEXIST", "ENOTEMPTY"].includes(codeOf(error) ?? "")) {
+        // A mounted filesystem that never replaces a directory, so there the rename alone is
+        // exclusive, as on Windows.
+        rmdirSync(path);
+        try {
+          renameSync(claim, path);
+        } catch (refused) {
+          if (["EEXIST", "ENOTEMPTY"].includes(codeOf(refused) ?? "")) return false;
+          throw refused;
+        }
+        return (published = true);
+      }
+      // One that refuses for another reason: fill it as every release before did, the one way left.
+      // Ended between these two steps, a process leaves an empty lock that is not cleared.
       try {
-        await chmod(path, Number((await lstat(claim)).mode) & 0o777);
-        await writeFile(join(path, token), holder, { flag: "wx" });
+        chmodSync(path, lstatSync(claim).mode & 0o777);
+        writeFileSync(join(path, token), holder, { flag: "wx" });
       } catch {
         await rmdir(path).catch(() => undefined);
         throw error;
       }
-      await discard(claim, token);
+      discard(claim, token);
     }
     return (published = true);
   } catch (error) {
@@ -409,7 +439,7 @@ async function take(path: string, token: string, holder: string, options: FileLo
     if (codeOf(error) === "ENOENT" && (await isDirectory(dirname(path)))) return false;
     throw error;
   } finally {
-    if (!published) await discard(claim, token);
+    if (!published) discard(claim, token);
   }
 }
 
@@ -419,11 +449,19 @@ const isDirectory = async (path: string) =>
     () => false,
   );
 
-/** The waits while Windows refuses a rename because something, often a virus scanner, has the token open. */
+/**
+ * The waits while Windows refuses a rename because something has the token open, often a virus
+ * scanner or a contender reading it. The last one repeats until the deadline.
+ */
 const WINDOWS_RENAME_DELAYS_MS: readonly number[] = [1, 2, 4, 8, 16, 32];
+/** How long a release waits for that before it removes the token and the directory in two steps. */
+const WINDOWS_RELEASE_MS = 2_000;
 
-/** Rename `from` to `to` on Windows, waiting out other handles; false when `to` exists or they stay open. */
-async function renameOnWindows(from: string, to: string): Promise<"moved" | "exists" | "busy"> {
+/**
+ * Rename `from` to `to` on Windows, waiting out other handles. `"exists"` when `to` is there, and
+ * `"busy"` when they stay open past the deadline: nothing was then published, and never part of it.
+ */
+async function renameOnWindows(from: string, to: string, deadline: number): Promise<"moved" | "exists" | "busy"> {
   for (let attempt = 0; ; attempt++) {
     try {
       await rename(from, to);
@@ -436,32 +474,24 @@ async function renameOnWindows(from: string, to: string): Promise<"moved" | "exi
       );
       if (there) return "exists";
       const delay = WINDOWS_RENAME_DELAYS_MS[attempt];
-      if (delay === undefined) return "busy";
-      await sleep(delay);
+      if (delay === undefined && Date.now() >= deadline) return "busy";
+      await sleep(delay ?? WINDOWS_RENAME_DELAYS_MS.at(-1)!);
     }
   }
 }
 
-async function publishOnWindows(path: string, claim: string, token: string, holder: string): Promise<boolean> {
-  const moved = await renameOnWindows(claim, path);
-  if (moved !== "busy") return moved === "moved";
-  // Something keeps the claim open: take the lock in two steps, as every release before did, rather
-  // than not at all.
-  try {
-    await mkdir(path);
-  } catch (error) {
-    if (codeOf(error) === "EEXIST" || sharing(error)) return false;
-    throw error;
-  }
-  await writeFile(join(path, token), holder, { flag: "wx" });
-  await discard(claim, token);
-  return true;
-}
-
 /** Remove a claim, or a released lock moved aside. Never throws: whatever stays is swept later. */
-async function discard(claim: string, token: string): Promise<void> {
-  await unlink(join(claim, token)).catch(() => undefined);
-  await rmdir(claim).catch(() => undefined);
+function discard(claim: string, token: string): void {
+  try {
+    unlinkSync(join(claim, token));
+  } catch {
+    // Not written, or already gone.
+  }
+  try {
+    rmdirSync(claim);
+  } catch {
+    // Already gone, or not empty.
+  }
 }
 
 const swept = new Set<string>();
@@ -481,7 +511,7 @@ async function sweep(path: string, options: FileLockOptions): Promise<void> {
       const claim = join(dir, name);
       const found = await judge(claim, options);
       if (found.state === "empty") await rmdir(claim).catch(() => undefined);
-      else if (found.state === "gone") await discard(claim, found.token);
+      else if (found.state === "gone") discard(claim, found.token);
     }
   } catch {
     // Tidying only: taking the lock reports what is really wrong.
@@ -491,7 +521,8 @@ async function sweep(path: string, options: FileLockOptions): Promise<void> {
 /**
  * Release: move the directory aside in one step, then remove it, so an ended process never leaves
  * it empty. While our token is in it no one else moves or removes it. Where it cannot be moved
- * (Windows, while a contender reads the token), remove the token and then the directory.
+ * (Windows, while something keeps the token open), remove the token and then the directory: a
+ * process ended between those two leaves an empty lock that is not cleared.
  */
 async function release(path: string, token: string, options: FileLockOptions): Promise<void> {
   try {
@@ -503,12 +534,12 @@ async function release(path: string, token: string, options: FileLockOptions): P
   const aside = claimPath(path, options);
   const moved =
     process.platform === "win32"
-      ? (await renameOnWindows(path, aside).catch(() => "busy")) === "moved"
+      ? (await renameOnWindows(path, aside, Date.now() + WINDOWS_RELEASE_MS).catch(() => "busy")) === "moved"
       : await rename(path, aside).then(
           () => true,
           () => false,
         );
-  if (moved) await discard(aside, token);
+  if (moved) discard(aside, token);
   else await removeToken(path, token);
 }
 
@@ -535,6 +566,8 @@ export async function withFileLock<T>(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
   let backoff = 1;
+  /** One more try is made after the deadline, for a lock that is free by then. */
+  let retried = false;
   const watch = new HolderWatch();
   await sweep(path, options);
   for (;;) {
@@ -548,8 +581,12 @@ export async function withFileLock<T>(
       beat: LOCK_HEARTBEAT_MS,
     };
     // No callback runs before the token is published.
-    if (await take(path, token, JSON.stringify(holder), options)) break;
-    if (await removeDeadOwner(path, options)) continue;
+    if (await take(path, token, JSON.stringify(holder), deadline, options)) break;
+    const taking = Date.now() < deadline;
+    if ((await removeDeadOwner(path, options)) && (taking || !retried)) {
+      retried ||= !taking;
+      continue;
+    }
     await watch.look(path);
     if (Date.now() >= deadline) {
       const empty = await readdir(path).then(

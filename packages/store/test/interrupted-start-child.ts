@@ -2,7 +2,7 @@
  * The processes of interrupted-start-2491.test.ts, started with `<mode> <dir> ...`:
  *
  * - `start`: the store steps of a daemon's first start, in its order.
- * - `contend <kind> <rounds>`: takes one lock again and again, as this build (`new`) or as a release
+ * - `contend <kind> <rounds> [umask]`: takes one lock again and again, as this build (`new`) or as a release
  *   from before #2491 (`old`), and exits with 3 if anyone else is ever inside with it.
  */
 import { randomUUID } from "node:crypto";
@@ -11,7 +11,8 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { enterStoreFormat, withFileLock, workspaceIdentity } from "@orrery/store";
 
-const [mode, dir, kind, rounds] = process.argv.slice(2) as [string, string, string?, string?];
+const [mode, dir, kind, rounds, umask] = process.argv.slice(2) as [string, string, string?, string?, string?];
+if (umask) process.umask(Number.parseInt(umask, 8));
 const code = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "";
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

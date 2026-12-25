@@ -1,5 +1,6 @@
 /** Failed document batches must disappear without discarding later mutations (C3-04). */
-import { mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { writeFileSync } from "node:fs";
+import { lstat, mkdir, mkdtemp, open, readFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,11 +10,15 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...real,
+    lstat: vi.fn(real.lstat),
     mkdir: vi.fn(real.mkdir),
     open: vi.fn(real.open),
     rename: vi.fn(real.rename),
-    writeFile: vi.fn(real.writeFile),
   };
+});
+vi.mock("node:fs", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs")>();
+  return { ...real, writeFileSync: vi.fn(real.writeFileSync) };
 });
 
 const real = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
@@ -26,7 +31,7 @@ afterEach(async () => {
   vi.mocked(mkdir).mockReset().mockImplementation(real.mkdir);
   vi.mocked(open).mockReset().mockImplementation(real.open);
   vi.mocked(rename).mockReset().mockImplementation(real.rename);
-  vi.mocked(writeFile).mockReset().mockImplementation(real.writeFile);
+  vi.mocked(lstat).mockReset().mockImplementation(real.lstat);
   vi.restoreAllMocks();
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
@@ -62,9 +67,12 @@ describe("JsonFileDocumentStore failed batches", () => {
       await store.putMany(original);
       const error = Object.assign(new Error(stage), { code: "ENOSPC" });
       if (stage === "directory setup") vi.mocked(mkdir).mockRejectedValueOnce(error);
-      else if (stage === "lock acquisition")
-        vi.mocked(mkdir).mockImplementationOnce(real.mkdir).mockRejectedValueOnce(error);
-      else vi.mocked(writeFile).mockRejectedValueOnce(error);
+      // Taking the lock starts by looking whether it is there, then writes its owner token.
+      else if (stage === "lock acquisition") vi.mocked(lstat).mockRejectedValueOnce(error);
+      else
+        vi.mocked(writeFileSync).mockImplementationOnce(() => {
+          throw error;
+        });
       vi.mocked(open).mockClear();
 
       const results = await Promise.allSettled([
@@ -102,18 +110,16 @@ describe("JsonFileDocumentStore failed batches", () => {
     const laterLock = signal();
     const laterEntered = signal();
     const error = new Error("lock acquisition failed");
-    vi.mocked(mkdir)
-      .mockImplementationOnce(real.mkdir)
+    vi.mocked(lstat)
       .mockImplementationOnce(async () => {
         lockEntered.resolve();
         await failedLock.promise;
         throw error;
       })
-      .mockImplementationOnce(real.mkdir)
-      .mockImplementationOnce(async (...args) => {
+      .mockImplementationOnce(async (...args: Parameters<typeof real.lstat>) => {
         laterEntered.resolve();
         await laterLock.promise;
-        return real.mkdir(...args);
+        return real.lstat(...args);
       });
 
     const rejected = expect(

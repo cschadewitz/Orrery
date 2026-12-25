@@ -8,30 +8,32 @@ export function journalCrashBarrier(root: string) {
   const readyFile = join(root, "journal-crash-ready");
   let selectedLock: string | undefined;
   let ownerPath: string | undefined;
-  // Forward every actual rename unchanged. Only the one that publishes the selected lock with its
-  // owner token in it (#2491) is held once complete, before withFileLock can run its callback or
-  // release the lock. There is no replacement store, handler, credential or recovery implementation.
+  // Forward every actual rename unchanged. The one that publishes the selected lock, with its owner
+  // token in it (#2491), is held once complete:
+  // the daemon stands still with the lock until it is killed. There is no replacement store, handler, credential or
+  // recovery implementation.
   const preload = `
-import fs from 'node:fs/promises';
+import fs from 'node:fs';
 import { join } from 'node:path';
 import { syncBuiltinESMExports } from 'node:module';
-const rename = fs.rename;
+const { renameSync, readFileSync, readdirSync, unlinkSync, writeFileSync } = fs;
 let held = false;
-fs.rename = async (...args) => {
-  const result = await rename(...args);
+fs.renameSync = (...args) => {
+  renameSync(...args);
   const lock = String(args[1]);
-  if (held || !lock.endsWith('.jsonl.lock')) return result;
+  if (held || !lock.endsWith('.jsonl.lock')) return;
   let selected;
-  try { selected = await fs.readFile(${JSON.stringify(armFile)}, 'utf8'); }
-  catch (error) { if (error.code === 'ENOENT') return result; throw error; }
-  if (lock !== selected) return result;
+  try { selected = readFileSync(${JSON.stringify(armFile)}, 'utf8'); }
+  catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  if (lock !== selected) return;
   held = true;
-  const [token] = await fs.readdir(lock);
-  await fs.unlink(${JSON.stringify(armFile)});
+  const [token] = readdirSync(lock);
+  unlinkSync(${JSON.stringify(armFile)});
   // Publish the ready file whole: a reader must never see it created but still empty.
-  await fs.writeFile(${JSON.stringify(readyFile + ".tmp")}, join(lock, token), {flag: 'wx'});
-  await rename(${JSON.stringify(readyFile + ".tmp")}, ${JSON.stringify(readyFile)});
-  await new Promise(() => {});
+  writeFileSync(${JSON.stringify(readyFile + ".tmp")}, join(lock, token), {flag: 'wx'});
+  renameSync(${JSON.stringify(readyFile + ".tmp")}, ${JSON.stringify(readyFile)});
+  // Stand still until SIGKILL, before withFileLock can run its callback or release the lock.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 };
 syncBuiltinESMExports();
 `;

@@ -15,6 +15,8 @@ import { livenessDomain, withFileLock } from "../src/file-lock.js";
 
 const entry = fileURLToPath(new URL("./interrupted-start-child.ts", import.meta.url));
 const preload = new URL("./interrupted-start-preload.mjs", import.meta.url).href;
+/** The mode this build gives a lock it has not filled yet; macOS drops the sticky bit. */
+const UNFILLED = process.platform === "darwin" ? 0o500 : 0o1500;
 const posix = process.platform !== "win32";
 /** Above every pid a system gives out. */
 const DEAD = 2_147_483_647;
@@ -105,7 +107,7 @@ describe("a lock contended while its processes are ended", () => {
     await mkdir(dir);
     const ends: Ended[] = [];
     // The older release's processes are never ended: what they would leave is not recoverable.
-    const old = () => child(["contend", dir, "old", "60"]);
+    const old = (umask: string) => child(["contend", dir, "old", "60", umask]);
     const churn = async () => {
       for (let i = 0; i < 12; i++) {
         const at = String(1 + Math.floor(Math.random() * 40));
@@ -113,7 +115,14 @@ describe("a lock contended while its processes are ended", () => {
         ends.push(await child(["contend", dir, "new", "30"], { INTERRUPT_AT: at, INTERRUPT_NOT: "rmdir /x.lock" }));
       }
     };
-    const whole = await Promise.all([old(), old(), child(["contend", dir, "new", "60"]), churn(), churn(), churn()]);
+    const whole = await Promise.all([
+      old("027"),
+      old("077"),
+      child(["contend", dir, "new", "60"]),
+      churn(),
+      churn(),
+      churn(),
+    ]);
     for (const end of whole.slice(0, 3) as Ended[]) expect(end).toMatchObject({ code: 0, err: "" });
     expect(ends.filter((end) => !end.killed && end.code !== 0)).toEqual([]);
     expect(ends.some((end) => end.killed)).toBe(true);
@@ -141,7 +150,7 @@ describe.runIf(posix)("an empty lock directory", () => {
   const takes = (lock: string) => withFileLock(lock, async () => "taken", { timeoutMs: 40 });
 
   it("left by this build's ended process is taken over, and nothing of it stays", async () => {
-    const { dir, lock } = await lockIn(0o500);
+    const { dir, lock } = await lockIn(UNFILLED);
     await claimed(dir, holder(DEAD));
     await expect(takes(lock)).resolves.toBe("taken");
     expect(await strays(dir)).toEqual([]);
@@ -151,22 +160,34 @@ describe.runIf(posix)("an empty lock directory", () => {
     ["is alive", () => holder(process.pid)],
     ["is on another host", () => holder(DEAD, "another-host")],
   ])("whose maker %s is left to it", async (_, contents) => {
-    const { dir, lock } = await lockIn(0o500);
+    const { dir, lock } = await lockIn(UNFILLED);
     const claim = await claimed(dir, contents());
     await expect(takes(lock)).rejects.toMatchObject({ code: "STORE_LOCK_TIMEOUT" });
     expect((await readdir(dir)).sort()).toEqual([claim, "x.lock"].sort());
-    expect((await lstat(lock)).mode & 0o777).toBe(0o500);
+    expect((await lstat(lock)).mode & 0o7777).toBe(UNFILLED);
   });
 
-  it("an older release may be about to fill is left alone, and the refusal says what to do", async () => {
-    const { dir, lock } = await lockIn(0o500);
-    await claimed(dir, holder(DEAD));
-    await chmod(lock, 0o755);
-    await expect(takes(lock)).rejects.toThrow(
-      /Stop every Orrery process that uses it, then remove that empty directory/,
-    );
-    expect(await strays(dir)).toEqual(["x.lock"]);
-  });
+  // 0277 also takes the owner's write permission away, as this build's mark does.
+  it.each([0o002, 0o022, 0o027, 0o077, ...(process.platform === "linux" ? [0o277] : [])])(
+    "an older release made under umask %o is left alone, and the refusal says what to do",
+    async (umask) => {
+      const { dir, lock } = await lockIn(UNFILLED);
+      await claimed(dir, holder(DEAD));
+      await rm(lock, { recursive: true });
+      const before = process.umask(umask);
+      try {
+        await mkdir(lock);
+      } finally {
+        process.umask(before);
+      }
+      const mode = (await lstat(lock)).mode;
+      await expect(takes(lock)).rejects.toThrow(
+        /Stop every Orrery process that uses it, then remove that empty directory/,
+      );
+      expect(await strays(dir)).toEqual(["x.lock"]);
+      expect((await lstat(lock)).mode).toBe(mode);
+    },
+  );
 });
 
 describe("what an ended first start leaves in the store", () => {
