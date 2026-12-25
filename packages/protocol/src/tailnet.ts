@@ -25,7 +25,8 @@
  *   trust root, so it is always shown as "advertised by your tailnet" and stays optional.
  *
  * Everything here sits behind the experimental `tailnet-hosts` flag: with it off, `readTailnet`
- * never starts the Tailscale CLI.
+ * never starts the Tailscale CLI, except to say whether saved HTTPS connections' machines are
+ * online (`https`), which `tailnet-https` alone allows.
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -160,7 +161,7 @@ export interface TailnetSnapshot {
 
 /** Why there is no list. The list is hidden in every one of these, and nothing else changes. */
 export type TailnetUnavailable =
-  /** The `tailnet-hosts` flag is off: the CLI was not started. */
+  /** The flag is off: the CLI was not started. */
   | "off"
   /** No Tailscale CLI at the fixed install path, or no path for this platform. */
   | "absent"
@@ -371,6 +372,8 @@ export interface ReadTailnetOptions {
   exists?: (path: string) => boolean;
   /** The flag context; defaults to the process environment. */
   features?: FeatureContext;
+  /** Read for saved HTTPS connections (#1811): `tailnet-https` is enough, without `tailnet-hosts`. */
+  https?: boolean;
 }
 
 /**
@@ -378,7 +381,8 @@ export interface ReadTailnetOptions {
  * or broken Tailscale client hides the list and changes nothing else.
  */
 export async function readTailnet(options: ReadTailnetOptions = {}): Promise<TailnetRead> {
-  if (!tailnetEnabled(options.features)) return { state: "off" };
+  if (!tailnetEnabled(options.features) && !(options.https && tailnetHttpsEnabled(options.features)))
+    return { state: "off" };
   const cli = options.cliPath ?? TAILSCALE_CLI[options.platform ?? process.platform];
   if (!cli || !(options.exists ?? existsSync)(cli)) return { state: "absent" };
   let run: TailscaleRun;
@@ -472,6 +476,20 @@ export function tailnetPresence(snapshot: TailnetSnapshot, binding: TailnetBindi
         ? "different-machine"
         : "gone",
     };
+  return peerPresence(peer);
+}
+
+/**
+ * Presence for a saved HTTPS connection (#1811), by the host name in its URL: it is bound to no
+ * node, so this says only what the tailnet says about that name now. `undefined` when no machine
+ * there has it: the URL may never have named one, so that is not "gone".
+ */
+export function tailnetNamePresence(snapshot: TailnetSnapshot, host: string): TailnetPresence | undefined {
+  const peer = snapshot.peers.find((candidate) => candidate.dnsName === host.toLowerCase());
+  return peer && peerPresence(peer);
+}
+
+function peerPresence(peer: TailnetPeer): TailnetPresence {
   if (peer.online) return { kind: "online", name: peer.dnsName };
   return { kind: "offline", name: peer.dnsName, ...(peer.lastSeen ? { lastSeen: peer.lastSeen } : {}) };
 }
