@@ -14,17 +14,18 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use orrery_base::{Result, Subscription};
+use async_trait::async_trait;
+use orrery_base::{OrreryError, Result, Subscription};
 use orrery_codex::codex_app_server_config::{CodexApprovalPolicy, CodexSandboxMode, CodexThreadPolicy};
 use orrery_codex::codex_app_server_session::open_codex_app_server_session;
 use orrery_codex::codex_app_server_session::options::OpenCodexAppServerSessionOptions;
 use orrery_contracts::agents::{
-    AgentHost, AgentSession, AgentSpec, LocalHost as LocalSpec, PromptOptions, SessionUpdateEvent, TurnResult,
+    AgentHost, AgentProcessHandle, AgentSession, AgentSpec, HostLayer, LocalHost as LocalSpec, PromptOptions,
+    SessionUpdateEvent, SpawnAgentOptions, TurnResult,
 };
 use orrery_hosts::local_host::LocalHost;
 use orrery_js::json::{Value, json};
 use orrery_schema::Parse;
-use tempfile::TempDir;
 
 use model::ModelStandIn;
 
@@ -60,7 +61,6 @@ pub fn real(seconds: u64, test: impl Future<Output = ()>) {
 pub struct Place {
     pub model: Rc<ModelStandIn>,
     root: PathBuf,
-    dir: Option<TempDir>,
 }
 
 impl Place {
@@ -79,11 +79,11 @@ impl Place {
         let dir = tempfile::Builder::new()
             .prefix(".orrery-codex-test-")
             .tempdir_in(parent)
-            .expect("a temporary directory");
+            .expect("a temporary directory")
+            .keep();
         let place = Place {
             model: ModelStandIn::start().await,
-            root: dir.path().canonicalize().expect("its real path"),
-            dir: Some(dir),
+            root: dir.canonicalize().expect("its real path"),
         };
         fs::create_dir(place.join("work")).expect("a workspace");
         fs::create_dir(place.join("codex-home")).expect("a CODEX_HOME");
@@ -192,9 +192,8 @@ impl Drop for Place {
             );
         }
         // Codex may still be writing its files as it stops.
-        drop(self.dir.take());
         for _ in 0..10 {
-            if fs::remove_dir_all(&self.root).is_ok() || !self.root.exists() {
+            if fs::remove_dir_all(&self.root).is_ok() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(200));
@@ -206,6 +205,17 @@ pub fn text(path: &Path) -> String {
     path.to_str().expect("a path in UTF-8").to_owned()
 }
 
+/// Why it failed.
+#[track_caller]
+pub fn failure<T>(result: Result<T>) -> OrreryError {
+    result.err().expect("a failure")
+}
+
+#[track_caller]
+pub fn assert_contains(text: &str, part: &str) {
+    assert!(text.contains(part), "{text:?} does not contain {part:?}");
+}
+
 pub fn local_host() -> Rc<dyn AgentHost> {
     Rc::new(LocalHost::new(LocalSpec::new("local".to_owned())))
 }
@@ -213,6 +223,34 @@ pub fn local_host() -> Rc<dyn AgentHost> {
 pub async fn open(options: OpenCodexAppServerSessionOptions) -> Rc<dyn AgentSession> {
     let session: Result<_> = open_codex_app_server_session(options).await;
     session.expect("a session")
+}
+
+/// This machine, keeping every agent process it starts.
+pub struct WatchedHost {
+    host: Rc<dyn AgentHost>,
+    pub started: RefCell<Vec<Rc<dyn AgentProcessHandle>>>,
+}
+
+impl WatchedHost {
+    pub fn new() -> Rc<WatchedHost> {
+        Rc::new(WatchedHost {
+            host: local_host(),
+            started: RefCell::default(),
+        })
+    }
+}
+
+#[async_trait(?Send)]
+impl HostLayer for WatchedHost {
+    fn inner(&self) -> &Rc<dyn AgentHost> {
+        &self.host
+    }
+
+    async fn spawn_agent(&self, agent: &AgentSpec, options: SpawnAgentOptions) -> Result<Rc<dyn AgentProcessHandle>> {
+        let process = self.host.spawn_agent(agent, options).await?;
+        self.started.borrow_mut().push(process.clone());
+        Ok(process)
+    }
 }
 
 /// Prompt, and wait for the turn's end for at most a minute.
