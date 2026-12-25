@@ -1340,6 +1340,9 @@ name = "orrery-control"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "futures-util",
+ "hex",
+ "hmac",
  "indexmap",
  "orrery-admission",
  "orrery-auth",
@@ -1356,10 +1359,12 @@ dependencies = [
  "orrery-run",
  "orrery-schema",
  "orrery-store",
+ "orrery-sys",
  "orrery-testkit",
  "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 
@@ -1836,6 +1841,7 @@ dependencies = [
  "futures-util",
  "hex",
  "indexmap",
+ "orrery-admission",
  "orrery-auth",
  "orrery-base",
  "orrery-config",
