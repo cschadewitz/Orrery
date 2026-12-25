@@ -20,6 +20,7 @@ http.workspace = true
 hyper-util.workspace = true
 hyper.workspace = true
 indexmap.workspace = true
+orrery-admission.workspace = true
 orrery-auth.workspace = true
 orrery-base.workspace = true
 orrery-config.workspace = true
@@ -47,6 +48,7 @@ tokio.workspace = true
 [dev-dependencies]
 orrery-contracts.workspace = true
 orrery-engine.workspace = true
+orrery-peers.workspace = true
 orrery-run.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true

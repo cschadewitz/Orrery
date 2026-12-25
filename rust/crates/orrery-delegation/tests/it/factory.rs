@@ -2,7 +2,9 @@
 //! and the delegation half of packages/daemon/test/enrollment-purposes-2011.test.ts.
 
 use std::cell::{Cell, RefCell};
+use std::future::poll_fn;
 use std::rc::Rc;
+use std::task::Poll;
 
 use async_trait::async_trait;
 use orrery_base::{Json, OrreryError, Result, json};
@@ -25,7 +27,7 @@ use orrery_protocol::remote_access::{
 };
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 use orrery_schema::Parse;
-use orrery_testkit::{TempWorkspace, local};
+use orrery_testkit::{TempWorkspace, local, until};
 
 use crate::member::*;
 
@@ -497,6 +499,24 @@ fn tells_reachability_when_it_changes_and_every_refused_step_by_fixed_code_and_i
                 ),
             ]
         );
+    });
+}
+
+#[test]
+fn tells_what_an_open_found_also_when_nobody_waits_for_it_any_more() {
+    local(async {
+        let (hub, member) = (Hub::new(), Member::start());
+        hub.enroll(&member, Delegation).await.unwrap();
+        let mut delegation = options(&hub, &member);
+        let changes = told(&mut delegation);
+        let factory = delegating(delegation);
+        let mut open = factory.open(opening(to_member(), hub.dir()), None);
+        let begun = poll_fn(|context| Poll::Ready(open.as_mut().poll(context).is_pending())).await;
+        assert!(begun);
+        drop(open);
+        assert!(changes.borrow().is_empty());
+        until(|| !changes.borrow().is_empty()).await;
+        assert_eq!(changes.borrow()[0].state, RemoteState::Reachable);
     });
 }
 

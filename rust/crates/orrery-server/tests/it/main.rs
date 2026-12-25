@@ -5,6 +5,7 @@ mod delegation;
 mod ingress;
 mod intake_methods;
 mod link_proof;
+mod peer_bridge;
 mod server;
 mod session_rpc;
 mod socket;

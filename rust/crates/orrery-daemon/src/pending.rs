@@ -5,7 +5,7 @@
 pub const LEFT_OUT: &[&str] = &[
     "ENGINE: agent sessions, dry runs, forks and subagents",
     "CORE: the planning steps, plan reads and plan control",
-    "ADMISSION: control, admissions and request submission",
+    "ADMISSION: request submission and continuations",
     "CONFIG: the config repository",
     "HOOKS: plugins and hooks",
     "CLAUDE, GUARDS: the session routes of Claude and the pre-tool hook",

@@ -2,6 +2,7 @@
 //!
 //! Piece: LEAD. See rust/PORTING.md.
 
+pub mod admissions;
 pub mod args;
 pub mod bootstrap;
 pub mod closed_first_run_inspection;
