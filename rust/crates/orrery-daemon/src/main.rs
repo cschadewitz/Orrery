@@ -6,10 +6,26 @@ use orrery_daemon::launch::Launch;
 
 #[expect(unsafe_code)]
 fn main() -> ExitCode {
+    // This same program holds the processes of a command hook together (#1935). It is asked before
+    // anything else, because the holder has its own runtime and takes over the channel it was given.
+    #[cfg(target_os = "linux")]
+    if let Some(args) = hook_holder_arguments() {
+        return orrery_hooks::hook_runner::hook_holder_main(&args);
+    }
     // An agent runs this same program as Orrery's pre-tool hook. It is asked first, so that nothing
     // of the daemon's can write to the hook's output. It starts no thread when it returns.
     orrery_guards::pre_tool_hook_program::run_if_asked();
     // SAFETY: nothing above started a thread, so there is no other one.
     let launch = unsafe { Launch::take() };
     orrery_daemon::program::run(launch, std::env::args_os().skip(1).collect())
+}
+
+/// The arguments after the one that makes this program a hook's holder.
+#[cfg(target_os = "linux")]
+fn hook_holder_arguments() -> Option<Vec<String>> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()? != orrery_hooks::hook_runner::HOOK_HOLDER_ARGUMENT {
+        return None;
+    }
+    Some(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
 }

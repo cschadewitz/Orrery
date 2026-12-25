@@ -198,6 +198,34 @@ state = "todo"
 blob = "177654f2d423531a5e02e107a951f0ac75332b30"
 
 [[source]]
+ts = "packages/daemon/src/judge-agents.ts"
+state = "ported"
+blob = "bd212657867f061394dbbcb13730f48760638d23"
+rust = ["rust/crates/orrery-control/src/judge_agents.rs"]
+
+[[source]]
+ts = "packages/daemon/src/judge-budget.ts"
+state = "ported"
+blob = "d1ee8fb62199bc929d56758e4e78f28afc27a50a"
+rust = ["rust/crates/orrery-control/src/judge_budget.rs"]
+
+[[source]]
+ts = "packages/daemon/src/judge-status.ts"
+state = "ported"
+blob = "ad13f573c30530dba01a850db640640ac92ba00a"
+rust = ["rust/crates/orrery-control/src/judge_status.rs"]
+
+[[source]]
+ts = "packages/daemon/src/plain-rule-judge-session.ts"
+state = "todo"
+blob = "8c021b0f7565cf66777ed07842a761ea303a0aa7"
+
+[[source]]
+ts = "packages/daemon/src/plain-rule-judge.ts"
+state = "todo"
+blob = "38400e367d6079a6aafab5d45e0fa2fe72d33de3"
+
+[[source]]
 ts = "packages/daemon/src/standing-preview.ts"
 state = "ported"
 blob = "e6b22a2abe4dbfc5408e81b088057c8436b1b9a1"
@@ -306,6 +334,24 @@ blob = "af6fac7427ab0b591defc5f5c449ad2cea135536"
 rust = ["rust/crates/orrery-guards/tests/host_ipc_inventory.rs"]
 
 [[test]]
+ts = "packages/agents/test/judged-advice-1151.test.ts"
+state = "ported"
+blob = "1fde47ff092dc3eff643370ee0a2afe12136a878"
+rust = ["rust/crates/orrery-guards/tests/rules/judged_advice.rs", "rust/crates/orrery-judge/tests/it/classes.rs"]
+
+[[test]]
+ts = "packages/agents/test/judged-lane-702.test.ts"
+state = "ported"
+blob = "e5ffb7d96fbfb4b9896f9b5db553af5f138ff068"
+rust = ["rust/crates/orrery-guards/tests/rules/judged_lane.rs"]
+
+[[test]]
+ts = "packages/agents/test/judged-network-1184.test.ts"
+state = "ported"
+blob = "9ca2313ba99590f5fc9c0b2b1debcb267a6d7711"
+rust = ["rust/crates/orrery-guards/tests/rules/judged_network.rs", "rust/crates/orrery-judge/tests/it/classes.rs"]
+
+[[test]]
 ts = "packages/agents/test/mcp-title-1021.test.ts"
 state = "ported"
 blob = "a63581e483a8313d694748222d08a271d4b87602"
@@ -313,13 +359,15 @@ rust = ["rust/crates/orrery-guards/tests/rules/mcp_title.rs"]
 
 [[test]]
 ts = "packages/agents/test/memory-tool-permissions-1398.test.ts"
-state = "todo"
+state = "ported"
 blob = "97c447945ac176dc53fe9a7df808076e5264ac65"
+rust = ["rust/crates/orrery-guards/tests/rules/memory_tools.rs", "rust/crates/orrery-mcp/tests/offered_memory_tools.rs", "rust/crates/orrery-acp/tests/it/offered_tool_ask.rs"]
 
 [[test]]
 ts = "packages/agents/test/owned-fs-703.test.ts"
-state = "todo"
+state = "ported"
 blob = "9156719cafe310621d5b8cd2f35e89e283e4177f"
+rust = ["rust/crates/orrery-acp/tests/it/owned_fs/mod.rs", "rust/crates/orrery-acp/tests/it/owned_fs/ssh.rs", "rust/crates/orrery-guards/tests/owned_fs_gate.rs", "rust/crates/orrery-hosts/tests/it/local_host.rs"]
 
 [[test]]
 ts = "packages/agents/test/owned-fs-bound-dirs-1034.test.ts"
@@ -370,18 +418,21 @@ rust = ["rust/crates/orrery-guards/tests/rules/policy_call.rs"]
 
 [[test]]
 ts = "packages/agents/test/process-alive.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "5a10bb2fce02d4abaabd0ba210695808fbf03b05"
+note = "A helper of the TypeScript tests; the Rust tests that need it have their own."
 
 [[test]]
 ts = "packages/agents/test/process-alive.ts"
-state = "todo"
+state = "not-needed"
 blob = "741ed5cf7303b78a9d9cf543a4e538b531639c47"
+note = "A helper of the TypeScript tests; the Rust tests that need it have their own."
 
 [[test]]
 ts = "packages/agents/test/process-cleanup.test.ts"
-state = "todo"
+state = "ported"
 blob = "df7b0dede5bc3b390b4a724fb08db67fe365c27d"
+rust = ["rust/crates/orrery-guards/src/process_cleanup.rs"]
 
 [[test]]
 ts = "packages/agents/test/provider-qualification-704-705.test.ts"
@@ -389,9 +440,16 @@ state = "todo"
 blob = "beabe4ef6c3149d2451e0541a7c370962636a4dc"
 
 [[test]]
+ts = "packages/agents/test/saved-judged-rules-701.test.ts"
+state = "ported"
+blob = "7e219a202d230b39a6f2e2c91dca98c50d7069fa"
+rust = ["rust/crates/orrery-guards/tests/rules/saved_judged_rules.rs"]
+
+[[test]]
 ts = "packages/agents/test/sidecar-lock-child.ts"
-state = "todo"
+state = "ported"
 blob = "b13b707acf7f814009da64171e94c2ef49246f1e"
+rust = ["rust/crates/orrery-guards/tests/programs/sidecar_writer.rs"]
 
 [[test]]
 ts = "packages/agents/test/standing-rule.test.ts"
@@ -428,13 +486,15 @@ blob = "8ab1db37f0a7c9b02661b31fc9e288c8dea44853"
 
 [[test]]
 ts = "packages/agents/test/tool-hooks-1939.test.ts"
-state = "todo"
+state = "ported"
 blob = "e698fa68b46db4d6f33e808a49bcdedf38a0e6f4"
+rust = ["rust/crates/orrery-guards/tests/rules/tool_hooks.rs"]
 
 [[test]]
 ts = "packages/agents/test/tool-telemetry-windows-1000.test.ts"
-state = "todo"
+state = "ported"
 blob = "f0b4363f5bf161b0b5d1c46350afe8e7e8eaf992"
+rust = ["rust/crates/orrery-guards/tests/hook_telemetry_windows.rs", "rust/crates/orrery-store/tests/store/tool_telemetry_windows.rs"]
 
 [[test]]
 ts = "packages/agents/test/typed-marker.test.ts"
@@ -455,8 +515,9 @@ note = "Tests only code in unreached.txt."
 
 [[test]]
 ts = "packages/agents/test/verified-targets-701.test.ts"
-state = "todo"
+state = "ported"
 blob = "20bd48c751a30377ec5b6d3951f60ca427578565"
+rust = ["rust/crates/orrery-guards/tests/rules/verified_targets.rs", "rust/crates/orrery-judge/tests/it/judge.rs"]
 
 [[test]]
 ts = "packages/core/test/permission-paths.test.ts"
@@ -470,10 +531,41 @@ state = "todo"
 blob = "9944af0da601c93c7ac1c4dbb905d945ccd33877"
 
 [[test]]
+ts = "packages/daemon/test/effective-judged-rules-701.test.ts"
+state = "todo"
+blob = "fa90db01d81592fc173c212e6e44bdef2bd7e075"
+
+[[test]]
 ts = "packages/daemon/test/inactive-owned-read-mount-guard.test.ts"
 state = "not-needed"
 blob = "1f3f621b82024aa6f6c5c3ab1c7a4bd6f43e3a3e"
 note = "Checks which TypeScript files import the unreached owned read mount; none of that is ported."
+
+[[test]]
+ts = "packages/daemon/test/judge-agents-701.test.ts"
+state = "todo"
+blob = "9c6bcd76c00b110f8e6b231657c776ec7bc8f5f3"
+
+[[test]]
+ts = "packages/daemon/test/judge-budget-701.test.ts"
+state = "ported"
+blob = "56a64ce7d14ba6f2c3195f1e0372383cb984d037"
+rust = ["rust/crates/orrery-control/tests/judge_budget.rs"]
+
+[[test]]
+ts = "packages/daemon/test/judge-disclosure-701.test.ts"
+state = "todo"
+blob = "fcead2d452cdf5a079509234370c84ea36677b48"
+
+[[test]]
+ts = "packages/daemon/test/judge-secret-grant-701.test.ts"
+state = "todo"
+blob = "b282d615e8aff4b4aff9fb41e713a6ef894e222c"
+
+[[test]]
+ts = "packages/daemon/test/judge-status-701.test.ts"
+state = "todo"
+blob = "8a712402660a1400c8afe80e6fcea721bbe05d80"
 
 [[test]]
 ts = "packages/daemon/test/owned-root-attachment.test.ts"
@@ -481,15 +573,36 @@ state = "todo"
 blob = "a8698ef2d314713691ea47cf1cf8149baf13a701"
 
 [[test]]
-ts = "packages/daemon/test/permission-lifetime-rollback.test.ts"
+ts = "packages/daemon/test/peers-authority-375.test.ts"
 state = "todo"
+blob = "aa80172220f57cf53b12c05b0cfe3e845349a947"
+
+[[test]]
+ts = "packages/daemon/test/permission-lifetime-rollback.test.ts"
+state = "ported"
 blob = "8066f233536072bfb62b7952cde70a9e355c1a7b"
+rust = ["rust/crates/orrery-guards/tests/rules/permission_lifetime_rollback.rs"]
+
+[[test]]
+ts = "packages/daemon/test/plain-rule-judge-701.test.ts"
+state = "todo"
+blob = "b80467784426d0bc28cc8b77d7670c06c2a4194f"
+
+[[test]]
+ts = "packages/daemon/test/save-judged-rule-701.test.ts"
+state = "todo"
+blob = "a5d8afd7ba1a1af2a32705f2b5299e17f8bf24a2"
 
 [[test]]
 ts = "packages/daemon/test/scoped-permission-bridge.test.ts"
 state = "not-needed"
 blob = "1fd59a62ceff377c8bee3877ab847cacd501307a"
 note = "Tests only code in unreached.txt."
+
+[[test]]
+ts = "packages/daemon/test/secret-use-authority-336.test.ts"
+state = "todo"
+blob = "3691dece28761bebb10b3763b9e20e9b4a7723af"
 
 [[test]]
 ts = "packages/daemon/test/standing-preview-1021.test.ts"

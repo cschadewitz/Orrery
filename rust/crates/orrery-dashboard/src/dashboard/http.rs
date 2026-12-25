@@ -1,17 +1,34 @@
 //! The responses the dashboard's routes answer with. In TypeScript a route writes to Node's
 //! `ServerResponse`; here it returns one of these.
 
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::pin::Pin;
+use std::rc::Rc;
+use std::task::{Context, Poll, Waker};
 
 use bytes::Bytes;
 use http::header::{HeaderName, HeaderValue};
 use http::{HeaderMap, Response, StatusCode};
 use http_body_util::{BodyExt, Full};
-use hyper::body::Incoming;
+use hyper::body::{Body, Frame, Incoming};
+
+use super::events::EventSink;
 
 /// A response's body. It never leaves the daemon's one thread, so it need not be `Send`.
-pub type HttpBody = Pin<Box<dyn hyper::body::Body<Data = Bytes, Error = Infallible>>>;
+pub type HttpBody = Pin<Box<dyn Body<Data = Bytes, Error = Infallible>>>;
+
+/// A request ended before its body did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BodyAborted;
+
+/// A request's body.
+pub type RequestBody = Pin<Box<dyn Body<Data = Bytes, Error = BodyAborted>>>;
+
+pub fn request_body(body: Incoming) -> RequestBody {
+    Box::pin(body.map_err(|_| BodyAborted))
+}
 
 pub type HttpResponse = Response<HttpBody>;
 
@@ -44,9 +61,106 @@ pub fn response(status: u16, body: HttpBody) -> HttpResponse {
 
 /// `req.resume()`: read the rest of a request's body and drop it, so its connection can carry the
 /// next request.
-pub fn resume(body: Incoming) {
+pub fn resume(body: RequestBody) {
     orrery_base::spawn(async move {
         let mut body = body;
         while let Some(Ok(_)) = body.frame().await {}
     });
+}
+
+/// A body written piece by piece: the event stream's.
+#[derive(Default)]
+struct Channel {
+    /// Written, and not yet taken by the connection.
+    unsent: RefCell<VecDeque<Bytes>>,
+    length: Cell<usize>,
+    ended: Cell<bool>,
+    /// The connection let go of the body.
+    gone: Cell<bool>,
+    waker: Cell<Option<Waker>>,
+}
+
+impl Channel {
+    fn wake(&self) {
+        if let Some(waker) = self.waker.take() {
+            waker.wake();
+        }
+    }
+}
+
+struct ChannelSink(Rc<Channel>);
+
+impl EventSink for ChannelSink {
+    fn write(&self, chunk: String) -> bool {
+        let channel = &self.0;
+        if channel.gone.get() || channel.ended.get() {
+            return false;
+        }
+        channel.length.set(channel.length.get() + chunk.len());
+        channel.unsent.borrow_mut().push_back(chunk.into());
+        channel.wake();
+        true
+    }
+
+    fn end(&self) {
+        self.0.ended.set(true);
+        self.0.wake();
+    }
+
+    fn writable_length(&self) -> usize {
+        self.0.length.get()
+    }
+}
+
+/// What the connection reads of a [`body_channel`]. Once the connection has sent its end, or the
+/// caller went away, it is dropped.
+pub struct ChannelBody {
+    channel: Rc<Channel>,
+    closed: Option<Box<dyn FnOnce()>>,
+}
+
+/// A body, and the sink that writes it.
+pub fn body_channel() -> (Rc<dyn EventSink>, ChannelBody) {
+    let channel = Rc::<Channel>::default();
+    let body = ChannelBody {
+        channel: channel.clone(),
+        closed: None,
+    };
+    (Rc::new(ChannelSink(channel)), body)
+}
+
+impl ChannelBody {
+    /// `res.on("close", closed)`.
+    pub fn closed_by(mut self, closed: impl FnOnce() + 'static) -> Self {
+        self.closed = Some(Box::new(closed));
+        self
+    }
+}
+
+impl Body for ChannelBody {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        let channel = &self.channel;
+        let next = channel.unsent.borrow_mut().pop_front();
+        if let Some(chunk) = next {
+            channel.length.set(channel.length.get() - chunk.len());
+            return Poll::Ready(Some(Ok(Frame::data(chunk))));
+        }
+        if channel.ended.get() {
+            return Poll::Ready(None);
+        }
+        channel.waker.set(Some(cx.waker().clone()));
+        Poll::Pending
+    }
+}
+
+impl Drop for ChannelBody {
+    fn drop(&mut self) {
+        self.channel.gone.set(true);
+        if let Some(closed) = self.closed.take() {
+            closed();
+        }
+    }
 }

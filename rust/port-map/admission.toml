@@ -286,8 +286,10 @@ rust = ["rust/crates/orrery-model/tests/revision_input.rs"]
 
 [[test]]
 ts = "packages/daemon/test/admission-dispatch-settlement.test.ts"
-state = "todo"
+state = "ported"
 blob = "4bb0c876e5d07e25f2dfe6003aa51c46d46c7bfa"
+rust = ["rust/crates/orrery-control/tests/admission_retry/admission_dispatch_settlement.rs"]
+note = "closes the model itself; that the daemon's close reaches it is for a test of the daemon"
 
 [[test]]
 ts = "packages/daemon/test/admission-execution-projection.test.ts"
@@ -301,13 +303,15 @@ blob = "4446d76fecffa01452dd38d99b5f9c1d9e29ccbc"
 
 [[test]]
 ts = "packages/daemon/test/admission-ownership-verification.test.ts"
-state = "todo"
+state = "ported"
 blob = "92f167c4ff17bd6dc7c40d4ffdcc2083b26dec96"
+rust = ["rust/crates/orrery-control/tests/admission_retry/admission_ownership_verification.rs"]
 
 [[test]]
 ts = "packages/daemon/test/admission-retry.test.ts"
-state = "todo"
+state = "ported"
 blob = "780dc63b24177505bd83be74101677b770be5b09"
+rust = ["rust/crates/orrery-control/tests/admission_retry/main.rs", "rust/crates/orrery-control/tests/admission_retry/support.rs"]
 
 [[test]]
 ts = "packages/daemon/test/close-settlement.test.ts"

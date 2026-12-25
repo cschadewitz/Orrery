@@ -85,6 +85,7 @@ use orrery_contracts::agents::{
 use orrery_guards::claude_code_options::{
     ClaudeSdkSettingsWhere, claude_sandbox_availability, claude_sandbox_requested, claude_sdk_setting_options,
 };
+use orrery_guards::judged_lane::ReloadPolicy;
 use orrery_mcp::RelayedMcpServer;
 use orrery_sys::os;
 
@@ -171,6 +172,8 @@ pub struct ClaudeSdkSessionOptions {
     pub protected_paths: Option<ProtectedPaths>,
     /// Permission sidecars layered under the agent's configured rules, read again for every call.
     pub permission_files: Vec<String>,
+    /// Reads the effective policy; the agent's rules over `permission_files` when left out (tests replace it).
+    pub load_policy: Option<ReloadPolicy>,
     /// The run's answerer for a call Orrery's policy asks about; absent, such a call is denied.
     pub ask_permission: Option<AskPermission>,
     /// Puts Claude's question (`AskUserQuestion`) to a person (#1135). Absent, Claude's questions are refused
@@ -280,6 +283,7 @@ impl ClaudeSdkSessionOptions {
             remote: None,
             protected_paths: None,
             permission_files: Vec::new(),
+            load_policy: None,
             ask_permission: None,
             ask_elicitation: None,
             own_memory: None,

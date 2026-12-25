@@ -74,7 +74,7 @@ pub enum Kind {
 /// A gate runner over some hooks, and each failure it told of.
 pub struct Gates {
     gates: Rc<dyn LifecycleGateRunner>,
-    failed: Rc<RefCell<Vec<HookGateFailure>>>,
+    pub failed: Rc<RefCell<Vec<HookGateFailure>>>,
     _fixture: Fixture,
 }
 

@@ -36,23 +36,27 @@ rust = ["rust/crates/orrery-auth/src/errors.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/feedback-secret.ts"
-state = "todo"
+state = "ported"
 blob = "b4c970bebef3539a13ca83d0217ef240409fb331"
+rust = ["rust/crates/orrery-auth/src/feedback_secret.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/guard.ts"
-state = "todo"
+state = "ported"
 blob = "b6a71af0f8b57bf99f000f99a343041edc43dcd0"
+rust = ["rust/crates/orrery-auth/src/guard.rs", "rust/crates/orrery-auth/src/guard/authority.rs", "rust/crates/orrery-auth/src/guard/filter.rs", "rust/crates/orrery-auth/src/guard/notifications.rs", "rust/crates/orrery-auth/src/guard/target.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/index.ts"
-state = "todo"
+state = "ported"
 blob = "c35ce0a6b5ad586cae05cb52f4ec5ad2ab282e9a"
+rust = ["rust/crates/orrery-auth/src/lib.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/judge-disclosure.ts"
-state = "todo"
+state = "ported"
 blob = "ab1e939eab3aa2fcc8669a7f7096dfa9fee8a3a2"
+rust = ["rust/crates/orrery-auth/src/judge_disclosure.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/link-proof.ts"
@@ -74,8 +78,9 @@ rust = ["rust/crates/orrery-auth/src/ownership.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/peer-authority.ts"
-state = "todo"
+state = "ported"
 blob = "5271e3b61569f099d92d53778b30f53737072a66"
+rust = ["rust/crates/orrery-auth/src/peer_authority.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/principal.ts"
@@ -91,8 +96,9 @@ rust = ["rust/crates/orrery-auth/src/resources.rs", "rust/crates/orrery-auth/src
 
 [[source]]
 ts = "packages/daemon/src/auth/secret-use.ts"
-state = "todo"
+state = "ported"
 blob = "c360549b76ba85f4d51dc4d0e2d80d6be7ac243b"
+rust = ["rust/crates/orrery-auth/src/secret_use.rs"]
 
 [[source]]
 ts = "packages/daemon/src/auth/session-tokens.ts"
@@ -108,8 +114,9 @@ rust = ["rust/crates/orrery-auth/src/transport.rs"]
 
 [[source]]
 ts = "packages/daemon/src/daemon-identity.ts"
-state = "todo"
+state = "ported"
 blob = "786942b208c655e2fe5c631e4636c3e8b4359f76"
+rust = ["rust/crates/orrery-auth/src/daemon_identity.rs"]
 
 [[source]]
 ts = "packages/daemon/src/methods.ts"
@@ -206,48 +213,57 @@ rust = ["rust/crates/orrery-protocol/src/version.rs"]
 
 [[test]]
 ts = "packages/daemon/test/audit-origin.test.ts"
-state = "todo"
+state = "ported"
 blob = "a12f518b8cc07a4d90a4a3b584e7e3d97526d913"
+rust = ["rust/crates/orrery-auth/tests/it/audit_origin.rs"]
 
 [[test]]
 ts = "packages/daemon/test/auth-credential-writer.ts"
-state = "todo"
+state = "ported"
 blob = "5a15b0e0ca9bb557138cc5d39ae0e1765ee4f9a0"
+rust = ["rust/crates/orrery-auth/tests/it/auth_credentials.rs"]
 
 [[test]]
 ts = "packages/daemon/test/auth-credentials.test.ts"
-state = "todo"
+state = "ported"
 blob = "826fe8f41c8545dfb334c7ade057221eadc8c1b1"
+rust = ["rust/crates/orrery-auth/tests/it/auth_credentials.rs"]
 
 [[test]]
 ts = "packages/daemon/test/auth-device-credentials.test.ts"
-state = "todo"
+state = "ported"
 blob = "b49a80649fb6d3fb0f79025f4f6cf5191f69b327"
+rust = ["rust/crates/orrery-auth/tests/it/auth_device_credentials.rs"]
 
 [[test]]
 ts = "packages/daemon/test/auth-device-fence.test.ts"
-state = "todo"
+state = "ported"
 blob = "31d2daca936ef5a7aba045c7a0165dcbe5b30c91"
+rust = ["rust/crates/orrery-auth/tests/it/auth_device_fence.rs", "rust/crates/orrery-server/tests/it/auth_device_fence.rs"]
 
 [[test]]
 ts = "packages/daemon/test/auth-operations.test.ts"
-state = "todo"
+state = "ported"
 blob = "f68b4c163a610548d50456c422cb466bb089afc9"
+rust = ["rust/crates/orrery-auth/tests/it/auth_operations.rs", "rust/crates/orrery-server/tests/it/auth_device_fence.rs"]
 
 [[test]]
 ts = "packages/daemon/test/container-deployment-1866.test.ts"
-state = "todo"
-blob = "fabe414ed12cfeef34a5cd15240925804634d909"
+state = "ported"
+blob = "c5a88787cbd461db4dda8dbc74fce76eec0dd984"
+rust = ["rust/crates/orrery-server/tests/it/container_deployment.rs"]
 
 [[test]]
 ts = "packages/daemon/test/daemon-connection-identity.test.ts"
-state = "todo"
+state = "ported"
 blob = "2df5870f49e79d77e2bd112ecf77d0ff947d5512"
+rust = ["rust/crates/orrery-server/tests/it/connection_identity.rs"]
 
 [[test]]
 ts = "packages/daemon/test/device-fixture.ts"
-state = "todo"
+state = "ported"
 blob = "4d08e425c5f8eb6f794a70cd5e89ba9ebde422b6"
+rust = ["rust/crates/orrery-server/tests/it/auth_device_fence.rs"]
 
 [[test]]
 ts = "packages/daemon/test/fixture.ts"
@@ -256,8 +272,9 @@ blob = "b0cd37e35be51f6f42bbc2099c79732dddef6b84"
 
 [[test]]
 ts = "packages/daemon/test/fixtures/released-0.7-permission-reader.ts"
-state = "todo"
+state = "ported"
 blob = "10296b8a4ec3b88445f6a5fb958aed3b7607f535"
+rust = ["rust/crates/orrery-auth/tests/it/permission_lifetime_rollback.rs"]
 
 [[test]]
 ts = "packages/daemon/test/link-proof-2011.test.ts"
@@ -283,18 +300,21 @@ blob = "bd38b90519de1e92f10215ec7bd3ad2b1b7c3d61"
 
 [[test]]
 ts = "packages/daemon/test/security-deployment.test.ts"
-state = "todo"
+state = "ported"
 blob = "aa4d6b12be2634b73c77cdeeb67895bb005380b5"
+rust = ["rust/crates/orrery-server/tests/it/security_deployment.rs"]
 
 [[test]]
 ts = "packages/daemon/test/security-harness.ts"
-state = "todo"
+state = "ported"
 blob = "732bc02cf5fe871d11fac99103ae64b7b53c99b7"
+rust = ["rust/crates/orrery-server/tests/it/security_harness.rs"]
 
 [[test]]
 ts = "packages/daemon/test/security-http.test.ts"
-state = "todo"
+state = "ported"
 blob = "3f318695f54f0a900b8132feb6f86570331e12f8"
+rust = ["rust/crates/orrery-server/tests/it/security_http.rs"]
 
 [[test]]
 ts = "packages/daemon/test/security-sensitive-integration.test.ts"
@@ -303,8 +323,9 @@ blob = "b40cec9dca3f0df9d14694c5c93c54e37b12e424"
 
 [[test]]
 ts = "packages/daemon/test/security-socket.test.ts"
-state = "todo"
+state = "ported"
 blob = "5141f6e4594f34fafe001ad7fe6488923669592a"
+rust = ["rust/crates/orrery-server/tests/it/security_socket.rs"]
 
 [[test]]
 ts = "packages/daemon/test/sensitive-release-canaries.test.ts"
@@ -329,8 +350,9 @@ blob = "ab20784cdb2dd14b71304481068061c30ece2329"
 
 [[test]]
 ts = "packages/daemon/test/socket-lifecycle.test.ts"
-state = "todo"
+state = "ported"
 blob = "5a93cae3961cf594a7abd650d6fce6a4344c64bc"
+rust = ["rust/crates/orrery-server/tests/it/socket_lifecycle.rs"]
 
 [[test]]
 ts = "packages/daemon/test/socket.test.ts"
@@ -351,45 +373,54 @@ blob = "af33865e009a1e57ceedb3f8e3a22a0190120188"
 
 [[test]]
 ts = "packages/daemon/test/windows-sync-ownership.test.ts"
-state = "todo"
+state = "ported"
 blob = "0534ebc6f2bcdfec4f2e0fec15179984dfae4b9b"
+rust = ["rust/crates/orrery-auth/tests/it/windows_sync_ownership.rs"]
 
 [[test]]
 ts = "packages/protocol/test/container-deployment-1866.test.ts"
-state = "todo"
-blob = "55f530b6698e5789e1c7609a0187957102915033"
+state = "ported"
+blob = "0a165f533591ef3c01d7d33e14e50f500f6f9673"
+rust = ["rust/crates/orrery-protocol/tests/it/container_deployment_1866.rs", "rust/crates/orrery-protocol/tests/wire.rs"]
 
 [[test]]
 ts = "packages/protocol/test/event-support-1401.test.ts"
-state = "todo"
+state = "ported"
 blob = "73cd37a3c61151e7ce9c9a4045d6cd9c073ab32e"
+rust = ["rust/crates/orrery-protocol/tests/it/event_support_1401.rs"]
 
 [[test]]
 ts = "packages/protocol/test/legacy-wire.test.ts"
-state = "todo"
+state = "ported"
 blob = "ab7b469b17c3d59591050e2c68109df360b07abe"
+rust = ["rust/crates/orrery-protocol/tests/it/legacy_wire.rs", "rust/crates/orrery-protocol/tests/wire.rs"]
 
 [[test]]
 ts = "packages/protocol/test/protocol-window.test.ts"
-state = "todo"
-blob = "99f1c4314aef98afa57e91939ed60caf05ccc928"
+state = "ported"
+blob = "a05c0c57dc2ef4f03707dc3fbd435a2ca9f6f762"
+rust = ["rust/crates/orrery-protocol/tests/it/protocol_window.rs", "rust/crates/orrery-server/tests/it/protocol_window.rs", "rust/crates/orrery-protocol/tests/wire.rs"]
 
 [[test]]
 ts = "packages/protocol/test/protocol.test.ts"
-state = "todo"
+state = "ported"
 blob = "ed7f91e2ac9ba2d5fd849a99d1e7d613762cb42e"
+rust = ["rust/crates/orrery-protocol/tests/it/protocol.rs", "rust/crates/orrery-protocol/tests/wire.rs"]
 
 [[test]]
 ts = "packages/protocol/test/released-client-capabilities-2376.test.ts"
-state = "todo"
+state = "ported"
 blob = "374cab85d401fe5ee450259e7d82c73ee2558652"
+rust = ["rust/crates/orrery-protocol/tests/it/released_client_capabilities_2376.rs", "rust/crates/orrery-protocol/tests/wire.rs"]
 
 [[test]]
 ts = "packages/protocol/test/status.test.ts"
-state = "todo"
+state = "ported"
 blob = "b9d3fadf815c28b47f3b06ea6ffe886d24c293eb"
+rust = ["rust/crates/orrery-protocol/tests/it/status.rs", "rust/crates/orrery-protocol/tests/wire.rs"]
 
 [[test]]
 ts = "packages/protocol/test/url-text.test.ts"
-state = "todo"
+state = "ported"
 blob = "96d88e3967c59dba196be3c311031f033ec5d396"
+rust = ["rust/crates/orrery-protocol/tests/it/url_text.rs", "rust/crates/orrery-protocol/tests/wire.rs"]

@@ -1,6 +1,7 @@
 //! Files only the daemon's own user may read, and how one is told apart from its earlier contents.
 
 use orrery_sys::file_lock::{FileLockOptions, with_file_lock};
+use orrery_sys::fs::{OpenFlags, sync};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::path::{Path, PathBuf};
 
@@ -40,9 +41,24 @@ pub fn open_append(file: &Path) -> Result<File> {
         .node("open", &shown(file))
 }
 
-/// Creates the file if it is not there, without changing one that is.
+/// Creates the file if it is not there. One that is keeps what it holds, and is its owner's alone
+/// from here on.
 pub fn touch(file: &Path) -> Result<()> {
-    open_append(file).map(drop)
+    open_append(file)?;
+    restrict(file)
+}
+
+/// `chmodSync(file, 0o600)`. The mode a file is opened with is narrowed by the umask, never widened,
+/// and one that was already there keeps its own.
+fn restrict(file: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(file, fs::Permissions::from_mode(0o600)).node("chmod", &shown(file))?;
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
 }
 
 /// `writeFileSync(file, text, { mode: 0o600 })`.
@@ -66,13 +82,7 @@ pub fn write_private_file(file: &Path, text: &str) -> Result<()> {
     ));
     let tmp = PathBuf::from(name);
     write(&tmp, text)?;
-    // The mode a file is opened with is narrowed by the umask, never widened; a file that was already
-    // there keeps its own.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600)).node("chmod", &shown(&tmp))?;
-    }
+    restrict(&tmp)?;
     fs::rename(&tmp, file).node_to("rename", &shown(&tmp), &shown(file))
 }
 
@@ -117,27 +127,24 @@ pub fn stamp(stat: &Metadata) -> String {
 
 /// Flush the file, and on Unix the directory entry that names it.
 pub fn sync(file: &Path) -> Result<()> {
-    // Windows FlushFileBuffers requires a writable handle. Opening to write neither creates nor
-    // truncates the file here; this handle only synchronizes it.
-    let handle = OpenOptions::new()
-        .read(true)
-        .write(cfg!(windows))
-        .open(file)
-        .node("open", &shown(file))?;
-    handle.sync_all().node_call("fsync")?;
-    #[cfg(unix)]
-    if let Some(parent) = file.parent() {
-        let parent = if parent.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            parent
-        };
-        File::open(parent)
-            .node("open", &shown(parent))?
-            .sync_all()
-            .node_call("fsync")?;
+    if cfg!(windows) {
+        // Windows FlushFileBuffers requires a writable handle. `r+` neither creates nor truncates the
+        // file; this handle only synchronizes it.
+        return flush(file, OpenFlags::R_PLUS);
     }
-    Ok(())
+    flush(file, OpenFlags::R)?;
+    match file.parent() {
+        Some(parent) if parent.as_os_str().is_empty() => flush(Path::new("."), OpenFlags::R),
+        Some(parent) => flush(parent, OpenFlags::R),
+        None => Ok(()),
+    }
+}
+
+fn flush(path: &Path, flags: OpenFlags) -> Result<()> {
+    let handle = sync::open(path, flags)?;
+    let flushed = handle.sync();
+    handle.close()?;
+    Ok(flushed?)
 }
 
 /// ``withFileLock(`${file}.lock`, work)``: every writer of a file takes this mutex.
