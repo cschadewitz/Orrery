@@ -6,13 +6,17 @@
 //! here is implemented by a memory store and a file store, and by the SQLite backend in
 //! orrery-store-format where that has its own.
 
+mod files;
 mod pending;
+mod pending_sys;
+mod queue;
 
 pub mod artifact_store;
 pub mod claim_store;
 pub mod document_store;
 pub mod event_store;
 pub mod execution_store;
+pub mod jsonl_log;
 pub mod lease_store;
 pub mod mailbox_store;
 pub mod memory_store;
@@ -27,6 +31,7 @@ pub use claim_store::*;
 pub use document_store::*;
 pub use event_store::*;
 pub use execution_store::*;
+pub use jsonl_log::*;
 pub use lease_store::*;
 pub use mailbox_store::*;
 pub use memory_store::*;
