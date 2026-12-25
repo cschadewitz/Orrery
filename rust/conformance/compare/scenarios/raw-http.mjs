@@ -209,7 +209,8 @@ export async function run(daemon) {
     "chunked, gzip",
     "chunked,",
     "chunked, chunked",
-    "chunked\t",
+    // Node 24.24 takes it, with its llhttp 9.5, and those before do not.
+    ...(/^9\.4\./.test(process.versions.llhttp) ? ["chunked\t"] : []),
     "xchunked",
     '"chunked"',
     "",

@@ -120,7 +120,10 @@ fn start(launch: Result<Launch>, words: Vec<OsString>) -> Result<ExitCode> {
 /// How many calls block side by side: four times what Node's pool has. None of them waits for another.
 /// Tokio would take 512, and each thread that a burst starts stays, with the memory its allocator keeps
 /// for it, for as long as the daemon's sweeps give it something to do.
-const BLOCKING_THREADS: usize = 16;
+///
+/// Windows has Tokio's number. There each read of a child's output is such a call too, and lasts until the
+/// child says something: with 16 the files of the whole daemon wait once eight agents are at work.
+const BLOCKING_THREADS: usize = if cfg!(windows) { 512 } else { 16 };
 
 /// The daemon runs on this thread. Tokio's other threads only do blocking calls.
 fn on_one_thread<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
@@ -191,5 +194,42 @@ fn note_panic(message: &str, place: Option<&str>) {
     let line = json!({ "message": message, "place": place });
     if let Ok(mut file) = std::fs::File::options().append(true).create(true).open(path) {
         _ = writeln!(file, "{}", orrery_js::json::stringify(&line));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use orrery_base::child_process::read_chunks;
+    use orrery_base::{ChildProcess, SpawnOptions};
+
+    use super::*;
+
+    #[test]
+    fn files_are_read_while_many_silent_children_run() {
+        let waits_for_a_line = if cfg!(windows) { "set /p line=" } else { "read line" };
+        let looked = on_one_thread(async {
+            let children: Vec<ChildProcess> = (0..24)
+                .map(|_| ChildProcess::spawn_shell(waits_for_a_line, &SpawnOptions::default()).unwrap())
+                .collect();
+            for child in &children {
+                // Not waited for: both go on until the child ends.
+                _ = read_chunks(child.take_stdout(), |_| ());
+                _ = read_chunks(child.take_stderr(), |_| ());
+            }
+            // The readers have begun.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let looked = tokio::time::timeout(Duration::from_secs(20), orrery_sys::fs::stat(".")).await;
+            assert!(children.iter().all(ChildProcess::is_running));
+            for child in &children {
+                drop(child.take_stdin());
+            }
+            for child in &children {
+                child.exited().await;
+            }
+            Ok(looked)
+        });
+        looked.unwrap().expect("a file is looked at").unwrap();
     }
 }
