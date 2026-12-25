@@ -14,6 +14,7 @@ import { ActorViaSchema } from "../model/actor-via.js";
 import {
   BranchSkipReasonSchema,
   DryRunSchema,
+  EvalTrialSchema,
   EffectReviewDecisionSchema,
   ErrorInfoSchema,
   FileCheckpointSchema,
@@ -234,6 +235,8 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       collaboration: RunCollaborationSchema.optional(),
       /** A dry run (#183): every event of this run is simulated. Children of a dry run carry it too. */
       dryRun: DryRunSchema.optional(),
+      /** An eval trial (#2465): which one this run is. Children of a trial carry it too. */
+      evalTrial: EvalTrialSchema.optional(),
     }),
   ),
   base("run.started", z.object({})),

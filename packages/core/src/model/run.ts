@@ -519,6 +519,23 @@ export type RunCheckpoint = z.infer<typeof RunCheckpointSchema>;
 export const RunActorSchema = z.object({ principalId: z.string(), via: ActorViaSchema.optional() });
 export type RunActor = z.infer<typeof RunActorSchema>;
 
+const EvalIdText = z.string().min(1).max(256);
+/**
+ * Which eval experiment a run is one trial of (#2465, incubating flag `evals`): the case it runs,
+ * the variant it runs it with, and which repeat it is, from 1. Set only by the daemon's own
+ * experiment runner, on the trial's root run; every run below it carries the same. A trial is a
+ * real run, left out of run lists unless asked for. `trialId` is not unique among runs: a trial
+ * that never ran properly may be tried again.
+ */
+export const EvalTrialSchema = z.object({
+  experimentId: EvalIdText,
+  trialId: EvalIdText,
+  caseId: EvalIdText,
+  variantId: EvalIdText,
+  repeat: z.number().int().positive(),
+});
+export type EvalTrial = z.infer<typeof EvalTrialSchema>;
+
 export const RunSchema = z.object({
   id: z.string(),
   workflowId: z.string(),
@@ -544,6 +561,8 @@ export const RunSchema = z.object({
   collaboration: RunCollaborationSchema.optional(),
   /** A simulated run (#183): never work, whatever its status says. */
   dryRun: DryRunSchema.optional(),
+  /** The eval trial this run is, or runs under (#2465). */
+  evalTrial: EvalTrialSchema.optional(),
   /** The verified principal that started the run, from `run.created.actor` (#365). */
   startedBy: RunActorSchema.optional(),
   /** The verified principal that cancelled the run, from `run.cancelled.actor` (#365). */
@@ -576,6 +595,7 @@ export const RunSummarySchema = RunSchema.pick({
   coordinator: true,
   collaboration: true,
   dryRun: true,
+  evalTrial: true,
   startedBy: true,
   cancelledBy: true,
   createdAt: true,

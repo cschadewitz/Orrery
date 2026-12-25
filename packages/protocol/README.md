@@ -82,6 +82,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.166 | peer collaboration, behind the `peer-collaboration` flag: live presence on `peers.participants.list` (the values the schema always had, where an open participant read `unknown`); `peers.changed` also sent for presence-only changes, coalesced per scope, with the optional `reason: "presence"` and a `mailboxSeq` that may repeat; and a `peers.messages.list` cursor that names the last message handed out rather than a row count, so a write between pages neither repeats nor skips one (#2254). Landed after 2.168 |
 | 2.168 | mobile companion, behind the `mobile-companion` flag: Firebase Cloud Messaging as a second push provider. `mobile.pushRegister` also takes `{ provider: "fcm", token, topic }` (no `provider` is APNs), FCM data messages carry `mobilePushFcmData`, and push health in `devices.list` gains optional `provider`, `acceptedBy` and `lastErrorReason` (`provider-not-configured`, `provider-rejected-config`) (#1848). 2.164-2.167 are assigned to other changes |
 | 2.171 | mobile companion, behind the `mobile-companion` flag: `devices.setMode` (`devices.manage`), which sets an enrollment's mode alone and keeps the artifact-body grant the daemon holds, in the same transaction. `devices.setPolicy` still replaces the whole policy, so omitting `artifactBodies` withdraws it. A client reads `hello.methods`, and refuses the mode toggle on a daemon without `devices.setMode` (#476). 2.169 and 2.170 are assigned to #701 |
+| 2.173 | evals, behind the `evals` flag: `RunSummaryView.evalTrial`, which marks a run as part of an eval trial, and the `evalTrials` filter on `runs.list` and `inputs.list`, which leave trials out unless asked (#2465). 2.172 is assigned to #476 |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78–2.81 landed after it; ask `hello.admitFields` or `hello.methods`). Likewise the dashboard block (2.92–2.99) landed while 2.89–2.91 were still held for the coordinator, so a daemon at 2.92 or above does not by that alone have them (2.89, 2.90 and 2.91 landed after it; ask `hello.methods`, or for 2.91's fields, the thread view), and 2.106 was numbered while 2.100–2.105 were held for peer collaboration. Agent-designed UI (2.140–2.145) landed after 2.160, so a daemon at 2.146–2.160 from before that landing has none of it; ask `hello.methods` for `ui.*`, and `ui.catalog` for the spec version. The 2.30–2.41 block was numbered on a branch held apart
@@ -552,6 +553,7 @@ params: { status?: DisplayStatus[]; requestId?; workItemId?; parentRunId?; roots
           operations?: boolean; runIds?: string[];                          // 2.3
           cursor?;                                                          // 2.8
           dryRuns?: "exclude" | "include" | "only";                         // 2.9
+          evalTrials?: "exclude" | "include" | "only";                      // 2.173
           limit = 100; offset = 0 }                                         // limit at most 500
 result: { runs: RunSummaryView[]; total: number; nextCursor?; asOf }
 ```
@@ -560,7 +562,7 @@ Newest first. `RunSummaryView`: `id`, `name`, `workflowId`, `workflowVersion`,
 `workflowPinned?` (`runs.get` only), `status`, `outcome?`, `waitingOn?` / `waitingDetail?` /
 `waitingSince?`, `createdAt`, `startedAt?`, `finishedAt?`, `durationMs?`, `parentRunId?`,
 `parentStepRunId?`, `requestId?`, `workItem?`, `agentId?`, `error?`, and from later minors
-`operations?` (2.3), `checkpoint?` (2.5), `origin?` (2.6), `dryRun?` (2.9), and
+`operations?` (2.3), `checkpoint?` (2.5), `origin?` (2.6), `dryRun?` (2.9), `evalTrial?` (2.173), and
 `startedBy?` / `cancelledBy?` (2.14): the verified principal, as `{ principalId }`, that
 started or cancelled the run, from its log. Each is absent when nobody authenticated did it,
 never guessed, and is a principal id, never a credential.
@@ -580,6 +582,12 @@ answers the first page again, so page a 2.7 daemon by `offset`.
 
 **Dry runs are left out (2.9, #183)** unless asked for with `dryRuns`, or the call names its
 runs (`runIds`) or a parent (`parentRunId`), where the default is `include`.
+
+**Eval trials are left out the same way (2.173, #2465)**, with `evalTrials`. A trial is a real run
+that an experiment started; `evalTrial` on its row says which experiment, trial, case, variant and
+repeat it is, and every run below it carries the same. Only the daemon sets it: `runs.start` and
+`runs.admit` refuse a caller's own. A store-wide `search` or `artifacts.list` leaves trials out
+too, and naming the run reads it.
 
 `name` is the work item's title, else the request's title, else the workflow id — never an
 id alone when something better exists, and never invented.
@@ -717,12 +725,14 @@ a screen filtered to one step still shows the same cursor as the run around it.
 ### `inputs.list` — the attention surface
 
 ```ts
-params: { runId?; kind?: ("decision" | "permission" | "question")[]; revisionRunIds?: string[] }
+params: { runId?; kind?: ("decision" | "permission" | "question")[]; revisionRunIds?: string[];
+          evalTrials?: "exclude" | "include" | "only" }                       // 2.173
 result: { inputs: OpenInputView[]; waiting: number; pendingRevisions?: PendingRevisionsDiscovery;
           asOf }
 ```
 
-Longest-waiting first. `runId` scopes to that run *and its descendants*. Each entry carries
+Longest-waiting first. `runId` scopes to that run *and its descendants*. What an eval trial asks
+is neither listed nor counted unless `runId` names the run or `evalTrials` asks for it. Each entry carries
 the question, its `options` verbatim, the `context` the asking step attached, where it came
 from (`runId`, `runName`, `stepRunId`, `nodeId?`, `workItem?`), `requestedAt` with
 `waitingMs`, and the `artifacts` the step had in hand — the design does not let a person

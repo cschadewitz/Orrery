@@ -96,6 +96,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run the daemon in a container: the proxy socket a TLS sidecar fronts, saved HTTPS connections and Add a machine's Docker path in the app, and the agent namespace preflight.",
   },
   {
+    name: "evals",
+    stage: "incubating",
+    issue: 2463,
+    summary:
+      "Test a workflow or a prompt template against a suite of cases, in several versions, and compare the results.",
+  },
+  {
     name: "feedback-triggers",
     stage: "experimental",
     issue: 1852,

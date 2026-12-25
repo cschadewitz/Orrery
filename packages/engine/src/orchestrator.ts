@@ -86,6 +86,7 @@ import {
   type RunOrigin,
   type RunCoordinator,
   type RunCollaboration,
+  type EvalTrial,
   type ResolvedNodeCollaboration,
   type ArtifactSpec,
   type Clock,
@@ -109,7 +110,9 @@ import {
   type GitRefAllowance,
 } from "@orrery/core";
 import {
+  EvalTrialSchema,
   featureEnabled,
+  featureTurnOn,
   PEER_LIMIT_CEILINGS,
   PEER_COLLABORATION_FLAG,
   resolveNodeCollaboration,
@@ -439,6 +442,11 @@ export interface StartRunOptions {
   coordinator?: RunCoordinator;
   /** The parent's collaboration group a delegated run joins (#376); recorded on `run.created`. */
   collaboration?: RunCollaboration;
+  /**
+   * Trusted in-process only, never accepted by a wire schema: the eval trial a root run is (#2465,
+   * incubating flag `evals`); recorded on `run.created`. A child run takes its parent's.
+   */
+  evalTrial?: EvalTrial;
   /**
    * A named git ref (a fully qualified branch or tag) a root run works from (#883). The workspace
    * provider checks it before admission and fetches it into the run's own checkout; the run's
@@ -1020,6 +1028,7 @@ export class Orchestrator {
     // show up in their projections, nor touch a workspace.
     if (this.dryRun && (opts.requestId || opts.workItemId || opts.gitRef !== undefined || opts.admissionRunId))
       throw new OrreryError("NOT_SUPPORTED", "a dry run is bound to no Request, work item, git ref or admission");
+    if (opts.evalTrial) this.assertTrialLaunch(opts);
     const { definition: def, vars, generation, gitRefObject } = await this.validateStartRun(opts, supplied);
     const provenance = generation
       ? launchProvenance(generation, def, vars, opts.vars ?? {}, opts.overrides, opts.itemWorkflowSource)
@@ -1060,6 +1069,8 @@ export class Orchestrator {
     const parentFirst = opts.parentRunId
       ? (await this.stores.events.readRange(opts.parentRunId, { limit: 1 }))[0]
       : undefined;
+    // Every run of an eval trial's tree is that trial's (#2465): the parent's log says so, not the caller.
+    const evalTrial = parentFirst?.type === "run.created" ? parentFirst.payload.evalTrial : opts.evalTrial;
     const parentInputs = opts.parentRunId ? await this.stores.execution.getInputs(opts.parentRunId) : undefined;
     if (parentFirst?.type === "run.created" && parentFirst.payload.executionInputsStored && !parentInputs)
       throw unavailable();
@@ -1150,6 +1161,7 @@ export class Orchestrator {
         ...(opts.coordinator ? { coordinator: { ...opts.coordinator } } : {}),
         ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
+        ...(evalTrial ? { evalTrial: { ...evalTrial } } : {}),
       },
     };
     await this.stores.events.append(
@@ -1160,6 +1172,22 @@ export class Orchestrator {
           : created,
     );
     return runId;
+  }
+
+  /**
+   * Refuse a launch that may not be an eval trial (#2465). Bound to no Request or work item: it
+   * would show up in their projections, and a Request that ends is learned from.
+   */
+  private assertTrialLaunch(opts: StartRunOptions): void {
+    // An attempt recovering a trial is that trial again, whatever the flag says by now.
+    if (!opts.checkpoint && !featureEnabled("evals"))
+      throw new OrreryError("NOT_SUPPORTED", `eval trials need ${featureTurnOn("evals")}`);
+    if (this.dryRun) throw new OrreryError("NOT_SUPPORTED", "a dry run is not an eval trial");
+    if (opts.parentRunId) throw new OrreryError("RUN_STATE", "a child run takes its parent's eval trial");
+    if (opts.requestId || opts.workItemId)
+      throw new OrreryError("NOT_SUPPORTED", "an eval trial is bound to no Request or work item");
+    if (!EvalTrialSchema.safeParse(opts.evalTrial).success)
+      throw new OrreryError("RUN_STATE", "the eval trial is malformed");
   }
 
   /**
@@ -1333,6 +1361,7 @@ export class Orchestrator {
             ...(source.run.requestId ? { requestId: source.run.requestId } : {}),
             ...(source.run.workItemId ? { workItemId: source.run.workItemId } : {}),
             ...(source.run.overrides ? { overrides: structuredClone(source.run.overrides) } : {}),
+            ...(source.run.evalTrial ? { evalTrial: { ...source.run.evalTrial } } : {}),
             ...(opts.admissionRunId ? { admissionRunId: opts.admissionRunId } : {}),
             ...(opts.directAdmissionId ? { directAdmissionId: opts.directAdmissionId } : {}),
             checkpoint: { runId, seed, inputs },
@@ -2977,6 +3006,8 @@ export class Orchestrator {
           : undefined,
       // Memory is advice: a brief that cannot be composed (a home that will not open, say) leaves
       // the step without one rather than failing it, and says so in the daemon log.
+      // An eval trial (#2465) is given none, but a template that places `{{ memory }}` still renders.
+      ...(this.memoryBrief && rc.state.run.evalTrial ? { memoryBrief: async () => undefined } : {}),
       ...(this.memoryBrief && !this.memoryWithheld(rc)
         ? {
             memoryBrief: () =>
@@ -3850,13 +3881,6 @@ export class Orchestrator {
     ];
   }
 
-  /**
-   * Whether run `rc` is, or runs under, a memory consolidation (#1402): it gets no ordinary brief
-   * and no memory tools. What its agent is shown is kept in the run's record for the request's
-   * readers, who may hold no memory access, so it sees only the consolidation's own record and
-   * shareable notes (`shownNotes`), never what a brief or `memory_search` could add. Its launch
-   * vars or its working vars name the request; either withholds, and so does an ancestor's.
-   */
   /** Whether Orrery's project memory tools would be offered to a session of `rc` now (#1398). */
   private memoryToolsOffered(rc: RunContext): boolean {
     const source = this.memoryTools;
@@ -3865,7 +3889,19 @@ export class Orchestrator {
     return offered.search || offered.marks;
   }
 
+  /**
+   * Whether run `rc` gets no ordinary brief and no memory tools. Two kinds do not:
+   *
+   * - A run of an eval trial (#2465): what was learned before must not change its result, and
+   *   nothing is learned from it.
+   * - A run that is, or runs under, a memory consolidation (#1402). What its agent is shown is kept
+   *   in the run's record for the request's readers, who may hold no memory access, so it sees only
+   *   the consolidation's own record and shareable notes (`shownNotes`), never what a brief or
+   *   `memory_search` could add. Its launch vars or its working vars name the request; either
+   *   withholds, and so does an ancestor's.
+   */
   private memoryWithheld(rc: RunContext): boolean {
+    if (rc.state.run.evalTrial) return true;
     const seen = new Set<string>();
     for (let at: RunContext | undefined = rc; at && !seen.has(at.id);) {
       seen.add(at.id);
