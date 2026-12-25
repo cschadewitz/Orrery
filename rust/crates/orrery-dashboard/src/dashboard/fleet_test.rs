@@ -67,6 +67,8 @@ struct Member {
     runs: Cell<i64>,
     down: Cell<i64>,
     host: Cell<bool>,
+    /// The machine its host part describes (`hostResourceFixture`).
+    platform: Cell<&'static str>,
     listeners: Listeners<dyn Fn(&str)>,
     watching: Rc<Cell<i64>>,
 }
@@ -80,6 +82,7 @@ impl Member {
             runs: Cell::new(3),
             down: Cell::new(0),
             host: Cell::new(true),
+            platform: Cell::new("healthy"),
             listeners: Listeners::new(),
             watching: Rc::default(),
         })
@@ -98,7 +101,7 @@ impl Member {
             "stale": 0,
         });
         let host = if self.host.get() {
-            let mut host = to_value(&host_resource_fixture("healthy"));
+            let mut host = to_value(&host_resource_fixture(self.platform.get()));
             host["workstreams"] =
                 json!({ "status": "unavailable", "source": "runtime-ownership", "reason": "scope-unverified" });
             json!({ "state": "ok", "value": host })
@@ -240,6 +243,29 @@ fn shows_a_restricted_caller_no_member_and_any_other_each_part_only_under_its_gr
         let alone = Facade::new(Boot::default(), |_, _| Ok(Json::Null));
         assert!(!alone.table.contains_key(DASHBOARD_FLEET_METHOD));
         assert_eq!(alone.table.len(), f.table.len() - 1);
+    });
+}
+
+#[test]
+fn sends_a_windows_members_cpu_and_memory_to_the_hubs_own_page_and_its_storage_alone_to_any_other_caller() {
+    local(async {
+        let member = Member::new();
+        member.platform.set("windows");
+        let f = hub_of(Rc::new(Held(member.clone())));
+        let storage = to_value(&host_resource_fixture("windows").storage);
+        let other = read(&f, full(), DASHBOARD_FLEET_METHOD, json!({})).await;
+        let host = ok(&member_of(&other)["overview"]["data"]["host"]);
+        assert_eq!(host["storage"], storage);
+        assert_eq!(host["cpu"]["reason"], "unsupported-platform");
+        assert!(!stringify(&other).contains("node-os-"));
+        // What the hub holds is as the member sent it, for the next caller.
+        f.script.page.set(true);
+        let page = read(&f, full(), DASHBOARD_FLEET_METHOD, json!({})).await;
+        assert_eq!(member_of(&page)["overview"]["data"], member.data());
+        let host = ok(&member_of(&page)["overview"]["data"]["host"]);
+        assert_eq!(host["storage"], storage);
+        assert_eq!(host["cpu"]["source"], "node-os-cpus");
+        assert_eq!(host["memory"]["source"], "node-os-memory");
     });
 }
 

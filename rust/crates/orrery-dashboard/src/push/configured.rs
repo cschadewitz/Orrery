@@ -52,8 +52,12 @@ pub fn configured_push_provider(
     }
 }
 
-/// Node's `path.resolve(base, path)`: `..` is taken off the text, never followed through a link.
+/// An absolute path as it is, and any other as Node's `path.resolve(base, path)`: `..` is taken off the
+/// text, never followed through a link.
 fn resolve(base: &Path, path: &str) -> PathBuf {
+    if Path::new(path).is_absolute() {
+        return PathBuf::from(path);
+    }
     let mut out = PathBuf::new();
     for part in base.join(path).components() {
         match part {

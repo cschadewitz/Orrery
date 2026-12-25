@@ -205,6 +205,7 @@ fn admits_strict_workflow_inputs_with_and_without_sensitive_ones() {
             let options = Options {
                 strict_inputs: true,
                 public_token,
+                also: None,
             };
             let f = Fixture::with(options).await;
             let result = f

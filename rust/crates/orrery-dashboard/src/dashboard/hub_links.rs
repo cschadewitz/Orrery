@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{Json, Result};
+use orrery_base::Result;
 use orrery_delegation::links::{EnrolledLink, LinkCheckOptions, enrolled_link, link_tunnel, linked_daemon};
 use orrery_delegation::purposes::EnrollmentPurpose;
 use orrery_delegation::remote::remote_profile;
@@ -14,7 +14,7 @@ use orrery_js::json::stringify;
 use orrery_model::RemoteDaemonSpec;
 use orrery_protocol::remote_access::{Connection, RemoteTunnel, SshTunnel};
 
-use super::hub::{AskOptions, Asked, HubTransport, MemberLink, MemberLinks, StreamConnect};
+use super::hub::{AskOptions, Asked, HubTransport, MemberLink, MemberLinks, MemberParams, StreamConnect};
 
 /// Members found by their `dashboard` enrollment on file.
 pub struct EnrolledMembers {
@@ -59,7 +59,13 @@ impl MemberLink for Enrolled {
         Ok(Rc::new(Tunnel(tunnel)))
     }
 
-    async fn ask(&self, connect: StreamConnect, method: &'static str, params: Json, by: &AskOptions) -> Result<Asked> {
+    async fn ask(
+        &self,
+        connect: StreamConnect,
+        method: &'static str,
+        params: MemberParams<'_>,
+        by: &AskOptions,
+    ) -> Result<Asked> {
         let options = LinkCheckOptions {
             client: Some(by.client.clone()),
             workflows: None,
@@ -68,6 +74,7 @@ impl MemberLink for Enrolled {
         let member = linked_daemon(&self.0, connect, options).await?;
         let serves = |methods: &Vec<String>| methods.iter().any(|served| served == method);
         let answer = if member.hello.methods.as_ref().is_some_and(serves) {
+            let params = params(member.hello.host_reading_methods.as_deref());
             Some(member.call(method, params).await?)
         } else {
             None

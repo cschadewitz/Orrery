@@ -5,7 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use orrery_base::{Logger, Promise};
+use orrery_base::{Logger, Promise, caught};
 use orrery_server::DaemonHandle;
 use tokio::time::interval;
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -36,7 +36,7 @@ impl ContinuationRecovery {
             let log = ContinuationRecoveryLog::new(logger);
             let mut ticks = interval(EVERY);
             while stopped.run_until_cancelled(ticks.tick()).await.is_some() {
-                match recover().await {
+                match caught(recover()).await {
                     Ok(()) => log.passed(),
                     Err(error) => log.failed(&error),
                 }

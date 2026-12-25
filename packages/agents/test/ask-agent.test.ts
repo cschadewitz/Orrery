@@ -336,7 +336,7 @@ describe("asking through Codex app-server", () => {
         ...CONFIG_ANSWERS,
         "config/read": () => configRead({ sandbox_mode: "read-only" }),
         initialize: () => ({
-          userAgent: "orrery/0.171.0 (test)",
+          userAgent: "orrery/0.180.0 (test)",
           codexHome: "/h/.codex",
           platformFamily: "unix",
           platformOs: "linux",
@@ -444,7 +444,7 @@ describe("asking through Codex app-server", () => {
     const asker = await open(agent, { effort: "low" }, c.seams);
     expect(asker.route).toBe("codex-app-server");
     expect(asker.ownTools).toBe("present");
-    expect(asker.identity).toEqual({ version: "0.171.0", model: "gpt-5.5", effort: "low", account: "plan" });
+    expect(asker.identity).toEqual({ version: "0.180.0", model: "gpt-5.5", effort: "low", account: "plan" });
     expect(await asker.ask("is it?")).toEqual({
       text: '{"ok":true}',
       ownTools: "present",

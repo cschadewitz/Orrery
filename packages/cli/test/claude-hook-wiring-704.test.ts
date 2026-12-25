@@ -272,7 +272,7 @@ describe("installing the hook", () => {
     expect(typeof relay).toBe("function");
     if (typeof relay === "function") {
       expect(relay(CLAUDE)).toBe(true);
-      expect(relay({ name: "@agentclientprotocol/codex-acp", version: "2.9.0" })).toBe(false);
+      expect(relay({ name: "@agentclientprotocol/codex-acp", version: "2.18.0" })).toBe(false);
       expect(relay(undefined)).toBe(false);
     }
     // The session's host services wait on the factory's admission.

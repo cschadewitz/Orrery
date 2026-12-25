@@ -92,11 +92,20 @@ A scenario is a file in `compare/scenarios/`. Add one for whatever you port. It 
   `session.attempt(step, args, env)` records a `serve` that should refuse to start, and
   `session.cli(args, env)` runs another `orrery` command, always the TypeScript one, on the same workspace.
 
+`dashboard-lan` needs a private address of this machine. Where there is none, as in a container, a network
+namespace gives one (Linux, as root, with `iproute2`):
+
+```sh
+unshare -n sh -c 'ip link set lo up && ip link add lan0 type veth peer name lan1 && ip link set lan1 up &&
+  ip addr add 192.168.77.2/24 dev lan0 && ip link set lan0 up && exec "$@"' sh \
+  node rust/conformance/compare.mjs dashboard-lan
+```
+
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
 steady first (one branch at a time, a wait for a state instead of a moment). Where the TypeScript daemon
 itself has no fixed order, `workspace.mjs` compares without it, and says why: hook deliveries, and the notes
-of calls to Orrery's own tools.
+of what an agent was allowed.
 
 # Both languages on one store at the same time
 
