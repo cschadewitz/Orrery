@@ -20,6 +20,8 @@ import {
   OrreryError,
   reduceRun,
   validateEvalSuite,
+  type DirectAdmissionAuthority,
+  type EvalPins,
   type EvalSuite,
   type EvalSuiteFile,
   type ExperimentState,
@@ -153,7 +155,8 @@ interface Opened {
   app: OrreryApp;
   engine: EvalEngine;
   storeDir: string;
-  actor: () => Promise<MutationActor>;
+  /** The person here, checked against this workspace's credentials. */
+  authority: () => Promise<DirectAdmissionAuthority>;
 }
 
 async function open(ctx: CommandContext): Promise<Opened> {
@@ -165,7 +168,7 @@ async function open(ctx: CommandContext): Promise<Opened> {
   });
   const storeDir = resolve(app.configDir, app.config.storeDir);
   const journal = new JsonlExperimentJournal(storeDir, { logger: app.logger });
-  let admission: ReturnType<typeof localDirectAdmissionAuthority> | undefined;
+  let admission: Promise<DirectAdmissionAuthority> | undefined;
   const authority = () => (admission ??= localDirectAdmissionAuthority(app));
   return {
     app,
@@ -177,7 +180,7 @@ async function open(ctx: CommandContext): Promise<Opened> {
       onTrialRun: async (runId) => (await authority()).onRunAdmitted(runId),
     },
     storeDir,
-    actor: async () => (await authority()).actor,
+    authority,
   };
 }
 
@@ -279,18 +282,20 @@ async function run(ctx: CommandContext, args: string[], deps: EvalRunDeps): Prom
   const { suite } = file;
   checkGate(gate, suite);
 
-  const { app, engine, storeDir, actor } = await open(ctx);
+  const opened = await open(ctx);
+  const { app, engine, storeDir, authority } = opened;
   const context = await contextFrom(app, storeDir, [suite]);
   const { errors, warnings } = validateEvalSuite(suite, context);
   if (errors.length) return invalid(ctx, suite.id, errors, warnings);
   let prepared: Awaited<ReturnType<typeof prepareExperiment>>;
   try {
-    prepared = await prepareExperiment(engine, suite, await actor());
+    prepared = await prepareExperiment(engine, suite, (await authority()).actor);
   } catch (error) {
     const issues = refusedIssues(error);
     if (!issues) throw error;
     return invalid(ctx, suite.id, issues, warnings);
   }
+  await mayStart(opened, prepared.pins);
 
   // The agents and models the engine pinned, not the ones this command would have guessed.
   const judges = judgesOf(suite, context.agentId).map((judge) => {
@@ -416,29 +421,53 @@ async function show(ctx: CommandContext, args: string[]): Promise<number> {
   return 0;
 }
 
+/**
+ * The person here, who must be the one who started the experiment. Being able to open the store does
+ * not make somebody that person, and going on with it, ending it or grading it again acts for them:
+ * its trials are their runs, and its artifacts go to judges because they agreed.
+ */
+async function starter({ engine, authority }: Opened, experimentId: string): Promise<MutationActor> {
+  const [created] = await engine.journal.read(experimentId);
+  const startedBy = created?.type === "experiment.created" ? created.actor?.principalId : undefined;
+  const { actor } = await authority();
+  if (startedBy !== actor.principalId)
+    throw new OrreryError(
+      "RUN_STATE",
+      "somebody else started this experiment, and only they can go on with it, cancel it or grade it again. An experiment you started before this workspace had credentials counts as somebody else's",
+    );
+  return actor;
+}
+
+/** Refuses unless the person here may, now, start runs of every workflow the experiment runs. */
+async function mayStart({ authority }: Opened, { workflows }: EvalPins): Promise<void> {
+  const current = await authority();
+  for (const workflowId of new Set(Object.values(workflows).map((w) => w.id))) await current.authorize({ workflowId });
+}
+
 async function resume(ctx: CommandContext, args: string[], deps: EvalRunDeps): Promise<number> {
   const id = one(args, "an experiment id");
   const gate = gateOf(ctx);
-  const { engine, actor } = await open(ctx);
-  checkGate(gate, (await stateOf(engine.journal, id)).suite);
-  // Its trials are the runs of whoever started it, so another person's going on would mix the two.
-  const [created] = await engine.journal.read(id);
-  const startedBy = created?.type === "experiment.created" ? created.actor?.principalId : undefined;
-  const by = await actor();
-  if (startedBy !== by.principalId)
-    throw new OrreryError("RUN_STATE", "somebody else started this experiment, and only they can go on with it");
+  const opened = await open(ctx);
+  const { engine } = opened;
+  const { suite, pins } = await stateOf(engine.journal, id);
+  checkGate(gate, suite);
+  const by = await starter(opened, id);
+  await mayStart(opened, pins);
   return drive(ctx, deps, engine, id, gate, by);
 }
 
 async function cancel(ctx: CommandContext, args: string[]): Promise<number> {
   const id = one(args, "an experiment id");
-  const { engine, actor } = await open(ctx);
+  const opened = await open(ctx);
+  const { engine } = opened;
   const before = await stateOf(engine.journal, id);
+  // Not whether they may still start runs: whoever began the spending can always end it.
+  const by = await starter(opened, id);
   if (before.ended) {
     ctx.err(`experiment ${id} already ended: ${before.ended.outcome}`);
     return 1;
   }
-  await cancelEvalExperiment(engine, id, await actor());
+  await cancelEvalExperiment(engine, id, by);
   let state: ExperimentState;
   try {
     state = await runEvalExperiment(engine, id, { cancel: AbortSignal.abort() });
@@ -462,8 +491,11 @@ async function cancel(ctx: CommandContext, args: string[]): Promise<number> {
 async function grade(ctx: CommandContext, args: string[], deps: EvalRunDeps): Promise<number> {
   const [id, ...wanted] = args;
   if (!id) throw usage("eval grade needs an experiment id");
-  const { app, engine } = await open(ctx);
+  const opened = await open(ctx);
+  const { app, engine } = opened;
   const before = await stateOf(engine.journal, id);
+  await starter(opened, id);
+  await mayStart(opened, before.pins);
   const chosen = wanted.length
     ? [...new Set(wanted)].map((trialId) => {
         const trial = before.trials.find((t) => t.plan.trialId === trialId);

@@ -8,9 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseEvalSuite, type EvalReport } from "@orrery/core";
 import { fileStores, JsonlExperimentJournal } from "@orrery/store";
 import { scriptedAgentSpec, type PlaybookInput } from "@orrery/testing";
+import { CREDENTIALS_FILE, CredentialStore, LOCAL_TOKEN_FILE } from "@orrery/daemon";
 import { evalGate } from "../src/commands/eval-report.js";
 import type { EvalRunDeps } from "../src/commands/eval-run.js";
 import { evalCommand } from "../src/commands/eval.js";
+import { osUserPrincipalId } from "../src/local-secret-use.js";
 
 let dir: string;
 const put = (file: string, text: string) => writeFile(join(dir, file), text, "utf8");
@@ -132,6 +134,15 @@ async function run(
 }
 const journal = () => new JsonlExperimentJournal(join(dir, ".orrery"));
 const experiments = () => journal().list();
+async function startedBySomebodyElse(id: string) {
+  const files = await readdir(join(dir, ".orrery"), { recursive: true });
+  const file = join(
+    dir,
+    ".orrery",
+    files.find((f) => f.includes(id) && f.endsWith(".jsonl"))!,
+  );
+  await writeFile(file, (await readFile(file, "utf8")).replace(/os-user-\w+/, "somebody"));
+}
 
 describe("orrery eval run", () => {
   it("says how many trials there are and asks, and starts none on a no", async () => {
@@ -145,6 +156,7 @@ describe("orrery eval run", () => {
     expect(asked).toEqual(["Start 1 case x 1 variant x 2 repeats = 2 trials?"]);
     // The judge as the engine pinned it, model included, and what it is sent, before the question.
     expect(err).toMatch(/opinion.*critic.*strict-1.*note/s);
+    expect(err).toContain("may be charged and made again, so the reported cost is not a cap on the bill");
     expect(text).toBe("");
     expect(await experiments()).toEqual([]);
   });
@@ -208,6 +220,25 @@ describe("orrery eval run", () => {
     await put("evals/passes.yaml", "id: passes\n");
     expect((await run(["run", "evals/passes.yaml"])).code).toBe(1);
     expect(await experiments()).toEqual([]);
+  });
+
+  it("asks nobody who may not start runs here, nor grades or resumes for them", async () => {
+    await run(["run", "judged"]);
+    const [id] = await experiments();
+    const store = new CredentialStore({ file: join(dir, "auth", CREDENTIALS_FILE) });
+    // The same person as started it, whose credential no longer allows starting runs.
+    const { token } = await store.issue({ principal: osUserPrincipalId(), preset: "viewer" });
+    await writeFile(join(dir, "auth", LOCAL_TOKEN_FILE), token, { mode: 0o600 });
+    const confirm = vi.fn(async () => true);
+    for (const args of [
+      ["run", "passes"],
+      ["grade", id!],
+      ["resume", id!],
+    ])
+      await expect(run(args, {}, { confirm }), args[0]).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(await experiments()).toEqual([id]);
+    expect((await journal().state(id!))!.trials.map((t) => t.round)).toEqual([1, 1]);
   });
 
   it("refuses options it cannot judge before anything is spent", async () => {
@@ -289,14 +320,16 @@ describe("an experiment that was left", () => {
     expect((await run(["show", id], { "min-pass-rate": "1" })).code).toBe(0);
   });
 
-  it("is not gone on with by somebody else", async () => {
+  it("is not resumed or cancelled by somebody else, and nothing is recorded", async () => {
     const id = await left();
-    const file = (await readdir(join(dir, ".orrery"), { recursive: true })).find(
-      (f) => f.includes(id) && f.endsWith(".jsonl"),
-    )!;
-    const text = await readFile(join(dir, ".orrery", file), "utf8");
-    await writeFile(join(dir, ".orrery", file), text.replace(/os-user-\w+/, "somebody"));
-    await expect(run(["resume", id])).rejects.toThrow("somebody else");
+    await startedBySomebodyElse(id);
+    const before = await journal().read(id);
+    for (const command of ["resume", "cancel"])
+      await expect(run([command, id])).rejects.toMatchObject({
+        code: "RUN_STATE",
+        message: expect.stringContaining("somebody else"),
+      });
+    expect(await journal().read(id)).toEqual(before);
   });
 
   it("ends with cancel, once", async () => {
@@ -427,6 +460,30 @@ describe("orrery eval grade", () => {
     expect(err).toMatch(/opinion.*critic.*strict-1/s);
     expect((await journal().state(id!))!.trials.map((t) => t.round)).toEqual([1, 1]);
     await expect(run(["grade", id!], {})).rejects.toThrow("--yes");
+  });
+});
+
+describe("grading somebody else's experiment again", () => {
+  it("is refused before the question, any judge or any record", async () => {
+    // Starting the judge's agent leaves a file behind.
+    const mark = join(dir, "judge-started");
+    const config = JSON.parse(await readFile(join(dir, "orrery.config.yaml"), "utf8"));
+    config.agents[2].command = process.execPath;
+    config.agents[2].args = ["-e", "require('fs').writeFileSync(process.argv[1], '')", mark];
+    await put("orrery.config.yaml", JSON.stringify(config));
+    await run(["run", "judged"]);
+    expect(existsSync(mark)).toBe(true);
+    await rm(mark);
+
+    const [id] = await experiments();
+    await startedBySomebodyElse(id!);
+    const before = await journal().read(id!);
+    const confirm = vi.fn(async () => true);
+    for (const flags of [{}, { yes: true }] as Flags[])
+      await expect(run(["grade", id!], flags, { confirm })).rejects.toThrow("somebody else");
+    expect(confirm).not.toHaveBeenCalled();
+    expect(existsSync(mark)).toBe(false);
+    expect(await journal().read(id!)).toEqual(before);
   });
 });
 

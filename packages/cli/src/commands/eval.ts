@@ -73,9 +73,11 @@ export const EVAL_USAGE = `Incubating: needs ORRERY_INCUBATING=evals. Every comm
 
 Name a suite by its id or its path. Trials are real runs: they use your agents and cost money.
 A suite's cost limit starts no more trials once that much is reported. It is not a cap on the bill:
-what is already under way goes on, and agents report only estimates, or nothing.
+what is already under way goes on, agents report only estimates, or nothing, and a judge's call
+that is cut off may be charged and made again.
 run asks before it starts; without a terminal it needs --yes. Ctrl-C cancels the experiment.
-run and grade say which judges' agents are sent what before anything is sent.
+run and grade say which judges' agents are sent what before anything is sent. Only the person who
+started an experiment can resume, cancel or grade it.
 
 list, validate, plan and show launch no trial or agent, and Orrery itself changes no file.
 validate and plan do run code: they load the plugins your configuration names, as orrery validate
@@ -365,10 +367,14 @@ export function printSummary(
     ctx.out(
       `  judge      ${j.graderId}${j.caseId === undefined ? "" : ` (case ${j.caseId})`}: agent ${agentText(j)}${j.model === undefined ? "" : `, model ${inertLine(j.model, 80)},`} is sent each trial's ${j.artifacts.map((a) => inertLine(a, 200)).join(", ")}`,
     );
-  if (judges.length)
+  if (judges.length) {
     ctx.out(
       "             each judge is also sent its rubric and the case: its description, inputs and expected result",
     );
+    ctx.out(
+      "  note       a judge's call that is cut off, by a stop or by another process taking over, may be charged and made again, so the reported cost is not a cap on the bill",
+    );
+  }
   if (suite.workspace === "shared" && suite.variants.length > 1)
     ctx.out(
       "  note       results will be counts and rates only: in a shared workspace no variant is called better or worse",
