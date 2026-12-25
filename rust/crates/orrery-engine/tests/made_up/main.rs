@@ -751,6 +751,10 @@ fn compare(recorded: &str) {
         let Answer::Output(expected) = &case.answer else {
             panic!("case {} was not played", case.name)
         };
+        // Only on Linux is a step given the folder of a skill, by the TypeScript engine too, and there it was recorded.
+        if cfg!(not(target_os = "linux")) && expected.contains(r#""kind":"skill""#) {
+            continue;
+        }
         let played = play(parse(&case.input).unwrap());
         let played = local(async { tokio::time::timeout(NEVER_ENDS, played).await });
         let differs = match played {
