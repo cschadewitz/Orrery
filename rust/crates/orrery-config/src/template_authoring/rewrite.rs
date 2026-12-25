@@ -3,6 +3,7 @@
 use indexmap::IndexSet;
 use orrery_base::{Json, Result};
 use orrery_core::template::{PromptTemplate, parse_prompt_template, rename_partial};
+use orrery_core::util::frontmatter::parse_front_matter;
 use orrery_core::workflow::parse_workflow;
 use orrery_js::json as js;
 use orrery_js::regexp;
@@ -252,7 +253,13 @@ pub(super) fn with_id(text: &str, id: &str, new_id: &str, shown: &str) -> Result
         id: new_id.to_owned(),
         ..parse_prompt_template(text, None)?
     };
-    if parse_prompt_template(&next, None).ok() != Some(expected) {
+    // A template tells of a set or an ordered map only that it is one; an ID may be in it by its anchor.
+    let others = |text: &str| {
+        let mut fields = parse_front_matter(text).ok()?.data;
+        fields.shift_remove("id");
+        Some(fields)
+    };
+    if parse_prompt_template(&next, None).ok() != Some(expected) || others(&next) != others(text) {
         return Err(invalid(format!(
             "Could not rewrite the ID in {shown}. Change it by hand first."
         )));
