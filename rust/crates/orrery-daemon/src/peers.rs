@@ -61,6 +61,7 @@ impl Peers {
         let Some(runtime) = create_peer_runtime(runtime_options(app, auth_dir, &tokens, &address)?)? else {
             return Ok(None);
         };
+        app.remote_sessions.bridge_into(Rc::new(runtime.service.clone()));
         let recovered = runtime.start().await?;
         if recovered.swept > 0 || recovered.closed > 0 {
             app.logger.info(

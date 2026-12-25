@@ -11,6 +11,10 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# For the program that the TypeScript suites run: a test may stop it at a file lock. See src/lock_barrier.rs.
+faults = ["orrery-sys/faults"]
+
 [dependencies]
 async-trait.workspace = true
 indexmap.workspace = true

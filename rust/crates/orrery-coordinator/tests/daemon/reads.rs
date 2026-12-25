@@ -67,6 +67,17 @@ fn the_reads_of_an_owner_answer_over_the_wire_what_typescript_does() {
                     Err(error) => json!({ "code": error.code, "message": error.message }),
                 };
                 let expected = match &case.answer {
+                    // A daemon says of each listed gate which action takes a correction, from the workflow
+                    // the run was pinned to. The fixture's run has none, so TypeScript's daemon refuses the
+                    // list too, which its read model alone (what is recorded) answers.
+                    orrery_vectors::Answer::Output(answer)
+                        if call.method == "inputs.list" && parse(answer).unwrap()["answer"]["inputs"] != json!([]) =>
+                    {
+                        json!({
+                            "code": "RUN_STATE",
+                            "message": "The pinned input declaration is unavailable",
+                        })
+                    }
                     orrery_vectors::Answer::Output(answer) => parse(answer).unwrap(),
                     orrery_vectors::Answer::Error(error) => {
                         let error = parse(error).unwrap();

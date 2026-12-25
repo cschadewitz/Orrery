@@ -22,13 +22,14 @@ pub mod hooks;
 pub mod judge;
 pub mod launch;
 pub mod launcher_watch;
+#[cfg(feature = "faults")]
+pub mod lock_barrier;
 pub mod managed_deployment;
 pub mod mcp;
 pub mod memory;
 pub mod models;
 mod operator_reads;
 pub mod peers;
-mod pending;
 pub mod plugins;
 pub mod program;
 pub mod proxy_socket;

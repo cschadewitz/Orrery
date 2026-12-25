@@ -21,7 +21,7 @@
 //!    saw. Anything but a yes sends nothing and is `untrusted` with `sent: no`, after `before_send`
 //!    too. A request that already left is not affected by a later revocation.
 //! 7. One request over a fresh connection (no proxy, no keep-alive). TLS verifies the peer against the
-//!    system's roots (or `tls_ca` when the caller names some); a handshake that fails is `tls`, never
+//!    roots Node trusts (or `tls_ca` when the caller names some); a handshake that fails is `tls`, never
 //!    a retry over plain http. A plain-http connection whose peer is not a loopback address is cut
 //!    before a byte is written (`url-not-allowed`). Redirects are never followed: a 3xx is `redirect`.
 //! 8. The answer: at most 64 KiB of body is read (`Content-Length` over it, or more bytes arriving,
@@ -56,6 +56,7 @@ use indexmap::IndexMap;
 use orrery_base::{AbortSignal, ErrorCode, LocalBoxFuture, OrreryError, Result, finish};
 use orrery_core::features::feature_enabled;
 use orrery_core::hooks::check_deliverable_hook_bytes;
+use orrery_fetch::EndsAsClosed;
 use orrery_model::HookEventName;
 use orrery_model::hooks::{
     EnvValue, HOOK_LIMITS, HOOKS_FLAG, HOOKS_OFF_MESSAGE, HookDecisionObject, HookDecisionValue, HookOnFailure,
@@ -452,7 +453,7 @@ impl Post {
             .max_buf_size(HEAD_BYTES)
             // As many as fit: Node bounds a head by its size alone.
             .max_headers(HEAD_BYTES / SHORTEST_HEADER.len())
-            .handshake(TokioIo::new(Watched::new(socket)))
+            .handshake(EndsAsClosed(TokioIo::new(Watched::new(socket))))
             .await;
         let Ok((mut sender, mut connection)) = connection else {
             return self.lost();
@@ -493,7 +494,7 @@ impl Post {
         };
         // The socket is closed when this returns.
         let http1::Parts { io, read_buf, .. } = connection.into_parts();
-        if !only_line_ends(&read_buf) || !only_line_ends(&waiting(io.into_inner()).await) {
+        if !only_line_ends(&read_buf) || !only_line_ends(&waiting(io.0.into_inner()).await) {
             return self.lost();
         }
         self.answered(status, body.len());

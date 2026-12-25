@@ -19,6 +19,8 @@ fn main() -> ExitCode {
     orrery_sys::process::exec_path();
     // SAFETY: nothing above started a thread, so there is no other one.
     let launch = unsafe { Launch::take() };
+    #[cfg(feature = "faults")]
+    orrery_daemon::lock_barrier::watch();
     orrery_daemon::program::run(launch, std::env::args_os().skip(1).collect())
 }
 

@@ -418,21 +418,27 @@ fn an_answer_over_64_kib_fails_declared_or_streamed() {
     });
 }
 
+/// The server's end of TLS as 127.0.0.1, and the certificate to trust it by.
+fn tls_server() -> (TlsAcceptor, CertificateDer<'static>) {
+    let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
+    let cert = CertificateDer::from_pem_slice(made.cert.pem().as_bytes()).unwrap();
+    let key = PrivateKeyDer::from_pem_slice(made.signing_key.serialize_pem().as_bytes()).unwrap();
+    #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.clone()], key)
+        .unwrap();
+    let tls = TlsAcceptor::from(Arc::new(server));
+    (tls, cert)
+}
+
 #[test]
 fn is_a_failure_never_a_downgrade_when_tls_does_not_verify() {
     local(async {
-        let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
-        let cert = CertificateDer::from_pem_slice(made.cert.pem().as_bytes()).unwrap();
-        let key = PrivateKeyDer::from_pem_slice(made.signing_key.serialize_pem().as_bytes()).unwrap();
-        #[allow(deprecated, reason = "the workspace is on ring; its successor needs a C toolchain")]
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let server = rustls::ServerConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(vec![cert.clone()], key)
-            .unwrap();
-        let tls = TlsAcceptor::from(Arc::new(server));
+        let (tls, cert) = tls_server();
         let sink = Sink::with(answer(200, ""), Some(tls)).await;
         let result = send(Event::ToolPre, &sink.url).await;
         assert_failed(&result, Failure::Tls, Sent::No);
@@ -463,6 +469,44 @@ fn https_to_a_server_that_speaks_plain_http_is_a_tls_failure() {
             let _ = socket.read_to_end(&mut Vec::new()).await;
         });
         assert_failed(&send(Event::DaemonStarted, &url).await, Failure::Tls, Sent::No);
+    });
+}
+
+/// As a server does that never says the TLS session is over. Without a length its answer ends with the
+/// connection, and is judged; with one, what came is not the answer.
+#[test]
+fn an_https_answer_may_end_with_its_connection() {
+    local(async {
+        let block = r#"{"decision":"deny","reason":"no"}"#;
+        for (length, whole) in [
+            (String::new(), true),
+            (format!("content-length: {}\r\n", block.len() + 1), false),
+        ] {
+            let (tls, cert) = tls_server();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("https://127.0.0.1:{}/hook", listener.local_addr().unwrap().port());
+            let answer = format!("HTTP/1.0 200 OK\r\ncontent-type: application/json\r\n{length}\r\n{block}");
+            orrery_base::spawn(async move {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut socket = tls.accept(socket).await.unwrap();
+                socket.read_buf(&mut Vec::with_capacity(64 * 1024)).await.unwrap();
+                socket.write_all(answer.as_bytes()).await.unwrap();
+                socket.flush().await.unwrap();
+                socket.get_mut().0.shutdown().await.unwrap();
+            });
+            let options = HookHttpOptions {
+                tls_ca: Some(vec![cert]),
+                ..HookHttpOptions::default()
+            };
+            let result = post(request(Event::ToolPre, &url), options).await;
+            if whole {
+                assert_eq!(result.outcome, Outcome::Blocked, "{result:?}");
+                assert_eq!(result.sent, Sent::Answered);
+            } else {
+                assert_failed(&result, Failure::ConnectionLost, Sent::Unknown);
+            }
+            assert_eq!(result.decision, Decision::Deny);
+        }
     });
 }
 
