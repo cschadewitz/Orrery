@@ -157,6 +157,11 @@ async fn serve_app(
         store: store.status.clone(),
         deployment: launch_deployment(&|name| std::env::var(name).ok()),
         reads: Some(Rc::new(ReadModel::new(orchestrator, None))),
+        remotes: (!read_only).then(|| {
+            let (generations, workspace_id) = (app.generations.clone(), identity.workspace_id.clone());
+            app.remote_sessions
+                .enrolling(generations, workspace_id, store.writer.clone())
+        }),
         source: Some(engine),
         ..MethodSources::new(context.launch.version(), capabilities)
     };
