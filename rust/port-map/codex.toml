@@ -43,8 +43,9 @@ blob = "6ca010619228dca3630a3576f2271cbe2fd238fa"
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-remote.ts"
-state = "todo"
+state = "ported"
 blob = "834d1164b00f4648cd253470b912497af27ea480"
+rust = ["rust/crates/orrery-codex/src/codex_app_server_remote.rs"]
 
 [[source]]
 ts = "packages/agents/src/codex-app-server-session.ts"
