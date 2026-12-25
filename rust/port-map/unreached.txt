@@ -2,7 +2,7 @@
 # Written by `node rust/tools/reached.mjs`. A name is followed by its lines. Types are not listed.
 # A schema here is one that the daemon does not parse with; it may still use the type.
 # A test may still need something from here: leave the test to TypeScript if it tests only that.
-# 48154 of 295585 lines.
+# 48159 of 295702 lines.
 
 packages/agents/src/agent-profiles/gemini-cli.ts  (all 239 lines)
 packages/agents/src/agent-profiles/index.ts  (all 20 lines)
@@ -168,14 +168,14 @@ packages/cli/src/dashboard.ts
 packages/cli/src/feedback-intake.ts
     startFeedbackIntake  79-83
 packages/cli/src/feedback-sealed-verify.ts
-    sealedVerifyLines  83-104
+    sealedVerifyLines  85-110
 packages/cli/src/format-plan-event.ts  (all 8 lines)
 packages/cli/src/format.ts  (all 158 lines)
 packages/cli/src/incubating-help.ts  (all 15 lines)
 packages/cli/src/local-submission-authority.ts  (all 130 lines)
 packages/cli/src/main.ts  (all 324 lines)
 packages/cli/src/owned-fs-addon-env.ts  (all 17 lines)
-packages/cli/src/plugin-host.ts  (all 161 lines)
+packages/cli/src/plugin-host.ts  (all 162 lines)
 packages/cli/src/plugin-host/changes.ts  (all 64 lines)
 packages/cli/src/plugin-host/context.ts  (all 313 lines)
 packages/cli/src/plugin-host/hosts.ts  (all 123 lines)
@@ -500,9 +500,9 @@ packages/protocol/src/claims.ts
     ClaimsReleaseResultSchema  75-87
 packages/protocol/src/config-presentation.ts
     CONFIG_PRESENTATION_GROUPS  56-70
-    parentSpelling  496-500
-    configPresentationFor  506-521
-    needsOwnConfigPresentation  524-532
+    parentSpelling  497-501
+    configPresentationFor  507-522
+    needsOwnConfigPresentation  525-533
 packages/protocol/src/config.ts
     TOOL_KINDS  81
     PERMISSION_DECISIONS  82

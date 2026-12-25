@@ -74,11 +74,11 @@
 {"k":"literal","v":["outcome"]}
 {"k":"object","shape":[["type",73],["outcome",[0,1391]]],"strict":1}
 {"k":"tagged","tag":"type","of":[72,74],"v":[["intent",0],["outcome",1]]}
-{"k":"object","shape":[["type",71],["intent",[0,1968]]],"strict":1}
-{"k":"object","shape":[["type",73],["outcome",[0,1975]]],"strict":1}
+{"k":"object","shape":[["type",71],["intent",[0,1971]]],"strict":1}
+{"k":"object","shape":[["type",73],["outcome",[0,1978]]],"strict":1}
 {"k":"tagged","tag":"type","of":[76,77],"v":[["intent",0],["outcome",1]]}
-{"k":"object","shape":[["type",71],["intent",[0,2012]]],"strict":1}
-{"k":"object","shape":[["type",73],["outcome",[0,2015]]],"strict":1}
+{"k":"object","shape":[["type",71],["intent",[0,2015]]],"strict":1}
+{"k":"object","shape":[["type",73],["outcome",[0,2018]]],"strict":1}
 {"k":"tagged","tag":"type","of":[79,80],"v":[["intent",0],["outcome",1]]}
 {"k":"array","of":[0,1375]}
 {"k":"object","shape":[["version",8],["bindings",82]],"strict":1}
@@ -108,7 +108,7 @@
 {"k":"literal","v":["hook.delivery.opened"]}
 {"k":"object","shape":[["ref",93],["id",93]],"strict":1}
 {"k":"optional","of":93,"oi":"optional","oo":1}
-{"k":"optional","of":[0,2006],"oi":"optional","oo":1}
+{"k":"optional","of":[0,2009],"oi":"optional","oo":1}
 {"k":"optional","of":90,"oi":"optional","oo":1}
 {"k":"object","shape":[["type",107],["v",8],["seq",10],["at",92],["deliveryId",105],["hook",108],["event",104],["cursor",95],["runId",109],["stepRunId",109],["lifecycle",110],["skipped",111]],"strict":1}
 {"k":"literal","v":["hook.delivery.started"]}
@@ -169,7 +169,7 @@
 {"k":"literal","v":["orrery-user-memory-home"]}
 {"k":"string","checks":[{"c":"re","format":"regex","p":"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$","fl":""}]}
 {"k":"string","checks":[{"c":"min","n":1},{"c":"is","f":"store/src/user-memory-home.ts#UserMemoryHomeBackupSchema"}]}
-{"k":"array","of":[0,2235]}
+{"k":"array","of":[0,2238]}
 {"k":"object","shape":[["format",168],["version",8],["id",169],["owner",170],["events",171]],"strict":1}
 {"k":"number"}
 {"k":"null"}

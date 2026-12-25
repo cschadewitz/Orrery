@@ -93,8 +93,8 @@ use crate::publish::git_publisher::own_path;
 use crate::trusted_command::{FeedbackAdmittedBinding, FeedbackCommandRole, FeedbackTrustedCommand};
 use crate::verify_inputs::{
     FeedbackIsolatedCommand, FeedbackTreeGit, FeedbackVerifyIsolation, TreeProof, digest_feedback_work,
-    feedback_isolated_env, feedback_tree_bindable, materialize_feedback_tree, probe_feedback_verify_isolation,
-    prove_feedback_tree, run_feedback_isolated,
+    feedback_isolated_env, feedback_tree_bindable, materialize_feedback_tree, prepare_feedback_scratch,
+    probe_feedback_verify_isolation, prove_feedback_tree, run_feedback_isolated,
 };
 
 /// The artifact kind of the snapshot `custom:feedback-snapshot` records.
@@ -855,6 +855,8 @@ impl Commands {
         snapshot: &FeedbackSnapshot,
         work: &str,
     ) -> Result<FeedbackVerifyInputs> {
+        let scratch = &isolation.scratch;
+        prepare_feedback_scratch(work, scratch, Some((git, &snapshot.tree))).await?;
         prove_feedback_tree(git, &snapshot.tree, work, TreeProof::Tracked).await?;
         let roots = isolation.host_roots.iter().map(|root| match &root.link {
             Some(link) => format!("{} -> {link}", root.path),
@@ -865,6 +867,7 @@ impl Commands {
             tree: snapshot.tree.clone(),
             work: digest_feedback_work(work).await?,
             prepare: prepare_vectors(&self.binding).to_vec(),
+            scratch: (!scratch.is_empty()).then(|| scratch.clone()),
             env: feedback_isolated_env().into_iter().collect(),
             host_roots: roots.chain(covered).collect(),
             isolation: isolation.version.clone(),

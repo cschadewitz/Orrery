@@ -218,6 +218,7 @@ pub const CONFIG_PRESENTATION: &[ConfigFieldPresentation] = &[
     hidden("feedbackTriggers", "internals", "Feedback triggers"),
     hidden("feedbackTriggers.verifyIsolation", "internals", "Sealed verify"),
     hidden("feedbackTriggers.verifyIsolation.toolchain", "internals", "Verify toolchain directories"),
+    hidden("feedbackTriggers.verifyIsolation.scratch", "internals", "Verify scratch directories"),
     hidden("collaboration", "internals", "Peer collaboration"),
     hidden("collaboration.groups", "internals", "Collaboration groups"),
     hidden("collaboration.limits", "internals", "Collaboration limits"),

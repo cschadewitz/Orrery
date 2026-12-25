@@ -150,6 +150,16 @@ pub(super) static FUNCTIONS: &[Function] = &[
         "00b96d25a8dea5df",
         refine_feedback_toolchain_path,
     ),
+    Function::is(
+        "core/src/model/feedback-triggers.ts#FeedbackTriggersConfigSchema.3",
+        "14e3ebb8f2d7b5c8",
+        refine_feedback_scratch,
+    ),
+    Function::issues(
+        "core/src/model/feedback-triggers.ts#FeedbackTriggersConfigSchema.4",
+        "00abcfece1af81df",
+        refine_feedback_scratch_path,
+    ),
     Function::issues(
         "core/src/model/plan.ts#DependencyRefSchema",
         "c51805eb22d15774",

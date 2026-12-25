@@ -102,6 +102,8 @@ pub struct Options {
     pub ignore_runner: bool,
     pub prepare: Vec<String>,
     pub verify: Vec<Vec<String>>,
+    /// Files committed with the base, over the fixture's own.
+    pub files: Vec<(&'static str, String)>,
 }
 
 impl Default for Options {
@@ -118,6 +120,7 @@ impl Default for Options {
             ignore_runner: false,
             prepare: prepare(),
             verify: vec![verify()],
+            files: Vec::new(),
         }
     }
 }
@@ -269,6 +272,9 @@ pub fn fixture(options: Options) -> Fixture {
     git(&repo, &["init", "-q", "-b", "main"]);
     base.write("repo/src.txt", "helper()\n");
     base.write("repo/.gitignore", ".cache/\n");
+    for (path, text) in &options.files {
+        base.write(&format!("repo/{path}"), text);
+    }
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-qm", "base"]);
     git(
