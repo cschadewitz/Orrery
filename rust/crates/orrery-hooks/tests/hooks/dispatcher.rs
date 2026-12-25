@@ -10,86 +10,24 @@ use std::fs;
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_base::{Clock, ErrorCode, FakeClock, Json, OrreryError, Result, json};
+use orrery_base::{Clock, ErrorCode, FakeClock, Json, Result, json};
 use orrery_core::features::only_features;
 use orrery_core::hooks::{DeclaredHook, HookOrigin, HookRefusedRoot};
 use orrery_hooks::hook_runner::{HookCommandFailure, HookCompletion};
 use orrery_hooks::hooks::*;
-use orrery_hooks::lifecycle::{
-    DaemonLifecycleRecord, LifecycleBus, LifecycleBusOptions, LifecycleDelivery, LifecycleEvent, LifecycleLog,
-    LifecycleReplaySources, LifecycleSourceKind, replay_lifecycle,
-};
+use orrery_hooks::lifecycle::{DaemonLifecycleRecord, LifecycleBus, LifecycleBusOptions};
 use orrery_js::json::{stringify, to_value};
 use orrery_model::HookEventName as Event;
 use orrery_store::{
     HookDelivery, HookDeliveryOpen, HookDeliveryRetry, HookDeliverySettle, HookFailureReason, HookJournal,
     HookJournalCursor, HookJournalCursorSource, HookJournalRecord, HookJournalWrite, HookJournalWriteOptions,
-    HookUntrustedReason, InMemoryHookJournal, open_hook_journal,
+    HookUntrustedReason, InMemoryHookJournal,
 };
 use orrery_testkit::{local, until};
 
-use crate::fixtures::{Events, RUN, STEP, run_log};
+use crate::fixtures::{Events, RUN};
+use crate::harness::*;
 use crate::support::*;
-
-const CANARY: &str = "canary-7f3e-not-for-hooks";
-
-/// A run log of the events the tests deliver, with `CANARY` in text a run wrote.
-fn log() -> Vec<Json> {
-    run_log(
-        RUN,
-        &[
-            json!({
-                "type": "run.created",
-                "payload": {
-                    "workflowId": "ai-sdlc",
-                    "workflowVersion": "3",
-                    "workspace": { "hostId": "local", "cwd": "/w" },
-                    "vars": {},
-                },
-            }),
-            json!({ "type": "run.started", "payload": {} }),
-            json!({
-                "type": "step.scheduled",
-                "payload": { "stepRunId": STEP, "nodeId": "build", "nodeType": "agent", "attempt": 1 },
-            }),
-            json!({ "type": "step.started", "payload": { "stepRunId": STEP, "inputArtifactIds": [] } }),
-            json!({
-                "type": "step.waiting",
-                "payload": { "stepRunId": STEP, "on": "human", "detail": format!("token {CANARY} here") },
-            }),
-            json!({
-                "type": "step.completed",
-                "payload": { "stepRunId": STEP, "result": { "artifactIds": [], "data": {} } },
-            }),
-            json!({ "type": "run.completed", "payload": { "outcome": "success" } }),
-        ],
-    )
-}
-
-fn redaction() -> HookEnvelopeRedaction {
-    HookEnvelopeRedaction::new(|value| match value {
-        Json::String(text) => Json::String(text.replace(CANARY, "[REDACTED]")),
-        other => other,
-    })
-}
-
-fn run_scope(event: &LifecycleEvent) -> Option<HookEnvelopeScope> {
-    let run_id = event.run_id.clone()?;
-    Some(HookEnvelopeScope {
-        run: HookEnvelopeRun {
-            id: run_id.clone(),
-            root_run_id: run_id,
-            workflow_id: "ai-sdlc".to_owned(),
-            workflow_version: "3".to_owned(),
-        },
-        step: event.step_run_id.clone().map(|id| HookEnvelopeStep {
-            agent_id: Some("claude".to_owned()),
-            host_id: Some("local".to_owned()),
-            ..HookEnvelopeStep::new(id, "build".to_owned(), "agent".to_owned(), 1)
-        }),
-        secrets: redaction(),
-    })
-}
 
 /// A scheduler the test advances by hand.
 struct Scheduler {
@@ -131,285 +69,6 @@ impl Scheduler {
         wake();
         true
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Write {
-    Open,
-    Start,
-    Retry,
-    Settle,
-}
-
-/// A journal whose writes fail once `cut` is set, as after a power cut.
-struct Cuttable {
-    journal: Rc<dyn HookJournal>,
-    cut: Cell<bool>,
-    cut_on: Cell<Option<Write>>,
-}
-
-impl Cuttable {
-    fn new(journal: Rc<dyn HookJournal>) -> Rc<Self> {
-        Rc::new(Cuttable {
-            journal,
-            cut: Cell::new(false),
-            cut_on: Cell::new(None),
-        })
-    }
-
-    fn guard(&self, write: Write) -> Result<()> {
-        if self.cut_on.get() == Some(write) {
-            self.cut.set(true);
-        }
-        if self.cut.get() {
-            return Err(OrreryError::plain(format!("power cut before {write:?}: {CANARY}")));
-        }
-        Ok(())
-    }
-}
-
-#[async_trait(?Send)]
-impl HookJournal for Cuttable {
-    async fn open(
-        &self,
-        id: &str,
-        input: HookDeliveryOpen,
-        options: HookJournalWriteOptions,
-    ) -> Result<HookJournalWrite> {
-        self.guard(Write::Open)?;
-        self.journal.open(id, input, options).await
-    }
-
-    async fn start(
-        &self,
-        id: &str,
-        delivery: &str,
-        attempt: i64,
-        options: HookJournalWriteOptions,
-    ) -> Result<HookJournalWrite> {
-        self.guard(Write::Start)?;
-        self.journal.start(id, delivery, attempt, options).await
-    }
-
-    async fn retry(
-        &self,
-        id: &str,
-        delivery: &str,
-        attempt: i64,
-        retry: HookDeliveryRetry,
-        options: HookJournalWriteOptions,
-    ) -> Result<HookJournalWrite> {
-        self.guard(Write::Retry)?;
-        self.journal.retry(id, delivery, attempt, retry, options).await
-    }
-
-    async fn settle(
-        &self,
-        id: &str,
-        delivery: &str,
-        attempt: i64,
-        settle: HookDeliverySettle,
-        options: HookJournalWriteOptions,
-    ) -> Result<HookJournalWrite> {
-        self.guard(Write::Settle)?;
-        self.journal.settle(id, delivery, attempt, settle, options).await
-    }
-
-    async fn reopen(
-        &self,
-        id: &str,
-        delivery: &str,
-        expected: orrery_store::HookDeliveryReopen,
-        options: HookJournalWriteOptions,
-    ) -> Result<HookJournalWrite> {
-        self.journal.reopen(id, delivery, expected, options).await
-    }
-
-    async fn read(&self, id: &str) -> Result<Vec<HookJournalRecord>> {
-        self.journal.read(id).await
-    }
-
-    async fn deliveries(&self, id: &str) -> Result<Vec<HookDelivery>> {
-        self.journal.deliveries(id).await
-    }
-
-    async fn list(&self) -> Result<Vec<String>> {
-        self.journal.list().await
-    }
-}
-
-struct Harness {
-    dispatcher: HookDispatcher,
-    journal: Rc<dyn HookJournal>,
-    problems: Rc<RefCell<Vec<HookDispatchProblem>>>,
-    deliveries: Vec<LifecycleDelivery>,
-}
-
-/// What a test changes of the harness.
-struct Setup<'a> {
-    fixture: &'a Fixture,
-    hooks: Vec<DeclaredHook>,
-    options: HookDispatcherOptions,
-    events: Rc<Events>,
-    problems: Rc<RefCell<Vec<HookDispatchProblem>>>,
-}
-
-fn stored(fixture: &Fixture) -> Rc<dyn HookJournal> {
-    Rc::new(open_hook_journal(&fixture.store_dir, None))
-}
-
-fn recorded_events() -> Rc<Events> {
-    let events = Rc::new(Events::default());
-    events.add_all(&log());
-    events
-}
-
-impl<'a> Setup<'a> {
-    fn new(fixture: &'a Fixture, hooks: Vec<DeclaredHook>, runner: HookCommandRunner) -> Self {
-        Self::over(fixture, hooks, runner, recorded_events())
-    }
-
-    fn over(fixture: &'a Fixture, hooks: Vec<DeclaredHook>, runner: HookCommandRunner, events: Rc<Events>) -> Self {
-        let mut setup = fixture.setup(Trust::all(fixture));
-        setup.runner = Some(runner);
-        let roots = fixture.roots();
-        let sources = events.clone();
-        let mut options = HookDispatcherOptions::new(
-            setup,
-            stored(fixture),
-            scope_of(fixture, hooks.clone(), None),
-            Rc::new(move |_| {
-                let roots = roots.clone();
-                Box::pin(async move { Ok(roots) })
-            }),
-            Rc::new(move |log| {
-                let events = sources.clone();
-                Box::pin(async move { replay(events, &log).await })
-            }),
-            "boot-1",
-        );
-        let problems: Rc<RefCell<Vec<HookDispatchProblem>>> = Rc::default();
-        let reported = problems.clone();
-        options.problem = Some(Rc::new(move |problem| reported.borrow_mut().push(problem)));
-        Setup {
-            fixture,
-            hooks,
-            options,
-            events,
-            problems,
-        }
-    }
-
-    fn with(mut self, change: impl FnOnce(&mut HookDispatcherOptions)) -> Self {
-        change(&mut self.options);
-        self
-    }
-
-    fn queue_per_hook(mut self, limit: usize) -> Self {
-        self.options.scope = scope_of(self.fixture, self.hooks.clone(), Some(limit));
-        self
-    }
-
-    async fn build(self) -> Harness {
-        let journal = self.options.journal.clone();
-        Harness {
-            dispatcher: HookDispatcher::new(self.options).unwrap(),
-            journal,
-            problems: self.problems,
-            deliveries: replay(self.events, &run()).await.unwrap(),
-        }
-    }
-}
-
-async fn replay(events: Rc<Events>, log: &LifecycleLog) -> Result<Vec<LifecycleDelivery>> {
-    let sources = LifecycleReplaySources {
-        events,
-        plans: None,
-        memory: None,
-    };
-    replay_lifecycle(&sources, log, None, &mut |_| ()).await
-}
-
-fn run() -> LifecycleLog {
-    LifecycleLog {
-        source: LifecycleSourceKind::Run,
-        key: RUN.to_owned(),
-    }
-}
-
-fn scope_of(fixture: &Fixture, hooks: Vec<DeclaredHook>, queue_per_hook: Option<usize>) -> HookEventScopes {
-    let variables = fixture.variables();
-    Rc::new(move |event| {
-        let scope = HookEventScope {
-            hooks: hooks.clone(),
-            variables: variables.clone(),
-            run: run_scope(&event),
-            queue_per_hook,
-            allowed_urls: None,
-        };
-        Box::pin(async move { Ok(Some(scope)) })
-    })
-}
-
-impl Harness {
-    fn named(&self, name: Event) -> LifecycleDelivery {
-        self.deliveries
-            .iter()
-            .find(|delivery| delivery.event.name == name)
-            .unwrap()
-            .clone()
-    }
-
-    async fn accept_all(&self) {
-        for delivery in &self.deliveries {
-            self.dispatcher.accept(delivery.clone()).await;
-        }
-    }
-
-    async fn accept(&self, name: Event) {
-        self.dispatcher.accept(self.named(name)).await;
-    }
-
-    async fn journaled(&self) -> Vec<HookDelivery> {
-        journaled(&self.journal).await
-    }
-
-    async fn records(&self) -> Vec<HookJournalRecord> {
-        records(&self.journal).await
-    }
-}
-
-async fn journaled(journal: &Rc<dyn HookJournal>) -> Vec<HookDelivery> {
-    let first = journal.list().await.unwrap().remove(0);
-    journal.deliveries(&first).await.unwrap()
-}
-
-async fn records(journal: &Rc<dyn HookJournal>) -> Vec<HookJournalRecord> {
-    let first = journal.list().await.unwrap().remove(0);
-    journal.read(&first).await.unwrap()
-}
-
-/// A delivery's state, reason and attempts, as the journal spells them.
-fn end(delivery: &HookDelivery) -> (&str, Option<&str>, i64) {
-    let reason = delivery.reason.map(|reason| reason.as_str());
-    (delivery.state.as_str(), reason, delivery.attempts)
-}
-
-fn record_types(records: &[HookJournalRecord]) -> Vec<String> {
-    let types = records
-        .iter()
-        .map(|record| to_value(record)["type"].as_str().unwrap().to_owned());
-    types.collect()
-}
-
-/// Everything the journal's files hold.
-fn store_bytes(fixture: &Fixture) -> String {
-    let Ok(entries) = fs::read_dir(format!("{}/hook-journal", fixture.store_dir)) else {
-        return String::new();
-    };
-    let files = entries.map(|entry| entry.unwrap().path());
-    let logs = files.filter(|file| file.extension().is_some_and(|extension| extension == "jsonl"));
-    logs.map(|file| fs::read_to_string(file).unwrap()).collect()
 }
 
 fn notify(events: Json) -> DeclaredHook {
@@ -817,7 +476,7 @@ mod lanes_attempts_and_limits {
                 "run.finished"
             ]));
             let harness = Setup::new(&fixture, vec![notify.clone()], runner.hold())
-                .queue_per_hook(2)
+                .scoped(|scope| scope.queue_per_hook = Some(2))
                 .with(|options| options.attention = Some(Rc::new(move |item| raised.borrow_mut().push(item))))
                 .build()
                 .await;
