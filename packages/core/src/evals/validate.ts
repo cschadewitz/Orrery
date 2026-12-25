@@ -150,6 +150,14 @@ export function validateEvalSuite(suite: EvalSuite, ctx: EvalValidationContext =
     for (const [role, agent] of Object.entries(variant.overrides?.roles ?? {}))
       if (ctx.hasAgent && !ctx.hasAgent({ id: agent }))
         error(`${path}.overrides.roles.${role}`, `no agent is called "${agent}"`);
+    // Keyed by agent. Only an agent knows which models it takes, so a model's own name is not checked.
+    const model = variant.overrides?.model;
+    for (const agent of typeof model === "object" ? Object.keys(model) : [])
+      if (ctx.hasAgent && !ctx.hasAgent({ id: agent }))
+        error(`${path}.overrides.model.${agent}`, `no agent is called "${agent}"`);
+    const item = variant.overrides?.itemWorkflow;
+    if (item !== undefined && ctx.workflow && !ctx.workflow(item))
+      error(`${path}.overrides.itemWorkflow`, `no workflow is called "${item}"`);
     const what = JSON.stringify([variant.workflow ?? null, variant.overrides ?? {}]);
     const twin = same.get(what);
     // Allowed: two identical variants show how much results vary by themselves.

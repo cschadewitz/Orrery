@@ -1,7 +1,7 @@
 /** Protocol/store boundaries are explicit even when all optional providers are absent. */
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { HelloResultSchema, PROTOCOL_VERSION, isCompatible } from "@orrery/protocol";
+import { HelloResultSchema, PROTOCOL_VERSION, formatProtocolVersion, isCompatible } from "@orrery/protocol";
 import { dispatch, methodsFor, type MethodContext } from "@orrery/daemon";
 import { ConnectionMachine } from "../../app/src/main/connection-state.js";
 
@@ -19,7 +19,8 @@ describe("operator integration compatibility boundary", () => {
     const release: { protocol: typeof PROTOCOL_VERSION; storeEpoch: string; capabilities: string[] } = JSON.parse(
       await readFile(new URL("../../../release-compatibility.json", import.meta.url), "utf8"),
     );
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 171 });
+    // release-compatibility.json is the one hand-written copy of the current protocol outside version.ts.
+    // Other tests compare with PROTOCOL_VERSION or with the version their feature arrived in.
     expect(release.protocol).toEqual(PROTOCOL_VERSION);
     expect(release.storeEpoch).toBe("operator-journals-v4");
     expect(release.capabilities).toEqual([
@@ -47,7 +48,7 @@ describe("operator integration compatibility boundary", () => {
       ok: false,
       error: {
         code: "NOT_SUPPORTED",
-        message: "client speaks protocol 1.10, daemon speaks 2.171",
+        message: `client speaks protocol 1.10, daemon speaks ${formatProtocolVersion(PROTOCOL_VERSION)}`,
         details: { client: previousProtocol, daemon: PROTOCOL_VERSION },
       },
     });
@@ -63,7 +64,10 @@ describe("operator integration compatibility boundary", () => {
     });
     const machine = new ConnectionMachine({ hello: async () => oldHello, onChange: () => {}, quietMs: 0 });
     machine.acceptHello(oldHello);
-    expect(machine.current).toMatchObject({ state: "mismatch", versions: { app: "2.171", daemon: "1.10" } });
+    expect(machine.current).toMatchObject({
+      state: "mismatch",
+      versions: { app: formatProtocolVersion(PROTOCOL_VERSION), daemon: "1.10" },
+    });
     expect(isCompatible(PROTOCOL_VERSION, previousProtocol)).toBe(false);
   });
 });

@@ -25,6 +25,13 @@ export type OrreryErrorCode =
   | "EXPRESSION_EVAL"
   | "ARTIFACT_MISSING"
   | "ARTIFACT_INVALID"
+  /**
+   * A piece of a file was asked for by the hash of a version the daemon no longer sends (#2533,
+   * incubating flag `remote-files`). Nothing was sent. Describe the file again (`files.stat`) and
+   * read the new version from its start. `details` has `contentHash`, the version there is now,
+   * when there is one.
+   */
+  | "FILE_CHANGED"
   | "AGENT_HOST_NOT_FOUND"
   | "AGENT_NOT_FOUND"
   | "AGENT_TRANSPORT"
@@ -153,6 +160,13 @@ export type OrreryErrorCode =
    * unlike its file. `details.issues` lists each problem as `{ path, message }`.
    */
   | "EVAL_INVALID"
+  /**
+   * An experiment's journal refused (#2466): an event that does not apply to the experiment it is
+   * for, or a stored journal that is damaged. `details` has `reason` (`ExperimentRefusal`) and
+   * `experimentId`, and the `seq`, `type` and `trialId` of a refused event, or the `line` of a
+   * damaged journal and its `problem`, which never quotes the line.
+   */
+  | "EXPERIMENT_INVALID"
   /**
    * A principal asked for a view's data more often than the daemon answers (#1968). Nothing was
    * read. Retryable: `details` has `retryable: true`, `retryAfterMs` (when one more call will be

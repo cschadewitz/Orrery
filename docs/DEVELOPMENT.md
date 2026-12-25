@@ -74,6 +74,40 @@ The CLI case uses a local authenticated daemon and a synthetic workflow; the ACP
 in-process client and file-backed claims. Neither needs a provider credential. They do not
 prove Electron keychain restart or the full key lifecycle in #331.
 
+### Moving to a newer Codex
+
+Orrery works with one pinned Codex at a time, on both routes: the app-server driver starts only
+that build, and the ACP route's hook, exec gate and own-memory switch are verified against that
+build and its `codex-acp`. Accepting two versions would mean running every suite below twice for
+each change, so a move replaces the pin. A user of the app-server driver or of `nativeToolHook`
+then has to install the new version, which the release note must say.
+
+1. Pick a pair: a Codex version and the `codex-acp` release that depends on it, both on npm for
+   more than a day. Install them in a directory of their own.
+2. Generate the protocol types with the new binary
+   (`node tools/codex-protocol.mjs generate --codex <binary>`), remove the old version's
+   directory, and read the diff: new request, notification and error kinds may need handling.
+3. Move the versions (`git grep` the old ones, also with escaped dots) in the workflows, docs,
+   source and tests, and the digests in `packages/agents/src/codex-image.ts`,
+   `packages/app/src/main/first-run/codex-pins.ts` and `packages/app/src/agent-presets.ts`.
+   Changelogs, benchmark records and signed guard receipts keep the version they were made with.
+4. Set the versions in `tools/deploy/host-agents-lock.js` and run
+   `node tools/deploy/host-agents-lock.js codex`, which leaves the other agents' packages alone.
+   Do the same for the memory benchmark: `tools/benchmarks/memory/agents/codex.json`, then
+   `node tools/benchmarks/memory/install-agents.js --update-lock` with npm 11 or newer (an older
+   npm drops the lock's `libc` fields), then the table in
+   `docs/performance/memory-benchmark/AGENT-MEMORY.md`. Run `pnpm run build` and `tools/test` too: a
+   test there holds these pins to the workflows'.
+5. Compare the two versions' sources (the `rust-v<version>` tags of `openai/codex`) where Orrery
+   depends on what no type shows: `exec-server-protocol` (the exec gate refuses a field or a
+   method it does not know, and Codex may carry on without what it asked for), `hooks`,
+   `apply-patch`, and the approval requests.
+6. Run every suite that starts the real Codex. On Linux x64, with `bubblewrap` installed, set
+   `ORRERY_CODEX_BIN` to the native binary, `ORRERY_CODEX_ADAPTER` to codex-acp's
+   `dist/index.js`, `ORRERY_CODEX_OTHER_RUNTIME` to a Codex of another version and
+   `ORRERY_REQUIRE_EXEC_ISOLATION=1`, and run the `packages/cli/test/codex-*` tests. The Codex
+   workflows run the same suites on the pull request.
+
 ## CI
 
 - **Runners.** `ci.yml` picks Tyler's self-hosted runners (`tyler` label, 20 Vitest workers)
@@ -239,6 +273,9 @@ by Electron. Development reloads the page on a change instead of hot-replacing c
   origin, no inline script or style, no `eval` (`packages/daemon/src/dashboard/headers.ts`).
   `embed.js` refuses a build that would break it, and `pnpm run dashboard:policy` loads the
   page in Electron's Chromium with the policy enforced and fails on any violation.
+- **The live check:** `pnpm run dashboard:live` opens the page on a hub with a real member behind a
+  throwaway sshd, and fails if a run's status change takes over 2 seconds to show once the call
+  that made it returns, or a stopped member over 15 (`packages/cli/test/dashboard-live`; the **Two daemons** workflow runs it).
 - **The size budget:** `EMBEDDED_BUDGET_BYTES` in `embed.js` caps `dist/embedded.js`, which is
   what the dashboard adds to the daemon bundle and each desktop package. Over it, the build
   fails. Raise it on purpose, in the pull request that needs it, and say by how much.
@@ -774,20 +811,21 @@ deterministic and LLM-free. Try it with
 ## The fake GitHub and the bare remote
 
 Two fixtures in `packages/testing` stand in for GitHub in the feedback-trigger tests (part of
-#1852). Neither touches the network.
+#1852) and the issue reader's (#349). Neither touches the network.
 
-- **`@orrery/testing/fake-github`.** `startFakeGitHub()` serves the REST subset the feature reads
-  and writes on `127.0.0.1` at an ephemeral port: the authenticated user, a repository by ID or
-  name, pull requests, reviews, review comments and issue comments, and creating an issue
-  comment. Responses carry `Link` paging, weak `ETag` with `304` on `If-None-Match` and
-  `x-ratelimit-*` headers. The test scripts the state (edits, dismissals, deletions, a moved
-  head, a closed pull request, a renamed repository) and queues faults with `fail` (401, 403,
-  429 with `retry-after`, 5xx, a reset connection, or a lost answer to a write that took
-  effect). `requests` logs every request. IDs and timestamps are deterministic. It implements
-  only that subset; it is not a model of GitHub's behaviour beyond it, and fails closed outside
-  it: an unknown route is 404, a query parameter a route does not implement (`sort`, `since`, …)
-  is 422. A renamed repository redirects a read with 301 and a write with 307; `renameUser`
-  frees a login for another user, for tests that bind reviewers by numeric id.
+- **`@orrery/testing/fake-github`.** `startFakeGitHub()` serves the REST subset the feature
+  reads and writes on `127.0.0.1` at an ephemeral port: the authenticated user, a repository by
+  ID or name, pull requests, reviews, review comments and issue comments, and creating an issue
+  comment; and issues by last update, with their parent and what they wait for. Responses carry
+  `Link` paging, weak `ETag` with `304` on `If-None-Match` and `x-ratelimit-*` headers. The
+  test scripts the state (edits, dismissals, deletions, a moved head, a closed pull request, a
+  renamed repository) and queues faults with `fail` (401, 403, 429 with `retry-after`, 5xx, a
+  reset connection, or a lost answer to a write that took effect). `requests` logs every
+  request. IDs and timestamps are deterministic. It implements only that subset; it is not a
+  model of GitHub's behaviour beyond it, and fails closed outside it: an unknown route is 404,
+  a query parameter a route does not implement is 422. A renamed repository redirects a read
+  with 301 and a write with 307; `renameUser` frees a login for another user, for tests that
+  bind reviewers by numeric id.
 - **`@orrery/testing/bare-remote`.** `createBareRemote()` makes a bare repository with real
   `git`, a seeded default branch and no ambient git configuration. `commit` creates or moves a
   branch as another pusher would; a test pushes to `url` and reads the result with `head`, which
@@ -795,3 +833,13 @@ Two fixtures in `packages/testing` stand in for GitHub in the feedback-trigger t
   `openPullRequestOnRemote` and `syncHead` keep a fake pull request's head on its branch.
 
 Tests: `packages/testing/test/fake-github.test.ts`, `packages/testing/test/bare-remote.test.ts`.
+
+## The tracker contract's suite
+
+An adapter for an issue tracker ([ADR 0018](adr/0018-tracker-contract.md)) is accepted when it
+passes `trackerConformance` from `@orrery/testing/tracker-conformance`. Write a `TrackerHarness`: a
+fresh provider with the adapter, and the means to add, edit, delete and move items as people do. A
+case that needs something the adapter's capabilities say it cannot do is skipped; everything it
+says it can do is tested. `FakeTracker` (`@orrery/testing/fake-tracker`) is an in-memory tracker that
+meets the whole contract, writes included. The GitHub harness is
+`packages/integrations/test/github-issue-tracker-348.test.ts`.

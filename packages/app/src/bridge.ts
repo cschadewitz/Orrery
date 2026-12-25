@@ -15,6 +15,7 @@
  * it states what is waiting, and the main process has no verdict to give back.
  */
 import type { ScopedPermissionBridge } from "./scoped-permission-bridge.js";
+import type { FilesBridge } from "./files-bridge.js";
 import type { TemplateBridge } from "./template-bridge.js";
 import type { WorkflowDraftBridge } from "./workflow-draft-bridge.js";
 import type { DiagnosticsBridge } from "./diagnostics-contract.js";
@@ -396,6 +397,8 @@ export interface AlertActivation {
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "./guided-launch-bridge.js";
 import type { WorkflowManageOutcome, WorkflowManageRequest, WorkflowManageReview } from "./workflow-manage-contract.js";
 export interface OrreryBridge {
+  /** Files of a run (#2533). Absent unless the app runs with the `remote-files` flag. */
+  files?: FilesBridge;
   firstRun?: FirstRunBridge;
   macUpdates?: {
     read(): MacUpdateView;
@@ -898,9 +901,10 @@ export interface OrreryBridge {
      * `parent::node` id the engine addresses it by, so the viewer may draw the nested graph
      * it was given or fetch the same one again when a collapsed node is expanded.
      *
-     * `version` may only ever be the version on disk. Orrery records which version a run
-     * started against but keeps no copy of that definition, so asking for an older one
-     * answers `WORKFLOW_NOT_FOUND` rather than a graph that is not the one that ran.
+     * Without `version` this is the definition on disk. With one it is that version, from disk
+     * or from the copy Orrery keeps of every version a run started on (#179); a version in
+     * neither place answers `WORKFLOW_VERSION_NOT_FOUND` rather than a graph that is not the
+     * one that ran.
      */
     get: (params: WorkflowsGetParams) => Promise<BridgeResult<WorkflowsGetResult>>;
     validateInputs?: (params: WorkflowsValidateInputsParams) => Promise<BridgeResult<WorkflowsValidateInputsResult>>;
