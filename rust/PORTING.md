@@ -40,19 +40,16 @@ keep their names. Functions, methods and fields become snake case. Split a modul
 about 1,500 lines into a directory, and keep the top module's name.
 
 `crates/*/src/lib.rs` says which piece owns the crate. `port-map/owners.txt` says who ports each
-TypeScript file. Edit only what your piece owns. For a change in another crate, ask its owner.
+TypeScript file. Edit only what your piece owns, plus the `lib.rs` line and `Cargo.toml` entries
+your module needs in a crate that belongs to another piece. For a change in another crate, ask its owner.
 
-Dependencies between crates point one way:
+`port-map/crates.txt` says which crate each TypeScript file goes into, and which names live in a
+lower crate than the rest of their file. `port-map/layers.txt` lists the crates in the order they
+may depend on each other: a crate may use any crate above its own line. `cargo xtask layers` checks
+that. If a file of yours seems to need a crate below it on the list, look at the end of `crates.txt`
+first, then ask the lead.
 
-```
-js → base → sys → schema → model → protocol → core → contracts → guards
-   → store, hosts, acp, codex, claude, judge, mcp, store-format (on top of store)
-   → engine, plan, admission, hooks, peers, memory, triggers
-   → server, reads, config, coordinator, dashboard, delegation, ui → daemon
-```
-
-Two crates at one level do not depend on each other. They meet through a trait in
-`orrery-contracts`, and `orrery-daemon` puts the pieces together.
+A dependency inside a test may point anywhere, as long as Cargo accepts it.
 
 `orrery-base` has what everything needs: `OrreryError`, `AbortSignal`, `Promise`, `finish`,
 `Listeners`, `Clock` and `Logger`. Read it before you start.

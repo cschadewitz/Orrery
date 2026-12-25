@@ -195,6 +195,10 @@ name = "orrery-admission"
 version = "0.0.0"
 
 [[package]]
+name = "orrery-auth"
+version = "0.0.0"
+
+[[package]]
 name = "orrery-base"
 version = "0.0.0"
 dependencies = [
@@ -226,6 +230,10 @@ dependencies = [
  "orrery-base",
  "serde_json",
 ]
+
+[[package]]
+name = "orrery-control"
+version = "0.0.0"
 
 [[package]]
 name = "orrery-coordinator"
@@ -304,6 +312,10 @@ version = "0.0.0"
 
 [[package]]
 name = "orrery-reads"
+version = "0.0.0"
+
+[[package]]
+name = "orrery-run"
 version = "0.0.0"
 
 [[package]]
