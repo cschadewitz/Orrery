@@ -49,8 +49,8 @@ use orrery_auth::{Permission, Principal, holds};
 use orrery_base::{Clock, ErrorCode, Json, OrreryError, Promise, Resolver, Result, iso_from_ms, json, system_clock};
 use orrery_protocol::{
     COORDINATOR_RELAY_CALL, COORDINATOR_RELAY_PENDING_MAX, COORDINATOR_RELAY_START, COORDINATOR_RELAY_START_MARGIN_MS,
-    COORDINATOR_RELAY_START_WAIT_MS, COORDINATOR_RELAYS_PER_PRINCIPAL, CoordinatorDaemonView,
-    CoordinatorDaemonViewProblem, CoordinatorDaemonViewProtocol, CoordinatorRelayOfferParams,
+    COORDINATOR_RELAY_START_REQUEST_SCHEMA, COORDINATOR_RELAY_START_WAIT_MS, COORDINATOR_RELAYS_PER_PRINCIPAL,
+    CoordinatorDaemonView, CoordinatorDaemonViewProblem, CoordinatorDaemonViewProtocol, CoordinatorRelayOfferParams,
     CoordinatorRelayOfferResult, CoordinatorRelayOfferResultRelay, CoordinatorRelayResultParams,
     CoordinatorRelayResultResult, LINKED_DAEMON_VERSION, LinkedDaemonViewLink, NotificationMessage, OperatorTarget,
     relay_carries, relay_id_for,
@@ -64,7 +64,6 @@ use crate::linked_daemons::{
     LinkedSessionFailure, LinkedStart, LinkedStarts, Refused, WorkspaceId, clip, coordinator_handshake, link_failure,
     linked_daemon_tools, problem,
 };
-use crate::schemas;
 
 /// The connection a relay was offered on, as the socket gives it.
 pub trait RelayConnection {
@@ -257,7 +256,7 @@ impl CoordinatorRelays {
         if let Err(refused) = self.0.authorized(&relay, &pending.owner) {
             // The pre-send wording ("nothing was sent") is wrong here: the request went out, and only its
             // answer is discarded.
-            pending.answer.resolve(Err(Refused::new(
+            pending.answer.resolve(Err(Refused::error(
                 refused.reason,
                 format!(
                     "The request through the app relay {} was sent, but its answer was discarded because the offering credential's authority changed while it was out.",
@@ -559,7 +558,7 @@ impl Relays {
     /// `hello` and discovery through the relay, with every check, and the offered store.
     async fn verify(self: &Rc<Self>, relay: &Rc<Relay>, owner: &str) -> Result<Handshake> {
         let changed = |what: &str| {
-            Refused::new(
+            Refused::error(
                 LinkedDaemonProblem::WorkspaceChanged,
                 format!(
                     "The daemon behind the app relay {} {what}. Nothing more was asked.",
@@ -622,7 +621,7 @@ impl Relays {
         wait_ms: i64,
     ) -> Result<Json> {
         if !self.same_workspace(relay).await {
-            return Err(Refused::new(
+            return Err(Refused::error(
                 LinkedDaemonProblem::WorkspaceChanged,
                 format!(
                     "This daemon's workspace changed since the app relay {} was offered; nothing was sent.",
@@ -633,7 +632,7 @@ impl Relays {
         // From here to the write, nothing is awaited.
         self.authorized(relay, owner).map_err(OrreryError::foreign)?;
         if relay.pending.borrow().len() >= COORDINATOR_RELAY_PENDING_MAX as usize {
-            return Err(Refused::new(
+            return Err(Refused::error(
                 LinkedDaemonProblem::Unreachable,
                 format!(
                     "The app relay {} has too many calls waiting; nothing was sent.",
@@ -689,7 +688,7 @@ impl Relays {
         on_send: BeforeSend,
     ) -> Result<Json> {
         if request.target != relay.target {
-            return Err(Refused::new(
+            return Err(Refused::error(
                 LinkedDaemonProblem::WorkspaceChanged,
                 format!(
                     "The start names another store than the app relay {} was offered for; nothing was sent.",
@@ -699,7 +698,7 @@ impl Relays {
         }
         let wait = self.options.start_wait_ms;
         let expires_at = self.options.clock.now() + (wait - COORDINATOR_RELAY_START_MARGIN_MS).max(0);
-        let params = schemas::coordinator_relay_start_request(&json!({
+        let params = COORDINATOR_RELAY_START_REQUEST_SCHEMA.safe_parse(&json!({
             "coordinator": {
                 "workspaceId": relay.workspace_id,
                 "threadId": request.thread,
@@ -709,7 +708,7 @@ impl Relays {
             "command": request.command,
             "expiresAt": iso_from_ms(expires_at),
         }));
-        let Some(params) = params else {
+        let Ok(params) = params else {
             return Err(LinkedSessionFailure::unsent(
                 LinkedDaemonProblem::Protocol,
                 format!(

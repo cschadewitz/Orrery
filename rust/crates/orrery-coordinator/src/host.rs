@@ -31,9 +31,9 @@ use orrery_contracts::agents::{
 };
 use orrery_engine::session_slots::{ReservedSlotClass, ReservedSlotRequest, SessionSlot, SessionSlots};
 use orrery_model::{PermissionDecision, PermissionPolicy};
+use orrery_run::orchestrator::SessionFactory;
 use orrery_sys::fs;
 
-use crate::pending::SessionFactory;
 use crate::transport::{CoordinatorToolTransport, GatewaySessionBinding, ToolTransportAttachment};
 
 /// The `coordinator:` config section as the host reads it.
@@ -233,7 +233,7 @@ impl Opening {
             let continuity = continuity.clone();
             Rc::new(move |state| continuity.set(state.mode))
         });
-        let session = match self.session_factory.open(options).await {
+        let session = match self.session_factory.open(options, None).await {
             Ok(session) => session,
             Err(error) => {
                 attachment.detach();
