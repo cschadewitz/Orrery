@@ -18,6 +18,7 @@ use orrery_run::orchestrator::{AfterAnswer, AnswerGuard, AnswerInput, Orchestrat
 use super::{ControlModel, Inner, leased, refuse_if_leased_elsewhere};
 use crate::faults::{fault, recast};
 use crate::live_target::target_from_wire;
+use orrery_protocol::errors::ProtocolOnlyErrorCode as Code;
 
 /// How a caller of [`answer_and_resume`] drives the run on. `orrery answer` passes
 /// `ProgramService`'s, which also settles the Request of a finished program run.
@@ -117,7 +118,7 @@ pub async fn answer_and_resume(
             details["answer"] = json!(answer);
         }
         return Err(fault(
-            "INPUT_ANSWERED",
+            Code::InputAnswered,
             format!("'{request_id}' was already answered with '{answer}'"),
             details,
         ));
@@ -125,7 +126,7 @@ pub async fn answer_and_resume(
     let ids: Vec<&str> = request.options.iter().map(|option| option.id.as_str()).collect();
     if !ids.is_empty() && !ids.contains(&options.answer.as_str()) {
         return Err(fault(
-            "INPUT_OPTION_UNKNOWN",
+            Code::InputOptionUnknown,
             format!("'{}' is not one of: {}", options.answer, ids.join(", ")),
             json!({ "requestId": request_id, "runId": run_id, "options": ids }),
         ));
@@ -137,7 +138,7 @@ pub async fn answer_and_resume(
     let status = state.run.status;
     if status != RunStatus::Paused {
         return Err(fault(
-            "RUN_NOT_WAITING",
+            Code::RunNotWaiting,
             format!("run {run_id} is {status}, not parked: it is not waiting for this answer"),
             json!({ "runId": run_id, "status": status }),
         ));

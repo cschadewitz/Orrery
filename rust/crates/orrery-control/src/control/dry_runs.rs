@@ -5,17 +5,15 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use orrery_auth::stand_in::MutationActor;
 use orrery_base::{ErrorCode, OrreryError, Promise, Result};
 use orrery_config::workflow_drafts::{Bind, Create};
 use orrery_config::{DryRunBound, DryRunControl};
 use orrery_engine::dry_run::{DryRunHandle, DryRunRequest, dry_run_report, start_dry_run};
-use orrery_model::{OrreryEventPayload, WorkflowDefinition};
+use orrery_model::{MutationActor, OrreryEventPayload, WorkflowDefinition};
 use orrery_protocol::{WorkflowDraftDryRunParams, WorkflowDraftDryRunResult};
 use orrery_store::EventRange;
 
 use super::{ControlModel, Inner, is_final};
-use crate::faults::recast;
 
 /// How long until a simulation that a stopped daemon still holds is tried again: longer than its
 /// lease.
@@ -52,7 +50,7 @@ impl DryRunControl for ControlModel {
                 vars: params.vars.map(|vars| vars.into_iter().collect()),
                 fixtures: params.fixtures,
                 draft_revision: Some(draft_revision),
-                actor: actor.as_ref().map(recast).transpose()?,
+                actor,
                 max_steps: params.max_steps,
                 before_drive: bound.attribute_started_run,
                 ..DryRunRequest::new(definition)
