@@ -19,6 +19,7 @@ const USAGE: &str = "\
 orrery-daemon - the Orrery daemon
 
 usage: orrery-daemon serve [options]
+       orrery-daemon mcp --toolset <name> [--endpoint <url>]
 
 'orrery serve --help' lists the options.
   --config <file>    orrery.config.yaml to use (default: nearest one upwards from cwd)
@@ -102,6 +103,10 @@ fn start(launch: Result<Launch>, words: Vec<OsString>) -> Result<ExitCode> {
             };
             let context = Rc::new(Context { launch, cwd, args });
             on_one_thread(serve::serve(context))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "mcp" => {
+            on_one_thread(crate::mcp::mcp(args, launch.session_token))?;
             Ok(ExitCode::SUCCESS)
         }
         other => {
