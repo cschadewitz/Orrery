@@ -407,8 +407,10 @@ orrery remote enroll build-box --dashboard --host-key SHA256:...
 
 Restart the hub's daemon (`dashboard.members` is read when it starts), with `--dashboard` so its
 own page is served. Until it restarts, `orrery dashboard status` ends with a `restart needed` line
-naming the members the configuration lists and the ones the running daemon reads, and
-`orrery remote enroll --dashboard` reminds you of the same. After the restart, `orrery dashboard
+naming the members the configuration lists and the ones the running daemon reads, the **Fleet**
+screen says that a restart is pending and which members it adds or removes, and
+`orrery remote enroll --dashboard` reminds you of the same. A daemon that started with no members
+is not a hub yet and has no Fleet screen, so there only the first and the last say so. After the restart, `orrery dashboard
 status` on the hub says `role: hub` and lists each member's state:
 
 | State | Meaning |
@@ -424,6 +426,12 @@ status` on the hub says `role: hub` and lists each member's state:
 A state other than `current` comes with a fixed reason word, such as `unreachable`,
 `timed-out`, `expired` or `no-dashboard`, never the error's text, a host name or an address. A
 hub never adds members' numbers together.
+
+An `unsupported` member shows its release only when it proved which workspace it is and then signed
+the hub in. With the flag off, or on a release before the dashboard, a daemon does not answer that
+proof (`POST /link/proof`), so the hub never sends it the credential, and a daemon tells its release
+only to a signed-in caller. The hub then says `no-dashboard` and no release: run
+`orrery --version` on that machine to see it.
 
 How often the hub reads: each member every 5 seconds while someone is watching the fleet and
 every 60 seconds otherwise, at most four members at once, backing off after a failure. A
@@ -446,7 +454,11 @@ read through the hub on demand. `orrery dashboard status` lists the members too.
 - **Overview.** The daemon's name, release, protocol, uptime and mode; a count for each of the
   eight run statuses, each linking to the runs with that status; how many things wait on a
   person; agent sessions against the cap; agent health; and the host's readings, with the host
-  snapshot's own warnings.
+  snapshot's own warnings. **Partial data** names each reading that is missing. "CPU limit not
+  measured here" and "Memory limit not measured here" are usual on Linux: they are limits on the
+  daemon's own cgroup, and the daemon reads them only where cgroup v2 exposes them at every level,
+  which many machines and containers do not. "Warming-up" readings need a second sample and fill in
+  by themselves.
 - **Runs** and **a run.** The runs list, filterable by status, and one run's steps and their
   status and structure.
 - **Attention.** What is waiting on a person.
@@ -500,10 +512,10 @@ listener and a hub were then run on test machines, on 2026-12-21, with the Deskt
 | The refusals without the flag, with `--unauthenticated-loopback`, `--dashboard-name` without `--dashboard-lan`, and `--dashboard-lan 0.0.0.0:…` | Run in the same container. |
 | Over a tailnet | Run on test machines, 2026-12-21, through `tailscale serve` 1.104.7: the page was opened from a second tailnet device. Without a credential the device got the sign-in page and no data; it then signed in by the owner's approval, not a pasted credential. A wrong `Host` and a wrong `Origin` were refused. **Not run:** a real Funnel request (Funnel was left off). The Funnel refusal was checked at the daemon's ingress socket and is covered by the tests' synthetic listener, which speaks as `tailscale serve`. |
 | The local network listener | Run on test machines, 2026-12-21, from a separate Windows machine on a private link-local subnet: the certificate fingerprint matched `orrery dashboard status`. It was read with a TLS client on that machine before the browser's warning was accepted, not in the browser's certificate viewer. A wrong `Host`, requests with a relay header, a reverse proxy that adds relay headers, and a peer outside the admitted ranges were refused. The same proxy adding no headers was not detected: a plain forward cannot be told apart. |
-| Making a second daemon a member and reading it from a hub | Run on test machines, 2026-12-21: a hub with one member, both on the same machine, the member reached over ssh to loopback. The hub showed the member `current`, then unreachable, then `current` again once it recovered. **Not run:** a member on another machine, or more than one member. Separately, the two-daemon acceptance matrix (#2014, `two-daemons.yml`) runs a hub and two members over loopback SSH in CI. |
+| Making a second daemon a member and reading it from a hub | Run on test machines, 2026-12-21: a hub with one member, both on the same machine, the member reached over ssh to loopback. The hub showed the member `current`, then unreachable, then `current` again once it recovered. Run again on 2026-12-25 from a source checkout in a Linux cloud container, following the steps above with two members on the same machine: `orrery dashboard status` asked for the restart, then listed both as `current`, and the Fleet screen covered 3 of 3 daemons. **Not run:** a member on another machine. Separately, the two-daemon acceptance matrix (#2014, `two-daemons.yml`) runs a hub and two members over loopback SSH in CI, a member on the published 0.10.0 server bundle, and members bound to a tailnet node through a stand-in Tailscale client. |
 | The Fleet screen and the daemon switcher | The Fleet screen was read in the hub run above. In CI (`two-daemons.yml`), `pnpm run dashboard:live` opens the page in Electron's Chromium against live daemons on one machine: a member stopped and restarted behind loopback SSH, and a run whose status changes, each shown without a reload. The daemon switcher is covered by component tests and the browser policy suite (`pnpm run dashboard:policy`) against fixtures. |
 | Approve-in-app sign-in (`orrery dashboard pending`, `approve`, `deny`) | A browser was signed in by the owner's approval in the local network run above. `deny` and the limits are covered by tests against a real daemon in-process over 127.0.0.1 and by the browser policy suite. |
-| Sign-in in a real browser, and the certificate warning | Run on the local network listener, in a browser on the Windows machine: the certificate warning, sign-in by the owner's approval, and sign-out. **Not run:** pasting a credential into a real browser. |
+| Sign-in in a real browser, and the certificate warning | Run on the local network listener, in a browser on the Windows machine: the certificate warning, sign-in by the owner's approval, and sign-out. Pasting a credential was run on 2026-12-25 in headless Chromium 159 on the loopback listener, by a script: a `viewer` and a `dashboard` credential, a wrong one refused, sign-out, `sessions revoke` and `auth revoke` each returning the page to sign-in, and `approve` and `deny`. **Not run:** pasting a credential by hand, or over the tailnet or local network listener. |
 
 ## When a start is refused
 

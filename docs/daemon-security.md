@@ -2320,7 +2320,7 @@ cookie, listener binding and asking limiter.
 - **Live qualification is one run.** Both routes were run once on test machines (the checklist
   below): one `tailscale serve` release, one client platform on the local network. A real Funnel
   request was not sent, so the Funnel refusal rests on the suite's synthetic harness, and pasting
-  a credential into a real browser was not run.
+  a credential was run only on the loopback listener, by a script in headless Chromium.
 
 **Review checklist (#2020): landing on `main`, then promotion.** The owner's decision in #2020 was
 to land this branch on `main` with `daemon-dashboard` still incubating, and to promote the flag to
@@ -2342,8 +2342,9 @@ Landing on `main`, flag incubating:
 - [x] The mutation checks above are re-run on the landing head for the origin, host, clamp and
       revocation cases, and for the sign-in routes' guard, pre-session cookie, listener binding and
       asking limiter.
-- [ ] This threat model is reviewed by someone other than its author (in review on the landing
-      change).
+- [x] This threat model is reviewed by someone other than its author:
+      [the approving review on the landing change](https://github.com/cschadewitz/orrery/pull/2183#pullrequestreview-6311106324)
+      (#2183), for the default-off incubating landing.
 
 Hard promotion gates, before `daemon-dashboard` is promoted to experimental (not required to land).
 The two live qualifications were run on test machines on 2026-12-21, with the Desktop CI build of
