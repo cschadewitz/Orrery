@@ -529,7 +529,7 @@ impl ClaudeSdkPermissionBridge {
     ) {
         if let Some(heard) = &self.o.on_permission {
             heard(PermissionInfo {
-                tool_call_id: tool_use_id.map(str::to_owned),
+                tool_call_id: tool_use_id.filter(|id| !id.is_empty()).map(str::to_owned),
                 title: call.title.clone(),
                 decision: decision.into(),
                 rule,
@@ -548,7 +548,7 @@ impl ClaudeSdkPermissionBridge {
     ) {
         if let Some(heard) = &self.o.on_permission {
             heard(PermissionInfo {
-                tool_call_id: tool_use_id.map(str::to_owned),
+                tool_call_id: tool_use_id.filter(|id| !id.is_empty()).map(str::to_owned),
                 title: title.to_owned(),
                 decision: decision.into(),
                 rule,

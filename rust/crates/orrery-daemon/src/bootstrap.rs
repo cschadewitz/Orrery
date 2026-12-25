@@ -46,25 +46,27 @@ use orrery_sys::{fs, os};
 use orrery_triggers::workflow_nodes::register_feedback_nodes;
 
 use crate::config_file::{LoadedConfig, parse_config, parse_config_file};
+use crate::launch::Launch;
 use crate::remote_sessions::RemoteSessions;
-use crate::session_factory::{OrrerySessions, SessionLayout, StandingGrants};
+use crate::session_factory::{OrrerySessions, SessionLayout, StandingGrants, claude_adapter_program};
 use crate::store_opening::StoreOpening;
 use crate::update_bootstrap::ObservedWork;
 use crate::workspaces::make_workspace_provider;
 
 /// What `serve` makes the daemon's models from.
 pub struct App {
+    pub config_dir: String,
+    pub logger: Rc<dyn Logger>,
     pub orchestrator: Rc<Orchestrator>,
     pub generations: Rc<ConfigurationGenerations>,
     pub plan: PlanService,
-    pub logger: Rc<dyn Logger>,
     /// Requests, and the runs that carry them out.
     pub program: ProgramService,
     /// What was admitted under an idempotency key, once whatever a client repeats.
     pub retries: Rc<RegisteredRetryClaims>,
     pub direct_admissions: Rc<DirectAdmissionService>,
     pub checkpoint_admissions: Rc<CheckpointAdmissionService>,
-    retry_claims: FileRetryClaimStore,
+    pub retry_claims: FileRetryClaimStore,
     admissions: Rc<dyn AdmissionStore>,
     pub remote_sessions: RemoteSessions,
     /// Hooks (#1932, experimental flag `hooks`).
@@ -108,13 +110,13 @@ impl App {
 
 pub async fn bootstrap(
     loaded: &LoadedConfig,
-    version: &str,
+    launch: &Launch,
     store: &StoreOpening,
     logger: Rc<dyn Logger>,
 ) -> Result<App> {
     let noticed = logger.clone();
     let open = || open_stores(&loaded.store_dir(), store, &noticed);
-    bootstrap_on(open, loaded, version, logger).await
+    bootstrap_on(open, loaded, launch, logger).await
 }
 
 /// The engine on the stores that `open` gives, once the configuration is found usable: the workspace's
@@ -122,7 +124,7 @@ pub async fn bootstrap(
 pub async fn bootstrap_on(
     open: impl FnOnce() -> Result<Stores>,
     loaded: &LoadedConfig,
-    version: &str,
+    launch: &Launch,
     logger: Rc<dyn Logger>,
 ) -> Result<App> {
     let config = Rc::new(loaded.config.clone());
@@ -155,7 +157,9 @@ pub async fn bootstrap_on(
         return Err(refused(ErrorCode::ConfigInvalid, "remote validation failed", problems));
     }
 
-    let sessions = Rc::new(OrrerySessions::new(SessionLayout::of(loaded), version, logger.clone()));
+    let claude = launch.host.as_ref().map(claude_adapter_program);
+    let sessions = OrrerySessions::new(SessionLayout::of(loaded), launch.version(), logger.clone(), claude);
+    let sessions = Rc::new(sessions);
     let remote_sessions = RemoteSessions::new(loaded);
     let session_factory = Rc::new(StandingGrants {
         agents: agents.clone(),
@@ -248,8 +252,9 @@ pub async fn bootstrap_on(
         },
     )?;
     Ok(App {
-        orchestrator,
+        config_dir,
         logger,
+        orchestrator,
         program,
         retries,
         direct_admissions: Rc::new(direct_admissions),

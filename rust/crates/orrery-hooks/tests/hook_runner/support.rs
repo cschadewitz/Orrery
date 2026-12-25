@@ -99,11 +99,12 @@ pub fn best(kind: HookContainmentKind) -> HookCompletion {
 }
 
 /// `{ pid, ns, cgroup }` of a child the fixture started: a pid means a process only in its pid
-/// namespace, and the child was born in the fixture's cgroup.
+/// namespace, and the child was born in the fixture's cgroup (which the red-team fixture leaves out).
 #[derive(Debug, Deserialize)]
 pub struct Where {
     pub pid: i32,
     pub ns: String,
+    #[serde(default)]
     pub cgroup: String,
 }
 

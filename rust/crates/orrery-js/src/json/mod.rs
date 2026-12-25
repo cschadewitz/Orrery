@@ -10,7 +10,7 @@ mod write;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-pub use serde_json::{Map, Number, Value, json};
+pub use serde_json::{Error, Map, Number, Value, json};
 
 pub use crate::SyntaxError;
 pub use exotic::Exotic;
@@ -65,7 +65,7 @@ pub fn to_value<T: Serialize + ?Sized>(value: &T) -> Value {
 }
 
 /// Reads a type out of a value. This does not validate: parse with the type's schema first.
-pub fn from_value<T: DeserializeOwned>(value: Value) -> Result<T, serde_json::Error> {
+pub fn from_value<T: DeserializeOwned>(value: Value) -> Result<T, Error> {
     serde_json::from_value(value)
 }
 

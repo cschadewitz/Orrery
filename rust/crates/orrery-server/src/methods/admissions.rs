@@ -1,257 +1,308 @@
-//! Direct admission and the receipts of admissions: `runs.admit`, `runs.recover` and `admissions.*`. The
-//! caller's authority is the credential's own at each step, which the server binds here and never the
-//! params.
+//! Work a caller asks for under a key: submitted Requests, admitted and recovered runs, and
+//! continuations. Each needs token authentication, because its receipt is one principal's.
 
 use std::rc::Rc;
 
-use orrery_admission::checkpoint_admission::CheckpointAdmissionCommand;
-use orrery_auth::credentials::CredentialStore;
-use orrery_auth::errors::{auth_invalid, auth_required};
-use orrery_auth::guard::{Authorizer, principal_of};
-use orrery_auth::{MethodContext, MethodTable};
-use orrery_base::{Json, Result};
+use orrery_auth::{Method, MethodContext, MethodTable};
+use orrery_base::{Json, JsonObject, OrreryError, Result};
 use orrery_control::admission_retry::{
-    AdmissionAuthorities, AdmissionRetryModel, CredentialAuthorities, PrincipalAdmissionAuthority,
-    check_admission_scope, new_admission_fence,
+    AdmissionAuthorities, AdmissionRetryModel, check_admission_scope, new_admission_fence,
 };
 use orrery_control::admit_field::{coordinator_to_record, takes_coordinator_field};
+use orrery_control::continuation_admission::ContinuationAdmissionModel;
+use orrery_control::request_submission::RequestSubmissionModel;
 use orrery_delegation::peer_bridge::collaboration_to_record;
-use orrery_js::json::to_value;
-use orrery_model::MutationActor;
+use orrery_js::json::{from_value, to_value};
 use orrery_model::admission_retry::{RetryOperationKind, RetryOptions, RetryResult};
 use orrery_model::submission::DirectAdmissionCommand;
-use orrery_protocol::generated::admission_retry::{
-    ADMISSIONS_FENCE_PARAMS_SCHEMA, ADMISSIONS_FIND_PARAMS_SCHEMA, ADMISSIONS_GET_PARAMS_SCHEMA,
-    ADMISSIONS_RECONCILE_PARAMS_SCHEMA, AdmissionsReconcileParamsKind, RUNS_ADMIT_PARAMS_SCHEMA,
-};
-use orrery_protocol::generated::recovery::RUNS_RECOVER_PARAMS_SCHEMA;
 use orrery_protocol::{
-    AdmissionsFenceParams, AdmissionsFindParams, AdmissionsGetParams, AdmissionsReconcileParams, RunsAdmitParams,
-    RunsRecoverParams,
+    ADMISSIONS_FENCE_PARAMS_SCHEMA, ADMISSIONS_FIND_PARAMS_SCHEMA, ADMISSIONS_GET_PARAMS_SCHEMA,
+    ADMISSIONS_RECONCILE_PARAMS_SCHEMA, AdmissionExpectedScope, AdmissionsFenceParams, AdmissionsFindParams,
+    AdmissionsGetParams, AdmissionsReconcileParams, CONTINUATIONS_GET_PARAMS_SCHEMA,
+    CONTINUATIONS_RECONCILE_PARAMS_SCHEMA, ContinuationsGetParams, REQUESTS_ADMISSION_PARAMS_SCHEMA,
+    REQUESTS_ADMISSIONS_PARAMS_SCHEMA, REQUESTS_SUBMIT_PARAMS_SCHEMA, RUNS_ADMIT_PARAMS_SCHEMA,
+    RUNS_CONTINUE_PARAMS_SCHEMA, RUNS_RECOVER_PARAMS_SCHEMA, RequestsAdmissionParams, RequestsAdmissionsParams,
 };
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
 use super::{MethodSources, row};
+use crate::callers::WorkspaceCallers;
 
-/// The admissions of a daemon with token authentication: whose they are is what a credential says.
-#[derive(Clone)]
-pub struct Admissions {
-    pub model: AdmissionRetryModel,
-    pub workspace_id: String,
-    pub credentials: Rc<CredentialStore>,
-    pub authorizer: Rc<Authorizer>,
-}
+/// The optional `runs.admit` fields this daemon takes (`hello.admitFields`).
+const ADMIT_FIELDS: [&str; 5] = [
+    "origin",
+    "gitRef",
+    "sensitiveVars",
+    "protectedValues",
+    "expectedGitRefObject",
+];
 
-impl Admissions {
-    /// What this call may do with admissions. Read calls have no mutation actor, so the actor is bound
-    /// from the authenticated context.
-    fn authorities(&self, ctx: &MethodContext) -> Result<CredentialAuthorities> {
-        let bound = &principal_of(ctx).ok_or_else(auth_required)?.principal;
-        let credential_id = bound.credential_id.clone().filter(|id| !id.is_empty());
-        let credential_id = credential_id.ok_or_else(auth_required)?;
-        let (credentials, id) = (self.credentials.clone(), credential_id.clone());
-        Ok(CredentialAuthorities {
-            direct: PrincipalAdmissionAuthority {
-                workspace_id: self.workspace_id.clone(),
-                actor: MutationActor {
-                    principal_id: bound.id.clone(),
-                    credential_id: Some(credential_id),
-                    via: None,
-                },
-                principal: Rc::new(move || {
-                    let current = credentials.current(&id).map_err(|_| auth_invalid());
-                    Box::pin(async { current })
-                }),
-                authorizer: self.authorizer.clone(),
-            },
-            execution: ctx.execution_resume_authority.clone(),
-        })
-    }
-}
-
-/// The optional `runs.admit` fields this daemon takes, which `hello.admitFields` lists: `coordinator`
-/// (2.87, #1893) while the incubating flag of that name is on, and `collaboration` (#376, 2.102) only
-/// when it serves the delegation bridge for what it records. The coordinator's gateway asks the same
-/// list before it sends the field, so a daemon never receives a field it does not take.
-pub fn admit_fields(sources: &MethodSources) -> Vec<&'static str> {
-    let mut fields = vec![
-        "origin",
-        "gitRef",
-        "sensitiveVars",
-        "protectedValues",
-        "expectedGitRefObject",
+/// What `hello.admitFields` lists: `ADMIT_FIELDS`, and `coordinator` (2.87, #1893) while the incubating
+/// `coordinator` flag is on. The coordinator's gateway asks the same list before it sends the field, so a
+/// daemon never receives a field it does not take.
+pub fn admit_fields(collaboration: bool) -> Vec<&'static str> {
+    let optional = [
+        (takes_coordinator_field(), "coordinator"),
+        (collaboration, "collaboration"),
     ];
-    if takes_coordinator_field() {
-        fields.push("coordinator");
+    let taken = optional.into_iter().filter(|(taken, _)| *taken).map(|(_, name)| name);
+    ADMIT_FIELDS.into_iter().chain(taken).collect()
+}
+
+/// A command as the client sent it, without what is the daemon's alone to read.
+fn command<C: DeserializeOwned>(params: JsonObject) -> Result<C> {
+    from_value(Json::Object(params)).map_err(OrreryError::foreign)
+}
+
+/// Takes a field of parsed params out of them.
+fn take<T: DeserializeOwned>(params: &mut JsonObject, key: &str) -> Result<Option<T>> {
+    params
+        .shift_remove(key)
+        .map(|value| from_value(value).map_err(OrreryError::foreign))
+        .transpose()
+}
+
+fn object(params: Json) -> JsonObject {
+    match params {
+        Json::Object(params) => params,
+        _ => JsonObject::new(),
     }
-    if bridges_collaboration(sources) {
-        fields.push("collaboration");
-    }
-    fields
 }
 
-/// `peers.bridge.*` are listed on the same terms.
-fn bridges_collaboration(sources: &MethodSources) -> bool {
-    sources.peer_bridge.is_some() && sources.control.is_some()
-}
-
-fn retry(idempotency_key: Option<String>) -> RetryOptions {
-    RetryOptions { idempotency_key }
-}
-
-pub fn add(table: &mut MethodTable, admissions: &Admissions, sources: &Rc<MethodSources>) {
-    let bridges = bridges_collaboration(sources);
-    let workspace_id = sources.identity.as_ref().map(|identity| identity.workspace_id.clone());
-    let from = (admissions.clone(), bridges, workspace_id);
+/// `requests.*`.
+pub fn add_requests(table: &mut MethodTable, model: &Rc<RequestSubmissionModel>, callers: &WorkspaceCallers) {
+    let source = (model.clone(), callers.clone());
+    let own = source.clone();
+    let submit = Method::json(&REQUESTS_SUBMIT_PARAMS_SCHEMA, move |params, call| {
+        let (model, callers) = own.clone();
+        async move {
+            let mut params = object(params);
+            let retry = RetryOptions {
+                idempotency_key: take(&mut params, "idempotencyKey")?,
+            };
+            let result = model
+                .submit(command(params)?, callers.submission(&call)?, Some(retry))
+                .await?;
+            Ok(to_value(&result))
+        }
+    });
+    table.insert("requests.submit".to_owned(), submit);
     row!(
         table,
-        with & RUNS_ADMIT_PARAMS_SCHEMA,
-        from,
-        "runs.admit",
-        |(admissions, bridges, workspace_id), params, ctx| {
-            let RunsAdmitParams {
-                idempotency_key,
-                expected_scope,
-                ..
-            } = &params;
-            let (retry, expected_scope) = (retry(idempotency_key.clone()), expected_scope.clone());
-            let command = command_of(params, &ctx, bridges, workspace_id.as_deref())?;
-            let authorities = admissions.authorities(&ctx)?;
-            check_admission_scope(expected_scope.as_ref(), &authorities).await?;
-            let direct = authorities.direct().await?;
-            admissions.model.admit(&command, retry, direct).await
+        with & REQUESTS_ADMISSION_PARAMS_SCHEMA,
+        source,
+        "requests.reconcile",
+        |(model, callers), params, call| {
+            let RequestsAdmissionParams { admission_id } = params;
+            let authority = callers.submission(&call)?;
+            model
+                .reconcile(&admission_id, authority, call.execution_resume_authority)
+                .await
         }
     );
-    if admissions.model.supports_checkpoints() {
-        row!(
-            table,
-            with & RUNS_RECOVER_PARAMS_SCHEMA,
-            admissions,
-            "runs.recover",
-            |admissions, params, ctx| {
-                let RunsRecoverParams {
-                    run_id,
-                    checkpoint,
-                    idempotency_key,
-                    expected_scope,
-                } = params;
-                let command = CheckpointAdmissionCommand { run_id, checkpoint };
-                let authorities = admissions.authorities(&ctx)?;
-                check_admission_scope(expected_scope.as_ref(), &authorities).await?;
-                let recovered = admissions.model.recover(&command, retry(idempotency_key), &authorities);
-                Ok(match recovered.await? {
-                    RetryResult::Resolved {
-                        operation_id, result, ..
-                    } => {
-                        let mut answer = to_value(&result);
-                        answer["operationId"] = Json::from(operation_id);
-                        answer
-                    }
-                    pending => to_value(&pending),
-                })
-            }
-        );
+    row!(
+        table,
+        with & REQUESTS_ADMISSION_PARAMS_SCHEMA,
+        source,
+        "requests.admission",
+        |(model, callers), params, call| {
+            let RequestsAdmissionParams { admission_id } = params;
+            model.inspect(&admission_id, callers.submission(&call)?).await
+        }
+    );
+    row!(
+        table,
+        with & REQUESTS_ADMISSIONS_PARAMS_SCHEMA,
+        source,
+        "requests.admissions",
+        |(model, callers), RequestsAdmissionsParams {}, call| model.list(callers.submission(&call)?).await
+    );
+}
+
+/// `runs.admit`, `runs.recover` and `admissions.*`.
+pub fn add_admissions(
+    table: &mut MethodTable,
+    model: &Rc<AdmissionRetryModel>,
+    callers: &WorkspaceCallers,
+    sources: &Rc<MethodSources>,
+) {
+    let source = (model.clone(), callers.clone());
+    let own = (source.clone(), sources.clone());
+    let admit = Method::json(&RUNS_ADMIT_PARAMS_SCHEMA, move |params, call| {
+        let ((model, callers), sources) = own.clone();
+        async move { admit(&model, &callers, &sources, object(params), call).await }
+    });
+    table.insert("runs.admit".to_owned(), admit);
+    if model.supports_checkpoints() {
+        let own = source.clone();
+        let recover = Method::json(&RUNS_RECOVER_PARAMS_SCHEMA, move |params, call| {
+            let (model, callers) = own.clone();
+            async move { recover(&model, &callers, object(params), call).await }
+        });
+        table.insert("runs.recover".to_owned(), recover);
     }
     row!(
         table,
         with & ADMISSIONS_GET_PARAMS_SCHEMA,
-        admissions,
+        source,
         "admissions.get",
-        |admissions, params, ctx| {
-            let AdmissionsGetParams {
-                operation_id,
-                expected_scope,
-            } = params;
-            let authorities = admissions.authorities(&ctx)?;
-            check_admission_scope(expected_scope.as_ref(), &authorities).await?;
-            admissions.model.inspect(&operation_id, &authorities).await
+        |(model, callers), params, call| {
+            let params: AdmissionsGetParams = params;
+            let authorities = scoped(&callers, &call, params.expected_scope.as_ref()).await?;
+            model.inspect(&params.operation_id, &*authorities).await
         }
     );
     row!(
         table,
         with & ADMISSIONS_FIND_PARAMS_SCHEMA,
-        admissions,
+        source,
         "admissions.find",
-        |admissions, params, ctx| {
-            let AdmissionsFindParams {
-                idempotency_key,
-                expected_scope,
-            } = params;
-            let authorities = admissions.authorities(&ctx)?;
-            check_admission_scope(expected_scope.as_ref(), &authorities).await?;
-            admissions.model.find(&idempotency_key, &authorities).await
+        |(model, callers), params, call| {
+            let params: AdmissionsFindParams = params;
+            let authorities = scoped(&callers, &call, params.expected_scope.as_ref()).await?;
+            model.find(&params.idempotency_key, &*authorities).await
         }
     );
     row!(
         table,
         with & ADMISSIONS_FENCE_PARAMS_SCHEMA,
-        admissions,
+        source,
         "admissions.fence",
-        |admissions, params, ctx| {
-            let AdmissionsFenceParams {
-                idempotency_key,
-                workflow_id,
-                expected_scope,
-            } = params;
-            let authorities = admissions.authorities(&ctx)?;
-            check_admission_scope(Some(&expected_scope), &authorities).await?;
-            admissions
-                .model
-                .fence(&idempotency_key, &workflow_id, &authorities)
+        |(model, callers), params, call| {
+            let params: AdmissionsFenceParams = params;
+            let authorities = scoped(&callers, &call, Some(&params.expected_scope)).await?;
+            model
+                .fence(&params.idempotency_key, &params.workflow_id, &*authorities)
                 .await
         }
     );
-    let from = (admissions.clone(), sources.maintenance.clone());
+    let maintenance = sources.maintenance.clone();
+    let source = (model.clone(), callers.clone(), maintenance);
     row!(
         table,
         with & ADMISSIONS_RECONCILE_PARAMS_SCHEMA,
-        from,
+        source,
         "admissions.reconcile",
-        |(admissions, maintenance), params, ctx| {
-            let AdmissionsReconcileParams {
-                operation_id,
-                expected_scope,
-                kind,
-            } = params;
-            let authorities = admissions.authorities(&ctx)?;
-            check_admission_scope(expected_scope.as_ref(), &authorities).await?;
-            let kind = kind.map(|kind| match kind {
-                AdmissionsReconcileParamsKind::RunRecover => RetryOperationKind::RunRecover,
-            });
+        |(model, callers, maintenance), params, call| {
+            let params: AdmissionsReconcileParams = params;
+            let authorities = scoped(&callers, &call, params.expected_scope.as_ref()).await?;
+            let kind: Option<RetryOperationKind> = (params.kind)
+                .map(|kind| from_value(to_value(&kind)).map_err(OrreryError::foreign))
+                .transpose()?;
             let fence = new_admission_fence(maintenance.as_ref());
-            admissions
-                .model
-                .reconcile(&operation_id, &authorities, &fence, kind)
-                .await
+            model.reconcile(&params.operation_id, &*authorities, &fence, kind).await
         }
     );
 }
 
-/// The command to admit, with what this daemon records of the coordinator (#1893) and of the parent's
-/// collaboration group (#376) it comes through: records, never authority.
-fn command_of(
-    params: RunsAdmitParams,
-    ctx: &MethodContext,
-    bridges: bool,
-    workspace_id: Option<&str>,
-) -> Result<DirectAdmissionCommand> {
-    let coordinator = coordinator_to_record(params.coordinator.as_ref(), ctx.mutation_actor.as_ref(), workspace_id)?;
-    let origin = params.origin.as_ref().map(|origin| origin.workspace_id.as_str());
-    let collaboration = collaboration_to_record(params.collaboration, bridges, workspace_id, origin)?;
-    Ok(DirectAdmissionCommand {
-        workflow_id: params.workflow_id,
-        vars: Some(params.vars.into_iter().collect()),
-        workflow_version: params.workflow_version,
-        expected_workflow_revision: params.expected_workflow_revision,
-        expected_config_generation: params.expected_config_generation,
-        request_id: params.request_id,
-        work_item_id: params.work_item_id,
-        origin: params.origin,
-        coordinator,
-        collaboration,
-        git_ref: params.git_ref,
-        expected_git_ref_object: params.expected_git_ref_object,
-        sensitive_vars: params.sensitive_vars,
-        protected_values: params.protected_values,
-        fence: false,
-    })
+/// The caller's authorities, once `expected` is found to name its own workspace and principal.
+async fn scoped(
+    callers: &WorkspaceCallers,
+    call: &MethodContext,
+    expected: Option<&AdmissionExpectedScope>,
+) -> Result<Rc<dyn AdmissionAuthorities>> {
+    let authorities = callers.admission(call)?;
+    check_admission_scope(expected, &*authorities).await?;
+    Ok(authorities)
+}
+
+async fn admit(
+    model: &AdmissionRetryModel,
+    callers: &WorkspaceCallers,
+    sources: &MethodSources,
+    mut params: JsonObject,
+    call: MethodContext,
+) -> Result<Json> {
+    let retry = RetryOptions {
+        idempotency_key: take(&mut params, "idempotencyKey")?,
+    };
+    let expected: Option<AdmissionExpectedScope> = take(&mut params, "expectedScope")?;
+    let stated = take(&mut params, "coordinator")?;
+    let group = take(&mut params, "collaboration")?;
+    let mut command: DirectAdmissionCommand = command(params)?;
+    let workspace_id = (sources.identity.as_ref()).map(|identity| identity.workspace_id.as_str());
+    // A record of the coordinator the admission came through (#1893), never authority.
+    command.coordinator = coordinator_to_record(stated.as_ref(), call.mutation_actor.as_ref(), workspace_id)?;
+    // The parent's collaboration group the delegation bridge serves this run for (#376).
+    let origin = command.origin.as_ref().map(|origin| origin.workspace_id.as_str());
+    command.collaboration = collaboration_to_record(group, sources.bridges_collaboration(), workspace_id, origin)?;
+    let authorities = scoped(callers, &call, expected.as_ref()).await?;
+    let admitted = model.admit(&command, retry, authorities.direct().await?).await?;
+    Ok(to_value(&admitted))
+}
+
+async fn recover(
+    model: &AdmissionRetryModel,
+    callers: &WorkspaceCallers,
+    mut params: JsonObject,
+    call: MethodContext,
+) -> Result<Json> {
+    let retry = RetryOptions {
+        idempotency_key: take(&mut params, "idempotencyKey")?,
+    };
+    let expected: Option<AdmissionExpectedScope> = take(&mut params, "expectedScope")?;
+    let authorities = scoped(callers, &call, expected.as_ref()).await?;
+    let response = model.recover(&command(params)?, retry, &*authorities).await?;
+    let RetryResult::Resolved {
+        operation_id, result, ..
+    } = &response
+    else {
+        return Ok(to_value(&response));
+    };
+    let mut answer = to_value(result);
+    if let Json::Object(answer) = &mut answer {
+        answer.insert("operationId".to_owned(), Json::from(operation_id.as_str()));
+    }
+    Ok(answer)
+}
+
+/// A command and the key it is retried under.
+#[derive(Deserialize)]
+struct Keyed<C> {
+    command: C,
+    retry: RetryOptions,
+}
+
+/// `continuations.*`, and with `control` what makes and settles one.
+pub fn add_continuations(
+    table: &mut MethodTable,
+    model: &Rc<ContinuationAdmissionModel>,
+    callers: &WorkspaceCallers,
+    control: bool,
+) {
+    let source = (model.clone(), callers.clone());
+    row!(
+        table,
+        with & CONTINUATIONS_GET_PARAMS_SCHEMA,
+        source,
+        "continuations.get",
+        |(model, callers), params, call| {
+            let ContinuationsGetParams { continuation_id } = params;
+            model.inspect(&continuation_id, callers.continuation(&call)?).await
+        }
+    );
+    if !control {
+        return;
+    }
+    row!(
+        table,
+        with & RUNS_CONTINUE_PARAMS_SCHEMA,
+        source,
+        "runs.continue",
+        |(model, callers), params, call| {
+            let Keyed { command, retry } = params;
+            model.admit(command, retry, callers.continuation(&call)?).await
+        }
+    );
+    row!(
+        table,
+        with & CONTINUATIONS_RECONCILE_PARAMS_SCHEMA,
+        source,
+        "continuations.reconcile",
+        |(model, callers), params, call| {
+            let ContinuationsGetParams { continuation_id } = params;
+            model.reconcile(&continuation_id, callers.continuation(&call)?).await
+        }
+    );
 }

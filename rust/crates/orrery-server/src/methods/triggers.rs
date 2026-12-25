@@ -8,13 +8,11 @@ use orrery_protocol::generated::intake::{INTAKE_GET_PARAMS_SCHEMA, INTAKE_LIST_P
 use orrery_protocol::generated::triggers::{
     TRIGGERS_GET_PARAMS_SCHEMA, TRIGGERS_LIST_PARAMS_SCHEMA, TRIGGERS_SET_ENABLED_PARAMS_SCHEMA,
 };
-use orrery_reads::read_model::ReadModel;
 use orrery_triggers::intake_model::{IntakeModel, IntakeReadSource, MayReadPayload};
 use orrery_triggers::triggers_control::{TriggersControl, TriggersControlSource};
 use orrery_triggers::triggers_model::{TriggersModel, TriggersReadSource};
 
 use super::{MethodSources, row};
-use crate::generated::methods::METHODS;
 
 /// What a daemon's embedder has wired for the feedback triggers.
 #[derive(Clone, Default)]
@@ -60,22 +58,6 @@ fn may_read_payload(auth: DaemonAuthOptions) -> MayReadPayload {
         let latest = credential.and_then(|id| token.credentials.current(id).ok());
         latest.is_some_and(|latest| latest.id == bound.id && both(&latest))
     })
-}
-
-/// `runs.list` and `runs.get` in place of the reads' own: which runs a feedback trigger admitted
-/// (2.81, #1852), with the flag on.
-pub fn add_provenance(table: &mut MethodTable, reads: &Rc<ReadModel>, triggers: &Rc<TriggersModel>) {
-    let model = (reads.clone(), triggers.clone());
-    row!(table, in METHODS, model, "runs.list", |(reads, triggers), params, ctx| {
-        let mut page = reads.runs_list(&params, ctx.list_scope.as_ref()).await?;
-        triggers.with_triggers(&mut page.runs).await?;
-        Ok(page)
-    });
-    row!(table, in METHODS, model, "runs.get", |(reads, triggers), params, _ctx| {
-        let mut result = reads.runs_get(&params).await?;
-        triggers.with_triggers(std::slice::from_mut(&mut result.run)).await?;
-        Ok(result)
-    });
 }
 
 /// The trigger methods this daemon has a source for. A read-only daemon has the reads alone.

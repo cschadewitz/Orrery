@@ -23,6 +23,7 @@ use orrery_base::JsonObject;
 use orrery_js::json::{self, Exotic, Value};
 use orrery_js::regexp::RegExp;
 use orrery_js::{number, regexp, string};
+use orrery_schema::fields::read;
 use orrery_schema::{RefineCtx, Segment, path};
 
 pub use crate::model_workflow_inputs::{
@@ -279,7 +280,7 @@ fn kind_of(value: &Value) -> &'static str {
 /// The refinement of a declaration, wherever it is in a schema: constraints that cannot apply to the
 /// declared type, or that contradict each other.
 pub fn check_input_declaration(value: &Value, ctx: &mut RefineCtx) {
-    let declaration: WorkflowInputDeclaration = match json::from_value(value.clone()) {
+    let declaration: WorkflowInputDeclaration = match read(value) {
         Ok(declaration) => declaration,
         // Only a value that its schema accepted comes here.
         Err(error) => return ctx.add_message(error.to_string()),
@@ -357,7 +358,7 @@ pub fn check_input_declaration(value: &Value, ctx: &mut RefineCtx) {
 
 /// The refinement of a whole `inputSchema`.
 pub fn check_input_schema(value: &Value, ctx: &mut RefineCtx) {
-    let schema: WorkflowInputSchema = match json::from_value(value.clone()) {
+    let schema: WorkflowInputSchema = match read(value) {
         Ok(schema) => schema,
         Err(error) => return ctx.add_message(error.to_string()),
     };

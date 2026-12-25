@@ -1,5 +1,6 @@
 //! From packages/protocol/src/revision-input.ts.
 
+use orrery_js::string::byte_len;
 use serde_json::Value;
 
 /// At most 32 deep and `bytes` long as JSON.
@@ -16,7 +17,7 @@ fn bounded(value: &Value, bytes: usize) -> bool {
 }
 
 pub fn is_revision_text(text: &Value) -> bool {
-    text.as_str().is_some_and(|text| text.len() <= 65536)
+    text.as_str().is_some_and(|text| byte_len(text) <= 65536)
 }
 
 pub fn are_revision_values(values: &Value) -> bool {
@@ -24,7 +25,7 @@ pub fn are_revision_values(values: &Value) -> bool {
 }
 
 pub fn is_revision_key(key: &Value) -> bool {
-    key.as_str().is_some_and(|key| key.len() <= 128)
+    key.as_str().is_some_and(|key| byte_len(key) <= 128)
 }
 
 pub fn is_revision_request(params: &Value) -> bool {

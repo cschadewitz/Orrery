@@ -17,12 +17,17 @@ use orrery_contracts::agents::{
     ToolHooks as _, TurnResult, is_view_of, startup_termination,
 };
 use orrery_guards::tool_hooks::{ToolHookRouteConfig, tool_hook_coverage, uncovered_tool_call_classes};
+use orrery_hooks::hook_telemetry_ingest::{
+    AttachAgentReportsOptions, AttachHookTelemetryOptions, HookTelemetryScope, attach_agent_reports,
+    attach_hook_telemetry,
+};
+use orrery_hooks::hooks::HookEnvelopeRedaction;
 use orrery_hooks::hooks::tool_gate::HookToolGate;
 use orrery_model::{
-    AgentSelector, AgentSessionOpened, AgentSessionOpenedContinuity, AgentSessionOpenedContinuityMode,
-    AgentSessionOpenedContinuityReason, AgentSessionOpenedFork, AgentSessionOpenedForkPoint, AgentSpec,
-    AgentSpecClaudeCode, AgentSpecSessionMode, AgentType, AgentUpdate, AgentUpdateSummary, EnvValue, HostSpec,
-    SecretRef, StepLimits,
+    AgentDiagnosticsToolOutputs, AgentSelector, AgentSessionOpened, AgentSessionOpenedContinuity,
+    AgentSessionOpenedContinuityMode, AgentSessionOpenedContinuityReason, AgentSessionOpenedFork,
+    AgentSessionOpenedForkPoint, AgentSpec, AgentSpecClaudeCode, AgentSpecSessionMode, AgentType, AgentUpdate,
+    AgentUpdateSummary, EnvValue, HostSpec, SecretRef, StepLimits,
 };
 use orrery_peers::lifecycle::PeerStepParticipant;
 use orrery_peers::refusals::peer_selection_key;
@@ -324,20 +329,71 @@ impl Orchestrator {
     /// Store what the session's native pre-tool hook reports about each tool call (#1000), when the
     /// agent keeps it. Off by default: with `diagnostics.toolCalls` unset or `off`, or a session with
     /// no spool, or a store without telemetry, nothing is attached and nothing kept.
-    fn keep_hook_telemetry(&self, rc: &RunContext, agent: &AgentSpec, session: &dyn AgentSession) {
-        let keeps = agent
-            .diagnostics
-            .as_ref()
-            .is_some_and(|diagnostics| diagnostics.tool_calls == "keep");
-        if self.stores.tool_telemetry.is_none() || !keeps || rc.state.borrow().run.dry_run.is_some() {
+    fn keep_hook_telemetry(
+        &self,
+        rc: &Rc<RunContext>,
+        agent: &AgentSpec,
+        session: &Rc<dyn AgentSession>,
+        current: &Rc<RefCell<String>>,
+    ) {
+        let Some(store) = &self.stores.tool_telemetry else {
+            return;
+        };
+        let diagnostics = agent.diagnostics.as_ref();
+        let Some(diagnostics) = diagnostics.filter(|diagnostics| diagnostics.tool_calls == "keep") else {
+            return;
+        };
+        if rc.state.borrow().run.dry_run.is_some() {
             return;
         }
-        // `onReport` is there on a session that lets one subscribe.
-        let reports = session.on_report(Box::new(|_| {})).is_some();
-        if session.hook_telemetry().is_none() && !reports {
-            return;
+        let step_run_id = current.clone();
+        let scope = HookTelemetryScope {
+            run_id: rc.id.clone(),
+            session_id: session.id().to_owned(),
+            agent_id: agent.id.clone(),
+            step_run_id: Rc::new(move || Some(step_run_id.borrow().clone())),
+            retain_days: diagnostics.retain_days,
+        };
+        let run = rc.clone();
+        let redact = HookEnvelopeRedaction::new(move |value| run.redact_secrets(value));
+        if let Some(spool) = session.hook_telemetry() {
+            let drained = attach_hook_telemetry(AttachHookTelemetryOptions {
+                spool,
+                store: store.clone(),
+                scope: scope.clone(),
+                redact: redact.clone(),
+                clock: self.clock.clone(),
+                logger: rc.logger(),
+                interval_ms: None,
+            });
+            let session = session.clone();
+            spawn(async move {
+                session.closed().await;
+                drained.end();
+            });
         }
-        todo!("HOOKS: attachHookTelemetry, attachAgentReports")
+        // What the agent reports itself beside its tool calls (#1182): hook runs and file diffs, and on
+        // the Claude Agent SDK route its audit trail (#1145).
+        let reports = attach_agent_reports(
+            &**session,
+            AttachAgentReportsOptions {
+                store: store.clone(),
+                scope,
+                redact,
+                clock: self.clock.clone(),
+                logger: rc.logger(),
+                interval_ms: None,
+                keep_outputs: diagnostics.tool_outputs == Some(AgentDiagnosticsToolOutputs::Keep),
+                buffer: None,
+            },
+        );
+        if let Some(reports) = reports {
+            let session = session.clone();
+            spawn(async move {
+                session.closed().await;
+                drop(reports.stop());
+            });
+        }
     }
 }
 
@@ -541,7 +597,10 @@ impl Wanted {
         let owned = OwnedSession::new(rc, &agent.id, session.clone(), slot.clone(), engine.clone());
         // Until the release function or pool takes ownership, every startup failure must close the
         // newly created session, including a failed opened-event append.
-        if let Err(error) = self.started(&taken, &session, &handshake, continuity.get()).await {
+        if let Err(error) = self
+            .started(&taken, &session, &handshake, continuity.get(), &current)
+            .await
+        {
             if let Err(cleanup) = owned.close().await {
                 let fields = json!({ "sessionId": session.id(), "error": describe_error(&cleanup) });
                 rc.logger().warn("agent session startup cleanup failed", fields);
@@ -677,6 +736,7 @@ impl Wanted {
         session: &Rc<dyn AgentSession>,
         handshake: &HandshakeRecorder,
         continuity: Option<SessionContinuity>,
+        current: &Rc<RefCell<String>>,
     ) -> Result<()> {
         let (engine, rc, agent) = (&self.engine, &self.rc, &self.agent);
         // A factory that does not take `fork` would have opened a session without the shared history:
@@ -719,7 +779,7 @@ impl Wanted {
         opened.continuity = continuity.map(continuity_record);
         opened.own_memory = session.own_memory().cloned();
         rc.emit(opened).await?;
-        engine.keep_hook_telemetry(rc, agent, &**session);
+        engine.keep_hook_telemetry(rc, agent, session, current);
         engine.session_opened.emit(&super::AgentSessionOpened {
             run_id: rc.id.clone(),
             agent_id: agent.id.clone(),

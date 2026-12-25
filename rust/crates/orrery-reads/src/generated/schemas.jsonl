@@ -20,9 +20,9 @@
 {"k":"enum","v":["pending","accepting","expired","owner-unavailable"]}
 {"k":"object","shape":[["state",19]]}
 {"k":"optional","of":20,"oi":"optional","oo":1}
-{"k":"object","shape":[["id",1],["kind",[1,277]],["runId",1],["runName",1],["stepRunId",1],["nodeId",3],["requestedAt",1],["agent",18],["live",21]]}
+{"k":"object","shape":[["id",1],["kind",[1,279]],["runId",1],["runName",1],["stepRunId",1],["nodeId",3],["requestedAt",1],["agent",18],["live",21]]}
 {"k":"array","of":1}
-{"k":"object","shape":[["id",1],["name",3],["kind",3],["hostId",1],["roles",23],["state",[1,192]],["lastHandshakeAt",3],["lastError",6]]}
+{"k":"object","shape":[["id",1],["name",3],["kind",3],["hostId",1],["roles",23],["state",[1,194]],["lastHandshakeAt",3],["lastError",6]]}
 {"k":"record","key":1,"of":9}
 {"k":"object","shape":[["agents",25]]}
 {"k":"object","shape":[["limits",26],["inUse",26]]}

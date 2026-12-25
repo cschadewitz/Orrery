@@ -14,6 +14,7 @@ use super::events_hook_ran::{HookRanPayload, HookStricterEntry};
 use super::model_actor_via::ActorVia;
 use super::model_agent_own_memory::AgentOwnMemoryRecord;
 use super::model_artifact::Artifact;
+use super::model_one_off::{RunOneOff, RunTurnLimit};
 use super::model_run::{
     BranchSkipReason, DryRun, EffectReviewDecision, ErrorInfo, FileCheckpoint, FileRestoreFile, GateOption,
     HumanInputLiveIdentity, NotRestoredCall, RunActor, RunCheckpoint, RunCollaboration, RunCoordinator, RunOrigin,
@@ -788,6 +789,12 @@ pub struct RunCreated {
     /// A dry run (#183): every event of this run is simulated. Children of a dry run carry it too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dry_run: Option<DryRun>,
+    /// A one-off workflow's root run (#2444). Set only by the start path of its approved action.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub one_off: Option<RunOneOff>,
+    /// The most agent turns this run and the runs below it may take (#2443). Root runs only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_limit: Option<RunTurnLimit>,
 }
 
 impl RunCreated {
@@ -819,6 +826,8 @@ impl RunCreated {
             coordinator: None,
             collaboration: None,
             dry_run: None,
+            one_off: None,
+            turn_limit: None,
         }
     }
 }
@@ -2162,15 +2171,15 @@ impl HumanAnswered {
 }
 
 /// `EventJournalCorrelationSchema`
-pub static EVENT_JOURNAL_CORRELATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 764);
+pub static EVENT_JOURNAL_CORRELATION_SCHEMA: Schema = Schema::at(&super::GRAPH, 774);
 /// `MutationActorSchema`
-pub static MUTATION_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 765);
+pub static MUTATION_ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 775);
 /// `ToolCallBodySchema`
-pub static TOOL_CALL_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 766);
+pub static TOOL_CALL_BODY_SCHEMA: Schema = Schema::at(&super::GRAPH, 776);
 /// `AgentUpdateSummarySchema`
-pub static AGENT_UPDATE_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 773);
+pub static AGENT_UPDATE_SUMMARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 783);
 /// `OrreryEventSchema`
-pub static ORRERY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 966);
+pub static ORRERY_EVENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 976);
 orrery_schema::parsed!(EventJournalCorrelation, EVENT_JOURNAL_CORRELATION_SCHEMA);
 orrery_schema::parsed!(MutationActor, MUTATION_ACTOR_SCHEMA);
 orrery_schema::parsed!(ToolCallBody, TOOL_CALL_BODY_SCHEMA);

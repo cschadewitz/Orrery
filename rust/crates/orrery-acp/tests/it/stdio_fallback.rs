@@ -16,10 +16,11 @@ use orrery_contracts::agents::{
     LocalMcpCallContext, LocalMcpServer, LocalMcpServerInfo, LocalMcpStdioFallback, LocalMcpTool, LocalMcpToolResult,
     OpenSessionOptions, RelayLocalOnly,
 };
+use orrery_testkit::scripted_agent::ScriptedAgent;
 use orrery_testkit::{TempWorkspace, local};
 use serde_json::{Value, json};
 
-use crate::common::{Here, open, options, scripted_agent};
+use crate::common::{Here, open, options};
 
 const TOKEN: &str = "orsess1.stk_0000000000000000000000000A.synthetic-secret";
 
@@ -129,14 +130,12 @@ struct Opened {
 }
 
 fn with_peers(case: Case, dir: &TempWorkspace) -> (OpenSessionOptions, Rc<PeersServer>) {
-    let playbook = json!({ "mcpOverAcp": case.mcp_over_acp }).to_string();
-    let log = dir.join("sessions.jsonl");
-    let env = [
-        ("ORRERY_PLAYBOOK_JSON", &*playbook),
-        ("ORRERY_SESSION_LOG", log.to_str().unwrap()),
-    ];
+    let agent = ScriptedAgent {
+        session_log: Some(dir.join("sessions.jsonl")),
+        ..ScriptedAgent::new(json!({ "mcpOverAcp": case.mcp_over_acp }))
+    };
     let server = PeersServer::new(case.ready);
-    let mut options = options(&Here::new(), scripted_agent(&env, &[]));
+    let mut options = options(&Here::new(), agent.spec());
     options.cwd = dir.path().to_str().unwrap().to_owned();
     options.local_mcp_servers = Some(vec![server.clone()]);
     options.relay_local_only = Some(RelayLocalOnly {

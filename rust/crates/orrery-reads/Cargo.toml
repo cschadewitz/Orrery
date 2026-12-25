@@ -23,6 +23,7 @@ pretty_assertions.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 hex.workspace = true
+hmac.workspace = true
 indexmap.workspace = true
 orrery-admission.workspace = true
 orrery-auth.workspace = true

@@ -45,6 +45,7 @@ pub mod model_evals;
 pub mod model_feedback_triggers;
 pub mod model_memory;
 pub mod model_memory_events;
+pub mod model_one_off;
 pub mod model_plan;
 pub mod model_plan_events;
 pub mod model_recovery;
@@ -84,6 +85,7 @@ pub mod util_clock;
 pub mod util_jsonl;
 pub mod util_legacy_names;
 pub mod util_logger;
+pub mod workflow_one_off;
 
 pub use config::{
     CONFIG_COMMAND_RULES_VERSION, CONFIG_FILENAMES, CONFIG_HOOKS_VERSION, EXPERIMENTAL_OPT_INS_SCHEMA,
@@ -455,6 +457,13 @@ pub use model_memory_events::{
     MemoryEventMemoryRedactedMemoryConsolidatedEntries, MemoryEventMemoryRedactedMemoryLevelMoved,
     MemoryEventMemoryRedactedMemoryMarkedStale, MemoryEventMemorySuperseded, MemoryEventPayload, MemoryEventType,
     REDACTED_MEMORY_ENTRY_SCHEMA, RedactedMemoryEntry,
+};
+pub use model_one_off::{
+    CHECK_ONE_OFF_WORKFLOW_ARGS_SCHEMA, CHECK_ONE_OFF_WORKFLOW_TOOL, CheckOneOffWorkflowArgs,
+    ONE_OFF_DEFAULT_MAX_TURNS, ONE_OFF_MAX_ISSUES, ONE_OFF_REVISION_SCHEMA, ONE_OFF_TASK_SCHEMA,
+    ONE_OFF_WORKFLOWS_FLAG, OneOffRevision, OneOffTask, RUN_ONE_OFF_SCHEMA, RUN_ONE_OFF_WORKFLOW_ARGS_SCHEMA,
+    RUN_ONE_OFF_WORKFLOW_TOOL, RUN_TURN_LIMIT_MAX, RUN_TURN_LIMIT_SCHEMA, RunOneOff, RunOneOffWorkflowArgs,
+    RunTurnLimit,
 };
 pub use model_plan::{
     DECISION_CRITERION_SCHEMA, DECISION_INPUT_SCHEMA, DECISION_MATRIX_ARTIFACT_SCHEMA, DECISION_MATRIX_RESULT_SCHEMA,

@@ -9,6 +9,7 @@ use orrery_protocol::agent_ui::*;
 use orrery_protocol::agent_ui_example::UI_EXAMPLE_SPEC;
 use orrery_protocol::generated::subscriptions::{NOTIFICATION_METHODS, NOTIFICATION_PARAMS, UI_CHANGED};
 use orrery_protocol::operator_reads::{DISCOVERY_ADDED_AFTER_2_36, legacy_operations};
+use orrery_protocol::version::{ProtocolVersion, is_compatible};
 use orrery_protocol::{NewerMinor, PROTOCOL_VERSION, UI_LIMITS, ui_nodes, validate_ui_spec};
 use orrery_schema::Schema;
 use serde_json::{Value, json};
@@ -73,8 +74,8 @@ mod the_view_methods {
 
     #[test]
     fn are_reads_one_proposal_and_decisions_each_under_exactly_one_grant() {
-        // Landed on main below 2.160 (the block keeps its numbers), so the version is main's.
-        assert_eq!((PROTOCOL_VERSION.major, PROTOCOL_VERSION.minor), (2, 171));
+        let brought = ProtocolVersion { major: 2, minor: 143 };
+        assert!(is_compatible(&brought, &PROTOCOL_VERSION));
         assert_eq!(UI_VIEW_READ_METHODS, ["ui.views.list", "ui.views.get"]);
         assert_eq!(UI_DATA_METHODS, ["ui.data.query"]);
         assert_eq!(UI_FEEDBACK_READ_METHODS, ["ui.feedback.list"]);

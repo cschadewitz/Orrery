@@ -19,8 +19,8 @@ pub struct Script {
     pub process: Rc<ScriptedProcess>,
     pub agent: AgentSpec,
     pub options: SpawnAgentOptions,
-    input: Lines<BufReader<ReadHalf<DuplexStream>>>,
-    output: WriteHalf<DuplexStream>,
+    pub(crate) input: Lines<BufReader<ReadHalf<DuplexStream>>>,
+    pub(crate) output: WriteHalf<DuplexStream>,
 }
 
 impl Script {
