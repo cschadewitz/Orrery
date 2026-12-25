@@ -78,13 +78,13 @@ pub(crate) fn committed_end(bytes: &[u8]) -> usize {
     memchr::memrchr(b'\n', bytes).map_or(0, |at| at + 1)
 }
 
-/// `${file}.${process.pid}.${Math.random()…}.tmp`: a scratch name no other writer uses. A pid alone
-/// is not enough: two writers in one process, or a pid reused after a crash, would share one path
-/// and rename each other's bytes into place.
-pub(crate) fn scratch_name(file: &str) -> Result<String> {
-    let mut random = [0u8; 8];
+/// Random text for a scratch name no other writer uses. A pid alone is not enough: two writers in
+/// one process, or a pid reused after a crash, would share one path and rename each other's bytes
+/// into place.
+pub(crate) fn scratch_tag() -> Result<String> {
+    let mut random = [0u8; 16];
     getrandom::fill(&mut random)
         .map_err(std::io::Error::from)
         .node_call("getrandom")?;
-    Ok(format!("{file}.{}.{}.tmp", std::process::id(), hex::encode(random)))
+    Ok(hex::encode(random))
 }

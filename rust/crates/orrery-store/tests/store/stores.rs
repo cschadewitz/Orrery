@@ -162,3 +162,72 @@ mod events {
         assert_eq!(seqs(&store, "run_x").await, [0, 1]);
     }
 }
+
+mod documents {
+    use orrery_store::{DocumentStore, InMemoryDocumentStore};
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+    use crate::support::{Doc, doc, doc_store, docs};
+
+    async fn round_trips(store: &dyn DocumentStore<Doc>) {
+        store.put_many(docs(&[("a", 1), ("b", 2), ("c", 3)])).await.unwrap();
+        store.put(doc("b", 20)).await.unwrap();
+        store.delete("c").await.unwrap();
+        store.put_many(Vec::new()).await.unwrap();
+        assert_eq!(store.list().await.unwrap(), docs(&[("a", 1), ("b", 20)]));
+        assert_eq!(store.get("b").await.unwrap(), Some(doc("b", 20)));
+        assert_eq!(store.get("c").await.unwrap(), None);
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn put_many_writes_every_doc_and_put_and_delete_round_trip() {
+        let dir = TempDir::new();
+        round_trips(&InMemoryDocumentStore::new()).await;
+        round_trips(&doc_store(&dir.join("nested/docs.json"))).await;
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn file_store_persists_across_instances_and_coalesces_concurrent_writes() {
+        let dir = TempDir::new();
+        let file = dir.join("nested/docs.json");
+        let first = doc_store(&file);
+        // Concurrent puts share one in-flight write plus one coalesced follow-up, but each must
+        // still be durable once its own call returns.
+        for result in join_all((0..25).map(|i| first.put(doc(&format!("d{i}"), i)))).await {
+            result.unwrap();
+        }
+        let reopened = doc_store(&file);
+        assert_eq!(reopened.list().await.unwrap().len(), 25);
+        assert_eq!(reopened.get("d24").await.unwrap(), Some(doc("d24", 24)));
+        first.delete("d0").await.unwrap();
+        assert_eq!(doc_store(&file).get("d0").await.unwrap(), None);
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn file_store_reads_an_empty_collection_when_the_file_is_missing() {
+        let dir = TempDir::new();
+        let store = doc_store(&dir.join("nested/docs.json"));
+        assert!(store.list().await.unwrap().is_empty());
+        assert_eq!(store.get("nope").await.unwrap(), None);
+        assert!(crate::support::names_in(dir.path()).is_empty());
+    }
+
+    /// The file is what the TypeScript store writes: an array in insertion order, indented by two.
+    #[tokio::test(flavor = "local")]
+    async fn file_store_writes_an_indented_array_in_insertion_order() {
+        let dir = TempDir::new();
+        let file = dir.join("docs.json");
+        let store = doc_store(&file);
+        store.put_many(docs(&[("b", 1), ("a", 2)])).await.unwrap();
+        assert_eq!(
+            read(&file),
+            "[\n  {\n    \"id\": \"b\",\n    \"n\": 1\n  },\n  {\n    \"id\": \"a\",\n    \"n\": 2\n  }\n]"
+        );
+        store.put_many(docs(&[("a", 3), ("b", 4)])).await.unwrap();
+        assert_eq!(crate::support::docs_on_disk(&file), docs(&[("b", 4), ("a", 3)]));
+        store.delete("a").await.unwrap();
+        store.delete("b").await.unwrap();
+        assert_eq!(read(&file), "[]");
+    }
+}

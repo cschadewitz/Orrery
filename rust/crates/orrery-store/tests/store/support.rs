@@ -4,8 +4,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use orrery_base::{ErrorCode, Json, LogLevel, Logger, OrreryError, Result, console_logger_to, json, node_path};
-use orrery_store::OrreryEventInput;
+use orrery_core::util::hash::sha256_bytes;
+use orrery_store::{Artifact, Document, JsonFileDocumentStore, OrreryEventInput};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 /// A temporary directory, removed with everything in it.
 pub struct TempDir(tempfile::TempDir);
@@ -107,4 +109,56 @@ pub fn child(name: &str, role: &str) -> tokio::process::Command {
 /// What [`child`] was given, in the child; `None` in the test run itself.
 pub fn child_role() -> Option<String> {
     std::env::var("ORRERY_TEST_ROLE").ok()
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Doc {
+    pub id: String,
+    pub n: i64,
+}
+
+impl Document for Doc {
+    fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+pub fn doc(id: &str, n: i64) -> Doc {
+    Doc { id: id.to_owned(), n }
+}
+
+pub fn docs(ids: &[(&str, i64)]) -> Vec<Doc> {
+    ids.iter().map(|(id, n)| doc(id, *n)).collect()
+}
+
+pub fn doc_store(file: &str) -> JsonFileDocumentStore<Doc> {
+    JsonFileDocumentStore::new(file, parse)
+}
+
+pub fn docs_on_disk(file: &str) -> Vec<Doc> {
+    typed(orrery_js::json::parse(&read(file)).unwrap())
+}
+
+/// An artifact whose hash and size are those of `body`.
+pub fn artifact(id: &str, body: &[u8]) -> Artifact {
+    artifact_with(id, body, json!({}))
+}
+
+/// [`artifact`] with some fields changed.
+pub fn artifact_with(id: &str, body: &[u8], over: Json) -> Artifact {
+    let mut raw = json!({
+        "id": id,
+        "kind": "report",
+        "name": id,
+        "mediaType": "text/markdown",
+        "contentHash": sha256_bytes(body),
+        "size": body.len(),
+        "version": 1,
+        "producedBy": { "runId": "run_test" },
+        "parents": [],
+        "data": {},
+        "createdAt": "2026-10-25T00:00:00.000Z",
+    });
+    raw.as_object_mut().unwrap().extend(over.as_object().unwrap().clone());
+    typed(raw)
 }

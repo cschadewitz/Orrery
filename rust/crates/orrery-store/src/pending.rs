@@ -117,3 +117,47 @@ impl EventJournalCorrelation {
         self.0.get("kind").and_then(Json::as_str) == Some("continuation")
     }
 }
+
+impl Artifact {
+    /// `ArtifactSchema.parse(raw)`
+    pub fn parse(raw: Json) -> Result<Self> {
+        let text = |name: &str| raw.get(name).is_some_and(Json::is_string);
+        if ["id", "kind", "name", "contentHash"].into_iter().all(text) && raw.pointer("/producedBy/runId").is_some() {
+            Ok(Artifact(raw))
+        } else {
+            Err(OrreryError::plain("not an artifact"))
+        }
+    }
+
+    fn text(&self, name: &str) -> &str {
+        self.0.get(name).and_then(Json::as_str).unwrap_or_default()
+    }
+
+    pub fn id(&self) -> &str {
+        self.text("id")
+    }
+
+    pub fn kind(&self) -> &str {
+        self.text("kind")
+    }
+
+    pub fn name(&self) -> &str {
+        self.text("name")
+    }
+
+    pub fn content_hash(&self) -> &str {
+        self.text("contentHash")
+    }
+
+    pub fn version(&self) -> i64 {
+        self.0.get("version").and_then(Json::as_i64).unwrap_or_default()
+    }
+
+    /// `artifact.producedBy.runId`
+    pub fn run_id(&self) -> &str {
+        self.0
+            .pointer("/producedBy/runId")
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+    }
+}
