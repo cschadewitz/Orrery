@@ -322,7 +322,7 @@ rust = ["rust/crates/orrery-reads/tests/it/search.rs", "rust/crates/orrery-reads
 ts = "packages/daemon/test/secrets-read-336.test.ts"
 state = "ported"
 blob = "3b684b907e00fc4ec14a2bbd6dd2678b241b2383"
-rust = ["rust/crates/orrery-config/tests/it/secrets.rs", "rust/crates/orrery-server/tests/it/secrets.rs"]
+rust = ["rust/crates/orrery-config/tests/it/secrets.rs", "rust/crates/orrery-server/tests/it/secrets_over_ssh.rs"]
 
 [[test]]
 ts = "packages/daemon/test/secrets-rpc-336.test.ts"

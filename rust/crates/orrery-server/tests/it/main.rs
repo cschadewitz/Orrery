@@ -53,6 +53,9 @@ mod runtime_maintenance;
 mod runtime_maintenance_renewal;
 mod save_judged_rule;
 mod secrets;
+// Its `ssh` is a script.
+#[cfg(unix)]
+mod secrets_over_ssh;
 mod security_artifact_references;
 mod security_configuration_boundary;
 mod security_deployment;
