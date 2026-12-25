@@ -56,6 +56,9 @@ export async function run(daemon) {
     const sent = { title: text, body: text, labels: ["hostile"], workflowId: "wire-gate" };
     record("a request with hostile text", (await as("carol", "requests.submit", sent, { quiet: true })).ok);
   }
+  // Each of them has a run of its own, which has to wait there before the next one starts to log.
+  const sentAll = Math.ceil(texts.length / 7);
+  await daemon.until("inputs.list", {}, ({ inputs }) => inputs.length >= sentAll);
   const { runId } = await must("runs.start", { workflowId: "wire-gate" }, { as: people.scoped.token });
   await daemon.until("inputs.list", { runId }, ({ inputs }) => inputs.length > 0);
 
