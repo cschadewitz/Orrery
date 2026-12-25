@@ -13,6 +13,12 @@
  *   an error, so what the agent wrote is what runs. The exception is a workflow's own labels at the
  *   top (`IGNORED_FIELDS`): agents write them by habit and they change nothing, so they only warn.
  *
+ * Those limits hold for the graph itself, **not for a published workflow it runs**: that one was
+ * reviewed as a file and may hold command steps, hooks, plugin steps and the rest. `oneOffReach`
+ * lists every published workflow a graph can reach and what each may do that the graph may not, for
+ * the card to show. A published workflow that chooses its next one while it runs cannot be listed
+ * that way, so a graph that reaches one is refused.
+ *
  * A path is where the thing is in the arguments: `graph.nodes.fix.body.graph.nodes.build.prompt`.
  * The workflow validator's own paths leave out a nested graph's `graph` key; `fromGraph` puts it back.
  */
@@ -35,6 +41,8 @@ import {
   WorkflowDefinitionSchema,
   type AgentNode,
   type DecisionSource,
+  type NodeDef,
+  type ParallelForEach,
   type SubworkflowRef,
   type WorkflowDefinition,
   type WorkflowGraph,
@@ -46,9 +54,12 @@ import { validateWorkflow, type ValidationContext, type ValidationIssue, type Va
 /** A graph as Orrery reads it, defaults filled in. Orrery sets the rest of the definition. */
 export type OneOffGraph = Pick<WorkflowDefinition, "start" | "nodes" | "edges" | "vars" | "inputSchema">;
 
-/** The validator's context, where the three lookups that say what exists cannot be left out. */
-export type OneOffCheckContext = ValidationContext &
-  Required<Pick<ValidationContext, "hasWorkflow" | "hasTemplate" | "hasAgent">>;
+/** The validator's context, where the lookups that say what exists cannot be left out. */
+export type OneOffCheckContext = Omit<ValidationContext, "hasWorkflow"> &
+  Required<Pick<ValidationContext, "hasTemplate" | "hasAgent">> & {
+    /** The published workflow a run started now would use for `id`. */
+    workflow: (id: string) => WorkflowDefinition | undefined;
+  };
 
 export type OneOffCheck =
   | {
@@ -263,9 +274,11 @@ export function checkOneOffWorkflow(args: CheckOneOffWorkflowArgs, context: OneO
   for (const [name, declaration] of Object.entries(inputSchema?.fields ?? {}))
     for (const path of secretInputs(declaration, `graph.inputSchema.fields.${name}`))
       errors.push({ path, message: "a one-off workflow cannot take secret or sensitive inputs" });
-  const checked = validateWorkflow(parsed.data, context);
+  const { workflow, ...rest } = context;
+  const checked = validateWorkflow(parsed.data, { ...rest, hasWorkflow: (id) => workflow(id) !== undefined });
   const inputs = validateWorkflowInputs(graph, args.inputs);
   errors.push(...checked.errors.map(fromGraph), ...inputs.validation.errors.map(fromInputs));
+  errors.push(...oneOffReach(graph, workflow).problems);
   const ignored = Object.keys(pick(args.graph, IGNORED_FIELDS)).map((field) => ({
     path: `graph.${field}`,
     message: "is ignored: Orrery sets a one-off workflow's id and version and names it after the task",
@@ -296,8 +309,9 @@ export const oneOffDefinition = (graph: OneOffGraph, as: { id: string; task: str
   inputs: {},
 });
 
-/** One thing in a graph that a card has to name: a prompt sent to an agent, or a published workflow. */
+/** One thing in a graph that a card has to name. */
 export type OneOffPart =
+  /** A prompt sent to an agent. */
   | {
       kind: "agent";
       path: string;
@@ -305,16 +319,28 @@ export type OneOffPart =
       agent: AgentSelector;
       step: AgentNode | Extract<DecisionSource, { kind: "agent" }>;
     }
-  | { kind: "workflow"; path: string; nodeId: string; workflowId: string };
+  /** A published workflow it runs. */
+  | { kind: "workflow"; path: string; nodeId: string; workflowId: string }
+  /** A published workflow chosen by an expression while it runs. Never in a checked one-off graph. */
+  | { kind: "choice"; path: string; nodeId: string }
+  /** A place a person is asked, unless `automatic`: then it answers itself with `option` when `when` holds. */
+  | { kind: "question"; path: string; nodeId: string; automatic: OneOffAutomatic | null };
+
+export interface OneOffAutomatic {
+  when: string;
+  option: string;
+}
 
 /** Every such part of `graph`, nested graphs included, with the paths the check's issues use. */
 export function oneOffParts(graph: WorkflowGraph, path = "graph"): OneOffPart[] {
-  return Object.entries(graph.nodes).flatMap(([nodeId, node]): OneOffPart[] => {
-    const at = `${path}.nodes.${nodeId}`;
-    const ref = (to: SubworkflowRef, sub: string): OneOffPart[] =>
-      "graph" in to
-        ? oneOffParts(to.graph, `${at + sub}.graph`)
-        : [{ kind: "workflow", path: at + sub, nodeId, workflowId: to.workflow }];
+  return walk(graph, path, (node, at, nodeId): OneOffPart[] => {
+    const named = (sub: string, workflowId: string): OneOffPart => ({
+      kind: "workflow",
+      path: at + sub,
+      nodeId,
+      workflowId,
+    });
+    const ref = (to: SubworkflowRef, sub: string) => ("workflow" in to ? [named(sub, to.workflow)] : []);
     switch (node.type) {
       case "agent": {
         const step = node;
@@ -322,28 +348,151 @@ export function oneOffParts(graph: WorkflowGraph, path = "graph"): OneOffPart[] 
       }
       case "decision": {
         const { source } = node as { source: DecisionSource };
-        return source.kind === "agent"
-          ? [{ kind: "agent", path: `${at}.source`, nodeId, agent: source.agent, step: source }]
-          : [];
+        if (source.kind === "agent")
+          return [{ kind: "agent", path: `${at}.source`, nodeId, agent: source.agent, step: source }];
+        return source.kind === "human" ? [{ kind: "question", path: at, nodeId, automatic: null }] : [];
+      }
+      case "gate": {
+        const { autoApproveWhen: when, autoOption, options } = node;
+        // As the gate's executor: an empty condition never holds, and the first option is the default.
+        const automatic = when ? { when, option: autoOption ?? options[0]!.id } : null;
+        return [{ kind: "question", path: at, nodeId, automatic }];
       }
       case "loop":
         return ref((node as { body: SubworkflowRef }).body, ".body");
       case "parallel": {
-        const { branches, forEach } = node as {
-          branches?: Record<string, SubworkflowRef>;
-          forEach?: { body?: SubworkflowRef };
-        };
+        const { branches, forEach } = node as { branches?: Record<string, SubworkflowRef>; forEach?: ParallelForEach };
+        // A quoted literal names its workflow. Anything with an escape is left as a choice.
+        const literal = /^\s*(['"])([^'"\\]+)\1\s*$/.exec(forEach?.workflow ?? "")?.[2];
+        const chosen = `${at}.forEach.workflow`;
         return [
           ...Object.entries(branches ?? {}).flatMap(([name, to]) => ref(to, `.branches.${name}`)),
           ...(forEach?.body ? ref(forEach.body, ".forEach.body") : []),
+          ...(literal ? [named(".forEach.workflow", literal)] : []),
+          ...(forEach?.workflow && !literal ? [{ kind: "choice" as const, path: chosen, nodeId }] : []),
         ];
       }
       case "subworkflow":
-        return ref({ workflow: (node as { workflow: string }).workflow }, ".workflow");
+        return [named(".workflow", (node as { workflow: string }).workflow)];
       default:
         return [];
     }
   });
+}
+
+/** `visit` every step of `graph` and of the graphs nested in it, each step before what it contains. */
+function walk<T>(graph: WorkflowGraph, path: string, visit: (node: NodeDef, at: string, id: string) => T[]): T[] {
+  return Object.entries(graph.nodes).flatMap(([id, node]) => {
+    const at = `${path}.nodes.${id}`;
+    const inside = (to: SubworkflowRef | undefined, sub: string) =>
+      to && "graph" in to ? walk(to.graph, `${at + sub}.graph`, visit) : [];
+    const { body, branches, forEach } = node as {
+      body?: SubworkflowRef;
+      branches?: Record<string, SubworkflowRef>;
+      forEach?: ParallelForEach;
+    };
+    return [
+      ...visit(node, at, id),
+      ...(node.type === "loop" ? inside(body, ".body") : []),
+      ...(node.type === "parallel"
+        ? [
+            ...Object.entries(branches ?? {}).flatMap(([name, to]) => inside(to, `.branches.${name}`)),
+            ...inside(forEach?.body, ".forEach.body"),
+          ]
+        : []),
+    ];
+  });
+}
+
+/** Something a published workflow has that a one-off graph may not: `what` is the field, or `plugin`. */
+export interface OneOffExtra {
+  path: string;
+  what: string;
+}
+
+/** One published workflow a one-off graph can reach, itself or through another. */
+export interface OneOffReached {
+  definition: WorkflowDefinition;
+  /** Its own parts, with paths that begin `workflow(<id>)`. */
+  parts: OneOffPart[];
+  extras: OneOffExtra[];
+}
+
+/**
+ * Every published workflow `graph` can reach, once each, and why that list cannot be complete, if
+ * it cannot. The walk follows published workflows into each other; one that leads back to itself is
+ * not followed twice.
+ */
+export function oneOffReach(
+  graph: WorkflowGraph,
+  workflow: OneOffCheckContext["workflow"],
+): { reached: OneOffReached[]; problems: ValidationIssue[] } {
+  const reached = new Map<string, OneOffReached>();
+  const problems: ValidationIssue[] = [];
+  const follow = (parts: OneOffPart[], from?: string): void => {
+    for (const part of parts) {
+      // A problem below the graph is told where the graph leads to it, and names the place itself.
+      const path = from ?? part.path;
+      if (part.kind === "choice")
+        problems.push({
+          path,
+          message: `${part.path} chooses a workflow while it runs, so what would run cannot be shown for approval`,
+        });
+      if (part.kind !== "workflow" || reached.has(part.workflowId)) continue;
+      const definition = workflow(part.workflowId);
+      if (!definition) {
+        // The validator says this of the graph's own references.
+        if (from) problems.push({ path, message: `${part.path} names unknown workflow '${part.workflowId}'` });
+        continue;
+      }
+      const at = `workflow(${part.workflowId})`;
+      const found = { definition, parts: oneOffParts(definition, at), extras: extras(definition, at) };
+      reached.set(part.workflowId, found);
+      follow(found.parts, path);
+    }
+  };
+  follow(oneOffParts(graph));
+  return { reached: [...reached.values()], problems };
+}
+
+/** Fields that let a workflow do nothing more: labels, tighter limits, and what a person may ask for. */
+const NO_EXTRA = ["meta", "revision", "usageLimits", ...IGNORED_FIELDS, "inputs"];
+
+/**
+ * What `definition` holds that a one-off graph may not. It goes by the same lists as the check, so
+ * a field added to workflows later is reported here until someone decides otherwise.
+ */
+function extras(definition: WorkflowDefinition, at: string): OneOffExtra[] {
+  const beyond = (raw: object, allowed: readonly string[], path: string): OneOffExtra[] =>
+    Object.entries(raw)
+      .filter(([key, value]) => value !== undefined && !allowed.includes(key) && !NO_EXTRA.includes(key))
+      .map(([what]) => ({ path: `${path}.${what}`, what }));
+  const { capabilities, ...rest } = definition;
+  // `hooks: true` there only marks that the workflow has hooks, which are reported themselves.
+  const { hooks: _marker, ...scope } = capabilities ?? {};
+  return [
+    ...beyond(rest, ROOT_FIELDS, at),
+    ...(Object.keys(scope).length ? [{ path: `${at}.capabilities`, what: "capabilities" }] : []),
+    ...Object.entries(definition.inputSchema?.fields ?? {}).flatMap(([name, input]) =>
+      secretInputs(input, `${at}.inputSchema.fields.${name}`).map((path) => ({ path, what: "secretInput" })),
+    ),
+    ...walk(definition, at, (node, path): OneOffExtra[] => {
+      const allowed = own(STEP_FIELDS, node.type);
+      if (!allowed)
+        return [{ path, what: "plugin" }, ...(node.hooks ? [{ path: `${path}.hooks`, what: "hooks" }] : [])];
+      const { source, forEach } = node as { source?: DecisionSource; forEach?: ParallelForEach };
+      return [
+        ...beyond(node, allowed, path),
+        ...(node.type === "decision" && source
+          ? beyond(source, own(SOURCE_FIELDS, source.kind) ?? [], `${path}.source`)
+          : []),
+        // `workflow` is a part of its own, or a reason to refuse the graph.
+        ...(node.type === "parallel" && forEach
+          ? beyond(forEach, [...FOR_EACH_FIELDS, "workflow"], `${path}.forEach`)
+          : []),
+      ];
+    }),
+  ];
 }
 
 const refused = (errors: ValidationIssue[], warnings: ValidationIssue[] = []): OneOffCheck => ({
