@@ -14,3 +14,7 @@ pub mod views;
 pub mod watches;
 
 pub use pending::*;
+/// Types from this crate's Zod schemas: rust/schema-export/README.md.
+#[rustfmt::skip]
+#[allow(clippy::large_enum_variant, clippy::doc_lazy_continuation)]
+pub mod generated;

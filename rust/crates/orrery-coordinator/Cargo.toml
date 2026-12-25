@@ -33,3 +33,4 @@ orrery-testkit.workspace = true
 orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
+orrery-schema.workspace = true
