@@ -6,8 +6,9 @@ use orrery_base::{AbortSignal, describe_error, json, spawn};
 use orrery_contracts::agents::{AboutElicitation, ElicitationAnswer};
 use orrery_guards::permissions::permission_rule_record;
 use orrery_js::string::slice;
+use orrery_model::PermissionDecision;
+use orrery_model::permission::JudgedAdviceKind;
 use orrery_model::permission::{PermissionBasis, PermissionExplanation};
-use orrery_model::permission_types::{JudgedAdviceKind, PermissionDecision};
 use serde_json::{Map, Value};
 
 use super::ClaudeSdkPermissionBridge;

@@ -27,8 +27,8 @@ use orrery_guards::permissions::{PermissionContext, explain_permission, permissi
 use orrery_guards::policy_call::PolicyCall;
 use orrery_js::regexp;
 use orrery_js::string::len;
+use orrery_model::PermissionDecision;
 use orrery_model::permission::{JudgedDecision, PermissionBasis, PermissionExplanation, PermissionPolicy};
-use orrery_model::permission_types::PermissionDecision;
 use serde_json::Value;
 
 use super::ask::Refuse;

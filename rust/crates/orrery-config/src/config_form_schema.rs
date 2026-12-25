@@ -48,7 +48,7 @@ fn acceptance(schema: &Schema, value: Nothing, seen: &[&Schema]) -> Accepts {
         Kind::Optional(_) | Kind::Default { .. } if value == Nothing::Absent => Some(true),
         Kind::Nullable(_) if value == Nothing::Null => Some(true),
         Kind::Optional(of) | Kind::Nullable(of) | Kind::Default { of, .. } => acceptance(of, value, &seen),
-        Kind::Union(options) | Kind::Tagged { of: options, .. } => {
+        Kind::Union(options) | Kind::OneOf(options) | Kind::Tagged { of: options, .. } => {
             let values: Vec<Accepts> = options.iter().map(|option| acceptance(option, value, &seen)).collect();
             if values.contains(&Some(true)) {
                 Some(true)
@@ -72,7 +72,7 @@ fn acceptance(schema: &Schema, value: Nothing, seen: &[&Schema]) -> Accepts {
         Kind::Unknown
         | Kind::Custom
         | Kind::Both(..)
-        | Kind::Tuple(_)
+        | Kind::Tuple { .. }
         | Kind::Pipe(..)
         | Kind::Transform(_)
         | Kind::Lazy(_) => None,
