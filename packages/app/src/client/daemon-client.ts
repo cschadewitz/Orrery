@@ -193,6 +193,7 @@ import {
 import {
   OPERATOR_HOST_RESOURCES_METHOD,
   OperatorHostResourcesResultSchema,
+  takesHostReader,
   type HostResourceSnapshot,
   type OperatorHostResourcesParams,
 } from "@orrery/protocol";
@@ -1206,9 +1207,15 @@ export class DaemonClient {
   /**
    * An advisory snapshot of the daemon's own machine (#490, #492): CPU, memory, swap and disk
    * headroom. Answered only to a credential that holds `host.telemetry.read`; a daemon refuses a
-   * second read within five seconds of the last one, which is an error here, not a reading.
+   * second read within five seconds of the last one, which is an error here, not a reading. A
+   * daemon whose `hello` lists the method in `hostReadingMethods` is told which protocol this app
+   * reads, so a Windows or macOS one sends its CPU and memory (#1819); any other refuses that parameter.
    */
-  operatorHostResources(params: OperatorHostResourcesParams): Promise<HostResourceSnapshot> {
+  async operatorHostResources({ target }: OperatorHostResourcesParams): Promise<HostResourceSnapshot> {
+    const hello = await this.hello("orrery-app/host-resources");
+    const params = takesHostReader(hello, OPERATOR_HOST_RESOURCES_METHOD)
+      ? { target, protocol: PROTOCOL_VERSION }
+      : { target };
     return this.call(OPERATOR_HOST_RESOURCES_METHOD, params, OperatorHostResourcesResultSchema);
   }
 

@@ -40,6 +40,12 @@ export const BUNDLED_DAEMON_FILE = "orrery-daemon.mjs";
 /** Loopback. The bundled daemon is this machine's, and nothing else may reach it. */
 const DEFAULT_HOST = "127.0.0.1";
 
+/**
+ * How long to wait, once the daemon has exited, for the rest of what it wrote. Its pipes can still
+ * hold its last lines then, and a process it left behind can keep them open for good.
+ */
+const LAST_OUTPUT_MS = 2_000;
+
 /** The child processes this module drives, as much of one as it uses. */
 export type DaemonChild = Pick<
   ChildProcess,
@@ -391,6 +397,8 @@ async function startOnce(options: BundledDaemonOptions): Promise<BundledDaemon> 
       resolve();
     });
   });
+  // `close` follows `exit` once both pipes have been read to the end.
+  const drained = new Promise<void>((resolve) => child.once("close", () => resolve()));
   // A command that cannot be spawned at all (no such file, not executable) emits `error`
   // and, on some platforms, no `exit` — so it is recorded as one.
   child.on("error", (e: Error) => {
@@ -398,12 +406,19 @@ async function startOnce(options: BundledDaemonOptions): Promise<BundledDaemon> 
     exit ??= { code: null, signal: null, output: `${tail.toString()}\n${e.message}`.trim() };
   });
 
-  const died = (e: DaemonExit): DaemonStartError =>
-    new DaemonStartError(`the bundled daemon ${describeExit(e)} before it answered hello`, e.output);
+  // The reason a daemon stopped is the last thing it writes, so it is read before it is reported.
+  const died = async (e: DaemonExit): Promise<DaemonStartError> => {
+    const spawned = e.code !== null || e.signal !== null;
+    if (spawned) await Promise.race([drained, sleep(LAST_OUTPUT_MS)]);
+    return new DaemonStartError(
+      `the bundled daemon ${describeExit(e)} before it answered hello`,
+      spawned ? tail.toString() : e.output,
+    );
+  };
 
   const deadline = now() + startTimeoutMs;
   for (;;) {
-    if (exit) throw died(exit);
+    if (exit) throw await died(exit);
     // A recovered store can still authenticate the previous bootstrap token while startup rotates it.
     // Wait for this owned child to announce finished credential bootstrap before accepting hello.
     if (
@@ -425,7 +440,7 @@ async function startOnce(options: BundledDaemonOptions): Promise<BundledDaemon> 
   // It answered, so anything after this point is a daemon that died on its own and is
   // `onExit`'s news. Checking once more closes the gap between the answer and that line.
   settled = true;
-  if (exit) throw died(exit);
+  if (exit) throw await died(exit);
 
   return {
     url,

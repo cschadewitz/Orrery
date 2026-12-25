@@ -792,6 +792,8 @@ export class JournalPeerService implements PeerService {
       // Its participant reads `listening` while this waits (#2254).
       this.presenceChanged(caller.scopeId);
       options.signal?.addEventListener("abort", onAbort, { once: true });
+      // A message committed after the look above and before this waiter was added woke nobody: look again.
+      waiter.wake();
     });
   }
 

@@ -1076,7 +1076,7 @@ Every result carries a `completion`, what Orrery knows of the end of everything 
 The evidence and the policy are separate. `completion` and `assurance` say what was shown, and are
 recorded as they are in the hook journal, in `hook.ran`, and in `hooks.test` and
 `hooks.deliveries.list` answers, so a Windows end never reads as the pid namespace's `verified`. A
-client that does not ask for `assurance` (any before protocol 2.184) gets the bare `observed`, and
+client that does not ask for `assurance` (any before protocol 2.201) gets the bare `observed`, and
 a client asks only a daemon whose `hello.hookFields` lists it. An Orrery release from before
 `assurance` refuses a hook journal that holds one (`STORE_FORMAT`), so a Windows store whose command
 hooks have run should not go back to it.

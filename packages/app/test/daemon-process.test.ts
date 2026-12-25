@@ -340,6 +340,43 @@ describe("starting the bundled daemon", () => {
     expect((failure as DaemonStartError).output).toContain("workspace.repo is required");
   });
 
+  it("reports what the daemon wrote last, though its exit is heard before its output is read", async () => {
+    const h = harness({
+      probes: [
+        (child) => {
+          child.exit(1);
+          return false;
+        },
+      ],
+    });
+    // Any wait but the poll is the one for its output: the pipes deliver and close during it.
+    h.seams.sleep = (ms) => {
+      if (ms === 1) return Promise.resolve();
+      const child = h.children[0]!;
+      child.say("stderr", "error [WORKFLOW_INVALID]: workflow validation failed:\n  - fs1034: no agent\n");
+      child.emit("close", 1, null);
+      return new Promise<void>(() => {});
+    };
+    const failure = await start(h.seams, { attempts: 1, pollIntervalMs: 1 }).catch((e: unknown) => e);
+    expect(daemonStartReason(failure)).toContain("A workflow is invalid: fs1034: no agent.");
+  });
+
+  it("still reports an exit when something keeps the daemon's pipes open", async () => {
+    const h = harness({
+      probes: [
+        (child) => {
+          child.say("stderr", "error [CONFIG_INVALID]: no");
+          child.exit(1);
+          return false;
+        },
+      ],
+    });
+    const failure = await start(h.seams, { attempts: 1, startTimeoutMs: 60_000 }).catch((e: unknown) => e);
+    expect(daemonStartReason(failure)).toBe("It reported CONFIG_INVALID.");
+    // One bounded wait for `close`, not the whole start timeout.
+    expect(h.clock()).toBeLessThan(10_000);
+  });
+
   it("gives up, and kills it, when it starts but never answers", async () => {
     const h = harness({ probes: [false] });
 

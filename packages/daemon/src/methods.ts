@@ -347,6 +347,7 @@ import {
   DependenciesListParamsSchema,
   DependenciesWaiveParamsSchema,
   HELLO_METHOD,
+  hostReadingMethodsOf,
   HelloParamsSchema,
   INPUTS_ANSWER_METHOD,
   INPUTS_LIST_METHOD,
@@ -889,6 +890,8 @@ export const hello: Method<HelloParams, HelloResult> = {
     const reader =
       params.reads ?? offered.find((client) => isCompatible(client, negotiated.protocol)) ?? params.protocol;
     const deployment = ctx.deployment ? deploymentForReader(ctx.deployment, reader) : undefined;
+    const methods = Object.keys(methodsFor(ctx));
+    const hostReadings = hostReadingMethodsOf(methods);
     return {
       protocol: negotiated.protocol,
       ...legacyVersionField(ctx.orreryVersion),
@@ -932,7 +935,8 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.control?.supportsLiveInputs ? ["inputs.live" as const] : []),
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
       ]),
-      methods: Object.keys(methodsFor(ctx)),
+      methods,
+      ...(hostReadings.length > 0 ? { hostReadingMethods: hostReadings } : {}),
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
         : {}),

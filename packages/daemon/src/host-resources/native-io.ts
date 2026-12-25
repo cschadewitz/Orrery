@@ -1,12 +1,17 @@
 /** Lazy isolated native I/O: a stuck telemetry syscall cannot occupy the shared libuv pool. */
 import { Worker } from "node:worker_threads";
 import { HOST_RESOURCE_LIMITS, type ResourceReason } from "@orrery/protocol";
+import type { CpuCounters, OsMemory } from "./node-os.js";
 import type { StorageReading } from "./sources.js";
 
-export type NativeIoCode = "ENOENT" | "EACCES" | "EPERM" | "INVALID_SOURCE" | "SOURCE_FAILED" | "BUSY";
-export type NativeIoRequest = { id: number; operation: "read" | "storage"; path: string };
+export type NativeIoCode =
+  "ENOENT" | "EACCES" | "EPERM" | "INVALID_SOURCE" | "UNSUPPORTED_SOURCE" | "SOURCE_FAILED" | "BUSY";
+/** `cpu` and `memory` name no path: they are system calls about the whole machine (#1819). */
+export type NativeIoRequest =
+  { id: number; operation: "read" | "storage"; path: string } | { id: number; operation: "cpu" | "memory" };
+export type NativeIoValue = Uint8Array | StorageReading | CpuCounters | OsMemory;
 export type NativeIoResponse =
-  { id: number; ok: true; value: Uint8Array | StorageReading } | { id: number; ok: false; code: NativeIoCode };
+  { id: number; ok: true; value: NativeIoValue } | { id: number; ok: false; code: NativeIoCode };
 export interface NativeIoWorker {
   postMessage: (request: NativeIoRequest) => void;
   on: (event: string, listener: (value: unknown) => void) => unknown;
@@ -16,6 +21,9 @@ export interface NativeIoWorker {
 export interface NativeResourceIo {
   read: (path: string) => Promise<Buffer>;
   storage: (path: string) => Promise<StorageReading>;
+  /** Windows and macOS (#1819). */
+  cpu: () => Promise<CpuCounters>;
+  memory: () => Promise<OsMemory>;
   close: () => void;
 }
 export class NativeIoError extends Error {
@@ -27,9 +35,11 @@ export class NativeIoError extends Error {
         ? "permission-denied"
         : code === "INVALID_SOURCE"
           ? "invalid-source"
-          : code === "BUSY"
-            ? "busy"
-            : "source-failed";
+          : code === "UNSUPPORTED_SOURCE"
+            ? "unsupported-source"
+            : code === "BUSY"
+              ? "busy"
+              : "source-failed";
   }
 }
 /** At most four queued/unsettled operations, including caller-timed-out operations. */
@@ -50,7 +60,7 @@ export function createNativeResourceIo(
     sequence = 0;
   const pending = new Map<
     number,
-    { resolve: (value: Uint8Array | StorageReading) => void; reject: (error: NativeIoError) => void }
+    { resolve: (value: NativeIoValue) => void; reject: (error: NativeIoError) => void }
   >();
   const fail = () => {
     closed = true;
@@ -78,7 +88,7 @@ export function createNativeResourceIo(
     worker.unref();
     return worker;
   };
-  const request = (operation: NativeIoRequest["operation"], path: string): Promise<Uint8Array | StorageReading> => {
+  const request = (operation: NativeIoRequest["operation"], path = ""): Promise<NativeIoValue> => {
     if (Buffer.byteLength(path) > 4096) return Promise.reject(new NativeIoError("INVALID_SOURCE"));
     if (closed) return Promise.reject(new NativeIoError("SOURCE_FAILED"));
     if (pending.size >= 4) return Promise.reject(new NativeIoError("BUSY"));
@@ -86,7 +96,9 @@ export function createNativeResourceIo(
       const id = ++sequence;
       pending.set(id, { resolve, reject });
       try {
-        start().postMessage({ id, operation, path });
+        start().postMessage(
+          operation === "cpu" || operation === "memory" ? { id, operation } : { id, operation, path },
+        );
       } catch {
         fail();
       }
@@ -101,7 +113,17 @@ export function createNativeResourceIo(
     },
     storage: async (path) => {
       const value = await request("storage", path);
-      if (value instanceof Uint8Array) throw new NativeIoError("INVALID_SOURCE");
+      if (!("device" in value)) throw new NativeIoError("INVALID_SOURCE");
+      return value;
+    },
+    cpu: async () => {
+      const value = await request("cpu");
+      if (!("logicalCores" in value)) throw new NativeIoError("INVALID_SOURCE");
+      return value;
+    },
+    memory: async () => {
+      const value = await request("memory");
+      if (!("freeBytes" in value)) throw new NativeIoError("INVALID_SOURCE");
       return value;
     },
     close: () => {

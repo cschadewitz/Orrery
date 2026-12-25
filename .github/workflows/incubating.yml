@@ -4,7 +4,7 @@
 # (`ORRERY_INCUBATING=all`), after a typecheck and build (which the flag does not change), so a dark
 # feature cannot rot until its promotion.
 #
-# Nightly, after each push to main or a feature branch, and on dispatch; GitHub-hosted, so it
+# Nightly, after pushes to main or a feature branch, and on dispatch; GitHub-hosted, so it
 # never takes Tyler's runners from the required `check`. With no incubating flag listed it stops
 # after one cheap step. It is not a required check: a failure shows on the run and on main's
 # commit, for the workstream's owner.
@@ -20,9 +20,12 @@ on:
 permissions:
   contents: read
 
+# A run that has started finishes: it takes about half an hour, and on a busy day merges to main come
+# faster than that, so cancelling it for the newer push left main untested until night. GitHub keeps
+# one waiting run per group, the newest, so the pushes in between are tested as part of it.
 concurrency:
   group: incubating-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   incubating:

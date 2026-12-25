@@ -2,6 +2,7 @@
 import { endianness } from "node:os";
 import { createNativeResourceIo, NativeIoError, type NativeResourceIo } from "./native-io.js";
 import type { ResourceReason } from "@orrery/protocol";
+import type { CpuCounters, OsMemory } from "./node-os.js";
 import { cpusetCount, natural, quota, SourceError } from "./parsers.js";
 
 export interface StorageReading {
@@ -32,6 +33,8 @@ export interface HostResourceSources {
   pageSize: () => Promise<number>;
   cgroup: () => Promise<CgroupReading>;
   storage: (path: string) => Promise<StorageReading>;
+  /** CPU and memory where there is no `/proc`: read on Windows and macOS only (#1819). */
+  os?: { cpu: () => Promise<CpuCounters>; memory: () => Promise<OsMemory> };
 }
 export function failureReason(error: unknown): ResourceReason {
   if (error instanceof SourceError || error instanceof NativeIoError) return error.reason;
@@ -158,6 +161,7 @@ export function nodeHostResourceSources(
     pageSize: () => pageSize(io),
     cgroup: () => readCgroup(read),
     storage: (path) => io.storage(path),
+    os: { cpu: () => io.cpu(), memory: () => io.memory() },
     close: () => io.close(),
   };
 }

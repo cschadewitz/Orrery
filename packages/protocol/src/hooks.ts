@@ -334,7 +334,7 @@ export const HooksTestParamsSchema = z
     fixture: HookTestFixtureSchema.optional(),
     recorded: HookTestRecordedSchema.optional(),
     /**
-     * Protocol 2.184: this client reads `assurance` and the `job-object` route. The answer's schema
+     * Protocol 2.201: this client reads `assurance` and the `job-object` route. The answer's schema
      * is strict, so both are left out for one that does not say so (`hooksTestForReader`). A daemon
      * without the parameter refuses it, so it is sent only to one that lists it in
      * `hello.hookFields`.
@@ -434,7 +434,7 @@ export const HooksDeliveriesListParamsSchema = z
     state: z.enum(["pending", "running", "succeeded", "failed", "skipped"]).optional(),
     /** At most this many, most recently changed first; 100 by default. */
     limit: z.number().int().min(1).max(HOOK_DELIVERIES_LIMIT).optional(),
-    /** Protocol 2.184: this client reads `assurance`, as `hooks.test`'s. */
+    /** Protocol 2.201: this client reads `assurance`, as `hooks.test`'s. */
     assurance: z.literal(true).optional(),
   })
   .strict();

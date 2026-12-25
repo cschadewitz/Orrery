@@ -411,9 +411,16 @@ export const HelloResultSchema = readingLegacyVersion(
     /**
      * The optional `hooks.test` and `hooks.deliveries.list` parameters this daemon takes (#2073),
      * named for the same reason as `admitFields`: those params are strict, so a client sends one only
-     * to a daemon that lists it here. Absent with hooks off. Protocol 2.184: `assurance`.
+     * to a daemon that lists it here. Absent with hooks off. Protocol 2.201: `assurance`.
      */
     hookFields: z.array(z.string()).optional(),
+    /**
+     * The methods of this daemon that take the optional `protocol` parameter naming the protocol the
+     * caller reads the host snapshot in (#1819): `operator.hostResources` and `dashboard.overview`.
+     * Named for the same reason as `admitFields`: those params are strict, so a client sends the
+     * parameter only to a method listed here, never on the strength of a protocol minor. Protocol 2.200.
+     */
+    hostReadingMethods: z.array(z.string()).optional(),
     /** The store this daemon serves and whether the app may switch it to SQLite (#339). Protocol 2.7. */
     store: StoreStatusSchema.optional(),
   }),

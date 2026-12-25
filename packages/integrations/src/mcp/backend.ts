@@ -5,6 +5,7 @@ import {
   PROTOCOL_VERSION,
   linkedDaemonsOf,
   untargetedOperation,
+  takesHostReader,
   OPERATOR_MAX_RESULT_BYTES,
   HOST_RESOURCE_LIMITS,
   ResponseMessageSchema,
@@ -21,6 +22,8 @@ import {
 /** No owner-token discovery, redirect following, unauthenticated compatibility or raw RPC escape hatch. */
 export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
   private readonly endpoint: URL;
+  /** The daemon boot the last discovery was about, and whether it takes this host's protocol on that read. */
+  private discovered: { instanceId: string; hostReader: boolean } | undefined;
   constructor(
     private readonly options: {
       endpoint: string;
@@ -66,7 +69,15 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
       throw new ProtocolFault("AUTH_REQUIRED", "A daemon credential is required");
     const id = crypto.randomUUID();
     // A method that takes no target is sent without the one the caller checked (`untargeted`).
-    const params = untargetedOperation(operation) && "target" in input ? withoutTarget(input) : input;
+    const targeted = untargetedOperation(operation) && "target" in input ? withoutTarget(input) : input;
+    // A daemon that lists the method is told which protocol this host reads its snapshot in (#1819).
+    const params =
+      operation === "hostResources" &&
+      "target" in input &&
+      input.target.instanceId === this.discovered?.instanceId &&
+      this.discovered.hostReader
+        ? { ...targeted, protocol: PROTOCOL_VERSION }
+        : targeted;
     const body = JSON.stringify({ kind: "request", id, method: spec.method, params });
     // The whole body, envelope included: 64 KiB, with room beside the spec for a command that carries one.
     const ceiling = operatorCommandBytes(operation);
@@ -125,6 +136,13 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
       throw new OrreryError("RUN_STATE", "Resource target changed; discover again");
     if ("protocol" in result.data && result.data.protocol.major !== PROTOCOL_VERSION.major)
       throw new ProtocolFault("PROTOCOL_VERSION", "Unsupported daemon protocol major version");
+    if (operation === "discover") {
+      const discovery = result.data as McpOutput<"discover">;
+      this.discovered = {
+        instanceId: discovery.target.instanceId,
+        hostReader: takesHostReader(discovery, MCP_OPERATIONS.hostResources.method),
+      };
+    }
     return result.data as McpOutput<K>;
   }
 }
