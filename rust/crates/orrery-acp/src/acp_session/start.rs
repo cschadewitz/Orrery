@@ -255,6 +255,7 @@ async fn open_planned(
         clock,
         values,
         acp_session_id: RefCell::default(),
+        given_session_id: RefCell::default(),
         config_options: RefCell::default(),
         listeners: RefCell::default(),
         active: RefCell::default(),
@@ -357,13 +358,14 @@ impl Shared {
         answer
     }
 
-    fn opened_as(&self, acp_session_id: Option<&str>, taken: &NewSessionResponse) {
+    fn opened_as(&self, acp_session_id: Option<Value>, taken: &NewSessionResponse) {
         let options: Vec<SessionConfigOption> =
             normalize_session_config(taken.config_options.as_deref(), taken.modes.as_ref());
         // A session named "" is as good as not named yet: every update is taken for its own. One that the agent
-        // gave no name at all hears of none.
-        let named = acp_session_id.unwrap_or_default();
-        *self.acp_session_id.borrow_mut() = (acp_session_id != Some("")).then(|| named.to_owned());
+        // gave no name at all, or none that is a text, hears of none.
+        let named = acp_session_id.as_ref().and_then(Value::as_str);
+        *self.acp_session_id.borrow_mut() = (named != Some("")).then(|| named.unwrap_or_default().to_owned());
+        *self.given_session_id.borrow_mut() = acp_session_id;
         *self.config_options.borrow_mut() = options;
     }
 }
@@ -532,7 +534,7 @@ async fn handshake(session: &Rc<Shared>, servers: &Servers) -> Result<AcpSession
         session.authorize_delivery().await?;
         let created = connection.request(methods::agent::SESSION_NEW, js_json::to_value(&new_session));
         let created: NewSessionResponse = read(session.within("session/new", created, None).await?, "sessionId")?;
-        session.opened_as(created.session_id.as_deref(), &created);
+        session.opened_as(created.session_id.clone(), &created);
     }
     // Before any prompt: Codex's adapter would otherwise title the session by itself (#2507).
     if codex {
@@ -622,7 +624,7 @@ async fn load(
     });
     match restored {
         Ok(restored) => {
-            session.opened_as(Some(earlier), &restored);
+            session.opened_as(Some(earlier.into()), &restored);
             Ok(SessionContinuityReason::LoadSupported)
         }
         Err(error) if required && error.attached::<LoadTimedOut>().is_some() => Err(error),
@@ -636,7 +638,7 @@ async fn load(
 async fn name_codex_session(session: &Shared, connection: &Connection) -> Result<()> {
     let agent = &session.options.agent;
     let named = json!({ "sessionId": session.acp_id(), "title": codex_session_title(&agent.id) });
-    let named = connection.request(SESSION_SET_TITLE, named);
+    let named = connection.request(SESSION_SET_TITLE, session.about_session(&named));
     let Err(error) = session.within(SESSION_SET_TITLE, named, None).await else {
         return Ok(());
     };

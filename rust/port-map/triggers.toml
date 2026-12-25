@@ -541,3 +541,4 @@ ts = "packages/protocol/test/triggers-1852.test.ts"
 state = "ported"
 blob = "70c7c52f769b4a5c7b22be8afda2e402978d07a8"
 rust = ["rust/crates/orrery-protocol/tests/triggers.rs"]
+

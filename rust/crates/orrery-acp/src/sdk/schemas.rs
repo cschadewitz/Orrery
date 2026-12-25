@@ -7,6 +7,7 @@ use orrery_contracts::acp::{
     CreateElicitationRequest, ReadTextFileRequest, RequestError, RequestPermissionRequest, SessionNotification,
     WriteTextFileRequest,
 };
+use orrery_js::json::Exotic;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -393,7 +394,7 @@ fn elicitation_schema() -> Schema {
         ),
         ("required", nullish(array(String))),
         ("description", lenient(String)),
-        meta(),
+        named_meta(),
     ])
 }
 
@@ -436,11 +437,11 @@ fn elicitation_property() -> Schema {
         Box::new(Union(vec![
             Tagged {
                 key: "type",
-                options: vec![("string", Object(vec![("enum", array(String)), meta()]))],
+                options: vec![("string", Object(vec![("enum", array(String)), named_meta()]))],
                 other: None,
             },
             other(&["string"]),
-            Object(vec![("anyOf", array(choice())), meta()]),
+            Object(vec![("anyOf", array(choice())), named_meta()]),
         ])),
         "type",
         vec!["string"],
@@ -464,6 +465,13 @@ fn elicitation_property() -> Schema {
         other: Some(Box::new(other(&known))),
     };
     CustomPayload(Box::new(kinds), "type", known.to_vec())
+}
+
+/// `_meta` where Orrery goes by the names a form sets, not by their values: one that cannot be read loses its
+/// value and keeps its name.
+fn named_meta() -> (&'static str, Schema) {
+    let meta = nullish(Record(Box::new(Unknown)));
+    ("_meta", Catch(Box::new(meta), Some(Exotic::Undefined.into_value())))
 }
 
 fn meta() -> (&'static str, Schema) {
@@ -506,10 +514,23 @@ mod tests {
 
     use super::*;
 
+    /// `JSON.stringify` leaves out a field that is there and undefined.
+    fn without_undefined(value: Value) -> Value {
+        match value {
+            Value::Object(fields) => fields
+                .into_iter()
+                .filter(|(_, value)| Exotic::of(value) != Some(Exotic::Undefined))
+                .map(|(name, value)| (name, without_undefined(value)))
+                .collect(),
+            Value::Array(items) => items.into_iter().map(without_undefined).collect(),
+            value => value,
+        }
+    }
+
     fn answer(schema: &Schema, input: &str) -> Answer {
         let input: Value = orrery_js::json::parse(input).unwrap();
         let read = match schema.parse(Some(&input)) {
-            Ok(read) => json!({ "read": read }),
+            Ok(read) => json!({ "read": read.map(without_undefined) }),
             Err(wrong) => json!({ "wrong": wrong }),
         };
         Answer::Output(orrery_js::json::stringify(&read))
