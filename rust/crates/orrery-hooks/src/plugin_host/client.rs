@@ -3,28 +3,26 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::pin::Pin;
+use std::fmt;
 use std::rc::{Rc, Weak};
 use std::sync::mpsc::RecvTimeoutError;
-use std::task::{Context, Poll, ready};
 use std::time::Duration;
-use std::{fmt, io};
 
 use orrery_base::{
     AbortController, AbortListener, AbortSignal, ErrorCode, InFlight, Json, LocalBoxFuture, Logger, OrreryError,
     Promise, Resolver, Result, json, spawn,
 };
 use orrery_js::json::stringify;
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use super::error::write_error;
 use super::frames;
 pub use super::process::{Answer, PluginHostProgram};
 use super::process::{Heard, HostProcess, answer_of};
+use super::streams::{HostStreamReader, HostStreamWriter, Streams};
 
 /// The messages this client speaks. A host of another version is refused.
-const PROTOCOL: u64 = 1;
+const PROTOCOL: u64 = 2;
 /// How long the daemon's thread waits for a synchronous function of a plugin.
 const LONGEST_BLOCK: Duration = Duration::from_secs(30);
 /// How long a host whose input is closed gets to exit: longer than what [`PluginHost::stopping`] gives plugins.
@@ -49,13 +47,7 @@ struct Waiting {
     _in_flight: InFlight,
 }
 
-/// The bytes of a stream that nobody has taken yet, and where the rest goes.
-struct Stream {
-    sender: Option<UnboundedSender<Vec<u8>>>,
-    untaken: Option<UnboundedReceiver<Vec<u8>>>,
-}
-
-struct Inner {
+pub(super) struct Inner {
     process: RefCell<HostProcess>,
     logger: Rc<dyn Logger>,
     ready: Resolver<Result<()>>,
@@ -65,7 +57,7 @@ struct Inner {
     serving: RefCell<HashMap<u64, AbortController>>,
     calls: RefCell<HashMap<&'static str, CallHandler>>,
     notifications: RefCell<HashMap<&'static str, NotifyHandler>>,
-    streams: RefCell<HashMap<u32, Stream>>,
+    pub streams: Streams,
     closing: Cell<bool>,
     ended: Resolver<()>,
 }
@@ -98,7 +90,7 @@ impl PluginHost {
             serving: RefCell::default(),
             calls: RefCell::default(),
             notifications: RefCell::default(),
-            streams: RefCell::default(),
+            streams: Streams::default(),
             closing: Cell::new(false),
             ended: Promise::with_resolver().1,
         }));
@@ -180,30 +172,22 @@ impl PluginHost {
 
     /// What the host sends on `stream`, from its first byte. For whoever takes it first.
     pub fn read_stream(&self, stream: u32) -> HostStreamReader {
-        let mut streams = self.0.streams.borrow_mut();
-        let entry = streams.entry(stream).or_insert_with(Stream::new);
-        let received = entry.untaken.take().unwrap_or_else(|| unbounded_channel().1);
-        if entry.sender.is_none() || self.ended() {
-            streams.remove(&stream);
-        }
-        HostStreamReader {
-            received,
-            rest: Vec::new(),
-        }
+        HostStreamReader::new(&self.0, stream)
     }
 
     /// Bytes for the host on `stream`. Dropping the writer ends the stream.
     pub fn write_stream(&self, stream: u32) -> HostStreamWriter {
-        HostStreamWriter {
-            host: Rc::downgrade(&self.0),
-            stream,
-            open: true,
-        }
+        HostStreamWriter::new(&self.0, stream)
     }
 
     /// Whether the host is gone.
     pub fn ended(&self) -> bool {
-        self.0.ended.is_settled()
+        self.0.ended()
+    }
+
+    /// Settles once the host is gone.
+    pub(super) fn end(&self) -> Promise<()> {
+        self.0.ended.promise()
     }
 
     /// The daemon stops: what plugins have under way gets 2 s from now, and then the host exits.
@@ -235,13 +219,32 @@ async fn listen(inner: Weak<Inner>, mut hearing: UnboundedReceiver<Heard>) {
         let Some(inner) = inner.upgrade() else { return };
         match heard {
             Heard::Message(message) => inner.hear(message),
-            Heard::Bytes(stream, bytes) => inner.hear_bytes(stream, bytes),
+            Heard::Bytes(stream, bytes) => {
+                let unread = inner.streams.hear(stream, bytes);
+                inner.took(stream, unread);
+            }
             Heard::Ended(how) => inner.over(&how),
         }
     }
 }
 
 impl Inner {
+    pub fn ended(&self) -> bool {
+        self.ended.is_settled()
+    }
+
+    /// Send `bytes` on `stream`, or its end if there are none.
+    pub fn bytes(&self, stream: u32, bytes: &[u8]) {
+        self.frame(frames::BYTES, &[&stream.to_be_bytes(), bytes]);
+    }
+
+    /// Let the host send as many `bytes` more on `stream`: those that it sent before are dealt with.
+    pub fn took(&self, stream: u32, bytes: usize) {
+        if bytes > 0 && !self.ended() {
+            self.message(&json!({ "op": "taken", "stream": stream, "bytes": bytes }));
+        }
+    }
+
     fn next_id(&self) -> u64 {
         self.next_id.replace(self.next_id.get() + 1)
     }
@@ -276,6 +279,14 @@ impl Inner {
                 let call = self.serving.borrow().get(&id).cloned();
                 if let Some(call) = call {
                     call.abort(message.get("reason").and_then(Json::as_str).unwrap_or("cancelled"));
+                }
+            }
+            (Some("taken"), _) => {
+                let number = |field| message.get(field).and_then(Json::as_u64);
+                let stream = number("stream").and_then(|stream| u32::try_from(stream).ok());
+                let bytes = number("bytes").and_then(|bytes| usize::try_from(bytes).ok());
+                if let Some((stream, bytes)) = stream.zip(bytes) {
+                    self.streams.taken(stream, bytes);
                 }
             }
             (Some("notify"), _) => {
@@ -344,21 +355,6 @@ impl Inner {
         });
     }
 
-    fn hear_bytes(&self, stream: u32, bytes: Vec<u8>) {
-        let mut streams = self.streams.borrow_mut();
-        let entry = streams.entry(stream).or_insert_with(Stream::new);
-        if !bytes.is_empty() {
-            if let Some(sender) = &entry.sender {
-                let _ = sender.send(bytes);
-            }
-            return;
-        }
-        entry.sender = None;
-        if entry.untaken.is_none() {
-            streams.remove(&stream);
-        }
-    }
-
     /// The host is gone: nothing it was asked will be answered, and nobody waits for what it asked. Of a
     /// daemon that stops, nobody hears of it: a step that its process ended with has not failed, and is
     /// taken up again after the next start.
@@ -384,89 +380,18 @@ impl Inner {
         for (_, call) in serving {
             call.abort(gone());
         }
-        self.streams.borrow_mut().clear();
+        self.streams.over();
+    }
+}
+
+/// Without its last user a host is not heard any more, so whoever waits for its end hears of it here.
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.ended.resolve(());
+        self.streams.over();
     }
 }
 
 fn params_of(mut message: Json) -> Json {
     message.get_mut("params").map(Json::take).unwrap_or_default()
-}
-
-impl Stream {
-    fn new() -> Self {
-        let (sender, untaken) = unbounded_channel();
-        Stream {
-            sender: Some(sender),
-            untaken: Some(untaken),
-        }
-    }
-}
-
-/// What the host sends on a stream.
-pub struct HostStreamReader {
-    received: UnboundedReceiver<Vec<u8>>,
-    /// What the last read left of a chunk.
-    rest: Vec<u8>,
-}
-
-impl AsyncRead for HostStreamReader {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        if self.rest.is_empty() {
-            match ready!(self.received.poll_recv(cx)) {
-                Some(bytes) => self.rest = bytes,
-                None => return Poll::Ready(Ok(())),
-            }
-        }
-        let taken = self.rest.len().min(buf.remaining());
-        buf.put_slice(&self.rest[..taken]);
-        self.rest.drain(..taken);
-        Poll::Ready(Ok(()))
-    }
-}
-
-/// Bytes for a stream of the host. They are queued, so writing never waits.
-pub struct HostStreamWriter {
-    host: Weak<Inner>,
-    stream: u32,
-    open: bool,
-}
-
-impl HostStreamWriter {
-    fn send(&self, bytes: &[u8]) -> io::Result<()> {
-        let host = self.host.upgrade().filter(|host| !host.ended.is_settled());
-        let host = host.filter(|_| self.open).ok_or(io::ErrorKind::BrokenPipe)?;
-        host.frame(frames::BYTES, &[&self.stream.to_be_bytes(), bytes]);
-        Ok(())
-    }
-
-    fn end(&mut self) {
-        // A host that is gone needs no end of its streams.
-        let _ = self.send(&[]);
-        self.open = false;
-    }
-}
-
-impl AsyncWrite for HostStreamWriter {
-    fn poll_write(self: Pin<&mut Self>, _cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
-        // An empty frame would be the end of the stream.
-        if !bytes.is_empty() {
-            self.send(bytes)?;
-        }
-        Poll::Ready(Ok(bytes.len()))
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.end();
-        Poll::Ready(Ok(()))
-    }
-}
-
-impl Drop for HostStreamWriter {
-    fn drop(&mut self) {
-        self.end();
-    }
 }

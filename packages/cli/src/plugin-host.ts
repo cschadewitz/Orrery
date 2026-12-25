@@ -30,6 +30,7 @@
  * | `error` | `id`, `error` |
  * | `cancel` | `id`, `reason`: fires the signal of that call, which is still answered |
  * | `notify` | `method`, `params`: not answered |
+ * | `taken` | `stream`, `bytes`: so many bytes that came on the stream are dealt with |
  *
  * This process first sends `{ op: "ready", protocol }`. An error is `{ kind: "orrery", code, message,
  * details? }`, `{ kind: "error", name, message }` for another `Error`, or `{ kind: "thrown", type, text }`
@@ -92,8 +93,13 @@
  * An agent that a plugin's host starts belongs to this process. `stream` carries its input from the
  * daemon and its output to it, either the raw bytes (`stdio`: for a driver that reads those) or one
  * line of JSON for each message of the handle's ACP `stream`. `process.exited` comes after the last
- * of the output, or a second after the exit if something else holds that open. Neither side slows
- * the other down: both buffer.
+ * of the output, or a second after the exit if something else holds that open or the daemon is slow
+ * to take it.
+ *
+ * Either side has at most `STREAM_WINDOW` bytes on the way on a stream for which no `taken` has come. Then
+ * it reads no more from the agent, or from the driver, and these wait as for a pipe that is full. A side
+ * that has no use for the bytes any more still says that it took them. Calls, answers and notifications are
+ * sent at once, whatever waits.
  */
 import { Console } from "node:console";
 import { syncBuiltinESMExports } from "node:module";
@@ -103,7 +109,7 @@ import { daemonLogger, DaemonLink, isJson } from "./plugin-host/rpc.js";
 import { servePlugins } from "./plugin-host/start.js";
 
 /** Changes with any change to the messages above that an older daemon would misread. */
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 
 const { stdin, stdout } = process;
 const write = stdout.write.bind(stdout);
