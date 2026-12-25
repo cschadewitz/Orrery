@@ -1,8 +1,7 @@
 //! What `dashboard-fleet-2012.test.ts` and `dashboard-browser-fleet-2013.test.ts` start: a hub and its
 //! members, each a real daemon in this process, with synthetic runs. The hub's enrollment of a member is
 //! written as `orrery remote enroll --dashboard` leaves it, and the hub finds, proves and checks the link
-//! as it does in production. Only the ssh tunnel is replaced, by a stream to the member's loopback port,
-//! which for now also answers the one method a Rust member does not serve yet ([`Started::discovery`]).
+//! as it does in production. Only the ssh tunnel is replaced, by a stream to the member's loopback port.
 //! The hub's clock is one the test moves, so a test says exactly when members are read.
 
 use std::cell::{Cell, RefCell};
@@ -12,7 +11,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use http::{Request, Response, request};
+use http::{Request, Response};
 use http_body_util::{BodyExt, Empty, Full};
 use hyper::body::Incoming;
 use hyper::service::service_fn;
@@ -24,7 +23,7 @@ use orrery_auth::ownership::OwnershipStore;
 use orrery_auth::principal::{Grant, Permission, PresetName, ResourceScope, RunScope};
 use orrery_auth::transport::TokenAuthOptions;
 use orrery_auth::{DaemonAuthOptions, EngineSource};
-use orrery_base::{Clock, FakeClock, Json, OrreryError, Result, Subscription, SystemClock, json};
+use orrery_base::{Clock, FakeClock, Json, OrreryError, Result, Subscription, json};
 use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
 use orrery_core::template::TemplateRegistry;
 use orrery_core::workflow::parse_workflow;
@@ -34,13 +33,13 @@ use orrery_dashboard::dashboard::hub::{
 use orrery_dashboard::dashboard::hub_links::EnrolledMembers;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions, RunLeaseOptions};
 use orrery_js::date;
-use orrery_js::json::{parse, parse_slice, stringify, to_value};
+use orrery_js::json::{parse, stringify};
 use orrery_model::{AgentSpec, RemoteDaemonSpec};
 use orrery_protocol::dashboard::{is_dashboard_unchanged, parse_dashboard_packet};
 use orrery_protocol::remote_access::Connection;
 use orrery_protocol::{
     DASHBOARD_EVENTS_PATH, DASHBOARD_INVALIDATED, DASHBOARD_INVALIDATED_PARAMS_SCHEMA, DaemonCapability,
-    DashboardListenerName, DashboardPacketKind, HelloResultIdentity, PROTOCOL_VERSION,
+    DashboardListenerName, DashboardPacketKind,
 };
 use orrery_reads::agent_model::{AgentModel, AgentModelOptions};
 use orrery_reads::read_model::ReadModel;
@@ -58,6 +57,7 @@ use tokio::time::Instant;
 
 use crate::dashboard::dashboard_on;
 use crate::harness;
+use crate::host_readings::HostReadings;
 
 pub const HUB_WORKSPACE: &str = "44444444-4444-4444-8444-444444444444";
 pub const MEMBER_WORKSPACE: &str = "11111111-1111-4111-8111-111111111111";
@@ -94,7 +94,6 @@ pub struct Started {
     pub orchestrator: Rc<Orchestrator>,
     /// How many requests brought a credential over a hub's link.
     pub credentials_seen: Cell<usize>,
-    identity: HelloResultIdentity,
 }
 
 /// A read-only daemon with a store, an agent and token authentication, and this many runs, each waiting
@@ -141,8 +140,11 @@ pub async fn daemon_for(workspace_id: &str, runs: usize, change: impl FnOnce(&mu
     };
     let engine = EngineSource::new(orchestrator.clone());
     let identity = create_daemon_identity(workspace_id);
+    // A daemon that serves its host's readings, as a standing one does: this is also what mounts
+    // `operator.discover`, which a hub's link asks before any read.
+    let readings = HostReadings::of(&identity);
     let sources = MethodSources {
-        identity: Some(identity.clone()),
+        identity: Some(identity),
         reads: Some(reads),
         agents: Some(Rc::new(AgentModel::new(agents))),
         source: Some(engine.clone()),
@@ -156,14 +158,16 @@ pub async fn daemon_for(workspace_id: &str, runs: usize, change: impl FnOnce(&mu
         revalidate_ms: Some(20),
         ..TokenAuthOptions::new(credentials.clone(), OwnershipStore::in_memory(), engine)
     };
-    let mut options = DaemonOptions::new(sources, DaemonAuthOptions::Token(auth));
+    let mut options = DaemonOptions {
+        host_resources: Some(readings),
+        ..DaemonOptions::new(sources, DaemonAuthOptions::Token(auth))
+    };
     change(&mut options);
     let started = Started {
         daemon: Rc::new(start_daemon(options).await.unwrap()),
         credentials,
         orchestrator,
         credentials_seen: Cell::default(),
-        identity,
     };
     for _ in 0..runs {
         started.run().await;
@@ -216,36 +220,6 @@ impl Started {
     /// One of the dashboard's reads, and its packet.
     pub async fn read(&self, token: &str, kind: DashboardPacketKind, params: Json) -> Json {
         packet(kind, &self.rpc(token, method_of(kind), params).await)
-    }
-
-    /// `operator.discover`, which a link asks before it reads anything. Rust daemons do not answer it yet
-    /// (`operator-read-model.ts`), so the link's stand-in does, from the daemon's own credentials.
-    fn discovery(&self, head: &request::Parts, body: &[u8]) -> Option<Json> {
-        let call = parse_slice(body).ok()?;
-        if call["method"] != json!("operator.discover") {
-            return None;
-        }
-        let token = head
-            .headers
-            .get("authorization")?
-            .to_str()
-            .ok()?
-            .strip_prefix("Bearer ")?;
-        let principal = self.credentials.authenticate(token).ok()?;
-        let mut scope = to_value(&principal.scope);
-        scope["permissions"] = to_value(&principal.permissions);
-        let discovery = json!({
-            "target": self.identity,
-            "protocol": PROTOCOL_VERSION,
-            "orreryVersion": RELEASE,
-            "principalId": principal.id,
-            "authentication": "credential",
-            "scope": scope,
-            "operations": [],
-            "collections": [],
-            "asOf": SystemClock.iso_now(),
-        });
-        Some(json!({ "kind": "response", "id": call["id"], "ok": true, "result": discovery }))
     }
 }
 
@@ -419,9 +393,6 @@ async fn carry(theirs: DuplexStream, member: Rc<Started>) -> std::result::Result
             let body = body.collect().await?.to_bytes();
             if head.headers.contains_key("authorization") {
                 member.credentials_seen.set(member.credentials_seen.get() + 1);
-            }
-            if let Some(answer) = member.discovery(&head, &body) {
-                return Ok(Response::new(Full::new(Bytes::from(stringify(&answer)))));
             }
             let mut sender = sender.lock().await;
             sender.ready().await?;

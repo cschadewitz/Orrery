@@ -1,5 +1,8 @@
 //! The operator reads in the daemon: what `operator.*` answers from, and as whom.
 
+#[cfg(test)]
+mod tests;
+
 use std::rc::Rc;
 
 use orrery_admission::configuration_generation::ConfigurationGenerations;

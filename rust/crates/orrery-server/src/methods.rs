@@ -478,8 +478,12 @@ fn capabilities(sources: &MethodSources) -> Vec<DaemonCapability> {
         reads.is_some_and(|reads| reads.methods.contains(name))
     };
     let commands = operator::mutations(sources);
+    let host = sources.host_resource_read.as_ref().map(|_| "operator.hostResources");
     let reads = OPERATOR_METHODS.iter().copied().filter(mounted);
-    let operator = commands.keys().map(String::as_str).chain(reads).filter_map(capability);
+    let operator = (commands.keys().map(String::as_str))
+        .chain(host)
+        .chain(reads)
+        .filter_map(capability);
     let admits = control && sources.admissions().is_some();
     let continues = sources.continuations().is_some();
     let live = (sources.control.as_ref()).is_some_and(|control| control.supports_live_inputs());
