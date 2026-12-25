@@ -14,8 +14,9 @@
  * write is recorded `unbound` (`acp-session.ts`); everything else it does is `bound`.
  *
  * It also reads a file of a run's workspace whole, for `files.*` (#2539): on Linux the same lookup,
- * checks and copy as `workspace-read.ts`, a piece at a time, from the one file it opened. On any
- * other system it answers `unsupported`.
+ * checks and copy as `workspace-read.ts`, a piece at a time, from the one file it opened. For a
+ * listing it makes that lookup and those checks for many paths and opens none (#2544). On any other
+ * system it answers `unsupported` to both.
  *
  * Protocol: one JSON object per line each way. The helper first writes
  * `{"hello": 1, "usable": bool}`; `usable` is false where `dir_fd` or `O_NOFOLLOW` is missing,
@@ -313,8 +314,10 @@ def workspace_name(roots, path):
     return None
 
 
-def linked_from(folders, st):
+def linked_from(folders, wanted):
+    """Which of the identities wanted are of files in the folders; None when that cannot be told."""
     waiting = list(folders)
+    found = set()
     seen = 0
     while waiting:
         try:
@@ -322,40 +325,34 @@ def linked_from(folders, st):
                 for entry in entries:
                     seen += 1
                     if seen > SCAN_LIMIT:
-                        return True
+                        return None
                     try:
-                        found = os.lstat(entry.path)
+                        st = os.lstat(entry.path)
                     except FileNotFoundError:
                         continue
-                    if stat.S_ISDIR(found.st_mode):
+                    if stat.S_ISDIR(st.st_mode):
                         waiting.append(entry.path)
-                    elif os.path.samestat(found, st):
-                        return True
+                    elif (st.st_dev, st.st_ino) in wanted:
+                        found.add((st.st_dev, st.st_ino))
+                        if len(found) == len(wanted):
+                            return found
         except FileNotFoundError:
             continue
         except OSError:
-            return True
-    return False
+            return None
+    return found
 
 
-def refused_location(real, st, refuse, scan):
-    above = []
-    folder = os.path.dirname(real)
-    while True:
-        try:
-            above.append(os.lstat(folder))
-        except OSError:
-            return True
-        if os.path.dirname(folder) == folder:
-            break
-        folder = os.path.dirname(folder)
-    folders = []
+def refused_locations(files, refuse, scan):
+    """For each (real, st): whether it is a refused location or in one. See workspace-read.ts."""
+    places = []
+    staged = []
+    single = set()
+    folders = {}
     unseen = False
     for path in refuse:
         beside = os.path.realpath(os.path.dirname(path))
-        staged = os.path.join(beside, os.path.basename(path) + b".")
-        if real.startswith(staged) and real.endswith(b".tmp"):
-            return True
+        staged.append(os.path.join(beside, os.path.basename(path) + b"."))
         try:
             entry = os.stat(path)
             at = os.path.realpath(path)
@@ -363,19 +360,45 @@ def refused_location(real, st, refuse, scan):
             if e.errno in (errno.EACCES, errno.EPERM):
                 unseen = True
             elif e.errno not in (errno.ENOENT, errno.ENOTDIR):
-                return True
+                return [True] * len(files)
             continue
-        if at == real or below(at, real):
-            return True
+        places.append(at)
         if stat.S_ISDIR(entry.st_mode):
-            if any(os.path.samestat(entry, a) for a in above):
-                return True
-            folders.append(at)
-        elif os.path.samestat(entry, st):
+            folders[(entry.st_dev, entry.st_ino)] = at
+        else:
+            single.add((entry.st_dev, entry.st_ino))
+    looked = {}
+
+    def placed_in(real, st):
+        if (st.st_dev, st.st_ino) in single:
             return True
-    if st.st_nlink <= 1 or not scan:
-        return False
-    return unseen or linked_from(folders, st)
+        if any(at == real or below(at, real) for at in places):
+            return True
+        if real.endswith(b".tmp") and any(real.startswith(name) for name in staged):
+            return True
+        folder = os.path.dirname(real)
+        while True:
+            if folder not in looked:
+                try:
+                    entry = os.lstat(folder)
+                    looked[folder] = (entry.st_dev, entry.st_ino)
+                except OSError:
+                    looked[folder] = None
+            if looked[folder] is None or looked[folder] in folders:
+                return True
+            if os.path.dirname(folder) == folder:
+                return False
+            folder = os.path.dirname(folder)
+
+    refused = [placed_in(real, st) for real, st in files]
+    if not scan:
+        return refused
+    linked = [(st.st_dev, st.st_ino) if not no and st.st_nlink > 1 else None for (_, st), no in zip(files, refused)]
+    wanted = {i for i in linked if i is not None}
+    if not wanted:
+        return refused
+    found = None if unseen else linked_from(folders.values(), wanted)
+    return [no or (i is not None and (found is None or i in found)) for no, i in zip(refused, linked)]
 
 
 def settled(fd):
@@ -401,9 +424,27 @@ def lookup(name, flags):
         raise
 
 
-def find_in_workspace(req, fds):
-    folder_at = b"/proc/self/fd/%d" % fds[0]
-    name = workspace_name([req["root"].encode("utf-8"), os.readlink(folder_at)], req["path"].encode("utf-8"))
+def open_folder(req):
+    """The workspace's folder, open; or the answer when it cannot be."""
+    if not O_PATH or not DIRECTORY:
+        return None, {"unsupported": True}
+    flags = O_PATH | DIRECTORY | os.O_CLOEXEC | (0 if req["rootMayBeLink"] else NOFOLLOW)
+    try:
+        fd = os.open(req["root"].encode("utf-8"), flags)
+    except OSError as e:
+        if e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+            return None, {"gone": True}
+        raise
+    if identity_now("/proc/self/fd/%d" % fd) != ident(os.fstat(fd)):
+        os.close(fd)
+        return None, {"unsupported": True}
+    return fd, None
+
+
+def locate(folder, asked_root, path, fds):
+    """The ordinary file path leads to from the open folder, found and shown to be in it, not opened."""
+    folder_at = b"/proc/self/fd/%d" % folder
+    name = workspace_name([asked_root.encode("utf-8"), os.readlink(folder_at)], path.encode("utf-8"))
     if name is None:
         raise NotServed("outside")
     found = lookup(folder_at + b"/" + name, O_PATH)
@@ -422,31 +463,25 @@ def find_in_workspace(req, fds):
         raise NotServed("swapped")
     if not stat.S_ISREG(st.st_mode):
         raise NotServed("not-a-file")
-    fd = lookup(at, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
-    fds.append(fd)
-    if not os.path.samestat(os.fstat(fd), st):
-        raise NotServed("swapped")
-    return fd, real, real[len(root):].lstrip(b"/").decode("utf-8", "replace")
+    return at, st, real, real[len(root):].lstrip(b"/")
 
 
 def op_workspace_open(req):
-    if not O_PATH or not DIRECTORY:
-        return {"unsupported": True}
-    flags = O_PATH | DIRECTORY | os.O_CLOEXEC | (0 if req["rootMayBeLink"] else NOFOLLOW)
-    try:
-        fds = [os.open(req["root"].encode("utf-8"), flags)]
-    except OSError as e:
-        if e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
-            return {"gone": True}
-        raise
+    folder, answer = open_folder(req)
+    if folder is None:
+        return answer
+    fds = [folder]
     kept = None
     try:
-        if identity_now("/proc/self/fd/%d" % fds[0]) != ident(os.fstat(fds[0])):
-            return {"unsupported": True}
-        fd, real, path = find_in_workspace(req, fds)
+        at, found, real, path = locate(folder, req["root"], req["path"], fds)
+        path = path.decode("utf-8", "replace")
+        fd = lookup(at, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+        fds.append(fd)
+        if not os.path.samestat(os.fstat(fd), found):
+            raise NotServed("swapped")
         st = settled(fd)
         known = req.get("known") == version_of(st)
-        if refused_location(real, st, [p.encode("utf-8") for p in req["refuse"]], not known):
+        if refused_locations([(real, st)], [p.encode("utf-8") for p in req["refuse"]], not known)[0]:
             raise NotServed("protected")
         if known:
             return {"unchanged": True, "path": path}
@@ -461,6 +496,37 @@ def op_workspace_open(req):
         for fd in fds:
             if fd != kept:
                 os.close(fd)
+
+
+# Which of some paths may be served (#2544), without opening one. This mirrors workspace-look.ts.
+def op_workspace_look(req):
+    folder, answer = open_folder(req)
+    if folder is None:
+        return answer
+    files = []
+    try:
+        for asked in req["paths"]:
+            fds = []
+            try:
+                at, st, real, path = locate(folder, req["root"], asked, fds)
+                files.append((real, st, path.decode("utf-8")) if os.access(at, os.R_OK) else None)
+            except (NotServed, UnicodeDecodeError):
+                files.append(None)
+            finally:
+                for fd in fds:
+                    os.close(fd)
+    finally:
+        os.close(folder)
+    known = [f for f in files if f]
+    refused = iter(refused_locations([f[:2] for f in known], [p.encode("utf-8") for p in req["refuse"]], True))
+    return {
+        "files": [
+            {"path": f[2], "size": f[1].st_size, "changedAt": f[1].st_mtime_ns // 1000000}
+            if f and not next(refused)
+            else None
+            for f in files
+        ]
+    }
 
 
 def op_workspace_read(req):
@@ -484,6 +550,7 @@ OPS = {
     "workspaceOpen": op_workspace_open,
     "workspaceRead": op_workspace_read,
     "workspaceClose": op_workspace_close,
+    "workspaceLook": op_workspace_look,
 }
 
 

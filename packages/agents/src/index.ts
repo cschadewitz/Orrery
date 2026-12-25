@@ -74,7 +74,19 @@ export * from "./claude-sdk/remote.js";
 export * from "./agent-profiles/index.js";
 export * from "./judged-lane.js";
 export * from "./owned-fs-io.js";
-export * from "./workspace-read.js";
+export {
+  copyWorkspaceFile,
+  isWindowsDrivePath,
+  posixWorkspacePath,
+  windowsWorkspacePath,
+  type WorkspaceCopy,
+  type WorkspaceCopyRequest,
+  type WorkspaceReads,
+  type WorkspaceReadSeam,
+  type WorkspaceRefusal,
+} from "./workspace-read.js";
+export * from "./workspace-look.js";
+export * from "./workspace-changes.js";
 export * from "./owned-fs-native.js";
 export * from "./claude-sdk/session.js";
 export { fileDigest } from "./claude-sdk/file-checkpoints.js";

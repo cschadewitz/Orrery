@@ -79,7 +79,10 @@ import {
   OwnedHelperUnavailableError,
   ownedHelperCommand,
 } from "./ssh-owned-helper.js";
+import { helperWorkspaceLook, sftpWorkspaceLook } from "./ssh-workspace-look.js";
 import { helperWorkspaceCopy, sftpWorkspaceCopy } from "./ssh-workspace-read.js";
+import { workspaceChanges } from "../workspace-changes.js";
+import type { WorkspaceLook, WorkspaceLookRequest } from "../workspace-look.js";
 import type { WorkspaceCopy, WorkspaceCopyRequest, WorkspaceReads } from "../workspace-read.js";
 
 /** How long to stay on the per-command path after the SFTP subsystem could not be started. */
@@ -429,40 +432,60 @@ function sshWorkspaceReads(
   helper: OwnedHelper | undefined,
   sftp: SftpFileSystem | undefined,
 ): WorkspaceReads {
-  const noWay: WorkspaceCopy = {
+  const noWay: { outcome: "unsupported"; detail: string } = {
     outcome: "unsupported",
     detail: "this SSH host has neither python3 nor SFTP, one of which a contained read needs",
   };
+  const either = async <T>(
+    byHelper: (helper: OwnedHelper) => Promise<T | undefined>,
+    bySftp: () => Promise<T | undefined> | undefined,
+    own?: { error?: unknown },
+  ): Promise<T | typeof noWay> => {
+    try {
+      if (helper && !helper.unavailable) {
+        try {
+          const answer = await byHelper(helper);
+          if (answer) return answer;
+        } catch (e) {
+          if (!(e instanceof OwnedHelperUnavailableError)) throw e;
+        }
+      }
+      return (await bySftp()) ?? noWay;
+    } catch (e) {
+      if (own && "error" in own) throw own.error;
+      // Without the path: where it leads on the host is not the caller's to learn.
+      throw new OrreryError(
+        "AGENT_TRANSPORT",
+        "the SSH host did not answer a read of the workspace",
+        { hostId: host.id },
+        { cause: e },
+      );
+    }
+  };
   return {
-    copy: async (request, give) => {
+    copy: (request, give) => {
       // What the caller does with a piece fails for its own reasons, which are not the host's.
-      let own: { error: unknown } | undefined;
+      const own: { error?: unknown } = {};
       const write = (piece: Uint8Array) =>
         give(piece).catch((error: unknown) => {
-          own = { error };
+          own.error = error;
           throw error;
         });
-      try {
-        if (helper && !helper.unavailable) {
-          try {
-            const copy = await helperWorkspaceCopy(helper, request, write);
-            if (copy) return copy;
-          } catch (e) {
-            if (!(e instanceof OwnedHelperUnavailableError)) throw e;
-          }
-        }
-        return (await sftp?.workspaceCopy(request, write)) ?? noWay;
-      } catch (e) {
-        if (own) throw own.error;
-        // Without the path: where it leads on the host is not the caller's to learn.
-        throw new OrreryError(
-          "AGENT_TRANSPORT",
-          "the SSH host did not answer a read of the workspace",
-          { hostId: host.id },
-          { cause: e },
-        );
-      }
+      return either<WorkspaceCopy>(
+        (h) => helperWorkspaceCopy(h, request, write),
+        () => sftp?.workspaceCopy(request, write),
+        own,
+      );
     },
+    look: (request) =>
+      either<WorkspaceLook>(
+        (h) => helperWorkspaceLook(h, request),
+        () => sftp?.workspaceLook(request),
+      ),
+    changes: (request, name) =>
+      workspaceChanges(request, name, (script, args) =>
+        host.spawnSsh(`exec sh -c ${shellQuote(script)} orrery ${args.map(shellQuote).join(" ")}`),
+      ),
   };
 }
 
@@ -580,6 +603,15 @@ class SftpFileSystem implements HostFileSystem {
       () => Promise.resolve(undefined),
     );
   }
+
+  /** Which paths may be served, over SFTP (#2544); undefined on a host that has no SFTP. */
+  workspaceLook(request: WorkspaceLookRequest): Promise<WorkspaceLook | undefined> {
+    return this.run<WorkspaceLook | undefined>(
+      (c) => sftpWorkspaceLook(c, request),
+      () => Promise.resolve(undefined),
+    );
+  }
+
   /** Orrery's own `fs/*` I/O, path-checked on the host over SFTP (#1032, `ssh-owned-fs.ts`). */
   readonly sftpOwned: RemoteOwnedFs = {
     resolve: async (path, roots) => {
