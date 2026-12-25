@@ -1,0 +1,561 @@
+//! `node:child_process`: a child, its three streams, and how it ended.
+//!
+//! [`ChildProcess`] is a handle that can be cloned. The child is waited for by a task of its own,
+//! so it is reaped, and `exited` settles, whether or not anyone holds the handle; a child outlives
+//! a dropped handle, as in Node. A test makes one from parts instead of a real process.
+
+use std::cell::RefCell;
+use std::error::Error as StdError;
+use std::fmt;
+use std::future::{Future, poll_fn};
+use std::io;
+use std::pin::pin;
+use std::process::ExitStatus;
+use std::rc::Rc;
+
+use tokio::io::{AsyncRead, AsyncWrite};
+
+use crate::promise::Promise;
+use crate::error::OrreryError;
+use crate::node_error::code_of;
+
+/// `NodeJS.Signals`: a signal by its name.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Signal(&'static str);
+
+impl Signal {
+    pub const HUP: Signal = Signal("SIGHUP");
+    pub const INT: Signal = Signal("SIGINT");
+    pub const KILL: Signal = Signal("SIGKILL");
+    pub const QUIT: Signal = Signal("SIGQUIT");
+    pub const TERM: Signal = Signal("SIGTERM");
+
+    pub fn as_str(self) -> &'static str {
+        self.0
+    }
+
+    /// The signal of this name, if this platform has one.
+    pub fn parse(name: &str) -> Option<Signal> {
+        SIGNALS.iter().find(|(own, _)| *own == name).map(|(own, _)| Signal(own))
+    }
+
+    pub fn number(self) -> Option<i32> {
+        SIGNALS
+            .iter()
+            .find(|(own, _)| *own == self.0)
+            .map(|(_, number)| *number)
+    }
+
+    pub fn from_number(number: i32) -> Option<Signal> {
+        SIGNALS
+            .iter()
+            .find(|(_, own)| *own == number)
+            .map(|(own, _)| Signal(own))
+    }
+}
+
+impl fmt::Display for Signal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl fmt::Debug for Signal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+/// `os.constants.signals`, the name Node reports for a number first.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[rustfmt::skip]
+const SIGNALS: &[(&str, i32)] = &[
+    ("SIGHUP", 1), ("SIGINT", 2), ("SIGQUIT", 3), ("SIGILL", 4), ("SIGTRAP", 5), ("SIGABRT", 6), ("SIGIOT", 6),
+    ("SIGBUS", 7), ("SIGFPE", 8), ("SIGKILL", 9), ("SIGUSR1", 10), ("SIGSEGV", 11), ("SIGUSR2", 12), ("SIGPIPE", 13),
+    ("SIGALRM", 14), ("SIGTERM", 15), ("SIGSTKFLT", 16), ("SIGCHLD", 17), ("SIGCONT", 18), ("SIGSTOP", 19),
+    ("SIGTSTP", 20), ("SIGTTIN", 21), ("SIGTTOU", 22), ("SIGURG", 23), ("SIGXCPU", 24), ("SIGXFSZ", 25),
+    ("SIGVTALRM", 26), ("SIGPROF", 27), ("SIGWINCH", 28), ("SIGIO", 29), ("SIGPOLL", 29), ("SIGPWR", 30),
+    ("SIGSYS", 31),
+];
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
+#[rustfmt::skip]
+const SIGNALS: &[(&str, i32)] = &[
+    ("SIGHUP", 1), ("SIGINT", 2), ("SIGQUIT", 3), ("SIGILL", 4), ("SIGTRAP", 5), ("SIGABRT", 6), ("SIGIOT", 6),
+    ("SIGFPE", 8), ("SIGKILL", 9), ("SIGBUS", 10), ("SIGSEGV", 11), ("SIGSYS", 12), ("SIGPIPE", 13), ("SIGALRM", 14),
+    ("SIGTERM", 15), ("SIGURG", 16), ("SIGSTOP", 17), ("SIGTSTP", 18), ("SIGCONT", 19), ("SIGCHLD", 20),
+    ("SIGTTIN", 21), ("SIGTTOU", 22), ("SIGIO", 23), ("SIGXCPU", 24), ("SIGXFSZ", 25), ("SIGVTALRM", 26),
+    ("SIGPROF", 27), ("SIGWINCH", 28), ("SIGINFO", 29), ("SIGUSR1", 30), ("SIGUSR2", 31),
+];
+#[cfg(windows)]
+#[rustfmt::skip]
+const SIGNALS: &[(&str, i32)] = &[
+    ("SIGHUP", 1), ("SIGINT", 2), ("SIGQUIT", 3), ("SIGILL", 4), ("SIGFPE", 8), ("SIGKILL", 9), ("SIGSEGV", 11),
+    ("SIGTERM", 15), ("SIGBREAK", 21), ("SIGABRT", 22), ("SIGWINCH", 28),
+];
+
+/// The arguments of the `exit` event: a code, or the signal that ended the child.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessExit {
+    pub code: Option<i32>,
+    pub signal: Option<Signal>,
+}
+
+impl ProcessExit {
+    pub fn code(code: i32) -> Self {
+        ProcessExit {
+            code: Some(code),
+            signal: None,
+        }
+    }
+
+    pub fn signal(signal: Signal) -> Self {
+        ProcessExit {
+            code: None,
+            signal: Some(signal),
+        }
+    }
+
+    /// `signal ?? \`exit ${code}\``, as the messages about a lost child have it.
+    pub fn describe(&self) -> String {
+        match (self.signal, self.code) {
+            (Some(signal), _) => signal.to_string(),
+            (None, Some(code)) => format!("exit {code}"),
+            (None, None) => "exit null".to_owned(),
+        }
+    }
+}
+
+/// The child was never started: what Node's `error` event carries. `spawn ssh ENOENT`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpawnError {
+    /// `error.code`: `ENOENT`, `EACCES`, …
+    pub code: &'static str,
+    pub file: String,
+}
+
+impl SpawnError {
+    pub fn new(file: &str, error: &io::Error) -> Self {
+        SpawnError {
+            code: code_of(error),
+            file: file.to_owned(),
+        }
+    }
+
+    /// Whether there is no such program (or no such working directory: Node does not say which).
+    pub fn not_found(&self) -> bool {
+        self.code == "ENOENT"
+    }
+}
+
+impl fmt::Display for SpawnError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "spawn {} {}", self.file, self.code)
+    }
+}
+
+impl StdError for SpawnError {}
+
+impl From<SpawnError> for OrreryError {
+    fn from(error: SpawnError) -> Self {
+        OrreryError::foreign(error)
+    }
+}
+
+/// What one of the child's streams is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stdio {
+    #[default]
+    Pipe,
+    Ignore,
+    Inherit,
+}
+
+impl From<Stdio> for std::process::Stdio {
+    fn from(stdio: Stdio) -> Self {
+        match stdio {
+            Stdio::Pipe => std::process::Stdio::piped(),
+            Stdio::Ignore => std::process::Stdio::null(),
+            Stdio::Inherit => std::process::Stdio::inherit(),
+        }
+    }
+}
+
+/// The options of `spawn` that Orrery uses. The default is three pipes and this process's own
+/// directory and environment.
+#[derive(Clone, Debug, Default)]
+pub struct SpawnOptions {
+    pub cwd: Option<String>,
+    /// The child's whole environment; `None` for this process's own. A later entry replaces an
+    /// earlier one of the same name.
+    pub env: Option<Vec<(String, String)>>,
+    pub stdin: Stdio,
+    pub stdout: Stdio,
+    pub stderr: Stdio,
+    /// `windowsHide`: no console window for the child. Nothing elsewhere.
+    pub windows_hide: bool,
+}
+
+/// `process.env`, as strings.
+pub fn process_env() -> Vec<(String, String)> {
+    std::env::vars_os()
+        .map(|(name, value)| {
+            (
+                name.to_string_lossy().into_owned(),
+                value.to_string_lossy().into_owned(),
+            )
+        })
+        // Windows keeps each drive's directory in variables like `=C:`. Node does not show them.
+        .filter(|(name, _)| !name.starts_with('='))
+        .collect()
+}
+
+pub type ChildStdin = Box<dyn AsyncWrite + Unpin>;
+pub type ChildOutput = Box<dyn AsyncRead + Unpin>;
+
+/// A child in parts: what [`ChildProcess::from_parts`] puts together.
+pub struct ChildParts {
+    pub pid: Option<u32>,
+    pub stdin: Option<ChildStdin>,
+    pub stdout: Option<ChildOutput>,
+    pub stderr: Option<ChildOutput>,
+    pub exited: Promise<ProcessExit>,
+    /// Send a signal. Called only while the child runs.
+    pub kill: Box<dyn Fn(Signal)>,
+}
+
+struct Inner {
+    pid: Option<u32>,
+    stdin: RefCell<Option<ChildStdin>>,
+    stdout: RefCell<Option<ChildOutput>>,
+    stderr: RefCell<Option<ChildOutput>>,
+    exited: Promise<ProcessExit>,
+    kill: Box<dyn Fn(Signal)>,
+}
+
+#[derive(Clone)]
+pub struct ChildProcess(Rc<Inner>);
+
+impl ChildProcess {
+    /// `spawn(file, args, options)`. The child runs when this returns: Node says so in the
+    /// `spawn` event, and a failure in the `error` event.
+    pub fn spawn(
+        file: &str,
+        args: &[impl AsRef<str>],
+        options: &SpawnOptions,
+    ) -> std::result::Result<ChildProcess, SpawnError> {
+        let mut command = tokio::process::Command::new(file);
+        command.args(args.iter().map(AsRef::as_ref));
+        Self::start(file, command, options)
+    }
+
+    /// `spawn(command, { shell: true })`: `/bin/sh -c`, or `cmd.exe /d /s /c` on Windows.
+    pub fn spawn_shell(command_line: &str, options: &SpawnOptions) -> std::result::Result<ChildProcess, SpawnError> {
+        #[cfg(not(windows))]
+        let (file, command) = {
+            let mut command = tokio::process::Command::new("/bin/sh");
+            command.arg("-c").arg(command_line);
+            ("/bin/sh".to_owned(), command)
+        };
+        #[cfg(windows)]
+        let (file, command) = {
+            let file = std::env::var("comspec").unwrap_or_else(|_| "cmd.exe".to_owned());
+            let mut command = tokio::process::Command::new(&file);
+            command.raw_arg(format!("/d /s /c \"{command_line}\""));
+            (file, command)
+        };
+        Self::start(&file, command, options)
+    }
+
+    fn start(
+        file: &str,
+        mut command: tokio::process::Command,
+        options: &SpawnOptions,
+    ) -> std::result::Result<ChildProcess, SpawnError> {
+        if let Some(cwd) = &options.cwd {
+            command.current_dir(cwd);
+        }
+        if let Some(env) = &options.env {
+            command.env_clear();
+            command.envs(child_env(env));
+        }
+        command.stdin(options.stdin);
+        command.stdout(options.stdout);
+        command.stderr(options.stderr);
+        #[cfg(windows)]
+        if options.windows_hide {
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = command.spawn().map_err(|error| SpawnError::new(file, &error))?;
+        let pid = child.id();
+        let stdin = child.stdin.take().map(|stream| Box::new(stream) as ChildStdin);
+        let stdout = child.stdout.take().map(|stream| Box::new(stream) as ChildOutput);
+        let stderr = child.stderr.take().map(|stream| Box::new(stream) as ChildOutput);
+        let running = Rc::new(Running {
+            child: RefCell::new(child),
+            #[cfg(windows)]
+            killed: std::cell::Cell::new(None),
+        });
+        let exited = Promise::spawn(running.clone().wait());
+        Ok(Self::from_parts(ChildParts {
+            pid,
+            stdin,
+            stdout,
+            stderr,
+            exited,
+            kill: Box::new(move |signal| running.kill(signal)),
+        }))
+    }
+
+    pub fn from_parts(parts: ChildParts) -> Self {
+        ChildProcess(Rc::new(Inner {
+            pid: parts.pid,
+            stdin: RefCell::new(parts.stdin),
+            stdout: RefCell::new(parts.stdout),
+            stderr: RefCell::new(parts.stderr),
+            exited: parts.exited,
+            kill: parts.kill,
+        }))
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.0.pid
+    }
+
+    /// The child's standard input, for whoever takes it first. Dropping it closes it.
+    pub fn take_stdin(&self) -> Option<ChildStdin> {
+        self.0.stdin.borrow_mut().take()
+    }
+
+    pub fn take_stdout(&self) -> Option<ChildOutput> {
+        self.0.stdout.borrow_mut().take()
+    }
+
+    pub fn take_stderr(&self) -> Option<ChildOutput> {
+        self.0.stderr.borrow_mut().take()
+    }
+
+    /// The `exit` event. Output may still be on its way: `close` is this and the end of both
+    /// output streams.
+    pub fn exited(&self) -> Promise<ProcessExit> {
+        self.0.exited.clone()
+    }
+
+    /// `child.exitCode === null && child.signalCode === null`.
+    pub fn is_running(&self) -> bool {
+        !self.0.exited.is_settled()
+    }
+
+    /// Send `signal` unless the child has already exited (`killIfRunning` in the TypeScript).
+    /// Node's `child.killed` is not consulted, and not kept: it is set by the first `kill()`, so
+    /// a guard on it would turn a later SIGKILL into nothing while the child is still alive.
+    pub fn kill(&self, signal: Signal) {
+        if self.is_running() {
+            (self.0.kill)(signal);
+        }
+    }
+
+    pub fn same_as(&self, other: &ChildProcess) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl fmt::Debug for ChildProcess {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChildProcess")
+            .field("pid", &self.0.pid)
+            .field("exited", &self.0.exited.peek())
+            .finish()
+    }
+}
+
+/// On Windows names differ only by case are one variable, and Node keeps the first in order.
+#[cfg(windows)]
+fn child_env(env: &[(String, String)]) -> Vec<(String, String)> {
+    let mut last: Vec<(String, String)> = Vec::with_capacity(env.len());
+    for (name, value) in env {
+        match last.iter_mut().find(|(own, _)| own == name) {
+            Some(entry) => entry.1.clone_from(value),
+            None => last.push((name.clone(), value.clone())),
+        }
+    }
+    last.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+    let mut seen = std::collections::HashSet::new();
+    last.retain(|(name, _)| seen.insert(name.to_uppercase()));
+    last
+}
+
+#[cfg(not(windows))]
+fn child_env(env: &[(String, String)]) -> impl Iterator<Item = (&String, &String)> {
+    env.iter().map(|(name, value)| (name, value))
+}
+
+struct Running {
+    child: RefCell<tokio::process::Child>,
+    /// Windows has no signals: the child is terminated, and Node reports the one it was sent.
+    #[cfg(windows)]
+    killed: std::cell::Cell<Option<Signal>>,
+}
+
+impl Running {
+    async fn wait(self: Rc<Self>) -> ProcessExit {
+        // The wait is made anew for each poll, so nothing holds the child between polls and `kill`
+        // can reach it. It is cancel safe: what it has learned is kept in the child.
+        let status = poll_fn(|cx| {
+            let mut child = self.child.borrow_mut();
+            pin!(child.wait()).poll(cx)
+        })
+        .await;
+        match status {
+            Ok(status) => self.exit_of(status),
+            // Not a child of this process any more: it is gone, and how it ended is not known.
+            Err(_) => ProcessExit {
+                code: None,
+                signal: None,
+            },
+        }
+    }
+
+    #[cfg(unix)]
+    fn exit_of(&self, status: ExitStatus) -> ProcessExit {
+        use std::os::unix::process::ExitStatusExt;
+        ProcessExit {
+            code: status.code(),
+            signal: status.signal().and_then(Signal::from_number),
+        }
+    }
+
+    #[cfg(windows)]
+    fn exit_of(&self, status: ExitStatus) -> ProcessExit {
+        match self.killed.get() {
+            Some(signal) => ProcessExit::signal(signal),
+            None => ProcessExit {
+                code: status.code(),
+                signal: None,
+            },
+        }
+    }
+
+    #[cfg(unix)]
+    fn kill(&self, signal: Signal) {
+        // `id` is `None` once the child was reaped, so the number cannot be another process's.
+        let pid = self.child.borrow().id().and_then(|pid| i32::try_from(pid).ok());
+        let (Some(pid), Some(number)) = (pid.and_then(rustix::process::Pid::from_raw), signal.number()) else {
+            return;
+        };
+        if let Some(signal) = rustix::process::Signal::from_named_raw(number) {
+            // It may have exited since: that is what the caller wanted.
+            let _ = rustix::process::kill_process(pid, signal);
+        }
+    }
+
+    #[cfg(windows)]
+    fn kill(&self, signal: Signal) {
+        // The ones libuv takes; Node refuses the others.
+        if ![Signal::TERM, Signal::KILL, Signal::INT, Signal::QUIT].contains(&signal) {
+            return;
+        }
+        if self.child.borrow_mut().start_kill().is_ok() {
+            self.killed.set(Some(signal));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn local<T>(work: impl Future<Output = T>) -> T {
+        tokio::task::LocalSet::new().run_until(work).await
+    }
+
+    async fn output_of(child: &ChildProcess) -> String {
+        let mut text = String::new();
+        child.take_stdout().unwrap().read_to_string(&mut text).await.unwrap();
+        text
+    }
+
+    #[test]
+    fn names_signals_both_ways() {
+        assert_eq!(Signal::parse("SIGTERM"), Some(Signal::TERM));
+        assert_eq!(Signal::from_number(9), Some(Signal::KILL));
+        assert_eq!(Signal::KILL.number(), Some(9));
+        assert_eq!(Signal::parse("TERM"), None);
+        assert_eq!(ProcessExit::signal(Signal::TERM).describe(), "SIGTERM");
+        assert_eq!(ProcessExit::code(3).describe(), "exit 3");
+    }
+
+    #[tokio::test]
+    async fn a_missing_program_fails_with_nodes_words() {
+        local(async {
+            let none: &[&str] = &[];
+            let error = ChildProcess::spawn("no-such-program", none, &SpawnOptions::default()).unwrap_err();
+            assert_eq!(error.to_string(), "spawn no-such-program ENOENT");
+            assert!(error.not_found());
+        })
+        .await;
+    }
+
+    #[cfg(unix)]
+    mod unix {
+        use super::*;
+        use pretty_assertions::assert_eq;
+
+        #[tokio::test]
+        async fn reports_the_exit_and_carries_the_streams() {
+            local(async {
+                let child = ChildProcess::spawn("cat", &["-"], &SpawnOptions::default()).unwrap();
+                assert!(child.is_running());
+                let mut stdin = child.take_stdin().unwrap();
+                stdin.write_all(b"hello").await.unwrap();
+                stdin.shutdown().await.unwrap();
+                drop(stdin);
+                assert_eq!(output_of(&child).await, "hello");
+                assert_eq!(child.exited().await, ProcessExit::code(0));
+                assert!(!child.is_running());
+                child.kill(Signal::KILL);
+                assert!(child.take_stdin().is_none());
+            })
+            .await;
+        }
+
+        #[tokio::test]
+        async fn a_later_signal_still_reaches_a_child_that_ignored_the_first() {
+            local(async {
+                let script = "trap '' TERM; echo ready; while :; do sleep 0.05; done";
+                let child = ChildProcess::spawn_shell(script, &SpawnOptions::default()).unwrap();
+                let mut stdout = child.take_stdout().unwrap();
+                let mut ready = [0; 6];
+                stdout.read_exact(&mut ready).await.unwrap();
+                child.kill(Signal::TERM);
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                assert!(child.is_running());
+                child.kill(Signal::KILL);
+                assert_eq!(child.exited().await, ProcessExit::signal(Signal::KILL));
+            })
+            .await;
+        }
+
+        #[tokio::test]
+        async fn runs_in_the_directory_and_environment_it_is_given() {
+            local(async {
+                let options = SpawnOptions {
+                    cwd: Some("/".to_owned()),
+                    env: Some(vec![
+                        ("PATH".to_owned(), std::env::var("PATH").unwrap()),
+                        ("GREETING".to_owned(), "first".to_owned()),
+                        ("GREETING".to_owned(), "second".to_owned()),
+                    ]),
+                    ..SpawnOptions::default()
+                };
+                let child =
+                    ChildProcess::spawn_shell("pwd; echo $GREETING; echo ${HOME-none}; exit 3", &options).unwrap();
+                assert_eq!(output_of(&child).await, "/\nsecond\nnone\n");
+                assert_eq!(child.exited().await, ProcessExit::code(3));
+            })
+            .await;
+        }
+    }
+}
