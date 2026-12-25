@@ -104,9 +104,14 @@ export async function session({ workspace, home, transcript, record, start, cli 
 
   // Locks that somebody else holds, or left. What cannot be proved dead is not taken, and it is said why.
   const catalog = join(retries, "catalog.lock");
-  const letCatalogGo = await holdLock(catalog);
-  await ask("runs.admit", admission("held"));
-  await letCatalogGo();
+  for (let beating = true; beating;) {
+    const letCatalogGo = await holdLock(catalog);
+    const refused = await ask("runs.admit", admission("held"), { quiet: true });
+    await letCatalogGo();
+    // A holder shows once a second that it lives. A daemon that waits a tenth of one may happen to see it.
+    beating = refused.error?.details.holder.heartbeat === "beating";
+    if (!beating) record("a lock that is held", refused);
+  }
   const boot = "0".repeat(32);
   for (const [step, leave] of [
     ["another computer's", () => leaveLock(catalog, { host: "elsewhere" })],

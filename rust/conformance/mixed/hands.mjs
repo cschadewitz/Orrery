@@ -49,6 +49,8 @@ export function spelled(value, key) {
  * 100 ms. Whether it finds that taken, by a scenario or by the other daemon that looks as well, is chance.
  */
 const SWEEP = /Continuation recovery (could not run|is running again)/;
+/** A daemon that is killed leaves the lock of a run's log if it writes there just then, and the next one breaks it. */
+const LEFT = /jsonl log: broke a stale lock/;
 
 /** A line of a daemon's log as text: `daemon.mjs` gives one with fields as a value. */
 const textOf = (line) => (typeof line === "string" ? line : JSON.stringify(line));
@@ -65,7 +67,8 @@ function byRun(lines) {
 
 /**
  * From here on `transcript` is written without what is chance when several processes share a store: process
- * ids are spelled as ids, what a daemon logged stands run by run, and the lines about its sweep are left out.
+ * ids are spelled as ids, what a daemon logged stands run by run, and the lines about its sweep and about the
+ * lock of a log that a killed daemon left are left out.
  * Of the lines that match `repeated` only the first is kept: how often a daemon says them is how often it
  * happened to look.
  */
@@ -74,7 +77,7 @@ export function steady(transcript, repeated) {
   transcript.push = ({ step, value, ...more }) => {
     let said = false;
     const kept = (line) => {
-      if (SWEEP.test(textOf(line))) return false;
+      if (SWEEP.test(textOf(line)) || LEFT.test(textOf(line))) return false;
       if (!repeated?.test(textOf(line))) return true;
       const first = !said;
       said = true;
