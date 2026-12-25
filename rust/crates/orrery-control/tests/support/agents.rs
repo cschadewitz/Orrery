@@ -134,7 +134,10 @@ impl Agents {
         options.clock = Some(Rc::new(clock));
         let model = AgentModel::new(AgentModelOptions {
             orchestrator: Runs::new(options),
-            session_factory: sessions.clone(),
+            session_factory: Rc::new({
+                let sessions = sessions.clone();
+                move || sessions.clone()
+            }),
             session_slots: SessionSlots::default(),
             logger: None,
             reads: None,

@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_admission::execute_accepted_submission;
+use orrery_admission::program::RequestSubmissionService;
 use orrery_auth::errors::{auth_forbidden, workflow_not_found};
 use orrery_auth::guard::Authorizer;
 use orrery_auth::principal::{Permission, Principal, holds, workflow_allowed};
@@ -86,6 +87,18 @@ pub trait RetrySubmissions {
         retry: RetryOptions,
         authority: Rc<dyn SubmissionAuthority>,
     ) -> Result<RetryResult<SubmissionResult>>;
+}
+
+#[async_trait(?Send)]
+impl RetrySubmissions for RequestSubmissionService {
+    async fn submit_retry(
+        &self,
+        command: SubmissionCommand,
+        retry: RetryOptions,
+        authority: Rc<dyn SubmissionAuthority>,
+    ) -> Result<RetryResult<SubmissionResult>> {
+        RequestSubmissionService::submit_retry(self, &command, retry, authority).await
+    }
 }
 
 /// The caller's authority to resume a run, when it brought one.

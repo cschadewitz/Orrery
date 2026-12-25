@@ -20,6 +20,7 @@ http.workspace = true
 hyper-util.workspace = true
 hyper.workspace = true
 indexmap.workspace = true
+orrery-admission.workspace = true
 orrery-auth.workspace = true
 orrery-base.workspace = true
 orrery-config.workspace = true
@@ -28,11 +29,13 @@ orrery-coordinator.workspace = true
 orrery-core.workspace = true
 orrery-dashboard.workspace = true
 orrery-delegation.workspace = true
+orrery-engine.workspace = true
 orrery-js.workspace = true
 orrery-memory.workspace = true
 orrery-model.workspace = true
 orrery-protocol.workspace = true
 orrery-reads.workspace = true
+orrery-run.workspace = true
 orrery-schema.workspace = true
 orrery-store.workspace = true
 orrery-sys.workspace = true
@@ -44,9 +47,9 @@ tokio-tungstenite.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-orrery-engine.workspace = true
+orrery-contracts.workspace = true
+orrery-peers.workspace = true
 orrery-plan.workspace = true
-orrery-run.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 orrery-vectors.workspace = true

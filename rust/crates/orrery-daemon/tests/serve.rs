@@ -3,7 +3,7 @@
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use orrery_base::{Json, json};
 use orrery_testkit::TempWorkspace;
@@ -69,6 +69,12 @@ impl Daemon {
         (head[9..12].parse().unwrap(), orrery_js::json::parse(body).unwrap())
     }
 
+    /// The token the daemon wrote for whoever runs it.
+    fn token(&self) -> String {
+        let file = self.said.last().unwrap().rsplit_once("token file: ").unwrap().1;
+        std::fs::read_to_string(file).unwrap().trim().to_owned()
+    }
+
     fn call(&self, method: &str, token: Option<&str>, params: Json) -> (u16, Json) {
         let body = json!({ "kind": "request", "id": 1, "method": method, "params": params });
         self.request("POST", "/rpc", token, &orrery_js::json::stringify(&body))
@@ -101,9 +107,7 @@ fn answers_with_the_local_token_until_it_is_told_to_stop() {
         let daemon = Daemon::start(&workspace, &[]);
         assert_eq!(daemon.request("GET", "/health", None, ""), (200, json!({ "ok": true })));
         assert_eq!(daemon.hello(None).1["error"]["code"], json!("AUTH_REQUIRED"));
-        let file = daemon.said.last().unwrap().rsplit_once("token file: ").unwrap().1;
-        let token = std::fs::read_to_string(file).unwrap();
-        let (status, answer) = daemon.hello(Some(token.trim()));
+        let (status, answer) = daemon.hello(Some(&daemon.token()));
         assert_eq!((status, &answer["ok"]), (200, &json!(true)));
         let store = workspace.join(".orrery").to_string_lossy().into_owned();
         assert_eq!(answer["result"]["storeDir"], json!(store));
@@ -139,6 +143,187 @@ fn lists_its_remotes_unless_it_may_not_write_its_workspace() {
         daemon.program.kill().unwrap();
         daemon.ended();
     }
+}
+
+const PROGRAM: &str = "id: program\nname: Program\nversion: '1'\nstart: s\n\
+                       nodes: {s: {type: start}, e: {type: end}}\nedges: [{from: s, to: e}]\n";
+
+#[test]
+fn admits_one_run_for_a_key_and_drives_it() {
+    let workspace = TempWorkspace::with_config(
+        "storeDir: .orrery\nprogram: { itemWorkflow: program }\nworkflows: ['workflows/*.yaml']\n",
+    );
+    workspace.write("workflows/program.yaml", PROGRAM);
+    let mut daemon = Daemon::start(&workspace, &[]);
+    let token = daemon.token();
+    let call = |method: &str, params: Json| daemon.call(method, Some(&token), params).1;
+    let hello = daemon.hello(Some(&token)).1["result"].clone();
+    assert_eq!(
+        hello["admitFields"],
+        json!([
+            "origin",
+            "gitRef",
+            "sensitiveVars",
+            "protectedValues",
+            "expectedGitRefObject"
+        ])
+    );
+    let named = hello["capabilities"].as_array().unwrap().iter().take(6);
+    let named: Vec<_> = named.map(|name| name.as_str().unwrap()).collect();
+    assert_eq!(
+        named,
+        [
+            "continuations.get",
+            "runs.continue",
+            "continuations.reconcile",
+            "runs.admit",
+            "admissions.get",
+            "admissions.reconcile"
+        ]
+    );
+
+    let admission = json!({ "workflowId": "program", "idempotencyKey": "once" });
+    let admitted = call("runs.admit", admission.clone())["result"].clone();
+    assert_eq!(admitted["state"], json!("accepted"), "{admitted}");
+    assert_eq!(call("runs.admit", admission)["result"], admitted);
+    let receipt = call("admissions.get", json!({ "operationId": admitted["operationId"] }));
+    assert_eq!(receipt["result"]["result"]["runId"], admitted["runId"]);
+    let found = call("admissions.find", json!({ "idempotencyKey": "once" }));
+    assert_eq!(found["result"]["operationId"], admitted["operationId"]);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let run = call("runs.get", json!({ "runId": admitted["runId"] }))["result"]["run"].clone();
+        if run["status"] == json!("succeeded") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{run}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // A client's guard: another workspace than this one is refused before anything is claimed.
+    let mut scope = json!({ "workspaceId": hello["identity"]["workspaceId"], "principalId": "local-owner" });
+    let elsewhere = json!({ "workspaceId": "00000000-0000-4000-8000-000000000001", "principalId": "local-owner" });
+    let fence = |scope: &Json| {
+        let params = json!({ "idempotencyKey": "never", "workflowId": "program", "expectedScope": scope });
+        call("admissions.fence", params)
+    };
+    assert_eq!(fence(&elsewhere)["error"]["code"], json!("AUTH_FORBIDDEN"));
+    assert_eq!(
+        call("admissions.find", json!({ "idempotencyKey": "never" }))["result"],
+        json!({ "state": "absent" })
+    );
+    let fenced = fence(&scope);
+    assert_eq!(fenced["result"]["result"]["state"], json!("fenced"), "{fenced}");
+    let refused = call(
+        "runs.admit",
+        json!({ "workflowId": "program", "idempotencyKey": "never" }),
+    );
+    assert_eq!(refused["error"]["code"], json!("RETRY_CONFLICT"), "{refused}");
+    scope["workspaceId"] = json!("00000000-0000-4000-8000-000000000001");
+    let other = json!({ "workflowId": "program", "expectedScope": scope });
+    assert_eq!(call("runs.admit", other)["error"]["code"], json!("AUTH_FORBIDDEN"));
+    assert_eq!(
+        call("runs.list", json!({}))["result"]["runs"].as_array().unwrap().len(),
+        1
+    );
+    daemon.program.kill().unwrap();
+    daemon.ended();
+}
+
+const GATED: &str = "id: gated\nname: Gated\nversion: '1'\nstart: s\n\
+                     nodes: {s: {type: start}, g: {type: gate, question: Go?, options: [go]}, e: {type: end}}\n\
+                     edges: [{from: s, to: g}, {from: g, to: e}]\n";
+
+/// A submitted request is one run, which a keyed continuation takes past its question. An updater that asks
+/// learns when nothing runs here any more, and holds new work back from then on.
+#[test]
+fn submits_a_request_continues_its_run_and_says_when_it_is_idle() {
+    let workspace = TempWorkspace::with_config(
+        "storeDir: .orrery\nprogram: { workflow: gated, itemWorkflow: gated }\nworkflows: ['workflows/*.yaml']\n",
+    );
+    workspace.write("workflows/gated.yaml", GATED);
+    let mut daemon = Daemon::start(&workspace, &[]);
+    let token = daemon.token();
+    let call = |method: &str, params: Json| daemon.call(method, Some(&token), params).1;
+    let until = |run_id: &Json, status: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let got = call("runs.get", json!({ "runId": run_id }));
+            if got["result"]["run"]["status"] == json!(status) {
+                return got["result"].clone();
+            }
+            assert!(Instant::now() < deadline, "{got}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+
+    let request = json!({ "title": "A request", "body": "Do it.", "idempotencyKey": "submitted" });
+    let submitted = call("requests.submit", request.clone());
+    assert_eq!(submitted["result"]["state"], json!("accepted"), "{submitted}");
+    let run_id = &submitted["result"]["runId"];
+    assert_eq!(call("requests.submit", request)["result"], submitted["result"]);
+    let listed = call("requests.admissions", json!({}));
+    assert_eq!(listed["result"].as_array().map(Vec::len), Some(1), "{listed}");
+
+    let paused = until(run_id, "waiting");
+    assert_eq!(paused["admissionExecution"], json!({ "state": "started" }));
+    let input = call("inputs.list", json!({ "runId": run_id }))["result"]["inputs"][0]["id"].clone();
+    let continuation = json!({
+        "command": {
+            "runId": run_id,
+            "expectedBoundary": paused["continuation"]["expectedBoundary"],
+            "decision": { "requestId": input, "optionId": "go" },
+        },
+        "retry": { "idempotencyKey": "continued" },
+    });
+    let continued = call("runs.continue", continuation.clone());
+    assert_eq!(continued["ok"], json!(true), "{continued}");
+    until(run_id, "succeeded");
+    assert_eq!(
+        call("runs.continue", continuation)["result"]["result"]["continuationId"],
+        continued["result"]["result"]["continuationId"]
+    );
+
+    let identity = daemon.hello(Some(&token)).1["result"]["identity"].clone();
+    let target = json!({
+        "workspaceId": identity["workspaceId"],
+        "instanceId": identity["instanceId"],
+        "processId": daemon.program.id(),
+    });
+    let updater = |action: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let params = json!({ "action": action, "token": "updater", "target": target });
+            let answer = call("maintenance.runtime", params);
+            if answer["result"]["outcome"] != json!("blocked") {
+                return answer["result"].clone();
+            }
+            assert!(Instant::now() < deadline, "{answer}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    assert_eq!(updater("prepare")["outcome"], json!("held"));
+    let refused = call("runs.admit", json!({ "workflowId": "gated" }));
+    assert_eq!(refused["ok"], json!(false), "{refused}");
+    assert_eq!(updater("resume")["outcome"], json!("released"));
+    let admitted = call("runs.admit", json!({ "workflowId": "gated" }));
+    assert_eq!(admitted["result"]["state"], json!("accepted"), "{admitted}");
+    daemon.program.kill().unwrap();
+    daemon.ended();
+}
+
+/// Whose an admission is, is what a credential says.
+#[test]
+fn admits_nothing_under_a_key_where_nobody_signs_in() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let mut daemon = Daemon::start(&workspace, &["--unauthenticated-loopback"]);
+    let hello = daemon.hello(None).1["result"].clone();
+    assert!(hello.get("admitFields").is_none());
+    assert!(!hello["capabilities"].as_array().unwrap().contains(&json!("runs.admit")));
+    let refused = daemon.call("runs.admit", None, json!({ "workflowId": "program" })).1;
+    assert_eq!(refused["error"]["code"], json!("PROTOCOL_METHOD"));
+    daemon.program.kill().unwrap();
+    daemon.ended();
 }
 
 /// Before it listens: code 1, and why on standard error.

@@ -18,7 +18,9 @@
 mod coordinator;
 pub(crate) mod dispatch;
 mod operator;
+mod recovery;
 mod routes;
+mod runtime_idle;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -36,6 +38,7 @@ use orrery_auth::{
 };
 use orrery_base::{ErrorCode, OrreryError, Promise, Result, system_clock};
 use orrery_config::SecretsReadModel;
+use orrery_control::admission_retry::AdmissionRetryModel;
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
@@ -56,7 +59,9 @@ pub use coordinator::{CoordinatorMemorySource, CoordinatorSection, CoordinatorSe
 use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use operator::{Composition, LateTable};
+pub use recovery::ContinuationRecovery;
 use routes::{LinkProofRoute, Listener, Routes};
+pub use runtime_idle::RuntimeIdle;
 
 /// How `start_daemon` is told what to serve. Make one with [`DaemonOptions::new`] and set the rest.
 pub struct DaemonOptions {
@@ -88,6 +93,9 @@ pub struct DaemonOptions {
     pub session_tools: Option<SessionRpcOptions>,
     /// `secrets.list` and `secrets.check` (#336): the references the active configuration defines.
     pub secrets: Option<Rc<SecretsReadModel>>,
+    /// What drives runs here, for the proof that this process is idle (`daemon.runtime*`). With token
+    /// authentication only.
+    pub runtime_idle: Option<RuntimeIdle>,
     /// What starts the daemon closed, and what holds it closed while it is updated.
     pub maintenance: MaintenanceOptions,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
@@ -123,6 +131,7 @@ impl DaemonOptions {
             proxy_socket: None,
             session_tools: None,
             secrets: None,
+            runtime_idle: None,
             coordinator: None,
             maintenance: MaintenanceOptions::default(),
             methods: None,
@@ -143,6 +152,9 @@ pub struct DaemonHandle {
     pub ingress_socket: Option<String>,
     /// The dashboard's local network listener (#2015), when it is open.
     pub dashboard_lan: Option<DashboardLan>,
+    /// Takes up accepted continuations that nothing here runs yet, for a daemon that admits them. The
+    /// owner of the daemon calls it, again and again.
+    pub continuation_recovery: Option<ContinuationRecovery>,
     running: Rc<Running>,
 }
 
@@ -160,6 +172,7 @@ struct Running {
     servers: Vec<HttpServer>,
     sockets: Vec<Rc<SocketEndpoint>>,
     coordinator: Option<CoordinatorService>,
+    admissions: Option<Rc<AdmissionRetryModel>>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -183,6 +196,9 @@ impl DaemonHandle {
 }
 
 async fn close(running: Rc<Running>) -> Result<()> {
+    // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
+    // retain its reads through settlement.
+    let admissions = running.admissions.as_ref().map(|admissions| admissions.close());
     // An open socket is not one of the server's connections any more.
     for socket in &running.sockets {
         socket.close().await;
@@ -196,6 +212,9 @@ async fn close(running: Rc<Running>) -> Result<()> {
     }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
+    if let Some(admissions) = admissions {
+        admissions.await;
+    }
     Ok(())
 }
 
@@ -292,7 +311,14 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         ));
     }
     sources.process_id = Some(std::process::id());
-    let maintenance = Maintenance::new(options.maintenance);
+    let runtime = options.runtime_idle.filter(|_| auth.token().is_some());
+    let proof = runtime.as_ref().zip(sources.identity.as_ref());
+    let proof = proof.and_then(|(runtime, identity)| runtime.proof(identity));
+    let runtime = runtime.filter(|_| proof.is_some());
+    let maintenance = Maintenance::new(MaintenanceOptions {
+        runtime: proof,
+        ..options.maintenance
+    });
     sources.maintenance = Some(maintenance.clone());
     if let Some(model) = options.secrets {
         let current = current_principal(auth.clone());
@@ -319,6 +345,9 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
     let sources = Rc::new(sources);
+    if let Some(runtime) = &runtime {
+        runtime.bind(&auth, &sources, &maintenance)?;
+    }
 
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
     // The guard is outermost: a caller is authorized before maintenance admission is consulted, so an
@@ -361,6 +390,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         servers: vec![HttpServer::serve(acceptor, handler)],
         sockets: socket.iter().cloned().collect(),
         coordinator: coordinator.service,
+        admissions: sources.admission_retries.clone(),
         pending,
         closed: RefCell::new(None),
     };
@@ -397,6 +427,7 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         port,
         ingress_socket,
         dashboard_lan: None,
+        continuation_recovery: ContinuationRecovery::of(&sources, &maintenance),
         running: Rc::new(running),
     })
 }

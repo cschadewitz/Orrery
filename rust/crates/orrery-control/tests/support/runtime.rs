@@ -31,7 +31,7 @@ pub fn runtime_in(
         workspace_id: Some(workspace.to_owned()),
         orchestrator,
         credentials: people.credentials.clone(),
-        ownership: people.ownership.clone(),
+        ownership: (*people.ownership).clone(),
         revalidate_ms: Some(60_000.0),
     };
     Rc::new(DaemonExecutionRuntime::new(options).unwrap())

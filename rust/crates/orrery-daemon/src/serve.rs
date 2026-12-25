@@ -20,14 +20,16 @@ use orrery_protocol::tailnet::{TailscaleClient, tailnet_https_enabled};
 use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, SUBSCRIPTION_METHODS, format_protocol_version};
 use orrery_run::orchestrator::OrchestratorControl;
 use orrery_server::{
-    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, TailnetIngressOptions, start_daemon,
+    DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, RuntimeIdle, TailnetIngressOptions, start_daemon,
 };
 use orrery_store::workspace_identity;
 use orrery_sys::os;
 use tokio::sync::Notify;
 
+use crate::admissions::{ContinuationTimer, admission_execution_source, admission_models};
 use crate::bootstrap::{App, bootstrap};
 use crate::config_file::{LoadedConfig, load_config};
+use crate::first_run_recovery::first_run_requires_explicit_continuation_recovery;
 use crate::hook_daemon_records::publish_daemon_lifecycle;
 use crate::hook_dispatch_serve::{ServeHookDispatchOptions, serve_hook_dispatch};
 use crate::hook_trust_serve::daemon_hook_trust;
@@ -162,6 +164,10 @@ async fn serve_app(
         Some(auth_dir) if !read_only => Some(execution_runtime(app, auth_dir, &identity)?),
         _ => None,
     };
+    let admissions = match &live {
+        Some(live) => Some(admission_models(app, live, &store_dir)?),
+        None => None,
+    };
     // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
     if let Some(launcher) = launcher {
         launcher.look();
@@ -187,6 +193,12 @@ async fn serve_app(
         config: Some(models.config.clone()),
         workflow_inputs: Some(models.workflow_inputs.clone()),
         control: models.writes.as_ref().map(|writes| writes.control.clone()),
+        request_submissions: admissions.as_ref().and_then(|admissions| admissions.requests.clone()),
+        admission_retries: admissions.as_ref().and_then(|admissions| admissions.retries.clone()),
+        continuation_admissions: admissions.as_ref().map(|admissions| admissions.continuations.clone()),
+        operator_commands: models.writes.as_ref().map(|writes| writes.operator_commands.clone()),
+        submission_workspace_id: Some(identity.workspace_id.clone()),
+        admission_execution_source: Some(admission_execution_source(app)),
         remotes: (!read_only).then(|| {
             let (generations, workspace_id) = (app.generations.clone(), identity.workspace_id.clone());
             app.remote_sessions
@@ -203,6 +215,10 @@ async fn serve_app(
             let generations = app.generations.clone();
             move || generations.current().agents.clone()
         }))),
+        runtime_idle: live.as_ref().map(|live| RuntimeIdle {
+            runtime: live.clone(),
+            orchestrator: app.orchestrator.clone(),
+        }),
         maintenance: maintenance(update),
         proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
             socket_path: socket_path.to_owned(),
@@ -229,6 +245,10 @@ async fn serve_app(
     if let Some(hook_dispatch) = &hook_dispatch {
         hook_dispatch.start()?;
     }
+    let config_dir = Path::new(&loaded.config_dir);
+    let explicit = update.is_closed() || first_run_requires_explicit_continuation_recovery(config_dir);
+    let recovery = daemon.continuation_recovery.clone().filter(|_| !explicit);
+    let recovery = recovery.map(|recovery| ContinuationTimer::start(recovery, app.logger.clone()));
     let daemon_records = publish_daemon_lifecycle(app.lifecycle.as_ref(), app.generations.clone(), system_clock());
     announce(
         context,
@@ -265,10 +285,17 @@ async fn serve_app(
     if let Some(hook_dispatch) = &hook_dispatch {
         hook_dispatch.close().await;
     }
+    if let Some(recovery) = recovery {
+        recovery.stop().await;
+    }
     if let Some(live) = live {
         live.close();
     }
-    daemon.close().await
+    daemon.close().await?;
+    if let Some(admissions) = admissions {
+        admissions.continuations.drain().await;
+    }
+    Ok(())
 }
 
 /// What starts this daemon closed, and what closes it while an update waits to replace it.
