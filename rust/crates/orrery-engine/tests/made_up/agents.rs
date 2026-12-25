@@ -3,21 +3,22 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::path::Path;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use orrery_base::node_path::posix;
+use orrery_base::turn::next_turn;
 use orrery_base::{Clock, Json, JsonObject, OrreryError, Result, json};
 use orrery_contracts::acp::{SessionUpdate, StopReason};
 use orrery_contracts::agents::{
-    AgentSession, CommandResult, OpenSessionOptions, PromptInput, SessionUpdateEvent, TurnDeliverable, TurnResult,
+    AgentHost, AgentProcessHandle, AgentSession, CommandResult, ExecOptions, ExecResult, HostFileSystem,
+    OpenSessionOptions, PromptInput, SessionUpdateEvent, SpawnAgentOptions, TurnDeliverable, TurnResult,
 };
 use orrery_core::util::hash::sha256;
-use orrery_hosts::LocalHost;
 use orrery_js::json::from_value;
 use orrery_js::string::slice;
-use orrery_model::AgentSpec;
+use orrery_model::{AgentSpec, HostSpec, LocalHost};
 use orrery_run::model::AgentRegistry;
 use orrery_run::orchestrator::{SessionFactory, SessionOrigin};
 use orrery_schema::Parse as _;
@@ -30,8 +31,12 @@ const CANCEL_WAIT: Duration = Duration::from_millis(300);
 pub struct Agents {
     turns: Vec<Json>,
     pub heard: RefCell<Vec<Json>>,
+    files: Rc<Files>,
     asked: Cell<usize>,
     opened: Cell<usize>,
+    /// The run that all others are part of.
+    pub main: RefCell<String>,
+    cancel: RefCell<Option<Rc<dyn Fn(String)>>>,
     me: Weak<Agents>,
 }
 
@@ -40,17 +45,21 @@ impl Agents {
         Rc::new_cyclic(|me| Agents {
             turns: turns.as_array().expect("turns").clone(),
             heard: RefCell::default(),
+            files: Rc::default(),
             asked: Cell::default(),
             opened: Cell::default(),
+            main: RefCell::default(),
+            cancel: RefCell::default(),
             me: me.clone(),
         })
     }
 
     /// `one` has a session for each step; `two` keeps one for the run, reviews, runs commands and gives typed results.
-    pub fn registry(clock: Rc<dyn Clock>) -> AgentRegistry {
+    pub fn registry(&self, clock: Rc<dyn Clock>) -> AgentRegistry {
         let agents = AgentRegistry::new(clock);
-        let here = LocalHost::new(orrery_model::LocalHost::new("local".to_owned()));
-        agents.add_host(Rc::new(here)).unwrap();
+        let spec = LocalHost::new("local".to_owned()).into();
+        let files = self.files.clone();
+        agents.add_host(Rc::new(Here { spec, files })).unwrap();
         for spec in [
             json!({ "id": "one", "command": "one", "roles": ["writer"] }),
             json!({ "id": "two", "command": "two", "roles": ["writer", "reviewer"], "sessionMode": "per-run" }),
@@ -58,6 +67,11 @@ impl Agents {
             agents.add_agent(AgentSpec::parse(&spec).unwrap()).unwrap();
         }
         agents
+    }
+
+    /// How a person cancels a run while an agent is at work.
+    pub fn cancel_with(&self, cancel: impl Fn(String) + 'static) {
+        self.cancel.replace(Some(Rc::new(cancel)));
     }
 
     fn hear(&self, what: Json) {
@@ -89,13 +103,68 @@ impl Agents {
     }
 }
 
-fn write(turn: &[TurnDeliverable], writes: &[Json]) {
-    for (at, deliverable) in turn.iter().enumerate() {
-        if let Some(content) = writes[at % writes.len()].as_str() {
-            let path = Path::new(&deliverable.path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, content).unwrap();
+/// What the agents wrote. It is in no folder: a story's secrets are taken out of the names of folders too. Each answer
+/// comes in a later turn of the event loop, as a disk's does.
+#[derive(Default)]
+struct Files(RefCell<HashMap<String, String>>);
+
+impl Files {
+    fn put(&self, turn: &[TurnDeliverable], writes: &[Json]) {
+        for (at, deliverable) in turn.iter().enumerate() {
+            if let Some(content) = writes[at % writes.len()].as_str() {
+                let path = deliverable.path.clone();
+                self.0.borrow_mut().insert(path, content.to_owned());
+            }
         }
+    }
+}
+
+#[async_trait(?Send)]
+impl HostFileSystem for Files {
+    async fn read_file(&self, path: &str) -> Result<String> {
+        next_turn().await;
+        Ok(self.0.borrow()[path].clone())
+    }
+    async fn write_file(&self, _: &str, _: &str) -> Result<()> {
+        unreachable!("only agents write")
+    }
+    async fn exists(&self, path: &str) -> Result<bool> {
+        next_turn().await;
+        Ok(self.0.borrow().contains_key(path))
+    }
+    async fn exists_many(&self, paths: &[String]) -> Result<Vec<bool>> {
+        next_turn().await;
+        Ok(paths.iter().map(|path| self.0.borrow().contains_key(path)).collect())
+    }
+    async fn mkdirp(&self, _: &str) -> Result<()> {
+        unreachable!("only agents write")
+    }
+}
+
+struct Here {
+    spec: HostSpec,
+    files: Rc<Files>,
+}
+
+#[async_trait(?Send)]
+impl AgentHost for Here {
+    fn id(&self) -> &str {
+        self.spec.id()
+    }
+    fn spec(&self) -> &HostSpec {
+        &self.spec
+    }
+    fn fs(&self) -> Rc<dyn HostFileSystem> {
+        self.files.clone()
+    }
+    async fn spawn_agent(&self, _: &AgentSpec, _: SpawnAgentOptions) -> Result<Rc<dyn AgentProcessHandle>> {
+        unreachable!("these agents are no programs")
+    }
+    async fn exec(&self, _: &str, _: ExecOptions) -> Result<ExecResult> {
+        unreachable!("nothing runs a command here")
+    }
+    fn join_path(&self, parts: &[&str]) -> String {
+        posix::join(parts)
     }
 }
 
@@ -141,8 +210,15 @@ impl SessionFactory for Agents {
                             deliverables
                         ]));
                         let does = agents.next(&session)?;
-                        write(&turn.deliverables, does["writes"].as_array().unwrap());
+                        agents.files.put(&turn.deliverables, does["writes"].as_array().unwrap());
                         let mut stop = does["stop"].as_str().unwrap();
+                        if let Some(of) = does["cancels"].as_str() {
+                            let main = agents.main.borrow().clone();
+                            let run_id = if of == "main" { main } else { turn.run_id.clone() };
+                            let cancel = agents.cancel.borrow().clone().expect("a process");
+                            cancel(run_id);
+                            stop = "cancelled";
+                        }
                         if does["waits"] == json!(true)
                             && tokio::time::timeout(CANCEL_WAIT, cancelled.notified()).await.is_ok()
                         {

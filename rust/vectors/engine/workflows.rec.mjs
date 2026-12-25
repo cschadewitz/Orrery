@@ -3,9 +3,6 @@
  * and each of its children writes, and the state they end in. `custom:probe` stands for the steps that do
  * something; a crash is a store that stops answering, after which another orchestrator goes on.
  */
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { AgentRegistry } from "@orrery/agents";
 import {
   FakeClock,
@@ -16,7 +13,7 @@ import {
   WorkflowRegistry,
 } from "@orrery/core";
 import { builtinExecutors, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
-import { memoryStores } from "@orrery/store";
+import { InMemoryEventStore, memoryStores, ProtectedEventStore } from "@orrery/store";
 import { agentsThat, withPrompts } from "./agents.mjs";
 import { workflows } from "./workflows.mjs";
 
@@ -74,16 +71,19 @@ function probe(orchestrator, cancels) {
 }
 
 /**
- * `stores` that keep the text of what they are given, as files do: nothing that is `undefined`, and nothing that
+ * Stores that keep the text of what they are given, as files do: nothing that is `undefined`, and nothing that
  * changes later.
  */
-function writing(stores) {
-  const { events, execution } = stores;
+function storesOf(clock) {
+  const stores = memoryStores(clock);
   const text = (value) => JSON.parse(JSON.stringify(value));
-  const append = async (event) => ({ ...(await events.append(text(event))), payload: event.payload });
-  const putInputs = (inputs) => execution.putInputs(text(inputs));
-  const putPayload = (ref, input) => execution.putPayload(ref, text(input));
-  return { ...stores, events: instead(events, { append }), execution: instead(execution, { putInputs, putPayload }) };
+  const written = new InMemoryEventStore(clock);
+  const append = async (event) => ({ ...(await written.append(text(event))), payload: event.payload });
+  const putInputs = (inputs) => stores.execution.putInputs(text(inputs));
+  const putPayload = (ref, input) => stores.execution.putPayload(ref, text(input));
+  const execution = instead(stores.execution, { putInputs, putPayload });
+  const events = new ProtectedEventStore(instead(written, { append }), execution, stores.workflows);
+  return { ...stores, events, execution };
 }
 
 /** `store` with some of its methods replaced. */
@@ -123,35 +123,60 @@ const answerTo = ({ options }, answer) =>
 
 const told = (error) => ({ code: error.code ?? "INTERNAL", message: error.message });
 
-export async function play({ workflows, vars, answers, turns, crash }) {
+/** What a step may name in place of a prompt, some of it in a pack. */
+const TEMPLATES = {
+  ask: "Ask about {{ vars.word }}, {{ vars.n }}.\n{{> tail}}",
+  look: "Look at {{#each inputs as input}}{{ input.name }}: {{ input.content }}{{/each}} for {{ run.workflowId }}.",
+  tail: "In the end: {{ vars.list }}",
+  "brisk/ask": "Quick: {{ vars.word }}. {{> tail}}",
+  "brisk/tail": "Done, {{ step.attempt }}.",
+};
+
+export async function play({ workflows, vars, answers, turns, crash, ...wide }) {
   const registry = new WorkflowRegistry();
   for (const definition of workflows) registry.register(parseWorkflow(JSON.stringify(definition)));
   const clock = new FakeClock();
-  const agents = turns && agentsThat(turns);
-  const dir = turns ? mkdtempSync(join(tmpdir(), "orrery-made-up-")) : "/work";
-  let stores = writing(memoryStores(clock));
+  const templates = new TemplateRegistry();
+  for (const [id, body] of Object.entries(TEMPLATES)) templates.registerSource(body, id);
+  let orchestrator;
   let cancels;
+  let runId;
+  const actor = wide.actor;
+  const agents =
+    turns &&
+    agentsThat(turns, (of, id) => {
+      const cancelled = orchestrator.cancel(of === "main" ? (runId ?? id) : id, "Never mind.", actor);
+      cancels.push(cancelled.catch(() => undefined));
+    });
+  let stores = storesOf(clock);
   const make = (stores) => {
     const own = [];
     cancels = own;
     const executors = builtinExecutors();
-    const orchestrator = new Orchestrator({
+    const made = new Orchestrator({
       stores,
       agents: agents ? agents.registry(clock) : new AgentRegistry(),
       ...(agents && { sessionFactory: agents.open, artifactWatchPollMs: 5 }),
       workflows: registry,
-      templates: new TemplateRegistry(),
-      workspaceProvider: new LocalWorkspaceProvider(dir),
+      templates,
+      workspaceProvider: new LocalWorkspaceProvider("/work"),
       humanInput: new PausingHumanInput(),
       executors,
       clock,
     });
-    executors.register(probe(() => orchestrator, own));
-    return orchestrator;
+    executors.register(probe(() => made, own));
+    return made;
   };
-  let died;
-  let death = crash && new Promise((resolve) => (died = () => resolve("died")));
-  let orchestrator = make(crash ? dying(stores, crash, died) : stores);
+  let death;
+  /** The next process, which dies if there is a crash left for it. */
+  const crashes = [crash, wide.crashAgain];
+  const next = () => {
+    const crash = crashes.shift();
+    let died;
+    death = crash && new Promise((resolve) => (died = () => resolve("died")));
+    orchestrator = make(crash ? dying(stores, crash, died) : stores);
+  };
+  next();
   const steps = [];
   /** One call of the orchestrator, unless its process dies under it. */
   const call = async (name, made) => {
@@ -165,27 +190,29 @@ export async function play({ workflows, vars, answers, turns, crash }) {
     const ended = await (death ? Promise.race([answer, death]) : answer);
     if (ended !== "died") return steps.push(ended);
     steps.push([name, "died"]);
-    death = undefined;
     // What a dead process held is free once its leases have run out.
     stores = { ...stores, leases: memoryStores(clock).leases };
-    orchestrator = make(stores);
+    next();
   };
-  let runId;
-  const started = orchestrator.startRun({ workflowId: "main", vars });
+  const { overrides, note } = wide;
+  const started = orchestrator.startRun({ workflowId: "main", vars, overrides, actor });
   await call(
     "start",
     started.then((id) => void (runId = id)),
   );
   if (!runId) [runId] = await stores.events.listRuns();
-  if (runId) {
+  const pending = [...answers];
+  const goOn = async (runId) => {
     await call("run", orchestrator.run(runId));
-    const pending = [...answers];
     for (let turn = 0; turn < 12; turn++) {
       const state = await orchestrator.getState(runId);
       if (["completed", "failed", "cancelled"].includes(state.run.status)) break;
       const [asked] = await orchestrator.pendingInputs();
       if (asked && pending.length > 0)
-        await call("answer", orchestrator.answer(asked.id, answerTo(asked, pending.shift())));
+        await call(
+          "answer",
+          orchestrator.answer(asked.id, answerTo(asked, pending.shift()), undefined, note, undefined, actor),
+        );
       for (const id of await family(stores, runId)) {
         const run = await orchestrator.getState(id);
         for (const step of run.stepOrder.map((id) => run.steps[id]).filter(needsEffectReview))
@@ -193,12 +220,23 @@ export async function play({ workflows, vars, answers, turns, crash }) {
       }
       await call("resume", orchestrator.resume(runId));
     }
-  }
+  };
+  if (runId) await goOn(runId);
   const runs = await story(stores, runId);
+  if (runId && wide.recover !== undefined) {
+    const { stepOrder } = await orchestrator.getState(runId);
+    const checkpoint = wide.recover === "latest" ? undefined : stepOrder[wide.recover];
+    let again;
+    const recovered = orchestrator.startCheckpointAttempt({ runId, checkpoint, actor });
+    await call(
+      "recover",
+      recovered.then((id) => void (again = id)),
+    );
+    if (again) await goOn(again);
+    if (again) runs.push(...(await story(stores, again)));
+  }
   if (!agents) return normal({ steps, runs });
-  rmSync(dir, { recursive: true });
-  const all = { steps, runs: runs.map((events) => withPrompts(events, agents.heard)), heard: agents.heard };
-  return normal(JSON.parse(JSON.stringify(all).replaceAll(dir, "/work")));
+  return normal({ steps, runs: runs.map((events) => withPrompts(events, agents.heard)), heard: agents.heard });
 }
 
 /** The run and its descendants, each in the order its parent started it. */
@@ -239,7 +277,9 @@ export function normal(value) {
   const text = JSON.stringify(sorted(value))
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "<time>")
     .replace(/"(durationMs|waitedMs)":\d+/g, '"$1":0')
-    .replace(/\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}|\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g, named);
+    .replace(/\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}|\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g, named)
+    // A secret such as 0 or 1 is taken out of the time that every id begins with.
+    .replace(/\b([a-z]+)_[0-9A-HJKMNP-TV-Z]*\[REDACTED\](?:[0-9A-HJKMNP-TV-Z]|\[REDACTED\])*/g, "$1_[REDACTED]");
   return JSON.parse(text);
 }
 
@@ -257,6 +297,13 @@ export default {
     run: play,
     *cases({ random }) {
       for (let i = 0; i < CASES; i++) yield { input: workflows(random, { crash: i % 3 === 2, agents: true }) };
+    },
+  },
+  wide: {
+    run: play,
+    *cases({ random }) {
+      const all = { agents: true, wide: true };
+      for (let i = 0; i < CASES; i++) yield { input: workflows(random, { crash: i % 3 === 2, ...all }) };
     },
   },
 };

@@ -3,10 +3,11 @@
  * answer: `node asking-agent.mjs <plays.json>`. A prompt that says `play <name>` plays that list.
  *
  * What it can do: `{ ask: toolCall, options? }` asks for permission, `{ read | write: path, … }` has the
- * daemon do the file work, `{ call: method, params }` sends anything else. The answers are in `did/<name>.json`
+ * daemon do the file work, `{ call: method, params }` sends anything else, and `{ wait: file }` waits until the
+ * scenario takes away the file that it makes. The answers are in `did/<name>.json`
  * of the directory it works in.
  */
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -32,7 +33,12 @@ const always = [
   { optionId: "never", name: "Always reject", kind: "reject_always" },
 ];
 
-async function act({ ask, options, read, write, call, params, ...more }, index) {
+async function act({ ask, options, read, write, call, params, wait, ...more }, index) {
+  if (wait) {
+    writeFileSync(wait, "");
+    while (existsSync(wait)) await new Promise((resolve) => setTimeout(resolve, 20));
+    return "waited";
+  }
   if (ask)
     return request("session/request_permission", {
       sessionId,

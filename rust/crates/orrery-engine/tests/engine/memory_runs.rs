@@ -540,6 +540,51 @@ edges:
         });
     }
 
+    /// Eval trials (#2465), from packages/engine/test/eval-trials-2465.test.ts.
+    #[test]
+    fn gives_an_eval_trial_no_brief_and_no_memory_tools_even_where_the_prompt_places_the_brief() {
+        let _on = only_features(&["evals", "project-memory"]);
+        local(async {
+            let app = setup("Known: [{{ memory }}]\nBuild the login form.", true).await;
+            let briefed = Rc::new(Cell::new(0));
+            let (memory, counted) = (app.memory.clone(), briefed.clone());
+            let compose = briefs(&memory);
+            app.harness.orchestrator.memory_brief.set(Some(Rc::new(move |step| {
+                counted.set(counted.get() + 1);
+                compose(step)
+            })));
+            let source = Rc::new(Source {
+                memory,
+                offers: Cell::new(MemoryToolsOffered {
+                    search: true,
+                    marks: true,
+                }),
+                offered: RefCell::default(),
+                searches: RefCell::default(),
+                proposals: RefCell::default(),
+            });
+            app.harness.orchestrator.memory_tools.set(Some(source.clone()));
+            let options = StartRunOptions {
+                eval_trial: Some(crate::eval_trials::trial()),
+                ..starting("brief", json!({}))
+            };
+            let state = app.harness.start_and_run(options).await;
+            assert_completed(&state);
+            // The template renders, with nothing in the place it left for memory.
+            let prompt = app.prompt(BUILD);
+            assert!(prompt.contains("Known: []"), "{prompt}");
+            assert!(!prompt.contains("linter"), "{prompt}");
+            assert_eq!(briefed.get(), 0);
+            assert!(source.offered.borrow().is_empty());
+            assert!(!log(app.stores(), &state.run.id).await.contains("\"memory\""));
+
+            // An ordinary run of the same workflow still gets its brief.
+            app.run().await;
+            assert_eq!(briefed.get(), 1);
+            assert!(!source.offered.borrow().is_empty());
+        });
+    }
+
     #[test]
     fn is_placed_where_a_template_asks_for_it_and_not_sent_twice() {
         remembering(async {

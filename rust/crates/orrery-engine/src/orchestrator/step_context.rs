@@ -19,7 +19,7 @@ use orrery_model::{
 };
 use orrery_peers::lifecycle::PeerStepParticipant;
 use orrery_run::Services;
-use orrery_run::human_input::{HumanInputPort, abortable_human_input};
+use orrery_run::human_input::{HumanInputPort, PausingHumanInput, abortable_human_input};
 use orrery_run::live_delivery::LiveDelivery;
 use orrery_run::live_sessions::LiveSessionEntry;
 use orrery_run::model::{AgentRegistry, EventDraft, OpenSessionSubagent, WorkflowRegistry};
@@ -52,6 +52,20 @@ struct Step {
     services: Services,
     peer: Option<Rc<PeerStepParticipant>>,
     live: Option<Rc<dyn LiveDelivery>>,
+}
+
+/// The port of its own that a run's questions go to, if they never go to a person: an eval trial (#2471)
+/// asks nobody, it parks. Neither the configured port nor live input is asked for it.
+///
+/// In TypeScript the runner of an experiment may name another port for a trial. The daemon has no such
+/// runner.
+pub(super) fn own_human_input(rc: &RunContext) -> Option<Rc<dyn HumanInputPort>> {
+    rc.state
+        .borrow()
+        .run
+        .eval_trial
+        .as_ref()
+        .map(|_| Rc::new(PausingHumanInput) as _)
 }
 
 impl Orchestrator {
@@ -89,8 +103,9 @@ impl Orchestrator {
         let run = rc.clone();
         services.insert(Rc::new(AdmittedMemoryReader(Rc::new(move || admitted_memory(&run)))));
         let generation = rc.generation.borrow().clone();
-        let port = match (&generation, self.generation_human_input.get()) {
-            (Some(generation), Some(human_input)) => human_input(generation),
+        let port = match (own_human_input(rc), &generation, self.generation_human_input.get()) {
+            (Some(own), ..) => own,
+            (None, Some(generation), Some(human_input)) => human_input(generation),
             _ => self.human_input.get(),
         };
         let signal = rc.abort.signal();
