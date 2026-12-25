@@ -57,8 +57,9 @@ note = "only the CLI and the app plan these edits; the daemon takes the config t
 
 [[source]]
 ts = "packages/daemon/src/delegation/capacity.ts"
-state = "todo"
+state = "ported"
 blob = "c448c920fdeae572343545d7cc8d001f83110323"
+rust = ["rust/crates/orrery-delegation/src/capacity.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/daemon-session.ts"
@@ -67,8 +68,9 @@ blob = "334f94c73b1b01644ed64eec4529b76265d445d7"
 
 [[source]]
 ts = "packages/daemon/src/delegation/enrollment.ts"
-state = "todo"
+state = "ported"
 blob = "276129bd2fc4e9cc7c4b35c751da9ce96a1f1943"
+rust = ["rust/crates/orrery-delegation/src/enrollment.rs", "rust/crates/orrery-delegation/src/enrollment/enroll.rs", "rust/crates/orrery-delegation/src/enrollment/files.rs", "rust/crates/orrery-delegation/src/enrollment/journal.rs", "rust/crates/orrery-delegation/src/enrollment/lock.rs", "rust/crates/orrery-delegation/src/enrollment/remote_cli.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/index.ts"
@@ -77,8 +79,9 @@ blob = "4fd671459f7c1fe1c0474f0c1703b19fcd1cc437"
 
 [[source]]
 ts = "packages/daemon/src/delegation/links.ts"
-state = "todo"
+state = "ported"
 blob = "a76d149f0988ebef1a7f77d4ae257ed6aff35097"
+rust = ["rust/crates/orrery-delegation/src/links.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/peer-bridge-remote.ts"
@@ -92,18 +95,21 @@ blob = "c217259a426736046d28d747e5af808746821970"
 
 [[source]]
 ts = "packages/daemon/src/delegation/purposes.ts"
-state = "todo"
+state = "ported"
 blob = "2bba59c5cf93e51d61d57cdcb4ab9a19acf23235"
+rust = ["rust/crates/orrery-delegation/src/purposes.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/receipts.ts"
-state = "todo"
+state = "ported"
 blob = "ab0e556076948b038d9fb0e1cef783b91af40b3d"
+rust = ["rust/crates/orrery-delegation/src/receipts.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/remote-client.ts"
-state = "todo"
+state = "ported"
 blob = "81ee6803316796380f2c8bb3212a0ac6eee3f3b6"
+rust = ["rust/crates/orrery-delegation/src/remote_client.rs"]
 
 [[source]]
 ts = "packages/daemon/src/delegation/remotes-model.ts"
@@ -185,8 +191,9 @@ blob = "fa39fa2e00171c9782196532820a1f5e65fe5156"
 
 [[test]]
 ts = "packages/daemon/test/host-workstreams.test.ts"
-state = "todo"
+state = "not-needed"
 blob = "e5b2d4b2663b0342792bd00f827ece950b9b54a0"
+note = "its source, host-workstreams.ts, is not reached by the daemon"
 
 [[test]]
 ts = "packages/daemon/test/pool-drain-edits-1237.test.ts"
@@ -196,8 +203,9 @@ note = "only the CLI and the app plan these edits; the daemon takes the config t
 
 [[test]]
 ts = "packages/daemon/test/remote-capacity.test.ts"
-state = "todo"
+state = "ported"
 blob = "b053d637bb08bd952f3f70680a718b19e91a0f1f"
+rust = ["rust/crates/orrery-delegation/src/capacity.rs"]
 
 [[test]]
 ts = "packages/daemon/test/remote-pools-1237.test.ts"
