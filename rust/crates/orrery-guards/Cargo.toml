@@ -32,5 +32,6 @@ tokio-util.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
+futures-util.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
