@@ -1,7 +1,7 @@
 [[source]]
 ts = "packages/core/src/config.ts"
 state = "ported"
-blob = "304b54dfdc52ffb1b51d149f6283f7a65c3f3e46"
+blob = "27c310f4a899f924d1ce4403e7126c597a939bb4"
 rust = ["rust/crates/orrery-model/src/config.rs"]
 
 [[source]]

@@ -33,12 +33,15 @@ use orrery_coordinator::linked_daemons::{LinkedDaemons, LinkedDaemonsOptions};
 use orrery_coordinator::memory::{
     CoordinatorMemory, CoordinatorMemoryOptions, CoordinatorMemoryPermission, CoordinatorMemoryService,
 };
+use orrery_coordinator::one_off::{CoordinatorOneOff, CoordinatorOneOffSource};
 use orrery_coordinator::relay::{CoordinatorRelays, CoordinatorRelaysOptions};
 use orrery_coordinator::service::{CoordinatorService, CoordinatorServiceConfig, CoordinatorServiceOptions};
 use orrery_coordinator::watches::{CoordinatorWatchSource, LINKED_WATCH_POLL_MS};
 use orrery_core::features::feature_enabled;
 use orrery_js::json::stringify;
 use orrery_memory::MemoryBriefConfig;
+use orrery_model::features::FeatureContext;
+use orrery_model::one_off::one_off_workflows_enabled;
 use orrery_model::{ActorVia, MutationActor, OrreryEvent};
 use orrery_protocol::{CoordinatorDaemonView, LINKED_DAEMONS_MAX, UI_VIEWS_SAVE_METHOD};
 use orrery_store::CoordinatorJournal;
@@ -92,6 +95,9 @@ pub struct CoordinatorServiceSource {
     pub clock: Rc<dyn Clock>,
     /// Set only when the `project-memory` flag constructed the memory service.
     pub memory: Option<CoordinatorMemorySource>,
+    /// One-off workflows (#2440): what a graph is checked against and how an approved one is started.
+    /// Used only with the incubating `one-off-workflows` flag on. The daemon adds the credential check.
+    pub one_off: Option<CoordinatorOneOffSource>,
     /// The linked daemons the coordinator reaches (#1898): `coordinator.linkedDaemons`, each a remote
     /// enrolled for the coordinator. Absent, or the incubating `coordinator-remote` flag off (#1908):
     /// this daemon alone.
@@ -113,6 +119,7 @@ impl CoordinatorServiceSource {
             linked_watch_poll_ms: LINKED_WATCH_POLL_MS,
             clock: system_clock(),
             memory: None,
+            one_off: None,
             linked_daemons: None,
         }
     }
@@ -159,6 +166,14 @@ impl MountedCoordinator {
                     holds: Rc::new(move |actor, permission| behalf.memory_holds(actor, permission)),
                 }))
             });
+        let one_off = source
+            .one_off
+            .filter(|_| one_off_workflows_enabled(&FeatureContext::default()))
+            .map(|one_off| {
+                let behalf = behalf.clone();
+                let holds = Rc::new(move |actor: &MutationActor| behalf.one_off_holds(actor));
+                Rc::new(CoordinatorOneOff::new(one_off, holds))
+            });
         // Remote use (#1908): linked daemons, their watches and the app relay stay behind the
         // incubating `coordinator-remote` flag until the topology matrix (#1902) passes. Without it
         // the coordinator reaches this daemon only: its tools take no `daemon`, and no relay is offered.
@@ -180,6 +195,11 @@ impl MountedCoordinator {
             move || config()?.service.mandates
         }));
         gateway.memory.clone_from(&memory);
+        gateway.one_off = one_off;
+        gateway.one_off_max_turns = Some(Rc::new({
+            let config = section(&config);
+            move || config()?.service.one_off_max_turns
+        }));
         gateway.watches = Some(Rc::new(move || watches));
         if let Some(routes) = &routes {
             let listed = routes.clone();
@@ -414,6 +434,17 @@ impl Behalf {
             CoordinatorMemoryPermission::Write => Permission::MemoryWrite,
         };
         self.latest(actor).is_some_and(|latest| holds(&latest, permission))
+    }
+
+    /// Whether a thread owner's credential may write and start any workflow (#2445). Approving a one-off
+    /// workflow does both, so it takes what publishing and starting one take. Those grants are never on
+    /// a credential kept to some workflows.
+    fn one_off_holds(&self, actor: &MutationActor) -> bool {
+        self.approver_now(actor).is_some_and(|principal| {
+            [Permission::ConfigRead, Permission::ConfigWrite, Permission::RunsStart]
+                .into_iter()
+                .all(|permission| holds(&principal, permission))
+        })
     }
 
     /// The action gate (#1885): whether a person may act through the coordinator now.

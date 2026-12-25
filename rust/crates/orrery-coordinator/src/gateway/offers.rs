@@ -5,7 +5,7 @@ use orrery_base::{Json, OrreryError, Result, json};
 use orrery_js::date;
 use orrery_model::{
     COORDINATOR_MANDATE_REQUEST_SCHEMA, COORDINATOR_MANDATE_TOOLS, COORDINATOR_REQUEST_MANDATE_TOOL,
-    CoordinatorActionEffect, CoordinatorMandateRequest, MutationActor,
+    CoordinatorActionEffect, CoordinatorMandateRequest, MutationActor, RUN_ONE_OFF_WORKFLOW_TOOL,
 };
 use orrery_protocol::linked_daemons::linked_daemons_of;
 use orrery_protocol::{
@@ -25,6 +25,7 @@ use super::routing::{is_first_use, routed_daemon_of};
 use super::types::*;
 use super::{CoordinatorGateway, MAX_ARGS_BYTES};
 use crate::memory::{CoordinatorMemoryPolicy, CoordinatorMemoryTool};
+use crate::one_off::{CoordinatorOneOffPolicy, CoordinatorOneOffTool};
 use crate::schemas;
 use crate::views::proposes_view;
 use crate::watches::watch_tool_views;
@@ -87,6 +88,14 @@ impl CoordinatorGateway {
             reads: approvals.read == ReadApproval::Allow,
             // Fail closed: only the `ask` policy (the default) lets a coordinator propose a change.
             mutations: approvals.mutate.unwrap_or(ActionApproval::Ask) == ActionApproval::Ask,
+        }
+    }
+
+    /// The `coordinator.approvals` policy as the one-off workflow tools read it (#2445).
+    pub(super) fn one_off_policy(&self) -> CoordinatorOneOffPolicy {
+        CoordinatorOneOffPolicy {
+            reads: self.read_allowed(),
+            runs: self.asks(OperatorToolEffect::Run),
         }
     }
 
@@ -269,6 +278,11 @@ impl CoordinatorGateway {
         if tool_name == COORDINATOR_REQUEST_MANDATE_TOOL {
             return self.mandates_offered(actor);
         }
+        if tool_name == RUN_ONE_OFF_WORKFLOW_TOOL {
+            let one_off = self.options.one_off.as_ref();
+            return one_off
+                .is_some_and(|one_off| one_off.offers(actor, CoordinatorOneOffTool::Run, self.one_off_policy()));
+        }
         // Anything on a linked daemon (#1899) is decided only by the person who enrolled its link.
         if let Some(daemon) = routed_daemon_of(args)
             && self.link_refusal(daemon, Some(&actor.principal_id)).is_some()
@@ -305,6 +319,10 @@ impl CoordinatorGateway {
                 .memory
                 .as_ref()
                 .is_some_and(|memory| memory.holds(actor, tool));
+        }
+        if CoordinatorOneOffTool::named(method).is_some() {
+            let one_off = self.options.one_off.as_ref();
+            return one_off.is_some_and(|one_off| one_off.holds(actor));
         }
         if authority == AnswerAuthority::Act {
             return self.options.may_act.as_ref().is_some_and(|may| may(actor, method));
@@ -350,6 +368,9 @@ impl CoordinatorGateway {
         }
         if self.watches_offered(actor) {
             tools.extend(watch_tool_views(self.options.linked.is_some()));
+        }
+        if let Some(one_off) = &self.options.one_off {
+            tools.extend(one_off.tools(actor, self.one_off_policy()));
         }
         tools.extend(self.memory_tools(actor));
         Ok(tools)

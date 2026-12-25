@@ -6,6 +6,7 @@
 pub mod abort;
 pub mod async_local;
 pub mod child_process;
+pub mod child_program;
 pub mod clock;
 pub mod error;
 pub mod error_code;

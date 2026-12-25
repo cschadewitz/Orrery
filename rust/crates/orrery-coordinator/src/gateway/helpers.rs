@@ -10,6 +10,7 @@ use orrery_protocol::ProtocolFault;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use crate::one_off::OneOffStartRefused;
 use crate::value::{get, text};
 use crate::views::saved_view_id;
 use orrery_delegation::remote_client::RemoteFault;
@@ -136,7 +137,8 @@ pub(crate) fn thrown_code(error: &OrreryError) -> Option<&str> {
     }
     let fault = error.downcast_ref::<RemoteFault>().map(|fault| fault.code.as_str());
     let protocol = || error.downcast_ref::<ProtocolFault>().map(|fault| fault.code.as_str());
-    fault.or_else(protocol).or_else(|| error.errno())
+    let refused = || error.downcast_ref::<OneOffStartRefused>().map(|refusal| refusal.code);
+    fault.or_else(protocol).or_else(refused).or_else(|| error.errno())
 }
 
 /// A refusal's stable code, one line and short enough for the journal.
@@ -158,7 +160,7 @@ pub(super) fn args_bytes(args: &Json) -> usize {
 }
 
 /// `Buffer.byteLength(JSON.stringify(value))`.
-pub(super) fn json_bytes(value: &impl Serialize) -> usize {
+pub(crate) fn json_bytes(value: &impl Serialize) -> usize {
     string::byte_len(&json::stringify(value))
 }
 
