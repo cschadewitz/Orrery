@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { THEMES } from "@orrery/design";
-import type { ConfigDocument, ConfigGetResult, ConfigSetParams } from "@orrery/protocol";
+import type { ConfigDocument, ConfigGetResult, ConfigSetParams, HookView, HooksTrustParams } from "@orrery/protocol";
 import { featureWarning } from "@orrery/protocol";
 import type { OrreryBridge } from "../../src/bridge.js";
 import type { FirstRunBridge, FirstRunStatus } from "../../src/first-run-contract.js";
@@ -538,6 +538,148 @@ it("shows the hooks warning before a change that opts in is saved, and saves onl
   fireEvent.click(save);
   await screen.findByText(/^Saved and applied\./);
   expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1);
+});
+describe("hooks a save adds or changes (#1946)", () => {
+  const digest = (c: string) => `sha256:${c.repeat(64)}`;
+  const guard = { id: "guard", event: "tool.pre", command: { program: "/opt/private-program.sh" } };
+  const candidate = {
+    agents: [{ id: "claude", command: "new-command", roles: ["developer"] }],
+    version: 3,
+    hooks: { list: [guard] },
+  };
+  const HOOK_METHODS = ["hooks.list", "hooks.get", "hooks.trust", "hooks.revoke"];
+
+  function withHooks(options: Parameters<typeof setup>[0], methods = HOOK_METHODS) {
+    const f = setup({ candidate, ...options });
+    let trusted = false;
+    const view = (hookId: string, state: HookView["trust"]): HookView => ({
+      hookRef: `daemon/${hookId}`,
+      hookId,
+      scope: "daemon",
+      source: "daemon",
+      events: ["tool.pre"],
+      handler: "command",
+      enabled: true,
+      counted: true,
+      trust: state,
+    });
+    const trust = vi.fn((params: HooksTrustParams) => {
+      if (!params.reviewed)
+        return {
+          ok: true as const,
+          result: {
+            trusted: false as const,
+            review: {
+              hookRef: params.hookRef,
+              definitionDigest: digest("a"),
+              programPath: "/opt/private-program.sh",
+              programDigest: digest("b"),
+            },
+            asOf: AS_OF,
+          },
+        };
+      trusted = true;
+      return {
+        ok: true as const,
+        result: {
+          trusted: true as const,
+          hookRef: params.hookRef,
+          trustHash: digest("c"),
+          trustedAt: AS_OF,
+          asOf: AS_OF,
+        },
+      };
+    });
+    f.fake.script({
+      "hooks.list": () => ({
+        ok: true,
+        result: {
+          // The saved hook is listed only once the daemon runs the configuration that declares it.
+          hooks: [
+            ...(f.applies() > 0
+              ? [view("guard", trusted ? { state: "trusted" } : { state: "untrusted", reason: "untrusted" })]
+              : []),
+            view("older", { state: "untrusted", reason: "untrusted" }),
+          ],
+          asOf: AS_OF,
+        },
+      }),
+      "hooks.trust": trust,
+    });
+    act(() =>
+      f.fake.connect({
+        ...f.fake.connection,
+        methods: ["config.get", "config.set", "config.apply", ...methods],
+        versions: { app: "2.134", daemon: "2.134" },
+      }),
+    );
+    return { ...f, trust };
+  }
+  async function review() {
+    await screen.findByRole("group", { name: "Configuration" });
+    fireEvent.change(command(), { target: { value: "new-command" } });
+    fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+    return screen.findByRole("group", { name: "Hooks this change adds or changes" });
+  }
+
+  it("lists them before the save, trusts nothing by saving, then trusts exactly what is reviewed", async () => {
+    const f = withHooks({});
+    const before = await review();
+    expect(before.textContent).toContain("guard");
+    expect(before.textContent).toContain("new");
+    expect(before.textContent).toContain("Saving does not trust them.");
+    // A definition's values stay behind Review private YAML.
+    expect(before.textContent).not.toContain("private-program");
+    expect(screen.queryByRole("region", { name: "Hooks you saved" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save and apply" }));
+    const saved = await screen.findByRole("region", { name: "Hooks you saved" });
+    const row = await waitFor(() => {
+      const found = saved.querySelector<HTMLElement>('[data-hook-ref="daemon/guard"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(row.dataset.trust).toBe("untrusted");
+    // Only the hook this save changed; one that waited already is pointed to, not listed.
+    expect(saved.querySelectorAll("[data-hook-row]")).toHaveLength(1);
+    expect(saved.textContent).toMatch(/1.other hook not trusted yet\. Review it under Hooks, below\./);
+    expect(f.trust).not.toHaveBeenCalled();
+
+    fireEvent.click(within(row).getByRole("button", { name: "Review trust for guard" }));
+    const shown = await within(row).findByRole("group", { name: "Review trust for guard" });
+    expect(shown.textContent).toContain("/opt/private-program.sh");
+    expect(shown.textContent).toContain(digest("b"));
+    fireEvent.click(within(shown).getByRole("button", { name: "Trust exactly this for guard" }));
+    await waitFor(() => expect(row.dataset.trust).toBe("trusted"));
+    expect(f.trust.mock.calls.map(([params]) => params.reviewed)).toEqual([
+      undefined,
+      { definitionDigest: digest("a"), programDigest: digest("b") },
+    ]);
+
+    const dismiss = within(saved).getByRole("button", { name: "Dismiss" });
+    dismiss.focus();
+    fireEvent.click(dismiss);
+    expect(screen.queryByRole("region", { name: "Hooks you saved" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Configuration review and activation" }));
+  });
+
+  it("offers no trust to a caller without hooks.trust, and says who can", async () => {
+    withHooks({}, ["hooks.list"]);
+    await review();
+    fireEvent.click(screen.getByRole("button", { name: "Save and apply" }));
+    const saved = await screen.findByRole("region", { name: "Hooks you saved" });
+    await waitFor(() => expect(saved.querySelector('[data-hook-ref="daemon/guard"]')).not.toBeNull());
+    expect(within(saved).queryByRole("button", { name: /trust/i })).toBeNull();
+    expect(saved.textContent).toContain("needs the hooks.trust permission");
+  });
+
+  it("does not list them as live while the saved configuration waits for a restart", async () => {
+    withHooks({ applyOutcome: "restart-required" });
+    await review();
+    fireEvent.click(screen.getByRole("button", { name: "Save and apply" }));
+    await screen.findByText(/1.hook added or changed, and not trusted by saving\./);
+    expect(screen.queryByRole("region", { name: "Hooks you saved" })).toBeNull();
+  });
 });
 it("shows peer collaboration's own warning before a change that opts in is saved, and saves only once accepted (#1853)", async () => {
   const f = setup({ candidate: { experimental: { "peer-collaboration": true } } });
