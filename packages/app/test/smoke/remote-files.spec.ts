@@ -7,8 +7,8 @@
  * own switches turn off (`test/layout/keyring-store.cjs`). The page, its content policy, the
  * preload, the main process, the credential store and both transports are the app's own.
  *
- * Prerequisite: `pnpm run build`. No screen shows remote files yet (#2538), so the test puts the
- * elements into the page itself.
+ * Prerequisite: `pnpm run build`. The test puts the elements into the page itself: what the artifact
+ * panel shows, from a real daemon, is `remote-files-daemon.spec.ts`.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -20,8 +20,9 @@ import { test, expect, _electron as electron, type ElectronApplication, type Pag
 import { FILE_PIECE_MAX_BYTES as PIECE, type FileRef } from "@orrery/protocol";
 import type { OrreryBridge } from "../../src/bridge.js";
 import { FakeDaemon } from "../files/fake-daemon.js";
-import { noisePng, webm } from "../files/media.js";
+import { noisePng } from "../files/media.js";
 import { standInSsh } from "../files/stand-in-ssh.js";
+import { encodeVideo } from "./encode-video.js";
 
 const appDir = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 /** Same local-only opt-out as `app-shell.spec.ts`; CI never sets it. */
@@ -46,47 +47,6 @@ const cached = () => {
   const folder = join(dir, "profile", "remote-files");
   return existsSync(folder) ? readdirSync(folder).filter((name) => /^[0-9a-f]{64}$/.test(name)) : [];
 };
-
-/** Red for the first half and blue for the second, so a screenshot tells where in it one is. */
-async function encodeVideo(): Promise<Buffer> {
-  const size = { width: 320, height: 180 };
-  const frames = await page.evaluate(
-    async ({ width, height, seconds }) => {
-      const canvas = new OffscreenCanvas(width, height);
-      const draw = canvas.getContext("2d")!;
-      const encoded: { at: number; key: boolean; data: string }[] = [];
-      const encoder = new VideoEncoder({
-        output: (chunk) => {
-          const bytes = new Uint8Array(chunk.byteLength);
-          chunk.copyTo(bytes);
-          encoded.push({
-            at: chunk.timestamp / 1000,
-            key: chunk.type === "key",
-            data: btoa(String.fromCharCode(...bytes)),
-          });
-        },
-        error: (error) => {
-          throw error;
-        },
-      });
-      encoder.configure({ codec: "vp8", width, height, bitrate: 300_000, framerate: 10 });
-      for (let i = 0; i < seconds * 10; i += 1) {
-        draw.fillStyle = i < seconds * 5 ? "rgb(200,0,0)" : "rgb(0,0,200)";
-        draw.fillRect(0, 0, width, height);
-        const frame = new VideoFrame(canvas, { timestamp: i * 100_000 });
-        encoder.encode(frame, { keyFrame: i % 10 === 0 });
-        frame.close();
-      }
-      await encoder.flush();
-      return encoded;
-    },
-    { ...size, seconds: SECONDS },
-  );
-  return webm(
-    frames.map((frame) => ({ ...frame, data: Buffer.from(frame.data, "base64") })),
-    { ...size, padding: 600_000 },
-  );
-}
 
 test.beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "orrery-remote-files-"));
@@ -129,7 +89,7 @@ test.beforeAll(async () => {
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [picked] });
   }, tokenFile);
 
-  const [png, movie] = [noisePng(300, 200), await encodeVideo()];
+  const [png, movie] = [noisePng(300, 200), await encodeVideo(page, SECONDS)];
   picture = daemon.add("picture", "image/png", png, "plot.png");
   video = daemon.add("video", "video/webm", movie, "demo.webm");
   lastPiece = Math.floor((movie.length - 1) / PIECE);

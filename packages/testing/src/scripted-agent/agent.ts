@@ -450,14 +450,19 @@ export class ScriptedAgent {
             continue;
           }
         }
-        const content = renderEntry(entry, { kind: d.kind, path: d.path, n, prompt: text, answer });
+        const content =
+          entry.file === undefined
+            ? renderEntry(entry, { kind: d.kind, path: d.path, n, prompt: text, answer })
+            : await readFile(entry.file);
         await mkdir(dirname(d.path), { recursive: true });
-        await writeFile(d.path, content, "utf8");
+        await writeFile(d.path, content);
         await ctx.client.notify(acp.methods.client.session.update, {
           sessionId,
           update: { sessionUpdate: "tool_call_update", toolCallId, status: "completed" },
         });
-        await say(`Wrote ${d.kind} (${content.length} chars) to ${d.path}\n`);
+        await say(
+          `Wrote ${d.kind} (${content.length} ${typeof content === "string" ? "chars" : "bytes"}) to ${d.path}\n`,
+        );
         if (entry.stopReason) stopReason = entry.stopReason;
       }
       await this.saveState(state);
