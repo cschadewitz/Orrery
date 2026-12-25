@@ -2,8 +2,9 @@
 //! decides ids and versions; the store just persists.
 //!
 //! **A blob is bytes** (#226). There are two ways to read one back, because there are two kinds of
-//! caller: `content(id)` decodes UTF-8 and returns a string, which is unchanged for every text
-//! artifact, and `bytes(id)` returns the blob untouched, for a caller that knows it is not text.
+//! caller: `content(id)` decodes UTF-8 and returns a string, for the artifacts that are text (specs,
+//! plans, diffs, reports), and `bytes(id)` returns the blob untouched, for a caller that knows it is
+//! not text.
 //! The index says which one is meaningful: `mediaType` is the producer's claim about the body and
 //! `size` is how big it is.
 
