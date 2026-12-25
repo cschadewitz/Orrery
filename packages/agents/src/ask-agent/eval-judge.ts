@@ -28,18 +28,26 @@ import { AgentAskFailed } from "./errors.js";
 export interface EvalJudgeAskOptions {
   /** The configuration's agent for a selector. Throws when there is none, as `HostRegistry.resolve` does. */
   resolveAgent: (selector: AgentSelector) => AgentSpec;
+  /** Gets fixed codes only: what an agent or its start threw can hold anything, so it is not logged. */
   logger?: Logger | undefined;
 }
 
 const NOT_ASKED: EvalUsage = { turns: 0, costs: [], costComplete: true };
-/** The question was sent, and what it cost is not known. */
-const NOT_REPORTED: EvalUsage = { turns: 1, costs: [], costComplete: false };
 
-/** An agent names its own currency, so one that a grade could not hold counts as not reported. */
-function usageOf({ cost }: AgentAnswer): EvalUsage {
-  const usage = EvalUsageSchema.safeParse({ turns: 1, costs: cost ? [cost] : [], costComplete: cost !== undefined });
-  return usage.success ? usage.data : NOT_REPORTED;
+/**
+ * What a question that was sent cost. Without an answer, a cost the agent had reported is the least it
+ * spent. An agent names its own currency, so one that a grade could not hold counts as not reported.
+ */
+function usageOf(cost: AgentAnswer["cost"], answered: boolean): EvalUsage {
+  const usage = EvalUsageSchema.safeParse({
+    turns: 1,
+    costs: cost ? [cost] : [],
+    costComplete: answered && cost !== undefined,
+  });
+  return usage.success ? usage.data : { turns: 1, costs: [], costComplete: false };
 }
+
+const codeOf = (error: unknown) => (error instanceof OrreryError ? error.code : "unknown");
 
 export function evalJudgeAsk({ resolveAgent, logger = silentLogger }: EvalJudgeAskOptions): EvalJudgeAsk {
   return async (selector, { system, schema, text }, { signal }) => {
@@ -48,7 +56,7 @@ export function evalJudgeAsk({ resolveAgent, logger = silentLogger }: EvalJudgeA
     try {
       agent = resolveAgent(selector);
     } catch (error) {
-      logger.warn("an eval judge's agent was not found", { error });
+      logger.warn("an eval judge's agent was not found", { code: codeOf(error) });
       return { failed: "The configuration has no agent for this judge.", usage: NOT_ASKED };
     }
     const agentId = agent.id;
@@ -67,21 +75,20 @@ export function evalJudgeAsk({ resolveAgent, logger = silentLogger }: EvalJudgeA
         schema,
         startNext: false,
         signal,
-        logger,
       });
       const answer = await asker.ask(text, { signal, beforeSend: () => void (sent = true) });
-      return { agentId, model: answer.model, text: answer.text, usage: usageOf(answer) };
+      return { agentId, model: answer.model, text: answer.text, usage: usageOf(answer.cost, true) };
     } catch (error) {
       if (!(error instanceof AgentAskFailed)) throw error;
-      logger.warn("an eval judge did not answer", { agentId, code: error.code, error });
+      logger.warn("an eval judge did not answer", { agentId, route, code: error.code, sent });
       return {
         agentId,
         failed: `The judge gave no answer: ${error.message}.`,
-        usage: sent ? NOT_REPORTED : NOT_ASKED,
+        usage: sent ? usageOf(error.cost, false) : NOT_ASKED,
       };
     } finally {
       // The answer does not wait for the process to stop.
-      void asker?.close().catch((error: unknown) => logger.warn("an eval judge's agent was left", { agentId, error }));
+      void asker?.close().catch(() => logger.warn("an eval judge's agent may still be running", { agentId, route }));
     }
   };
 }

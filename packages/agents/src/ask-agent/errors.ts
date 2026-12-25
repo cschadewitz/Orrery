@@ -20,6 +20,12 @@ export type AgentAskFailureCode = keyof typeof MEANINGS;
 
 /** `cause` is what the route threw, for a log; `code` is what a caller decides by. */
 export class AgentAskFailed extends Error {
+  /**
+   * What the agent had said the question cost before it failed. It may have spent more since, and
+   * absent means it had said nothing, not that nothing was spent.
+   */
+  cost?: { amount: number; currency: string } | undefined;
+
   constructor(
     readonly code: AgentAskFailureCode,
     readonly agentId: string,

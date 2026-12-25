@@ -28,9 +28,11 @@ const update = (u) => out({ method: "session/update", params: { sessionId: "s1",
 const say = (text) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
 
 function prompt(id, text) {
+  const spend = () =>
+    process.env.ASK_COST &&
+    update({ sessionUpdate: "usage_update", used: 1, size: 100, cost: JSON.parse(process.env.ASK_COST) });
   const end = (stopReason = "end_turn") => {
-    if (process.env.ASK_COST)
-      update({ sessionUpdate: "usage_update", used: 1, size: 100, cost: JSON.parse(process.env.ASK_COST) });
+    spend();
     out({ id, result: { stopReason } });
   };
   const script = process.env.ASK_SCRIPT ?? text.split("\n").at(-1);
@@ -66,6 +68,9 @@ function prompt(id, text) {
       return end("max_tokens");
     case "refuse":
       return end("refusal");
+    case "spend-and-hang":
+      spend();
+      return log({ reported: "cost" });
     case "hang":
       return;
     default:

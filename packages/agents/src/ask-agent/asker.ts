@@ -254,6 +254,7 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
     });
     aborted.catch(() => undefined);
     let started: Started | undefined;
+    let cost: AgentAnswer["cost"];
     try {
       const slot = prepare();
       const warm = slot.running;
@@ -261,7 +262,6 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
       started = await Promise.race([slot.opened, aborted, closed]);
       if (next === slot) next = undefined;
       const said: string[] = [];
-      let cost: AgentAnswer["cost"];
       started.session.onUpdate(({ raw }) => {
         // A running total for the session, and this question is all the session does.
         if (
@@ -294,7 +294,9 @@ export async function openAgentAskerWith(options: AgentAskerOptions, seams: AskR
         ...(cost ? { cost } : {}),
       };
     } catch (error) {
-      throw askFailure(agentId, error, "agent-failed");
+      const failed = askFailure(agentId, error, "agent-failed");
+      failed.cost = cost;
+      throw failed;
     } finally {
       if (onAbort) signal?.removeEventListener("abort", onAbort);
       if (started) track(started.stop());

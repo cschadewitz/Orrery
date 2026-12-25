@@ -96,14 +96,21 @@ The question and the reading of the answer are `packages/core/src/evals/judge.ts
 - **What is sent.** The rubric goes in the instructions. The case, what was expected and the named
   artifacts go in the message as one JSON value, so text in an artifact cannot end it and become
   instructions. A model can still be swayed by what it reads. The variant, the agent that did the work and
-  the other trials are not in it, and the protected values the runner names are redacted from it.
+  the other trials are not in it.
+- **What may be sent.** The protected values the caller names are redacted where they appear literally.
+  That is not permission to send the rest: an artifact can hold other private content, and the judge's
+  model may be an outside service. Nothing here decides that. The experiment runner (#2471) must, before
+  it asks a judge.
 - **What fits.** At most 256 KiB of material. More than that is `ungraded`, never cut.
 - **What an answer can do.** It is one grade: pass or fail, an optional score and one line why. An
   unsure judge, a malformed answer, a refusal, a used tool or five minutes without an answer is
   `ungraded`. A run that did not make the artifact fails without a question.
 - **Whose bill.** Any sign-in the agent has: naming it in the suite is the person's choice. The grade
   records the agent, its model, the rubric's digest and the cost the agent reported, apart from the
-  trial's own cost. A cost that was not reported is recorded as such.
+  trial's own cost. Once a question was sent, a cost that was not reported is recorded as unknown, and
+  one reported before the answer failed as the least it was. Grading that is stopped has no grade, but
+  still returns what is known of its cost.
+- **What is logged.** Fixed codes, never the errors an agent or its start threw.
 - **The agent's tools.** As in the table above: a Codex or ACP judge still has them, and dropping its
   answer does not undo what one did. The Claude Agent SDK route has none.
 - **One agent for one question.** It is started for the question, on the agent's `defaultModel`, and
