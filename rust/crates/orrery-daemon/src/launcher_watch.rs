@@ -132,6 +132,7 @@ mod tests {
 
     use orrery_testkit::{local, until};
     use tokio::net::TcpListener;
+    use tokio::time::timeout;
 
     use super::*;
 
@@ -220,6 +221,12 @@ mod tests {
         let port = before.local_addr().unwrap().port();
         assert!(!can_listen("localhost", port).await);
         drop(before);
-        assert!(can_listen("localhost", port).await);
+        // A program that another test starts holds the listener too, until it is itself.
+        let free = async {
+            while !can_listen("localhost", port).await {
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        timeout(Duration::from_secs(10), free).await.unwrap();
     }
 }
