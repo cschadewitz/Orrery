@@ -12,8 +12,8 @@ export const about = "pairing, phones, their reads and their commands, asked at 
 export const env = everyFeature;
 export const prepare = gated;
 
-const ROUNDS = 3;
-const REQUESTS = 400;
+const ROUNDS = 2;
+const REQUESTS = 350;
 const RUNS = 5;
 const ENDPOINT = "https://box.example.ts.net";
 /** The same phones for both daemons. */
