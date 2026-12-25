@@ -34,6 +34,7 @@ use orrery_run::orchestrator::{
 };
 
 use crate::faults::{fault, merged};
+use orrery_protocol::errors::ProtocolOnlyErrorCode as Code;
 
 pub use answer::{
     AnswerAndResume, AnswerAndResumeResult, AnswerCall, OperatorDecisionKind, OperatorDecisionTarget, ResumeWith,
@@ -116,7 +117,7 @@ async fn refuse_if_leased_elsewhere(orc: &dyn OrchestratorControl, run_id: &str)
     }
     let (pid, host) = (lease.pid, &lease.host);
     Err(fault(
-        "RUN_LEASED_ELSEWHERE",
+        Code::RunLeasedElsewhere,
         format!(
             "run {run_id} is being interpreted by pid {pid} on {host}: do it there, or take the lease with 'orrery \
              leases break {run_id} --force'"
@@ -139,7 +140,7 @@ async fn leased<T>(run_id: &str, drive: impl Future<Output = Result<T>>) -> Resu
             return error;
         }
         let details = merged(json!({ "runId": run_id }), error.details());
-        fault("RUN_LEASED_ELSEWHERE", error.message(), details)
+        fault(Code::RunLeasedElsewhere, error.message(), details)
     })
 }
 
@@ -201,7 +202,7 @@ impl ControlModel {
         if is_finished(&state) {
             let status = state.run.status;
             return Err(fault(
-                "RUN_NOT_WAITING",
+                Code::RunNotWaiting,
                 format!("run {run_id} is {status}: it has finished"),
                 json!({ "runId": run_id, "status": status }),
             ));
