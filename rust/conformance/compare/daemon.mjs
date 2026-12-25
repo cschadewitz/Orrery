@@ -31,7 +31,25 @@ function headersOf(raw) {
  * What a daemon finds out beside its other work: where such a line falls among the others, and whether the
  * process was still there to look at, is a matter of speed.
  */
-const BESIDE = /the Claude Code this session runs is not one Orrery verified/;
+const PROCESS_GONE = /the Claude Code this session runs is not one Orrery verified/;
+const BESIDE = new RegExp(`${PROCESS_GONE.source}|hook \\S+ is not trusted `);
+
+/**
+ * Whether a line is about a record that was still being appended when it was read. The system writes a
+ * page at a time, so a reader without the lock can see the part before the page's end. A log that is
+ * whole now had no fault; one that is not keeps its warning.
+ */
+function readTooEarly(line) {
+  const { file } =
+    logged(/WARN {2}jsonl log: skipping a line that is not JSON \{.+\}$/.exec(line)?.[0] ?? "").fields ?? {};
+  if (file === undefined) return false;
+  try {
+    for (const record of readFileSync(file, "utf8").split("\n")) if (record !== "") JSON.parse(record);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** A line of a daemon's log, its fields as a value: one that was measured has a name to know it by. */
 function logged(line) {
@@ -95,13 +113,13 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     const stderr = output.stderr.split("\n").filter((line) => {
       const missing = impl === "node" ? undefined : /WARN {2}this build of the daemon is not complete (.+)$/.exec(line);
       for (const part of missing ? JSON.parse(missing[1]).without : []) without.add(part);
-      return !missing;
+      return !missing && !readTooEarly(line);
     });
     // What the ACP library prints itself, the Rust daemon says in its log, with the agent and the run.
     const own = / WARN {2}(Error handling notification|Got response to unknown request) \{.+\}$/;
     if (impl !== "node") for (const [i, line] of stderr.entries()) stderr[i] = own.exec(line)?.[1] ?? line;
     const beside = stderr.filter((line) => BESIDE.test(line)).map(logged);
-    for (const { fields } of beside) delete fields?.reason;
+    for (const { line, fields } of beside) if (PROCESS_GONE.test(line)) delete fields?.reason;
     const rest = stderr.filter((line) => !BESIDE.test(line)).map(logged);
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
   };

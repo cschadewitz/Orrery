@@ -102,8 +102,11 @@ function byDelivery(lines) {
   const [records, rest] = [lines.filter((line) => line.deliveryId), lines.filter((line) => !line.deliveryId)];
   const first = records[0]?.seq;
   const deliveries = new Map();
-  for (const { seq: _, ...record } of records)
+  for (const { seq: _, ...record } of records) {
+    // Where the note of what an agent was allowed falls in the run's log: see `withNotesApart`.
+    if (record.event === "permission.decided") record.cursor.seq = 0;
     deliveries.set(record.deliveryId, [...(deliveries.get(record.deliveryId) ?? []), record]);
+  }
   return {
     numbered: records.every(({ seq }, index) => seq === first + index),
     first,
@@ -113,16 +116,43 @@ function byDelivery(lines) {
 }
 
 /**
+ * What was sent over the web for a run's hooks, one list for each attempt, mixed as its journal is. Each hook
+ * is told of one event after the other, but does not wait for the other hooks.
+ */
+const HOOK_EFFECTS = /^\.orrery\/hook-effects\/[^/]+\.jsonl$/;
+function byEffect(lines) {
+  const records = lines.filter(({ key }) => key);
+  const effects = new Map();
+  for (const { seq: _, streamSeq: __, key, ...record } of records) {
+    const id = key.slice(key.indexOf(":") + 1);
+    // How long a tool, a step or a run took is in what is sent at its end.
+    if (/\.finished$|^tool\.post$/.test(record.body.intent?.event)) record.body.intent.bodyBytes = 0;
+    effects.set(id, [...(effects.get(id) ?? []), { key, ...record }]);
+  }
+  return {
+    numbered: records.every(({ seq, streamSeq }, index) => seq === index && streamSeq === index),
+    effects: [...effects.values()].sort(([{ body: a }], [{ body: b }]) => {
+      const [one, other] = [a.intent?.hookRef ?? "", b.intent?.hookRef ?? ""];
+      return one < other ? -1 : one > other ? 1 : 0;
+    }),
+    rest: lines.filter(({ key }) => !key),
+  };
+}
+
+/**
  * A run's log, with the notes of what an agent was allowed apart: the daemon writes such a note without
  * making the agent wait for it, so where it falls among the run's other events, and which of two comes
  * first, is a matter of speed.
  */
 const RUN_LOG = /^\.orrery\/runs\/[^/]+\.jsonl$/;
-const isNote = ({ type }) => type === "agent.permission";
+/** And of what the hooks said that were asked first: they, too, are asked beside the agent's updates. */
+const isNote = ({ type, payload }) =>
+  type === "agent.permission" || (type === "hook.ran" && /^(tool\.pre|permission\.request)$/.test(payload.event));
 function withNotesApart(lines) {
   if (!lines.some(isNote)) return { lines };
   const events = lines.filter((line) => line.type);
-  const key = ({ payload: { toolCallId, title, decision } }) => JSON.stringify([toolCallId, title, decision]);
+  const key = ({ payload: { event, hookRef, toolCallId, title, decision } }) =>
+    JSON.stringify([event, hookRef, toolCallId, title, decision]);
   const byCall = (a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
   const plain = ({ seq: _, ...event }) => event;
   return {
@@ -217,6 +247,7 @@ function content(file, text) {
     return { header: text.split("\n", 1)[0], lines: text.split("\n").length, asymmetricKeyType, asymmetricKeyDetails };
   }
   if (HOOK_JOURNAL.test(file)) return byDelivery(lines(text));
+  if (HOOK_EFFECTS.test(file)) return byEffect(lines(text));
   if (RUN_LOG.test(file)) return withNotesApart(withQuestionsLast(lines(text)));
   return document(text) ?? { lines: lines(text) };
 }

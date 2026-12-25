@@ -370,3 +370,40 @@ fn every_word_a_view_takes_from_elsewhere_is_one_of_the_wires() {
         HookDecisionValue => wire::HooksTestResultDecision;
     }
 }
+
+#[test]
+fn every_field_of_a_matcher_is_shown_so_that_a_client_can_read_the_whole_list() {
+    local(async {
+        let _flag = only_features(&["hooks"]);
+        let command = json!({ "program": "/opt/hooks/notify.sh" });
+        let raw = json!({
+            "version": 3,
+            "experimental": { "hooks": true },
+            "workspace": { "provider": "local", "root": "/work/hooks" },
+            "hooks": { "list": [
+                {
+                    "id": "follow-ups",
+                    "event": "prompt.pre",
+                    "match": { "followUp": true, "node": ["write", "re*"] },
+                    "command": command,
+                },
+                { "id": "firsts", "event": "prompt.pre", "match": { "followUp": false }, "command": command },
+            ] },
+        });
+        let active = generation(&parse_orrery_config(&raw).unwrap());
+        let served = Served::new(HooksModelOptions {
+            generation: Rc::new(move || active.clone()),
+            ..without_journal()
+        })
+        .await;
+        let listed = served.call(&served.who.owner, "hooks.list", json!({})).await.unwrap();
+        HOOKS_LIST_RESULT_SCHEMA.parse(&listed).unwrap();
+        assert_eq!(
+            [&listed["hooks"][0]["match"], &listed["hooks"][1]["match"]],
+            [
+                &json!({ "followUp": "true", "node": ["write", "re*"] }),
+                &json!({ "followUp": "false" }),
+            ]
+        );
+    });
+}
