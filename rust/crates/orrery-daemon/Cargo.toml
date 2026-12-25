@@ -21,6 +21,7 @@ orrery-base.workspace = true
 orrery-claude.workspace = true
 orrery-codex.workspace = true
 orrery-contracts.workspace = true
+orrery-control.workspace = true
 orrery-core.workspace = true
 orrery-delegation.workspace = true
 orrery-engine.workspace = true
@@ -47,7 +48,9 @@ tokio.workspace = true
 rustix.workspace = true
 
 [dev-dependencies]
+hmac.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
 pretty_assertions.workspace = true
+sha2.workspace = true
 tempfile.workspace = true

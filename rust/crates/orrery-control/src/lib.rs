@@ -9,6 +9,7 @@ pub mod generated;
 pub mod admit_field;
 pub mod control;
 mod faults;
+pub mod hooks_model;
 pub mod live_input_authority;
 pub mod live_input_notifications;
 pub mod live_target;

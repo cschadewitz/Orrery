@@ -46,6 +46,8 @@ use crate::workspaces::make_workspace_provider;
 
 /// What `serve` makes the daemon's models from.
 pub struct App {
+    pub config_dir: String,
+    pub logger: Rc<dyn Logger>,
     pub orchestrator: Rc<Orchestrator>,
     pub generations: Rc<ConfigurationGenerations>,
     pub plan: PlanService,
@@ -155,6 +157,8 @@ pub async fn bootstrap(loaded: &LoadedConfig, store: &StoreOpening, logger: Rc<d
         .generation_workspace_provider
         .set(Some(Rc::new(recorded_workspace_provider)));
     Ok(App {
+        config_dir,
+        logger,
         orchestrator,
         generations,
         plan,

@@ -49,7 +49,7 @@ fn text(value: &Json) -> String {
 }
 
 /// The lifecycle event a fixture's envelope was built from, with `payload`.
-fn lifecycle(source: &Json, payload: Json) -> LifecycleEvent {
+pub fn lifecycle(source: &Json, payload: Json) -> LifecycleEvent {
     LifecycleEvent {
         name: Event::parse(source["event"].as_str().unwrap()).unwrap(),
         at: text(&source["at"]),
@@ -68,7 +68,7 @@ fn with(source: &Json, changes: Json) -> Json {
     payload
 }
 
-fn context_of(source: &Json) -> HookEnvelopeContext {
+pub fn context_of(source: &Json) -> HookEnvelopeContext {
     HookEnvelopeContext {
         hook: HookEnvelopeHook {
             id: text(&source["hookId"]),
@@ -152,7 +152,7 @@ fn absolute_paths(source: &Json) -> Json {
 }
 
 /// The member of an event's payload that is content (`HOOK_CONTENT_SCHEMA`).
-fn content_key(event: Event) -> Option<&'static str> {
+pub fn content_key(event: Event) -> Option<&'static str> {
     match event {
         Event::PromptPre => Some("prompt"),
         Event::ToolPost => Some("output"),
@@ -173,7 +173,7 @@ fn store_digest() -> String {
 /// artifact's store digest. The fixtures' own content lengths and digests are illustrative: the
 /// builder computes them from the text, so the producer's are made up here to show they are not what
 /// it sends. The store digest is never sent, so the fixture has none.
-fn produced(event: Event, source: &Json) -> Json {
+pub fn produced(event: Event, source: &Json) -> Json {
     let mut payload = absolute_paths(source);
     if event == Event::ArtifactRecorded {
         payload["digest"] = json!(store_digest());

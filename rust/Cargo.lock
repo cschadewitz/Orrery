@@ -1348,6 +1348,7 @@ dependencies = [
  "orrery-core",
  "orrery-engine",
  "orrery-guards",
+ "orrery-hooks",
  "orrery-js",
  "orrery-model",
  "orrery-protocol",
@@ -1421,6 +1422,7 @@ name = "orrery-daemon"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "hmac",
  "indexmap",
  "orrery-acp",
  "orrery-admission",
@@ -1429,6 +1431,7 @@ dependencies = [
  "orrery-claude",
  "orrery-codex",
  "orrery-contracts",
+ "orrery-control",
  "orrery-core",
  "orrery-delegation",
  "orrery-engine",
@@ -1452,6 +1455,7 @@ dependencies = [
  "pretty_assertions",
  "rustix",
  "serde",
+ "sha2",
  "tempfile",
  "tokio",
 ]
