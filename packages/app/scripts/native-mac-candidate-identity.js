@@ -136,7 +136,7 @@ export function verifyCompiledApp(app, compiledRoot = appRoot, protocolRoot = jo
   const pending = ["dist"];
   while (pending.length) {
     const name = pending.pop();
-    if (["dist/daemon", "dist/release", "dist/diagnostics-native"].includes(name)) continue;
+    if (["dist/daemon", "dist/rust-daemon", "dist/release", "dist/diagnostics-native"].includes(name)) continue;
     const info = lstatSync(join(compiledRoot, name));
     requireValue(!info.isSymbolicLink(), "COMPILED_SYMLINK");
     if (info.isDirectory()) {

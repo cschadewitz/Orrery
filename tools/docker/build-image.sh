@@ -16,6 +16,8 @@
 #   --from-checkout   with --unsigned-dev and no DIR: assemble that bundle from this checkout
 #                     first, as release-server-bundle.yml's build job does (needs Node 24, pnpm,
 #                     and a working tree with no uncommitted change: the labels name HEAD)
+#   --rust-daemon FILE  with --from-checkout: carry this build of the Rust daemon too (incubating
+#                     flag `rust-daemon`, #2519), which `orrery serve` runs only when it is told to
 #   --tag NAME        the image name (default orrery-server:X.Y.Z, or orrery-server:X.Y.Z-dev)
 #   --platform LIST   Docker platforms to build (default: this machine's)
 #   --stage DIR       stage the build context into DIR (new) and keep it; default a temporary one
@@ -43,6 +45,7 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 kind=""
 source=""
 from_checkout=0
+rust_daemon=""
 tag=""
 platforms=""
 stage=""
@@ -58,6 +61,7 @@ while [ "$#" -gt 0 ]; do
       kind=unsigned-dev
       if [ "$#" -gt 1 ] && [ "${2#-}" = "$2" ]; then source=$2; shift 2; else shift; fi ;;
     --from-checkout) from_checkout=1; shift ;;
+    --rust-daemon) rust_daemon=$(realpath "${2:?--rust-daemon needs a program}"); shift 2 ;;
     --tag) tag=${2:?--tag needs a name}; shift 2 ;;
     --platform) platforms=${2:?--platform needs a list}; shift 2 ;;
     --stage) stage=${2:?--stage needs a directory}; shift 2 ;;
@@ -72,6 +76,8 @@ if [ "$from_checkout" = 1 ]; then
   [ "$kind" = unsigned-dev ] && [ -z "$source" ] || die "--from-checkout goes with --unsigned-dev and no directory"
 elif [ -z "$source" ]; then
   die "--$kind needs its version or directory"
+elif [ -n "$rust_daemon" ]; then
+  die "--rust-daemon goes with --from-checkout: a bundle that is already made has its own programs"
 fi
 
 # The buildx options that may follow `--`, checked before anything is staged or built. Each
@@ -155,10 +161,12 @@ if [ "$from_checkout" = 1 ]; then
     pnpm exec tsc -b tsconfig.build.json
     # The daemon dashboard's web bundle (#2008): build-daemon.js inlines it and refuses without it.
     pnpm --filter @orrery/dashboard run build
-    node packages/app/scripts/build-daemon.js --outfile "$scratch/daemon/orrery-daemon.mjs" --server
+    node packages/app/scripts/build-daemon.js --outfile "$scratch/daemon/orrery-daemon.mjs" --server \
+      ${rust_daemon:+--rust-daemon "$rust_daemon"}
     SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD) python3 tools/deploy/server-bundle.py assemble \
       --platform "$host_bundle" --version "$version" --sha "$sha" --node "$(command -v node)" \
-      --node-version "$(node --version)" --daemon-dir "$scratch/daemon" --out "$scratch/bundle"
+      --node-version "$(node --version)" --daemon-dir "$scratch/daemon" --out "$scratch/bundle" \
+      ${rust_daemon:+--rust-daemon}
   ) >&2
   source="$scratch/bundle"
 fi

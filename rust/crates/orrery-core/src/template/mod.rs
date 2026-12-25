@@ -5,7 +5,9 @@ pub mod load;
 pub mod registry;
 pub mod render;
 
-pub use deliverables::{Deliverable, compose_agent_prompt, parse_deliverables_block, render_deliverables_block};
+pub use deliverables::{
+    BlockItem, Deliverable, compose_agent_prompt, parse_deliverables_block, render_deliverables_block,
+};
 pub use load::load_templates;
 pub use registry::{PromptTemplate, TemplateRegistry, parse_prompt_template};
 pub use render::{

@@ -1,6 +1,6 @@
 # Every suite that starts a daemon, and whether it passes with the Rust one.
 # Written by `node rust/conformance/run.mjs`; see rust/conformance/README.md. Edit `how`, `env`,
-# `needs` and `note` by hand, never the results.
+# `needs`, `stands` and `note` by hand, never the results.
 
 [[suite]]
 file = "packages/app/test/coordinator-relay-topology-1902.test.ts"
@@ -12,11 +12,13 @@ rust = "untried"
 file = "packages/app/test/daemon-client-devices-472.test.ts"
 how = "inside"
 node = 3
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `devices`, `principals-flagged` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/daemon-client.test.ts"
 how = "inside"
 node = 27
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `reads`, `work` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/first-run-recovery.test.ts"
@@ -46,56 +48,67 @@ rust = "untried"
 file = "packages/app/test/mac-candidate-session-guards.test.ts"
 how = "inside"
 node = 17
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/mac-managed-update-application.test.ts"
 how = "inside"
 node = 3
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/mac-replacement-commit.test.ts"
 how = "inside"
 node = 6
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/mac-replacement-recovery.test.ts"
 how = "inside"
 node = 20
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/mac-update-admission.test.ts"
 how = "inside"
 node = 7
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/mac-update-application.test.ts"
 how = "inside"
 node = 19
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/mac-update-drain.test.ts"
 how = "inside"
 node = 12
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/mac-update-guards.test.ts"
 how = "inside"
 node = 23
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/mac-update-rehearsal.test.ts"
 how = "inside"
 node = 25
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/mac-update-wiring.test.ts"
 how = "inside"
 node = 3
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `maintenance` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/native-lifecycle-integration.test.ts"
 how = "inside"
 node = 9
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `lifecycle` of `compare.mjs`."
 note = "Its daemon is a program of its own that calls `startDaemon` with stand-ins."
 
 [[suite]]
@@ -108,11 +121,13 @@ rust = "untried"
 file = "packages/app/test/notifications.test.ts"
 how = "inside"
 node = 9
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `socket`, `work` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/protocol-window.test.ts"
 how = "inside"
 node = 4
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `reads`, `work` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/remote-profiles-live.test.ts"
@@ -120,21 +135,25 @@ how = "inside"
 needs = "ORRERY_SSH_TUNNEL_TEST and an SSH server"
 node = 0
 node_skipped = 2
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `principals` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/remote-profiles-verdict.test.ts"
 how = "inside"
 node = 3
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `principals` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/remotes-review-1229.test.ts"
 how = "inside"
 node = 4
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `refusals` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/runtime-auth.test.ts"
 how = "inside"
 node = 52
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `handshake`, `principals` of `compare.mjs`."
 
 [[suite]]
 file = "packages/app/test/server-update-ssh.test.ts"
@@ -170,6 +189,7 @@ rust = "untried"
 file = "packages/app/test/subscription-silent-peer-1198.test.ts"
 how = "inside"
 node = 1
+stands = "Its subject is the app, which stays as it is. The daemon's side of the same calls: `socket` of `compare.mjs`."
 
 [[suite]]
 file = "packages/cli/test/admission-retry-wiring.test.ts"

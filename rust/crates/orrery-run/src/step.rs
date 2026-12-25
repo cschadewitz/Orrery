@@ -2,10 +2,12 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
-use orrery_base::{AbortSignal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, Logger, Result};
+use orrery_base::{AbortSignal, Clock, ErrorCode, Json, JsonObject, LocalBoxFuture, Logger, OrreryError, Result};
+use orrery_core::expr::{JsObject, JsValue};
 
 use crate::human_input::HumanInputPort;
 use crate::model::{
@@ -24,6 +26,15 @@ pub struct ResolvedArtifact {
     pub content: String,
 }
 
+impl ResolvedArtifact {
+    /// `{ ...artifact, content }`, as expressions and templates read it.
+    pub fn to_json(&self) -> Result<Json> {
+        let mut view = orrery_js::json::to_value(&self.artifact);
+        view["content"] = Json::String(self.content.clone());
+        Ok(view)
+    }
+}
+
 /// Whether a failed step may have changed something outside the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepEffect {
@@ -36,6 +47,29 @@ pub struct StepError {
     pub code: ErrorCode,
     pub message: String,
     pub details: Option<JsonObject>,
+}
+
+impl StepError {
+    /// `details` is an object.
+    pub fn new(code: impl Into<ErrorCode>, message: impl Into<String>, details: Json) -> Self {
+        StepError {
+            code: code.into(),
+            message: message.into(),
+            details: match details {
+                Json::Object(details) => Some(details),
+                _ => None,
+            },
+        }
+    }
+
+    /// `new OrreryError(error.code, error.message, error.details)`.
+    pub fn into_error(self) -> OrreryError {
+        let error = OrreryError::new(self.code, self.message);
+        match self.details {
+            Some(details) => error.with_details(Json::Object(details)),
+            None => error,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -131,6 +165,7 @@ pub struct RecordArtifact {
     pub json: Option<Json>,
 }
 
+#[derive(Clone, Debug)]
 pub enum ChildTarget {
     Workflow(String),
     Inline {
@@ -177,7 +212,7 @@ pub trait StepContext {
     fn step_id(&self) -> &str;
     fn node_id(&self) -> &str;
     fn node(&self) -> &Rc<NodeDef>;
-    fn definition(&self) -> &Rc<WorkflowDefinition>;
+    fn definition(&self) -> &Arc<WorkflowDefinition>;
     fn workspace(&self) -> &Workspace;
     fn signal(&self) -> &AbortSignal;
     fn logger(&self) -> &Rc<dyn Logger>;
@@ -193,9 +228,10 @@ pub trait StepContext {
     /// Append an event of this run; the store gives it its id, seq and time.
     async fn emit(&self, event: EventDraft) -> Result<OrreryEvent>;
     async fn eval_context(&self, extra: Option<JsonObject>) -> Result<JsonObject>;
-    /// `None` is `undefined`.
-    async fn evaluate(&self, expression: &str, extra: Option<JsonObject>) -> Result<Option<Json>>;
-    async fn render(&self, body: &str, extra: Option<JsonObject>) -> Result<String>;
+    async fn evaluate(&self, expression: &str, extra: Option<JsonObject>) -> Result<JsValue>;
+    /// Render a template body. `extra`'s fields go over the step's own; its objects keep their
+    /// identity, so one that is shown twice is written as TypeScript writes it.
+    async fn render(&self, body: &str, extra: Option<JsObject>) -> Result<String>;
     async fn resolve_inputs(&self, refs: &[ArtifactRef]) -> Result<Vec<Option<ResolvedArtifact>>>;
     async fn record_artifact(&self, spec: &ArtifactSpec, content: &str, extra: RecordArtifact) -> Result<Artifact>;
     async fn run_child(&self, target: ChildTarget, options: RunChildOptions) -> Result<RunState>;
