@@ -468,7 +468,7 @@ async fn does_not_move_the_cursor_when_the_lease_is_lost_after_the_lanes_are_wri
     let refused = stale.batcher.intake(&binding()).await.unwrap_err();
     assert!(refused.is(ErrorCode::RunLeased));
     assert_eq!(stale.cursor(), None);
-    assert_eq!(stale.lane(42).await.pending, [event_id.clone()]);
+    assert_eq!(stale.lane(42).await.pending, std::slice::from_ref(&event_id));
     // The lane holds the event once; the new holder replays from the unmoved cursor.
     let entries = stale.intake.entries.clone();
     let current = on(2, Rc::new(FakeIntake::on(entries)), "worker-b").await;
@@ -526,7 +526,7 @@ async fn keeps_one_cursor_per_workspace_and_binding_so_a_re_enrolled_repository_
     });
     w.intake().await;
     assert_eq!(w.cursor(), Some(1));
-    assert_eq!(w.lane(42).await.pending, [old.clone()]);
+    assert_eq!(w.lane(42).await.pending, std::slice::from_ref(&old));
 
     // Unenrolled and enrolled again as fb-2: its batcher reads from its own cursor, from the start.
     let re_enrolled = FeedbackBinding {

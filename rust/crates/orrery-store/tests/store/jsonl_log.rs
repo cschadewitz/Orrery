@@ -1,8 +1,10 @@
 //! The on-disk sequencing both JSONL stores append through.
 
 use futures_util::future::join_all;
-use orrery_base::{ErrorCode, OrreryError, Result};
+use orrery_base::{ErrorCode, OrreryError, Result, json, system_clock};
+use orrery_js::json as js;
 use orrery_store::{JsonlLogDir, JsonlLogDirOptions, Sequenced};
+use orrery_sys::os::hostname;
 use pretty_assertions::assert_eq;
 use serde::{Deserialize, Serialize};
 
@@ -102,6 +104,33 @@ async fn truncates_a_torn_tail_on_the_next_append_and_skips_it_on_reads_until_th
         read(&file),
         "{\"seq\":0,\"n\":1}\n{\"seq\":1,\"n\":2}\n{\"seq\":2,\"n\":3}\n{\"seq\":3,\"n\":4}\n"
     );
+}
+
+#[tokio::test(flavor = "local")]
+async fn recovers_a_proven_dead_directory_owner_and_refuses_legacy_or_unreadable_locks() {
+    let d = TempDir::new();
+    let (logger, lines) = capture();
+    let mut options = JsonlLogDirOptions {
+        logger: Some(logger),
+        ..Default::default()
+    };
+    options.lock.timeout_ms = Some(0);
+    let log = JsonlLogDir::new(d.path(), options);
+    let lock = d.join("k.jsonl.lock");
+    std::fs::create_dir(&lock).unwrap();
+    let owner = json!({ "pid": 2_147_483_647, "at": system_clock().now(), "host": hostname() });
+    write(
+        &format!("{lock}/owner.2147483647.dead-beef.json"),
+        js::stringify(&owner),
+    );
+    assert_eq!(log.append("k", row(1)).await.unwrap().seq, 0);
+    write(&lock, r#"{"pid":2147483647,"at":0}"#);
+    assert_code(log.append("k", row(2)).await, ErrorCode::StoreLockTimeout);
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    assert_code(log.append("k", row(2)).await, ErrorCode::StoreLockTimeout);
+    let broken = lines.borrow().iter().filter(|line| line.contains("stale lock")).count();
+    assert_eq!(broken, 1);
 }
 
 #[tokio::test(flavor = "local")]

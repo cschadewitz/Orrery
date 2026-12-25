@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/dry-run.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -81,3 +82,16 @@ pub struct RunsDryRunReportResult {
     pub report: DryRunReport,
     pub as_of: String,
 }
+
+/// `WorkflowDraftDryRunParamsSchema`
+pub static WORKFLOW_DRAFT_DRY_RUN_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1662);
+/// `WorkflowDraftDryRunResultSchema`
+pub static WORKFLOW_DRAFT_DRY_RUN_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1664);
+/// `RunsDryRunReportParamsSchema`
+pub static RUNS_DRY_RUN_REPORT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1665);
+/// `RunsDryRunReportResultSchema`
+pub static RUNS_DRY_RUN_REPORT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1666);
+orrery_schema::parsed!(WorkflowDraftDryRunParams, WORKFLOW_DRAFT_DRY_RUN_PARAMS_SCHEMA);
+orrery_schema::parsed!(WorkflowDraftDryRunResult, WORKFLOW_DRAFT_DRY_RUN_RESULT_SCHEMA);
+orrery_schema::parsed!(RunsDryRunReportParams, RUNS_DRY_RUN_REPORT_PARAMS_SCHEMA);
+orrery_schema::parsed!(RunsDryRunReportResult, RUNS_DRY_RUN_REPORT_RESULT_SCHEMA);

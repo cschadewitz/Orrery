@@ -1,19 +1,35 @@
 //! `serve`: compose the daemon and run it until it is told to stop, from `serveDaemon` in
 //! packages/cli/src/commands/index.ts.
 
+use std::path::Path;
 use std::rc::Rc;
 
-use orrery_base::{ErrorCode, OrreryError, Result};
+use orrery_auth::DaemonAuthOptions;
+use orrery_auth::bootstrap::{AuthDirectory, bootstrap_local_owner, open_auth_directory};
+use orrery_auth::transport::{LoopbackAuthOptions, TokenAuthOptions, validate_deployment};
+use orrery_base::{ErrorCode, LogLevel, OrreryError, Result, console_logger, json, node_path as path};
+use orrery_protocol::{DaemonCapability, PROTOCOL_VERSION, format_protocol_version};
+use orrery_server::{DaemonHandle, DaemonOptions, MethodSources, ProxySocketOptions, start_daemon};
+use tokio::sync::Notify;
 
+use crate::config_file::{LoadedConfig, load_config};
 use crate::launcher_watch::{self, LauncherWatch, LauncherWatchOptions, port_given_up};
+use crate::managed_deployment::launch_deployment;
+use crate::pending;
 use crate::program::Context;
+use crate::proxy_socket::proxy_socket_request;
+use crate::stop_signals::StopSignals;
+use crate::update_bootstrap::UpdateBootstrap;
 
 const DEFAULT_PORT: u16 = 6722;
 
 pub async fn serve(context: Rc<Context>) -> Result<()> {
     let flags = &context.args.flags;
+    let update = UpdateBootstrap::new(&context.launch);
+    update.assert_closed_command("serve", flags)?;
     let port = port(flags.text("port"))?;
     let host = flags.text("host").unwrap_or("127.0.0.1");
+    let read_only = flags.on("read-only");
     // A managed Windows daemon ends with its scheduled task, and starts once the one before it has.
     let launcher = context
         .launch
@@ -28,7 +44,126 @@ pub async fn serve(context: Rc<Context>) -> Result<()> {
         port_given_up(host, port, waiting).await;
         launcher.look();
     }
-    todo!("LEAD: the rest of serveDaemon")
+    let version = context.launch.version();
+    let loaded = load_config(&context.cwd, flags.text("config"), &update, version).await?;
+    let store_dir = loaded.store_dir();
+    let logger = console_logger(LogLevel::Info);
+    if !pending::LEFT_OUT.is_empty() {
+        logger.warn(
+            "this build of the daemon is not complete",
+            json!({ "without": pending::LEFT_OUT }),
+        );
+    }
+    let auth_dir = if flags.on("unauthenticated-loopback") {
+        None
+    } else {
+        Some(open_auth_directory(Path::new(&path::resolve(&[
+            &loaded.config_dir,
+            "auth",
+        ])))?)
+    };
+    let auth = auth_options(&context, auth_dir.as_ref());
+    // Refuse an unsafe bind before rotating the credential local clients already use.
+    validate_deployment(Some(&auth), host)?;
+    let proxy_socket = proxy_socket_request(flags)?;
+    // Start-up may have kept the watch's timer from running: a stopped task's daemon never listens.
+    if let Some(launcher) = &launcher {
+        launcher.look();
+    }
+    let mut capabilities = vec![
+        DaemonCapability::RunsRead,
+        DaemonCapability::RunsSubscribe,
+        DaemonCapability::WorkflowsValidateInputs,
+    ];
+    if !read_only {
+        capabilities.push(DaemonCapability::RunsControl);
+    }
+    let sources = MethodSources {
+        store_dir: Some(store_dir.clone()),
+        deployment: launch_deployment(&|name| std::env::var(name).ok()),
+        ..MethodSources::new(version, capabilities)
+    };
+    let daemon = start_daemon(DaemonOptions {
+        host: Some(host.to_owned()),
+        port,
+        proxy_socket: proxy_socket.map(|socket_path| ProxySocketOptions {
+            socket_path: socket_path.to_owned(),
+        }),
+        ..DaemonOptions::new(sources, auth)
+    })
+    .await?;
+    if let Some(auth_dir) = &auth_dir
+        && !update.is_closed()
+        && let Err(error) = bootstrap_local_owner(auth_dir).await
+    {
+        daemon.close().await?;
+        return Err(error);
+    }
+    announce(&context, &daemon, &loaded, auth_dir.as_ref());
+    stopped(launcher.as_ref()).await?;
+    daemon.close().await
+}
+
+/// How callers sign in: with a token from the workspace's auth directory, or not at all when the
+/// owner asked for that.
+fn auth_options(context: &Context, auth_dir: Option<&AuthDirectory>) -> DaemonAuthOptions {
+    let list = |name| context.args.flags.list(name).unwrap_or_default().to_vec();
+    match auth_dir {
+        Some(auth_dir) => DaemonAuthOptions::Token(TokenAuthOptions {
+            allowed_origins: list("allow-origin"),
+            audit: Some(auth_dir.audit.clone()),
+            trusted_proxies: list("trusted-proxy"),
+            ..TokenAuthOptions::new(
+                auth_dir.credentials.clone(),
+                auth_dir.ownership.clone(),
+                Rc::new(pending::NoRuns),
+            )
+        }),
+        None => DaemonAuthOptions::LoopbackUnauthenticated(LoopbackAuthOptions {
+            allowed_origins: list("allow-origin"),
+            audit: None,
+        }),
+    }
+}
+
+/// What the daemon says once it listens. The app and the tests read the first line for the address.
+fn announce(context: &Context, daemon: &DaemonHandle, loaded: &LoadedConfig, auth_dir: Option<&AuthDirectory>) {
+    context.out(&format!(
+        "orrery daemon {} listening on {} (protocol {})",
+        context.launch.version(),
+        daemon.url,
+        format_protocol_version(&PROTOCOL_VERSION)
+    ));
+    if let Some(socket) = &daemon.ingress_socket {
+        context.out(&format!(
+            "proxy socket listening on {socket}; a TLS sidecar sharing its directory fronts it"
+        ));
+    }
+    context.out(&format!("serving {}", loaded.store_dir()));
+    context.out(&match auth_dir {
+        Some(auth_dir) => format!(
+            "authentication: token; local token file: {}",
+            auth_dir.token_file.display()
+        ),
+        None => "authentication: explicit unauthenticated loopback compatibility mode; any local process may call \
+                 this daemon"
+            .to_owned(),
+    });
+}
+
+/// Until a signal, or the end of the program this one ends with.
+async fn stopped(launcher: Option<&LauncherWatch>) -> Result<()> {
+    let mut signals = StopSignals::listen()?;
+    let launcher_gone = Rc::new(Notify::new());
+    if let Some(launcher) = launcher {
+        let gone = launcher_gone.clone();
+        launcher.serving(move || gone.notify_one());
+    }
+    tokio::select! {
+        () = signals.told() => {}
+        () = launcher_gone.notified() => {}
+    }
+    Ok(())
 }
 
 /// `--port`, read as JavaScript's `Number` reads it.

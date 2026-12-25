@@ -1,5 +1,6 @@
 //! Generated from packages/engine/src/checkpoint-admission.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -90,3 +91,16 @@ impl MaterialActor {
         }
     }
 }
+
+/// `CheckpointAdmissionCommandSchema`
+pub static CHECKPOINT_ADMISSION_COMMAND_SCHEMA: Schema = Schema::at(&super::GRAPH, 54);
+/// `BindingSchema`
+pub static BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 55);
+/// `IdentitySchema`
+pub static IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 56);
+/// `MaterialSchema`
+pub static MATERIAL_SCHEMA: Schema = Schema::at(&super::GRAPH, 58);
+orrery_schema::parsed!(CheckpointAdmissionCommand, CHECKPOINT_ADMISSION_COMMAND_SCHEMA);
+orrery_schema::parsed!(Binding, BINDING_SCHEMA);
+orrery_schema::parsed!(Identity, IDENTITY_SCHEMA);
+orrery_schema::parsed!(Material, MATERIAL_SCHEMA);

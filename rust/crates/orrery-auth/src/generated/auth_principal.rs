@@ -1,5 +1,6 @@
 //! Generated from packages/daemon/src/auth/principal.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -534,3 +535,24 @@ impl Serialize for CapabilityGrantListUnionSkill {
 impl CapabilityGrantListUnionSkill {
     pub const KIND: &'static str = "skill";
 }
+
+/// `PermissionSchema`
+pub static PERMISSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 1);
+/// `MobilePermissionSchema`
+pub static MOBILE_PERMISSION_SCHEMA: Schema = Schema::at(&super::GRAPH, 2);
+/// `DeviceBindingSchema`
+pub static DEVICE_BINDING_SCHEMA: Schema = Schema::at(&super::GRAPH, 5);
+/// `ResourceScopeSchema`
+pub static RESOURCE_SCOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 12);
+/// `SecretGrantSchema`
+pub static SECRET_GRANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 23);
+/// `FeedbackSecretGrantSchema`
+pub static FEEDBACK_SECRET_GRANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 27);
+/// `DisclosureGrantSchema`
+pub static DISCLOSURE_GRANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 32);
+/// `CapabilityGrantSchema`
+pub static CAPABILITY_GRANT_SCHEMA: Schema = Schema::at(&super::GRAPH, 45);
+orrery_schema::parsed!(DeviceBinding, DEVICE_BINDING_SCHEMA);
+orrery_schema::parsed!(ResourceScope, RESOURCE_SCOPE_SCHEMA);
+orrery_schema::parsed!(SecretGrant, SECRET_GRANT_SCHEMA);
+orrery_schema::parsed!(CapabilityGrant, CAPABILITY_GRANT_SCHEMA);

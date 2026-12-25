@@ -1,6 +1,7 @@
 //! Generated from packages/protocol/src/linked-daemons.ts by rust/schema-export. Do not edit.
 
 use orrery_js::regexp::RegExp;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use std::sync::LazyLock;
@@ -221,3 +222,21 @@ orrery_schema::string_enum! {
         Unreachable = "unreachable",
     }
 }
+
+/// `LinkedDaemonViewSchema`
+pub static LINKED_DAEMON_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2222);
+/// `LinkedDaemonsResultSchema`
+pub static LINKED_DAEMONS_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2224);
+/// `ToolNameSchema`
+pub static TOOL_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 2225);
+/// `CoordinatorDaemonViewSchema`
+pub static COORDINATOR_DAEMON_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2234);
+/// `CoordinatorDaemonsListParamsSchema`
+pub static COORDINATOR_DAEMONS_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2235);
+/// `CoordinatorDaemonsListResultSchema`
+pub static COORDINATOR_DAEMONS_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2237);
+orrery_schema::parsed!(LinkedDaemonView, LINKED_DAEMON_VIEW_SCHEMA);
+orrery_schema::parsed!(LinkedDaemonsResult, LINKED_DAEMONS_RESULT_SCHEMA);
+orrery_schema::parsed!(CoordinatorDaemonView, COORDINATOR_DAEMON_VIEW_SCHEMA);
+orrery_schema::parsed!(CoordinatorDaemonsListParams, COORDINATOR_DAEMONS_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(CoordinatorDaemonsListResult, COORDINATOR_DAEMONS_LIST_RESULT_SCHEMA);

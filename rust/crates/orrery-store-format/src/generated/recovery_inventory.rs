@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/recovery-inventory.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -37,3 +38,10 @@ pub struct RecoveryInventoryPlan {
     pub external: Vec<RecoveryManifestExternal>,
     pub roots: Vec<OwnedRoot>,
 }
+
+/// `OwnedRootSchema`
+pub static OWNED_ROOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 39);
+/// `PlanSchema`
+pub static PLAN_SCHEMA: Schema = Schema::at(&super::GRAPH, 41);
+orrery_schema::parsed!(OwnedRoot, OWNED_ROOT_SCHEMA);
+orrery_schema::parsed!(RecoveryInventoryPlan, PLAN_SCHEMA);

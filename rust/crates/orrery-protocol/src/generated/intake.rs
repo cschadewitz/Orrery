@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/intake.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -296,3 +297,28 @@ impl Serialize for IntakePayloadViewGone {
 impl IntakePayloadViewGone {
     pub const STATE: &'static str = "gone";
 }
+
+/// `Id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2159);
+/// `ProviderId`
+pub static PROVIDER_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2160);
+/// `Seq`
+pub static SEQ_SCHEMA: Schema = Schema::at(&super::GRAPH, 2161);
+/// `IntakeEventViewSchema`
+pub static INTAKE_EVENT_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2168);
+/// `IntakeListParamsSchema`
+pub static INTAKE_LIST_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2170);
+/// `IntakeListResultSchema`
+pub static INTAKE_LIST_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2172);
+/// `IntakeGetParamsSchema`
+pub static INTAKE_GET_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 2173);
+/// `IntakePayloadViewSchema`
+pub static INTAKE_PAYLOAD_VIEW_SCHEMA: Schema = Schema::at(&super::GRAPH, 2178);
+/// `IntakeGetResultSchema`
+pub static INTAKE_GET_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2180);
+orrery_schema::parsed!(IntakeEventView, INTAKE_EVENT_VIEW_SCHEMA);
+orrery_schema::parsed!(IntakeListParams, INTAKE_LIST_PARAMS_SCHEMA);
+orrery_schema::parsed!(IntakeListResult, INTAKE_LIST_RESULT_SCHEMA);
+orrery_schema::parsed!(IntakeGetParams, INTAKE_GET_PARAMS_SCHEMA);
+orrery_schema::parsed!(IntakePayloadView, INTAKE_PAYLOAD_VIEW_SCHEMA);
+orrery_schema::parsed!(IntakeGetResult, INTAKE_GET_RESULT_SCHEMA);

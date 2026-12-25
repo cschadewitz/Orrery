@@ -244,13 +244,19 @@ fn init() -> Result<bool, String> {
     for piece in tree.pieces() {
         let mut map = Map::default();
         for (ts, blob) in tree.files.iter().filter(|(ts, _)| tree.owner(ts) == Some(piece)) {
-            let entry = known.remove(ts).unwrap_or_else(|| Entry {
+            let mut entry = known.remove(ts).unwrap_or_else(|| Entry {
                 ts: ts.clone(),
                 state: "todo".to_owned(),
                 blob: blob.clone(),
                 rust: Vec::new(),
                 note: String::new(),
             });
+            // Set by an older xtask, or by hand: `check` names the ones that are really missing.
+            for file in &mut entry.rust {
+                if let Ok(found) = tree.rust_file(file) {
+                    *file = found;
+                }
+            }
             if is_test(ts) {
                 map.test.push(entry)
             } else {

@@ -1,5 +1,7 @@
 //! Generated from packages/core/src/peers/errors.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
+
 pub const PEER_ERROR_CODES: &[&str] = &[
     "PEER_UNAVAILABLE",
     "PEER_FORBIDDEN",
@@ -29,3 +31,6 @@ orrery_schema::string_enum! {
         PeerTokenInvalid = "PEER_TOKEN_INVALID",
     }
 }
+
+/// `PeerErrorCodeSchema`
+pub static PEER_ERROR_CODE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2194);

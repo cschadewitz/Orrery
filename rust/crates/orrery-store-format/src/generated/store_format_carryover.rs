@@ -1,5 +1,6 @@
 //! Generated from packages/store/src/store-format-carryover.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -88,3 +89,10 @@ impl Manifest {
         }
     }
 }
+
+/// `SlotIdentitySchema`
+pub static SLOT_IDENTITY_SCHEMA: Schema = Schema::at(&super::GRAPH, 45);
+/// `ManifestSchema`
+pub static MANIFEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 49);
+orrery_schema::parsed!(SlotIdentity, SLOT_IDENTITY_SCHEMA);
+orrery_schema::parsed!(Manifest, MANIFEST_SCHEMA);

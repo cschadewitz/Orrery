@@ -15,10 +15,12 @@ workspace = true
 futures-util.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
+orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
 
 [dependencies]
+aho-corasick.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
@@ -29,6 +31,7 @@ orrery-base.workspace = true
 orrery-core.workspace = true
 orrery-js.workspace = true
 orrery-model.workspace = true
+orrery-protocol.workspace = true
 orrery-schema.workspace = true
 orrery-sys.workspace = true
 serde.workspace = true

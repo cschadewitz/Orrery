@@ -179,7 +179,7 @@ rust = ["rust/crates/orrery-triggers/src/github/poller.rs"]
 ts = "packages/integrations/src/github/read-client.ts"
 state = "ported"
 blob = "7ed9f7ca1b324bd133307b63228f1954aa1b8dea"
-rust = ["crates/orrery-triggers/src/github/read_client.rs"]
+rust = ["rust/crates/orrery-triggers/src/github/read_client.rs"]
 
 [[source]]
 ts = "packages/integrations/src/github/reconciler.ts"
@@ -191,13 +191,13 @@ rust = ["rust/crates/orrery-triggers/src/github/reconciler.rs"]
 ts = "packages/integrations/src/github/transport.ts"
 state = "ported"
 blob = "ffd7301dc4641c346b21c25da367cd4dbe217cf5"
-rust = ["crates/orrery-triggers/src/github/transport.rs"]
+rust = ["rust/crates/orrery-triggers/src/github/transport.rs"]
 
 [[source]]
 ts = "packages/integrations/src/github/write-client.ts"
 state = "ported"
 blob = "7526e6c6e289ea4edb94aca5e71f69701f1b94d6"
-rust = ["crates/orrery-triggers/src/github/write_client.rs"]
+rust = ["rust/crates/orrery-triggers/src/github/write_client.rs"]
 
 [[source]]
 ts = "packages/integrations/src/jev/executor.ts"
@@ -434,7 +434,7 @@ rust = ["rust/crates/orrery-triggers/src/github/poller/tests.rs"]
 ts = "packages/integrations/test/github-read-client.test.ts"
 state = "ported"
 blob = "031a556785947f2d2c1393dbf79f213c797306b7"
-rust = ["crates/orrery-triggers/src/github/read_client/tests.rs"]
+rust = ["rust/crates/orrery-triggers/src/github/read_client/tests.rs"]
 
 [[test]]
 ts = "packages/integrations/test/github-reconciler.test.ts"
@@ -446,7 +446,7 @@ rust = ["rust/crates/orrery-triggers/src/github/reconciler/tests.rs"]
 ts = "packages/integrations/test/github-write-client.test.ts"
 state = "ported"
 blob = "598cc34736654ff91a072e60649b6a86d0af3065"
-rust = ["crates/orrery-triggers/src/github/write_client/tests.rs"]
+rust = ["rust/crates/orrery-triggers/src/github/write_client/tests.rs"]
 
 [[test]]
 ts = "packages/integrations/test/jev-eval.live.test.ts"

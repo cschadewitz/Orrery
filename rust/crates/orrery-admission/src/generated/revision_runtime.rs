@@ -1,6 +1,7 @@
 //! Generated from packages/engine/src/revision-runtime.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -526,3 +527,33 @@ impl Serialize for LegacyPublicationGuardCorrelation {
 impl LegacyPublicationGuardCorrelation {
     pub const KIND: &'static str = "revision";
 }
+
+/// `id`
+pub static ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 85);
+/// `actor`
+pub static ACTOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 87);
+/// `target`
+pub static TARGET_SCHEMA: Schema = Schema::at(&super::GRAPH, 88);
+/// `receipt`
+pub static RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 90);
+/// `recordSchema`
+pub static RECORD_SCHEMA: Schema = Schema::at(&super::GRAPH, 99);
+/// `boundarySchema`
+pub static BOUNDARY_SCHEMA: Schema = Schema::at(&super::GRAPH, 101);
+/// `entrySchema`
+pub static ENTRY_SCHEMA: Schema = Schema::at(&super::GRAPH, 111);
+/// `envelopeSchema`
+pub static ENVELOPE_SCHEMA: Schema = Schema::at(&super::GRAPH, 112);
+/// `legacyPublicationGuardSchema`
+pub static LEGACY_PUBLICATION_GUARD_SCHEMA: Schema = Schema::at(&super::GRAPH, 116);
+/// `publicationGuardSchema`
+pub static PUBLICATION_GUARD_SCHEMA: Schema = Schema::at(&super::GRAPH, 118);
+orrery_schema::parsed!(Actor, ACTOR_SCHEMA);
+orrery_schema::parsed!(Target, TARGET_SCHEMA);
+orrery_schema::parsed!(Receipt, RECEIPT_SCHEMA);
+orrery_schema::parsed!(Record, RECORD_SCHEMA);
+orrery_schema::parsed!(Boundary, BOUNDARY_SCHEMA);
+orrery_schema::parsed!(Entry, ENTRY_SCHEMA);
+orrery_schema::parsed!(Envelope, ENVELOPE_SCHEMA);
+orrery_schema::parsed!(LegacyPublicationGuard, LEGACY_PUBLICATION_GUARD_SCHEMA);
+orrery_schema::parsed!(PublicationGuard, PUBLICATION_GUARD_SCHEMA);

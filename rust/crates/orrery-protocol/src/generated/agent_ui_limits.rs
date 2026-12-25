@@ -1,5 +1,7 @@
 //! Generated from packages/protocol/src/agent-ui-limits.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
+
 /// The type of [`UI_SPEC_VERSION`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UiSpecVersion {
@@ -137,3 +139,16 @@ pub type UiFieldName = String;
 
 /// An id a binding's params name: a run, a plan (or its key), a workflow, a request, a work item.
 pub type UiRefId = String;
+
+/// `UiIdSchema`
+pub static UI_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1313);
+/// `UiFieldNameSchema`
+pub static UI_FIELD_NAME_SCHEMA: Schema = Schema::at(&super::GRAPH, 1314);
+/// `UiRefIdSchema`
+pub static UI_REF_ID_SCHEMA: Schema = Schema::at(&super::GRAPH, 1315);
+/// `UiWindowSchema`
+pub static UI_WINDOW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1316);
+/// `UiTimeWindowSchema`
+pub static UI_TIME_WINDOW_SCHEMA: Schema = Schema::at(&super::GRAPH, 1317);
+/// `UiTimeFieldSchema`
+pub static UI_TIME_FIELD_SCHEMA: Schema = Schema::at(&super::GRAPH, 1318);

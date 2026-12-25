@@ -438,7 +438,7 @@ impl OwnedRootWorktree {
             return Err(git_ref_refusal(git_ref, "it was not checked before provisioning"));
         };
         // A per-run allowance (#1852) is for its ref naming its object, never for another pin.
-        if allowed.is_some_and(|allowed| allowed.r#ref != git_ref || allowed.object != expected) {
+        if allowed.is_some_and(|allowed| allowed.git_ref != git_ref || allowed.object != expected) {
             return Err(git_ref_refusal(
                 git_ref,
                 "the run's ref allowance is for another object",

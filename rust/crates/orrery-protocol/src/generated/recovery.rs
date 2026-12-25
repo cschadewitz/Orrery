@@ -1,5 +1,6 @@
 //! Generated from packages/protocol/src/recovery.ts by rust/schema-export. Do not edit.
 
+use orrery_schema::Schema;
 use orrery_schema::types;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -359,3 +360,31 @@ impl Serialize for RunsRecoverReceiptRecoverableFailureFailure {
 impl RunsRecoverReceiptRecoverableFailureFailure {
     pub const RECOVERY: &'static str = "reconcile";
 }
+
+/// `RunsRecoveryParamsSchema`
+pub static RUNS_RECOVERY_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1803);
+/// `RunsRecoveryResultSchema`
+pub static RUNS_RECOVERY_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1804);
+/// `RunsReviewEffectParamsSchema`
+pub static RUNS_REVIEW_EFFECT_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1805);
+/// `RunsReviewEffectResultSchema`
+pub static RUNS_REVIEW_EFFECT_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1806);
+/// `RunsRestoreFilesParamsSchema`
+pub static RUNS_RESTORE_FILES_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1807);
+/// `RunsRestoreFilesResultSchema`
+pub static RUNS_RESTORE_FILES_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1811);
+/// `RunsRecoverParamsSchema`
+pub static RUNS_RECOVER_PARAMS_SCHEMA: Schema = Schema::at(&super::GRAPH, 1812);
+/// `RunsRecoverReceiptSchema`
+pub static RUNS_RECOVER_RECEIPT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1814);
+/// `RunsRecoverResultSchema`
+pub static RUNS_RECOVER_RESULT_SCHEMA: Schema = Schema::at(&super::GRAPH, 1815);
+orrery_schema::parsed!(RunsRecoveryParams, RUNS_RECOVERY_PARAMS_SCHEMA);
+orrery_schema::parsed!(RunsRecoveryResult, RUNS_RECOVERY_RESULT_SCHEMA);
+orrery_schema::parsed!(RunsReviewEffectParams, RUNS_REVIEW_EFFECT_PARAMS_SCHEMA);
+orrery_schema::parsed!(RunsReviewEffectResult, RUNS_REVIEW_EFFECT_RESULT_SCHEMA);
+orrery_schema::parsed!(RunsRestoreFilesParams, RUNS_RESTORE_FILES_PARAMS_SCHEMA);
+orrery_schema::parsed!(RunsRestoreFilesResult, RUNS_RESTORE_FILES_RESULT_SCHEMA);
+orrery_schema::parsed!(RunsRecoverParams, RUNS_RECOVER_PARAMS_SCHEMA);
+orrery_schema::parsed!(RunsRecoverReceipt, RUNS_RECOVER_RECEIPT_SCHEMA);
+orrery_schema::parsed!(RunsRecoverResult, RUNS_RECOVER_RESULT_SCHEMA);

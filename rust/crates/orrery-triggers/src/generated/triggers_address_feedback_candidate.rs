@@ -1,6 +1,7 @@
 //! Generated from packages/engine/src/triggers/address-feedback-candidate.ts by rust/schema-export. Do not edit.
 
 use indexmap::IndexMap;
+use orrery_schema::Schema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -80,3 +81,13 @@ orrery_schema::string_enum! {
         Verify = "verify",
     }
 }
+
+/// `FeedbackVerifyInputsSchema`
+pub static FEEDBACK_VERIFY_INPUTS_SCHEMA: Schema = Schema::at(&super::GRAPH, 32);
+/// `FeedbackSnapshotSchema`
+pub static FEEDBACK_SNAPSHOT_SCHEMA: Schema = Schema::at(&super::GRAPH, 34);
+/// `NodeFieldsSchema`
+pub static NODE_FIELDS_SCHEMA: Schema = Schema::at(&super::GRAPH, 36);
+orrery_schema::parsed!(FeedbackVerifyInputs, FEEDBACK_VERIFY_INPUTS_SCHEMA);
+orrery_schema::parsed!(FeedbackSnapshot, FEEDBACK_SNAPSHOT_SCHEMA);
+orrery_schema::parsed!(NodeFields, NODE_FIELDS_SCHEMA);
