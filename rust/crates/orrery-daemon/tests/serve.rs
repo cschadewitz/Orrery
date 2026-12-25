@@ -276,8 +276,9 @@ fn admits_one_run_for_a_key_and_drives_it() {
             "expectedGitRefObject"
         ])
     );
-    let named = hello["capabilities"].as_array().unwrap().iter().take(6);
-    let named: Vec<_> = named.map(|name| name.as_str().unwrap()).collect();
+    let named = hello["capabilities"].as_array().unwrap().iter();
+    let named = named.map(|name| name.as_str().unwrap());
+    let named: Vec<_> = named.filter(|name| !name.starts_with("operator.")).take(6).collect();
     assert_eq!(
         named,
         [
