@@ -13,6 +13,7 @@ use async_trait::async_trait;
 use orrery_base::{Json, OrreryError, Result, finish};
 use orrery_js::json as js;
 use orrery_js::number::MAX_SAFE_INTEGER;
+use orrery_js::string::{self, to_utf8};
 use orrery_schema::Parse;
 use orrery_store::{
     ConditionalWriteResult, Document, DocumentPage, DocumentQuery, DocumentStore, DocumentVersion, VersionedDocument,
@@ -26,7 +27,7 @@ use super::parse_body;
 
 /// The id as fixed-width UTF-16 code units, so byte order is code-unit order.
 pub fn sort_key(id: &str) -> String {
-    id.encode_utf16().map(|unit| format!("{unit:04x}")).collect()
+    string::units(id).iter().map(|unit| format!("{unit:04x}")).collect()
 }
 
 fn is_field(name: &str) -> bool {
@@ -39,7 +40,7 @@ fn is_field(name: &str) -> bool {
 pub(super) fn put_document(db: &Connection, collection: &str, id: &str, body: &str) -> Result<()> {
     let sql = "INSERT INTO documents (collection, id, sort_key, body) VALUES (?, ?, ?, ?) \
                ON CONFLICT (collection, id) DO UPDATE SET body = excluded.body";
-    execute(db, sql, params![collection, id, sort_key(id), body])
+    execute(db, sql, params![collection, to_utf8(id), sort_key(id), body])
 }
 
 pub(super) fn bump_collection(db: &Connection, collection: &str) -> Result<()> {
@@ -82,7 +83,7 @@ impl<T: Document + Parse> SqliteCollection<T> {
 
     pub fn get_sync(&self, db: &Connection, id: &str) -> Result<Option<T>> {
         let sql = "SELECT body FROM documents WHERE collection = ? AND id = ?";
-        let body = column::<String>(db, sql, [self.name, id])?.pop();
+        let body = column::<String>(db, sql, params![self.name, to_utf8(id)])?.pop();
         body.map(|body| parse_body(&body)).transpose()
     }
 
@@ -104,7 +105,7 @@ impl<T: Document + Parse> SqliteCollection<T> {
 
     pub fn delete_sync(&self, db: &Connection, id: &str) -> Result<()> {
         let sql = "DELETE FROM documents WHERE collection = ? AND id = ?";
-        execute(db, sql, [self.name, id])
+        execute(db, sql, params![self.name, to_utf8(id)])
     }
 
     /// Every committed write bumps this; a unit of work compares it to see writes it missed.
@@ -153,7 +154,7 @@ impl<T: Document + Parse> SqliteCollection<T> {
                     format!("json_type(body, {path}) IN ('integer', 'real') AND json_extract(body, {path}) = ?")
                 }
                 Json::String(text) => {
-                    params.push(text.clone().into());
+                    params.push(to_utf8(text).into_owned().into());
                     format!("json_type(body, {path}) = 'text' AND json_extract(body, {path}) = ?")
                 }
                 Json::Array(_) | Json::Object(_) => return page_documents(self.list_sync(db)?, query),

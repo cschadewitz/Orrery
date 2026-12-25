@@ -1,6 +1,7 @@
-//! Checks and conversions that wait for the schema runtime (SCHEMA) and the store's types (STORE).
+//! The checks and conversions of a hook's records that more than one module here needs.
 
 use orrery_base::{OrreryError, Result};
+use orrery_model::LIFECYCLE_EVENT_SCHEMAS;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -12,8 +13,9 @@ pub(crate) fn typed<T: DeserializeOwned>(record: &impl Serialize) -> Result<T> {
     orrery_js::json::from_value(orrery_js::json::to_value(record)).map_err(OrreryError::foreign)
 }
 
-/// `LIFECYCLE_EVENT_SCHEMAS[name].safeParse(event).success`. Until the schemas can be run this
-/// checks that the event reads as its generated type, which does not check bounds and formats.
+/// `LIFECYCLE_EVENT_SCHEMAS[name].safeParse(event).success`.
 pub(crate) fn lifecycle_event_fits(event: &LifecycleEvent) -> bool {
-    typed::<orrery_model::LifecycleEvent>(&event.to_json()).is_ok()
+    LIFECYCLE_EVENT_SCHEMAS
+        .get(event.name.as_str())
+        .is_some_and(|schema| schema.accepts(&event.to_json()))
 }

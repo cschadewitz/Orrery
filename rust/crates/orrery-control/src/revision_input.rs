@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use async_trait::async_trait;
-use orrery_admission::revision::input::{RevisionAccess, RevisionGrants};
+use orrery_admission::revision::input::{RevisionAccess, RevisionGrants, ScopedRevisions};
 use orrery_auth::errors::{auth_forbidden, run_not_found};
 use orrery_auth::guard::Authorizer;
 use orrery_auth::principal::{Permission, Principal, holds};
@@ -77,6 +77,13 @@ impl RevisionAccess for PrincipalRevisionAccess {
         }
         self.check_run(&current, run_id).await
     }
+}
+
+/// The revision service for one authenticated caller, with that caller.
+#[derive(Clone)]
+pub struct RevisionInputs {
+    pub service: ScopedRevisions,
+    pub access: Rc<dyn RevisionAccess>,
 }
 
 /// The authority of a revision command, whose `target` names the run.
