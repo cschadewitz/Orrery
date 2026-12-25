@@ -633,7 +633,7 @@ note = "tests the Node program itself, which stays TypeScript; the daemon's half
 [[test]]
 ts = "packages/core/test/hooks-config-1933.test.ts"
 state = "ported"
-blob = "ce35fca79d3512104a54e9c53d1e433066cee9ad"
+blob = "25a46f06700190eccbc8de88090d72fb5e6806a8"
 rust = ["rust/crates/orrery-core/tests/hooks/config.rs"]
 
 [[test]]

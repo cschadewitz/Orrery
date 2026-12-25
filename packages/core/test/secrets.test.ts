@@ -99,6 +99,20 @@ describe("static reference checks", () => {
     );
   });
 
+  it("names an undefined secret whose id is a member every object has", () => {
+    for (const id of ["constructor", "toString", "hasOwnProperty"])
+      expect(
+        issues({
+          ...base,
+          agents: [agent({ A: { secret: id } })],
+          capabilities: { mcpServers: { db: { command: "db-mcp", env: { P: { secret: id } } } } },
+        }),
+      ).toEqual([
+        `agents[0].env.A: no secret '${id}' is defined in secrets`,
+        `capabilities.mcpServers.db.env.P: no secret '${id}' is defined in secrets`,
+      ]);
+  });
+
   it("accepts a reference on the agent's own host, including in a catalog server", () => {
     expect(
       issues({

@@ -164,7 +164,7 @@ note = "RetrySafeAdmissionService has no counterpart: nothing reads the field it
 [[source]]
 ts = "packages/engine/src/capabilities.ts"
 state = "ported"
-blob = "042e838458a8971264bcde1e04dd4bb522cf8361"
+blob = "7f1b5e06de5b98531aada69fb431b88a13de1f3a"
 rust = ["rust/crates/orrery-admission/src/capabilities/mod.rs", "rust/crates/orrery-admission/src/capabilities/preflight.rs", "rust/crates/orrery-admission/src/capabilities/skills.rs"]
 
 [[source]]

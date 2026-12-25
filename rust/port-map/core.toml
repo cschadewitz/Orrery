@@ -175,7 +175,7 @@ rust = ["rust/crates/orrery-model/src/hooks/older_releases.rs"]
 [[source]]
 ts = "packages/core/src/hooks/secret-refs.ts"
 state = "ported"
-blob = "a66a96052031964c9b9920288850a7ac708c7de5"
+blob = "e2a6e88752f2e519abc2c91b49dd6d401847e5e8"
 rust = ["rust/crates/orrery-model/src/hooks/secret_refs.rs"]
 
 [[source]]
