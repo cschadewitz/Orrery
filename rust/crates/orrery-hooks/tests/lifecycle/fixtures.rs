@@ -6,11 +6,12 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use orrery_base::{Json, Listeners, OrreryError, Result, Subscription, json};
+use orrery_core::memory::MemoryState;
 use orrery_js::json::{from_value, to_value};
 use orrery_model::{MemoryEvent, MemoryEventInput, OrreryEvent, OrreryEventInput, PlanEvent, PlanEventInput};
 use orrery_store::{
-    EventFilter, EventListener, EventStore, MemoryAppendOptions, MemoryJournal, MemoryState, MemoryUsageLog,
-    PlanEventListener, PlanJournal, UniqueAppend,
+    EventFilter, EventListener, EventStore, MemoryAppendOptions, MemoryJournal, MemoryUsageLog, PlanEventListener,
+    PlanJournal, UniqueAppend,
 };
 
 pub const RUN: &str = "run_01JF8Z6W3K2M4N5P6Q7R8S9T0V";

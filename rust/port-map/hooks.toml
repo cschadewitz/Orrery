@@ -189,11 +189,6 @@ state = "todo"
 blob = "7667cb5963f4607f6ec18bef87a1850adace2f14"
 
 [[source]]
-ts = "packages/core/src/hooks/older-releases.ts"
-state = "todo"
-blob = "8c54d2f05dbdf93110c598bb0fc040a00690cf33"
-
-[[source]]
 ts = "packages/core/src/hooks/payloads.ts"
 state = "todo"
 blob = "d799bad21f43fc1df89b2a9fda7ae2cac7ffd47e"
@@ -222,11 +217,6 @@ blob = "3821bdaad3f94bc1a3d23589712135380e54c609"
 ts = "packages/core/src/hooks/scope.ts"
 state = "todo"
 blob = "0a997365d5cd0cb305e3b51189347aa9168fdf23"
-
-[[source]]
-ts = "packages/core/src/hooks/secret-refs.ts"
-state = "todo"
-blob = "a66a96052031964c9b9920288850a7ac708c7de5"
 
 [[source]]
 ts = "packages/core/src/hooks/strictest.ts"
