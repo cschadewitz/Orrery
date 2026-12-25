@@ -30,6 +30,7 @@ orrery-guards.workspace = true
 orrery-hooks.workspace = true
 orrery-hosts.workspace = true
 orrery-js.workspace = true
+orrery-mcp.workspace = true
 orrery-model.workspace = true
 orrery-plan.workspace = true
 orrery-protocol.workspace = true

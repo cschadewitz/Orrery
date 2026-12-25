@@ -543,7 +543,7 @@ impl CoordinatorGateway {
             })
             .collect();
         let mut refs = here.refs.clone();
-        let mut daemons = vec![group(name, HERE, here.into())];
+        let mut daemons = Vec::new();
         for linked in groups {
             let linked = linked.await;
             refs.extend(
@@ -553,6 +553,7 @@ impl CoordinatorGateway {
             );
             daemons.push(linked);
         }
+        daemons.insert(0, group(name, HERE, here.into()));
         let result = json!({ "daemons": daemons, "asOf": date::now_iso() });
         if json_bytes(&result) as i64 > OPERATOR_MAX_RESULT_BYTES {
             return GatewayAnswer::error(
