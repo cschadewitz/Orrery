@@ -2,6 +2,7 @@
 //! leaves out for an older reader.
 
 use orrery_js::json::Value;
+use orrery_schema::Function;
 
 use crate::generated::version::ProtocolVersion;
 use crate::version::reads;
@@ -14,8 +15,6 @@ pub fn fallback_is_previous_major(params: &Value) -> bool {
     let major = |key: &str| params.get(key)?.get("major")?.as_i64();
     params.get("fallback").is_none() || major("fallback") == major("protocol").map(|major| major - 1)
 }
-
-pub const FALLBACK_NOT_PREVIOUS_MAJOR: &str = "hello fallback must be exactly one major below protocol";
 
 /// Refines `ServerPathSchema`.
 pub fn has_no_parent_segment(path: &Value) -> bool {
@@ -54,3 +53,21 @@ pub fn deployment_for_reader(deployment: &Deployment, reader: &ProtocolVersion) 
     };
     readable.then(|| deployment.clone())
 }
+
+pub static FUNCTIONS: &[Function] = &[
+    Function::is(
+        "protocol/src/handshake.ts#HelloParamsSchema",
+        "a2bb1f536a203d60",
+        fallback_is_previous_major,
+    ),
+    Function::transform(
+        "protocol/src/handshake.ts#ReadCapabilitiesSchema",
+        "073ecbe471a5d6c7",
+        |names, _| known_capabilities(names),
+    ),
+    Function::is(
+        "protocol/src/handshake.ts#ServerPathSchema",
+        "9d324d5722d8607f",
+        has_no_parent_segment,
+    ),
+];

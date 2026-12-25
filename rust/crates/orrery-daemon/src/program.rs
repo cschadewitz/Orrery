@@ -64,7 +64,9 @@ pub fn run(launch: Result<Launch>, words: Vec<OsString>) -> ExitCode {
         .spawn(work)
         .expect("the system can start one thread");
     // The panic hook has said why.
-    thread.join().unwrap_or(ExitCode::FAILURE)
+    let code = thread.join().unwrap_or(ExitCode::FAILURE);
+    orrery_sys::process::run_exit_hooks();
+    code
 }
 
 fn start(launch: Result<Launch>, words: Vec<OsString>) -> Result<ExitCode> {
