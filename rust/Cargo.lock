@@ -1016,12 +1016,17 @@ name = "orrery-admission"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "indexmap",
  "orrery-base",
  "orrery-core",
+ "orrery-hooks",
  "orrery-js",
  "orrery-model",
+ "orrery-schema",
  "orrery-testkit",
  "pretty_assertions",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -1035,6 +1040,7 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-js",
+ "orrery-schema",
  "orrery-vectors",
  "p256",
  "pretty_assertions",
@@ -1101,6 +1107,13 @@ dependencies = [
 [[package]]
 name = "orrery-config"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-protocol",
+ "orrery-schema",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-contracts"
@@ -1121,10 +1134,22 @@ dependencies = [
 [[package]]
 name = "orrery-control"
 version = "0.0.0"
+dependencies = [
+ "orrery-admission",
+ "orrery-schema",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-coordinator"
 version = "0.0.0"
+dependencies = [
+ "orrery-model",
+ "orrery-schema",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-core"
@@ -1180,6 +1205,9 @@ dependencies = [
  "orrery-base",
  "orrery-fetch",
  "orrery-js",
+ "orrery-protocol",
+ "orrery-reads",
+ "orrery-schema",
  "orrery-sys",
  "orrery-testkit",
  "p256",
@@ -1202,6 +1230,13 @@ dependencies = [
 [[package]]
 name = "orrery-delegation"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-model",
+ "orrery-schema",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-engine"
@@ -1213,6 +1248,7 @@ dependencies = [
  "orrery-contracts",
  "orrery-js",
  "orrery-run",
+ "orrery-schema",
  "orrery-testkit",
  "pretty_assertions",
  "serde",
@@ -1262,6 +1298,10 @@ dependencies = [
 [[package]]
 name = "orrery-hooks"
 version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-hosts"
@@ -1315,6 +1355,12 @@ dependencies = [
 [[package]]
 name = "orrery-memory"
 version = "0.0.0"
+dependencies = [
+ "orrery-model",
+ "orrery-schema",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-model"
@@ -1338,14 +1384,37 @@ version = "0.0.0"
 [[package]]
 name = "orrery-plan"
 version = "0.0.0"
+dependencies = [
+ "orrery-model",
+ "orrery-schema",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-protocol"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-js",
+ "orrery-model",
+ "orrery-schema",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-reads"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-auth",
+ "orrery-protocol",
+ "orrery-schema",
+ "orrery-store",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-run"
@@ -1385,6 +1454,8 @@ dependencies = [
  "indexmap",
  "orrery-base",
  "orrery-js",
+ "orrery-model",
+ "orrery-schema",
  "serde",
  "serde_json",
  "sha2",
@@ -1393,6 +1464,11 @@ dependencies = [
 [[package]]
 name = "orrery-store-format"
 version = "0.0.0"
+dependencies = [
+ "orrery-schema",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-sys"
@@ -1429,6 +1505,14 @@ dependencies = [
 [[package]]
 name = "orrery-triggers"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-js",
+ "orrery-model",
+ "orrery-schema",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "orrery-ui"
@@ -1447,6 +1531,12 @@ dependencies = [
 [[package]]
 name = "orrery-yaml"
 version = "0.0.0"
+dependencies = [
+ "indexmap",
+ "orrery-base",
+ "orrery-js",
+ "stacker",
+]
 
 [[package]]
 name = "p256"
