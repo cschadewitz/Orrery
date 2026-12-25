@@ -82,6 +82,15 @@ const chances = (random) => ({
   some: (list, chance = 0.4) => list.filter(() => random() < chance),
 });
 
+/** For the recorders of what is built on a schedule: whole records from the parts of a case. */
+export const records = ({ own, matrix, items, dependencies, risks, decisions }) => ({
+  plan: plan(own, matrix),
+  items: items.map(item),
+  dependencies: dependencies.map(dependency),
+  risks: risks.map(risk),
+  decisions: decisions.map(decision),
+});
+
 export default {
   schedule: {
     run: (input) => {

@@ -12,6 +12,7 @@ use indexmap::IndexMap;
 use orrery_base::{Clock, Listeners, Logger, Result, Subscription, finish, node_path, system_clock};
 use orrery_core::ids::{IdPrefix, new_id_at};
 use orrery_model::{Decision, Dependency, Plan, PlanEvent, PlanEventInput, Risk};
+use serde::ser::{Serialize, SerializeMap as _, Serializer};
 
 use crate::document_store::{DocumentStore, InMemoryDocumentStore, JsonFileDocumentStore};
 use crate::jsonl_log::{JsonlLogDir, Sequenced};
@@ -115,6 +116,25 @@ impl PlanJournal for InMemoryPlanJournal {
     }
 }
 
+/// An event as a journal keeps it: every writer hands over `type, planId, origin, payload`, and the
+/// journal adds its own fields after those. A reader gets the order of the schema instead.
+pub struct WrittenPlanEvent(pub PlanEvent);
+
+impl Serialize for WrittenPlanEvent {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let WrittenPlanEvent(event) = self;
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("type", event.event_type().as_str())?;
+        map.serialize_entry("planId", &event.plan_id)?;
+        map.serialize_entry("origin", &event.origin)?;
+        map.serialize_entry("payload", &event.payload)?;
+        map.serialize_entry("id", &event.id)?;
+        map.serialize_entry("seq", &event.seq)?;
+        map.serialize_entry("at", &event.at)?;
+        map.end()
+    }
+}
+
 impl Sequenced for PlanEvent {
     fn seq(&self) -> i64 {
         self.seq
@@ -145,8 +165,8 @@ impl PlanJournal for JsonlPlanJournal {
         let journal = self.0.clone();
         finish(async move {
             let plan_id = input.plan_id.clone();
-            let stamp = |seq| Ok(journal.publisher.stamp(input, seq));
-            let event = journal.logs.append(&plan_id, stamp).await?;
+            let stamp = |seq| Ok(WrittenPlanEvent(journal.publisher.stamp(input, seq)));
+            let WrittenPlanEvent(event) = journal.logs.append(&plan_id, stamp).await?;
             journal.publisher.publish(&event);
             Ok(event)
         })

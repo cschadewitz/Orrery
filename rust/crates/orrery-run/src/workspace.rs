@@ -10,6 +10,8 @@ use orrery_js::regexp;
 use orrery_js::regexp::RegExp;
 use orrery_js::string::{slice, trim};
 
+use orrery_store::unavailable;
+
 use crate::model::{GitRefAllowance, Request, WorkItem, Workspace};
 
 #[derive(Clone, Debug, Default)]
@@ -128,9 +130,10 @@ pub trait WorkspaceProvider {
     async fn fork_workspace(&self, _input: ForkWorkspaceInput) -> Option<Result<Workspace>> {
         None
     }
-    /// Recheck owned registration before attaching execution; never repairs or cleans up.
+    /// Recheck owned registration before attaching execution; never repairs or cleans up. Asked only
+    /// for a workspace with `root_provisioning`, so a provider that makes those checks them.
     async fn validate(&self, _workspace: &Workspace) -> Result<()> {
-        Ok(())
+        Err(unavailable())
     }
     /// Cleanup (e.g. remove worktree) - never called automatically.
     async fn release(&self, _workspace: &Workspace) -> Result<()> {
