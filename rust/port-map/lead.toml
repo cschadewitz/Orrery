@@ -171,4 +171,3 @@ state = "ported"
 blob = "29e1aee93939834fa1358e7c9e9bf6aa0d6292c0"
 rust = ["rust/crates/orrery-daemon/src/update_window/tests.rs"]
 note = "The daemon's side only: the supervisor's own cases stay with the app."
-
