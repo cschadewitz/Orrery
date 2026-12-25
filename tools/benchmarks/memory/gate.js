@@ -2,7 +2,7 @@
  * The memory benchmark's gate (#1391): the thresholds file and the verdict computed from it.
  *
  * `gate.json` holds the numbers that decide whether project memory may stop being off by
- * default, committed before any Orrery arm has produced a number so a result cannot shape them.
+ * default, first committed before any Orrery arm had produced a number so a result cannot shape them.
  * The reasoning is in docs/performance/memory-benchmark/GATE.md; this file is the arithmetic,
  * so the verdict is computed and never read off a table.
  *
@@ -34,7 +34,7 @@
  * in a row must also share their pins, row by row: what each configuration, arm, task and seed
  * was pinned to.
  *
- * Success is compared in whole requests (cross-multiplied), and cost in whole millionths of a
+ * Success is a graded request that was right the first time, compared in whole requests (cross-multiplied), and cost in whole millionths of a
  * dollar, so no threshold depends on rounding.
  *
  * Two things keep a figure from counting that was never really taken. "No leak" is a finding
@@ -64,7 +64,7 @@ export const GATE_WRITTEN = Object.freeze({
   commit: "c7aa923dea4a38780e6c2490ac3c0193af184714",
   document: "docs/performance/memory-benchmark/GATE.md",
 });
-export const GATE_SCHEMA_VERSION = 1;
+export const GATE_SCHEMA_VERSION = 2;
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isCount = (value) => Number.isInteger(value) && value >= 0;
@@ -76,7 +76,7 @@ const FIELDS = {
   "": "schemaVersion revision arms configurations consecutiveRuns success cost corrections leaks suite".split(" "),
   arms: ["baseline", "candidates"],
   configurations: ["mustPass", "noRegression"],
-  success: ["measuredSpreadPoints", "minMarginPoints"],
+  success: ["counted", "measuredSpreadPoints", "minMarginPoints"],
   cost: ["maxIncreasePercent"],
   leaks: ["max"],
   suite: ["kinds", "minSeedsPerTask", "minTasksPerKind"],
@@ -105,6 +105,7 @@ export function gateProblems(gate) {
   const configurations = [...(gate.configurations?.mustPass ?? []), ...(gate.configurations?.noRegression ?? [])];
   need(new Set(configurations).size === configurations.length, "a configuration is listed twice");
   need(isCount(gate.consecutiveRuns) && gate.consecutiveRuns > 0, "consecutiveRuns must be a positive whole number");
+  need(gate.success?.counted === "first-try", 'success.counted must be "first-try"');
   need(isCount(gate.success?.minMarginPoints), "success.minMarginPoints must be a whole number of points");
   const spread = gate.success?.measuredSpreadPoints;
   need(
@@ -177,7 +178,9 @@ function figuresOf(runs) {
   return {
     runs: runs.length,
     graded: sumOf(runs, (totals) => totals.graded),
-    succeeded: sumOf(runs, (totals) => totals.succeeded),
+    // Right without a correction. What was right in the end is not compared: one correction can
+    // always put a graded request right, so that share is much the same in every arm.
+    firstTry: sumOf(runs, (totals) => totals.firstTry),
     corrections: sumOf(runs, (totals) => totals.corrections),
     costMicroUsd: sumOf(runs, (totals) => totals.costMicroUsd),
     leakProbes: { expected: probes((each) => each.expected), complete: probes((each) => each.complete) },
@@ -258,9 +261,9 @@ function compare(gate, report, configuration, rule, arm) {
   const b = figures.baseline;
   if (a.graded === 0 || b.graded === 0) return done("no graded request ran");
   // Points of success, compared in whole requests: a/g - b/h >= m/100  <=>  100(ah - bg) >= mgh.
-  const margin = (points) => 100 * (a.succeeded * b.graded - b.succeeded * a.graded) >= points * a.graded * b.graded;
-  const points = (side) => ((100 * side.succeeded) / side.graded).toFixed(1);
-  const success = `task success ${points(a)}% against ${points(b)}%`;
+  const margin = (points) => 100 * (a.firstTry * b.graded - b.firstTry * a.graded) >= points * a.graded * b.graded;
+  const points = (side) => ((100 * side.firstTry) / side.graded).toFixed(1);
+  const success = `first-try success ${points(a)}% against ${points(b)}%`;
   if (rule === "no-regression") {
     if (!margin(0)) reasons.push(`${success} is a regression`);
   } else {
@@ -268,7 +271,7 @@ function compare(gate, report, configuration, rule, arm) {
     if (!margin(gate.success.minMarginPoints))
       reasons.push(`${success} is not ${gate.success.minMarginPoints} points better`);
     if (spread === null) reasons.push("the run-to-run spread has not been recorded in the gate");
-    else if ((100 * a.succeeded) / a.graded - (100 * b.succeeded) / b.graded <= spread)
+    else if ((100 * a.firstTry) / a.graded - (100 * b.firstTry) / b.graded <= spread)
       reasons.push(`${success} is within the measured spread of ${spread} points`);
     if (a.costMicroUsd === null || b.costMicroUsd === null) reasons.push("cost was not measured");
     else if (100 * a.costMicroUsd > (100 + gate.cost.maxIncreasePercent) * b.costMicroUsd)
