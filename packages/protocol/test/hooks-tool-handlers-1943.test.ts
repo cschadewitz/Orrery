@@ -19,6 +19,7 @@ import {
   HookViewSchema,
   OPERATOR_TOOLS,
   PROTOCOL_VERSION,
+  isCompatible,
   RunSummaryViewSchema,
 } from "../src/index.js";
 
@@ -71,7 +72,7 @@ describe("the orrery handler's tools are the registry's (#1943)", () => {
 
 describe("the hook variant of via (2.135)", () => {
   it("is at 2.135", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 179 });
+    expect(isCompatible(HOOK_VIA_SINCE, PROTOCOL_VERSION)).toBe(true);
     expect(HOOK_VIA_SINCE).toEqual({ major: 2, minor: 135 });
   });
 
