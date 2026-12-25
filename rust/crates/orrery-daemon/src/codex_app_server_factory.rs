@@ -160,7 +160,7 @@ pub fn codex_app_server_session_options(
             Ok(())
         }));
     }
-    mapped.resume_thread_id = options.resume_session_id.clone();
+    mapped.resume_thread_id = options.resume_session_id.clone().filter(|id| !id.is_empty());
     mapped.require_context_recovery = options.require_context_recovery;
     if let Some(report) = options.on_session_continuity.clone() {
         mapped.on_session_continuity = Some(Rc::new(move |continuity| report(session_continuity(continuity))));

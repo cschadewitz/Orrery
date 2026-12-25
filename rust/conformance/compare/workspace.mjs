@@ -136,15 +136,16 @@ function content(file, text) {
   return document(text) ?? { lines: lines(text) };
 }
 
-/** An indented JSON document: its value, and what follows it, when it is written as `JSON.stringify` does. */
+/** A whole file that is one indented JSON value: its value, and how it is laid out. */
 function document(text) {
   if (!/^[[{]\n/.test(text)) return undefined;
-  const written = text.trimEnd();
   try {
-    const value = JSON.parse(written);
-    if (JSON.stringify(value, null, 2) === written) return { document: value, end: text.slice(written.length) };
+    const json = JSON.parse(text);
+    const indented = JSON.stringify(json, null, 2);
+    if (text === indented) return { json, end: "" };
+    if (text === `${indented}\n`) return { json, end: "newline" };
   } catch {
-    // Not JSON after all: its lines are compared.
+    // Not JSON after all: compared line by line.
   }
   return undefined;
 }

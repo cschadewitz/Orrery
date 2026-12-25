@@ -20,6 +20,7 @@ mod dashboard;
 pub(crate) mod dispatch;
 mod operator;
 mod operator_reads;
+mod peers;
 mod routes;
 mod runtime_idle;
 mod views;
@@ -54,8 +55,8 @@ use orrery_protocol::{HelloResultIdentity, socket_url_for};
 use orrery_ui::view_service::UiViewServiceOptions;
 
 use crate::callers::Callers;
-use crate::http::{Acceptor, HttpServer, listen_error, listen_tcp};
-use crate::methods::{CurrentPrincipal, MethodSources, SecretsRead, methods_for};
+use crate::http::{Acceptor, HttpServer, listen_error_at, listen_tcp};
+use crate::methods::{CurrentPrincipal, InputRevisions, MethodSources, SecretsRead, methods_for};
 use crate::session_rpc::SessionRpcOptions;
 use crate::socket::{SocketEndpoint, SocketOptions};
 use crate::tailnet_ingress::{IngressSocketChecks, prepare_ingress_socket};
@@ -67,6 +68,7 @@ use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use operator::{Composition, LateTable};
 pub use operator_reads::OperatorSources;
+pub use peers::{PeerPrincipalSource, PeersSource};
 use routes::{LinkProofRoute, Listener, Routes};
 pub use runtime_idle::RuntimeIdle;
 use views::MountedViews;
@@ -115,6 +117,8 @@ pub struct DaemonOptions {
     /// Absent, a daemon with a store keeps them in it (`<store>/ui-views/`); a test gives an in-memory
     /// journal.
     pub ui_views: Option<UiViewServiceOptions>,
+    /// Peer collaboration (#373): mounted only while the experimental `peer-collaboration` flag is on.
+    pub peers: Option<PeersSource>,
     /// Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md): the
     /// listeners that carry it, the page's files and the local network listener's settings. Nothing is
     /// mounted unless the experimental `daemon-dashboard` flag is on, this is given and it lists a
@@ -157,6 +161,7 @@ impl DaemonOptions {
             operator: None,
             runtime_idle: None,
             coordinator: None,
+            peers: None,
             ui_views: None,
             maintenance: MaintenanceOptions::default(),
             dashboard: None,
@@ -370,9 +375,14 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         let current = current_principal(auth.clone());
         sources.secrets = Some(SecretsRead { model, current });
     }
+    let threads = match &options.coordinator {
+        Some(CoordinatorSource::Service(service)) => Some(service.journal.clone()),
+        _ => None,
+    };
     let coordinator = MountedCoordinator::mount(options.coordinator, sources.source.clone());
     sources.coordinator.clone_from(&coordinator.model);
     sources.coordinator_relays.clone_from(&coordinator.relays);
+    peers::mount(options.peers, &mut sources, threads);
     // The app relay's credential (#1903): the desktop app obtains, with its own credential, the
     // coordinator credential its relay carries for a remote coordinator. Only with token authentication
     // and a workspace identity, and with both the `coordinator` and the incubating `coordinator-remote`
@@ -388,6 +398,13 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         });
     }
     let authorizer = authorizer_for(&auth);
+    if let (Some(token), Some(reads)) = (auth.token(), &sources.reads) {
+        sources.input_revisions = Some(Rc::new(InputRevisions {
+            credentials: token.credentials.clone(),
+            authorizer: authorizer.clone(),
+            reads: reads.clone(),
+        }));
+    }
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
     sources.operator_reads = operator_reads::operator_reads(options.operator, &sources, &table);
@@ -571,7 +588,7 @@ async fn listen_lan(dashboard: &DashboardDaemon) -> Result<Acceptor> {
         .platform
         .listen(&lan.bind_host, port)
         .await
-        .map_err(|error| listen_error(&error, &format!("{}:{port}", lan.bind_host)))?;
+        .map_err(|error| listen_error_at(&error, &lan.bind_host, port))?;
     Ok(Acceptor::Tls(listener, config))
 }
 

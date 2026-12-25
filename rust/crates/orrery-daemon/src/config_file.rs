@@ -69,8 +69,11 @@ pub async fn load_config(
     adopt_store_dir(&mut loaded, update, app_version).await?;
     update.enter(&loaded.config_dir, &loaded.store_dir()).await?;
     // The daemon runs with the experimental features its workspace turned on (#1225): `experimental:`
-    // waits for a restart.
-    set_process_opt_ins(experimental_opt_ins(&to_value(&loaded.config)));
+    // waits for a restart. It keeps them when the file is gone for a moment, as during a checkout: a
+    // running daemon reads its configuration again to check a trigger's profile.
+    if loaded.config_file.is_some() {
+        set_process_opt_ins(experimental_opt_ins(&to_value(&loaded.config)));
+    }
     Ok(loaded)
 }
 

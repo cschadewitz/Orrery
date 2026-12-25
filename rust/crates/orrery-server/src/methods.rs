@@ -11,6 +11,7 @@ mod agents;
 mod config;
 mod control;
 mod coordinator;
+mod input_revisions;
 mod operator;
 mod operator_reads;
 mod peer_bridge;
@@ -66,10 +67,14 @@ use orrery_triggers::triggers_model::TriggersModel;
 use orrery_ui::data::UiDataMethodsOptions;
 use orrery_ui::memory_methods::memory_methods;
 use orrery_ui::memory_model::MemoryModel;
+use orrery_ui::peers_methods::{PeerSteer, PeersMethodSources, peers_methods};
+use orrery_ui::peers_model::PeersModel;
+use orrery_ui::peers_principal::PrincipalPeersModel;
 use orrery_ui::view_service::UiViewService;
 
 use crate::callers::{AdmissionExecutionSource, Callers, WorkspaceCallers};
 
+pub use input_revisions::InputRevisions;
 pub use operator_reads::OperatorReads;
 pub use peer_bridge::{LoggedRuns, peer_bridge};
 use row::row;
@@ -100,6 +105,9 @@ pub struct MethodSources {
     pub capabilities: Vec<DaemonCapability>,
     /// The run, input, claim, artifact and workflow projections. Absent when the daemon serves no store.
     pub reads: Option<Rc<ReadModel>>,
+    /// What `inputs.list` says of revision actions, and to whom. The server makes it, only for a daemon
+    /// with token authentication.
+    pub input_revisions: Option<Rc<InputRevisions>>,
     /// The plan projections, `ReadModel.plans` in the TypeScript. Present when the daemon serves a plan.
     pub plans: Option<Rc<PlanModel>>,
     /// The plan's writes (`plan.write`). Absent on a read-only daemon, as `control` is.
@@ -156,6 +164,13 @@ pub struct MethodSources {
     /// The credentials an app relay may be issued (#1903), present only with token authentication and the
     /// `coordinator` flag; `coordinator.relay.credential` is mounted only where the daemon writes.
     pub coordinator_relay_credentials: Option<RelayCredentialSource>,
+    /// Peer collaboration's operator reads (#377), present only while the experimental `peer-collaboration`
+    /// flag is on and the daemon has a peer service. The cancel also needs `control`.
+    pub peers: Option<PeersModel>,
+    /// `peers.steer` (#1854), an operator's guidance into a step's running turn. Beside `peers` only.
+    pub peer_steer: Option<PeerSteer>,
+    /// A coordinator thread as a principal participant (#1890). Beside `peers` only, with both flags on.
+    pub principal_peers: Option<PrincipalPeersModel>,
     /// A person's own agent-designed views (#1967), present only while the `agent-ui` flag is on and the
     /// daemon stores views. The server makes it from `DaemonOptions::ui_views`.
     pub ui: Option<UiViewService>,
@@ -196,6 +211,7 @@ impl MethodSources {
             store: None,
             capabilities,
             reads: None,
+            input_revisions: None,
             plans: None,
             plan_control: None,
             plan_changes: None,
@@ -218,6 +234,9 @@ impl MethodSources {
             coordinator: None,
             coordinator_relays: None,
             coordinator_relay_credentials: None,
+            peers: None,
+            peer_steer: None,
+            principal_peers: None,
             ui: None,
             ui_data: None,
             triggers: None,
@@ -270,6 +289,17 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
         remotes::add(&mut table, model);
     }
     ui::add(&mut table, sources);
+    if let Some(model) = &sources.memory {
+        table.extend(memory_methods(model, sources.control.is_some()));
+    }
+    if let Some(model) = &sources.peers {
+        table.extend(peers_methods(PeersMethodSources {
+            peers: model.clone(),
+            control: sources.control.is_some(),
+            steer: sources.peer_steer.clone(),
+            principals: sources.principal_peers.clone(),
+        }));
+    }
     if let Some(model) = &sources.peer_bridge
         && sources.control.is_some()
     {
@@ -277,9 +307,6 @@ pub fn methods_for(sources: &Rc<MethodSources>) -> MethodTable {
     }
     if let Some(dashboard) = &sources.dashboard {
         table.extend(dashboard.clone());
-    }
-    if let Some(memory) = &sources.memory {
-        table.extend(memory_methods(memory, sources.control.is_some()));
     }
     if sources.coordinator.is_some() && sources.coordinator_relays.is_some() {
         coordinator::add_relay(&mut table);

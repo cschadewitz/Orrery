@@ -291,6 +291,8 @@ struct Inner {
     options: NativeToolHookSessionOptions,
     status: Cell<NativeToolHookStatus>,
     prepared: RefCell<Option<Prepared>>,
+    /// The context file, from before it is written: a write that fails (a full disk) can leave a part of it.
+    file: RefCell<Option<String>>,
     adapter_version: RefCell<Option<String>>,
     agent_process: Cell<Option<u32>>,
     spool: RefCell<Option<HookTelemetrySpool>>,
@@ -302,6 +304,7 @@ impl NativeToolHookSession {
             options,
             status: Cell::new(NativeToolHookStatus::Pending),
             prepared: RefCell::default(),
+            file: RefCell::default(),
             adapter_version: RefCell::default(),
             agent_process: Cell::default(),
             spool: RefCell::default(),
@@ -357,6 +360,7 @@ impl NativeToolHookSession {
             self.0.spool.replace(Some(spool));
         }
         let file = join(&[&options.context_dir, &format!("{}.json", random_uuid())]);
+        self.0.file.replace(Some(file.clone()));
         write_file_with(&file, stringify(&context.to_json()), WriteOptions::new_file(0o600)).await?;
         let codex_command = codex_pre_tool_hook_command(&options.runtime, PRE_TOOL_HOOK_ENTRY, &file);
         let codex_config = codex_hook_config(options.codex_config.as_deref(), &codex_command);
@@ -557,11 +561,12 @@ impl NativeToolHookSession {
             use orrery_contracts::agents::HookTelemetrySource as _;
             spool.finish().await;
         }
-        let Some(prepared) = self.0.prepared.take() else {
+        self.0.prepared.take();
+        let Some(file) = self.0.file.take() else {
             return Ok(());
         };
-        let record = claude_runtime_attestation_file(&prepared.file);
-        rm(prepared.file, RmOptions::force()).await?;
+        let record = claude_runtime_attestation_file(&file);
+        rm(file, RmOptions::force()).await?;
         rm(record, RmOptions::force()).await?;
         Ok(())
     }

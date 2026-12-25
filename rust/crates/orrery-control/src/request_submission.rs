@@ -17,7 +17,6 @@ use orrery_model::{MutationActor, SubmissionCommand};
 use orrery_protocol::RuntimeActivityReason;
 use orrery_run::live_input::ExecutionResumeAuthority;
 use orrery_run::orchestrator::OrchestratorControl;
-use serde::Serialize;
 
 use crate::principals::{LivePrincipal, attribute_admitted};
 use crate::runtime_activity::RuntimeActivity;
@@ -123,12 +122,6 @@ pub struct RequestSubmissionOptions {
     pub should_dispatch: Option<Rc<dyn Fn(String) -> LocalBoxFuture<'static, Result<bool>>>>,
 }
 
-/// The answer of `requests.admissions`.
-#[derive(Clone, Debug, Serialize)]
-pub struct RequestAdmissions {
-    pub admissions: Vec<SubmissionResult>,
-}
-
 pub struct RequestSubmissionModel {
     options: RequestSubmissionOptions,
 }
@@ -211,9 +204,8 @@ impl RequestSubmissionModel {
         self.options.service.inspect(admission_id, authority).await
     }
 
-    pub async fn list(&self, authority: Rc<dyn SubmissionAuthority>) -> Result<RequestAdmissions> {
-        let admissions = self.options.service.list(authority).await?;
-        Ok(RequestAdmissions { admissions })
+    pub async fn list(&self, authority: Rc<dyn SubmissionAuthority>) -> Result<Vec<SubmissionResult>> {
+        self.options.service.list(authority).await
     }
 
     /// Queue an accepted run and answer its admission at once. A client that failed or restarted can

@@ -1,8 +1,9 @@
-// Every kind of file the store reads, damaged in one place at a time, with what TypeScript makes of each.
+// Every kind of file the store keeps, damaged in one place at a time, with what TypeScript reads from each
+// and what one more write leaves of it.
 // See rust/crates/orrery-store/tests/store/damaged_files.rs.
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { FakeClock, isOrreryError, sealUiSpec, sha256 } from "@orrery/core";
+import { FakeClock, isOrreryError, PlanSchema, RequestSchema, sealUiSpec, sha256, WorkItemSchema } from "@orrery/core";
 import {
   EffectOutbox,
   FeedbackEffectRecordSchema,
@@ -19,6 +20,7 @@ import {
   JsonlCoordinatorJournal,
   JsonlDurableInbox,
   JsonlUiViewJournal,
+  nextFeedbackFence,
   openHookJournal,
   openHookTrustStore,
   StoredFeedbackBatchSchema,
@@ -26,7 +28,7 @@ import {
   StoredFeedbackIntentSchema,
   StoredFeedbackLaneSchema,
 } from "@orrery/store";
-import wholeStore, { RUN, SCOPE } from "./whole-store.rec.mjs";
+import wholeStore, { artifact, participant, RUN, SCOPE, telemetry } from "./whole-store.rec.mjs";
 import { at, inNewDirectory, tree } from "./written.mjs";
 
 const digest = (c) => `sha256:${c.repeat(64)}`;
@@ -58,6 +60,21 @@ const binding = {
   optOutLabelId: 9001,
   baseline: { maxPrNumber: 9, completedAt: at },
   principal: { id: "feedback-trigger.fb-1", credentialId: "cred_1" },
+};
+
+const accumulating = {
+  v: 1,
+  key: lane,
+  generation: 1,
+  fence: 1,
+  state: "accumulating",
+  lastSequence: 0,
+  pending: ["fev_1"],
+  pendingFirstAt: at,
+  pendingLastAt: at,
+  rounds: 0,
+  quota: { day: "2026-12-01", batches: 0 },
+  updatedAt: at,
 };
 
 const batchContent = {
@@ -105,7 +122,17 @@ const effects = {
 const deliveryId = `hd_${"0".repeat(25)}1`;
 const HOOK_JOURNAL = hookJournalId("run", RUN);
 const hookIntent = { v: 1, effectId: `${deliveryId}.1`, deliveryId, attempt: 1, hookRef: "daemon/notify" };
+const again = { ...hookIntent, effectId: `${deliveryId}.2`, attempt: 2, createdAt: at };
+const sent = { kind: "hook.http", event: "run.finished", bodyDigest: digest("e"), bodyBytes: 12 };
+const called = { kind: "hook.mcp", event: "run.finished", server: "notes", tool: "add", inputBytes: 2 };
 const hookOutcome = { v: 1, effectId: `${deliveryId}.1`, outcome: "success", at };
+const delivery = {
+  deliveryId,
+  hook: { ref: "daemon/notify", id: "notify" },
+  event: "run.finished",
+  cursor: { source: "run", key: RUN, seq: 1, index: 0 },
+  runId: RUN,
+};
 const observation = {
   v: 1,
   source: { provider: "github", bindingId: "b1", repositoryId: 7001 },
@@ -122,6 +149,7 @@ const observation = {
 const trusted = (ref) => ({ ref, trustHash: digest("1"), trustedAt: at, by: "owner" });
 const program = { programDigest: digest("2"), programPath: "/hooks/notify.sh", interpreterPath: "/bin/sh" };
 
+const work = { title: "Two", createdAt: at, updatedAt: at };
 const THREAD = "thr_01JF0000000000000000000000";
 const VIEW = "view_01JF0000000000000000000000";
 const [person, agent] = [
@@ -130,37 +158,92 @@ const [person, agent] = [
 ];
 const spec = (title) => sealUiSpec({ title, root: { id: "root", kind: "stack" } });
 
-const inbox = (dir, schema) => new JsonlDurableInbox(dir, schema);
+const inbox = (dir, schema) => new JsonlDurableInbox(dir, schema, { clock: new FakeClock() });
 const intake = (dir) => new InboxIntakeJournal(inbox(join(dir, "intake"), IntakeRecordSchema));
 const outbox = (dir, name, schema) => new EffectOutbox(inbox(join(dir, name), schema));
+const trust = (dir) => openHookTrustStore(dir, { platform: "linux", clock: () => new Date(at) });
+const coordinator = (dir) => {
+  const features = { env: { ORRERY_EXPERIMENTAL: "coordinator" } };
+  return new JsonlCoordinatorJournal(dir, { clock: new FakeClock(), features });
+};
+const views = (dir) => new JsonlUiViewJournal(dir, { clock: new FakeClock() });
 const documents = (dir, name, schema) => new JsonFileDocumentStore(join(dir, name), schema);
 const stores = (dir) => fileStores(dir, new FakeClock());
 
-/** `file`, how a store reads it, and what is in it: its text, a way to write it, or the whole store's. */
+/**
+ * `file`, how a store reads it, what is in it (its text, a way to write it, or the whole store's), and one
+ * more write: what is written, and how.
+ */
 const kinds = {
-  requests: { file: "requests.json", read: (dir) => stores(dir).requests.list() },
-  "work-items": { file: "work-items.json", read: (dir) => stores(dir).workItems.list() },
-  claims: { file: "claims/wi_1.json", read: (dir) => stores(dir).claims.list() },
+  requests: {
+    file: "requests.json",
+    read: (dir) => stores(dir).requests.list(),
+    add: RequestSchema.parse({ ...work, id: "req_2", body: "b" }),
+    change: (dir, request) => stores(dir).requests.put(request),
+  },
+  "work-items": {
+    file: "work-items.json",
+    read: (dir) => stores(dir).workItems.list(),
+    add: WorkItemSchema.parse({ ...work, id: "wi_2", slug: "two", requestId: "req_1" }),
+    change: (dir, item) => stores(dir).workItems.put(item),
+  },
+  claims: {
+    file: "claims/wi_1.json",
+    read: (dir) => stores(dir).claims.list(),
+    add: { workItemId: "wi_1", runId: "run_2", branch: "c", at },
+    change: (dir, claim) => stores(dir).claims.claim(claim),
+  },
   leases: { file: `leases/run%3A${RUN}.json`, read: (dir) => stores(dir).leases.list() },
-  plans: { file: "plans.json", read: (dir) => stores(dir).plan.plans.list() },
-  "plan-journal": { file: "plans/plan_1.jsonl", read: (dir) => stores(dir).plan.journal.read("plan_1") },
-  artifacts: { file: "artifacts/index.jsonl", read: (dir) => stores(dir).artifacts.list() },
+  plans: {
+    file: "plans.json",
+    read: (dir) => stores(dir).plan.plans.list(),
+    add: PlanSchema.parse({ id: "plan_2", key: "q", name: "Q", createdAt: at, updatedAt: at }),
+    change: (dir, plan) => stores(dir).plan.plans.put(plan),
+  },
+  "plan-journal": {
+    file: "plans/plan_1.jsonl",
+    read: (dir) => stores(dir).plan.journal.read("plan_1"),
+    add: { type: "request.linked", planId: "plan_1", origin: { kind: "api" }, payload: { requestId: "req_2" } },
+    change: (dir, event) => stores(dir).plan.journal.append(event),
+  },
+  artifacts: {
+    file: "artifacts/index.jsonl",
+    read: (dir) => stores(dir).artifacts.list(),
+    add: artifact(["art_two", "two", "spec", "text/plain"]),
+    change: (dir, { artifact, body }) => stores(dir).artifacts.put(artifact, Buffer.from(body, "base64")),
+  },
   telemetry: {
     file: `diagnostics/tool-calls/${RUN}/sess_1.jsonl`,
     read: (dir) => stores(dir).toolTelemetry.list({ runId: RUN }),
+    add: [telemetry("sess_1", 2)],
+    change: (dir, records) => stores(dir).toolTelemetry.append(records),
   },
-  memory: { file: "memory/ws-1.jsonl", read: (dir) => stores(dir).memory.read("ws-1") },
+  memory: {
+    file: "memory/ws-1.jsonl",
+    read: (dir) => stores(dir).memory.read("ws-1"),
+    add: { type: "memory.forgotten", origin: { kind: "agent" }, payload: { entryId: "mem_1" } },
+    change: (dir, event) => stores(dir).memory.append("ws-1", event),
+  },
   "memory-usage": {
     file: "memory/usage/ws-1.json",
     read: async (dir) => {
       const { usage } = stores(dir).memory;
       return [await usage.read("ws-1"), await usage.declines("ws-1")];
     },
+    add: ["mem_1"],
+    change: (dir, ids) => stores(dir).memory.usage.record("ws-1", ids, at, new Set(["mem_1"])),
   },
-  peers: { file: `peers/${SCOPE.toLowerCase()}.jsonl`, read: (dir) => stores(dir).peers.read(SCOPE) },
+  peers: {
+    file: `peers/${SCOPE.toLowerCase()}.jsonl`,
+    read: (dir) => stores(dir).peers.read(SCOPE),
+    add: { type: "participant.registered", at, participant: participant("c") },
+    change: (dir, event) => stores(dir).peers.append(SCOPE, () => event),
+  },
   events: {
     file: "runs/run_1.jsonl",
     read: (dir) => stores(dir).events.read("run_1"),
+    add: { type: "run.started", runId: "run_1", payload: {} },
+    change: (dir, event) => stores(dir).events.append(event),
     write: async (dir) => {
       const { events } = stores(dir);
       const workspace = { hostId: "local", cwd: "/w" };
@@ -176,57 +259,52 @@ const kinds = {
     file: "auth/feedback-bindings.json",
     text: document({ version: 1, bindings: [binding] }),
     read: (dir) => FileFeedbackBindingStore.forConfigDir(dir).list(),
+    add: { ...binding, bindingId: "fb-0000000000000002", revision: 1, repositoryId: 7002 },
+    change: (dir, binding) => FileFeedbackBindingStore.forConfigDir(dir).create(binding),
   },
   lanes: {
     file: "lanes.json",
-    text: document([
-      {
-        id: feedbackLaneId(lane),
-        lane: {
-          v: 1,
-          key: lane,
-          generation: 1,
-          fence: 1,
-          state: "accumulating",
-          lastSequence: 0,
-          pending: ["fev_1"],
-          pendingFirstAt: at,
-          pendingLastAt: at,
-          rounds: 0,
-          quota: { day: "2026-12-01", batches: 0 },
-          updatedAt: at,
-        },
-      },
-    ]),
+    text: document([{ id: feedbackLaneId(lane), lane: accumulating }]),
     read: (dir) => documents(dir, "lanes.json", StoredFeedbackLaneSchema).list(),
+    add: { id: "other", lane: accumulating },
+    change: (dir, document) => documents(dir, "lanes.json", StoredFeedbackLaneSchema).put(document),
   },
   batches: {
     file: "batches.json",
     text: document([{ id: batch.batchId, batch }]),
     read: (dir) => documents(dir, "batches.json", StoredFeedbackBatchSchema).list(),
+    add: { id: "other", batch },
+    change: (dir, document) => documents(dir, "batches.json", StoredFeedbackBatchSchema).put(document),
   },
   intents: {
     file: "intents.json",
     text: document([{ id: batch.batchId, intent }]),
     read: (dir) => documents(dir, "intents.json", StoredFeedbackIntentSchema).list(),
+    add: { id: "other", intent },
+    change: (dir, document) => documents(dir, "intents.json", StoredFeedbackIntentSchema).put(document),
   },
   fence: {
     file: "fence.json",
     text: document([{ id: "dispatch", fence: 3 }]),
     read: (dir) => documents(dir, "fence.json", StoredFeedbackFenceSchema).list(),
+    add: "dispatch",
+    change: (dir) => nextFeedbackFence(documents(dir, "fence.json", StoredFeedbackFenceSchema)),
   },
   effects: {
     file: "effects/github-7001.jsonl",
     read: (dir) => outbox(dir, "effects", FeedbackEffectRecordSchema).list("github-7001"),
+    add: { ...effect, effectId: "c-2", kind: "comment", bodyDigest: digest("e") },
+    change: (dir, intent) => outbox(dir, "effects", FeedbackEffectRecordSchema).recordIntent("github-7001", intent),
     write: (dir) => effects.write(outbox(dir, "effects", FeedbackEffectRecordSchema)),
   },
   "hook-effects": {
     file: `hook-effects/${HOOK_JOURNAL}.jsonl`,
     read: (dir) => outbox(dir, "hook-effects", HookHttpEffectRecordSchema).list(HOOK_JOURNAL),
+    add: { ...again, ...sent },
+    change: (dir, intent) => outbox(dir, "hook-effects", HookHttpEffectRecordSchema).recordIntent(HOOK_JOURNAL, intent),
     write: async (dir) => {
       const effects = outbox(dir, "hook-effects", HookHttpEffectRecordSchema);
-      const sent = { event: "run.finished", bodyDigest: digest("e"), bodyBytes: 12, createdAt: at };
-      await effects.recordIntent(HOOK_JOURNAL, { ...hookIntent, kind: "hook.http", ...sent });
+      await effects.recordIntent(HOOK_JOURNAL, { ...hookIntent, ...sent, createdAt: at });
       const answer = { httpStatus: 200, responseBytes: 2 };
       await effects.recordOutcome(HOOK_JOURNAL, { ...hookOutcome, kind: "hook.http", ...answer });
     },
@@ -234,17 +312,13 @@ const kinds = {
   "hook-mcp-effects": {
     file: `hook-mcp-effects/${HOOK_JOURNAL}.jsonl`,
     read: (dir) => outbox(dir, "hook-mcp-effects", HookMcpEffectRecordSchema).list(HOOK_JOURNAL),
+    add: { ...again, ...called, inputDigest: digest("e") },
+    change: (dir, intent) =>
+      outbox(dir, "hook-mcp-effects", HookMcpEffectRecordSchema).recordIntent(HOOK_JOURNAL, intent),
     write: async (dir) => {
       const effects = outbox(dir, "hook-mcp-effects", HookMcpEffectRecordSchema);
-      const called = {
-        event: "run.finished",
-        server: "notes",
-        tool: "add",
-        inputDigest: digest("e"),
-        inputBytes: 2,
-        createdAt: at,
-      };
-      await effects.recordIntent(HOOK_JOURNAL, { ...hookIntent, kind: "hook.mcp", ...called });
+      const intent = { ...hookIntent, ...called, inputDigest: digest("e"), createdAt: at };
+      await effects.recordIntent(HOOK_JOURNAL, intent);
       await effects.recordOutcome(HOOK_JOURNAL, { ...hookOutcome, kind: "hook.mcp" });
     },
   },
@@ -254,6 +328,11 @@ const kinds = {
       const journal = intake(dir);
       const [events, checkpoint] = [await journal.events(7001), await journal.checkpoint(7001)];
       return [events, checkpoint, await journal.baseline(7001, "b1"), await journal.state(7001)];
+    },
+    add: { ...observation, nativeId: 2 },
+    change: async (dir, observation) => {
+      const { fence } = await intake(dir).state(7001);
+      return intake(dir).observe(observation, { fence });
     },
     write: async (dir) => {
       const journal = intake(dir);
@@ -277,11 +356,11 @@ const kinds = {
       const states = deliveries.map(({ deliveryId, state, attempts }) => [deliveryId, state, attempts]);
       return [await journal.read(HOOK_JOURNAL), states];
     },
+    add: { ...delivery, deliveryId: `hd_${"0".repeat(25)}2`, cursor: { ...delivery.cursor, seq: 2 } },
+    change: (dir, delivery) => openHookJournal(dir, new FakeClock()).open(HOOK_JOURNAL, delivery),
     write: async (dir) => {
       const journal = openHookJournal(dir, new FakeClock());
-      const hook = { ref: "daemon/notify", id: "notify" };
-      const cursor = { source: "run", key: RUN, seq: 1, index: 0 };
-      await journal.open(HOOK_JOURNAL, { deliveryId, hook, event: "run.finished", cursor, runId: RUN });
+      await journal.open(HOOK_JOURNAL, delivery);
       await journal.start(HOOK_JOURNAL, deliveryId, 1);
       const outcome = { completion: "not-started" };
       await journal.retry(HOOK_JOURNAL, deliveryId, 1, { reason: "spawn", notBefore: at, outcome });
@@ -292,7 +371,9 @@ const kinds = {
   trust: {
     file: "hooks/trust.json",
     text: document({ version: 1, seq: 2, records: [trusted("daemon/a"), { ...trusted("daemon/b"), ...program }] }),
-    read: (dir) => openHookTrustStore(dir, { platform: "linux" }).records(),
+    read: (dir) => trust(dir).records(),
+    add: "daemon/b",
+    change: (dir, ref) => trust(dir).revoke(ref, "owner"),
   },
   "trust-journal": {
     file: "hooks/trust.journal",
@@ -301,17 +382,20 @@ const kinds = {
       { seq: 2, op: "trust", record: trusted("daemon/b") },
       { seq: 3, op: "revoke", ref: "daemon/a", at, by: "owner" },
     ),
-    read: (dir) => openHookTrustStore(dir, { platform: "linux" }).records(),
+    read: (dir) => trust(dir).records(),
+    add: "daemon/b",
+    change: (dir, ref) => trust(dir).revoke(ref, "owner"),
   },
   coordinator: {
     file: `coordinator/${THREAD}.jsonl`,
     read: async (dir) => {
-      const journal = new JsonlCoordinatorJournal(dir, { features: { env: { ORRERY_EXPERIMENTAL: "coordinator" } } });
+      const journal = coordinator(dir);
       return [await journal.read(THREAD), (await journal.state(THREAD)).nextSeq];
     },
+    add: THREAD,
+    change: (dir, thread) => coordinator(dir).purge(thread),
     write: async (dir) => {
-      const features = { env: { ORRERY_EXPERIMENTAL: "coordinator" } };
-      const journal = new JsonlCoordinatorJournal(dir, { clock: new FakeClock(), features });
+      const journal = coordinator(dir);
       const [daemon, session] = [{ kind: "daemon" }, { kind: "agent", sessionId: "ses_1" }];
       const add = (type, origin, payload) => journal.append(THREAD, { type, origin, payload });
       await add("thread.opened", person, { threadId: THREAD, owner: "casey", title: "Nightly" });
@@ -329,11 +413,13 @@ const kinds = {
   "ui-views": {
     file: `ui-views/${VIEW}.jsonl`,
     read: async (dir) => {
-      const journal = new JsonlUiViewJournal(dir);
+      const journal = views(dir);
       return [await journal.read(VIEW), (await journal.state(VIEW)).nextSeq];
     },
+    add: VIEW,
+    change: (dir, view) => views(dir).purge(view),
     write: async (dir) => {
-      const journal = new JsonlUiViewJournal(dir, { clock: new FakeClock() });
+      const journal = views(dir);
       const add = (type, author, payload) => journal.append(VIEW, { type, author, payload });
       await add("view.created", agent, { viewId: VIEW, owner: "casey", title: "Work", ...spec("Work") });
       await add("view.revised", agent, { number: 2, ...spec("Again"), note: "n" });
@@ -387,15 +473,37 @@ const canonical = (value) => {
   return `{${Object.keys(value).sort().map(field)}}`;
 };
 
-/** What reading the file came to: a digest of what was read, or the refusal. */
-async function outcome(dir, read) {
+const digestOf = (value) => sha256(canonical(JSON.parse(JSON.stringify(value ?? null)))).slice(0, 16);
+
+/** What came of reading or writing: a digest of what was read or is left, or the refusal. */
+async function outcome(dir, work) {
   try {
-    return sha256(canonical(JSON.parse(JSON.stringify((await read) ?? null)))).slice(0, 16);
+    return digestOf(await work());
   } catch (error) {
     if (isOrreryError(error)) return `${error.code}: ${error.message.replaceAll(dir, "")}`;
     const issues = error.issues?.map(({ path, code }) => `${path.join(".")} ${code}`);
     return issues?.join(", ") ?? "not the JSON it should be";
   }
+}
+
+const parsed = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
+
+/** What is in the store's files: a document or a line is its value, and what is no JSON is itself.
+ *  An id made at the fake clock's time is random after that time: it reads `new`. */
+async function left(dir) {
+  const files = (await tree(dir)).filter(({ bytes }) => bytes !== undefined);
+  return files.map(({ path, bytes }) => {
+    const text = Buffer.from(bytes, "base64")
+      .toString("latin1")
+      .replace(/01KDVDNA00[0-9A-Z]{16}/g, "new");
+    return [path, isLines(path) ? text.split("\n").map(parsed) : parsed(text)];
+  });
 }
 
 const isLines = (file) => !file.endsWith(".json");
@@ -429,32 +537,40 @@ const { files: store } = await wholeStore.file.run();
 const cases = [];
 for (const [name, kind] of Object.entries(kinds)) {
   const [file, text] = [kind.file, await whole(kind, store)];
-  cases.push({ name, input: { file, text, places: places(parse(file, text)), splices: splices(text) } });
+  const input = { file, text, add: kind.add, places: places(parse(file, text)), splices: splices(text) };
+  cases.push({ name, input });
 }
 
 export default {
-  read: {
-    run({ file, text, places, splices }) {
-      return inNewDirectory(async (dir) => {
-        const kind = Object.values(kinds).find((kind) => kind.file === file);
-        const path = join(dir, file);
-        await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-        const read = async (contents) => {
-          await writeFile(path, contents, { mode: 0o600 });
-          return outcome(dir, kind.read(dir));
+  use: {
+    /** Of each damaged file: what is read, and, where that is another answer, what one more write comes to. */
+    run({ file, text, add, places, splices }) {
+      return inNewDirectory(async (parent) => {
+        const { read, change } = Object.values(kinds).find((kind) => kind.file === file);
+        let count = 0;
+        const use = async (contents) => {
+          const dir = join(parent, String(count++));
+          const path = join(dir, file);
+          const put = () => writeFile(path, contents, { mode: 0o600 });
+          await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+          await put();
+          const was = await outcome(dir, () => read(dir));
+          await put();
+          const is = change ? await outcome(dir, async () => (await change(dir, add), left(dir))) : was;
+          return is === was ? was : [was, is];
         };
-        const answer = { whole: await read(text), places: [], splices: [] };
+        const answer = { whole: await use(text), places: [], splices: [] };
         const value = parse(file, text);
         for (const [at, values] of places) {
           const changes = [...(at.length > 0 ? [[]] : []), ...values.map((value) => [value])];
           const outcomes = [];
-          for (const change of changes) outcomes.push(await read(print(file, changed(value, at, change))));
+          for (const change of changes) outcomes.push(await use(print(file, changed(value, at, change))));
           answer.places.push(outcomes);
         }
         const bytes = Buffer.from(text);
         for (const [start, removed, inserted] of splices) {
           const parts = [bytes.subarray(0, start), Buffer.from(inserted, "base64"), bytes.subarray(start + removed)];
-          answer.splices.push(await read(Buffer.concat(parts)));
+          answer.splices.push(await use(Buffer.concat(parts)));
         }
         return answer;
       });

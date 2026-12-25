@@ -275,8 +275,10 @@ rust = ["rust/crates/orrery-store/tests/store/effect_outbox_conformance.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/hook-journal-conformance.ts"
-state = "todo"
+state = "ported"
 blob = "1216591f367185105a5387ca575d661c6b0e8484"
+rust = ["rust/crates/orrery-store/tests/store/hook_journal.rs"]
+note = "that a caller gets copies is the type's: every delivery handed out is owned"
 
 [[test]]
 ts = "packages/store/test/conformance/intake-journal-conformance.ts"

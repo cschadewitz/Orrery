@@ -170,11 +170,12 @@ impl Wired {
 
     pub async fn facts(&self, binding: &FeedbackBinding, pr_number: i64) -> Result<FeedbackPullRequestFacts> {
         let read = self.reader(binding, FeedbackSecretPurpose::Source)?;
-        let (pr, repository) = tokio::try_join!(
+        // Both to their end, whatever the other answers: each reads the token, which is audited.
+        let (pr, repository) = tokio::join!(
             read.pull_request(binding.repository_id, pr_number, None),
             read.repository(binding.repository_id, None),
-        )?;
-        Ok(pull_request_facts(&pr, &repository))
+        );
+        Ok(pull_request_facts(&pr?, &repository?))
     }
 
     async fn is_profile_current(&self, binding: &FeedbackBinding) -> Result<bool> {
