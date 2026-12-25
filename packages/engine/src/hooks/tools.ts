@@ -69,10 +69,13 @@ export class HookToolNotSent extends Error {
 /**
  * The trusting principal's grant of one server, as it stands now, and how to ask again
  * synchronously. A refusal is `server-not-granted`, or `refused` when the server is one no hook may
- * start (`refused: true`, a program agents can write).
+ * start (`refused: true`, a program agents can write). `still` answers `"stale"` when what the grant
+ * was decided from has changed (the active configuration, the directories agents can write): nothing
+ * is called, and a later attempt decides afresh, so it is `connect` rather than a final refusal.
  */
 export type HookToolGrant =
-  { readonly granted: true; readonly still: () => boolean } | { readonly granted: false; readonly refused?: true };
+  | { readonly granted: true; readonly still: () => boolean | "stale" }
+  | { readonly granted: false; readonly refused?: true };
 
 /** One use of a server to decide: whose, which, and for what. */
 export interface HookMcpUse {
@@ -81,6 +84,8 @@ export interface HookMcpUse {
   readonly hookRef: string;
   readonly deliveryId: string;
   readonly event: HookEventName;
+  /** The digest of the server's definition the hook's trust covers; another definition is refused. */
+  readonly serverDefinition?: string | undefined;
   /** The run the event belongs to; absent outside a run. */
   readonly runId?: string | undefined;
 }
@@ -279,6 +284,8 @@ export interface HookMcpRequest {
   readonly tool: string;
   readonly input: Readonly<Record<string, Json>>;
   readonly principalId: string;
+  /** The digest of the server's definition the hook's trust covers (`HookBoundLaunch`). */
+  readonly serverDefinition?: string | undefined;
   /** The run the event belongs to; absent outside a run. */
   readonly runId?: string | undefined;
   readonly timeoutSeconds: number;
@@ -312,6 +319,7 @@ export async function runHookMcp(
           hookRef,
           deliveryId,
           event,
+          serverDefinition: request.serverDefinition,
           ...(request.runId !== undefined ? { runId: request.runId } : {}),
         }))(),
     );
@@ -329,13 +337,15 @@ export async function runHookMcp(
     if (run.stopped.aborted) return run.stopFailure("no");
     // The boundary: trust and the grant, synchronously, with nothing between them and the call. The
     // transport asks again (`confirm`) once its server is up, before the tool call leaves.
-    let gone: "untrusted" | "server-not-granted" | undefined;
+    let gone: "untrusted" | "server-not-granted" | "connect" | undefined;
     const confirm = (): boolean => {
       gone = "untrusted";
       try {
         if (options.confirmTrust() !== true) return false;
         gone = "server-not-granted";
-        if (grant.still() !== true) return false;
+        const still = grant.still();
+        if (still === "stale") gone = "connect";
+        if (still !== true) return false;
       } catch {
         return false;
       }
@@ -531,6 +541,7 @@ export async function askHookTool<E extends HookGateEvent>(
           tool: mcp.tool,
           input: built.value.input,
           principalId: launch.principalId,
+          serverDefinition: launch.serverDefinition,
           ...(runId !== undefined ? { runId } : {}),
           timeoutSeconds: ask.seconds,
         },

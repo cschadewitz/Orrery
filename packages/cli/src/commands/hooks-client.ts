@@ -39,6 +39,7 @@ import {
 } from "@orrery/protocol";
 import { loadConfig, releaseAssets } from "../bootstrap.js";
 import { daemonCall, DaemonRedirectError, isAuthenticationFailure } from "../daemon-client.js";
+import { hookServerDefinition } from "../hook-mcp-serve.js";
 import { osUserPrincipalId } from "../local-secret-use.js";
 import { storePrivacy } from "../store-privacy.js";
 import { readOrreryVersion } from "../version.js";
@@ -254,7 +255,10 @@ async function storeBackend(ctx: CommandContext): Promise<HooksBackend> {
   const configDir = resolve(dir);
   const storeDir = resolve(configDir, config.storeDir);
   const privacy = storePrivacy();
-  const store = openHookTrustStore(storeDir, privacy ? { privacy } : {});
+  const store = openHookTrustStore(storeDir, {
+    ...(privacy ? { privacy } : {}),
+    serverDefinition: (server) => hookServerDefinition(config, server),
+  });
   const journal = openHookJournal(storeDir);
   const workflows = (await loadWorkflows((await releaseAssets(config)).workflows, configDir)).list();
   const model = hooksModel({

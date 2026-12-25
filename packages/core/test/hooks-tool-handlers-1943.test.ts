@@ -133,15 +133,19 @@ describe("mcp hooks and templates (#1943)", () => {
 
   it("covers the server or tool and the template in the trust hash", () => {
     const origin = { scope: "daemon" } as const;
-    const hash = (definition: Record<string, unknown>) =>
+    const hash = (definition: Record<string, unknown>, server = "m1:a") =>
       hookTrustHash({
         origin,
         definition: HookDefinitionSchema.parse({ id: "h", event: "run.finished", ...definition }),
+        ...("mcp" in definition && server ? { serverDefinition: server } : {}),
       });
     const base = hash({ mcp: { server: "pager", tool: "page", input: { a: "1" } } });
     expect(hash({ mcp: { server: "pager2", tool: "page", input: { a: "1" } } })).not.toBe(base);
     expect(hash({ mcp: { server: "pager", tool: "page2", input: { a: "1" } } })).not.toBe(base);
     expect(hash({ mcp: { server: "pager", tool: "page", input: { a: "2" } } })).not.toBe(base);
+    // What the server is counts too: an mcp hook is never trusted without it.
+    expect(hash({ mcp: { server: "pager", tool: "page", input: { a: "1" } } }, "m1:b")).not.toBe(base);
+    expect(() => hash({ mcp: { server: "pager", tool: "page" } }, "")).toThrow(TypeError);
     expect(hash({ orrery: { tool: "list_runs" } })).not.toBe(hash({ orrery: { tool: "list_agents" } }));
   });
 

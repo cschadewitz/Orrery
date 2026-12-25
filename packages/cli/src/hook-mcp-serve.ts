@@ -5,15 +5,20 @@
  *
  * `grant`, afresh for every attempt, in order:
  *
- * 1. The server as the active generation's catalog defines it now. One no longer there is refused.
+ * 1. The server as the active generation's catalog defines it now. One no longer there is refused,
+ *    and so is one defined otherwise than the hook's trust covers.
  * 2. Its executable on the daemon's own host (`resolveMcpServerCommand`): an absolute command, or a
  *    bare name found on `PATH`. A relative path is refused: a hook has no directory it could mean.
  * 3. That program, and every argument that is an absolute path, must lie outside every directory
  *    agents can write now, by real path, as a command hook's program must.
  * 4. One credential of the trusting principal covers the server and every secret its `env` names
- *    (`hookServerUseAuthority`, audited). Its `still` is held to that credential and to the very
- *    definition decided on, so a configuration applied meanwhile calls nothing.
+ *    (`hookServerUseAuthority`, audited), and the call is held to that credential.
  * 5. The secrets are read, on this host.
+ *
+ * All of it is decided from one generation, the one active when `grant` was asked, and holds only
+ * while that very generation is active: after any applied configuration, even an unrelated one,
+ * `still` is `"stale"` and nothing is started or called. It is `"stale"` too once a session opened
+ * since step 3 can write where the program or an argument is. A later attempt prepares afresh.
  *
  * `call` starts that program with those values (`callHookMcpTool`) and asks the binding again before
  * the server starts and before the tool call leaves. What step 2 or 5 could not get (not installed,
@@ -21,6 +26,7 @@
  *
  * Every refusal is logged by hook, server and fixed reason: never a path, an argument or a value.
  */
+import { realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import {
   HookPathError,
@@ -45,11 +51,21 @@ import {
 import { hookServerUseAuthority, type AuditSink, type PrincipalsNow } from "@orrery/daemon";
 import { HookToolNotSent, type HookMcpSettings, type HookToolGrant } from "@orrery/engine";
 
-export interface ServeHookMcpOptions {
-  /** The active generation's configuration, read at each use. */
-  readonly config: () => OrreryConfig;
-  /** Every directory agents can write now; with `runId`, under that run's admitted generation too. */
-  readonly writableRoots: (runId: string | undefined) => Promise<readonly HookRefusedRoot[]>;
+/** What a preparation needs of a configuration generation. Its identity is the object itself. */
+interface Generation {
+  readonly snapshot: { readonly config: OrreryConfig };
+}
+
+export interface ServeHookMcpOptions<G extends Generation> {
+  /** The active generation: the same object until another is activated. */
+  readonly generation: () => G;
+  /**
+   * Every directory agents can write now, with `active`'s configuration; with `runId`, under that
+   * run's admitted generation too.
+   */
+  readonly writableRoots: (active: G, runId: string | undefined) => Promise<readonly HookRefusedRoot[]>;
+  /** The directories of every agent session open now. */
+  readonly sessionDirectories: () => readonly string[];
   readonly principals: PrincipalsNow;
   readonly audit?: AuditSink | undefined;
   readonly slots: HookProcessSlots;
@@ -73,19 +89,16 @@ interface Prepared {
 
 type Unavailable = { readonly unavailable: string };
 
-export function serveHookMcp(options: ServeHookMcpOptions): ServeHookMcp {
+/** The digest of catalog server `server` in `config`, which an `mcp` hook's trust covers. */
+export function hookServerDefinition(config: OrreryConfig, server: string): string | undefined {
+  const servers = config.capabilities?.mcpServers ?? {};
+  return Object.hasOwn(servers, server) ? mcpServerDefinitionDigest(servers[server]!) : undefined;
+}
+
+export function serveHookMcp<G extends Generation>(options: ServeHookMcpOptions<G>): ServeHookMcp {
   const decide = hookServerUseAuthority({ principals: options.principals, audit: options.audit });
   const prepared = new WeakMap<HookToolGrant, Prepared | Unavailable>();
   const running = new Set<Promise<void>>();
-
-  const definitionNow = (server: string) => {
-    const servers = options.config().capabilities?.mcpServers ?? {};
-    return Object.hasOwn(servers, server) ? servers[server] : undefined;
-  };
-  const localHost = () => {
-    const spec = options.config().hosts.find((host) => host.type === "local");
-    return spec?.type === "local" ? spec : undefined;
-  };
 
   return {
     async grant(use) {
@@ -99,21 +112,27 @@ export function serveHookMcp(options: ServeHookMcpOptions): ServeHookMcp {
         warn(reason);
         return { granted: false, refused: true };
       };
-      const server = definitionNow(use.server);
-      const spec = localHost();
-      if (!server || !spec) {
+      // One generation for every input below, and for as long as the grant is used.
+      const active = options.generation();
+      const config = active.snapshot.config;
+      const servers = config.capabilities?.mcpServers ?? {};
+      const server = Object.hasOwn(servers, use.server) ? servers[use.server] : undefined;
+      const spec = config.hosts.find((host) => host.type === "local");
+      if (!server || spec?.type !== "local") {
         warn("not in the catalog");
         return { granted: false };
       }
+      const definition = mcpServerDefinitionDigest(server);
+      if (definition !== use.serverDefinition) return refuse("it is not defined as it was when the hook was trusted");
       if (/[\\/]/.test(server.command) && !isAbsolute(server.command)) return refuse("its command is a relative path");
       const found = await resolveMcpServerCommand(new LocalHost(spec), server, { cwd: "/", agentEnv: {} });
       const program = "path" in found ? found : undefined;
       const paths = [...(program ? [program.path] : []), ...server.args.filter((arg) => isAbsolute(arg))];
-      if (await inWritableRoot(paths, await options.writableRoots(use.runId)))
-        return refuse("its program or an argument is where agents can write");
+      const roots = await options.writableRoots(active, use.runId);
+      const real = await realPathsOutside(paths, roots);
+      if (!real) return refuse("its program or an argument is where agents can write");
 
-      const definition = mcpServerDefinitionDigest(server);
-      const catalog = options.config().secrets ?? {};
+      const catalog = config.secrets ?? {};
       const secrets = [];
       for (const value of Object.values(server.env)) {
         if (!isSecretRef(value)) continue;
@@ -137,16 +156,12 @@ export function serveHookMcp(options: ServeHookMcpOptions): ServeHookMcp {
         warn("not granted to the principal that trusted the hook");
         return { granted: false };
       }
-      const still = () => {
-        const now = definitionNow(use.server);
-        const host = localHost();
-        return (
-          now !== undefined &&
-          mcpServerDefinitionDigest(now) === definition &&
-          host !== undefined &&
-          secretHostBinding(host) === secretHostBinding(spec) &&
-          decision.still()
-        );
+      const checked = new Set(roots.map((root) => root.path));
+      const still = (): boolean | "stale" => {
+        if (!decision.still()) return false;
+        if (options.generation() !== active) return "stale";
+        const opened = options.sessionDirectories().filter((path) => !checked.has(path));
+        return opened.some((path) => mayContain(path, real)) ? "stale" : true;
       };
       const grant: HookToolGrant = { granted: true, still };
       if (!program) {
@@ -163,7 +178,7 @@ export function serveHookMcp(options: ServeHookMcpOptions): ServeHookMcp {
             hostId: spec.id,
             // Decided and audited above, with the server, on one credential; held to it here.
             authorize: async () => {
-              if (!still()) throw new Error("no longer granted");
+              if (still() !== true) throw new Error("no longer granted");
             },
           },
         });
@@ -225,18 +240,32 @@ export function serveHookMcp(options: ServeHookMcpOptions): ServeHookMcp {
   };
 }
 
-/** Whether any of `paths` is, by real path, inside a directory agents can write. Unknown counts as inside. */
-async function inWritableRoot(paths: readonly string[], roots: readonly HookRefusedRoot[]): Promise<boolean> {
+/** The real paths of `paths`, or `undefined` when one is inside a directory agents can write or is unknown. */
+async function realPathsOutside(
+  paths: readonly string[],
+  roots: readonly HookRefusedRoot[],
+): Promise<readonly string[] | undefined> {
   const rules = hookPathRules();
   try {
     const real = await Promise.all(paths.map((path) => hookRealPath(path, rules)));
     for (const root of roots) {
       const directory = await hookRealPath(root.path, rules);
-      if (real.some((path) => hookPathContains(directory, path, rules))) return true;
+      if (real.some((path) => hookPathContains(directory, path, rules))) return undefined;
     }
-    return false;
+    return real;
   } catch (error) {
-    if (error instanceof HookPathError) return true;
+    if (error instanceof HookPathError) return undefined;
     throw error;
+  }
+}
+
+/** Synchronous, for a directory opened since the check: whether it may contain one of the real paths `real`. */
+function mayContain(directory: string, real: readonly string[]): boolean {
+  if (real.length === 0) return false;
+  try {
+    const at = realpathSync.native(directory);
+    return real.some((path) => hookPathContains(at, path));
+  } catch {
+    return true;
   }
 }

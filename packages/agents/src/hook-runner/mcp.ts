@@ -5,7 +5,8 @@
  *
  * - **Start.** Inside a slot of the daemon's hook process limit, in a fresh owner-only scratch
  *   directory (never the workspace), with the short environment a command hook gets
- *   (`hookEnvironment`) plus the server's own `env`. No shell. Its stderr is not read.
+ *   (`hookEnvironment`) plus the server's own `env`. No shell. Its stderr is not read. The directory
+ *   and the environment are hygiene, not isolation: the server has the daemon account's full reach.
  * - **The binding.** `confirm` is asked synchronously right before the server starts and again right
  *   before `tools/call` is written, the last thing before the effect. Unless it is `true` nothing is
  *   called.

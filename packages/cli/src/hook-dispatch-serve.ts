@@ -309,12 +309,12 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
    * `everyRun`, the roots of every generation a live or admitting run was admitted under as well,
    * for a test, which is outside any run (#1944).
    */
-  const writableRoots = async (admitted?: GenerationMaterial, everyRun = false): Promise<HookRefusedRoot[]> => {
-    const generations = [
-      current(),
-      ...(admitted ? [admitted] : []),
-      ...(everyRun ? orchestrator.hookGenerations() : []),
-    ];
+  const writableRoots = async (
+    admitted?: GenerationMaterial,
+    everyRun = false,
+    active = current(),
+  ): Promise<HookRefusedRoot[]> => {
+    const generations = [active, ...(admitted ? [admitted] : []), ...(everyRun ? orchestrator.hookGenerations() : [])];
     return unionWritableRoots(generations, rootsOf, sessions.directories());
   };
 
@@ -340,12 +340,13 @@ export function serveHookDispatch(options: ServeHookDispatchOptions): ServeHookD
   };
   // ---- the tool handlers (#1943) ----
   const mcp = serveHookMcp({
-    config: () => current().snapshot.config,
-    writableRoots: async (runId) => {
-      if (runId === undefined) return writableRoots(undefined);
+    generation: current,
+    sessionDirectories: () => sessions.directories(),
+    writableRoots: async (active, runId) => {
+      if (runId === undefined) return writableRoots(undefined, false, active);
       const generation = (await scopes.run(runId))?.generation;
       if (!generation) throw new Error("hook dispatch: the run's admitted generation is unavailable");
-      return writableRoots(generation);
+      return writableRoots(generation, false, active);
     },
     principals: options.owner.principals,
     audit: options.owner.audit,

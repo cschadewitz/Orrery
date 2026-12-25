@@ -1354,12 +1354,19 @@ in one mode must be trusted again in the other.
   `capability.use` decision, audited by ids). A refusal is `server-not-granted`, final, and
   nothing is called. The answer carries a synchronous re-check, asked beside trust before the
   server starts and again as the last thing before `tools/call` is written (`HookMcpCall.confirm`).
-  It holds the server's definition too: a configuration applied meanwhile calls nothing.
+- Everything a call was prepared from (the server's definition, the writable-directory check, the
+  host, the secrets) comes from one configuration generation, and the same re-check holds the call
+  to it. Once any other configuration is applied, even an unrelated one, neither the server nor the
+  tool call is started. The same goes when an agent session opened meanwhile can write where the
+  program is. That attempt is `connect`: an observe delivery is tried again and prepared afresh,
+  and a gate takes its failure decision.
 - The server runs on the daemon's own host, with the daemon's account and outside any agent
   sandbox (`callHookMcpTool`, `packages/agents/src/hook-runner/mcp.ts`). Each call starts it afresh,
   inside a slot of `hooks.limits.maxConcurrent`, in an empty scratch directory, with the short
-  environment a command hook gets plus the server's own `env`. The start counts against the hook's
-  timeout, so give a gate's hook a server that starts quickly.
+  environment a command hook gets plus the server's own `env`. The scratch directory and the short
+  environment are hygiene, not process isolation: the server can read, write and reach whatever the
+  daemon's account can. The start counts against the hook's timeout, so give a gate's hook a server
+  that starts quickly.
 - The server's command is an absolute path or a bare name on `PATH`. A relative path is `refused`.
   So is a program, or an argument that is an absolute path, whose real path is inside a directory
   agents can write now. Orrery does not look inside other arguments, such as `--config=<path>`.
@@ -1370,9 +1377,13 @@ in one mode must be trusted again in the other.
 - A command that is not installed, a secret that cannot be read or a server that fails before the
   tool is called is `connect`, tried again. The daemon's log names the hook, the server and a fixed
   reason.
-- **The server's definition is not part of the hook's trust.** A grant that names the server pins its
-  definition; an "every server" grant does not, so an applied configuration change can alter what
-  such a hook starts. Agent sessions given that server work the same way.
+- **The server's definition is part of the hook's trust.** The reviewed definition digest and the
+  trust hash cover the server's command, arguments and `env` (a secret by its reference) as the
+  catalog defines them. After any change to them the hook is `definition-changed` and starts nothing
+  until its owner reviews and trusts it again, whatever the grant: an "every server" grant alone
+  never carries a hook's trust to another program. The review shows the digest, not the server, so
+  read its definition in the configuration first. What a file the server runs contains is not
+  covered.
 - The tool's answer is measured (its JSON at most 64 KiB, else `response-over-bound`) and
   dropped; `isError` is `tool-error`, final.
 

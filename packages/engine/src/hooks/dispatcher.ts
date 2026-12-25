@@ -841,6 +841,7 @@ export class HookDispatcher {
             tool: mcp.tool,
             input: built.value.input,
             principalId: launch.principalId,
+            serverDefinition: launch.serverDefinition,
             ...(runId !== undefined ? { runId } : {}),
             timeoutSeconds,
           },
