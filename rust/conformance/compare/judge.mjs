@@ -30,7 +30,8 @@ const text = (write) => (frame) => ({ text: write(JSON.stringify(covered()(frame
 const message = (change) => (frame) => ({ said: covered()(frame), message: change });
 const http = (more) => (frame) => ({ said: covered()(frame), ...more });
 
-export const ANSWERS = {
+/** What it can say, given the rules and the request it was shown: a verdict, or a `text` in its place. */
+export const VERDICTS = {
   covered: covered(),
   not: say("not-covered", "outside-criterion"),
   excluded: say("not-covered", "excluded-by-criterion"),
@@ -71,8 +72,12 @@ export const ANSWERS = {
   marked: text((json) => `\ufeff${json}`),
   long: text((json) => json + " ".repeat(20_000)),
   empty: text(() => ""),
+};
 
-  // The message around them.
+export const ANSWERS = {
+  ...VERDICTS,
+
+  // The message of the API around them.
   thinking: message((said) => ({
     ...said,
     content: [
@@ -167,7 +172,7 @@ const wrapped = (path, answer) =>
       };
 
 /** A certificate for 127.0.0.1 and its key, new in `dir`: signed by `by`, if that is given, or by itself. */
-function certificate(dir, name, by) {
+export function certificate(dir, name, by) {
   const [key, cert] = [join(dir, `${name}.key`), join(dir, `${name}.crt`)];
   const made = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", key, "-out", cert];
   const about = ["-subj", `/CN=${name}`, "-addext", "subjectAltName=IP:127.0.0.1", "-days", "2"];

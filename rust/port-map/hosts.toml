@@ -25,6 +25,11 @@ blob = "cdc40c5c2b234b13732356b279638bbb5d4e6c75"
 rust = ["rust/crates/orrery-hosts/src/sftp.rs"]
 
 [[source]]
+ts = "packages/agents/src/hosts/ssh-file-bytes.ts"
+state = "todo"
+blob = "442b52f75148613f7d1922473122ad722069b200"
+
+[[source]]
 ts = "packages/agents/src/hosts/ssh-host.ts"
 state = "ported"
 blob = "fff31050049ea6f4998233e840e4be5a570e08b8"
@@ -48,6 +53,11 @@ ts = "packages/agents/src/hosts/ssh-owned-helper.ts"
 state = "ported"
 blob = "f7fb0cfe8e20692f8019cf71aecae186e414628f"
 rust = ["rust/crates/orrery-hosts/src/ssh_owned_helper.rs"]
+
+[[source]]
+ts = "packages/agents/src/hosts/until-aborted.ts"
+state = "todo"
+blob = "fa866c798955b413c0e908375eb5e44f23fddae3"
 
 [[source]]
 ts = "packages/core/src/model/remote-pool-edits.ts"
@@ -162,6 +172,11 @@ blob = "4147dbb9c54926ee7efb066959d4fa7ca00f1ea2"
 rust = ["rust/crates/orrery-hosts/src/fake_sftp_server.rs"]
 
 [[test]]
+ts = "packages/agents/test/host-file-bytes-2535.test.ts"
+state = "todo"
+blob = "13ba43d4abdaed053a4022d78ed5dc819547624f"
+
+[[test]]
 ts = "packages/agents/test/hosts.test.ts"
 state = "ported"
 blob = "5851332f34152d341fb1470310c254dbc7e4ea3f"
@@ -173,6 +188,11 @@ ts = "packages/agents/test/ssh-failures.test.ts"
 state = "ported"
 blob = "0901b9d9892099a0f4b7866d500f2917465e38cc"
 rust = ["rust/crates/orrery-hosts/src/ssh_host_tests.rs"]
+
+[[test]]
+ts = "packages/agents/test/ssh-file-bytes-native-2535.test.ts"
+state = "todo"
+blob = "9fc7116fbab046c5748e74b8b55af9922d8c52dc"
 
 [[test]]
 ts = "packages/agents/test/ssh-owned-fs-1032.test.ts"
@@ -207,7 +227,7 @@ rust = ["rust/crates/orrery-delegation/tests/it/remotes_config.rs"]
 [[test]]
 ts = "packages/daemon/test/enrollment-purposes-2011.test.ts"
 state = "ported"
-blob = "fa39fa2e00171c9782196532820a1f5e65fe5156"
+blob = "5d48335065ecf6a340088cf702ea8cd0a1d21e68"
 rust = ["rust/crates/orrery-delegation/tests/it/purposes.rs", "rust/crates/orrery-delegation/tests/it/enrollment.rs", "rust/crates/orrery-delegation/tests/it/links.rs", "rust/crates/orrery-delegation/tests/it/remotes_config.rs", "rust/crates/orrery-delegation/tests/it/remotes_model/purposes.rs", "rust/crates/orrery-delegation/tests/it/factory.rs"]
 
 [[test]]

@@ -54,6 +54,59 @@ pub fn offered_orrery_memory_tools(servers: &[Rc<dyn LocalMcpServer>]) -> Vec<St
         .collect()
 }
 
+/// One allowed call of a local server's tool, on the relay and on the routes that answer Orrery's tools
+/// in process (#1815). It ends with `signal`, except that a write already landing is waited for, so its
+/// answer is what happened. It never fails: Orrery's own tool is advice, and its failure is a tool
+/// error for the agent to work around, not the turn's end.
+pub async fn call_local_mcp_tool(
+    server: &Rc<dyn LocalMcpServer>,
+    tool: &str,
+    args: Value,
+    signal: &AbortSignal,
+    turn_id: Option<String>,
+    tool_call_id: Option<String>,
+    logger: &dyn Logger,
+) -> LocalMcpToolResult {
+    let did_not_answer =
+        |reason: McpRelayFailureReason| LocalMcpToolResult::error(format!("{tool} did not answer: {}", reason.text()));
+    if let Some(reason) = signal.reason() {
+        return did_not_answer(why_aborted(&reason));
+    }
+    let committed = Rc::new(Cell::new(false));
+    let context = LocalMcpCallContext {
+        turn_id,
+        committing: Some({
+            let (committed, signal) = (committed.clone(), signal.clone());
+            Rc::new(move || {
+                if let Some(reason) = signal.reason() {
+                    return Err(OrreryError::foreign(RelayFailure(why_aborted(&reason))));
+                }
+                committed.set(true);
+                Ok(())
+            })
+        }),
+        tool_call_id,
+    };
+    let answering = {
+        let (server, tool, signal) = (server.clone(), tool.to_owned(), signal.clone());
+        Promise::spawn(async move { server.call(&tool, args, signal, context).await })
+    };
+    match until_aborted_unless(answering, signal, &committed).await {
+        Ok(Ok(answer)) => answer,
+        Err(reason) => did_not_answer(reason),
+        Ok(Err(error)) => match error.downcast_ref::<RelayFailure>() {
+            Some(RelayFailure(reason)) => did_not_answer(*reason),
+            None => {
+                logger.warn(
+                    "local MCP tool failed",
+                    json!({ "server": server.name(), "tool": tool, "error": describe_error(&error) }),
+                );
+                did_not_answer(McpRelayFailureReason::Failed)
+            }
+        },
+    }
+}
+
 /// Decides one request at dispatch time, after admission. The signal aborts when the request is
 /// cancelled or its deadline passes: an ask it is waiting on is retired then, and the relay stops
 /// waiting on it at once either way. It fails to refuse, and returns the check to run in the same
@@ -575,49 +628,11 @@ impl Inner {
             McpRelayRequest::Ping => return Ok(Map::new()),
             McpRelayRequest::ToolsCall { tool, arguments } => (tool, arguments),
         };
-        let committed = Rc::new(Cell::new(false));
-        let context = LocalMcpCallContext {
-            turn_id: gate.turn_id().map(str::to_owned),
-            committing: Some({
-                let (committed, signal) = (committed.clone(), signal.clone());
-                Rc::new(move || {
-                    if let Some(reason) = signal.reason() {
-                        return Err(OrreryError::foreign(RelayFailure(why_aborted(&reason))));
-                    }
-                    committed.set(true);
-                    Ok(())
-                })
-            }),
-            tool_call_id: None,
-        };
-        let answering = {
-            let (server, tool, signal) = (server.clone(), tool.clone(), signal.clone());
-            Promise::spawn(async move {
-                server
-                    .call(&tool, arguments.unwrap_or(Value::Null), signal, context)
-                    .await
-            })
-        };
-        let reason = match until_aborted_unless(answering, &signal, &committed).await {
-            Ok(Ok(answer)) => return Ok(tool_result(&answer)),
-            Err(reason) => reason,
-            // Orrery's own tool is advice: its failure is the agent's to work around, not the turn's
-            // end.
-            Ok(Err(error)) => match error.downcast_ref::<RelayFailure>() {
-                Some(RelayFailure(reason)) => *reason,
-                None => {
-                    self.options.logger.warn(
-                        "local MCP tool failed",
-                        json!({ "server": server.name(), "tool": tool, "error": describe_error(&error) }),
-                    );
-                    McpRelayFailureReason::Failed
-                }
-            },
-        };
-        Ok(tool_result(&LocalMcpToolResult::error(format!(
-            "{tool} did not answer: {}",
-            reason.text()
-        ))))
+        let turn_id = gate.turn_id().map(str::to_owned);
+        let logger = &*self.options.logger;
+        let args = arguments.unwrap_or(Value::Null);
+        let answer = call_local_mcp_tool(server, &tool, args, &signal, turn_id, None, logger).await;
+        Ok(tool_result(&answer))
     }
 
     /// What ends a request once it is decided. Nothing is done for one that has already ended.

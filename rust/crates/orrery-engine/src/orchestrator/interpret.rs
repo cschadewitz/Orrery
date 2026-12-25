@@ -80,7 +80,9 @@ impl Orchestrator {
         // A run resumed after a crash may have left stale work item documents behind; the log is the
         // truth, so recompute them before doing anything else (no-op for runs without work items).
         rc.sync_work_items().await?;
-        let walked = match caught(self.walk(rc)).await {
+        // On the heap, as every large future between a run's task and its steps: each function that polls one held by
+        // value has it on its stack, in a debug build several times.
+        let walked = match caught(Box::pin(self.walk(rc))).await {
             Ok(()) => Ok(()),
             Err(error) => self.end_with(rc, &error).await,
         };
@@ -325,11 +327,15 @@ impl Orchestrator {
         }
         let ctx = self.step_context(rc, step_run_id, node).await?;
         rc.emit(StepStarted::new(step_run_id.to_owned())).await?;
-        let failed = match caught(executor.execute(ctx)).await {
+        let executed = caught(executor.execute(ctx)).await;
+        let aborted = rc.abort.signal().aborted();
+        // The step's permission decisions are in the log before the step ends, however it ends.
+        rc.settle_detached().await;
+        let failed = match executed {
             Ok(outcome) => return Ok(outcome),
             Err(error) => error,
         };
-        if rc.abort.signal().aborted() {
+        if aborted {
             return Err(failed);
         }
         let error = step_error(&failed);

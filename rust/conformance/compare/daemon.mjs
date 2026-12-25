@@ -71,11 +71,11 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
   const record = (step, value) => void transcript.push({ step, value: JSON.parse(JSON.stringify(value ?? null)) });
 
   const running = new Set();
-  const run = (args, more = {}, by = impl) => {
+  const run = (args, more = {}, by = impl, program = CLI) => {
     const own = { ...env, ...more };
     const rust = by !== "node";
     const incubating = [own.ORRERY_INCUBATING, rust ? "rust-daemon" : undefined].filter(Boolean).join(",");
-    const child = spawn(process.execPath, [CLI, ...args], {
+    const child = spawn(process.execPath, [program, ...args], {
       cwd: workspace,
       env: {
         PATH: process.env.PATH,
@@ -124,6 +124,21 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     const rest = stderr.filter((line) => !BESIDE.test(line)).map(logged);
     record(step, { ...end, stdout: output.stdout.split("\n"), stderr: rest, ...(beside.length > 0 && { beside }) });
   };
+  /**
+   * `cli` with several commands that change nothing, all at once. They are recorded in their order here,
+   * with what they printed as `said` puts it: a part of an id is not known for one when the runs are compared.
+   */
+  const clis = async (commands, more, said = (text) => text) => {
+    const ended = await Promise.all(
+      commands.map(async (args) => {
+        const process = run([...args, "--cwd", workspace], more, "node");
+        return { args, end: await process.exited, ...process.output };
+      }),
+    );
+    for (const { args, end, stdout, stderr } of ended)
+      record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(said(stdout)), stderr: stderr.split("\n") });
+    return ended.map(({ stdout }) => stdout);
+  };
 
   return {
     impl,
@@ -133,10 +148,11 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
     record,
     /**
      * Serve the workspace. Resolves with a daemon to ask, or throws if it does not start. `by` "node" is
-     * the TypeScript daemon whichever is under comparison.
+     * the TypeScript daemon whichever is under comparison. `launcher` is a program that serves the workspace
+     * in place of `orrery serve`.
      */
-    async start({ args = [], env: more, by } = {}) {
-      const process = run(["serve", "--port", "0", "--cwd", workspace, ...args], more, by);
+    async start({ args = [], env: more, by, launcher } = {}) {
+      const process = run(launcher ? args : ["serve", "--port", "0", "--cwd", workspace, ...args], more, by, launcher);
       if (!(await settles(process))) {
         process.child.kill("SIGKILL");
         await process.exited;
@@ -156,25 +172,8 @@ export function openSession({ impl, workspace, home, panicLog, env = {}, without
       recordEnd(step, { served, ...end }, process.output);
     },
     /** Run another command of the TypeScript command line and record what it printed. */
-    async cli(args, more) {
-      const [stdout] = await this.clis([args], more);
-      return stdout;
-    },
-    /**
-     * The same with several that change nothing, all at once. They are recorded in their order here, with
-     * what they printed as `said` puts it: a part of an id is not known for one when the runs are compared.
-     */
-    async clis(commands, more, said = (text) => text) {
-      const ended = await Promise.all(
-        commands.map(async (args) => {
-          const process = run([...args, "--cwd", workspace], more, "node");
-          return { args, end: await process.exited, ...process.output };
-        }),
-      );
-      for (const { args, end, stdout, stderr } of ended)
-        record(`orrery ${args.join(" ")}`, { ...end, stdout: readable(said(stdout)), stderr: stderr.split("\n") });
-      return ended.map(({ stdout }) => stdout);
-    },
+    cli: async (args, more) => (await clis([args], more))[0],
+    clis,
     /** End whatever a scenario that failed, or was interrupted, left running. */
     close() {
       for (const child of running) child.kill("SIGKILL");
@@ -344,7 +343,7 @@ function connect({ child, output, exited, impl, workspace, home, transcript, rec
 }
 
 /** JSON as a value, so a difference inside it has a path; anything else as the text it is. */
-function readable(text) {
+export function readable(text) {
   try {
     const value = JSON.parse(text);
     // Text that JSON writes differently (spacing, escapes) must still show as a difference.

@@ -14,6 +14,13 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - `workflowDrafts.apply` on a container step whose body is `{ graph: null }` answers with a finding about
   that step. The TypeScript saves the draft and then fails to read it.
 - A secret id that every JavaScript object has (`constructor`) counts as one that is not configured.
+- In the report of a live Claude session's controls, a word of the report's own (`plan`, `connected`) stays
+  readable when a secret has that very value. The TypeScript shows `[REDACTED]` there.
+- A tool that the model calls `constructor` or `__proto__` is recorded as kind `other`. The TypeScript fails
+  the run.
+- A memory entry id that every JavaScript object has is refused as one that does not exist. The TypeScript
+  answers with an internal error.
+- A quote from the record that cuts an emoji in half does not support a consolidated note.
 
 ## Refusals
 
@@ -25,11 +32,20 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 - The dashboard's own certificate for the local network can't have a P-521, Ed448 or RSA-PSS key, an RSA key
   below 2048 bits or of 8192, or a compressed point. The start says so.
 
+## Connections
+
+- A caller that ends only its own side of an HTTP connection still gets its answer. Node hangs up on it.
+- `HTTP/0.9` and `HTTP/2.0` in a request line are refused like any other unknown version.
+- A WebSocket frame that breaks the protocol is refused once all of it has come, not at its first bytes, and a
+  goodbye with the code 1014 counts as one that does.
+- More than 60 pings in one write are all answered. The `ws` package hangs up.
+
 ## Where a Node limit is gone
 
 - A turn limit above 24.8 days holds. `setTimeout` overflows there and ends the turn at once.
-- An answer of no known kind from a plugin's step fails the step. In the TypeScript the step never ends.
 - An `undefined` in a list that a `set` step made is `null` at once, not only after a restart.
+- A child run that is cancelled before its own start keeps the reason of the cancel. The TypeScript records
+  that or `RUN_LEASED`, whichever comes first.
 - A call that waits for one of the four connections to another machine ends at its own limit.
 - A real-time signal that ends a command hook counts as a failure. Node reports it as exit code 0.
 
@@ -38,16 +54,27 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
 A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSession`, `prepareFork`,
 `resolveSubagents` and `admittedMemory` answer `NOT_SUPPORTED`; see docs/EXTENSIBILITY.md.
 
+- An answer of a plugin's step that is no outcome, or has no list of artifacts, fails that step in words. In the
+  TypeScript the run fails with a `TypeError` and the step never ends.
+- A planning signal that makes no sense is reported on its own. In the TypeScript it takes the others with it.
+- A `Date` in the data of a plugin's step is recorded as its text, not as `{}`.
+
 ## The web
 
 - `fetch` asks for `gzip` and `deflate`, never for `br` or `zstd`.
 - `NODE_TLS_REJECT_UNAUTHORIZED=0` is not read. `NODE_EXTRA_CA_CERTS` is, and a server that signs its own
   certificate is trusted when that very certificate is named there.
 - A URL whose host has a label that is no valid `xn--` is refused, as by Node 22 and not by Node 24.
+- A request to APNs says its `content-length`. Node's HTTP/2 leaves it out.
 - The text of an error below HTTP (TLS alerts, the reason of a lost connection) can differ. Its code does not.
+
+- An answer can be read that Node refuses for its form (chunked and with a length, lines that end in LF alone).
+  One with more than 100 headers is refused.
+- The judge of rules in plain words gives a connection 10 seconds, within the limit of the question.
 
 ## On the machine
 
+- A daemon whose log nobody reads any more goes on. The TypeScript one logs that it cannot log, without end.
 - The program that Claude Code runs before a tool is the daemon itself with a hidden argument, not a script.
 - An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
   living daemon.

@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use orrery_base::{AbortController, OrreryError};
+use orrery_base::{AbortController, OrreryError, next_turn};
 use orrery_contracts::acp::{RequestPermissionRequest, RequestPermissionResponse};
 use orrery_contracts::agents::{
     JudgePermission, PermissionRuleRecord, PermissionRuleRecordJudge, PlainRuleJudgeOutcome, PlainRuleReasonCode,
@@ -512,6 +512,44 @@ async fn answers_a_turn_that_ended_while_the_judge_was_thinking_as_expired_not_a
         assert_eq!(judge.calls(), 1);
         assert_eq!(answered.decision, "ask:expired");
         assert_eq!(answered.response, RequestPermissionResponse::cancelled());
+    })
+    .await;
+}
+
+/// Not in the TypeScript suite: there the order of the two follows from the order of the promises.
+#[tokio::test]
+async fn an_ask_hears_that_its_turn_ended_before_the_decision_is_told() {
+    local(async {
+        let world = World::new();
+        let policy = policy_of(json!([read_rule()])).await;
+        let controller = AbortController::new();
+        let signal = controller.signal();
+        let judge = FakeJudge::refusing(PlainRuleVerdict::NotCovered, PlainRuleReasonCode::OutsideCriterion);
+        let (asked, heard) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        let (asks, hears, turn) = (asked.clone(), heard.clone(), signal.clone());
+        let ctx = PermissionContext {
+            signal: Some(signal),
+            ask: Some(Rc::new(move |_, _| {
+                asks.set(true);
+                let (hears, turn) = (hears.clone(), turn.clone());
+                Box::pin(async move {
+                    turn.wait().await;
+                    hears.set(true);
+                    std::future::pending().await
+                })
+            })),
+            ..answering(&world, lane(judge.judge(), still(&policy)))
+        };
+        let answered = tokio::task::spawn_local(async move {
+            let answered = resolve_permission(&policy, &ctx).await.unwrap();
+            (answered.decision, heard.get())
+        });
+        while !asked.get() {
+            next_turn().await;
+        }
+        next_turn().await;
+        controller.abort_default();
+        assert_eq!(answered.await.unwrap(), ("ask:expired".to_owned(), true));
     })
     .await;
 }

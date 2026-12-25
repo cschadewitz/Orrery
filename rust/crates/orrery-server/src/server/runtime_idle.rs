@@ -6,7 +6,7 @@ use std::rc::{Rc, Weak};
 use orrery_auth::DaemonAuthOptions;
 use orrery_base::{LocalBoxFuture, OrreryError, Result};
 use orrery_control::execution_runtime::DaemonExecutionRuntime;
-use orrery_control::maintenance::{Maintenance, RuntimeProof, UnfinishedWork};
+use orrery_control::maintenance::{RuntimeProof, UnfinishedWork};
 use orrery_control::runtime_activity::ActivitySnapshot;
 use orrery_engine::orchestrator::Orchestrator;
 use orrery_js::json::{from_value, to_value};
@@ -54,24 +54,20 @@ impl RuntimeIdle {
     }
 
     /// Ties the activity to what is running here, and to the maintenance that closes admission.
-    pub(super) fn bind(
-        &self,
-        auth: &DaemonAuthOptions,
-        sources: &Rc<MethodSources>,
-        maintenance: &Maintenance,
-    ) -> Result<()> {
-        // Each of these holds the activity.
+    pub(super) fn bind(&self, auth: &DaemonAuthOptions, sources: &Rc<MethodSources>) -> Result<()> {
+        // Each of these holds the activity, and so does maintenance.
         let bound = Bound {
             runtime: Rc::downgrade(&self.runtime),
             orchestrator: Rc::downgrade(&self.orchestrator),
             sources: Rc::downgrade(sources),
             auth: auth.clone(),
         };
-        let maintenance = maintenance.clone();
+        let maintained = Rc::downgrade(sources);
+        let closed = move || maintained.upgrade()?.maintenance.as_ref()?.existing_work_closed().ok();
         self.runtime.activity().bind(
             move || Ok(bound.snapshot()),
             // What cannot be read lets nothing in.
-            move || maintenance.existing_work_closed().unwrap_or(true),
+            move || closed().unwrap_or(true),
         )
     }
 }
@@ -152,7 +148,8 @@ impl Bound {
         }
     }
 
-    /// Whether everything that can start work here is counted by this activity.
+    /// Whether everything that can start work here is counted by this activity. The events that callers
+    /// are told come from the engine, which the types do not say; the daemon has one engine for both.
     fn available(
         &self,
         runtime: &Rc<DaemonExecutionRuntime>,
@@ -194,6 +191,10 @@ impl Bound {
                 .into_iter()
                 .all(|counted| counted.is_some_and(|counted| counted.identity() == activity.identity()))
             && address(continuations.execution_runtime()) == address(runtime)
+            && sources
+                .live_inputs
+                .as_ref()
+                .is_some_and(|live| address(live) == address(runtime.port()))
             && orchestrator
                 .live_input
                 .get()

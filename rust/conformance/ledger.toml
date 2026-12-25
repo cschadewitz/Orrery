@@ -442,6 +442,15 @@ rust = "passing"
 rust_passed = 8
 
 [[suite]]
+file = "packages/cli/test/memory-tools-in-process-real-1815.test.ts"
+how = "process"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_CODEX_BIN"
+node = 6
+rust = "passing"
+rust_passed = 6
+note = "With a real Claude Code and a real Codex whose models are the suite's stand-ins, on either daemon."
+
+[[suite]]
 file = "packages/cli/test/peers-bridge-two-daemons-376.test.ts"
 how = "process"
 node = 3
@@ -475,7 +484,7 @@ note = "With a real Claude Code whose model is the suite's stand-in, on either d
 [[suite]]
 file = "packages/cli/test/peers-native-1856.test.ts"
 how = "process"
-needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_PEERS_ACP_AGENT"
+needs = "ORRERY_CLAUDE_SDK_CLAUDE and ORRERY_PEERS_ACP_AGENT, the version that peers-native.yml pins: a newer one offers MCP over ACP"
 node = 1
 rust = "passing"
 rust_passed = 1
@@ -551,7 +560,7 @@ stands = "Its subject is the command line, which stays as it is. The daemon's si
 file = "packages/cli/test/runtime-auth.test.ts"
 how = "inside"
 node = 17
-note = "It calls the `serve` command as a function."
+stands = "Most of it is the command line, which stays as it is. What it asks of the daemon: `lifecycle` (its lines, and `hello` without authentication and read-only), `startup` (what it refuses), `handshake` (a call without a token) and `principals` (credentials that are issued while it runs) of `compare.mjs`, `rust/crates/orrery-auth/tests/it/auth_credentials.rs` (the files of the first credential)."
 
 [[suite]]
 file = "packages/cli/test/serve-request-wiring.test.ts"
@@ -803,6 +812,11 @@ node = 12
 file = "packages/daemon/test/dry-run-authority.test.ts"
 how = "inside"
 node = 2
+
+[[suite]]
+file = "packages/daemon/test/eval-trials-2465.test.ts"
+how = "inside"
+node = 6
 
 [[suite]]
 file = "packages/daemon/test/execution-resume-authority.test.ts"

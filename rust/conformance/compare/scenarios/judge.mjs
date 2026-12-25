@@ -11,7 +11,7 @@ const KEY = "sk-compare-judge";
 const SECRET = "hush-hush-hush";
 const judged = (match, criterion, more = {}) => ({ match, judge: { criterion }, ...more });
 
-const AGENTS = {
+export const AGENTS = {
   judged: {
     env: { SESSION_WORD: { secret: "word" } },
     permissions: {
@@ -104,11 +104,12 @@ const plays = (inside) => {
   };
 };
 
-export function prepare(workspace, home) {
-  asking(workspace, home, plays, AGENTS);
+/** `more(inside)` gives plays beside those above, and `answers` names what a judge can answer to them. */
+export function prepare(workspace, home, more = () => ({}), agents = AGENTS, answers = Object.keys(ANSWERS)) {
+  asking(workspace, home, (inside) => ({ ...plays(inside), ...more(inside) }), agents);
   const inside = (path) => join(workspace, "judged", path);
   mkdirSync(inside("links"), { recursive: true });
-  for (const name of [...Object.keys(ANSWERS).map((name) => `play-${name}.md`), ...FILES])
+  for (const name of [...answers.map((name) => `play-${name}.md`), ...FILES])
     if (!name.includes("twice")) writeFileSync(inside(name), `This is ${name}.\n`);
   writeFileSync(inside("once.md"), "One file, two names.\n");
   linkSync(inside("once.md"), inside("play-twice.md"));
@@ -122,14 +123,21 @@ const find = (dir, name) =>
     readdirSync(dir, { recursive: true }).find((path) => path.endsWith(`/${name}`)),
   );
 
-/** A judge, and what one does with it: configure it, grant it, play while it listens. `alone`: see `openJudge`. */
-export async function bench({ start: serve, cli, workspace, home, record }, { alone } = {}) {
+/**
+ * A judge, and what one does with it: configure it, grant it, play while it listens. `alone`: see `openJudge`.
+ * With `other` it is a judge of another kind: it has `settings`, and `asked()` like the one of `openJudge`.
+ * `says` is what the owner says to a question.
+ */
+export async function bench(
+  { start: serve, cli, workspace, home, record },
+  { alone, other, says = () => ({ optionId: "allow" }) } = {},
+) {
   const during = {};
-  const judge = await openJudge({ dir: join(home, "../judge"), name: "the judge", record, during, alone });
+  const judge = other ?? (await openJudge({ dir: join(home, "../judge"), name: "the judge", record, during, alone }));
   const inside = (path) => join(workspace, path);
   const file = inside("orrery.config.yaml");
   const plain = readFileSync(file, "utf8");
-  const settings = {
+  const settings = other?.settings ?? {
     provider: { kind: "anthropic" },
     destination: judge.at("/v1/messages"),
     credential: "judge-key",
@@ -167,7 +175,8 @@ export async function bench({ start: serve, cli, workspace, home, record }, { al
     },
     async open(env = {}) {
       const secrets = { ORRERY_JUDGE_KEY: KEY, ORRERY_WORD: SECRET };
-      daemon = await serve({ env: { ...secrets, NODE_EXTRA_CA_CERTS: judge.certificate, ...env } });
+      const trusted = judge.certificate && { NODE_EXTRA_CA_CERTS: judge.certificate };
+      daemon = await serve({ env: { ...secrets, ...trusted, ...env } });
       player = asker(daemon, `judge-${++opened}`);
     },
     /** What the setup looks like to the owner and to each of `whose`. */
@@ -175,10 +184,13 @@ export async function bench({ start: serve, cli, workspace, home, record }, { al
       for (const who of [undefined, ...whose]) await daemon.call("judge.status", {}, { as: who?.token });
       await daemon.call("judge.status", { protocol: { major: 2, minor: 169 } });
     },
-    /** Play as `who`, while the owner says yes to every question. The questions are recorded. */
+    /** Play as `who`, while the owner answers every question. The questions are recorded. */
     async play(by, name, who) {
+      await self.follow(await player.begin(by, name, who?.token), name);
+    },
+    /** The same with a run that has begun. */
+    async follow(runId, name) {
       const before = judge.asked();
-      const runId = await player.begin(by, name, who?.token);
       for (
         const end = Date.now() + 120_000;
         Date.now() < end;
@@ -189,7 +201,7 @@ export async function bench({ start: serve, cli, workspace, home, record }, { al
         if (input) {
           player.seen.add(input.id);
           record("a question", input);
-          const answer = { requestId: input.id, live: input.live.target, optionId: "allow" };
+          const answer = { requestId: input.id, live: input.live?.target, ...says(input) };
           await daemon.call("inputs.answer", answer, { quiet: true });
         } else if (settled(await daemon.must("runs.get", { runId }, { quiet: true }))) break;
       }

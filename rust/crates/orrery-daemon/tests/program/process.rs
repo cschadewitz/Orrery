@@ -1,0 +1,143 @@
+//! packages/cli/test/main.test.ts, its cases that the daemon's own program has too: its version, what it
+//! says without a command, and an error nothing caught. launcher-watch-2424.test.ts: the launcher's word.
+//! installed-plugin-serve-guards.test.ts: an update that is not whole is refused before anything is made.
+
+use std::io::{BufRead as _, Write as _};
+use std::net::TcpListener;
+use std::process::Command;
+
+use orrery_base::json;
+use orrery_daemon::launch::Launch;
+use orrery_js::json::parse;
+use orrery_testkit::{TempWorkspace, repository};
+use pretty_assertions::assert_eq;
+
+use crate::daemon::{Daemon, in_workspace, program, ran};
+
+const HERE: &str = "process::child_serves_and_panics_when_told_to";
+const CHILD: &str = "ORRERY_TEST_SERVES_AND_PANICS";
+
+/// The number in the repository's own manifest, the only source of it (#229).
+fn released() -> String {
+    let manifest = std::fs::read_to_string(repository().join("package.json")).unwrap();
+    let version = parse(&manifest).unwrap()["version"].take();
+    version.as_str().unwrap().to_owned()
+}
+
+#[test]
+fn prints_the_release_version_which_is_the_one_it_hands_out() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let printed = ran(program(&workspace).arg("--version"));
+    assert_eq!(printed, (Some(0), format!("{}\n", released()), String::new()));
+    let daemon = Daemon::serve(&workspace, &["--unauthenticated-loopback"]);
+    let hello = daemon.hello(None).1;
+    assert_eq!(hello["result"]["orreryVersion"], json!(released()));
+    assert!(daemon.said[0].contains(&released()), "{:?}", daemon.said);
+}
+
+#[test]
+fn prints_its_usage_when_asked_and_as_an_error_when_no_command_is_known() {
+    let workspace = TempWorkspace::new();
+    let (code, usage, error) = ran(program(&workspace).arg("--help"));
+    assert_eq!((code, error.as_str()), (Some(0), ""));
+    assert!(usage.contains("usage: orrery-daemon serve"), "{usage}");
+    let with_command = ran(program(&workspace).args(["serve", "--help"]));
+    assert_eq!(with_command, (Some(0), usage.clone(), String::new()));
+    assert_eq!(ran(&mut program(&workspace)), (Some(1), String::new(), usage.clone()));
+    let unknown = ran(program(&workspace).arg("nonsense"));
+    let error = format!("unknown command 'nonsense'\n\n{usage}");
+    assert_eq!(unknown, (Some(1), String::new(), error));
+}
+
+/// Does nothing unless the test below started it: `orrery serve` with this workspace, whose process
+/// panics at each line of its input.
+#[test]
+fn child_serves_and_panics_when_told_to() {
+    if std::env::var_os(CHILD).is_none() {
+        return;
+    }
+    let words = ["serve", "--port", "0", "--unauthenticated-loopback"];
+    std::thread::spawn(move || {
+        _ = orrery_daemon::program::run(Ok(Launch::default()), words.map(Into::into).into());
+    });
+    for line in std::io::stdin().lock().lines() {
+        let message = line.unwrap();
+        assert!(std::thread::spawn(move || panic!("{message}")).join().is_err());
+    }
+}
+
+/// #268: one bug must not end the daemon, which would lapse every lease it holds.
+#[test]
+fn logs_an_error_that_nothing_caught_and_goes_on_serving() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let mut again = in_workspace(Command::new(std::env::current_exe().unwrap()), &workspace);
+    again.args(["--exact", HERE, "--nocapture"]).env(CHILD, "1");
+    let mut daemon = Daemon::start(&mut again);
+    let caught = |daemon: &Daemon| {
+        let logged = daemon.logged();
+        let lines = logged.split_inclusive('\n').filter(|line| line.ends_with('\n'));
+        let fields = lines.filter_map(|line| line.split_once(" ERROR uncaught exception "));
+        fields.map(|(_, fields)| parse(fields).unwrap()).collect::<Vec<_>>()
+    };
+    for times in 1..=2 {
+        writeln!(daemon.input, "boom").unwrap();
+        while caught(&daemon).len() < times {
+            // It answers all the while, and a dead one would fail this.
+            assert_eq!(
+                daemon.request("GET", "/health", None, ""),
+                (200, r#"{"ok":true}"#.to_owned())
+            );
+        }
+    }
+    for line in caught(&daemon) {
+        assert_eq!(line["component"], json!("cli"));
+        assert_eq!(line["error"]["message"], json!("boom"));
+        assert_eq!(line["serving"], json!(true));
+    }
+    assert_eq!(daemon.hello(None).1["ok"], json!(true));
+}
+
+#[test]
+fn ends_with_its_launcher_only_when_that_says_exactly_so() {
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let before = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = before.local_addr().unwrap().port().to_string();
+    let serve = |told: &str| {
+        let mut serve = program(&workspace);
+        serve.args(["serve", "--unauthenticated-loopback", "--port", &port]);
+        serve.env("ORRERY_STOP_WITH_LAUNCHER", told);
+        serve
+    };
+    // Told so, it takes over from the daemon before it, whose port it waits for. Otherwise it does not wait.
+    for other in ["0", "true", ""] {
+        let (code, said, error) = ran(&mut serve(other));
+        assert_eq!(code, Some(1), "{other:?}: {said}");
+        assert!(!said.contains("waiting for the daemon before this one"), "{said}");
+        assert!(error.contains(&port), "{error}");
+    }
+    let mut daemon = Daemon::spawned(&mut serve("1"));
+    let waiting = format!("port {port} is in use; waiting for the daemon before this one to give it up");
+    assert_eq!(daemon.says(), waiting);
+    drop(before);
+    while !daemon.says().starts_with("authentication: ") {}
+    assert_eq!(daemon.hello(None).1["ok"], json!(true));
+}
+
+/// The trusted composition with an installed plugin is the TypeScript daemon's alone. The guard that both
+/// share is this one.
+#[test]
+fn an_update_that_is_not_whole_or_not_read_only_is_refused_before_anything_is_made() {
+    let workspace = TempWorkspace::new();
+    let validating = &["--read-only", "--no-resume"][..];
+    for (attempt, options) in [("", validating), ("synthetic-attempt", &[]), ("", &[])] {
+        let mut serve = program(&workspace);
+        serve.args(["serve", "--port", "0"]).args(options);
+        serve.env("ORRERY_UPDATE_LAUNCH", "synthetic-closed-launch");
+        serve.env("ORRERY_UPDATE_ATTEMPT", attempt);
+        let (code, said, error) = ran(&mut serve);
+        assert_eq!((code, said.as_str()), (Some(1), ""), "{attempt:?} {options:?}");
+        let refusal = "error: Closed replacement bootstrap requires authenticated read-only validation\n";
+        assert!(error.starts_with(refusal), "{error}");
+        assert_eq!(workspace.list("."), [""; 0]);
+    }
+}

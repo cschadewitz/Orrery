@@ -11,6 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
+use async_trait::async_trait;
 use orrery_base::{AbortController, AbortSignal, ErrorCode, Promise, Resolver, Result, json};
 use orrery_claude::adapter::{
     CanUseTool, Claim, ClaimOptions, ClaudeAdapterProgram, HookCallback, HookMatcher, Hooks, OnUserDialog, Query,
@@ -26,7 +27,10 @@ use orrery_claude::process::{OwnedClaudeProcess, OwnedClaudeProcessOptions};
 use orrery_claude::refusal_fallback::claude_refusal_settings;
 use orrery_claude::session::{ClaudeSdkSessionAttestation, ClaudeSdkSessionOptions, ClaudeSdkSpares};
 use orrery_contracts::acp::StopReason;
-use orrery_contracts::agents::{AgentSession, PromptOptions};
+use orrery_contracts::agents::{
+    AgentSession, LocalMcpCallContext, LocalMcpServer, LocalMcpServerInfo, LocalMcpTool, LocalMcpToolResult,
+    OpenSessionSubagent, PromptOptions,
+};
 use orrery_guards::claude_code_options::ClaudeSdkSettingOptions;
 use orrery_js::json::{from_value, parse, stringify};
 use orrery_model::AGENT_SPEC_SCHEMA;
@@ -812,6 +816,71 @@ fn ends_a_spare_no_session_took_with_everything_in_its_group_and_leaves_a_taken_
         until(|| !alive(parked) && !alive(of_parked.0)).await;
         // By now a kill of the taken one's group would have shown too.
         assert!(alive(of_taken.0));
+    });
+}
+
+struct Memory {
+    info: LocalMcpServerInfo,
+    tools: Vec<LocalMcpTool>,
+}
+
+#[async_trait(?Send)]
+impl LocalMcpServer for Memory {
+    fn name(&self) -> &str {
+        &self.info.name
+    }
+    fn server_info(&self) -> &LocalMcpServerInfo {
+        &self.info
+    }
+    fn tools(&self) -> &[LocalMcpTool] {
+        &self.tools
+    }
+    async fn call(&self, _: &str, _: Value, _: AbortSignal, _: LocalMcpCallContext) -> Result<LocalMcpToolResult> {
+        unreachable!("not called")
+    }
+}
+
+#[test]
+fn starts_a_session_with_project_memorys_tools_cold_and_serves_them_with_role_subagents_not() {
+    prewarmed(1, &[], async |p| {
+        let memory: Rc<dyn LocalMcpServer> = Rc::new(Memory {
+            info: LocalMcpServerInfo {
+                name: "orrery-memory".into(),
+                version: "1".into(),
+            },
+            tools: vec![LocalMcpTool {
+                name: "memory_search".into(),
+                description: "memory".into(),
+                input_schema: json!({ "type": "object" }).as_object().unwrap().clone(),
+            }],
+        });
+        p.open().await;
+        p.until_parked(1).await;
+        let session = p.open_with(|o| o.memory_tools = Some(memory.clone())).await;
+        assert_ne!(session.acp_session_id(), CLAIMED_ID);
+        assert_eq!(p.claims().len(), 0);
+        assert_eq!(
+            session.served_local_mcp_servers(),
+            Some(vec!["orrery-memory".to_owned()])
+        );
+        let role = OpenSessionSubagent {
+            role: "reviewer".into(),
+            agent_id: "r".into(),
+            permissions: from_value(json!({ "default": "ask", "rules": [] })).unwrap(),
+            description: "Reviews".into(),
+            prompt: "Review.".into(),
+            tools: None,
+            model: None,
+            background: None,
+        };
+        let with_roles = p
+            .open_with(|o| {
+                o.spares = None;
+                o.memory_tools = Some(memory);
+                o.subagents = vec![role];
+            })
+            .await;
+        assert_eq!(with_roles.served_local_mcp_servers(), Some(Vec::new()));
     });
 }
 

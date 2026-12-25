@@ -130,6 +130,13 @@ unshare -n sh -c 'ip link set lo up && ip link add lan0 type veth peer name lan1
   node rust/conformance/compare.mjs dashboard-lan
 ```
 
+`dashboard-random` and `devices-random` make their requests up (`chance.mjs`): good ones, with some of what the
+daemon looks at replaced. They are the same ones each time. `ORRERY_COMPARE_SEED=2` makes up others: play some after
+a change to the dashboard's gate, to pairing or to what a phone may do.
+
+`phone-alerts` has a push relay of its own (`relay.mjs`), and takes about four minutes with each daemon: a gate
+waits a minute before a phone hears of it.
+
 `prepare(workspace, home)` can change the store and the configuration before either. A scenario must first be the
 same with `--against node`; if it is not, it does something that depends on speed. Make the scenario
 steady first (one branch at a time, a wait for a state instead of a moment). Where the TypeScript daemon
@@ -195,11 +202,14 @@ and every file (after the first daemon and at the end) must be what two TypeScri
 | `retry keys`, `answered as it dies`      | runs, requests and answers with a retry key, sent again; a continuation under way    |
 | `checkpoint`                             | a failed run that starts again from a good step                                      |
 | `client's cursor`                        | a client that watched the run over a socket                                          |
+| `an agent that listens`, `messages half read` | an agent that waits for another's message; messages that were read, not read, taken back |
+| `notes in memory`, `a request to learn from` | notes that three daemons write, pin and forget; an agent that reads a request's record   |
+| `saved views`                            | views that three daemons save, revise, show and delete, with their comments          |
 | `changed over and over`                  | one run through five daemons, of alternating languages                               |
 | `two at once`                            | the first daemon goes on while the second serves, and ends later                     |
 
 ```sh
-node rust/conformance/runs-takeover.mjs                              # everything, both ways, about 13 minutes
+node rust/conformance/runs-takeover.mjs                              # everything, both ways, about 18 minutes
 node rust/conformance/runs-takeover.mjs queue "agent turn"           # some
 node rust/conformance/runs-takeover.mjs --first node                 # only from TypeScript to Rust
 node rust/conformance/runs-takeover.mjs --first node --second node   # TypeScript alone: must pass
@@ -207,9 +217,23 @@ node rust/conformance/runs-takeover.mjs --signal SIGTERM --dir /tmp/runs  # one 
 ```
 
 It needs `npx tsc -b tsconfig.build.json` and `cargo build -p orrery-daemon`, no network and no real agent.
+`hook retry` and `hook repaired` also need bubblewrap: without it no hook's end is verified, and none is tried again.
+The cases are in `runs-takeover/cases.mjs` and, for what is kept beside the runs, `runs-takeover/kept.mjs`.
 `runs-takeover/order.mjs` lists what is left to speed or to random ids, and so has another order in each play.
 What outlives a killed daemon (an agent in its turn) is counted, compared and stopped, so that no agent of the
 first daemon writes while the second one goes on.
+
+`workflows-handover.mjs` does the same with workflows made up at random (rust/vectors/engine/workflows.mjs), without
+a daemon: each call of a run (start, run, answer, review, resume, recovery) is made by a process of its own, of
+the TypeScript engine or of the Rust one, over a store in files or in SQLite. Two of three stories have a process
+that dies at one of its events. The runs must be those that TypeScript processes alone make, and so must all that the
+agents were asked. Where two branches race for the disk, one of a few plays must be the same.
+
+```sh
+(cd rust && cargo test -p orrery-engine --test made_up --no-run)                 # says which program it built
+node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program>  # 100 stories, about a minute
+node --import tsx rust/conformance/workflows-handover.mjs --bin rust/<that program> --from 1000 --group given
+```
 
 # How fast both daemons are
 
