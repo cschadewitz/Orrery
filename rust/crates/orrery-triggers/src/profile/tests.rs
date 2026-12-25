@@ -157,10 +157,7 @@ fn refuses_anything_but_a_local_linux_git_worktree_workspace_with_isolated_roots
         "isolateRoots": true,
         "hostId": "build-box",
     });
-    assert_eq!(
-        on(elsewhere),
-        ["the workspace is on host build-box, not Orrery's own"]
-    );
+    assert_eq!(on(elsewhere), ["the workspace is on host build-box, not Orrery's own"]);
     let no_workflow = problems(|given| given.workflow = None);
     assert_eq!(no_workflow, ["the workflow is not configured"]);
 }
@@ -225,7 +222,10 @@ fn refuses_every_rule_that_would_allow_a_command_the_bindings_own_vectors_includ
         ["a permission file could not be read"]
     );
     // Denials and asks are always fine, command-word denials included.
-    for denied in [json!({ "kind": "execute" }), json!({ "kind": "execute", "command": "git push" })] {
+    for denied in [
+        json!({ "kind": "execute" }),
+        json!({ "kind": "execute", "command": "git push" }),
+    ] {
         assert_eq!(with_rule(json!({ "match": denied, "decision": "deny" })), NONE);
     }
 }

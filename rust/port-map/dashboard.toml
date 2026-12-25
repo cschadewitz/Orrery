@@ -480,4 +480,3 @@ ts = "packages/protocol/test/mobile-contract.test.ts"
 state = "ported"
 blob = "710ac9f95e784909dc9d90914111d850d1ac707c"
 rust = ["rust/crates/orrery-protocol/tests/projections.rs"]
-

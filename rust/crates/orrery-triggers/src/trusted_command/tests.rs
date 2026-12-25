@@ -61,7 +61,10 @@ fn refuses_any_other_argv_a_prefix_or_an_extension_and_a_vector_under_the_other_
         assert_eq!(problem(Some(&binding), Verify, argv).as_deref(), Some(expected));
     }
     let no_prepare = Some("binding fb-1 has no such prepare command");
-    assert_eq!(problem(Some(&binding), Prepare, &["pnpm", "test"]).as_deref(), no_prepare);
+    assert_eq!(
+        problem(Some(&binding), Prepare, &["pnpm", "test"]).as_deref(),
+        no_prepare
+    );
     let without = FeedbackBinding {
         prepare: None,
         ..binding
