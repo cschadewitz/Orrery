@@ -30,8 +30,9 @@ blob = "fa6d77e83ba4d7fd9903885dd08263c5319531ab"
 
 [[source]]
 ts = "packages/store/src/durable-inbox.ts"
-state = "todo"
+state = "ported"
 blob = "754f99f624174eebbf518e2a95bede1c69971738"
+rust = ["crates/orrery-store/src/durable_inbox.rs"]
 
 [[source]]
 ts = "packages/store/src/effect-outbox.ts"
@@ -220,8 +221,9 @@ blob = "e50bf3be6f1f769a384b7baa4c7aa71070616e25"
 
 [[test]]
 ts = "packages/store/test/conformance/durable-inbox-conformance.ts"
-state = "todo"
+state = "ported"
 blob = "60bbb9c9a579d290094f861ad1d995fe2d82970d"
+rust = ["crates/orrery-store/tests/store/durable_inbox_conformance.rs"]
 
 [[test]]
 ts = "packages/store/test/conformance/effect-outbox-conformance.test.ts"
