@@ -51,28 +51,20 @@ impl ContinuationRecoveryLog {
 
 #[cfg(test)]
 mod tests {
-    use orrery_base::{JsonObject, LogLevel};
+    use orrery_base::LogLevel;
+    use orrery_testkit::Lines;
 
     use super::*;
 
-    #[derive(Default)]
-    struct Lines(RefCell<Vec<(LogLevel, String, Json)>>);
-
-    impl Logger for Lines {
-        fn log(&self, level: LogLevel, message: &str, fields: Json) {
-            self.0.borrow_mut().push((level, message.to_owned(), fields));
-        }
-        fn child(&self, _fields: JsonObject) -> Rc<dyn Logger> {
-            unreachable!()
-        }
-    }
-
     #[test]
     fn logs_the_first_failure_with_its_reason_stays_quiet_while_it_repeats_and_says_when_it_clears() {
-        let lines = Rc::new(Lines::default());
+        let lines = Lines::new();
         let log = ContinuationRecoveryLog::new(lines.clone());
-        let last = || lines.0.borrow().last().cloned().unwrap();
-        let count = || lines.0.borrow().len();
+        let count = || lines.all().len();
+        let last = || {
+            let line = lines.all().pop().unwrap();
+            (line.level, line.message, Json::Object(line.fields))
+        };
         let text = "lock /store/admission-retries/catalog.lock still held after 100ms";
         let stuck = OrreryError::new("STORE_LOCK_TIMEOUT", text);
 
@@ -98,7 +90,7 @@ mod tests {
             (
                 LogLevel::Info,
                 "Continuation recovery is running again".to_owned(),
-                Json::Null
+                json!({})
             )
         );
 
