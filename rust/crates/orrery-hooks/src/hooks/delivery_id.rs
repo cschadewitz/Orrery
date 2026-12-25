@@ -35,9 +35,12 @@ pub fn hook_delivery_id(hook_ref: &str, cursor: &HookJournalCursor) -> String {
     for byte in digest {
         value = (value << 8) | u32::from(byte);
         bits += 8;
-        while bits >= 5 && out.len() < "hd_".len() + DIGITS {
+        while bits >= 5 {
             bits -= 5;
             out.push(char::from(CROCKFORD[(value >> bits) as usize & 31]));
+            if out.len() == "hd_".len() + DIGITS {
+                return out;
+            }
         }
         value &= (1 << bits) - 1;
     }
