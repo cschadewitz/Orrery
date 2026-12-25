@@ -111,15 +111,15 @@ orrery_schema::string_enum! {
 }
 
 /// `uuid`
-pub static UUID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2577);
+pub static UUID_SCHEMA: Schema = Schema::at(&super::GRAPH, 2579);
 /// `digest`
-pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2578);
+pub static DIGEST_SCHEMA: Schema = Schema::at(&super::GRAPH, 2580);
 /// `AnchorSchema`
-pub static ANCHOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 2579);
+pub static ANCHOR_SCHEMA: Schema = Schema::at(&super::GRAPH, 2581);
 /// `UpdateWindowStateSchema`
-pub static UPDATE_WINDOW_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2584);
+pub static UPDATE_WINDOW_STATE_SCHEMA: Schema = Schema::at(&super::GRAPH, 2586);
 /// `EnrollmentSchema`
-pub static ENROLLMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2585);
+pub static ENROLLMENT_SCHEMA: Schema = Schema::at(&super::GRAPH, 2587);
 orrery_schema::parsed!(Anchor, ANCHOR_SCHEMA);
 orrery_schema::parsed!(UpdateWindowState, UPDATE_WINDOW_STATE_SCHEMA);
 orrery_schema::parsed!(Enrollment, ENROLLMENT_SCHEMA);

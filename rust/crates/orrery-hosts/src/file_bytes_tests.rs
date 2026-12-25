@@ -5,6 +5,7 @@
 //!
 //! From packages/agents/test/host-file-bytes-2535.test.ts.
 
+#[cfg(unix)]
 use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};

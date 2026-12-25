@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::iter;
 use std::rc::Rc;
 
 use async_trait::async_trait;
@@ -620,5 +621,32 @@ fn attention_rehashes_originals_on_each_load_and_logs_an_edited_program_once() {
             &Json::Object(lines.all()[0].fields.clone()),
             json!({ "hook": "daemon/notify", "reason": "untrusted" }),
         );
+    });
+}
+
+#[test]
+fn the_last_review_has_the_last_word_however_long_an_older_one_reads() {
+    local(async {
+        let trust = Trust::new();
+        let attention = HookTrustAttention::new(HookTrustAttentionOptions {
+            store: trust.acts.store.clone(),
+            config_dir: trust.place.config_dir(),
+            logger: None,
+        });
+        let many = (0..40).map(|n| {
+            let mut other = notify();
+            other["id"] = json!(format!("other-{n}"));
+            other
+        });
+        let long = trust.place.config(iter::once(notify()).chain(many).collect());
+        let config = trust.place.config(json!([notify()]));
+        let workflows = WorkflowRegistry::default();
+        trust.trust(&config).await;
+        let (older, last) = tokio::join!(
+            attention.review(&long, &workflows),
+            attention.review(&config, &workflows)
+        );
+        assert_eq!((older.unwrap().len(), last.unwrap()), (40, vec![]));
+        assert_eq!(attention.items(), []);
     });
 }

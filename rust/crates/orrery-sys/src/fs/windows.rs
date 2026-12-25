@@ -448,6 +448,18 @@ pub fn ftruncate(file: &File, length: u64) -> Result<(), Code> {
     set_information(raw(file), FileEndOfFileInfo, info).map_err(code)
 }
 
+/// `ftruncate` for a file opened for appending. Such a handle may only add, so another one of the same file is needed.
+pub fn cut(file: &File, length: u64) -> Result<(), Code> {
+    // SAFETY: takes an open handle and three numbers.
+    let handle = unsafe { ReOpenFile(raw(file), FILE_WRITE_DATA, SHARE_ALL, 0) };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(code(last_error()));
+    }
+    // SAFETY: the call succeeded, so this is an open handle that nothing else owns.
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+    ftruncate(&File::from(handle), length)
+}
+
 /// The attributes that make a mode: Windows only knows whether the owner may write.
 fn with_mode(attributes: u32, mode: u32) -> u32 {
     let attributes = if mode & 0o200 != 0 {

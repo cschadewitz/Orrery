@@ -8,8 +8,11 @@
  *   node --import tsx rust/tools/vectors.mjs list
  *   node --import tsx rust/tools/vectors.mjs oracle <area>/<name>         answer cases from stdin
  */
+import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { decode } from "./vectors/codec.mjs";
 import { answer, load, record, recorders, VECTORS_DIR } from "./vectors/run.mjs";
 
@@ -60,6 +63,35 @@ function leftovers(name, files) {
 
 const shown = (file) => file.slice(VECTORS_DIR.length);
 
+/** Records or checks each area in a process of its own, a few at a time. */
+async function eachArea(areas) {
+  const waiting = [...areas];
+  let failed = false;
+  const worker = async () => {
+    for (let area = waiting.shift(); area !== undefined; area = waiting.shift()) {
+      const args = [...process.execArgv, fileURLToPath(import.meta.url), command, area];
+      const child = spawn(process.execPath, args, { stdio: "inherit" });
+      const [code, signal] = await new Promise((resolve, reject) => {
+        child.once("error", reject);
+        child.once("exit", (...how) => resolve(how));
+      });
+      if (code === 0) continue;
+      failed = true;
+      if (signal) console.error(`${area}: ended by ${signal}`);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(availableParallelism(), areas.length) }, worker));
+  return failed ? 1 : 0;
+}
+
+/** The recorder at work. TypeScript that ends the process, or waits for ever, would leave no word of it. */
+let working;
+process.on("exit", (code) => {
+  if (working === undefined) return;
+  console.error(`${working}: the process ended (${code}) before its recorder did`);
+  process.exitCode = 1;
+});
+
 async function main() {
   if (command === "list") {
     for (const name of recorders(names))
@@ -70,8 +102,11 @@ async function main() {
   if (command === "record" || command === "check") {
     const found = recorders(names);
     if (found.length === 0) throw new Error(`no recorder matches ${names.join(", ") || "rust/vectors"}`);
+    const areas = [...new Set(found.map((name) => name.split("/")[0]))];
+    if (areas.length > 1 && names.every((name) => areas.includes(name))) return eachArea(areas);
     let stale = 0;
     for (const name of found) {
+      working = name;
       const files = await recorded(name);
       const gone = leftovers(name, files);
       for (const [file, { cases, text }] of files) {
@@ -93,7 +128,9 @@ async function main() {
         complain(`${shown(file)}: no recorder writes it${command === "record" ? " any more; removed" : ""}`);
       }
     }
-    if (command === "check" && stale === 0) console.log(`${found.length} recorders: every vector is up to date`);
+    working = undefined;
+    if (command === "check" && stale === 0)
+      console.log(`${areas.join(", ")}: ${found.length} recorders, all up to date`);
     return stale ? 1 : 0;
   }
   if (command === "oracle" && names.length === 1) {
@@ -114,6 +151,7 @@ async function main() {
 main().then(
   (code) => (process.exitCode = code),
   (error) => {
+    working = undefined;
     complain(`vectors: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     process.exitCode = 1;
   },

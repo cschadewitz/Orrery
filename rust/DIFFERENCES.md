@@ -30,6 +30,8 @@ that somebody chose. Anything else that differs is a fault: report it, or add a 
   of stack.
 - A malformed workflow that makes the TypeScript loader throw a `TypeError` is refused with a sentence.
 - A program that cannot be started is always `AGENT_TRANSPORT`, also for the reasons Node throws at once.
+- A question of Cline's that names no call, or whose title is no text, is refused and the turn goes on. The
+  TypeScript ends the session with a `TypeError`.
 - Metadata of a scoped permission that redaction leaves without meaning is refused.
 - The dashboard's own certificate for the local network can't have a P-521, Ed448 or RSA-PSS key, an RSA key
   below 2048 bits or of 8192, or a compressed point. The start says so.
@@ -81,6 +83,9 @@ A plugin runs in a Node process beside the daemon, not inside it. `ctx.openSessi
 - An enrollment lock whose own file could not be written is removed. The TypeScript leaves it, held by the
   living daemon.
 - A switch of the store's format that finds a symbolic link undoes itself at once.
+- On Windows a journal whose last line a crash cut off is mended by the next write. In the TypeScript only an
+  ordinary write can do that there. A durable write, and any write to an inbox or an experiment, may not cut the
+  file, for it is opened for appending, and fails.
 - Names sort as in English, whatever the machine's language.
 - The YAML library's warnings (an unknown tag) are not printed. Agent messages that can't be read are logged
   with their agent and run.

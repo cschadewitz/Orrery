@@ -35,9 +35,9 @@ use orrery_schema::Parse as _;
 use orrery_server::{DaemonOptions, MethodSources, dispatch, methods_for, start_daemon};
 use orrery_store::{InMemoryWorkflowVersionStore, memory_stores};
 use orrery_sys::crypto::sha256_hex;
+use orrery_testkit::TempWorkspace;
 use orrery_vectors::{load, recorded_here};
 use serde::Deserialize;
-use tempfile::TempDir;
 
 use crate::configuration::tree;
 use crate::reads::{difference, report, shorten};
@@ -78,7 +78,7 @@ impl GenerationAdmission for Kept {
 
 /// A folder with a configuration, and a daemon's models over it.
 struct Workspace {
-    dir: TempDir,
+    dir: TempWorkspace,
     clock: Rc<FakeClock>,
     kept: Rc<Kept>,
     generations: Rc<ConfigurationGenerations>,
@@ -105,7 +105,7 @@ impl Workspace {
             started,
             numbered,
         } = given;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = TempWorkspace::new();
         put(dir.path(), files);
         let root = dir.path().to_str().unwrap().to_owned();
         let raw = match started {
