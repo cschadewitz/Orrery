@@ -324,3 +324,238 @@ impl MemoryToolsSource for ProjectMemory {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use orrery_base::{AbortSignal, silent_logger};
+    use orrery_memory::{MemoryPeople, MemoryWrite, MemoryWriteOwner, ProposeArgs};
+    use orrery_model::{ExecutionInputs, MemoryKind, MemoryPlaceProject, MemoryVisibility, MutationActor};
+    use orrery_schema::Parse as _;
+    use orrery_store::StoreBackend;
+    use orrery_testkit::{TempWorkspace, local};
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+    use crate::bootstrap::bootstrap;
+    use crate::config_file::{LoadedConfig, parse_config};
+    use crate::launch::Launch;
+    use crate::store_opening::StoreOpening;
+
+    const WORKSPACE: &str = "0b8d5c2e-5a3f-4c4e-9f1a-2d6b7e8c9a01";
+    const ON: fn() -> Json = || json!({ "privateEntries": true, "search": true, "marks": true });
+
+    fn actor(principal: &str) -> MutationActor {
+        MutationActor {
+            principal_id: principal.to_owned(),
+            credential_id: None,
+            via: None,
+        }
+    }
+
+    /// The owner is a person; nobody else is.
+    struct Owner;
+
+    impl MemoryPeople for Owner {
+        fn person_for(&self, actor: &MutationActor) -> Option<String> {
+            (actor.principal_id == "local-owner").then(|| DAEMON_OWNER_PERSON.to_owned())
+        }
+    }
+
+    /// A daemon whose live configuration has these memory settings.
+    struct Daemon {
+        app: App,
+        _dir: TempWorkspace,
+    }
+
+    impl Daemon {
+        async fn new(memory: Json) -> Self {
+            let dir = TempWorkspace::new();
+            let config = json!({ "workflows": [], "templates": [], "memory": memory });
+            let loaded = LoadedConfig {
+                config: parse_config(&config).unwrap(),
+                config_dir: dir.path().to_string_lossy().into_owned(),
+                config_file: None,
+            };
+            let store = StoreOpening {
+                backend: StoreBackend::File,
+                read_only: false,
+                writer: None,
+                registration: None,
+                status: None,
+            };
+            let app = bootstrap(&loaded, &Launch::default(), &store, silent_logger()).await;
+            Daemon {
+                app: app.unwrap(),
+                _dir: dir,
+            }
+        }
+
+        fn settings(&self) -> Settings {
+            Settings(self.app.generations.clone())
+        }
+
+        /// Its project memory, without the user-memory home of whoever runs the tests.
+        fn memory(&self) -> ProjectMemory {
+            let stores = self.app.orchestrator.stores();
+            let options = MemoryServiceOptions {
+                events: stores.events.clone(),
+                execution: stores.execution.clone(),
+                workspace: WORKSPACE.to_owned(),
+                repo: None,
+                people: Rc::new(Owner),
+                home: None,
+                clock: None,
+            };
+            ProjectMemory {
+                service: MemoryService::new(stores.memory.clone().unwrap(), options).unwrap(),
+                workspace: WORKSPACE.into(),
+                settings: self.settings(),
+            }
+        }
+
+        /// A run that `principal` started: the actor counts only with the sealed inputs beside it.
+        async fn run(&self, run_id: &str, principal: &str) {
+            let stores = self.app.orchestrator.stores();
+            let inputs = json!({
+                "runId": run_id, "workflowId": "wf", "workflowVersion": "1", "vars": {},
+                "sensitiveNames": [], "secrets": [],
+            });
+            let inputs = ExecutionInputs::parse(&inputs).unwrap();
+            stores.execution.put_inputs(inputs).await.unwrap();
+            let created = json!({ "type": "run.created", "runId": run_id, "payload": {
+                "workflowId": "wf", "workflowVersion": "1", "workspace": { "hostId": "local", "cwd": "/w" },
+                "vars": {}, "actor": { "principalId": principal },
+            } });
+            let created = orrery_js::json::from_value(created).unwrap();
+            stores.events.append(created).await.unwrap();
+        }
+    }
+
+    fn admitted(memory: Json) -> Option<MemoryBriefConfig> {
+        let config = parse_config(&json!({ "memory": memory })).unwrap();
+        config.memory.as_ref().map(MemoryBriefConfig::from)
+    }
+
+    /// A shared note and one of the owner's own.
+    async fn notes(memory: &ProjectMemory) {
+        let write = |text: &str| {
+            let workspace = WORKSPACE.to_owned();
+            MemoryWrite::new(MemoryKind::Preference, text, MemoryPlaceProject { workspace }.into())
+        };
+        let private = MemoryWrite {
+            owner: MemoryWriteOwner::User,
+            visibility: Some(MemoryVisibility::Private),
+            ..write("the build likes a cold cache")
+        };
+        for note in [write("the build likes a warm cache"), private] {
+            let added = memory
+                .service
+                .add(&actor("local-owner"), note, MemoryAppendOptions::default());
+            added.await.unwrap();
+        }
+    }
+
+    fn search(run: Option<MemoryBriefConfig>) -> MemorySearchCall {
+        MemorySearchCall {
+            run_id: "run_owner".to_owned(),
+            run,
+            query: "cache".to_owned(),
+            limit: None,
+            signal: AbortSignal::never(),
+        }
+    }
+
+    fn proposal(run_id: &str, run: Option<MemoryBriefConfig>) -> MemoryProposeCall {
+        MemoryProposeCall {
+            run_id: run_id.to_owned(),
+            run,
+            agent_id: "claude-code".to_owned(),
+            note: ProposeArgs::new(MemoryKind::Lesson, "the lint step needs node 24".to_owned()),
+            guard: Rc::new(|| Ok(())),
+        }
+    }
+
+    #[test]
+    fn tells_a_step_private_entries_only_where_its_run_and_the_workspace_both_allow_them() {
+        local(async {
+            let (on, shared) = (Daemon::new(ON()).await, Daemon::new(json!({ "search": true })).await);
+            let memory = on.memory();
+            on.run("run_owner", "local-owner").await;
+            notes(&memory).await;
+            let narrowed = ProjectMemory {
+                settings: shared.settings(),
+                ..memory.clone()
+            };
+            let told = async |memory: &ProjectMemory, run: Json| {
+                let step = MemoryBriefStep {
+                    run_id: "run_owner".to_owned(),
+                    step_run_id: "step_1".to_owned(),
+                    node_id: "work".to_owned(),
+                    run: admitted(run.clone()),
+                };
+                let brief = memory.brief(step).await.unwrap().unwrap().text;
+                let found = memory.search(search(admitted(run))).await.unwrap().unwrap().text;
+                [brief, found].map(|text| ["warm cache", "cold cache"].map(|note| text.contains(note)))
+            };
+            assert_eq!(told(&memory, ON()).await, [[true, true]; 2]);
+            // Admitted before the owner allowed them, and taken back since it was admitted.
+            assert_eq!(told(&memory, json!({ "search": true })).await, [[true, false]; 2]);
+            assert_eq!(told(&narrowed, ON()).await, [[true, false]; 2]);
+        });
+    }
+
+    #[test]
+    fn each_tool_is_off_for_a_run_admitted_without_it_and_once_the_workspace_turned_it_off() {
+        local(async {
+            let (on, off) = (Daemon::new(ON()).await, Daemon::new(json!({})).await);
+            let memory = on.memory();
+            on.run("run_owner", "local-owner").await;
+            notes(&memory).await;
+            let turned_off = ProjectMemory {
+                settings: off.settings(),
+                ..memory.clone()
+            };
+            let both = MemoryToolsOffered {
+                search: true,
+                marks: true,
+            };
+            assert_eq!(memory.offered(admitted(ON()).as_ref()), both);
+            for (memory, run) in [
+                (&memory, None),
+                (&memory, admitted(json!({}))),
+                (&turned_off, admitted(ON())),
+            ] {
+                assert_eq!(memory.offered(run.as_ref()), MemoryToolsOffered::default());
+                assert!(memory.search(search(run.clone())).await.unwrap().is_none());
+                let proposed = memory.propose(proposal("run_owner", run)).await.unwrap();
+                assert_eq!(proposed, MemoryProposed::Off);
+            }
+            assert_eq!(memory.service.list(&actor("local-owner")).await.unwrap().len(), 2);
+        });
+    }
+
+    #[test]
+    fn a_run_that_works_for_a_person_may_propose_and_one_that_works_for_nobody_is_told_why_not() {
+        local(async {
+            let on = Daemon::new(ON()).await;
+            let memory = on.memory();
+            on.run("run_owner", "local-owner").await;
+            on.run("run_bot", "adapter-bot").await;
+            let proposed = memory.propose(proposal("run_owner", admitted(ON()))).await.unwrap();
+            let MemoryProposed::Proposed { id } = proposed else {
+                panic!("{proposed:?}");
+            };
+            let entries = memory.service.list(&actor("local-owner")).await.unwrap();
+            assert_eq!(entries.iter().map(|entry| &entry.id).collect::<Vec<_>>(), [&id]);
+
+            let refused = memory.propose(proposal("run_bot", admitted(ON()))).await.unwrap();
+            let why = "only a run working for a person may propose a note";
+            assert_eq!(refused, MemoryProposed::Refused(why.to_owned()));
+            // Any other failure is a failure: the step's guard, here.
+            let mut late = proposal("run_owner", admitted(ON()));
+            late.guard = Rc::new(|| Err(OrreryError::new(ErrorCode::RunState, "the step has ended")));
+            assert_eq!(memory.propose(late).await.unwrap_err().message(), "the step has ended");
+            assert_eq!(memory.service.list(&actor("local-owner")).await.unwrap().len(), 1);
+        });
+    }
+}

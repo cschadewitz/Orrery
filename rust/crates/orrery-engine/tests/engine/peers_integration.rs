@@ -19,7 +19,7 @@ use orrery_core::features::only_features;
 use orrery_core::peers::{PeerLimits, PeerService as _, peer_run_scope_id};
 use orrery_engine::orchestrator::{OperatorSteer, Orchestrator};
 use orrery_hosts::LocalHost;
-use orrery_js::json::{from_value, stringify};
+use orrery_js::json::{from_value, stringify, to_value};
 use orrery_model::{AgentSpec, AgentUpdateSummary, PeerCollaborationConfig, RunState, RunStatus};
 use orrery_peers::{JournalPeerService, JournalPeerServiceOptions, PeerStepSeam, PeerStepSeamOptions};
 use orrery_run::live_delivery::{LiveAuditEntry, LiveOutcome, LiveRefusal, LiveSourceKind};
@@ -54,6 +54,124 @@ fn joined(engine: &Engine) -> JournalPeerService {
     let seam = Rc::new(PeerStepSeam::new(options));
     engine.orchestrator.peers.set(Some(seam));
     service
+}
+
+/// From packages/engine/test/peers-lifecycle.test.ts, "the orchestrator's peers seam". Its other cases need
+/// no orchestrator and are in orrery-peers' `lifecycle.rs`.
+mod the_orchestrators_peers_seam {
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    /// What the one session of a run was offered, and what `peers_list` answered in its turn.
+    #[derive(Default)]
+    struct Seen {
+        offered: RefCell<Vec<String>>,
+        listed: RefCell<Option<LocalMcpToolResult>>,
+    }
+
+    fn fixture() -> (Engine, JournalPeerService, Rc<Seen>) {
+        let team = workflow(
+            r#"
+id: team
+name: team
+start: work
+nodes:
+  work:
+    type: agent
+    agent: local-a
+    prompt: "Go."
+    collaboration: { group: build-team, can: [discover, send, receive] }
+  done: { type: end }
+edges: [{ from: work, to: done }]
+"#,
+        );
+        let seen: Rc<Seen> = Rc::default();
+        let saw = seen.clone();
+        let sessions = Sessions::new(move |options, n| {
+            saw.offered.replace(offered(options));
+            let mut session = session(options, n);
+            session.served_local_mcp_servers = Some(offered(options));
+            let mut servers = options.local_mcp_servers.iter().flatten();
+            let peers = servers.find(|server| server.name() == "orrery-peers").cloned();
+            let saw = saw.clone();
+            session.on_prompt = Some(Box::new(move |_, _| {
+                let (peers, saw) = (peers.clone(), saw.clone());
+                Box::pin(async move {
+                    if let Some(peers) = peers {
+                        let context = LocalMcpCallContext {
+                            turn_id: Some("turn".to_owned()),
+                            ..LocalMcpCallContext::default()
+                        };
+                        let listed = peers.call("peers_list", json!({}), AbortSignal::never(), context);
+                        saw.listed.replace(Some(listed.await?));
+                    }
+                    end_turn()
+                })
+            }));
+            Ok(session)
+        });
+        let engine = Engine::with([team], |options| {
+            options.agents = agents(json!([{ "id": "local-a", "command": "unused" }]));
+            options.session_factory = sessions;
+        });
+        let service = joined(&engine);
+        (engine, service, seen)
+    }
+
+    #[test]
+    fn registers_the_steps_participant_at_its_session_and_closes_it_when_the_step_completes() {
+        let _on = only_features(FLAG);
+        local(async {
+            let (engine, service, seen) = fixture();
+            let state = engine.start_and_run("team", json!({})).await;
+            assert_completed(&state);
+            assert_eq!(seen.offered.take(), ["orrery-peers"]);
+            let listed = seen.listed.take().unwrap();
+            assert_ne!(listed.is_error, Some(true), "{:?}", listed.content);
+            let scope = peer_run_scope_id(&state.run.id);
+            let [snapshot] = &service.participants(&scope).await.unwrap()[..] else {
+                panic!("one participant");
+            };
+            let participant = to_value(&snapshot.participant);
+            let recorded = json!({
+                "state": participant["state"],
+                "closeReason": participant["closeReason"],
+                "deliveryMode": participant["deliveryMode"],
+                "groups": participant["groups"],
+                "generation": participant["generation"],
+                "can": participant["can"],
+                "kind": participant["binding"]["kind"],
+                "runId": participant["binding"]["runId"],
+                "nodeId": participant["binding"]["nodeId"],
+            });
+            let expected = json!({
+                "state": "closed",
+                "closeReason": "step-completed",
+                "deliveryMode": "tools",
+                "groups": ["build-team"],
+                "generation": 1,
+                "can": ["discover", "send", "receive"],
+                "kind": "step",
+                "runId": state.run.id,
+                "nodeId": "work",
+            });
+            assert_eq!(recorded, expected);
+        });
+    }
+
+    #[test]
+    fn does_nothing_with_the_flag_off() {
+        let _off = only_features(&[]);
+        local(async {
+            let (engine, service, seen) = fixture();
+            let state = engine.start_and_run("team", json!({})).await;
+            assert_completed(&state);
+            assert_eq!(seen.offered.take(), [""; 0]);
+            let scope = peer_run_scope_id(&state.run.id);
+            assert!(service.participants(&scope).await.unwrap().is_empty());
+        });
+    }
 }
 
 mod the_orchestrator_with_the_default_server_and_steering {
