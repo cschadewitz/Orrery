@@ -76,6 +76,7 @@ import {
   type Workspace,
 } from "@orrery/core";
 import { memoryStores } from "@orrery/store";
+import { binaryDeliverableType, textRulesOnBinary } from "./binary-artifact.js";
 import { agentInstructions, resolveNodeCapabilities } from "./capabilities.js";
 import { planDeliverables, validateArtifact } from "./executors/agent-step.js";
 import { decisionExecutor, endExecutor, setExecutor, startExecutor } from "./executors/basic.js";
@@ -391,15 +392,20 @@ async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simula
   const artifactIds: string[] = [];
   const supplied: string[] = [];
   const placeholders: string[] = [];
-  for (const spec of n.produces) {
+  for (const [i, spec] of n.produces.entries()) {
     const name = spec.name ?? spec.kind;
     const given = fixture?.artifacts?.[name];
     if (given === undefined && !spec.required) continue;
     const content = given ?? placeholderArtifact(spec, ctx.nodeId);
-    const mediaType = isJson(spec) ? "application/json" : (spec.mediaType ?? "text/markdown");
+    // A binary deliverable as live collects one (#2535): the text stands in for its bytes, and
+    // rules about text cannot be met.
+    const binary = binaryDeliverableType(spec, deliverables[i]!.path);
+    const mediaType = binary ?? (isJson(spec) ? "application/json" : (spec.mediaType ?? "text/markdown"));
     let reason: string | undefined;
     try {
-      reason = validateArtifact(spec, extractStructuredData(content, mediaType), parseFrontMatter(content).body);
+      reason = binary
+        ? textRulesOnBinary(spec, binary)
+        : validateArtifact(spec, extractStructuredData(content, mediaType), parseFrontMatter(content).body);
     } catch (error) {
       reason = `could not parse its structured data: ${(error as Error).message}`;
     }
@@ -411,7 +417,10 @@ async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simula
         false,
         "none",
       );
-    const artifact = await ctx.recordArtifact({ ...spec, mediaType }, content, { parents: inputs.map((a) => a.id) });
+    const parents = inputs.map((a) => a.id);
+    const artifact = binary
+      ? await ctx.recordBinaryArtifact({ ...spec, mediaType }, Buffer.from(content, "utf8"), { parents })
+      : await ctx.recordArtifact({ ...spec, mediaType }, content, { parents });
     artifactIds.push(artifact.id);
     (given !== undefined ? supplied : placeholders).push(name);
   }

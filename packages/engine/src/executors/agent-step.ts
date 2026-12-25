@@ -11,14 +11,15 @@
 import { randomBytes } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
-import type {
-  AgentSession,
-  CodeReviewTarget,
-  HostFileSystem,
-  OpenSessionSubagent,
-  SessionUpdateEvent,
-  TrustedCommandGrant,
-  TurnContext,
+import {
+  HostFileTooLarge,
+  type AgentSession,
+  type CodeReviewTarget,
+  type HostFileSystem,
+  type OpenSessionSubagent,
+  type SessionUpdateEvent,
+  type TrustedCommandGrant,
+  type TurnContext,
 } from "@orrery/agents";
 import type { StepFork } from "../orchestrator.js";
 import {
@@ -46,11 +47,19 @@ import {
 import {
   completed,
   failed,
+  type ArtifactProvenanceInput,
   type NodeExecutor,
   type ResolvedArtifact,
   type StepContext,
   type StepOutcome,
 } from "./types.js";
+import {
+  BinaryHoldsSecret,
+  binaryDeliverableType,
+  MAX_BINARY_DELIVERABLE_BYTES,
+  textRulesOnBinary,
+  tooLargeReason,
+} from "../binary-artifact.js";
 import { artifactFieldGet } from "./artifact-field.js";
 import { holdForUsage } from "./usage-hold.js";
 import {
@@ -168,9 +177,32 @@ async function collect(
   // host each of these is an ssh process, and doing them serially per deliverable showed up as
   // dead time at the end of every turn.
   const present = await host.fs.existsMany(planned.map((d) => d.path));
-  // eslint-disable-next-line @typescript-eslint/await-thenable -- an absent deliverable maps to a plain `undefined`.
-  const contents = await Promise.all(planned.map((d, i) => (present[i] ? host.fs.readFile(d.path) : undefined)));
+  const binaryTypes = planned.map((d) => binaryDeliverableType(d.spec, d.path));
+  const contents = await Promise.all(
+    // eslint-disable-next-line @typescript-eslint/await-thenable -- an absent or binary deliverable maps to a plain `undefined`.
+    planned.map((d, i) => (present[i] && !binaryTypes[i] ? host.fs.readFile(d.path) : undefined)),
+  );
+  const reject = async (d: PlannedDeliverable, reason: string) => {
+    await ctx.emit({
+      type: "artifact.rejected",
+      payload: { stepRunId: ctx.step.id, kind: d.kind, path: d.path, reason },
+    });
+    if (d.required) problems.push(`${d.kind} at ${d.path}: ${reason}`);
+  };
   for (const [i, d] of planned.entries()) {
+    const provenance = {
+      path: d.path,
+      parents: inputs.map((i) => i.id),
+      agentSessionId: session.id,
+      agentId: session.agentId,
+    };
+    const mediaType = binaryTypes[i];
+    if (present[i] && mediaType) {
+      const collected = await collectBinary(ctx, host.fs, { ...d.spec, mediaType }, provenance);
+      if (typeof collected === "string") await reject(d, collected);
+      else artifacts.push(collected);
+      continue;
+    }
     const content = contents[i];
     if (content === undefined) {
       if (d.required) problems.push(`missing ${d.kind} at ${d.path}`);
@@ -187,23 +219,35 @@ async function collect(
     }
     if (parsed) reason = validateArtifact(d.spec, parsed.data, parsed.body);
     if (reason) {
-      await ctx.emit({
-        type: "artifact.rejected",
-        payload: { stepRunId: ctx.step.id, kind: d.kind, path: d.path, reason },
-      });
-      if (d.required) problems.push(`${d.kind} at ${d.path}: ${reason}`);
+      await reject(d, reason);
       continue;
     }
-    artifacts.push(
-      await ctx.recordArtifact(d.spec, content, {
-        path: d.path,
-        parents: inputs.map((i) => i.id),
-        agentSessionId: session.id,
-        agentId: session.agentId,
-      }),
-    );
+    artifacts.push(await ctx.recordArtifact(d.spec, content, provenance));
   }
   return { artifacts, problems };
+}
+
+/**
+ * Read and record one binary deliverable (#2535); a string is the reason it is refused. Called
+ * for one deliverable at a time, so a step holds one binary body in memory, not all of them. As
+ * for text, only what the agent can put right is a reason: a failed read or store still throws.
+ */
+async function collectBinary(
+  ctx: StepContext,
+  fs: HostFileSystem,
+  spec: ArtifactSpec & { mediaType: string },
+  provenance: ArtifactProvenanceInput & { path: string },
+): Promise<Artifact | string> {
+  const unmeetable = textRulesOnBinary(spec, spec.mediaType);
+  if (unmeetable) return unmeetable;
+  try {
+    const bytes = await fs.readFileBytes(provenance.path, { maxBytes: MAX_BINARY_DELIVERABLE_BYTES });
+    return await ctx.recordBinaryArtifact(spec, bytes, provenance);
+  } catch (error) {
+    if (error instanceof HostFileTooLarge) return tooLargeReason(error);
+    if (error instanceof BinaryHoldsSecret) return error.message;
+    throw error;
+  }
 }
 
 /**

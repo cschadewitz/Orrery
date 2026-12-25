@@ -210,7 +210,8 @@ session closes after 30 s and the next call opens a new one. A session that drop
 re-established once before the call fails with `AGENT_TRANSPORT`. If the remote refuses the SFTP
 subsystem (ssh reports "subsystem request failed"), file access falls back to short
 `ssh … cat|test|mkdir` commands and SFTP is tried again a minute later; any other failure to open
-the session is reported as `AGENT_TRANSPORT`. The `git-worktree` workspace provider runs `git worktree add` on the
+the session is reported as `AGENT_TRANSPORT`. A binary deliverable is read byte for byte either way,
+and a transfer that does not hold exactly the size the host reported fails. The `git-worktree` workspace provider runs `git worktree add` on the
 remote via `exec`. Measured numbers: [ssh-host-fs](performance/ssh-host-fs.md).
 
 Requirements: key‑based auth (no prompts), the agent binary on the remote login‑shell PATH,
