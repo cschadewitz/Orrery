@@ -11,12 +11,13 @@ use serde_json::Value;
 use crate::command_words::{
     McpToolClaim, command_catches, mcp_tool_title, neutral_part, parse_command, parse_command_pattern, quote_word,
 };
-use crate::js::{self, RefineCtx};
 use crate::permission_types::{
     ConfiguredPermissionPolicy, ConfiguredPermissionRule, JudgedAdviceKind, JudgedMcpTool, JudgedNetwork,
     JudgedPermissionRule, PermissionDecision, PermissionRule, PermissionRuleMatch, PermissionRuleMatchScope,
     SidecarJudgedPermissionRule, SidecarPermissionRule, ToolKind,
 };
+use orrery_js::{date, regexp::RegExp, string};
+use orrery_schema::{RefineCtx, path};
 
 /// Longest criterion a judged rule may carry, in characters.
 pub const JUDGED_CRITERION_MAX: usize = 2_048;
@@ -397,13 +398,13 @@ pub fn saved_rule_path_is_workspace_relative(path: &str) -> bool {
 }
 
 fn saved_title_pattern_is_valid(pattern: &str) -> bool {
-    !pattern.is_empty() && js::len(pattern) <= SAVED_TITLE_PATTERN_MAX && js::regexp_test(pattern, "").is_some()
+    !pattern.is_empty() && string::len(pattern) <= SAVED_TITLE_PATTERN_MAX && RegExp::new(pattern, "").is_ok()
 }
 
 /// Whether a recorded rule has run out at `now` (#702). The instant itself is already out:
 /// a rule granted "for one hour" does not decide the ask that arrives exactly an hour later.
 pub fn permission_rule_expired(expires_at: Option<&str>, now: i64) -> bool {
-    expires_at.is_some_and(|at| js::date_parse(at).is_none_or(|at| at <= now))
+    expires_at.is_some_and(|at| date::parse(at).is_none_or(|at| at <= now))
 }
 
 /// The version a sidecar is written as, from what it holds (#702): 1 when no rule has a
@@ -522,7 +523,7 @@ pub fn is_wildcard_permission_rule(rule: &PermissionRule) -> bool {
 /// position rather than by content (`""`, `.*`, `^`, `$`), so it matches every title. An
 /// invalid pattern is not a wildcard; whether it should load at all is a separate question.
 fn matches_every_title(pattern: &str) -> bool {
-    js::regexp_test(pattern, "") == Some(true) && js::regexp_test(pattern, "\0") == Some(true)
+    RegExp::new(pattern, "").is_ok_and(|pattern| pattern.test("") && pattern.test("\0"))
 }
 
 /* ----------------------------- path handling ------------------------------ */
@@ -780,7 +781,7 @@ pub fn derive_permission_rules(
         .mcp_claim
         .and_then(|claim| claim.identity.as_ref())
         .map(mcp_tool_title);
-    let title = js::trim(claimed.as_deref().or(facts.title).unwrap_or(""));
+    let title = string::trim(claimed.as_deref().or(facts.title).unwrap_or(""));
     let rule = |r#match: PermissionRuleMatch| PermissionRule {
         r#match: PermissionRuleMatch {
             kind: Some(kind),
@@ -818,7 +819,7 @@ pub fn derive_permission_rules(
         }
         // Where the title is not the command ("Run command"), anchoring the title would catch only
         // that title. The command's own words are the rule instead (#702).
-        let Some(command) = facts.command.map(js::trim).filter(|c| !c.is_empty() && *c != title) else {
+        let Some(command) = facts.command.map(string::trim).filter(|c| !c.is_empty() && *c != title) else {
             return by_title();
         };
         let parsed = parse_command(command);
@@ -850,7 +851,7 @@ pub fn derive_permission_rules(
 
     let mut rules: Vec<PermissionRule> = Vec::new();
     let mut located = false;
-    for raw in facts.paths.iter().filter(|p| !js::trim(p).is_empty()) {
+    for raw in facts.paths.iter().filter(|p| !string::trim(p).is_empty()) {
         located = true;
         let Some(rel) = workspace_relative_path(raw, facts.workspace_cwd) else {
             return refuse(
@@ -941,7 +942,7 @@ pub fn refine_judged_network_match(rule: &Value) -> bool {
 pub fn refine_policy_rules(rules: &Value, ctx: &mut RefineCtx) {
     for (i, rule) in rules.as_array().into_iter().flatten().enumerate() {
         if !has(rule, "judge") && rule.get("decision").is_some_and(|d| d == "allow") && match_has(rule, "command") {
-            ctx.add_issue(&[&i.to_string(), "match", "command"], COMMAND_ALLOW_REFUSED);
+            ctx.add_issue(path![i, "match", "command"], COMMAND_ALLOW_REFUSED);
         }
     }
 }
@@ -959,14 +960,14 @@ pub fn refine_policy(policy: &Value, ctx: &mut RefineCtx) {
         return;
     }
     if policy.get("default").is_some_and(|d| d == "allow") {
-        ctx.add_issue(&["default"], COMMAND_POLICY_PERMISSIVE);
+        ctx.add_issue(path!["default"], COMMAND_POLICY_PERMISSIVE);
     }
     for (i, rule) in rules.iter().enumerate() {
         let any_command = match_of(rule)
             .find(|(k, _)| *k == "kind")
             .is_none_or(|(_, kind)| kind == "execute");
         if !has(rule, "judge") && rule.get("decision").is_some_and(|d| d == "allow") && any_command {
-            ctx.add_issue(&["rules", &i.to_string()], COMMAND_POLICY_PERMISSIVE);
+            ctx.add_issue(path!["rules", i], COMMAND_POLICY_PERMISSIVE);
         }
     }
 }
@@ -974,7 +975,7 @@ pub fn refine_policy(policy: &Value, ctx: &mut RefineCtx) {
 /// `RecordedPermissionRuleSchema.expiresAt`: a value that is not an instant is refused at parse
 /// rather than read as "forever".
 pub fn refine_expires_at(value: &Value) -> bool {
-    value.as_str().is_some_and(|v| js::date_parse(v).is_some())
+    value.as_str().is_some_and(|v| date::parse(v).is_some())
 }
 
 /// `SidecarJudgedPermissionRuleSchema`, at `match.kind`.
@@ -989,7 +990,7 @@ pub fn refine_saved_judged_match(rule: &Value, ctx: &mut RefineCtx) {
     for key in ["path", "pathPrefix"] {
         if text(key).is_some_and(|value| !saved_rule_path_is_workspace_relative(value)) {
             ctx.add_issue(
-                &["match", key],
+                path!["match", key],
                 format!(
                     "a saved rule's {key} is written relative to the workspace, with no '..', home or drive prefix"
                 ),
@@ -998,7 +999,7 @@ pub fn refine_saved_judged_match(rule: &Value, ctx: &mut RefineCtx) {
     }
     if text("titlePattern").is_some_and(|pattern| !saved_title_pattern_is_valid(pattern)) {
         ctx.add_issue(
-            &["match", "titlePattern"],
+            path!["match", "titlePattern"],
             format!(
                 "a saved rule's titlePattern is a regular expression of at most {SAVED_TITLE_PATTERN_MAX} characters"
             ),
@@ -1019,12 +1020,12 @@ pub fn refine_policy_file_version(doc: &Value, ctx: &mut RefineCtx) {
     let version = doc.get("version").and_then(Value::as_i64).unwrap_or(1);
     if rules().any(|rule| has(rule, "judge")) {
         if version < PERMISSION_JUDGED_VERSION {
-            ctx.add_issue(&[], format!("a version {version} permission sidecar cannot carry a judged rule: those are version {PERMISSION_JUDGED_VERSION}, which earlier releases refuse rather than read as a plain allow"));
+            ctx.add_message(format!("a version {version} permission sidecar cannot carry a judged rule: those are version {PERMISSION_JUDGED_VERSION}, which earlier releases refuse rather than read as a plain allow"));
         }
     } else if version < PERMISSION_LIFETIME_VERSION
         && rules().any(|rule| has(rule, "expiresAt") || match_has(rule, "command"))
     {
-        ctx.add_issue(&[], format!("a version 1 permission sidecar cannot carry expiresAt or command: those rules are version {PERMISSION_LIFETIME_VERSION}, which releases before 0.8 refuse rather than read wider than written"));
+        ctx.add_message(format!("a version 1 permission sidecar cannot carry expiresAt or command: those rules are version {PERMISSION_LIFETIME_VERSION}, which releases before 0.8 refuse rather than read wider than written"));
     }
 }
 

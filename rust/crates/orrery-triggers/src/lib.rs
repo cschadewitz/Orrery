@@ -13,7 +13,9 @@ pub mod publish;
 pub mod recovery;
 pub mod router;
 
+pub mod github;
+pub mod publish;
+pub mod refinements;
+
 #[cfg(test)]
 mod testing;
-
-pub mod refinements;
