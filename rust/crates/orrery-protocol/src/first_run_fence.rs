@@ -105,7 +105,7 @@ fn record<T: Serialize + DeserializeOwned>(text: &str, what: &str, valid: impl F
 }
 
 impl FirstRunWriter {
-    pub fn parse(text: &str) -> Result<Self> {
+    pub fn from_text(text: &str) -> Result<Self> {
         record(text, "writer", |writer: &Self| {
             is_uuid(&writer.reservation_id)
                 && is_digest(&writer.claim_hash)
@@ -119,13 +119,13 @@ impl FirstRunWriter {
 }
 
 impl FirstRunAnchor {
-    pub fn parse(text: &str) -> Result<Self> {
+    pub fn from_text(text: &str) -> Result<Self> {
         record(text, "anchor", |anchor: &Self| anchor.version == 1)
     }
 }
 
 impl FirstRunClaim {
-    pub fn parse(text: &str) -> Result<Self> {
+    pub fn from_text(text: &str) -> Result<Self> {
         record(text, "claim", |claim: &Self| {
             claim.version == 2
                 && is_uuid(&claim.reservation_id)
@@ -657,7 +657,7 @@ struct Admitted {
 impl Admission {
     fn admit(&self, token: &str, observed: &std::sync::OnceLock<String>) -> Result<Admitted> {
         let layout = &self.layout;
-        let anchor = FirstRunAnchor::parse(&fence_read(&layout.anchor, FENCE_READ_LIMIT)?)?;
+        let anchor = FirstRunAnchor::from_text(&fence_read(&layout.anchor, FENCE_READ_LIMIT)?)?;
         if anchor.workspace != self.workspace || anchor.journal != fence_directory(&layout.journal)? {
             return Err(unavailable("First-run anchor changed"));
         }
@@ -666,7 +666,7 @@ impl Admission {
         let attempt = join(&[&layout.journal, &attempts_last]);
         fence_directory(&attempt)?;
         let claim_text = fence_read(&join(&[&attempt, "claim.json"]), FENCE_READ_LIMIT)?;
-        let claim = FirstRunClaim::parse(&claim_text)?;
+        let claim = FirstRunClaim::from_text(&claim_text)?;
         let entries = fs::readdir(&attempt)?;
         if entries != ["claim.json"]
             || claim.launch_hash != fence_hash(token)

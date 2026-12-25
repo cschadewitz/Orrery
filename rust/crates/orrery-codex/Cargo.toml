@@ -18,6 +18,7 @@ hex.workspace = true
 indexmap.workspace = true
 orrery-base.workspace = true
 orrery-contracts.workspace = true
+orrery-core.workspace = true
 orrery-guards.workspace = true
 orrery-js.workspace = true
 serde.workspace = true
