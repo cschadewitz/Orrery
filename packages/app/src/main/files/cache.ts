@@ -14,7 +14,10 @@
  *   holds them.
  * - **Bounded.** Past the cap, the files used longest ago go first and one that is open never
  *   does. Files being put together count, and so does an open one, so what is being shown right
- *   now can go over the cap until it is closed.
+ *   now can go over the cap until it is closed. The person sets the cap (#2546): a lower one evicts
+ *   at once, and none at all keeps nothing past the moment a file is closed.
+ * - **What a connection was last given** (`remembered.ts`, #2546) is kept only for a file that is
+ *   here and goes with it. It is what lets a file open while its machine cannot be asked.
  * - **Never fatal.** An index that cannot be read empties the cache; a damaged file is dropped
  *   and fetched again.
  *
@@ -26,12 +29,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { constants, existsSync } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, rename, rm, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
+import type { FileRef, FileView } from "@orrery/protocol";
+import { FILE_SPACE_DEFAULT_BYTES } from "../../preferences/schema.js";
 import { emptyIndex, indexStagingRun, readIndex, syncDirectory, writeIndex, type CacheIndex } from "./cache-index.js";
+import { MAX_REMEMBERED, rememberedKey, rememberedOf, workspaceDigest, type Remembered } from "./remembered.js";
 
-export const FILE_CACHE_MAX_BYTES = 1024 ** 3;
-
-/** How long a change of nothing but "last used" may wait to be written. */
-const USED_WRITE_DELAY_MS = 5_000;
+/** How long a change that costs nothing to lose may wait to be written: "last used", "last given". */
+const LATER_MS = 5_000;
 const HASH_CHUNK = 1024 * 1024;
 
 /** Bytes that can be read until it is closed. */
@@ -84,7 +88,7 @@ async function hashOf(handle: FileHandle, size: number, stopped: () => boolean):
 
 export class FileCache {
   private readonly dir: string;
-  private readonly maxBytes: number;
+  private maxBytes: number;
   /** Names this run's staging files (`CacheIndex.runs`). */
   private readonly run = randomBytes(16).toString("hex");
   private index: CacheIndex = emptyIndex();
@@ -93,16 +97,20 @@ export class FileCache {
   private tail: Promise<unknown> = Promise.resolve();
   /** How many readers each cached file has. */
   private readonly pins = new Map<string, number>();
+  /** Files that were open when the cache was cleared: each goes when it is closed. */
+  private readonly leaving = new Set<string>();
+  /** How often the cache was cleared, so nothing being fetched at the time is kept. */
+  private clears = 0;
   /** The files being put together: whose, and how large they will be. */
   private readonly staged = new Set<{ holder: string; size: number }>();
   /** Bumped when a connection is forgotten, so nothing it was still fetching is kept for it. */
   private readonly forgotten = new Map<string, number>();
-  private usedTimer: NodeJS.Timeout | undefined;
+  private laterTimer: NodeJS.Timeout | undefined;
   private closing = false;
 
   constructor(private readonly options: FileCacheOptions) {
     this.dir = options.dir;
-    this.maxBytes = options.maxBytes ?? FILE_CACHE_MAX_BYTES;
+    this.maxBytes = options.maxBytes ?? FILE_SPACE_DEFAULT_BYTES;
   }
 
   /**
@@ -214,13 +222,111 @@ export class FileCache {
     };
   }
 
-  /** A connection is gone, signed out or refused: what only it held is deleted. */
-  async forget(holder: string): Promise<void> {
-    this.forgotten.set(holder, this.forgetting(holder) + 1);
+  /** Whether this connection's file is here, by the index: nothing is read or checked. */
+  async holds(hash: string, size: number, holder: string): Promise<boolean> {
+    if (this.unused) return false;
+    await this.ready();
+    return this.kept(hash, size, holder);
+  }
+
+  /** The daemon gave this connection the file just now. Remembered only if the file is here. */
+  async remember(holder: string, workspaceId: string, view: FileView, checkedAt: number): Promise<void> {
+    if (this.unused) return;
+    await this.ready();
+    const remembered = rememberedOf(holder, workspaceId, view, checkedAt);
+    if (!remembered || !this.kept(view.contentHash, view.size, holder)) return;
+    const all = this.index.remembered;
+    all.set(rememberedKey(holder, view.ref), remembered);
+    if (all.size > MAX_REMEMBERED) {
+      const [oldest] = [...all].sort(([, a], [, b]) => a.checkedAt - b.checkedAt);
+      all.delete(oldest![0]);
+    }
+    this.later();
+  }
+
+  /** What this connection was last given for the record, if that file is here. `workspaceId`: and by that daemon. */
+  async recall(
+    holder: string,
+    ref: FileRef,
+    workspaceId: string | undefined,
+  ): Promise<{ view: FileView; checkedAt: number } | undefined> {
+    if (this.unused) return undefined;
+    await this.ready();
+    const found = this.index.remembered.get(rememberedKey(holder, ref));
+    const entry = found && this.index.files.get(found.hash);
+    if (!found || !entry || (workspaceId !== undefined && found.workspace !== workspaceDigest(workspaceId)))
+      return undefined;
+    const { hash: contentHash, name, mediaType, redacted, checkedAt } = found;
+    return {
+      view: { ref, name, mediaType, size: entry.size, contentHash, ...(redacted ? { redacted } : {}) },
+      checkedAt,
+    };
+  }
+
+  /** The daemon no longer gives this connection the record: its file goes, unless another record is the same file. */
+  async disown(holder: string, ref: FileRef): Promise<void> {
     if (this.unused) return;
     await this.ready();
     await this.change(async () => {
-      let changed = false;
+      const key = rememberedKey(holder, ref);
+      const found = this.index.remembered.get(key);
+      if (!found) return;
+      this.index.remembered.delete(key);
+      const entry = this.index.files.get(found.hash);
+      const again = [...this.index.remembered.values()].some(
+        (other) => other.holder === holder && other.hash === found.hash,
+      );
+      if (entry && !again && entry.holders.delete(holder) && entry.holders.size === 0)
+        await this.drop(found.hash, false);
+      await this.save();
+    });
+  }
+
+  /** The connection reached this daemon: what another one behind it once gave is no longer remembered. */
+  async rememberOnly(holder: string, workspaceId: string): Promise<void> {
+    if (this.unused) return;
+    await this.ready();
+    const workspace = workspaceDigest(workspaceId);
+    if (this.unremember((remembered) => remembered.holder === holder && remembered.workspace !== workspace))
+      await this.change(() => this.save());
+  }
+
+  /** How many bytes it takes up on disk now, open and unfinished files included. */
+  async usedBytes(): Promise<number> {
+    if (this.unused) return 0;
+    await this.ready();
+    // After every change under way, so an eviction asked for just before is counted.
+    return this.change(() => Promise.resolve(this.total()));
+  }
+
+  /** Another cap, from now on. A lower one evicts now; what is open goes when it is closed. */
+  async setMaxBytes(maxBytes: number): Promise<void> {
+    this.maxBytes = maxBytes;
+    if (this.unused) return;
+    await this.ready();
+    await this.change(() => this.makeRoom());
+  }
+
+  /** Deletes every file nobody is reading, and each of the others once it is closed. */
+  async clear(): Promise<void> {
+    this.clears += 1;
+    if (this.unused) return;
+    await this.ready();
+    await this.change(async () => {
+      this.index.remembered.clear();
+      for (const hash of this.index.files.keys()) this.leaving.add(hash);
+      await this.makeRoom();
+      await this.save();
+    });
+  }
+
+  /** A connection is gone, signed out or refused: what only it held is deleted. */
+  async forget(holder: string): Promise<void> {
+    this.forgotten.set(holder, (this.forgotten.get(holder) ?? 0) + 1);
+    if (this.unused) return;
+    await this.ready();
+    await this.change(async () => {
+      let changed = this.unremember((remembered) => remembered.holder === holder);
       for (const [hash, entry] of [...this.index.files]) {
         if (!entry.holders.delete(holder)) continue;
         changed = true;
@@ -248,11 +354,12 @@ export class FileCache {
     await release();
     if (!this.loading) return;
     await this.loading.catch(() => undefined);
-    const dirty = this.usedTimer !== undefined;
-    clearTimeout(this.usedTimer);
-    this.usedTimer = undefined;
+    const dirty = this.laterTimer !== undefined;
+    clearTimeout(this.laterTimer);
+    this.laterTimer = undefined;
     await this.change(async () => {
-      if (dirty) await this.save();
+      if (this.over) await this.makeRoom();
+      else if (dirty) await this.save();
     });
   }
 
@@ -293,8 +400,12 @@ export class FileCache {
     for (const hash of [...index.files.keys()]) if (!present.has(hash)) index.files.delete(hash);
     index.runs = [this.run];
     this.index = index;
+    for (const [key, { hash, holder }] of index.remembered)
+      if (!index.files.get(hash)?.holders.has(holder)) index.remembered.delete(key);
     // Before any staging file is made, so a crash leaves none the next run cannot place.
     await writeIndex(this.dir, this.run, index);
+    // A lower cap was chosen, or the app stopped with a file open that was not to be kept.
+    if (this.over) await this.makeRoom();
   }
 
   private reader(handle: FileHandle, closed: () => void): OpenFile {
@@ -310,8 +421,13 @@ export class FileCache {
     };
   }
 
+  private kept(hash: string, size: number, holder: string): boolean {
+    const entry = this.index.files.get(hash);
+    return entry?.size === size && entry.holders.has(holder) && !this.leaving.has(hash);
+  }
+
   private forgetting(holder: string): number {
-    return this.forgotten.get(holder) ?? 0;
+    return this.clears + (this.forgotten.get(holder) ?? 0);
   }
 
   private pin(hash: string): void {
@@ -325,7 +441,7 @@ export class FileCache {
       return;
     }
     this.pins.delete(hash);
-    if (!this.closing && this.total() > this.maxBytes)
+    if (!this.closing && this.over)
       void this.change(() => this.makeRoom()).catch((error: unknown) =>
         this.report("The file cache could not be trimmed", error),
       );
@@ -338,14 +454,31 @@ export class FileCache {
     return bytes;
   }
 
+  /** With a cap of nothing even an empty file is one too many. */
+  private get full(): boolean {
+    return this.maxBytes === 0 ? this.index.files.size > 0 : this.total() > this.maxBytes;
+  }
+
+  private get over(): boolean {
+    return this.full || this.leaving.size > 0;
+  }
+
   private async makeRoom(): Promise<void> {
-    if (this.total() <= this.maxBytes) return;
+    const before = this.index.files.size;
+    for (const hash of [...this.leaving]) if (!this.pins.has(hash)) await this.drop(hash, false);
     const oldest = [...this.index.files].sort(([, a], [, b]) => a.used - b.used);
     for (const [hash] of oldest) {
-      if (this.total() <= this.maxBytes) break;
+      if (!this.full) break;
       if (!this.pins.has(hash)) await this.drop(hash, false);
     }
-    await this.save();
+    if (this.index.files.size !== before) await this.save();
+  }
+
+  /** Forgets what connections were given. Whether there was any; saving is the caller's. */
+  private unremember(which: (remembered: Remembered) => boolean): boolean {
+    const gone = [...this.index.remembered].filter(([, remembered]) => which(remembered));
+    for (const [key] of gone) this.index.remembered.delete(key);
+    return gone.length > 0;
   }
 
   /** The file first, then the index: after a crash between them, the index names a file that is not there. */
@@ -355,17 +488,23 @@ export class FileCache {
       this.report("A cached file was not deleted", error),
     );
     this.index.files.delete(hash);
+    this.leaving.delete(hash);
+    this.unremember((remembered) => remembered.hash === hash);
     if (save) await this.save();
   }
 
   private touch(entry: { used: number }): void {
     entry.used = ++this.index.clock;
-    this.usedTimer ??= setTimeout(() => {
-      this.usedTimer = undefined;
+    this.later();
+  }
+
+  private later(): void {
+    this.laterTimer ??= setTimeout(() => {
+      this.laterTimer = undefined;
       void this.change(() => this.save()).catch((error: unknown) =>
         this.report("The file cache's index was not written", error),
       );
-    }, USED_WRITE_DELAY_MS).unref();
+    }, LATER_MS).unref();
   }
 
   private save(): Promise<void> {

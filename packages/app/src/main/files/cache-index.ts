@@ -1,7 +1,9 @@
 /**
  * What the file cache remembers beside the files themselves (#2537): how large each one is, when
- * it was last used, and which connections it was read through. One JSON file, read whole and
- * written whole, staged beside itself and renamed into place.
+ * it was last used, which connections it was read through, and which record of a run a connection
+ * was last given it for (`remembered.ts`, #2546). One JSON file, read whole and written whole,
+ * staged beside itself and renamed into place, so a file and what is remembered about it always
+ * go together.
  *
  * The index is what lets a removed connection take its files with it, so a file it does not name
  * is nobody's and is deleted, and an index that cannot be read names nothing: the cache starts
@@ -12,6 +14,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { FileContentHashSchema } from "@orrery/protocol";
 import { z } from "zod";
+import { MAX_REMEMBERED, RememberedSchema, type Remembered } from "./remembered.js";
 
 export const INDEX_FILE = "index.json";
 
@@ -32,6 +35,8 @@ export interface CacheIndex {
    */
   runs: string[];
   files: Map<string, IndexEntry>;
+  /** By connection and record (`rememberedKey`). Each one's file is in `files`, held by its connection. */
+  remembered: Map<string, Remembered>;
 }
 
 const IndexSchema = z.strictObject({
@@ -46,10 +51,15 @@ const IndexSchema = z.strictObject({
       holders: z.array(z.string().min(1)).min(1),
     }),
   ),
+  /** Absent in an index from before #2546, which remembered none. */
+  remembered: z
+    .array(z.tuple([z.string(), RememberedSchema]))
+    .max(MAX_REMEMBERED)
+    .default([]),
 });
 
 export function emptyIndex(): CacheIndex {
-  return { clock: 0, runs: [], files: new Map() };
+  return { clock: 0, runs: [], files: new Map(), remembered: new Map() };
 }
 
 /** The index as it was last written; `damaged` when there is one that cannot be read. */
@@ -61,12 +71,13 @@ export async function readIndex(dir: string): Promise<{ index: CacheIndex; damag
     return { index: emptyIndex(), damaged: (error as NodeJS.ErrnoException).code !== "ENOENT" };
   }
   try {
-    const { clock, runs, files } = IndexSchema.parse(JSON.parse(text));
+    const { clock, runs, files, remembered } = IndexSchema.parse(JSON.parse(text));
     return {
       index: {
         clock,
         runs,
         files: new Map(files.map(({ hash, size, used, holders }) => [hash, { size, used, holders: new Set(holders) }])),
+        remembered: new Map(remembered),
       },
       damaged: false,
     };
@@ -96,6 +107,7 @@ export async function writeIndex(dir: string, run: string, index: CacheIndex): P
             used,
             holders: [...holders],
           })),
+          remembered: [...index.remembered],
         }),
       );
       await handle.sync();

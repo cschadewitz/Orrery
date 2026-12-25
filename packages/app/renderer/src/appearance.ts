@@ -177,6 +177,8 @@ export function installAppearance(
       ...(patch.alerts === undefined ? {} : { alerts: mergeAlerts(patch.alerts) }),
       // Experimental features (#1225): main reads them at its next start; this keeps preferences() current.
       ...(patch.experimental === undefined ? {} : { experimental: mergeExperimental(patch.experimental) }),
+      // The space for files (#2546): main applies it as it is written; this keeps preferences() current.
+      ...(patch.files === undefined ? {} : { files: { ...current.files, ...patch.files } }),
     };
     if (patch.theme !== undefined) applyTheme(doc.documentElement, patch.theme);
     if (patch.density !== undefined) applyDensities(doc, current.density);
