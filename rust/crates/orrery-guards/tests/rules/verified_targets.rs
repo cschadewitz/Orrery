@@ -10,8 +10,10 @@ use std::cell::Cell;
 use std::collections::HashMap;
 
 use orrery_contracts::agents::ProtectedPaths;
+#[cfg(unix)]
+use orrery_guards::verified_targets::PlainRuleTargetIo;
 use orrery_guards::verified_targets::{
-    PlainRuleTargetIo, PlainRuleTargetRefusal as Refusal, PlainRuleTargets, SystemTargetIo, verify_plain_rule_targets,
+    PlainRuleTargetRefusal as Refusal, PlainRuleTargets, SystemTargetIo, verify_plain_rule_targets,
 };
 use orrery_sys::fs::{LinkKind, sync};
 

@@ -331,13 +331,15 @@ rust = ["rust/crates/orrery-guards/tests/rules/mcp_title.rs"]
 
 [[test]]
 ts = "packages/agents/test/memory-tool-permissions-1398.test.ts"
-state = "todo"
+state = "ported"
 blob = "97c447945ac176dc53fe9a7df808076e5264ac65"
+rust = ["rust/crates/orrery-guards/tests/rules/memory_tools.rs", "rust/crates/orrery-mcp/tests/offered_memory_tools.rs", "rust/crates/orrery-acp/tests/it/offered_tool_ask.rs"]
 
 [[test]]
 ts = "packages/agents/test/owned-fs-703.test.ts"
-state = "todo"
+state = "ported"
 blob = "9156719cafe310621d5b8cd2f35e89e283e4177f"
+rust = ["rust/crates/orrery-acp/tests/it/owned_fs/mod.rs", "rust/crates/orrery-acp/tests/it/owned_fs/ssh.rs", "rust/crates/orrery-guards/tests/owned_fs_gate.rs", "rust/crates/orrery-hosts/tests/it/local_host.rs"]
 
 [[test]]
 ts = "packages/agents/test/owned-fs-bound-dirs-1034.test.ts"
@@ -462,8 +464,9 @@ rust = ["rust/crates/orrery-guards/tests/rules/tool_hooks.rs"]
 
 [[test]]
 ts = "packages/agents/test/tool-telemetry-windows-1000.test.ts"
-state = "todo"
+state = "ported"
 blob = "f0b4363f5bf161b0b5d1c46350afe8e7e8eaf992"
+rust = ["rust/crates/orrery-guards/tests/hook_telemetry_windows.rs", "rust/crates/orrery-store/tests/store/tool_telemetry_windows.rs"]
 
 [[test]]
 ts = "packages/agents/test/typed-marker.test.ts"
@@ -512,8 +515,9 @@ blob = "a8698ef2d314713691ea47cf1cf8149baf13a701"
 
 [[test]]
 ts = "packages/daemon/test/permission-lifetime-rollback.test.ts"
-state = "todo"
+state = "ported"
 blob = "8066f233536072bfb62b7952cde70a9e355c1a7b"
+rust = ["rust/crates/orrery-guards/tests/rules/permission_lifetime_rollback.rs"]
 
 [[test]]
 ts = "packages/daemon/test/scoped-permission-bridge.test.ts"

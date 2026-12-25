@@ -9,6 +9,8 @@ mod judged_lane;
 mod judged_network;
 mod judges;
 mod mcp_title;
+mod memory_tools;
+mod permission_lifetime_rollback;
 mod permission_rule_record;
 mod permission_writer_compatibility;
 mod policy_call;

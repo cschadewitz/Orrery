@@ -256,8 +256,9 @@ blob = "b0cd37e35be51f6f42bbc2099c79732dddef6b84"
 
 [[test]]
 ts = "packages/daemon/test/fixtures/released-0.7-permission-reader.ts"
-state = "todo"
+state = "covered"
 blob = "10296b8a4ec3b88445f6a5fb958aed3b7607f535"
+note = "Runs in Node: rust/vectors/guards/permission-lifetime-rollback.rec.mjs records its answers."
 
 [[test]]
 ts = "packages/daemon/test/link-proof-2011.test.ts"

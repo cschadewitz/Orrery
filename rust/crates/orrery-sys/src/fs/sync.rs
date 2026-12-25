@@ -1,6 +1,9 @@
 //! The synchronous half of `fs`: `readFileSync`, `openSync` and the others.
 
+use std::borrow::Cow;
 use std::path::Path;
+
+use orrery_js::string;
 
 use super::{Access, DirEntry, FileKind, LinkKind, OpenFlags, RmOptions, Stat, StatFs, WriteOptions, platform};
 use crate::error::{NodeError, SysResult};
@@ -13,8 +16,9 @@ fn shown(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// Node refuses a path with a NUL byte before it makes the call.
-fn checked(path: &Path) -> SysResult<&Path> {
+/// The path as the system gets it: Node refuses one with a NUL byte before it makes the call, and writes
+/// half of a character as U+FFFD. So a name with such a half reaches the file that Node would reach.
+fn checked(path: &Path) -> SysResult<Cow<'_, Path>> {
     if path.as_os_str().as_encoded_bytes().contains(&0) {
         let shown = shown(path)
             .replace('\\', "\\\\")
@@ -26,7 +30,10 @@ fn checked(path: &Path) -> SysResult<&Path> {
             format!("The argument 'path' must be a string, Uint8Array, or URL without null bytes. Received '{shown}'"),
         ));
     }
-    Ok(path)
+    Ok(match path.to_str().map(string::to_utf8) {
+        Some(Cow::Owned(text)) => Cow::Owned(text.into()),
+        Some(Cow::Borrowed(_)) | None => Cow::Borrowed(path),
+    })
 }
 
 /// Asks the hooks of a test, in a build that has them.
@@ -43,7 +50,7 @@ fn failed(code: Code, syscall: &'static str, path: &Path) -> NodeError {
 fn call<T>(syscall: &'static str, path: &Path, run: impl FnOnce(&Path) -> Result<T, Code>) -> SysResult<T> {
     let checked = checked(path)?;
     hooks(syscall, path, None)?;
-    run(checked).map_err(|code| failed(code, syscall, path))
+    run(&checked).map_err(|code| failed(code, syscall, path))
 }
 
 fn call_two<T>(
@@ -54,7 +61,7 @@ fn call_two<T>(
 ) -> SysResult<T> {
     let checked = (checked(from)?, checked(to)?);
     hooks(syscall, from, Some(to))?;
-    run(checked.0, checked.1).map_err(|code| failed(code, syscall, from).to(shown(to)))
+    run(&checked.0, &checked.1).map_err(|code| failed(code, syscall, from).to(shown(to)))
 }
 
 /// Text from bytes, as `buffer.toString("utf8")` reads them.
@@ -326,7 +333,7 @@ pub fn mkdir_all(path: impl AsRef<Path>) -> SysResult<Option<String>> {
 pub fn mkdir_all_mode(path: impl AsRef<Path>, mode: u32) -> SysResult<Option<String>> {
     let path = path.as_ref();
     let mut first: Option<String> = None;
-    let mut paths = vec![platform::full_path(checked(path)?)];
+    let mut paths = vec![platform::full_path(&checked(path)?)];
     hooks("mkdir", path, None)?;
     while let Some(next) = paths.pop() {
         let mut made = platform::mkdir(Path::new(&next), mode);
@@ -372,8 +379,8 @@ pub fn mkdir_all_mode(path: impl AsRef<Path>, mode: u32) -> SysResult<Option<Str
 pub fn mkdtemp(prefix: impl AsRef<Path>) -> SysResult<String> {
     const LETTERS: &[u8; 62] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     let prefix = checked(prefix.as_ref())?;
-    hooks("mkdtemp", prefix, None)?;
-    let prefix = shown(prefix);
+    hooks("mkdtemp", &prefix, None)?;
+    let prefix = shown(&prefix);
     let template = format!("{prefix}XXXXXX");
     let mut tries = 0;
     loop {
@@ -623,5 +630,26 @@ fn remove_children(path: &Path, options: RmOptions) -> SysResult<()> {
     match first {
         Some(error) => Err(error),
         None => rmdir(path),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_with_half_of_a_character_reaches_the_file_node_would_reach() {
+        let dir = std::env::temp_dir().join(format!("orrery-half-{}", crate::crypto::random_uuid()));
+        let half = orrery_js::json::parse(r#""\ud800x""#).expect("a text");
+        let half = dir.join(half.as_str().expect("a text"));
+        mkdir_all(&half).expect("made");
+        write_file(half.join("a"), "a").expect("written");
+        assert_eq!(std::fs::read_to_string(dir.join("\u{fffd}x/a")).expect("read"), "a");
+        rename(&half, dir.join("moved")).expect("moved");
+        let error = lstat(&half).expect_err("gone");
+        assert!(error.is("ENOENT"));
+        // An error names the path as it was given.
+        assert_eq!(error.path.as_deref(), half.to_str());
+        std::fs::remove_dir_all(&dir).expect("removed");
     }
 }
