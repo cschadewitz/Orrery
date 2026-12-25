@@ -4,9 +4,9 @@
 
 pub mod mcp_over_acp;
 pub mod mcp_relay;
+pub mod peer_tools_mcp;
 pub mod session_toolset;
 pub mod stdio;
-pub mod peer_tools_mcp;
 
 pub use mcp_over_acp::{McpMessageParams, McpOverAcpProvider, McpProtocolError, McpRequestHandler};
 pub use mcp_relay::{

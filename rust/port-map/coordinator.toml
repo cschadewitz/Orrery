@@ -510,4 +510,3 @@ ts = "packages/protocol/test/operator-tools.test.ts"
 state = "ported"
 blob = "dcdcb6253962a6963b5c6536744514e56fcb3df9"
 rust = ["rust/crates/orrery-protocol/tests/operator_tools.rs"]
-

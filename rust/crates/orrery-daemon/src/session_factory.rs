@@ -82,12 +82,7 @@ impl OrrerySessions {
     }
 
     /// [`OrrerySessions::new`], with `open` for the ACP client.
-    pub fn opening_with(
-        layout: SessionLayout,
-        version: &str,
-        logger: Rc<dyn Logger>,
-        open: OpenSession,
-    ) -> Self {
+    pub fn opening_with(layout: SessionLayout, version: &str, logger: Rc<dyn Logger>, open: OpenSession) -> Self {
         OrrerySessions {
             guarded: with_provider_guards(open),
             permission_files: vec![permission_policy_path(&layout.config_dir)],
@@ -318,7 +313,7 @@ impl OrrerySessions {
             // task.
             let delegated =
                 options.judge_permission.is_some() && origin.is_some_and(|origin| origin.incoming.is_some());
-            let mut opened = codex_app_server_session_options(&self.bound(options), &self.version)?;
+            let mut opened = codex_app_server_session_options(&self.bound(options, memory.as_ref()), &self.version)?;
             opened.delegated_prompts = delegated;
             return open_codex_app_server_session(opened).await;
         }
