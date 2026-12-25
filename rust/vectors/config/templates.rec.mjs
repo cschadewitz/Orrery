@@ -921,6 +921,18 @@ const renaming = [
     ["a version that is long", SHIP.replace("version: '3'", 'version: "2026.09"')],
     ["CRLF", SHIP.replaceAll("\n", "\r\n")],
     ["quotes", SHIP.replace("template: sdlc/review} # keep me", "'template': \"sdlc/review\"} # keep me")],
+    ...["!!timestamp 2020-01-01", "!!binary aGk=", "!!set {a, b}", "!!omap [a: 1]"].map((value) => [
+      `a value of ${value}`,
+      SHIP.replace("start: start\n", `start: start\nvars: {when: ${value}}\n`),
+    ]),
+    [
+      "a date of YAML 1.1",
+      `%YAML 1.1\n---\n${SHIP.replace("start: start\n", "start: start\nvars: {when: 2020-01-01}\n")}`,
+    ],
+    [
+      "an include under a key that is an alias",
+      SHIP.replace("start: start\n", "start: start\nmeta:\n  &k one: x\n  *k : 'say {{> sdlc/review}}'\n"),
+    ],
     ["a workflow that is not valid", SHIP.replace("  - {from: pick, to: end}\n", "")],
   ].map(([name, text]) =>
     story(`rewriting a workflow with ${name}`, shipping({ "workflows/ship.yaml": text }), [
@@ -943,6 +955,41 @@ const renaming = [
       }),
       [get(), reviewRename("sdlc/review", "sdlc/critique"), doRename("sdlc/review", "sdlc/critique")],
     ),
+  ),
+  ...[
+    ["a set", "seen: !!set {? *x}"],
+    ["an ordered map", "seen: !!omap [{a: *x}]"],
+    ["a list", "seen: [*x]"],
+    ["a set of its own", "seen: !!set {a, b}\nsince: !!timestamp 2020-01-01"],
+  ].map(([name, more]) =>
+    story(
+      `rewriting an ID that is also in ${name}`,
+      files({ "templates/a.md": `---\nid: &x a\n${more}\n---\nBody\n` }),
+      [get(), reviewRename("a", "b"), doRename("a", "b")],
+    ),
+  ),
+  story(
+    "metadata that is a date, bytes, a set or an ordered map",
+    files({ "templates/a.md": template("a", "Body\n", "since: !!timestamp 2026-01-01\n") }),
+    [
+      get(),
+      ...[
+        "!!timestamp 2026-01-01",
+        "!!timestamp 2027-01-01",
+        "!!binary aGk=",
+        "!!set {a}",
+        "!!omap [a: 1]",
+        ".nan",
+      ].map((value) => validate(candidate("a", template("a", "Body\n", `since: ${value}\n`)))),
+    ],
+  ),
+  story(
+    "a preview beside credentials that are no text",
+    files({
+      "orrery.config.yaml": `${CONFIG}notes: {tokens: .inf, password: !!timestamp 2026-01-01, secret: .nan, apiKey: !!set {hidden}}\n`,
+      "templates/a.md": template("a", "Infinity NaN #Date #Set hidden 2026-01-01T00:00:00.000Z\n"),
+    }),
+    [get(), preview("a")],
   ),
   story(
     "drafts that name it, and drafts that cannot be read",

@@ -157,9 +157,10 @@ fn rename_includes(
         }
         Node::Map(map) => {
             for pair in &map.borrow().items {
-                let key = match pair.key_value() {
-                    Some(key) => key.to_js_string(),
-                    None => js::stringify(&document.node_to_js(&pair.key)?.into_json()),
+                let key = match (&pair.key, pair.key_value()) {
+                    (_, Some(key)) => key.to_js_string(),
+                    (Node::Alias(alias), None) => format!("*{}", alias.borrow().source),
+                    (key, None) => js::stringify(&document.node_to_js(key)?.into_json()),
                 };
                 at.push(key);
                 rename_includes(document, &pair.value, at, (id, new_id), renamed_in)?;
@@ -187,7 +188,8 @@ fn step_at(path: &[String]) -> String {
 }
 
 /// A value with every string's partial includes of `id` renamed, at any depth: what a rewrite must
-/// produce.
+/// produce. An object with a class of its own, such as a date, comes out as one of its fields, so a
+/// workflow that holds one is never rewritten.
 fn renamed_in(value: Value, id: &str, new_id: &str) -> Value {
     match value {
         Value::String(text) => rename_partial(&text, id, new_id).text.into(),
@@ -198,6 +200,11 @@ fn renamed_in(value: Value, id: &str, new_id: &str) -> Value {
                 renamed.insert(key, renamed_in(field, id, new_id));
             }
             Value::Object(renamed)
+        }
+        Value::Date(_) | Value::Set(_) | Value::Map(_) => Value::Object(Object::new()),
+        Value::Bytes(bytes) => {
+            let bytes = bytes.iter().enumerate();
+            Value::Object(bytes.map(|(at, byte)| (at.to_string(), f64::from(*byte))).collect())
         }
         value => value,
     }

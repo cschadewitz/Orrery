@@ -747,6 +747,10 @@ impl ConfigHost for Host {
     async fn read_config(&self) -> Result<ConfigGetResult> {
         self.0.clone().asked("config", self.on()).await?;
         let mut view = self.0.model.get(None, true).await?;
+        // A client is told a date as a text; the services are given the date.
+        view.config.parsed = orrery_yaml::parse(&view.config.text)
+            .ok()
+            .filter(|_| view.config.exists);
         if self.says("generation") != Some(Json::Null) {
             view.generation = Some(read(&json!({
                 "savedRevision": view.config.revision,
