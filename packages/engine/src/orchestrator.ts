@@ -4249,6 +4249,14 @@ export class Orchestrator {
     const cwd = fork?.workspace.cwd ?? options.workspace?.cwd ?? rc.workspace.cwd;
     const registry = this.contextGenerations.get(rc)?.agents ?? this.agents;
     const { agent, host } = registry.withOverrides(rc.state.run.overrides).resolve(selector);
+    // The other daemon would not know the run it starts is a trial (#2465): it would list it as
+    // work, and give it that daemon's project memory.
+    if (rc.state.run.evalTrial && agent.type === "orrery-daemon")
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        `step '${step.nodeId}' delegates to another daemon, which an eval trial cannot do`,
+        { nodeId: step.nodeId, agentId: agent.id },
+      );
     if (
       rc.workspace.rootProvisioning &&
       (process.platform !== "linux" || !(host instanceof LocalHost) || host.id !== rc.workspace.hostId)

@@ -7,7 +7,9 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  AgentSpecSchema,
   memorySessionPlace,
+  OrreryError,
   parseWorkflow,
   reduceRun,
   reduceRunSummary,
@@ -18,7 +20,7 @@ import {
   type EvalTrial,
   type MutationActor,
 } from "@orrery/core";
-import { AgentRegistry } from "@orrery/agents";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
 import { memoryStores, type Stores } from "@orrery/store";
 import {
   daemonOwnerPeople,
@@ -77,6 +79,20 @@ nodes:
 edges:
   - { from: s, to: gate }
   - { from: gate, to: done }
+`;
+
+const DELEGATES = `
+id: delegates
+name: Delegates
+version: "1"
+start: s
+nodes:
+  s: { type: start }
+  away: { type: agent, agent: { id: away }, prompt: "Do it." }
+  done: { type: end }
+edges:
+  - { from: s, to: away }
+  - { from: away, to: done }
 `;
 
 function gated(stores: Stores = memoryStores()) {
@@ -239,6 +255,35 @@ edges:
 });
 
 describe("the launch paths a trial takes", () => {
+  it("does not hand a step to another daemon, which could not tell it is a trial", async () => {
+    const opened = vi.fn(async () => {
+      throw new OrreryError("AGENT_TRANSPORT", "reached the other daemon");
+    });
+    const agents = new AgentRegistry();
+    agents.addHost(new LocalHost({ id: "local", type: "local" }));
+    agents.addAgent(
+      AgentSpecSchema.parse({ id: "away", type: "orrery-daemon", profile: "box-a", command: "", workflow: "task" }),
+    );
+    const orc = new Orchestrator({
+      stores: memoryStores(),
+      agents,
+      workflows: new WorkflowRegistry().register(parseWorkflow(DELEGATES)),
+      templates: new TemplateRegistry(),
+      workspaceProvider: new LocalWorkspaceProvider("/tmp"),
+      humanInput: new PausingHumanInput(),
+      logger: silentLogger,
+      sessionFactory: opened,
+    });
+    const trial = await orc.startAndRun({ workflowId: "delegates", evalTrial: TRIAL });
+    expect(trial.run).toMatchObject({ status: "failed" });
+    expect(JSON.stringify(await orc.events(trial.run.id))).toContain("which an eval trial cannot do");
+    expect(opened).not.toHaveBeenCalled();
+
+    // The same step of an ordinary run is sent.
+    await orc.startAndRun({ workflowId: "delegates" });
+    expect(opened).toHaveBeenCalled();
+  });
+
   it("passes through a captured launch with a reserved run id", async () => {
     const { generations, orc } = await admissionRuntime();
     const launch = await generations.captureLaunch({ purpose: "workflow", workflowId: "admission-fence" });
