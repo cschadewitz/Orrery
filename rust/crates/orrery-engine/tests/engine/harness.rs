@@ -13,13 +13,15 @@ use orrery_core::template::{TemplateRegistry, load_templates};
 use orrery_core::workflow::load_workflows;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
 use orrery_hosts::LocalHost;
-use orrery_js::json::parse;
-use orrery_model::RunState;
+use orrery_js::json::{parse, to_value};
+use orrery_model::{OrreryEventType, RunState};
 use orrery_run::model::WorkflowRegistry;
 use orrery_run::orchestrator::{Orchestrator as _, SessionFactory, SessionOrigin, StartRunOptions};
 use orrery_run::workspace::LocalWorkspaceProvider;
 use orrery_store::memory_stores;
 use orrery_testkit::{ScriptedAgent, ScriptedAgents, TempWorkspace, repository};
+
+use crate::support::workflow;
 
 /// `openAcpSession`.
 pub struct Acp;
@@ -40,6 +42,13 @@ pub fn shipped_workflows() -> WorkflowRegistry {
 pub fn shipped_templates() -> TemplateRegistry {
     let shipped = parse_orrery_config(&json!({})).unwrap();
     load_templates(&shipped.templates, repository().to_str().unwrap()).unwrap()
+}
+
+/// The only workflow of the orchestrator is this one.
+pub fn only_workflow(source: &str) -> impl FnOnce(&mut OrchestratorOptions) {
+    let mut workflows = WorkflowRegistry::default();
+    workflows.register(workflow(source));
+    move |options| options.workflows = Rc::new(workflows)
 }
 
 pub struct Harness {
@@ -86,6 +95,13 @@ impl Harness {
     pub async fn start_and_run(&self, options: StartRunOptions) -> RunState {
         let run_id = self.orchestrator.start_run(options, None).await.unwrap();
         self.orchestrator.run(&run_id).await.unwrap()
+    }
+
+    /// The payloads of a run's events of one type.
+    pub async fn payloads(&self, run_id: &str, wanted: OrreryEventType) -> Vec<Json> {
+        let events = self.orchestrator.stores().events.read(run_id).await.unwrap();
+        let events = events.iter().filter(|event| event.event_type() == wanted);
+        events.map(|event| to_value(event)["payload"].clone()).collect()
     }
 
     /// What the agent logged: each prompt it got, and each tool call it made.
