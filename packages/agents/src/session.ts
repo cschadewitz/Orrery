@@ -7,6 +7,7 @@
 import type * as acp from "@agentclientprotocol/sdk";
 import {
   toolCallBody,
+  type AgentMediaOmitted,
   type AgentOwnMemoryRecord,
   type AgentUpdateSummary,
   type ReportJson,
@@ -18,7 +19,7 @@ import {
 import type { HookTelemetrySource } from "./hook-telemetry.js";
 import type { LiveSessionControls } from "./live-controls.js";
 import { describeConfigOptions } from "./config-options.js";
-import { takeUpdateMedia, type AgentMediaItem } from "./update-media.js";
+import { takeUpdateMedia, type AgentMediaItem, type RemoteMediaItem } from "./update-media.js";
 
 export interface TurnResult {
   stopReason: acp.StopReason;
@@ -88,7 +89,9 @@ export interface SessionUpdateEvent {
    * The pictures and recordings taken out of the update (#2536), unchecked, for a listener that keeps
    * them; `summary` does not name them. Absent when there were none.
    */
-  media?: readonly AgentMediaItem[];
+  media?: readonly (AgentMediaItem | RemoteMediaItem)[];
+  /** What another daemon had already left out of the update when it came from there (#2543). */
+  mediaOmitted?: readonly AgentMediaOmitted[];
   at: number;
 }
 

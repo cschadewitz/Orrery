@@ -32,7 +32,8 @@ export type AgentMedia = z.infer<typeof AgentMediaSchema>;
  * Why an item was left out. `tooLarge`: past `AGENT_MEDIA_ITEM_MAX_BYTES`. `runLimit`: the run
  * already keeps as much as it may. `tooMany`: past `AGENT_MEDIA_PER_UPDATE`. `malformed`: it was
  * not base64. `protected`: its bytes hold a value the run protects. `notStored`: the store could
- * not write it. The log's own schema takes any string, so a log with a later reason still loads.
+ * not write it. `notCopied`: it was returned on another daemon, and did not come from there (#2543).
+ * The log's own schema takes any string, so a log with a later reason still loads.
  */
 export const AGENT_MEDIA_OMITTED_REASONS = [
   "tooLarge",
@@ -41,6 +42,7 @@ export const AGENT_MEDIA_OMITTED_REASONS = [
   "malformed",
   "protected",
   "notStored",
+  "notCopied",
 ] as const;
 export type AgentMediaOmittedReason = (typeof AGENT_MEDIA_OMITTED_REASONS)[number];
 

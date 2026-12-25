@@ -96,6 +96,7 @@ import {
   type OpenInputView,
 } from "@orrery/protocol";
 import { bringBinary } from "./bring-binary.js";
+import { RemoteMedia, type RelayedMedia } from "./remote-media.js";
 import { RemoteDaemonClient, RemoteFault, RemoteUnreachable } from "./remote-client.js";
 import { RemoteFileInvalid, RemoteFileStalled, type RemoteFileLimits } from "./remote-file.js";
 import {
@@ -227,6 +228,8 @@ export interface OpenDaemonSessionOptions {
   callTimeoutMs?: number;
   /** How long a file being brought over may bring nothing new (#2543). Default 5 min. */
   fileStallMs?: number;
+  /** How long one picture's copy may take, and all left after the remote run ended (#2543). Default 60 s each. */
+  mediaMs?: { item: number; afterEnd: number };
   /**
    * This daemon's workspace id. With it, each admission states its origin (this workspace,
    * the parent run and the step) to a remote whose `hello.admitFields` lists `origin` (#883).
@@ -269,6 +272,8 @@ interface Turn {
   failure?: Error;
   /** The delegation bridge (#376), for a step in a collaboration group: pumped on every poll. */
   bridge?: PeerBridge;
+  /** Brings the run's pictures and recordings over (#2543); absent with `remote-files` off. */
+  media?: RemoteMedia;
   /** The bridge's home scope, and the delegated step its mirrors here are bound to. */
   bridgeScope?: string;
   bridgeDelegation?: string;
@@ -378,7 +383,7 @@ function artifactMismatch(
 
 /**
  * A remote agent's update as the parent run logs it, without the media the remote run kept (#2536):
- * those bytes are in the remote's store under the remote run's id. Bringing them over is #2543.
+ * those bytes are in the remote's store under the remote run's id. `RemoteMedia` brings them over.
  */
 export function relayedUpdate(update: AgentUpdateSummary): AgentUpdateSummary {
   const { media: _media, mediaOmitted: _omitted, ...rest } = update;
@@ -674,6 +679,7 @@ class DaemonSession implements AgentSession {
       abort: new AbortController(),
       deadline,
       owned: new Set([runId]),
+      ...(featureEnabled("remote-files") ? { media: this.mediaOf(runId, signal) } : {}),
       ...(receipt.collaboration && turn.collaboration
         ? {
             bridge: this.bridgeFor(turn, runId, deadline, signal),
@@ -715,6 +721,7 @@ class DaemonSession implements AgentSession {
         });
       }
       settle(outcome.status);
+      current.media?.ended();
       if (outcome.status !== "succeeded")
         throw new OrreryError(
           "DELEGATED_RUN_FAILED",
@@ -733,6 +740,7 @@ class DaemonSession implements AgentSession {
       if (current.cancelling) afterCancel(await current.cancelling);
       throw error;
     } finally {
+      current.media?.ended();
       // Questions still being asked belong to this turn only.
       current.abort.abort();
       if (this.current === current) this.current = undefined;
@@ -1350,7 +1358,7 @@ class DaemonSession implements AgentSession {
             ),
           );
           for (const event of page.events) {
-            this.relay(event);
+            this.relay(event, current);
             if (TERMINAL_EVENTS.has(event.type)) terminal = true;
           }
           if (page.nextCursor !== undefined) cursor = page.nextCursor;
@@ -1410,12 +1418,14 @@ class DaemonSession implements AgentSession {
   }
 
   /** One remote event as this session's update: the remote agents' own, and step milestones. */
-  private relay(event: { type: string; payload?: unknown }): void {
+  private relay(event: { type: string; payload?: unknown }, turn: Turn): void {
     const payload = (event.payload ?? {}) as Record<string, unknown>;
     switch (event.type) {
-      case "agent.update":
-        this.emit(relayedUpdate(payload.update as AgentUpdateSummary));
+      case "agent.update": {
+        const update = payload.update as AgentUpdateSummary;
+        this.emit(relayedUpdate(update), turn.media?.of(update));
         return;
+      }
       case "step.scheduled":
         this.note(`${this.options.remoteName}: step ${String(payload.nodeId)} started.`);
         return;
@@ -1745,6 +1755,23 @@ class DaemonSession implements AgentSession {
     }
   }
 
+  /** How the pictures and recordings `runId`'s updates name are brought over (`remote-media.ts`, #2543). */
+  private mediaOf(runId: string, signal: AbortSignal | undefined): RemoteMedia {
+    const { profile, remoteName, mediaMs } = this.options;
+    const { signal: ends, callMs, retryMs, lost } = this.fileLimits(0, 0, signal);
+    return new RemoteMedia({
+      call: (method, params, options) => this.client.call(method, params, options),
+      sendsFiles: this.sendsFiles,
+      runId,
+      remoteName,
+      profile,
+      signal: ends!,
+      limits: { callMs, retryMs, lost: lost! },
+      itemMs: mediaMs?.item,
+      afterEndMs: mediaMs?.afterEnd,
+    });
+  }
+
   /** What ends a file read from the remote: `signal`, this session's end, `deadline`, and a remote gone quiet. */
   private fileLimits(stallMs: number, deadline: number, signal: AbortSignal | undefined): RemoteFileLimits {
     return {
@@ -1790,13 +1817,13 @@ class DaemonSession implements AgentSession {
     this.emit({ kind: "agent_thought_chunk", text: `${text}\n` });
   }
 
-  private emit(summary: AgentUpdateSummary | undefined): void {
+  private emit(summary: AgentUpdateSummary | undefined, media?: RelayedMedia): void {
     if (!summary || typeof summary.kind !== "string") return;
     const raw = {
       sessionUpdate: summary.kind === "agent_message_chunk" ? "agent_message_chunk" : "agent_thought_chunk",
       content: { type: "text", text: summary.text ?? "" },
     } as RawUpdate;
-    const event: SessionUpdateEvent = { sessionId: this.acpSessionId, raw, summary, at: this.clock.now() };
+    const event: SessionUpdateEvent = { sessionId: this.acpSessionId, raw, summary, ...media, at: this.clock.now() };
     for (const listener of this.listeners) {
       try {
         listener(event);

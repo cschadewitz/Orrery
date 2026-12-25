@@ -19,7 +19,7 @@ import {
   type AgentUpdateSummary,
   type Clock,
 } from "@orrery/core";
-import type { AgentMediaItem } from "@orrery/agents";
+import type { AgentMediaItem, RemoteMediaItem } from "@orrery/agents";
 import type { MediaStore } from "@orrery/store";
 import type { RunContext } from "./run-context.js";
 
@@ -30,13 +30,16 @@ const MIB = 1024 * 1024;
 /** The longest base64 text whose bytes can be within the limit. */
 const ITEM_MAX_CHARS = Math.ceil(AGENT_MEDIA_ITEM_MAX_BYTES / 3) * 4;
 
-const WHY: Record<Exclude<AgentMediaOmittedReason, "tooMany">, string> = {
+const WHY: Record<Exclude<AgentMediaOmittedReason, "tooMany" | "notCopied">, string> = {
   tooLarge: `it is larger than ${AGENT_MEDIA_ITEM_MAX_BYTES / MIB} MiB`,
   runLimit: `a run keeps at most ${AGENT_MEDIA_RUN_MAX_BYTES / MIB} MiB of pictures and audio`,
   malformed: "it was not valid base64",
   protected: "it holds a value this run protects",
   notStored: "it could not be stored",
 };
+
+/** Why one was not kept: a reason of `WHY`, or what the item itself said. */
+type Left = keyof typeof WHY | AgentMediaOmitted;
 
 /** The bytes `data` encodes, or undefined when it is empty or not plain, padded base64. */
 function decoded(data: string): Buffer | undefined {
@@ -49,11 +52,18 @@ export function runMediaKeeper(
   run: RunContext,
   store: MediaStore,
   clock: Clock,
-): (items: readonly AgentMediaItem[]) => Promise<KeptMedia> {
-  const keep = async (item: AgentMediaItem): Promise<AgentMedia | keyof typeof WHY> => {
-    if (item.data.length > ITEM_MAX_CHARS) return "tooLarge";
-    const bytes = decoded(item.data);
-    if (!bytes) return "malformed";
+): (items: readonly (AgentMediaItem | RemoteMediaItem)[]) => Promise<KeptMedia> {
+  const keep = async (item: AgentMediaItem | RemoteMediaItem): Promise<AgentMedia | Left> => {
+    let bytes: Buffer | undefined;
+    if ("fetch" in item) {
+      const fetched = await item.fetch();
+      if (!(fetched instanceof Uint8Array)) return fetched;
+      bytes = Buffer.from(fetched.buffer, fetched.byteOffset, fetched.byteLength);
+    } else {
+      if (item.data.length > ITEM_MAX_CHARS) return "tooLarge";
+      bytes = decoded(item.data);
+    }
+    if (!bytes?.length) return "malformed";
     if (bytes.length > AGENT_MEDIA_ITEM_MAX_BYTES) return "tooLarge";
     if (run.holdsProtectedBytes(bytes)) return "protected";
     const contentHash = sha256(bytes);
@@ -87,8 +97,10 @@ export function runMediaKeeper(
     const mediaOmitted: AgentMediaOmitted[] = [];
     for (const item of items.slice(0, AGENT_MEDIA_PER_UPDATE)) {
       const kept = await keep(item);
-      if (typeof kept !== "string") media.push(kept);
-      else {
+      if (typeof kept !== "string") {
+        if ("id" in kept) media.push(kept);
+        else mediaOmitted.push(kept);
+      } else {
         const what = item.mediaType.toLowerCase().startsWith("audio/") ? "A recording" : "A picture";
         mediaOmitted.push({ reason: kept, detail: `${what} was left out: ${WHY[kept]}.` });
       }

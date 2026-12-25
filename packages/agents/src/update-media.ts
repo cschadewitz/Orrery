@@ -13,6 +13,7 @@
  * Nothing is fetched or read: a link to a picture, or a path, stays what the agent wrote.
  */
 import type * as acp from "@agentclientprotocol/sdk";
+import type { AgentMediaOmitted } from "@orrery/core";
 
 /** One picture or recording as the agent sent it: nothing about it has been checked. */
 export interface AgentMediaItem {
@@ -24,12 +25,21 @@ export interface AgentMediaItem {
   readonly name?: string;
 }
 
+/**
+ * One picture or recording that is somewhere else, for a session whose agent ran on another daemon
+ * (#2543). `fetch` is called when its turn comes to be kept, so that one is held at a time; it answers
+ * the bytes or why there are none, within a bound of its own.
+ */
+export interface RemoteMediaItem extends Omit<AgentMediaItem, "data"> {
+  fetch(): Promise<Uint8Array | AgentMediaOmitted>;
+}
+
 type Take = (item: AgentMediaItem) => void;
 
 const NAME_MAX_CHARS = 200;
 
 /** The file name at the end of a URI or path; undefined when it has none. */
-function fileName(uri: unknown): string | undefined {
+export function mediaFileName(uri: unknown): string | undefined {
   if (typeof uri !== "string" || uri.startsWith("data:")) return undefined;
   const path = uri
     .slice(0, 4096)
@@ -66,7 +76,7 @@ function dataUrl(value: string): AgentMediaItem | undefined {
 /** The field of `block` that holds encoded bytes, and what the block says of them. */
 function encoded(block: Record<string, unknown>): { field: string; item: AgentMediaItem } | undefined {
   const { type, data, blob, mimeType, media_type: sourceType, uri } = block;
-  const name = fileName(uri);
+  const name = mediaFileName(uri);
   const named = name === undefined ? {} : { name };
   if ((type === "image" || type === "audio") && typeof data === "string" && typeof mimeType === "string") {
     // The block's own kind decides what it is; a type that contradicts it is only what was declared.

@@ -17,8 +17,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema } from "@orrery/core";
-import { LocalHost, type SessionUpdateEvent } from "@orrery/agents";
+import {
+  AgentSpecSchema,
+  parseOrreryConfig,
+  parseWorkflow,
+  TemplateRegistry,
+  WorkflowRegistry,
+  type AgentMedia,
+} from "@orrery/core";
+import { AgentRegistry, LocalHost, type SessionUpdateEvent } from "@orrery/agents";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { fileStores } from "@orrery/store";
 import {
   DelegationReceipts,
   openDaemonSession,
@@ -208,7 +217,7 @@ async function proxyTo(port: number): Promise<Proxy> {
   return proxy;
 }
 
-describe("binary deliverables of a delegated run (#2543)", () => {
+describe("through a proxy the test controls", () => {
   let worker: Worker;
   let older: Worker;
   let work: string;
@@ -247,6 +256,33 @@ describe("binary deliverables of a delegated run (#2543)", () => {
     await proxy?.close();
   });
 
+  /** A session on `to` through the proxy, as the delegating session factory opens one. */
+  function open(to: Worker, extra: Partial<OpenDaemonSessionOptions> = {}) {
+    const transport: DelegationTransport = {
+      connect: () => connect(proxy.port, "127.0.0.1"),
+      failed: () => undefined,
+      close: () => Promise.resolve(),
+    };
+    return openDaemonSession({
+      agent: AgentSpecSchema.parse({
+        id: "remote",
+        type: "orrery-daemon",
+        profile: "build-box",
+        workflow: "make-files",
+      }),
+      host: new LocalHost({ id: "local", type: "local" }),
+      cwd: work,
+      profile: "build-box",
+      remoteName: "Build box",
+      transport,
+      token: tokens.get(to)!,
+      receipts: new DelegationReceipts(join(work, "receipts")),
+      binding: bindings.get(to)!,
+      pollMs: 50,
+      ...extra,
+    });
+  }
+
   /** One delegated step: its deliverables' paths, what it said, and how it ends. */
   async function step(
     to: Worker,
@@ -254,35 +290,11 @@ describe("binary deliverables of a delegated run (#2543)", () => {
   ) {
     const { signal, pictureType = "image/png", ...extra } = options;
     proxy = await proxyTo(to.daemon.port);
-    const transport: DelegationTransport = {
-      connect: () => connect(proxy.port, "127.0.0.1"),
-      failed: () => undefined,
-      close: () => Promise.resolve(),
-    };
     const id = `run_files_${++n}`;
-    const open = () =>
-      openDaemonSession({
-        agent: AgentSpecSchema.parse({
-          id: "remote",
-          type: "orrery-daemon",
-          profile: "build-box",
-          workflow: "make-files",
-        }),
-        host: new LocalHost({ id: "local", type: "local" }),
-        cwd: work,
-        profile: "build-box",
-        remoteName: "Build box",
-        transport,
-        token: tokens.get(to)!,
-        receipts: new DelegationReceipts(join(work, "receipts")),
-        binding: bindings.get(to)!,
-        pollMs: 50,
-        ...extra,
-      });
     const out = join(work, id);
     const said: SessionUpdateEvent[] = [];
     const prompt = async (attempt = 1) => {
-      const session = await open();
+      const session = await open(to, extra);
       session.onUpdate((event) => said.push(event));
       try {
         return await session.prompt("ignored", {
@@ -434,5 +446,147 @@ describe("binary deliverables of a delegated run (#2543)", () => {
     expect(sha(await readFile(s.picture))).toBe(sha(png));
     // The finished run's file, not a second run's.
     expect(proxy.calls.filter((c) => c.method === "runs.admit")).toHaveLength(admitted);
+  }, 60_000);
+
+  /** A run of a parent whose one step is delegated: its log's updates and its store. */
+  async function parentRun(
+    to: Worker,
+    extra: Partial<OpenDaemonSessionOptions> = {},
+    vars: Record<string, string> = {},
+    during: () => Promise<void> = () => Promise.resolve(),
+  ) {
+    const dir = await scratch("parent-store");
+    const stores = fileStores(dir);
+    const parent = parseWorkflow(`
+id: hand-over
+name: Hand over
+start: s
+inputSchema:
+  fields:
+    token: { type: string, sensitive: true }
+nodes:
+  s: { type: start }
+  hand: { type: agent, agent: { id: remote }, prompt: "make them" }
+  e: { type: end }
+edges: [{ from: s, to: hand }, { from: hand, to: e }]
+`);
+    const agents = [{ id: "remote", type: "orrery-daemon", profile: "build-box", workflow: "make-files" }];
+    const orchestrator = new Orchestrator({
+      stores,
+      agents: AgentRegistry.fromConfig(
+        parseOrreryConfig({ agents, remotes: [{ id: "build-box", destination: "build.example" }] }),
+      ),
+      workflows: new WorkflowRegistry().register(parent),
+      templates: new TemplateRegistry(),
+      workspaceProvider: new LocalWorkspaceProvider(dir),
+      sessionFactory: (o) => open(to, { ...extra, agent: o.agent, host: o.host, cwd: o.cwd }),
+    });
+    const running = orchestrator.startAndRun({ workflowId: "hand-over", vars });
+    await during();
+    const state = await running;
+    const events = await stores.events.read(state.run.id);
+    const updates = events.flatMap((e) => (e.type === "agent.update" ? [e.payload.update] : []));
+    return {
+      status: state.run.status,
+      stores,
+      media: updates.flatMap((u) => u.media ?? []),
+      omitted: updates.flatMap((u) => u.mediaOmitted ?? []),
+      log: JSON.stringify(events),
+    };
+  }
+
+  /** The media the worker's own log names, newest run first. */
+  async function workerMedia(): Promise<AgentMedia[]> {
+    const { runs } = await call<{ runs: { id: string }[] }>(worker.daemon, "runs.list", {});
+    const { events } = await call<{ events: { payload: { update?: { media?: AgentMedia[] } } }[] }>(
+      worker.daemon,
+      "runs.events",
+      { runId: runs[0]!.id, limit: 500 },
+    );
+    return events.flatMap((e) => e.payload.update?.media ?? []);
+  }
+
+  it("copies the pictures of the remote run's agents into the parent's store, under ids of its own", async () => {
+    const [one, two] = [picture(MIB + 5, 7), picture(900, 8)];
+    worker.script({ images: [one, two] });
+    proxy = await proxyTo(worker.daemon.port);
+    const { status, stores, media, omitted, log } = await parentRun(worker);
+    expect(status).toBe("completed");
+    expect(omitted).toEqual([]);
+    expect(media.map(({ mediaType, size, contentHash }) => ({ mediaType, size, contentHash }))).toEqual(
+      [one, two].map((b) => ({ mediaType: "image/png", size: b.length, contentHash: sha(b) })),
+    );
+    for (const bytes of [one, two]) expect(sha((await stores.media!.read(sha(bytes)))!)).toBe(sha(bytes));
+    const theirs = await workerMedia();
+    expect(theirs.map((m) => m.contentHash)).toEqual([sha(one), sha(two)]);
+    // The parent's log names nothing of the worker's.
+    for (const { id } of theirs) expect(log).not.toContain(id);
+  }, 60_000);
+
+  it("leaves out a picture that holds a value the parent run protects", async () => {
+    const token = "tok-2543-sentinel-of-the-parent";
+    worker.script({ images: [Buffer.concat([picture(900), Buffer.from(token)])] });
+    proxy = await proxyTo(worker.daemon.port);
+    const { status, stores, media, omitted, log } = await parentRun(worker, {}, { token });
+    expect(status).toBe("completed");
+    expect(media).toEqual([]);
+    expect(omitted).toEqual([
+      { reason: "protected", detail: "A picture was left out: it holds a value this run protects." },
+    ]);
+    expect(await stores.media!.list()).toEqual([]);
+    expect(log).not.toContain(token);
+  }, 60_000);
+
+  it("ends the step within the bound when pictures do not come, and says they were left out", async () => {
+    worker.script({ images: Array.from({ length: 6 }, (_, i) => picture(900, i + 1)) });
+    proxy = await proxyTo(worker.daemon.port);
+    let asked = 0;
+    proxy.fate = (method) => (method === "files.stat" && asked++ > 0 ? "hold" : undefined);
+    const began = Date.now();
+    // Any one may take a minute; all of them together, once the run has ended, one second.
+    const { status, media, omitted, log } = await parentRun(worker, { mediaMs: { item: 60_000, afterEnd: 1_000 } });
+    expect(Date.now() - began).toBeLessThan(30_000);
+    expect(status).toBe("completed");
+    expect(media).toHaveLength(1);
+    expect(omitted).toEqual(
+      Array.from({ length: 5 }, () => ({
+        reason: "notCopied",
+        detail: "A picture was left out: it could not be copied from Build box in time or in one piece.",
+      })),
+    );
+    for (const { id } of (await workerMedia()).slice(1)) expect(log).not.toContain(id);
+  }, 60_000);
+
+  it("follows the remote run on while a picture is copied, and gives one copy only so long", async () => {
+    const until = join(await scratch("until"), "go");
+    worker.script({ images: [picture(900)], until });
+    proxy = await proxyTo(worker.daemon.port);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    proxy.fate = (method) => {
+      if (method !== "files.stat") return undefined;
+      release();
+      return "hold";
+    };
+    const { status, omitted } = await parentRun(worker, { mediaMs: { item: 500, afterEnd: 60_000 } }, {}, async () => {
+      await held;
+      const polls = () => proxy.calls.filter((c) => c.method === "runs.events").length;
+      const before = polls();
+      await expect.poll(polls).toBeGreaterThan(before + 3);
+      writeFileSync(until, "");
+    });
+    expect(status).toBe("completed");
+    expect(omitted).toMatchObject([{ reason: "notCopied" }]);
+  }, 60_000);
+
+  it("names no picture with the flag off here, as before", async () => {
+    vi.stubEnv("ORRERY_INCUBATING", "");
+    worker.script({ images: [picture(900)] });
+    proxy = await proxyTo(worker.daemon.port);
+    const { status, log } = await parentRun(worker);
+    expect(status).toBe("completed");
+    expect(log).toContain("[image]");
+    expect(log).not.toMatch(/"media/);
+    expect(proxy.calls.some((c) => c.method.startsWith("files."))).toBe(false);
   }, 60_000);
 });
