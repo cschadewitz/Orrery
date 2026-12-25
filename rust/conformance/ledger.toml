@@ -307,6 +307,7 @@ file = "packages/cli/test/admission-retry-wiring.test.ts"
 how = "inside"
 env = ["ORRERY_RETRY_INTEGRATION=1"]
 node = 1
+stands = "The same calls of a served daemon: `admissions`, `work`, `operator-pages` of `compare.mjs`, and `admits_one_run_for_a_key_and_drives_it` of `rust/crates/orrery-daemon/tests/serve.rs`. The app's part of it stays as it is."
 
 [[suite]]
 file = "packages/cli/test/claude-memory-acceptance-1396.test.ts"
@@ -532,6 +533,7 @@ rust_passed = 6
 file = "packages/cli/test/revision-rpc-wiring.test.ts"
 how = "inside"
 node = 44
+stands = "Its subject is the command line, which stays as it is. The daemon's side of the same calls, with the same command: `corrections` of `compare.mjs`."
 
 [[suite]]
 file = "packages/cli/test/runtime-auth.test.ts"
@@ -543,7 +545,7 @@ note = "It calls the `serve` command as a function."
 file = "packages/cli/test/serve-request-wiring.test.ts"
 how = "inside"
 node = 6
-note = "It calls the `serve` command as a function, with `startDaemon` replaced."
+stands = "It calls the TypeScript `serve` as a function, with `startDaemon` replaced. What it asks of the Rust one: `lifecycle` (when Requests are offered) and `program` (the end of their run is settled) of `compare.mjs`, `rust/crates/orrery-server/tests/it/execution_renewal.rs` (on whose authority a run goes on)."
 
 [[suite]]
 file = "packages/cli/test/tailnet-hosts-1225.test.ts"

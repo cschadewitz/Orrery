@@ -13,9 +13,11 @@ const PRINCIPALS = [
 const UNKNOWN = "00000000-0000-4000-8000-000000000001";
 
 export async function session({ start, cli }) {
-  const tokens = {};
-  for (const [name, ...options] of PRINCIPALS)
-    tokens[name] = JSON.parse(await cli(["auth", "issue", name, ...options, "--json"])).token;
+  const [tokens, ids] = [{}, {}];
+  for (const [name, ...options] of PRINCIPALS) {
+    const issued = JSON.parse(await cli(["auth", "issue", name, ...options, "--json"]));
+    [tokens[name], ids[name]] = [issued.token, issued.credential.id];
+  }
   const daemon = await start();
   const { call, must, until } = daemon;
   const { identity } = (await call("hello", HELLO)).result;
@@ -31,6 +33,13 @@ export async function session({ start, cli }) {
   await until("inputs.list", { runId: once.runId }, ({ inputs }) => inputs.length > 0);
   await call("runs.admit", command("once", { idempotencyKey: "once" }));
   await call("runs.admit", command("twice", { idempotencyKey: "once" }));
+  await call("runs.start", command("once", { idempotencyKey: "once" }));
+  await call("runs.start", command("twice", { idempotencyKey: "once" }));
+  const socket = await daemon.socket("a socket");
+  await socket.request(1, "runs.admit", command("once", { idempotencyKey: "once" }));
+  await socket.request(2, "runs.admit", command("twice", { idempotencyKey: "once" }));
+  socket.drain("the same run over a socket");
+  socket.close();
   const receipt = await call("admissions.get", { operationId: once.operationId, expectedScope: scope });
   await call("admissions.find", { idempotencyKey: "once" });
   await call("admissions.reconcile", { operationId: once.operationId });
@@ -99,7 +108,7 @@ export async function session({ start, cli }) {
     await call("runs.admit", command(name, { idempotencyKey: "once" }), { as: tokens[name] });
   await call("runs.admit", command("nobody"), { as: null });
 
-  // A receipt outlives the run, and the daemon.
+  // A receipt outlives the run, and the daemon, and not the credential of who asks for it.
   await call("runs.cancel", { runId: once.runId, reason: "Enough." });
   await call("admissions.get", { operationId: once.operationId });
   await daemon.stop();
@@ -108,5 +117,8 @@ export async function session({ start, cli }) {
   await again.call("admissions.reconcile", { operationId: once.operationId });
   await again.call("runs.admit", command("once", { idempotencyKey: "once" }));
   await again.call("runs.admit", command("never", { idempotencyKey: "never" }));
+  await again.call("admissions.get", { operationId: hers.operationId }, { as: tokens.alice });
+  await cli(["auth", "revoke", ids.alice]);
+  await again.call("admissions.get", { operationId: hers.operationId }, { as: tokens.alice });
   await again.stop();
 }
