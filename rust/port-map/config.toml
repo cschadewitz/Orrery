@@ -21,13 +21,15 @@ blob = "1201c40c565e2afb4130aa0ec2803662d183b880"
 
 [[source]]
 ts = "packages/daemon/src/config-collection-edits.ts"
-state = "todo"
+state = "ported"
 blob = "f390e20394acbaf781ce983fda0c2225852be443"
+rust = ["rust/crates/orrery-config/src/config_collection_edits.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-form-defaults.ts"
-state = "todo"
+state = "ported"
 blob = "2ee7be555978f315fd8b66aa44c5e24861e51313"
+rust = ["rust/crates/orrery-config/src/config_form_defaults.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-form-schema.ts"
@@ -36,8 +38,9 @@ blob = "28a69c30cf0a1395eafd96761f51bc6d96fe7634"
 
 [[source]]
 ts = "packages/daemon/src/config-form-visibility.ts"
-state = "todo"
+state = "ported"
 blob = "bb4a27c337d079e666cd1c7e6f777a5fa8b93517"
+rust = ["rust/crates/orrery-config/src/config_form_visibility.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-model.ts"
@@ -46,8 +49,9 @@ blob = "645c2c45d8f73fa94d718a96b5c76726ca02f61e"
 
 [[source]]
 ts = "packages/daemon/src/config-references.ts"
-state = "todo"
+state = "ported"
 blob = "f452e6440fbfc7e56503b4e82ce7243ccf9d1f94"
+rust = ["rust/crates/orrery-config/src/config_references.rs"]
 
 [[source]]
 ts = "packages/daemon/src/config-schema.ts"
@@ -353,3 +357,4 @@ blob = "e9b6b7af1a55f794fcc9c38c2fc52a0ec320318f"
 ts = "packages/protocol/test/workflow-inputs.test.ts"
 state = "todo"
 blob = "e55321933643497f2b36aaa4bbc50f163c7934f7"
+
