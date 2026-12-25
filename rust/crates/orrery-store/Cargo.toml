@@ -12,6 +12,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+aho-corasick.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
@@ -30,8 +31,8 @@ sha2.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-futures-util.workspace = true
 orrery-sys = { workspace = true, features = ["faults"] }
 orrery-testkit.workspace = true
+orrery-vectors.workspace = true
 pretty_assertions.workspace = true
 tempfile.workspace = true
