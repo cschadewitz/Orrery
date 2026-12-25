@@ -152,9 +152,9 @@ enrollment regardless.
   It is stored and forgotten with the enrollment. A phone that cannot make one pairs without it
   and stays view only; a phone paired before #476 must pair again to answer or cancel.
 - **The flow.** `mobile.catalog`, then `mobile.commandPrepare` for the run or gate as the phone
-  shows it. The daemon's presentation (consequence, options, nonce, revision) fills a confirm
-  sheet with the host, run, step, input and option; the consequence is worded on the phone from
-  its key, and an answer says it is recorded only. Confirming signs
+  shows it. The daemon's presentation (consequence, nonce, revision) fills a confirm sheet with
+  the host, run, step, input and the answer in the app's own words; the consequence is worded on
+  the phone from its key, and an answer says it is recorded only. Confirming signs
   `orrery-mobile-command-v1` over the exact command with the confirmation key, which asks for Face
   ID or the passcode each time.
 - **The pending command.** `CommandRunner` stores the signed command (`commandId`, intent, nonce,
@@ -163,8 +163,15 @@ enrollment regardless.
   id and signature are sent again, never a new id. After a relaunch or a reconnect the phone only
   looks up; sending again needs a tap. A command the daemon has not settled is shown as in
   progress or unknown, and refusals are worded plainly.
-- **Options.** Attention items carry no option list, so the approval screen prepares once with a
-  probe option id and reads the options from the blocked presentation.
+- **Options.** Attention items carry no option list. On a daemon at protocol 2.172 or later
+  (the session's `protocol`), the approval screen asks for them with option discovery: an
+  `answer` preparation with no option, which the daemon checks like any preparation and answers
+  with the option ids, `option-required` and no nonce. The phone offers the gate only when every
+  id is one it words itself (`ReadableOption`: approve, reject, yes, no, continue, stop, retry,
+  skip, as "Approve", "Reject" and so on); labels never reach the phone, and an id it cannot word
+  is never shown. Otherwise, and on an older daemon (which the phone does not ask at all), it
+  says "Answer this one in Orrery on your desktop." A tapped option is prepared again, and only
+  that presentation can be confirmed. Cancel works on any daemon that serves commands.
 
 ## The app
 

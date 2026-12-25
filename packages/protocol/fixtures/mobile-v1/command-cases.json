@@ -342,6 +342,81 @@
     "expectation": "An absent member is left out; null is refused."
   },
   {
+    "id": "presentation-options-required-without-options",
+    "base": "presentation-options",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/options",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "options",
+    "expectation": "Option discovery (2.172) lists the options to choose from."
+  },
+  {
+    "id": "presentation-options-required-empty",
+    "base": "presentation-options",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/options",
+        "value": []
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "options",
+    "expectation": "Option discovery with no options is refused: there is nothing to choose."
+  },
+  {
+    "id": "presentation-options-with-nonce",
+    "base": "presentation-options",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/nonce",
+        "value": "synthetic-nonce-000000000000000000000000"
+      },
+      {
+        "path": "/expiresAt",
+        "value": "2026-10-04T10:02:00Z"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "path": "nonce",
+    "expectation": "Option discovery is never actionable: it carries no nonce."
+  },
+  {
+    "id": "presentation-options-unknown-option",
+    "base": "presentation-options",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/options/1",
+        "value": "ship-to-prod"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An option id outside the readable set decodes; a phone then leaves the decision on the desktop."
+  },
+  {
+    "id": "presentation-legacy-options",
+    "base": "presentation",
+    "schema": "presentation",
+    "changes": [
+      {
+        "path": "/options",
+        "value": ["approve", "reject"]
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A daemon from 2.124 to 2.171 sent options with any answer presentation: it decodes, and a phone does not offer them."
+  },
+  {
     "id": "receipt-unknown-state",
     "base": "receipt-resolved",
     "schema": "receipt",

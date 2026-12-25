@@ -5,6 +5,11 @@
 // packages/protocol/src/mobile.ts. A command result is not a packet: it is the method's `result`,
 // read by ``MobileWire/parseCatalog(_:)``, ``MobileWire/parsePresentation(_:)`` and
 // ``MobileWire/parseReceipt(_:)`` with the same first refusal path zod reports.
+//
+// Protocol 2.172 adds option discovery: an answer prepared with no option is presented as
+// `option-required` with the gate's option ids and no nonce, and a phone then prepares the option
+// the person chose. ``MobileCommandContract/readableOptionIds`` is the only set of ids a phone
+// offers; a gate with any other option is answered on the desktop.
 
 /// The command kinds this build knows. `launch` keeps its name, but no daemon serves it and this
 /// build never sends it.
@@ -24,6 +29,9 @@ public enum MobileCommandRefusal: String, Sendable, Codable, CaseIterable {
     case nonce
     case signature
     case conflict
+    /// Protocol 2.172, only as a presentation's `blocked`: option discovery. The presentation
+    /// lists the gate's option ids; the person chooses one and the phone prepares it.
+    case optionRequired = "option-required"
 }
 
 /// `MOBILE_COMMAND_OUTCOMES`: what a resolved command came to.
@@ -38,6 +46,8 @@ public enum MobileConsequenceKey: String, Sendable, Codable, CaseIterable {
     case answerRecordOnly = "ANSWER_RECORD_ONLY"
     case cancelRun = "CANCEL_RUN"
     case launchWorkflow = "LAUNCH_WORKFLOW"
+    /// Option discovery (protocol 2.172): nothing to confirm until one option is chosen.
+    case answerChooseOption = "ANSWER_CHOOSE_OPTION"
 }
 
 /// The only `via` a receipt's attribution names.
@@ -82,6 +92,8 @@ public struct MobileCommandPresentation: Sendable, Hashable, Codable {
     public var consequenceText: String
     public var evidence: MobileEvidence
     /// The option ids an answer's gate offers. Ids only: an option's label stays on the desktop.
+    /// A daemon at 2.172 or later sends them only with option discovery (`option-required`); a
+    /// client reads them from nothing else.
     public var options: [String]?
     public var actionable: Bool
     public var blocked: MobileCommandRefusal?
@@ -192,6 +204,23 @@ public enum MobileCommandContract {
     public static let nonceSeconds: Double = 120
     /// Members a command's `target` or `payload` may hold.
     public static let maxFields = 8
+    /// `MOBILE_OPTION_DISCOVERY_MINOR`: the session protocol minor (major 2) from which a phone
+    /// may discover an answer's options. Below it the phone sends no answer preparation at all.
+    public static let optionDiscoveryMinor = 172
+    /// `MOBILE_READABLE_OPTION_IDS`: the only option ids a phone offers, each worded by the app.
+    public static let readableOptionIds = ["approve", "reject", "yes", "no", "continue", "stop", "retry", "skip"]
+
+    /// Whether a session's protocol serves option discovery.
+    public static func discoversOptions(_ version: MobileVersion?) -> Bool {
+        guard let version else { return false }
+        return version.major == MobileContract.protocolMajor && version.minor >= optionDiscoveryMinor
+    }
+
+    /// `mobileOptionsReadable`: some ids, each exactly one of ``readableOptionIds``, none twice.
+    public static func optionsReadable(_ ids: [String]) -> Bool {
+        !ids.isEmpty && Set(ids).count == ids.count
+            && ids.allSatisfy { id in readableOptionIds.contains { sameScalars($0, id) } }
+    }
 
     /// `MobileCommandIdSchema`: `^[A-Za-z0-9_-]{16,43}$`.
     public static func isCommandId(_ text: String) -> Bool {
@@ -341,6 +370,11 @@ private enum CommandSchemas {
                 evidence.completeness != .omitted || evidence.artifactIds.isEmpty
             }
         }
+        // Option discovery lists the options to choose from (2.172), read as sent.
+        let optionRequired = value[member: "blocked"] == .string(MobileCommandRefusal.optionRequired.rawValue)
+        let listsOptions: Bool
+        if case .array(let items)? = value[member: "options"] { listsOptions = !items.isEmpty } else { listsOptions = false }
+        c.refine(since: start, path + ["options"]) { !optionRequired || listsOptions }
         guard let kind, let target, let payload, let consequence, let evidence, let options, let actionable, let blocked,
             let revision, let nonce, let expiresAt, let policyRevision, let asOf, c.issues.count == start
         else { return nil }

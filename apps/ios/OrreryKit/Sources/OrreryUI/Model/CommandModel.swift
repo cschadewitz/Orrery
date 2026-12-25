@@ -5,6 +5,11 @@
 //   `commands`, it registered a confirmation key at pairing, and the catalog serves the kind.
 // - `answer` is offered on a pending durable gate with its step and input named and its
 //   evidence complete, with the gate's declared options only. `cancel` on a run not yet ended.
+// - The options come from option discovery (protocol 2.172), only on a daemon that serves it.
+//   A phone offers a gate only when every option id is one it words itself (`ReadableOption`);
+//   labels never leave the desktop, and an id it cannot word is never shown. Otherwise, and on an
+//   older daemon, the answer stays on the desktop. The chosen option is prepared again before
+//   anything can be confirmed.
 // - The consequence is worded here from the presentation's key and ids; nothing a run wrote is
 //   shown as one, and a key this build does not know offers nothing.
 // - A tapped notification never acts: it only opens Attention.
@@ -97,10 +102,78 @@ public enum CancelOffer {
     }
 }
 
-/// The option id a phone prepares with to learn a gate's options: the contract sends the options
-/// with any answer presentation, and an id the gate does not offer is presented as blocked.
-public enum OptionProbe {
-    public static let optionId = "orrery-phone-options"
+/// An option a phone may offer (protocol 2.172): one of `MOBILE_READABLE_OPTION_IDS`, worded
+/// with the app's own fixed text. An option's label is its workflow author's text and never
+/// reaches the phone, so an id outside this set is never shown.
+public struct ReadableOption: Sendable, Hashable, Identifiable {
+    /// The wire key, sent back exactly as the daemon listed it.
+    public let id: String
+    /// What the person reads and confirms.
+    public let label: String
+
+    /// Every readable id with its wording, in `MobileCommandContract.readableOptionIds` order.
+    public static let all: [ReadableOption] = [
+        ReadableOption(fixed: "approve", "Approve"), ReadableOption(fixed: "reject", "Reject"),
+        ReadableOption(fixed: "yes", "Yes"), ReadableOption(fixed: "no", "No"),
+        ReadableOption(fixed: "continue", "Continue"), ReadableOption(fixed: "stop", "Stop"),
+        ReadableOption(fixed: "retry", "Retry"), ReadableOption(fixed: "skip", "Skip"),
+    ]
+
+    private init(fixed id: String, _ label: String) {
+        self.id = id
+        self.label = label
+    }
+
+    /// Nil for any id this app does not word: compared scalar by scalar, as the contract does.
+    public init?(id: String) {
+        guard let match = Self.all.first(where: { $0.id.unicodeScalars.elementsEqual(id.unicodeScalars) }) else {
+            return nil
+        }
+        self = match
+    }
+}
+
+/// What the approval card offers for a gate's answer: the options to choose from, or why it is
+/// answered on the desktop.
+public enum AnswerChoices: Sendable, Hashable {
+    case options([ReadableOption])
+    case desktopOnly(String)
+
+    /// A decision this phone cannot offer: an older daemon, an option it cannot word, or one the
+    /// daemon keeps on the desktop.
+    public static let desktopText = "Answer this one in Orrery on your desktop."
+
+    /// Before anything is asked: a daemon before 2.172 has no option discovery, so the phone
+    /// sends no answer preparation at all. Nil when it may ask.
+    public static func before(daemon version: MobileVersion?) -> AnswerChoices? {
+        MobileCommandContract.discoversOptions(version) ? nil : .desktopOnly(desktopText)
+    }
+
+    /// From option discovery's presentation for `intent`. Only `option-required` with options
+    /// this app words, every one of them, offers anything.
+    public static func of(_ presentation: MobileCommandPresentation, for intent: CommandIntent) -> AnswerChoices {
+        guard intent.isOptionDiscovery, intent.matches(presentation), !presentation.actionable else {
+            return .desktopOnly(desktopText)
+        }
+        switch presentation.blocked {
+        case .optionRequired?:
+            let ids = presentation.options ?? []
+            let readable = ids.compactMap(ReadableOption.init(id:))
+            guard MobileCommandContract.optionsReadable(ids), readable.count == ids.count else {
+                return .desktopOnly(desktopText)
+            }
+            return .options(readable)
+        case .evidenceIncomplete?:
+            return .desktopOnly(CommandWords.refusal(.evidenceIncomplete))
+        default:
+            return .desktopOnly(desktopText)
+        }
+    }
+
+    /// Option discovery failed: why, in fixed words.
+    public static func of(_ failure: CommandFailure) -> AnswerChoices {
+        .desktopOnly(CommandWords.failure(failure))
+    }
 }
 
 /// The confirm sheet: what the command is, where it goes and what it does.
@@ -132,7 +205,8 @@ public struct CommandConfirmation: Sendable, Hashable, Identifiable {
         if let run = intent.target["runId"] { rows.append(FactRow("Run", run, machine: true)) }
         if let step = intent.target["stepRunId"] { rows.append(FactRow("Step", step, machine: true)) }
         if let request = intent.target["requestId"] { rows.append(FactRow("Input", request, machine: true)) }
-        if let option = intent.payload["optionId"] { rows.append(FactRow("Option", option, machine: true)) }
+        // The option in the app's own words; an id it cannot word is not shown, and not confirmable.
+        if let option = intent.optionId.flatMap(ReadableOption.init(id:)) { rows.append(FactRow("Answer", option.label)) }
         return rows
     }
 
@@ -142,10 +216,12 @@ public struct CommandConfirmation: Sendable, Hashable, Identifiable {
         let run = intent.target["runId"] ?? ""
         switch presentation.consequence {
         case .answerRecordOnly?:
-            return "Record option \(intent.payload["optionId"] ?? "") as the answer to the decision waiting in run \(run)."
+            guard let option = intent.optionId.flatMap(ReadableOption.init(id:)) else { return nil }
+            return "Record the answer \(option.label) for the decision waiting in run \(run)."
         case .cancelRun?:
             return "Cancel run \(run) and the runs it is waiting on. Work in progress stops."
-        case .launchWorkflow?, nil:
+        case .answerChooseOption?, .launchWorkflow?, nil:
+            // Option discovery is never confirmed; a launch is never sent.
             return nil
         }
     }
@@ -164,7 +240,8 @@ public struct CommandConfirmation: Sendable, Hashable, Identifiable {
     }
 
     public var canConfirm: Bool {
-        presentation.actionable && consequence != nil && intent.kind != .launch && intent.matches(presentation)
+        presentation.actionable && consequence != nil && intent.kind != .launch && !intent.isOptionDiscovery
+            && intent.matches(presentation)
     }
 
     public var confirmLabel: String {
@@ -190,6 +267,7 @@ public enum CommandWords {
         case .signature: "This phone's confirmation could not be verified. Nothing was done. Pair this phone again if it keeps happening."
         case .conflict: "This phone already used that command for something else. Nothing was done. Try again."
         case .kindUnknown, .kindReserved, .notInCatalog: "This server does not take that command from a phone."
+        case .optionRequired: "Choose one of the options first."
         }
     }
 

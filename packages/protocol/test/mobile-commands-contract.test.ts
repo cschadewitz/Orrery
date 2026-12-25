@@ -2,12 +2,14 @@
  * The mobile command contract (#476, schema minor 1, protocol 2.124) against the shared
  * fixtures: every command body parses, a presentation is actionable exactly when it carries a
  * nonce, the signing bytes are the ones `commands.json` holds, and a read-only (minor 0) reader
- * of a commands session stays a read-only reader.
+ * of a commands session stays a read-only reader. As of 2.172, an answer's options are discovered
+ * with an empty payload, never with a nonce, and only for a gate whose option ids are readable.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  MOBILE_ANSWER_DISCOVERY_PAYLOAD,
   MOBILE_CAPABILITIES,
   MOBILE_COMMAND_METHODS,
   MOBILE_COMMAND_REFUSALS,
@@ -15,15 +17,20 @@ import {
   MOBILE_COMMANDS_CAPABILITY,
   MOBILE_CONSEQUENCES,
   MOBILE_METHODS,
+  MOBILE_OPTION_DISCOVERY_MINOR,
+  MOBILE_READABLE_OPTION_IDS,
   MOBILE_RESERVED_COMMAND_KINDS,
   MobileCatalogResultSchema,
+  MobileCommandPrepareParamsSchema,
   MobileCommandPresentationSchema,
   MobileCommandReceiptSchema,
   MobileCommandSubmitParamsSchema,
   MobileSessionDataSchema,
   mobileCommandSigningMessage,
   mobileConsequenceText,
+  mobileOptionsReadable,
   pairingProofMessage,
+  PROTOCOL_VERSION,
 } from "../src/index.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -68,7 +75,7 @@ function materializeCommand(entry: (typeof commandCases)[number]): Json {
 describe("mobile command contract", () => {
   it("parses every command body in the shared fixtures", () => {
     expect(MobileCatalogResultSchema.safeParse(commands.catalog).success).toBe(true);
-    for (const id of ["presentation", "presentation-blocked", "presentation-cancel"])
+    for (const id of ["presentation", "presentation-blocked", "presentation-cancel", "presentation-options"])
       expect(MobileCommandPresentationSchema.safeParse(commands[id]).success, id).toBe(true);
     expect(MobileCommandSubmitParamsSchema.safeParse(commands.submit).success).toBe(true);
     for (const id of [
@@ -112,6 +119,44 @@ describe("mobile command contract", () => {
     expect(
       MobileCommandPresentationSchema.safeParse({ ...commands["presentation-blocked"], nonce: "x".repeat(40) }).success,
     ).toBe(false);
+  });
+
+  it("discovers an answer's options with no option named, never actionable, and lists them only then (2.172)", () => {
+    expect(MOBILE_OPTION_DISCOVERY_MINOR).toBe(172);
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(MOBILE_OPTION_DISCOVERY_MINOR);
+    // The parameters: an answer with an empty payload. Only a preparation takes it.
+    const params = { kind: "answer", target: commands.presentation.target, payload: {} };
+    expect(MobileCommandPrepareParamsSchema.safeParse(params).success).toBe(true);
+    expect(MOBILE_ANSWER_DISCOVERY_PAYLOAD.safeParse({}).success).toBe(true);
+    expect(MOBILE_ANSWER_DISCOVERY_PAYLOAD.safeParse({ optionId: "approve" }).success).toBe(false);
+    expect(MOBILE_COMMAND_SHAPES.answer.payload.safeParse({}).success).toBe(false);
+    // The answer: option-required, the options, the discovery consequence and no nonce.
+    const discovered = MobileCommandPresentationSchema.parse(commands["presentation-options"]);
+    expect(discovered).toMatchObject({
+      payload: {},
+      actionable: false,
+      blocked: "option-required",
+      options: ["approve", "reject"],
+      consequence: { key: "ANSWER_CHOOSE_OPTION" },
+    });
+    expect(discovered.nonce).toBeUndefined();
+    expect(discovered.consequence.text).toBe(
+      mobileConsequenceText("ANSWER_CHOOSE_OPTION", { runId: "synthetic-run-1" }),
+    );
+    // A presentation of a chosen option lists none.
+    expect(commands.presentation).not.toHaveProperty("options");
+    expect(commands["presentation-blocked"]).not.toHaveProperty("options");
+    // option-required is a presentation's word, never one a submission is refused with.
+    expect(MOBILE_COMMAND_REFUSALS.at(-1)).toBe("option-required");
+  });
+
+  it("offers a gate on a phone only when every option id is one it can word itself", () => {
+    expect(MOBILE_READABLE_OPTION_IDS).toEqual(["approve", "reject", "yes", "no", "continue", "stop", "retry", "skip"]);
+    expect(mobileOptionsReadable(["approve", "reject"])).toBe(true);
+    expect(mobileOptionsReadable(["yes", "no", "skip"])).toBe(true);
+    // None, an unknown id beside readable ones, another case, padding or a repeat: the desktop.
+    for (const ids of [[], ["approve", "ship-to-prod"], ["Approve"], [" approve"], ["approve", "approve"]])
+      expect(mobileOptionsReadable(ids), JSON.stringify(ids)).toBe(false);
   });
 
   it("signs exactly the bytes commands.json holds, members ordered by name", () => {

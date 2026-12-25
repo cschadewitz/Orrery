@@ -38,12 +38,21 @@
  *    human principal and the device's credential; the audit log and every receipt record
  *    `{ principalId, enrollmentId, via: "mobile" }`.
  *
+ * A preparation is read-only. An `answer` prepared with no option (protocol 2.172) is option
+ * discovery: it meets rules 1 to 3 and the handler's own checks exactly as a preparation of a
+ * chosen option does, then answers a presentation that is never actionable (`option-required`,
+ * with the gate's option ids). No nonce is made or kept for it, and nothing is recorded or
+ * audited, so it can never be submitted; the phone prepares the chosen option again, which is
+ * checked again. Only a gate whose every option id is readable on a phone
+ * (`mobileOptionsReadable`) is answerable there, and only discovery sends option ids.
+ *
  * Every failure leaves as a fixed error: `MOBILE_COMMAND_REFUSED` with a fixed reason, or one of
  * the read facade's codes. Nothing a run, a workflow or a service wrote is forwarded.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { isOrreryError, OrreryError, type RunState } from "@orrery/core";
 import {
+  MOBILE_ANSWER_DISCOVERY_PAYLOAD,
   MOBILE_COMMAND_KINDS,
   MOBILE_COMMAND_NONCE_TTL_SECONDS,
   MOBILE_COMMAND_REFUSALS,
@@ -62,6 +71,7 @@ import {
   ProtocolFault,
   mobileCommandSigningMessage,
   mobileConsequenceText,
+  mobileOptionsReadable,
   type InputsListResult,
   type MobileCatalogResult,
   type MobileCommandAttribution,
@@ -158,6 +168,10 @@ export interface MobilePresented {
   consequence: MobileConsequenceKey;
   values: Readonly<Record<string, string>>;
   evidence: { completeness: MobileCompleteness; artifactIds: readonly string[] };
+  /**
+   * The option ids an answer's gate offers. They go into the presentation revision whenever
+   * given, and to the phone only with `blocked: "option-required"` (option discovery).
+   */
   options?: readonly string[] | undefined;
   /** Why it cannot be submitted now. Absent: it can. */
   blocked?: MobileCommandRefusal | undefined;
@@ -185,7 +199,11 @@ type MobileCommandReceiptOutcome = Extract<MobileCommandReceipt, { state: "resol
  */
 export interface MobileCommandHandler {
   readonly kind: MobileCommandKind;
-  /** Read-only: what the command would do now. May throw a fixed refusal. */
+  /**
+   * Read-only: what the command would do now. May throw a fixed refusal. For an `answer` with an
+   * empty payload (option discovery) it answers `option-required` with the options when, and only
+   * when, a preparation of one of them would be offered, and must never leave it unblocked.
+   */
   present(
     target: Record<string, string>,
     payload: Record<string, string>,
@@ -265,13 +283,20 @@ export class MobileCommands {
   async prepare(raw: unknown, authority: MobileReadAuthority): Promise<MobileCommandPresentation> {
     try {
       const viewer = this.commanding(authority, ["reads", "prepares"]);
+      // Only a device that could confirm what it is shown: one with an enrolled confirmation key.
+      if (!viewer.confirmKey) throw authForbidden();
       const params = MobileCommandPrepareParamsSchema.safeParse(raw ?? {});
       if (!params.success) throw mobileError("PROTOCOL_MESSAGE");
       const handler = this.handler(params.data.kind);
-      const { target, payload } = shaped(handler.kind, params.data.target, params.data.payload);
+      const discovery = handler.kind === "answer" && Object.keys(params.data.payload).length === 0;
+      const { target, payload } = shaped(handler.kind, params.data.target, params.data.payload, discovery);
       const actor = this.actor(authority, viewer);
       const presented = await handler.present(target, payload, actor);
       this.recheck(authority, viewer);
+      // Discovery is never offered for confirmation, and only discovery is `option-required`.
+      if (discovery ? presented.blocked === undefined : presented.blocked === "option-required")
+        throw mobileError("MOBILE_UNAVAILABLE");
+      const listsOptions = presented.blocked === "option-required";
       const revision = this.revision(viewer, handler.kind, target, payload, presented);
       const at = this.now().getTime();
       let nonce: Prepared | undefined;
@@ -295,7 +320,7 @@ export class MobileCommands {
           completeness: presented.evidence.completeness,
           artifactIds: presented.evidence.artifactIds.slice(0, MOBILE_MAX_PAGE_SIZE),
         },
-        ...(presented.options ? { options: presented.options.slice(0, MOBILE_MAX_PAGE_SIZE) } : {}),
+        ...(listsOptions && presented.options ? { options: presented.options.slice(0, MOBILE_MAX_PAGE_SIZE) } : {}),
         actionable: nonce !== undefined,
         ...(presented.blocked !== undefined ? { blocked: presented.blocked } : {}),
         presentationRevision: revision,
@@ -643,15 +668,20 @@ function commandDigest(
     .digest("base64url");
 }
 
-/** A kind's exact target and payload, or the fixed refusal of malformed parameters. */
+/**
+ * A kind's exact target and payload, or the fixed refusal of malformed parameters. With
+ * `discovery`, an `answer`'s payload is the empty one of option discovery (2.172), which only a
+ * preparation takes.
+ */
 function shaped(
   kind: MobileCommandKind,
   target: Record<string, string>,
   payload: Record<string, string>,
+  discovery = false,
 ): { target: Record<string, string>; payload: Record<string, string> } {
   const shape = MOBILE_COMMAND_SHAPES[kind];
   const t = shape.target.safeParse(target);
-  const p = shape.payload.safeParse(payload);
+  const p = (discovery ? MOBILE_ANSWER_DISCOVERY_PAYLOAD : shape.payload).safeParse(payload);
   if (!t.success || !p.success) throw mobileError("PROTOCOL_MESSAGE");
   return { target: t.data, payload: p.data };
 }
@@ -744,10 +774,15 @@ export function operatorMobileCommandHandlers(opts: OperatorMobileCommandOptions
       await visible(principal, target.runId!);
       const listed = await opts.inputs(principal, target.runId!);
       const input = listed.inputs.find((i) => i.id === target.requestId && i.runId === target.runId);
-      const values = { runId: target.runId!, optionId: payload.optionId! };
+      // Option discovery (2.172): no option named yet. The same checks; options only when offered.
+      const choosing = payload.optionId === undefined;
+      const consequence: MobileConsequenceKey = choosing ? "ANSWER_CHOOSE_OPTION" : "ANSWER_RECORD_ONLY";
+      const values: Record<string, string> = choosing
+        ? { runId: target.runId! }
+        : { runId: target.runId!, optionId: payload.optionId! };
       if (!input || input.stepRunId !== target.stepRunId)
         return {
-          consequence: "ANSWER_RECORD_ONLY",
+          consequence,
           values,
           evidence: { completeness: "omitted", artifactIds: [] },
           blocked: "not-available",
@@ -756,23 +791,27 @@ export function operatorMobileCommandHandlers(opts: OperatorMobileCommandOptions
       const options = input.options.map((option) => option.id);
       const ids = input.artifacts.map((artifact) => artifact.id);
       const completeness: MobileCompleteness = ids.length > MOBILE_MAX_PAGE_SIZE ? "truncated" : "complete";
-      // Only a durable workflow gate with declared options. A live ask, free text, or a gate
-      // whose answer would compose a protected Request revision stays on the desktop.
+      // Only a durable workflow gate with declared options, every one of them readable on a
+      // phone (an id a person can confirm; labels never leave the desktop). A live ask, free
+      // text, a gate with an option the phone could only show as an opaque id, or a gate whose
+      // answer would compose a protected Request revision stays on the desktop.
       const desktopOnly =
         input.live !== undefined ||
         input.kind !== "decision" ||
-        options.length === 0 ||
+        !mobileOptionsReadable(options) ||
         input.revision !== undefined ||
         input.revisionActionId !== undefined ||
         input.presentationRevision === undefined;
       const blocked: MobileCommandRefusal | undefined =
-        desktopOnly || !options.includes(payload.optionId!)
+        desktopOnly || (!choosing && !options.includes(payload.optionId!))
           ? "not-available"
           : completeness !== "complete"
             ? "evidence-incomplete"
-            : undefined;
+            : choosing
+              ? "option-required"
+              : undefined;
       return {
-        consequence: "ANSWER_RECORD_ONLY",
+        consequence,
         values,
         evidence: { completeness, artifactIds: ids.slice(0, MOBILE_MAX_PAGE_SIZE) },
         options,

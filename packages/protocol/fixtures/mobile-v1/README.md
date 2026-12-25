@@ -16,7 +16,7 @@ never be fetched or opened.
 | [local.json](local.json) | What a client holds and the wire never carries: connection states and sanitized read failures. No decoder in `src/mobile.ts` reads these; the scenarios deliver them. |
 | [cases.json](cases.json) | Named variants of the three files above. |
 | [scenarios.json](scenarios.json) | Ordered deliveries and local lifecycle events for a client's recovery reducer. |
-| [commands.json](commands.json) | The command surface (schema minor 1, protocol 2.124): a catalog (answer and cancel; `launch` is reserved and not served), an actionable answer, a cancel and a blocked presentation, submit parameters, receipts (a `requested` cancel and an `unknown` cancel among them), a refusal, the refusal of a launch, and one command's exact signing bytes. |
+| [commands.json](commands.json) | The command surface (schema minor 1, protocol 2.124): a catalog (answer and cancel; `launch` is reserved and not served), an actionable answer, a cancel and a blocked presentation, an answer's option discovery (`presentation-options`, protocol 2.172: no option named, `blocked: "option-required"`, the gate's option ids and no nonce; a presentation of a chosen option lists none), submit parameters, receipts (a `requested` cancel and an `unknown` cancel among them), a refusal, the refusal of a launch, and one command's exact signing bytes. |
 | [command-cases.json](command-cases.json) | Named variants of the `commands.json` results (catalog, presentation, receipt), each with the reason and first path every decoder must refuse it with, or none. |
 
 | Packet id | Method |
@@ -128,6 +128,20 @@ Normative. Each rule has a case in `cases.json` (named in brackets) unless it sa
     left the run ended without this command's own marker, so neither `cancelled` nor `ended` is
     claimed and nothing was cancelled again. A client shows it as "ended; this phone cannot tell
     whether it did it".
+16. **Options are discovered, then the choice is prepared (protocol 2.172).** A phone learns a
+    gate's options by preparing an `answer` with an empty payload. The answer is never
+    actionable: `blocked: "option-required"`, consequence `ANSWER_CHOOSE_OPTION`, the option ids,
+    and no nonce [`presentation-options`; `presentation-options-required-without-options`,
+    `presentation-options-required-empty` and `presentation-options-with-nonce` are refused].
+    The phone then prepares the chosen option, and only that is confirmed. A presentation of a
+    chosen option lists no options; one from a daemon before 2.172 may, and a client ignores
+    them [`presentation-legacy-options`]. Labels never leave the desktop, so a client offers a
+    gate only when every option id is one of `MOBILE_READABLE_OPTION_IDS` (`approve`, `reject`,
+    `yes`, `no`, `continue`, `stop`, `retry`, `skip`, exactly), each worded with the client's own
+    fixed text; any other decision is answered on the desktop
+    [`presentation-options-unknown-option` decodes and offers nothing]. A client discovers only
+    on a session whose protocol is 2.172 or later; on an older daemon it sends no answer
+    preparation at all and says to answer on the desktop.
 
 ## Scenarios
 

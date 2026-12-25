@@ -21,7 +21,7 @@
  * | `mobile.watch {}` | `{ instanceId }`, then `mobile.invalidated` notifications (not a packet) |
  * | `mobile.renew { proof? }` | a challenge, then the renewed credential (not a packet) |
  * | `mobile.catalog {}` | the kinds and pinned launches this enrollment may send (2.124) |
- * | `mobile.commandPrepare { kind, target, payload }` | a presentation and a nonce (2.124) |
+ * | `mobile.commandPrepare { kind, target, payload }` | a presentation and a nonce (2.124); an `answer`'s options when it names none (2.172) |
  * | `mobile.commandSubmit { commandId, kind, target, presentationRevision, payload, signature }` | a receipt (2.124) |
  * | `mobile.commandGet { commandId }` | the receipt, or `absent` (2.124) |
  *
@@ -587,6 +587,9 @@ export const MOBILE_COMMAND_NONCE_TTL_SECONDS = 120;
  * - `nonce`: no live presentation for this revision: never prepared, expired or already used.
  * - `signature`: the confirmation key did not sign these exact command bytes.
  * - `conflict`: this `commandId` was used for a different command.
+ * - `option-required` (protocol 2.172): only as a presentation's `blocked`, never as a refusal.
+ *   The answer named no option: this is option discovery, and the presentation lists the gate's
+ *   option ids. Choose one and prepare again for it.
  */
 export const MOBILE_COMMAND_REFUSALS = [
   "kind-unknown",
@@ -598,6 +601,7 @@ export const MOBILE_COMMAND_REFUSALS = [
   "nonce",
   "signature",
   "conflict",
+  "option-required",
 ] as const;
 export type MobileCommandRefusal = (typeof MOBILE_COMMAND_REFUSALS)[number];
 /** The one message `MOBILE_COMMAND_REFUSED` carries. */
@@ -616,6 +620,9 @@ export const MOBILE_CONSEQUENCES = {
     "Cancel run {runId} and the runs it is waiting on. Work in progress stops. The result shows as requested until the run confirms it.",
   LAUNCH_WORKFLOW:
     "Start a new run of workflow {workflowId} at the revision your catalog pins, with no launch inputs. It runs as you on this host.",
+  /** Option discovery (protocol 2.172): nothing is offered for confirmation until one option is chosen. */
+  ANSWER_CHOOSE_OPTION:
+    "Choose an answer to the decision waiting in run {runId}. Nothing is recorded until you prepare and confirm one option.",
 } as const;
 export type MobileConsequenceKey = keyof typeof MOBILE_CONSEQUENCES;
 
@@ -649,7 +656,11 @@ const commandSignature = z
   .max(512)
   .regex(/^[A-Za-z0-9+/]+={0,2}$/);
 
-/** Each known kind's `target` and `payload`, exactly. A member not named here is refused. */
+/**
+ * Each known kind's `target` and `payload`, exactly, as `mobile.commandSubmit` takes them and as
+ * `mobile.commandPrepare` takes them for a command to confirm. A member not named here is refused.
+ * `mobile.commandPrepare` also takes an `answer` with {@link MOBILE_ANSWER_DISCOVERY_PAYLOAD}.
+ */
 export const MOBILE_COMMAND_SHAPES = {
   answer: {
     target: z.strictObject({ runId: commandValue, stepRunId: commandValue, requestId: commandValue }),
@@ -658,6 +669,50 @@ export const MOBILE_COMMAND_SHAPES = {
   cancel: { target: z.strictObject({ runId: commandValue }), payload: z.strictObject({}) },
   launch: { target: z.strictObject({ workflowId: commandValue }), payload: z.strictObject({}) },
 } as const satisfies Record<MobileCommandKind, { target: z.ZodType; payload: z.ZodType }>;
+
+/**
+ * Option discovery (protocol 2.172): the payload of an `answer` preparation that names no option
+ * yet. The daemon runs every check a preparation of a chosen option runs (the device's command
+ * policy and grant, its live enrollment, its scope, the gate being answerable from a phone) and
+ * answers a presentation that is never actionable: `blocked: "option-required"`, consequence
+ * `ANSWER_CHOOSE_OPTION`, the gate's option ids in `options`, and no nonce. Nothing is kept for it,
+ * so it can never be submitted. The phone then prepares the option the person chose, which is
+ * checked again before a nonce is offered. A daemon before 2.172 refuses this payload
+ * (`PROTOCOL_MESSAGE`), so a phone discovers only when its session reports 2.172 or later.
+ */
+export const MOBILE_ANSWER_DISCOVERY_PAYLOAD = z.strictObject({});
+/** The session protocol minor (major {@link MOBILE_PROTOCOL_MAJOR}) from which a phone may discover options. */
+export const MOBILE_OPTION_DISCOVERY_MINOR = 172;
+
+/**
+ * The option ids a phone may offer (protocol 2.172). A gate option's label is text its workflow's
+ * author wrote, and nothing marks any of it as safe to show on a phone, so no label leaves the
+ * desktop. An id is a wire key, and a person cannot be asked to confirm an id they cannot read.
+ * So a gate is answerable from a phone only when every one of its option ids is exactly one of
+ * these (case and all), each of which a phone words itself with fixed text ("Approve", "Reject",
+ * and so on). Any other gate is answered on the desktop: its preparation is `not-available` and
+ * its option ids are never sent.
+ */
+export const MOBILE_READABLE_OPTION_IDS = [
+  "approve",
+  "reject",
+  "yes",
+  "no",
+  "continue",
+  "stop",
+  "retry",
+  "skip",
+] as const;
+export type MobileReadableOptionId = (typeof MOBILE_READABLE_OPTION_IDS)[number];
+
+/** Whether a gate with these option ids may be answered from a phone: some, all readable, none twice. */
+export function mobileOptionsReadable(ids: readonly string[]): boolean {
+  return (
+    ids.length > 0 &&
+    new Set(ids).size === ids.length &&
+    ids.every((id) => (MOBILE_READABLE_OPTION_IDS as readonly string[]).includes(id))
+  );
+}
 
 export const MobileCatalogParamsSchema = z.strictObject({});
 /**
@@ -675,6 +730,11 @@ export const MobileCatalogResultSchema = z.object({
 });
 export type MobileCatalogResult = z.infer<typeof MobileCatalogResultSchema>;
 
+/**
+ * `mobile.commandPrepare`'s parameters. The kind's own shape ({@link MOBILE_COMMAND_SHAPES}) is
+ * checked after the kind, so an unknown kind is refused before its fields are read; an `answer`
+ * may instead carry {@link MOBILE_ANSWER_DISCOVERY_PAYLOAD} (2.172).
+ */
 export const MobileCommandPrepareParamsSchema = z.strictObject({
   kind: name,
   target: commandFields,
@@ -686,7 +746,8 @@ export type MobileCommandPrepareParams = z.infer<typeof MobileCommandPreparePara
  * `mobile.commandPrepare`: what this command would do, as the daemon sees it now. Read-only: it
  * changes no run. `presentationRevision` names exactly this presentation; `nonce` is what the
  * confirmation key signs with it, once, before `expiresAt`. Both are present exactly when the
- * command is `actionable`; otherwise `blocked` says why and nothing can be submitted.
+ * command is `actionable`; otherwise `blocked` says why and nothing can be submitted. Option
+ * discovery (2.172) is never actionable: it is `blocked: "option-required"` and lists `options`.
  */
 export const MobileCommandPresentationSchema = z
   .object({
@@ -695,7 +756,13 @@ export const MobileCommandPresentationSchema = z
     payload: commandFields,
     consequence: z.object({ key: name, text: z.string().min(1).max(MOBILE_SUMMARY_LENGTH) }),
     evidence: z.object({ completeness: MobileCompletenessSchema, artifactIds: z.array(id).max(MOBILE_MAX_PAGE_SIZE) }),
-    /** The option ids an `answer`'s gate offers. Ids only: an option's label stays on the desktop. */
+    /**
+     * The option ids an `answer`'s gate offers. Ids only: an option's label stays on the desktop.
+     * As of 2.172 a daemon sends them only in answer to option discovery, with `blocked:
+     * "option-required"`, and only for a gate a phone may answer (see
+     * {@link MOBILE_READABLE_OPTION_IDS}). A daemon from 2.124 to 2.171 sent them with any
+     * presentation of an `answer`.
+     */
     options: z.array(id).max(MOBILE_MAX_PAGE_SIZE).optional(),
     actionable: z.boolean(),
     blocked: z.enum(MOBILE_COMMAND_REFUSALS).optional(),
@@ -716,6 +783,10 @@ export const MobileCommandPresentationSchema = z
   .refine((p) => omittedIsEmpty(p.evidence.completeness, p.evidence.artifactIds), {
     path: ["evidence", "artifactIds"],
     message: "omitted evidence must list no artifacts",
+  })
+  .refine((p) => p.blocked !== "option-required" || (p.options?.length ?? 0) > 0, {
+    path: ["options"],
+    message: "option discovery lists the options to choose from",
   });
 export type MobileCommandPresentation = z.infer<typeof MobileCommandPresentationSchema>;
 

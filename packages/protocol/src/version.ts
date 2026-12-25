@@ -1171,7 +1171,19 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `hello.methods` for `devices.setMode`, and on a daemon that does not list it refuses the toggle
  * rather than read the policy and write it back. An addition.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 171 };
+/**
+ * 2.172 (#476, mobile companion; incubating flag `mobile-companion`) adds option discovery to
+ * `mobile.commandPrepare`: an `answer` with an empty payload (no `optionId`) is checked exactly as
+ * a real preparation (the device's command policy and grant, its live enrollment, its scope, the
+ * gate being answerable from a phone) and answers a non-actionable presentation, `blocked:
+ * "option-required"` with consequence `ANSWER_CHOOSE_OPTION`, that lists the gate's option ids
+ * and carries no nonce. Nothing is kept or recorded for it. The phone then prepares the chosen
+ * option, which is checked again. Only a gate whose every option id is one of
+ * `MOBILE_READABLE_OPTION_IDS` is answerable from a phone; any other stays on the desktop, and a
+ * presentation lists options only in answer to discovery. A phone asks a session at 2.172 or later
+ * before it discovers; on an older daemon it leaves answers on the desktop. An addition.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 172 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

@@ -904,7 +904,7 @@ commands. This is the simplest path that needs no second enrollment protocol: th
 method that adds or replaces a confirmation key later. `devices.list` shows its fingerprint.
 
 **Default catalog policy** (design input 9). `answer` covers durable gates with declared
-options only: a live ask, free text, a gate whose answer would compose a protected Request
+options only, each option id readable on a phone (below): a live ask, free text, a gate whose answer would compose a protected Request
 revision, and anything whose evidence is truncated stay on the desktop. `cancel` covers runs in
 the device's scope. `launch` is not served: the catalog never lists it, and a preparation or
 submission of it is refused `not-available`. A run executes under a credential that holds launch
@@ -913,6 +913,35 @@ person's. Recording that a run came from a phone is attribution, not a grant. La
 unavailable until there is an explicit least-privilege runtime authority bound to the enrollment
 and the workflow. `coordinator.ask` is reserved and refused (`kind-reserved`); any other kind
 is `kind-unknown`.
+
+**Option discovery and the display-safe rule** (protocol 2.172). Attention items and the
+read facade never carry a gate's options. A phone learns them from `mobile.commandPrepare`
+itself: an `answer` whose payload is empty (`MOBILE_ANSWER_DISCOVERY_PAYLOAD`) is option
+discovery. It goes through every check a preparation of a chosen option goes through, in the
+same order: the read facade's gate and the preparation allowance, the `commands` policy, an
+enrolled confirmation key, the device's own command grant and scope (`deviceCommandPrincipal`; a
+run outside the scope is `RUN_NOT_FOUND`), and the gate being one a phone may answer. A
+read-only, ungranted or out-of-scope device gets the same refusal a preparation gets, and no
+option ids. When every check holds, the answer is a presentation that is never actionable:
+`blocked: "option-required"`, consequence `ANSWER_CHOOSE_OPTION`, the gate's option ids in
+`options`, and no nonce or expiry. Nothing is kept for it (no nonce, no command record, no
+retry key, no audit entry), so it can never be submitted: a submission of its revision is
+refused `nonce`. The person chooses, and the phone prepares that exact option, which is checked
+again from the start, gate and current policy included; only that presentation carries a nonce.
+A gate answered, or a policy changed, in between is refused there. Only discovery lists option
+ids; a presentation of a chosen option lists none.
+
+A gate option's label is text the workflow's author wrote, and nothing in Orrery marks author
+text as safe to show on a phone, so labels never leave the desktop. An id is a wire key, and a
+person is not asked to confirm an id they cannot interpret. So a gate is answerable from a phone
+only when every one of its option ids is exactly one of `MOBILE_READABLE_OPTION_IDS`: `approve`,
+`reject`, `yes`, `no`, `continue`, `stop`, `retry` and `skip` (case-sensitive, no repeats,
+`mobileOptionsReadable`). The phone words each with its own fixed text ("Approve", "Reject",
+...). A gate with any other option id stays on the desktop as a whole, never as a subset of its
+options: discovery and a preparation of any of its options are `not-available`, and its ids are
+not sent. The phone then shows "Answer this one in Orrery on your desktop." A phone discovers
+options only when its session reports protocol 2.172 or later; on an older daemon it sends no
+answer preparation at all and shows the same sentence. Cancel is unaffected.
 
 **A submission, in order.**
 

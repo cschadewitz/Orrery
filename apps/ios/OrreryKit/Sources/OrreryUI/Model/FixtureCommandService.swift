@@ -16,8 +16,9 @@ public enum FixtureCommands: String, Sendable, CaseIterable {
 }
 
 public struct FixtureCommandService: CommandService {
-    /// The options the fixture gate declares.
+    /// The options the fixture gate declares, as its option discovery lists them.
     private let options: [String]
+    private let optionsTemplate: JSONValue
     private let answerTemplate: JSONValue
     private let cancelTemplate: JSONValue
     private let catalogValue: MobileCatalog
@@ -34,13 +35,15 @@ public struct FixtureCommandService: CommandService {
             return found
         }
         guard case .success(let catalog) = MobileWire.parseCatalog(try entry("catalog")) else { throw Failure.shape("catalog") }
-        guard case .success(let presentation) = MobileWire.parsePresentation(try entry("presentation")),
-            case .success = MobileWire.parsePresentation(try entry("presentation-cancel"))
+        guard case .success = MobileWire.parsePresentation(try entry("presentation")),
+            case .success = MobileWire.parsePresentation(try entry("presentation-cancel")),
+            case .success(let discovered) = MobileWire.parsePresentation(try entry("presentation-options"))
         else { throw Failure.shape("presentation") }
         guard case .success(.resolved(let answered)) = MobileWire.parseReceipt(try entry("receipt-resolved")),
             case .success(.resolved(let cancelled)) = MobileWire.parseReceipt(try entry("receipt-requested"))
         else { throw Failure.shape("receipt") }
-        self.options = presentation.options ?? []
+        self.options = discovered.options ?? []
+        self.optionsTemplate = try entry("presentation-options")
         self.answerTemplate = try entry("presentation")
         self.cancelTemplate = try entry("presentation-cancel")
         self.catalogValue = catalog
@@ -50,9 +53,15 @@ public struct FixtureCommandService: CommandService {
 
     public func catalog() async -> Result<MobileCatalog, CommandFailure> { .success(catalogValue) }
 
-    /// The fixture presentation for exactly this intent. An option the gate does not declare is
-    /// presented as blocked, with the options, as the daemon presents it.
+    /// The fixture presentation for exactly this intent. Option discovery lists the options and
+    /// is never actionable; an option the gate does not declare is presented as blocked, with no
+    /// options, as the daemon presents it.
     public func prepare(_ intent: CommandIntent) async -> Result<MobileCommandPresentation, CommandFailure> {
+        if intent.isOptionDiscovery {
+            let value = optionsTemplate.replacing("target", with: Self.fields(intent.target))
+            guard case .success(let presentation) = MobileWire.parsePresentation(value) else { return .failure(.unreadable) }
+            return .success(presentation)
+        }
         var value = intent.kind == .cancel ? cancelTemplate : answerTemplate
         value = value.replacing("target", with: Self.fields(intent.target))
         value = value.replacing("payload", with: Self.fields(intent.payload))

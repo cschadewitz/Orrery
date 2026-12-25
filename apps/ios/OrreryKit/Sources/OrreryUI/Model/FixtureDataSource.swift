@@ -88,10 +88,12 @@ public struct FixtureDataSource: Sendable {
 
     /// The snapshot a phone would hold under `connection`, with the packets it would still show.
     /// With `commands` `.on`, the session is the fixture's with the owner's `commands` policy and
-    /// the `commands` capability (schema minor 1), as `cases.json` `commands-session` has it.
+    /// the `commands` capability (schema minor 1), as `cases.json` `commands-session` has it, from
+    /// a daemon that serves option discovery (protocol 2.172).
     public func snapshot(_ connection: FixtureConnection = .connected, commands: FixtureCommands? = nil) -> CompanionSnapshot {
         var shown = session
         if commands == .on {
+            shown.data.protocol.minor = max(shown.data.protocol.minor, MobileCommandContract.optionDiscoveryMinor)
             shown.data.policy = MobileSessionPolicy(mode: "commands")
             if !shown.data.capabilities.contains(MobileContract.commandsCapability) {
                 shown.data.capabilities.append(MobileContract.commandsCapability)

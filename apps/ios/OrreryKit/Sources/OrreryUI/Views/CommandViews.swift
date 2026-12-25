@@ -26,15 +26,17 @@ public final class CommandController {
         public var id: String { "command" }
     }
 
-    /// A gate's options, as the daemon presents them.
+    /// A gate's options, as option discovery presents them, in the app's own words.
     public enum Options: Equatable {
         case loading
-        case loaded([String])
+        case loaded([ReadableOption])
         case unavailable(String)
     }
 
     public private(set) var access: CommandAccess
     public private(set) var catalog: MobileCatalog?
+    /// The daemon's protocol, as its session reports it: option discovery needs 2.172.
+    public private(set) var daemonProtocol: MobileVersion?
     public private(set) var options: [String: Options] = [:]
     /// The last outcome of a command sent from this phone, by run.
     public private(set) var outcomes: [String: MobileCommandOutcome] = [:]
@@ -64,16 +66,23 @@ public final class CommandController {
     /// What a session read says about commands, as a key that changes when that does.
     public static func sessionKey(_ snapshot: CompanionSnapshot) -> String {
         guard let session = snapshot.session else { return "" }
-        return [session.context.policyRevision, session.data.policy?.mode ?? "", session.data.capabilities.joined(separator: ",")]
-            .joined(separator: "|")
+        return [
+            session.context.policyRevision, session.data.policy?.mode ?? "", session.data.capabilities.joined(separator: ","),
+            "\(session.data.protocol.major).\(session.data.protocol.minor)",
+        ]
+        .joined(separator: "|")
     }
 
     /// The session changed: commands may have been allowed or taken away.
     public func update(_ snapshot: CompanionSnapshot) async {
         let next = CommandAccess.of(session: snapshot.session?.data, hasConfirmationKey: hasConfirmationKey)
         let policyRevision = snapshot.session?.context.policyRevision
-        let changed = next != access || catalog == nil || (policyRevision != nil && policyRevision != catalog?.policyRevision)
+        let version = snapshot.session?.data.protocol
+        let changed =
+            next != access || catalog == nil || (policyRevision != nil && policyRevision != catalog?.policyRevision)
+            || version != daemonProtocol
         access = next
+        daemonProtocol = version
         guard changed else { return }
         options = [:]
         catalog = nil
@@ -85,22 +94,29 @@ public final class CommandController {
         access == .enabled && catalog?.serves(kind) == true
     }
 
-    /// Ask the daemon for a gate's options. Ids only: labels stay on the desktop.
+    /// Discover a gate's options (protocol 2.172): ids only, shown in the app's own words, and
+    /// only when it can word every one. Nothing here can be confirmed; a chosen option is
+    /// prepared again. A daemon before 2.172 is not asked at all.
     public func loadOptions(runId: String, stepRunId: String, requestId: String) async {
         guard serves(.answer), options[requestId] == nil || options[requestId] == .unavailable("") else { return }
+        if let early = AnswerChoices.before(daemon: daemonProtocol) {
+            options[requestId] = Self.shown(early)
+            return
+        }
         options[requestId] = .loading
-        let probe = CommandIntent.answer(runId: runId, stepRunId: stepRunId, requestId: requestId, optionId: OptionProbe.optionId)
-        switch await service.prepare(probe) {
+        let discovery = CommandIntent.answerOptions(runId: runId, stepRunId: stepRunId, requestId: requestId)
+        switch await service.prepare(discovery) {
         case .success(let presentation):
-            if presentation.blocked == .evidenceIncomplete {
-                options[requestId] = .unavailable(CommandWords.refusal(.evidenceIncomplete))
-            } else if let ids = presentation.options, !ids.isEmpty {
-                options[requestId] = .loaded(ids)
-            } else {
-                options[requestId] = .unavailable("This decision has no options a phone can choose. Decide on your desktop.")
-            }
+            options[requestId] = Self.shown(AnswerChoices.of(presentation, for: discovery))
         case .failure(let failure):
-            options[requestId] = .unavailable(CommandWords.failure(failure))
+            options[requestId] = Self.shown(AnswerChoices.of(failure))
+        }
+    }
+
+    private static func shown(_ choices: AnswerChoices) -> Options {
+        switch choices {
+        case .options(let readable): .loaded(readable)
+        case .desktopOnly(let why): .unavailable(why)
         }
     }
 
@@ -234,24 +250,23 @@ struct AnswerCard: View {
                 .task { await controller.loadOptions(runId: runId, stepRunId: stepRunId, requestId: requestId) }
         case .unavailable(let why)?:
             NoteText(why)
-        case .loaded(let ids)?:
-            NoteText("Choose an option. You review it and confirm before anything is sent.")
-            ForEach(ids, id: \.self) { option in
+        case .loaded(let choices)?:
+            NoteText("Choose an answer. You review it and confirm before anything is sent.")
+            ForEach(choices) { option in
                 Button {
                     Task {
                         await controller.choose(
-                            .answer(runId: runId, stepRunId: stepRunId, requestId: requestId, optionId: option))
+                            .answer(runId: runId, stepRunId: stepRunId, requestId: requestId, optionId: option.id))
                     }
                 } label: {
-                    Text(verbatim: option)
-                        .orreryText(.monoBody)
+                    Text(option.label)
                         .wrapsFully()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .orreryButton()
-                .accessibilityLabel("Answer with option \(option)")
+                .accessibilityLabel("Answer \(option.label)")
                 .accessibilityHint("Shows what this answer does before you confirm it")
-                .accessibilityIdentifier("answer-option-\(option)")
+                .accessibilityIdentifier("answer-option-\(option.id)")
             }
         }
     }

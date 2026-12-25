@@ -20,7 +20,7 @@ final class CommandDecodingTests: XCTestCase {
         let presentation = try MobileWire.parsePresentation(Fixtures.command("presentation")).get()
         XCTAssertTrue(presentation.actionable)
         XCTAssertEqual(presentation.consequence, .answerRecordOnly)
-        XCTAssertEqual(presentation.options, ["approve", "reject"])
+        XCTAssertNil(presentation.options)
         XCTAssertEqual(presentation.target["runId"], "synthetic-run-1")
         XCTAssertNotNil(presentation.nonce)
 
@@ -28,6 +28,14 @@ final class CommandDecodingTests: XCTestCase {
         XCTAssertFalse(blocked.actionable)
         XCTAssertEqual(blocked.blocked, .evidenceIncomplete)
         XCTAssertNil(blocked.nonce)
+
+        let discovered = try MobileWire.parsePresentation(Fixtures.command("presentation-options")).get()
+        XCTAssertFalse(discovered.actionable)
+        XCTAssertEqual(discovered.blocked, .optionRequired)
+        XCTAssertEqual(discovered.consequence, .answerChooseOption)
+        XCTAssertEqual(discovered.options, ["approve", "reject"])
+        XCTAssertEqual(discovered.payload, [:])
+        XCTAssertNil(discovered.nonce)
 
         let cancel = try MobileWire.parsePresentation(Fixtures.command("presentation-cancel")).get()
         XCTAssertEqual(cancel.consequence, .cancelRun)
@@ -51,12 +59,25 @@ final class CommandDecodingTests: XCTestCase {
         XCTAssertEqual(
             MobileCommandRefusal.allCases.map(\.rawValue),
             ["kind-unknown", "kind-reserved", "not-in-catalog", "not-available", "evidence-incomplete", "stale", "nonce",
-             "signature", "conflict"])
+             "signature", "conflict", "option-required"])
         for id in ["refused", "refused-launch"] {
             let error = Fixtures.command(id)
             XCTAssertEqual(error[member: "code"], .string(MobileCommandContract.refusedCode))
             guard case .string(let word)? = error[member: "details"]?[member: "reason"] else { return XCTFail(id) }
             XCTAssertNotNil(MobileCommandRefusal(rawValue: word), id)
+        }
+    }
+
+    func testOptionDiscoveryNeedsADaemonAt2_172AndReadableIds() {
+        XCTAssertEqual(MobileCommandContract.optionDiscoveryMinor, 172)
+        XCTAssertFalse(MobileCommandContract.discoversOptions(nil))
+        XCTAssertFalse(MobileCommandContract.discoversOptions(MobileVersion(major: 2, minor: 171)))
+        XCTAssertTrue(MobileCommandContract.discoversOptions(MobileVersion(major: 2, minor: 172)))
+        XCTAssertEqual(
+            MobileCommandContract.readableOptionIds, ["approve", "reject", "yes", "no", "continue", "stop", "retry", "skip"])
+        XCTAssertTrue(MobileCommandContract.optionsReadable(["approve", "reject"]))
+        for ids in [[], ["approve", "ship-to-prod"], ["Approve"], [" approve"], ["approve", "approve"]] {
+            XCTAssertFalse(MobileCommandContract.optionsReadable(ids), "\(ids)")
         }
     }
 

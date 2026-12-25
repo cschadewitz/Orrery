@@ -58,30 +58,52 @@ final class CommandModelTests: XCTestCase {
             MobileDisplayStatus.allCases.filter(CancelOffer.allows), [.running, .waiting, .blocked, .held, .stale])
     }
 
-    func testTheFixtureServicePresentsTheGatesOptionsAndOnlyThose() async throws {
+    func testTheFixtureServiceDiscoversTheGatesOptionsThenPreparesTheChoice() async throws {
         let service = try service()
-        let probe = CommandIntent.answer(
-            runId: "synthetic-run-waiting", stepRunId: "synthetic-step-review", requestId: "synthetic-input-durable",
-            optionId: OptionProbe.optionId)
-        let probed = try await service.prepare(probe).get()
-        XCTAssertFalse(probed.actionable)
-        XCTAssertEqual(probed.blocked, .notAvailable)
-        XCTAssertEqual(probed.options, ["approve", "reject"])
+        let discovery = CommandIntent.answerOptions(
+            runId: "synthetic-run-waiting", stepRunId: "synthetic-step-review", requestId: "synthetic-input-durable")
+        XCTAssertTrue(discovery.isOptionDiscovery)
+        XCTAssertEqual(discovery.payload, [:])
+        let discovered = try await service.prepare(discovery).get()
+        XCTAssertFalse(discovered.actionable)
+        XCTAssertNil(discovered.nonce)
+        XCTAssertEqual(discovered.blocked, .optionRequired)
+        XCTAssertEqual(discovered.consequence, .answerChooseOption)
+        XCTAssertEqual(discovered.options, ["approve", "reject"])
+        // Discovery is never confirmable, whatever it says.
+        XCTAssertFalse(CommandConfirmation(intent: discovery, presentation: discovered, host: "h").canConfirm)
+        guard case .options(let choices) = AnswerChoices.of(discovered, for: discovery) else {
+            return XCTFail("the fixture gate's options are readable")
+        }
+        XCTAssertEqual(choices.map(\.id), ["approve", "reject"])
+        XCTAssertEqual(choices.map(\.label), ["Approve", "Reject"])
 
-        var chosen = probe
-        chosen.payload = ["optionId": "approve"]
+        // The chosen option is prepared again; only that is confirmed, and it lists no options.
+        let chosen = CommandIntent.answer(
+            runId: "synthetic-run-waiting", stepRunId: "synthetic-step-review", requestId: "synthetic-input-durable",
+            optionId: choices[0].id)
         let presentation = try await service.prepare(chosen).get()
         XCTAssertTrue(presentation.actionable)
+        XCTAssertNil(presentation.options)
         let confirmation = CommandConfirmation(intent: chosen, presentation: presentation, host: "host.example.invalid")
         XCTAssertTrue(confirmation.canConfirm)
         XCTAssertEqual(confirmation.title, "Answer this decision?")
         XCTAssertEqual(
-            confirmation.consequence,
-            "Record option approve as the answer to the decision waiting in run synthetic-run-waiting.")
+            confirmation.consequence, "Record the answer Approve for the decision waiting in run synthetic-run-waiting.")
         XCTAssertEqual(
             confirmation.followUp, "This records the answer only. The run continues when it is resumed on your desktop.")
-        XCTAssertEqual(
-            confirmation.facts.map(\.label), ["Host", "Run", "Step", "Input", "Option"])
+        XCTAssertEqual(confirmation.facts.map(\.label), ["Host", "Run", "Step", "Input", "Answer"])
+        XCTAssertEqual(confirmation.facts.last?.value, "Approve")
+        XCTAssertEqual(confirmation.facts.last?.machine, false)
+
+        // An option the gate does not declare is blocked, and lists nothing either.
+        let undeclared = CommandIntent.answer(
+            runId: "synthetic-run-waiting", stepRunId: "synthetic-step-review", requestId: "synthetic-input-durable",
+            optionId: "skip")
+        let blocked = try await service.prepare(undeclared).get()
+        XCTAssertFalse(blocked.actionable)
+        XCTAssertEqual(blocked.blocked, .notAvailable)
+        XCTAssertNil(blocked.options)
 
         guard case .resolved(_, let resolution) = await service.confirm(presentation, intent: chosen) else {
             return XCTFail("resolved")
@@ -103,6 +125,70 @@ final class CommandModelTests: XCTestCase {
         XCTAssertEqual(CommandWords.cancelState(outcome: .requested, runStatus: .running),
             "Cancel requested from this phone. The run has not confirmed it yet.")
         XCTAssertEqual(CommandWords.cancelState(outcome: .requested, runStatus: .cancelled), "Run cancelled.")
+    }
+
+    func testOnlyReadableOptionsAreOfferedAndInTheAppsOwnWords() throws {
+        XCTAssertEqual(ReadableOption.all.map(\.id), MobileCommandContract.readableOptionIds)
+        XCTAssertEqual(
+            ReadableOption.all.map(\.label), ["Approve", "Reject", "Yes", "No", "Continue", "Stop", "Retry", "Skip"])
+        XCTAssertNil(ReadableOption(id: "Approve"))
+        XCTAssertNil(ReadableOption(id: "ship-to-prod"))
+        XCTAssertNil(ReadableOption(id: " approve"))
+
+        let discovery = CommandIntent.answerOptions(
+            runId: "synthetic-run-1", stepRunId: "synthetic-step-1", requestId: "synthetic-request-1")
+        let base = Fixtures.command("presentation-options")
+        // One id the app cannot word keeps the whole decision on the desktop: no subset is offered.
+        for ids in [["approve", "ship-to-prod"], ["approve", "approve"], ["Approve", "Reject"]] {
+            let value = base.setting("options", to: .array(ids.map(JSONValue.string)))
+            let presentation = try MobileWire.parsePresentation(value).get()
+            XCTAssertEqual(AnswerChoices.of(presentation, for: discovery), .desktopOnly(AnswerChoices.desktopText), "\(ids)")
+        }
+        XCTAssertEqual(AnswerChoices.desktopText, "Answer this one in Orrery on your desktop.")
+        // A gate the daemon keeps on the desktop, and one whose evidence was cut, say so.
+        let notAvailable = base.setting("blocked", to: .string("not-available")).setting("options", to: nil)
+        XCTAssertEqual(
+            AnswerChoices.of(try MobileWire.parsePresentation(notAvailable).get(), for: discovery),
+            .desktopOnly(AnswerChoices.desktopText))
+        let cut = base.setting("blocked", to: .string("evidence-incomplete")).setting("options", to: nil)
+            .setting("evidence", "completeness", to: .string("truncated"))
+        XCTAssertEqual(
+            AnswerChoices.of(try MobileWire.parsePresentation(cut).get(), for: discovery),
+            .desktopOnly(CommandWords.refusal(.evidenceIncomplete)))
+        // A presentation for another command, or an actionable one, offers nothing.
+        let other = CommandIntent.answerOptions(runId: "synthetic-run-2", stepRunId: "synthetic-step-1", requestId: "synthetic-request-1")
+        let discovered = try MobileWire.parsePresentation(base).get()
+        XCTAssertEqual(AnswerChoices.of(discovered, for: other), .desktopOnly(AnswerChoices.desktopText))
+        let actionable = try MobileWire.parsePresentation(Fixtures.command("presentation")).get()
+        XCTAssertEqual(AnswerChoices.of(actionable, for: discovery), .desktopOnly(AnswerChoices.desktopText))
+        // An option the app cannot word is never confirmable, even if a daemon offered a nonce.
+        let opaque = CommandIntent.answer(
+            runId: "synthetic-run-1", stepRunId: "synthetic-step-1", requestId: "synthetic-request-1", optionId: "ship-to-prod")
+        let offered = try MobileWire.parsePresentation(
+            Fixtures.command("presentation").setting("payload", "optionId", to: .string("ship-to-prod"))
+        ).get()
+        let confirmation = CommandConfirmation(intent: opaque, presentation: offered, host: "h")
+        XCTAssertNil(confirmation.consequence)
+        XCTAssertFalse(confirmation.canConfirm)
+        XCTAssertFalse(confirmation.facts.contains { $0.value == "ship-to-prod" })
+    }
+
+    func testAnOlderDaemonIsNotAskedForOptions() {
+        XCTAssertEqual(
+            AnswerChoices.before(daemon: MobileVersion(major: 2, minor: 171)), .desktopOnly(AnswerChoices.desktopText))
+        XCTAssertEqual(AnswerChoices.before(daemon: nil), .desktopOnly(AnswerChoices.desktopText))
+        XCTAssertEqual(
+            AnswerChoices.before(daemon: MobileVersion(major: 3, minor: 200)), .desktopOnly(AnswerChoices.desktopText))
+        XCTAssertNil(AnswerChoices.before(daemon: MobileVersion(major: 2, minor: 172)))
+        XCTAssertNil(AnswerChoices.before(daemon: MobileVersion(major: 2, minor: 180)))
+    }
+
+    func testTheCommandsFixtureSessionServesOptionDiscovery() throws {
+        let source = try source()
+        let on = try XCTUnwrap(source.snapshot(.connected, commands: .on).session?.data)
+        XCTAssertTrue(MobileCommandContract.discoversOptions(on.protocol))
+        let readOnly = try XCTUnwrap(source.snapshot(.connected).session?.data)
+        XCTAssertEqual(readOnly.protocol, MobileVersion(major: 2, minor: 0))
     }
 
     func testAnUnknownConsequenceOffersNothing() throws {
