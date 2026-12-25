@@ -240,8 +240,9 @@ note = "Tests only its own fixture, a reference model with no production code."
 
 [[test]]
 ts = "packages/agents/test/command-rules.test.ts"
-state = "todo"
+state = "ported"
 blob = "01e3ec97442781b535a938fffeff7a5aeeaca88b"
+rust = ["rust/crates/orrery-guards/tests/rules/command_rules.rs"]
 
 [[test]]
 ts = "packages/agents/test/fixtures/command-evidence-v1.ts"
@@ -305,8 +306,9 @@ rust = ["rust/crates/orrery-guards/tests/host_ipc_inventory.rs"]
 
 [[test]]
 ts = "packages/agents/test/mcp-title-1021.test.ts"
-state = "todo"
+state = "ported"
 blob = "a63581e483a8313d694748222d08a271d4b87602"
+rust = ["rust/crates/orrery-guards/tests/rules/mcp_title.rs"]
 
 [[test]]
 ts = "packages/agents/test/memory-tool-permissions-1398.test.ts"
@@ -338,13 +340,15 @@ rust = ["rust/crates/orrery-sys/src/owned_fs_native.rs", "rust/crates/orrery-gua
 
 [[test]]
 ts = "packages/agents/test/permission-rule-record-702.test.ts"
-state = "todo"
+state = "ported"
 blob = "b04f3c70f595249011b1812bcd8a37bde7750205"
+rust = ["rust/crates/orrery-guards/tests/rules/permission_rule_record.rs"]
 
 [[test]]
 ts = "packages/agents/test/permission-writer-compatibility.test.ts"
-state = "todo"
+state = "ported"
 blob = "6de5d7deb45abc09d16114dcefee49111974de00"
+rust = ["rust/crates/orrery-guards/tests/rules/permission_writer_compatibility.rs"]
 
 [[test]]
 ts = "packages/agents/test/permissions.test.ts"
@@ -359,8 +363,9 @@ blob = "9350b7a1b1d293c8facc8b893ef78c5407fc3994"
 
 [[test]]
 ts = "packages/agents/test/policy-call-1119.test.ts"
-state = "todo"
+state = "ported"
 blob = "fac777d52537c498011c9d4710f0781f191f66d4"
+rust = ["rust/crates/orrery-guards/tests/rules/policy_call.rs"]
 
 [[test]]
 ts = "packages/agents/test/process-alive.test.ts"
