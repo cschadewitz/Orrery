@@ -14,16 +14,18 @@ use orrery_model::{
     RunCreated, RunState, StepRun, SubworkflowRef, WorkflowDefinition,
 };
 use orrery_protocol::{
-    AgentHostType, AlwaysDecisionDecision, InputAgent, InputKind, InputsListParams, InputsListResult,
+    AgentHostType, AlwaysDecisionDecision, EvalTrialsFilter, InputAgent, InputKind, InputsListParams, InputsListResult,
     LiveDecisionTarget, LiveInputView, LiveInputViewState, OpenInputView, OpenInputViewStanding,
 };
 use orrery_run::live_input;
+use orrery_run::orchestrator::IncludeRun;
 use sha2::{Digest, Sha256};
 
 use super::facts::{facts_from_state, filled};
 use super::pass::{Naming, Pass};
 use super::views::{artifact_view, elapsed};
 use super::{INLINE_WORKFLOW_SEPARATOR, ListScope, ReadModel};
+use crate::eval_trials::passes_trial_filter;
 
 /// The revision of a pending input as it was asked (#474): its identity and when it was asked.
 /// A request asked again (same id or not) has a new `requestedAt`, so a revision shown before
@@ -123,27 +125,29 @@ impl ReadModel {
         // Store-wide, a hidden run's state is never replayed; under a named visible run, its
         // subtree is what is read, and each gate is still checked on its own run.
         // A named run the scope hides is not read at all: its descendants share its root.
-        let pending = match (filled(params.run_id.as_ref()), scope) {
-            (Some(run_id), scope) => {
-                let shown = match scope {
-                    Some(scope) => scope.visible(&run_id).await?,
-                    None => true,
-                };
-                if shown {
-                    self.orc.pending_inputs(Some(&run_id), None).await?
-                } else {
-                    Vec::new()
+        // Store-wide, what an eval trial asks (#2465) is not somebody's work either, unless asked for.
+        let run_id = filled(params.run_id.as_ref());
+        let eval_trials = params.eval_trials.unwrap_or(match run_id {
+            Some(_) => EvalTrialsFilter::Include,
+            None => EvalTrialsFilter::Exclude,
+        });
+        let (orc, trials, scoped) = (self.orc.clone(), self.trials.clone(), scope.cloned());
+        let listed: IncludeRun = Rc::new(move |id: String| {
+            let (orc, trials, scoped) = (orc.clone(), trials.clone(), scoped.clone());
+            Box::pin(async move {
+                if let Some(scope) = &scoped
+                    && !scope.visible(&id).await?
+                {
+                    return Ok(false);
                 }
-            }
-            (None, None) => self.orc.pending_inputs(None, None).await?,
-            (None, Some(scope)) => {
-                let scope = scope.clone();
-                let include = Rc::new(move |id: String| {
-                    let scope = scope.clone();
-                    Box::pin(async move { scope.visible(&id).await }) as _
-                });
-                self.orc.pending_inputs(None, Some(include)).await?
-            }
+                let trial = trials.has(&*orc.stores().events, &id).await?;
+                Ok(passes_trial_filter(eval_trials, trial))
+            })
+        });
+        let pending = match run_id {
+            Some(run_id) if listed(run_id.clone()).await? => self.orc.pending_inputs(Some(&run_id), None).await?,
+            Some(_) => Vec::new(),
+            None => self.orc.pending_inputs(None, Some(listed)).await?,
         };
         if let Some(scope) = scope {
             scope.set_applied();

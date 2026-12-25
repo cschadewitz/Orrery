@@ -107,8 +107,9 @@ rust = ["rust/crates/orrery-core/src/events/reduce.rs"]
 
 [[source]]
 ts = "packages/core/src/events/run-usage.ts"
-state = "todo"
+state = "ported"
 blob = "93609c0b555a00ada641f7020fc8e462b3836516"
+rust = ["rust/crates/orrery-reads/src/run_usage.rs"]
 
 [[source]]
 ts = "packages/core/src/expr/ast.ts"

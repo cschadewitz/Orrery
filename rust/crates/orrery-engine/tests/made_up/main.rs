@@ -12,12 +12,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_base::{Clock, FakeClock, Json, JsonObject, OrreryError, Promise, Result, Subscription, json, spawn};
-use orrery_contracts::agents::{AgentSession, OpenSessionOptions};
+use orrery_contracts::agents::{AgentSession, OpenSessionOptions, SecretUse};
 use orrery_core::expr::JsValue;
 use orrery_core::template::TemplateRegistry;
 use orrery_core::workflow::parse_workflow;
 use orrery_engine::executors::builtin_executors;
 use orrery_engine::orchestrator::{Orchestrator, OrchestratorOptions};
+use orrery_guards::capability_use::CapabilityUse;
 use orrery_js::json::{from_value, parse, stringify, to_value};
 use orrery_model::recovery::needs_effect_review;
 use orrery_model::{
@@ -44,7 +45,7 @@ use orrery_vectors::Answer;
 use regex::Regex;
 use tokio::sync::Notify;
 
-use crate::agents::{Agents, with_prompts};
+use crate::agents::{Agents, skills, with_prompts};
 
 /// Opens no session.
 struct NoAgents;
@@ -373,6 +374,30 @@ struct Installation {
     steps: Vec<Json>,
 }
 
+fn shown_capability(of: &CapabilityUse) -> Json {
+    match of {
+        CapabilityUse::McpServer(of) => json!({
+            "kind": "mcpServer",
+            "id": of.id,
+            "hostId": of.host_id,
+            "hostBinding": of.host_binding,
+            "definition": of.definition,
+            "trustedExecutable": of.trusted_executable,
+        }),
+        CapabilityUse::Skill(of) => json!({ "kind": "skill", "id": of.id, "digest": of.digest }),
+    }
+}
+
+fn shown_secret(of: &SecretUse) -> Json {
+    json!({
+        "secret": of.secret,
+        "provider": of.provider,
+        "hostId": of.host_id,
+        "hostBinding": of.host_binding,
+        "agentId": of.agent_id,
+    })
+}
+
 fn process(home: &Home, stores: Stores) -> (Rc<Orchestrator>, Cancels) {
     let probe = Rc::new(Probe::default());
     let executors = builtin_executors();
@@ -396,6 +421,17 @@ fn process(home: &Home, stores: Stores) -> (Rc<Orchestrator>, Cancels) {
     options.workspace_provider = Some(Rc::new(LocalWorkspaceProvider::new("/work")));
     options.human_input = Some(Rc::new(PausingHumanInput));
     options.executors = Some(Rc::new(executors));
+    if let Some(agents) = home.agents.clone().filter(|agents| agents.given.is_some()) {
+        let asked = agents.clone();
+        options.capability_use = Some(Rc::new(move |run_id, uses| {
+            let granted = asked.granted("use", &run_id, uses.iter().map(shown_capability).collect());
+            Box::pin(async move { granted })
+        }));
+        options.secret_use = Some(Rc::new(move |run_id, uses| {
+            let granted = agents.granted("secret", &run_id, uses.iter().map(shown_secret).collect());
+            Box::pin(async move { granted })
+        }));
+    }
     let orchestrator = Orchestrator::new(options);
     probe.orchestrator.replace(Rc::downgrade(&orchestrator));
     (orchestrator, probe.cancels.clone())
@@ -557,7 +593,7 @@ async fn play(input: Json) -> Json {
         workflows: Rc::new(workflows),
         templates: Rc::new(templates),
         clock: Rc::new(FakeClock::new()),
-        agents: input.get("turns").map(Agents::that),
+        agents: input.get("turns").map(|turns| Agents::that(turns, input.get("given"))),
     };
     let mut here = Installation::new(home, &input);
     let options = StartRunOptions {
@@ -666,7 +702,7 @@ fn normal(value: &Json) -> Json {
     let time = Regex::new(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z").unwrap();
     let length = Regex::new(r#""(durationMs|waitedMs)":\d+"#).unwrap();
     let id = Regex::new(r"\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}|\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b").unwrap();
-    let text = stringify(&sorted(value));
+    let text = stringify(&sorted(value)).replace(&skills(), "/skills");
     let text = time.replace_all(&text, "<time>");
     let text = length.replace_all(&text, "\"$1\":0");
     let mut ids: HashMap<String, String> = HashMap::new();
@@ -705,6 +741,9 @@ fn parting(expected: &Json, actual: &Json) -> Option<String> {
     parted.or_else(|| part("call", &expected["steps"], &actual["steps"]))
 }
 
+/// The longest takes two seconds on a machine that does nothing else.
+const NEVER_ENDS: Duration = Duration::from_secs(60);
+
 fn compare(recorded: &str) {
     let vectors = orrery_vectors::load(recorded);
     let mut parted = Vec::new();
@@ -713,7 +752,7 @@ fn compare(recorded: &str) {
             panic!("case {} was not played", case.name)
         };
         let played = play(parse(&case.input).unwrap());
-        let played = local(async { tokio::time::timeout(Duration::from_secs(8), played).await });
+        let played = local(async { tokio::time::timeout(NEVER_ENDS, played).await });
         let differs = match played {
             Ok(played) => parting(&parse(expected).unwrap(), &normal(&played)),
             Err(_) => Some("it never ends".to_owned()),
@@ -741,4 +780,9 @@ fn runs_those_with_agents_as_the_typescript_engine_does() {
 #[test]
 fn runs_the_rarer_ones_as_the_typescript_engine_does() {
     compare("engine/workflows.wide");
+}
+
+#[test]
+fn runs_those_that_are_given_more_as_the_typescript_engine_does() {
+    compare("engine/workflows.given");
 }

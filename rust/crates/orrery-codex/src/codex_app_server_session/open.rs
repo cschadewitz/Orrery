@@ -666,14 +666,16 @@ impl Session {
         }
         // Experimental, so not in the stable types Orrery pins (#1173).
         if let Some(tools) = &opts.orrery_tools {
-            let specs = codex_orrery_tool_specs(tools.read, tools.peers.as_deref());
+            let specs = codex_orrery_tool_specs(tools.read, tools.peers.as_deref(), tools.memory.as_deref());
             params.insert("dynamicTools".into(), to_json(&specs));
         }
         self.environment_fence(c)?;
         let answer = c.request("thread/start", Value::Object(params)).await?;
         let opened = self.accept_thread(ThreadMethod::Start, &answer, None)?;
-        let peers = opts.orrery_tools.as_ref().is_some_and(|tools| tools.peers.is_some());
-        self.peer_tools_declared.set(peers);
+        if let Some(tools) = &opts.orrery_tools {
+            self.peer_tools_declared.set(tools.peers.is_some());
+            self.memory_tools_declared.set(tools.memory.is_some());
+        }
         self.thread_id.borrow_mut().clone_from(&opened.id);
         Ok(opened)
     }

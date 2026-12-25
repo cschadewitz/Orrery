@@ -23,13 +23,12 @@ use orrery_js::json::{Value, json, parse, stringify};
 use orrery_schema::Parse as _;
 
 use crate::callbacks::Seen;
-use crate::support::{KEY, Place, adapter, local_host};
+use crate::support::{KEY, Place, adapter, local_host, required};
 
 /// Runs a test on the adapter, whose Codex gets its settings from `CODEX_CONFIG` and none from its home.
 fn adapted(seconds: u64, test: impl AsyncFnOnce(&Place)) {
     if adapter().is_none() {
-        let required = std::env::var_os("ORRERY_REQUIRE_INSTALLED_AGENTS").is_some();
-        assert!(!required, "ORRERY_CODEX_ADAPTER names no program");
+        assert!(!required(), "ORRERY_CODEX_ADAPTER names no program");
         println!("not run: ORRERY_CODEX_ADAPTER names no program");
         return;
     }

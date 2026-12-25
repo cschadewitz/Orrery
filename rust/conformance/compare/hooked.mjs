@@ -91,8 +91,8 @@ memory: { repo: "git@github.com:Example/Demo.git" }
 }
 
 /**
- * Who is asked over the web: `answers` by path, each given the answer to write and how often this hook has
- * asked there. It keeps what it was sent.
+ * Who is asked over the web: `answers` by path, each given the answer to write, how often this hook has asked
+ * there, and the event. It keeps what it was sent.
  */
 async function openWeb(answers) {
   const [asked, times] = [new Map(), new Map()];
@@ -121,7 +121,7 @@ async function openWeb(answers) {
         event: JSON.stringify(event) === text ? event : text,
       };
       asked.set(by, [...(asked.get(by) ?? []), sent]);
-      answers[request.url.slice(1).split("?")[0]](answer, count);
+      answers[request.url.slice(1).split("?")[0]](answer, count, event);
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
