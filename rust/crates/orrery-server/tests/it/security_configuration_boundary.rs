@@ -23,7 +23,7 @@ use orrery_config::{Check, ConfigModel, ConfigModelOptions};
 use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_control::reads::ActiveGenerations;
 use orrery_core::config::parse_orrery_config;
-use orrery_js::json::{from_value, parse, stringify};
+use orrery_js::json::{from_value, parse, stringify, to_value};
 use orrery_protocol::PROTOCOL_VERSION;
 use orrery_protocol::errors::wire_error;
 use orrery_reads::ReadModel;
@@ -313,7 +313,7 @@ impl Fixture {
     }
 
     fn audited(&self) -> String {
-        serde_json::to_string(&*self.audit.records.borrow()).unwrap()
+        stringify(&to_value(&*self.audit.records.borrow()))
     }
 }
 
