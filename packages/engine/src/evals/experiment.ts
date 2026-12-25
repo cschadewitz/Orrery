@@ -38,6 +38,12 @@ export interface EvalEngine {
   journal: ExperimentJournal;
   /** Asks a judge's agent. By default the agent itself, from the experiment's own configuration. */
   judge?: (material: GenerationMaterial) => EvalJudgeAsk;
+  /**
+   * Called with each trial's run once it exists and before any of it executes, for the host to
+   * record who owns it, as it does for a run it admits itself. Called again when a trial is
+   * continued. If it throws, the run is cancelled.
+   */
+  onTrialRun?: (runId: string) => Promise<void>;
 }
 
 const refuse = (message: string, issues?: { path: string; message: string }[]) =>
@@ -225,7 +231,10 @@ export async function runEvalExperiment(
   });
 }
 
-/** Grade a finished trial again (its latest attempt), as a further round. Runs nothing but judges. */
+/**
+ * Grade a finished trial again (its latest attempt), as a further round. Runs nothing but judges.
+ * One that is cancelled keeps the grades there were.
+ */
 export async function regradeEvalTrial(
   engine: EvalEngine,
   experimentId: string,
@@ -234,7 +243,7 @@ export async function regradeEvalTrial(
 ): Promise<ExperimentState> {
   return owned(engine, experimentId, async () => {
     const { experiment, journal } = await open(engine, experimentId);
-    return regradeTrial(journal, trialId, await grading(engine, experiment, cancel));
+    return regradeTrial(journal, trialId, await grading(engine, experiment, cancel), cancel);
   });
 }
 

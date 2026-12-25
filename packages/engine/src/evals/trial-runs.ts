@@ -38,6 +38,8 @@ export interface EvalTrialRunsOptions {
   experiment: Pick<ExperimentState, "experimentId" | "suite" | "pins">;
   /** The person who started the experiment: its trials are their runs. */
   actor: MutationActor;
+  /** See `EvalEngine.onTrialRun`. */
+  onTrialRun?: (runId: string) => Promise<void>;
 }
 
 export class EvalTrialRuns implements TrialRuns {
@@ -73,6 +75,12 @@ export class EvalTrialRuns implements TrialRuns {
     if (found === "absent") {
       const refused = await this.start(trial, runId);
       if (refused) return refused;
+    }
+    try {
+      await this.o.onTrialRun?.(runId);
+    } catch (error) {
+      await cancelRun("the eval trial's run could not be recorded as its starter's");
+      throw error;
     }
 
     orchestrator.treeHumanInput.set(

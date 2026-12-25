@@ -205,16 +205,33 @@ export async function runExperiment(options: ExperimentRunnerOptions): Promise<E
   return state;
 }
 
-/** Grade a finished trial again, keeping its earlier grades in the journal. Runs nothing. */
+/**
+ * Grade a finished trial again, keeping its earlier grades in the journal. Runs nothing. Cancelled
+ * part way, the earlier grades stand: a round is added only when judges had cost something by then.
+ */
 export async function regradeTrial(
   journal: TrialJournal,
   trialId: string,
   grade: GradeTrial,
+  cancel: AbortSignal,
 ): Promise<ExperimentState> {
   const state = await journal.state();
   const trial = state.trials.find((t) => t.plan.trialId === trialId);
   if (trial?.status !== "finished") return state;
-  const grades = await grade(trial);
+  let grades = await grade(trial);
+  if (cancel.aborted && trial.round > 0) {
+    if (!grades.some((g) => g.judge?.usage)) return state;
+    grades = trial.grades.map((earlier) => sameGrade(earlier, grades));
+  }
   const round = trial.round + 1;
   return (await journal.append({ type: "trial.graded", trialId, attempt: trial.attempt, round, grades })).state;
+}
+
+/** An earlier grade as it stood, with what asking its judge once more has cost since. */
+function sameGrade(earlier: EvalGrade, stopped: readonly EvalGrade[]): EvalGrade {
+  const asked = stopped.find((g) => g.graderId === earlier.graderId)?.judge;
+  const judge = earlier.judge ?? asked;
+  if (!judge) return earlier;
+  const { usage: _counted, ...who } = judge;
+  return { ...earlier, judge: { ...who, ...(asked?.usage ? { usage: asked.usage } : {}) } };
 }

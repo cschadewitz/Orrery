@@ -420,6 +420,27 @@ describe("stopping and starting again", () => {
   });
 });
 
+describe("who owns a trial's run", () => {
+  it("is recorded before any of it executes", async () => {
+    const w = await world();
+    const seen: string[] = [];
+    w.engine.onTrialRun = async (runId) => {
+      seen.push(`${runId} ${(await w.engine.orchestrator.getState(runId)).run.status}`);
+    };
+    const state = await run(w, suite(`${GATED}answers: { ok: go }\ngraders: [{ id: ended, type: outcome }]`));
+    expect(state.trials[0]).toMatchObject({ status: "finished", outcome: "success" });
+    expect(seen).toEqual([`${state.trials[0]!.runId} created`]);
+  });
+
+  it("stops the trial when it cannot be recorded", async () => {
+    const w = await world();
+    w.engine.onTrialRun = () => Promise.reject(new Error("no room"));
+    const state = await run(w, suite(`${GATED}answers: { ok: go }\ngraders: [{ id: ended, type: outcome }]`));
+    expect(state.trials[0]).toMatchObject({ status: "unknown", reason: expect.stringContaining("no room") });
+    expect((await w.engine.orchestrator.getState(state.trials[0]!.runId!)).run.status).toBe("cancelled");
+  });
+});
+
 describe("a step another daemon would run", () => {
   it("is refused before anything is recorded", async () => {
     const w = await world({ isolated: false });
@@ -459,8 +480,10 @@ graders: [{ id: kind, type: judge, agent: { role: builder }, rubric: Is it kind?
   it("sends one only the artifacts its grader names, and grades again without a run", async () => {
     const sent: string[] = [];
     let verdict = "fail";
+    let onAsked = () => {};
     const judge: EvalJudgeAsk = async (_agent, question) => {
       sent.push(question.text);
+      onAsked();
       return {
         agentId: "first",
         text: JSON.stringify({ verdict, score: null, reason: "because" }),
@@ -487,5 +510,16 @@ graders:
     const again = await regradeEvalTrial(w.engine, state.experimentId, "a.baseline.1", { cancel: never });
     expect(again.trials[0]).toMatchObject({ round: 2, grades: [{ verdict: "pass" }, { verdict: "pass" }] });
     expect(await w.engine.orchestrator.listRuns()).toHaveLength(1);
+
+    // Cancelled while its judge was answering: the grades stand, and what it cost still counts.
+    verdict = "fail";
+    const stop = new AbortController();
+    onAsked = () => stop.abort();
+    const stopped = await regradeEvalTrial(w.engine, state.experimentId, "a.baseline.1", { cancel: stop.signal });
+    expect(stopped.trials[0]).toMatchObject({ round: 3, grades: [{ verdict: "pass" }, { verdict: "pass" }] });
+    expect(stopped.spent).toEqual([{ currency: "USD", amount: 1.5 }]);
+    // Cancelled before anything was asked: nothing to record.
+    const { seq } = await regradeEvalTrial(w.engine, state.experimentId, "a.baseline.1", { cancel: stop.signal });
+    expect(seq).toBe(stopped.seq);
   });
 });
