@@ -10,8 +10,10 @@ export function journalCrashBarrier(root: string) {
   let ownerPath: string | undefined;
   // Forward every actual rename unchanged. The one that publishes the selected lock, with its owner
   // token in it (#2491), is held once complete:
-  // the daemon stands still with the lock until it is killed. There is no replacement store, handler, credential or
-  // recovery implementation.
+  // the daemon stands still with the lock until it is killed. The daemon takes other locks at the
+  // same time (the run's lease, for one), but none is caught half taken: a lock's directory is
+  // created and filled in one synchronous stretch, and released by one rename.
+  // There is no replacement store, handler, credential or recovery implementation.
   const preload = `
 import fs from 'node:fs';
 import { join } from 'node:path';
