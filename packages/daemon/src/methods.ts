@@ -298,6 +298,7 @@ import { uiViewMethods } from "./ui/view-methods.js";
 import { uiFeedbackMethods } from "./ui/feedback.js";
 import type { UiViewService } from "./ui/view-service.js";
 import { uiDataMethods, type UiDataMethodsOptions } from "./ui/data/method.js";
+import { fileMethods } from "./files/methods.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -344,6 +345,7 @@ import {
   DependenciesListParamsSchema,
   DependenciesWaiveParamsSchema,
   HELLO_METHOD,
+  hostReadingMethodsOf,
   HelloParamsSchema,
   INPUTS_ANSWER_METHOD,
   INPUTS_LIST_METHOD,
@@ -886,6 +888,8 @@ export const hello: Method<HelloParams, HelloResult> = {
     const reader =
       params.reads ?? offered.find((client) => isCompatible(client, negotiated.protocol)) ?? params.protocol;
     const deployment = ctx.deployment ? deploymentForReader(ctx.deployment, reader) : undefined;
+    const methods = Object.keys(methodsFor(ctx));
+    const hostReadings = hostReadingMethodsOf(methods);
     return {
       protocol: negotiated.protocol,
       ...legacyVersionField(ctx.orreryVersion),
@@ -929,7 +933,8 @@ export const hello: Method<HelloParams, HelloResult> = {
         ...(ctx.control?.supportsLiveInputs ? ["inputs.live" as const] : []),
         ...(ctx.workflowInputs ? ["workflows.validateInputs" as const] : []),
       ]),
-      methods: Object.keys(methodsFor(ctx)),
+      methods,
+      ...(hostReadings.length > 0 ? { hostReadingMethods: hostReadings } : {}),
       ...(ctx.control && ctx.admissionRetries && ctx.admissionAuthorities
         ? { admitFields: admitFields(bridgesCollaboration(ctx)) }
         : {}),
@@ -1543,6 +1548,8 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         remotes.enroll(p, call.mutationActor?.principalId),
     };
   }
+  // A run's files as bytes (#2534, 2.193): with the incubating flag only.
+  if (ctx.reads && featureEnabled("remote-files")) Object.assign(table, fileMethods(ctx.reads.files));
   // Agent-designed UI (#1965, 2.140): with the incubating flag only. Both are reads that touch
   // no store, so a `--read-only` daemon answers them too.
   if (ctx.reads && featureEnabled("agent-ui")) Object.assign(table, uiCatalogMethods());

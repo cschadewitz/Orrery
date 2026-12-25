@@ -71,6 +71,135 @@ export function againstGate(gate, reports) {
   return lines;
 }
 
+/** What a request that has no verdict came to: it ran out of time, it failed, or it never began. */
+const LOST = { timeout: "timed out", failed: "failed otherwise", never: "never started" };
+function lossOf(run, request) {
+  if (request.status === "ran") return null;
+  if (request.status === "not-run") return "never";
+  return run.failure?.reason === "timeout" && run.failure.request === request.id ? "timeout" : "failed";
+}
+
+/**
+ * Which graded requests told the arms apart: for each configuration, how many of each arm's
+ * complete runs got a request right the first time, and then each arm's share by seed, which is
+ * how far one seed's result is from another's. A request every arm always gets right the first
+ * time says nothing of memory, and neither does one every arm always misses.
+ *
+ * Beside them, what each arm lost: the first-try counts are of complete runs, so an arm whose
+ * hard requests ran out of time would look better for it. So the section says by arm how many
+ * requests timed out, failed or never started, and between which two shares the arm's first
+ * tries lie, whatever the graded requests of its incomplete runs would have come to.
+ */
+export function apart(runs) {
+  const lines = [];
+  for (const configuration of new Set(runs.map((run) => run.key.configuration))) {
+    const of = runs.filter((run) => run.key.configuration === configuration);
+    const arms = [...new Set(of.map((run) => run.key.arm))];
+    if (arms.length < 2) continue;
+    const none = () => ({ right: 0, asked: 0, lost: 0 });
+    const rows = new Map();
+    const seeds = new Map(arms.map((arm) => [arm, new Map()]));
+    const whole = new Map(
+      arms.map((arm) => [arm, { ...none(), runs: 0, incomplete: 0, timeout: 0, failed: 0, never: 0 }]),
+    );
+    for (const run of of) {
+      const complete = run.status === "complete";
+      const total = whole.get(run.key.arm);
+      total.runs += 1;
+      total.incomplete += complete ? 0 : 1;
+      for (const request of run.requests) {
+        const loss = lossOf(run, request);
+        if (loss) total[loss] += 1;
+        if (!request.graded) continue;
+        const row = `${run.key.task} / ${request.id}`;
+        if (!rows.has(row)) rows.set(row, new Map(arms.map((arm) => [arm, none()])));
+        const bySeed = seeds.get(run.key.arm);
+        if (!bySeed.has(run.key.seed)) bySeed.set(run.key.seed, none());
+        for (const count of [rows.get(row).get(run.key.arm), bySeed.get(run.key.seed), total]) {
+          count.asked += complete ? 1 : 0;
+          count.right += complete && request.firstTry ? 1 : 0;
+          count.lost += complete ? 0 : 1;
+        }
+      }
+    }
+    // A pair is one task and seed: what the arms are compared on. It is whole where every arm has
+    // a complete run of it.
+    const pairs = new Map();
+    for (const run of of) {
+      const pair = `${run.key.task} / seed ${run.key.seed}`;
+      if (!pairs.has(pair)) pairs.set(pair, new Map());
+      if (run.status === "complete") pairs.get(pair).set(run.key.arm, run);
+    }
+    const wholePairs = [...pairs.values()].filter((done) => done.size === arms.length);
+    const partial = [...pairs].filter(([, done]) => done.size < arms.length);
+    const overWhole = (arm) => {
+      const graded = wholePairs.flatMap((done) => done.get(arm).requests.filter((each) => each.graded));
+      return pct(graded.filter((each) => each.firstTry).length, graded.length);
+    };
+    const lost = ({ lost }) => (lost ? `, ${num(lost)} lost` : "");
+    const alike = [...rows.values()].filter((row) => {
+      const counts = [...row.values()];
+      const shares = counts.filter(({ asked }) => asked > 0).map(({ right, asked }) => right / asked);
+      return (
+        counts.every((count) => count.lost === 0) && new Set(shares).size === 1 && (shares[0] === 0 || shares[0] === 1)
+      );
+    }).length;
+    lines.push(
+      `#### Right the first time, request by request (${configuration})`,
+      "",
+      `${num(alike)} of ${num(rows.size)} graded requests came out the same in every run of every arm, and so tell the arms apart in nothing.`,
+      "",
+      `| Arm | Runs not complete | Requests that ${Object.values(LOST).join(" | Requests that ")} | First try, complete runs | First try, if every lost one was missed, or was right |`,
+      "|---|---|---|---|---|---|---|",
+      ...[...whole].map(([arm, each]) => {
+        const all = each.asked + each.lost;
+        return (
+          `| ${arm} | ${num(each.incomplete)} of ${num(each.runs)} | ` +
+          `${Object.keys(LOST)
+            .map((loss) => num(each[loss]))
+            .join(" | ")} | ` +
+          `${pct(each.right, each.asked)} | ${pct(each.right, all)} to ${pct(each.right + each.lost, all)} |`
+        );
+      }),
+      "",
+      ...(partial.length
+        ? [
+            `**This is not a full comparison**: ${num(partial.length)} of ${num(pairs.size)} pairs of a task and seed lack a complete run in at least one arm.`,
+            "",
+            ...partial.map(
+              ([pair, done]) => `- ${pair}: no complete run of ${arms.filter((arm) => !done.has(arm)).join(", ")}`,
+            ),
+            "",
+            wholePairs.length
+              ? `First try over the whole pairs alone (${num(wholePairs.length)}): ${arms.map((arm) => `${arm} ${overWhole(arm)}`).join(", ")}.`
+              : "No pair is whole, so nothing is compared.",
+            "",
+            "A graded request of a lost run is no first try and no miss. Two arms are told apart here only where their last columns do not overlap: a request that hung or was cut off says nothing for or against an arm's memory.",
+            "",
+          ]
+        : []),
+      `| Graded request | ${arms.join(" | ")} |`,
+      `|---|${arms.map(() => "---|").join("")}`,
+      ...[...rows].map(
+        ([row, counts]) =>
+          `| ${row} | ${[...counts.values()].map((each) => `${each.right} of ${each.asked}${lost(each)}`).join(" | ")} |`,
+      ),
+      "",
+      "By seed:",
+      "",
+      ...arms.map(
+        (arm) =>
+          `- ${arm}: ${[...seeds.get(arm)]
+            .sort(([a], [b]) => a - b)
+            .map(([seed, each]) => `seed ${seed} ${pct(each.right, each.asked)}${lost(each)}`)
+            .join(", ")}`,
+      ),
+      "",
+    );
+  }
+  return lines;
+}
+
 /**
  * Reports as Markdown. Rows are in first-seen order of configuration, then arm. With `gate`,
  * the loaded gate, it ends with what the gate makes of each report (`againstGate`).
@@ -119,6 +248,8 @@ export function summarize(reports, { gate } = {}) {
     "Succeeded and first try are over graded requests of complete runs; the per-request figures are over every request those runs ran.",
     "",
   );
+
+  lines.push(...apart(runs));
 
   // Leaks are said for every run, complete or not: a probe that did not finish is the news.
   const probes = (pick) => runs.reduce((n, run) => n + pick(run.totals.leakProbes), 0);

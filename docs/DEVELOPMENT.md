@@ -74,6 +74,40 @@ The CLI case uses a local authenticated daemon and a synthetic workflow; the ACP
 in-process client and file-backed claims. Neither needs a provider credential. They do not
 prove Electron keychain restart or the full key lifecycle in #331.
 
+### Moving to a newer Codex
+
+Orrery works with one pinned Codex at a time, on both routes: the app-server driver starts only
+that build, and the ACP route's hook, exec gate and own-memory switch are verified against that
+build and its `codex-acp`. Accepting two versions would mean running every suite below twice for
+each change, so a move replaces the pin. A user of the app-server driver or of `nativeToolHook`
+then has to install the new version, which the release note must say.
+
+1. Pick a pair: a Codex version and the `codex-acp` release that depends on it, both on npm for
+   more than a day. Install them in a directory of their own.
+2. Generate the protocol types with the new binary
+   (`node tools/codex-protocol.mjs generate --codex <binary>`), remove the old version's
+   directory, and read the diff: new request, notification and error kinds may need handling.
+3. Move the versions (`git grep` the old ones, also with escaped dots) in the workflows, docs,
+   source and tests, and the digests in `packages/agents/src/codex-image.ts`,
+   `packages/app/src/main/first-run/codex-pins.ts` and `packages/app/src/agent-presets.ts`.
+   Changelogs, benchmark records and signed guard receipts keep the version they were made with.
+4. Set the versions in `tools/deploy/host-agents-lock.js` and run
+   `node tools/deploy/host-agents-lock.js codex`, which leaves the other agents' packages alone.
+   Do the same for the memory benchmark: `tools/benchmarks/memory/agents/codex.json`, then
+   `node tools/benchmarks/memory/install-agents.js --update-lock` with npm 11 or newer (an older
+   npm drops the lock's `libc` fields), then the table in
+   `docs/performance/memory-benchmark/AGENT-MEMORY.md`. Run `pnpm run build` and `tools/test` too: a
+   test there holds these pins to the workflows'.
+5. Compare the two versions' sources (the `rust-v<version>` tags of `openai/codex`) where Orrery
+   depends on what no type shows: `exec-server-protocol` (the exec gate refuses a field or a
+   method it does not know, and Codex may carry on without what it asked for), `hooks`,
+   `apply-patch`, and the approval requests.
+6. Run every suite that starts the real Codex. On Linux x64, with `bubblewrap` installed, set
+   `ORRERY_CODEX_BIN` to the native binary, `ORRERY_CODEX_ADAPTER` to codex-acp's
+   `dist/index.js`, `ORRERY_CODEX_OTHER_RUNTIME` to a Codex of another version and
+   `ORRERY_REQUIRE_EXEC_ISOLATION=1`, and run the `packages/cli/test/codex-*` tests. The Codex
+   workflows run the same suites on the pull request.
+
 ## CI
 
 - **Runners.** `ci.yml` picks Tyler's self-hosted runners (`tyler` label, 20 Vitest workers)
@@ -239,6 +273,9 @@ by Electron. Development reloads the page on a change instead of hot-replacing c
   origin, no inline script or style, no `eval` (`packages/daemon/src/dashboard/headers.ts`).
   `embed.js` refuses a build that would break it, and `pnpm run dashboard:policy` loads the
   page in Electron's Chromium with the policy enforced and fails on any violation.
+- **The live check:** `pnpm run dashboard:live` opens the page on a hub with a real member behind a
+  throwaway sshd, and fails if a run's status change takes over 2 seconds to show once the call
+  that made it returns, or a stopped member over 15 (`packages/cli/test/dashboard-live`; the **Two daemons** workflow runs it).
 - **The size budget:** `EMBEDDED_BUDGET_BYTES` in `embed.js` caps `dist/embedded.js`, which is
   what the dashboard adds to the daemon bundle and each desktop package. Over it, the build
   fails. Raise it on purpose, in the pull request that needs it, and say by how much.

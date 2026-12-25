@@ -67,7 +67,7 @@ describe("the server's configuration from this computer (#1233)", () => {
       id: "codex",
       name: "Codex",
       command: process.execPath,
-      args: ["/srv/orrery/agents/codex/2.9.0/files/index.js"],
+      args: ["/srv/orrery/agents/codex/2.18.0/files/index.js"],
       env: { CODEX_HOME: "/srv/orrery/agents/codex/home" },
     };
     const before = credentials().length;
