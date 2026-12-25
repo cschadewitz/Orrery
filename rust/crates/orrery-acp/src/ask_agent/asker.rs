@@ -20,7 +20,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use orrery_base::{
-    AbortController, AbortSignal, ErrorCode, JsonObject, Logger, OrreryError, Promise, Result, Subscription,
+    AbortController, AbortSignal, ErrorCode, InFlight, JsonObject, Logger, OrreryError, Promise, Result, Subscription,
     describe_error, json, node_path, silent_logger,
 };
 use orrery_claude::adapter::ClaudeAdapterProgram;
@@ -273,8 +273,11 @@ impl Asker {
 
     /// Runs `work` to its end, which `close` waits for.
     fn track(self: &Rc<Self>, work: impl Future<Output = Result<()>> + 'static) {
-        let asker = self.clone();
+        // Nor does Orrery exit before: a session that is given up still has a process to stop and a directory
+        // to remove.
+        let (asker, in_flight) = (self.clone(), InFlight::new());
         let done = Promise::start(async move {
+            let _in_flight = in_flight;
             if let Err(error) = work.await {
                 asker.debug("asking an agent: a session did not end cleanly", &error);
             }
