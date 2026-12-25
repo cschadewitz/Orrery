@@ -14,7 +14,7 @@ use orrery_testkit::until;
 
 use crate::support::{TempDir, agent, chmod, env, run};
 
-fn pair(claude_code: &str, digest: &str) -> ClaudeSdkVerifiedPair {
+pub(super) fn pair(claude_code: &str, digest: &str) -> ClaudeSdkVerifiedPair {
     ClaudeSdkVerifiedPair {
         sdk: CLAUDE_AGENT_SDK_VERSION.to_owned(),
         claude_code: claude_code.to_owned(),
@@ -26,7 +26,7 @@ fn pair(claude_code: &str, digest: &str) -> ClaudeSdkVerifiedPair {
     }
 }
 
-fn digest(path: impl AsRef<Path>) -> String {
+pub(super) fn digest(path: impl AsRef<Path>) -> String {
     sha256_hex(std::fs::read(path).unwrap())
 }
 
@@ -222,6 +222,12 @@ mod before_anything_runs {
         fn ran(&self) -> bool {
             Path::new(&self.ran).exists()
         }
+
+        /// Whether what ran was given the agent's own key.
+        fn saw_the_credential(&self) -> bool {
+            let seen = std::fs::read_to_string(&self.ran).unwrap();
+            seen.contains("ANTHROPIC_API_KEY=sk-orrery-1124-credential")
+        }
     }
 
     fn mode(path: &str) -> u32 {
@@ -258,8 +264,7 @@ mod before_anything_runs {
                 (mode(&ok.executable), mode(&kept), mode(&shim.images())),
                 (0o500, 0o500, 0o700)
             );
-            let seen = std::fs::read_to_string(&shim.ran).unwrap();
-            assert!(seen.contains("ANTHROPIC_API_KEY=sk-orrery-1124-credential"));
+            assert!(shim.saw_the_credential());
             let mismatch = shim
                 .preflight(shim.verify(pair("2.1.000", &shim.digest)))
                 .await
@@ -327,7 +332,7 @@ mod before_anything_runs {
             let second = shim.preflight(verify).await.unwrap();
             assert_eq!(second.executable, first.executable);
             assert!(!Path::new(&tampered).exists());
-            assert!(shim.ran());
+            assert!(shim.saw_the_credential());
             assert_eq!(digest(&second.executable), shim.digest);
             let left: Vec<_> = std::fs::read_dir(shim.images()).unwrap().collect();
             assert_eq!(left.len(), 1, "no half-made copy stays behind");
