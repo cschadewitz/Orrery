@@ -84,7 +84,6 @@ import {
   type RunOverrides,
   type RunCheckpoint,
   type RunOrigin,
-  type EvalTrial,
   type RunCoordinator,
   type RunCollaboration,
   type ResolvedNodeCollaboration,
@@ -439,8 +438,6 @@ export interface StartRunOptions {
   origin?: RunOrigin;
   /** The coordinator thread and action the run was admitted through (#1893); recorded on `run.created`. */
   coordinator?: RunCoordinator;
-  /** The eval trial this run is (#2465); recorded on `run.created`. */
-  evalTrial?: EvalTrial;
   /** The parent's collaboration group a delegated run joins (#376); recorded on `run.created`. */
   collaboration?: RunCollaboration;
   /**
@@ -1163,7 +1160,6 @@ export class Orchestrator {
         ...(opts.checkpoint ? { checkpoint: opts.checkpoint.seed } : {}),
         ...(opts.origin ? { origin: { ...opts.origin } } : {}),
         ...(opts.coordinator ? { coordinator: { ...opts.coordinator } } : {}),
-        ...(opts.evalTrial ? { evalTrial: { ...opts.evalTrial } } : {}),
         ...(opts.collaboration ? { collaboration: { ...opts.collaboration } } : {}),
         ...(this.dryRun ? { dryRun: { ...this.dryRun } } : {}),
       },

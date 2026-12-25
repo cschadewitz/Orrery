@@ -237,16 +237,6 @@ export const RunCoordinatorSchema = RunCoordinatorStatementSchema.extend({
 }).strict();
 export type RunCoordinator = z.infer<typeof RunCoordinatorSchema>;
 
-/** The eval trial a run is (#2465). */
-export const EvalTrialSchema = z.strictObject({
-  experimentId: z.string().min(1).max(200),
-  trialId: z.string().min(1).max(400),
-  caseId: z.string().min(1).max(200),
-  variantId: z.string().min(1).max(200),
-  repeat: z.number().int().positive(),
-});
-export type EvalTrial = z.infer<typeof EvalTrialSchema>;
-
 /**
  * The parent's collaboration group a delegated run joins (#376, protocol 2.102; experimental flag
  * `peer-collaboration`): `runs.admit`'s `collaboration` field, recorded on the delegated run's
@@ -550,7 +540,6 @@ export const RunSchema = z.object({
   origin: RunOriginSchema.optional(),
   /** The coordinator thread and action the run was admitted through (#1893). */
   coordinator: RunCoordinatorSchema.optional(),
-  evalTrial: EvalTrialSchema.optional(),
   /** The parent's collaboration group a delegated run was admitted into (#376). */
   collaboration: RunCollaborationSchema.optional(),
   /** A simulated run (#183): never work, whatever its status says. */

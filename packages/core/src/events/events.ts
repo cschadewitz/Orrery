@@ -24,7 +24,6 @@ import {
   RunOutcomeSchema,
   RunCheckpointSchema,
   RunOriginSchema,
-  EvalTrialSchema,
   RunCoordinatorSchema,
   RunCollaborationSchema,
   RunActorSchema,
@@ -227,7 +226,6 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
        * operator commands' `coordinator`). A record, never authority.
        */
       coordinator: RunCoordinatorSchema.optional(),
-      evalTrial: EvalTrialSchema.optional(),
       /**
        * The parent's collaboration group a delegated run joins (#376, `runs.admit` `collaboration`,
        * experimental `peer-collaboration`): what the delegation bridge on this daemon serves the run
