@@ -38,7 +38,10 @@ export async function session({ start, cli }) {
   await call("runs.events", { runId: once.runId, limit: 1 });
 
   // Without a key every call is its own admission.
-  const unkeyed = await must("runs.admit", command("unkeyed", { origin: { workspaceId: UNKNOWN, runId: `run_${UNKNOWN}`, stepRunId: `step_${UNKNOWN}` } }));
+  const unkeyed = await must(
+    "runs.admit",
+    command("unkeyed", { origin: { workspaceId: UNKNOWN, runId: `run_${UNKNOWN}`, stepRunId: `step_${UNKNOWN}` } }),
+  );
   await until("inputs.list", { runId: unkeyed.runId }, ({ inputs }) => inputs.length > 0);
   await call("runs.events", { runId: unkeyed.runId, limit: 1 });
 
