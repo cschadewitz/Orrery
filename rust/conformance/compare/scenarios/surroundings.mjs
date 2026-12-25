@@ -187,7 +187,9 @@ export async function session({ workspace, home, start, attempt }) {
 
   const here = (folder) => ["--port", "0", "--cwd", folder];
   await attempt("serve in a file", here(join(real, "orrery.config.yaml")));
-  await attempt("serve with a file for a home", here(real), { HOME: join(real, "orrery.config.yaml") });
+  await attempt("serve with a file for a home", here(real), {
+    env: { HOME: join(real, "orrery.config.yaml") },
+  });
   // A pattern without a wildcard is read as one all the same, where a backslash means the next character.
   const slashes = join(real, "back\\slash");
   mkdirSync(slashes);

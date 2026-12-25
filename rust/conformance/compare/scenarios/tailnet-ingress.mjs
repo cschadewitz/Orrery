@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { TAILSCALE_CLI } from "../../../../packages/protocol/dist/tailnet.js";
 import { headersOf } from "../daemon.mjs";
 import { behind, callers, forwarded, lying, placesItRefuses, privateDirectory, strangers } from "../door.mjs";
-import { everyFeature } from "../features.mjs";
+import { everyFeature, noFeature } from "../features.mjs";
 import { needsLinux } from "../systems.mjs";
 
 const TAILSCALE = TAILSCALE_CLI.linux;
@@ -51,7 +51,7 @@ export async function session(session) {
   await placesItRefuses(session, opening);
   const socket = join(privateDirectory(home), "ingress.sock");
   for (const [step, args, more] of [
-    ["the flag for it", opening(socket), { ORRERY_INCUBATING: "", ORRERY_EXPERIMENTAL: "" }],
+    ["the flag for it", opening(socket), { env: noFeature }],
     ["authentication", [...opening(socket), "--unauthenticated-loopback"]],
     ["the socket of its capability", ["--tailnet-app-capability", CAPABILITY]],
     ["a name for its capability", [...opening(socket), "--tailnet-app-capability", ""]],
