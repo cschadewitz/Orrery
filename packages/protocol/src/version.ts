@@ -1198,6 +1198,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * does not by that alone have them. An addition.
  */
 /**
+ * 2.194 (#2536, remote files; incubating flag `remote-files`) adds the pictures and audio an agent
+ * returned: optional `media` (`id`, `mediaType`, `size`, `contentHash`, optional `name`) and
+ * `mediaOmitted` (`reason`, `detail`) on the update of an `agent.update` event, and the `media`
+ * file ref (`runId`, `mediaId`) for `files.stat` and `files.read`, which are 2.193 (#2534). A
+ * client that does not know the fields shows the `[image]` note in the update's text. 2.180-2.193
+ * are assigned to other changes, so a daemon at 2.194 does not by that alone have them. An addition.
+ */
+/**
  * 2.200 (#1819) lets a Windows or macOS daemon report its CPU and memory in the
  * `operator.hostResources` snapshot: the sources `node-os-cpus` and `node-os-memory`, and a
  * `freeBytes` of null where the system reports available memory only (Windows). The snapshot is a
