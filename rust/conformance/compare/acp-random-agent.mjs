@@ -327,7 +327,8 @@ function hear(line) {
   if (message.method === undefined) waiting.get(JSON.stringify(message.id))?.("answered");
   else if (message.id !== undefined)
     void answer(message.method, message.params).then((outcome) =>
-      write(jsonOf({ jsonrpc: "2.0", id: message.id, ...outcome })),
+      // The id last: an answer that names no request would leave the turn open for ever.
+      write(jsonOf({ jsonrpc: "2.0", ...outcome, id: message.id })),
     );
 }
 

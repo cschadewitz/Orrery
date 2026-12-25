@@ -638,7 +638,7 @@ async fn load(
 async fn name_codex_session(session: &Shared, connection: &Connection) -> Result<()> {
     let agent = &session.options.agent;
     let named = json!({ "sessionId": session.acp_id(), "title": codex_session_title(&agent.id) });
-    let named = connection.request(SESSION_SET_TITLE, named);
+    let named = connection.request(SESSION_SET_TITLE, session.about_session(&named));
     let Err(error) = session.within(SESSION_SET_TITLE, named, None).await else {
         return Ok(());
     };

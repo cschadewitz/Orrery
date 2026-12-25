@@ -111,10 +111,11 @@ pub struct SessionMode {
     pub meta: Option<Meta>,
 }
 
-/// Why an answer's options could not be read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+/// Why an answer's options could not be read, in the words that JavaScript has for it: a person reads them as
+/// the reason why the session did not open.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
-pub struct UnreadableOptions(&'static str);
+pub struct UnreadableOptions(String);
 
 type Read<T> = Result<T, UnreadableOptions>;
 
@@ -125,15 +126,15 @@ type Read<T> = Result<T, UnreadableOptions>;
 ///
 /// The guards look at the current value and not at the `type`, so the value decides what an option
 /// is here: `allow_all` that is `true` must never read as a choice of some other text.
-pub(super) fn answered_options(options: &Value) -> Read<Vec<SessionConfigOption>> {
-    let options = options
-        .as_array()
-        .ok_or(UnreadableOptions("the session config options are not a list"))?;
+///
+/// `of` is what the TypeScript calls the answer.
+pub(super) fn answered_options(of: &str, options: Option<&Value>) -> Read<Vec<SessionConfigOption>> {
+    let options = list(options, &format!("{of}.configOptions"), "map")?;
     options.iter().map(answered_option).collect()
 }
 
 fn answered_option(option: &Value) -> Read<SessionConfigOption> {
-    let option = fields(option).ok_or(UnreadableOptions("Cannot read properties of null (reading 'id')"))?;
+    let option = fields(option, "id")?;
     let options = if option.get("type").is_some_and(|kind| kind == "boolean") {
         SessionConfigSelectOptions::Flat(Vec::new())
     } else {
@@ -158,12 +159,13 @@ fn answered_option(option: &Value) -> Read<SessionConfigOption> {
 }
 
 fn answered_choices(options: Option<&Value>) -> Read<SessionConfigSelectOptions> {
-    let choices = list(options, NO_CHOICES)?;
-    // The TypeScript looks for `group` in each one, and a text or a number has nothing in it.
-    if !choices.iter().all(|choice| choice.is_object() || choice.is_array()) {
-        return Err(NO_OBJECT);
+    let options = list(options, "sdk.options", "filter")?;
+    if let Some(other) = options.iter().find(|option| !option.is_object() && !option.is_array()) {
+        let other = other.as_str().map_or_else(|| json::stringify(other), str::to_owned);
+        let why = format!("Cannot use 'in' operator to search for 'group' in {other}");
+        return Err(UnreadableOptions(why));
     }
-    let options = objects(choices)?;
+    let options = objects(options, "value")?;
     let groups: Vec<_> = options.iter().filter(|option| option.contains_key("group")).collect();
     if groups.is_empty() {
         return Ok(SessionConfigSelectOptions::Flat(
@@ -174,7 +176,7 @@ fn answered_choices(options: Option<&Value>) -> Read<SessionConfigSelectOptions>
         Ok(SessionConfigSelectGroup {
             group: text(group, "group"),
             name: text(group, "name"),
-            options: objects(list(group.get("options"), NO_LIST)?)?
+            options: objects(list(group.get("options"), "g.options", "map")?, "value")?
                 .into_iter()
                 .map(choice)
                 .collect(),
@@ -198,7 +200,8 @@ pub(super) fn answered_modes(modes: &Value) -> Read<Option<SessionModeState>> {
     if !lossy::is_truthy(modes) {
         return Ok(None);
     }
-    let available = objects(list(modes.get("availableModes"), NO_LIST)?)?;
+    let available = list(modes.get("availableModes"), "created.modes.availableModes", "map")?;
+    let available = objects(available, "id")?;
     Ok(Some(SessionModeState {
         current_mode_id: modes
             .as_object()
@@ -217,31 +220,32 @@ pub(super) fn answered_modes(modes: &Value) -> Read<Option<SessionModeState>> {
     }))
 }
 
-// What JavaScript says where the list is not there at all.
-const NO_CHOICES: UnreadableOptions = UnreadableOptions("Cannot read properties of undefined (reading 'filter')");
-const NO_LIST: UnreadableOptions = UnreadableOptions("Cannot read properties of undefined (reading 'map')");
-
-const NO_OBJECT: UnreadableOptions = UnreadableOptions("a choice of a session config option is not an object");
-
-fn list(list: Option<&Value>, missing: UnreadableOptions) -> Read<&[Value]> {
-    let list = list.ok_or(missing)?.as_array();
-    Ok(list.ok_or(UnreadableOptions(
-        "the choices of a session config option are not a list",
-    ))?)
+/// The list on which the TypeScript calls `method`. `name` is what stands there for it.
+fn list<'a>(list: Option<&'a Value>, name: &str, method: &str) -> Read<&'a [Value]> {
+    let why = match list {
+        Some(Value::Array(list)) => return Ok(list),
+        Some(Value::Null) => format!("Cannot read properties of null (reading '{method}')"),
+        None => format!("Cannot read properties of undefined (reading '{method}')"),
+        Some(_) => format!("{name}.{method} is not a function"),
+    };
+    Err(UnreadableOptions(why))
 }
 
-fn objects(list: &[Value]) -> Read<Vec<&Map<String, Value>>> {
-    list.iter().map(|value| fields(value).ok_or(NO_OBJECT)).collect()
+fn objects<'a>(list: &'a [Value], first: &str) -> Read<Vec<&'a Map<String, Value>>> {
+    list.iter().map(|value| fields(value, first)).collect()
 }
 
 /// The fields of a value. JavaScript reads those of anything but `null`: of a list, a text or a number none is
-/// there.
-fn fields(value: &Value) -> Option<&Map<String, Value>> {
+/// there. `first` is the one it reads first.
+fn fields<'a>(value: &'a Value, first: &str) -> Read<&'a Map<String, Value>> {
     static NONE: LazyLock<Map<String, Value>> = LazyLock::new(Map::new);
     match value {
-        Value::Null => None,
-        Value::Object(fields) => Some(fields),
-        _ => Some(&NONE),
+        Value::Null => {
+            let why = format!("Cannot read properties of null (reading '{first}')");
+            Err(UnreadableOptions(why))
+        }
+        Value::Object(fields) => Ok(fields),
+        _ => Ok(&NONE),
     }
 }
 

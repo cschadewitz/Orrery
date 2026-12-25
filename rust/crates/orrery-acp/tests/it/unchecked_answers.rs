@@ -20,8 +20,8 @@ type Methods = Rc<RefCell<Vec<String>>>;
 type Told = Rc<RefCell<Vec<Value>>>;
 
 /// The options of a session with an agent that answers each method in `answers` with what is there, and
-/// what it was asked. A `session/prompt` is told of twice first: once for this session, `s-1`, and once
-/// for one of no name.
+/// what it was asked. A `session/prompt` is told of three times first: once for this session, `s-1`, once
+/// for another, and once for one whose name is empty.
 fn answering(answers: Value) -> (OpenSessionOptions, Methods) {
     let asked = Methods::default();
     let methods = asked.clone();
@@ -32,7 +32,7 @@ fn answering(answers: Value) -> (OpenSessionOptions, Methods) {
                 let method = message["method"].as_str().unwrap_or_default().to_owned();
                 methods.borrow_mut().push(method.clone());
                 if method == "session/prompt" {
-                    for session in [json!("s-1"), json!("other")] {
+                    for session in ["s-1", "other", ""] {
                         let content = json!({ "type": "text", "text": "hello" });
                         let update = json!({ "sessionUpdate": "agent_message_chunk", "content": content });
                         let params = json!({ "sessionId": session, "update": update });
@@ -134,7 +134,7 @@ fn an_adapter_that_gives_no_version_is_pinned_all_the_same() {
 #[test]
 fn a_session_without_an_id_hears_of_no_other_and_a_turn_may_end_without_a_reason() {
     local_paused(async {
-        for (id, heard) in [(json!("s-1"), 1), (json!(null), 0), (json!(""), 2)] {
+        for (id, heard) in [(json!("s-1"), 1), (json!(null), 0), (json!(7), 0), (json!(""), 3)] {
             let (options, _) = answering(json!({
                 "initialize": {},
                 "session/new": { "sessionId": id },

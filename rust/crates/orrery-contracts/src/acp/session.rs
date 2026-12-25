@@ -234,8 +234,8 @@ impl<'de> Deserialize<'de> for NewSessionResponse {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let answer = Map::deserialize(d)?;
         let given = |key| answer.get(key).filter(|value| lossy::is_truthy(value));
-        let config_options = given("configOptions").map(answered_options).transpose();
-        let config_options = config_options.map_err(serde::de::Error::custom)?;
+        let config_options = given("configOptions").map(|options| answered_options("created", Some(options)));
+        let config_options = config_options.transpose().map_err(serde::de::Error::custom)?;
         let modes = match (&config_options, given("modes")) {
             (None, Some(modes)) => answered_modes(modes).map_err(serde::de::Error::custom)?,
             _ => None,
@@ -387,15 +387,19 @@ pub enum BooleanTag {
 }
 
 /// The answer to `session/set_config_option`, unchecked by the SDK: every option as it now is.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SetSessionConfigOptionResponse {
-    #[serde(deserialize_with = "read_options")]
     pub config_options: Vec<SessionConfigOption>,
 }
 
-fn read_options<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SessionConfigOption>, D::Error> {
-    answered_options(&Value::deserialize(d)?).map_err(serde::de::Error::custom)
+impl<'de> Deserialize<'de> for SetSessionConfigOptionResponse {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let answer = Map::deserialize(d)?;
+        let config_options = answered_options("res", answer.get("configOptions"));
+        Ok(SetSessionConfigOptionResponse {
+            config_options: config_options.map_err(serde::de::Error::custom)?,
+        })
+    }
 }
 
 /// `session/cancel`.
@@ -593,21 +597,60 @@ mod tests {
         assert_eq!(modes.unwrap().available_modes.len(), 1);
     }
 
+    /// Each text is what `normalizeSessionConfig` throws in Node.
     #[test]
-    fn options_that_cannot_be_read_fail_the_open() {
-        for options in [
-            json!({}),
-            json!([null]),
-            json!([{ "id": "a", "currentValue": "x" }]),
-            json!([["a"]]),
-            json!([{ "id": "a", "currentValue": "x", "options": ["x"] }]),
-            json!([{ "id": "a", "currentValue": "x", "options": [{ "group": "g" }] }]),
-            json!([{ "id": "a", "currentValue": "x", "options": [{ "group": "g", "options": [null] }] }]),
+    fn options_that_cannot_be_read_fail_the_open_in_the_words_of_javascript() {
+        let not_there = |what: &str, first: &str| format!("Cannot read properties of {what} (reading '{first}')");
+        let in_operator = |value: &str| format!("Cannot use 'in' operator to search for 'group' in {value}");
+        let no_function = |what: &str| format!("{what} is not a function");
+        let grouped = |options: Value| json!([{ "options": [{ "group": "g", "options": options }] }]);
+        for (options, why) in [
+            (json!({}), no_function("created.configOptions.map")),
+            (json!("text"), no_function("created.configOptions.map")),
+            (json!([null]), not_there("null", "id")),
+            (json!([["a"]]), not_there("undefined", "filter")),
+            (json!(["a"]), not_there("undefined", "filter")),
+            (
+                json!([{ "id": "a", "currentValue": "x" }]),
+                not_there("undefined", "filter"),
+            ),
+            (json!([{ "options": null }]), not_there("null", "filter")),
+            (json!([{ "options": {} }]), no_function("sdk.options.filter")),
+            (json!([{ "options": [[], "x"] }]), in_operator("x")),
+            (json!([{ "options": [5.5] }]), in_operator("5.5")),
+            (json!([{ "options": [null] }]), in_operator("null")),
+            (
+                json!([{ "options": [{ "group": "g" }] }]),
+                not_there("undefined", "map"),
+            ),
+            (grouped(json!(null)), not_there("null", "map")),
+            (grouped(json!({})), no_function("g.options.map")),
+            (grouped(json!([null])), not_there("null", "value")),
         ] {
-            assert!(opened(json!({ "configOptions": options })).is_err(), "{options}");
+            let error = opened(json!({ "configOptions": options })).unwrap_err();
+            assert_eq!(error.to_string(), why, "{options}");
         }
-        assert!(opened(json!({ "modes": {} })).is_err());
+        for (modes, why) in [
+            (json!({}), not_there("undefined", "map")),
+            (json!("text"), not_there("undefined", "map")),
+            (json!({ "availableModes": null }), not_there("null", "map")),
+            (
+                json!({ "availableModes": {} }),
+                no_function("created.modes.availableModes.map"),
+            ),
+            (json!({ "availableModes": [null] }), not_there("null", "id")),
+        ] {
+            let error = opened(json!({ "modes": modes })).unwrap_err();
+            assert_eq!(error.to_string(), why, "{modes}");
+        }
         assert!(opened(json!(null)).is_err());
+        for (answer, why) in [
+            (json!({}), not_there("undefined", "map")),
+            (json!({ "configOptions": 1 }), no_function("res.configOptions.map")),
+        ] {
+            let error = serde_json::from_value::<SetSessionConfigOptionResponse>(answer).unwrap_err();
+            assert_eq!(error.to_string(), why);
+        }
     }
 
     #[test]

@@ -238,6 +238,16 @@ impl Shared {
         self.acp_session_id.borrow().clone().unwrap_or_default()
     }
 
+    /// Whether `id` is the name that the agent gave this session. One that is no text equals none that an agent
+    /// can ask with, and a session without a name is meant where none is told.
+    pub fn is_named(&self, id: Option<&str>) -> bool {
+        match (&*self.given_session_id.borrow(), id) {
+            (Some(Value::String(ours)), Some(id)) => ours == id,
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
     /// The parameters of a request about this session. An agent that named it with something else than a text
     /// is told that again, and one that gave it no name is told none.
     pub fn about_session(&self, request: &impl Serialize) -> Value {
