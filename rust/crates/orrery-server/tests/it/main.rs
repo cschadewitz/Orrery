@@ -25,6 +25,7 @@ mod protocol_window;
 mod reads;
 mod save_judged_rule;
 mod secrets;
+mod security_configuration_boundary;
 mod security_deployment;
 mod security_harness;
 mod security_http;
@@ -40,6 +41,7 @@ mod triggers_budget;
 mod triggers_control;
 mod triggers_fixture;
 mod triggers_methods;
+mod workflow_methods;
 mod world;
 
 /// The scripted agent of the coordinator's own tests.
