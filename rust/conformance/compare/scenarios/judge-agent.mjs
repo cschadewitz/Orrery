@@ -85,7 +85,8 @@ const shown = ({ started: { cwd, pid: _, variables, ...started }, told }) => {
   return JSON.parse(JSON.stringify(all).replaceAll(cwd, "/its/own/directory"));
 };
 
-const alive = ({ started: { pid } }) => {
+/** Whether a process with the number of this one runs. */
+const runs = ({ started: { pid } }) => {
   try {
     // One that has ended and that nobody has waited for is a "Z" to both.
     if (process.platform !== "linux")
@@ -123,6 +124,12 @@ export async function agents(session, provider) {
     close() {},
   };
   const self = await bench(session, { other });
+  /** Those seen to have ended. A machine with few numbers for its processes soon gives theirs to others. */
+  const gone = new Set();
+  const alive = (one) => {
+    if (!gone.has(one.name) && !runs(one)) gone.add(one.name);
+    return !gone.has(one.name);
+  };
   const tmp = join(dir, "tmp");
   // Beside what the agents need, keys of Orrery's own environment, which are not for an agent that is asked.
   const env = {

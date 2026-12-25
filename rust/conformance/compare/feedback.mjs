@@ -241,8 +241,8 @@ const CALLERS = {
   narrow: { preset: "client", scope: { runs: "all", workflows: ["address-feedback"] } },
 };
 
-/** The demo's runs, all completed: they stand for the runs a trigger admitted. */
-const demoRuns = (workspace) => [...logsOf(workspace).keys()].filter((id) => /^run_01/.test(id)).sort();
+/** The demo's runs, all completed: they stand for the runs a trigger admitted. Those of a daemon have a UUID. */
+const demoRuns = (workspace) => [...logsOf(workspace).keys()].filter((id) => /^run_01[0-9A-Z]{24}$/.test(id)).sort();
 
 /** Bindings, lanes, effects and observations in every state they can have, and callers with different rights. */
 async function states(workspace) {
