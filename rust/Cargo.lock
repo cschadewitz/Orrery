@@ -1203,11 +1203,17 @@ version = "0.0.0"
 dependencies = [
  "indexmap",
  "orrery-base",
+ "orrery-contracts",
  "orrery-core",
+ "orrery-guards",
  "orrery-js",
+ "orrery-model",
+ "orrery-protocol",
  "orrery-sys",
  "orrery-testkit",
+ "orrery-yaml",
  "rustix",
+ "serde",
  "tempfile",
  "tokio",
 ]

@@ -93,8 +93,9 @@ rust = ["rust/crates/orrery-daemon/src/typed_workspace.rs"]
 
 [[source]]
 ts = "packages/cli/src/update-bootstrap.ts"
-state = "todo"
+state = "ported"
 blob = "ddf759e52cd10387a7debb3a8554e93f2a81d1c0"
+rust = ["rust/crates/orrery-daemon/src/update_bootstrap.rs"]
 
 [[source]]
 ts = "packages/cli/src/version.ts"
@@ -122,8 +123,9 @@ rust = ["rust/crates/orrery-base/src/logger.rs"]
 
 [[source]]
 ts = "packages/protocol/src/closed-first-run-inspection.ts"
-state = "todo"
+state = "ported"
 blob = "2db11808d96b35b8baae1312032caaec8dab23c1"
+rust = ["rust/crates/orrery-daemon/src/closed_first_run_inspection.rs"]
 
 [[source]]
 ts = "packages/protocol/src/update-go-back.ts"
@@ -133,13 +135,16 @@ note = "Only the desktop app uses it."
 
 [[source]]
 ts = "packages/protocol/src/update-handoff.ts"
-state = "todo"
+state = "ported"
 blob = "d3979cba5620222ce0c3fd57760c3602176e01eb"
+rust = ["rust/crates/orrery-daemon/src/update_handoff.rs"]
 
 [[source]]
 ts = "packages/protocol/src/update-window.ts"
-state = "todo"
+state = "ported"
 blob = "345f09aadbf1cce12a4c7025bd88ca38b2cea714"
+rust = ["rust/crates/orrery-daemon/src/update_window.rs"]
+note = "The daemon's side. What only the app calls (the supervisor) stays TypeScript."
 
 [[test]]
 ts = "packages/core/test/describe-error.test.ts"
@@ -155,10 +160,14 @@ note = "Only the desktop app uses what it tests."
 
 [[test]]
 ts = "packages/protocol/test/update-handoff.test.ts"
-state = "todo"
+state = "ported"
 blob = "690e259a069dfcf534245483a7b58d01b4d02508"
+rust = ["rust/crates/orrery-daemon/src/update_handoff.rs"]
+note = "Its tests module."
 
 [[test]]
 ts = "packages/protocol/test/update-window.test.ts"
-state = "todo"
+state = "ported"
 blob = "29e1aee93939834fa1358e7c9e9bf6aa0d6292c0"
+rust = ["rust/crates/orrery-daemon/src/update_window/tests.rs"]
+note = "The daemon's side only: the supervisor's own cases stay with the app."
