@@ -97,18 +97,21 @@ rust = ["rust/crates/orrery-engine/src/session_slots.rs"]
 
 [[source]]
 ts = "packages/engine/src/workspace/git-worktree.ts"
-state = "todo"
+state = "ported"
 blob = "910d8be7afc95d7a50cb4438505c455a8eabcc2b"
+rust = ["rust/crates/orrery-engine/src/workspace/git_worktree.rs"]
 
 [[source]]
 ts = "packages/engine/src/workspace/owned-root-worktree.ts"
-state = "todo"
+state = "ported"
 blob = "65ec7f8f1cf7fea387279ed9c75dff74fea6e913"
+rust = ["rust/crates/orrery-engine/src/workspace/owned_root_worktree.rs"]
 
 [[source]]
 ts = "packages/engine/src/workspace/provider.ts"
-state = "todo"
+state = "ported"
 blob = "1c7c6e2e7e90874d3d749e9e0a1fa42bf6c5f70e"
+rust = ["rust/crates/orrery-run/src/workspace.rs"]
 
 [[source]]
 ts = "packages/integrations/src/kepler/index.ts"
@@ -382,8 +385,9 @@ blob = "25c0795201beeef1cbcddba04cd9340c9dcb3acd"
 
 [[test]]
 ts = "packages/engine/test/local-workspace-branch.test.ts"
-state = "todo"
+state = "ported"
 blob = "3f927264abe22b5d21a98d7762ddf7965cb84bbe"
+rust = ["rust/crates/orrery-run/src/workspace/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/loop-siblings.e2e.test.ts"
@@ -447,8 +451,9 @@ blob = "fac425f3c0f0e18fe3cd08c652fd598610f04255"
 
 [[test]]
 ts = "packages/engine/test/owned-root-worktree.test.ts"
-state = "todo"
+state = "ported"
 blob = "b72921ae5e2bb6c2c63b219a4b875bd65e541ba6"
+rust = ["rust/crates/orrery-engine/src/workspace/owned_root_worktree/tests.rs"]
 
 [[test]]
 ts = "packages/engine/test/permission-sidecar.e2e.test.ts"

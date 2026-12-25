@@ -1,4 +1,4 @@
-//! `cargo xtask map <init|check|drift|set>`: which TypeScript file is ported where, and whether
+//! `cargo xtask map <init|check|left|drift|set>`: which TypeScript file is ported where, and whether
 //! it has changed since. `cargo xtask layers`: whether the crates depend on each other in the
 //! order of port-map/layers.txt. See rust/PORTING.md.
 #![allow(clippy::disallowed_methods)]
@@ -55,11 +55,12 @@ fn main() -> ExitCode {
     let outcome = match words.as_slice() {
         ["map", "init"] => init(),
         ["map", "check"] => check(),
+        ["map", "left", piece] => show_left(piece),
         ["map", "drift"] => drift(),
         ["map", "set", state, ts, rest @ ..] => set(state, ts, rest),
         ["layers"] => layers(),
         _ => Err(
-            "usage: cargo xtask layers | map init | check | drift | set <state> <ts file> [<rust file>...] [--note text]"
+            "usage: cargo xtask layers | map init | check | left <PIECE> | drift | set <state> <ts file> [<rust file>...] [--note text]"
                 .to_owned(),
         ),
     };
@@ -196,6 +197,17 @@ impl Tree {
             .filter(|p| *p != "NONE")
             .collect()
     }
+    /// The files of which the daemon reaches nothing, so that nobody has to port them.
+    fn unreached(&self) -> Result<BTreeSet<String>, String> {
+        let text = std::fs::read_to_string(self.root.join("rust/port-map/unreached.txt")).map_err(|e| e.to_string())?;
+        let whole = text
+            .lines()
+            .filter(|l| l.starts_with("packages/") && l.contains("(all"));
+        Ok(whole
+            .filter_map(|l| l.split_whitespace().next())
+            .map(str::to_owned)
+            .collect())
+    }
     fn map_file(&self, piece: &str) -> PathBuf {
         self.root.join(format!("rust/port-map/{}.toml", piece.to_lowercase()))
     }
@@ -254,10 +266,11 @@ fn check() -> Result<bool, String> {
     for ts in tree.files.keys().filter(|ts| tree.owner(ts).is_none()) {
         problems.push(format!("{ts}: nobody owns it (port-map/owners.txt)"));
     }
+    let unreached = tree.unreached()?;
     println!("{:<12} {:>13} {:>13}", "piece", "sources done", "tests done");
     for piece in tree.pieces() {
         let map = tree.read(piece)?;
-        let done = |list: &[Entry]| list.iter().filter(|e| e.state != "todo" && e.state != "stub").count();
+        let done = |list: &[Entry]| list.iter().filter(|e| !left(e, &unreached)).count();
         println!(
             "{piece:<12} {:>13} {:>13}",
             format!("{}/{}", done(&map.source), map.source.len()),
@@ -292,6 +305,21 @@ fn check() -> Result<bool, String> {
         eprintln!("{p}");
     }
     Ok(problems.is_empty())
+}
+
+fn left(entry: &Entry, unreached: &BTreeSet<String>) -> bool {
+    matches!(entry.state.as_str(), "todo" | "stub") && !unreached.contains(&entry.ts)
+}
+
+/// What a piece still has to do.
+fn show_left(piece: &str) -> Result<bool, String> {
+    let tree = load()?;
+    let unreached = tree.unreached()?;
+    let map = tree.read(piece)?;
+    for e in map.source.iter().chain(&map.test).filter(|e| left(e, &unreached)) {
+        println!("{:<5} {}  {}", e.state, e.ts, e.note);
+    }
+    Ok(true)
 }
 
 /// Files that changed, or went away, since they were marked done.
