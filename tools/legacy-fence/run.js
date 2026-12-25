@@ -154,7 +154,8 @@ async function rpc(port, method, params, cwd) {
  * What every released `serve` prints once it is ready. `/health` alone is too early: v0.7.0 answers
  * it before it has written this start's local credential, and a request sent in between is refused
  * for want of one (AUTH_REQUIRED). The credential file can't stand in for this line, since an
- * earlier daemon on the same workspace leaves its own, revoked by the next start.
+ * earlier daemon on the same workspace leaves its own, revoked by the next start. It does not mean
+ * the store is idle: v0.7.0 can still write its retry cursor there some milliseconds later.
  */
 const READY = / listening on http/;
 
