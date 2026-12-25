@@ -101,10 +101,15 @@ node rust/conformance/compare.mjs --dir /tmp/compare reads refusals  # what you 
 node rust/conformance/compare.mjs --dir /tmp/compare                 # everything
 node rust/conformance/compare.mjs --against node                     # TypeScript against itself
 node rust/conformance/compare.mjs --orders reads                     # which objects have their keys in another order
+node rust/conformance/compare.mjs --sqlite work                      # on a store in SQLite
 ```
 
 With `--dir` the demo store is made once and kept (it takes half a minute), and the transcripts of both
 daemons stay there as JSON. A `todo!` the Rust daemon reached is named, with its piece.
+
+With `--sqlite` both get a store that `orrery store sqlite convert` has made, and what is in its database at the
+end is compared as the files it stands for: each run's log, each plan's journal, and the other tables row by row.
+Every scenario plays on either kind, but `claude-code`, whose stand-in model reads a run's log with `grep`.
 
 Values that are new on each run (ids, times, ports, tokens, hashes made of them) are not ignored: a new
 value is paired with its twin from the other daemon, and each must then appear exactly where the other does.

@@ -10,6 +10,7 @@
  * `--bin <path>` compares another build, `--flags <a,b>` turns incubating and experimental flags on,
  * `--show <n>` prints more differences, `--orders` prints which objects have their keys in another order,
  * and `--share 2/4` plays the second quarter of the scenarios.
+ * `--sqlite` gives both a store that `orrery store sqlite convert` has made, and compares what its database holds.
  * `--dir <path>` works there and leaves the transcripts and the store, which the next comparison in that
  * directory uses again.
  */
@@ -38,6 +39,7 @@ const { values: flags, positionals } = parseArgs({
     show: { type: "string", default: "20" },
     orders: { type: "boolean", default: false },
     share: { type: "string" },
+    sqlite: { type: "boolean", default: false },
     dir: { type: "string" },
   },
 });
@@ -112,7 +114,7 @@ const short = (value) => {
 
 let failed = 0;
 try {
-  store = demoStore(work);
+  store = demoStore(work, { sqlite: flags.sqlite });
   for (const name of chosen) {
     const scenario = await import(new URL(`${name}.mjs`, SCENARIOS).href);
     // Real agents are not in every checkout: `needs` are the variables that name the programs.

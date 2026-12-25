@@ -344,7 +344,8 @@ export async function run(daemon) {
   for (const list of ["risks.list", "decisions.list", "dependencies.list"]) await call(list, { planId });
   for (const id of ["ask-never", "step-waits"]) {
     const runId = await begin(id);
-    await until("runs.get", { runId }, ({ run }) => run.status === "running" || run.status === "waiting", 20_000);
+    // Past its start, which the run is on its way through as soon as it says that it runs.
+    await until("runs.get", { runId }, ({ steps }) => steps.some(({ nodeId }) => nodeId !== "start"), 20_000);
     await new Promise((resolve) => setTimeout(resolve, 500));
     await call("runs.cancel", { runId });
     await story(runId);

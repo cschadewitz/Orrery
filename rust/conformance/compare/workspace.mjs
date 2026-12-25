@@ -6,13 +6,17 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 const CLI = fileURLToPath(new URL("../../../packages/cli/dist/main.js", import.meta.url));
@@ -45,19 +49,31 @@ function only(dir) {
 /**
  * Where one comparison works: `at` holds the `workspace` and the `home` a daemon is given, `kept` the
  * copy both start from. The demo is made at the very path it is used at, because its configuration and
- * events hold that path, and its keys are in that home.
+ * events hold that path, and its keys are in that home. With `sqlite` its store is a converted one.
  */
-export function demoStore(dir) {
+export function demoStore(dir, { sqlite = false } = {}) {
   only(dir);
-  const [at, kept] = [join(dir, "at"), join(dir, "kept")];
+  const [at, kept] = [join(dir, "at"), join(dir, sqlite ? "kept-sqlite" : "kept")];
   const [workspace, home] = [join(at, "workspace"), join(at, "home")];
   if (!existsSync(kept)) {
     rmSync(at, { recursive: true, force: true });
     mkdirSync(home, { recursive: true });
-    execFileSync(process.execPath, [CLI, "demo", "--dir", workspace, "--quiet"], {
-      env: { PATH: process.env.PATH, LANG: "C.UTF-8", HOME: home },
-      stdio: ["ignore", "ignore", "inherit"],
-    });
+    const cli = (args, stdio = ["ignore", "ignore", "inherit"]) =>
+      execFileSync(process.execPath, [CLI, ...args], {
+        cwd: dir,
+        env: { PATH: process.env.PATH, LANG: "C.UTF-8", HOME: home },
+        stdio,
+      });
+    cli(["demo", "--dir", workspace, "--quiet"]);
+    if (sqlite) {
+      const [config, store] = [join(workspace, "orrery.config.yaml"), join(workspace, ".orrery")];
+      const before = readFileSync(config);
+      cli(["--config", config, "store", "sqlite", "convert"]);
+      // In the place of the old one, so that a scenario finds the store where it always is.
+      rmSync(store, { recursive: true });
+      renameSync(`${store}-sqlite`, store);
+      writeFileSync(config, before);
+    }
     copy(at, kept);
   }
   // What was in the store before, so that a comparison can tell the files a daemon added.
@@ -303,6 +319,69 @@ function document(text) {
   return undefined;
 }
 
+/**
+ * What a store in SQLite keeps in its database, as the files it would be: each run's log, each plan's journal,
+ * and the other tables. Read from a copy, because a reader changes the files beside a database.
+ */
+function database(file) {
+  const dir = mkdtempSync(join(tmpdir(), "orrery-compare-db-"));
+  try {
+    for (const end of ["", "-wal"]) if (existsSync(file + end)) cpSync(file + end, join(dir, `copy${end}`));
+    const db = new DatabaseSync(join(dir, "copy"));
+    const all = (sql, ...values) => db.prepare(sql).all(...values);
+    const pragma = (name) => Object.values(db.prepare(`PRAGMA ${name}`).get())[0];
+    const parsed = ({ body, ...columns }) => ({ ...columns, body: lines(body)[0] });
+    const journal = (rows) => rows.map(({ body }) => `${body}\n`).join("");
+    const found = [
+      ["", { is: ["application_id", "user_version", "journal_mode", "page_size", "integrity_check"].map(pragma) }],
+      [
+        "schema",
+        { schema: all("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name").map((row) => ({ ...row })) },
+      ],
+    ];
+    for (const { run_id: run } of all("SELECT run_id FROM runs ORDER BY rowid")) {
+      const rows = all("SELECT * FROM events WHERE run_id = ? ORDER BY seq", run);
+      const columns = rows
+        .filter((row) => row.journal_kind !== null || row.journal_id !== null || row.journal_revision !== null)
+        .map(({ type, journal_kind, journal_id, journal_revision }) => [
+          type,
+          journal_kind,
+          journal_id,
+          journal_revision,
+        ]);
+      const agree = rows.every((row) => {
+        const { seq, id, type } = JSON.parse(row.body);
+        return seq === row.seq && id === row.id && type === row.type;
+      });
+      found.push([`runs/${run}.jsonl`, { agree, columns, ...withNotesApart(inOrder(lines(journal(rows)))) }]);
+    }
+    for (const { plan_id: plan } of all("SELECT plan_id FROM plan_journals ORDER BY rowid"))
+      found.push([
+        `plans/${plan}.jsonl`,
+        { lines: lines(journal(all("SELECT * FROM plan_events WHERE plan_id = ? ORDER BY seq", plan))) },
+      ]);
+    for (const { collection } of all("SELECT DISTINCT collection FROM documents ORDER BY collection"))
+      found.push([
+        `documents/${collection}`,
+        { rows: all("SELECT * FROM documents WHERE collection = ? ORDER BY rowid", collection).map(parsed) },
+      ]);
+    found.push(
+      ["artifacts", { rows: all("SELECT * FROM artifacts ORDER BY rowid").map(parsed) }],
+      [
+        "collection_versions",
+        { rows: all("SELECT * FROM collection_versions ORDER BY collection").map((row) => ({ ...row })) },
+      ],
+      ["store_binding", { rows: all("SELECT * FROM store_binding").map((row) => ({ ...row })) }],
+    );
+    db.close();
+    return found;
+  } catch (error) {
+    return [["", { unreadable: error.message }]];
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** Everything under `path`, by name: its mode and content, as `[{ step, value }]`. */
 export function contents(path, label = "store") {
   const found = [];
@@ -311,6 +390,9 @@ export function contents(path, label = "store") {
       const file = dir ? `${dir}/${name}` : name;
       const stat = lstatSync(join(path, file));
       const mode = (stat.mode & 0o7777).toString(8);
+      if (name === "metadata.sqlite" && stat.isFile())
+        for (const [part, value] of database(join(path, file)))
+          found.push({ step: `${label}: ${file}: ${part}`, value });
       if (stat.isDirectory()) {
         found.push({ step: `${label}: ${file}/`, value: { mode } });
         visit(file);
