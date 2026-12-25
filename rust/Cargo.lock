@@ -1670,6 +1670,7 @@ dependencies = [
  "orrery-base",
  "orrery-js",
  "orrery-schema",
+ "orrery-vectors",
  "regex",
  "regress",
  "serde",
