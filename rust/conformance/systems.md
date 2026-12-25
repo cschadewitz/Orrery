@@ -71,10 +71,10 @@ still play. A new scenario that needs something of the lists below says it too: 
 
 ## Left out on macOS
 
-- `proxy-socket` and `tailnet-ingress` play on Linux alone: no daemon opens that listener elsewhere (`needsLinux`).
+- `proxy-socket`, `tailnet-ingress` and `triggers` play on Linux alone (`needsLinux`): elsewhere no daemon opens those
+  two listeners, and a run has no checkout of its own (`isolateRoots`), which a feedback trigger asks for.
 - `two-windows` (`needsOtherThanMac`): the update window is provisioned with `diskutil info`, which answers for a
   volume's own folder and no other. The TypeScript does the same and is refused.
-
 - `wire-dashboard-browser`, `wire-dashboard-sessions`, `wire-dashboard-signin`, `wire-deployment` and `wire-session`
   have clients at other addresses of this machine, and macOS has only 127.0.0.1 until somebody adds more
   (`needsAddresses`). They are played after
@@ -82,6 +82,8 @@ still play. A new scenario that needs something of the lists below says it too: 
 
 Played there, and not as on Linux:
 
+- `runs-worktrees` only sees two starts refused, and the runs of `worktrees` share one checkout: see `triggers` above.
+  Windows too.
 - `two-starts`: macOS has no identity of its start, so nothing proves that the holder of a lock is of an earlier
   one, and that lock is left for a person.
 - `config-handover`, on Windows too: outside Linux nothing proves that the owner of the configuration's lock is

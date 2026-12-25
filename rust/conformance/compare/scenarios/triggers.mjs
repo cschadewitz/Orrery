@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { needsLinux } from "../systems.mjs";
 
 export const about = "enrolled repositories in every state: read, swept, watched, and changed from the command line";
 export const env = { ORRERY_EXPERIMENTAL: "feedback-triggers" };
@@ -86,6 +87,7 @@ export function configure(workspace) {
 }
 
 export function prepare(workspace) {
+  needsLinux("a trigger starts runs in checkouts of their own");
   configure(workspace);
   write("states", workspace);
 }
