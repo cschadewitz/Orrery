@@ -80,6 +80,54 @@ describe("which daemon serves", () => {
   });
 });
 
+describe("the one-time values of a launcher", () => {
+  const given = { ORRERY_UPDATE_ATTEMPT: "attempt-1", ORRERY_UPDATE_LAUNCH: "token-1" };
+  /** What `start-env.ts` has kept once it has loaded in a process that was started like this. */
+  async function keptBy(impl: string, ...args: string[]) {
+    vi.resetModules();
+    vi.stubEnv(DAEMON_IMPL_ENV, impl);
+    for (const [name, value] of Object.entries(given)) vi.stubEnv(name, value);
+    vi.stubEnv("ANTHROPIC_API_KEY", "not-one-of-them");
+    const { argv } = process;
+    process.argv = [argv[0]!, main, ...args];
+    try {
+      return await import("../src/start-env.js");
+    } finally {
+      process.argv = argv;
+    }
+  }
+
+  it("are kept for the Rust daemon alone, nothing else of the environment with them, and once", async () => {
+    const { takeOneTimeEnv } = await keptBy("rust", "--cwd", dir, "serve");
+    expect(takeOneTimeEnv()).toEqual(given);
+    expect(takeOneTimeEnv()).toEqual({});
+  });
+
+  it("are not kept by the TypeScript daemon, named or not, nor by any other command", async () => {
+    for (const [impl, command] of [
+      ["", "serve"],
+      ["node", "serve"],
+      ["rust", "runs"],
+    ] as const)
+      expect((await keptBy(impl, command)).takeOneTimeEnv()).toEqual({});
+  });
+
+  it("are dropped where the command line goes on by itself", async () => {
+    const { takeOneTimeEnv } = await keptBy("rust", "serve");
+    const { main } = await import("../src/main.js");
+    vi.stubEnv(DAEMON_IMPL_ENV, "node");
+    const err = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      expect(await main(["validate", join(repo, "workflows/program.yaml")], { program: true })).toBe(1);
+      // This process has them from `process.env`, as before: a launch for an update runs no other command.
+      expect(err.mock.calls.join("")).toMatch(/Closed replacement bootstrap requires authenticated/);
+    } finally {
+      err.mockRestore();
+    }
+    expect(takeOneTimeEnv()).toEqual({});
+  });
+});
+
 describe.skipIf(process.platform === "win32")("orrery serve", () => {
   /** Run the CLI's own entry, stop it once it has said how it was started, and return both. */
   async function serve(argv: string[], env: Record<string, string> = {}) {

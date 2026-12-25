@@ -18,7 +18,7 @@ import { describeError, featureEnabled, featureTurnOn, OrreryError } from "@orre
 import { loaderFlags } from "./cli-command.js";
 import { takeLauncher, watchLauncher } from "./launcher-watch.js";
 import type { InstalledPluginRelease } from "./plugin-release.js";
-import { startEnv } from "./start-env.js";
+import { takeOneTimeEnv } from "./start-env.js";
 import { readOrreryVersion } from "./version.js";
 
 declare const __ORRERY_VERSION__: string | undefined;
@@ -137,7 +137,7 @@ function locksLeftBehind(): string[] {
  * that shares the console and ends when this process does. Returns only there, with its exit code.
  */
 export async function becomeRustDaemon(binary: string, argv: readonly string[]): Promise<number> {
-  const given = startEnv ?? process.env;
+  const given = { ...process.env, ...takeOneTimeEnv() };
   // It goes by the CLI's name, as this process did: that is how the release and setup tools know a
   // running daemon and the release it belongs to (tools/deploy/orrery-release.py).
   if (process.platform !== "win32" && process.execve) {
