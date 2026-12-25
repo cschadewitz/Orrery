@@ -9,7 +9,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
-use orrery_base::{AbortSignal, Promise};
+use orrery_base::Promise;
 use orrery_testkit::{local, local_paused};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
@@ -800,7 +800,7 @@ fn reads_this_linux_machine_through_the_worker() {
     local(async {
         let temp = std::env::temp_dir();
         let resources = daemon_host_resource_source(DAEMON, &temp, &temp, &temp).unwrap();
-        let text = resources.snapshot(&AbortSignal::never()).await.unwrap();
+        let text = resources.snapshot(&orrery_base::AbortSignal::never()).await.unwrap();
         resources.close();
         let snapshot = HostResourceSnapshot::parse(&orrery_js::json::parse(&text).unwrap()).unwrap();
         assert!(snapshot.memory.is_available());

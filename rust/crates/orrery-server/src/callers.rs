@@ -10,6 +10,8 @@ use async_trait::async_trait;
 use orrery_admission::continuation_admission::ContinuationEntry;
 use orrery_auth::credentials::CredentialStore;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
+use orrery_auth::method::WriteCheck;
+use orrery_auth::principal::{MobilePermission, holds_mobile};
 use orrery_auth::resources::RunAccessKind;
 use orrery_auth::{Authorizer, MethodContext, Permission, Principal, holds, principal_of};
 use orrery_base::{Json, LocalBoxFuture, Result};
@@ -17,6 +19,7 @@ use orrery_control::admission_retry::{AdmissionAuthorities, CredentialAuthoritie
 use orrery_control::continuation_admission::ContinuationAccess;
 use orrery_control::principals::LivePrincipal;
 use orrery_control::request_submission::PrincipalSubmissionAuthority;
+use orrery_dashboard::devices_model::{DeviceAdminAuthority, DevicePairingAuthority};
 use orrery_model::MutationActor;
 use orrery_model::admission_retry::RetryAuthority;
 use orrery_model::submission::SubmissionAuthority;
@@ -64,6 +67,45 @@ impl Callers {
         Rc::new(move || {
             let current = callers.current(&id);
             Box::pin(async move { current })
+        })
+    }
+
+    /// The caller of a `devices.*` method and a recheck of it, each as the credential stands then: a
+    /// credential revoked or narrowed while a call waited for the registry lock changes nothing.
+    fn device_caller(
+        self: &Rc<Self>,
+        call: &MethodContext,
+        may: impl Fn(&Principal) -> bool + 'static,
+    ) -> Result<(Principal, WriteCheck)> {
+        let bound = Bound::of(call)?;
+        let callers = self.clone();
+        let latest = move || {
+            let latest = callers.current(&bound.credential_id)?;
+            if latest.id != bound.principal_id || !may(&latest) {
+                return Err(auth_forbidden());
+            }
+            Ok(latest)
+        };
+        Ok((latest()?, Rc::new(move || latest().map(drop))))
+    }
+
+    /// The owner's side of device pairing, under `devices.manage`.
+    pub fn device_admin(self: &Rc<Self>, call: &MethodContext) -> Result<DeviceAdminAuthority> {
+        let (principal, recheck) = self.device_caller(call, |principal| holds(principal, Permission::DevicesManage))?;
+        Ok(DeviceAdminAuthority {
+            principal_id: principal.id,
+            credential_id: principal.credential_id,
+            recheck,
+        })
+    }
+
+    /// The phone's side of device pairing, under its pairing credential.
+    pub fn device_pairing(self: &Rc<Self>, call: &MethodContext) -> Result<DevicePairingAuthority> {
+        let (principal, recheck) =
+            self.device_caller(call, |principal| holds_mobile(principal, MobilePermission::Pair))?;
+        Ok(DevicePairingAuthority {
+            credential_id: credential_of(&principal)?,
+            recheck,
         })
     }
 

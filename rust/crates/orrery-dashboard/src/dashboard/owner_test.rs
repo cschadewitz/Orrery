@@ -618,7 +618,7 @@ fn refuses_a_request_the_owner_denied_and_voids_one_after_three_wrong_codes() {
             assert!(!is_approved(&daemon.approve(wrong).await));
         }
         // Two wrong answers: it still waits.
-        assert_eq!(daemon.waiting_codes().await, [browser.code.clone()]);
+        assert_eq!(daemon.waiting_codes().await, std::slice::from_ref(&browser.code));
         // The third wrong answer (a deny counts too) voids it: the right code then signs in nobody.
         assert!(!daemon.deny(wrong).await);
         assert_eq!(daemon.pending().await, []);
@@ -670,7 +670,7 @@ fn checks_the_approvals_end_before_the_code_so_a_mistyped_date_is_no_wrong_answe
             let answered = daemon.rpc(&daemon.owner, DASHBOARD_SIGNIN_APPROVE_METHOD, params).await;
             assert_eq!(answered, Err("PROTOCOL_MESSAGE".to_owned()));
         }
-        assert_eq!(daemon.waiting_codes().await, [browser.code.clone()]);
+        assert_eq!(daemon.waiting_codes().await, std::slice::from_ref(&browser.code));
         let end = iso_from_ms(now + 3_600_000);
         let params = json!({ "code": browser.code, "expiresAt": end });
         assert_eq!(approved(daemon.approve_as(&daemon.owner, params).await).expires_at, end);
@@ -785,7 +785,7 @@ fn refuses_a_config_writer_that_may_not_issue_and_leaves_the_request_waiting() {
         assert_eq!(js::to_value(by("granter"))["outcome"], "failed");
         // Nothing was minted, and the request still waits: no refusal counted as a wrong answer.
         assert_eq!(daemon.credentials.list().len(), credentials);
-        assert_eq!(daemon.waiting_codes().await, [browser.code.clone()]);
+        assert_eq!(daemon.waiting_codes().await, std::slice::from_ref(&browser.code));
         assert!(daemon.waits(&browser).await);
         // The granter may hand out what it holds itself: a `viewer` credential.
         let viewer = json!({ "code": browser.code, "preset": "viewer" });

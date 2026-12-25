@@ -50,6 +50,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use async_trait::async_trait;
+use futures_util::TryStreamExt as _;
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use indexmap::IndexMap;
 use orrery_auth::artifact_projection::{ArtifactRead, MobileArtifactBody, MobileWithheld, mobile_artifact_body};
@@ -66,9 +67,11 @@ use orrery_protocol::artifacts::is_text_media_type;
 use orrery_protocol::mobile::*;
 use orrery_protocol::{
     ARTIFACT_TEXT_LIMIT_BYTES, ArtifactOmittedReason, ArtifactsGetResult, DisplayStatus, HelloResultIdentity,
-    InputKind, InputsListParams, InputsListResult, LiveInputViewState, OpenInputView, OperatorRow, PROTOCOL_VERSION,
-    ProtocolFault, ProtocolOnlyErrorCode, ProtocolVersion, wire_error,
+    InputKind, InputsListParams, InputsListResult, LiveInputViewState, OpenInputView, OperatorCollection,
+    OperatorPageParams, OperatorRow, OperatorTarget, PROTOCOL_VERSION, ProtocolFault, ProtocolOnlyErrorCode,
+    ProtocolVersion, wire_error,
 };
+use orrery_reads::operator_read_model::{ArtifactReads, OpenCollection};
 use orrery_reads::run_detail::{RunDetailIndex, RunHead, run_detail_index, run_head};
 use orrery_reads::{ListScope, ReadModel};
 use orrery_schema::Parse;
@@ -514,14 +517,6 @@ impl MobileRunAccess for Authorizer {
     }
 }
 
-/// The operator read model's `runs` collection for the deployment this daemon is, all of its rows in
-/// one page: every run `principal` may see, or the one named. It needs the lease store for a true
-/// status: a run whose lease has lapsed is `stale`, whatever its log says.
-#[async_trait(?Send)]
-pub trait OperatorRuns {
-    async fn list(&self, principal: &Principal, run_id: Option<&str>) -> Result<Vec<MobileSourceRun>>;
-}
-
 /// The `inputs.list` model, filtered through `scope` before any run is read.
 #[async_trait(?Send)]
 pub trait MobileInputs {
@@ -535,20 +530,16 @@ impl MobileInputs for ReadModel {
     }
 }
 
-/// The operator read sources' `artifactRun` and `artifact`: the shared artifact reader, which fails
-/// with `ARTIFACT_MISSING` for an artifact that does not exist.
-#[async_trait(?Send)]
-pub trait OperatorArtifacts {
-    async fn run(&self, artifact_id: &str) -> Result<Option<String>>;
-    async fn read(&self, run_id: &str, artifact_id: &str, max_bytes: i64) -> Result<ArtifactsGetResult>;
-}
-
 pub struct OperatorMobileSourceOptions {
-    pub runs: Rc<dyn OperatorRuns>,
+    pub target: OperatorTarget,
+    /// The operator read model's `runs` collection, opened for what a principal may read. It needs the
+    /// lease store for a true status: a run whose lease has lapsed is `stale`, whatever its log says.
+    pub runs: OpenCollection,
     pub events: Rc<dyn EventStore>,
     pub access: Rc<dyn MobileRunAccess>,
     pub inputs: Rc<dyn MobileInputs>,
-    pub artifacts: Option<Rc<dyn OperatorArtifacts>>,
+    /// The shared artifact reader, which fails with `ARTIFACT_MISSING` for an artifact that does not exist.
+    pub artifacts: Option<Rc<dyn ArtifactReads>>,
 }
 
 /// The source the daemon registers today: the operator read model's run projection and bounded event
@@ -556,13 +547,14 @@ pub struct OperatorMobileSourceOptions {
 /// `failure` items, and the shared artifact reader.
 pub fn operator_mobile_source(options: OperatorMobileSourceOptions) -> MobileProjectionSource {
     let OperatorMobileSourceOptions {
+        target,
         runs,
         events,
         access,
         inputs,
         artifacts,
     } = options;
-    let runs: Rc<dyn MobileRunsProjection> = Rc::new(OperatorProjection { runs, events });
+    let runs: Rc<dyn MobileRunsProjection> = Rc::new(OperatorProjection { target, runs, events });
     MobileProjectionSource {
         attention: vec![
             Rc::new(WaitingInputs { access, inputs }),
@@ -574,14 +566,33 @@ pub fn operator_mobile_source(options: OperatorMobileSourceOptions) -> MobilePro
 }
 
 struct OperatorProjection {
-    runs: Rc<dyn OperatorRuns>,
+    target: OperatorTarget,
+    runs: OpenCollection,
     events: Rc<dyn EventStore>,
 }
 
 #[async_trait(?Send)]
 impl MobileRunsProjection for OperatorProjection {
     async fn list(&self, principal: &Principal, run_id: Option<&str>) -> Result<Vec<MobileSourceRun>> {
-        self.runs.list(principal, run_id).await
+        let params = OperatorPageParams {
+            target: self.target.clone(),
+            collection: OperatorCollection::Runs,
+            run_id: run_id.map(str::to_owned),
+            workflow_id: None,
+            workflow_version: None,
+            step_run_id: None,
+            request_id: None,
+            status: None,
+            plan_id: None,
+            item_id: None,
+            cursor: None,
+            limit: MOBILE_MAX_PAGE_SIZE,
+        };
+        let snapshot = (self.runs)(params, principal.clone()).await?;
+        let runs = snapshot
+            .rows
+            .try_filter_map(async |row| Ok(MobileSourceRun::of_operator_row(&row)));
+        runs.try_collect().await
     }
 
     async fn head(&self, run_id: &str) -> Result<Option<RunHead>> {
@@ -694,7 +705,7 @@ impl MobileAttentionProjection for FailedRuns {
     }
 }
 
-struct SharedArtifacts(Rc<dyn OperatorArtifacts>);
+struct SharedArtifacts(Rc<dyn ArtifactReads>);
 
 #[async_trait(?Send)]
 impl MobileArtifactProjection for SharedArtifacts {
@@ -703,7 +714,7 @@ impl MobileArtifactProjection for SharedArtifacts {
     }
 
     async fn read(&self, run_id: &str, artifact_id: &str, max_bytes: i64) -> Result<Option<ArtifactsGetResult>> {
-        match self.0.read(run_id, artifact_id, max_bytes).await {
+        match self.0.get(run_id, artifact_id, max_bytes).await {
             Ok(result) => Ok(Some(result)),
             Err(error) if error.is(ErrorCode::ArtifactMissing) => Ok(None),
             Err(error) => Err(error),
