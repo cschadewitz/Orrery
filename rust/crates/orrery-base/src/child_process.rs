@@ -196,6 +196,9 @@ pub struct SpawnOptions {
     pub stderr: Stdio,
     /// `windowsHide`: no console window for the child. Nothing elsewhere.
     pub windows_hide: bool,
+    /// `detached`: the child leads a process group of its own, so a signal to this process's group
+    /// (Ctrl-C in a terminal) does not reach it.
+    pub detached: bool,
 }
 
 /// `process.env`, as strings.
@@ -284,10 +287,24 @@ impl ChildProcess {
         command.stdin(options.stdin);
         command.stdout(options.stdout);
         command.stderr(options.stderr);
+        #[cfg(unix)]
+        if options.detached {
+            command.process_group(0);
+        }
         #[cfg(windows)]
-        if options.windows_hide {
+        {
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
+            // A detached child has no console at all, and Windows ignores the last flag beside it.
+            let mut flags = 0;
+            if options.detached {
+                flags |= DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+            }
+            if options.windows_hide {
+                flags |= CREATE_NO_WINDOW;
+            }
+            command.creation_flags(flags);
         }
         let mut child = command.spawn().map_err(|error| SpawnError::new(file, &error))?;
         let pid = child.id();
