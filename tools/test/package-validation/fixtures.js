@@ -14,7 +14,8 @@ import { nativePackageManifest } from "../../../packages/app/scripts/diagnostics
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const text = (value) => Buffer.from(value, "utf8");
 
-export const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:";
+export const CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: orrery-file:; media-src orrery-file:";
 export const FONTS = {
   "Synthetic-Regular.woff2": text("wOF2 synthetic regular"),
   "Synthetic-Bold.woff2": text("wOF2 synthetic bold"),
