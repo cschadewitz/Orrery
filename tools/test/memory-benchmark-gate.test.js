@@ -71,10 +71,10 @@ const GRADED = 5;
 
 /** What each arm scores in each configuration unless a test says otherwise, out of 180 graded. */
 const FIGURES = {
-  "no-memory": { succeeded: 90, corrections: 60, costMicroUsd: 9_000_000, leaks: 0 },
-  "agent-memory": { succeeded: 126, corrections: 30, costMicroUsd: 10_000_000, leaks: 0 },
-  "orrery-memory": { succeeded: 144, corrections: 12, costMicroUsd: 10_500_000, leaks: 0 },
-  both: { succeeded: 153, corrections: 9, costMicroUsd: 10_900_000, leaks: 0 },
+  "no-memory": { firstTry: 90, corrections: 60, costMicroUsd: 9_000_000, leaks: 0 },
+  "agent-memory": { firstTry: 126, corrections: 30, costMicroUsd: 10_000_000, leaks: 0 },
+  "orrery-memory": { firstTry: 144, corrections: 12, costMicroUsd: 10_500_000, leaks: 0 },
+  both: { firstTry: 153, corrections: 9, costMicroUsd: 10_900_000, leaks: 0 },
 };
 
 function request(index, extra) {
@@ -136,16 +136,17 @@ function scheduled({
       const pair = `${configuration}/${arm}`;
       if (without.includes(configuration) || without.includes(pair)) continue;
       const totals = { ...FIGURES[arm], ...figures[pair] };
-      let left = totals.succeeded;
+      let left = totals.firstTry;
       let first = true;
       for (const task of tasks)
         for (const seed of seeds) {
           const requests = Array.from({ length: GRADED }, (_, index) => {
-            const success = left > 0;
-            if (success) left--;
+            const firstTry = left > 0;
+            if (firstTry) left--;
+            // Every request is right in the end, in every arm: the gate is to see no more in that.
             return request(index, {
-              success,
-              firstTry: success,
+              success: true,
+              firstTry,
               costMicroUsd: totals.costMicroUsd === null ? null : 0,
             });
           });
@@ -288,12 +289,12 @@ describe("memory benchmark: the gate file", () => {
     expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
     // Changing any of these is a decision: its own pull request, and the count starts again.
     expect(content).toEqual({
-      schemaVersion: 1,
-      revision: 1,
+      schemaVersion: 2,
+      revision: 2,
       arms: { baseline: "agent-memory", candidates: ["orrery-memory", "both"] },
       configurations: { mustPass: ["claude-code", "codex"], noRegression: ["mixed-handoff"] },
       consecutiveRuns: 3,
-      success: { minMarginPoints: 5, measuredSpreadPoints: null },
+      success: { counted: "first-try", minMarginPoints: 5, measuredSpreadPoints: null },
       cost: { maxIncreasePercent: 10 },
       corrections: "fewer",
       leaks: { max: 0 },
@@ -329,8 +330,11 @@ describe("memory benchmark: the gate file", () => {
       "a configuration is listed twice",
     ]);
     expect(problems({ consecutiveRuns: 0 })).toEqual(["consecutiveRuns must be a positive whole number"]);
-    expect(problems({ success: { minMarginPoints: 5 } })).toEqual([
+    expect(problems({ success: { counted: "first-try", minMarginPoints: 5 } })).toEqual([
       "success.measuredSpreadPoints must be null (not measured yet) or a number of points",
+    ]);
+    expect(problems({ success: { ...committed.success, counted: "in-the-end" } })).toEqual([
+      'success.counted must be "first-try"',
     ]);
     expect(problems({ cost: {} })).toEqual(["cost.maxIncreasePercent must be a whole number"]);
     expect(problems({ corrections: "no more" })).toEqual(['corrections must be "fewer"']);
@@ -361,7 +365,7 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
 
   it("passes on three scheduled runs in a row that each clear every threshold", () => {
     const verdict = arithmetic(gate, [passing(), passing(), passing()]);
-    expect(verdict).toMatchObject({ pass: true, runs: 3, gate: { revision: 1, digest: gate.digest } });
+    expect(verdict).toMatchObject({ pass: true, runs: 3, gate: { revision: 2, digest: gate.digest } });
     expect(verdict.arms["orrery-memory"]).toMatchObject({ pass: true, streak: 3, needed: 3 });
     expect(verdict.arms.both).toMatchObject({ pass: true, streak: 3, needed: 3 });
     expect(verdict.arms["orrery-memory"].latest).toMatchObject({ pass: true, reasons: [] });
@@ -371,7 +375,7 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
         arm: {
           runs: 36,
           graded: 180,
-          succeeded: 144,
+          firstTry: 144,
           corrections: 12,
           costMicroUsd: 10_500_000,
           leakProbes: { expected: 36, complete: 36 },
@@ -380,7 +384,7 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
         baseline: {
           runs: 36,
           graded: 180,
-          succeeded: 126,
+          firstTry: 126,
           corrections: 30,
           costMicroUsd: 10_000_000,
           leakProbes: { expected: 36, complete: 36 },
@@ -390,7 +394,7 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
     });
     expect(verdict.arms.both.latest.configurations["mixed-handoff"].rule).toBe("no-regression");
     // One candidate arm is enough: the verdict says which.
-    const onlyBoth = { figures: { "codex/orrery-memory": { succeeded: 126 } } };
+    const onlyBoth = { figures: { "codex/orrery-memory": { firstTry: 126 } } };
     const either = arithmetic(gate, [scheduled(onlyBoth), scheduled(onlyBoth), scheduled(onlyBoth)]);
     expect(either.pass).toBe(true);
     expect(either.arms["orrery-memory"]).toMatchObject({ pass: false, streak: 0 });
@@ -487,17 +491,17 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
     expect(streak([failing, passing(), passing(), passing()])).toMatchObject({ pass: true, streak: 3 });
   });
 
-  it("needs five points of task success, and more than the measured spread", async () => {
+  it("needs five points of first-try success, and more than the measured spread", async () => {
     // 180 graded requests: agent memory has 126 (70%), so 135 is exactly five points better.
-    expect(reasons({ figures: { "codex/orrery-memory": { succeeded: 135 } } })).toEqual([]);
-    expect(reasons({ figures: { "codex/orrery-memory": { succeeded: 134 } } })).toEqual([
-      "codex: task success 74.4% against 70.0% is not 5 points better",
+    expect(reasons({ figures: { "codex/orrery-memory": { firstTry: 135 } } })).toEqual([]);
+    expect(reasons({ figures: { "codex/orrery-memory": { firstTry: 134 } } })).toEqual([
+      "codex: first-try success 74.4% against 70.0% is not 5 points better",
     ]);
-    const noisy = await gateWith({ success: { minMarginPoints: 5, measuredSpreadPoints: 6 } });
+    const noisy = await gateWith({ success: { ...committed.success, measuredSpreadPoints: 6 } });
     const stamp = { stamp: noisy };
     expect(
-      reasons({ ...stamp, figures: { "codex/orrery-memory": { succeeded: 135 } } }, "orrery-memory", noisy),
-    ).toEqual(["codex: task success 75.0% against 70.0% is within the measured spread of 6 points"]);
+      reasons({ ...stamp, figures: { "codex/orrery-memory": { firstTry: 135 } } }, "orrery-memory", noisy),
+    ).toEqual(["codex: first-try success 75.0% against 70.0% is within the measured spread of 6 points"]);
     expect(reasons(stamp, "both", noisy)).toEqual([]);
   });
 
@@ -512,9 +516,9 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
   });
 
   it("holds the hand-off configuration to no regression", () => {
-    expect(reasons({ figures: { "mixed-handoff/orrery-memory": { succeeded: 126, corrections: 40 } } })).toEqual([]);
-    expect(reasons({ figures: { "mixed-handoff/orrery-memory": { succeeded: 125 } } })).toEqual([
-      "mixed-handoff: task success 69.4% against 70.0% is a regression",
+    expect(reasons({ figures: { "mixed-handoff/orrery-memory": { firstTry: 126, corrections: 40 } } })).toEqual([]);
+    expect(reasons({ figures: { "mixed-handoff/orrery-memory": { firstTry: 125 } } })).toEqual([
+      "mixed-handoff: first-try success 69.4% against 70.0% is a regression",
     ]);
   });
 
@@ -657,13 +661,13 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
 
   it("starts the count again when the thresholds change", async () => {
     // The same numbers in a file with another revision: reports made under the old file do not count.
-    const revised = await gateWith({ revision: 2, success: { minMarginPoints: 5, measuredSpreadPoints: 2 } });
+    const revised = await gateWith({ revision: 3, success: { ...committed.success, measuredSpreadPoints: 2 } });
     expect(revised.digest).not.toBe(gate.digest);
     const old = [passing(), passing(), passing()];
     const verdict = arithmetic(revised, old);
     expect(verdict.arms["orrery-memory"]).toMatchObject({ pass: false, streak: 0 });
     expect(verdict.arms["orrery-memory"].latest.reasons).toEqual([
-      `the run was made under another gate file (${gate.digest}, revision 1)`,
+      `the run was made under another gate file (${gate.digest}, revision 2)`,
     ]);
     const renewed = () => scheduled({ stamp: revised });
     expect(arithmetic(revised, [...old, renewed(), renewed()]).arms.both).toMatchObject({ pass: false, streak: 2 });
@@ -1024,8 +1028,8 @@ describe("memory benchmark: the gate in a job's summary (#1400)", () => {
     });
     const counts = counting();
     const summary = summarize([counts], { gate });
-    expect(summary).toContain(`written in commit \`${GATE_WRITTEN.commit.slice(0, 12)}\` (#1391)`);
-    expect(summary).toContain(`with \`gate.json\` at revision ${gate.revision}`);
+    expect(summary).toContain(`first written in commit \`${GATE_WRITTEN.commit.slice(0, 12)}\` (#1391)`);
+    expect(summary).toContain(`\`gate.json\` is at revision ${gate.revision} now`);
     for (const arm of CANDIDATES) expect(summary).toContain(`| ${arm} | passes |  |`);
     // The arms are side by side above it, baselines and candidates alike.
     for (const arm of ["no-memory", "agent-memory", ...CANDIDATES])

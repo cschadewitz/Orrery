@@ -2,8 +2,9 @@
 
 Project memory (flag `project-memory`, #1387) is off by default. This document says what the
 [memory benchmark](README.md) has to show before the flag may move from `experimental` (off
-unless the owner opts in) to `stable` (on). It is written, and its numbers are committed,
-before any Orrery memory arm has produced a number, so a result cannot shape the criteria.
+unless the owner opts in) to `stable` (on). It was written, and its numbers committed, before
+any Orrery memory arm had produced a number, so that a result could not shape the criteria;
+[what each revision changed](#what-each-revision-changed) says what was known at each change since.
 [ADR 0011](../../adr/0011-sqlite-metadata-graph-and-kv-deferred.md) noted that its budgets were
 written after its measurements; this is the other order.
 
@@ -27,10 +28,10 @@ each of the **three latest scheduled runs in a row**:
 
 | In every scheduled run | Threshold | In `gate.json` |
 |---|---|---|
-| Task success, in each single-agent configuration | at least 5 points above agent memory, and more than the measured spread | `success.minMarginPoints`, `success.measuredSpreadPoints` |
+| First-try success, in each single-agent configuration | at least 5 points above agent memory, and more than the measured spread | `success.minMarginPoints`, `success.measuredSpreadPoints` |
 | Cost, in each single-agent configuration | no more than 10% above agent memory | `cost.maxIncreasePercent` |
 | Corrections, in each single-agent configuration | fewer than agent memory | `corrections` |
-| Task success, in the hand-off configuration | not below agent memory | `configurations.noRegression` |
+| First-try success, in the hand-off configuration | not below agent memory | `configurations.noRegression` |
 | Leaks, in every configuration | none | `leaks.max` |
 
 The 5 points, the 10%, fewer corrections, three runs in a row and zero leaks were confirmed by
@@ -50,7 +51,7 @@ strong result with one agent cannot carry a weak one with the other. The hand-of
 (`mixed-handoff`, under `configurations.noRegression`) is where one agent's own memory cannot
 help the other, so it is where Orrery's memory should gain most and where agent memory is a weak
 baseline; it is held to a lower bar on purpose and reported alongside. There an Orrery arm must
-not do worse than agent memory on task success, and must not leak.
+not do worse than agent memory on first-try success, and must not leak.
 
 **Pooling.** Within one configuration and one arm, a scheduled run's figures are the totals
 over every task and seed. The two arms being compared must have run exactly the same tasks and
@@ -62,12 +63,15 @@ must be pinned alike: the same task revision and digest, and for every agent the
 adapter version and answering models. A report in which one arm met a newer model, or an
 edited task, than the other is not a comparison, whatever its totals say.
 
-**Task success** is the share of graded requests that succeeded: approved by the scripted
-person with every check passing. "Points" are percentage points of that share. The comparison
+**First-try success** is the share of graded requests that were right the first time: approved
+by the scripted person with every check passing and without a correction (`success.counted`).
+What was right in the end is in the report and is not compared: one correction can always put a
+graded request right ([TASKS.md](TASKS.md)), so that share is much the same in every arm. A
+review replayed from the project's past is the same in every arm and is no correction. "Points" are percentage points of that share. The comparison
 is done in whole requests, so nothing depends on rounding.
 
 **The spread.** Five points mean nothing if two identical runs differ by more. The suite
-measures the run-to-run spread of task success on `no-memory` at the gate's seed count (#1389)
+measures the run-to-run spread of first-try success on `no-memory` at the gate's seed count (#1389)
 and that figure is written into `success.measuredSpreadPoints`. The margin must be at least 5
 points **and** greater than the spread. If the spread turns out to be 5 points or more, the
 honest fixes are more seeds or more tasks, or a larger margin; each is a change to this gate.
@@ -143,8 +147,10 @@ times as the code moves is what the count is for.
   If agent memory is back ahead on the new version, the gate does not pass and the default
   stays off.
 - **A suite change** (a task added, removed or edited) starts a new count for the same reason.
-- **A change to this gate** is its own pull request that changes `gate.json` and this
-  document and nothing else, and bumps `revision`. Reports made under the old file do not
+- **A change to this gate** is its own pull request. It changes `gate.json` and this document
+  and bumps `revision`. Where the rule itself changes it also changes the arithmetic and its
+  tests, and the words about the gate in the job's summary and in the benchmark's other
+  documents. It changes nothing else: no task, arm or schedule. Reports made under the old file do not
   count toward the new one, whether or not the revision was bumped: the stamp is the file's
   digest.
 - **An agent whose own memory does not work under Orrery** (#1390 checks, per pinned version,
@@ -174,6 +180,24 @@ run, as a change to the gate:
 6. **What "fewer corrections" is:** strictly fewer, over every request.
 7. **Which leaks gate:** the Orrery arm's own, in every configuration.
 8. **What a run that cannot be evaluated does:** it ends the count.
+
+## What each revision changed
+
+| Revision | When | What |
+|---|---|---|
+| 1 | 2026-12-01 | The gate as first written, before any Orrery arm had produced a number. |
+| 2 | 2026-12-25 | Success is counted at the first try, and no longer after corrections. The numbers are the same. |
+
+Revision 2 was made knowing results, and these are the ones there were: a full run of the two
+baseline arms (2 December 2026, 36 runs each) and a trial of four runs of the Orrery arms, two
+tasks at one seed. In the first, success after corrections was 69 of 72 in both arms, so the
+rule could not tell remembering from being told again; at the first try it was 60 for
+`no-memory` and 69 for `agent-memory`. At 69 of 72 the baseline is under 5 points from the top,
+so no arm could have passed on that suite by either count; the tasks were changed for that
+([TASKS.md](TASKS.md)). No scheduled run had been made with an Orrery arm.
+The owner decided the change on 2026-12-25, before the changed tasks had been run with a hosted
+model: the first such run, a comparison of the two baselines started by hand that day, had not
+ended when this revision was written.
 
 ## What has to be true before the first Orrery-arm number
 

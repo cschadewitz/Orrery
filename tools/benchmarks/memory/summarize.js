@@ -31,8 +31,8 @@ export function againstGate(gate, reports) {
   const lines = [
     "#### Against the gate",
     "",
-    `The gate is \`${GATE_WRITTEN.document}\`, written in commit \`${short}\` (#${GATE_WRITTEN.issue}) ` +
-      `before any Orrery arm ran, with \`gate.json\` at revision ${gate.revision}. ` +
+    `The gate is \`${GATE_WRITTEN.document}\`, first written in commit \`${short}\` (#${GATE_WRITTEN.issue}) ` +
+      `before any Orrery arm ran. \`gate.json\` is at revision ${gate.revision} now, and the document says what each revision changed. ` +
       `Each candidate arm is compared with \`${gate.arms.baseline}\` in this report alone. ` +
       `The gate passes only on ${gate.consecutiveRuns} scheduled runs in a row, which the gate job says.`,
     "",
