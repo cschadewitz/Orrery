@@ -254,7 +254,6 @@ async fn remote_daemon(control: bool) -> Rc<Remote> {
     sources.control = control.then(|| {
         Rc::new(ControlModel::new(ControlModelOptions {
             orchestrator,
-            engine: None,
             reads: reads.clone(),
             generations: None,
             permissions_file: None,
@@ -264,7 +263,7 @@ async fn remote_daemon(control: bool) -> Rc<Remote> {
     });
     sources.reads = Some(reads);
     sources.source = Some(engine.clone());
-    sources.peer_bridge = peer_bridge(side.service.clone(), "ws-remote", engine.clone());
+    sources.peer_bridge = peer_bridge(side.service.clone(), "ws-remote", Some(engine.clone()));
     let audit = Rc::<MemoryAuditSink>::default();
     let auth = DaemonAuthOptions::Token(TokenAuthOptions {
         audit: Some(audit.clone()),

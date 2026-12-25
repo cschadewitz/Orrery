@@ -461,7 +461,7 @@ impl Trail {
         self.queue.borrow_mut().push_back(Waiting { report, structured });
         if !self.scheduled.replace(true) {
             let trail = Rc::clone(self);
-            tokio::task::spawn_local(async move {
+            orrery_base::spawn(async move {
                 tokio::task::yield_now().await;
                 trail.flush();
             });

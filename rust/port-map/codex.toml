@@ -4953,8 +4953,9 @@ rust = ["rust/crates/orrery-codex/src/codex_app_server_questions/tests.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-real-1156.test.ts"
-state = "todo"
+state = "ported"
 blob = "736c1c997fffc201a43d1289ca92a1de559c202c"
+rust = ["rust/crates/orrery-daemon/tests/codex/client.rs"]
 
 [[test]]
 ts = "packages/agents/test/codex-app-server-recovery-1158.test.ts"
@@ -5007,8 +5008,9 @@ rust = ["rust/crates/orrery-guards/tests/codex_pre_tool_hook.rs", "rust/crates/o
 
 [[test]]
 ts = "packages/agents/test/peer-tool-permissions-376.test.ts"
-state = "todo"
+state = "ported"
 blob = "0b1a9fe4f37356d3b35455026dd61c87519c9725"
+rust = ["rust/crates/orrery-acp/tests/it/peer_tool_permissions_376.rs"]
 
 [[test]]
 ts = "packages/agents/test/peer-tools.test.ts"
@@ -5018,8 +5020,9 @@ rust = ["rust/crates/orrery-guards/tests/peer_tools.rs"]
 
 [[test]]
 ts = "packages/agents/test/secrets-336.test.ts"
-state = "todo"
+state = "ported"
 blob = "c6c5f78ff6c66a338cc0c80a80b3af3203c8b18e"
+rust = ["rust/crates/orrery-guards/tests/secrets.rs", "rust/crates/orrery-hosts/tests/it/secret_delivery.rs", "rust/crates/orrery-acp/tests/it/secrets_336.rs"]
 
 [[test]]
 ts = "packages/agents/test/secrets-ssh-native-336.test.ts"

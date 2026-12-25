@@ -130,15 +130,17 @@ impl Workspace {
         let orchestrator = Orchestrator::new(options);
         let reads = Rc::new(ReadModel::new(orchestrator.clone(), None));
         let config = config_over(&self.dir, &[("parent", PARENT)]);
-        let control = Rc::new(ControlModel::new(ControlModelOptions {
-            orchestrator: orchestrator.clone(),
-            engine: Some(orchestrator.clone()),
-            reads: reads.clone(),
-            generations: None,
-            permissions_file: None,
-            config: Some(config.clone()),
-            clock: None,
-        }));
+        let control = Rc::new(ControlModel::with_dry_runs(
+            ControlModelOptions {
+                orchestrator: orchestrator.clone(),
+                reads: reads.clone(),
+                generations: None,
+                permissions_file: None,
+                config: Some(config.clone()),
+                clock: None,
+            },
+            orchestrator.clone(),
+        ));
         let source = EngineSource::new(orchestrator.clone());
         let auth = DaemonAuthOptions::Token(TokenAuthOptions {
             audit: Some(Rc::new(MemoryAuditSink::default())),

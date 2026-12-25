@@ -13,7 +13,7 @@ use orrery_control::continuation_admission::ContinuationAdmissionModel;
 use orrery_control::request_submission::RequestSubmissionModel;
 use orrery_delegation::peer_bridge::collaboration_to_record;
 use orrery_js::json::{from_value, to_value};
-use orrery_model::admission_retry::{RetryOperationKind, RetryOptions, RetryResult};
+use orrery_model::admission_retry::{RetryOperationKind, RetryOptions, RetryResult, in_journal_order};
 use orrery_model::submission::DirectAdmissionCommand;
 use orrery_protocol::{
     ADMISSIONS_FENCE_PARAMS_SCHEMA, ADMISSIONS_FIND_PARAMS_SCHEMA, ADMISSIONS_GET_PARAMS_SCHEMA,
@@ -250,7 +250,7 @@ async fn recover(
     else {
         return Ok(to_value(&response));
     };
-    let mut answer = to_value(result);
+    let mut answer = in_journal_order(result);
     if let Json::Object(answer) = &mut answer {
         answer.insert("operationId".to_owned(), Json::from(operation_id.as_str()));
     }

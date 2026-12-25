@@ -1,7 +1,9 @@
 //! Session config options as the wire has them. Orrery's own shape is `SessionConfigOption` in
 //! the model; `config_options::normalize_config_option` in `orrery-acp` maps one to the other.
 
+use orrery_js::json;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::{Meta, lossy};
 
@@ -105,4 +107,127 @@ pub struct SessionMode {
         skip_serializing_if = "Option::is_none"
     )]
     pub meta: Option<Meta>,
+}
+
+/// Why an answer's options could not be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct UnreadableOptions(&'static str);
+
+type Read<T> = Result<T, UnreadableOptions>;
+
+/// The options of an answer. The SDK checks what an agent asks and tells, and not what it answers,
+/// so these are read as far as `normalizeConfigOption` in packages/agents/src/config-options.ts
+/// gets: what is missing or no text reads as empty, and only what stops that function fails. A list
+/// that is not read fails the open, for an option in it could be one a guard refuses.
+///
+/// The guards look at the current value and not at the `type`, so the value decides what an option
+/// is here: `allow_all` that is `true` must never read as a choice of some other text.
+pub(super) fn answered_options(options: &Value) -> Read<Vec<SessionConfigOption>> {
+    let options = options
+        .as_array()
+        .ok_or(UnreadableOptions("the session config options are not a list"))?;
+    options.iter().map(answered_option).collect()
+}
+
+fn answered_option(option: &Value) -> Read<SessionConfigOption> {
+    let option = option
+        .as_object()
+        .ok_or(UnreadableOptions("a session config option is not an object"))?;
+    let options = if option.get("type").is_some_and(|kind| kind == "boolean") {
+        SessionConfigSelectOptions::Flat(Vec::new())
+    } else {
+        answered_choices(option.get("options"))?
+    };
+    Ok(SessionConfigOption {
+        value: match option.get("currentValue") {
+            Some(Value::Bool(current_value)) => SessionConfigOptionValue::Boolean {
+                current_value: *current_value,
+            },
+            _ => SessionConfigOptionValue::Select {
+                current_value: text(option, "currentValue"),
+                options,
+            },
+        },
+        id: text(option, "id"),
+        name: text(option, "name"),
+        description: said(option, "description"),
+        category: said(option, "category"),
+        meta: None,
+    })
+}
+
+fn answered_choices(options: Option<&Value>) -> Read<SessionConfigSelectOptions> {
+    let options = objects(options)?;
+    let groups: Vec<_> = options.iter().filter(|option| option.contains_key("group")).collect();
+    if groups.is_empty() {
+        return Ok(SessionConfigSelectOptions::Flat(
+            options.into_iter().map(choice).collect(),
+        ));
+    }
+    let groups = groups.into_iter().map(|group| {
+        Ok(SessionConfigSelectGroup {
+            group: text(group, "group"),
+            name: text(group, "name"),
+            options: objects(group.get("options"))?.into_iter().map(choice).collect(),
+            meta: None,
+        })
+    });
+    Ok(SessionConfigSelectOptions::Grouped(groups.collect::<Read<_>>()?))
+}
+
+fn choice(option: &Map<String, Value>) -> SessionConfigSelectOption {
+    SessionConfigSelectOption {
+        value: text(option, "value"),
+        name: text(option, "name"),
+        description: said(option, "description"),
+        meta: None,
+    }
+}
+
+/// The `modes` of an answer without `configOptions`, read the same way.
+pub(super) fn answered_modes(modes: &Value) -> Read<Option<SessionModeState>> {
+    if !lossy::is_truthy(modes) {
+        return Ok(None);
+    }
+    let available = objects(modes.get("availableModes"))?;
+    Ok(Some(SessionModeState {
+        current_mode_id: modes
+            .as_object()
+            .map(|modes| text(modes, "currentModeId"))
+            .unwrap_or_default(),
+        available_modes: available
+            .into_iter()
+            .map(|mode| SessionMode {
+                id: text(mode, "id"),
+                name: text(mode, "name"),
+                description: said(mode, "description"),
+                meta: None,
+            })
+            .collect(),
+        meta: None,
+    }))
+}
+
+fn objects(list: Option<&Value>) -> Read<Vec<&Map<String, Value>>> {
+    let list = list
+        .and_then(Value::as_array)
+        .ok_or(UnreadableOptions("a session config option has no list of choices"))?;
+    let objects = list.iter().map(Value::as_object);
+    objects.collect::<Option<_>>().ok_or(UnreadableOptions(
+        "a choice of a session config option is not an object",
+    ))
+}
+
+/// A value that is no text keeps its JSON, so that it equals no text a guard allows.
+fn text(of: &Map<String, Value>, key: &str) -> String {
+    match of.get(key) {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(text)) => text.clone(),
+        Some(other) => json::stringify(other),
+    }
+}
+
+fn said(of: &Map<String, Value>, key: &str) -> Option<String> {
+    of.get(key).and_then(Value::as_str).map(str::to_owned)
 }

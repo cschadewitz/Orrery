@@ -49,7 +49,7 @@ impl SdkError {
     }
 }
 
-/// An error an MCP server answers a request with.
+/// An error an MCP server answers a request with, its message as Claude reads it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct McpError {
     pub code: i64,

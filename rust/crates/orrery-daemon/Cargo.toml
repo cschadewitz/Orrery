@@ -35,6 +35,7 @@ orrery-js.workspace = true
 orrery-mcp.workspace = true
 orrery-memory.workspace = true
 orrery-model.workspace = true
+orrery-peers.workspace = true
 orrery-plan.workspace = true
 orrery-protocol.workspace = true
 orrery-reads.workspace = true

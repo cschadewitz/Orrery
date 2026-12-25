@@ -143,6 +143,16 @@ impl<T> NodeResult<T> for io::Result<T> {
     }
 }
 
+/// What a Node stream reports for a failed `read` or `write`: `write EPIPE`.
+pub fn stream_error(call: &str, error: &io::Error) -> OrreryError {
+    // An error with a text of its own is not a system call's.
+    if error.get_ref().is_some() {
+        return OrreryError::plain(error.to_string());
+    }
+    let code = code_of(error);
+    OrreryError::foreign(NodeError::with_message(code, call, format!("{call} {code}")))
+}
+
 /// `error.code`, such as `ENOENT`. `UNKNOWN` for what libuv has no name for.
 pub fn code_of(error: &io::Error) -> &'static str {
     if let Some(number) = error.raw_os_error() {
@@ -156,6 +166,7 @@ pub fn code_of(error: &io::Error) -> &'static str {
         io::ErrorKind::InvalidInput => "EINVAL",
         io::ErrorKind::UnexpectedEof => "EOF",
         io::ErrorKind::BrokenPipe => "EPIPE",
+        io::ErrorKind::ConnectionReset => "ECONNRESET",
         io::ErrorKind::TimedOut => "ETIMEDOUT",
         _ => "UNKNOWN",
     }

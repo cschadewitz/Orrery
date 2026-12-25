@@ -20,6 +20,7 @@ mod dashboard;
 pub(crate) mod dispatch;
 mod operator;
 mod operator_reads;
+mod peers;
 mod routes;
 mod runtime_idle;
 mod views;
@@ -29,8 +30,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use async_trait::async_trait;
-use futures_util::future::join;
-use orrery_auth::changes::ChangeFeed;
+use futures_util::future::{join, join_all};
 use orrery_auth::daemon_identity::create_daemon_identity;
 use orrery_auth::errors::{auth_forbidden, auth_invalid, auth_required};
 use orrery_auth::link_proof::LINK_PROOF_ANSWERS_PER_MINUTE;
@@ -40,10 +40,9 @@ use orrery_auth::transport::{TailnetIngressProfile, security_error, validate_dep
 use orrery_auth::{
     Authorizer, AuthorizerOptions, DaemonAuthOptions, MethodContext, MethodTable, TransportGate, holds, principal_of,
 };
-use orrery_base::{Clock, ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, SystemClock, json, system_clock};
+use orrery_base::{ErrorCode, LocalBoxFuture, OrreryError, Promise, Result, system_clock};
 use orrery_config::SecretsReadModel;
 use orrery_control::admission_retry::AdmissionRetryModel;
-use orrery_control::live_input_notifications::LiveInputChangeSource;
 use orrery_control::maintenance::{Maintenance, MaintenanceOptions};
 use orrery_coordinator::relay_credential::RelayCredentialSource;
 use orrery_coordinator::service::CoordinatorService;
@@ -52,7 +51,6 @@ use orrery_dashboard::dashboard::daemon::DashboardDaemon;
 use orrery_dashboard::dashboard::hub::DashboardHubOptions;
 use orrery_dashboard::dashboard::options::{DASHBOARD_FLAG, DashboardOptions};
 use orrery_dashboard::dashboard::rate_limit::ReadLimiter;
-use orrery_protocol::subscriptions::NotificationMethod;
 use orrery_protocol::{HelloResultIdentity, socket_url_for};
 use orrery_ui::view_service::UiViewServiceOptions;
 
@@ -70,7 +68,7 @@ use dispatch::Pending;
 pub use dispatch::{AuthorizeOperation, Refusal, dispatch, published, refusal_of};
 use operator::{Composition, LateTable};
 pub use operator_reads::OperatorSources;
-use operator_reads::operator_reads;
+pub use peers::{PeerPrincipalSource, PeersSource};
 use routes::{LinkProofRoute, Listener, Routes};
 pub use runtime_idle::RuntimeIdle;
 use views::MountedViews;
@@ -115,6 +113,12 @@ pub struct DaemonOptions {
     pub operator: Option<OperatorSources>,
     /// The coordinator (#1880): mounted only while the `coordinator` flag is on.
     pub coordinator: Option<CoordinatorSource>,
+    /// Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag is on.
+    /// Absent, a daemon with a store keeps them in it (`<store>/ui-views/`); a test gives an in-memory
+    /// journal.
+    pub ui_views: Option<UiViewServiceOptions>,
+    /// Peer collaboration (#373): mounted only while the experimental `peer-collaboration` flag is on.
+    pub peers: Option<PeersSource>,
     /// Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md): the
     /// listeners that carry it, the page's files and the local network listener's settings. Nothing is
     /// mounted unless the experimental `daemon-dashboard` flag is on, this is given and it lists a
@@ -123,10 +127,6 @@ pub struct DaemonOptions {
     /// The dashboard hub (#2012): the members this daemon reads for `dashboard.fleet`. Used only when the
     /// dashboard's reads are mounted (the `daemon-dashboard` flag on, token authentication, an identity).
     pub dashboard_hub: Option<DashboardHubOptions>,
-    /// Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag is on.
-    /// Absent, a daemon with a store keeps them in it (`<store>/ui-views/`); a test gives an in-memory
-    /// journal.
-    pub ui_views: Option<UiViewServiceOptions>,
     /// Instead of the table made from `sources`.
     pub methods: Option<MethodTable>,
     /// Overridable so a test can close the agent-output batch window by hand.
@@ -161,6 +161,7 @@ impl DaemonOptions {
             operator: None,
             runtime_idle: None,
             coordinator: None,
+            peers: None,
             ui_views: None,
             maintenance: MaintenanceOptions::default(),
             dashboard: None,
@@ -202,10 +203,11 @@ pub struct DashboardLan {
 struct Running {
     servers: Vec<HttpServer>,
     sockets: Vec<Rc<SocketEndpoint>>,
-    coordinator: Option<CoordinatorService>,
-    dashboard: Option<Rc<DashboardDaemon>>,
-    views: MountedViews,
+    /// Set only where runs are admitted.
     admissions: Option<Rc<AdmissionRetryModel>>,
+    coordinator: Option<CoordinatorService>,
+    views: MountedViews,
+    dashboard: Option<Rc<DashboardDaemon>>,
     pending: Rc<Pending>,
     closed: RefCell<Option<Promise<Result<()>>>>,
 }
@@ -229,6 +231,9 @@ impl DaemonHandle {
 }
 
 async fn close(running: Rc<Running>) -> Result<()> {
+    // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
+    // retain its reads through settlement.
+    let admissions = running.admissions.as_ref().map(|model| model.close());
     // The dashboard hears of it first: no watch and no read of a member outlives this. Its members' links
     // may take longer to close than the rest.
     let dashboard = async {
@@ -237,29 +242,24 @@ async fn close(running: Rc<Running>) -> Result<()> {
         }
     };
     join(dashboard, close_transports(&running)).await;
+    if let Some(admissions) = admissions {
+        admissions.await;
+    }
     Ok(())
 }
 
 async fn close_transports(running: &Running) {
-    // Automatic admission attachment verifies durable receipts outside the RPC handler. Fence it now and
-    // retain its reads through settlement.
-    let admissions = running.admissions.as_ref().map(|admissions| admissions.close());
-    // An open socket is not one of the server's connections any more.
-    for socket in &running.sockets {
-        socket.close().await;
-    }
-    for server in &running.servers {
-        server.close().await;
-    }
+    // Every listener stops accepting at once. An open socket is not one of the server's connections any
+    // more, so each needs its own closing.
+    let servers = join_all(running.servers.iter().map(HttpServer::close));
+    let sockets = join_all(running.sockets.iter().map(|socket| socket.close()));
+    join(servers, sockets).await;
     // Every coordinator turn ends and every coordinator session closes with the daemon.
     if let Some(coordinator) = &running.coordinator {
         coordinator.shutdown().await;
     }
     // Handler rejection still settles its work. Dispatch retains the original error.
     running.pending.settled().await;
-    if let Some(admissions) = admissions {
-        admissions.await;
-    }
     running.views.close().await;
 }
 
@@ -375,9 +375,14 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         let current = current_principal(auth.clone());
         sources.secrets = Some(SecretsRead { model, current });
     }
+    let threads = match &options.coordinator {
+        Some(CoordinatorSource::Service(service)) => Some(service.journal.clone()),
+        _ => None,
+    };
     let coordinator = MountedCoordinator::mount(options.coordinator, sources.source.clone());
     sources.coordinator.clone_from(&coordinator.model);
     sources.coordinator_relays.clone_from(&coordinator.relays);
+    peers::mount(options.peers, &mut sources, threads);
     // The app relay's credential (#1903): the desktop app obtains, with its own credential, the
     // coordinator credential its relay carries for a remote coordinator. Only with token authentication
     // and a workspace identity, and with both the `coordinator` and the incubating `coordinator-remote`
@@ -393,18 +398,11 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         });
     }
     let authorizer = authorizer_for(&auth);
-    let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
     let table = LateTable::default();
     bind_callers(&mut sources, &auth, &authorizer, &table);
-    sources.operator_reads = operator_reads(
-        options.operator,
-        &auth,
-        &authorizer,
-        sources.identity.as_ref(),
-        &sources.orrery_version,
-        &table,
-    );
+    sources.operator_reads = operator_reads::operator_reads(options.operator, &sources, &table);
     let gate = Rc::new(TransportGate::new(auth.clone(), &host, authorizer.clone())?);
+    let views = MountedViews::mount(options.ui_views, &mut sources, &auth, &authorizer);
     let dashboard = dashboard::dashboard_of(
         mount,
         options.dashboard_hub,
@@ -443,8 +441,6 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
         dashboard.serve(methods.clone(), Rc::new(dispatch));
     }
     let sign_ins = dashboard.as_ref().and_then(|dashboard| dashboard.sign_in_changes());
-    let changes: Vec<ChangeFeed> = sign_ins.into_iter().collect();
-    let live_inputs = sources.live_inputs.clone().map(lapsed_inputs);
     let endpoint = |gate: &Rc<TransportGate>| {
         let source = sources.source.clone()?;
         Some(SocketEndpoint::new(SocketOptions {
@@ -453,10 +449,9 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
             source,
             gate: gate.clone(),
             authorizer: authorizer.clone(),
-            dashboard_watches: dashboard.as_ref().and_then(|dashboard| dashboard.watches()),
-            changes: changes.clone(),
-            live_inputs: live_inputs.clone(),
             models: sources.clone(),
+            dashboard_watches: dashboard.as_ref().and_then(|dashboard| dashboard.watches()),
+            dashboard_sign_ins: sign_ins.clone(),
             batch_ms: options.batch_ms,
         }))
     };
@@ -476,10 +471,10 @@ pub async fn start_daemon(options: DaemonOptions) -> Result<DaemonHandle> {
     let mut running = Running {
         servers: vec![HttpServer::serve(acceptor, handler)],
         sockets: socket.iter().cloned().collect(),
-        coordinator: coordinator.service,
-        dashboard: dashboard.clone(),
-        views,
         admissions: sources.admission_retries.clone(),
+        coordinator: coordinator.service,
+        views,
+        dashboard: dashboard.clone(),
         pending,
         closed: RefCell::new(None),
     };
@@ -588,16 +583,6 @@ async fn listen_lan(dashboard: &DashboardDaemon) -> Result<Acceptor> {
         .await
         .map_err(|error| listen_error(&error, &format!("{}:{port}", lan.bind_host)))?;
     Ok(Acceptor::Tls(listener, config))
-}
-
-/// Tells a socket's subscribers when a waiting question lapses.
-fn lapsed_inputs(source: Rc<dyn LiveInputChangeSource>) -> ChangeFeed {
-    Rc::new(move |announce| {
-        source.on_invalidated(Box::new(move |target| {
-            let params = json!({ "runId": target.run_id, "target": target, "at": SystemClock.iso_now() });
-            announce(NotificationMethod::InputInvalidated, params);
-        }))
-    })
 }
 
 /// What admits work or answers for a credential works with token authentication alone.

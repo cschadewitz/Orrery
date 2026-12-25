@@ -6,6 +6,7 @@ use std::error::Error as StdError;
 use std::fmt;
 
 use orrery_base::{ErrorCode, OrreryError};
+use orrery_codex::codex_app_server_client::CodexRpcError;
 use orrery_contracts::acp::RequestError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +108,12 @@ fn known_reason(reason: &str) -> Option<AgentAskFailure> {
 /// ACP's `auth_required`.
 const ACP_AUTH_REQUIRED: i64 = -32000;
 
+/// The code of an error answer, whichever protocol it came over: the TypeScript looks at any error's own
+/// `code`.
+fn rpc_code(acp: Option<&RequestError>, codex: Option<&CodexRpcError>) -> Option<i64> {
+    acp.map(|error| error.code).or_else(|| Some(codex?.code))
+}
+
 /// What the failure is called when it says nothing more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AskStep {
@@ -147,11 +154,11 @@ fn meaning_of(error: &OrreryError, step: AskStep) -> AgentAskFailure {
                 _ => {}
             }
         } else {
-            let request = match orrery {
-                Some(error) => error.downcast_ref::<RequestError>(),
-                None => error.downcast_ref::<RequestError>(),
+            let code = match orrery {
+                Some(error) => rpc_code(error.downcast_ref(), error.downcast_ref()),
+                None => rpc_code(error.downcast_ref(), error.downcast_ref()),
             };
-            if request.is_some_and(|error| error.code == ACP_AUTH_REQUIRED) {
+            if code == Some(ACP_AUTH_REQUIRED) {
                 return AgentAskFailure::NotSignedIn;
             }
         }

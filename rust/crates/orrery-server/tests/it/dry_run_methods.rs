@@ -207,15 +207,17 @@ impl Harness {
             sessions,
         } = orchestrator_over(None);
         let reads = Rc::new(ReadModel::new(o.clone(), None));
-        let control = Rc::new(ControlModel::new(ControlModelOptions {
-            orchestrator: o.clone(),
-            engine: Some(o.clone()),
-            reads: reads.clone(),
-            generations: None,
-            permissions_file: None,
-            config: None,
-            clock: None,
-        }));
+        let control = Rc::new(ControlModel::with_dry_runs(
+            ControlModelOptions {
+                orchestrator: o.clone(),
+                reads: reads.clone(),
+                generations: None,
+                permissions_file: None,
+                config: None,
+                clock: None,
+            },
+            o.clone(),
+        ));
         Harness {
             o,
             stores,

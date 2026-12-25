@@ -100,7 +100,6 @@ async fn serve(served: Served) -> DaemonHandle {
         sources.capabilities.push(DaemonCapability::RunsControl);
         sources.control = Some(Rc::new(ControlModel::new(ControlModelOptions {
             orchestrator,
-            engine: None,
             reads: reads.clone(),
             generations: None,
             permissions_file: None,

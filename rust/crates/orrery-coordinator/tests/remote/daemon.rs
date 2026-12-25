@@ -80,7 +80,6 @@ pub async fn serve(served: Served<'_>) -> DaemonHandle {
     });
     sources.control = Some(Rc::new(ControlModel::new(ControlModelOptions {
         orchestrator,
-        engine: None,
         reads: reads.clone(),
         generations: None,
         permissions_file: None,

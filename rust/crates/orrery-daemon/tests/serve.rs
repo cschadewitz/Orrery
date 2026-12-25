@@ -163,8 +163,8 @@ fn says_who_the_caller_is_and_what_it_may_call_where_callers_sign_in() {
     let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
     let mut daemon = Daemon::start(&workspace, &[]);
     let token = daemon.token();
-    let ask = |method: &str, params: Json| daemon.call(method, Some(token.trim()), params).1;
-    let hello = daemon.hello(Some(token.trim())).1;
+    let ask = |method: &str, params: Json| daemon.call(method, Some(&token), params).1;
+    let hello = daemon.hello(Some(&token)).1;
     let discovery = &ask("operator.discover", json!({}))["result"];
     assert_eq!(discovery["target"], hello["result"]["identity"]);
     assert_eq!(discovery["authentication"], json!("credential"));
@@ -309,6 +309,36 @@ fn admits_one_run_for_a_key_and_drives_it() {
         std::thread::sleep(Duration::from_millis(20));
     }
 
+    // What an operator's tools see of it.
+    let page = |collection: &str, more: Json| {
+        let mut params = json!({ "target": hello["identity"], "collection": collection });
+        let (into, from) = (params.as_object_mut().unwrap(), more.as_object().unwrap());
+        into.extend(from.clone());
+        let page = call("operator.page", params);
+        assert_eq!(page["ok"], json!(true), "{collection}: {page}");
+        page["result"]["items"].as_array().unwrap().clone()
+    };
+    let run_id = &admitted["runId"];
+    let runs = page("runs", json!({}));
+    assert_eq!((&runs[0]["id"], &runs[0]["status"]), (run_id, &json!("succeeded")));
+    let of_the_run = json!({ "runId": run_id });
+    assert!(page("runs", of_the_run.clone())[0]["continuationState"].is_string());
+    let kinds = |rows: Vec<Json>| -> Vec<String> {
+        let kinds = rows.iter().map(|row| row["kind"].as_str().unwrap().to_owned());
+        kinds.collect()
+    };
+    let events = kinds(page("events", of_the_run.clone()));
+    assert_eq!(events[0], "run.created");
+    assert_eq!(events.last().unwrap(), "run.completed");
+    assert!(!page("provenance", of_the_run.clone()).is_empty());
+    assert_eq!(kinds(page("inputs", of_the_run.clone())), [""; 0]);
+    assert_eq!(kinds(page("graph", of_the_run)), ["start", "end", "edge"]);
+    assert_eq!(kinds(page("workflows", json!({}))), ["workflow"]);
+    assert!(kinds(page("choices", json!({}))).contains(&"item-workflow".to_owned()));
+    let launch = json!({ "target": hello["identity"], "purpose": "workflow", "workflowId": "program", "vars": {} });
+    let checked = call("operator.preflight", launch);
+    assert_eq!(checked["result"]["validation"]["ok"], json!(true), "{checked}");
+
     // A client's guard: another workspace than this one is refused before anything is claimed.
     let mut scope = json!({ "workspaceId": hello["identity"]["workspaceId"], "principalId": "local-owner" });
     let elsewhere = json!({ "workspaceId": "00000000-0000-4000-8000-000000000001", "principalId": "local-owner" });
@@ -433,6 +463,52 @@ fn admits_nothing_under_a_key_where_nobody_signs_in() {
     assert_eq!(refused["error"]["code"], json!("PROTOCOL_METHOD"));
     daemon.program.kill().unwrap();
     daemon.ended();
+}
+
+/// The agent namespace preflight (#1862): one line at the start, on standard error when it failed.
+#[cfg(target_os = "linux")]
+#[test]
+fn says_whether_an_agents_namespaces_can_be_made_only_with_the_docker_images_flag() {
+    const PREFLIGHT: &str = "agent namespace preflight: ";
+    let workspace = TempWorkspace::with_config("storeDir: .orrery\n");
+    let said = |features: &str| {
+        let options = ["--unauthenticated-loopback"];
+        let mut daemon = Daemon::spawn(program(&workspace).args(options).env("ORRERY_INCUBATING", features));
+        let said = std::mem::take(&mut daemon.said);
+        daemon.program.kill().unwrap();
+        let mut error = String::new();
+        daemon
+            .program
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut error)
+            .unwrap();
+        daemon.ended();
+        let out: Vec<String> = said.iter().filter(|line| line.contains(PREFLIGHT)).cloned().collect();
+        let error: Vec<String> = error
+            .lines()
+            .filter(|line| line.contains(PREFLIGHT))
+            .map(str::to_owned)
+            .collect();
+        (out, error)
+    };
+    assert_eq!(said(""), (vec![], vec![]));
+    // Whether this machine lets one be made decides which of the two it is.
+    match said("docker-images") {
+        (out, error) if error.is_empty() => {
+            assert_eq!(out.len(), 1, "{out:?}");
+            assert!(out[0].starts_with(&format!("{PREFLIGHT}passed via ")), "{out:?}");
+        }
+        (out, error) => {
+            assert!(out.is_empty(), "{out:?}");
+            assert_eq!(error.len(), 1, "{error:?}");
+            assert!(
+                error[0].starts_with(&format!("warning: {PREFLIGHT}failed (")),
+                "{error:?}"
+            );
+        }
+    }
 }
 
 /// Before it listens: code 1, and why on standard error.

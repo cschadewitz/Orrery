@@ -1,5 +1,7 @@
 //! Tests that need an orchestrator.
 
+mod admission_execution_fixture;
+mod admission_program_entrypoint;
 mod agent_health;
 mod agent_question;
 mod agent_reports;
@@ -48,13 +50,18 @@ mod node_policy;
 mod obsolete_parent;
 mod owned_root_host;
 mod permission_sidecar;
+mod plan_dispatch;
+mod plan_e2e;
 mod preflight;
 mod probe;
+mod program_e2e;
+mod program_settlement;
 mod protected_execution_boundaries;
 mod protected_execution_inputs;
 mod reads;
 mod recovery;
 mod released_work_item;
+mod request_submission_correlation_integration;
 mod requests;
 mod run_lease;
 mod run_overrides;

@@ -1,2 +1,7 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# The daemon does its work on a thread with this much stack (`STACK` in orrery-daemon's program.rs).
+# The threads of the tests get as much: in a debug build a workflow needs most of the usual 2 MB.
+[env]
+RUST_MIN_STACK = "16777216"

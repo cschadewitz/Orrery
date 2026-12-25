@@ -96,7 +96,6 @@ impl Daemon {
         if !parts.read_only {
             sources.control = Some(Rc::new(ControlModel::new(ControlModelOptions {
                 orchestrator,
-                engine: None,
                 reads: reads.clone(),
                 generations: None,
                 permissions_file: None,

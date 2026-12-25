@@ -306,7 +306,6 @@ impl EmptyStore {
         sources.control = capabilities.contains(&DaemonCapability::RunsControl).then(|| {
             Rc::new(ControlModel::new(ControlModelOptions {
                 orchestrator: self.orchestrator.clone(),
-                engine: None,
                 reads: self.reads.clone(),
                 generations: None,
                 permissions_file: None,

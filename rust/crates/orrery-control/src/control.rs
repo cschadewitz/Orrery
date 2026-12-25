@@ -60,9 +60,6 @@ pub trait ConfigAnnouncer {
 
 pub struct ControlModelOptions {
     pub orchestrator: Rc<dyn OrchestratorControl>,
-    /// The same orchestrator as the engine's own type, beside which a draft is simulated (#183).
-    /// Without it, a dry run is refused.
-    pub engine: Option<Rc<Orchestrator>>,
     pub reads: Rc<dyn ControlReads>,
     /// The configurations a launch is captured from. Without it a run starts on the orchestrator's
     /// own.
@@ -77,6 +74,7 @@ pub struct ControlModelOptions {
 
 pub(crate) struct Inner {
     orc: Rc<dyn OrchestratorControl>,
+    /// The same orchestrator as the engine's own type, beside which a draft is simulated (#183).
     engine: Option<Rc<Orchestrator>>,
     reads: Rc<dyn ControlReads>,
     generations: Option<Rc<dyn Launches>>,
@@ -167,11 +165,21 @@ impl Inner {
 }
 
 impl ControlModel {
+    /// Without an engine to simulate beside: this model refuses a dry run.
     pub fn new(options: ControlModelOptions) -> Self {
+        Self::make(options, None)
+    }
+
+    /// `engine` is the orchestrator of the options.
+    pub fn with_dry_runs(options: ControlModelOptions, engine: Rc<Orchestrator>) -> Self {
+        Self::make(options, Some(engine))
+    }
+
+    fn make(options: ControlModelOptions, engine: Option<Rc<Orchestrator>>) -> Self {
         let clock = options.clock.unwrap_or_else(|| options.orchestrator.clock().clone());
         ControlModel(Rc::new(Inner {
             orc: options.orchestrator,
-            engine: options.engine,
+            engine,
             reads: options.reads,
             generations: options.generations,
             permissions_file: options.permissions_file,

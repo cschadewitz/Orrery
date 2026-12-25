@@ -6,13 +6,20 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_auth::bootstrap::AuthDirectory;
+use orrery_auth::principal::local_principal;
+use orrery_auth::resources::ResourceResolver;
+use orrery_auth::secret_use::{
+    CredentialAuthority, capability_use_authority, loopback_capability_use, loopback_secret_use, secret_use_authority,
+};
 use orrery_base::{Result, spawn};
 use orrery_config::config_model::{ConfigModel, ConfigModelOptions};
 use orrery_config::workflow_inputs::WorkflowInputsModel;
 use orrery_control::control::{ControlModel, ControlModelOptions};
 use orrery_control::execution_runtime::{DaemonExecutionRuntime, ExecutionRuntimeOptions};
 use orrery_control::operator_commands::{OperatorCommandModel, OperatorCommandRuns};
+use orrery_control::plan_control::{PlanControlModel, PlanControlModelOptions};
 use orrery_control::reads::ActiveGenerations;
+use orrery_engine::orchestrator::Orchestrator;
 use orrery_guards::permissions::permission_policy_path;
 use orrery_model::{OrreryEvent, RunState};
 use orrery_protocol::handshake::HelloResultIdentity;
@@ -44,6 +51,7 @@ pub struct Writes {
     pub control: Rc<ControlModel>,
     /// Keyed answers and cancels (#474), which share the retry journal.
     pub operator_commands: Rc<OperatorCommandModel>,
+    pub plan_control: Rc<PlanControlModel>,
 }
 
 impl Models {
@@ -80,21 +88,30 @@ impl Models {
             None
         } else {
             Some(Writes {
-                control: control(ControlModelOptions {
-                    orchestrator: orchestrator.clone(),
-                    engine: Some(app.orchestrator.clone()),
-                    reads: reads.clone(),
-                    generations: Some(app.generations.clone()),
-                    permissions_file: Some(permissions_file),
-                    // So that the sidecar's write for an "always" answer pushes `config.changed` like
-                    // any other.
-                    config: Some(config.clone()),
-                    clock: None,
-                }),
+                control: control(
+                    ControlModelOptions {
+                        orchestrator: orchestrator.clone(),
+                        reads: reads.clone(),
+                        generations: Some(app.generations.clone()),
+                        permissions_file: Some(permissions_file),
+                        // So that the sidecar's write for an "always" answer pushes `config.changed` like
+                        // any other.
+                        config: Some(config.clone()),
+                        clock: None,
+                    },
+                    app.orchestrator.clone(),
+                ),
                 operator_commands: Rc::new(OperatorCommandModel::new(
                     app.retries.clone(),
-                    Rc::new(Runs(orchestrator)),
+                    Rc::new(Runs(orchestrator.clone())),
                 )?),
+                plan_control: Rc::new(PlanControlModel::new(PlanControlModelOptions {
+                    plan: app.plan.clone(),
+                    orchestrator,
+                    plans: plans.clone(),
+                    actor: None,
+                    clock: None,
+                })),
             })
         };
         let engine = app.orchestrator.clone();
@@ -113,8 +130,8 @@ impl Models {
     }
 }
 
-fn control(options: ControlModelOptions) -> Rc<ControlModel> {
-    let control = Rc::new(ControlModel::new(options));
+fn control(options: ControlModelOptions, engine: Rc<Orchestrator>) -> Rc<ControlModel> {
+    let control = Rc::new(ControlModel::with_dry_runs(options, engine));
     // A dry run left unfinished by a previous daemon can never finish (#183): end it, in the background,
     // so it never counts as unfinished work.
     let sweep = control.clone();
@@ -134,6 +151,28 @@ impl OperatorCommandRuns for Runs {
     async fn events(&self, run_id: &str) -> Result<Vec<OrreryEvent>> {
         self.0.stores().events.read(run_id).await
     }
+}
+
+/// Who decides which secret references (#336) and catalog MCP servers (#337) a run is given: its owner's
+/// credentials as they stand at each use, or the one local principal where nobody signs in.
+pub fn decide_uses(app: &App, auth_dir: Option<&AuthDirectory>, resolver: Rc<dyn ResourceResolver>) -> Result<()> {
+    let (secrets, capabilities) = match auth_dir {
+        Some(dir) => {
+            let owner = CredentialAuthority::new(resolver, dir.ownership.clone(), dir.credentials.clone());
+            let audit = || Some(dir.audit.clone() as _);
+            (
+                secret_use_authority(owner.clone(), audit()),
+                capability_use_authority(owner, audit()),
+            )
+        }
+        None => (
+            loopback_secret_use(local_principal(), None)?,
+            loopback_capability_use(local_principal(), None)?,
+        ),
+    };
+    app.orchestrator.secret_use.set(Some(secrets));
+    app.orchestrator.capability_use.set(Some(capabilities));
+    Ok(())
 }
 
 /// The authority that runs are driven under where callers sign in: each run is its owner's, for as long
