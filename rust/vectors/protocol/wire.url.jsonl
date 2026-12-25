@@ -1,0 +1,15 @@
+{"case":"1","input":"","output":["","/socket"]}
+{"case":"2","input":"/","output":["","/socket"]}
+{"case":"3","input":"///","output":["","/socket"]}
+{"case":"4","input":"a","output":["a","a/socket"]}
+{"case":"5","input":"a/","output":["a","a/socket"]}
+{"case":"6","input":"https://api.example/v1/","output":["https://api.example/v1","wss://api.example/v1/socket"]}
+{"case":"7","input":"https://API.example//v1//Path%2F/","output":["https://API.example//v1//Path%2F","wss://API.example//v1//Path%2F/socket"]}
+{"case":"8","input":"https://api.example/v1/?q=/","output":["https://api.example/v1/?q=","wss://api.example/v1/?q=/socket"]}
+{"case":"9","input":"https://api.example\\","output":["https://api.example\\","wss://api.example\\/socket"]}
+{"case":"10","input":"http://127.0.0.1:7777","output":["http://127.0.0.1:7777","ws://127.0.0.1:7777/socket"]}
+{"case":"11","input":"https://host.example:443//","output":["https://host.example:443","wss://host.example:443/socket"]}
+{"case":"12","input":"http://127.0.0.1:7777/base/","output":["http://127.0.0.1:7777/base","ws://127.0.0.1:7777/base/socket"]}
+{"case":"13","input":"xhttp://a","output":["xhttp://a","xhttp://a/socket"]}
+{"case":"14","input":"HTTP://a","output":["HTTP://a","HTTP://a/socket"]}
+{"case":"15","input":"http","output":["http","ws/socket"]}

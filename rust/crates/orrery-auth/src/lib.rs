@@ -15,6 +15,7 @@ pub mod errors;
 pub mod guard;
 pub mod link_proof;
 pub mod method;
+pub mod notifications;
 pub mod operations;
 pub mod ownership;
 mod parse;

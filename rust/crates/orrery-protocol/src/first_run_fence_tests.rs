@@ -285,7 +285,7 @@ mod workspace {
             let attempt = join(&[&workspace.names.journal, "000001"]);
             assert_eq!(fs::readdir(&attempt).unwrap().len(), names.len());
             let text = fence_read(&join(&[&attempt, names[1]]), FENCE_READ_LIMIT).unwrap();
-            let writer = FirstRunWriter::from_text(&text).unwrap();
+            let writer = FirstRunWriter::parse(&text).unwrap();
             assert_eq!(js_json::stringify(&writer) + "\n", text);
             assert_eq!(writer.process_id, i64::from(process::pid()));
             assert_eq!(writer.claim_hash, hold.claim_hash);

@@ -75,7 +75,7 @@ pub async fn enter_closed_first_run_inspection(
 }
 
 fn verify(layout: &FirstRunLayout, workspace: &FenceDirectory, retained: &OnceLock<String>) -> Result<()> {
-    let anchor = FirstRunAnchor::from_text(&fence_read(&layout.anchor, FENCE_READ_LIMIT)?)?;
+    let anchor = FirstRunAnchor::parse(&fence_read(&layout.anchor, FENCE_READ_LIMIT)?)?;
     if anchor.workspace != *workspace || anchor.journal != fence_directory(&layout.journal)? {
         return Err(unavailable());
     }
@@ -88,8 +88,8 @@ fn verify(layout: &FirstRunLayout, workspace: &FenceDirectory, retained: &OnceLo
         return Err(unavailable());
     }
     let claim_text = fence_read(&path::join(&[&attempt, "claim.json"]), FENCE_READ_LIMIT)?;
-    let claim = FirstRunClaim::from_text(&claim_text)?;
-    let writer = FirstRunWriter::from_text(&fence_read(&path::join(&[&attempt, "writer.json"]), FENCE_READ_LIMIT)?)?;
+    let claim = FirstRunClaim::parse(&claim_text)?;
+    let writer = FirstRunWriter::parse(&fence_read(&path::join(&[&attempt, "writer.json"]), FENCE_READ_LIMIT)?)?;
     let _ = retained.set(fence_hash(&json::stringify(&writer)));
     let same = claim.workspace == *workspace
         && claim.boot == fence_boot()?

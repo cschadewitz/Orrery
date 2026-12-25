@@ -1,6 +1,7 @@
 //! The wire contract: types generated from packages/protocol, the envelope, the handshake and version rules.
 //!
-//! Piece: SCHEMA. See rust/PORTING.md.
+//! Pieces: SCHEMA (the types) and SERVER (the envelope, errors, handshake, versions, subscriptions).
+//! See rust/PORTING.md.
 //!
 //! The generated types are here under their TypeScript names. rust/schema-export/README.md has the rules.
 
@@ -19,11 +20,46 @@ pub mod first_run_fence;
 pub use generated::*;
 
 pub mod admission_retry;
+pub mod agent_ui;
+pub mod agent_ui_catalog;
+pub mod agent_ui_example;
+pub mod agent_ui_limits;
+pub mod agent_ui_spec;
 pub mod inputs;
+pub mod live_sessions;
 pub mod maintenance;
+pub mod refinements;
 pub mod request_submission;
 pub mod revision_input;
+
+pub use agent_ui::ui_catalog;
+pub use agent_ui_catalog::{UI_COMPONENTS, UI_DATA_SOURCES, ui_component, ui_data_source};
+pub use agent_ui_limits::{ui_inert_text, ui_text_problem};
+pub use agent_ui_spec::{
+    NewerMinor, UiReadNode, UiReadSpec, UiSpecIssue, ValidUiSpec, ui_nodes, ui_params_fit, ui_spec_sources,
+    validate_ui_spec,
+};
+pub mod envelope;
+pub mod errors;
+pub mod event_support;
+pub mod handshake;
+pub mod legacy_wire;
+pub mod status;
+pub mod subscriptions;
+pub mod url_text;
+pub mod version;
+
+pub use envelope::parse_message;
+pub use errors::{ProtocolFault, ProtocolOnlyErrorCode, protocol_error, wire_error};
+pub use event_support::event_type_readable;
+pub use handshake::{announced_capabilities, deployment_for_reader};
+pub use legacy_wire::reading_legacy_version;
 pub use operator_tools::*;
 pub use session_tools::*;
-
-pub mod refinements;
+pub use status::{RunDisplayContext, WaitKind, display_status_for_run, display_status_for_step, wait_kind};
+pub use subscriptions::socket_url_for;
+pub use url_text::without_trailing_slashes;
+pub use version::{
+    CLIENT_PROTOCOL_WINDOW, PREVIOUS_PROTOCOL, PROTOCOL_WINDOW, ProtocolRelation, ProtocolWindow, daemon_relation,
+    describe_protocol_refusal, format_protocol_version, hello_offer, is_compatible, negotiate_protocol, window_of,
+};

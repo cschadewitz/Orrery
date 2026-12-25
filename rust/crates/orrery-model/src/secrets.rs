@@ -67,7 +67,7 @@ pub enum SecretRealm<'a> {
 impl SecretRealm<'_> {
     /// `hostRealms(hosts)(hostId)`: the daemon's own machine for a local host and for one that is
     /// not configured.
-    fn of(self, host_id: &str) -> String {
+    pub fn of(self, host_id: &str) -> String {
         match self {
             SecretRealm::One => "*".to_owned(),
             SecretRealm::Hosts(hosts) => {

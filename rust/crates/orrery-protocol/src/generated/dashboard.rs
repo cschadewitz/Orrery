@@ -195,9 +195,9 @@ pub const DASHBOARD_INVALIDATION_INTERVAL_MS: i64 = 1_000;
 /// origin, with the session cookie, and read server-sent events (#2007). It is an HTTP route like
 /// the session routes, not a protocol method, so `hello.methods` does not list it. Each event is
 ///
-/// ```
+/// ```text
 /// event: dashboard.invalidated
-/// data: \<one DashboardInvalidatedParams, as JSON on one line>
+/// data: <one DashboardInvalidatedParams, as JSON on one line>
 /// ```
 ///
 /// and a line that starts with `:` is a comment (the heartbeat), which carries nothing. A daemon

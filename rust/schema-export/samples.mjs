@@ -54,8 +54,8 @@ const JUNK = () => [
   1.5,
   3,
   1e21,
-  9007199254740993,
-  -9007199254740993,
+  2 ** 60,
+  -(2 ** 60),
   "",
   "x",
   "x".repeat(300),
@@ -234,7 +234,9 @@ export function sample(schema, rng, depth = 0) {
       return out;
     }
     case "union": {
-      const flat = at.options.filter((of) => !["array", "object", "record", "lazy", "union"].includes(of._zod.def.type));
+      const flat = at.options.filter(
+        (of) => !["array", "object", "record", "lazy", "union"].includes(of._zod.def.type),
+      );
       return inner(rng.pick(depth > 5 && flat.length > 0 ? flat : at.options));
     }
     case "intersection":
@@ -269,7 +271,13 @@ export function spoil(value, rng) {
     if (typeof at === "object" && at !== null && !Array.isArray(at) && rng.chance(0.5)) {
       const name = rng.pick(["other", "7", "__proto__", "zz top", ...Object.keys(at)]);
       if (rng.chance(0.3)) delete at[name];
-      else Object.defineProperty(at, name, { value: rng.pick(JUNK()), enumerable: true, writable: true, configurable: true });
+      else
+        Object.defineProperty(at, name, {
+          value: rng.pick(JUNK()),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
     } else if (Array.isArray(at) && rng.chance(0.5)) {
       if (rng.chance(0.5)) at.push(rng.pick(JUNK()));
       else while (at.length > 0 && at.length < 40) at.push(at[0]);

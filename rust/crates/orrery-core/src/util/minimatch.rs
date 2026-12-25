@@ -6,7 +6,7 @@ use orrery_base::OrreryError;
 use orrery_js::regexp;
 use orrery_js::regexp::RegExp;
 
-use crate::expr::parser::with_stack;
+use crate::expr::parser::stack_exceeded;
 
 const EXPANSION_MAX: usize = 100_000;
 const EXPANSION_MAX_LENGTH: usize = 4_000_000;
@@ -15,10 +15,17 @@ const EXPANSION_MAX_LENGTH: usize = 4_000_000;
 const ESCAPED_OPEN: &str = "\0O";
 const ESCAPED_CLOSE: &str = "\0C";
 
+/// Braces inside braces, and extended globs in one segment. Node goes on until its stack is full, some
+/// thousands later; the limit is low enough for any thread's stack and far above any real pattern.
+const MAX_GROUPS: usize = 100;
+
 /// `{a,b}` and `{1..3}` written out, without repeats.
-pub(super) fn expand_braces(pattern: &str) -> Vec<String> {
+pub(super) fn expand_braces(pattern: &str) -> Result<Vec<String>, OrreryError> {
     if !regexp!(r"\{(?:(?!\{).)*\}").test(pattern) {
-        return vec![pattern.to_owned()];
+        return Ok(vec![pattern.to_owned()]);
+    }
+    if brace_depth(pattern) > MAX_GROUPS {
+        return Err(stack_exceeded());
     }
     let pattern = match pattern.strip_prefix("{}") {
         Some(rest) => format!("{ESCAPED_OPEN}{ESCAPED_CLOSE}{rest}"),
@@ -28,7 +35,21 @@ pub(super) fn expand_braces(pattern: &str) -> Vec<String> {
     for text in expand(pattern, true) {
         out.insert(text.replace(ESCAPED_OPEN, "{").replace(ESCAPED_CLOSE, "}"));
     }
-    out.into_iter().collect()
+    Ok(out.into_iter().collect())
+}
+
+fn brace_depth(pattern: &str) -> usize {
+    let mut depth = 0_usize;
+    let mut deepest = 0;
+    for c in pattern.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        deepest = deepest.max(depth);
+    }
+    deepest
 }
 
 struct Balanced<'a> {
@@ -85,21 +106,25 @@ fn balanced(text: &str) -> Option<Balanced<'_>> {
 }
 
 /// `body` split at the commas that are not inside braces of their own.
-fn comma_parts(text: &str) -> Vec<String> {
-    let Some(Balanced { pre, body, post }) = balanced(text) else {
-        return text.split(',').map(str::to_owned).collect();
-    };
-    let mut parts: Vec<String> = pre.split(',').map(str::to_owned).collect();
-    let mut rest = if post.is_empty() {
-        Vec::new()
-    } else {
-        with_stack(|| comma_parts(post))
+fn comma_parts(body: &str) -> Vec<String> {
+    /// Goes on from the last part: only a comma starts a new one.
+    fn add(parts: &mut Vec<String>, text: &str) {
+        let mut pieces = text.split(',');
+        if let (Some(last), Some(piece)) = (parts.last_mut(), pieces.next()) {
+            last.push_str(piece);
+        }
+        parts.extend(pieces.map(str::to_owned));
     }
-    .into_iter();
-    if let Some(last) = parts.last_mut() {
-        last.push_str(&format!("{{{body}}}{}", rest.next().unwrap_or_default()));
+    let mut parts = vec![String::new()];
+    let mut rest = body;
+    while let Some(Balanced { pre, body, post }) = balanced(rest) {
+        add(&mut parts, pre);
+        if let Some(last) = parts.last_mut() {
+            last.push_str(&format!("{{{body}}}"));
+        }
+        rest = post;
     }
-    parts.extend(rest);
+    add(&mut parts, rest);
     parts
 }
 
@@ -213,7 +238,7 @@ fn expand(mut text: String, mut top: bool) -> Vec<String> {
                 let mut parts = comma_parts(body);
                 if let [only] = &mut parts[..] {
                     let only = std::mem::take(only);
-                    parts = with_stack(|| expand(only, false))
+                    parts = expand(only, false)
                         .into_iter()
                         .map(|part| format!("{{{part}}}"))
                         .collect();
@@ -225,7 +250,7 @@ fn expand(mut text: String, mut top: bool) -> Vec<String> {
                     let mut values = Vec::new();
                     let mut length = 0;
                     'parts: for part in parts {
-                        for value in with_stack(|| expand(part, false)) {
+                        for value in expand(part, false) {
                             if drops && value.is_empty() {
                                 continue;
                             }
@@ -264,6 +289,9 @@ impl Segment {
         }
         if glob.is_empty() {
             return Ok(Segment::Name(String::new()));
+        }
+        if regexp!(r"[!?+*@]\(", "g").match_all(glob).len() > MAX_GROUPS {
+            return Err(stack_exceeded());
         }
         Ast::parse(glob).segment(nocase)
     }
@@ -544,7 +572,7 @@ impl Ast {
                 if !class(c, i) && extended(c) && glob.get(i) == Some(&'(') && depth <= MAX_EXTGLOB_DEPTH {
                     self.push(node, Part::Text(std::mem::take(&mut text)));
                     let inner = self.node(Some(c), Some(node));
-                    i = with_stack(|| self.read(glob, inner, i, depth + 1));
+                    i = self.read(glob, inner, i, depth + 1);
                     self.push(node, Part::Node(inner));
                     continue;
                 }
@@ -567,7 +595,7 @@ impl Ast {
                 self.push(part, Part::Text(std::mem::take(&mut text)));
                 let inner = self.node(Some(c), Some(part));
                 self.push(part, Part::Node(inner));
-                i = with_stack(|| self.read(glob, inner, i, depth + deeper));
+                i = self.read(glob, inner, i, depth + deeper);
                 continue;
             }
             match c {
@@ -606,7 +634,7 @@ impl Ast {
             .into_iter()
             .map(|part| match part {
                 Part::Text(text) => text,
-                Part::Node(node) => with_stack(|| self.text(node)),
+                Part::Node(node) => self.text(node),
             })
             .collect();
         let text = match self.nodes[node].kind {
@@ -642,7 +670,7 @@ impl Ast {
         if self.nodes[node].kind.is_none() {
             for part in self.nodes[node].parts.clone() {
                 if let Part::Node(child) = part {
-                    with_stack(|| self.flatten(child));
+                    self.flatten(child);
                 }
             }
         } else {
@@ -651,7 +679,7 @@ impl Ast {
                 let mut index = 0;
                 while let Some(part) = self.nodes[node].parts.get(index).cloned() {
                     if let Part::Node(child) = part {
-                        with_stack(|| self.flatten(child));
+                        self.flatten(child);
                         if let Some((kind, inner, grandchild)) = self.only_grandchild(node, child) {
                             done &= !self.fold(node, index, kind, inner, grandchild);
                         }
@@ -738,7 +766,7 @@ impl Ast {
             Part::Node(original) => {
                 let copy = self.node(self.nodes[original].kind, Some(node));
                 for part in self.nodes[original].parts.clone() {
-                    with_stack(|| self.copy_in(copy, part));
+                    self.copy_in(copy, part);
                 }
                 Part::Node(copy)
             }
@@ -800,7 +828,7 @@ impl Ast {
         for part in &parts {
             let (text, magic, unicode) = match part {
                 Part::Text(glob) => simple_source(glob, self.nodes[node].magic.unwrap_or(false), not_empty),
-                Part::Node(child) => with_stack(|| self.source(*child, allow_dot)),
+                Part::Node(child) => self.source(*child, allow_dot),
             };
             source.push_str(&text);
             let own = &mut self.nodes[node];
@@ -836,7 +864,7 @@ impl Ast {
         let mut out = Vec::new();
         for part in self.nodes[node].parts.clone() {
             if let Part::Node(child) = part {
-                let (source, _, unicode) = with_stack(|| self.source(child, Some(dot)));
+                let (source, _, unicode) = self.source(child, Some(dot));
                 self.nodes[node].unicode |= unicode;
                 if !(whole && source.is_empty()) {
                     out.push(source);

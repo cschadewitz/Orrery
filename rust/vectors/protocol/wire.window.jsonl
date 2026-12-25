@@ -1,0 +1,4 @@
+{"case":"1","input":{"current":{"major":3,"minor":0}},"output":{"current":{"major":3,"minor":0}}}
+{"case":"2","input":{"current":{"major":3,"minor":0},"previous":{"major":2,"minor":4}},"output":{"current":{"major":3,"minor":0},"previous":{"major":2,"minor":4}}}
+{"case":"3","input":{"current":{"major":3,"minor":0},"previous":{"major":1,"minor":10}},"error":{"name":"Error","message":"a protocol window spans one major: 1.10 is not the major before 3.0"}}
+{"case":"4","input":{"current":{"major":3,"minor":0},"previous":{"major":3,"minor":0}},"error":{"name":"Error","message":"a protocol window spans one major: 3.0 is not the major before 3.0"}}
